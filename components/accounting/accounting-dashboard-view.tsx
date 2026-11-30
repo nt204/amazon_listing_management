@@ -1767,6 +1767,8 @@ export function AccountingDashboardView() {
   const [responses, setResponses] = useState<Record<string, AccountingDashboardData>>({});
   const [lastKey, setLastKey] = useState<string | null>(null);
   const freshRef = useRef(false);
+  // Kỳ so sánh thứ hai cũng bỏ cache server đúng 1 lần ngay sau Refresh (giống freshRef của phản hồi chính)
+  const secondaryFreshRef = useRef(false);
   const [settled, setSettled] = useState<{ key: string; error: string | null } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -1831,7 +1833,11 @@ export function AccountingDashboardView() {
   const secondaryData = (secondaryKey && responses[secondaryKey]) || null;
   const secondaryLoadedRef = useRef(new Set<string>());
   useEffect(() => {
-    if (!secondaryKey || !secondaryBase) return;
+    if (!secondaryKey || !secondaryBase) {
+      // Lúc Refresh không tick Năm trước → không giữ cờ để lần tick sau không bắt server tính lại
+      secondaryFreshRef.current = false;
+      return;
+    }
     const tag = `${secondaryKey}|${reloadKey}`;
     if (secondaryLoadedRef.current.has(tag)) return;
     const controller = new AbortController();
@@ -1841,7 +1847,10 @@ export function AccountingDashboardView() {
     if (validSelectedIds.length) params.set("store_ids", validSelectedIds.join(","));
     if (selectedTeam) params.set("team", selectedTeam);
     params.set("compare", secondaryCompare);
-    if (reloadKey > 0) params.set("fresh", "1");
+    if (secondaryFreshRef.current) {
+      params.set("fresh", "1");
+      secondaryFreshRef.current = false;
+    }
     fetch(`/api/accounting/dashboard?${params.toString()}`, { cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? (res.json() as Promise<AccountingDashboardData>) : null))
       .then((payload) => {
@@ -1897,6 +1906,7 @@ export function AccountingDashboardView() {
 
   const refresh = useCallback(() => {
     freshRef.current = true;
+    secondaryFreshRef.current = true;
     setReloadKey((k) => k + 1);
   }, [setReloadKey]);
 
