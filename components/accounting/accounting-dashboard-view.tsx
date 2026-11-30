@@ -6,7 +6,6 @@ import {
   Area,
   CartesianGrid,
   ComposedChart,
-  LabelList,
   Line,
   ReferenceLine,
   ResponsiveContainer,
@@ -730,32 +729,6 @@ function aggregateTrend(points: DashboardSeriesPoint[], granularity: ChartGranul
   return Array.from(groups.values());
 }
 
-/** Nhãn giá trị trên điểm: số dương phía trên, số âm phía dưới (màu đỏ); thưa bớt khi nhiều điểm. */
-function valueLabel(key: SeriesKey, color: string, every: number, lastIndex: number) {
-  const ValueLabel = (props: { x?: number | string; y?: number | string; value?: unknown; index?: number }) => {
-    const index = props.index ?? 0;
-    if (props.x == null || props.y == null || typeof props.value !== "number") return null;
-    if (index % every !== 0 && index !== lastIndex) return null;
-    const negative = props.value < 0;
-    return (
-      <text
-        x={Number(props.x)}
-        y={Number(props.y) + (negative ? 17 : -10)}
-        textAnchor="middle"
-        fontSize={11.5}
-        fontWeight={600}
-        fill={negative && SIGNED_SERIES.has(key) ? NEGATIVE_COLOR : color}
-        stroke="#fff"
-        strokeWidth={3}
-        paintOrder="stroke"
-      >
-        {compactMoney(props.value)}
-      </text>
-    );
-  };
-  return ValueLabel;
-}
-
 /** Props so sánh dùng chung cho biểu đồ và dải Compare. */
 interface CompareProps {
   /** Đơn vị của khoảng ngày đã chọn → tên kỳ so sánh (Tuần trước / Tháng trước…). */
@@ -785,15 +758,16 @@ function CompareStrip({
   const bases = compareBasesFor(compareUnit);
   const rangeOf = (start: string, end: string) =>
     !start ? "Toàn thời gian" : start === end ? longDate(start) : `${shortDate(start)} – ${longDate(end)}`;
-  const figures = (t: DashboardTotals, base?: DashboardTotals) => (
+  // Luôn đủ 3 dòng (chưa tick / đang tải / chưa có dữ liệu thì "—") để tick / bỏ tick không làm ô đổi chiều cao.
+  const figures = (t: DashboardTotals | null, base?: DashboardTotals) => (
     <div className="mt-1 space-y-0.5 tabular-nums">
       {([
-        ["Units", t.quantity, base?.quantity, (v: number) => int.format(Math.round(v))],
-        ["Revenue", t.revenue, base?.revenue, money],
-        ["Profit", t.profit, base?.profit, money],
+        ["Units", t?.quantity, base?.quantity, (v: number) => int.format(Math.round(v))],
+        ["Revenue", t?.revenue, base?.revenue, money],
+        ["Profit", t?.profit, base?.profit, money],
       ] as const).map(([label, v, b, fmt]) => {
         // Ô kỳ so sánh: % là kỳ này so với kỳ đó (như cột % trên thẻ KPI)
-        const change = b != null ? changeRatio(b, v) : null;
+        const change = b != null && v != null ? changeRatio(b, v) : null;
         return (
           <div
             key={label}
@@ -802,10 +776,16 @@ function CompareStrip({
             }`}
           >
             <span className="truncate text-slate-500">{label}</span>
-            <span className={`whitespace-nowrap text-right font-semibold ${v < 0 ? "text-rose-600" : "text-slate-900"}`}>{fmt(v)}</span>
+            <span
+              className={`whitespace-nowrap text-right font-semibold ${
+                v == null ? "text-slate-300" : v < 0 ? "text-rose-600" : "text-slate-900"
+              }`}
+            >
+              {v == null ? "—" : fmt(v)}
+            </span>
             {base && (
               <span className={`whitespace-nowrap text-right text-[10.5px] font-semibold ${changeTone(change)}`} title="Kỳ này so với kỳ so sánh">
-                {changeText(change)}
+                {v == null ? "" : changeText(change)}
               </span>
             )}
           </div>
@@ -822,7 +802,7 @@ function CompareStrip({
       }`}
     >
       <div className="min-w-0 rounded-xl bg-sky-50/70 px-3.5 py-2.5 ring-1 ring-sky-100">
-        <p className="text-[13px] font-semibold text-sky-700">Kỳ này</p>
+        <p className="flex h-5 items-center text-[13px] font-semibold text-sky-700">Kỳ này</p>
         <p className="truncate text-xs text-slate-400">{rangeOf(period.startDate, period.endDate)}</p>
         {figures(current)}
       </div>
@@ -840,7 +820,7 @@ function CompareStrip({
               selected ? "bg-white ring-slate-300" : "bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
             }`}
           >
-            <span className="flex items-center gap-2">
+            <span className="flex h-5 items-center gap-2">
               <span
                 className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${
                   selected ? "border-slate-700 bg-slate-700 text-white" : "border-slate-300 bg-white"
@@ -857,16 +837,11 @@ function CompareStrip({
               </span>
               {slot && !slot.empty && <DashSwatch field={slot.field} />}
             </span>
-            <span className="block truncate pl-6 text-xs text-slate-400">{comparePreview[base] || "—"}</span>
-            {!slot ? (
-              <p className="mt-1.5 text-xs text-slate-400">Bấm để so sánh</p>
-            ) : slot.empty ? (
-              <p className="mt-1.5 text-xs text-amber-700">Chưa có dữ liệu kỳ này</p>
-            ) : slot.totals ? (
-              figures(slot.totals, current)
-            ) : (
-              <p className="mt-1.5 text-xs text-slate-400">Đang tải…</p>
-            )}
+            <span className={`block truncate pl-6 text-xs ${slot?.empty ? "text-amber-700" : "text-slate-400"}`}>
+              {comparePreview[base] || "—"}
+              {!slot ? " · bấm để so sánh" : slot.empty ? " · chưa có dữ liệu" : !slot.totals ? " · đang tải…" : ""}
+            </span>
+            {figures(slot && !slot.empty ? slot.totals : null, current)}
           </button>
         );
       })}
@@ -939,8 +914,6 @@ function TrendChart({
       ? shortDate(point.rangeStart)
       : `${shortDate(point.rangeStart)} - ${shortDate(point.rangeEnd)}`;
   };
-  // ~1 nhãn mỗi 58px chiều ngang để số không chồng nhau trên màn hẹp
-  const labelEvery = Math.max(1, Math.ceil(data.length / Math.max(3, Math.floor((chartWidth || 800) / 58))));
   // Theo tháng mỗi điểm có kỳ so sánh riêng nên chỉ ghi tên; ngày / tuần ghi kèm khoảng ngày của kỳ so sánh
   const cmpLegend = (base: CompareBase) =>
     mode !== "month" && comparePreview[base]
@@ -1003,27 +976,11 @@ function TrendChart({
               margin={{ top: 20, right: 12, bottom: 0, left: 0 }}
             >
               <defs>
-                {SERIES.map((s) =>
-                  SIGNED_SERIES.has(s.key) ? (
-                    <g key={s.key}>
-                      <linearGradient id={`trend-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset={0} stopColor={s.color} stopOpacity={0.22} />
-                        <stop offset={splits.profit.fill} stopColor={s.color} stopOpacity={0.03} />
-                        <stop offset={splits.profit.fill} stopColor={NEGATIVE_COLOR} stopOpacity={0.03} />
-                        <stop offset={1} stopColor={NEGATIVE_COLOR} stopOpacity={0.2} />
-                      </linearGradient>
-                      <linearGradient id={`stroke-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                        <stop offset={splits.profit.stroke} stopColor={s.color} />
-                        <stop offset={splits.profit.stroke} stopColor={NEGATIVE_COLOR} />
-                      </linearGradient>
-                    </g>
-                  ) : (
-                    <linearGradient key={s.key} id={`trend-${s.key}`} x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor={s.color} stopOpacity={0.24} />
-                      <stop offset="100%" stopColor={s.color} stopOpacity={0.02} />
-                    </linearGradient>
-                  ),
-                )}
+                {/* Profit: phần dưới $0 nét đỏ */}
+                <linearGradient id="stroke-profit" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset={splits.profit.stroke} stopColor={SERIES[1].color} />
+                  <stop offset={splits.profit.stroke} stopColor={NEGATIVE_COLOR} />
+                </linearGradient>
               </defs>
               <CartesianGrid stroke="#eef2f7" vertical={false} />
               <XAxis
@@ -1148,7 +1105,7 @@ function TrendChart({
                   <Line
                     key={`${c.slot.field}-${s.key}`}
                     yAxisId={COUNT_SERIES.has(s.key) ? "units" : "money"}
-                    type="monotone"
+                    type="linear"
                     dataKey={`${c.slot.field}_${s.key}`}
                     stroke={s.color}
                     strokeOpacity={c.slot.field === "compare" ? 0.5 : 0.65}
@@ -1157,9 +1114,7 @@ function TrendChart({
                     strokeDasharray={SLOT_DASH[c.slot.field]}
                     dot={false}
                     activeDot={{ r: 3.5, fill: s.color, stroke: "#fff", strokeWidth: 1.5 }}
-                    isAnimationActive
-                    animationDuration={650}
-                    animationEasing="ease-out"
+                    isAnimationActive={false}
                   />
                 )),
               )}
@@ -1169,15 +1124,13 @@ function TrendChart({
                     <Line
                       key={s.key}
                       yAxisId="units"
-                      type="monotone"
+                      type="linear"
                       dataKey={s.key}
                       stroke={s.color}
                       strokeWidth={2.25}
-                      dot={data.length <= 31 ? signedDot(s.key, s.color, false) : false}
+                      dot={false}
                       activeDot={signedDot(s.key, s.color, true)}
-                      isAnimationActive
-                      animationDuration={650}
-                      animationEasing="ease-out"
+                      isAnimationActive={false}
                     />
                   );
                 }
@@ -1189,19 +1142,15 @@ function TrendChart({
                   <Area
                     key={s.key}
                     yAxisId="money"
-                    type="monotone"
+                    type="linear"
                     dataKey={s.key}
                     stroke={stroke}
                     strokeWidth={2.5}
-                    fill={`url(#trend-${s.key})`}
-                    dot={data.length <= 31 ? signedDot(s.key, s.color, false) : false}
+                    fill="none"
+                    dot={false}
                     activeDot={signedDot(s.key, s.color, true)}
-                    isAnimationActive
-                    animationDuration={650}
-                    animationEasing="ease-out"
-                  >
-                    <LabelList dataKey={s.key} content={valueLabel(s.key, s.color, labelEvery, data.length - 1)} />
-                  </Area>
+                    isAnimationActive={false}
+                  />
                 );
               })}
             </ComposedChart>
