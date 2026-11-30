@@ -1561,7 +1561,10 @@ export async function handleAutoDecreaseTelegramCallback(input: {
     await answerTelegramCallback(input.callbackId, "Không tìm thấy lô giảm bid.", true);
     return;
   }
-  const stores = await (await getDatabaseClient())<Array<{ name: string }>>`SELECT name FROM ppc_stores WHERE id = ${batch.store_id} LIMIT 1`;
+  // Không viết gộp `(await getDatabaseClient())<T>\`…\``: bản build production dịch sai thành gọi Promise như hàm
+  // ("getDatabaseClient(...) is not a function") → mọi nút bấm Telegram đều lỗi.
+  const sql = await getDatabaseClient();
+  const stores = await sql<Array<{ name: string }>>`SELECT name FROM ppc_stores WHERE id = ${batch.store_id} LIMIT 1`;
   const storeName = stores[0]?.name || "";
 
   if (kind === TG_CONFIRM || kind === TG_BACK) {
