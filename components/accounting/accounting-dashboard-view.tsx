@@ -80,8 +80,12 @@ const STORE_COLORS = ["#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#e
 const SERIES = [
   { key: "revenue", label: "Revenue", color: "#3b82f6" },
   { key: "profit", label: "Profit", color: "#22c55e" },
+  { key: "quantity", label: "Units", color: "#f59e0b" },
 ] as const;
 type SeriesKey = (typeof SERIES)[number]["key"];
+/** Chuỗi đếm số lượng (Units): trục phải, định dạng số nguyên, vẽ đường không tô. */
+const COUNT_SERIES = new Set<SeriesKey>(["quantity"]);
+const formatSeries = (key: SeriesKey, v: number) => (COUNT_SERIES.has(key) ? int.format(Math.round(v)) : money(v));
 
 // Chuỗi có thể âm: phần dưới $0 tô đỏ để nhận ra ngày lỗ ngay.
 const SIGNED_SERIES = new Set<SeriesKey>(["profit"]);
@@ -763,11 +767,113 @@ function valueLabel(key: SeriesKey, color: string, every: number, lastIndex: num
   return ValueLabel;
 }
 
+/** Dải so sánh kiểu "Compare Sales" của Amazon: tổng kỳ này + ô chọn kỳ so sánh (Units · Revenue · Profit). */
+function CompareStrip({
+  period,
+  totals,
+  controls,
+  compareEmpty,
+}: {
+  period: { startDate: string; endDate: string };
+  totals: { current: DashboardTotals; previous: DashboardTotals | null };
+  controls: React.ComponentProps<typeof PeriodControls>;
+  compareEmpty: boolean;
+}) {
+  const unit = controls.compareUnit;
+  const bases: CompareBase[] = unit === "year" ? ["prev"] : ["prev", "yoy"];
+  const selectedBase: CompareBase | null =
+    controls.compareBase && unit === "year" ? "prev" : controls.compareBase;
+  const cur = totals.current;
+  const rangeOf = (start: string, end: string) =>
+    !start ? "Toàn thời gian" : start === end ? longDate(start) : `${shortDate(start)} – ${longDate(end)}`;
+  const figures = (t: DashboardTotals, base?: DashboardTotals) => (
+    <div className="mt-1 space-y-0.5 tabular-nums">
+      {([
+        ["Units", t.quantity, base?.quantity, (v: number) => int.format(Math.round(v))],
+        ["Revenue", t.revenue, base?.revenue, money],
+        ["Profit", t.profit, base?.profit, money],
+      ] as const).map(([label, v, b, fmt]) => {
+        const change = b != null ? changeRatio(b, v) : null;
+        return (
+          <div key={label} className="flex items-baseline justify-between gap-3 text-[13px]">
+            <span className="text-slate-500">{label}</span>
+            <span className="flex items-baseline gap-1.5">
+              <span className={`font-semibold ${v < 0 ? "text-rose-600" : "text-slate-900"}`}>{fmt(v)}</span>
+              {base && (
+                <span
+                  className={`w-12 text-right text-[10.5px] font-semibold ${
+                    change == null ? "text-slate-300" : change >= 0 ? "text-emerald-600" : "text-rose-500"
+                  }`}
+                  title="Kỳ này so với kỳ so sánh"
+                >
+                  {change == null ? "—" : `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(1)}%`}
+                </span>
+              )}
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+
+  return (
+    <div className={`mt-3 grid gap-2.5 border-t border-slate-100 pt-3 ${bases.length > 1 ? "@min-[640px]:grid-cols-3" : "@min-[520px]:grid-cols-2"}`}>
+      <div className="rounded-xl bg-sky-50/70 px-3.5 py-2.5 ring-1 ring-sky-100">
+        <p className="text-[13px] font-semibold text-sky-700">Kỳ này</p>
+        <p className="text-xs text-slate-400">{rangeOf(period.startDate, period.endDate)}</p>
+        {figures(cur)}
+      </div>
+      {bases.map((base) => {
+        const selected = selectedBase === base;
+        const prev = selected && !compareEmpty ? totals.previous : null;
+        return (
+          <button
+            key={base}
+            type="button"
+            aria-pressed={selected}
+            onClick={() => controls.onCompareBaseChange(selected ? null : base)}
+            className={`cursor-pointer rounded-xl px-3.5 py-2.5 text-left ring-1 transition-colors ${
+              selected ? "bg-white ring-slate-300" : "bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
+            }`}
+          >
+            <span className="flex items-center gap-2">
+              <span
+                className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${
+                  selected ? "border-slate-700 bg-slate-700 text-white" : "border-slate-300 bg-white"
+                }`}
+              >
+                {selected && (
+                  <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2}>
+                    <path d="M2.5 6.2 5 8.5l4.5-5" />
+                  </svg>
+                )}
+              </span>
+              <span className={`text-[13px] font-semibold ${selected ? "text-slate-800" : "text-slate-500"}`}>
+                {compareLabel(base, unit)}
+              </span>
+            </span>
+            <span className="block pl-6 text-xs text-slate-400">{controls.comparePreview?.[base] || "—"}</span>
+            {prev ? (
+              figures(prev, cur)
+            ) : selected && compareEmpty ? (
+              <p className="mt-1.5 text-xs text-amber-700">Chưa có dữ liệu kỳ này</p>
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">Bấm để so sánh</p>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function TrendChart({
   data,
   previousPeriod,
   controls,
   compareEmpty = false,
+  period,
+  totals,
   delay,
 }: {
   /** Các ô ngày / tuần / tháng đã gộp sẵn. */
@@ -776,6 +882,8 @@ function TrendChart({
   controls: React.ComponentProps<typeof PeriodControls>;
   /** Kỳ so sánh hoàn toàn chưa có dữ liệu: không vẽ đường so sánh (tránh hiểu nhầm là $0). */
   compareEmpty?: boolean;
+  period: { startDate: string; endDate: string };
+  totals: { current: DashboardTotals; previous: DashboardTotals | null };
   delay: number;
 }) {
   const mode = controls.granularity;
@@ -784,6 +892,7 @@ function TrendChart({
   const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({
     revenue: true,
     profit: true,
+    quantity: true,
   });
 
   const chartData = useMemo<ChartPoint[]>(
@@ -794,6 +903,7 @@ function TrendChart({
               ...p,
               cmp_revenue: p.compare.revenue,
               cmp_profit: p.compare.profit,
+              cmp_quantity: p.compare.quantity,
             }
           : p,
       ),
@@ -832,7 +942,7 @@ function TrendChart({
   return (
     <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-slate-900">Revenue &amp; Profit</h2>
+        <h2 className="text-lg font-bold text-slate-900">Revenue, Profit &amp; Units</h2>
         <PeriodControls {...controls} />
       </div>
 
@@ -913,13 +1023,25 @@ function TrendChart({
                 dy={6}
               />
               <YAxis
+                yAxisId="money"
                 tickFormatter={compactMoney}
                 tick={{ fontSize: 12, fill: "#64748b" }}
                 axisLine={false}
                 tickLine={false}
                 width={chartWidth > 0 && chartWidth < 420 ? 44 : 52}
               />
-              <ReferenceLine y={0} stroke="#94a3b8" strokeWidth={1.25} />
+              <YAxis
+                yAxisId="units"
+                orientation="right"
+                hide={!visible.quantity}
+                allowDecimals={false}
+                tickFormatter={(v: number) => int.format(v)}
+                tick={{ fontSize: 12, fill: "#d97706" }}
+                axisLine={false}
+                tickLine={false}
+                width={chartWidth > 0 && chartWidth < 420 ? 34 : 42}
+              />
+              <ReferenceLine yAxisId="money" y={0} stroke="#94a3b8" strokeWidth={1.25} />
               <Tooltip
                 cursor={{ stroke: "#cbd5e1", strokeDasharray: "3 3" }}
                 content={({ active, label }) => {
@@ -952,11 +1074,11 @@ function TrendChart({
                             </span>
                             <span className="flex items-baseline gap-2 tabular-nums">
                               <span className={`font-semibold ${point[s.key] < 0 ? "text-rose-600" : "text-slate-900"}`}>
-                                {money(point[s.key])}
+                                {formatSeries(s.key, point[s.key])}
                               </span>
                               {cmp && (
                                 <>
-                                  <span className="text-slate-400">{money(cmp[s.key])}</span>
+                                  <span className="text-slate-400">{formatSeries(s.key, cmp[s.key])}</span>
                                   <span
                                     className={`w-12 text-right text-[10.5px] font-semibold ${
                                       change == null ? "text-slate-300" : good ? "text-emerald-600" : "text-rose-500"
@@ -985,7 +1107,7 @@ function TrendChart({
                                   {s.label}
                                 </span>
                                 <span className="flex items-baseline gap-2 tabular-nums">
-                                  <span className={full < 0 ? "text-rose-500" : "text-slate-500"}>{money(full)}</span>
+                                  <span className={full < 0 ? "text-rose-500" : "text-slate-500"}>{formatSeries(s.key, full)}</span>
                                   <span className="w-12 text-right text-[10.5px] font-semibold text-slate-500">
                                     {pct == null ? "—" : `${(pct * 100).toFixed(0)}%`}
                                   </span>
@@ -1003,6 +1125,7 @@ function TrendChart({
                 SERIES.filter((s) => visible[s.key]).map((s) => (
                   <Line
                     key={`cmp-${s.key}`}
+                    yAxisId={COUNT_SERIES.has(s.key) ? "units" : "money"}
                     type="monotone"
                     dataKey={`cmp_${s.key}`}
                     stroke={s.color}
@@ -1017,6 +1140,23 @@ function TrendChart({
                   />
                 ))}
               {SERIES.filter((s) => visible[s.key]).map((s) => {
+                if (COUNT_SERIES.has(s.key)) {
+                  return (
+                    <Line
+                      key={s.key}
+                      yAxisId="units"
+                      type="monotone"
+                      dataKey={s.key}
+                      stroke={s.color}
+                      strokeWidth={2.25}
+                      dot={data.length <= 31 ? signedDot(s.key, s.color, false) : false}
+                      activeDot={signedDot(s.key, s.color, true)}
+                      isAnimationActive
+                      animationDuration={650}
+                      animationEasing="ease-out"
+                    />
+                  );
+                }
                 const signed = SIGNED_SERIES.has(s.key);
                 // Gradient objectBoundingBox không vẽ được nét phẳng tuyệt đối → dùng màu đơn.
                 const flat = signed && splits.profit.flat;
@@ -1024,6 +1164,7 @@ function TrendChart({
                 return (
                   <Area
                     key={s.key}
+                    yAxisId="money"
                     type="monotone"
                     dataKey={s.key}
                     stroke={stroke}
@@ -1043,6 +1184,7 @@ function TrendChart({
           </ResponsiveContainer>
         )}
       </div>
+      <CompareStrip period={period} totals={totals} controls={controls} compareEmpty={compareEmpty} />
     </Card>
   );
 }
@@ -2538,6 +2680,8 @@ export function AccountingDashboardView() {
                   data={buckets}
                   compareEmpty={compareEmpty}
                   previousPeriod={data.previousPeriod}
+                  period={data.period}
+                  totals={{ current: data.current, previous: data.previous }}
                   controls={{
                     granularity,
                     onGranularityChange: setGranularityChoice,
