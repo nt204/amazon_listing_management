@@ -1,7 +1,6 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { FULFILL_INBOUND_EXTRA_COLUMNS } from "@/lib/fulfill/lot-columns";
 import {
   ArrowCounterClockwiseIcon,
   CaretDownIcon,
@@ -142,15 +141,6 @@ export const DEFAULT_INBOUND_COLUMNS: ColumnConfig[] = [
   { id: "discrepancy", label: "Discrepancy", defaultLabel: "Discrepancy", visible: true, align: "center", width: 110 },
   { id: "note", label: "Note", defaultLabel: "Note", visible: true, width: 160 },
   { id: "trang_thai", label: "Trạng thái", defaultLabel: "Trạng thái", visible: true, width: 120 },
-  // Cột điền trên web Fulfill (sheet gửi xưởng) — cùng dữ liệu, sửa bên nào bên kia thấy ngay
-  ...FULFILL_INBOUND_EXTRA_COLUMNS.map(({ id, label, column }): ColumnConfig => ({
-    id,
-    label,
-    defaultLabel: label,
-    visible: true,
-    ...(column.kind === "int" || column.kind === "money" ? { align: "right" as const } : {}),
-    width: Math.max(110, column.width * 9),
-  })),
 ];
 
 export const DEFAULT_CHECK_SHIPMENT_COLUMNS: ColumnConfig[] = [

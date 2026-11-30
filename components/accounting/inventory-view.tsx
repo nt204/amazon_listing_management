@@ -126,7 +126,6 @@ import {
   ColumnHeaderCell,
   createTextWidthMeasurer,
 } from "./column-manager-modal";
-import { fulfillInboundExtraColumn } from "@/lib/fulfill/lot-columns";
 import { InventoryHistoryDrawer } from "./inventory-history-drawer";
 import {
   SHEET_LINKS_QUERY_KEY,
@@ -545,7 +544,6 @@ export function isDateField(field: string): boolean {
     "ngay_thanh_toan",
     "ngay_di",
     "ngay_den",
-    "order_date",
     "thang_listing",
     "thang_danh_gia",
     "event_250th",
@@ -4626,44 +4624,6 @@ function InventoryViewInner() {
           onSave={handleSaveInlineCell}
           onCancel={() => setInlineEditing(null)}
           options={getColumnOptions("inbound", col.id)}
-        />
-      );
-    }
-
-    // Cột điền trên web Fulfill (lưu ở custom_fields cùng khoá) — sửa ở đây là trang Fulfill thấy ngay
-    const fulfillExtra = fulfillInboundExtraColumn(cid);
-    if (fulfillExtra) {
-      const raw = item.custom_fields?.[cid];
-      const text = raw == null || String(raw).trim() === "" ? null : String(raw);
-      const kind = fulfillExtra.column.kind;
-      const numeric = kind === "int" || kind === "money";
-      let display: React.ReactNode = text;
-      if (text && kind === "money") display = `$${Number(text).toFixed(2)}`;
-      else if (text && kind === "date") display = formatDate(text);
-      else if (text && kind === "link") {
-        display = (
-          <a href={text} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="block max-w-full truncate text-blue-700 hover:underline" title={text}>
-            {text}
-          </a>
-        );
-      }
-      return (
-        <EditableCell
-          key={col.id}
-          table="inbound"
-          id={item.id}
-          field={cid as any}
-          value={text ?? ""}
-          display={display}
-          style={f.style}
-          className={`py-1.5 px-2.5 text-[13px] text-slate-900 border-r border-slate-200 ${numeric ? "text-right tabular-nums" : ""} ${f.className}`}
-          inlineEditing={inlineEditing}
-          inlineSaving={inlineSaving}
-          onStartEdit={startInlineEdit}
-          onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
-          onSave={handleSaveInlineCell}
-          onCancel={() => setInlineEditing(null)}
-          options={getColumnOptions("inbound", cid)}
         />
       );
     }

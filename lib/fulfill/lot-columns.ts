@@ -196,25 +196,6 @@ export function parseLotFieldValue(column: Pick<LotColumn, "key" | "header" | "k
   return text || null;
 }
 
-/**
- * Các trường chỉ web Fulfill có (lưu ở custom_fields của CHI TIẾT ĐI HÀNG). Bảng Chi tiết đi hàng bên Kế toán hiện
- * và sửa được đúng các khoá này → hai bên cùng đọc / ghi một chỗ.
- */
-export const FULFILL_INBOUND_EXTRA_COLUMNS = LOT_COLUMNS.filter(
-  (column) => isLotEditField(column.key) && LOT_EDIT_FIELDS[column.key] === "custom",
-).map((column) => ({
-  id: customFieldKey(column.key as keyof typeof LOT_EDIT_FIELDS),
-  column,
-  // Sheet có 2 cột cùng tên "Check" — bên Kế toán cần phân biệt
-  label: column.key === "check_ship" ? "Check (ship)" : column.key === "check_final" ? "Check (final)" : column.header,
-}));
-
-const FULFILL_EXTRA_BY_ID = new Map(FULFILL_INBOUND_EXTRA_COLUMNS.map((entry) => [entry.id, entry]));
-
-export function fulfillInboundExtraColumn(id: string) {
-  return FULFILL_EXTRA_BY_ID.get(id) ?? null;
-}
-
 export function isLotEditField(key: string): key is keyof typeof LOT_EDIT_FIELDS {
   return Object.hasOwn(LOT_EDIT_FIELDS, key);
 }
