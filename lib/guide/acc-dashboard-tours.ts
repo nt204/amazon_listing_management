@@ -162,7 +162,7 @@ export const ACC_DASHBOARD_TOURS: GuideTour[] = [
       {
         target: "acc-dash-trend-chart",
         title: "Màu từng kỳ",
-        body: "Mỗi kỳ một màu: Kỳ này xanh ngọc, Kỳ trước đỏ, Năm trước cam. Biểu đồ vẽ 1 chỉ số, bấm Revenue / Profit / Units để đổi. Rê chuột vào một ngày để xem các kỳ cạnh nhau.",
+        body: "Bấm Revenue, Profit hoặc Units để bật hoặc tắt từng chỉ số trên cùng biểu đồ. Khi bật nhiều chỉ số, màu phân biệt chỉ số và kiểu nét phân biệt kỳ. Rê chuột vào một điểm để xem các kỳ cạnh nhau.",
         before: [{ type: "click", target: "acc-dash-compare-yoy", ensure: "on", undo: true, ifPresent: true }, wait(800)],
         side: "top",
       },

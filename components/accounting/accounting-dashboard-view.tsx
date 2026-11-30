@@ -543,8 +543,12 @@ const PREV_COLOR = "#e5484d";
 const YOY_COLOR = "#f59e0b";
 const compareColor = (base: CompareBase) => (base === "yoy" ? YOY_COLOR : PREV_COLOR);
 
-function LineSwatch({ color }: { color: string }) {
-  return <span className="h-[3px] w-4 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />;
+function LineSwatch({ color, dash }: { color: string; dash?: string }) {
+  return (
+    <svg width="19" height="6" viewBox="0 0 19 6" className="shrink-0" aria-hidden>
+      <line x1="1" y1="3" x2="18" y2="3" stroke={color} strokeWidth="2.5" strokeDasharray={dash} />
+    </svg>
+  );
 }
 
 /** % thay đổi gọn: quá ±999% (thường do kỳ so sánh gần 0 hoặc đổi dấu) thì ghi ">+999%" để không tràn ô. */
@@ -677,15 +681,17 @@ function aggregateTrend(points: DashboardSeriesPoint[], granularity: ChartGranul
   return Array.from(groups.values());
 }
 
-/** Chỉ số đang vẽ (1 chỉ số, mỗi kỳ 1 đường màu riêng). Chưa lưu → Profit. */
+/** Chỉ số đang vẽ. Chưa lưu → Profit. */
 const METRIC_KEY = "acc_dashboard_metric_v1";
-function readSavedMetric(): SeriesKey {
-  if (typeof window === "undefined") return "profit";
+function readSavedMetrics(): SeriesKey[] {
+  if (typeof window === "undefined") return ["profit"];
   try {
-    const saved = localStorage.getItem(METRIC_KEY);
-    return SERIES.find((s) => s.key === saved)?.key ?? "profit";
+    const saved = localStorage.getItem(METRIC_KEY)?.split(",") ?? [];
+    const metrics = SERIES.map((s) => s.key).filter((key) => saved.includes(key))
+      .sort((a, b) => saved.indexOf(a) - saved.indexOf(b));
+    return metrics.length ? metrics : ["profit"];
   } catch {
-    return "profit";
+    return ["profit"];
   }
 }
 
@@ -824,28 +830,37 @@ function TrendChart({
   current: DashboardTotals;
   delay: number;
 }) {
-  const { slots, comparePreview } = compare;
+  const { slots } = compare;
   const mounted = useMounted();
   const [chartBoxRef, chartWidth] = useElementWidth<HTMLDivElement>();
-  // Như Compare Sales của Amazon: vẽ 1 chỉ số, mỗi kỳ 1 đường màu riêng; nhớ chỉ số đã chọn cho lần mở sau.
-  const [metric, setMetric] = useState<SeriesKey>(readSavedMetric);
-  const metricLabel = SERIES.find((s) => s.key === metric)!.label;
+  const [metrics, setMetrics] = useState<SeriesKey[]>(readSavedMetrics);
+  const selectedSeries = SERIES.filter((s) => metrics.includes(s.key));
+  const mixed = selectedSeries.length > 1;
+  const hasUnits = metrics.includes("quantity");
+  const hasMoney = selectedSeries.some((s) => !COUNT_SERIES.has(s.key));
+  const primaryAxis = hasMoney ? "money" : "units";
+  const unitsColor = SERIES[2].color;
+  const axisFor = (key: SeriesKey) => COUNT_SERIES.has(key) ? "units" : "money";
+  const axisTick = { fontSize: 12, fill: "#64748b" };
+  const axisWidth = chartWidth > 0 && chartWidth < 420 ? 44 : 52;
+  const compareDash = (base: CompareBase) => mixed ? (base === "prev" ? "7 4" : "2 4") : undefined;
   const { peakIndex, troughIndex } = useMemo(() => {
-    const values = data.map((point) => point[metric]);
+    const values = data.map((point) => point[metrics[0]]);
     return {
       peakIndex: values.indexOf(Math.max(...values)),
       troughIndex: values.lastIndexOf(Math.min(...values)),
     };
-  }, [data, metric]);
-  const chooseMetric = (key: SeriesKey) => {
-    setMetric(key);
+  }, [data, metrics]);
+  const toggleMetric = (key: SeriesKey) => {
+    const next = metrics.includes(key) ? metrics.filter((item) => item !== key) : [...metrics, key];
+    if (!next.length) return;
+    setMetrics(next);
     try {
-      localStorage.setItem(METRIC_KEY, key);
+      localStorage.setItem(METRIC_KEY, next.join(","));
     } catch {
       // ignore
     }
   };
-  const formatAxis = COUNT_SERIES.has(metric) ? (v: number) => int.format(v) : compactMoney;
 
   // Kỳ so sánh vẽ được: đã bật, có dữ liệu, có điểm trên biểu đồ. Kỳ chính (compare) trước, kỳ thêm (compare2) sau.
   const activeCmps = useMemo(
@@ -882,65 +897,38 @@ function TrendChart({
       ? shortDate(point.rangeStart)
       : `${shortDate(point.rangeStart)} - ${shortDate(point.rangeEnd)}`;
   };
-  // Theo tháng mỗi điểm có kỳ so sánh riêng nên chỉ ghi tên; ngày / tuần ghi kèm khoảng ngày của kỳ so sánh
-  const cmpLegend = (base: CompareBase) =>
-    mode !== "month" && comparePreview[base]
-      ? `${compareLabel(base)} (${comparePreview[base]})`
-      : compareLabel(base);
-  const emptyCmps = COMPARE_BASES.filter((base) => slots[base]?.empty);
   const activeDot = (color: string) => ({ r: 4.5, fill: color, stroke: "#fff", strokeWidth: 2 });
 
   return (
     <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">
-          <span className="text-teal-700">{metricLabel}</span>{" "}
+          <span className="text-teal-700">{selectedSeries.map((s) => s.label).join(" / ")}</span>{" "}
           theo {GRANULARITY_OPTIONS.find((option) => option.key === mode)?.label.toLowerCase()}
         </h2>
         <PeriodControls granularity={mode} onGranularityChange={onGranularityChange} />
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 pl-1">
-        <div data-tour="acc-dash-metric" className="grid w-full max-w-xs grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1" role="radiogroup" aria-label="Chỉ số trên biểu đồ">
-          {SERIES.map((s) => {
-            const on = metric === s.key;
+        <div data-tour="acc-dash-metric" role="group" aria-label="Chỉ số trên biểu đồ" className="flex flex-wrap items-center gap-1.5">
+          {SERIES.map(({ key, label, color }) => {
+            const on = metrics.includes(key);
             return (
               <button
-                key={s.key}
+                key={key}
                 type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => chooseMetric(s.key)}
-                className={`inline-flex min-h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
-                  on ? "bg-teal-700 text-white shadow-sm" : "text-slate-700 hover:bg-slate-200"
+                aria-pressed={on}
+                aria-disabled={on && metrics.length === 1}
+                onClick={() => toggleMetric(key)}
+                className={`inline-flex min-h-10 items-center gap-2 rounded-md px-2.5 text-sm transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                  on ? "font-bold text-slate-950" : "font-medium text-slate-500 hover:text-slate-800"
                 }`}
               >
-                {s.label}
+                <span aria-hidden className="size-2.5 shrink-0 rounded-full" style={{ backgroundColor: on ? color : "#cbd5e1" }} />
+                {label}
               </button>
             );
           })}
-        </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-slate-600">
-            <LineSwatch color={CURRENT_COLOR} />
-            Kỳ này
-          </span>
-        {activeCmps.map((c) => (
-          <span key={c.base} className="acc-rise inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-slate-600">
-            <LineSwatch color={c.color} />
-            {cmpLegend(c.base)}
-          </span>
-        ))}
-        {emptyCmps.map((base) => (
-          <span
-            key={base}
-            className="acc-rise inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200"
-          >
-            <WarningCircleIcon size={13} weight="bold" />
-            Chưa có dữ liệu {compareLabel(base)}
-            {comparePreview[base] ? ` (${comparePreview[base]})` : ""}
-          </span>
-        ))}
         </div>
       </div>
 
@@ -952,7 +940,7 @@ function TrendChart({
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart key={mode} data={chartData} margin={{ top: 16, right: 12, bottom: 0, left: 0 }}>
-              <CartesianGrid stroke="#eef2f7" vertical={false} />
+              <CartesianGrid yAxisId={primaryAxis} stroke="#eef2f7" vertical={false} />
               <XAxis
                 dataKey="key"
                 tickFormatter={formatTick}
@@ -963,15 +951,22 @@ function TrendChart({
                 padding={{ left: 16, right: 16 }}
                 dy={6}
               />
-              <YAxis
-                tickFormatter={formatAxis}
-                allowDecimals={!COUNT_SERIES.has(metric)}
-                tick={{ fontSize: 12, fill: "#64748b" }}
-                axisLine={false}
-                tickLine={false}
-                width={chartWidth > 0 && chartWidth < 420 ? 44 : 52}
-              />
-              <ReferenceLine y={0} stroke="#94a3b8" strokeWidth={1.25} />
+              {hasMoney && (
+                <YAxis yAxisId="money" tickFormatter={compactMoney} tick={axisTick} axisLine={false} tickLine={false} width={axisWidth} />
+              )}
+              {hasUnits && (
+                <YAxis
+                  yAxisId="units"
+                  orientation={hasMoney ? "right" : "left"}
+                  tickFormatter={(value) => int.format(value)}
+                  allowDecimals={false}
+                  tick={{ ...axisTick, fill: mixed ? unitsColor : axisTick.fill }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={axisWidth}
+                />
+              )}
+              <ReferenceLine yAxisId={primaryAxis} y={0} stroke="#94a3b8" strokeWidth={1.25} />
               <Tooltip
                 cursor={{ stroke: "#cbd5e1", strokeDasharray: "3 3" }}
                 content={({ active, label }) => {
@@ -998,14 +993,15 @@ function TrendChart({
                         {SERIES.map((s) => (
                           <div
                             key={s.key}
-                            className={`pb-1 text-right text-[11px] ${s.key === metric ? "font-bold text-slate-900" : "font-medium text-slate-400"}`}
+                            className={`pb-1 text-right text-[11px] ${metrics.includes(s.key) ? "font-bold" : "font-medium text-slate-400"}`}
+                            style={mixed && metrics.includes(s.key) ? { color: s.color } : undefined}
                           >
                             {s.label}
                           </div>
                         ))}
                         <div className="border-t border-slate-100 py-1">
-                          <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: CURRENT_COLOR }}>
-                            <LineSwatch color={CURRENT_COLOR} />
+                          <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: mixed ? "#475569" : CURRENT_COLOR }}>
+                            <LineSwatch color={mixed ? "#475569" : CURRENT_COLOR} />
                             Kỳ này
                           </span>
                           <span className="block whitespace-nowrap text-[11px] text-slate-500">{formatRange(point.rangeStart, point.rangeEnd)}</span>
@@ -1023,8 +1019,8 @@ function TrendChart({
                         {cmps.map((c) => (
                           <Fragment key={c.base}>
                             <div className="border-t border-slate-100 py-1">
-                              <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: c.color }}>
-                                <LineSwatch color={c.color} />
+                              <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: mixed ? "#475569" : c.color }}>
+                                <LineSwatch color={mixed ? "#475569" : c.color} dash={compareDash(c.base)} />
                                 {compareLabel(c.base)}
                               </span>
                               <span className="block whitespace-nowrap text-[11px] text-slate-500">
@@ -1048,41 +1044,45 @@ function TrendChart({
                   );
                 }}
               />
-              {/* Kỳ so sánh vẽ trước để đường Kỳ này nằm trên cùng */}
-              {activeCmps.map((c) => (
-                <Line
-                  key={`${c.slot.field}-${metric}`}
-                  type="linear"
-                  dataKey={`${c.slot.field}_${metric}`}
-                  stroke={c.color}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={activeDot(c.color)}
-                  isAnimationActive={false}
-                />
-              ))}
-              <Line
-                key={metric}
-                type="linear"
-                dataKey={metric}
-                stroke={CURRENT_COLOR}
-                strokeWidth={2.75}
-                dot={({ cx, cy, index }) => {
-                  if ((index !== peakIndex && index !== troughIndex) || cx == null || cy == null) return null;
+              {activeCmps.flatMap((c) =>
+                selectedSeries.map(({ key, color }) => {
+                  const stroke = mixed ? color : c.color;
+                  const dash = compareDash(c.base);
                   return (
-                    <circle
-                      cx={cx}
-                      cy={cy}
-                      r={5}
-                      fill="#b45309"
-                      stroke="#fff"
-                      strokeWidth={1.5}
+                    <Line
+                      key={`${c.slot.field}-${key}`}
+                      yAxisId={axisFor(key)}
+                      type="linear"
+                      dataKey={`${c.slot.field}_${key}`}
+                      stroke={stroke}
+                      strokeDasharray={dash}
+                      strokeWidth={2}
+                      dot={false}
+                      activeDot={activeDot(stroke)}
+                      isAnimationActive={false}
                     />
                   );
-                }}
-                activeDot={activeDot(CURRENT_COLOR)}
-                isAnimationActive={false}
-              />
+                }),
+              )}
+              {selectedSeries.map(({ key, color }) => {
+                const stroke = mixed ? color : CURRENT_COLOR;
+                return (
+                  <Line
+                    key={key}
+                    yAxisId={axisFor(key)}
+                    type="linear"
+                    dataKey={key}
+                    stroke={stroke}
+                    strokeWidth={2.75}
+                    dot={key === metrics[0] ? ({ cx, cy, index }) => {
+                      if ((index !== peakIndex && index !== troughIndex) || cx == null || cy == null) return null;
+                      return <circle cx={cx} cy={cy} r={5} fill={mixed ? stroke : "#b45309"} stroke="#fff" strokeWidth={1.5} />;
+                    } : false}
+                    activeDot={activeDot(stroke)}
+                    isAnimationActive={false}
+                  />
+                );
+              })}
             </ComposedChart>
           </ResponsiveContainer>
         )}
