@@ -736,9 +736,9 @@ function CompareStrip({
   const figures = (t: DashboardTotals | null, base?: DashboardTotals) => (
     <div className="mt-1 space-y-0.5 tabular-nums">
       {([
-        ["Units", t?.quantity, base?.quantity, (v: number) => int.format(Math.round(v))],
         ["Revenue", t?.revenue, base?.revenue, money],
         ["Profit", t?.profit, base?.profit, money],
+        ["Units", t?.quantity, base?.quantity, (v: number) => int.format(Math.round(v))],
       ] as const).map(([label, v, b, fmt]) => {
         // Ô kỳ so sánh: % là kỳ này so với kỳ đó (như cột % trên thẻ KPI)
         const change = b != null && v != null ? changeRatio(b, v) : null;
