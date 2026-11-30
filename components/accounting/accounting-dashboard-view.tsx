@@ -1,7 +1,7 @@
 "use client";
 
 import { AccountingFreshness } from "./accounting-freshness";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Area,
   CartesianGrid,
@@ -1054,70 +1054,112 @@ function TrendChart({
                     }))
                     .filter((c) => c.point);
                   const primary = cmps.find((c) => c.slot.field === "compare");
+                  const full = primary && mode === "month" ? point.compareFull ?? null : null;
+                  const dot = (color: string) => <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
                   return (
-                    <div className="min-w-[200px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[13px] shadow-lg">
-                      <p className="font-semibold text-slate-900">{formatRange(point.rangeStart, point.rangeEnd)}</p>
-                      {cmps.map(
-                        (c) =>
-                          c.start &&
-                          c.end && (
-                            <p key={c.base} className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
-                              <DashSwatch field={c.slot.field} />
-                              {compareLabel(c.base, compareUnit)}: {formatRange(c.start, c.end)}
-                            </p>
-                          ),
-                      )}
-                      <div className="mt-1.5">
-                        {SERIES.map((s) => (
-                          <div key={s.key} className="flex items-center justify-between gap-3 py-0.5">
-                            <span className="flex items-center gap-1.5 text-slate-500">
-                              <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
-                              {s.label}
-                            </span>
-                            <span className="flex items-baseline gap-2 tabular-nums">
-                              <span className={`font-semibold ${point[s.key] < 0 ? "text-rose-600" : "text-slate-900"}`}>
-                                {formatSeries(s.key, point[s.key])}
+                    <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-[13px] shadow-lg">
+                      <div className="grid items-stretch tabular-nums" style={{ gridTemplateColumns: `auto auto${" auto auto".repeat(cmps.length)}` }}>
+                          <>
+                            <div />
+                            <div className="pb-2 pl-5 text-right font-normal">
+                              <span className="block text-[11px] text-slate-400">Kỳ này</span>
+                              <span className="block whitespace-nowrap font-semibold text-slate-900">
+                                {formatRange(point.rangeStart, point.rangeEnd)}
                               </span>
-                              {cmps.map((c) => {
-                                const change = changeRatio(point[s.key], c.point![s.key]);
-                                return (
-                                  <span key={c.base} className="flex items-baseline gap-1.5">
-                                    <span className="text-slate-400">{formatSeries(s.key, c.point![s.key])}</span>
-                                    <span className={`w-12 text-right text-[10.5px] font-semibold ${changeTone(change)}`}>
-                                      {changeText(change)}
-                                    </span>
-                                  </span>
-                                );
-                              })}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                      {primary && mode === "month" && point.compareFull && (
-                        <div className="mt-1.5 border-t border-slate-100 pt-1.5">
-                          <p className="mb-0.5 text-[11.5px] text-slate-400">
-                            Cả {monthLabel(point.compareFull.key, true)} · tháng này đã đạt
-                          </p>
-                          {SERIES.map((s) => {
-                            const full = point.compareFull![s.key];
-                            const pct = full > 0 && point[s.key] >= 0 ? point[s.key] / full : null;
-                            return (
-                              <div key={s.key} className="flex items-center justify-between gap-3 py-0.5">
-                                <span className="flex items-center gap-1.5 text-slate-500">
-                                  <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
-                                  {s.label}
+                            </div>
+                            {cmps.map((c) => (
+                              <div key={c.base} style={{ gridColumn: "span 2" }} className="pb-2 pl-5 text-right font-normal">
+                                <span className="flex items-center justify-end gap-1 text-[11px] text-slate-400">
+                                  <DashSwatch field={c.slot.field} />
+                                  {compareLabel(c.base, compareUnit)}
                                 </span>
-                                <span className="flex items-baseline gap-2 tabular-nums">
-                                  <span className={full < 0 ? "text-rose-500" : "text-slate-500"}>{formatSeries(s.key, full)}</span>
-                                  <span className="w-12 text-right text-[10.5px] font-semibold text-slate-500">
-                                    {pct == null ? "—" : `${(pct * 100).toFixed(0)}%`}
-                                  </span>
+                                <span className="block whitespace-nowrap font-semibold text-slate-500">
+                                  {c.start && c.end ? formatRange(c.start, c.end) : "—"}
                                 </span>
                               </div>
-                            );
-                          })}
-                        </div>
-                      )}
+                            ))}
+                          </>
+                          {SERIES.map((s) => (
+                            <Fragment key={s.key}>
+                              <div className="border-t border-slate-100 py-1 pr-2">
+                                <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-500">
+                                  {dot(s.color)}
+                                  {s.label}
+                                </span>
+                              </div>
+                              <div
+                                className={`border-t border-slate-100 py-1 pl-5 text-right font-semibold ${
+                                  point[s.key] < 0 ? "text-rose-600" : "text-slate-900"
+                                }`}
+                              >
+                                {formatSeries(s.key, point[s.key])}
+                              </div>
+                              {cmps.map((c) => {
+                                const v = c.point![s.key];
+                                const change = changeRatio(point[s.key], v);
+                                return [
+                                  <div
+                                    key={`${c.base}-v`}
+                                    className={`border-t border-slate-100 py-1 pl-5 text-right ${v < 0 ? "text-rose-500" : "text-slate-500"}`}
+                                  >
+                                    {formatSeries(s.key, v)}
+                                  </div>,
+                                  <div
+                                    key={`${c.base}-p`}
+                                    className={`flex min-w-14 items-center justify-end whitespace-nowrap border-t border-slate-100 py-1 pl-2.5 text-right text-[11px] font-semibold ${changeTone(change)}`}
+                                  >
+                                    {changeText(change)}
+                                  </div>,
+                                ];
+                              })}
+                            </Fragment>
+                          ))}
+                          {full && (
+                            <>
+                              <>
+                                <div style={{ gridColumn: "1 / -1" }} className="pb-1 pt-3 text-[11px] text-slate-400">
+                                  So với cả {monthLabel(full.key, true)} — tháng này đã đạt
+                                </div>
+                              </>
+                              {SERIES.map((s) => {
+                                const total = full[s.key];
+                                const pct = total > 0 && point[s.key] >= 0 ? point[s.key] / total : null;
+                                return (
+                                  <Fragment key={s.key}>
+                                    <div className="border-t border-slate-100 py-1 pr-2">
+                                      <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-500">
+                                        {dot(s.color)}
+                                        {s.label}
+                                      </span>
+                                    </div>
+                                    <div className="border-t border-slate-100 py-1 pl-5 text-right">
+                                      <span className="inline-flex items-center gap-2">
+                                        <span className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
+                                          <span
+                                            className="block h-full rounded-full"
+                                            style={{ width: `${Math.min(100, (pct ?? 0) * 100)}%`, backgroundColor: s.color }}
+                                          />
+                                        </span>
+                                        <span className="min-w-10 whitespace-nowrap text-right font-semibold text-slate-700">
+                                          {pct == null ? "—" : `${(pct * 100).toFixed(0)}%`}
+                                        </span>
+                                      </span>
+                                    </div>
+                                    {cmps.map((c, i) =>
+                                      i === 0 ? (
+                                        <div key={c.base} style={{ gridColumn: "span 2" }} className={`border-t border-slate-100 py-1 pl-5 text-right ${total < 0 ? "text-rose-500" : "text-slate-500"}`}>
+                                          {formatSeries(s.key, total)}
+                                        </div>
+                                      ) : (
+                                        <div key={c.base} style={{ gridColumn: "span 2" }} className="border-t border-slate-100" />
+                                      ),
+                                    )}
+                                  </Fragment>
+                                );
+                              })}
+                            </>
+                          )}
+                      </div>
                     </div>
                   );
                 }}
