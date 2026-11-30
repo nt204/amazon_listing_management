@@ -39,6 +39,8 @@ import {
 } from "@phosphor-icons/react";
 import type { Store } from "@/lib/accounting/types";
 import { AgentChatPanel, type AgentChatRequest } from "@/components/agents/agent-chat-panel";
+import { GuideAssistant } from "@/components/guide/guide-assistant";
+import { ACC_DASHBOARD_TOURS } from "@/lib/guide/acc-dashboard-tours";
 
 // AI đối soát kế toán (nút "Hỏi AI", nút "?" trên thẻ KPI, panel chat) đang TẠM ẨN.
 // Bật lại: đặt NEXT_PUBLIC_AI_RECONCILIATION=1 trong .env rồi build / khởi động lại. API /api/agents/* vẫn giữ nguyên.
@@ -249,9 +251,20 @@ function AnimatedNumber({ value, format }: { value: number; format: (v: number) 
 
 // ---------- small UI ----------
 
-function Card({ children, className = "", delay = 0 }: { children: React.ReactNode; className?: string; delay?: number }) {
+function Card({
+  children,
+  className = "",
+  delay = 0,
+  "data-tour": dataTour,
+}: {
+  children: React.ReactNode;
+  className?: string;
+  delay?: number;
+  "data-tour"?: string;
+}) {
   return (
     <div
+      data-tour={dataTour}
       className={`acc-rise rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}
       style={{ animationDelay: `${delay}ms` }}
     >
@@ -303,6 +316,8 @@ function DropdownShell({
   align = "right",
   className = "",
   active = false,
+  toggleTour,
+  panelTour,
 }: {
   label: string;
   icon?: React.ReactNode;
@@ -315,6 +330,9 @@ function DropdownShell({
   className?: string;
   /** Chip đang bật (vd đang so sánh): tô tím nhạt. */
   active?: boolean;
+  /** Khóa data-tour cho nút mở menu / khung menu (trợ lý hướng dẫn). */
+  toggleTour?: string;
+  panelTour?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const close = useCallback(() => setOpen(false), [setOpen]);
@@ -323,6 +341,8 @@ function DropdownShell({
     <div ref={ref} className={`relative ${className}`}>
       <button
         type="button"
+        data-tour={toggleTour}
+        aria-expanded={open}
         onClick={() => setOpen(!open)}
         className={`flex cursor-pointer items-center justify-between gap-2 border text-[13px] font-semibold transition-colors ${
           active ? "border-indigo-300 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
@@ -337,6 +357,7 @@ function DropdownShell({
         <CaretDownIcon size={13} weight="bold" className={`shrink-0 text-slate-400 transition-transform duration-200 ${open ? "rotate-180" : ""}`} />
       </button>
       <div
+        data-tour={panelTour}
         className={`absolute z-40 mt-1.5 rounded-xl ${align === "left" ? "left-0 origin-top-left" : "right-0 origin-top-right"} border border-slate-200 bg-white p-1 shadow-xl transition-all duration-150 ${widthClass} ${
           open ? "scale-100 opacity-100" : "pointer-events-none scale-95 opacity-0"
         }`}
@@ -351,14 +372,22 @@ function MenuItem({
   active,
   onClick,
   children,
+  itemTour,
+  pressed,
 }: {
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
+  /** Khóa data-tour (trợ lý hướng dẫn). */
+  itemTour?: string;
+  /** aria-pressed khác `active` (tour dùng để biết có cần bấm hay không). */
+  pressed?: boolean;
 }) {
   return (
     <button
       type="button"
+      data-tour={itemTour}
+      aria-pressed={pressed ?? active}
       onClick={onClick}
       className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors ${
         active ? "bg-indigo-50 text-indigo-700 font-semibold" : "text-slate-700 hover:bg-slate-50"
@@ -403,6 +432,7 @@ function KpiCard({
   showDelta,
   compareLabel,
   onAsk,
+  dataTour,
 }: {
   kpi: KpiDef;
   delay: number;
@@ -410,6 +440,7 @@ function KpiCard({
   compareLabel: string;
   /** Bấm "?" để hỏi AI đối soát về con số này. */
   onAsk?: () => void;
+  dataTour?: string;
 }) {
   const KpiIcon = kpi.icon;
   const formatted = kpi.format(kpi.value);
@@ -425,6 +456,7 @@ function KpiCard({
   return (
     <Card
       delay={delay}
+      data-tour={dataTour}
       className="@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 hover:shadow-md @min-[190px]:p-3.5"
     >
       <div className="min-w-0">
@@ -527,7 +559,7 @@ function PeriodControls({
   return (
     <div className="flex items-center gap-2">
       {onGranularityChange && (
-        <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Gộp biểu đồ theo">
+        <div data-tour="acc-dash-granularity" className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Gộp biểu đồ theo">
           {GRANULARITY_OPTIONS.map((o) => (
             <button
               key={o.key}
@@ -552,6 +584,8 @@ function PeriodControls({
         variant="chip"
         align="right"
         active={Boolean(compareBase)}
+        toggleTour="acc-dash-compare-toggle"
+        panelTour="acc-dash-compare-menu"
       >
         <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold text-slate-400">So sánh với</div>
         {/* Chọn năm: kỳ liền trước chính là năm trước → chỉ 1 lựa chọn */}
@@ -561,6 +595,9 @@ function PeriodControls({
           <MenuItem
             key={base}
             active={selected}
+            // Tour bật "Năm trước" chỉ khi đang tắt so sánh (aria-pressed = đang có so sánh) → hoàn tác bấm lại là tắt
+            itemTour={base === "yoy" ? "acc-dash-compare-yoy" : undefined}
+            pressed={base === "yoy" ? Boolean(compareBase) : undefined}
             onClick={() => {
               // Bấm lại lựa chọn đang tích = bỏ so sánh
               onCompareBaseChange(selected ? null : base);
@@ -793,7 +830,7 @@ function TrendChart({
     : compareName;
 
   return (
-    <Card delay={delay} className="flex h-full flex-col p-5">
+    <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">Revenue &amp; Profit</h2>
         <PeriodControls {...controls} />
@@ -1260,17 +1297,18 @@ function StoresPerformance({
   };
 
   return (
-    <Card delay={delay} className="flex h-full flex-col p-5">
+    <Card delay={delay} data-tour="acc-dash-stores-table" className="flex h-full flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-slate-900">Stores Performance</h2>
         <div className="flex items-center gap-2">
           {groupData.loading && <ArrowClockwiseIcon size={13} weight="bold" className="animate-spin text-indigo-500" />}
-          <div className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Nhóm SKU">
+          <div data-tour="acc-dash-sku-tabs" className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Nhóm SKU">
             {SKU_GROUP_OPTIONS.map((o) => (
               <button
                 key={o.key}
                 type="button"
                 role="tab"
+                data-tour={o.key === "win" ? "acc-dash-sku-win" : o.key === "test" ? "acc-dash-sku-test" : "acc-dash-sku-all"}
                 aria-selected={group === o.key}
                 title={o.title}
                 onClick={() => setGroup(o.key)}
@@ -1298,6 +1336,7 @@ function StoresPerformance({
             <div key={row.rowKey} className={`py-1 ${teamStart(idx) ? "!border-t-slate-300" : ""}`}>
               <button
                 type="button"
+                data-tour={idx === 0 ? "acc-dash-store-first-row" : undefined}
                 onClick={() => onFocusStore(row.storeId)}
                 className="flex w-full cursor-pointer items-start justify-between gap-3 py-2 text-left transition-colors active:bg-indigo-50/50"
               >
@@ -1361,6 +1400,7 @@ function StoresPerformance({
                   >
                     <button
                       type="button"
+                      data-tour={col.key === "profit" ? "acc-dash-store-sort-profit" : undefined}
                       onClick={() => toggleSort(col.key)}
                       title={col.key === "store" ? "Xem tất cả store (All)" : col.key === "stockUnits" || col.key === "stock" ? stockTitle : undefined}
                       className={`inline-flex cursor-pointer items-center gap-1 !text-[13px] !tracking-normal transition-colors hover:!text-slate-900 ${
@@ -1388,6 +1428,7 @@ function StoresPerformance({
             return (
               <tbody key={row.rowKey} className="acc-rise" style={{ animationDelay: `${delay + idx * 25}ms` }}>
                 <tr
+                  data-tour={idx === 0 ? "acc-dash-store-first-row" : undefined}
                   onClick={() => onFocusStore(row.storeId)}
                   title={`View ${row.storeName} only`}
                   className={`cursor-pointer transition-colors duration-150 hover:bg-indigo-50/40 ${
@@ -1530,7 +1571,7 @@ function TeamPerformance({
   const th = "bg-slate-50 px-3 py-2 text-right !text-[13px] !font-bold !tracking-normal !text-slate-700";
 
   return (
-    <Card delay={delay} className="flex h-full flex-col p-5">
+    <Card delay={delay} data-tour="acc-dash-team-table" className="flex h-full flex-col p-5">
       <h2 className="text-lg font-bold text-slate-900">Team Performance</h2>
       {rows.length === 0 ? (
         <div className="mt-3 grid flex-1 place-items-center rounded-xl border border-dashed border-slate-200 py-10 text-[13px] text-slate-400">
@@ -2095,6 +2136,7 @@ export function AccountingDashboardView() {
               {/* Bấm tiêu đề → quay về All Stores (bỏ chọn store/team) */}
               <button
                 type="button"
+                data-tour="acc-dash-title-reset"
                 onClick={handleSelectAll}
                 title="Về All Stores"
                 className="cursor-pointer rounded-md transition-colors hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
@@ -2111,6 +2153,7 @@ export function AccountingDashboardView() {
                   className={`rounded-full px-2 py-0.5 font-medium ring-1 ${
                     dataClamped ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-100 text-slate-600 ring-slate-200"
                   }`}
+                  data-tour="acc-dash-latest-date"
                   title="Ngày mới nhất đã có đủ đơn hàng và ads"
                 >
                   Cập nhật đến {shortDate(data.latestDate)}
@@ -2122,6 +2165,8 @@ export function AccountingDashboardView() {
           <div className="flex w-full flex-wrap items-center gap-2 @min-[640px]:w-auto">
             <DropdownShell
               className="min-w-0 flex-1 @min-[640px]:flex-none"
+              toggleTour="acc-dash-store-toggle"
+              panelTour="acc-dash-store-menu"
               widthClass="w-60 sm:w-64"
               align="left"
               label={storeLabel}
@@ -2167,6 +2212,8 @@ export function AccountingDashboardView() {
                 >
                   <button
                     type="button"
+                    data-tour="acc-dash-store-flyout-btn"
+                    aria-expanded={activeFlyout === "store"}
                     onClick={() => setActiveFlyout(activeFlyout === "store" ? null : "store")}
                     className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors ${
                       validSelectedIds.length > 0 || activeFlyout === "store"
@@ -2204,7 +2251,7 @@ export function AccountingDashboardView() {
                       activeFlyout === "store" ? "block" : "hidden group-hover/store:block"
                     }`}
                   >
-                    <div className="max-h-[380px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
+                    <div data-tour="acc-dash-store-flyout" className="max-h-[380px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
                       <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Stores ({stores.length})
                       </div>
@@ -2332,6 +2379,8 @@ export function AccountingDashboardView() {
                 >
                   <button
                     type="button"
+                    data-tour="acc-dash-team-flyout-btn"
+                    aria-expanded={activeFlyout === "team"}
                     onClick={() => setActiveFlyout(activeFlyout === "team" ? null : "team")}
                     className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors ${
                       (allSelected && selectedTeam) || activeFlyout === "team"
@@ -2369,7 +2418,7 @@ export function AccountingDashboardView() {
                       activeFlyout === "team" ? "block" : "hidden group-hover/team:block"
                     }`}
                   >
-                    <div className="max-h-[380px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
+                    <div data-tour="acc-dash-team-flyout" className="max-h-[380px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
                       <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Teams ({teams.length})
                       </div>
@@ -2395,7 +2444,7 @@ export function AccountingDashboardView() {
                 </div>
               </div>
             </DropdownShell>
-            <div className="order-last w-full @min-[640px]:order-none @min-[640px]:w-auto">
+            <div data-tour="acc-dash-date-picker" className="order-last w-full @min-[640px]:order-none @min-[640px]:w-auto">
               <PpcAmazonDatePicker
                 value={shownDateRange}
                 onChange={handleRangeChange}
@@ -2419,6 +2468,7 @@ export function AccountingDashboardView() {
             )}
             <button
               type="button"
+              data-tour="acc-dash-refresh-btn"
               onClick={refresh}
               disabled={loading}
               title="Refresh"
@@ -2451,6 +2501,7 @@ export function AccountingDashboardView() {
         ) : data ? (
           <div className={`space-y-4 transition-opacity duration-300 ${loading ? "opacity-70" : "opacity-100"}`}>
             <div
+              data-tour="acc-dash-kpi-grid"
               className={`grid grid-cols-2 gap-2.5 sm:gap-3 @min-[560px]:grid-cols-4 ${
                 kpis.length >= 8 ? "@min-[1240px]:grid-cols-8" : "@min-[1100px]:grid-cols-7"
               }`}
@@ -2460,6 +2511,19 @@ export function AccountingDashboardView() {
                   key={kpi.id}
                   kpi={kpi}
                   delay={i * 30}
+                  dataTour={
+                    kpi.id === "revenue"
+                      ? "acc-dash-kpi-revenue"
+                      : kpi.id === "profit"
+                      ? "acc-dash-kpi-profit"
+                      : kpi.id === "margin"
+                      ? "acc-dash-kpi-margin"
+                      : kpi.id === "tacos"
+                      ? "acc-dash-kpi-tacos"
+                      : kpi.id === "payout"
+                      ? "acc-dash-kpi-payout"
+                      : undefined
+                  }
                   showDelta={Boolean(data.previous) && !compareEmpty}
                   compareLabel={compareBase ? compareLabel(compareBase, periodUnit) : ""}
                   onAsk={AI_RECONCILIATION_ENABLED && kpi.metricId ? () => askAgentAboutKpi(kpi) : undefined}
@@ -2514,17 +2578,19 @@ export function AccountingDashboardView() {
             />
 
             {/* Row 4: Top Products FBA | FBM (chỉ kênh có trong bộ lọc), chia đôi hàng để đủ cột chỉ số */}
-            <TopSellingProducts
-              startDate={dateRange.startDate}
-              endDate={dateRange.endDate}
-              storeIds={validSelectedIds}
-              team={selectedTeam}
-              reloadKey={reloadKey}
-              delay={210}
-            />
+            <div data-tour="acc-dash-top-products">
+              <TopSellingProducts
+                startDate={dateRange.startDate}
+                endDate={dateRange.endDate}
+                storeIds={validSelectedIds}
+                team={selectedTeam}
+                reloadKey={reloadKey}
+                delay={210}
+              />
+            </div>
 
             {data.dataLag && (
-              <p className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800 ring-1 ring-amber-200">
+              <p data-tour="acc-dash-data-lag" className="rounded-lg bg-amber-50 px-3 py-2 text-[13px] text-amber-800 ring-1 ring-amber-200">
                 <b>Store chưa có dữ liệu đến {shortDate(data.latestDate)}:</b>{" "}
                 {data.dataLag.stores
                   .map((s) =>
@@ -2540,6 +2606,31 @@ export function AccountingDashboardView() {
           </div>
         ) : null}
       </div>
+
+      <GuideAssistant
+        agent="acc-dashboard-guide"
+        title="Trợ lý hướng dẫn Dashboard Kế toán"
+        tours={ACC_DASHBOARD_TOURS}
+        context={{
+          page: "Kế toán · Dashboard Overview",
+          store: validSelectedIds.length === 1 ? stores.find((s) => s.id === validSelectedIds[0])?.name : allSelected ? "Tất cả store" : `${validSelectedIds.length} stores`,
+          team: selectedTeam ?? undefined,
+          startDate: dateRange.startDate,
+          endDate: dateRange.endDate,
+        }}
+        contextChips={[
+          storeLabel,
+          `${shortDate(shownDateRange.startDate)} – ${shortDate(shownDateRange.endDate)}`,
+          ...(selectedTeam ? [`Team ${selectedTeam}`] : []),
+        ]}
+        suggestions={[
+          "Làm sao đọc nhanh Doanh thu và Lợi nhuận kỳ này?",
+          "Vì sao hôm nay chưa thấy số liệu của ngày hôm qua?",
+          "Store nào đang bị lỗ hoặc có TACOS vượt mức an toàn?",
+          "Làm sao để so sánh số liệu với cùng kỳ năm trước?",
+          "Lợi nhuận khác số tiền Payout Amazon chuyển về thế nào?",
+        ]}
+      />
     </div>
   );
 }

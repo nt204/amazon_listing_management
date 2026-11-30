@@ -143,13 +143,18 @@ function setFieldValue(field: HTMLInputElement | HTMLTextAreaElement, value: str
 }
 
 /** Bật / tắt của một phần tử tick được (chính nó hoặc phần tử con đầu tiên); null = không xác định được. */
+const TOGGLE_SELECTOR = "input[type=checkbox], [aria-pressed], [aria-checked], [aria-selected], [aria-expanded]";
+
+/** Trạng thái bật / tắt của phần tử (ô tick, nút bật, tab, nút mở menu theo aria-expanded); null = không xác định. */
 function toggleState(el: HTMLElement): boolean | null {
-  const node = el.matches("input[type=checkbox], [aria-pressed], [aria-checked], [aria-selected]")
-    ? el
-    : el.querySelector<HTMLElement>("input[type=checkbox], [aria-pressed], [aria-checked], [aria-selected]");
+  const node = el.matches(TOGGLE_SELECTOR) ? el : el.querySelector<HTMLElement>(TOGGLE_SELECTOR);
   if (!node) return null;
   if (node instanceof HTMLInputElement) return node.checked;
-  const attr = node.getAttribute("aria-pressed") ?? node.getAttribute("aria-checked") ?? node.getAttribute("aria-selected");
+  const attr =
+    node.getAttribute("aria-pressed") ??
+    node.getAttribute("aria-checked") ??
+    node.getAttribute("aria-selected") ??
+    node.getAttribute("aria-expanded");
   return attr === null ? null : attr === "true";
 }
 
@@ -365,10 +370,14 @@ export function runGuideTour(tour: GuideTour, options: RunTourOptions): () => vo
       field.blur();
       return true;
     };
-    /** Bấm im lặng; trả false khi phần tử không hiển thị. */
-    const clickQuietly = async (key: string) => {
+    /** Bấm im lặng; trả false khi phần tử không hiển thị. ensure: đã đúng trạng thái thì không bấm (vd menu đã tự đóng). */
+    const clickQuietly = async (key: string, ensure?: "on" | "off") => {
       const el = findVisible(key);
       if (!el) return false;
+      if (ensure) {
+        const on = toggleState(el);
+        if (on !== null && on === (ensure === "on")) return true;
+      }
       try {
         assertSafe(el, key);
         dispatchClick(el);
@@ -392,7 +401,7 @@ export function runGuideTour(tour: GuideTour, options: RunTourOptions): () => vo
     };
     await undoPass();
     // Dọn màn hình: đóng cửa sổ đã mở, quay về tab con ban đầu (không animation)
-    for (const action of tour.cleanup ?? []) if (action.type === "click") await clickQuietly(action.target);
+    for (const action of tour.cleanup ?? []) if (action.type === "click") await clickQuietly(action.target, action.ensure);
     if (undoStack.length) {
       await sleep(300);
       await undoPass();

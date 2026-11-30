@@ -9,8 +9,9 @@ export type GuideAction =
    * undo: bấm này làm đổi trạng thái màn hình (tick, bật thẻ, mở khung) → khi tour kết thúc / bị đóng giữa chừng, engine
    *   bấm lại để trả về như cũ, CHỈ với những lần bấm đã thực sự xảy ra (theo thứ tự ngược). true = bấm lại chính phần tử đó;
    *   chuỗi = bấm phần tử có khóa đó (vd tab con trước đó).
-   * ensure: "on" = chỉ bấm khi phần tử đang TẮT (ô tick, aria-pressed / aria-checked / aria-selected), đã bật thì bỏ qua
-   *   và không hoàn tác — tránh tắt nhầm cái người dùng đã bật sẵn. "off" ngược lại.
+   * ensure: "on" = chỉ bấm khi phần tử đang TẮT (ô tick, aria-pressed / aria-checked / aria-selected / aria-expanded),
+   *   đã bật thì bỏ qua và không hoàn tác — tránh tắt nhầm cái người dùng đã bật sẵn. "off" ngược lại. Dùng được cả trong
+   *   cleanup (vd đóng menu thả xuống chỉ khi còn mở: menu tự đóng khi người dùng bấm "Tiếp" ra ngoài).
    */
   | { type: "click"; target: string; ifPresent?: boolean; undo?: true | string; ensure?: "on" | "off" }
   /**

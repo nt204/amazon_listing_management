@@ -9,6 +9,7 @@ import { ppcSaleKwGuideAgent } from "@/lib/agents/ppc-salekw-guide/agent";
 import { ppcNewCampGuideAgent } from "@/lib/agents/ppc-newcamp-guide/agent";
 import { autoMockupGuideAgent } from "@/lib/agents/auto-mockup-guide/agent";
 import { listingGuideAgent } from "@/lib/agents/listing-guide/agent";
+import { accDashboardGuideAgent } from "@/lib/agents/acc-dashboard-guide/agent";
 
 // Danh sách agent của hệ thống. Thêm agent mới (PPC, tồn kho, listing…): tạo thư mục lib/agents/<tên>/
 // gồm tools.ts + agent.ts rồi đăng ký ở đây. Agent tổng sau này cũng đọc danh sách này để giao việc.
@@ -23,6 +24,7 @@ export const AGENT_MODULES: Record<string, AnyAgentModule> = {
   [ppcNewCampGuideAgent.definition.name]: ppcNewCampGuideAgent as AnyAgentModule,
   [autoMockupGuideAgent.definition.name]: autoMockupGuideAgent as AnyAgentModule,
   [listingGuideAgent.definition.name]: listingGuideAgent as AnyAgentModule,
+  [accDashboardGuideAgent.definition.name]: accDashboardGuideAgent as AnyAgentModule,
 };
 
 export function getAgentModule(name: string): AnyAgentModule | null {

@@ -492,6 +492,7 @@ function ChannelTopCard({
               key={t.key}
               type="button"
               role="tab"
+              data-tour={t.key === "loss" ? "acc-dash-top-tab-loss" : t.key === "profit" ? "acc-dash-top-tab-profit" : undefined}
               aria-selected={tab === t.key}
               onClick={() => setTab(t.key)}
               className={`rounded-md px-3 py-1.5 transition-colors focus-visible:outline-2 focus-visible:outline-blue-500 ${

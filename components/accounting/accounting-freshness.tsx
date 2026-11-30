@@ -101,6 +101,7 @@ export function AccountingFreshness({ view, storeIds, storeName, channel, team, 
   const stock = current?.data?.stock;
   return createPortal(
     <div
+      data-tour="acc-freshness"
       className="flex flex-col items-end gap-x-2 text-[10px] leading-tight text-slate-600 tabular-nums sm:flex-row sm:items-center"
       title={current && !current.data ? "Không đọc được mốc cập nhật" : "Lần cập nhật mới nhất theo store và kênh đang xem (giờ Việt Nam)"}
     >
