@@ -608,8 +608,6 @@ type AggregatedChartPoint = DashboardSeriesPoint & {
   rangeEnd: string;
   compareRangeStart?: string;
   compareRangeEnd?: string;
-  /** Tháng đang chạy dở (theo tháng): số CẢ tháng của kỳ so sánh, vd. cả tháng 11/2025 khi đang ở 1–22/11/2026 */
-  compareFull?: DashboardSeriesPoint | null;
   /** Kỳ so sánh thứ hai (tick cả Kỳ trước và Năm trước): luôn là Năm trước. */
   compare2?: DashboardSeriesPoint | null;
   compare2RangeStart?: string;
@@ -657,11 +655,6 @@ function monthBuckets(days: DashboardDay[], trendStart: string, endDate: string,
       point.compare = seriesOf(prev.startDate.slice(0, 7), summarizeRange(days, prev.startDate, prev.endDate));
       point.compareRangeStart = prev.startDate;
       point.compareRangeEnd = prev.endDate;
-      // Tháng chưa hết: thêm số cả tháng của kỳ so sánh (dữ liệu ngày đã tải đủ tới hôm nay nên có sẵn cả tháng đó)
-      if (rangeStart === `${key}-01` && rangeEnd < monthLast) {
-        const full = previousMonthRange(`${key}-01`, monthLast, monthsBack);
-        point.compareFull = seriesOf(full.startDate.slice(0, 7), summarizeRange(days, full.startDate, full.endDate));
-      }
     }
     points.push(point);
     m += 1;
@@ -1053,8 +1046,6 @@ function TrendChart({
                       end: c.slot.field === "compare" ? point.compareRangeEnd : point.compare2RangeEnd,
                     }))
                     .filter((c) => c.point);
-                  const primary = cmps.find((c) => c.slot.field === "compare");
-                  const full = primary && mode === "month" ? point.compareFull ?? null : null;
                   const dot = (color: string) => <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
                   return (
                     <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-[13px] shadow-lg">
@@ -1114,51 +1105,6 @@ function TrendChart({
                               })}
                             </Fragment>
                           ))}
-                          {full && (
-                            <>
-                              <>
-                                <div style={{ gridColumn: "1 / -1" }} className="pb-1 pt-3 text-[11px] text-slate-400">
-                                  So với cả {monthLabel(full.key, true)} — tháng này đã đạt
-                                </div>
-                              </>
-                              {SERIES.map((s) => {
-                                const total = full[s.key];
-                                const pct = total > 0 && point[s.key] >= 0 ? point[s.key] / total : null;
-                                return (
-                                  <Fragment key={s.key}>
-                                    <div className="border-t border-slate-100 py-1 pr-2">
-                                      <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-500">
-                                        {dot(s.color)}
-                                        {s.label}
-                                      </span>
-                                    </div>
-                                    <div className="border-t border-slate-100 py-1 pl-5 text-right">
-                                      <span className="inline-flex items-center gap-2">
-                                        <span className="h-1.5 w-12 overflow-hidden rounded-full bg-slate-100">
-                                          <span
-                                            className="block h-full rounded-full"
-                                            style={{ width: `${Math.min(100, (pct ?? 0) * 100)}%`, backgroundColor: s.color }}
-                                          />
-                                        </span>
-                                        <span className="min-w-10 whitespace-nowrap text-right font-semibold text-slate-700">
-                                          {pct == null ? "—" : `${(pct * 100).toFixed(0)}%`}
-                                        </span>
-                                      </span>
-                                    </div>
-                                    {cmps.map((c, i) =>
-                                      i === 0 ? (
-                                        <div key={c.base} style={{ gridColumn: "span 2" }} className={`border-t border-slate-100 py-1 pl-5 text-right ${total < 0 ? "text-rose-500" : "text-slate-500"}`}>
-                                          {formatSeries(s.key, total)}
-                                        </div>
-                                      ) : (
-                                        <div key={c.base} style={{ gridColumn: "span 2" }} className="border-t border-slate-100" />
-                                      ),
-                                    )}
-                                  </Fragment>
-                                );
-                              })}
-                            </>
-                          )}
                       </div>
                     </div>
                   );
