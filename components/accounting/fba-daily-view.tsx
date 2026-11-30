@@ -328,56 +328,16 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
   } | null>(null);
   const columnMenuRef = useRef<HTMLDivElement>(null);
 
-  // Nhóm Net Profit → Profit/item: mặc định mở; bấm − thu gọn (ẩn các cột), bấm + mở lại.
-  // Lưu theo tài khoản (ui-preferences); localStorage chỉ để hiện ngay lúc tải trang, số của tài khoản về thì ghi đè.
-  const foldStorageKey = fbm ? "acc_fbm_daily_fold_metrics" : "acc_fba_daily_fold_metrics";
-  const foldPrefKey = fbm ? "fbmDailyMetricsFolded" : "fbaDailyMetricsFolded";
-  const [metricsFolded, setMetricsFolded] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return localStorage.getItem(foldStorageKey) === "1";
-    } catch {
-      return false;
-    }
-  });
-  useEffect(() => {
-    let cancelled = false;
-    fetch("/api/settings/ui-preferences", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        const v = data?.preferences?.[foldPrefKey];
-        if (cancelled || typeof v !== "boolean") return;
-        setMetricsFolded(v);
-        try {
-          localStorage.setItem(foldStorageKey, v ? "1" : "0");
-        } catch {
-          // bỏ qua
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [foldPrefKey, foldStorageKey]);
+  // Nhóm Net Profit → Profit/item và khối So sánh năm: mỗi lần vào trang đều MỞ HẾT; bấm − thu gọn khi không cần,
+  // bấm + mở lại (không nhớ trạng thái thu gọn cho lần sau).
+  const [metricsFolded, setMetricsFolded] = useState(false);
   // Cột cần cuộn ngang tới sau khi bấm + mở một nhóm (cột đầu của nhóm vừa hiện)
   const [revealCol, setRevealCol] = useState<string | null>(null);
   const toggleMetricsFold = useCallback(() => {
-    const next = !metricsFolded;
-    setMetricsFolded(next);
-    if (!next) setRevealCol(columns.find((c) => c.visible !== false && foldColumnIds.has(c.id))?.id ?? null);
-    try {
-      localStorage.setItem(foldStorageKey, next ? "1" : "0");
-    } catch {
-      // bỏ qua
-    }
-    fetch("/api/settings/ui-preferences", {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ [foldPrefKey]: next }),
-    }).catch(() => {});
-  }, [metricsFolded, foldStorageKey, foldPrefKey, columns, foldColumnIds]);
+    if (metricsFolded) setRevealCol(columns.find((c) => c.visible !== false && foldColumnIds.has(c.id))?.id ?? null);
+    setMetricsFolded(!metricsFolded);
+  }, [metricsFolded, columns, foldColumnIds]);
 
-  // Khối "SO SÁNH NĂM …": mỗi lần mở trang luôn hiện; bấm − ẩn khi không cần (không nhớ), bấm + hiện lại
   const [lyFolded, setLyFolded] = useState(false);
   const toggleLyFold = useCallback(() => {
     if (lyFolded) setRevealCol(columns.find((c) => c.visible !== false && c.id.startsWith("ly_"))?.id ?? null);
