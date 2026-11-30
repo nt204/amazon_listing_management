@@ -1154,10 +1154,9 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                       type="button"
                       onClick={toggleLyFold}
                       title={folded ? `Hiện khối ${lastYearTitle}` : `Ẩn khối ${lastYearTitle}`}
-                      className="inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[3px] border border-slate-900 bg-white px-[3px] text-slate-900 hover:bg-amber-100"
+                      className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
                     >
                       {folded ? <PlusIcon size={10} weight="bold" /> : <MinusIcon size={10} weight="bold" />}
-                      {folded && <span className="text-[10px] font-black tracking-normal">{lastYearTitle}</span>}
                     </button>
                   );
                   const lastGroup = gi === headerGroups.length - 1;
