@@ -787,21 +787,23 @@ function KpiTiles({
           full: a.full,
         }
       : { ratio: null, tone: null, value: "—", hint: "Chưa có KPI tháng" };
-  // All: chỉ thẻ Profit bấm được → % đạt Profit tháng của từng store (cùng cách tính dòng "Tháng" của thẻ), ghi "53% tháng"
-  const profitStores = stores?.length
-    ? stores.map(({ name, s }) => {
-        const m = monthRow(s.profit?.month ?? null);
-        return { name, value: m.ratio == null ? "—" : `${m.value} tháng`, tone: m.tone, hint: m.hint };
-      })
-    : null;
+  // All: thẻ Revenue / Profit bấm được → % đạt tháng của từng store (cùng cách tính dòng "Tháng" của thẻ), ghi "53% tháng"
+  const storePcts = (k: "revenue" | "profit") =>
+    stores?.length
+      ? stores.map(({ name, s }) => {
+          const m = monthRow(s[k]?.month ?? null);
+          return { name, value: m.ratio == null ? "—" : `${m.value} tháng`, tone: m.tone, hint: m.hint };
+        })
+      : null;
+  const byStore = { revenue: storePcts("revenue"), profit: storePcts("profit") };
   const toggle = () => setStoresOpen((v) => !v);
   const toggleProps = (key: string) =>
-    profitStores && key === "profit"
+    (key === "revenue" || key === "profit") && byStore[key]
       ? {
           role: "button" as const,
           tabIndex: 0,
           "aria-expanded": storesOpen,
-          title: storesOpen ? "Bấm để thu gọn" : "Bấm để xem % Profit từng store",
+          title: storesOpen ? "Bấm để thu gọn" : "Bấm để xem % đạt tháng từng store",
           onClick: toggle,
           onKeyDown: (e: React.KeyboardEvent) => {
             if (e.key === "Enter" || e.key === " ") {
@@ -881,9 +883,9 @@ function KpiTiles({
               <TileRow label="Tháng" d={t.month} until={until} />
             </div>
           )}
-          {storesOpen && t.key === "profit" && profitStores && (
+          {storesOpen && byStore[t.key] && (
             <ul className="mt-4 flex flex-col gap-1 border-t border-slate-200 pt-3 text-[13px]">
-              {profitStores.map((r) => (
+              {byStore[t.key]!.map((r) => (
                 <li key={r.name} className="flex items-start justify-between gap-3" title={r.hint}>
                   <span className="min-w-0 break-words !text-slate-700">{r.name}</span>
                   <b className={`shrink-0 tabular-nums ${r.tone ? TONE_TEXT[r.tone] : "!text-slate-400"}`}>{r.value}</b>

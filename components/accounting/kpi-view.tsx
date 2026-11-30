@@ -640,7 +640,7 @@ function Tile({
       tabIndex={clickable ? 0 : undefined}
       aria-expanded={clickable ? Boolean(expanded) : undefined}
       onKeyDown={clickable ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.()) : undefined}
-      title={clickable ? (expanded ? "Bấm để thu gọn" : "Bấm để xem % Profit từng store") : undefined}
+      title={clickable ? (expanded ? "Bấm để thu gọn" : "Bấm để xem % đạt từng store") : undefined}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-[12px] font-bold uppercase tracking-wide text-slate-500">{label}</span>
@@ -1419,7 +1419,7 @@ function OverviewPage({
       return !v;
     });
   };
-  // All: chỉ thẻ Gross Profit bấm được → % đạt Profit từng store, xếp theo Revenue giảm dần
+  // All: thẻ Revenue / Gross Profit bấm được → % đạt mục tiêu từng store, xếp theo Revenue giảm dần
   const [storesOpen, setStoresOpen] = useState(false);
   const perStore = useMemo(() => {
     if (!storeParts?.length) return null;
@@ -1435,10 +1435,11 @@ function OverviewPage({
         return { name, value: v, tone: toneOf(v), hint: v == null ? `${name}: chưa có mục tiêu` : `${name}: đạt ${fmtPct(v)} mục tiêu` };
       });
     return {
+      revenue: ach((ov) => [ov.total.cur.revenue, ov.total.tCur?.revenue ?? null]),
       gross: ach((ov) => [ov.grossCur, ov.grossTarget]),
     };
   }, [storeParts, pace]);
-  const storeTile = (key: "gross") =>
+  const storeTile = (key: "revenue" | "gross") =>
     perStore ? { stores: perStore[key], expanded: storesOpen, onToggle: () => setStoresOpen((v) => !v) } : {};
   const tileCommon = {
     live: data.sources.cur === "live",
@@ -1452,6 +1453,7 @@ function OverviewPage({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile
           {...tileCommon}
+          {...storeTile("revenue")}
           label="Revenue"
           actual={total.cur.revenue}
           target={total.tCur?.revenue ?? null}
