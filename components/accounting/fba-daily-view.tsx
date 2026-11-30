@@ -864,7 +864,8 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       <tr key={row.key} className="font-bold" style={{ backgroundColor: bg }}>
         {visibleColumns.map((col) => {
           const f = getCellFreezeProps(col.id);
-          const isMoneyResult = col.id === "profit" || col.id === "net_profit";
+          // ly_profit (Profit năm trước) tô xanh / đỏ như cột Profit năm nay
+          const isMoneyResult = col.id === "profit" || col.id === "net_profit" || col.id === "ly_profit";
           let content: string | null = null;
           let lyCls = "";
           if (col.id === "date") content = label;
@@ -881,7 +882,21 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
             lyCls = cell?.cls ?? "";
           } else content = aggValue(col.id, row.agg, isAvg);
           const val =
-            row.kind === "fee" ? row.amount : row.kind === "total" ? (col.id === "net_profit" ? row.agg.net_profit : row.agg.profit) : null;
+            col.id === "ly_profit"
+              ? row.kind === "fee"
+                ? row.label === "Service Fees"
+                  ? monthAggs.find((a) => a.month === row.month)?.ly?.fee ?? null
+                  : null
+                : row.kind === "total"
+                ? row.agg.ly?.profit ?? null
+                : null
+              : row.kind === "fee"
+              ? row.amount
+              : row.kind === "total"
+              ? col.id === "net_profit"
+                ? row.agg.net_profit
+                : row.agg.profit
+              : null;
           // Định dạng có điều kiện của sheet chỉ áp cho ô Profit / Net Profit của ngày, dòng phí và dòng tổng (không áp TB/Quantity)
           const cellBg = isMoneyResult && !isAvg && content != null ? resultBg(val) ?? bg : bg;
           return (
@@ -1253,6 +1268,8 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                     // Ô Profit / Net Profit dòng TOTAL tô nền xanh/đỏ giống ô Profit từng ngày
                     const totalResultColor = isProfitCol
                       ? resultBg(stats.totalProfit + totalMonthFees)
+                      : col.id === "ly_profit"
+                      ? resultBg(lastYearTotal?.profit)
                       : col.id === "net_profit" && stats.totalNetProfit != null
                       ? resultBg(stats.totalNetProfit + totalMonthFees)
                       : undefined;
@@ -1461,7 +1478,11 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                       {visibleColumns.map((col) => {
                         const f = getCellFreezeProps(col.id);
                         const resultCol = (col.id === "profit" || col.id === "net_profit") && !item.no_data;
-                        const resultColor = resultCol ? resultBg(col.id === "profit" ? item.profit : item.net_profit) : undefined;
+                        const resultColor = resultCol
+                          ? resultBg(col.id === "profit" ? item.profit : item.net_profit)
+                          : col.id === "ly_profit"
+                          ? resultBg(lastYearValue(item, "ly_profit"))
+                          : undefined;
                         const cellBg = resultColor
                           ? { backgroundColor: resultColor }
                           : f.isFrozen
