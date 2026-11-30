@@ -14,7 +14,8 @@ import type { FulfillLot, FulfillLotLine } from "./types";
 
 export interface SupAccount {
   id: string;
-  email: string;
+  /** Chỉ để nhận biết / liên hệ (đăng nhập bằng link) — có thể trống */
+  email: string | null;
   display_name: string | null;
   sup_names: string[];
   is_active: boolean;
@@ -42,7 +43,7 @@ const normSup = (sup: string) => sup.normalize("NFC").trim().toLowerCase();
 
 export async function listSupAccounts(): Promise<SupAccount[]> {
   const sql = await getDatabaseClient();
-  return sql.unsafe<SupAccount[]>(`SELECT ${ACCOUNT_COLUMNS} FROM fulfill_sup_accounts ORDER BY lower(email)`);
+  return sql.unsafe<SupAccount[]>(`SELECT ${ACCOUNT_COLUMNS} FROM fulfill_sup_accounts ORDER BY lower(coalesce(display_name, email, '')), created_at`);
 }
 
 /** Danh sách Sup trong CHI TIẾT ĐI HÀNG kèm số lô / tiền, để gán cho tài khoản. */
@@ -63,7 +64,7 @@ export async function listSupSummaries(storeIds: string[] | null = null): Promis
 }
 
 export interface SupAccountInput {
-  email: string;
+  email?: string | null;
   display_name?: string | null;
   sup_names: string[];
   is_active?: boolean;
@@ -71,15 +72,16 @@ export interface SupAccountInput {
 }
 
 function cleanInput(input: SupAccountInput) {
-  const email = normEmail(input.email);
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError("Enter a valid email.", 400);
+  const email = input.email?.trim() ? normEmail(input.email) : null;
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new ApiError("Enter a valid email.", 400);
   const supNames = [...new Map(input.sup_names.map((s) => s.trim()).filter(Boolean).map((s) => [normSup(s), s])).values()];
   if (!supNames.length) throw new ApiError("Choose at least one supplier.", 400);
   return { email, supNames, displayName: input.display_name?.trim() || null, notes: input.notes?.trim() || null };
 }
 
 /** Email xưởng không được trùng tài khoản nội bộ — tránh gộp quyền nội bộ với quyền xưởng. */
-async function assertNotInternalUser(email: string) {
+async function assertNotInternalUser(email: string | null) {
+  if (!email) return;
   const sql = await getDatabaseClient();
   const [hit] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM app_users WHERE lower(username) = ${email}`;
   if (hit?.n) throw new ApiError("This email belongs to an internal user. Use a separate email for the supplier.", 409);
@@ -119,6 +121,23 @@ export async function updateSupAccount(id: string, input: SupAccountInput): Prom
     if ((error as { code?: string }).code === "23505") throw new ApiError("This email already has a supplier account.", 409);
     throw error;
   }
+}
+
+/**
+ * Copy link trên dòng Sup (tab Suppliers): link của tài khoản chỉ gồm đúng Sup này (tài khoản cũ nhất nếu có nhiều);
+ * chưa có thì tự tạo tài khoản không email. renew = tạo mã mới (link cũ ngừng hoạt động).
+ */
+export async function getSupLinkForSup(sup: string, renew: boolean, actor: string): Promise<{ url: string; accountId: string }> {
+  const name = sup.trim();
+  if (!name) throw new ApiError("Choose a supplier.", 400);
+  const sql = await getDatabaseClient();
+  const [existing] = await sql<{ id: string }[]>`
+    SELECT id FROM fulfill_sup_accounts
+    WHERE is_active AND cardinality(sup_names) = 1 AND lower(btrim(sup_names[1])) = ${normSup(name)}
+    ORDER BY created_at LIMIT 1
+  `;
+  const id = existing?.id ?? (await createSupAccount({ email: null, display_name: name, sup_names: [name] }, actor)).id;
+  return { url: renew ? await regenerateSupLink(id) : await getSupLink(id), accountId: id };
 }
 
 export async function deleteSupAccount(id: string) {

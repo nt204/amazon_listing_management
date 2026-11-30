@@ -30,7 +30,7 @@ export default async function SupPage({ searchParams }: { searchParams: Promise<
     if (account) {
       return (
         <div className="fulfill-root min-h-dvh">
-          <SupPortal name={account.display_name || account.sup_names.join(", ")} email={account.email} preview />
+          <SupPortal name={account.display_name || account.sup_names.join(", ")} email={account.email ?? ""} preview />
         </div>
       );
     }
@@ -55,7 +55,7 @@ export default async function SupPage({ searchParams }: { searchParams: Promise<
                     <a href={`/api/sup/preview?as=${a.id}`} className="flex items-center justify-between gap-3 px-4 py-3 hover:bg-(--ff-raised)">
                       <span className="min-w-0">
                         <span className="block font-medium">{a.display_name || a.sup_names.join(", ")}</span>
-                        <span className="block truncate text-xs text-(--ff-muted)">{a.sup_names.join(", ")} · {a.email}</span>
+                        <span className="block truncate text-xs text-(--ff-muted)">{a.sup_names.join(", ")}{a.email ? ` · ${a.email}` : ""}</span>
                       </span>
                       <span className="shrink-0 text-sm font-medium text-(--ff-accent)">View</span>
                     </a>
@@ -88,7 +88,7 @@ export default async function SupPage({ searchParams }: { searchParams: Promise<
 
   return (
     <div className="fulfill-root min-h-dvh">
-      <SupPortal name={account.display_name || account.sup_names.join(", ")} email={account.email} />
+      <SupPortal name={account.display_name || account.sup_names.join(", ")} email={account.email ?? ""} />
     </div>
   );
 }

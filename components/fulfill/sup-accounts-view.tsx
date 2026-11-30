@@ -5,11 +5,13 @@ import { useEffect, useState } from "react";
 import { Modal, Notice, fmtInt, fmtMoney, ui } from "./fulfill-ui";
 
 // Quản lý xưởng & tài khoản xưởng. Tài khoản xưởng chỉ xem được lô của các Sup được gán, ở trang /sup.
-// Xưởng vào bằng link riêng (Copy link); New link làm link cũ ngừng hoạt động ngay.
+// Xưởng vào bằng link riêng: Copy link trên dòng Sup (tự tạo tài khoản không email nếu chưa có), hoặc trên dòng tài khoản
+// khi muốn mỗi người một link. New link làm link cũ ngừng hoạt động ngay.
 
 interface SupAccount {
   id: string;
-  email: string;
+  /** Chỉ để nhận biết (xưởng đăng nhập bằng link) — có thể trống */
+  email: string | null;
   display_name: string | null;
   sup_names: string[];
   is_active: boolean;
@@ -36,6 +38,7 @@ const fmtTime = (value: string | null) => {
   return date && Number.isFinite(date.getTime()) ? date.toLocaleString("sv-SE").slice(0, 16) : "—";
 };
 const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+const nameOf = (a: SupAccount) => a.display_name || a.email || a.sup_names.join(", ");
 
 export function SupAccountsView() {
   const [data, setData] = useState<{ accounts: SupAccount[]; sups: SupSummary[]; canManage?: boolean } | null>(null);
@@ -76,21 +79,22 @@ export function SupAccountsView() {
   };
 
   const remove = async (account: SupAccount) => {
-    if (!confirm(`Delete the account ${account.email}? The supplier will lose access immediately.`)) return;
+    if (!confirm(`Delete the account ${nameOf(account)}? The supplier will lose access immediately.`)) return;
     const response = await fetch(`/api/fulfill/sup-accounts/${account.id}`, { method: "DELETE" });
     if (!response.ok) setError((await response.json())?.error ?? "Could not delete the account.");
     reload();
   };
 
   // Link riêng của xưởng: Copy (chưa có thì tạo) / New (thay link cũ). Không chép được (trình duyệt chặn) thì hiện để chép tay.
-  const copyLink = async (account: SupAccount, renew: boolean) => {
-    if (
-      renew &&
-      !confirm(`Create a new link for ${account.display_name || account.email}? The current link stops working right away, also on devices already signed in.`)
-    )
-      return;
+  // POST (không phải GET): có thể tạo mã, và trình duyệt chỉ gửi Origin (chống CSRF) với POST.
+  const fetchLink = async (label: string, endpoint: string, payload: Record<string, unknown>, renew: boolean) => {
+    if (renew && !confirm(`Create a new link for ${label}? The current link stops working right away, also on devices already signed in.`)) return;
     setNotice(null);
-    const response = await fetch(`/api/fulfill/sup-accounts/${account.id}/link`, { method: renew ? "POST" : "GET" });
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ...payload, renew }),
+    });
     const body = await response.json().catch(() => ({}));
     if (!response.ok || !body.url) {
       setError(body?.error ?? "Could not get the link.");
@@ -98,12 +102,20 @@ export function SupAccountsView() {
     }
     try {
       await navigator.clipboard.writeText(body.url);
-      setNotice(`${renew ? "New link" : "Link"} for ${account.display_name || account.email} copied: ${body.url}`);
+      setNotice(`${renew ? "New link" : "Link"} for ${label} copied: ${body.url}`);
     } catch {
-      setNotice(`${renew ? "New link" : "Link"} for ${account.display_name || account.email}: ${body.url}`);
+      setNotice(`${renew ? "New link" : "Link"} for ${label}: ${body.url}`);
     }
-    if (!account.has_link || renew) reload();
+    reload();
   };
+  const copyLink = (account: SupAccount, renew: boolean) =>
+    fetchLink(nameOf(account), `/api/fulfill/sup-accounts/${account.id}/link`, {}, renew);
+  const copySupLink = (sup: string, renew: boolean) => fetchLink(sup, "/api/fulfill/sup-links", { sup }, renew);
+  // Tài khoản mà Copy link trên dòng Sup dùng: tài khoản chỉ gồm đúng Sup đó (cũ nhất), như phía server
+  const supLinkAccount = (sup: string) =>
+    accounts
+      .filter((a) => a.is_active && a.sup_names.length === 1 && same(a.sup_names[0], sup))
+      .sort((x, y) => x.created_at.localeCompare(y.created_at))[0];
 
   const openLog = async (account: SupAccount) => {
     const response = await fetch(`/api/fulfill/sup-accounts/${account.id}`);
@@ -119,7 +131,7 @@ export function SupAccountsView() {
           <h1 className={ui.title}>Suppliers</h1>
           <p className="mt-1 text-sm text-(--ff-muted)">
             Supplier page: <span className="font-mono text-(--ff-text)">{SUP_PORTAL_URL}</span>
-            {canManage && " · each supplier signs in with their own link (Copy link), no email code needed"}
+            {canManage && " · Copy link on a supplier row and send it — no account or email code needed"}
           </p>
         </div>
         {canManage && <button type="button" className={ui.btnPrimary} onClick={() => setDraft(emptyDraft())}>Add account</button>}
@@ -154,7 +166,7 @@ export function SupAccountsView() {
               ) : (
                 accounts.map((a) => (
                   <tr key={a.id} className={a.is_active ? "" : "text-(--ff-muted)"}>
-                    {canManage && <td className="py-3 pr-3 pl-5 font-medium">{a.email}</td>}
+                    {canManage && <td className="py-3 pr-3 pl-5 font-medium">{a.email || <span className="text-(--ff-muted)">—</span>}</td>}
                     <td className={canManage ? "px-3" : "py-3 pr-3 pl-5 font-medium"}>{a.display_name || "—"}</td>
                     <td className="px-3">{a.sup_names.join(", ")}</td>
                     <td className="px-3">{a.is_active ? "Active" : "Disabled"}</td>
@@ -166,7 +178,7 @@ export function SupAccountsView() {
                           <>
                           <button type="button" className={ui.link} onClick={() => copyLink(a, false)}>Copy link</button>
                           {a.has_link && <button type="button" className={ui.link} onClick={() => copyLink(a, true)}>New link</button>}
-                          <button type="button" className={ui.link} onClick={() => setDraft({ ...a, display_name: a.display_name ?? "", notes: a.notes ?? "" })}>Edit</button>
+                          <button type="button" className={ui.link} onClick={() => setDraft({ ...a, email: a.email ?? "", display_name: a.display_name ?? "", notes: a.notes ?? "" })}>Edit</button>
                           <button type="button" className={ui.link} onClick={() => toggleActive(a)}>{a.is_active ? "Disable" : "Enable"}</button>
                           <button type="button" className={ui.link} onClick={() => openLog(a)}>History</button>
                           <button type="button" className={`${ui.link} text-(--ff-neg)`} onClick={() => remove(a)}>Delete</button>
@@ -199,6 +211,7 @@ export function SupAccountsView() {
             <tbody className="divide-y divide-(--ff-line)">
               {(data?.sups ?? []).map((s) => {
                 const linked = accountsOf(s.sup);
+                const own = supLinkAccount(s.sup);
                 return (
                   <tr key={s.sup}>
                     <td className="py-3 pr-3 pl-5 font-medium">{s.sup}</td>
@@ -206,9 +219,15 @@ export function SupAccountsView() {
                     <td className="px-3 text-right tabular-nums">{fmtMoney(s.amount)}</td>
                     <td className="px-3 tabular-nums">{s.last_request ?? "—"}</td>
                     <td className="px-3 text-(--ff-text-2)">{/* Team không thấy email (API ẩn) → chỉ hiện số tài khoản */}
-                      {!linked.length ? "—" : canManage ? linked.map((a) => a.email).join(", ") : `${linked.length} ${linked.length === 1 ? "account" : "accounts"}`}</td>
-                    <td className="py-2 pr-5 pl-3 text-right">
-                      {canManage && <button type="button" className={ui.link} onClick={() => setDraft(emptyDraft(s.sup))}>Add account</button>}
+                      {!linked.length ? "—" : canManage ? linked.map(nameOf).join(", ") : `${linked.length} ${linked.length === 1 ? "account" : "accounts"}`}</td>
+                    <td className="py-2 pr-5 pl-3">
+                      {canManage && (
+                        <div className="flex flex-wrap justify-end gap-x-3 gap-y-1">
+                          <button type="button" className={ui.link} onClick={() => copySupLink(s.sup, false)}>Copy link</button>
+                          {own?.has_link && <button type="button" className={ui.link} onClick={() => copySupLink(s.sup, true)}>New link</button>}
+                          <button type="button" className={ui.link} onClick={() => setDraft(emptyDraft(s.sup))} title="Separate link for one person">Add account</button>
+                        </div>
+                      )}
                     </td>
                   </tr>
                 );
@@ -234,7 +253,7 @@ export function SupAccountsView() {
 
       <AnimatePresence>
         {log && (
-          <Modal title={`History · ${log.account.email}`} onClose={() => setLog(null)}>
+          <Modal title={`History · ${nameOf(log.account)}`} onClose={() => setLog(null)}>
             <div className="max-h-[60dvh] overflow-y-auto px-5 py-3">
               {log.rows.length === 0 ? (
                 <p className="py-6 text-center text-sm text-(--ff-muted)">No visits yet.</p>
@@ -283,7 +302,7 @@ function AccountForm({ draft, sups, onClose, onSaved }: { draft: Draft; sups: st
         method: form.id ? "PATCH" : "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          email: form.email,
+          email: form.email.trim() || null,
           display_name: form.display_name || null,
           sup_names: form.sup_names,
           is_active: form.is_active,
@@ -304,7 +323,7 @@ function AccountForm({ draft, sups, onClose, onSaved }: { draft: Draft; sups: st
     <Modal title={form.id ? "Edit account" : "Add account"} onClose={onClose}>
       <div className="space-y-4 overflow-y-auto px-5 py-4">
         <label className="block">
-          <span className={ui.label}>Email</span>
+          <span className={ui.label}>Email (optional, only to recognise the person)</span>
           <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} className={ui.input} placeholder="supplier@example.com" />
         </label>
         <label className="block">
@@ -344,7 +363,7 @@ function AccountForm({ draft, sups, onClose, onSaved }: { draft: Draft; sups: st
       </div>
       <div className="flex justify-end gap-2 border-t border-(--ff-line) bg-(--ff-head) px-5 py-3">
         <button type="button" className={ui.btnGhost} onClick={onClose}>Cancel</button>
-        <button type="button" className={ui.btnPrimary} disabled={saving || !form.email.trim() || !form.sup_names.length} onClick={save}>
+        <button type="button" className={ui.btnPrimary} disabled={saving || !form.sup_names.length} onClick={save}>
           {saving ? "Saving…" : "Save"}
         </button>
       </div>

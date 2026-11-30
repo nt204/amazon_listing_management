@@ -1,6 +1,7 @@
 # Cấu hình trang xưởng `fulfill.ncehub.net`
 
-Mỗi xưởng có **link riêng** `https://fulfill.ncehub.net/sup?k=<mã>` (tab Suppliers → **Copy link**). Mở link là xem được
+Mỗi xưởng có **link riêng** `https://fulfill.ncehub.net/sup?k=<mã>` (tab Suppliers → **Copy link** trên dòng Sup — tự tạo
+tài khoản cho Sup đó nếu chưa có, không cần email; muốn mỗi người một link thì **Add account** thêm tài khoản cho cùng Sup). Mở link là xem được
 yêu cầu đi hàng (chỉ đọc), không cần email hay mã OTP. Lần đầu mở, mã được lưu vào cookie `sup_key` trên trình duyệt đó
 (~400 ngày), sau đó vào thẳng `https://fulfill.ncehub.net/sup`.
 
@@ -80,8 +81,8 @@ Script chạy migration `175_fulfill_sup_accounts.sql` (bảng tài khoản xư�
 
 ## 5. Tạo tài khoản và thử
 
-1. `https://ncehub.net/fulfill` → tab **Suppliers** → **Add account**: email xưởng (để nhận biết), tên, chọn Sup.
-2. Bấm **Copy link** ở dòng tài khoản → gửi link cho xưởng (Zalo / email).
+1. `https://ncehub.net/fulfill` → tab **Suppliers** → bảng "Suppliers in Chi tiết đi hàng" → **Copy link** ở dòng Sup.
+2. Gửi link cho xưởng (Zalo / email).
 3. Trình duyệt ẩn danh → dán link → thấy danh sách lô của xưởng, thanh địa chỉ chỉ còn `/sup` (mã đã vào cookie).
 4. Bấm **New link** → tải lại trang ở bước 3 → phải thấy "This link no longer works". Mở link mới → vào lại được.
 5. Kiểm tra phần nội bộ bị chặn, mỗi đường dẫn phải ra 404:
