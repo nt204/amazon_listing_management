@@ -221,7 +221,7 @@ async function loadSupRows(account: SupAccount, storeId?: string): Promise<RawRo
 
 /** Xưởng chỉ nhận dữ liệu của sheet gửi xưởng: bỏ thanh toán, trạng thái nội bộ (Phát triển/Test/Hủy), số Amazon nhận. */
 function forSupplierLot(lot: FulfillLot): FulfillLot {
-  return { ...lot, paid_amount: 0, units_expected: 0, units_located: 0 };
+  return { ...lot, paid_amount: 0, auto_paid_amount: 0, units_expected: 0, units_located: 0 };
 }
 function forSupplierLine(line: FulfillLotLine): FulfillLotLine {
   return { ...line, ngay_thanh_toan: null, status: null, so_luong_amazon_nhan: null, trang_thai: null, source: null, shipping_fee: null };

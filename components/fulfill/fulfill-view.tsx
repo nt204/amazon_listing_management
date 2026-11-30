@@ -499,6 +499,14 @@ export function FulfillView(props: FulfillViewProps = {}) {
                         <div className="inline-flex items-center gap-1 text-xs font-semibold text-(--ff-pos)">
                           <CheckIcon size={12} weight="bold" aria-hidden />
                           Paid
+                          {lot.auto_paid_amount > 0.005 && (
+                            <span
+                              className="rounded-sm bg-emerald-100 px-1 text-[10px] font-semibold text-emerald-900"
+                              title="Closed on Amazon — counted as paid automatically (no payment date entered)"
+                            >
+                              auto
+                            </span>
+                          )}
                         </div>
                       ) : lot.amount > 0 ? (
                         <div className="text-xs font-semibold text-(--ff-neg) tabular-nums">

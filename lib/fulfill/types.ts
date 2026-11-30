@@ -142,6 +142,8 @@ export interface FulfillLot {
   quantity: number;
   amount: number;
   paid_amount: number;
+  /** Phần trong paid_amount tính tự động vì dòng đã Closed mà chưa điền Ngày thanh toán */
+  auto_paid_amount: number;
   shipment_ids: string[];
   units_expected: number;
   units_located: number;

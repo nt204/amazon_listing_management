@@ -418,6 +418,11 @@ export function LotDetailView({ storeId, lotName, initialLot, storeColor, onBack
               <dt className="text-xs text-(--ff-muted)">Paid</dt>
               <dd className="mt-0.5 font-medium">
                 {fmtMoney(lot.paid_amount)}
+                {lot.auto_paid_amount > 0.005 && (
+                  <span className="text-(--ff-muted)" title="Closed on Amazon without a payment date — counted as paid automatically">
+                    {" "}· {lot.auto_paid_amount >= lot.paid_amount - 0.005 ? "auto (Closed)" : `${fmtMoney(lot.auto_paid_amount)} auto (Closed)`}
+                  </span>
+                )}
                 {lot.amount - lot.paid_amount > 0.005 && (
                   <span className="text-(--ff-muted)"> · {fmtMoney(lot.amount - lot.paid_amount)} remaining</span>
                 )}

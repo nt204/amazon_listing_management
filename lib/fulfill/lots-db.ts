@@ -403,6 +403,7 @@ export function summarizeLot(key: string, name: string, generated: boolean, rows
   let quantity = 0;
   let amount = 0;
   let paid = 0;
+  let autoPaid = 0;
   // Người tạo = dòng tạo sớm nhất có ghi người tạo (yêu cầu tạo từ web Fulfill)
   let creator: RawRow | null = null;
 
@@ -419,7 +420,12 @@ export function summarizeLot(key: string, name: string, generated: boolean, rows
     quantity += Number(row.quantity || 0);
     const total = realTotal(row);
     amount += total;
+    // Đã Closed trên Amazon thì coi như đã trả tiền xưởng (tag Paid · auto), dù chưa điền Ngày thanh toán
     if (clean(row.ngay_thanh_toan)) paid += total;
+    else if (stage === "closed") {
+      paid += total;
+      autoPaid += total;
+    }
     const sid = shipmentOf(row)?.toUpperCase();
     if (sid && !shipments.has(sid)) {
       shipments.set(sid, {
@@ -443,6 +449,7 @@ export function summarizeLot(key: string, name: string, generated: boolean, rows
     quantity,
     amount: Math.round(amount * 100) / 100,
     paid_amount: Math.round(paid * 100) / 100,
+    auto_paid_amount: Math.round(autoPaid * 100) / 100,
     shipment_ids: [...shipments.keys()],
     units_expected: [...shipments.values()].reduce((a, s) => a + s.expected, 0),
     units_located: [...shipments.values()].reduce((a, s) => a + s.located, 0),
