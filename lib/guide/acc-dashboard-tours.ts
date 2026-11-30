@@ -144,7 +144,7 @@ export const ACC_DASHBOARD_TOURS: GuideTour[] = [
     title: "So sánh với kỳ trước",
     summary: "Đổi gộp Ngày / Tuần / Tháng, tick Kỳ trước và / hoặc Năm trước ở dải Compare để có đường so sánh và % tăng giảm.",
     whenToUse:
-      "So sánh tháng trước, tuần trước, cùng kỳ năm ngoái, YoY, xem biểu đồ theo tuần theo tháng, đường nét đứt là gì, % tăng giảm trên thẻ.",
+      "So sánh tháng trước, tuần trước, cùng kỳ năm ngoái, YoY, xem biểu đồ theo tuần theo tháng, đường màu đỏ cam là gì, xem Revenue Units trên biểu đồ, % tăng giảm trên thẻ.",
     steps: [
       {
         target: "acc-dash-granularity",
@@ -161,8 +161,8 @@ export const ACC_DASHBOARD_TOURS: GuideTour[] = [
       },
       {
         target: "acc-dash-trend-chart",
-        title: "Đường so sánh",
-        body: "Kỳ trước là đường nét đứt, Năm trước (khi tick cả hai) là đường chấm chấm. Units vẽ theo trục phải. Rê chuột vào một ngày để xem các kỳ cạnh nhau.",
+        title: "Màu từng kỳ",
+        body: "Mỗi kỳ một màu: Kỳ này xanh ngọc, Kỳ trước đỏ, Năm trước cam. Biểu đồ vẽ 1 chỉ số, bấm Revenue / Profit / Units để đổi. Rê chuột vào một ngày để xem các kỳ cạnh nhau.",
         before: [{ type: "click", target: "acc-dash-compare-yoy", ensure: "on", undo: true, ifPresent: true }, wait(800)],
         side: "top",
       },

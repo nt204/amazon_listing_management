@@ -3,7 +3,6 @@
 import { AccountingFreshness } from "./accounting-freshness";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Area,
   CartesianGrid,
   ComposedChart,
   Line,
@@ -79,44 +78,14 @@ const COMPARE_KEY_V4 = "acc_dashboard_compare_v4";
 const STORE_COLORS = ["#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#6366f1"];
 
 const SERIES = [
-  { key: "revenue", label: "Revenue", color: "#3b82f6" },
-  { key: "profit", label: "Profit", color: "#22c55e" },
-  { key: "quantity", label: "Units", color: "#f59e0b" },
+  { key: "revenue", label: "Revenue" },
+  { key: "profit", label: "Profit" },
+  { key: "quantity", label: "Units" },
 ] as const;
 type SeriesKey = (typeof SERIES)[number]["key"];
-/** Chuỗi đếm số lượng (Units): trục phải, định dạng số nguyên, vẽ đường không tô. */
+/** Chuỗi đếm số lượng (Units): định dạng số nguyên. */
 const COUNT_SERIES = new Set<SeriesKey>(["quantity"]);
 const formatSeries = (key: SeriesKey, v: number) => (COUNT_SERIES.has(key) ? int.format(Math.round(v)) : money(v));
-
-// Chuỗi có thể âm: phần dưới $0 tô đỏ để nhận ra ngày lỗ ngay.
-const SIGNED_SERIES = new Set<SeriesKey>(["profit"]);
-const NEGATIVE_COLOR = "#ef4444";
-
-/** Vị trí $0 (0–1 từ trên xuống) trong bounding box của nét và vùng tô, cho gradient tách màu. */
-function zeroSplit(values: number[]) {
-  const dMax = Math.max(...values);
-  const dMin = Math.min(...values);
-  const fMax = Math.max(dMax, 0);
-  const fMin = Math.min(dMin, 0);
-  return {
-    flat: dMax === dMin,
-    stroke: dMax <= 0 ? 0 : dMin >= 0 ? 1 : dMax / (dMax - dMin),
-    fill: fMax - fMin > 0 ? fMax / (fMax - fMin) : 1,
-  };
-}
-
-function signedDot(key: SeriesKey, color: string, active: boolean) {
-  const DotShape = (props: { cx?: number; cy?: number; index?: number; payload?: DashboardSeriesPoint }) => {
-    if (props.cx == null || props.cy == null) return <g key={props.index} />;
-    const c = SIGNED_SERIES.has(key) && (props.payload?.[key] ?? 0) < 0 ? NEGATIVE_COLOR : color;
-    return active ? (
-      <circle key={props.index} cx={props.cx} cy={props.cy} r={5.5} fill={c} stroke="#fff" strokeWidth={2} />
-    ) : (
-      <circle key={props.index} cx={props.cx} cy={props.cy} r={3.5} fill="#fff" stroke={c} strokeWidth={2} />
-    );
-  };
-  return DotShape;
-}
 
 // ---------- format ----------
 
@@ -581,15 +550,15 @@ interface CompareSlot {
   empty: boolean;
 }
 
-/** Kỳ chính nét đứt, kỳ thêm chấm chấm. */
-const SLOT_DASH: Record<CompareSlot["field"], string> = { compare: "5 4", compare2: "1 4" };
+/** Mỗi kỳ một màu như Compare Sales của Amazon: Kỳ này xanh ngọc, Kỳ trước đỏ, Năm trước cam. */
+const CURRENT_COLOR = "#0e9aa7";
+const PREV_COLOR = "#e5484d";
+const YOY_COLOR = "#f59e0b";
+/** Chọn năm: ô "prev" chính là Năm trước → màu cam. */
+const compareColor = (base: CompareBase, unit: PeriodUnit) => (base === "yoy" || unit === "year" ? YOY_COLOR : PREV_COLOR);
 
-function DashSwatch({ field }: { field: CompareSlot["field"] }) {
-  return (
-    <svg width="18" height="6" className="shrink-0 text-slate-400" aria-hidden>
-      <line x1="1" y1="3" x2="17" y2="3" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={SLOT_DASH[field]} />
-    </svg>
-  );
+function LineSwatch({ color }: { color: string }) {
+  return <span className="h-[3px] w-4 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />;
 }
 
 /** % thay đổi gọn: quá ±999% (thường do kỳ so sánh gần 0 hoặc đổi dấu) thì ghi ">+999%" để không tràn ô. */
@@ -722,17 +691,15 @@ function aggregateTrend(points: DashboardSeriesPoint[], granularity: ChartGranul
   return Array.from(groups.values());
 }
 
-/** Chuỗi đang bật trên biểu đồ, vd "profit,quantity". Chưa lưu → mặc định chỉ Profit. */
-const SERIES_KEY = "acc_dashboard_series_v1";
-function readSavedSeries(): Record<SeriesKey, boolean> {
-  const fallback: Record<SeriesKey, boolean> = { revenue: false, profit: true, quantity: false };
-  if (typeof window === "undefined") return fallback;
+/** Chỉ số đang vẽ (1 chỉ số, mỗi kỳ 1 đường màu riêng). Chưa lưu → Profit. */
+const METRIC_KEY = "acc_dashboard_metric_v1";
+function readSavedMetric(): SeriesKey {
+  if (typeof window === "undefined") return "profit";
   try {
-    const saved = localStorage.getItem(SERIES_KEY)?.split(",");
-    if (!saved || !SERIES.some((s) => saved.includes(s.key))) return fallback;
-    return { revenue: saved.includes("revenue"), profit: saved.includes("profit"), quantity: saved.includes("quantity") };
+    const saved = localStorage.getItem(METRIC_KEY);
+    return SERIES.find((s) => s.key === saved)?.key ?? "profit";
   } catch {
-    return fallback;
+    return "profit";
   }
 }
 
@@ -808,14 +775,17 @@ function CompareStrip({
         bases.length > 1 ? "@min-[640px]:grid-cols-3" : "@min-[520px]:grid-cols-2"
       }`}
     >
-      <div className="min-w-0 rounded-xl bg-sky-50/70 px-3.5 py-2.5 ring-1 ring-sky-100">
-        <p className="flex h-5 items-center text-[13px] font-semibold text-sky-700">Kỳ này</p>
+      <div className="min-w-0 rounded-xl border-t-[3px] bg-white px-3.5 py-2.5 ring-1 ring-slate-200" style={{ borderTopColor: CURRENT_COLOR }}>
+        <p className="flex h-5 items-center text-[13px] font-semibold" style={{ color: CURRENT_COLOR }}>
+          Kỳ này
+        </p>
         <p className="truncate text-xs text-slate-400">{rangeOf(period.startDate, period.endDate)}</p>
         {figures(current)}
       </div>
       {bases.map((base) => {
         const slot = slots[base];
         const selected = Boolean(slot);
+        const color = compareColor(base, compareUnit);
         return (
           <button
             key={base}
@@ -823,15 +793,15 @@ function CompareStrip({
             aria-pressed={selected}
             data-tour={base === "yoy" || compareUnit === "year" ? "acc-dash-compare-yoy" : "acc-dash-compare-prev"}
             onClick={() => onToggleCompare(base)}
-            className={`min-w-0 cursor-pointer rounded-xl px-3.5 py-2.5 text-left ring-1 transition-colors ${
-              selected ? "bg-white ring-slate-300" : "bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
+            className={`min-w-0 cursor-pointer rounded-xl border-t-[3px] px-3.5 py-2.5 text-left ring-1 transition-colors ${
+              selected ? "bg-white ring-slate-200" : "border-t-slate-200 bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
             }`}
+            style={selected ? { borderTopColor: color } : undefined}
           >
             <span className="flex h-5 items-center gap-2">
               <span
-                className={`grid h-4 w-4 shrink-0 place-items-center rounded border ${
-                  selected ? "border-slate-700 bg-slate-700 text-white" : "border-slate-300 bg-white"
-                }`}
+                className={`grid h-4 w-4 shrink-0 place-items-center rounded border text-white ${selected ? "" : "border-slate-300 bg-white"}`}
+                style={selected ? { backgroundColor: color, borderColor: color } : undefined}
               >
                 {selected && (
                   <svg viewBox="0 0 12 12" className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth={2}>
@@ -839,10 +809,9 @@ function CompareStrip({
                   </svg>
                 )}
               </span>
-              <span className={`truncate text-[13px] font-semibold ${selected ? "text-slate-800" : "text-slate-500"}`}>
+              <span className="truncate text-[13px] font-semibold" style={{ color: selected ? color : "#64748b" }}>
                 {compareLabel(base, compareUnit)}
               </span>
-              {slot && !slot.empty && <DashSwatch field={slot.field} />}
             </span>
             <span className={`block truncate pl-6 text-xs ${slot?.empty ? "text-amber-700" : "text-slate-400"}`}>
               {comparePreview[base] || "—"}
@@ -876,25 +845,24 @@ function TrendChart({
   const { compareUnit, slots, comparePreview } = compare;
   const mounted = useMounted();
   const [chartBoxRef, chartWidth] = useElementWidth<HTMLDivElement>();
-  const [visible, setVisible] = useState<Record<SeriesKey, boolean>>(readSavedSeries);
-  // Bật / tắt chuỗi trên chú thích; nhớ cho lần mở sau. Luôn giữ ít nhất 1 chuỗi để biểu đồ không trống.
-  const toggleSeries = (key: SeriesKey) => {
-    const next = { ...visible, [key]: !visible[key] };
-    if (!Object.values(next).some(Boolean)) return;
-    setVisible(next);
+  // Như Compare Sales của Amazon: vẽ 1 chỉ số, mỗi kỳ 1 đường màu riêng; nhớ chỉ số đã chọn cho lần mở sau.
+  const [metric, setMetric] = useState<SeriesKey>(readSavedMetric);
+  const chooseMetric = (key: SeriesKey) => {
+    setMetric(key);
     try {
-      localStorage.setItem(SERIES_KEY, SERIES.filter((s) => next[s.key]).map((s) => s.key).join(","));
+      localStorage.setItem(METRIC_KEY, key);
     } catch {
       // ignore
     }
   };
+  const formatAxis = COUNT_SERIES.has(metric) ? (v: number) => int.format(v) : compactMoney;
 
   // Kỳ so sánh vẽ được: đã bật, có dữ liệu, có điểm trên biểu đồ. Kỳ chính (compare) trước, kỳ thêm (compare2) sau.
   const activeCmps = useMemo(
     () =>
       compareBasesFor(compareUnit)
-        .map((base) => ({ base, slot: slots[base] }))
-        .filter((c): c is { base: CompareBase; slot: CompareSlot } =>
+        .map((base) => ({ base, slot: slots[base], color: compareColor(base, compareUnit) }))
+        .filter((c): c is { base: CompareBase; slot: CompareSlot; color: string } =>
           Boolean(c.slot && !c.slot.empty && data.some((p) => p[c.slot!.field])),
         )
         .sort((a, b) => (a.slot.field === "compare" ? -1 : b.slot.field === "compare" ? 1 : 0)),
@@ -915,10 +883,6 @@ function TrendChart({
   );
   const spansYears = new Set(data.map((p) => p.rangeStart.slice(0, 4))).size > 1;
   const pointMap = useMemo(() => new Map(data.map((p) => [p.key, p])), [data]);
-  const splits = useMemo(
-    () => ({ profit: zeroSplit(data.map((p) => p.profit)) }),
-    [data],
-  );
   const formatTick = (key: string) => {
     const point = data.find((item) => item.key === key);
     if (!point) return key;
@@ -934,6 +898,7 @@ function TrendChart({
       ? `${compareLabel(base, compareUnit)} (${comparePreview[base]})`
       : compareLabel(base, compareUnit);
   const emptyCmps = compareBasesFor(compareUnit).filter((base) => slots[base]?.empty);
+  const activeDot = (color: string) => ({ r: 4.5, fill: color, stroke: "#fff", strokeWidth: 2 });
 
   return (
     <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
@@ -942,27 +907,30 @@ function TrendChart({
         <PeriodControls granularity={mode} onGranularityChange={onGranularityChange} />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 pl-1">
-        {SERIES.map((s) => {
-          const on = visible[s.key];
-          return (
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <div data-tour="acc-dash-metric" className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Chỉ số trên biểu đồ">
+          {SERIES.map((s) => (
             <button
               key={s.key}
               type="button"
-              onClick={() => toggleSeries(s.key)}
-              aria-pressed={on}
-              className={`inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity duration-200 ${
-                on ? "text-slate-700" : "text-slate-400 opacity-60 hover:opacity-100"
+              role="tab"
+              aria-selected={metric === s.key}
+              onClick={() => chooseMetric(s.key)}
+              className={`cursor-pointer rounded-md px-3 py-1 text-[13px] font-semibold transition-colors ${
+                metric === s.key ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"
               }`}
             >
-              <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: on ? s.color : "#cbd5e1" }} />
               {s.label}
             </button>
-          );
-        })}
+          ))}
+        </div>
+        <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600">
+          <LineSwatch color={CURRENT_COLOR} />
+          Kỳ này
+        </span>
         {activeCmps.map((c) => (
-          <span key={c.base} className="acc-rise inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-500">
-            <DashSwatch field={c.slot.field} />
+          <span key={c.base} className="acc-rise inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600">
+            <LineSwatch color={c.color} />
             {cmpLegend(c.base)}
           </span>
         ))}
@@ -985,18 +953,7 @@ function TrendChart({
           </div>
         ) : (
           <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart
-              key={mode}
-              data={chartData}
-              margin={{ top: 20, right: 12, bottom: 0, left: 0 }}
-            >
-              <defs>
-                {/* Profit: phần dưới $0 nét đỏ */}
-                <linearGradient id="stroke-profit" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset={splits.profit.stroke} stopColor={SERIES[1].color} />
-                  <stop offset={splits.profit.stroke} stopColor={NEGATIVE_COLOR} />
-                </linearGradient>
-              </defs>
+            <ComposedChart key={mode} data={chartData} margin={{ top: 16, right: 12, bottom: 0, left: 0 }}>
               <CartesianGrid stroke="#eef2f7" vertical={false} />
               <XAxis
                 dataKey="key"
@@ -1009,25 +966,14 @@ function TrendChart({
                 dy={6}
               />
               <YAxis
-                yAxisId="money"
-                tickFormatter={compactMoney}
+                tickFormatter={formatAxis}
+                allowDecimals={!COUNT_SERIES.has(metric)}
                 tick={{ fontSize: 12, fill: "#64748b" }}
                 axisLine={false}
                 tickLine={false}
                 width={chartWidth > 0 && chartWidth < 420 ? 44 : 52}
               />
-              <YAxis
-                yAxisId="units"
-                orientation="right"
-                hide={!visible.quantity}
-                allowDecimals={false}
-                tickFormatter={(v: number) => int.format(v)}
-                tick={{ fontSize: 12, fill: "#d97706" }}
-                axisLine={false}
-                tickLine={false}
-                width={chartWidth > 0 && chartWidth < 420 ? 34 : 42}
-              />
-              <ReferenceLine yAxisId="money" y={0} stroke="#94a3b8" strokeWidth={1.25} />
+              <ReferenceLine y={0} stroke="#94a3b8" strokeWidth={1.25} />
               <Tooltip
                 cursor={{ stroke: "#cbd5e1", strokeDasharray: "3 3" }}
                 content={({ active, label }) => {
@@ -1046,37 +992,37 @@ function TrendChart({
                       end: c.slot.field === "compare" ? point.compareRangeEnd : point.compare2RangeEnd,
                     }))
                     .filter((c) => c.point);
-                  const dot = (color: string) => <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: color }} />;
                   return (
                     <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-[13px] shadow-lg">
                       <div className="grid items-stretch tabular-nums" style={{ gridTemplateColumns: `auto auto${" auto auto".repeat(cmps.length)}` }}>
-                          <>
-                            <div />
-                            <div className="pb-2 pl-5 text-right font-normal">
-                              <span className="block text-[11px] text-slate-400">Kỳ này</span>
-                              <span className="block whitespace-nowrap font-semibold text-slate-900">
-                                {formatRange(point.rangeStart, point.rangeEnd)}
-                              </span>
-                            </div>
-                            {cmps.map((c) => (
-                              <div key={c.base} style={{ gridColumn: "span 2" }} className="pb-2 pl-5 text-right font-normal">
-                                <span className="flex items-center justify-end gap-1 text-[11px] text-slate-400">
-                                  <DashSwatch field={c.slot.field} />
-                                  {compareLabel(c.base, compareUnit)}
-                                </span>
-                                <span className="block whitespace-nowrap font-semibold text-slate-500">
-                                  {c.start && c.end ? formatRange(c.start, c.end) : "—"}
-                                </span>
-                              </div>
-                            ))}
-                          </>
-                          {SERIES.map((s) => (
+                        <div />
+                        <div className="pb-2 pl-5 text-right">
+                          <span className="flex items-center justify-end gap-1.5 text-[11px] font-semibold" style={{ color: CURRENT_COLOR }}>
+                            <LineSwatch color={CURRENT_COLOR} />
+                            Kỳ này
+                          </span>
+                          <span className="block whitespace-nowrap font-semibold text-slate-900">
+                            {formatRange(point.rangeStart, point.rangeEnd)}
+                          </span>
+                        </div>
+                        {cmps.map((c) => (
+                          <div key={c.base} style={{ gridColumn: "span 2" }} className="pb-2 pl-5 text-right">
+                            <span className="flex items-center justify-end gap-1.5 text-[11px] font-semibold" style={{ color: c.color }}>
+                              <LineSwatch color={c.color} />
+                              {compareLabel(c.base, compareUnit)}
+                            </span>
+                            <span className="block whitespace-nowrap font-semibold text-slate-500">
+                              {c.start && c.end ? formatRange(c.start, c.end) : "—"}
+                            </span>
+                          </div>
+                        ))}
+                        {SERIES.map((s) => {
+                          // Chỉ số đang vẽ in đậm để khớp với đường trên biểu đồ
+                          const on = s.key === metric;
+                          return (
                             <Fragment key={s.key}>
-                              <div className="border-t border-slate-100 py-1 pr-2">
-                                <span className="flex items-center gap-1.5 whitespace-nowrap text-slate-500">
-                                  {dot(s.color)}
-                                  {s.label}
-                                </span>
+                              <div className={`border-t border-slate-100 py-1 pr-2 whitespace-nowrap ${on ? "font-semibold text-slate-900" : "text-slate-500"}`}>
+                                {s.label}
                               </div>
                               <div
                                 className={`border-t border-slate-100 py-1 pl-5 text-right font-semibold ${
@@ -1091,7 +1037,7 @@ function TrendChart({
                                 return [
                                   <div
                                     key={`${c.base}-v`}
-                                    className={`border-t border-slate-100 py-1 pl-5 text-right ${v < 0 ? "text-rose-500" : "text-slate-500"}`}
+                                    className={`border-t border-slate-100 py-1 pl-5 text-right ${v < 0 ? "text-rose-500" : "text-slate-600"}`}
                                   >
                                     {formatSeries(s.key, v)}
                                   </div>,
@@ -1104,65 +1050,36 @@ function TrendChart({
                                 ];
                               })}
                             </Fragment>
-                          ))}
+                          );
+                        })}
                       </div>
                     </div>
                   );
                 }}
               />
-              {activeCmps.flatMap((c) =>
-                SERIES.filter((s) => visible[s.key]).map((s) => (
-                  <Line
-                    key={`${c.slot.field}-${s.key}`}
-                    yAxisId={COUNT_SERIES.has(s.key) ? "units" : "money"}
-                    type="linear"
-                    dataKey={`${c.slot.field}_${s.key}`}
-                    stroke={s.color}
-                    strokeOpacity={c.slot.field === "compare" ? 0.5 : 0.65}
-                    strokeWidth={c.slot.field === "compare" ? 1.75 : 2}
-                    strokeLinecap="round"
-                    strokeDasharray={SLOT_DASH[c.slot.field]}
-                    dot={false}
-                    activeDot={{ r: 3.5, fill: s.color, stroke: "#fff", strokeWidth: 1.5 }}
-                    isAnimationActive={false}
-                  />
-                )),
-              )}
-              {SERIES.filter((s) => visible[s.key]).map((s) => {
-                if (COUNT_SERIES.has(s.key)) {
-                  return (
-                    <Line
-                      key={s.key}
-                      yAxisId="units"
-                      type="linear"
-                      dataKey={s.key}
-                      stroke={s.color}
-                      strokeWidth={2.25}
-                      dot={false}
-                      activeDot={signedDot(s.key, s.color, true)}
-                      isAnimationActive={false}
-                    />
-                  );
-                }
-                const signed = SIGNED_SERIES.has(s.key);
-                // Gradient objectBoundingBox không vẽ được nét phẳng tuyệt đối → dùng màu đơn.
-                const flat = signed && splits.profit.flat;
-                const stroke = signed && !flat ? `url(#stroke-${s.key})` : flat && data[0]?.[s.key] < 0 ? NEGATIVE_COLOR : s.color;
-                return (
-                  <Area
-                    key={s.key}
-                    yAxisId="money"
-                    type="linear"
-                    dataKey={s.key}
-                    stroke={stroke}
-                    strokeWidth={2.5}
-                    fill="none"
-                    dot={false}
-                    activeDot={signedDot(s.key, s.color, true)}
-                    isAnimationActive={false}
-                  />
-                );
-              })}
+              {/* Kỳ so sánh vẽ trước để đường Kỳ này nằm trên cùng */}
+              {activeCmps.map((c) => (
+                <Line
+                  key={`${c.slot.field}-${metric}`}
+                  type="linear"
+                  dataKey={`${c.slot.field}_${metric}`}
+                  stroke={c.color}
+                  strokeWidth={2}
+                  dot={false}
+                  activeDot={activeDot(c.color)}
+                  isAnimationActive={false}
+                />
+              ))}
+              <Line
+                key={metric}
+                type="linear"
+                dataKey={metric}
+                stroke={CURRENT_COLOR}
+                strokeWidth={2.75}
+                dot={false}
+                activeDot={activeDot(CURRENT_COLOR)}
+                isAnimationActive={false}
+              />
             </ComposedChart>
           </ResponsiveContainer>
         )}
