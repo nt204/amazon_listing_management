@@ -6,7 +6,8 @@ import type { GuideAction, GuideTour } from "@/lib/guide/types";
 // Lưu ý khi sửa:
 // - Thẻ KPI KHÔNG tô đỏ theo ngưỡng; chỉ số âm (Profit, Margin) mới đỏ. Ngưỡng Margin < 15% / TACOS > 30% chỉ ở 2 bảng
 //   Team Performance và Stores Performance.
-// - Menu thả xuống (store, so sánh) tự đóng khi bấm ra ngoài (kể cả nút "Tiếp" của tour) → mỗi bước cần menu đều mở lại
+// - So sánh: không còn menu, tick ô Kỳ trước / Năm trước ở dải Compare dưới biểu đồ (tick được cả hai; aria-pressed).
+// - Menu thả xuống (store) tự đóng khi bấm ra ngoài (kể cả nút "Tiếp" của tour) → mỗi bước cần menu đều mở lại
 //   bằng ensure "on" (aria-expanded), cleanup đóng bằng ensure "off".
 // - Không bấm dòng store / team / tiêu đề Dashboard: đổi bộ lọc store của người dùng (lưu lại cho lần sau).
 
@@ -20,8 +21,6 @@ const openTeamFlyout: GuideAction[] = [
   wait(300),
 ];
 const closeStoreMenu: GuideAction = { type: "click", target: "acc-dash-store-toggle", ensure: "off", ifPresent: true };
-const openCompareMenu: GuideAction[] = [{ type: "click", target: "acc-dash-compare-toggle", ensure: "on" }, wait(300)];
-const closeCompareMenu: GuideAction = { type: "click", target: "acc-dash-compare-toggle", ensure: "off", ifPresent: true };
 
 export const ACC_DASHBOARD_TOURS: GuideTour[] = [
   {
@@ -143,10 +142,9 @@ export const ACC_DASHBOARD_TOURS: GuideTour[] = [
     page: ACC_DASHBOARD_GUIDE_PAGE,
     kind: "extra",
     title: "So sánh với kỳ trước",
-    summary: "Đổi gộp Ngày / Tuần / Tháng, bật so sánh Kỳ trước hoặc Năm trước để có đường nét đứt và % tăng giảm.",
+    summary: "Đổi gộp Ngày / Tuần / Tháng, tick Kỳ trước và / hoặc Năm trước ở dải Compare để có đường so sánh và % tăng giảm.",
     whenToUse:
       "So sánh tháng trước, tuần trước, cùng kỳ năm ngoái, YoY, xem biểu đồ theo tuần theo tháng, đường nét đứt là gì, % tăng giảm trên thẻ.",
-    cleanup: [closeCompareMenu],
     steps: [
       {
         target: "acc-dash-granularity",
@@ -156,34 +154,29 @@ export const ACC_DASHBOARD_TOURS: GuideTour[] = [
         optional: true,
       },
       {
-        target: "acc-dash-compare-menu",
-        title: "Chọn kỳ so sánh",
-        body: "Kỳ trước đổi theo khoảng ngày: Hôm qua, Tuần trước, Tháng trước. <b>Năm trước</b> là cùng khoảng ngày năm ngoái.",
-        before: openCompareMenu,
-        side: "left",
+        target: "acc-dash-compare-strip",
+        title: "Tick kỳ so sánh",
+        body: "Ô <b>Kỳ này</b> là tổng Units, Revenue, Profit. Tick <b>Kỳ trước</b> (Hôm qua / Tuần trước / Tháng trước) và / hoặc <b>Năm trước</b> để xem tổng kỳ đó và % kỳ này tăng giảm.",
+        side: "top",
       },
       {
         target: "acc-dash-trend-chart",
-        title: "Đường nét đứt",
-        body: "Khi bật so sánh, đường nét đứt là số của kỳ so sánh. Rê chuột vào một ngày để xem hai kỳ cạnh nhau.",
-        before: [
-          ...openCompareMenu,
-          { type: "click", target: "acc-dash-compare-yoy", ensure: "on", undo: true, ifPresent: true },
-          wait(800),
-        ],
+        title: "Đường so sánh",
+        body: "Kỳ trước là đường nét đứt, Năm trước (khi tick cả hai) là đường chấm chấm. Units vẽ theo trục phải. Rê chuột vào một ngày để xem các kỳ cạnh nhau.",
+        before: [{ type: "click", target: "acc-dash-compare-yoy", ensure: "on", undo: true, ifPresent: true }, wait(800)],
         side: "top",
       },
       {
         target: "acc-dash-kpi-grid",
         title: "% tăng giảm trên thẻ",
-        body: "Mỗi thẻ hiện mức thay đổi so với kỳ so sánh. Margin, TACOS, ACOS tính chênh lệch điểm %, không phải tỷ lệ.",
+        body: "Mỗi thẻ hiện mức thay đổi so với Kỳ trước (chỉ tick Năm trước thì so với Năm trước). Margin, TACOS, ACOS tính chênh lệch điểm %, không phải tỷ lệ.",
         side: "bottom",
       },
       {
-        target: "acc-dash-compare-toggle",
+        target: "acc-dash-compare-strip",
         title: "Tắt so sánh",
-        body: "Lựa chọn được nhớ cho lần mở sau. Bấm lại mục đang tích trong menu để tắt so sánh.",
-        side: "bottom",
+        body: "Lựa chọn được nhớ cho lần mở sau. Bấm lại ô đang tick để bỏ kỳ đó.",
+        side: "top",
       },
     ],
   },

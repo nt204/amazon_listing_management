@@ -73,7 +73,9 @@ import { TopSellingProducts } from "./top-selling-products";
 const STORE_IDS_KEY = "acc_dashboard_store_ids";
 // v3: chỉ giữ các kiểu so sánh có ý nghĩa ở mọi cấp độ ngày / tuần / tháng.
 // v4: lưu kiểu so sánh "prev" (kỳ trước) | "yoy" (cùng kỳ năm trước) | "none"
-const COMPARE_KEY = "acc_dashboard_compare_v4";
+/** Các kỳ so sánh đang tick, vd "prev,yoy" ("" = không so sánh). v4 lưu 1 kỳ → đọc để chuyển sang. */
+const COMPARE_KEY = "acc_dashboard_compare_v5";
+const COMPARE_KEY_V4 = "acc_dashboard_compare_v4";
 
 const STORE_COLORS = ["#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#6366f1"];
 
@@ -511,7 +513,7 @@ function KpiCard({
 
 // ---------- trend chart ----------
 
-type ChartPoint = DashboardSeriesPoint & Partial<Record<`cmp_${SeriesKey}`, number>>;
+type ChartPoint = AggregatedChartPoint & Partial<Record<`${"compare" | "compare2"}_${SeriesKey}`, number>>;
 type ChartGranularity = DashboardChartGranularity;
 
 /** So sánh với: kỳ trước hoặc cùng kỳ năm trước; null = không so sánh. */
@@ -544,81 +546,64 @@ const GRANULARITY_OPTIONS: { key: ChartGranularity; label: string }[] = [
 function PeriodControls({
   granularity,
   onGranularityChange,
-  compareUnit,
-  compareBase,
-  onCompareBaseChange,
-  comparePreview = {},
 }: {
   /** Cách gộp biểu đồ: mặc định suy ra từ khoảng ngày, người dùng chọn lại được Ngày / Tuần / Tháng. */
   granularity: ChartGranularity;
   onGranularityChange?: (granularity: ChartGranularity) => void;
-  /** Đơn vị của khoảng ngày đã chọn → tên kỳ so sánh (Tuần trước / Tháng trước…). */
-  compareUnit: PeriodUnit;
-  compareBase: CompareBase | null;
-  onCompareBaseChange: (base: CompareBase | null) => void;
-  /** Khoảng ngày cụ thể của từng lựa chọn so sánh, vd { prev: "1/9 – 25/9", yoy: "1/10 – 25/10/2025" }. */
-  comparePreview?: Partial<Record<CompareBase, string>>;
 }) {
-  const [compareOpen, setCompareOpen] = useState(false);
+  if (!onGranularityChange) return null;
   return (
-    <div className="flex items-center gap-2">
-      {onGranularityChange && (
-        <div data-tour="acc-dash-granularity" className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Gộp biểu đồ theo">
-          {GRANULARITY_OPTIONS.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              role="tab"
-              aria-selected={granularity === o.key}
-              onClick={() => onGranularityChange(o.key)}
-              className={`cursor-pointer rounded-md px-3 py-1 text-[13px] font-semibold transition-colors ${
-                granularity === o.key ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {o.label}
-            </button>
-          ))}
-        </div>
-      )}
-      <DropdownShell
-        label={compareBase ? `vs ${compareLabel(compareBase, compareUnit)}` : "So sánh"}
-        open={compareOpen}
-        setOpen={setCompareOpen}
-        widthClass="w-60"
-        variant="chip"
-        align="right"
-        active={Boolean(compareBase)}
-        toggleTour="acc-dash-compare-toggle"
-        panelTour="acc-dash-compare-menu"
-      >
-        <div className="px-2.5 pb-1 pt-1.5 text-[11px] font-semibold text-slate-400">So sánh với</div>
-        {/* Chọn năm: kỳ liền trước chính là năm trước → chỉ 1 lựa chọn */}
-        {(compareUnit === "year" ? (["prev"] as const) : (["prev", "yoy"] as const)).map((base) => {
-          const selected = compareBase === base || (compareUnit === "year" && compareBase === "yoy");
-          return (
-          <MenuItem
-            key={base}
-            active={selected}
-            // Tour bật "Năm trước" chỉ khi đang tắt so sánh (aria-pressed = đang có so sánh) → hoàn tác bấm lại là tắt
-            itemTour={base === "yoy" ? "acc-dash-compare-yoy" : undefined}
-            pressed={base === "yoy" ? Boolean(compareBase) : undefined}
-            onClick={() => {
-              // Bấm lại lựa chọn đang tích = bỏ so sánh
-              onCompareBaseChange(selected ? null : base);
-              setCompareOpen(false);
-            }}
-          >
-            <span className="flex-1 whitespace-nowrap">{compareLabel(base, compareUnit)}</span>
-            {comparePreview[base] && (
-              <span className="whitespace-nowrap text-xs font-normal tabular-nums text-slate-400">{comparePreview[base]}</span>
-            )}
-          </MenuItem>
-          );
-        })}
-      </DropdownShell>
+    <div data-tour="acc-dash-granularity" className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Gộp biểu đồ theo">
+      {GRANULARITY_OPTIONS.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          role="tab"
+          aria-selected={granularity === o.key}
+          onClick={() => onGranularityChange(o.key)}
+          className={`cursor-pointer rounded-md px-3 py-1 text-[13px] font-semibold transition-colors ${
+            granularity === o.key ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
     </div>
   );
 }
+
+/** Một kỳ so sánh đang bật: dữ liệu nằm ở point.compare (kỳ chính, dùng cho KPI / bảng) hoặc point.compare2 (kỳ thêm). */
+interface CompareSlot {
+  field: "compare" | "compare2";
+  /** Tổng cả kỳ so sánh; null = đang tải. */
+  totals: DashboardTotals | null;
+  period: { startDate: string; endDate: string } | null;
+  /** Cả kỳ không có ngày nào có dữ liệu (vd chưa nhập năm trước) → không vẽ (tránh hiểu nhầm là $0). */
+  empty: boolean;
+}
+
+/** Kỳ chính nét đứt, kỳ thêm chấm chấm. */
+const SLOT_DASH: Record<CompareSlot["field"], string> = { compare: "5 4", compare2: "1 4" };
+
+function DashSwatch({ field }: { field: CompareSlot["field"] }) {
+  return (
+    <svg width="18" height="6" className="shrink-0 text-slate-400" aria-hidden>
+      <line x1="1" y1="3" x2="17" y2="3" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeDasharray={SLOT_DASH[field]} />
+    </svg>
+  );
+}
+
+/** % thay đổi gọn: quá ±999% (thường do kỳ so sánh gần 0 hoặc đổi dấu) thì ghi ">+999%" để không tràn ô. */
+function changeText(change: number | null): string {
+  if (change == null) return "—";
+  const abs = Math.abs(change * 100);
+  if (abs > 999) return change >= 0 ? ">+999%" : "<−999%";
+  return `${change >= 0 ? "+" : "−"}${abs.toFixed(abs >= 100 ? 0 : 1)}%`;
+}
+
+const changeTone = (change: number | null) =>
+  change == null ? "text-slate-300" : change >= 0 ? "text-emerald-600" : "text-rose-500";
+
 type AggregatedChartPoint = DashboardSeriesPoint & {
   rangeStart: string;
   rangeEnd: string;
@@ -626,6 +611,10 @@ type AggregatedChartPoint = DashboardSeriesPoint & {
   compareRangeEnd?: string;
   /** Tháng đang chạy dở (theo tháng): số CẢ tháng của kỳ so sánh, vd. cả tháng 11/2025 khi đang ở 1–22/11/2026 */
   compareFull?: DashboardSeriesPoint | null;
+  /** Kỳ so sánh thứ hai (tick cả Kỳ trước và Năm trước): luôn là Năm trước. */
+  compare2?: DashboardSeriesPoint | null;
+  compare2RangeStart?: string;
+  compare2RangeEnd?: string;
 };
 
 /** Tuần Chủ nhật → Thứ 7, khớp bộ chọn ngày (This week / Last week) và lịch Amazon. */
@@ -767,23 +756,33 @@ function valueLabel(key: SeriesKey, color: string, every: number, lastIndex: num
   return ValueLabel;
 }
 
-/** Dải so sánh kiểu "Compare Sales" của Amazon: tổng kỳ này + ô chọn kỳ so sánh (Units · Revenue · Profit). */
+/** Props so sánh dùng chung cho biểu đồ và dải Compare. */
+interface CompareProps {
+  /** Đơn vị của khoảng ngày đã chọn → tên kỳ so sánh (Tuần trước / Tháng trước…). */
+  compareUnit: PeriodUnit;
+  /** Kỳ đang bật (đã tải hoặc đang tải). */
+  slots: Partial<Record<CompareBase, CompareSlot>>;
+  onToggleCompare: (base: CompareBase) => void;
+  /** Khoảng ngày cụ thể của từng lựa chọn so sánh, vd { prev: "1/9 – 25/9", yoy: "1/10 – 25/10/2025" }. */
+  comparePreview: Partial<Record<CompareBase, string>>;
+}
+
+/** Chọn năm: kỳ liền trước chính là năm trước → chỉ 1 lựa chọn. */
+const compareBasesFor = (unit: PeriodUnit): CompareBase[] => (unit === "year" ? ["prev"] : ["prev", "yoy"]);
+
+/** Dải so sánh kiểu "Compare Sales" của Amazon: tổng kỳ này + ô tick từng kỳ so sánh (tick được nhiều kỳ). */
 function CompareStrip({
   period,
-  totals,
-  controls,
-  compareEmpty,
-}: {
+  current,
+  compareUnit,
+  slots,
+  onToggleCompare,
+  comparePreview,
+}: CompareProps & {
   period: { startDate: string; endDate: string };
-  totals: { current: DashboardTotals; previous: DashboardTotals | null };
-  controls: React.ComponentProps<typeof PeriodControls>;
-  compareEmpty: boolean;
+  current: DashboardTotals;
 }) {
-  const unit = controls.compareUnit;
-  const bases: CompareBase[] = unit === "year" ? ["prev"] : ["prev", "yoy"];
-  const selectedBase: CompareBase | null =
-    controls.compareBase && unit === "year" ? "prev" : controls.compareBase;
-  const cur = totals.current;
+  const bases = compareBasesFor(compareUnit);
   const rangeOf = (start: string, end: string) =>
     !start ? "Toàn thời gian" : start === end ? longDate(start) : `${shortDate(start)} – ${longDate(end)}`;
   const figures = (t: DashboardTotals, base?: DashboardTotals) => (
@@ -793,23 +792,22 @@ function CompareStrip({
         ["Revenue", t.revenue, base?.revenue, money],
         ["Profit", t.profit, base?.profit, money],
       ] as const).map(([label, v, b, fmt]) => {
+        // Ô kỳ so sánh: % là kỳ này so với kỳ đó (như cột % trên thẻ KPI)
         const change = b != null ? changeRatio(b, v) : null;
         return (
-          <div key={label} className="flex items-baseline justify-between gap-3 text-[13px]">
-            <span className="text-slate-500">{label}</span>
-            <span className="flex items-baseline gap-1.5">
-              <span className={`font-semibold ${v < 0 ? "text-rose-600" : "text-slate-900"}`}>{fmt(v)}</span>
-              {base && (
-                <span
-                  className={`w-12 text-right text-[10.5px] font-semibold ${
-                    change == null ? "text-slate-300" : change >= 0 ? "text-emerald-600" : "text-rose-500"
-                  }`}
-                  title="Kỳ này so với kỳ so sánh"
-                >
-                  {change == null ? "—" : `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(1)}%`}
-                </span>
-              )}
-            </span>
+          <div
+            key={label}
+            className={`grid items-baseline gap-x-2 text-[13px] ${
+              base ? "grid-cols-[minmax(0,1fr)_auto_3.25rem]" : "grid-cols-[minmax(0,1fr)_auto]"
+            }`}
+          >
+            <span className="truncate text-slate-500">{label}</span>
+            <span className={`whitespace-nowrap text-right font-semibold ${v < 0 ? "text-rose-600" : "text-slate-900"}`}>{fmt(v)}</span>
+            {base && (
+              <span className={`whitespace-nowrap text-right text-[10.5px] font-semibold ${changeTone(change)}`} title="Kỳ này so với kỳ so sánh">
+                {changeText(change)}
+              </span>
+            )}
           </div>
         );
       })}
@@ -817,22 +815,28 @@ function CompareStrip({
   );
 
   return (
-    <div className={`mt-3 grid gap-2.5 border-t border-slate-100 pt-3 ${bases.length > 1 ? "@min-[640px]:grid-cols-3" : "@min-[520px]:grid-cols-2"}`}>
-      <div className="rounded-xl bg-sky-50/70 px-3.5 py-2.5 ring-1 ring-sky-100">
+    <div
+      data-tour="acc-dash-compare-strip"
+      className={`mt-3 grid gap-2.5 border-t border-slate-100 pt-3 ${
+        bases.length > 1 ? "@min-[640px]:grid-cols-3" : "@min-[520px]:grid-cols-2"
+      }`}
+    >
+      <div className="min-w-0 rounded-xl bg-sky-50/70 px-3.5 py-2.5 ring-1 ring-sky-100">
         <p className="text-[13px] font-semibold text-sky-700">Kỳ này</p>
-        <p className="text-xs text-slate-400">{rangeOf(period.startDate, period.endDate)}</p>
-        {figures(cur)}
+        <p className="truncate text-xs text-slate-400">{rangeOf(period.startDate, period.endDate)}</p>
+        {figures(current)}
       </div>
       {bases.map((base) => {
-        const selected = selectedBase === base;
-        const prev = selected && !compareEmpty ? totals.previous : null;
+        const slot = slots[base];
+        const selected = Boolean(slot);
         return (
           <button
             key={base}
             type="button"
             aria-pressed={selected}
-            onClick={() => controls.onCompareBaseChange(selected ? null : base)}
-            className={`cursor-pointer rounded-xl px-3.5 py-2.5 text-left ring-1 transition-colors ${
+            data-tour={base === "yoy" || compareUnit === "year" ? "acc-dash-compare-yoy" : "acc-dash-compare-prev"}
+            onClick={() => onToggleCompare(base)}
+            className={`min-w-0 cursor-pointer rounded-xl px-3.5 py-2.5 text-left ring-1 transition-colors ${
               selected ? "bg-white ring-slate-300" : "bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
             }`}
           >
@@ -848,17 +852,20 @@ function CompareStrip({
                   </svg>
                 )}
               </span>
-              <span className={`text-[13px] font-semibold ${selected ? "text-slate-800" : "text-slate-500"}`}>
-                {compareLabel(base, unit)}
+              <span className={`truncate text-[13px] font-semibold ${selected ? "text-slate-800" : "text-slate-500"}`}>
+                {compareLabel(base, compareUnit)}
               </span>
+              {slot && !slot.empty && <DashSwatch field={slot.field} />}
             </span>
-            <span className="block pl-6 text-xs text-slate-400">{controls.comparePreview?.[base] || "—"}</span>
-            {prev ? (
-              figures(prev, cur)
-            ) : selected && compareEmpty ? (
-              <p className="mt-1.5 text-xs text-amber-700">Chưa có dữ liệu kỳ này</p>
-            ) : (
+            <span className="block truncate pl-6 text-xs text-slate-400">{comparePreview[base] || "—"}</span>
+            {!slot ? (
               <p className="mt-1.5 text-xs text-slate-400">Bấm để so sánh</p>
+            ) : slot.empty ? (
+              <p className="mt-1.5 text-xs text-amber-700">Chưa có dữ liệu kỳ này</p>
+            ) : slot.totals ? (
+              figures(slot.totals, current)
+            ) : (
+              <p className="mt-1.5 text-xs text-slate-400">Đang tải…</p>
             )}
           </button>
         );
@@ -869,24 +876,22 @@ function CompareStrip({
 
 function TrendChart({
   data,
-  previousPeriod,
-  controls,
-  compareEmpty = false,
+  granularity: mode,
+  onGranularityChange,
   period,
-  totals,
+  current,
   delay,
-}: {
-  /** Các ô ngày / tuần / tháng đã gộp sẵn. */
+  ...compare
+}: CompareProps & {
+  /** Các ô ngày / tuần / tháng đã gộp sẵn (kèm compare / compare2 của từng kỳ so sánh). */
   data: AggregatedChartPoint[];
-  previousPeriod: { startDate: string; endDate: string } | null;
-  controls: React.ComponentProps<typeof PeriodControls>;
-  /** Kỳ so sánh hoàn toàn chưa có dữ liệu: không vẽ đường so sánh (tránh hiểu nhầm là $0). */
-  compareEmpty?: boolean;
+  granularity: ChartGranularity;
+  onGranularityChange?: (granularity: ChartGranularity) => void;
   period: { startDate: string; endDate: string };
-  totals: { current: DashboardTotals; previous: DashboardTotals | null };
+  current: DashboardTotals;
   delay: number;
 }) {
-  const mode = controls.granularity;
+  const { compareUnit, slots, comparePreview } = compare;
   const mounted = useMounted();
   const [chartBoxRef, chartWidth] = useElementWidth<HTMLDivElement>();
   const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({
@@ -895,21 +900,30 @@ function TrendChart({
     quantity: true,
   });
 
+  // Kỳ so sánh vẽ được: đã bật, có dữ liệu, có điểm trên biểu đồ. Kỳ chính (compare) trước, kỳ thêm (compare2) sau.
+  const activeCmps = useMemo(
+    () =>
+      compareBasesFor(compareUnit)
+        .map((base) => ({ base, slot: slots[base] }))
+        .filter((c): c is { base: CompareBase; slot: CompareSlot } =>
+          Boolean(c.slot && !c.slot.empty && data.some((p) => p[c.slot!.field])),
+        )
+        .sort((a, b) => (a.slot.field === "compare" ? -1 : b.slot.field === "compare" ? 1 : 0)),
+    [compareUnit, slots, data],
+  );
   const chartData = useMemo<ChartPoint[]>(
     () =>
-      data.map((p) =>
-        p.compare
-          ? {
-              ...p,
-              cmp_revenue: p.compare.revenue,
-              cmp_profit: p.compare.profit,
-              cmp_quantity: p.compare.quantity,
-            }
-          : p,
-      ),
+      data.map((p) => {
+        const row: ChartPoint = { ...p };
+        for (const field of ["compare", "compare2"] as const) {
+          const c = p[field];
+          if (!c) continue;
+          for (const s of SERIES) row[`${field}_${s.key}`] = c[s.key];
+        }
+        return row;
+      }),
     [data],
   );
-  const hasCompare = !compareEmpty && data.some((p) => p.compare);
   const spansYears = new Set(data.map((p) => p.rangeStart.slice(0, 4))).size > 1;
   const pointMap = useMemo(() => new Map(data.map((p) => [p.key, p])), [data]);
   const splits = useMemo(
@@ -928,22 +942,17 @@ function TrendChart({
   // ~1 nhãn mỗi 58px chiều ngang để số không chồng nhau trên màn hẹp
   const labelEvery = Math.max(1, Math.ceil(data.length / Math.max(3, Math.floor((chartWidth || 800) / 58))));
   // Theo tháng mỗi điểm có kỳ so sánh riêng nên chỉ ghi tên; ngày / tuần ghi kèm khoảng ngày của kỳ so sánh
-  const compareName = controls.compareBase
-    ? compareLabel(controls.compareBase, controls.compareUnit)
-    : "";
-  const compareRangeLabel =
-    mode !== "month" && previousPeriod
-      ? `${compareName} (${shortDate(previousPeriod.startDate)} – ${shortDate(previousPeriod.endDate)})`
-      : compareName;
-  const compareEmptyLabel = previousPeriod
-    ? `${compareName} (${shortDate(previousPeriod.startDate)} – ${longDate(previousPeriod.endDate)})`
-    : compareName;
+  const cmpLegend = (base: CompareBase) =>
+    mode !== "month" && comparePreview[base]
+      ? `${compareLabel(base, compareUnit)} (${comparePreview[base]})`
+      : compareLabel(base, compareUnit);
+  const emptyCmps = compareBasesFor(compareUnit).filter((base) => slots[base]?.empty);
 
   return (
     <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">Revenue, Profit &amp; Units</h2>
-        <PeriodControls {...controls} />
+        <PeriodControls granularity={mode} onGranularityChange={onGranularityChange} />
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 pl-1">
@@ -963,17 +972,22 @@ function TrendChart({
             </button>
           );
         })}
-        {hasCompare ? (
-          <span className="acc-rise inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-500">
-            <span className="h-0 w-4 border-t-2 border-dashed border-slate-400" />
-            {compareRangeLabel}
+        {activeCmps.map((c) => (
+          <span key={c.base} className="acc-rise inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-500">
+            <DashSwatch field={c.slot.field} />
+            {cmpLegend(c.base)}
           </span>
-        ) : compareEmpty ? (
-          <span className="acc-rise inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200">
+        ))}
+        {emptyCmps.map((base) => (
+          <span
+            key={base}
+            className="acc-rise inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200"
+          >
             <WarningCircleIcon size={13} weight="bold" />
-            Chưa có dữ liệu {compareEmptyLabel}
+            Chưa có dữ liệu {compareLabel(base, compareUnit)}
+            {comparePreview[base] ? ` (${comparePreview[base]})` : ""}
           </span>
-        ) : null}
+        ))}
       </div>
 
       <div ref={chartBoxRef} className="mt-2 h-[260px] w-full @min-[420px]:h-[300px] @min-[900px]:h-auto @min-[900px]:min-h-[300px] @min-[900px]:flex-1">
@@ -1047,26 +1061,35 @@ function TrendChart({
                 content={({ active, label }) => {
                   const point = active && label != null ? pointMap.get(String(label)) : undefined;
                   if (!point) return null;
-                  const cmp = hasCompare ? point.compare : null;
                   const formatRange = (start: string, end: string) => {
                     if (mode === "day" || start === end) return longDate(start);
                     if (mode === "month") return monthLabel(start.slice(0, 7), true);
                     return `${shortDate(start)} - ${longDate(end)}`;
                   };
+                  const cmps = activeCmps
+                    .map((c) => ({
+                      ...c,
+                      point: point[c.slot.field] ?? null,
+                      start: c.slot.field === "compare" ? point.compareRangeStart : point.compare2RangeStart,
+                      end: c.slot.field === "compare" ? point.compareRangeEnd : point.compare2RangeEnd,
+                    }))
+                    .filter((c) => c.point);
+                  const primary = cmps.find((c) => c.slot.field === "compare");
                   return (
                     <div className="min-w-[200px] rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[13px] shadow-lg">
-                      <p className="mb-1.5 font-semibold text-slate-900">
-                        {formatRange(point.rangeStart, point.rangeEnd)}
-                        {cmp && point.compareRangeStart && point.compareRangeEnd && (
-                          <span className="font-normal text-slate-400">
-                            {" "}vs {formatRange(point.compareRangeStart, point.compareRangeEnd)}
-                          </span>
-                        )}
-                      </p>
-                      {SERIES.map((s) => {
-                        const change = cmp ? changeRatio(point[s.key], cmp[s.key]) : null;
-                        const good = (change ?? 0) >= 0;
-                        return (
+                      <p className="font-semibold text-slate-900">{formatRange(point.rangeStart, point.rangeEnd)}</p>
+                      {cmps.map(
+                        (c) =>
+                          c.start &&
+                          c.end && (
+                            <p key={c.base} className="flex items-center gap-1.5 text-[11.5px] text-slate-400">
+                              <DashSwatch field={c.slot.field} />
+                              {compareLabel(c.base, compareUnit)}: {formatRange(c.start, c.end)}
+                            </p>
+                          ),
+                      )}
+                      <div className="mt-1.5">
+                        {SERIES.map((s) => (
                           <div key={s.key} className="flex items-center justify-between gap-3 py-0.5">
                             <span className="flex items-center gap-1.5 text-slate-500">
                               <span className="h-2 w-2 rounded-full" style={{ backgroundColor: s.color }} />
@@ -1076,23 +1099,22 @@ function TrendChart({
                               <span className={`font-semibold ${point[s.key] < 0 ? "text-rose-600" : "text-slate-900"}`}>
                                 {formatSeries(s.key, point[s.key])}
                               </span>
-                              {cmp && (
-                                <>
-                                  <span className="text-slate-400">{formatSeries(s.key, cmp[s.key])}</span>
-                                  <span
-                                    className={`w-12 text-right text-[10.5px] font-semibold ${
-                                      change == null ? "text-slate-300" : good ? "text-emerald-600" : "text-rose-500"
-                                    }`}
-                                  >
-                                    {change == null ? "—" : `${change >= 0 ? "+" : "−"}${Math.abs(change * 100).toFixed(1)}%`}
+                              {cmps.map((c) => {
+                                const change = changeRatio(point[s.key], c.point![s.key]);
+                                return (
+                                  <span key={c.base} className="flex items-baseline gap-1.5">
+                                    <span className="text-slate-400">{formatSeries(s.key, c.point![s.key])}</span>
+                                    <span className={`w-12 text-right text-[10.5px] font-semibold ${changeTone(change)}`}>
+                                      {changeText(change)}
+                                    </span>
                                   </span>
-                                </>
-                              )}
+                                );
+                              })}
                             </span>
                           </div>
-                        );
-                      })}
-                      {cmp && mode === "month" && point.compareFull && (
+                        ))}
+                      </div>
+                      {primary && mode === "month" && point.compareFull && (
                         <div className="mt-1.5 border-t border-slate-100 pt-1.5">
                           <p className="mb-0.5 text-[11.5px] text-slate-400">
                             Cả {monthLabel(point.compareFull.key, true)} · tháng này đã đạt
@@ -1121,24 +1143,26 @@ function TrendChart({
                   );
                 }}
               />
-              {hasCompare &&
+              {activeCmps.flatMap((c) =>
                 SERIES.filter((s) => visible[s.key]).map((s) => (
                   <Line
-                    key={`cmp-${s.key}`}
+                    key={`${c.slot.field}-${s.key}`}
                     yAxisId={COUNT_SERIES.has(s.key) ? "units" : "money"}
                     type="monotone"
-                    dataKey={`cmp_${s.key}`}
+                    dataKey={`${c.slot.field}_${s.key}`}
                     stroke={s.color}
-                    strokeOpacity={0.5}
-                    strokeWidth={1.75}
-                    strokeDasharray="5 4"
+                    strokeOpacity={c.slot.field === "compare" ? 0.5 : 0.65}
+                    strokeWidth={c.slot.field === "compare" ? 1.75 : 2}
+                    strokeLinecap="round"
+                    strokeDasharray={SLOT_DASH[c.slot.field]}
                     dot={false}
                     activeDot={{ r: 3.5, fill: s.color, stroke: "#fff", strokeWidth: 1.5 }}
                     isAnimationActive
                     animationDuration={650}
                     animationEasing="ease-out"
                   />
-                ))}
+                )),
+              )}
               {SERIES.filter((s) => visible[s.key]).map((s) => {
                 if (COUNT_SERIES.has(s.key)) {
                   return (
@@ -1184,7 +1208,7 @@ function TrendChart({
           </ResponsiveContainer>
         )}
       </div>
-      <CompareStrip period={period} totals={totals} controls={controls} compareEmpty={compareEmpty} />
+      <CompareStrip period={period} current={current} {...compare} />
     </Card>
   );
 }
@@ -1803,18 +1827,26 @@ function readSavedStoreIds(): string[] {
   }
 }
 
-function readSavedCompareBase(): CompareBase | null {
-  if (typeof window === "undefined") return null;
+function readSavedCompareBases(): CompareBase[] {
+  if (typeof window === "undefined") return [];
   try {
-    const saved = localStorage.getItem(COMPARE_KEY);
-    return saved === "prev" || saved === "yoy" ? saved : null;
+    const saved = localStorage.getItem(COMPARE_KEY) ?? localStorage.getItem(COMPARE_KEY_V4) ?? "";
+    return (["prev", "yoy"] as const).filter((b) => saved.split(",").includes(b));
   } catch {
-    return null;
+    return [];
   }
 }
 
 /** Bộ lọc ngày của Overview: bỏ Last 7 / 30 days, Year to date; thêm This year / Last year. */
 const OVERVIEW_DATE_PRESETS = ["all", "today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year", "last_year"];
+
+/** Kỳ chính / kỳ thêm từ các ô đang tick (xem AccountingDashboardView). */
+function splitCompareBases(bases: CompareBase[], unit: PeriodUnit): { primary: CompareBase | null; secondary: CompareBase | null } {
+  const prev = bases.includes("prev");
+  const yoy = bases.includes("yoy");
+  if (unit === "year") return { primary: prev || yoy ? "prev" : null, secondary: null };
+  return { primary: prev ? "prev" : yoy ? "yoy" : null, secondary: prev && yoy ? "yoy" : null };
+}
 
 export function AccountingDashboardView() {
   const maxDate = useMemo(() => getAmazonLatestAvailableDate(), []);
@@ -1824,13 +1856,17 @@ export function AccountingDashboardView() {
   const [dateRange, setDateRange] = useState<DateRange>(() => getThisMonthDateRange(maxDate));
   // Preset vừa bấm (this_month, last_week…) → đơn vị kỳ chính xác; null = khoảng tự chọn trên lịch.
   const [datePreset, setDatePreset] = useState<string | null>("this_month");
-  const [compareBase, setCompareBase] = useState<CompareBase | null>(readSavedCompareBase);
+  // Các kỳ so sánh đang tick (tick được cả Kỳ trước và Năm trước như Compare Sales của Amazon).
+  const [compareBases, setCompareBases] = useState<CompareBase[]>(readSavedCompareBases);
   // Một bộ điều khiển chung: ngày / tuần / tháng quyết định cả cách gộp biểu đồ lẫn kỳ so sánh.
   // Cách gộp biểu đồ tự suy ra từ khoảng ngày (không có nút chọn), tách khỏi kỳ so sánh (theo đơn vị của khoảng ngày).
   const periodUnit = dashboardRangeUnit(dateRange.startDate, dateRange.endDate, datePreset);
   // Người dùng chọn Ngày / Tuần / Tháng trên biểu đồ thì giữ lựa chọn đó; chưa chọn thì tự suy ra từ khoảng ngày.
   const [granularityChoice, setGranularityChoice] = useState<ChartGranularity | null>(null);
   const granularity = granularityChoice ?? dashboardChartGranularity(periodUnit, dateRange.startDate, dateRange.endDate);
+  // Kỳ chính (KPI, bảng, P&L, đường nét đứt): Kỳ trước nếu có tick, không thì Năm trước. Chọn năm thì hai kỳ là một.
+  // Kỳ thêm (đường chấm chấm + ô Compare): Năm trước khi tick cả hai — tải thêm 1 phản hồi Dashboard riêng.
+  const { primary: compareBase, secondary: secondaryBase } = splitCompareBases(compareBases, periodUnit);
   const compare = compareModeFor(periodUnit, compareBase);
   // Ô (ngày / tuần / tháng) đang xem trong P&L; null = ô mới nhất.
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
@@ -1870,7 +1906,8 @@ export function AccountingDashboardView() {
     [selectedIds, stores],
   );
   const selectionKey = `${validSelectedIds.join(",")}:${selectedTeam || ""}`;
-  const queryKey = `${dateRange.startDate}|${dateRange.endDate}|${selectionKey}|${compare}`;
+  const queryBase = `${dateRange.startDate}|${dateRange.endDate}|${selectionKey}`;
+  const queryKey = `${queryBase}|${compare}`;
   const requestKey = `${queryKey}|${reloadKey}`;
   const data = responses[queryKey] ?? (lastKey ? responses[lastKey] : undefined) ?? null;
   const loading = settled?.key !== requestKey;
@@ -1903,6 +1940,35 @@ export function AccountingDashboardView() {
       });
     return () => controller.abort();
   }, [dateRange.startDate, dateRange.endDate, selectionKey, compare, queryKey, requestKey]);
+
+  // Kỳ so sánh thứ hai: cùng API, cùng cache phản hồi (khoá theo kiểu so sánh), chỉ lấy phần previous / compare.
+  // Kỳ thêm luôn là Năm trước (splitCompareBases)
+  const secondaryCompare = compareModeFor(periodUnit, "yoy");
+  const secondaryKey = secondaryBase ? `${queryBase}|${secondaryCompare}` : null;
+  const secondaryData = (secondaryKey && responses[secondaryKey]) || null;
+  const secondaryLoadedRef = useRef(new Set<string>());
+  useEffect(() => {
+    if (!secondaryKey || !secondaryBase) return;
+    const tag = `${secondaryKey}|${reloadKey}`;
+    if (secondaryLoadedRef.current.has(tag)) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (dateRange.startDate) params.set("start_date", dateRange.startDate);
+    if (dateRange.endDate) params.set("end_date", dateRange.endDate);
+    if (validSelectedIds.length) params.set("store_ids", validSelectedIds.join(","));
+    if (selectedTeam) params.set("team", selectedTeam);
+    params.set("compare", secondaryCompare);
+    if (reloadKey > 0) params.set("fresh", "1");
+    fetch(`/api/accounting/dashboard?${params.toString()}`, { cache: "no-store", signal: controller.signal })
+      .then((res) => (res.ok ? (res.json() as Promise<AccountingDashboardData>) : null))
+      .then((payload) => {
+        if (!payload) return;
+        secondaryLoadedRef.current.add(tag);
+        setResponses((prev) => ({ ...prev, [secondaryKey]: payload }));
+      })
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [secondaryKey, secondaryBase, secondaryCompare, reloadKey, dateRange.startDate, dateRange.endDate, validSelectedIds, selectedTeam]);
 
   // Tải sẵn các preset hay dùng (cùng store / team / kiểu so sánh) sau khi màn hình hiện xong: bấm chuyển preset
   // là có ngay, đồng thời làm nóng cache server (cả Top sản phẩm). Lần lượt từng preset, dừng khi đổi bộ lọc.
@@ -1949,7 +2015,7 @@ export function AccountingDashboardView() {
   const refresh = useCallback(() => {
     freshRef.current = true;
     setReloadKey((k) => k + 1);
-  }, []);
+  }, [setReloadKey]);
 
   // Tự làm mới khi job nạp file kế toán hoàn tất
   useEffect(() => {
@@ -2010,10 +2076,19 @@ export function AccountingDashboardView() {
     setDatePreset(presetId ?? null);
   };
 
-  const handleCompareBaseChange = (next: CompareBase | null) => {
-    setCompareBase(next);
+  // Tick / bỏ tick một kỳ so sánh. Chọn năm chỉ có 1 ô (Năm trước) → bật / tắt so sánh.
+  const handleToggleCompare = (base: CompareBase) => {
+    const next: CompareBase[] =
+      periodUnit === "year"
+        ? compareBase
+          ? []
+          : ["prev"]
+        : compareBases.some((b) => b === base)
+        ? compareBases.filter((b) => b !== base)
+        : [...compareBases, base];
+    setCompareBases(next);
     try {
-      localStorage.setItem(COMPARE_KEY, next ?? "none");
+      localStorage.setItem(COMPARE_KEY, next.join(","));
     } catch {
       // ignore
     }
@@ -2152,13 +2227,25 @@ export function AccountingDashboardView() {
   // bấm vào một ô trên biểu đồ thì P&L tóm tắt riêng ô đó.
   const buckets = useMemo(() => {
     if (!data) return [];
-    // Theo tháng: luôn từ tháng 1 của năm (không chỉ các ngày trong khoảng đã chọn)
-    if (granularity === "month" && data.trendStartDate && data.period.endDate && data.days) {
-      const monthsBack = !data.previous ? 0 : compareBase === "yoy" || periodUnit === "year" ? 12 : 1;
-      return monthBuckets(data.days, data.trendStartDate, data.period.endDate, monthsBack);
-    }
-    return aggregateTrend(data.daily, granularity);
-  }, [data, granularity, periodUnit, compareBase]);
+    const build = (d: AccountingDashboardData, base: CompareBase | null) => {
+      // Theo tháng: luôn từ tháng 1 của năm (không chỉ các ngày trong khoảng đã chọn)
+      if (granularity === "month" && d.trendStartDate && d.period.endDate && d.days) {
+        const monthsBack = !d.previous ? 0 : base === "yoy" || periodUnit === "year" ? 12 : 1;
+        return monthBuckets(d.days, d.trendStartDate, d.period.endDate, monthsBack);
+      }
+      return aggregateTrend(d.daily, granularity);
+    };
+    const main = build(data, compareBase);
+    if (!secondaryData || !secondaryBase) return main;
+    // Kỳ thêm: cùng các ô (cùng khoảng ngày) → ghép compare của phản hồi thứ hai vào compare2 theo key
+    const second = new Map(build(secondaryData, secondaryBase).map((p) => [p.key, p]));
+    return main.map((p) => {
+      const s = second.get(p.key);
+      return s?.compare
+        ? { ...p, compare2: s.compare, compare2RangeStart: s.compareRangeStart, compare2RangeEnd: s.compareRangeEnd }
+        : p;
+    });
+  }, [data, granularity, periodUnit, compareBase, secondaryData, secondaryBase]);
   const comparePreview = useMemo(() => {
     const period = data?.period;
     if (!period?.startDate || !period.endDate) return {};
@@ -2174,6 +2261,21 @@ export function AccountingDashboardView() {
   }, [data?.period, periodUnit]);
   // Cả kỳ so sánh không có ngày nào có dữ liệu (vd chưa nhập dữ liệu năm trước) → ẩn phần so sánh.
   const compareEmpty = Boolean(data?.previous && data.previous.days === 0);
+  const compareSlots = useMemo(() => {
+    const slots: Partial<Record<CompareBase, CompareSlot>> = {};
+    if (compareBase) {
+      slots[compareBase] = { field: "compare", totals: data?.previous ?? null, period: data?.previousPeriod ?? null, empty: compareEmpty };
+    }
+    if (secondaryBase) {
+      slots[secondaryBase] = {
+        field: "compare2",
+        totals: secondaryData?.previous ?? null,
+        period: secondaryData?.previousPeriod ?? null,
+        empty: Boolean(secondaryData?.previous && secondaryData.previous.days === 0),
+      };
+    }
+    return slots;
+  }, [data, compareBase, compareEmpty, secondaryBase, secondaryData]);
   // Lịch chỉ cho chọn tới ngày đã có dữ liệu (Cập nhật đến …); preset vẫn tính theo hôm qua rồi bị kẹp về ngày này.
   const pickerMaxDate = data?.latestDate && data.latestDate < maxDate ? data.latestDate : maxDate;
   // Ngày cuối chưa có dữ liệu (crawler 16h10 chưa nạp) → ô ngày hiện tới ngày có dữ liệu, khớp "Showing …"
@@ -2678,18 +2780,14 @@ export function AccountingDashboardView() {
               <div className="min-w-0 @min-[900px]:col-span-3">
                 <TrendChart
                   data={buckets}
-                  compareEmpty={compareEmpty}
-                  previousPeriod={data.previousPeriod}
+                  granularity={granularity}
+                  onGranularityChange={setGranularityChoice}
                   period={data.period}
-                  totals={{ current: data.current, previous: data.previous }}
-                  controls={{
-                    granularity,
-                    onGranularityChange: setGranularityChoice,
-                    compareUnit: periodUnit,
-                    compareBase,
-                    onCompareBaseChange: handleCompareBaseChange,
-                    comparePreview,
-                  }}
+                  current={data.current}
+                  compareUnit={periodUnit}
+                  slots={compareSlots}
+                  onToggleCompare={handleToggleCompare}
+                  comparePreview={comparePreview}
                   delay={120}
                 />
               </div>
