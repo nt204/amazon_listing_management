@@ -438,6 +438,18 @@ function WeeklyDashboardBody({ data, selectedStoreKey }: { data: WeeklyReport; s
   // Cảnh báo dữ liệu: brand có phát sinh nhưng chưa có KPI vẫn cộng vào thực đạt → % KPI có thể cao hơn thực tế
   const untargeted = teams.flatMap((t) => t.brands.filter((r) => !r.b.target && !isIdle(r.s)).map((r) => r.b.label));
 
+  // All: bấm thẻ Tổng quan xổ ra % từng store (bỏ store không phát sinh), xếp theo Revenue tuần giảm dần
+  const storeRows = useMemo(
+    () =>
+      selectedStoreKey === "all"
+        ? visibleBrands
+            .map((b) => ({ name: b.label, s: summarize([b], ctx) }))
+            .filter((r) => !isIdle(r.s))
+            .sort((x, y) => y.s.cur.revenue - x.s.cur.revenue)
+        : null,
+    [selectedStoreKey, visibleBrands, ctx],
+  );
+
   return (
     <div className="weekly-report mx-auto flex max-w-[1440px] flex-col gap-7">
       <Section title="Tổng quan" right={untargeted.length > 0 ? <UntargetedNote names={untargeted} /> : null}>
@@ -448,6 +460,7 @@ function WeeklyDashboardBody({ data, selectedStoreKey }: { data: WeeklyReport; s
           weekStart={week.startDate}
           note={data.note ?? { text: "", updatedBy: null, updatedAt: null }}
           canEdit={data.canEditPrepaid}
+          stores={storeRows}
         />
       </Section>
 
@@ -725,6 +738,7 @@ function KpiTiles({
   weekStart,
   note,
   canEdit,
+  stores,
 }: {
   total: GroupSummary;
   dataThrough: string;
@@ -732,7 +746,11 @@ function KpiTiles({
   weekStart: string;
   note: WeeklyReport["note"];
   canEdit: boolean;
+  /** All: số từng store → bấm thẻ xổ ra % từng store */
+  stores?: { name: string; s: GroupSummary }[] | null;
 }) {
+  // Bấm 1 thẻ là xổ cả hàng (các store thẳng hàng giữa các thẻ)
+  const [storesOpen, setStoresOpen] = useState(false);
   const cur = ratiosOf(total.cur);
   const prev = ratiosOf(total.prev);
   const revM = total.revenue?.month ?? null;
@@ -769,8 +787,61 @@ function KpiTiles({
           full: a.full,
         }
       : { ratio: null, tone: null, value: "—", hint: "Chưa có KPI tháng" };
-  const tiles: { label: string; icon: ReactNode; color: string; value: string; negative?: boolean; wow: ReactNode; prev: string; mtd?: string; week?: TileRowData; month?: TileRowData }[] = [
+  const toneCls = (t: Tone | null) => (t ? TONE_TEXT[t] : "!text-slate-400");
+  const wowCell = (cur: number | null, prev: number | null, goodWhen: "up" | "down" = "up"): StoreCell => ({ node: <WowPill value={wow(cur, prev)} goodWhen={goodWhen} quiet /> });
+  const achCells = (k: "revenue" | "profit") =>
+    (stores ?? []).map(({ name, s }) => {
+      const w = weekRow(s[k]?.month ?? null);
+      const m = monthRow(s[k]?.month ?? null);
+      return {
+        name,
+        cells: [
+          wowCell(s.cur[k], s.prev[k]),
+          { node: <span className={toneCls(w.tone)}>{w.value}</span>, title: w.hint },
+          { node: <span className={toneCls(m.tone)}>{m.value}</span>, title: m.hint },
+        ],
+      };
+    });
+  const storeBreakdown = stores?.length
+    ? {
+        revenue: <StoreBreakdown cols={["WoW", "Tuần", "Tháng"]} rows={achCells("revenue")} />,
+        profit: <StoreBreakdown cols={["WoW", "Tuần", "Tháng"]} rows={achCells("profit")} />,
+        ratio: (
+          <StoreBreakdown
+            cols={["Biên LN", "TACoS"]}
+            rows={stores.map(({ name, s }) => {
+              const r = ratiosOf(s.cur);
+              return {
+                name,
+                cells: [
+                  { node: <span className={(r.margin ?? 0) < 0 ? "!text-rose-600" : ""}>{pct(r.margin)}</span> },
+                  { node: <span>{pct(r.tacos)}</span> },
+                ],
+              };
+            })}
+          />
+        ),
+      }
+    : null;
+  const toggleProps = storeBreakdown
+    ? {
+        role: "button" as const,
+        tabIndex: 0,
+        "aria-expanded": storesOpen,
+        title: storesOpen ? "Bấm để thu gọn" : "Bấm để xem % từng store",
+        onClick: () => setStoresOpen((v) => !v),
+        onKeyDown: (e: React.KeyboardEvent) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setStoresOpen((v) => !v);
+          }
+        },
+      }
+    : {};
+  const clickCls = storeBreakdown ? "cursor-pointer transition hover:shadow-md" : "";
+  const tiles: { key: "revenue" | "profit"; label: string; icon: ReactNode; color: string; value: string; negative?: boolean; wow: ReactNode; prev: string; mtd?: string; week?: TileRowData; month?: TileRowData }[] = [
     {
+      key: "revenue",
       label: "Revenue",
       icon: <CurrencyDollarIcon size={16} weight="bold" />,
       color: "#4338ca",
@@ -783,6 +854,7 @@ function KpiTiles({
       month: monthRow(revM),
     },
     {
+      key: "profit",
       label: "Profit",
       icon: <TrendUpIcon size={16} weight="bold" />,
       color: "#4f46e5",
@@ -801,8 +873,9 @@ function KpiTiles({
       {tiles.map((t) => (
         <div
           key={t.label}
-          className={`${CARD} flex min-w-0 flex-col border-t-4 px-5 pt-4 pb-4 shadow-sm`}
+          className={`${CARD} flex min-w-0 flex-col border-t-4 px-5 pt-4 pb-4 shadow-sm ${clickCls}`}
           style={{ borderTopColor: t.color }}
+          {...toggleProps}
         >
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-2 text-sm font-bold" style={{ color: t.color }}>
@@ -835,10 +908,11 @@ function KpiTiles({
               <TileRow label="Tháng" d={t.month} until={until} />
             </div>
           )}
+          {storesOpen && storeBreakdown?.[t.key]}
         </div>
       ))}
       {/* Biên LN + TACoS chung 1 thẻ */}
-      <div className={`${CARD} flex min-w-0 flex-col border-t-4 px-5 pt-4 pb-4 shadow-sm`} style={{ borderTopColor: "#6366f1" }}>
+      <div className={`${CARD} flex min-w-0 flex-col border-t-4 px-5 pt-4 pb-4 shadow-sm ${clickCls}`} style={{ borderTopColor: "#6366f1" }} {...toggleProps}>
         {[
           { label: "Biên LN", icon: <PercentIcon size={16} weight="bold" />, color: "#6366f1", value: cur.margin, prevV: prev.margin, goodWhen: "up" as const },
           { label: "TACoS", icon: <MegaphoneIcon size={16} weight="bold" />, color: "#818cf8", value: cur.tacos, prevV: prev.tacos, goodWhen: "down" as const },
@@ -857,9 +931,44 @@ function KpiTiles({
             <span className="mt-1.5 block text-[13px] tabular-nums !text-slate-500">Tuần trước {pct(m.prevV)}</span>
           </div>
         ))}
+        {storesOpen && storeBreakdown?.ratio}
       </div>
       <NoteTile key={weekStart} note={note} weekStart={weekStart} canEdit={canEdit} />
     </div>
+  );
+}
+
+type StoreCell = { node: ReactNode; title?: string };
+
+/** Bảng % từng store dưới thẻ Tổng quan (chế độ All) */
+function StoreBreakdown({ cols, rows }: { cols: string[]; rows: { name: string; cells: StoreCell[] }[] }) {
+  return (
+    <table className="mt-4 w-full border-t border-slate-200 text-[12.5px]">
+      <thead>
+        <tr className="!text-slate-500">
+          <th className="pt-2.5 pb-1 text-left font-semibold">Store</th>
+          {cols.map((c) => (
+            <th key={c} className="pt-2.5 pb-1 pl-2 text-right font-semibold">
+              {c}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((r) => (
+          <tr key={r.name}>
+            <td className="max-w-0 truncate py-0.5 !text-slate-700" title={r.name}>
+              {r.name}
+            </td>
+            {r.cells.map((c, i) => (
+              <td key={i} className="py-0.5 pl-2 text-right font-semibold whitespace-nowrap tabular-nums !text-slate-900" title={c.title}>
+                {c.node}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 

@@ -594,6 +594,9 @@ function Tile({
   extra,
   middleContent,
   hidden,
+  stores,
+  expanded,
+  onToggle,
 }: {
   label: string;
   /** Số tạm tính (tháng chưa chốt) */
@@ -612,6 +615,10 @@ function Tile({
   middleContent?: ReactNode;
   /** Che số tiền của thẻ (lợi nhuận khi trình chiếu), % vẫn hiện — bật ở nút "Ẩn lợi nhuận" cạnh bảng */
   hidden?: boolean;
+  /** All: % từng store (bấm thẻ để xổ ra) */
+  stores?: StorePct[];
+  expanded?: boolean;
+  onToggle?: () => void;
 }) {
   // Ẩn: chỉ che số tiền, % đạt / tăng trưởng vẫn hiện
   const fmt = (v: number | null) => (kind === "usd" ? (hidden && v != null ? MASK : fmtUsd0(v)) : kind === "int" ? fmtInt(v) : fmtPct(v));
@@ -624,8 +631,17 @@ function Tile({
   const gap = actual != null && target != null ? actual - target : null;
   const projected = pace && actual != null ? actual / pace : null;
 
+  const clickable = Boolean(stores && onToggle);
   return (
-    <div className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3.5">
+    <div
+      className={`flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-3.5 ${clickable ? "cursor-pointer transition hover:border-slate-400" : ""}`}
+      onClick={clickable ? onToggle : undefined}
+      role={clickable ? "button" : undefined}
+      tabIndex={clickable ? 0 : undefined}
+      aria-expanded={clickable ? Boolean(expanded) : undefined}
+      onKeyDown={clickable ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.()) : undefined}
+      title={clickable ? (expanded ? "Bấm để thu gọn" : "Bấm để xem % từng store") : undefined}
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-[12px] font-bold uppercase tracking-wide text-slate-500">{label}</span>
         <span className="flex shrink-0 items-center gap-1">
@@ -710,8 +726,93 @@ function Tile({
         <Delta label="Tháng trước" value={actual} base={prev} kind={kind} cost={cost} baseLabel={prevLabel} masked={hidden} />
         <Delta label="Cùng kỳ" value={actual} base={ly} kind={kind} cost={cost} baseLabel={lyLabel} masked={hidden} />
       </div>
+      {clickable && expanded && <StorePctList stores={stores!} />}
     </div>
   );
+}
+
+/** 1 dòng % của 1 store trong thẻ (All) */
+type StorePct = { name: string; value: number | null; tone: string; hint?: string };
+
+function StorePctList({ stores }: { stores: StorePct[] }) {
+  return (
+    <ul className="mt-2.5 flex flex-col gap-1 border-t border-slate-100 pt-2.5 text-[12px]">
+      {stores.map((s) => (
+        <li key={s.name} className="flex items-center justify-between gap-2" title={s.hint}>
+          <span className="truncate text-slate-600">{s.name}</span>
+          <b className={`shrink-0 tabular-nums ${s.tone}`}>{s.value == null ? "—" : fmtPct(s.value)}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Cộng số SKU WIN (dev) / TEST theo tháng trước, tháng này, cùng kỳ + mục tiêu (dùng cho Tổng quan tháng, cả từng store ở All) */
+function sumOverview(data: KpiData) {
+  const blank = () => ({ prev: emptyMetrics(), cur: emptyMetrics(), ly: emptyMetrics(), lyNext: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(), hasTCur: false, hasTNext: false });
+  const by = { dev: blank(), test: blank() };
+  for (const s of data.skus) {
+    const g = by[s.group];
+    g.prev = addMetrics(g.prev, s.actual.prev);
+    g.cur = addMetrics(g.cur, s.actual.cur);
+    // SKU mới lên WIN trong tháng: tháng đó còn là Test → tính vào [Result] SKU TEST (tab SKU test không liệt kê)
+    by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
+    g.ly = addMetrics(g.ly, s.actual.ly);
+    g.lyNext = addMetrics(g.lyNext, s.actual.lyNext);
+    const tc = targetOf(s, "cur", data.targetFormula);
+    const tn = targetOf(s, "next", data.targetFormula);
+    if (tc) g.hasTCur = true;
+    if (tn) g.hasTNext = true;
+    g.tCur = addMetrics(g.tCur, tc);
+    g.tNext = addMetrics(g.tNext, tn);
+  }
+  // Tháng không có mục tiêu từng SKU (sheet đã ghi đè) → dùng số tổng team nạp từ BÁO CÁO THÁNG
+  for (const k of ["dev", "test"] as const) {
+    const team = data.teamTargets;
+    if (!by[k].hasTCur && team?.cur[k]) Object.assign(by[k], { tCur: team.cur[k], hasTCur: true });
+    if (!by[k].hasTNext && team?.next[k]) Object.assign(by[k], { tNext: team.next[k], hasTNext: true });
+  }
+  return { by };
+}
+
+/** Số của Tổng quan tháng (báo cáo tổng team + 4 card) từ KpiData — dùng cho cả số gộp và từng store ở All */
+function computeOverview(data: KpiData) {
+  const sum = sumOverview(data);
+  // Như sheet BÁO CÁO THÁNG: "tổng team" = SKU phát triển; SKU test là dòng "P/L SKU testing" riêng
+  const a = sum.by.dev;
+  const t = sum.by.test;
+  const lyOk = data.sources.ly !== "none";
+  const lyNextOk = data.sources.lyNext !== "none";
+  const tCur = a.hasTCur ? a.tCur : null;
+  const tNext = a.hasTNext ? a.tNext : null;
+  const testTNext = t.hasTNext ? t.tNext : null;
+  const testTCur = t.hasTCur ? t.tCur : null;
+  const fees = data.storeFees ?? { prev: null, cur: null, ly: null, lyNext: null };
+  const report = buildMonthReport({
+    dev: { prev: a.prev, cur: a.cur, ly: lyOk ? a.ly : null, lyNext: lyNextOk ? a.lyNext : null, tCur, tNext },
+    test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: testTNext, tCur: testTCur },
+    storeFeeCur: fees.cur,
+    formula: data.targetFormula,
+  });
+  // Tổng cả WIN + TEST cho 4 card tổng quan
+  const hasTCur = a.hasTCur || t.hasTCur;
+  const total = {
+    cur: addMetrics(a.cur, t.cur),
+    prev: addMetrics(a.prev, t.prev),
+    ly: addMetrics(a.ly, t.ly),
+    tCur: hasTCur ? addMetrics(a.hasTCur ? a.tCur : emptyMetrics(), t.hasTCur ? t.tCur : emptyMetrics()) : null,
+  };
+  const grossCur = report.gross.curTotal ?? null;
+  const grossTarget = total.tCur?.profit ?? null;
+  const grossPrev = total.prev.profit;
+  const grossLy = lyOk ? total.ly.profit : null;
+  return {
+    lyOk, report, total,
+    grossCur, grossTarget, grossPrev, grossLy,
+    marginCur: ratio(grossCur, total.cur.revenue),
+    marginPrev: ratio(grossPrev, total.prev.revenue),
+    marginLy: lyOk ? ratio(grossLy, total.ly.revenue) : null,
+  };
 }
 
 // ===== BẢNG THEO THÁNG PHÔI & PIC (KQKD) TRONG TỔNG QUAN THÁNG KPI =====
@@ -1140,6 +1241,7 @@ function OverviewPage({
   onSaveFormula,
   onOpenSku,
   aggregate = false,
+  storeParts,
 }: {
   data: KpiData;
   canEdit: boolean;
@@ -1149,74 +1251,12 @@ function OverviewPage({
   onOpenSku?: (sku: string) => void;
   /** Chế độ All (gộp mọi store): chỉ xem số, ẩn phần gắn với 1 store */
   aggregate?: boolean;
+  /** All: số từng store → bấm thẻ xổ ra % từng store */
+  storeParts?: KpiStorePart[] | null;
 }) {
   const { periods } = data;
-  const sum = useMemo(() => {
-    const blank = () => ({ prev: emptyMetrics(), cur: emptyMetrics(), ly: emptyMetrics(), lyNext: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(), hasTCur: false, hasTNext: false });
-    const by = { dev: blank(), test: blank() };
-    for (const s of data.skus) {
-      const g = by[s.group];
-      g.prev = addMetrics(g.prev, s.actual.prev);
-      g.cur = addMetrics(g.cur, s.actual.cur);
-      // SKU mới lên WIN trong tháng: tháng đó còn là Test → tính vào [Result] SKU TEST (tab SKU test không liệt kê)
-      by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
-      g.ly = addMetrics(g.ly, s.actual.ly);
-      g.lyNext = addMetrics(g.lyNext, s.actual.lyNext);
-      const tc = targetOf(s, "cur", data.targetFormula);
-      const tn = targetOf(s, "next", data.targetFormula);
-      if (tc) g.hasTCur = true;
-      if (tn) g.hasTNext = true;
-      g.tCur = addMetrics(g.tCur, tc);
-      g.tNext = addMetrics(g.tNext, tn);
-    }
-    // Tháng không có mục tiêu từng SKU (sheet đã ghi đè) → dùng số tổng team nạp từ BÁO CÁO THÁNG
-    for (const k of ["dev", "test"] as const) {
-      const team = data.teamTargets;
-      if (!by[k].hasTCur && team?.cur[k]) Object.assign(by[k], { tCur: team.cur[k], hasTCur: true });
-      if (!by[k].hasTNext && team?.next[k]) Object.assign(by[k], { tNext: team.next[k], hasTNext: true });
-    }
-    return { by };
-  }, [data.skus, data.teamTargets, data.targetFormula]);
-
-  // Như sheet BÁO CÁO THÁNG: "tổng team" = SKU phát triển; SKU test là dòng "P/L SKU testing" riêng
-  const a = sum.by.dev;
-  const t = sum.by.test;
-  const lyOk = data.sources.ly !== "none";
-  const lyNextOk = data.sources.lyNext !== "none";
-  const tCur = a.hasTCur ? a.tCur : null;
-  const tNext = a.hasTNext ? a.tNext : null;
-  const testTNext = t.hasTNext ? t.tNext : null;
-  const testTCur = t.hasTCur ? t.tCur : null;
-  const fees = data.storeFees ?? { prev: null, cur: null, ly: null, lyNext: null };
-  const report = useMemo(
-    () =>
-      buildMonthReport({
-        dev: { prev: a.prev, cur: a.cur, ly: lyOk ? a.ly : null, lyNext: lyNextOk ? a.lyNext : null, tCur, tNext },
-        test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: testTNext, tCur: testTCur },
-        storeFeeCur: fees.cur,
-        formula: data.targetFormula,
-      }),
-    [a, t, lyOk, lyNextOk, tCur, tNext, testTNext, testTCur, fees.cur, data.targetFormula],
-  );
-
-  // Tổng cả WIN + TEST cho 4 card tổng quan
-  const total = useMemo(() => {
-    const cur = addMetrics(a.cur, t.cur);
-    const prev = addMetrics(a.prev, t.prev);
-    const ly = addMetrics(a.ly, t.ly);
-    const hasTCur = a.hasTCur || t.hasTCur;
-    const tCurCombined = hasTCur
-      ? addMetrics(a.hasTCur ? a.tCur : emptyMetrics(), t.hasTCur ? t.tCur : emptyMetrics())
-      : null;
-    return { cur, prev, ly, tCur: tCurCombined };
-  }, [a, t]);
-  const grossCur = report.gross.curTotal ?? null;
-  const grossTarget = total.tCur?.profit ?? null;
-  const grossPrev = total.prev.profit;
-  const grossLy = lyOk ? total.ly.profit : null;
-  const marginCur = ratio(grossCur, total.cur.revenue);
-  const marginPrev = ratio(grossPrev, total.prev.revenue);
-  const marginLy = lyOk ? ratio(grossLy, total.ly.revenue) : null;
+  const ov = useMemo(() => computeOverview(data), [data]);
+  const { lyOk, report, total, grossCur, grossTarget, grossPrev, grossLy, marginCur, marginPrev, marginLy } = ov;
 
   // Ẩn / hiện thẻ Gross Profit + Margin (vd khi trình chiếu) — nhớ theo trình duyệt
   const [hideProfit, setHideProfit] = useState(() => {
@@ -1379,6 +1419,35 @@ function OverviewPage({
       return !v;
     });
   };
+  // All: % từng store dưới mỗi thẻ (bấm 1 thẻ là xổ cả hàng để các store thẳng hàng nhau), xếp theo Revenue giảm dần
+  const [storesOpen, setStoresOpen] = useState(false);
+  const perStore = useMemo(() => {
+    if (!storeParts?.length) return null;
+    const rows = storeParts
+      .map((p) => ({ name: p.name, ov: computeOverview(p.data) }))
+      .sort((x, y) => (y.ov.total.cur.revenue ?? 0) - (x.ov.total.cur.revenue ?? 0));
+    const goal = pace ?? 1;
+    const toneOf = (v: number | null) =>
+      v == null ? "text-slate-400" : v >= goal ? "text-emerald-700" : v >= goal * 0.85 ? "text-amber-700" : "text-rose-700";
+    const ach = (pick: (ov: ReturnType<typeof computeOverview>) => [number | null, number | null]): StorePct[] =>
+      rows.map(({ name, ov }) => {
+        const v = achievement(...pick(ov));
+        return { name, value: v, tone: toneOf(v), hint: v == null ? `${name}: chưa có mục tiêu` : `${name}: đạt ${fmtPct(v)} mục tiêu` };
+      });
+    return {
+      revenue: ach((ov) => [ov.total.cur.revenue, ov.total.tCur?.revenue ?? null]),
+      gross: ach((ov) => [ov.grossCur, ov.grossTarget]),
+      quantity: ach((ov) => [ov.total.cur.quantity, ov.total.tCur?.quantity ?? null]),
+      margin: rows.map(({ name, ov }) => ({
+        name,
+        value: ov.marginCur,
+        tone: ov.marginCur == null ? "text-slate-400" : ov.marginCur < 0 ? "text-rose-700" : "text-slate-800",
+        hint: `${name}: biên lợi nhuận ${fmtPct(ov.marginCur) || "—"}`,
+      })),
+    };
+  }, [storeParts, pace]);
+  const storeTile = (key: "revenue" | "gross" | "quantity" | "margin") =>
+    perStore ? { stores: perStore[key], expanded: storesOpen, onToggle: () => setStoresOpen((v) => !v) } : {};
   const tileCommon = {
     live: data.sources.cur === "live",
     prevLabel: periodLabel(periods.prev),
@@ -1391,6 +1460,7 @@ function OverviewPage({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile
           {...tileCommon}
+          {...storeTile("revenue")}
           label="Revenue"
           actual={total.cur.revenue}
           target={total.tCur?.revenue ?? null}
@@ -1400,6 +1470,7 @@ function OverviewPage({
         />
         <Tile
           {...tileCommon}
+          {...storeTile("gross")}
           label="Gross Profit"
           hidden={hideProfit}
           actual={grossCur}
@@ -1410,6 +1481,7 @@ function OverviewPage({
         />
         <Tile
           {...tileCommon}
+          {...storeTile("quantity")}
           label="Quantity"
           actual={total.cur.quantity}
           target={total.tCur?.quantity ?? null}
@@ -1419,6 +1491,7 @@ function OverviewPage({
         />
         <Tile
           {...tileCommon}
+          {...storeTile("margin")}
           label="Margin"
           hidden={hideProfit}
           actual={marginCur}
@@ -2686,6 +2759,7 @@ export function KpiView() {
           onSaveFormula={saveFormula}
           onOpenSku={isAll ? undefined : setOpenSku}
           aggregate={isAll}
+          storeParts={isAll ? storeParts : null}
         />
       );
     else if (viewMode === "plan")
