@@ -731,13 +731,14 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
   const headerGroups = useMemo(() => {
     let plusAt: string | null = null;
     if (metricsFolded) {
-      const shown = columns.filter((c) => c.visible !== false);
+      // Cột đứng sau nhóm (bỏ qua khối năm trước đang ẩn); không còn cột nào sau nhóm thì nút + nằm cuối hàng (foldPlusAtEnd)
+      const shown = columns.filter((c) => c.visible !== false && !(lyFolded && c.id.startsWith("ly_")));
       let lastFold = -1;
       shown.forEach((c, i) => {
         if (foldColumnIds.has(c.id)) lastFold = i;
       });
       if (lastFold >= 0) {
-        plusAt = shown.slice(lastFold + 1).find((c) => !foldColumnIds.has(c.id))?.id ?? visibleColumns[visibleColumns.length - 1]?.id ?? null;
+        plusAt = shown.slice(lastFold + 1).find((c) => !foldColumnIds.has(c.id))?.id ?? null;
       }
     }
     type Group = { key: string; span: number; kind: "frozen" | "cur" | "ly" | "fold"; colId: string; last: string; plus: boolean };
@@ -757,7 +758,14 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       } else groups.push({ key: col.id, span: 1, kind, colId: col.id, last: col.id, plus: col.id === plusAt });
     }
     return groups;
-  }, [visibleColumns, frozenColumns, columns, metricsFolded, foldColumnIds]);
+  }, [visibleColumns, frozenColumns, columns, metricsFolded, foldColumnIds, lyFolded]);
+  // Nhóm Net Profit → Profit/item thu gọn mà sau nó không còn cột nào (vd khối năm trước cũng đang ẩn): nút + ở cuối hàng
+  const foldPlusAtEnd = useMemo(() => {
+    if (!metricsFolded) return false;
+    const shown = columns.filter((c) => c.visible !== false && !(lyFolded && c.id.startsWith("ly_")));
+    const lastFold = shown.map((c) => foldColumnIds.has(c.id)).lastIndexOf(true);
+    return lastFold >= 0 && !shown.slice(lastFold + 1).some((c) => !foldColumnIds.has(c.id));
+  }, [columns, metricsFolded, lyFolded, foldColumnIds]);
   // Cột năm nay đứng ngay trước khối năm trước → vạch đen đậm bên phải (ngăn năm nay | năm trước) ở mọi dòng
   const lyBoundaryId = useMemo(() => {
     const i = visibleColumns.findIndex((c) => c.id.startsWith("ly_"));
@@ -1109,6 +1117,16 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
               {/* ROW 0: tiêu đề gộp như hàng 1 của sheet + nút −/+ thu gọn nhóm Net Profit → Profit/item (như Group của Excel) */}
               <tr className="text-[12px] font-black tracking-wider">
                 {headerGroups.map((g, gi) => {
+                  const lyBtnEnd = () => (
+                    <button
+                      type="button"
+                      onClick={toggleLyFold}
+                      title={`Hiện khối ${lastYearTitle}`}
+                      className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
+                    >
+                      <PlusIcon size={10} weight="bold" />
+                    </button>
+                  );
                   const foldBtn = (folded: boolean) => (
                     <button
                       type="button"
@@ -1143,6 +1161,8 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                           {foldBtn(false)}
                           <span className="h-0.5 flex-1 bg-slate-900" />
                           <span className="h-2.5 w-0.5 bg-slate-900" />
+                          {/* Nhóm này là nhóm cuối (khối năm trước đang ẩn): nút + của khối năm trước đứng cuối */}
+                          {gi === headerGroups.length - 1 && lyFolded && hasLyColumns && lyBtnEnd()}
                         </div>
                       </th>
                     );
@@ -1174,8 +1194,12 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                         </span>
                       )}
                       {label}
-                      {lyFolded && hasLyColumns && lastGroup && (
-                        <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex">{lyBtn(true)}</span>
+                      {/* Cuối hàng: mỗi nhóm đang ẩn một nút + riêng — trước là nhóm Net Profit → Profit/item, sau là khối năm trước */}
+                      {lastGroup && (foldPlusAtEnd || (lyFolded && hasLyColumns)) && (
+                        <span className="absolute right-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                          {foldPlusAtEnd && foldBtn(true)}
+                          {lyFolded && hasLyColumns && lyBtn(true)}
+                        </span>
                       )}
                     </th>
                   );
