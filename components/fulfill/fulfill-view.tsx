@@ -461,7 +461,7 @@ export function FulfillView(props: FulfillViewProps = {}) {
                     key={lot.key}
                     role="row"
                     onClick={() => setSelectedLot(lot)}
-                    className={`group relative grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-(--ff-line) px-4 py-3 transition-colors duration-150 ease md:table-row ${unpaidRow ? "bg-[#FFA8A8] hover:bg-[#FC9292] focus-within:bg-[#FC9292] [&_*]:!text-slate-950" :"hover:bg-(--ff-accent-soft) focus-within:bg-(--ff-accent-soft)"}`}
+                    className={`group relative grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-(--ff-line) px-4 py-3 transition-colors duration-150 ease md:table-row ${unpaidRow ? "bg-[#FC9292] hover:bg-[#F77F7F] focus-within:bg-[#F77F7F] [&_*]:!text-slate-950" :"hover:bg-(--ff-accent-soft) focus-within:bg-(--ff-accent-soft)"}`}
                   >
                     <td role="cell" className={`${LOT_CELL} col-span-3 pr-9 md:pl-6`}>
                       <button
