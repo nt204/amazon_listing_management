@@ -84,6 +84,16 @@ interface Stamped<T> {
 
 const syncLoads = new Map<string, Promise<unknown>>();
 const backgroundLoads = new Map<string, Promise<unknown>>();
+/**
+ * Thời hạn 1 lần tính (dùng chung cho mọi lượt cùng key). 2026-11-30 một kết nối Postgres kẹt giữa câu lệnh
+ * (ClientRead, không lỗi) làm lần tính chờ mãi và mọi lượt mở Dashboard sau chờ theo tới khi restart app.
+ * Quá hạn: lượt đang chờ nhận lỗi, lượt sau tính lại. Lần tính chậm nhất đo trên DB local ~1 phút.
+ */
+const LOAD_TIMEOUT_MS = 3 * 60_000;
+const loadOptions = {
+  timeoutMs: LOAD_TIMEOUT_MS,
+  onTimeout: (key: string) => console.error(`[dashboard-cache] quá ${LOAD_TIMEOUT_MS / 1000}s chưa tính xong, nhả khoá để tính lại: ${key}`),
+};
 
 async function readMany<T>(keys: string[]): Promise<(Stamped<T> | null)[]> {
   const redis = await getReadyRedisClient();
@@ -151,12 +161,12 @@ export async function stampedParts<T>(
   };
 
   if (needSync.length) {
-    const values = await keyedSingleFlight(syncLoads, `${groupKey}|${needSync.join(",")}`, () => compute(needSync));
+    const values = await keyedSingleFlight(syncLoads, `${groupKey}|${needSync.join(",")}`, () => compute(needSync), loadOptions);
     for (const id of needSync) if (values.has(id)) out.set(id, values.get(id)!);
   }
   if (needBackground.length) {
     // Tính lại ngầm, không chờ; mỗi nhóm chỉ 1 lượt chạy cùng lúc
-    void keyedSingleFlight(backgroundLoads, `${groupKey}|${needBackground.join(",")}`, () => compute(needBackground)).catch(
+    void keyedSingleFlight(backgroundLoads, `${groupKey}|${needBackground.join(",")}`, () => compute(needBackground), loadOptions).catch(
       (err) => console.warn("[dashboard-cache] background refresh failed:", err),
     );
   }

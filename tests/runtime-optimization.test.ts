@@ -52,6 +52,27 @@ test("single-flight state is released after a failed request", async () => {
   );
 });
 
+test("single-flight with timeout releases a stuck load so the next call runs again", async () => {
+  const pending = new Map<string, Promise<unknown>>();
+  let calls = 0;
+  const stuck = keyedSingleFlight(pending, "dash", () => {
+    calls += 1;
+    return new Promise<string>(() => {}); // không bao giờ xong (như kết nối DB kẹt)
+  }, { timeoutMs: 30 });
+  const joined = keyedSingleFlight(pending, "dash", async () => "never", { timeoutMs: 30 });
+
+  await assert.rejects(stuck, /giây chưa tính xong/);
+  await assert.rejects(joined, /giây chưa tính xong/);
+  assert.equal(pending.size, 0);
+
+  const fresh = await keyedSingleFlight(pending, "dash", async () => {
+    calls += 1;
+    return "ok";
+  }, { timeoutMs: 30 });
+  assert.equal(fresh, "ok");
+  assert.equal(calls, 2);
+});
+
 test("Redis invalidation scans incrementally and unlinks matching batches", async () => {
   const scanned: string[] = [];
   const unlinked: string[][] = [];
