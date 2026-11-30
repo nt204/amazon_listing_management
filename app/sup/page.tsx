@@ -1,22 +1,29 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { SupPortal } from "@/components/fulfill/sup-portal";
 import { resolveActorFromHeaders } from "@/lib/auth-server";
 import { canAccessFulfill } from "@/lib/fulfill/access";
-import { getSupAccountById, listSupAccounts, resolveSupAccount, supPreviewId } from "@/lib/fulfill/sup-db";
+import { getSupAccountById, isSupPortalHost, listSupAccounts, resolveSupAccount, supPreviewId } from "@/lib/fulfill/sup-db";
 
 export const metadata: Metadata = {
   title: "Supplier requests",
   robots: { index: false, follow: false },
 };
 
-// Trang xưởng — CHỈ ĐỌC. Nhận diện bằng email Cloudflare Access trong bảng fulfill_sup_accounts.
-// Team xem trước (cookie sup_preview, đặt từ tab Suppliers) phải có quyền Đi hàng nội bộ.
-export default async function SupPage() {
-  const headerStore = await headers();
+// Trang xưởng — CHỈ ĐỌC. Xưởng vào bằng link riêng /sup?k=<mã> (tab Suppliers → Copy link); mã lưu ở cookie sup_key.
+// Team xem trước (cookie sup_preview, đặt từ tab Suppliers) phải có quyền Đi hàng nội bộ — chỉ trên tên miền nội bộ,
+// không trên tên miền của xưởng (ở đó không có Cloudflare Access để nhận diện nhân viên).
+export default async function SupPage({ searchParams }: { searchParams: Promise<{ k?: string; invalid?: string; signed_out?: string }> }) {
+  const search = await searchParams;
+  // Link riêng của xưởng → route lưu mã vào cookie rồi quay lại /sup (mã không ở lại trên thanh địa chỉ)
+  if (search.k) redirect(`/api/sup/login?k=${encodeURIComponent(search.k)}`);
 
-  const previewId = supPreviewId(headerStore);
+  const headerStore = await headers();
+  const internalHost = !isSupPortalHost(headerStore);
+
+  const previewId = internalHost ? supPreviewId(headerStore) : null;
   if (previewId) {
     const { actor } = await resolveActorFromHeaders(headerStore);
     const account = actor && canAccessFulfill(actor) ? await getSupAccountById(previewId) : null;
@@ -33,7 +40,7 @@ export default async function SupPage() {
 
   if (!account) {
     // Nhân viên nội bộ mở thẳng /sup: chọn tài khoản xưởng để xem đúng như xưởng thấy (chế độ xem trước)
-    const { actor } = await resolveActorFromHeaders(headerStore);
+    const { actor } = internalHost ? await resolveActorFromHeaders(headerStore) : { actor: null };
     if (actor && canAccessFulfill(actor)) {
       const accounts = (await listSupAccounts()).filter((a) => a.is_active);
       return (
@@ -66,11 +73,14 @@ export default async function SupPage() {
     return (
       <div className="fulfill-root grid min-h-dvh place-items-center px-4">
         <div className="max-w-sm text-center">
-          <h1 className="text-xl font-semibold">No access</h1>
-          <p className="mt-2 text-sm text-(--ff-muted)">This email has no supplier account. Contact NCE to get access.</p>
-          <a href={process.env.NODE_ENV === "production" ? "/cdn-cgi/access/logout" : "/api/sup/dev-login"} className="mt-4 inline-block text-sm font-medium text-(--ff-accent) hover:underline">
-            Sign out
-          </a>
+          <h1 className="text-xl font-semibold">{search.signed_out ? "Signed out" : search.invalid ? "This link no longer works" : "Supplier page"}</h1>
+          <p className="mt-2 text-sm text-(--ff-muted)">
+            {search.signed_out
+              ? "Open your personal link again to sign back in."
+              : search.invalid
+              ? "The link is wrong, was replaced by a new one, or the account is disabled. Ask NCE for your current link."
+              : "Open the personal link NCE sent you to see your requests."}
+          </p>
         </div>
       </div>
     );

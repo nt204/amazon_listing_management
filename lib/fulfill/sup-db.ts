@@ -1,7 +1,7 @@
 import "server-only";
 
+import { randomBytes } from "node:crypto";
 import { ApiError } from "@/lib/api-guard";
-import { extractCloudflareEmail } from "@/lib/auth-server";
 import { getDatabaseClient } from "@/lib/db";
 import { authorizeFulfill } from "./authorize";
 import { fulfillStoreScope } from "./lot-access";
@@ -23,6 +23,8 @@ export interface SupAccount {
   created_at: string;
   updated_at: string;
   last_seen_at: string | null;
+  /** Đã tạo link đăng nhập (fulfill.ncehub.net/sup?k=…) chưa — mã không trả về trong danh sách */
+  has_link?: boolean;
   /** Người trong team xem trước trang xưởng (không ghi nhật ký của xưởng) */
   preview?: boolean;
   /** Xem trước của team: chỉ các store team được phân (null = Admin / Kế toán, mọi store) */
@@ -30,7 +32,8 @@ export interface SupAccount {
 }
 
 const ACCOUNT_COLUMNS = `id, email, display_name, sup_names, is_active, notes, created_by,
-  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at, to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at`;
+  to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at, to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS updated_at, to_char(last_seen_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS last_seen_at,
+  (link_token IS NOT NULL) AS has_link`;
 
 const normEmail = (email: string) => email.trim().toLowerCase();
 const normSup = (sup: string) => sup.normalize("NFC").trim().toLowerCase();
@@ -132,35 +135,83 @@ export async function listSupAccessLog(accountId: string, limit = 50) {
   `;
 }
 
-// ---------------- Nhận diện xưởng (trang /sup) ----------------
+// ---------------- Link đăng nhập của xưởng ----------------
 
-/**
- * Email xưởng từ Cloudflare Access (production). Máy local không có Cloudflare: cho phép header
- * `x-dev-sup-email` hoặc cookie `dev_sup_email` (đặt qua /api/sup/dev-login) CHỈ khi không phải production.
- */
-function supEmailFrom(headers: Headers): string | null {
-  const email = extractCloudflareEmail(headers);
-  if (email) return email;
-  if (process.env.NODE_ENV !== "production") {
-    const cookie = headers.get("cookie")?.match(/(?:^|;\s*)dev_sup_email=([^;]+)/)?.[1];
-    const dev = (headers.get("x-dev-sup-email") || (cookie ? decodeURIComponent(cookie) : ""))?.trim().toLowerCase();
-    if (dev) return dev;
-  }
-  return null;
+/** Cookie giữ mã link sau khi xưởng mở link lần đầu (httpOnly). */
+export const SUP_LINK_COOKIE = "sup_key";
+/** Trang xưởng; link đăng nhập = trang này + ?k=<mã>. */
+export const SUP_PORTAL_URL = process.env.NEXT_PUBLIC_SUP_PORTAL_URL || "https://fulfill.ncehub.net/sup";
+/** Tên miền chỉ dành cho xưởng: ở đây không nhận diện nhân viên nội bộ / chế độ xem trước. */
+const SUP_PORTAL_HOST = new URL(SUP_PORTAL_URL).host.toLowerCase();
+
+export function isSupPortalHost(headers: Headers): boolean {
+  return (headers.get("host") ?? "").toLowerCase() === SUP_PORTAL_HOST;
 }
 
-export async function resolveSupAccount(headers: Headers): Promise<SupAccount | null> {
-  const email = supEmailFrom(headers);
-  if (!email) return null;
+/** 32 byte ngẫu nhiên (base64url, 43 ký tự) — không đoán được. */
+const newLinkToken = () => randomBytes(32).toString("base64url");
+const isLinkToken = (token: string) => /^[A-Za-z0-9_-]{43}$/.test(token);
+
+export const supLinkUrl = (token: string) => `${SUP_PORTAL_URL}?k=${token}`;
+
+/** Link hiện tại của tài khoản; chưa có thì tạo. */
+export async function getSupLink(id: string): Promise<string> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ link_token: string | null }[]>`SELECT link_token FROM fulfill_sup_accounts WHERE id = ${id}`;
+  if (!row) throw new ApiError("Supplier account not found.", 404);
+  return row.link_token ? supLinkUrl(row.link_token) : regenerateSupLink(id);
+}
+
+/** Tạo mã mới: link cũ và các trình duyệt đã đăng nhập bằng mã cũ mất quyền ngay. */
+export async function regenerateSupLink(id: string): Promise<string> {
+  const sql = await getDatabaseClient();
+  const token = newLinkToken();
+  const res = await sql`
+    UPDATE fulfill_sup_accounts SET link_token = ${token}, link_token_at = NOW(), updated_at = NOW() WHERE id = ${id}
+  `;
+  if (!res.count) throw new ApiError("Supplier account not found.", 404);
+  return supLinkUrl(token);
+}
+
+// ---------------- Nhận diện xưởng (trang /sup) ----------------
+
+const cookieValue = (headers: Headers, name: string) =>
+  headers.get("cookie")?.match(new RegExp(`(?:^|;\\s*)${name}=([^;]+)`))?.[1] ?? null;
+
+/** Tài khoản đang hoạt động ứng với mã link (dùng cả khi mở link lẫn mỗi request sau đó qua cookie). */
+export async function resolveSupAccountByToken(token: string | null): Promise<SupAccount | null> {
+  if (!token || !isLinkToken(token)) return null;
   const sql = await getDatabaseClient();
   const [account] = await sql.unsafe<SupAccount[]>(
     // Kiểm tra lại mỗi lần: email đã thành user nội bộ (kể cả sau khi tạo tài khoản xưởng) thì không vào trang xưởng
     `SELECT ${ACCOUNT_COLUMNS} FROM fulfill_sup_accounts a
-     WHERE lower(btrim(a.email)) = $1 AND a.is_active
-       AND NOT EXISTS (SELECT 1 FROM app_users u WHERE lower(btrim(u.username)) = $1)`,
-    [email],
+     WHERE a.link_token = $1 AND a.is_active
+       AND NOT EXISTS (SELECT 1 FROM app_users u WHERE lower(btrim(u.username)) = lower(btrim(a.email)))`,
+    [token],
   );
-  if (!account || !account.sup_names.length) return null;
+  return account?.sup_names.length ? account : null;
+}
+
+/**
+ * Xưởng đang xem: mã link trong cookie sup_key. Không còn nhận email Cloudflare Access (đã bỏ OTP).
+ * Máy local: thêm header `x-dev-sup-email` / cookie `dev_sup_email` (đặt qua /api/sup/dev-login), CHỈ khi không phải production.
+ */
+export async function resolveSupAccount(headers: Headers): Promise<SupAccount | null> {
+  let account = await resolveSupAccountByToken(cookieValue(headers, SUP_LINK_COOKIE));
+  if (!account && process.env.NODE_ENV !== "production") {
+    const cookie = cookieValue(headers, "dev_sup_email");
+    const dev = (headers.get("x-dev-sup-email") || (cookie ? decodeURIComponent(cookie) : "")).trim().toLowerCase();
+    if (dev) {
+      const sql = await getDatabaseClient();
+      const [row] = await sql.unsafe<SupAccount[]>(
+        `SELECT ${ACCOUNT_COLUMNS} FROM fulfill_sup_accounts a WHERE lower(btrim(a.email)) = $1 AND a.is_active`,
+        [dev],
+      );
+      account = row?.sup_names.length ? row : null;
+    }
+  }
+  if (!account) return null;
+  const sql = await getDatabaseClient();
   await sql`
     UPDATE fulfill_sup_accounts SET last_seen_at = NOW()
     WHERE id = ${account.id} AND (last_seen_at IS NULL OR last_seen_at < NOW() - interval '5 minutes')
@@ -183,8 +234,9 @@ export async function getSupAccountById(id: string): Promise<SupAccount | null> 
 }
 
 export async function requireSupAccount(request: Request): Promise<SupAccount> {
-  // Team xem trước: cookie sup_preview + quyền Đi hàng nội bộ (kiểm tra lại ở mỗi request)
-  const previewId = supPreviewId(request.headers);
+  // Team xem trước: cookie sup_preview + quyền Đi hàng nội bộ (kiểm tra lại ở mỗi request).
+  // Không áp dụng trên tên miền của xưởng (ở đó không có Cloudflare Access để nhận diện nhân viên).
+  const previewId = isSupPortalHost(request.headers) ? null : supPreviewId(request.headers);
   if (previewId) {
     const actor = await authorizeFulfill(request, "read");
     const preview = await getSupAccountById(previewId);

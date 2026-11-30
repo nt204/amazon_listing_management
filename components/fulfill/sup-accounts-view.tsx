@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Modal, Notice, fmtInt, fmtMoney, ui } from "./fulfill-ui";
 
 // Quản lý xưởng & tài khoản xưởng. Tài khoản xưởng chỉ xem được lô của các Sup được gán, ở trang /sup.
+// Xưởng vào bằng link riêng (Copy link); New link làm link cũ ngừng hoạt động ngay.
 
 interface SupAccount {
   id: string;
@@ -15,6 +16,7 @@ interface SupAccount {
   notes: string | null;
   created_at: string;
   last_seen_at: string | null;
+  has_link?: boolean;
 }
 
 interface SupSummary {
@@ -38,6 +40,7 @@ const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLow
 export function SupAccountsView() {
   const [data, setData] = useState<{ accounts: SupAccount[]; sups: SupSummary[]; canManage?: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [log, setLog] = useState<{ account: SupAccount; rows: Array<{ action: string; detail: string | null; at: string }> } | null>(null);
@@ -79,6 +82,29 @@ export function SupAccountsView() {
     reload();
   };
 
+  // Link riêng của xưởng: Copy (chưa có thì tạo) / New (thay link cũ). Không chép được (trình duyệt chặn) thì hiện để chép tay.
+  const copyLink = async (account: SupAccount, renew: boolean) => {
+    if (
+      renew &&
+      !confirm(`Create a new link for ${account.display_name || account.email}? The current link stops working right away, also on devices already signed in.`)
+    )
+      return;
+    setNotice(null);
+    const response = await fetch(`/api/fulfill/sup-accounts/${account.id}/link`, { method: renew ? "POST" : "GET" });
+    const body = await response.json().catch(() => ({}));
+    if (!response.ok || !body.url) {
+      setError(body?.error ?? "Could not get the link.");
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(body.url);
+      setNotice(`${renew ? "New link" : "Link"} for ${account.display_name || account.email} copied: ${body.url}`);
+    } catch {
+      setNotice(`${renew ? "New link" : "Link"} for ${account.display_name || account.email}: ${body.url}`);
+    }
+    if (!account.has_link || renew) reload();
+  };
+
   const openLog = async (account: SupAccount) => {
     const response = await fetch(`/api/fulfill/sup-accounts/${account.id}`);
     const body = await response.json();
@@ -93,12 +119,18 @@ export function SupAccountsView() {
           <h1 className={ui.title}>Suppliers</h1>
           <p className="mt-1 text-sm text-(--ff-muted)">
             Supplier page: <span className="font-mono text-(--ff-text)">{SUP_PORTAL_URL}</span>
+            {canManage && " · each supplier signs in with their own link (Copy link), no email code needed"}
           </p>
         </div>
         {canManage && <button type="button" className={ui.btnPrimary} onClick={() => setDraft(emptyDraft())}>Add account</button>}
       </div>
 
       {error && <Notice tone="error" onClose={() => setError(null)}>{error}</Notice>}
+      {notice && (
+        <Notice tone="success" onClose={() => setNotice(null)}>
+          <span className="[overflow-wrap:anywhere]">{notice}</span>
+        </Notice>
+      )}
 
       <section className={`${ui.card} overflow-hidden`}>
         <h2 className="px-5 pt-4 pb-3 font-semibold">Accounts</h2>
@@ -132,6 +164,8 @@ export function SupAccountsView() {
                         <a href={`/api/sup/preview?as=${a.id}`} target="_blank" rel="noreferrer" className={ui.link}>View</a>
                         {canManage && (
                           <>
+                          <button type="button" className={ui.link} onClick={() => copyLink(a, false)}>Copy link</button>
+                          {a.has_link && <button type="button" className={ui.link} onClick={() => copyLink(a, true)}>New link</button>}
                           <button type="button" className={ui.link} onClick={() => setDraft({ ...a, display_name: a.display_name ?? "", notes: a.notes ?? "" })}>Edit</button>
                           <button type="button" className={ui.link} onClick={() => toggleActive(a)}>{a.is_active ? "Disable" : "Enable"}</button>
                           <button type="button" className={ui.link} onClick={() => openLog(a)}>History</button>

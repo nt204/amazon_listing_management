@@ -118,7 +118,7 @@ export function SupPortal({ name, email, preview = false }: { name: string; emai
           <span className="flex min-w-0 items-center gap-4 text-sm">
             <span className="truncate text-(--ff-muted)">{email}</span>
             {!preview && (
-              <a href={process.env.NODE_ENV === "production" ? "/cdn-cgi/access/logout" : "/api/sup/dev-login"} className="shrink-0 font-medium text-(--ff-accent) hover:underline">Sign out</a>
+              <a href="/api/sup/logout" className="shrink-0 font-medium text-(--ff-accent) hover:underline">Sign out</a>
             )}
           </span>
         </div>
