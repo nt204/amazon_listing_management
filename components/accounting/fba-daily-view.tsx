@@ -105,7 +105,8 @@ function lastYearValue(item: DailyItem, colId: string): number | null {
     case "ly_profit":
       return ly.profit;
     case "ly_growth":
-      return profitGrowth(item.profit, ly.profit);
+      // Ngày năm nay chưa có số: không so tăng trưởng
+      return item.no_data ? null : profitGrowth(item.profit, ly.profit);
     default:
       return null;
   }
@@ -117,6 +118,17 @@ const FBM_FOLD_COLUMN_IDS = new Set([
   ...FOLD_COLUMN_IDS, "revenue_ads", "quantity_ads", "clicks", "organic_sales", "aov", "basecost_per_item", "ads_per_item",
 ]);
 const HEADER_ORANGE = "#ff9900";
+
+/** Bộ chọn ngày tab theo ngày: This year mở cả năm (thay Year to date), thêm Last year để so sánh */
+const DAILY_DATE_PRESETS = ["all", "today", "yesterday", "last_7_days", "this_week", "last_week", "last_30_days", "this_month", "last_month", "this_year", "last_year"];
+
+/** "This month" mặc định mở cả tháng (1 → ngày cuối tháng), không dừng ở ngày có số mới nhất */
+function fullMonthRange(range: DateRange): DateRange {
+  if (!range.startDate) return range;
+  const [y, m] = range.startDate.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { startDate: `${range.startDate.slice(0, 7)}-01`, endDate: `${range.startDate.slice(0, 7)}-${String(last).padStart(2, "0")}` };
+}
 
 const dailyValue = (item: DailyItem, colId: string) =>
   colId.startsWith("ly_") ? lastYearValue(item, colId) : (item as unknown as Record<string, unknown>)[colId];
@@ -154,7 +166,8 @@ function lastYearAggCell(colId: string, ly: LastYearAgg | null, curProfit: numbe
     case "ly_profit":
       return { text: formatCurrency(ly.profit), cls: "" };
     case "ly_growth": {
-      const g = profitGrowth(curProfit, ly.profit);
+      // So với năm trước của đúng các ngày năm nay đã có số (không so vài ngày với cả tháng / cả năm)
+      const g = profitGrowth(curProfit, ly.profitMatched);
       return { text: formatGrowth(g), cls: growthClass(g) };
     }
     default:
@@ -163,7 +176,11 @@ function lastYearAggCell(colId: string, ly: LastYearAgg | null, curProfit: numbe
 }
 
 type DailyItem = FbaDailyItem &
-  Partial<Pick<FbmDailyItem, "organic_sales" | "aov" | "basecost_per_item" | "ads_per_item">> & { ly?: LastYearDay | null };
+  Partial<Pick<FbmDailyItem, "organic_sales" | "aov" | "basecost_per_item" | "ads_per_item">> & {
+    ly?: LastYearDay | null;
+    /** Ngày bù cho đủ khoảng chọn, năm nay chưa có số */
+    no_data?: boolean;
+  };
 type DailyStats = FbaDailyStats & Partial<Pick<FbmDailyStats, "totalQuantityAds" | "avgMarginPreAds">>;
 
 /** channel="fbm": tab FBM theo ngày (sheet "FBM"), chỉ hiện các store có team FBM. */
@@ -187,9 +204,11 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
   const [loadingStores, setLoadingStores] = useState(true);
 
   // Date Range state: defaults to 'This Month' or per-account saved range
+  // Cho chọn tới hết năm (xem năm trước cho cả tháng / cả năm); ngày năm nay chưa có số để trống
+  const yearEndMax = `${financialMaxDate.slice(0, 4)}-12-31`;
   const [dateRange, setDateRange] = useState<DateRange>(() => {
     const initStoreId = typeof window !== "undefined" ? localStorage.getItem("acc_selected_store_id") || "" : "";
-    return getSavedStoreDateRange(rangeKey, initStoreId, financialMaxDate);
+    return fullMonthRange(getSavedStoreDateRange(rangeKey, initStoreId, financialMaxDate));
   });
 
   const [search, setSearch] = useState("");
@@ -355,10 +374,35 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
     }).catch(() => {});
   }, [metricsFolded, foldStorageKey, foldPrefKey]);
 
+  // Khối "SO SÁNH NĂM …": nút −/+ ẩn hiện cả khối (nhớ trên trình duyệt này)
+  const lyFoldKey = fbm ? "acc_fbm_daily_ly_folded" : "acc_fba_daily_ly_folded";
+  const [lyFolded, setLyFolded] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem(lyFoldKey) === "1";
+    } catch {
+      return false;
+    }
+  });
+  const toggleLyFold = useCallback(() => {
+    setLyFolded((prev) => {
+      try {
+        localStorage.setItem(lyFoldKey, prev ? "0" : "1");
+      } catch {
+        // bỏ qua
+      }
+      return !prev;
+    });
+  }, [lyFoldKey]);
+
   const visibleColumns = useMemo(
-    () => columns.filter((col) => col.visible !== false && !(metricsFolded && foldColumnIds.has(col.id))),
-    [columns, metricsFolded, foldColumnIds]
+    () =>
+      columns.filter(
+        (col) => col.visible !== false && !(metricsFolded && foldColumnIds.has(col.id)) && !(lyFolded && col.id.startsWith("ly_")),
+      ),
+    [columns, metricsFolded, foldColumnIds, lyFolded]
   );
+  const hasLyColumns = columns.some((c) => c.visible !== false && c.id.startsWith("ly_"));
 
   const handleResizeColumn = useCallback((colId: string, width: number) => {
     setColumns((prev) => {
@@ -572,7 +616,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                 window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: targetStore.id }));
               }
             }
-            setDateRange(getSavedStoreDateRange(rangeKey, targetStore.id, financialMaxDate));
+            setDateRange(fullMonthRange(getSavedStoreDateRange(rangeKey, targetStore.id, financialMaxDate)));
           }
         }
       } catch (err) {
@@ -594,7 +638,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       localStorage.setItem("acc_selected_store_id", newStoreId);
       window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: newStoreId }));
     }
-    setDateRange(getSavedStoreDateRange(rangeKey, newStoreId, financialMaxDate));
+    setDateRange(fullMonthRange(getSavedStoreDateRange(rangeKey, newStoreId, financialMaxDate)));
   };
 
   // Sync store change from other tabs
@@ -603,7 +647,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       const newStoreId = e.detail || (typeof window !== "undefined" ? localStorage.getItem("acc_selected_store_id") : null);
       if (newStoreId && newStoreId !== selectedStoreId && stores.some((s) => s.id === newStoreId)) {
         setSelectedStoreId(newStoreId);
-        setDateRange(getSavedStoreDateRange(rangeKey, newStoreId, financialMaxDate));
+        setDateRange(fullMonthRange(getSavedStoreDateRange(rangeKey, newStoreId, financialMaxDate)));
       }
     };
     window.addEventListener("acc_store_changed", handleSyncStore);
@@ -674,6 +718,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
     () => monthAggregates(items, fbm ? [] : serviceFees, !fbm, selectedStoreName, fbm ? [] : lastYearFees),
     [items, serviceFees, fbm, selectedStoreName, lastYearFees],
   );
+  const realItems = useMemo(() => items.filter((i) => !i.no_data), [items]);
   // Tiêu đề chung của khối so sánh như sheet: "SO SÁNH NĂM 2025" (khoảng ngày trải 2 năm → "SO SÁNH NĂM TRƯỚC")
   const lastYearTitle = useMemo(() => {
     const years = new Set(items.map((i) => Number(i.date.slice(0, 4)) - 1));
@@ -922,7 +967,10 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                 saveStoreDateRange(rangeKey, selectedStoreId, next);
               }
             }}
-            maxDate={financialMaxDate}
+            maxDate={yearEndMax}
+            anchorDate={financialMaxDate}
+            fullPeriods
+            presets={DAILY_DATE_PRESETS}
             align="left"
           />
 
@@ -1101,6 +1149,18 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                   }
                   const firstCur = g.kind === "cur" && !headerGroups.slice(0, gi).some((x) => x.kind === "cur");
                   const label = g.kind === "ly" ? lastYearTitle : firstCur ? `BÁO CÁO DOANH THU - ${channelLabel}` : "";
+                  const lyBtn = (folded: boolean) => (
+                    <button
+                      type="button"
+                      onClick={toggleLyFold}
+                      title={folded ? `Hiện khối ${lastYearTitle}` : `Ẩn khối ${lastYearTitle}`}
+                      className="inline-flex h-4 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-[3px] border border-slate-900 bg-white px-[3px] text-slate-900 hover:bg-amber-100"
+                    >
+                      {folded ? <PlusIcon size={10} weight="bold" /> : <MinusIcon size={10} weight="bold" />}
+                      {folded && <span className="text-[10px] font-black tracking-normal">{lastYearTitle}</span>}
+                    </button>
+                  );
+                  const lastGroup = gi === headerGroups.length - 1;
                   return (
                     <th
                       key={`grp-${g.key}`}
@@ -1108,7 +1168,11 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                       className={`relative py-1.5 px-2.5 text-center whitespace-nowrap bg-[#ff9900] text-slate-950 border-b border-r${lySep(g.last)}`}
                     >
                       {g.plus && <span className="absolute left-1.5 top-1/2 -translate-y-1/2 flex">{foldBtn(true)}</span>}
+                      {g.kind === "ly" && <span className="absolute left-1.5 top-1/2 -translate-y-1/2 flex">{lyBtn(false)}</span>}
                       {label}
+                      {lyFolded && hasLyColumns && lastGroup && (
+                        <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex">{lyBtn(true)}</span>
+                      )}
                     </th>
                   );
                 })}
@@ -1397,7 +1461,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                     >
                       {visibleColumns.map((col) => {
                         const f = getCellFreezeProps(col.id);
-                        const resultCol = col.id === "profit" || col.id === "net_profit";
+                        const resultCol = (col.id === "profit" || col.id === "net_profit") && !item.no_data;
                         const resultColor = resultCol ? resultBg(col.id === "profit" ? item.profit : item.net_profit) : undefined;
                         const cellBg = resultColor
                           ? { backgroundColor: resultColor }
@@ -1430,10 +1494,13 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
 
                             {/* Date */}
                             {col.id === "date" && (
-                              <span className="font-bold text-slate-900 font-mono text-[11.5px]">
+                              <span className={`font-bold font-mono text-[11.5px] ${item.no_data ? "text-slate-400" : "text-slate-900"}`}>
                                 {item.date}
                               </span>
                             )}
+
+                            {/* Ngày năm nay chưa có số (bù cho đủ khoảng): bỏ trống các ô năm nay, vẫn hiện khối năm trước */}
+                            {!item.no_data && (<>
 
                             {/* Revenue */}
                             {col.id === "revenue" && (
@@ -1586,6 +1653,8 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                               </span>
                             )}
 
+                            </>)}
+
                             {/* Khối so sánh cùng ngày năm trước (trống khi năm trước không có số) */}
                             {col.id.startsWith("ly_") && (() => {
                               const v = lastYearValue(item, col.id);
@@ -1609,7 +1678,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       </div>
       {showSummary && (
         <DailySummaryPanel
-          items={items}
+          items={realItems}
           aggs={monthAggs}
           fees={fbm ? null : serviceFees}
           onClose={toggleSummary}

@@ -421,6 +421,45 @@ const isValidDate = (date: string) => {
  * Dùng truy vấn theo ngày của cùng kênh để giữ công thức Revenue / Quantity / Ads / Profit;
  * ngày 29/2 không có cặp thì bỏ.
  */
+/** Khoảng tối đa được bù đủ ngày (1 năm nhuận + dư) — "All" (không chọn ngày) thì không bù. */
+const FILL_MAX_DAYS = 400;
+
+/**
+ * Bù các ngày chưa có số trong [startDate, endDate] (ngày tương lai, ngày chưa crawl) thành dòng trống `no_data`,
+ * để bảng theo ngày hiện đủ cả tháng / cả năm và vẫn xem được số cùng ngày năm trước. Giữ chiều sắp xếp theo ngày.
+ */
+export function fillDailyGaps<T extends FbaDailyItem>(
+  items: T[],
+  startDate: string | undefined,
+  endDate: string | undefined,
+  direction: "asc" | "desc",
+): (T & { no_data?: boolean })[] {
+  if (!startDate || !endDate || !isValidDate(startDate) || !isValidDate(endDate) || startDate > endDate) return items;
+  const days = Math.round((Date.parse(`${endDate}T00:00:00Z`) - Date.parse(`${startDate}T00:00:00Z`)) / 86_400_000) + 1;
+  if (days > FILL_MAX_DAYS) return items;
+  const byDate = new Map(items.map((i) => [i.date, i]));
+  const out: (T & { no_data?: boolean })[] = [];
+  for (let t = Date.parse(`${startDate}T00:00:00Z`), i = 0; i < days; i++, t += 86_400_000) {
+    const date = new Date(t).toISOString().slice(0, 10);
+    const found = byDate.get(date);
+    if (found) {
+      out.push(found);
+      continue;
+    }
+    out.push({
+      id: date,
+      date,
+      week: `T${getExcelWeekNum(date)}`,
+      month: `THÁNG ${Number(date.slice(5, 7))}`,
+      revenue: 0, quantity: 0, orders: 0, ads_fee: 0, basecost: 0, amazon_fee: 0, thue: 0, promotion: 0,
+      return_cost: 0, profit: 0, net_profit: 0, balance: 0, roi: 0, tacos: 0, acos: 0, margin: 0,
+      margin_pre_ads: 0, profit_per_item: 0, revenue_ads: 0, quantity_ads: 0, clicks: 0,
+      no_data: true,
+    } as T & { no_data: true });
+  }
+  return direction === "desc" ? out.reverse() : out;
+}
+
 export async function listDailyLastYear(
   storeId: string,
   startDate: string,

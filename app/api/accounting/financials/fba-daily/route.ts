@@ -1,6 +1,6 @@
 import { authorize, routeErrorResponse } from "@/lib/api-guard";
 import { channelParam, requireStoreAccess } from "@/lib/accounting/access";
-import { listFbaDaily, listDailyLastYear } from "@/lib/accounting/fba-daily-db";
+import { fillDailyGaps, listFbaDaily, listDailyLastYear } from "@/lib/accounting/fba-daily-db";
 import { listFbmDaily } from "@/lib/accounting/fbm-financials-db";
 import { getMonthlyServiceFees } from "@/lib/accounting/service-fees-db";
 import { getStoreById } from "@/lib/accounting/accounting-db";
@@ -56,12 +56,17 @@ export async function GET(request: Request) {
       }
     }
 
+    // Xếp theo ngày, không tìm kiếm: hiện đủ mọi ngày của khoảng đã chọn (cả ngày chưa có số / tương lai) để xem
+    // được năm trước cho hết tháng / hết năm. Các ngày bù có no_data, không góp vào tổng năm nay.
+    if (sortField === "date" && !search) items = fillDailyGaps(items, startDate, endDate, sortDirection);
+
     // So sánh cùng ngày, cùng kênh. FBA dùng thêm phí năm trước cho dòng tổng tháng.
     const dates = items.map((i) => i.date).sort();
     const lyStart = startDate || dates[0];
     const lyEnd = endDate || dates[dates.length - 1];
     if (!lyStart || !lyEnd) return Response.json({ ...result, items, stats, serviceFees, lastYearServiceFees: [] });
-    const lyMonths = months.map((m) => `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`);
+    // Phí năm trước của mọi tháng đang hiện (kể cả tháng năm nay chưa có số)
+    const lyMonths = [...new Set(items.map((i) => i.date.slice(0, 7)))].map((m) => `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`);
     const [lastYear, lyFees] = await Promise.all([
       listDailyLastYear(storeId, lyStart, lyEnd, list),
       isFbm ? [] : getMonthlyServiceFees(storeId, lyMonths),

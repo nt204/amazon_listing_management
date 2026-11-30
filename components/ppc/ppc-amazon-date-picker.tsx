@@ -26,6 +26,8 @@ interface Props {
   align?: "left" | "right";
   /** id preset hiển thị, theo thứ tự (vd Overview Accounting: thêm this_year / last_year, bỏ last_7_days…). */
   presets?: string[];
+  /** This week / This month / This year lấy trọn kỳ (tới thứ Bảy / cuối tháng / 31-12), không dừng ở ngày neo. */
+  fullPeriods?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -81,6 +83,7 @@ export function PpcAmazonDatePicker({
   anchorDate,
   align = "left",
   presets = DEFAULT_PRESET_IDS,
+  fullPeriods = false,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -206,7 +209,7 @@ export function PpcAmazonDatePicker({
     } else if (presetId === "this_week") {
       const day = today.getDay();
       start.setDate(today.getDate() - day);
-      end = new Date(today);
+      end = fullPeriods ? new Date(today.getFullYear(), today.getMonth(), today.getDate() - day + 6) : new Date(today);
     } else if (presetId === "last_week") {
       const day = today.getDay();
       end = new Date(today.getFullYear(), today.getMonth(), today.getDate() - day - 1);
@@ -216,13 +219,13 @@ export function PpcAmazonDatePicker({
       end = new Date(today);
     } else if (presetId === "this_month") {
       start = new Date(today.getFullYear(), today.getMonth(), 1);
-      end = new Date(today);
+      end = fullPeriods ? new Date(today.getFullYear(), today.getMonth() + 1, 0) : new Date(today);
     } else if (presetId === "last_month") {
       start = new Date(today.getFullYear(), today.getMonth() - 1, 1);
       end = new Date(today.getFullYear(), today.getMonth(), 0);
     } else if (presetId === "ytd" || presetId === "this_year") {
       start = new Date(today.getFullYear(), 0, 1);
-      end = new Date(today);
+      end = fullPeriods && presetId === "this_year" ? new Date(today.getFullYear(), 11, 31) : new Date(today);
     } else if (presetId === "last_year") {
       start = new Date(today.getFullYear() - 1, 0, 1);
       end = new Date(today.getFullYear() - 1, 11, 31);

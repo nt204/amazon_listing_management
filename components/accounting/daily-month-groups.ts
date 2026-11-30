@@ -31,6 +31,8 @@ export interface DailyLike {
   clicks: number;
   /** Cùng ngày năm trước (chỉ FBA); null / thiếu = năm trước không có số */
   ly?: LastYearDay | null;
+  /** Ngày bù cho đủ khoảng đã chọn, năm nay chưa có số (ngày tương lai / chưa crawl): ô năm nay để trống, vẫn hiện năm trước */
+  no_data?: boolean;
 }
 
 /** Số cùng ngày năm trước — khối "SO SÁNH NĂM …" bên phải tab FBA của sheet */
@@ -46,6 +48,11 @@ export interface LastYearAgg extends LastYearDay {
   days: number;
   dayProfit: number;
   fee: number;
+  /**
+   * Profit năm trước chỉ của các ngày năm nay đã có số (+ Service Fees năm trước), dùng tính Tăng trưởng để không so
+   * vài ngày năm nay với cả tháng năm trước. null = năm nay chưa có ngày nào có số.
+   */
+  profitMatched: number | null;
 }
 
 /** Dấu của tăng trưởng theo chiều thay đổi Profit, kể cả khi năm trước lỗ. */
@@ -130,18 +137,21 @@ export const monthLabel = (month: string) => `THÁNG ${Number(month.slice(5, 7))
 /** Cộng số năm trước của các ngày (+ Service Fees năm trước); null nếu không ngày nào có số */
 export function aggregateLastYear(days: DailyLike[], fee = 0): LastYearAgg | null {
   let ly: LastYearAgg | null = null;
+  let matched: number | null = null;
   for (const d of days) {
     if (!d.ly) continue;
-    ly ??= { days: 0, revenue: 0, quantity: 0, ads_fee: 0, dayProfit: 0, fee: 0, profit: 0 };
+    ly ??= { days: 0, revenue: 0, quantity: 0, ads_fee: 0, dayProfit: 0, fee: 0, profit: 0, profitMatched: null };
     ly.days += 1;
     ly.revenue += d.ly.revenue || 0;
     ly.quantity += d.ly.quantity || 0;
     ly.ads_fee += d.ly.ads_fee || 0;
     ly.dayProfit += d.ly.profit || 0;
+    if (!d.no_data) matched = (matched ?? 0) + (d.ly.profit || 0);
   }
   if (ly) {
     ly.fee = fee;
     ly.profit = ly.dayProfit + fee;
+    ly.profitMatched = matched == null ? null : matched + fee;
   }
   return ly;
 }
@@ -153,9 +163,11 @@ function aggregate(
   storeName?: string | null,
   lyFee = 0,
 ): MonthAgg {
+  // Ngày bù (năm nay chưa có số) chỉ góp số năm trước; tháng chưa có ngày nào có số thì không có dòng phí
+  const real = days.filter((d) => !d.no_data);
   const a: MonthAgg = {
     month,
-    days: days.length,
+    days: real.length,
     revenue: 0,
     quantity: 0,
     ads_fee: 0,
@@ -165,7 +177,7 @@ function aggregate(
     promotion: 0,
     return_cost: 0,
     dayProfit: 0,
-    fee,
+    fee: real.length ? fee : null,
     ownerFee: null,
     profit: 0,
     net_profit: null,
@@ -175,7 +187,7 @@ function aggregate(
     clicks: 0,
     ly: aggregateLastYear(days, lyFee),
   };
-  for (const d of days) {
+  for (const d of real) {
     a.revenue += d.revenue || 0;
     a.quantity += d.quantity || 0;
     a.ads_fee += d.ads_fee || 0;
@@ -191,7 +203,7 @@ function aggregate(
     a.quantity_ads += d.quantity_ads || 0;
     a.clicks += d.clicks || 0;
   }
-  a.ownerFee = ownerFeeOf(month, a.revenue, storeName);
+  a.ownerFee = real.length ? ownerFeeOf(month, a.revenue, storeName) : null;
   const fees = (fee ?? 0) + (a.ownerFee ?? 0);
   a.profit = a.dayProfit + fees;
   if (a.net_profit != null) a.net_profit += fees;
