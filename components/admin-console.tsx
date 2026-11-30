@@ -813,6 +813,62 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             </button>
           </div>
 
+          {/* Form tải lên PDF (bị mất ở commit 2a8c798, khôi phục) */}
+          {showUploadGuideModal && (
+            <form onSubmit={handleUploadGuide} className="space-y-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:p-5">
+              <h3 className="text-xs font-extrabold text-slate-800">Thêm tài liệu hướng dẫn mới</h3>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-bold text-slate-700">Tiêu đề tài liệu *</span>
+                  <input
+                    type="text"
+                    required
+                    value={guideTitle}
+                    onChange={(e) => setGuideTitle(e.target.value)}
+                    placeholder="Ví dụ: Hướng dẫn tạo Listing & Đào Keyword"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-purple-500"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-[11px] font-bold text-slate-700">Chọn file PDF *</span>
+                  <input
+                    type="file"
+                    required
+                    accept=".pdf,application/pdf"
+                    onChange={(e) => setGuideFile(e.target.files?.[0] || null)}
+                    className="w-full cursor-pointer text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-purple-100 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-purple-700 hover:file:bg-purple-200"
+                  />
+                </label>
+              </div>
+              <label className="block">
+                <span className="mb-1 block text-[11px] font-bold text-slate-700">Mô tả ngắn</span>
+                <input
+                  type="text"
+                  value={guideDesc}
+                  onChange={(e) => setGuideDesc(e.target.value)}
+                  placeholder="Ví dụ: Quy trình từng bước xuất Excel và đồng bộ Trello..."
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-purple-500"
+                />
+              </label>
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => setShowUploadGuideModal(false)}
+                  className="cursor-pointer rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                >
+                  Hủy
+                </button>
+                <button
+                  type="submit"
+                  disabled={uploadingGuide || !guideTitle.trim() || !guideFile}
+                  className="cursor-pointer rounded-xl bg-purple-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {uploadingGuide ? "Đang tải lên..." : "Lưu tài liệu"}
+                </button>
+              </div>
+            </form>
+          )}
+
           <div className="p-4 sm:p-5">
             {guides.length === 0 ? (
               <div className="py-8 text-center text-slate-400">
