@@ -5,6 +5,7 @@ import { getDatabaseClient } from "@/lib/db";
 import { listSkuWin } from "@/lib/accounting/sku-win-db";
 import { readSpreadsheetColumns, readSpreadsheetMeta, readSpreadsheetRange } from "@/lib/google/sheets";
 import {
+  addMetrics,
   emptyMetrics,
   normalizeTargetFormula,
   residualOther,
@@ -252,6 +253,42 @@ async function monthActuals(
   `;
   if (!raw?.first || period < raw.first) return { source: "none", data: new Map() };
   return { source: "live", data: await liveMonth(storeId, period, today) };
+}
+
+/**
+ * Kết quả tổng team của 1 tháng đúng như Tổng quan tháng (cột Result tổng team = SKU phát triển + SKU test,
+ * SKU mới lên WIN trong tháng vẫn tính vào TEST nên cộng đủ mọi SKU của 2 nhóm):
+ * Gross Profit = Profit − phí AWD/Subscription/Disposal cấp store (không trừ phí chủ store) + Adjustment + Placement Fee.
+ * Dùng cho cột Result của tab Plan.
+ */
+export async function teamMonthResult(
+  storeId: string,
+  period: string,
+): Promise<{ source: KpiMonthSource; metrics: KpiMetrics; gross: number } | null> {
+  const sql = await getDatabaseClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const statuses = KPI_GROUPS.map((g) => g.status.toLowerCase());
+  const [master, cur] = await Promise.all([
+    sql<{ sku: string }[]>`
+      SELECT DISTINCT sku FROM accounting_sku_master
+      WHERE store_id = ${storeId} AND deleted_at IS NULL
+        AND UPPER(COALESCE(loai, 'FBA')) = 'FBA'
+        AND LOWER(TRIM(status)) = ANY(${statuses}::text[])
+    `,
+    monthActuals(storeId, period, today),
+  ]);
+  if (cur.source === "none") return null;
+  let metrics = emptyMetrics();
+  let found = false;
+  for (const r of master) {
+    const m = cur.data.get(String(r.sku));
+    if (!m) continue;
+    metrics = addMetrics(metrics, m);
+    found = true;
+  }
+  if (!found) return null;
+  const gross = metrics.profit - (cur.storeFee ?? 0) + metrics.adjustment + metrics.placement_fee;
+  return { source: cur.source, metrics, gross };
 }
 
 function teamTargetMap(rows: { period: string; grp: KpiGroup; metrics: Partial<KpiMetrics> }[], periods: { cur: string; next: string }) {

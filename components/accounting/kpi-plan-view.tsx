@@ -304,11 +304,11 @@ function MonthHead({ month }: { month: PlanMonth }) {
         className={`${hd} acc-month-end bg-blue-100 text-right`}
         title={
           month.resultSource === "closed"
-            ? "Số chốt sổ tháng"
+            ? "Như Tổng quan tháng (SKU phát triển + SKU test) — số chốt sổ tháng"
             : month.resultSource === "live"
-            ? "Tính từ dữ liệu ngày (tháng chưa chốt sổ)"
+            ? "Như Tổng quan tháng (SKU phát triển + SKU test) — tháng chưa chốt sổ, tính từ dữ liệu ngày"
             : month.resultSource === "running"
-            ? "Tháng đang chạy — tạm tính tới hôm nay"
+            ? "Như Tổng quan tháng (SKU phát triển + SKU test) — tháng đang chạy, tạm tính tới hôm nay"
             : month.resultSource === "sheet"
             ? "Result nạp từ sheet (hệ thống không có dữ liệu tháng này)"
             : "Chưa có dữ liệu"

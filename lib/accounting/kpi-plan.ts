@@ -3,8 +3,7 @@ import "server-only";
 import { ApiError } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { readSpreadsheetMeta, readSpreadsheetRange } from "@/lib/google/sheets";
-import { splitTax } from "@/lib/accounting/kpi-calc";
-import { listFbaDaily } from "@/lib/accounting/fba-daily-db";
+import { teamMonthResult } from "@/lib/accounting/kpi-db";
 import {
   emptyPlan,
   halfMonths,
@@ -12,14 +11,15 @@ import {
   type PlanHalf,
   type PlanKey,
   type PlanMetrics,
+  type PlanMonth,
   type StorePlanData,
 } from "@/lib/accounting/kpi-plan-calc";
 
 // Tab "Plan" của KPI kinh doanh — mô phỏng file "THEO DÕI KẾ HOẠCH CÁC STORE":
 //   mỗi store 1 tab (tên tab = tên store), mỗi kỳ 1 khối: dòng tiêu đề "KỲ I/2026" / "MỤC TIÊU KỲ II/2026",
 //   dòng dưới là "T7 | Result | T8 | Result | … | TOTAL | Result", các dòng chỉ tiêu Revenue … MARGIN.
-// Cột kế hoạch lưu ở accounting_kpi_store_plans; cột Result tự điền từ số chốt sổ tháng
-// (accounting_monthly_store_summary, tháng đã qua), tháng chưa chốt sổ thì dùng Result của sheet nếu có.
+// Cột kế hoạch lưu ở accounting_kpi_store_plans; cột Result = kết quả tổng team của Tổng quan tháng
+// (SKU phát triển + SKU test, Profit = Gross Profit của báo cáo tháng), không có dữ liệu thì dùng Result của sheet nếu có.
 
 const PLAN_SHEET_URL_KEY = "accounting:kpi_plan_sheet_url";
 
@@ -65,90 +65,42 @@ export async function getPlanSheetUrl(): Promise<string | null> {
   return typeof url === "string" && url ? url : null;
 }
 
-// Tháng chưa chốt sổ: tính từ dữ liệu ngày của hệ thống (như tab FBA theo ngày), cache ngắn để mở lại tab nhanh
-const liveCache = new Map<string, { at: number; ttl: number; data: PlanMetrics | null }>();
-
-async function liveMonthResult(storeId: string, period: string, currentPeriod: string): Promise<PlanMetrics | null> {
-  const key = `${storeId}:${period}`;
-  const hit = liveCache.get(key);
-  if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
-  const [y, m] = period.split("-").map(Number);
-  const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  const today = new Date().toISOString().slice(0, 10);
-  const end = `${period}-${String(lastDay).padStart(2, "0")}`;
-  const { stats } = await listFbaDaily(storeId, { startDate: `${period}-01`, endDate: end > today ? today : end, limit: 1000 });
-  let data: PlanMetrics | null = null;
-  if (stats.totalDays > 0 && (stats.totalRevenue || stats.totalAdsFee || stats.totalQuantity)) {
-    const revenue = n(stats.totalRevenue);
-    const ads = Math.abs(n(stats.totalAdsFee));
-    data = {
-      revenue,
-      quantity: n(stats.totalQuantity),
-      ads_fee: ads,
-      basecost: Math.abs(n(stats.totalBasecost)),
-      amazon_fee: Math.abs(n(stats.totalAmazonFee)),
-      ...splitTax(Math.abs(n(stats.totalThue)), ads, revenue),
-      return_amount: Math.abs(n(stats.totalReturnCost)),
-      storage_fee: 0,
-      profit: n(stats.totalNetProfit),
-    };
-  }
-  liveCache.set(key, { at: Date.now(), ttl: period === currentPeriod ? 2 * 60_000 : 10 * 60_000, data });
-  return data;
-}
-
 export async function getStorePlan(storeId: string, year: number, half: PlanHalf): Promise<StorePlanData> {
   const sql = await getDatabaseClient();
   const months = halfMonths(year, half);
   const currentPeriod = new Date().toISOString().slice(0, 7);
-  const [plans, closed, teamPlans] = await Promise.all([
+  const [plans, teamPlans] = await Promise.all([
     sql<{ period: string; plan: unknown; sheet_result: unknown; source: string | null; updated_by: string | null; updated_at: Date | null }[]>`
       SELECT period, plan, sheet_result, source, updated_by, updated_at
       FROM accounting_kpi_store_plans WHERE store_id = ${storeId} AND period = ANY(${months})
     `,
-    sql<Record<string, string | number | null>[]>`
-      SELECT month, total_revenue, total_quantity, total_ads_fee, total_basecost,
-             total_amazon_fee_unrecognized, total_amazon_fee_trans, total_thue, total_return_amount, total_storage_fee, net_profit
-      FROM accounting_monthly_store_summary
-      WHERE store_id = ${storeId} AND year = ${year} AND month BETWEEN ${half === 1 ? 1 : 7} AND ${half === 1 ? 6 : 12}
-    `,
     teamTargetPlans(storeId, months),
   ]);
   const planBy = new Map(plans.map((p) => [p.period, p]));
-  const closedBy = new Map<string, PlanMetrics>();
-  for (const r of closed) {
-    const period = `${year}-${String(r.month).padStart(2, "0")}`;
-    // Tháng đang chạy chưa chốt sổ → tính tạm từ dữ liệu ngày
-    if (period >= currentPeriod) continue;
-    // Bảng tổng kết lưu chi phí số âm → đổi sang số dương như sheet
-    const revenue = n(r.total_revenue);
-    const ads = -n(r.total_ads_fee);
-    const { ads_tax, tncn_tax, ref_tax } = splitTax(-n(r.total_thue), ads, revenue);
-    closedBy.set(period, {
-      revenue,
-      quantity: n(r.total_quantity),
-      ads_fee: ads,
-      basecost: -n(r.total_basecost),
-      amazon_fee: -(n(r.total_amazon_fee_unrecognized) + n(r.total_amazon_fee_trans)),
-      ads_tax,
-      tncn_tax,
-      ref_tax,
-      return_amount: -n(r.total_return_amount),
-      storage_fee: -n(r.total_storage_fee),
-      // Profit = lợi nhuận store sau mọi khoản phí (như dòng Profit của sheet)
-      profit: n(r.net_profit),
+  // Result = kết quả tổng team của Tổng quan tháng (SKU phát triển + SKU test). Chạy tuần tự để tháng đang chạy
+  // (tính trực tiếp bằng công thức Lọc SKU Win) không chạy song song nhiều truy vấn nặng.
+  const resultBy = new Map<string, { metrics: PlanMetrics; source: PlanMonth["resultSource"] }>();
+  for (const p of months.filter((x) => x <= currentPeriod)) {
+    const r = await teamMonthResult(storeId, p).catch(() => null);
+    if (!r) continue;
+    const m = r.metrics;
+    resultBy.set(p, {
+      metrics: {
+        revenue: m.revenue,
+        quantity: m.quantity,
+        ads_fee: m.ads_fee,
+        basecost: m.basecost,
+        amazon_fee: m.amazon_fee,
+        ads_tax: m.ads_tax,
+        tncn_tax: m.tncn_tax,
+        ref_tax: m.ref_tax,
+        return_amount: m.return_amount,
+        storage_fee: m.storage_fee,
+        profit: r.gross,
+      },
+      source: r.source === "closed" ? "closed" : r.source === "live" ? (p === currentPeriod ? "running" : "live") : "sheet",
     });
   }
-  // Tháng đã qua / đang chạy chưa có số chốt sổ → tự tính từ dữ liệu hệ thống
-  const liveBy = new Map<string, PlanMetrics>();
-  await Promise.all(
-    months
-      .filter((p) => p <= currentPeriod && !closedBy.has(p))
-      .map(async (p) => {
-        const live = await liveMonthResult(storeId, p, currentPeriod).catch(() => null);
-        if (live) liveBy.set(p, live);
-      }),
-  );
   let latest: (typeof plans)[number] | null = null;
   for (const p of plans) if (!latest || (p.updated_at && latest.updated_at && p.updated_at > latest.updated_at)) latest = p;
   return {
@@ -157,15 +109,14 @@ export async function getStorePlan(storeId: string, year: number, half: PlanHalf
     half,
     months: months.map((period) => {
       const row = planBy.get(period);
-      const closedResult = closedBy.get(period) ?? null;
-      const liveResult = closedResult ? null : liveBy.get(period) ?? null;
-      const sheetResult = closedResult || liveResult ? null : readPlan(row?.sheet_result);
+      const team = resultBy.get(period) ?? null;
+      const sheetResult = team ? null : readPlan(row?.sheet_result);
       return {
         period,
         // Chưa có kế hoạch kỳ riêng → lấy tổng mục tiêu tháng của team (dev + test)
         plan: readPlan(row?.plan) ?? teamPlans.get(period) ?? null,
-        result: closedResult ?? liveResult ?? sheetResult,
-        resultSource: closedResult ? "closed" : liveResult ? (period === currentPeriod ? "running" : "live") : sheetResult ? "sheet" : null,
+        result: team?.metrics ?? sheetResult,
+        resultSource: team?.source ?? (sheetResult ? "sheet" : null),
       };
     }),
     source: latest?.source ?? null,
