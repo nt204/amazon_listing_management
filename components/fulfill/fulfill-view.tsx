@@ -449,7 +449,7 @@ export function FulfillView(props: FulfillViewProps = {}) {
             ) : (
               pageLots.map((lot) => {
                 const paidInFull = isPaidInFull(lot);
-                // Chưa thanh toán (hoặc trả thiếu): tô đỏ cả dòng
+                // Chưa thanh toán (hoặc trả thiếu): tô đỏ tươi cả dòng, chữ đen — cùng màu ô SKU chưa đánh giá bên KQKD
                 const unpaidRow = !paidInFull && lot.amount > 0;
                 const receivedShort = lot.stage === "closed" && lot.units_located < lot.units_expected;
                 const shipmentCount = lot.shipment_ids.length;
@@ -461,7 +461,7 @@ export function FulfillView(props: FulfillViewProps = {}) {
                     key={lot.key}
                     role="row"
                     onClick={() => setSelectedLot(lot)}
-                    className={`group relative grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-(--ff-line) px-4 py-3 transition-colors duration-150 ease md:table-row ${unpaidRow ? "bg-red-50 hover:bg-red-100 focus-within:bg-red-100" : "hover:bg-(--ff-accent-soft) focus-within:bg-(--ff-accent-soft)"}`}
+                    className={`group relative grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-(--ff-line) px-4 py-3 transition-colors duration-150 ease md:table-row ${unpaidRow ? "bg-[#FF0000] hover:bg-[#E60000] focus-within:bg-[#E60000] [&_*]:!text-slate-950" :"hover:bg-(--ff-accent-soft) focus-within:bg-(--ff-accent-soft)"}`}
                   >
                     <td role="cell" className={`${LOT_CELL} col-span-3 pr-9 md:pl-6`}>
                       <button
