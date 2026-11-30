@@ -359,9 +359,12 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       cancelled = true;
     };
   }, [foldPrefKey, foldStorageKey]);
+  // Cột cần cuộn ngang tới sau khi bấm + mở một nhóm (cột đầu của nhóm vừa hiện)
+  const [revealCol, setRevealCol] = useState<string | null>(null);
   const toggleMetricsFold = useCallback(() => {
     const next = !metricsFolded;
     setMetricsFolded(next);
+    if (!next) setRevealCol(columns.find((c) => c.visible !== false && foldColumnIds.has(c.id))?.id ?? null);
     try {
       localStorage.setItem(foldStorageKey, next ? "1" : "0");
     } catch {
@@ -372,28 +375,14 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ [foldPrefKey]: next }),
     }).catch(() => {});
-  }, [metricsFolded, foldStorageKey, foldPrefKey]);
+  }, [metricsFolded, foldStorageKey, foldPrefKey, columns, foldColumnIds]);
 
-  // Khối "SO SÁNH NĂM …": nút −/+ ẩn hiện cả khối (nhớ trên trình duyệt này)
-  const lyFoldKey = fbm ? "acc_fbm_daily_ly_folded" : "acc_fba_daily_ly_folded";
-  const [lyFolded, setLyFolded] = useState<boolean>(() => {
-    if (typeof window === "undefined") return false;
-    try {
-      return localStorage.getItem(lyFoldKey) === "1";
-    } catch {
-      return false;
-    }
-  });
+  // Khối "SO SÁNH NĂM …": mỗi lần mở trang luôn hiện; bấm − ẩn khi không cần (không nhớ), bấm + hiện lại
+  const [lyFolded, setLyFolded] = useState(false);
   const toggleLyFold = useCallback(() => {
-    setLyFolded((prev) => {
-      try {
-        localStorage.setItem(lyFoldKey, prev ? "0" : "1");
-      } catch {
-        // bỏ qua
-      }
-      return !prev;
-    });
-  }, [lyFoldKey]);
+    if (lyFolded) setRevealCol(columns.find((c) => c.visible !== false && c.id.startsWith("ly_"))?.id ?? null);
+    setLyFolded(!lyFolded);
+  }, [lyFolded, columns]);
 
   const visibleColumns = useMemo(
     () =>
@@ -403,6 +392,28 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
     [columns, metricsFolded, foldColumnIds, lyFolded]
   );
   const hasLyColumns = columns.some((c) => c.visible !== false && c.id.startsWith("ly_"));
+
+  // Bấm + mở nhóm: cuộn ngang để cột đầu của nhóm vừa hiện nằm ngay sau các cột khoá (Tuần, Date)
+  const tableScrollRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!revealCol) return;
+    const frame = requestAnimationFrame(() => {
+      const box = tableScrollRef.current;
+      const index = visibleColumns.findIndex((c) => c.id === revealCol);
+      const head = box?.querySelectorAll<HTMLElement>("thead tr.acc-col-head-row > th")[index];
+      if (box && head) {
+        const boxLeft = box.getBoundingClientRect().left;
+        const lastFrozen = visibleColumns.reduce((at, c, i) => (frozenColumns.includes(c.id) ? i : at), -1);
+        const frozenRight =
+          lastFrozen >= 0
+            ? box.querySelectorAll<HTMLElement>("thead tr.acc-col-head-row > th")[lastFrozen]?.getBoundingClientRect().right ?? boxLeft
+            : boxLeft;
+        box.scrollBy({ left: head.getBoundingClientRect().left - frozenRight, behavior: "smooth" });
+      }
+      setRevealCol(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [revealCol, visibleColumns, frozenColumns]);
 
   const handleResizeColumn = useCallback((colId: string, width: number) => {
     setColumns((prev) => {
@@ -1103,7 +1114,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
 
       <div className="flex min-h-0 flex-1">
       {/* TABLE CONTAINER */}
-      <div className="flex-1 overflow-auto bg-white relative">
+      <div ref={tableScrollRef} className="flex-1 overflow-auto bg-white relative">
         <AccountingTopProgressBar loading={loading} variant={fbm ? "indigo" : "amber"} />
         <div
           style={{
