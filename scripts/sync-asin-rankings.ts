@@ -1,10 +1,12 @@
 // scripts/sync-asin-rankings.ts
 // Đồng bộ SP Rank + Org Rank (Helium 10 Cerebro) cho các ASIN của LIMIMA, MALFIRST, FASTPEACE
-// Ưu tiên ASIN có spend PPC >= $10 trước
+// Ưu tiên ASIN có campaign Active và spend PPC >= $5 trước
 //
 // Dùng:
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --stores=LIMIMA,MALFIRST
+//   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --active-only
+//   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --min-spend=5
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --force
 
 import { getDatabaseClient } from "../lib/db";
@@ -21,6 +23,9 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function main() {
   const args = process.argv.slice(2);
   const force = args.includes("--force");
+  const activeOnly = args.includes("--active-only");
+  const minSpendArg = args.find((a) => a.startsWith("--min-spend="));
+  const minSpendThreshold = minSpendArg ? parseFloat(minSpendArg.replace("--min-spend=", "")) : null;
   
   let targetStores = ["LIMIMA", "MALFIRST", "FASTPEACE"];
   const storesArg = args.find((a) => a.startsWith("--stores="));
@@ -33,8 +38,8 @@ async function main() {
     }
   }
 
-  log(`=== ĐỒNG BỘ HELIUM 10 RANK THEO MỨC SPEND ===`);
-  log(`Stores: ${targetStores.join(", ")} | Force: ${force}`);
+  log(`=== ĐỒNG BỘ HELIUM 10 RANK (ƯU TIÊN CAMP ACTIVE & SPEND >= $5) ===`);
+  log(`Stores: ${targetStores.join(", ")} | Force: ${force} | ActiveOnly: ${activeOnly}${minSpendThreshold != null ? ` | MinSpend: $${minSpendThreshold}` : ""}`);
 
   const sql = await getDatabaseClient();
 
@@ -59,6 +64,7 @@ async function main() {
     asin: string;
     sku: string;
     spend: number;
+    has_active_camp: boolean;
   }> = [];
 
   for (const snap of activeSnaps) {
@@ -67,12 +73,14 @@ async function main() {
         asin: string;
         sku: string;
         spend: number;
+        has_active_camp: boolean;
       }>
     >`
       SELECT 
         f.asin, 
         MAX(f.sku) AS sku, 
-        COALESCE(SUM(f.spend), 0)::numeric AS spend
+        COALESCE(SUM(f.spend), 0)::numeric AS spend,
+        bool_or(lower(f.campaign_state) = 'enabled') AS has_active_camp
       FROM ppc_performance_facts f
       WHERE f.store_id = ${snap.store_id}
         AND f.report_start_date = ${snap.report_start_date}
@@ -89,6 +97,7 @@ async function main() {
         asin: r.asin,
         sku: r.sku || "",
         spend: Number(r.spend || 0),
+        has_active_camp: Boolean(r.has_active_camp),
       });
     }
   }
@@ -110,13 +119,14 @@ async function main() {
   `;
 
   // Gộp danh sách ASIN theo key: store:asin
-  const asinMap = new Map<string, { store_name: string; asin: string; sku: string; spend: number }>();
+  const asinMap = new Map<string, { store_name: string; asin: string; sku: string; spend: number; has_active_camp: boolean }>();
   for (const r of ppcAsinRows) {
     asinMap.set(`${r.store_name}:${r.asin}`, {
       store_name: r.store_name,
       asin: r.asin,
       sku: r.sku || "",
       spend: Number(r.spend || 0),
+      has_active_camp: r.has_active_camp,
     });
   }
   for (const r of masterAsinRows) {
@@ -127,23 +137,52 @@ async function main() {
         asin: r.asin,
         sku: r.sku || "",
         spend: 0,
+        has_active_camp: false,
       });
     }
   }
 
-  const allAsins = Array.from(asinMap.values());
+  let allAsins = Array.from(asinMap.values());
   log(`Tổng hợp được ${allAsins.length} ASIN trên các store (${targetStores.join(", ")}).`);
 
-  // Phân loại: ASIN spend >= $10 vs ASIN spend < $10
-  // Sắp xếp: spend >= 10 lên đầu (spend giảm dần), sau đó đến các ASIN còn lại
+  if (activeOnly) {
+    allAsins = allAsins.filter((a) => a.has_active_camp);
+    log(`Lọc chỉ lấy ASIN có campaign Active: còn ${allAsins.length} ASIN.`);
+  }
+
+  if (minSpendThreshold != null) {
+    allAsins = allAsins.filter((a) => a.spend >= minSpendThreshold);
+    log(`Lọc theo Spend >= $${minSpendThreshold}: còn ${allAsins.length} ASIN.`);
+  }
+
+  // Sắp xếp ưu tiên:
+  // 1. ASIN có Campaign ACTIVE VÀ Spend >= $5 (Ưu tiên số 1, xếp theo spend giảm dần)
+  // 2. ASIN có Spend >= $5 (nhưng camp paused) hoặc ASIN có camp active (spend < $5)
+  // 3. Các ASIN còn lại (xếp theo spend giảm dần)
   allAsins.sort((a, b) => {
-    if (a.spend >= 10 && b.spend < 10) return -1;
-    if (a.spend < 10 && b.spend >= 10) return 1;
+    const aTop = a.has_active_camp && a.spend >= 5;
+    const bTop = b.has_active_camp && b.spend >= 5;
+    if (aTop && !bTop) return -1;
+    if (!aTop && bTop) return 1;
+    if (aTop && bTop) return b.spend - a.spend;
+
+    const aSec = a.spend >= 5;
+    const bSec = b.spend >= 5;
+    if (aSec && !bSec) return -1;
+    if (!aSec && bSec) return 1;
+    if (aSec && bSec) return b.spend - a.spend;
+
+    const aActive = a.has_active_camp ? 1 : 0;
+    const bActive = b.has_active_camp ? 1 : 0;
+    if (aActive !== bActive) return bActive - aActive;
+
     return b.spend - a.spend;
   });
 
-  const spendGte10Count = allAsins.filter((a) => a.spend >= 10).length;
-  log(`Số ASIN có Spend >= $10 (ƯU TIÊN HÀNG ĐẦU): ${spendGte10Count} ASIN.`);
+  const topPriorityCount = allAsins.filter((a) => a.has_active_camp && a.spend >= 5).length;
+  const spendGte5Count = allAsins.filter((a) => a.spend >= 5).length;
+  log(`Số ASIN có Camp ACTIVE + Spend >= $5 (ƯU TIÊN HÀNG ĐẦU): ${topPriorityCount} ASIN.`);
+  log(`Tổng số ASIN có Spend >= $5: ${spendGte5Count} ASIN.`);
 
   // 3. Lọc bỏ ASIN đã có dữ liệu Rank gần đây (trong 7 ngày qua) nếu không bật --force
   let toScan = [...allAsins];
@@ -160,8 +199,10 @@ async function main() {
     log(`Đã có Rank trong 7 ngày: ${existingSet.size} ASIN. Còn lại cần quét: ${toScan.length} ASIN.`);
   }
 
-  const priorityScanCount = toScan.filter((a) => a.spend >= 10).length;
-  log(`Trong danh sách cần quét: ${priorityScanCount} ASIN có Spend >= $10.`);
+  const priorityScanCount = toScan.filter((a) => a.has_active_camp && a.spend >= 5).length;
+  const spend5ScanCount = toScan.filter((a) => a.spend >= 5).length;
+  log(`Trong danh sách cần quét: ${priorityScanCount} ASIN có Camp ACTIVE + Spend >= $5 (ƯU TIÊN SỐ 1).`);
+  log(`Trong danh sách cần quét: ${spend5ScanCount} ASIN có Spend >= $5.`);
 
   if (toScan.length === 0) {
     log("Tất cả ASIN đã có dữ liệu Rank mới trong 7 ngày qua! (Dùng --force nếu muốn quét lại toàn bộ)");
@@ -176,8 +217,11 @@ async function main() {
 
   for (let idx = 0; idx < toScan.length; idx++) {
     const item = toScan[idx];
-    const isPriority = item.spend >= 10;
-    const tag = isPriority ? `🔥 [SPEND: $${item.spend.toFixed(2)}]` : `[SPEND: $${item.spend.toFixed(2)}]`;
+    const isTopPriority = item.has_active_camp && item.spend >= 5;
+    const campStatus = item.has_active_camp ? "ACTIVE" : "PAUSED/NO-CAMP";
+    const tag = isTopPriority
+      ? `🔥 [${campStatus} | SPEND: $${item.spend.toFixed(2)}]`
+      : `[${campStatus} | SPEND: $${item.spend.toFixed(2)}]`;
     const prefix = `[${idx + 1}/${toScan.length}] ${tag} [${item.store_name}] ASIN ${item.asin} (${item.sku})`;
 
     try {
