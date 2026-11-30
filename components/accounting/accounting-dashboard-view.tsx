@@ -60,7 +60,6 @@ import {
   previousMonthRange,
   resolveDashboardPeriods,
   type DashboardChartGranularity,
-  type DashboardPeriodUnit,
 } from "@/lib/accounting/dashboard-periods";
 import { summarizeRange, type DashboardDay, type DashboardTotals as Totals } from "@/lib/accounting/dashboard-totals";
 import { listTeams, parseStoreTeams, storeCanView, storeHasTeam } from "@/lib/accounting/store-teams";
@@ -487,22 +486,10 @@ type ChartGranularity = DashboardChartGranularity;
 /** So sánh với: kỳ trước hoặc cùng kỳ năm trước; null = không so sánh. */
 type CompareBase = "prev" | "yoy";
 
-/** Đơn vị của khoảng ngày đã chọn: quyết định kỳ so sánh. */
-type PeriodUnit = DashboardPeriodUnit;
-
-const PREV_PERIOD_LABELS: Record<PeriodUnit, string> = {
-  day: "Hôm qua",
-  week: "Tuần trước",
-  month: "Tháng trước",
-  year: "Năm trước",
-};
-
-/** Tên kỳ so sánh: kỳ liền trước theo đơn vị (Hôm qua / Tuần trước / Tháng trước / Năm trước) hoặc Năm trước. */
-function compareLabel(base: CompareBase, unit: PeriodUnit): string {
-  return base === "yoy" ? "Năm trước" : PREV_PERIOD_LABELS[unit];
+function compareLabel(base: CompareBase): string {
+  return base === "yoy" ? "Năm trước" : "Tháng trước";
 }
 
-const compareModeFor = dashboardCompareMode;
 
 /** Đặt trong biểu đồ nhưng điều khiển chung cho KPI, biểu đồ và P&L: so với kỳ nào. */
 const GRANULARITY_OPTIONS: { key: ChartGranularity; label: string }[] = [
@@ -554,8 +541,7 @@ interface CompareSlot {
 const CURRENT_COLOR = "#0e9aa7";
 const PREV_COLOR = "#e5484d";
 const YOY_COLOR = "#f59e0b";
-/** Chọn năm: ô "prev" chính là Năm trước → màu cam. */
-const compareColor = (base: CompareBase, unit: PeriodUnit) => (base === "yoy" || unit === "year" ? YOY_COLOR : PREV_COLOR);
+const compareColor = (base: CompareBase) => (base === "yoy" ? YOY_COLOR : PREV_COLOR);
 
 function LineSwatch({ color }: { color: string }) {
   return <span className="h-[3px] w-4 shrink-0 rounded-full" style={{ backgroundColor: color }} aria-hidden />;
@@ -705,8 +691,6 @@ function readSavedMetric(): SeriesKey {
 
 /** Props so sánh dùng chung cho biểu đồ và dải Compare. */
 interface CompareProps {
-  /** Đơn vị của khoảng ngày đã chọn → tên kỳ so sánh (Tuần trước / Tháng trước…). */
-  compareUnit: PeriodUnit;
   /** Kỳ đang bật (đã tải hoặc đang tải). */
   slots: Partial<Record<CompareBase, CompareSlot>>;
   onToggleCompare: (base: CompareBase) => void;
@@ -714,14 +698,12 @@ interface CompareProps {
   comparePreview: Partial<Record<CompareBase, string>>;
 }
 
-/** Chọn năm: kỳ liền trước chính là năm trước → chỉ 1 lựa chọn. */
-const compareBasesFor = (unit: PeriodUnit): CompareBase[] => (unit === "year" ? ["prev"] : ["prev", "yoy"]);
+const COMPARE_BASES: CompareBase[] = ["prev", "yoy"];
 
 /** Dải so sánh kiểu "Compare Sales" của Amazon: tổng kỳ này + ô tick từng kỳ so sánh (tick được nhiều kỳ). */
 function CompareStrip({
   period,
   current,
-  compareUnit,
   slots,
   onToggleCompare,
   comparePreview,
@@ -729,7 +711,7 @@ function CompareStrip({
   period: { startDate: string; endDate: string };
   current: DashboardTotals;
 }) {
-  const bases = compareBasesFor(compareUnit);
+  const bases = COMPARE_BASES;
   const rangeOf = (start: string, end: string) =>
     !start ? "Toàn thời gian" : start === end ? longDate(start) : `${shortDate(start)} – ${longDate(end)}`;
   // Luôn đủ 3 dòng (chưa tick / đang tải / chưa có dữ liệu thì "—") để tick / bỏ tick không làm ô đổi chiều cao.
@@ -785,13 +767,13 @@ function CompareStrip({
       {bases.map((base) => {
         const slot = slots[base];
         const selected = Boolean(slot);
-        const color = compareColor(base, compareUnit);
+        const color = compareColor(base);
         return (
           <button
             key={base}
             type="button"
             aria-pressed={selected}
-            data-tour={base === "yoy" || compareUnit === "year" ? "acc-dash-compare-yoy" : "acc-dash-compare-prev"}
+            data-tour={base === "yoy" ? "acc-dash-compare-yoy" : "acc-dash-compare-prev"}
             onClick={() => onToggleCompare(base)}
             className={`min-w-0 cursor-pointer rounded-xl border-t-[3px] px-3.5 py-2.5 text-left ring-1 transition-colors ${
               selected ? "bg-white ring-slate-200" : "border-t-slate-200 bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
@@ -810,7 +792,7 @@ function CompareStrip({
                 )}
               </span>
               <span className="truncate text-[13px] font-semibold" style={{ color: selected ? color : "#64748b" }}>
-                {compareLabel(base, compareUnit)}
+                {compareLabel(base)}
               </span>
             </span>
             <span className={`block truncate pl-6 text-xs ${slot?.empty ? "text-amber-700" : "text-slate-400"}`}>
@@ -842,32 +824,19 @@ function TrendChart({
   current: DashboardTotals;
   delay: number;
 }) {
-  const { compareUnit, slots, comparePreview } = compare;
+  const { slots, comparePreview } = compare;
   const mounted = useMounted();
   const [chartBoxRef, chartWidth] = useElementWidth<HTMLDivElement>();
   // Như Compare Sales của Amazon: vẽ 1 chỉ số, mỗi kỳ 1 đường màu riêng; nhớ chỉ số đã chọn cho lần mở sau.
   const [metric, setMetric] = useState<SeriesKey>(readSavedMetric);
   const metricLabel = SERIES.find((s) => s.key === metric)!.label;
-  const highlights = useMemo(() => {
+  const { peakIndex, troughIndex } = useMemo(() => {
     const values = data.map((point) => point[metric]);
-    const high = Math.max(...values);
-    const low = Math.min(...values);
-    const firstHigh = values.indexOf(high);
-    const firstLow = values.indexOf(low);
-    return data.map((point, index) => {
-      const value = values[index];
-      const extreme = high !== low && (index === firstHigh || index === firstLow);
-      const negativeProfit = metric === "profit" && value < 0;
-      let unusual = false;
-      if (mode === "day" && index >= 7 && data[index - 7].key === addDays(point.key, -7)) {
-        const previousSeven = values.slice(index - 7, index);
-        const average = previousSeven.reduce((sum, item) => sum + item, 0) / 7;
-        const delta = changeRatio(value, average);
-        unusual = delta != null && Math.abs(delta) > 0.5;
-      }
-      return { marked: extreme || negativeProfit || unusual, extreme, negativeProfit };
-    });
-  }, [data, metric, mode]);
+    return {
+      peakIndex: values.indexOf(Math.max(...values)),
+      troughIndex: values.lastIndexOf(Math.min(...values)),
+    };
+  }, [data, metric]);
   const chooseMetric = (key: SeriesKey) => {
     setMetric(key);
     try {
@@ -881,13 +850,13 @@ function TrendChart({
   // Kỳ so sánh vẽ được: đã bật, có dữ liệu, có điểm trên biểu đồ. Kỳ chính (compare) trước, kỳ thêm (compare2) sau.
   const activeCmps = useMemo(
     () =>
-      compareBasesFor(compareUnit)
-        .map((base) => ({ base, slot: slots[base], color: compareColor(base, compareUnit) }))
+      COMPARE_BASES
+        .map((base) => ({ base, slot: slots[base], color: compareColor(base) }))
         .filter((c): c is { base: CompareBase; slot: CompareSlot; color: string } =>
           Boolean(c.slot && !c.slot.empty && data.some((p) => p[c.slot!.field])),
         )
         .sort((a, b) => (a.slot.field === "compare" ? -1 : b.slot.field === "compare" ? 1 : 0)),
-    [compareUnit, slots, data],
+    [slots, data],
   );
   const chartData = useMemo<ChartPoint[]>(
     () =>
@@ -916,9 +885,9 @@ function TrendChart({
   // Theo tháng mỗi điểm có kỳ so sánh riêng nên chỉ ghi tên; ngày / tuần ghi kèm khoảng ngày của kỳ so sánh
   const cmpLegend = (base: CompareBase) =>
     mode !== "month" && comparePreview[base]
-      ? `${compareLabel(base, compareUnit)} (${comparePreview[base]})`
-      : compareLabel(base, compareUnit);
-  const emptyCmps = compareBasesFor(compareUnit).filter((base) => slots[base]?.empty);
+      ? `${compareLabel(base)} (${comparePreview[base]})`
+      : compareLabel(base);
+  const emptyCmps = COMPARE_BASES.filter((base) => slots[base]?.empty);
   const activeDot = (color: string) => ({ r: 4.5, fill: color, stroke: "#fff", strokeWidth: 2 });
 
   return (
@@ -968,7 +937,7 @@ function TrendChart({
             className="acc-rise inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-amber-200"
           >
             <WarningCircleIcon size={13} weight="bold" />
-            Chưa có dữ liệu {compareLabel(base, compareUnit)}
+            Chưa có dữ liệu {compareLabel(base)}
             {comparePreview[base] ? ` (${comparePreview[base]})` : ""}
           </span>
         ))}
@@ -1056,7 +1025,7 @@ function TrendChart({
                             <div className="border-t border-slate-100 py-1">
                               <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: c.color }}>
                                 <LineSwatch color={c.color} />
-                                {compareLabel(c.base, compareUnit)}
+                                {compareLabel(c.base)}
                               </span>
                               <span className="block whitespace-nowrap text-[11px] text-slate-500">
                                 {c.start && c.end ? formatRange(c.start, c.end) : "—"}
@@ -1099,14 +1068,13 @@ function TrendChart({
                 stroke={CURRENT_COLOR}
                 strokeWidth={2.75}
                 dot={({ cx, cy, index }) => {
-                  const highlight = highlights[index];
-                  if (!highlight?.marked || cx == null || cy == null) return null;
+                  if ((index !== peakIndex && index !== troughIndex) || cx == null || cy == null) return null;
                   return (
                     <circle
                       cx={cx}
                       cy={cy}
-                      r={highlight.extreme ? 5 : 3.5}
-                      fill={highlight.negativeProfit ? "#be123c" : "#b45309"}
+                      r={5}
+                      fill="#b45309"
                       stroke="#fff"
                       strokeWidth={1.5}
                     />
@@ -1742,7 +1710,7 @@ function readSavedCompareBases(): CompareBase[] {
   if (typeof window === "undefined") return [];
   try {
     const saved = localStorage.getItem(COMPARE_KEY) ?? localStorage.getItem(COMPARE_KEY_V4) ?? "";
-    return (["prev", "yoy"] as const).filter((b) => saved.split(",").includes(b));
+    return COMPARE_BASES.filter((b) => saved.split(",").includes(b));
   } catch {
     return [];
   }
@@ -1752,10 +1720,9 @@ function readSavedCompareBases(): CompareBase[] {
 const OVERVIEW_DATE_PRESETS = ["all", "today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year", "last_year"];
 
 /** Kỳ chính / kỳ thêm từ các ô đang tick (xem AccountingDashboardView). */
-function splitCompareBases(bases: CompareBase[], unit: PeriodUnit): { primary: CompareBase | null; secondary: CompareBase | null } {
+function splitCompareBases(bases: CompareBase[]): { primary: CompareBase | null; secondary: CompareBase | null } {
   const prev = bases.includes("prev");
   const yoy = bases.includes("yoy");
-  if (unit === "year") return { primary: prev || yoy ? "prev" : null, secondary: null };
   return { primary: prev ? "prev" : yoy ? "yoy" : null, secondary: prev && yoy ? "yoy" : null };
 }
 
@@ -1769,16 +1736,15 @@ export function AccountingDashboardView() {
   const [datePreset, setDatePreset] = useState<string | null>("this_month");
   // Các kỳ so sánh đang tick (tick được cả Kỳ trước và Năm trước như Compare Sales của Amazon).
   const [compareBases, setCompareBases] = useState<CompareBase[]>(readSavedCompareBases);
-  // Một bộ điều khiển chung: ngày / tuần / tháng quyết định cả cách gộp biểu đồ lẫn kỳ so sánh.
-  // Cách gộp biểu đồ tự suy ra từ khoảng ngày (không có nút chọn), tách khỏi kỳ so sánh (theo đơn vị của khoảng ngày).
+  // Đơn vị khoảng ngày dùng để chọn cách gộp mặc định cho biểu đồ.
   const periodUnit = dashboardRangeUnit(dateRange.startDate, dateRange.endDate, datePreset);
   // Người dùng chọn Ngày / Tuần / Tháng trên biểu đồ thì giữ lựa chọn đó; chưa chọn thì tự suy ra từ khoảng ngày.
   const [granularityChoice, setGranularityChoice] = useState<ChartGranularity | null>(null);
   const granularity = granularityChoice ?? dashboardChartGranularity(periodUnit, dateRange.startDate, dateRange.endDate);
-  // Kỳ chính (KPI, bảng, P&L, đường nét đứt): Kỳ trước nếu có tick, không thì Năm trước. Chọn năm thì hai kỳ là một.
+  // Kỳ chính (KPI, bảng, P&L, đường nét đứt): Kỳ trước nếu có tick, không thì Năm trước.
   // Kỳ thêm (đường chấm chấm + ô Compare): Năm trước khi tick cả hai — tải thêm 1 phản hồi Dashboard riêng.
-  const { primary: compareBase, secondary: secondaryBase } = splitCompareBases(compareBases, periodUnit);
-  const compare = compareModeFor(periodUnit, compareBase);
+  const { primary: compareBase, secondary: secondaryBase } = splitCompareBases(compareBases);
+  const compare = dashboardCompareMode(compareBase);
   // Ô (ngày / tuần / tháng) đang xem trong P&L; null = ô mới nhất.
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
   const [selectedTeam, setSelectedTeam] = useState<string | null>(() => {
@@ -1856,7 +1822,7 @@ export function AccountingDashboardView() {
 
   // Kỳ so sánh thứ hai: cùng API, cùng cache phản hồi (khoá theo kiểu so sánh), chỉ lấy phần previous / compare.
   // Kỳ thêm luôn là Năm trước (splitCompareBases)
-  const secondaryCompare = compareModeFor(periodUnit, "yoy");
+  const secondaryCompare = dashboardCompareMode("yoy");
   const secondaryKey = secondaryBase ? `${queryBase}|${secondaryCompare}` : null;
   const secondaryData = (secondaryKey && responses[secondaryKey]) || null;
   const secondaryLoadedRef = useRef(new Set<string>());
@@ -1900,7 +1866,7 @@ export function AccountingDashboardView() {
       for (const presetId of OVERVIEW_DATE_PRESETS) {
         const range = dashboardPresetRange(presetId, maxDate);
         if (!range) continue;
-        const mode = dashboardCompareMode(dashboardRangeUnit(range.startDate, range.endDate, presetId), compareBase);
+        const mode = dashboardCompareMode(compareBase);
         const key = `${range.startDate}|${range.endDate}|${selectionKey}|${mode}`;
         if (prefetchedRef.current.has(`${key}|${reloadKey}`)) continue;
         prefetchedRef.current.add(`${key}|${reloadKey}`);
@@ -1997,16 +1963,10 @@ export function AccountingDashboardView() {
     setDatePreset(presetId ?? null);
   };
 
-  // Tick / bỏ tick một kỳ so sánh. Chọn năm chỉ có 1 ô (Năm trước) → bật / tắt so sánh.
   const handleToggleCompare = (base: CompareBase) => {
-    const next: CompareBase[] =
-      periodUnit === "year"
-        ? compareBase
-          ? []
-          : ["prev"]
-        : compareBases.some((b) => b === base)
-        ? compareBases.filter((b) => b !== base)
-        : [...compareBases, base];
+    const next = compareBases.includes(base)
+      ? compareBases.filter((item) => item !== base)
+      : [...compareBases, base];
     setCompareBases(next);
     try {
       localStorage.setItem(COMPARE_KEY, next.join(","));
@@ -2151,7 +2111,7 @@ export function AccountingDashboardView() {
     const build = (d: AccountingDashboardData, base: CompareBase | null) => {
       // Theo tháng: luôn từ tháng 1 của năm (không chỉ các ngày trong khoảng đã chọn)
       if (granularity === "month" && d.trendStartDate && d.period.endDate && d.days) {
-        const monthsBack = !d.previous ? 0 : base === "yoy" || periodUnit === "year" ? 12 : 1;
+        const monthsBack = !d.previous ? 0 : base === "yoy" ? 12 : 1;
         return monthBuckets(d.days, d.trendStartDate, d.period.endDate, monthsBack);
       }
       return aggregateTrend(d.daily, granularity);
@@ -2166,20 +2126,20 @@ export function AccountingDashboardView() {
         ? { ...p, compare2: s.compare, compare2RangeStart: s.compareRangeStart, compare2RangeEnd: s.compareRangeEnd }
         : p;
     });
-  }, [data, granularity, periodUnit, compareBase, secondaryData, secondaryBase]);
+  }, [data, granularity, compareBase, secondaryData, secondaryBase]);
   const comparePreview = useMemo(() => {
     const period = data?.period;
     if (!period?.startDate || !period.endDate) return {};
     const thisYear = period.endDate.slice(0, 4);
     const label = (base: CompareBase) => {
-      const prev = resolveDashboardPeriods(period.startDate, period.endDate, period.endDate, compareModeFor(periodUnit, base)).previous;
+      const prev = resolveDashboardPeriods(period.startDate, period.endDate, period.endDate, dashboardCompareMode(base)).previous;
       if (!prev) return "";
       // Ghi năm khi khác năm hiện tại
       const end = prev.endDate.slice(0, 4) === thisYear ? shortDate(prev.endDate) : longDate(prev.endDate);
       return prev.startDate === prev.endDate ? end : `${shortDate(prev.startDate)} – ${end}`;
     };
     return { prev: label("prev"), yoy: label("yoy") };
-  }, [data?.period, periodUnit]);
+  }, [data?.period]);
   // Cả kỳ so sánh không có ngày nào có dữ liệu (vd chưa nhập dữ liệu năm trước) → ẩn phần so sánh.
   const compareEmpty = Boolean(data?.previous && data.previous.days === 0);
   const compareSlots = useMemo(() => {
@@ -2216,7 +2176,7 @@ export function AccountingDashboardView() {
     const preview = (comparePreview as Partial<Record<CompareBase, string>>)[compareBase ?? "prev"];
     const cmp =
       compareBase && data.previous && !compareEmpty
-        ? `${compareLabel(compareBase, periodUnit)}${preview ? ` (${preview})` : ""}`
+        ? `${compareLabel(compareBase)}${preview ? ` (${preview})` : ""}`
         : undefined;
     return {
       page: "Dashboard kế toán",
@@ -2226,7 +2186,7 @@ export function AccountingDashboardView() {
       endDate: data.period.endDate,
       ...(cmp ? { compareLabel: cmp } : {}),
     };
-  }, [data, validSelectedIds, selectedTeam, compareBase, compareEmpty, comparePreview, periodUnit]);
+  }, [data, validSelectedIds, selectedTeam, compareBase, compareEmpty, comparePreview]);
   const agentChips = agentContext
     ? [
         agentContext.startDate ? `${shortDate(agentContext.startDate)} – ${shortDate(agentContext.endDate)}` : "Toàn thời gian",
@@ -2690,7 +2650,7 @@ export function AccountingDashboardView() {
                       : undefined
                   }
                   showDelta={Boolean(data.previous) && !compareEmpty}
-                  compareLabel={compareBase ? compareLabel(compareBase, periodUnit) : ""}
+                  compareLabel={compareBase ? compareLabel(compareBase) : ""}
                   onAsk={AI_RECONCILIATION_ENABLED && kpi.metricId ? () => askAgentAboutKpi(kpi) : undefined}
                 />
               ))}
@@ -2705,7 +2665,6 @@ export function AccountingDashboardView() {
                   onGranularityChange={setGranularityChoice}
                   period={data.period}
                   current={data.current}
-                  compareUnit={periodUnit}
                   slots={compareSlots}
                   onToggleCompare={handleToggleCompare}
                   comparePreview={comparePreview}

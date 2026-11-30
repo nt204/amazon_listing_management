@@ -6,7 +6,6 @@ import {
   addDays,
   dashboardCompareMode,
   dashboardPresetRange,
-  dashboardRangeUnit,
 } from "@/lib/accounting/dashboard-periods";
 
 // Tính sẵn cache Dashboard kế toán (chạy trong accounting-import-worker, KHÔNG chạy trong tiến trình web).
@@ -44,8 +43,7 @@ export async function prewarmAccountingDashboard(): Promise<{ calls: number; ms:
   for (const presetId of PRESETS) {
     const range = dashboardPresetRange(presetId, anchor);
     if (!range) continue;
-    const unit = dashboardRangeUnit(range.startDate, range.endDate, presetId);
-    const modes = new Set(COMPARE_BASES.map((base) => dashboardCompareMode(unit, base)));
+    const modes = new Set(COMPARE_BASES.map((base) => dashboardCompareMode(base)));
     for (const compare of modes) {
       await getAccountingDashboard({ ...range, compare });
       await waitForDashboardBackgroundLoads();

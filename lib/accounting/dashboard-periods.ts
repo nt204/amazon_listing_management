@@ -167,13 +167,12 @@ export function dashboardChartGranularity(unit: DashboardPeriodUnit, startDate: 
 }
 
 /**
- * Kiểu so sánh gửi server: base "prev" = kỳ liền trước theo đơn vị (hôm qua / tuần trước / tháng trước / năm trước),
+ * So sánh theo cùng khoảng ngày của tháng trước hoặc năm trước.
  * "yoy" = đúng ngày lịch năm trước (lùi 12 tháng, kể cả khi chọn tuần: 1–7/11 → 1–7/11 năm trước); null = không so sánh.
  */
-export function dashboardCompareMode(unit: DashboardPeriodUnit, base: "prev" | "yoy" | null): DashboardCompareMode {
+export function dashboardCompareMode(base: "prev" | "yoy" | null): DashboardCompareMode {
   if (!base) return "none";
-  if (base === "yoy" || unit === "year") return "yoy";
-  return unit === "day" ? "day" : unit === "week" ? "week" : "month";
+  return base === "yoy" ? "yoy" : "month";
 }
 
 /**

@@ -95,14 +95,18 @@ test("compare day: so với hôm qua, kể cả ngày mùng 1 (không nhảy v�
 test("preset decides the period unit, even when the range is still short", () => {
   // This month ngày 5/11: 5 ngày nhưng vẫn là tháng → so với tháng trước, biểu đồ theo tuần
   assert.equal(dashboardRangeUnit("2026-11-01", "2026-11-05", "this_month"), "month");
-  assert.equal(dashboardCompareMode("month", "prev"), "month");
+  assert.equal(dashboardCompareMode("prev"), "month");
   assert.equal(dashboardChartGranularity("month", "2026-11-01", "2026-11-05"), "week");
   // This week đúng Chủ nhật: 1 ngày nhưng vẫn là tuần
   assert.equal(dashboardRangeUnit("2026-11-08", "2026-11-08", "this_week"), "week");
-  assert.equal(dashboardCompareMode("week", "prev"), "week");
+  const compare = dashboardCompareMode("prev");
+  assert.equal(compare, "month");
+  assert.deepEqual(
+    resolveDashboardPeriods("2026-11-01", "2026-11-29", "2026-11-29", compare).previous,
+    { startDate: "2026-10-01", endDate: "2026-10-29" },
+  );
   // This year trong tháng 1 → năm, so với năm trước, biểu đồ theo tuần khi chưa quá 31 ngày
   assert.equal(dashboardRangeUnit("2027-01-01", "2027-01-10", "this_year"), "year");
-  assert.equal(dashboardCompareMode("year", "prev"), "yoy");
   assert.equal(dashboardChartGranularity("year", "2027-01-01", "2027-01-10"), "week");
   assert.equal(dashboardChartGranularity("year", "2026-01-01", "2026-11-09"), "month");
   // Các preset còn lại
@@ -123,9 +127,9 @@ test("custom calendar ranges fall back to the range length", () => {
 });
 
 test("compare with last year always uses the same calendar dates", () => {
-  for (const unit of ["day", "week", "month", "year"] as const) assert.equal(dashboardCompareMode(unit, "yoy"), "yoy");
-  assert.equal(dashboardCompareMode("week", null), "none");
-  const p = resolveDashboardPeriods("2026-11-01", "2026-11-07", "2026-11-09", dashboardCompareMode("week", "yoy"));
+  assert.equal(dashboardCompareMode("yoy"), "yoy");
+  assert.equal(dashboardCompareMode(null), "none");
+  const p = resolveDashboardPeriods("2026-11-01", "2026-11-07", "2026-11-09", dashboardCompareMode("yoy"));
   assert.deepEqual(p.previous, { startDate: "2025-11-01", endDate: "2025-11-07" });
 });
 
