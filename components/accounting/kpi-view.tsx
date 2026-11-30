@@ -640,7 +640,7 @@ function Tile({
       tabIndex={clickable ? 0 : undefined}
       aria-expanded={clickable ? Boolean(expanded) : undefined}
       onKeyDown={clickable ? (e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), onToggle?.()) : undefined}
-      title={clickable ? (expanded ? "Bấm để thu gọn" : "Bấm để xem % từng store") : undefined}
+      title={clickable ? (expanded ? "Bấm để thu gọn" : "Bấm để xem % Profit từng store") : undefined}
     >
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-[12px] font-bold uppercase tracking-wide text-slate-500">{label}</span>
@@ -738,8 +738,8 @@ function StorePctList({ stores }: { stores: StorePct[] }) {
   return (
     <ul className="mt-2.5 flex flex-col gap-1 border-t border-slate-100 pt-2.5 text-[12px]">
       {stores.map((s) => (
-        <li key={s.name} className="flex items-center justify-between gap-2" title={s.hint}>
-          <span className="truncate text-slate-600">{s.name}</span>
+        <li key={s.name} className="flex items-start justify-between gap-2" title={s.hint}>
+          <span className="min-w-0 break-words text-slate-600">{s.name}</span>
           <b className={`shrink-0 tabular-nums ${s.tone}`}>{s.value == null ? "—" : fmtPct(s.value)}</b>
         </li>
       ))}
@@ -1419,7 +1419,7 @@ function OverviewPage({
       return !v;
     });
   };
-  // All: % từng store dưới mỗi thẻ (bấm 1 thẻ là xổ cả hàng để các store thẳng hàng nhau), xếp theo Revenue giảm dần
+  // All: chỉ thẻ Gross Profit bấm được → % đạt Profit từng store, xếp theo Revenue giảm dần
   const [storesOpen, setStoresOpen] = useState(false);
   const perStore = useMemo(() => {
     if (!storeParts?.length) return null;
@@ -1435,18 +1435,10 @@ function OverviewPage({
         return { name, value: v, tone: toneOf(v), hint: v == null ? `${name}: chưa có mục tiêu` : `${name}: đạt ${fmtPct(v)} mục tiêu` };
       });
     return {
-      revenue: ach((ov) => [ov.total.cur.revenue, ov.total.tCur?.revenue ?? null]),
       gross: ach((ov) => [ov.grossCur, ov.grossTarget]),
-      quantity: ach((ov) => [ov.total.cur.quantity, ov.total.tCur?.quantity ?? null]),
-      margin: rows.map(({ name, ov }) => ({
-        name,
-        value: ov.marginCur,
-        tone: ov.marginCur == null ? "text-slate-400" : ov.marginCur < 0 ? "text-rose-700" : "text-slate-800",
-        hint: `${name}: biên lợi nhuận ${fmtPct(ov.marginCur) || "—"}`,
-      })),
     };
   }, [storeParts, pace]);
-  const storeTile = (key: "revenue" | "gross" | "quantity" | "margin") =>
+  const storeTile = (key: "gross") =>
     perStore ? { stores: perStore[key], expanded: storesOpen, onToggle: () => setStoresOpen((v) => !v) } : {};
   const tileCommon = {
     live: data.sources.cur === "live",
@@ -1460,7 +1452,6 @@ function OverviewPage({
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Tile
           {...tileCommon}
-          {...storeTile("revenue")}
           label="Revenue"
           actual={total.cur.revenue}
           target={total.tCur?.revenue ?? null}
@@ -1481,7 +1472,6 @@ function OverviewPage({
         />
         <Tile
           {...tileCommon}
-          {...storeTile("quantity")}
           label="Quantity"
           actual={total.cur.quantity}
           target={total.tCur?.quantity ?? null}
@@ -1491,7 +1481,6 @@ function OverviewPage({
         />
         <Tile
           {...tileCommon}
-          {...storeTile("margin")}
           label="Margin"
           hidden={hideProfit}
           actual={marginCur}
