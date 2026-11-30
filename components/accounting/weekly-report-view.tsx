@@ -1062,7 +1062,7 @@ const SORT_VALUE: Record<SortKey, (s: GroupSummary) => number | null> = {
   margin: (s) => div(s.cur.profit, s.cur.revenue),
   roi: (s) => div(s.cur.profit, s.cur.basecost),
   tacos: (s) => div(s.cur.adsFee, s.cur.revenue),
-  pace: (s) => s.profit?.month.ratio ?? null,
+  pace: (s) => s.profit?.month.fullRatio ?? null,
 };
 
 
@@ -1175,12 +1175,13 @@ const BRAND_COLS: Col[] = [
     label: "% đạt Target\n(lũy kế)",
     month: true,
     sort: "pace",
-    title: "Profit lũy kế ÷ Target tới ngày báo cáo (Target tháng × ngày ÷ số ngày tháng)",
+    title: "Profit lũy kế ÷ Target Profit cả tháng. Màu theo tiến độ: xanh = đạt nhịp tới ngày có số (Target tháng × ngày ÷ số ngày tháng), vàng = sát nhịp, đỏ = dưới nhịp",
+    // Số = % Target cả tháng (khớp cột Target Profit tháng); màu vẫn theo nhịp để đầu tháng không đỏ cả bảng
     render: (s) => {
       const m = s.profit?.month;
       if (!m) return "";
       const tone = kpiTone(m.ratio);
-      return <span className={tone ? TONE_TEXT[tone] : ""}>{pct(m.ratio, 1)}</span>;
+      return <span className={tone ? TONE_TEXT[tone] : ""}>{pct(m.fullRatio, 1)}</span>;
     },
   },
 ];
