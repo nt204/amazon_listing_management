@@ -1022,65 +1022,58 @@ function TrendChart({
                     }))
                     .filter((c) => c.point);
                   return (
-                    <div className="rounded-xl border border-slate-200 bg-white px-3.5 py-3 text-[13px] shadow-lg">
-                      <div className="grid items-stretch tabular-nums" style={{ gridTemplateColumns: `auto auto${" auto auto".repeat(cmps.length)}` }}>
+                    // Mỗi kỳ một hàng, mỗi chỉ số một cột (hẹp ~380px) để tooltip luôn nằm cạnh điểm đang rê, không che điểm.
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[12.5px] shadow-lg">
+                      <div className="grid items-stretch gap-x-4 tabular-nums" style={{ gridTemplateColumns: "auto repeat(3, auto)" }}>
                         <div />
-                        <div className="pb-2 pl-5 text-right">
-                          <span className="flex items-center justify-end gap-1.5 text-[11px] font-semibold" style={{ color: CURRENT_COLOR }}>
+                        {SERIES.map((s) => (
+                          <div
+                            key={s.key}
+                            className={`pb-1 text-right text-[11px] ${s.key === metric ? "font-bold text-slate-900" : "font-medium text-slate-400"}`}
+                          >
+                            {s.label}
+                          </div>
+                        ))}
+                        <div className="border-t border-slate-100 py-1">
+                          <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: CURRENT_COLOR }}>
                             <LineSwatch color={CURRENT_COLOR} />
                             Kỳ này
                           </span>
-                          <span className="block whitespace-nowrap font-semibold text-slate-900">
-                            {formatRange(point.rangeStart, point.rangeEnd)}
-                          </span>
+                          <span className="block whitespace-nowrap text-[11px] text-slate-500">{formatRange(point.rangeStart, point.rangeEnd)}</span>
                         </div>
-                        {cmps.map((c) => (
-                          <div key={c.base} style={{ gridColumn: "span 2" }} className="pb-2 pl-5 text-right">
-                            <span className="flex items-center justify-end gap-1.5 text-[11px] font-semibold" style={{ color: c.color }}>
-                              <LineSwatch color={c.color} />
-                              {compareLabel(c.base, compareUnit)}
-                            </span>
-                            <span className="block whitespace-nowrap font-semibold text-slate-500">
-                              {c.start && c.end ? formatRange(c.start, c.end) : "—"}
-                            </span>
+                        {SERIES.map((s) => (
+                          <div
+                            key={s.key}
+                            className={`flex items-center justify-end whitespace-nowrap border-t border-slate-100 py-1 font-semibold ${
+                              point[s.key] < 0 ? "text-rose-600" : "text-slate-900"
+                            }`}
+                          >
+                            {formatSeries(s.key, point[s.key])}
                           </div>
                         ))}
-                        {SERIES.map((s) => {
-                          // Chỉ số đang vẽ in đậm để khớp với đường trên biểu đồ
-                          const on = s.key === metric;
-                          return (
-                            <Fragment key={s.key}>
-                              <div className={`border-t border-slate-100 py-1 pr-2 whitespace-nowrap ${on ? "font-semibold text-slate-900" : "text-slate-500"}`}>
-                                {s.label}
-                              </div>
-                              <div
-                                className={`border-t border-slate-100 py-1 pl-5 text-right font-semibold ${
-                                  point[s.key] < 0 ? "text-rose-600" : "text-slate-900"
-                                }`}
-                              >
-                                {formatSeries(s.key, point[s.key])}
-                              </div>
-                              {cmps.map((c) => {
-                                const v = c.point![s.key];
-                                const change = changeRatio(point[s.key], v);
-                                return [
-                                  <div
-                                    key={`${c.base}-v`}
-                                    className={`border-t border-slate-100 py-1 pl-5 text-right ${v < 0 ? "text-rose-500" : "text-slate-600"}`}
-                                  >
-                                    {formatSeries(s.key, v)}
-                                  </div>,
-                                  <div
-                                    key={`${c.base}-p`}
-                                    className={`flex min-w-14 items-center justify-end whitespace-nowrap border-t border-slate-100 py-1 pl-2.5 text-right text-[11px] font-semibold ${changeTone(change)}`}
-                                  >
-                                    {changeText(change)}
-                                  </div>,
-                                ];
-                              })}
-                            </Fragment>
-                          );
-                        })}
+                        {cmps.map((c) => (
+                          <Fragment key={c.base}>
+                            <div className="border-t border-slate-100 py-1">
+                              <span className="flex items-center gap-1.5 text-[11px] font-semibold" style={{ color: c.color }}>
+                                <LineSwatch color={c.color} />
+                                {compareLabel(c.base, compareUnit)}
+                              </span>
+                              <span className="block whitespace-nowrap text-[11px] text-slate-500">
+                                {c.start && c.end ? formatRange(c.start, c.end) : "—"}
+                              </span>
+                            </div>
+                            {SERIES.map((s) => {
+                              const v = c.point![s.key];
+                              const change = changeRatio(point[s.key], v);
+                              return (
+                                <div key={s.key} className="border-t border-slate-100 py-1 text-right whitespace-nowrap">
+                                  <span className={`block ${v < 0 ? "text-rose-500" : "text-slate-600"}`}>{formatSeries(s.key, v)}</span>
+                                  <span className={`block text-[10.5px] font-semibold ${changeTone(change)}`}>{changeText(change)}</span>
+                                </div>
+                              );
+                            })}
+                          </Fragment>
+                        ))}
                       </div>
                     </div>
                   );
