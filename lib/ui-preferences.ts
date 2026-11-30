@@ -13,6 +13,15 @@ export interface UiPreferences {
   /** Bảng FBA / FBM theo ngày: nhóm cột Net Profit → Profit/item đang thu gọn; mặc định mở. */
   fbaDailyMetricsFolded: boolean;
   fbmDailyMetricsFolded: boolean;
+  /** Vị trí nút trợ lý hướng dẫn (kéo thả): mép trái / phải, độ cao (0–1 theo chiều cao màn hình), thu vào mép.
+   *  null = mặc định góc dưới phải. */
+  guideFab: GuideFabPosition | null;
+}
+
+export interface GuideFabPosition {
+  side: "left" | "right";
+  y: number;
+  tucked: boolean;
 }
 
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
@@ -20,7 +29,15 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   manualBidChannel: "FBA",
   fbaDailyMetricsFolded: false,
   fbmDailyMetricsFolded: false,
+  guideFab: null,
 };
+
+function parseGuideFab(v: unknown): GuideFabPosition | null {
+  if (!v || typeof v !== "object") return null;
+  const o = v as Record<string, unknown>;
+  if ((o.side !== "left" && o.side !== "right") || typeof o.y !== "number" || !Number.isFinite(o.y)) return null;
+  return { side: o.side, y: Math.min(1, Math.max(0, o.y)), tucked: o.tucked === true };
+}
 
 function uiPreferencesKey(teamId: string, userId: string) {
   return `ui_prefs:${teamId}:${userId}`;
@@ -36,6 +53,7 @@ export async function getUiPreferences(actor: { teamId: string; userId: string }
       : DEFAULT_UI_PREFERENCES.manualBidChannel,
     fbaDailyMetricsFolded: saved?.fbaDailyMetricsFolded === true,
     fbmDailyMetricsFolded: saved?.fbmDailyMetricsFolded === true,
+    guideFab: parseGuideFab(saved?.guideFab),
   };
 }
 

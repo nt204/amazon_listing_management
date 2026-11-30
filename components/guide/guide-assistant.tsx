@@ -1,12 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BookOpenTextIcon, CaretDownIcon, ChatCircleDotsIcon, HandPointingIcon, PlayIcon, XIcon } from "@phosphor-icons/react";
+import { BookOpenTextIcon, CaretDownIcon, HandPointingIcon, PlayIcon } from "@phosphor-icons/react";
 import { AgentChatPanel } from "@/components/agents/agent-chat-panel";
+import { GuideFab } from "@/components/guide/guide-fab";
 import { extractTourIds, stripTourMarkers, type GuideTour } from "@/lib/guide/types";
 import type { GuideTourMode } from "@/components/guide/guide-tour-runner";
 
-// Trợ lý hướng dẫn sử dụng (THỬ NGHIỆM): nút chat góc dưới phải → hỏi AI cách dùng màn hình → AI gắn kịch bản
+// Trợ lý hướng dẫn sử dụng (THỬ NGHIỆM): nút chat nổi (kéo thả, components/guide/guide-fab.tsx) → hỏi AI cách dùng màn hình → AI gắn kịch bản
 // [[tour:<id>]] → nút "Xem mình làm" chạy hướng dẫn ngay trên màn hình (components/guide/guide-tour-runner.ts).
 // Lịch sử chat lưu theo tài khoản (agent_runs) như mọi agent khác.
 
@@ -199,23 +200,7 @@ export function GuideAssistant({ agent, title, tours, context, contextChips, sug
           onClose={() => setOpen(false)}
         />
       )}
-      {!running && (
-        <button
-          type="button"
-          data-tour-ignore
-          onClick={() => setOpen((v) => !v)}
-          aria-label={open ? "Đóng trợ lý hướng dẫn" : "Mở trợ lý hướng dẫn"}
-          title="Trợ lý hướng dẫn sử dụng (thử nghiệm)"
-          className="fixed bottom-4 right-4 z-[61] flex h-12 w-12 cursor-pointer items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 transition hover:bg-indigo-700 active:scale-95"
-        >
-          {open ? <XIcon size={22} weight="bold" /> : <ChatCircleDotsIcon size={24} weight="fill" />}
-          {!open && (
-            <span className="absolute -top-1.5 -left-2 rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 shadow">
-              Beta
-            </span>
-          )}
-        </button>
-      )}
+      {!running && <GuideFab open={open} onToggle={() => setOpen((v) => !v)} />}
     </>
   );
 }

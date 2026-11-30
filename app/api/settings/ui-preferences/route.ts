@@ -9,6 +9,10 @@ const patchSchema = z.object({
   manualBidChannel: z.enum(["FBA", "FBM", "OTHER"]).optional(),
   fbaDailyMetricsFolded: z.boolean().optional(),
   fbmDailyMetricsFolded: z.boolean().optional(),
+  guideFab: z
+    .object({ side: z.enum(["left", "right"]), y: z.number().min(0).max(1), tucked: z.boolean() })
+    .nullable()
+    .optional(),
 });
 
 export async function GET(request: Request) {
