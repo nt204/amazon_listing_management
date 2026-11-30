@@ -787,11 +787,11 @@ function KpiTiles({
           full: a.full,
         }
       : { ratio: null, tone: null, value: "—", hint: "Chưa có KPI tháng" };
-  // All: chỉ thẻ Profit bấm được → % đạt Profit tuần của từng store (cùng cách tính dòng "Tuần" của thẻ)
+  // All: chỉ thẻ Profit bấm được → % đạt Profit tháng của từng store (cùng cách tính dòng "Tháng" của thẻ), ghi "53% tháng"
   const profitStores = stores?.length
     ? stores.map(({ name, s }) => {
-        const w = weekRow(s.profit?.month ?? null);
-        return { name, value: w.value, tone: w.tone, hint: w.hint };
+        const m = monthRow(s.profit?.month ?? null);
+        return { name, value: m.ratio == null ? "—" : `${m.value} tháng`, tone: m.tone, hint: m.hint };
       })
     : null;
   const toggle = () => setStoresOpen((v) => !v);
