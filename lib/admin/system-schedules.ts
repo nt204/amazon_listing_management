@@ -53,7 +53,7 @@ export function getSystemSchedules() {
     { name: "Đồng bộ Google Sheets vào Inventory", kind: "Đồng bộ", source: "Web app", time: `${inventorySheet.hours.map(hour).join(", ")} mỗi ngày`, enabled: inventorySheet.enabled },
     { name: "Tính sẵn Dashboard kế toán", kind: "Đồng bộ", source: "VPS", time: "Kiểm tra mỗi phút", detail: "Worker tính lại khi phiên bản dữ liệu thay đổi." },
     { name: "Báo cáo KPI ngày qua Lark", kind: "Thông báo", source: "VPS", time: "15:00–18:45 mỗi ngày", detail: "Kiểm tra mỗi 15 phút và gửi khi đủ dữ liệu." },
-    { name: "Báo cáo KPI tuần qua Lark", kind: "Thông báo", source: "VPS", time: "14:00 thứ Hai hằng tuần" },
+    { name: "Báo cáo KPI tuần qua Lark", kind: "Thông báo", source: "VPS", time: "10:00 thứ Hai hằng tuần" },
     { name: "Tóm tắt tuần qua Lark cá nhân", kind: "Thông báo", source: "VPS", time: "08:00 thứ Hai hằng tuần", detail: "Lịch tùy chọn của Lark worker.", enabled: false },
     { name: "Nhắc đánh giá SKU qua Lark", kind: "Thông báo", source: "Web app", time: `${hour(skuReminder.hour)} ngày ${skuReminder.day} hằng tháng`, enabled: skuReminder.enabled },
     ...maintenance,
