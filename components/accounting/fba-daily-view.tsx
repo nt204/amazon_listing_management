@@ -1167,8 +1167,13 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
                       colSpan={g.span}
                       className={`relative py-1.5 px-2.5 text-center whitespace-nowrap bg-[#ff9900] text-slate-950 border-b border-r${lySep(g.last)}`}
                     >
-                      {g.plus && <span className="absolute left-1.5 top-1/2 -translate-y-1/2 flex">{foldBtn(true)}</span>}
-                      {g.kind === "ly" && <span className="absolute left-1.5 top-1/2 -translate-y-1/2 flex">{lyBtn(false)}</span>}
+                      {/* Nút + mở nhóm Net Profit → Profit/item (khi đang thu gọn) và nút − ẩn khối năm trước đứng cạnh nhau, không đè */}
+                      {(g.plus || g.kind === "ly") && (
+                        <span className="absolute left-1.5 top-1/2 flex -translate-y-1/2 items-center gap-1">
+                          {g.plus && foldBtn(true)}
+                          {g.kind === "ly" && lyBtn(false)}
+                        </span>
+                      )}
                       {label}
                       {lyFolded && hasLyColumns && lastGroup && (
                         <span className="absolute right-1.5 top-1/2 -translate-y-1/2 flex">{lyBtn(true)}</span>
