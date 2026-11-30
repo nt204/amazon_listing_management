@@ -1,0 +1,48 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Mockup design",
+        "rect": {
+          "x": 11.375,
+          "y": 118.71875,
+          "width": 184.25,
+          "height": 35.75
+        }
+      },
+      {
+        "number": 2,
+        "element": "Model:\n🤖 GPT Image 2",
+        "rect": {
+          "x": 992,
+          "y": 84.5,
+          "width": 174.203125,
+          "height": 24.75
+        }
+      },
+      {
+        "number": 3,
+        "element": "MỤC SẢN PHẨM (PRODUCT CATEGORY):\nQuản Lý Mẫu SP & Content\n📦\nAcrylic · DEMO\n4 Content",
+        "rect": {
+          "x": 244.75,
+          "y": 140.125,
+          "width": 1158.5,
+          "height": 66.703125
+        }
+      },
+      {
+        "number": 4,
+        "element": "Ảnh 2: Bối cảnh thực tế",
+        "rect": {
+          "x": 477.75,
+          "y": 239.328125,
+          "width": 226.5,
+          "height": 33.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ]
+}

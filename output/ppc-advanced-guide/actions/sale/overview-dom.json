@@ -1,0 +1,40 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Ngưỡng đơn hàng tối thiểu number",
+        "rect": {
+          "x": 349.15625,
+          "y": 128.578125,
+          "width": 45.5,
+          "height": 18.25
+        },
+        "badgeSide": "below-left"
+      },
+      {
+        "number": 2,
+        "element": "Lọc từ khóa, SKU... text",
+        "rect": {
+          "x": 410.28125,
+          "y": 125.328125,
+          "width": 220,
+          "height": 24.75
+        }
+      },
+      {
+        "number": 3,
+        "element": "Xuất Bulksheet (3) Xuất file Excel Bulksheet theo các match type đã chọn button",
+        "rect": {
+          "x": 1110.734375,
+          "y": 124.328125,
+          "width": 136.15625,
+          "height": 26.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

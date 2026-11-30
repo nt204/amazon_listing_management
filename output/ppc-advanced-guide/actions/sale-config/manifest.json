@@ -1,0 +1,73 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "SP03 KW button",
+      "rect": {
+        "x": 435,
+        "y": 168.328125,
+        "width": 60.53125,
+        "height": 18.25
+      },
+      "box": [
+        432,
+        165,
+        499,
+        190
+      ],
+      "badge": [
+        436,
+        140,
+        458,
+        162
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Loan text",
+      "rect": {
+        "x": 301.8125,
+        "y": 168.328125,
+        "width": 65,
+        "height": 18.25
+      },
+      "badgeSide": "left",
+      "box": [
+        298,
+        165,
+        370,
+        190
+      ],
+      "badge": [
+        273,
+        166,
+        295,
+        188
+      ]
+    },
+    {
+      "number": 3,
+      "element": "20260430 text",
+      "rect": {
+        "x": 710.234375,
+        "y": 168.328125,
+        "width": 91,
+        "height": 18.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        707,
+        165,
+        805,
+        190
+      ],
+      "badge": [
+        778,
+        193,
+        800,
+        215
+      ]
+    }
+  ]
+}

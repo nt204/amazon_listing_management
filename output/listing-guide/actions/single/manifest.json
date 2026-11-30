@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tạo Listing button",
+      "rect": {
+        "x": 691.734375,
+        "y": 246.65625,
+        "width": 91.265625,
+        "height": 22.75
+      },
+      "box": [
+        688,
+        243,
+        786,
+        273
+      ],
+      "badge": [
+        692,
+        218,
+        714,
+        240
+      ]
+    }
+  ]
+}

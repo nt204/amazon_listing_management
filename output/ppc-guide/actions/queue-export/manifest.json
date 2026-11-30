@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Xuất Bulk File (1) submit",
+      "rect": {
+        "x": 1281.5,
+        "y": 98.5,
+        "width": 125,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1278,
+        95,
+        1410,
+        127
+      ],
+      "badge": [
+        1383,
+        130,
+        1405,
+        152
+      ]
+    }
+  ]
+}

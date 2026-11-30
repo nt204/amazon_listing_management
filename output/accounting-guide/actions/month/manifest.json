@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Month button",
+      "rect": {
+        "x": 11.375,
+        "y": 433.71875,
+        "width": 184.25,
+        "height": 26
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        430,
+        199,
+        463
+      ],
+      "badge": [
+        202,
+        435,
+        224,
+        457
+      ]
+    },
+    {
+      "number": 2,
+      "element": "STORE DEMO Chọn store button",
+      "rect": {
+        "x": 235,
+        "y": 69.25,
+        "width": 150,
+        "height": 26
+      },
+      "badgeSide": "below-right",
+      "box": [
+        232,
+        66,
+        388,
+        99
+      ],
+      "badge": [
+        361,
+        102,
+        383,
+        124
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Tháng 10/2026 button",
+      "rect": {
+        "x": 391.5,
+        "y": 70.5,
+        "width": 129.828125,
+        "height": 23.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        388,
+        67,
+        525,
+        97
+      ],
+      "badge": [
+        498,
+        100,
+        520,
+        122
+      ]
+    }
+  ]
+}

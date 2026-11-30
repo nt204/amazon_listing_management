@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Brand DEMO button",
+      "rect": {
+        "x": 808.90625,
+        "y": 165.75,
+        "width": 196.25,
+        "height": 26
+      },
+      "box": [
+        805,
+        162,
+        1009,
+        195
+      ],
+      "badge": [
+        809,
+        137,
+        831,
+        159
+      ]
+    }
+  ]
+}

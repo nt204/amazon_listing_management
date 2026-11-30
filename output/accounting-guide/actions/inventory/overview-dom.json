@@ -1,0 +1,63 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "STORE DEMO Chọn Store để xem dữ liệu Inventory button STORE",
+        "rect": {
+          "x": 395.28125,
+          "y": 70.875,
+          "width": 220,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "BẢNG MÃ\n1 button",
+        "rect": {
+          "x": 233.375,
+          "y": 125.546875,
+          "width": 117.875,
+          "height": 29.65625
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 3,
+        "element": "CHI TIẾT ĐI HÀNG\n1 button",
+        "rect": {
+          "x": 354.5,
+          "y": 125.546875,
+          "width": 161.859375,
+          "height": 29.65625
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 4,
+        "element": "CHECK SHIPMENT\n1 button",
+        "rect": {
+          "x": 519.609375,
+          "y": 125.546875,
+          "width": 163.515625,
+          "height": 29.65625
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 5,
+        "element": "BASECOST THÁNG button",
+        "rect": {
+          "x": 686.375,
+          "y": 126.5,
+          "width": 139.09375,
+          "height": 27.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

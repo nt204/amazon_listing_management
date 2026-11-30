@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Làm Mới Làm mới danh sách thẻ Trello ngay lập tức button",
+      "rect": {
+        "x": 1331.96875,
+        "y": 60.375,
+        "width": 88.53125,
+        "height": 31.25
+      },
+      "box": [
+        1328,
+        57,
+        1424,
+        95
+      ],
+      "badge": [
+        1332,
+        32,
+        1354,
+        54
+      ]
+    }
+  ]
+}

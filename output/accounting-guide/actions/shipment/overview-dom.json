@@ -1,0 +1,41 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Nhập Check Shipment button",
+        "rect": {
+          "x": 880.71875,
+          "y": 72.125,
+          "width": 149.9375,
+          "height": 26.75
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Đồng bộ Đi Hàng Đồng bộ Units Located sang cột Số Lượng Amazon Nhận và Status sang Đi Hàng button",
+        "rect": {
+          "x": 1037.15625,
+          "y": 72.625,
+          "width": 122.515625,
+          "height": 25.75
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 3,
+        "element": "Tìm Shipment ID, name... text",
+        "rect": {
+          "x": 1025.078125,
+          "y": 129.625,
+          "width": 169,
+          "height": 21.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

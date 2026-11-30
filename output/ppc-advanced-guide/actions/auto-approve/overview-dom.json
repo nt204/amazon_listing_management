@@ -1,0 +1,30 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "button",
+        "rect": {
+          "x": 111.25,
+          "y": 404.9375,
+          "width": 17,
+          "height": 17
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "Duyệt 1 mục đã chọn submit",
+        "rect": {
+          "x": 1198.265625,
+          "y": 256.375,
+          "width": 144.484375,
+          "height": 23.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

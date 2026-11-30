@@ -1,0 +1,51 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Search Term button",
+        "rect": {
+          "x": 45.25,
+          "y": 366.46875,
+          "width": 150.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Lọc từ khóa khách gõ, campaign... text",
+        "rect": {
+          "x": 238.25,
+          "y": 69.75,
+          "width": 260,
+          "height": 24.75
+        }
+      },
+      {
+        "number": 3,
+        "element": "Lọc\n▼ button",
+        "rect": {
+          "x": 637.5,
+          "y": 69.75,
+          "width": 47.203125,
+          "height": 24.75
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 4,
+        "element": "Cột Chọn cột hiển thị button",
+        "rect": {
+          "x": 1183.328125,
+          "y": 69.25,
+          "width": 57.671875,
+          "height": 25.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

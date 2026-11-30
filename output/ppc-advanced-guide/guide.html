@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Hướng dẫn thao tác PPC nâng cao</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm 14mm; }
+  body { font: 12pt/1.4 Arial,sans-serif; color: #17253a; margin: 0; }
+  h1 { font-size: 27pt; margin: 5px 0 8px; }
+  h2 { font-size: 18pt; margin: 18px 0 7px; break-after: avoid; }
+  h3 { font-size: 13pt; margin: 12px 0 6px; break-after: avoid; }
+  p { margin: 6px 0; }
+  ul { padding-left: 24px; margin: 8px 0; }
+  li { margin: 5px 0; }
+  figure { margin: 9px 0 14px; break-inside: avoid; }
+  img { display: block; width: auto; height: auto; max-width: 100%; max-height: 365px; border: 1px solid #ccd6e4; border-radius: 6px; }
+  .step, .note, .result { break-inside: avoid; }
+  .kicker { color: #455b75; font-size: 10pt; }
+  .note, .result { padding: 8px 11px; margin: 10px 0; }
+  .note { background: #fff4d9; border-left: 3px solid #ca8a13; }
+  .result { background: #edf7f2; }
+</style>
+<section>
+  <p class="kicker">NCE HUB · PPC ANALYTICS</p>
+  <h1>Phủ định, tạo campaign và chỉnh bid</h1>
+  <p>Tài liệu dùng Store và SKU demo. Các số đỏ chỉ áp dụng cho ảnh ngay cạnh bước đó. Trước khi thao tác, kiểm tra đúng Store, kênh FBA/FBM và kỳ báo cáo.</p>
+  <div class="step"><p>Mở <b>“PPC Analytics”</b> ở menu bên trái. Chọn chức năng theo số trên ảnh bên dưới.</p>
+  <figure><img src="actions/advanced-menu/crop.png" alt="Năm chức năng PPC được đánh số từ 1 đến 5"></figure></div>
+</section>
+<section>
+  <h2>1. Negative Keyword</h2>
+  <div class="step"><p>Bấm <b>“Negative Keyword”</b> (1 trên ảnh menu). Trong <b>“Đề Xuất Phủ Định ST”</b>, đặt ngưỡng click (1), rồi dùng ô tìm (2) để thu hẹp theo từ khách gõ hoặc campaign. Danh sách này dùng để kiểm tra các cụm đã có click nhưng chưa ra đơn.</p>
+  <figure><img src="actions/negative/crop.png" alt="Ngưỡng click, ô tìm và nút Xuất Bulksheet"></figure></div>
+  <div class="step"><p>Đọc từng dòng và tích ô (1) cạnh cụm từ muốn phủ định. Sau khi kiểm tra đúng campaign và ad group, bấm <b>“Xuất Bulksheet”</b> (3 ở ảnh trước) để tải file.</p>
+  <figure><img src="actions/negative-pick/crop.png" alt="Ô tích chọn một cụm từ cần phủ định"></figure></div>
+  <p class="note"><b>Kiểm tra số dòng trước khi xuất.</b> Nếu chưa tích dòng nào, nút xuất có thể lấy tất cả kết quả phù hợp bộ lọc. Một cụm từ giống nhau có thể thuộc nhiều campaign.</p>
+  <div class="step"><p>Mở <b>“Negative List”</b> (1) để xem danh sách phủ định. Mở <b>“Danh Sách Đã Phủ Định (Negative Hub)”</b> (2) để tra theo lô đã ghi nhận.</p>
+  <figure><img src="actions/negative-tabs/crop.png" alt="Hai tab Negative List và Negative Hub"></figure></div>
+  <div class="step"><p>Trong Negative Hub, nhập từ khóa hoặc tên chiến dịch vào ô tìm (1) để tìm lô cần kiểm tra.</p>
+  <figure><img src="actions/negative-hub/crop.png" alt="Ô tìm lô phủ định trong Negative Hub"></figure></div>
+</section>
+<section>
+  <h2>2. Lên Camp Sale KW</h2>
+  <div class="step"><p>Bấm <b>“Lên Camp Sale KW”</b> (2 trên ảnh menu). Đặt ngưỡng đơn hàng (1), rồi tìm theo từ khóa hoặc SKU (2) để xem các cụm từ đã có đơn.</p>
+  <figure><img src="actions/sale/crop.png" alt="Ngưỡng đơn hàng, ô tìm và nút Xuất Bulksheet trong Sale KW"></figure></div>
+  <div class="step"><p>Kiểm tra cụm từ, SKU và campaign nguồn. Tích ô (1) cạnh dòng muốn dùng để tạo campaign.</p>
+  <figure><img src="actions/sale-pick/crop.png" alt="Ô chọn một Search Term để lên Camp Sale KW"></figure></div>
+  <div class="step"><p>Chọn dạng chạy (1), kiểm tra tên PIC (2), ngày trong tên campaign (3), match type và cách đặt bid. Đối chiếu số campaign dự kiến rồi bấm <b>“Xuất Bulksheet”</b> (3 ở ảnh đầu mục này).</p>
+  <figure><img src="actions/sale-config/crop.png" alt="Dạng chạy, ô PIC và ô ngày trong cấu hình Sale KW"></figure></div>
+  <p class="note"><b>Kiểm tra trước khi upload.</b> Một cụm từ có thể tạo nhiều campaign nếu chọn nhiều match type. Dùng file xuất để đối chiếu SKU, campaign, bid và ngân sách trước khi đưa lên Amazon.</p>
+</section>
+<section>
+  <h2>3. Lên Camp SKU Mới</h2>
+  <div class="step"><p>Bấm <b>“Lên Camp SKU Mới”</b> (3 trên ảnh menu). Tìm SKU hoặc ASIN ở ô (1), rồi bấm đúng dòng sản phẩm (2) để đưa vào danh sách chọn.</p>
+  <figure><img src="actions/new-sku/crop.png" alt="Ô tìm SKU hoặc ASIN và dòng SKU để chọn"></figure></div>
+  <div class="step"><p>Kiểm tra kênh, trạng thái Test/Win và ngày lên camp trong <b>“Cấu hình chung”</b>. Trong <b>“Loại chạy”</b>, bật dạng muốn tạo. Ảnh khoanh <b>“SP04 Auto”</b> (1) làm ví dụ. Rà lại Budget/ngày và bid trước khi tạo file.</p>
+  <figure><img src="actions/new-run/crop.png" alt="Dạng chạy SP04 Auto trong phần Loại chạy"></figure></div>
+  <div class="step"><p>Nếu dạng chạy cần keyword, chọn một cách ở bước keyword. <b>“Upload”</b> (1) để tải file .xlsx/.csv lên, <b>“Từ kho”</b> (2) để dùng bộ từ có sẵn, hoặc <b>“Tạo mới”</b> (3) để nhập từ mới.</p>
+  <figure><img src="actions/new-keyword/crop.png" alt="Ba cách chọn nguồn keyword"></figure></div>
+  <div class="step"><p>Kiểm tra tên campaign và dạng chạy trong phần xem trước. Bấm <b>“TẠO FILE”</b> (1) để xuất. Với SB Collection hoặc Video, điền các trường bắt buộc được báo trong bảng trước khi xuất.</p>
+  <figure><img src="actions/new-export/crop.png" alt="Nút TẠO FILE của Lên Camp SKU Mới"></figure></div>
+  <p class="note"><b>Tạo file và upload là hai thao tác riêng.</b> Đọc lại Store, SKU, dạng chạy, tổng ngân sách và số campaign trước khi chọn gửi lên Amazon.</p>
+</section>
+<section>
+  <h2>4. Đề Xuất &amp; Auto Bid</h2>
+  <div class="step"><p>Bấm <b>“Đề Xuất &amp; Auto Bid”</b> (4 trên ảnh menu). Tìm theo SKU, ASIN hoặc niche (1). Bấm SKU (2) để mở chi tiết. Nút <b>“Kết quả Auto Bid”</b> (3) mở phần theo dõi hiệu quả sau khi chỉnh giá thầu.</p>
+  <figure><img src="actions/auto-list/crop.png" alt="Ô tìm, dòng SKU và nút Kết quả Auto Bid"></figure></div>
+  <div class="step"><p>Trong cửa sổ chi tiết SKU, bấm tên campaign (1) nếu các dòng đề xuất đang thu gọn.</p>
+  <figure><img src="actions/auto-campaign/crop.png" alt="Tên campaign mở danh sách đề xuất"></figure></div>
+  <div class="step"><p>Trong chi tiết, so sánh bid hiện tại với bid đề xuất và đọc lý do. Tích dòng cần duyệt (1), rồi bấm <b>“Duyệt … mục đã chọn”</b> (2) để đưa sang Action Queue.</p>
+  <figure><img src="actions/auto-approve/crop.png" alt="Ô chọn đề xuất và nút duyệt vào Action Queue"></figure></div>
+  <p class="note"><b>Duyệt tạo thao tác chờ.</b> Kiểm tra lại trong Action Queue trước khi xuất hoặc gửi lên Amazon. Nếu bid hiện tại chỉ là giá trị ước tính do báo cáo thiếu bid thật, hãy đối chiếu trong Amazon Ads trước khi dùng.</p>
+</section>
+<section>
+  <h2>5. Manual Bid</h2>
+  <div class="step"><p>Bấm <b>“Manual Bid”</b> (5 trên ảnh menu). Gõ mã vào ô <b>“Tìm SKU…”</b> (1), rồi bấm đúng dòng SKU (2) để mở các target đang chạy.</p>
+  <figure><img src="actions/manual-list/crop.png" alt="Ô tìm SKU và dòng SKU có thể bấm"></figure></div>
+  <div class="step"><p>Kiểm tra campaign và target trên dòng cần chỉnh. Nhập giá thầu mới vào ô bid (1). Nút <b>“Duyệt”</b> (2) hiện số thay đổi đang chờ gửi. Bấm nút này để đưa các thay đổi vào Action Queue.</p>
+  <figure><img src="actions/manual-approve/crop.png" alt="Ô nhập bid mới và nút Duyệt thay đổi"></figure></div>
+  <p class="result"><b>Kết quả:</b> Các thay đổi đã duyệt hiện trong Action Queue của Store. Kiểm tra trùng với đề xuất Auto Bid trước khi xuất file.</p>
+  <h3>Nếu không thấy dòng cần xử lý</h3>
+  <ul>
+    <li><b>Không thấy SKU hoặc cụm từ:</b> Kiểm tra Store, kênh, kỳ báo cáo và các bộ lọc đang bật.</li>
+    <li><b>Nút xuất hoặc duyệt bị mờ:</b> Kiểm tra đã chọn đúng dòng và đã điền đủ các trường cần thiết.</li>
+    <li><b>Đã xuất file nhưng Amazon chưa đổi:</b> Kiểm tra file đã được upload và Amazon đã xử lý thành công hay chưa.</li>
+  </ul>
+</section>
+</html>

@@ -1,0 +1,55 @@
+<!doctype html><html lang="vi"><meta charset="utf-8">
+<title>Hướng dẫn sử dụng Kế toán</title>
+<style>
+@page { size: A4 landscape; margin: 13mm 15mm; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.42 Arial, sans-serif; color: #172338; }
+section + section { break-before: page; }
+h1 { margin: 0 0 7px; font-size: 27px; }
+p { margin: 0 0 9px; }
+p:empty { display: none; }
+img { display: block; width: 100%; max-height: 412px; object-fit: contain; object-position: left; border: 1px solid #d2dce9; border-radius: 7px; }
+ol { margin: 12px 0; padding-left: 24px; }
+li { padding: 2px 0 2px 4px; }
+li::marker { color: #a51a22; font-weight: bold; }
+aside { background: #fff6dd; padding: 9px 12px; border-radius: 6px; }
+</style><body>
+<section><h1>Kế toán</h1><p>Mở Accounting ở menu bên trái, rồi chọn màn hình theo việc cần làm. Ảnh sử dụng dữ liệu demo.</p>
+<img src="actions/accounting-menu/crop.png" alt="Kế toán">
+<ol><li>Dashboard để xem nhanh doanh thu, lợi nhuận và tình hình các Store.</li><li>Inventory để tra SKU, lô hàng, giá vốn và tồn kho.</li><li>Financials để xem số theo ngày, tuần hoặc tháng.</li><li>SKU Testing để xem kết quả kinh doanh theo SKU.</li><li>KPI kinh doanh để theo dõi mức đạt mục tiêu.</li></ol><aside><strong>Lưu ý</strong><br>Nếu thiếu một mục hoặc Store, kiểm tra quyền xem của tài khoản.</aside></section>
+<section><h1>1. Xem nhanh kết quả kinh doanh</h1><p></p>
+<img src="actions/dashboard/crop.png" alt="1. Xem nhanh kết quả kinh doanh">
+<ol><li>Bấm All, mở mục Store rồi chọn Store cần xem.</li><li>Bấm ô ngày và chọn khoảng thời gian. Xem dòng «Cập nhật đến» trước khi đọc kết quả.</li><li>Bấm So sánh rồi chọn Năm trước để đối chiếu cùng kỳ. Đọc Revenue (doanh thu) và Profit (lợi nhuận) của kỳ đang xem.</li></ol><aside><strong>Lưu ý</strong><br>Khi đối chiếu, dùng cùng Store và kênh. Nếu kỳ hiện tại chưa có đủ ngày, kiểm tra phạm vi ngày ở cả hai kỳ.</aside></section>
+<section><h1>2. Tra SKU và theo dõi hàng</h1><p></p>
+<img src="actions/inventory/crop.png" alt="2. Tra SKU và theo dõi hàng">
+<ol><li>Chọn Store cần xem.</li><li>Bấm Bảng Mã để tìm SKU, ASIN và thông tin sản phẩm.</li><li>Bấm Chi Tiết Đi Hàng để xem số lượng gửi và thông tin từng lô.</li><li>Bấm Check Shipment để đối chiếu tình trạng Amazon nhận hàng.</li><li>Bấm Basecost Tháng để xem giá vốn từng tháng.</li></ol><aside><strong>Lưu ý</strong><br>Cùng một SKU có thể xuất hiện ở nhiều lô. Dùng Shipment ID để tra đúng lô.</aside></section>
+<section><h1>2.1. Xem hoặc bổ sung lô đi hàng</h1><p>Trong Inventory, mở Chi Tiết Đi Hàng.</p>
+<img src="actions/inbound/crop.png" alt="2.1. Xem hoặc bổ sung lô đi hàng">
+<ol><li>Bấm Thêm Lô Hàng để ghi một lô. Rà lại SKU, số lượng, Shipment ID và các ngày đã có trước khi lưu.</li><li>Bấm Nhập Đi Hàng khi cần nhập nhiều dòng từ file. Kiểm tra Store và nội dung file trước khi xác nhận.</li><li>Dùng ô tìm để tra theo tên lô, mã SKU hoặc Shipment ID.</li></ol><aside><strong>Lưu ý</strong><br>Nếu chưa có Shipment ID, để trống và bổ sung khi có mã thật.</aside></section>
+<section><h1>2.2. Đối chiếu Amazon nhận hàng</h1><p>Trong Inventory, mở Check Shipment.</p>
+<img src="actions/shipment/crop.png" alt="2.2. Đối chiếu Amazon nhận hàng">
+<ol><li>Bấm Nhập Check Shipment để cập nhật từ file của đúng Store.</li><li>Bấm Đồng bộ Đi Hàng khi cần đưa kết quả đối chiếu về Chi Tiết Đi Hàng.</li><li>Tìm Shipment ID, rồi kiểm tra số lượng dự kiến, số Amazon ghi nhận và cột Discrepancy.</li></ol><aside><strong>Lưu ý</strong><br>Đối chiếu mã lô, thời điểm cập nhật và trạng thái Amazon trước khi kết luận có thiếu hàng.</aside></section>
+<section><h1>2.3. Xem giá vốn theo tháng</h1><p>Trong Inventory, mở Basecost Tháng. Kiểm tra năm và tìm đúng SKU.</p>
+<img src="actions/basecost/crop.png" alt="2.3. Xem giá vốn theo tháng">
+<ol><li>Bấm Tự động tính Base Cost khi cần tính lại. Kiểm tra dữ liệu đầu kỳ và các lô đi hàng trước khi chạy.</li><li>Bấm Xuất Excel để tải bảng về đối chiếu.</li></ol><aside><strong>Lưu ý</strong><br>Rà lại Store, năm và các tháng có giá vốn thay đổi trước khi dùng số cho báo cáo.</aside></section>
+<section><h1>2.4. Xem số tồn kho</h1><p></p>
+<img src="actions/stock/crop.png" alt="2.4. Xem số tồn kho">
+<ol><li>Bấm Tồn kho trong Inventory.</li><li>Nhập SKU, ASIN hoặc loại sản phẩm. Đọc Inventory (FBA), AWD và Total (AMAZON) của đúng dòng.</li><li>Bấm Xuất Excel nếu cần tải bảng để đối chiếu.</li></ol><aside><strong>Lưu ý</strong><br>Nếu cột tồn Amazon trống, kiểm tra ngày dữ liệu và báo cáo tồn đã có cho Store.</aside></section>
+<section><h1>2.5. Xem ngày dự kiến hết hàng</h1><p>Trong bảng Tồn kho, kéo ngang sang phải đến cột cuối.</p>
+<img src="actions/forecast/crop.png" alt="2.5. Xem ngày dự kiến hết hàng">
+<ol><li>Đọc Ngày dự kiến hết hàng của SKU. Hệ thống ước tính dựa vào lượng tồn hiện tại và tốc độ bán FBA bình quân mỗi ngày trong tối đa 365 ngày gần nhất.</li></ol><aside><strong>Lưu ý</strong><br>Dự báo dùng dữ liệu tồn mới nhất. Ô trống có thể do thiếu dữ liệu, chưa có lượt bán hoặc ngày dự kiến nằm ngoài 365 ngày.</aside></section>
+<section><h1>3.1. Financials theo ngày</h1><p></p>
+<img src="actions/day/crop.png" alt="3.1. Financials theo ngày">
+<ol><li>Bấm Day dưới Financials.</li><li>Chọn Store và kiểm tra tab FBA hoặc FBM đang xem.</li><li>Chọn khoảng ngày, rồi đọc Revenue, Quantity, Profit và các khoản phí.</li><li>Bấm Tùy chỉnh cột để hiện những cột cần đối chiếu.</li></ol><aside><strong>Lưu ý</strong><br>Nếu có cột Tăng trưởng, đối chiếu Profit với kỳ so sánh. Profit tăng thì tăng trưởng dương, Profit giảm thì tăng trưởng âm.</aside></section>
+<section><h1>3.2. Financials theo tuần</h1><p></p>
+<img src="actions/week/crop.png" alt="3.2. Financials theo tuần">
+<ol><li>Bấm Week dưới Financials.</li><li>Mở Chọn tuần, rồi chọn tuần cần xem. Kiểm tra Store và khoảng ngày được ghi trên màn hình.</li><li>Bấm Làm mới khi cần lấy số liệu cập nhật.</li></ol><aside><strong>Lưu ý</strong><br>Tuần đang chạy có thể mới có số đến một ngày giữa tuần. Xem mốc cập nhật trước khi so sánh với tuần đã kết thúc.</aside></section>
+<section><h1>3.3. Financials theo tháng</h1><p></p>
+<img src="actions/month/crop.png" alt="3.3. Financials theo tháng">
+<ol><li>Bấm Month dưới Financials.</li><li>Chọn Store cần xem.</li><li>Chọn tháng, rồi tra SKU để đối chiếu số bán, chi phí và lợi nhuận.</li></ol><aside><strong>Lưu ý</strong><br>Khi so sánh giữa hai tháng, kiểm tra cùng Store, cùng SKU và cùng kênh.</aside></section>
+<section><h1>4. Xem kết quả SKU Testing</h1><p></p>
+<img src="actions/testing/crop.png" alt="4. Xem kết quả SKU Testing">
+<ol><li>Chọn Store rồi chọn năm listing cần xem.</li><li>Bấm Tổng quan tháng để xem kết quả theo nhóm.</li><li>Bấm SKU Testing để mở danh sách SKU. Tìm mã cần xem, rồi đối chiếu doanh thu và lợi nhuận theo tháng.</li></ol><aside><strong>Lưu ý</strong><br>Nếu chưa thấy SKU, kiểm tra năm listing và các bộ lọc đang bật.</aside></section>
+<section><h1>5. Theo dõi KPI kinh doanh</h1><p></p>
+<img src="actions/kpi/crop.png" alt="5. Theo dõi KPI kinh doanh">
+<ol><li>Bấm Tổng quan tháng để xem mục tiêu và kết quả của tháng theo Store.</li><li>Bấm Mục tiêu tuần để xem chỉ tiêu theo tuần của team.</li></ol><aside><strong>Lưu ý</strong><br>Trước khi đọc mức đạt, kiểm tra Store và kỳ đang xem. Chỉ cập nhật mục tiêu khi có quyền và đã xác nhận chỉ tiêu với team.</aside></section></body></html>

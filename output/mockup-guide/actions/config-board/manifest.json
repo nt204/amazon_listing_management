@@ -1,0 +1,50 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "https://trello.com/b/UaCRcUxZ/test-project hoặc UaCRcUxZ text",
+      "rect": {
+        "x": 532.5,
+        "y": 488.25,
+        "width": 375,
+        "height": 31.25
+      },
+      "badgeSide": "left",
+      "box": [
+        529,
+        485,
+        911,
+        523
+      ],
+      "badge": [
+        504,
+        493,
+        526,
+        515
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Kiểm Tra & Tải Danh Sách Cột button",
+      "rect": {
+        "x": 733.640625,
+        "y": 549.75,
+        "width": 173.859375,
+        "height": 28
+      },
+      "box": [
+        730,
+        546,
+        911,
+        581
+      ],
+      "badge": [
+        734,
+        584,
+        756,
+        606
+      ]
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "+ Quản lý và thêm template Quản lý và thêm template button",
+      "rect": {
+        "x": 1145.5625,
+        "y": 61.375,
+        "width": 29.25,
+        "height": 29.25
+      },
+      "box": [
+        1142,
+        58,
+        1178,
+        94
+      ],
+      "badge": [
+        1146,
+        33,
+        1168,
+        55
+      ]
+    }
+  ]
+}

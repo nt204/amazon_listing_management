@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Negative List\n0 button",
+      "rect": {
+        "x": 400.4375,
+        "y": 58.25,
+        "width": 132.015625,
+        "height": 31.578125
+      },
+      "badgeSide": "below-left",
+      "box": [
+        397,
+        55,
+        536,
+        93
+      ],
+      "badge": [
+        401,
+        96,
+        423,
+        118
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Danh Sách Đã Phủ Định (Negative Hub)\n0 button",
+      "rect": {
+        "x": 538.953125,
+        "y": 58.25,
+        "width": 257.25,
+        "height": 31.578125
+      },
+      "badgeSide": "below-right",
+      "box": [
+        535,
+        55,
+        800,
+        93
+      ],
+      "badge": [
+        773,
+        96,
+        795,
+        118
+      ]
+    }
+  ]
+}

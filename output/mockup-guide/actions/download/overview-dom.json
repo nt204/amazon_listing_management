@@ -1,0 +1,35 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tải ảnh gốc button",
+        "rect": {
+          "x": 950.359375,
+          "y": 35.25,
+          "width": 95.84375,
+          "height": 22.75
+        },
+        "badgeSide": "below-left"
+      },
+      {
+        "number": 2,
+        "element": "Xóa ảnh Xóa ảnh mockup này khỏi thẻ Trello button",
+        "rect": {
+          "x": 1052.703125,
+          "y": 34.25,
+          "width": 82.296875,
+          "height": 24.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {
+    "left": 95,
+    "top": 45,
+    "right": 58,
+    "bottom": 38
+  }
+}

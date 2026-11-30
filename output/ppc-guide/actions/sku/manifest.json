@@ -1,0 +1,50 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "SKU button",
+      "rect": {
+        "x": 45.25,
+        "y": 397.34375,
+        "width": 150.375,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        42,
+        394,
+        199,
+        430
+      ],
+      "badge": [
+        172,
+        433,
+        194,
+        455
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tìm SKU... text",
+      "rect": {
+        "x": 238.25,
+        "y": 69.375,
+        "width": 292.1875,
+        "height": 24.75
+      },
+      "box": [
+        235,
+        66,
+        534,
+        98
+      ],
+      "badge": [
+        239,
+        41,
+        261,
+        63
+      ]
+    }
+  ]
+}

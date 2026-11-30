@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tải Excel Tổng Hợp button",
+      "rect": {
+        "x": 818.265625,
+        "y": 433,
+        "width": 140.234375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        815,
+        430,
+        962,
+        466
+      ],
+      "badge": [
+        790,
+        437,
+        812,
+        459
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tải 1 File ZIP button",
+      "rect": {
+        "x": 818.265625,
+        "y": 468.75,
+        "width": 140.234375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        815,
+        465,
+        962,
+        501
+      ],
+      "badge": [
+        790,
+        472,
+        812,
+        494
+      ]
+    }
+  ]
+}

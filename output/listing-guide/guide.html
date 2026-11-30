@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Hướng dẫn sử dụng Listing</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm 14mm; }
+  body { font: 12pt/1.42 Arial, sans-serif; color: #17253a; margin: 0; }
+  h1 { font-size: 27pt; margin: 4px 0 8px; }
+  h2 { font-size: 18pt; margin: 12px 0 8px; }
+  h3 { font-size: 13pt; margin: 12px 0 5px; }
+  p { margin: 6px 0; }
+  ol, ul { padding-left: 24px; margin: 8px 0; }
+  li { margin: 5px 0; }
+  section + section { margin-top: 20px; }
+  section:first-of-type ol { columns: 2; column-gap: 32px; }
+  section:first-of-type li { break-inside: avoid; }
+  figure { margin: 10px 0; break-inside: avoid; }
+  img { display: block; width: 100%; object-fit: contain; border-radius: 5px; }
+  .wide { aspect-ratio: 1440 / 360; object-fit: cover; object-position: top; }
+  .config { height: 230px; overflow: hidden; }
+  .config img { height: 100%; object-fit: contain; transform: scale(2.8); }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; align-items: start; }
+  .tiles img { max-height: 230px; }
+  .history { max-height: 230px; }
+  .action { margin: 10px 0 15px; }
+  .action img { width: auto; height: auto; max-width: 100%; max-height: 320px; border: 1px solid #ccd6e4; }
+  .step { break-inside: avoid; }
+  h2, h3, p:has(+ figure) { break-after: avoid; }
+  figcaption, .kicker { font-size: 10pt; color: #435772; }
+  .note { background: #fff4d9; border-left: 3px solid #cd8b0b; padding: 7px 10px; margin: 12px 0; }
+  .result { background: #edf7f2; padding: 7px 10px; margin: 10px 0; }
+</style>
+<section>
+  <p class="kicker">NCE HUB · HƯỚNG DẪN SỬ DỤNG</p>
+  <h1>Tạo Listing từ thẻ Trello</h1>
+  <p>Dùng Listing để tạo tiêu đề, bullet points, mô tả và từ khóa cho sản phẩm, sau đó tải Excel theo mẫu của Brand. Mã có chữ <b>DEMO</b> trong ảnh là dữ liệu minh họa.</p>
+  <h2>1. Mở Listing và chọn đầu vào</h2>
+  <figure>
+    <img class="wide" src="01-tong-quan.png" alt="Màn hình Listing, các vùng thao tác đánh số 1 đến 7">
+    <figcaption>Các số trong ảnh tương ứng với các dòng bên dưới.</figcaption>
+  </figure>
+  <ol>
+    <li>Bấm <b>“Listing”</b> ở menu bên trái.</li>
+    <li>Mở <b>“AI Model”</b> và chọn model theo quy trình của team.</li>
+    <li>Chọn <b>“Brand”</b> của sản phẩm để dùng đúng quy tắc viết.</li>
+    <li>Chọn <b>“Template”</b> đúng phôi sản phẩm. Template quyết định cấu trúc file Excel xuất ra.</li>
+    <li><b>“Cột đầu Listing”</b> là nơi lấy thẻ cần xử lý.</li>
+    <li><b>“Cột đích Listing”</b> là nơi tìm thẻ kết quả.</li>
+    <li>Bấm <b>“Lịch Sử Batch”</b> để xem lại một lượt chạy nhiều thẻ.</li>
+  </ol>
+  <p class="result"><b>Kết quả:</b> Bạn thấy thẻ cần làm ở cột đầu và đã chọn xong Brand, template.</p>
+  <p class="note"><b>Nếu chưa thấy thẻ:</b> Xem cách kiểm tra board và làm mới danh sách ở phần tiếp theo.</p>
+</section>
+<section>
+  <h2>2. Cấu hình Trello khi đổi board</h2>
+  <p>Bỏ qua bước này nếu hai cột đang hiển thị đúng board của team.</p>
+  <div class="step"><p>Bấm <b>“Cấu hình Trello”</b> (1) ở góc trên bên phải để mở cửa sổ cấu hình.</p>
+  <figure class="action"><img src="actions/config/crop.png" alt="Nút Cấu hình Trello, số 1"></figure></div>
+  <div class="step"><p>Dán link hoặc mã board vào ô (1), rồi bấm <b>“Kiểm Tra &amp; Tải Danh Sách Cột”</b> (2).</p>
+  <figure class="action"><img src="actions/config-board/crop.png" alt="Ô Board ID và nút tải danh sách cột"></figure></div>
+  <div class="step"><p>Chọn <b>“Cột đầu”</b> (1) để lấy thẻ và <b>“Cột đích”</b> (2) để nhận kết quả. Bấm <b>“Lưu Cấu Hình Listing”</b> (3). Quay lại bảng và kiểm tra tên hai cột.</p>
+  <figure class="action"><img src="actions/config-lists/crop.png" alt="Hai ô chọn cột và nút lưu cấu hình"></figure></div>
+  <p class="note"><b>Nếu tải cột thất bại:</b> Mở link trên Trello để kiểm tra đúng board. Nếu tài khoản chưa có quyền xem, nhờ người quản lý board kiểm tra quyền kết nối.</p>
+  <div class="step"><p>Sau khi đưa thẻ vào đúng cột trên Trello, bấm <b>“Làm Mới”</b> (1) để tải lại danh sách.</p>
+  <figure class="action"><img src="actions/refresh/crop.png" alt="Nút Làm Mới ở thanh công cụ"></figure></div>
+</section>
+<section>
+  <h2>3. Chọn hoặc thêm Brand</h2>
+  <div class="step"><p>Mở ô <b>Brand</b> rồi bấm dòng có tên Brand cần dùng (1). Ví dụ trong ảnh là “Brand DEMO”.</p>
+  <figure class="action"><img src="actions/brand-select/crop.png" alt="Một Brand trong danh sách chọn"></figure></div>
+  <div class="step"><p>Bấm <b>“+”</b> (1) ngay bên phải ô chọn Brand.</p>
+  <figure class="action"><img src="actions/brand/crop.png" alt="Nút cộng bên cạnh ô chọn Brand"></figure></div>
+  <p>Nhập tên Brand (1) và quy tắc viết (2), chẳng hạn giọng văn hoặc cụm từ cần tránh. Bấm <b>“Tạo Thương Hiệu”</b> (3) để lưu Brand, rồi chọn Brand vừa tạo trên thanh công cụ.</p>
+  <figure class="action"><img src="actions/brand-form/crop.png" alt="Ô tên Brand, hướng dẫn viết và nút tạo"></figure>
+</section>
+<section>
+  <h2>4. Chọn hoặc thêm template Excel</h2>
+  <div class="step"><p>Mở ô <b>“Template”</b> rồi bấm mẫu đúng phôi (1). Ưu tiên mẫu có trạng thái <b>“Sẵn sàng”</b>.</p>
+  <figure class="action"><img src="actions/template-select/crop.png" alt="Một template sẵn sàng trong danh sách chọn"></figure></div>
+  <div class="step"><p>Bấm <b>“+”</b> (1) ngay bên phải ô chọn <b>“Template”</b>.</p>
+  <figure class="action"><img src="actions/template/crop.png" alt="Nút cộng bên cạnh ô chọn Template"></figure></div>
+  <p>Trong cửa sổ quản lý, kiểm tra đúng Brand. Nhập <b>“Tên Phôi”</b> (1) và chọn file mẫu .xlsx hoặc .xlsm ở ô (2). Chờ hệ thống quét file, điền các trường bắt buộc nếu có, rồi bấm <b>“Lưu Template Lẻ”</b> (3).</p>
+  <figure class="action"><img src="actions/template-form/crop.png" alt="Ô tên phôi, chọn file và nút lưu Template Lẻ"></figure>
+  <p class="note"><b>Trước khi nạp đè hoặc xóa:</b> Kiểm tra đúng Brand và tên phôi. Giữ một bản Excel gốc nếu team còn sử dụng.</p>
+</section>
+<section>
+  <h2>5. Tạo một listing hoặc chạy nhiều thẻ</h2>
+  <div class="step">
+  <h3>Tạo cho một SKU</h3>
+  <ol>
+    <li>Trong cột đầu, tìm đúng thẻ. Đối chiếu tên, mã SKU và ảnh mockup với sản phẩm.</li>
+    <li>Kiểm tra lại model, Brand và template đang chọn.</li>
+    <li>Bấm <b>“Tạo Listing”</b> (1) trên thẻ thu gọn. Ở dạng thẻ đầy đủ, nút có tên <b>“Tạo Listing &amp; Đính Kèm”</b>.</li>
+    <li>Chờ xử lý xong. Khi phần <b>“Chi Tiết Listing Đã Sinh”</b> hiện ra, đọc lại nội dung trước khi tải file.</li>
+  </ol>
+  <figure class="action"><img src="actions/single/crop.png" alt="Nút Tạo Listing trên thẻ cần xử lý"></figure></div>
+  <h3>Chạy nhiều SKU cùng lúc</h3>
+  <div class="step"><p>Tích các thẻ cần chạy. Ô (1) ở đầu cột dùng để chọn hoặc bỏ chọn tất cả. Chia lượt riêng nếu các SKU cần Brand hoặc template khác nhau.</p>
+  <figure class="action"><img src="actions/batch-select/crop.png" alt="Ô chọn tất cả thẻ ở cột đầu"></figure></div>
+  <div class="step"><p>Kiểm tra số thẻ đã chọn rồi bấm <b>“Batch Tạo Listing Cho … Thẻ”</b> (1). Theo dõi thanh tiến độ sau khi hệ thống xác nhận đã khởi tạo.</p>
+  <figure class="action"><img src="actions/batch/crop.png" alt="Nút Batch Tạo Listing trên thanh thao tác"></figure></div>
+  <p class="result"><b>Kết quả:</b> Thẻ xử lý xong có nội dung hoặc file Excel để kiểm tra và tải về.</p>
+  <p class="note"><b>Trước khi chạy lại:</b> Mở chi tiết lỗi và kiểm tra file trên thẻ Trello. Một số SKU trong batch có thể đã chạy xong.</p>
+</section>
+<section>
+  <h2>6. Tải kết quả ở cột đích</h2>
+  <div class="step">
+  <h3>Tải từ cột đích</h3>
+  <ol>
+    <li>Nhập SKU hoặc tên vào ô <b>“Tìm theo SKU hoặc tên...”</b> (1).</li>
+    <li>Bấm <b>“Tải Excel”</b> (2) trên thẻ có file kết quả.</li>
+  </ol>
+  <figure class="action"><img src="actions/excel/crop.png" alt="Ô tìm theo SKU và nút Tải Excel trên thẻ kết quả"></figure></div>
+  <div class="step"><p>Nếu cần nhiều file, tích ô (1) cạnh từng thẻ kết quả cần tải.</p>
+  <figure class="action"><img src="actions/zip-select/crop.png" alt="Ô tích chọn thẻ kết quả"></figure></div>
+  <div class="step"><p>Bấm <b>“Tải ZIP”</b> (1). File ZIP chứa các file đã chọn.</p>
+  <figure class="action"><img src="actions/zip/crop.png" alt="Nút Tải ZIP sau khi chọn thẻ kết quả"></figure></div>
+</section>
+<section>
+  <h2>7. Tải từ lịch sử batch</h2>
+  <div class="step"><p>Bấm <b>“Lịch Sử Batch”</b> (1) trên thanh công cụ. Tìm lượt chạy theo thời gian, Brand hoặc mã SKU.</p>
+  <figure class="action"><img src="actions/history/crop.png" alt="Nút Lịch Sử Batch trên thanh công cụ"></figure></div>
+  <div class="step"><p>Bấm <b>“Tải Excel Tổng Hợp”</b> (1) nếu cần một file chung. Bấm <b>“Tải 1 File ZIP”</b> (2) nếu cần các file riêng theo SKU.</p>
+  <figure class="action"><img src="actions/history-downloads/crop.png" alt="Nút tải Excel tổng hợp và tải ZIP trong lịch sử batch"></figure></div>
+  <h2>8. Kiểm tra trước khi bàn giao</h2>
+  <p class="note">Mở Excel và kiểm tra mã SKU, template, tiêu đề, bullet points, mô tả, từ khóa và các trường bắt buộc. Đối chiếu chất liệu, kích thước và thông tin sản phẩm với dữ liệu nguồn. Tải file cần giữ trước khi xóa lịch sử.</p>
+  <h3>Nếu chưa tải được</h3>
+  <ul>
+    <li><b>Chưa có nút tải:</b> Kiểm tra trạng thái lượt chạy và thẻ Trello.</li>
+    <li><b>Template báo cần cấu hình:</b> Mở cấu hình của mẫu và điền đủ trường bắt buộc.</li>
+    <li><b>Nội dung AI chưa đúng:</b> Sửa và kiểm tra lại file trước khi đưa vào quy trình đăng sản phẩm.</li>
+  </ul>
+</section>
+</html>

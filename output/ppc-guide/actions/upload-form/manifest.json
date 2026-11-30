@@ -1,0 +1,120 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "text",
+      "rect": {
+        "x": 555.25,
+        "y": 442.625,
+        "width": 329.5,
+        "height": 31.25
+      },
+      "badgeSide": "left",
+      "box": [
+        552,
+        439,
+        888,
+        477
+      ],
+      "badge": [
+        527,
+        447,
+        549,
+        469
+      ]
+    },
+    {
+      "number": 2,
+      "element": "file",
+      "rect": {
+        "x": 555.25,
+        "y": 504.75,
+        "width": 329.5,
+        "height": 26
+      },
+      "badgeSide": "left",
+      "box": [
+        552,
+        501,
+        888,
+        534
+      ],
+      "badge": [
+        527,
+        506,
+        549,
+        528
+      ]
+    },
+    {
+      "number": 3,
+      "element": "7 ngày\n14 ngày\n30 ngày\n60 ngày\n90 ngày select-one",
+      "rect": {
+        "x": 555.25,
+        "y": 561.625,
+        "width": 159.875,
+        "height": 31.25
+      },
+      "badgeSide": "left",
+      "box": [
+        552,
+        558,
+        719,
+        596
+      ],
+      "badge": [
+        527,
+        566,
+        549,
+        588
+      ]
+    },
+    {
+      "number": 4,
+      "element": "date",
+      "rect": {
+        "x": 724.875,
+        "y": 561.625,
+        "width": 159.875,
+        "height": 32
+      },
+      "badgeSide": "above-right",
+      "box": [
+        721,
+        558,
+        888,
+        597
+      ],
+      "badge": [
+        725,
+        600,
+        747,
+        622
+      ]
+    },
+    {
+      "number": 5,
+      "element": "Bắt đầu nạp submit",
+      "rect": {
+        "x": 801.546875,
+        "y": 614.125,
+        "width": 83.203125,
+        "height": 26
+      },
+      "badgeSide": "below-right",
+      "box": [
+        798,
+        611,
+        888,
+        644
+      ],
+      "badge": [
+        861,
+        647,
+        883,
+        669
+      ]
+    }
+  ]
+}

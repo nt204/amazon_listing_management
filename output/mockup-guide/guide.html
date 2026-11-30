@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="vi">
+<meta charset="utf-8">
+<title>Hướng dẫn sử dụng Mockup Design</title>
+<style>
+  @page { size: A4 landscape; margin: 12mm 14mm; }
+  body { font: 12pt/1.42 Arial, sans-serif; color: #17253a; margin: 0; }
+  h1 { font-size: 27pt; margin: 4px 0 9px; }
+  h2 { font-size: 17pt; margin: 10px 0 7px; }
+  h3 { font-size: 13pt; margin: 10px 0 5px; }
+  p { margin: 6px 0; }
+  ol, ul { margin: 7px 0; padding-left: 24px; }
+  li { margin: 5px 0; }
+  section + section { margin-top: 20px; }
+  figure { margin: 11px 0; break-inside: avoid; }
+  img { display: block; width: 100%; height: auto; border: 1px solid #ccd6e4; border-radius: 5px; }
+  figcaption, .kicker { color: #465d77; font-size: 10pt; }
+  .note, .result { margin: 10px 0; padding: 7px 10px; }
+  .note { background: #fff4d9; border-left: 3px solid #cb890a; }
+  .result { background: #edf7f2; }
+  .action { margin: 8px 0 13px; }
+  .action img { width: auto; height: auto; max-width: 100%; max-height: 320px; }
+  .step { break-inside: avoid; }
+  h2, h3, p:has(+ figure) { break-after: avoid; }
+</style>
+<section>
+  <p class="kicker">NCE HUB · HƯỚNG DẪN SỬ DỤNG</p>
+  <h1>Tạo ảnh với Mockup Design</h1>
+  <p>Dùng ảnh thiết kế trên thẻ Trello để tạo ảnh sản phẩm. Thẻ và ảnh có chữ <b>DEMO</b> trong tài liệu là dữ liệu minh họa.</p>
+  <h2>1. Chọn mẫu và nội dung ảnh</h2>
+  <figure>
+    <img src="settings/crop.png" alt="Menu Mockup design, ô Model, nhóm Mục Sản Phẩm và nhóm Mockup Content đánh số 1 đến 4">
+    <figcaption>Các số trong ảnh tương ứng với bốn bước bên dưới.</figcaption>
+  </figure>
+  <ol>
+    <li>Bấm <b>“Mockup design”</b> ở menu trái.</li>
+    <li>Mở <b>“Model”</b> để chọn công cụ tạo ảnh theo quy trình của team.</li>
+    <li>Trong <b>“Mục Sản Phẩm (Product Category)”</b>, chọn mẫu đúng loại sản phẩm. Nếu chưa có mẫu, mở <b>“Quản Lý Mẫu SP &amp; Content”</b> để quản lý mẫu.</li>
+    <li>Trong <b>“MOCKUP CONTENT”</b>, tích các kiểu ảnh cần tạo. Mục đầu tiên là ảnh bắt buộc. Chọn ít nhất một mục từ Content 2 trở đi để chạy AI.</li>
+  </ol>
+  <p class="result"><b>Kết quả:</b> Nút tạo trên thẻ hiển thị số mockup AI đã chọn.</p>
+  <p class="note"><b>Nếu cột nguồn trống:</b> Xem cách kiểm tra board và làm mới danh sách ở phần tiếp theo.</p>
+</section>
+<section>
+  <h2>2. Cấu hình Trello khi đổi board</h2>
+  <p>Bỏ qua phần này nếu hai cột đã đúng board của team.</p>
+  <div class="step"><p>Bấm <b>“Cấu hình Trello”</b> (1) ở góc trên bên phải.</p>
+  <figure class="action"><img src="actions/config/crop.png" alt="Nút Cấu hình Trello ở góc trên bên phải"></figure></div>
+  <div class="step"><p>Dán link hoặc mã board vào ô (1), rồi bấm <b>“Kiểm Tra &amp; Tải Danh Sách Cột”</b> (2).</p>
+  <figure class="action"><img src="actions/config-board/crop.png" alt="Ô Board ID và nút tải danh sách cột"></figure></div>
+  <div class="step"><p>Chọn cột chứa ảnh thiết kế ở ô <b>“Cột đầu”</b> (1) và cột chứa kết quả ở ô <b>“Cột đích”</b> (2). Bấm <b>“Lưu Cấu Hình Mockup”</b> (3).</p>
+  <figure class="action"><img src="actions/config-lists/crop.png" alt="Hai ô chọn cột và nút Lưu Cấu Hình Mockup"></figure></div>
+  <p class="note"><b>Sau khi lưu:</b> Quay lại bảng và kiểm tra hai cột. Nếu không tải được danh sách cột, kiểm tra link board và quyền truy cập trên Trello.</p>
+  <div class="step"><p>Sau khi đưa thẻ vào đúng cột trên Trello, bấm <b>“Làm Mới”</b> (1) để tải lại danh sách.</p>
+  <figure class="action"><img src="actions/refresh/crop.png" alt="Nút Làm Mới ở thanh công cụ Mockup"></figure></div>
+</section>
+<section>
+  <h2>3. Mở quản lý mẫu và thêm loại sản phẩm</h2>
+  <div class="step"><p>Bấm <b>“Quản Lý Mẫu SP &amp; Content”</b> (1) ở bên phải phần Mục Sản Phẩm.</p>
+  <figure class="action"><img src="actions/manage/crop.png" alt="Nút Quản Lý Mẫu SP và Content"></figure></div>
+  <div class="step"><p>Khi cửa sổ quản lý mở, bấm <b>“Tạo Mới”</b> (1) ở danh sách Loại Sản Phẩm.</p>
+  <figure class="action"><img src="actions/preset-add/crop.png" alt="Nút Tạo Mới trong danh sách loại sản phẩm"></figure></div>
+  <div class="step"><p>Nhập tên loại sản phẩm (1), rồi bấm <b>“Tạo Sản Phẩm”</b> (2). Kiểm tra các kiểu ảnh của mẫu trước khi dùng cho thẻ thật.</p>
+  <figure class="action"><img src="actions/preset-form/crop.png" alt="Ô tên loại sản phẩm và nút Tạo Sản Phẩm"></figure></div>
+</section>
+<section>
+  <h2>4. Tạo ảnh từ một thẻ</h2>
+  <div class="step">
+  <figure>
+    <img src="run/crop.png" alt="Thẻ thiết kế nguồn, nút tạo mockup và vùng ảnh kết quả đánh số 1 đến 3">
+    <figcaption>(1) Thẻ thiết kế · (2) Nút tạo · (3) Khu vực ảnh mockup đã đính kèm.</figcaption>
+  </figure>
+  <ol>
+    <li>Tìm thẻ đúng SKU ở <b>“Cột đầu Mockup”</b> (1). Mở ảnh đính kèm để kiểm tra đúng thiết kế trước khi chạy.</li>
+    <li>Bấm <b>“Tạo … Mockup AI Đã Chọn”</b> (2). Số trên nút là số ảnh AI hệ thống sẽ tạo cho thẻ đó.</li>
+    <li>Chờ xử lý xong rồi xem ảnh đính kèm trên Trello hoặc ở vùng kết quả (3). Thẻ có thể vẫn ở cột đầu nếu còn kiểu ảnh chưa tạo hoặc có ảnh tải lên lỗi.</li>
+  </ol>
+  </div>
+  <p class="note"><b>Lưu ý:</b> Với một thẻ đang chạy, “Hủy &amp; Lưu” dừng phần còn lại và giữ các ảnh đã đính kèm. Hãy xem lại thẻ trước khi tạo tiếp để tránh trùng ảnh.</p>
+  <h3>Chạy nhiều thẻ</h3>
+  <div class="step"><p>Tích các thẻ muốn chạy. Ô (1) ở đầu cột dùng để chọn hoặc bỏ chọn tất cả.</p>
+  <figure class="action"><img src="actions/batch-select/crop.png" alt="Ô chọn tất cả thẻ ở cột nguồn"></figure></div>
+  <div class="step"><p>Sau khi chọn, thanh thao tác hiện nút <b>“Batch”</b> (1). Đối chiếu số thẻ và số ảnh mỗi thẻ rồi mới bấm. Nếu phải dừng, dùng “Hủy Batch &amp; Lưu Kết Quả”.</p>
+  <figure class="action"><img src="actions/batch/crop.png" alt="Nút Batch trên thanh thao tác sau khi chọn thẻ"></figure></div>
+</section>
+<section>
+  <h2>5. Xem lớn và tải ảnh</h2>
+  <div class="step"><p>Tìm thẻ ở <b>“Cột đích Mockup”</b>, rồi bấm trực tiếp vào ảnh thu nhỏ (1) để mở cửa sổ xem ảnh.</p>
+  <figure class="action"><img src="actions/preview/crop.png" alt="Ảnh thu nhỏ cần bấm để mở cửa sổ xem ảnh"></figure></div>
+  <div class="step"><p>Kiểm tra chữ, màu và hình dáng sản phẩm. Bấm <b>“Tải ảnh gốc”</b> (1) để tải. <b>“Xóa ảnh”</b> (2) xuất hiện với ảnh AI có thể xóa.</p>
+  <figure class="action"><img src="actions/download/crop.png" alt="Nút Tải ảnh gốc và Xóa ảnh trong cửa sổ xem ảnh"></figure></div>
+  <p class="note"><b>Trước khi xóa ảnh:</b> Kiểm tra đúng thẻ và đúng ảnh. Thao tác xóa gỡ tệp đính kèm khỏi thẻ Trello.</p>
+  <h3>Nếu gặp lỗi</h3>
+  <ul>
+    <li><b>Nút tạo bị mờ:</b> Kiểm tra đã chọn ít nhất một kiểu ảnh AI, và thẻ hoặc batch khác có đang chạy hay không.</li>
+    <li><b>Không tìm thấy ảnh thiết kế:</b> Mở thẻ Trello, kiểm tra ảnh đã được đính kèm, sau đó bấm “Làm Mới”.</li>
+    <li><b>Tạo xong nhưng thẻ chưa chuyển:</b> Xem thông báo, kiểm tra các ảnh đã lên Trello và xác định kiểu ảnh còn thiếu trước khi chạy lại.</li>
+  </ul>
+</section>
+</html>

@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Thao tác Công cụ & Thao tác (Tự động AdsPower, Đồng bộ R2, Nạp báo cáo PPC...) button",
+        "rect": {
+          "x": 1169.171875,
+          "y": 10.75,
+          "width": 94.421875,
+          "height": 22.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

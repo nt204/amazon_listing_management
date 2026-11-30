@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "TẠO FILE button",
+      "rect": {
+        "x": 1207,
+        "y": 880.5,
+        "width": 220,
+        "height": 37.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1204,
+        877,
+        1430,
+        921
+      ],
+      "badge": [
+        1403,
+        924,
+        1425,
+        946
+      ]
+    }
+  ]
+}

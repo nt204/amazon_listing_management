@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "30D button",
+      "rect": {
+        "x": 999.90625,
+        "y": 12.25,
+        "width": 36.65625,
+        "height": 19.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        996,
+        9,
+        1040,
+        35
+      ],
+      "badge": [
+        1013,
+        38,
+        1035,
+        60
+      ]
+    }
+  ]
+}

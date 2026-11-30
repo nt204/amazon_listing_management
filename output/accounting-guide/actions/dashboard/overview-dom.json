@@ -1,0 +1,41 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "All button",
+        "rect": {
+          "x": 1007.578125,
+          "y": 94.03125,
+          "width": 150,
+          "height": 34.5
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "01/11/2026 — 24/11/2026 Chọn khoảng thời gian báo cáo button",
+        "rect": {
+          "x": 1164.078125,
+          "y": 97.78125,
+          "width": 196.421875,
+          "height": 27
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 3,
+        "element": "So sánh button",
+        "rect": {
+          "x": 826.703125,
+          "y": 259.203125,
+          "width": 90.234375,
+          "height": 28
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

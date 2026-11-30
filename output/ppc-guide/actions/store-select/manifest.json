@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "PPC DEMO button",
+      "rect": {
+        "x": 484.8125,
+        "y": 104.078125,
+        "width": 196.25,
+        "height": 26
+      },
+      "badgeSide": "below-right",
+      "box": [
+        481,
+        101,
+        685,
+        134
+      ],
+      "badge": [
+        658,
+        137,
+        680,
+        159
+      ]
+    }
+  ]
+}

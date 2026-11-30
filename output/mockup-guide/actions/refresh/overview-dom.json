@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Làm Mới",
+        "rect": {
+          "x": 1317.609375,
+          "y": 83.875,
+          "width": 85.640625,
+          "height": 26
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 145,
+    "top": 40,
+    "right": 25,
+    "bottom": 32
+  }
+}

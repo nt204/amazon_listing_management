@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "All Stores (1) button",
+        "rect": {
+          "x": 478.9375,
+          "y": 7.625,
+          "width": 134.015625,
+          "height": 28.75
+        },
+        "badgeSide": "below-left"
+      }
+    ]
+  ],
+  "crop": {}
+}

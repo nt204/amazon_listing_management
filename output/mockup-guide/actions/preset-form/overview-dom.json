@@ -1,0 +1,33 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "VD: Glass Mug, Acrylic Plaque, Wood Sign... text",
+        "rect": {
+          "x": 558.5,
+          "y": 523.375,
+          "width": 323,
+          "height": 28
+        }
+      },
+      {
+        "number": 2,
+        "element": "Tạo Sản Phẩm submit",
+        "rect": {
+          "x": 787.171875,
+          "y": 572.875,
+          "width": 94.328125,
+          "height": 26
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 36,
+    "top": 90,
+    "right": 30,
+    "bottom": 26
+  }
+}

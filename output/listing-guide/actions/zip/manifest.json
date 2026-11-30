@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tải ZIP (1) Tải file ZIP gồm 1 file Excel đã chọn button",
+      "rect": {
+        "x": 1285.46875,
+        "y": 178.75,
+        "width": 86.53125,
+        "height": 22.75
+      },
+      "box": [
+        1282,
+        175,
+        1375,
+        205
+      ],
+      "badge": [
+        1286,
+        150,
+        1308,
+        172
+      ]
+    }
+  ]
+}

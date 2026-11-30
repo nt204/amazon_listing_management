@@ -1,0 +1,29 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tìm SKU hoặc ASIN… text",
+        "rect": {
+          "x": 244.75,
+          "y": 164.25,
+          "width": 271.25,
+          "height": 31.25
+        }
+      },
+      {
+        "number": 2,
+        "element": "DEMO-001\nFBA\nWIN\nB0DEMO0001 · Acrylic Ornament button",
+        "rect": {
+          "x": 245.75,
+          "y": 204.625,
+          "width": 269.25,
+          "height": 45.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

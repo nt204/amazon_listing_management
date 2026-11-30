@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Glass Ornament DEMO button",
+        "rect": {
+          "x": 967.109375,
+          "y": 159.75,
+          "width": 245,
+          "height": 28
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 24,
+    "top": 70,
+    "right": 30,
+    "bottom": 25
+  }
+}

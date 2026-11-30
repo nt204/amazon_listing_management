@@ -1,0 +1,29 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "SKU button",
+        "rect": {
+          "x": 45.25,
+          "y": 397.34375,
+          "width": 150.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Tìm SKU... text",
+        "rect": {
+          "x": 238.25,
+          "y": 69.375,
+          "width": 292.1875,
+          "height": 24.75
+        }
+      }
+    ]
+  ],
+  "crop": {}
+}

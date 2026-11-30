@@ -1,0 +1,30 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Negative List\n0 button",
+        "rect": {
+          "x": 400.4375,
+          "y": 58.25,
+          "width": 132.015625,
+          "height": 31.578125
+        },
+        "badgeSide": "below-left"
+      },
+      {
+        "number": 2,
+        "element": "Danh Sách Đã Phủ Định (Negative Hub)\n0 button",
+        "rect": {
+          "x": 538.953125,
+          "y": 58.25,
+          "width": 257.25,
+          "height": 31.578125
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

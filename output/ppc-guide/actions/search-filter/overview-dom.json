@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Spend\n–",
+        "rect": {
+          "x": 648.25,
+          "y": 130.375,
+          "width": 238.5,
+          "height": 26
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

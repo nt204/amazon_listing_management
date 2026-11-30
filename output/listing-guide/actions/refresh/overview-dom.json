@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Làm Mới Làm mới danh sách thẻ Trello ngay lập tức button",
+        "rect": {
+          "x": 1331.96875,
+          "y": 60.375,
+          "width": 88.53125,
+          "height": 31.25
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 170,
+    "top": 38,
+    "right": 27,
+    "bottom": 26
+  }
+}

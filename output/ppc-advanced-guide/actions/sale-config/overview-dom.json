@@ -1,0 +1,40 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "SP03 KW button",
+        "rect": {
+          "x": 435,
+          "y": 168.328125,
+          "width": 60.53125,
+          "height": 18.25
+        }
+      },
+      {
+        "number": 2,
+        "element": "Loan text",
+        "rect": {
+          "x": 301.8125,
+          "y": 168.328125,
+          "width": 65,
+          "height": 18.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 3,
+        "element": "20260430 text",
+        "rect": {
+          "x": 710.234375,
+          "y": 168.328125,
+          "width": 91,
+          "height": 18.25
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

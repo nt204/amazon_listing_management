@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "⚡ Batch: 2 mockup AI/thẻ (1 thẻ)",
+        "rect": {
+          "x": 1192.953125,
+          "y": 72.5,
+          "width": 207.046875,
+          "height": 26
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 170,
+    "top": 38,
+    "right": 28,
+    "bottom": 35
+  }
+}

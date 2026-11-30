@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Cấu hình Trello Cấu hình Board và các cột Trello button",
+      "rect": {
+        "x": 1191.640625,
+        "y": 6.75,
+        "width": 116.953125,
+        "height": 27.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1188,
+        3,
+        1312,
+        38
+      ],
+      "badge": [
+        1285,
+        41,
+        1307,
+        63
+      ]
+    }
+  ]
+}

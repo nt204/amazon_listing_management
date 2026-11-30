@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Batch Tạo Listing Cho 1 Thẻ",
+      "rect": {
+        "x": 1242.09375,
+        "y": 150.75,
+        "width": 178.40625,
+        "height": 26
+      },
+      "box": [
+        1239,
+        147,
+        1424,
+        180
+      ],
+      "badge": [
+        1243,
+        122,
+        1265,
+        144
+      ]
+    }
+  ]
+}

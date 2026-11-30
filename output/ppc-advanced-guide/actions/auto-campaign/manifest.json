@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "SP · DEMO-001 · Exact SP · DEMO-001 · Exact",
+      "rect": {
+        "x": 213.265625,
+        "y": 303.375,
+        "width": 144.234375,
+        "height": 19.5
+      },
+      "badgeSide": "above-right",
+      "box": [
+        210,
+        300,
+        361,
+        326
+      ],
+      "badge": [
+        334,
+        275,
+        356,
+        297
+      ]
+    }
+  ]
+}

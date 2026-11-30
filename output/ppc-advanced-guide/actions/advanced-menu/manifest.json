@@ -1,0 +1,120 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Negative Keyword button",
+      "rect": {
+        "x": 31.25,
+        "y": 460.71875,
+        "width": 164.375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        28,
+        457,
+        199,
+        493
+      ],
+      "badge": [
+        3,
+        464,
+        25,
+        486
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Lên Camp Sale KW button",
+      "rect": {
+        "x": 31.25,
+        "y": 491.59375,
+        "width": 164.375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        28,
+        488,
+        199,
+        524
+      ],
+      "badge": [
+        3,
+        495,
+        25,
+        517
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Lên Camp SKU Mới button",
+      "rect": {
+        "x": 31.25,
+        "y": 522.46875,
+        "width": 164.375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        28,
+        519,
+        199,
+        555
+      ],
+      "badge": [
+        3,
+        526,
+        25,
+        548
+      ]
+    },
+    {
+      "number": 4,
+      "element": "Đề Xuất & Auto Bid button",
+      "rect": {
+        "x": 31.25,
+        "y": 553.34375,
+        "width": 164.375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        28,
+        550,
+        199,
+        586
+      ],
+      "badge": [
+        3,
+        557,
+        25,
+        579
+      ]
+    },
+    {
+      "number": 5,
+      "element": "Manual Bid button",
+      "rect": {
+        "x": 31.25,
+        "y": 584.21875,
+        "width": 164.375,
+        "height": 29.25
+      },
+      "badgeSide": "left",
+      "box": [
+        28,
+        581,
+        199,
+        617
+      ],
+      "badge": [
+        3,
+        588,
+        25,
+        610
+      ]
+    }
+  ]
+}

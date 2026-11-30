@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Chọn/Bỏ chọn tất cả",
+      "rect": {
+        "x": 244.75,
+        "y": 183.625,
+        "width": 16.25,
+        "height": 16.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        241,
+        180,
+        264,
+        203
+      ],
+      "badge": [
+        237,
+        206,
+        259,
+        228
+      ]
+    }
+  ]
+}

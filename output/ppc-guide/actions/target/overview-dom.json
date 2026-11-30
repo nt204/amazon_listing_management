@@ -1,0 +1,29 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Target button",
+        "rect": {
+          "x": 45.25,
+          "y": 335.59375,
+          "width": 150.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Tìm target trong chiến dịch này... text",
+        "rect": {
+          "x": 238.25,
+          "y": 128.5,
+          "width": 260,
+          "height": 24.75
+        }
+      }
+    ]
+  ],
+  "crop": {}
+}

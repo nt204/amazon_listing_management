@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Batch Tạo Listing Cho 1 Thẻ",
+        "rect": {
+          "x": 1242.09375,
+          "y": 150.75,
+          "width": 178.40625,
+          "height": 26
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 260,
+    "right": 24,
+    "top": 38,
+    "bottom": 25
+  }
+}

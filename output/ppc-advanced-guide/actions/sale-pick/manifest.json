@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "checkbox",
+      "rect": {
+        "x": 241.5,
+        "y": 555.3125,
+        "width": 13,
+        "height": 13
+      },
+      "badgeSide": "left",
+      "box": [
+        238,
+        552,
+        258,
+        572
+      ],
+      "badge": [
+        213,
+        551,
+        235,
+        573
+      ]
+    }
+  ]
+}

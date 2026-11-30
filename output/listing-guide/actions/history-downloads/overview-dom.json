@@ -1,0 +1,35 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tải Excel Tổng Hợp button",
+        "rect": {
+          "x": 818.265625,
+          "y": 433,
+          "width": 140.234375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "Tải 1 File ZIP button",
+        "rect": {
+          "x": 818.265625,
+          "y": 468.75,
+          "width": 140.234375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {
+    "left": 235,
+    "right": 30,
+    "top": 40,
+    "bottom": 30
+  }
+}

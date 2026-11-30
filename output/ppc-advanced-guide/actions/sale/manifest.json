@@ -1,0 +1,73 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Ngưỡng đơn hàng tối thiểu number",
+      "rect": {
+        "x": 349.15625,
+        "y": 128.578125,
+        "width": 45.5,
+        "height": 18.25
+      },
+      "badgeSide": "below-left",
+      "box": [
+        346,
+        125,
+        398,
+        150
+      ],
+      "badge": [
+        350,
+        153,
+        372,
+        175
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Lọc từ khóa, SKU... text",
+      "rect": {
+        "x": 410.28125,
+        "y": 125.328125,
+        "width": 220,
+        "height": 24.75
+      },
+      "box": [
+        407,
+        122,
+        634,
+        154
+      ],
+      "badge": [
+        411,
+        97,
+        433,
+        119
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Xuất Bulksheet (3) Xuất file Excel Bulksheet theo các match type đã chọn button",
+      "rect": {
+        "x": 1110.734375,
+        "y": 124.328125,
+        "width": 136.15625,
+        "height": 26.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1107,
+        121,
+        1250,
+        155
+      ],
+      "badge": [
+        1223,
+        158,
+        1245,
+        180
+      ]
+    }
+  ]
+}

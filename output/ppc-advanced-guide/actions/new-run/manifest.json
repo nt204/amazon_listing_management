@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "SP04 Auto button",
+      "rect": {
+        "x": 849.75,
+        "y": 274.375,
+        "width": 551.5,
+        "height": 35.75
+      },
+      "badgeSide": "left",
+      "box": [
+        846,
+        271,
+        1405,
+        314
+      ],
+      "badge": [
+        821,
+        281,
+        843,
+        303
+      ]
+    }
+  ]
+}

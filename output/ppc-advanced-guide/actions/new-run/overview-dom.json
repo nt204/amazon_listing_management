@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "SP04 Auto button",
+        "rect": {
+          "x": 849.75,
+          "y": 274.375,
+          "width": 551.5,
+          "height": 35.75
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

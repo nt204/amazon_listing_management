@@ -1,0 +1,73 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tìm SKU, ASIN, Niche... text",
+      "rect": {
+        "x": 252.25,
+        "y": 83.625,
+        "width": 143,
+        "height": 24.75
+      },
+      "box": [
+        249,
+        80,
+        399,
+        112
+      ],
+      "badge": [
+        253,
+        55,
+        275,
+        77
+      ]
+    },
+    {
+      "number": 2,
+      "element": "DEMO-001",
+      "rect": {
+        "x": 322.5,
+        "y": 218.703125,
+        "width": 53.296875,
+        "height": 32
+      },
+      "badgeSide": "left",
+      "box": [
+        319,
+        215,
+        379,
+        254
+      ],
+      "badge": [
+        294,
+        223,
+        316,
+        245
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Kết quả Auto Bid Theo dõi kết quả sau chỉnh bid (3D, 7D, 14D, 30D) button",
+      "rect": {
+        "x": 1274.328125,
+        "y": 83.125,
+        "width": 121.421875,
+        "height": 25.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1271,
+        80,
+        1399,
+        112
+      ],
+      "badge": [
+        1372,
+        115,
+        1394,
+        137
+      ]
+    }
+  ]
+}

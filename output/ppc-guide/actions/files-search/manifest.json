@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tìm tên file, ngày, store... text",
+      "rect": {
+        "x": 272.5,
+        "y": 311.234375,
+        "width": 205.5625,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        269,
+        308,
+        482,
+        339
+      ],
+      "badge": [
+        455,
+        342,
+        477,
+        364
+      ]
+    }
+  ]
+}

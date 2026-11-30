@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "TẠO FILE button",
+        "rect": {
+          "x": 1207,
+          "y": 880.5,
+          "width": 220,
+          "height": 37.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

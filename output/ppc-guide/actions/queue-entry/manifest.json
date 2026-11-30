@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Action Queue\nPPC DEMO\n1 Mở Action Queue cho shop PPC DEMO. 1 task đang chờ. Mở Action Queue - Shop: PPC DEMO (Kéo sang phải để ẩn) button",
+      "rect": {
+        "x": 1269.796875,
+        "y": 877,
+        "width": 146.203125,
+        "height": 39
+      },
+      "badgeSide": "above-left",
+      "box": [
+        1266,
+        874,
+        1419,
+        919
+      ],
+      "badge": [
+        1270,
+        849,
+        1292,
+        871
+      ]
+    }
+  ]
+}

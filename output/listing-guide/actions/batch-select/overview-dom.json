@@ -1,0 +1,24 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Chọn/Bỏ chọn tất cả",
+        "rect": {
+          "x": 244.75,
+          "y": 183.625,
+          "width": 16.25,
+          "height": 16.25
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {
+    "left": 34,
+    "right": 215,
+    "top": 35,
+    "bottom": 42
+  }
+}

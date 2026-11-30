@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "checkbox",
+        "rect": {
+          "x": 238.25,
+          "y": 330,
+          "width": 13,
+          "height": 13
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

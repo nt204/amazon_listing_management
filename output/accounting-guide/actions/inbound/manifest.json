@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Thêm Lô Hàng button",
+      "rect": {
+        "x": 932.25,
+        "y": 73.125,
+        "width": 112.625,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        929,
+        70,
+        1048,
+        101
+      ],
+      "badge": [
+        1021,
+        104,
+        1043,
+        126
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Nhập Đi Hàng button",
+      "rect": {
+        "x": 1051.375,
+        "y": 72.125,
+        "width": 108.296875,
+        "height": 26.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1048,
+        69,
+        1163,
+        102
+      ],
+      "badge": [
+        1052,
+        44,
+        1074,
+        66
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Tìm lô, SKU, Shipment ID... text",
+      "rect": {
+        "x": 1025.078125,
+        "y": 129.625,
+        "width": 169,
+        "height": 21.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1022,
+        126,
+        1198,
+        155
+      ],
+      "badge": [
+        1171,
+        158,
+        1193,
+        180
+      ]
+    }
+  ]
+}

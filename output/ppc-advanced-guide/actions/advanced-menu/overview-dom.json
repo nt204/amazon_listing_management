@@ -1,0 +1,63 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Negative Keyword button",
+        "rect": {
+          "x": 31.25,
+          "y": 460.71875,
+          "width": 164.375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "Lên Camp Sale KW button",
+        "rect": {
+          "x": 31.25,
+          "y": 491.59375,
+          "width": 164.375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 3,
+        "element": "Lên Camp SKU Mới button",
+        "rect": {
+          "x": 31.25,
+          "y": 522.46875,
+          "width": 164.375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 4,
+        "element": "Đề Xuất & Auto Bid button",
+        "rect": {
+          "x": 31.25,
+          "y": 553.34375,
+          "width": 164.375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 5,
+        "element": "Manual Bid button",
+        "rect": {
+          "x": 31.25,
+          "y": 584.21875,
+          "width": 164.375,
+          "height": 29.25
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

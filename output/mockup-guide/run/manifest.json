@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "DEMO-101 · Thiết kế mẫu",
+      "rect": {
+        "x": 260.375,
+        "y": 411.078125,
+        "width": 195.78125,
+        "height": 15.640625
+      },
+      "badgeSide": "left",
+      "box": [
+        257,
+        408,
+        460,
+        430
+      ],
+      "badge": [
+        232,
+        408,
+        254,
+        430
+      ]
+    },
+    {
+      "number": 2,
+      "element": "⚡ Tạo 2 Mockup AI Đã Chọn",
+      "rect": {
+        "x": 260.375,
+        "y": 568.71875,
+        "width": 521,
+        "height": 29.25
+      },
+      "badgeSide": "above-right",
+      "box": [
+        257,
+        565,
+        785,
+        601
+      ],
+      "badge": [
+        758,
+        540,
+        780,
+        562
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Bộ Ảnh Mockup Đính Kèm Trello (1):",
+      "rect": {
+        "x": 866.625,
+        "y": 480.96875,
+        "width": 521,
+        "height": 79.875
+      },
+      "badgeSide": "above-right",
+      "box": [
+        863,
+        477,
+        1391,
+        564
+      ],
+      "badge": [
+        1364,
+        452,
+        1386,
+        474
+      ]
+    }
+  ]
+}

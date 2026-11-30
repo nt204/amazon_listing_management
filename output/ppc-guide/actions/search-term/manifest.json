@@ -1,0 +1,96 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Search Term button",
+      "rect": {
+        "x": 45.25,
+        "y": 366.46875,
+        "width": 150.375,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        42,
+        363,
+        199,
+        399
+      ],
+      "badge": [
+        172,
+        402,
+        194,
+        424
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Lọc từ khóa khách gõ, campaign... text",
+      "rect": {
+        "x": 238.25,
+        "y": 69.75,
+        "width": 260,
+        "height": 24.75
+      },
+      "box": [
+        235,
+        66,
+        502,
+        98
+      ],
+      "badge": [
+        239,
+        41,
+        261,
+        63
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Lọc\n▼ button",
+      "rect": {
+        "x": 637.5,
+        "y": 69.75,
+        "width": 47.203125,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        634,
+        66,
+        688,
+        98
+      ],
+      "badge": [
+        661,
+        101,
+        683,
+        123
+      ]
+    },
+    {
+      "number": 4,
+      "element": "Cột Chọn cột hiển thị button",
+      "rect": {
+        "x": 1183.328125,
+        "y": 69.25,
+        "width": 57.671875,
+        "height": 25.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1180,
+        66,
+        1244,
+        98
+      ],
+      "badge": [
+        1217,
+        101,
+        1239,
+        123
+      ]
+    }
+  ]
+}

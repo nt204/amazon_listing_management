@@ -1,0 +1,96 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Portfolio button",
+      "rect": {
+        "x": 45.25,
+        "y": 273.84375,
+        "width": 150.375,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        42,
+        270,
+        199,
+        307
+      ],
+      "badge": [
+        172,
+        310,
+        194,
+        332
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tìm tên portfolio... text",
+      "rect": {
+        "x": 236.625,
+        "y": 67.625,
+        "width": 891.390625,
+        "height": 24.75
+      },
+      "box": [
+        233,
+        64,
+        1132,
+        96
+      ],
+      "badge": [
+        237,
+        39,
+        259,
+        61
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Portfolio DEMO Nhấn vào tên Portfolio để xem các Campaign của Portfolio này",
+      "rect": {
+        "x": 239.875,
+        "y": 255.6875,
+        "width": 293.375,
+        "height": 16.5
+      },
+      "badgeSide": "left",
+      "box": [
+        236,
+        252,
+        537,
+        276
+      ],
+      "badge": [
+        211,
+        253,
+        233,
+        275
+      ]
+    },
+    {
+      "number": 4,
+      "element": "Xuất CSV button",
+      "rect": {
+        "x": 1325.03125,
+        "y": 67.125,
+        "width": 86.34375,
+        "height": 25.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1322,
+        64,
+        1415,
+        96
+      ],
+      "badge": [
+        1388,
+        99,
+        1410,
+        121
+      ]
+    }
+  ]
+}

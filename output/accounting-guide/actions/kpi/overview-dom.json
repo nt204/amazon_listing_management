@@ -1,0 +1,30 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tổng quan tháng button",
+        "rect": {
+          "x": 652.4375,
+          "y": 79,
+          "width": 104.625,
+          "height": 19.5
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Mục tiêu tuần button",
+        "rect": {
+          "x": 1063.34375,
+          "y": 79,
+          "width": 89.296875,
+          "height": 19.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

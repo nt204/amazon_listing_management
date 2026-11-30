@@ -1,0 +1,30 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Nhấp đúp để lấy nhanh bid hiện tại 0.55 text",
+        "rect": {
+          "x": 1326,
+          "y": 147.453125,
+          "width": 99.5,
+          "height": 22.75
+        },
+        "badgeSide": "below-left"
+      },
+      {
+        "number": 2,
+        "element": "Duyệt (1) button",
+        "rect": {
+          "x": 1354.671875,
+          "y": 89.5,
+          "width": 65.828125,
+          "height": 22.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

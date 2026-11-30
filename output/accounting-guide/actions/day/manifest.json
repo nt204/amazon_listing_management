@@ -1,0 +1,97 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Day button",
+      "rect": {
+        "x": 11.375,
+        "y": 378.46875,
+        "width": 184.25,
+        "height": 26
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        375,
+        199,
+        408
+      ],
+      "badge": [
+        202,
+        380,
+        224,
+        402
+      ]
+    },
+    {
+      "number": 2,
+      "element": "STORE DEMO Chọn store button",
+      "rect": {
+        "x": 236.625,
+        "y": 109,
+        "width": 180,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        233,
+        106,
+        420,
+        142
+      ],
+      "badge": [
+        393,
+        145,
+        415,
+        167
+      ]
+    },
+    {
+      "number": 3,
+      "element": "01/11/2026 — 24/11/2026 Chọn khoảng thời gian báo cáo button",
+      "rect": {
+        "x": 424.75,
+        "y": 110.125,
+        "width": 196.421875,
+        "height": 27
+      },
+      "badgeSide": "below-right",
+      "box": [
+        421,
+        107,
+        625,
+        141
+      ],
+      "badge": [
+        598,
+        144,
+        620,
+        166
+      ]
+    },
+    {
+      "number": 4,
+      "element": "Tùy chỉnh cột button",
+      "rect": {
+        "x": 1213.84375,
+        "y": 112.375,
+        "width": 101.5,
+        "height": 22.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1210,
+        109,
+        1319,
+        138
+      ],
+      "badge": [
+        1292,
+        141,
+        1314,
+        163
+      ]
+    }
+  ]
+}

@@ -1,0 +1,50 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "PPC Analytics\nMỚI button",
+      "rect": {
+        "x": 11.375,
+        "y": 199.96875,
+        "width": 184.25,
+        "height": 36.5
+      },
+      "box": [
+        8,
+        196,
+        199,
+        240
+      ],
+      "badge": [
+        12,
+        171,
+        34,
+        193
+      ]
+    },
+    {
+      "number": 2,
+      "element": "PPC Dashboard button",
+      "rect": {
+        "x": 31.25,
+        "y": 241.34375,
+        "width": 164.375,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        28,
+        238,
+        199,
+        274
+      ],
+      "badge": [
+        172,
+        277,
+        194,
+        299
+      ]
+    }
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "+ Quản lý và thêm template Quản lý và thêm template button",
+        "rect": {
+          "x": 1145.5625,
+          "y": 61.375,
+          "width": 29.25,
+          "height": 29.25
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 190,
+    "right": 18,
+    "top": 38,
+    "bottom": 20
+  }
+}

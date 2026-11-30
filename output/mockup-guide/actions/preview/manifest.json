@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Mockup 2.png",
+      "rect": {
+        "x": 867.625,
+        "y": 506.59375,
+        "width": 50,
+        "height": 50
+      },
+      "badgeSide": "below-right",
+      "box": [
+        864,
+        503,
+        921,
+        560
+      ],
+      "badge": [
+        894,
+        563,
+        916,
+        585
+      ]
+    }
+  ]
+}

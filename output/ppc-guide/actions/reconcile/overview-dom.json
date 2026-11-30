@@ -1,0 +1,40 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Đối Soát ST button",
+        "rect": {
+          "x": 45.25,
+          "y": 428.21875,
+          "width": 150.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "28/10/2026 — 26/11/2026 Chọn khoảng thời gian báo cáo button",
+        "rect": {
+          "x": 988.578125,
+          "y": 116,
+          "width": 196.421875,
+          "height": 27
+        }
+      },
+      {
+        "number": 3,
+        "element": "So sánh: Cùng kỳ tháng trước Chọn chu kỳ so sánh đối soát button",
+        "rect": {
+          "x": 1191.5,
+          "y": 117.125,
+          "width": 179.5,
+          "height": 24.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

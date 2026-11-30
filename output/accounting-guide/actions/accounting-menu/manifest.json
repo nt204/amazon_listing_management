@@ -1,0 +1,120 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Dashboard button",
+      "rect": {
+        "x": 11.375,
+        "y": 283.59375,
+        "width": 184.25,
+        "height": 30
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        280,
+        199,
+        317
+      ],
+      "badge": [
+        202,
+        287,
+        224,
+        309
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Inventory button",
+      "rect": {
+        "x": 11.375,
+        "y": 315.21875,
+        "width": 184.25,
+        "height": 30
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        312,
+        199,
+        349
+      ],
+      "badge": [
+        202,
+        319,
+        224,
+        341
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Financials button",
+      "rect": {
+        "x": 11.375,
+        "y": 346.84375,
+        "width": 184.25,
+        "height": 30
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        343,
+        199,
+        380
+      ],
+      "badge": [
+        202,
+        350,
+        224,
+        372
+      ]
+    },
+    {
+      "number": 4,
+      "element": "SKU Testing button",
+      "rect": {
+        "x": 11.375,
+        "y": 461.34375,
+        "width": 184.25,
+        "height": 30
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        458,
+        199,
+        495
+      ],
+      "badge": [
+        202,
+        465,
+        224,
+        487
+      ]
+    },
+    {
+      "number": 5,
+      "element": "KPI kinh doanh button",
+      "rect": {
+        "x": 11.375,
+        "y": 492.96875,
+        "width": 184.25,
+        "height": 30
+      },
+      "badgeSide": "right",
+      "box": [
+        8,
+        489,
+        199,
+        526
+      ],
+      "badge": [
+        202,
+        496,
+        224,
+        518
+      ]
+    }
+  ]
+}

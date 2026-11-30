@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "button",
+      "rect": {
+        "x": 111.25,
+        "y": 404.9375,
+        "width": 17,
+        "height": 17
+      },
+      "badgeSide": "left",
+      "box": [
+        108,
+        401,
+        132,
+        425
+      ],
+      "badge": [
+        83,
+        402,
+        105,
+        424
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Duyệt 1 mục đã chọn submit",
+      "rect": {
+        "x": 1198.265625,
+        "y": 256.375,
+        "width": 144.484375,
+        "height": 23.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1195,
+        253,
+        1346,
+        284
+      ],
+      "badge": [
+        1319,
+        287,
+        1341,
+        309
+      ]
+    }
+  ]
+}

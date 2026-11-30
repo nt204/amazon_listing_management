@@ -1,0 +1,29 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tìm SKU… text",
+        "rect": {
+          "x": 227.5,
+          "y": 58.25,
+          "width": 312,
+          "height": 29.25
+        }
+      },
+      {
+        "number": 2,
+        "element": "DEMO-001",
+        "rect": {
+          "x": 284.25,
+          "y": 146.5,
+          "width": 77.078125,
+          "height": 18
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

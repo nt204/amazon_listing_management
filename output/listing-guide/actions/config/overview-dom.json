@@ -1,0 +1,24 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Cấu hình Trello Cấu hình Board và các cột Trello button",
+        "rect": {
+          "x": 1191.640625,
+          "y": 6.75,
+          "width": 116.953125,
+          "height": 27.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {
+    "left": 38,
+    "top": 32,
+    "right": 115,
+    "bottom": 36
+  }
+}

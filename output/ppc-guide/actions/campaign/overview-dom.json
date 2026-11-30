@@ -1,0 +1,40 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Campaign button",
+        "rect": {
+          "x": 45.25,
+          "y": 304.71875,
+          "width": 150.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Tìm tên campaign hoặc SKU... text",
+        "rect": {
+          "x": 236.625,
+          "y": 128.5,
+          "width": 715.96875,
+          "height": 24.75
+        }
+      },
+      {
+        "number": 3,
+        "element": "SP · DEMO-001 · Exact Nhấn vào tên Campaign để xem các Target / Keyword của Campaign này (kéo chuột để bôi đen / copy)",
+        "rect": {
+          "x": 239.875,
+          "y": 338.75,
+          "width": 128.375,
+          "height": 16.5
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

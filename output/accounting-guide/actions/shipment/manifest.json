@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Nhập Check Shipment button",
+      "rect": {
+        "x": 880.71875,
+        "y": 72.125,
+        "width": 149.9375,
+        "height": 26.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        877,
+        69,
+        1034,
+        102
+      ],
+      "badge": [
+        881,
+        44,
+        903,
+        66
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Đồng bộ Đi Hàng Đồng bộ Units Located sang cột Số Lượng Amazon Nhận và Status sang Đi Hàng button",
+      "rect": {
+        "x": 1037.15625,
+        "y": 72.625,
+        "width": 122.515625,
+        "height": 25.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1034,
+        69,
+        1163,
+        102
+      ],
+      "badge": [
+        1038,
+        44,
+        1060,
+        66
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Tìm Shipment ID, name... text",
+      "rect": {
+        "x": 1025.078125,
+        "y": 129.625,
+        "width": 169,
+        "height": 21.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1022,
+        126,
+        1198,
+        155
+      ],
+      "badge": [
+        1171,
+        158,
+        1193,
+        180
+      ]
+    }
+  ]
+}

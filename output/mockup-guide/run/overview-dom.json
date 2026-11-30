@@ -1,0 +1,40 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "DEMO-101 · Thiết kế mẫu",
+        "rect": {
+          "x": 260.375,
+          "y": 411.078125,
+          "width": 195.78125,
+          "height": 15.640625
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "⚡ Tạo 2 Mockup AI Đã Chọn",
+        "rect": {
+          "x": 260.375,
+          "y": 568.71875,
+          "width": 521,
+          "height": 29.25
+        },
+        "badgeSide": "above-right"
+      },
+      {
+        "number": 3,
+        "element": "Bộ Ảnh Mockup Đính Kèm Trello (1):",
+        "rect": {
+          "x": 866.625,
+          "y": 480.96875,
+          "width": 521,
+          "height": 79.875
+        },
+        "badgeSide": "above-right"
+      }
+    ]
+  ]
+}

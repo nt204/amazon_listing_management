@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tự động tính Base Cost Tự động tính Base Cost theo công thức bình quân gia quyền button",
+      "rect": {
+        "x": 900.15625,
+        "y": 73.125,
+        "width": 157.5,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        897,
+        70,
+        1061,
+        101
+      ],
+      "badge": [
+        1034,
+        104,
+        1056,
+        126
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Xuất Excel Xuất file Excel đúng định dạng 12 tháng",
+      "rect": {
+        "x": 1166.171875,
+        "y": 72.125,
+        "width": 92.53125,
+        "height": 26.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1163,
+        69,
+        1262,
+        102
+      ],
+      "badge": [
+        1235,
+        105,
+        1257,
+        127
+      ]
+    }
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Day button",
+        "rect": {
+          "x": 11.375,
+          "y": 378.46875,
+          "width": 184.25,
+          "height": 26
+        },
+        "badgeSide": "right"
+      },
+      {
+        "number": 2,
+        "element": "STORE DEMO Chọn store button",
+        "rect": {
+          "x": 236.625,
+          "y": 109,
+          "width": 180,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 3,
+        "element": "01/11/2026 — 24/11/2026 Chọn khoảng thời gian báo cáo button",
+        "rect": {
+          "x": 424.75,
+          "y": 110.125,
+          "width": 196.421875,
+          "height": 27
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 4,
+        "element": "Tùy chỉnh cột button",
+        "rect": {
+          "x": 1213.84375,
+          "y": 112.375,
+          "width": 101.5,
+          "height": 22.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

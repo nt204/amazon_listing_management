@@ -1,0 +1,63 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "text",
+        "rect": {
+          "x": 555.25,
+          "y": 442.625,
+          "width": 329.5,
+          "height": 31.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "file",
+        "rect": {
+          "x": 555.25,
+          "y": 504.75,
+          "width": 329.5,
+          "height": 26
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 3,
+        "element": "7 ngày\n14 ngày\n30 ngày\n60 ngày\n90 ngày select-one",
+        "rect": {
+          "x": 555.25,
+          "y": 561.625,
+          "width": 159.875,
+          "height": 31.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 4,
+        "element": "date",
+        "rect": {
+          "x": 724.875,
+          "y": 561.625,
+          "width": 159.875,
+          "height": 32
+        },
+        "badgeSide": "above-right"
+      },
+      {
+        "number": 5,
+        "element": "Bắt đầu nạp submit",
+        "rect": {
+          "x": 801.546875,
+          "y": 614.125,
+          "width": 83.203125,
+          "height": 26
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

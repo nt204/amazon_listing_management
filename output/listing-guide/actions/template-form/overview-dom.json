@@ -1,0 +1,44 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Ví dụ: Glass Ornament hoặc Suncatcher text Tên Phôi *",
+        "rect": {
+          "x": 440.875,
+          "y": 520.25,
+          "width": 558.25,
+          "height": 28
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "file Tải lên Blank Template (.xlsx, .xlsm) *",
+        "rect": {
+          "x": 440.875,
+          "y": 574.25,
+          "width": 558.25,
+          "height": 26
+        }
+      },
+      {
+        "number": 3,
+        "element": "Lưu Template Lẻ submit",
+        "rect": {
+          "x": 898.96875,
+          "y": 633.125,
+          "width": 112.53125,
+          "height": 28
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 30,
+    "right": 30,
+    "top": 45,
+    "bottom": 25
+  }
+}

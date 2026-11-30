@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tải Amazon Bulk File (.xlsx) submit",
+      "rect": {
+        "x": 702.046875,
+        "y": 653.65625,
+        "width": 179.453125,
+        "height": 29
+      },
+      "badgeSide": "below-right",
+      "box": [
+        699,
+        650,
+        885,
+        686
+      ],
+      "badge": [
+        858,
+        689,
+        880,
+        711
+      ]
+    }
+  ]
+}

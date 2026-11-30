@@ -1,0 +1,49 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "VD: Glass Mug, Acrylic Plaque, Wood Sign... text",
+      "rect": {
+        "x": 558.5,
+        "y": 523.375,
+        "width": 323,
+        "height": 28
+      },
+      "box": [
+        555,
+        520,
+        885,
+        555
+      ],
+      "badge": [
+        559,
+        495,
+        581,
+        517
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tạo Sản Phẩm submit",
+      "rect": {
+        "x": 787.171875,
+        "y": 572.875,
+        "width": 94.328125,
+        "height": 26
+      },
+      "box": [
+        784,
+        569,
+        885,
+        602
+      ],
+      "badge": [
+        788,
+        605,
+        810,
+        627
+      ]
+    }
+  ]
+}

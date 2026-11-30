@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tải ZIP (1) Tải file ZIP gồm 1 file Excel đã chọn button",
+        "rect": {
+          "x": 1285.46875,
+          "y": 178.75,
+          "width": 86.53125,
+          "height": 22.75
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 210,
+    "right": 36,
+    "top": 42,
+    "bottom": 30
+  }
+}

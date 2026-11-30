@@ -1,0 +1,49 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tìm theo SKU hoặc tên... text",
+      "rect": {
+        "x": 1203,
+        "y": 177.75,
+        "width": 169,
+        "height": 24.75
+      },
+      "box": [
+        1200,
+        174,
+        1375,
+        206
+      ],
+      "badge": [
+        1204,
+        149,
+        1226,
+        171
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tải Excel Tải file: DEMO-002.xlsx",
+      "rect": {
+        "x": 1272.5,
+        "y": 265.6875,
+        "width": 85.875,
+        "height": 23.75
+      },
+      "box": [
+        1269,
+        262,
+        1362,
+        293
+      ],
+      "badge": [
+        1273,
+        237,
+        1295,
+        259
+      ]
+    }
+  ]
+}

@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tải ảnh gốc button",
+      "rect": {
+        "x": 950.359375,
+        "y": 35.25,
+        "width": 95.84375,
+        "height": 22.75
+      },
+      "badgeSide": "below-left",
+      "box": [
+        947,
+        32,
+        1050,
+        61
+      ],
+      "badge": [
+        951,
+        64,
+        973,
+        86
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Xóa ảnh Xóa ảnh mockup này khỏi thẻ Trello button",
+      "rect": {
+        "x": 1052.703125,
+        "y": 34.25,
+        "width": 82.296875,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1049,
+        31,
+        1138,
+        62
+      ],
+      "badge": [
+        1111,
+        65,
+        1133,
+        87
+      ]
+    }
+  ]
+}

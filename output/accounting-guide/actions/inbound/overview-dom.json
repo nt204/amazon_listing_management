@@ -1,0 +1,41 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Thêm Lô Hàng button",
+        "rect": {
+          "x": 932.25,
+          "y": 73.125,
+          "width": 112.625,
+          "height": 24.75
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Nhập Đi Hàng button",
+        "rect": {
+          "x": 1051.375,
+          "y": 72.125,
+          "width": 108.296875,
+          "height": 26.75
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 3,
+        "element": "Tìm lô, SKU, Shipment ID... text",
+        "rect": {
+          "x": 1025.078125,
+          "y": 129.625,
+          "width": 169,
+          "height": 21.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

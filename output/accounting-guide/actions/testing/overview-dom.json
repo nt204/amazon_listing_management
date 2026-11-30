@@ -1,0 +1,41 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "STORE DEMO Chọn store button",
+        "rect": {
+          "x": 241.5,
+          "y": 75.75,
+          "width": 150,
+          "height": 26
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Tổng quan tháng button",
+        "rect": {
+          "x": 517.125,
+          "y": 79,
+          "width": 104.625,
+          "height": 19.5
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 3,
+        "element": "SKU Testing button",
+        "rect": {
+          "x": 621.75,
+          "y": 79,
+          "width": 82.3125,
+          "height": 19.5
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

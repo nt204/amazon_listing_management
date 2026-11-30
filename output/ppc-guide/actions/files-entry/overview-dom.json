@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Quản lý File button",
+        "rect": {
+          "x": 1087.46875,
+          "y": 132.5,
+          "width": 170.25,
+          "height": 27
+        },
+        "badgeSide": "left"
+      }
+    ]
+  ],
+  "crop": {}
+}

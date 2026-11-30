@@ -1,0 +1,135 @@
+{
+  "FASTPEACE": {
+    "FBA19N5DKDZT": {
+      "shipment_id": "FBA19N5DKDZT",
+      "store": "FASTPEACE",
+      "items": [
+        {
+          "store": "FASTPEACE",
+          "sku": "ONVT1706CA03",
+          "asin": "B0HCBQTQZ9",
+          "shipment_id": "FBA19N5DKDZT",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 53,
+          "discrepancy": 3,
+          "receiving_date": "September 26, 2026 10:51 PM",
+          "status": "Action required"
+        },
+        {
+          "store": "FASTPEACE",
+          "sku": "ONVT2807BL01",
+          "asin": "B0HCBQMF62",
+          "shipment_id": "FBA19N5DKDZT",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 53,
+          "discrepancy": 3,
+          "receiving_date": "September 26, 2026 10:51 PM",
+          "status": "Action required"
+        },
+        {
+          "store": "FASTPEACE",
+          "sku": "OVT2307BPA",
+          "asin": "B0HCBV6NKV",
+          "shipment_id": "FBA19N5DKDZT",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 53,
+          "discrepancy": 3,
+          "receiving_date": "September 26, 2026 10:51 PM",
+          "status": "Action required"
+        },
+        {
+          "store": "FASTPEACE",
+          "sku": "OVT2307EB",
+          "asin": "B0HCBRPQF7",
+          "shipment_id": "FBA19N5DKDZT",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 52,
+          "discrepancy": 1,
+          "receiving_date": "September 26, 2026 10:51 PM",
+          "status": "Action required"
+        }
+      ],
+      "receivingDate": "September 26, 2026 10:51 PM",
+      "last_checked_at": "2026-11-19T06:57:28.533Z"
+    },
+    "FBA19N5NF3QL": {
+      "shipment_id": "FBA19N5NF3QL",
+      "store": "FASTPEACE",
+      "items": [
+        {
+          "store": "FASTPEACE",
+          "sku": "GOVT2007GGP02",
+          "asin": "B0HCBBL5W6",
+          "shipment_id": "FBA19N5NF3QL",
+          "amazon_received": 49,
+          "so_luong_amazon_nhan": 48,
+          "discrepancy": -1,
+          "receiving_date": "September 30, 2026 3:41 AM",
+          "status": "Action required"
+        },
+        {
+          "store": "FASTPEACE",
+          "sku": "ONVT0307NT01",
+          "asin": "B0HCBPHFX2",
+          "shipment_id": "FBA19N5NF3QL",
+          "amazon_received": 48,
+          "so_luong_amazon_nhan": 45,
+          "discrepancy": -1,
+          "receiving_date": "September 30, 2026 3:41 AM",
+          "status": "Action required"
+        }
+      ],
+      "receivingDate": "September 30, 2026 3:41 AM",
+      "last_checked_at": "2026-11-19T06:57:52.630Z"
+    },
+    "FBA19N5F9PNF": {
+      "shipment_id": "FBA19N5F9PNF",
+      "store": "FASTPEACE",
+      "items": [
+        {
+          "store": "FASTPEACE",
+          "sku": "GOVT160703",
+          "asin": "B0HCBR254Q",
+          "shipment_id": "FBA19N5F9PNF",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 43,
+          "discrepancy": -7,
+          "receiving_date": "September 30, 2026 3:10 AM",
+          "status": "Action required"
+        }
+      ],
+      "receivingDate": "September 30, 2026 3:10 AM",
+      "last_checked_at": "2026-11-19T06:58:17.180Z"
+    },
+    "FBA19N5K5FD9": {
+      "shipment_id": "FBA19N5K5FD9",
+      "store": "FASTPEACE",
+      "items": [
+        {
+          "store": "FASTPEACE",
+          "sku": "GOVE160709",
+          "asin": "B0HCBWRBKC",
+          "shipment_id": "FBA19N5K5FD9",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 56,
+          "discrepancy": 6,
+          "receiving_date": "September 29, 2026 10:00 AM",
+          "status": "Action required"
+        },
+        {
+          "store": "FASTPEACE",
+          "sku": "GOVT1807GRP03",
+          "asin": "B0HCBQ9PZM",
+          "shipment_id": "FBA19N5K5FD9",
+          "amazon_received": 50,
+          "so_luong_amazon_nhan": 55,
+          "discrepancy": 5,
+          "receiving_date": "September 29, 2026 10:00 AM",
+          "status": "Action required"
+        }
+      ],
+      "receivingDate": "September 29, 2026 10:00 AM",
+      "last_checked_at": "2026-11-19T06:58:44.016Z"
+    }
+  }
+}

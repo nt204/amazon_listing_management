@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Quản Lý Mẫu SP & Content Thêm, nhân bản loại sản phẩm mới & chỉnh sửa Content / Prompt AI button",
+        "rect": {
+          "x": 1233.875,
+          "y": 140.125,
+          "width": 169.375,
+          "height": 21.5
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 160,
+    "top": 40,
+    "right": 25,
+    "bottom": 45
+  }
+}

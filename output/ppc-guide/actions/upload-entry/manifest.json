@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Nạp báo cáo PPC button",
+      "rect": {
+        "x": 1087.46875,
+        "y": 105.5,
+        "width": 170.25,
+        "height": 27
+      },
+      "badgeSide": "left",
+      "box": [
+        1084,
+        102,
+        1261,
+        136
+      ],
+      "badge": [
+        1059,
+        108,
+        1081,
+        130
+      ]
+    }
+  ]
+}

@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "TỒN KHO button",
+      "rect": {
+        "x": 828.71875,
+        "y": 126.5,
+        "width": 89.46875,
+        "height": 27.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        825,
+        123,
+        922,
+        158
+      ],
+      "badge": [
+        895,
+        161,
+        917,
+        183
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tìm SKU, ASIN, Loại SP... text",
+      "rect": {
+        "x": 238.25,
+        "y": 181.25,
+        "width": 169,
+        "height": 21.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        235,
+        178,
+        411,
+        206
+      ],
+      "badge": [
+        384,
+        209,
+        406,
+        231
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Xuất Excel Xuất tab TỒN KHO ra file Excel",
+      "rect": {
+        "x": 1281.46875,
+        "y": 72.125,
+        "width": 92.53125,
+        "height": 26.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1278,
+        69,
+        1377,
+        102
+      ],
+      "badge": [
+        1350,
+        105,
+        1372,
+        127
+      ]
+    }
+  ]
+}

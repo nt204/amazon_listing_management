@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tạo Mới Thêm loại sản phẩm mới",
+        "rect": {
+          "x": 430.40625,
+          "y": 113.5,
+          "width": 68.59375,
+          "height": 19.5
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 130,
+    "top": 42,
+    "right": 70,
+    "bottom": 44
+  }
+}

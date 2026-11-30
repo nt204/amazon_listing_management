@@ -1,0 +1,51 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Portfolio button",
+        "rect": {
+          "x": 45.25,
+          "y": 273.84375,
+          "width": 150.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      },
+      {
+        "number": 2,
+        "element": "Tìm tên portfolio... text",
+        "rect": {
+          "x": 236.625,
+          "y": 67.625,
+          "width": 891.390625,
+          "height": 24.75
+        }
+      },
+      {
+        "number": 3,
+        "element": "Portfolio DEMO Nhấn vào tên Portfolio để xem các Campaign của Portfolio này",
+        "rect": {
+          "x": 239.875,
+          "y": 255.6875,
+          "width": 293.375,
+          "height": 16.5
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 4,
+        "element": "Xuất CSV button",
+        "rect": {
+          "x": 1325.03125,
+          "y": 67.125,
+          "width": 86.34375,
+          "height": 25.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

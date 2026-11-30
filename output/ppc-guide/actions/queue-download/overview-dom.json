@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tải Amazon Bulk File (.xlsx) submit",
+        "rect": {
+          "x": 702.046875,
+          "y": 653.65625,
+          "width": 179.453125,
+          "height": 29
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

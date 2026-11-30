@@ -1,0 +1,72 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Ví dụ: Limima Premium text",
+      "rect": {
+        "x": 558.5,
+        "y": 445.875,
+        "width": 323,
+        "height": 31.25
+      },
+      "badgeSide": "left",
+      "box": [
+        555,
+        442,
+        885,
+        481
+      ],
+      "badge": [
+        530,
+        450,
+        552,
+        472
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Mô tả quy tắc viết title, tone giọng hoặc từ khóa cấm...",
+      "rect": {
+        "x": 558.5,
+        "y": 506.375,
+        "width": 323,
+        "height": 57.25
+      },
+      "box": [
+        555,
+        503,
+        885,
+        567
+      ],
+      "badge": [
+        559,
+        570,
+        581,
+        592
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Tạo Thương Hiệu submit",
+      "rect": {
+        "x": 767.0625,
+        "y": 589.625,
+        "width": 114.4375,
+        "height": 28
+      },
+      "box": [
+        764,
+        586,
+        885,
+        621
+      ],
+      "badge": [
+        768,
+        624,
+        790,
+        646
+      ]
+    }
+  ]
+}

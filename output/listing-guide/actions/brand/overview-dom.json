@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "+ Thêm thương hiệu mới button",
+        "rect": {
+          "x": 920.609375,
+          "y": 61.375,
+          "width": 29.25,
+          "height": 29.25
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 160,
+    "right": 18,
+    "top": 38,
+    "bottom": 20
+  }
+}

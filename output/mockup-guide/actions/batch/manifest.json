@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "⚡ Batch: 2 mockup AI/thẻ (1 thẻ)",
+      "rect": {
+        "x": 1192.953125,
+        "y": 72.5,
+        "width": 207.046875,
+        "height": 26
+      },
+      "box": [
+        1189,
+        69,
+        1403,
+        102
+      ],
+      "badge": [
+        1193,
+        44,
+        1215,
+        66
+      ]
+    }
+  ]
+}

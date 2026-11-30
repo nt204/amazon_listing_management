@@ -1,0 +1,29 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "PPC Analytics\nMỚI button",
+        "rect": {
+          "x": 11.375,
+          "y": 199.96875,
+          "width": 184.25,
+          "height": 36.5
+        }
+      },
+      {
+        "number": 2,
+        "element": "PPC Dashboard button",
+        "rect": {
+          "x": 31.25,
+          "y": 241.34375,
+          "width": 164.375,
+          "height": 29.25
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

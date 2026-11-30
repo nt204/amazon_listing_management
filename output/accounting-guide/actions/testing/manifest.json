@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "STORE DEMO Chọn store button",
+      "rect": {
+        "x": 241.5,
+        "y": 75.75,
+        "width": 150,
+        "height": 26
+      },
+      "badgeSide": "below-right",
+      "box": [
+        238,
+        72,
+        395,
+        105
+      ],
+      "badge": [
+        368,
+        108,
+        390,
+        130
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Tổng quan tháng button",
+      "rect": {
+        "x": 517.125,
+        "y": 79,
+        "width": 104.625,
+        "height": 19.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        514,
+        76,
+        625,
+        102
+      ],
+      "badge": [
+        598,
+        105,
+        620,
+        127
+      ]
+    },
+    {
+      "number": 3,
+      "element": "SKU Testing button",
+      "rect": {
+        "x": 621.75,
+        "y": 79,
+        "width": 82.3125,
+        "height": 19.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        618,
+        76,
+        708,
+        102
+      ],
+      "badge": [
+        681,
+        105,
+        703,
+        127
+      ]
+    }
+  ]
+}

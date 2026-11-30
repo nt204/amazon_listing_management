@@ -1,0 +1,73 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Upload button",
+      "rect": {
+        "x": 851,
+        "y": 499.875,
+        "width": 180.828125,
+        "height": 29.25
+      },
+      "box": [
+        848,
+        496,
+        1035,
+        533
+      ],
+      "badge": [
+        852,
+        471,
+        874,
+        493
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Từ kho button",
+      "rect": {
+        "x": 1035.078125,
+        "y": 499.875,
+        "width": 180.84375,
+        "height": 29.25
+      },
+      "badgeSide": "below-left",
+      "box": [
+        1032,
+        496,
+        1219,
+        533
+      ],
+      "badge": [
+        1036,
+        536,
+        1058,
+        558
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Tạo mới button",
+      "rect": {
+        "x": 1219.171875,
+        "y": 499.875,
+        "width": 180.828125,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1216,
+        496,
+        1403,
+        533
+      ],
+      "badge": [
+        1376,
+        536,
+        1398,
+        558
+      ]
+    }
+  ]
+}

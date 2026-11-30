@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tạo Mới Thêm loại sản phẩm mới",
+      "rect": {
+        "x": 430.40625,
+        "y": 113.5,
+        "width": 68.59375,
+        "height": 19.5
+      },
+      "box": [
+        427,
+        110,
+        502,
+        136
+      ],
+      "badge": [
+        431,
+        85,
+        453,
+        107
+      ]
+    }
+  ]
+}

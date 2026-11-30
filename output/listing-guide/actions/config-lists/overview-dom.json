@@ -1,0 +1,44 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Cột đầu\n-- Chọn cột Trello --\nNguồn DEMO\nKết quả DEMO",
+        "rect": {
+          "x": 546.5,
+          "y": 463.875,
+          "width": 167,
+          "height": 44.25
+        }
+      },
+      {
+        "number": 2,
+        "element": "Cột đích\n-- Chọn cột Trello --\nNguồn DEMO\nKết quả DEMO",
+        "rect": {
+          "x": 726.5,
+          "y": 463.875,
+          "width": 167,
+          "height": 44.25
+        }
+      },
+      {
+        "number": 3,
+        "element": "Lưu Cấu Hình Listing button",
+        "rect": {
+          "x": 772.0625,
+          "y": 552.375,
+          "width": 135.4375,
+          "height": 28
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {
+    "left": 40,
+    "right": 40,
+    "top": 25,
+    "bottom": 35
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Spend\n–",
+      "rect": {
+        "x": 648.25,
+        "y": 130.375,
+        "width": 238.5,
+        "height": 26
+      },
+      "badgeSide": "left",
+      "box": [
+        645,
+        127,
+        890,
+        160
+      ],
+      "badge": [
+        620,
+        132,
+        642,
+        154
+      ]
+    }
+  ]
+}

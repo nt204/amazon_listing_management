@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Nhấp đúp để lấy nhanh bid hiện tại 0.55 text",
+      "rect": {
+        "x": 1326,
+        "y": 147.453125,
+        "width": 99.5,
+        "height": 22.75
+      },
+      "badgeSide": "below-left",
+      "box": [
+        1323,
+        144,
+        1429,
+        174
+      ],
+      "badge": [
+        1327,
+        177,
+        1349,
+        199
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Duyệt (1) button",
+      "rect": {
+        "x": 1354.671875,
+        "y": 89.5,
+        "width": 65.828125,
+        "height": 22.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1351,
+        86,
+        1424,
+        116
+      ],
+      "badge": [
+        1397,
+        119,
+        1419,
+        141
+      ]
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Đối Soát ST button",
+      "rect": {
+        "x": 45.25,
+        "y": 428.21875,
+        "width": 150.375,
+        "height": 29.25
+      },
+      "badgeSide": "below-right",
+      "box": [
+        42,
+        425,
+        199,
+        461
+      ],
+      "badge": [
+        172,
+        464,
+        194,
+        486
+      ]
+    },
+    {
+      "number": 2,
+      "element": "28/10/2026 — 26/11/2026 Chọn khoảng thời gian báo cáo button",
+      "rect": {
+        "x": 988.578125,
+        "y": 116,
+        "width": 196.421875,
+        "height": 27
+      },
+      "box": [
+        985,
+        113,
+        1188,
+        146
+      ],
+      "badge": [
+        989,
+        88,
+        1011,
+        110
+      ]
+    },
+    {
+      "number": 3,
+      "element": "So sánh: Cùng kỳ tháng trước Chọn chu kỳ so sánh đối soát button",
+      "rect": {
+        "x": 1191.5,
+        "y": 117.125,
+        "width": 179.5,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1188,
+        114,
+        1374,
+        145
+      ],
+      "badge": [
+        1347,
+        148,
+        1369,
+        170
+      ]
+    }
+  ]
+}

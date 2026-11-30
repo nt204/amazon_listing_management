@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Xuất Bulk File (1) submit",
+        "rect": {
+          "x": 1281.5,
+          "y": 98.5,
+          "width": 125,
+          "height": 24.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

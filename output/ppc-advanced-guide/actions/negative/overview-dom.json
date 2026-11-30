@@ -1,0 +1,40 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Nhập số ngưỡng clicks (mặc định: 20) number",
+        "rect": {
+          "x": 434.359375,
+          "y": 128.578125,
+          "width": 45.5,
+          "height": 18.25
+        },
+        "badgeSide": "below-left"
+      },
+      {
+        "number": 2,
+        "element": "Lọc từ khóa, campaign... text",
+        "rect": {
+          "x": 692.484375,
+          "y": 125.328125,
+          "width": 200,
+          "height": 24.75
+        }
+      },
+      {
+        "number": 3,
+        "element": "Xuất Bulksheet (1) Xuất file Excel Bulksheet format chuẩn của Amazon Bulk Operations button",
+        "rect": {
+          "x": 1080.03125,
+          "y": 124.328125,
+          "width": 136.15625,
+          "height": 26.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

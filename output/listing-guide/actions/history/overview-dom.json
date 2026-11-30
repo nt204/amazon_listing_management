@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Lịch Sử Batch\n1 Xem lịch sử các đợt chạy Batch Listing & Tải file ZIP trọn gói button",
+        "rect": {
+          "x": 1184.5625,
+          "y": 58.75,
+          "width": 137.65625,
+          "height": 34.5
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 80,
+    "right": 125,
+    "top": 38,
+    "bottom": 25
+  }
+}

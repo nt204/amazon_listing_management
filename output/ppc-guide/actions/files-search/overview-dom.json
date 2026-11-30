@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tìm tên file, ngày, store... text",
+        "rect": {
+          "x": 272.5,
+          "y": 311.234375,
+          "width": 205.5625,
+          "height": 24.75
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

@@ -1,0 +1,74 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "All button",
+      "rect": {
+        "x": 1007.578125,
+        "y": 94.03125,
+        "width": 150,
+        "height": 34.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1004,
+        91,
+        1161,
+        132
+      ],
+      "badge": [
+        1134,
+        135,
+        1156,
+        157
+      ]
+    },
+    {
+      "number": 2,
+      "element": "01/11/2026 — 24/11/2026 Chọn khoảng thời gian báo cáo button",
+      "rect": {
+        "x": 1164.078125,
+        "y": 97.78125,
+        "width": 196.421875,
+        "height": 27
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1161,
+        94,
+        1364,
+        128
+      ],
+      "badge": [
+        1337,
+        131,
+        1359,
+        153
+      ]
+    },
+    {
+      "number": 3,
+      "element": "So sánh button",
+      "rect": {
+        "x": 826.703125,
+        "y": 259.203125,
+        "width": 90.234375,
+        "height": 28
+      },
+      "badgeSide": "below-right",
+      "box": [
+        823,
+        256,
+        920,
+        291
+      ],
+      "badge": [
+        893,
+        294,
+        915,
+        316
+      ]
+    }
+  ]
+}

@@ -1,0 +1,72 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Cột đầu\n-- Chọn cột Trello --\nNguồn DEMO\nKết quả DEMO",
+      "rect": {
+        "x": 546.5,
+        "y": 463.875,
+        "width": 167,
+        "height": 44.25
+      },
+      "box": [
+        543,
+        460,
+        717,
+        512
+      ],
+      "badge": [
+        547,
+        435,
+        569,
+        457
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Cột đích\n-- Chọn cột Trello --\nNguồn DEMO\nKết quả DEMO",
+      "rect": {
+        "x": 726.5,
+        "y": 463.875,
+        "width": 167,
+        "height": 44.25
+      },
+      "box": [
+        723,
+        460,
+        897,
+        512
+      ],
+      "badge": [
+        727,
+        435,
+        749,
+        457
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Lưu Cấu Hình Listing button",
+      "rect": {
+        "x": 772.0625,
+        "y": 552.375,
+        "width": 135.4375,
+        "height": 28
+      },
+      "badgeSide": "below-right",
+      "box": [
+        769,
+        549,
+        911,
+        584
+      ],
+      "badge": [
+        884,
+        587,
+        906,
+        609
+      ]
+    }
+  ]
+}

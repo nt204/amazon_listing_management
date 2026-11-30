@@ -1,0 +1,44 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Ví dụ: Limima Premium text",
+        "rect": {
+          "x": 558.5,
+          "y": 445.875,
+          "width": 323,
+          "height": 31.25
+        },
+        "badgeSide": "left"
+      },
+      {
+        "number": 2,
+        "element": "Mô tả quy tắc viết title, tone giọng hoặc từ khóa cấm...",
+        "rect": {
+          "x": 558.5,
+          "y": 506.375,
+          "width": 323,
+          "height": 57.25
+        }
+      },
+      {
+        "number": 3,
+        "element": "Tạo Thương Hiệu submit",
+        "rect": {
+          "x": 767.0625,
+          "y": 589.625,
+          "width": 114.4375,
+          "height": 28
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 30,
+    "right": 30,
+    "top": 50,
+    "bottom": 25
+  }
+}

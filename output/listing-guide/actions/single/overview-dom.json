@@ -1,0 +1,23 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Tạo Listing button",
+        "rect": {
+          "x": 691.734375,
+          "y": 246.65625,
+          "width": 91.265625,
+          "height": 22.75
+        }
+      }
+    ]
+  ],
+  "crop": {
+    "left": 300,
+    "right": 30,
+    "top": 52,
+    "bottom": 23
+  }
+}

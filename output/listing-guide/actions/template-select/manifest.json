@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Glass Ornament DEMO button",
+      "rect": {
+        "x": 967.109375,
+        "y": 159.75,
+        "width": 245,
+        "height": 28
+      },
+      "box": [
+        964,
+        156,
+        1216,
+        191
+      ],
+      "badge": [
+        968,
+        131,
+        990,
+        153
+      ]
+    }
+  ]
+}

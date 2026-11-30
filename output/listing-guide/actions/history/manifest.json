@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Lịch Sử Batch\n1 Xem lịch sử các đợt chạy Batch Listing & Tải file ZIP trọn gói button",
+      "rect": {
+        "x": 1184.5625,
+        "y": 58.75,
+        "width": 137.65625,
+        "height": 34.5
+      },
+      "box": [
+        1181,
+        55,
+        1326,
+        97
+      ],
+      "badge": [
+        1185,
+        30,
+        1207,
+        52
+      ]
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tìm lô chứa từ khoá / chiến dịch... text",
+      "rect": {
+        "x": 455.703125,
+        "y": 201.828125,
+        "width": 240,
+        "height": 24.75
+      },
+      "badgeSide": "below-right",
+      "box": [
+        452,
+        198,
+        699,
+        230
+      ],
+      "badge": [
+        672,
+        233,
+        694,
+        255
+      ]
+    }
+  ]
+}

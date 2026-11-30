@@ -1,0 +1,72 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Ví dụ: Glass Ornament hoặc Suncatcher text Tên Phôi *",
+      "rect": {
+        "x": 440.875,
+        "y": 520.25,
+        "width": 558.25,
+        "height": 28
+      },
+      "badgeSide": "left",
+      "box": [
+        437,
+        517,
+        1003,
+        552
+      ],
+      "badge": [
+        412,
+        523,
+        434,
+        545
+      ]
+    },
+    {
+      "number": 2,
+      "element": "file Tải lên Blank Template (.xlsx, .xlsm) *",
+      "rect": {
+        "x": 440.875,
+        "y": 574.25,
+        "width": 558.25,
+        "height": 26
+      },
+      "box": [
+        437,
+        571,
+        1003,
+        604
+      ],
+      "badge": [
+        441,
+        607,
+        463,
+        629
+      ]
+    },
+    {
+      "number": 3,
+      "element": "Lưu Template Lẻ submit",
+      "rect": {
+        "x": 898.96875,
+        "y": 633.125,
+        "width": 112.53125,
+        "height": 28
+      },
+      "box": [
+        895,
+        630,
+        1015,
+        665
+      ],
+      "badge": [
+        899,
+        605,
+        921,
+        627
+      ]
+    }
+  ]
+}

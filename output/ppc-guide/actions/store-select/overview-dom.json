@@ -1,0 +1,19 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "PPC DEMO button",
+        "rect": {
+          "x": 484.8125,
+          "y": 104.078125,
+          "width": 196.25,
+          "height": 26
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {}
+}

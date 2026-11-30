@@ -1,0 +1,51 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Tổng quan tháng button",
+      "rect": {
+        "x": 652.4375,
+        "y": 79,
+        "width": 104.625,
+        "height": 19.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        649,
+        76,
+        761,
+        102
+      ],
+      "badge": [
+        734,
+        105,
+        756,
+        127
+      ]
+    },
+    {
+      "number": 2,
+      "element": "Mục tiêu tuần button",
+      "rect": {
+        "x": 1063.34375,
+        "y": 79,
+        "width": 89.296875,
+        "height": 19.5
+      },
+      "badgeSide": "below-right",
+      "box": [
+        1060,
+        76,
+        1156,
+        102
+      ],
+      "badge": [
+        1129,
+        105,
+        1151,
+        127
+      ]
+    }
+  ]
+}

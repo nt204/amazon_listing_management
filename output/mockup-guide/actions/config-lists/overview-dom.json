@@ -1,0 +1,44 @@
+{
+  "scale": 1,
+  "groups": [
+    [
+      {
+        "number": 1,
+        "element": "Cột đầu\n-- Chọn cột Trello --\nThiết kế DEMO\nMockup DEMO",
+        "rect": {
+          "x": 546.5,
+          "y": 503.875,
+          "width": 167,
+          "height": 44.25
+        }
+      },
+      {
+        "number": 2,
+        "element": "Cột đích\n-- Chọn cột Trello --\nThiết kế DEMO\nMockup DEMO",
+        "rect": {
+          "x": 726.5,
+          "y": 503.875,
+          "width": 167,
+          "height": 44.25
+        }
+      },
+      {
+        "number": 3,
+        "element": "Lưu Cấu Hình Mockup button",
+        "rect": {
+          "x": 766.671875,
+          "y": 592.375,
+          "width": 140.828125,
+          "height": 28
+        },
+        "badgeSide": "below-right"
+      }
+    ]
+  ],
+  "crop": {
+    "left": 40,
+    "right": 40,
+    "top": 25,
+    "bottom": 35
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "image": "01-tong-quan.png",
+  "boxes": [
+    {
+      "number": 1,
+      "element": "Quản Lý Mẫu SP & Content Thêm, nhân bản loại sản phẩm mới & chỉnh sửa Content / Prompt AI button",
+      "rect": {
+        "x": 1233.875,
+        "y": 140.125,
+        "width": 169.375,
+        "height": 21.5
+      },
+      "box": [
+        1230,
+        137,
+        1407,
+        165
+      ],
+      "badge": [
+        1234,
+        112,
+        1256,
+        134
+      ]
+    }
+  ]
+}
