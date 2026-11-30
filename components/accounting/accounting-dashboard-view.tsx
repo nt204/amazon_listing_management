@@ -729,6 +729,20 @@ function aggregateTrend(points: DashboardSeriesPoint[], granularity: ChartGranul
   return Array.from(groups.values());
 }
 
+/** Chuỗi đang bật trên biểu đồ, vd "profit,quantity". Chưa lưu → mặc định chỉ Profit. */
+const SERIES_KEY = "acc_dashboard_series_v1";
+function readSavedSeries(): Record<SeriesKey, boolean> {
+  const fallback: Record<SeriesKey, boolean> = { revenue: false, profit: true, quantity: false };
+  if (typeof window === "undefined") return fallback;
+  try {
+    const saved = localStorage.getItem(SERIES_KEY)?.split(",");
+    if (!saved || !SERIES.some((s) => saved.includes(s.key))) return fallback;
+    return { revenue: saved.includes("revenue"), profit: saved.includes("profit"), quantity: saved.includes("quantity") };
+  } catch {
+    return fallback;
+  }
+}
+
 /** Props so sánh dùng chung cho biểu đồ và dải Compare. */
 interface CompareProps {
   /** Đơn vị của khoảng ngày đã chọn → tên kỳ so sánh (Tuần trước / Tháng trước…). */
@@ -869,11 +883,18 @@ function TrendChart({
   const { compareUnit, slots, comparePreview } = compare;
   const mounted = useMounted();
   const [chartBoxRef, chartWidth] = useElementWidth<HTMLDivElement>();
-  const [visible, setVisible] = useState<Record<SeriesKey, boolean>>({
-    revenue: true,
-    profit: true,
-    quantity: true,
-  });
+  const [visible, setVisible] = useState<Record<SeriesKey, boolean>>(readSavedSeries);
+  // Bật / tắt chuỗi trên chú thích; nhớ cho lần mở sau. Luôn giữ ít nhất 1 chuỗi để biểu đồ không trống.
+  const toggleSeries = (key: SeriesKey) => {
+    const next = { ...visible, [key]: !visible[key] };
+    if (!Object.values(next).some(Boolean)) return;
+    setVisible(next);
+    try {
+      localStorage.setItem(SERIES_KEY, SERIES.filter((s) => next[s.key]).map((s) => s.key).join(","));
+    } catch {
+      // ignore
+    }
+  };
 
   // Kỳ so sánh vẽ được: đã bật, có dữ liệu, có điểm trên biểu đồ. Kỳ chính (compare) trước, kỳ thêm (compare2) sau.
   const activeCmps = useMemo(
@@ -935,7 +956,8 @@ function TrendChart({
             <button
               key={s.key}
               type="button"
-              onClick={() => setVisible((v) => ({ ...v, [s.key]: !v[s.key] }))}
+              onClick={() => toggleSeries(s.key)}
+              aria-pressed={on}
               className={`inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity duration-200 ${
                 on ? "text-slate-700" : "text-slate-400 opacity-60 hover:opacity-100"
               }`}
