@@ -379,7 +379,8 @@ async function busyTargetIds(storeId: string, targetIds: string[], cooldownDays:
     SELECT DISTINCT target_id FROM ppc_actions
     WHERE store_id = ${storeId}
       AND target_id = ANY(${targetIds})
-      AND status <> 'SUPERSEDED'
+      -- IGNORED = đã xoá khỏi Hàng đợi, chưa từng lên Amazon → bid không đổi, không tính cooldown.
+      AND status NOT IN ('SUPERSEDED', 'IGNORED')
       AND (
         status IN ('PENDING', 'APPROVED', 'QUEUED')
         OR created_at >= NOW() - ${cooldownDays} * INTERVAL '1 day'
