@@ -449,6 +449,8 @@ export function FulfillView(props: FulfillViewProps = {}) {
             ) : (
               pageLots.map((lot) => {
                 const paidInFull = isPaidInFull(lot);
+                // Chưa thanh toán (hoặc trả thiếu): tô đỏ cả dòng
+                const unpaidRow = !paidInFull && lot.amount > 0;
                 const receivedShort = lot.stage === "closed" && lot.units_located < lot.units_expected;
                 const shipmentCount = lot.shipment_ids.length;
                 const due = Math.max(0, lot.amount - lot.paid_amount);
@@ -459,7 +461,7 @@ export function FulfillView(props: FulfillViewProps = {}) {
                     key={lot.key}
                     role="row"
                     onClick={() => setSelectedLot(lot)}
-                    className="group relative grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-(--ff-line) px-4 py-3 transition-colors duration-150 ease hover:bg-(--ff-accent-soft) focus-within:bg-(--ff-accent-soft) md:table-row"
+                    className={`group relative grid cursor-pointer grid-cols-[minmax(0,1.1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-start gap-x-3 gap-y-2 border-t border-(--ff-line) px-4 py-3 transition-colors duration-150 ease md:table-row ${unpaidRow ? "bg-red-50 hover:bg-red-100 focus-within:bg-red-100" : "hover:bg-(--ff-accent-soft) focus-within:bg-(--ff-accent-soft)"}`}
                   >
                     <td role="cell" className={`${LOT_CELL} col-span-3 pr-9 md:pl-6`}>
                       <button
@@ -499,7 +501,7 @@ export function FulfillView(props: FulfillViewProps = {}) {
                           Paid
                         </div>
                       ) : lot.amount > 0 ? (
-                        <div className="text-xs font-semibold text-amber-900 tabular-nums">
+                        <div className="text-xs font-semibold text-(--ff-neg) tabular-nums">
                           {lot.paid_amount > 0 ? `${fmtMoney(due)} due` : "Unpaid"}
                         </div>
                       ) : null}
