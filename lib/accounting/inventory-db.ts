@@ -5,6 +5,7 @@ import { getCachedOrFetch, invalidateCachePattern } from "@/lib/redis";
 import ExcelJS from "exceljs";
 import { parseCsv } from "@/lib/csv";
 import { ApiError } from "@/lib/api-guard";
+import { fulfillInboundExtraColumn, parseLotFieldValue } from "@/lib/fulfill/lot-columns";
 
 export interface SkuMasterItem {
   id: string;
@@ -1318,6 +1319,39 @@ export async function patchInboundShipmentField(
       UPDATE accounting_inbound_shipments
       SET
         custom_fields = jsonb_set(COALESCE(custom_fields, '{}'::jsonb), ARRAY[${field}], to_jsonb(${trimmed === "" ? null : trimmed}::text)),
+        last_changed_by = ${changedBy},
+        updated_at = NOW()
+      WHERE id = ${id} AND store_id = ${storeId}
+      RETURNING
+        id, store_id, sku_id, brand, sup, ngay_request, product_type, mockup,
+        sku, quantity, line_ship, base_cost_per_unit::float, card::float,
+        tag::float, shipping_fee::float, hop_tui::float, final_basecost::float,
+        total_basecost::float, ngay_thanh_toan, ten_lo_hang, shipment_id,
+        ngay_di, ngay_den, amazon_received, tinh_trang_hang_den_kho, status,
+        so_luong_amazon_nhan, discrepancy, note, trang_thai,
+        custom_fields, created_at::text, updated_at::text
+    `;
+    if (!rows[0]) throw new Error("Không tìm thấy lô hàng cần cập nhật.");
+    return rows[0];
+  }
+
+  // Trường riêng của web Fulfill (Transparency Code, FNSKU, Box Quantity, link Design…): cùng khoá custom_fields
+  // mà trang Fulfill đọc / ghi → sửa ở đây là Fulfill thấy ngay và ngược lại. Số lưu dạng số như Fulfill.
+  const fulfillExtra = fulfillInboundExtraColumn(field);
+  if (fulfillExtra) {
+    let parsed: string | number | null;
+    try {
+      parsed = parseLotFieldValue(
+        fulfillExtra.column,
+        fulfillExtra.column.kind === "date" ? cleanDateOnly(trimmed) ?? "" : String(trimmed ?? ""),
+      );
+    } catch (error) {
+      throw new ApiError(error instanceof Error ? error.message : "Giá trị không hợp lệ.", 400);
+    }
+    const rows = await sql<InboundShipmentItem[]>`
+      UPDATE accounting_inbound_shipments
+      SET
+        custom_fields = COALESCE(custom_fields, '{}'::jsonb) || jsonb_build_object(${field}::text, ${sql.json(parsed as never)}::jsonb),
         last_changed_by = ${changedBy},
         updated_at = NOW()
       WHERE id = ${id} AND store_id = ${storeId}

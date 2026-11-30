@@ -122,6 +122,8 @@ export const LOT_EDIT_FIELDS = {
   ngay_request: "column",
   order_date: "custom",
   product_type: "column",
+  // Ảnh mockup của dòng (trống thì lấy ảnh SKU trong Bảng Mã)
+  mockup: "column",
   quantity_request: "custom",
   quantity: "column",
   line_ship: "column",
@@ -158,7 +160,60 @@ export const LOT_EDIT_FIELDS = {
   label_link: "custom",
   package_link: "custom",
   check_final: "custom",
+  // Phần Amazon / thanh toán: điền thẳng trên Fulfill, ghi vào cột CHI TIẾT ĐI HÀNG (Paid / Unpaid theo Ngày thanh toán).
+  so_luong_amazon_nhan: "column",
+  ngay_thanh_toan: "column",
 } as const satisfies Partial<Record<keyof FulfillLotLine, "column" | "custom">>;
+
+/** Khoá trong custom_fields của 1 trường "custom" (Design lưu dưới khoá "design"). */
+export const customFieldKey = (field: keyof typeof LOT_EDIT_FIELDS) => (field === "file_design" ? "design" : field);
+
+/**
+ * Kiểm tra / chuẩn hoá giá trị người dùng gõ cho 1 cột của lô (dùng chung cho web Fulfill và bảng CHI TIẾT ĐI HÀNG).
+ * Ném Error với câu báo lỗi cho người dùng.
+ */
+export function parseLotFieldValue(column: Pick<LotColumn, "key" | "header" | "kind">, input: string): string | number | null {
+  const text = input.trim();
+  if (column.kind === "int" || column.kind === "money") {
+    if (!text && column.key !== "quantity") return null;
+    const numeric = Number(text);
+    if (!/^\d+(?:\.\d{1,2})?$/.test(text) || numeric > 1_000_000 ||
+        (column.kind === "int" && !Number.isInteger(numeric)) || (column.key === "quantity" && numeric < 1)) {
+      throw new Error(`Enter a valid number for ${column.header}.`);
+    }
+    return numeric;
+  }
+  if (column.kind === "date" && text) {
+    const date = new Date(`${text}T00:00:00Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
+      throw new Error(`Enter a valid date for ${column.header}.`);
+    }
+  }
+  if ((column.kind === "link" || column.kind === "image") && text) {
+    if (!URL.canParse(text)) throw new Error(`Enter a full URL for ${column.header}.`);
+    if (!["http:", "https:"].includes(new URL(text).protocol)) throw new Error(`Enter an HTTP or HTTPS URL for ${column.header}.`);
+  }
+  return text || null;
+}
+
+/**
+ * Các trường chỉ web Fulfill có (lưu ở custom_fields của CHI TIẾT ĐI HÀNG). Bảng Chi tiết đi hàng bên Kế toán hiện
+ * và sửa được đúng các khoá này → hai bên cùng đọc / ghi một chỗ.
+ */
+export const FULFILL_INBOUND_EXTRA_COLUMNS = LOT_COLUMNS.filter(
+  (column) => isLotEditField(column.key) && LOT_EDIT_FIELDS[column.key] === "custom",
+).map((column) => ({
+  id: customFieldKey(column.key as keyof typeof LOT_EDIT_FIELDS),
+  column,
+  // Sheet có 2 cột cùng tên "Check" — bên Kế toán cần phân biệt
+  label: column.key === "check_ship" ? "Check (ship)" : column.key === "check_final" ? "Check (final)" : column.header,
+}));
+
+const FULFILL_EXTRA_BY_ID = new Map(FULFILL_INBOUND_EXTRA_COLUMNS.map((entry) => [entry.id, entry]));
+
+export function fulfillInboundExtraColumn(id: string) {
+  return FULFILL_EXTRA_BY_ID.get(id) ?? null;
+}
 
 export function isLotEditField(key: string): key is keyof typeof LOT_EDIT_FIELDS {
   return Object.hasOwn(LOT_EDIT_FIELDS, key);

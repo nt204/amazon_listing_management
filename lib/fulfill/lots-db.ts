@@ -3,7 +3,7 @@ import "server-only";
 import type postgres from "postgres";
 import { getDatabaseClient } from "@/lib/db";
 import { ApiError } from "@/lib/api-guard";
-import { isLotEditField, LOT_COLUMNS, LOT_EDIT_FIELDS } from "./lot-columns";
+import { customFieldKey, isLotEditField, LOT_COLUMNS, LOT_EDIT_FIELDS, parseLotFieldValue } from "./lot-columns";
 import { lineTotals } from "./lot-create";
 import { FULFILL_LOT_DELETED, hasShipmentEvidence, inboundSheetLockKey, lotNameOf, shipmentIdOf } from "./lot-state";
 import type { FulfillLot, FulfillLotLine, FulfillLotStage } from "./types";
@@ -323,30 +323,11 @@ export async function deleteUnshippedFulfillLot(storeId: string, lotName: string
 }
 
 function parseEditableValue(field: keyof typeof LOT_EDIT_FIELDS, input: string) {
-  const column = LOT_COLUMNS.find((entry) => entry.key === field)!;
-  const text = input.trim();
-  if (column.kind === "int" || column.kind === "money") {
-    if (!text && field !== "quantity") return null;
-    const numeric = Number(text);
-    if (!/^\d+(?:\.\d{1,2})?$/.test(text) || numeric > 1_000_000 ||
-        (column.kind === "int" && !Number.isInteger(numeric)) || (field === "quantity" && numeric < 1)) {
-      throw new ApiError(`Enter a valid number for ${column.header}.`, 400);
-    }
-    return numeric;
+  try {
+    return parseLotFieldValue(LOT_COLUMNS.find((entry) => entry.key === field)!, input);
+  } catch (error) {
+    throw new ApiError(error instanceof Error ? error.message : "Invalid value.", 400);
   }
-  if (column.kind === "date" && text) {
-    const date = new Date(`${text}T00:00:00Z`);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(text) || !Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== text) {
-      throw new ApiError(`Enter a valid date for ${column.header}.`, 400);
-    }
-  }
-  if (column.kind === "link" && text && !URL.canParse(text)) {
-    throw new ApiError(`Enter a full URL for ${column.header}.`, 400);
-  }
-  if (column.kind === "link" && text && !["http:", "https:"].includes(new URL(text).protocol)) {
-    throw new ApiError(`Enter an HTTP or HTTPS URL for ${column.header}.`, 400);
-  }
-  return text || null;
 }
 
 export async function updateFulfillLot(
@@ -373,7 +354,7 @@ export async function updateFulfillLot(
           throw new ApiError("This field cannot be edited for this lot.", 400);
         }
         const value = parseEditableValue(field, input);
-        if (LOT_EDIT_FIELDS[field] === "custom") custom[field === "file_design" ? "design" : field] = value;
+        if (LOT_EDIT_FIELDS[field] === "custom") custom[customFieldKey(field)] = value;
         else values[field] = value;
       }
       const feeChanged = ["base_cost_per_unit", "card", "tag", "hop_tui"].some((field) => Object.hasOwn(values, field)) ||
