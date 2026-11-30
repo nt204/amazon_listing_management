@@ -78,9 +78,9 @@ const COMPARE_KEY_V4 = "acc_dashboard_compare_v4";
 const STORE_COLORS = ["#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#6366f1"];
 
 const SERIES = [
-  { key: "revenue", label: "Revenue" },
-  { key: "profit", label: "Profit" },
-  { key: "quantity", label: "Units" },
+  { key: "revenue", label: "Revenue", color: "#3b82f6" },
+  { key: "profit", label: "Profit", color: "#22c55e" },
+  { key: "quantity", label: "Units", color: "#f59e0b" },
 ] as const;
 type SeriesKey = (typeof SERIES)[number]["key"];
 /** Chuỗi đếm số lượng (Units): định dạng số nguyên. */
@@ -907,29 +907,35 @@ function TrendChart({
         <PeriodControls granularity={mode} onGranularityChange={onGranularityChange} />
       </div>
 
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
-        <div data-tour="acc-dash-metric" className="inline-flex rounded-lg bg-slate-100 p-0.5" role="tablist" aria-label="Chỉ số trên biểu đồ">
-          {SERIES.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              role="tab"
-              aria-selected={metric === s.key}
-              onClick={() => chooseMetric(s.key)}
-              className={`cursor-pointer rounded-md px-3 py-1 text-[13px] font-semibold transition-colors ${
-                metric === s.key ? "bg-white text-slate-900 shadow-2xs" : "text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 pl-1">
+        {/* Chọn 1 chỉ số để vẽ (chấm màu như chú thích); chú thích các kỳ nằm cùng hàng bên phải */}
+        <div data-tour="acc-dash-metric" className="flex items-center gap-x-4" role="radiogroup" aria-label="Chỉ số trên biểu đồ">
+          {SERIES.map((s) => {
+            const on = metric === s.key;
+            return (
+              <button
+                key={s.key}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                onClick={() => chooseMetric(s.key)}
+                className={`inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity duration-200 ${
+                  on ? "text-slate-800" : "text-slate-400 opacity-70 hover:opacity-100"
+                }`}
+              >
+                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: on ? s.color : "#cbd5e1" }} />
+                {s.label}
+              </button>
+            );
+          })}
         </div>
-        <span className="inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600">
-          <LineSwatch color={CURRENT_COLOR} />
-          Kỳ này
-        </span>
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+          <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-slate-600">
+            <LineSwatch color={CURRENT_COLOR} />
+            Kỳ này
+          </span>
         {activeCmps.map((c) => (
-          <span key={c.base} className="acc-rise inline-flex items-center gap-1.5 text-[13px] font-medium text-slate-600">
+          <span key={c.base} className="acc-rise inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-slate-600">
             <LineSwatch color={c.color} />
             {cmpLegend(c.base)}
           </span>
@@ -944,6 +950,7 @@ function TrendChart({
             {comparePreview[base] ? ` (${comparePreview[base]})` : ""}
           </span>
         ))}
+        </div>
       </div>
 
       <div ref={chartBoxRef} className="mt-2 h-[260px] w-full @min-[420px]:h-[300px] @min-[900px]:h-auto @min-[900px]:min-h-[300px] @min-[900px]:flex-1">
