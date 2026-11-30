@@ -847,6 +847,27 @@ function TrendChart({
   const [chartBoxRef, chartWidth] = useElementWidth<HTMLDivElement>();
   // Như Compare Sales của Amazon: vẽ 1 chỉ số, mỗi kỳ 1 đường màu riêng; nhớ chỉ số đã chọn cho lần mở sau.
   const [metric, setMetric] = useState<SeriesKey>(readSavedMetric);
+  const metricLabel = SERIES.find((s) => s.key === metric)!.label;
+  const highlights = useMemo(() => {
+    const values = data.map((point) => point[metric]);
+    const high = Math.max(...values);
+    const low = Math.min(...values);
+    const firstHigh = values.indexOf(high);
+    const firstLow = values.indexOf(low);
+    return data.map((point, index) => {
+      const value = values[index];
+      const extreme = high !== low && (index === firstHigh || index === firstLow);
+      const negativeProfit = metric === "profit" && value < 0;
+      let unusual = false;
+      if (mode === "day" && index >= 7 && data[index - 7].key === addDays(point.key, -7)) {
+        const previousSeven = values.slice(index - 7, index);
+        const average = previousSeven.reduce((sum, item) => sum + item, 0) / 7;
+        const delta = changeRatio(value, average);
+        unusual = delta != null && Math.abs(delta) > 0.5;
+      }
+      return { marked: extreme || negativeProfit || unusual, extreme, negativeProfit };
+    });
+  }, [data, metric, mode]);
   const chooseMetric = (key: SeriesKey) => {
     setMetric(key);
     try {
@@ -903,13 +924,15 @@ function TrendChart({
   return (
     <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-slate-900">Revenue, Profit &amp; Units</h2>
+        <h2 className="text-lg font-bold text-slate-900">
+          <span className="text-teal-700">{metricLabel}</span>{" "}
+          theo {GRANULARITY_OPTIONS.find((option) => option.key === mode)?.label.toLowerCase()}
+        </h2>
         <PeriodControls granularity={mode} onGranularityChange={onGranularityChange} />
       </div>
 
       <div className="mt-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-1.5 pl-1">
-        {/* Chọn 1 chỉ số để vẽ (chấm màu như chú thích); chú thích các kỳ nằm cùng hàng bên phải */}
-        <div data-tour="acc-dash-metric" className="flex items-center gap-x-4" role="radiogroup" aria-label="Chỉ số trên biểu đồ">
+        <div data-tour="acc-dash-metric" className="grid w-full max-w-xs grid-cols-3 gap-1 rounded-lg border border-slate-200 bg-slate-100 p-1" role="radiogroup" aria-label="Chỉ số trên biểu đồ">
           {SERIES.map((s) => {
             const on = metric === s.key;
             return (
@@ -919,11 +942,10 @@ function TrendChart({
                 role="radio"
                 aria-checked={on}
                 onClick={() => chooseMetric(s.key)}
-                className={`inline-flex cursor-pointer items-center gap-1.5 text-[13px] font-medium transition-opacity duration-200 ${
-                  on ? "text-slate-800" : "text-slate-400 opacity-70 hover:opacity-100"
+                className={`inline-flex min-h-10 cursor-pointer items-center justify-center whitespace-nowrap rounded-md px-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 ${
+                  on ? "bg-teal-700 text-white shadow-sm" : "text-slate-700 hover:bg-slate-200"
                 }`}
               >
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: on ? s.color : "#cbd5e1" }} />
                 {s.label}
               </button>
             );
@@ -1083,7 +1105,20 @@ function TrendChart({
                 dataKey={metric}
                 stroke={CURRENT_COLOR}
                 strokeWidth={2.75}
-                dot={false}
+                dot={({ cx, cy, index }) => {
+                  const highlight = highlights[index];
+                  if (!highlight?.marked || cx == null || cy == null) return null;
+                  return (
+                    <circle
+                      cx={cx}
+                      cy={cy}
+                      r={highlight.extreme ? 5 : 3.5}
+                      fill={highlight.negativeProfit ? "#be123c" : "#b45309"}
+                      stroke="#fff"
+                      strokeWidth={1.5}
+                    />
+                  );
+                }}
                 activeDot={activeDot(CURRENT_COLOR)}
                 isAnimationActive={false}
               />
