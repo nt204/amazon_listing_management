@@ -43,21 +43,28 @@ outline = [[1, "Mục lục chung", 1]]
 labels = [{"startpage": 0, "prefix": "Mục lục"}]
 links = []
 chapter_starts = []
-chapter_colors = [(0.15, 0.25, 0.50), (0.36, 0.17, 0.48), (0.08, 0.34, 0.28), (0.48, 0.25, 0.10)]
+chapter_colors = [(0.15, 0.25, 0.50), (0.36, 0.17, 0.48), (0.08, 0.34, 0.28), (0.48, 0.25, 0.10), (0.05, 0.20, 0.24)]
+
+def tint(color):
+    return tuple(0.89 + 0.11 * channel for channel in color)
+
 for number, (title, description, source, sections) in enumerate(chapters, 1):
     page_index = len(doc)
     chapter_starts.append(page_index)
     labels.append({"startpage": page_index, "prefix": f"{title} · ", "style": "D", "firstpagenum": 1})
     outline.append([1, title, page_index + 1])
     chapter_bookmarks = []
-    if source:
+    separate_cover = title != "PPC Analytics"
+    if separate_cover:
         doc.new_page(width=841.92, height=594.96)
+    content_start = page_index + int(separate_cover)
+    if source:
         with fitz.open(root / source) as chapter:
             doc.insert_pdf(chapter, links=True)
             chapter_bookmarks = chapter.get_toc()
-    entries = [(2, name, page_index + local_page + 1) for local_page, name in sections]
+    entries = [(2, name, content_start + local_page) for local_page, name in sections]
     if not sections:
-        entries = [(level + 1, name, page_index + local_page + 1) for level, name, local_page in chapter_bookmarks]
+        entries = [(level + 1, name, content_start + local_page) for level, name, local_page in chapter_bookmarks]
     if title == "Kế toán":
         added = additions["add_pages"](doc, additions["ACCOUNTING"])
     elif title == "Fulfill":
@@ -66,36 +73,65 @@ for number, (title, description, source, sections) in enumerate(chapters, 1):
         added = []
     entries.extend((2, heading, global_page) for global_page, heading in added)
     outline.extend(list(entry) for entry in entries)
-    if source:
+    if separate_cover:
         page = doc[page_index]
+        color = chapter_colors[number - 1]
         page.insert_font(fontname="Arial", fontfile=str(font_dir / "Arial.ttf"))
         page.insert_font(fontname="ArialBold", fontfile=str(font_dir / "Arial Bold.ttf"))
-        color = chapter_colors[number - 1]
-        page.draw_rect(fitz.Rect(0, 0, 842, 168), color=None, fill=color)
-        write(44, 43, f"NCE HUB  /  CHƯƠNG {number:02d}", 13, True, (1, 1, 1))
-        write(44, 101, title, 43, True, (1, 1, 1))
-        write(44, 137, description, 16, color=(1, 1, 1))
-        write(44, 204, "Chọn chức năng để mở hướng dẫn", 18, True, color)
-        top_entries = entries if title == "Kế toán" else [entry for entry in entries if entry[0] == 2]
-        rows = (len(top_entries) + 1) // 2
-        assert rows <= 10, title
-        for index, (level, name, destination) in enumerate(top_entries):
-            x = 44 + (index // rows) * 382
-            y = 220 + (index % rows) * 35
-            area = fitz.Rect(x, y, x + 369, y + 30)
-            page.draw_rect(area, color=None, fill=(0.94, 0.96, 0.98))
+        page.draw_rect(fitz.Rect(0, 0, page.rect.width, 162), color=None, fill=color)
+        write(44, 42, f"NCE HUB  /  CHƯƠNG {number:02d}", 13, True, (1, 1, 1))
+        write(44, 97, title, 42, True, (1, 1, 1))
+        write(44, 133, description, 16, color=(1, 1, 1))
+        write(44, 200, "Chức năng trong chương", 19, True, color)
+        rows = (len(entries) + 1) // 2
+        assert 0 < rows <= 10, title
+        for item, (level, name, destination) in enumerate(entries):
+            x = 44 + (item // rows) * 382
+            top = 217 + (item % rows) * 35
+            area = fitz.Rect(x, top, x + 369, top + 30)
+            page.draw_rect(area, color=None, fill=tint(color))
+            write(x + (20 if level > 2 else 10), top + 20, name, 13, level == 2, color)
             page.insert_link({"kind": fitz.LINK_GOTO, "from": area, "page": destination - 1})
-            write(x + (20 if level > 2 else 10), y + 20, name, 13, level == 2, color)
+    else:
+        page = doc[page_index]
+        page.draw_rect(fitz.Rect(0, 0, page.rect.width, 8), color=None, fill=chapter_colors[number - 1])
     y = 173 + (number - 1) * 78
     page = doc[0]
     box = fitz.Rect(44, y, 797, y + 65)
-    page.draw_rect(box, color=None, fill=(0.94, 0.96, 1))
-    write(62, y + 27, f"{number}. {title}", 20, True, blue)
+    color = chapter_colors[number - 1]
+    page.draw_rect(box, color=None, fill=tint(color))
+    page.draw_rect(fitz.Rect(44, y, 51, y + 65), color=None, fill=color)
+    write(62, y + 27, f"{number}. {title}", 20, True, color)
     write(62, y + 50, description, 14, color=muted)
     links.append((box, page_index))
 
 for box, target in links:
     doc[0].insert_link({"kind": fitz.LINK_GOTO, "from": box, "page": target})
+for index, start in enumerate(chapter_starts):
+    if index == len(chapter_starts) - 1:
+        break  # Fulfill already has a numbered heading on each page.
+    title = chapters[index][0]
+    end = chapter_starts[index + 1]
+    headings = sorted(
+        ((destination - 1, level, name) for level, name, destination in outline
+         if level > 1 and start <= destination - 1 < end),
+        key=lambda entry: (entry[0], entry[1]),
+    )
+    current = "Tổng quan"
+    for page_index in range(start + 1, end):
+        page = doc[page_index]
+        first = page_index == start
+        for destination, _, name in headings:
+            if destination == page_index:
+                current = name
+                first = True
+        original = page.mediabox
+        height = page.rect.height
+        page.set_mediabox(fitz.Rect(original.x0, original.y0 - 32, original.x1, original.y1))
+        page.insert_font(fontname="ArialBold", fontfile=str(font_dir / "Arial Bold.ttf"))
+        color = chapter_colors[index]
+        page.draw_rect(fitz.Rect(0, height, page.rect.width, height + 32), color=None, fill=color if first else tint(color))
+        write(44, height + 21, f"{title}  /  {current}", 11, True, (1, 1, 1) if first else color)
 doc.set_toc(outline)
 doc.set_page_labels(labels)
 doc.set_metadata({"title": "Hướng dẫn sử dụng NCE Hub"})
@@ -105,8 +141,8 @@ with fitz.open(target) as result:
     assert len(result) == 75
     assert result.get_toc() == outline
     assert [link["page"] for link in result[0].get_links()] == chapter_starts
-    assert all(result[start].get_links() for start in chapter_starts[:4])
-    ppc_index = chapter_starts[2] + 1
+    assert all(result[start].get_links() for start in chapter_starts)
+    ppc_index = chapter_starts[2]
     assert len(result[ppc_index].get_links()) == 13
     assert all(ppc_index < link["page"] < chapter_starts[3] for link in result[ppc_index].get_links())
     result[0].get_pixmap().save(root / "ppc-guide" / "muc-luc-nce-hub.png")
