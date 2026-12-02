@@ -20,6 +20,8 @@ export type SearchSort = keyof typeof SEARCH_SORTS;
 
 export interface AmazonSearchOptions {
   maxPages?: number;
+  /** Số trang riêng cho từng kiểu sắp xếp (vd liên quan 5 trang, mới nhất 1 trang); thiếu thì dùng maxPages. */
+  pagesBySort?: Partial<Record<SearchSort, number>>;
   sorts?: SearchSort[];
   zipCode?: string;
   headless?: boolean;
@@ -184,7 +186,8 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
     const hits: SearchHit[] = [];
     const captured = new Set<string>();
     for (const sort of sorts) {
-      for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
+      const pagesForSort = options.pagesBySort?.[sort] ?? maxPages;
+      for (let pageNo = 1; pageNo <= pagesForSort; pageNo++) {
         const url = new URL("https://www.amazon.com/s");
         url.searchParams.set("k", query);
         if (SEARCH_SORTS[sort]) url.searchParams.set("s", SEARCH_SORTS[sort]);

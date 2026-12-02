@@ -2,7 +2,7 @@
 # Cài / cập nhật máy quét ngách lên máy riêng (mặc định nceminipc) — chạy từ máy Mac có repo này.
 #
 #   bash scripts/install-niche-scanner.sh            # cài / cập nhật code, KHÔNG bật lịch chạy
-#   bash scripts/install-niche-scanner.sh --cron     # cài + bật lịch 22:30 giờ VN mỗi tối
+#   bash scripts/install-niche-scanner.sh --cron     # cài + bật lịch chạy cả ngày (cron mỗi giờ khởi động lại nếu đã dừng)
 #   bash scripts/install-niche-scanner.sh --no-cron  # gỡ lịch chạy (giữ code)
 #
 # Script sẽ hỏi mật khẩu SSH của máy quét (do bạn tự gõ). Nó chỉ ghi vào ~/projects/niche-scanner trên máy đó,
@@ -52,7 +52,7 @@ cd "$(dirname "$0")"
 mkdir -p logs
 find logs -name 'scanner-*.log' -mtime +14 -delete 2>/dev/null || true
 exec /usr/bin/flock -n /tmp/niche-scanner.cron.lock \
-  nice -n 10 node --env-file=.env --max-old-space-size=512 niche-scanner.mjs --stop-hour=6 "$@" \
+  nice -n 10 node --env-file=.env --max-old-space-size=512 niche-scanner.mjs "$@" \
   >> "logs/scanner-$(date +%F).log" 2>&1
 SH
 chmod +x "$DIST/run.sh"
@@ -95,7 +95,7 @@ remote "cd ~/$REMOTE_DIR && node --env-file=.env niche-scanner.mjs --check" || e
 
 if [[ "$mode" == "cron" ]]; then
   # Giờ máy quét là UTC: 15:30 UTC = 22:30 giờ VN. run.sh tự dừng nhận ngách mới lúc 6h sáng giờ VN.
-  remote "(crontab -l 2>/dev/null | grep -v 'niche-scanner/run.sh'; echo '30 15 * * * \$HOME/$REMOTE_DIR/run.sh') | crontab -"
+  remote "(crontab -l 2>/dev/null | grep -v 'niche-scanner/run.sh'; echo '5 * * * * \$HOME/$REMOTE_DIR/run.sh') | crontab -"
   echo "Đã bật lịch: 22:30 giờ VN mỗi tối."
 fi
 echo "Xong."

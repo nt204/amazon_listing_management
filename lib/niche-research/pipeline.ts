@@ -22,6 +22,7 @@ export interface NicheResearchOptions {
   seedKeyword: string;
   maxPages?: number;
   sorts?: SearchSort[];
+  pagesBySort?: Partial<Record<SearchSort, number>>;
   /** Số ASIN (bán chạy nhất) được tra keyword ngược — mỗi ASIN tốn 1 lượt SellerSprite. 0 = bỏ qua. */
   keywordTop?: number;
   /** Bỏ qua bước AI phân loại (vd để chạy thử nhanh) — khi đó không lọc POD/design được. */
@@ -68,6 +69,7 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   const hits = await crawlAmazonSearch(options.seedKeyword, {
     maxPages: options.maxPages ?? 10,
     sorts: options.sorts,
+    pagesBySort: options.pagesBySort,
     onProgress: log,
     onCard: options.onCard,
   });

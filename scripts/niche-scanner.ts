@@ -20,7 +20,7 @@
 //   PLAYWRIGHT_CHROMIUM_PATH=<chromium của Playwright>   + key AI (CHEAPKEYAI_* / OPENAI_* như server)
 //
 // Chạy:  node niche-scanner.mjs                 (điều phối, dùng trong cron)
-//        node niche-scanner.mjs --stop-hour=6   (không nhận ngách mới từ 6h sáng giờ VN)
+//        node niche-scanner.mjs --stop-hour=6   (không nhận ngách mới từ 6h sáng giờ VN; bỏ trống = chạy cả ngày)
 //        node niche-scanner.mjs --max=3         (thử 3 ngách)
 //        node niche-scanner.mjs --check         (chỉ kiểm tra kết nối server + Chrome + RAM)
 //        node niche-scanner.mjs --with-shots    (quét ngách xong thì chụp thêm trang sản phẩm)
@@ -31,13 +31,15 @@ import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 
 /** Tối đa cho 1 ngách (mặc định 30 phút; đặt NICHE_SCANNER_JOB_TIMEOUT_MS để đổi). */
-// 10 trang search + chụp ô + SellerSprite + AI cho ~400 ASIN mất ~8–12 phút → chừa tới 30 phút
+// 6 trang search + chụp ô + SellerSprite + AI cho ~280 ASIN mất ~6–8 phút → chừa tới 30 phút
 const JOB_TIMEOUT_MS = Number(process.env.NICHE_SCANNER_JOB_TIMEOUT_MS) || 30 * 60_000;
 const CHILD_HEAP_MB = 1536;
 const MIN_FREE_MB = 1536;
 const PAUSE_BETWEEN_MS = 8_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const SHOTS_BATCH = 20;
+/** Dừng vì lỗi nặng (Amazon captcha, SellerSprite token/hết lượt, AI lỗi, lỗi liên tiếp) thì nghỉ chừng này. */
+const STOP_COOLDOWN_MS = 3 * 3_600_000;
 /** Gửi ảnh lên server theo mẻ (ô search ~30 KB, trang sản phẩm ~200 KB). */
 const CARD_UPLOAD_BATCH = 25;
 const PAGE_UPLOAD_BATCH = 5;
@@ -114,6 +116,7 @@ interface Job {
   options: {
     maxPages: number;
     sorts: string[];
+    pagesBySort?: Record<string, number>;
     keywordTop: number;
     filters: { minPrice: number; podOnly: boolean; requireDesign: boolean; minRevenue?: number };
     productType?: string;
@@ -168,6 +171,7 @@ async function runChild(jobFile: string, resultFile: string) {
       seedKeyword: job.keyword,
       maxPages: job.options.maxPages,
       sorts: job.options.sorts as never,
+      pagesBySort: job.options.pagesBySort as never,
       keywordTop: job.options.keywordTop,
       // Máy quét chỉ giữ sản phẩm POD (FBA hoặc FBM) có design quote/text/art, doanh thu từ $5/tháng, không lọc
       // giá — kể cả khi server gửi tuỳ chọn cũ
@@ -340,6 +344,18 @@ async function main() {
     return 0;
   }
   const release = () => rmSync(lockFile, { force: true });
+  // Cron khởi động lại mỗi giờ: vừa dừng vì lỗi nặng thì nghỉ cho đủ 3 giờ, không gọi Amazon/SellerSprite dồn dập
+  const cooldownFile = path.join(workDir, "stopped-at");
+  if (existsSync(cooldownFile)) {
+    const stoppedAt = Number(readFileSync(cooldownFile, "utf8")) || 0;
+    if (Date.now() - stoppedAt < STOP_COOLDOWN_MS) {
+      log(`Vừa dừng vì lỗi nặng lúc ${new Date(stoppedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} — nghỉ đủ 3 giờ rồi chạy lại.`);
+      release();
+      return 0;
+    }
+    rmSync(cooldownFile, { force: true });
+  }
+  const markStopped = () => writeFileSync(cooldownFile, String(Date.now()));
   process.on("exit", release);
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
 
@@ -408,12 +424,14 @@ async function main() {
       failedInRow += 1;
       log(`  LỖI sau ${secs}s: ${result.error}`);
       if (result.stop) {
-        log("Lỗi nặng (SellerSprite token/hết lượt hoặc Amazon chặn) — dừng cả đêm.");
+        log("Lỗi nặng (SellerSprite token/hết lượt, AI lỗi hoặc Amazon chặn) — dừng, nghỉ 3 giờ.");
+        markStopped();
         amazonBlocked = /captcha|bị chặn/i.test(result.error ?? "");
         break;
       }
       if (failedInRow >= MAX_CONSECUTIVE_FAILURES) {
-        log(`${failedInRow} ngách lỗi liên tiếp — dừng cả đêm.`);
+        log(`${failedInRow} ngách lỗi liên tiếp — dừng, nghỉ 3 giờ.`);
+        markStopped();
         break;
       }
     }
