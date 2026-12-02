@@ -41,6 +41,7 @@ interface WorkerBody {
   items?: unknown;
   limit?: unknown;
   exclude?: unknown;
+  withShots?: unknown;
 }
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -118,6 +119,10 @@ export async function POST(request: Request) {
     }
 
     if (body.action === "shots-claim") {
+      // Team chỉ dùng ảnh ô search: chỉ giao việc chụp trang sản phẩm khi máy quét bật rõ (--with-shots)
+      if (body.withShots !== true) {
+        return Response.json({ status: "done", reason: "disabled", done: 0 });
+      }
       const [done, limitTonight] = await Promise.all([countPageShotsTonight(), pageShotsLimitTonight()]);
       const remaining = limitTonight - done;
       if (remaining <= 0) {

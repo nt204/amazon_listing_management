@@ -462,9 +462,15 @@ async function shotsPhase(workDir: string, stopHour: number | null, maxShots: nu
     }
     const claim = await callServer<
       { status: "done"; reason: string; done: number } | { status: "job"; asins: string[]; done: number; remaining: number }
-    >({ action: "shots-claim", limit: Math.min(SHOTS_BATCH, maxShots - shot), exclude: Array.from(tried) });
+    >({ action: "shots-claim", withShots: true, limit: Math.min(SHOTS_BATCH, maxShots - shot), exclude: Array.from(tried) });
     if (claim.status === "done") {
-      log(claim.reason === "quota" ? `Đủ hạn mức ảnh đêm nay (${claim.done}).` : "Không còn ASIN cần chụp.");
+      log(
+        claim.reason === "quota"
+          ? `Đủ hạn mức ảnh đêm nay (${claim.done}).`
+          : claim.reason === "disabled"
+            ? "Server không bật chụp trang sản phẩm."
+            : "Không còn ASIN cần chụp.",
+      );
       break;
     }
     claim.asins.forEach((a) => tried.add(a));
