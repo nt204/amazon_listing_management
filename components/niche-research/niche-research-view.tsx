@@ -557,7 +557,7 @@ export function NicheResearchView() {
       <SidePanel
         open={showManage}
         title="Quản lý quét"
-        subtitle="Máy tự quét tối đa 300 ngách mỗi ngày"
+        subtitle={`Máy tự quét tối đa ${WATCH_DAILY_LIMIT} ngách mỗi ngày`}
         onClose={() => setPanel(null)}
       >
         <ScanManager

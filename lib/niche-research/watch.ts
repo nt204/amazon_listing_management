@@ -75,8 +75,8 @@ export const WATCH_RUN_OPTIONS: {
   filters: { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 5 },
 };
 
-/** Số ngách tối đa worker chạy mỗi ngày (100–300 theo yêu cầu team). */
-export const WATCH_DAILY_LIMIT = 300;
+/** Số ngách tối đa máy quét chạy mỗi ngày (giờ VN) — 500 để máy chạy gần cả ngày, xong kho sớm hơn. */
+export const WATCH_DAILY_LIMIT = 500;
 
 /** Keyword đem đi search: chữ thường, gộp khoảng trắng. */
 export function normalizeWatchKeyword(raw: string): string {

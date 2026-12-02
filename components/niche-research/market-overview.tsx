@@ -1023,7 +1023,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
       <p className="text-slate-600">
         Ghép mọi ngách trong từ điển (sheet &quot;NCE - LIST OF POD
         NICHES&quot;) với phôi thành keyword, vd &quot;fishing ornament&quot;.
-        Ngách đã có thì giữ nguyên. Worker chạy dần tối đa 300 ngách/ngày, ngách
+        Ngách đã có thì giữ nguyên. Máy quét chạy dần tối đa 500 ngách/ngày, ngách
         chưa chạy lần nào được ưu tiên.
       </p>
       <label className="flex items-center gap-2 font-semibold text-slate-700">

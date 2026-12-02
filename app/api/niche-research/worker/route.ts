@@ -1,6 +1,6 @@
 // API cho máy quét từ xa (vd nceminipc): nhận việc → tự quét Amazon/SellerSprite/AI tại máy → gửi kết quả về đây.
 // Chỉ xác thực bằng NICHE_SCANNER_TOKEN (không dùng tài khoản người dùng). Một route, chọn việc bằng "action":
-//   claim    → nhận 1 ngách tới hạn (tôn trọng hạn mức 300 ngách/ngày và "mỗi team một lượt cùng lúc")
+//   claim    → nhận 1 ngách tới hạn (tôn trọng hạn mức WATCH_DAILY_LIMIT ngách/ngày và "mỗi team một lượt cùng lúc")
 //   complete → gửi kết quả lượt đã nhận
 //   fail     → báo lượt lỗi (máy quét tự dừng đêm nếu lỗi nặng)
 //   token    → xin token SellerSprite của server (máy quét KHÔNG tự đăng nhập SellerSprite)
