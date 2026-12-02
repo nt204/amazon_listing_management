@@ -547,14 +547,6 @@ function WorkspaceSidebar({
                   <span className="whitespace-nowrap">PPC Analytics</span>
                 </div>
                 <div className="relative z-10 flex items-center gap-1.5">
-                  <span
-                    className={`text-[10px] font-extrabold px-1.5 py-0.5 rounded border transition-colors ${viewMode === "ppc"
-                        ? "bg-indigo-100/70 text-indigo-700 border-indigo-200"
-                        : "bg-emerald-50 text-emerald-700 border-emerald-200"
-                      }`}
-                  >
-                    MỚI
-                  </span>
                   <motion.div
                     animate={{ rotate: viewMode === "ppc" ? 0 : -90 }}
                     transition={{ duration: 0.2, ease: "easeOut" }}

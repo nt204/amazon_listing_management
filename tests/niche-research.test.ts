@@ -310,13 +310,18 @@ test("summarizeRun: bán tốt, mới nổi, top 3 chiếm, trung vị review to
   assert.equal(s.podCount, 4);
 });
 
-test("Nghiên cứu ngách (Beta) chỉ mở cho email trong danh sách", async () => {
-  const { canUseNicheResearch } = await import("@/lib/niche-research/access");
-  assert.equal(canUseNicheResearch({ email: "ndtrince@gmail.com" }), true);
-  assert.equal(canUseNicheResearch({ email: "  NDTrince@Gmail.com " }), true);
-  assert.equal(canUseNicheResearch({ email: "someone@nceglobal.online" }), false);
-  assert.equal(canUseNicheResearch({}), false);
-  assert.equal(canUseNicheResearch(null), false);
+test("Nghiên cứu ngách mở cho mọi người khi danh sách Beta trống; có danh sách thì chỉ email trong đó", async () => {
+  const access = await import("@/lib/niche-research/access");
+  assert.equal(access.canUseNicheResearch({ email: "someone@nceglobal.online" }), true);
+  assert.equal(access.canUseNicheResearch({}), true);
+  access.NICHE_RESEARCH_BETA_EMAILS.push("ndtrince@gmail.com");
+  try {
+    assert.equal(access.canUseNicheResearch({ email: "  NDTrince@Gmail.com " }), true);
+    assert.equal(access.canUseNicheResearch({ email: "someone@nceglobal.online" }), false);
+    assert.equal(access.canUseNicheResearch(null), false);
+  } finally {
+    access.NICHE_RESEARCH_BETA_EMAILS.length = 0;
+  }
 });
 
 test("authorizeScanner: đúng token mới cho qua, sai/thiếu token hoặc server chưa đặt token thì chặn", async () => {
