@@ -12,7 +12,8 @@ const WORK_DIR = path.join(tmpdir(), "niche-scanner", "codex");
 const COOLDOWN_FILE = path.join(tmpdir(), "niche-scanner", "codex-cooldown");
 const LIMIT_COOLDOWN_MS = 60 * 60_000;
 const ERROR_COOLDOWN_MS = 10 * 60_000;
-const TIMEOUT_MS = Number(process.env.NICHE_CODEX_TIMEOUT_MS) || 180_000;
+/** Mỗi lô 40 tiêu đề Codex thường mất 45–60 giây; chừa tới 5 phút trước khi chuyển sang API. */
+const TIMEOUT_MS = Number(process.env.NICHE_CODEX_TIMEOUT_MS) || 300_000;
 
 /**
  * Bật Codex: NICHE_RESEARCH_USE_CODEX=1, hoặc file cờ <tmp>/niche-scanner/use-codex chứa số ngách còn được dùng
