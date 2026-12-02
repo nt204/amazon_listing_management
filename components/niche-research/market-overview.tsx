@@ -3,6 +3,7 @@
 // Tổng quan thị trường: mỗi ngách theo dõi một dòng, số liệu từ lượt chạy gần nhất (tóm tắt lưu sẵn).
 // Dùng để nhìn toàn bộ ngách trên một phôi (vd ornament), lọc/sắp xếp, rồi mở lượt chi tiết của ngách đáng xem.
 import { Fragment, useEffect, useMemo, useState } from "react";
+import { ProductTypeInput } from "./product-type-input";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { ScrollableResultsTable } from "./scrollable-results-table";
@@ -867,10 +868,10 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
       </p>
       <label className="flex items-center gap-2 font-semibold text-slate-700">
         Phôi
-        <input
+        <ProductTypeInput
           value={productType}
-          onChange={(e) => setProductType(e.target.value)}
-          className="min-h-[36px] w-40 rounded-lg border border-slate-300 bg-white px-2.5"
+          onChange={setProductType}
+          className="min-h-[36px] w-52 rounded-lg border border-slate-300 bg-white px-2.5"
         />
       </label>
       <div>

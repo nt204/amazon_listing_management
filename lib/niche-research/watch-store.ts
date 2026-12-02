@@ -351,3 +351,25 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     })),
   };
 }
+
+/**
+ * Danh sách phôi lấy từ Accounting (Bảng Mã SKU + bảng giá vốn), nhiều SKU trước. Gộp tên trùng khác hoa/thường,
+ * trả về chữ thường để ghép keyword (vd "Glass Ornament" → "glass ornament").
+ */
+export async function listAccountingProductTypes(): Promise<Array<{ name: string; skuCount: number }>> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ name: string; sku_count: number }[]>`
+    WITH types AS (
+      SELECT lower(regexp_replace(BTRIM(product_type), '\\s+', ' ', 'g')) AS name, count(*)::int AS n
+      FROM accounting_sku_master
+      WHERE deleted_at IS NULL AND product_type IS NOT NULL AND BTRIM(product_type) <> ''
+      GROUP BY 1
+      UNION ALL
+      SELECT lower(regexp_replace(BTRIM(product_type), '\\s+', ' ', 'g')), 0
+      FROM product_cost_master
+      WHERE product_type IS NOT NULL AND BTRIM(product_type) <> ''
+    )
+    SELECT name, sum(n)::int AS sku_count FROM types GROUP BY name ORDER BY sku_count DESC, name
+  `.catch(() => []);
+  return rows.map((r) => ({ name: r.name, skuCount: r.sku_count }));
+}

@@ -3,6 +3,7 @@
 // Cửa sổ "Quản lý quét" bản đơn giản: 1 dòng trạng thái máy quét · 1 ô thêm ngách (gợi ý từ từ điển) · danh sách ngách.
 // Mọi keyword đều nằm trong danh sách theo dõi: "Quét ngay" = thêm (nếu chưa có) rồi chạy luôn.
 import { useEffect, useMemo, useState } from "react";
+import { ProductTypeInput } from "./product-type-input";
 import {
   ArrowClockwiseIcon,
   PauseIcon,
@@ -339,10 +340,10 @@ export function ScanManager({
           </div>
           <label className="flex items-center gap-1.5 text-slate-600">
             Phôi
-            <input
+            <ProductTypeInput
               value={productType}
-              onChange={(e) => setProductType(e.target.value)}
-              className="min-h-[42px] w-28 rounded-lg border border-slate-300 px-2"
+              onChange={setProductType}
+              className="min-h-[42px] w-44 rounded-lg border border-slate-300 px-2"
             />
           </label>
           <button

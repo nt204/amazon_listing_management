@@ -9,6 +9,7 @@ import { NicheRunBusyError, startNicheRun } from "@/lib/niche-research/store";
 import { WATCH_RUN_OPTIONS, type WatchFrequency } from "@/lib/niche-research/watch";
 import {
   addWatchItems,
+  listAccountingProductTypes,
   seedWatchFromTaxonomy,
   getWatchItem,
   listTaxonomy,
@@ -35,6 +36,10 @@ const text = (value: unknown, max: number) => {
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
+    // Danh sách phôi lấy từ Accounting (gợi ý cho ô "Phôi")
+    if (new URL(request.url).searchParams.get("productTypes") === "1") {
+      return Response.json({ productTypes: await listAccountingProductTypes() });
+    }
     if (new URL(request.url).searchParams.get("taxonomy") === "1") {
       return Response.json({ taxonomy: await listTaxonomy() });
     }
