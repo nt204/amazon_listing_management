@@ -11,6 +11,8 @@ import {
   type NicheSummary,
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { excludeReason } from "@/lib/niche-research/filters";
+import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
@@ -255,7 +257,14 @@ export function NicheResearchView() {
     };
   }, [selectedId, selectedDone]);
 
-  const items = selectedDone && loaded?.runId === selectedId ? loaded.items : null;
+  // Lượt quét tự động: chỉ hiện ASIN đạt bộ lọc hiện tại (POD, có design, có doanh thu) — lượt cũ quét trước khi
+  // có bộ lọc vẫn hiển thị đúng trong lúc chờ quét lại
+  const items = useMemo(() => {
+    const raw = selectedDone && loaded?.runId === selectedId ? loaded.items : null;
+    const run = runs.find((r) => r.id === selectedId);
+    if (!raw || !run?.watchItemId) return raw;
+    return raw.filter((row) => excludeReason(row, WATCH_RUN_OPTIONS.filters) === null);
+  }, [selectedDone, loaded, selectedId, runs]);
   const noteByAsin = notes?.runId === selectedId ? notes.byAsin : {};
   const noteImagesByAsin = notes?.runId === selectedId ? notes.images : {};
   const snapshotsByAsin = notes?.runId === selectedId ? notes.snapshots : {};

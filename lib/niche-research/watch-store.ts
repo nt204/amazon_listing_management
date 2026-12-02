@@ -169,8 +169,10 @@ export async function listDueWatchItems(limit: number): Promise<Array<WatchItem 
       -- Lần gần nhất lỗi (Amazon chặn, quá giờ…) → thử lại sau ~20 giờ (cả ngách "một lần"), không đợi tới tuần sau
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
     )
-    -- Ngách lỗi tới hạn quét lại trước, rồi tới ngách chưa quét lần nào, rồi ngách quét lâu nhất
-    ORDER BY (last_status = 'failed') DESC, last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
+    -- Ngách lỗi tới hạn quét lại trước, rồi ngách đã có dữ liệu nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa
+    -- quét lần nào, rồi ngách quét lâu nhất
+    ORDER BY (last_status = 'failed') DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
+      last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
     LIMIT ${limit}
   `;
   return rows.map((r) => ({ ...toItem(r), teamId: r.team_id }));
