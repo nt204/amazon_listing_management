@@ -110,6 +110,14 @@ export function ScanManager({
     };
   }, [reloadKey, busy]);
 
+  // Tự cập nhật trạng thái + danh sách mỗi 30 giây khi đang mở bảng (tab bị ẩn thì thôi, đỡ gọi server)
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible") setReloadKey((k) => k + 1);
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
   useEffect(() => {
     fetch("/api/niche-research/watch?taxonomy=1", { cache: "no-store" })
       .then((r) => json<{ taxonomy: TaxonomyEntry[] }>(r, ""))
@@ -290,6 +298,7 @@ export function ScanManager({
               onClick={reload}
               className="ml-auto text-slate-500 hover:text-slate-900"
               aria-label="Tải lại"
+              title="Tự cập nhật mỗi 30 giây — bấm để tải lại ngay"
             >
               <ArrowClockwiseIcon size={16} />
             </button>
