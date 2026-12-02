@@ -30,8 +30,9 @@ import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, write
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 
-/** Tối đa cho 1 ngách (mặc định 15 phút; đặt NICHE_SCANNER_JOB_TIMEOUT_MS để đổi). */
-const JOB_TIMEOUT_MS = Number(process.env.NICHE_SCANNER_JOB_TIMEOUT_MS) || 15 * 60_000;
+/** Tối đa cho 1 ngách (mặc định 30 phút; đặt NICHE_SCANNER_JOB_TIMEOUT_MS để đổi). */
+// 10 trang search + chụp ô + SellerSprite + AI cho ~400 ASIN mất ~8–12 phút → chừa tới 30 phút
+const JOB_TIMEOUT_MS = Number(process.env.NICHE_SCANNER_JOB_TIMEOUT_MS) || 30 * 60_000;
 const CHILD_HEAP_MB = 1536;
 const MIN_FREE_MB = 1536;
 const PAUSE_BETWEEN_MS = 8_000;

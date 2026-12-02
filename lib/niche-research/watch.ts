@@ -52,7 +52,8 @@ export interface TaxonomyEntry {
 }
 
 /**
- * Lượt chạy tự động = chụp TỔNG QUAN thị trường của ngách: 2 trang search "liên quan" (~100 ASIN), số liệu
+ * Lượt chạy tự động = chụp TỔNG QUAN thị trường của ngách: tối đa 10 trang search "liên quan" (Amazon thường cho
+ * xem ~7 trang, ~300–450 ASIN), số liệu
  * SellerSprite theo ASIN, AI phân loại. Không tra keyword (Cerebro/SellerSprite reverse) — làm sau khi cần.
  * Chỉ lưu sản phẩm POD (FBA hoặc FBM) có design quote/text/art, doanh thu từ $5/tháng (có số liệu bán).
  * Lọc doanh thu + brand lớn + Amazon tự bán ngay sau SellerSprite (trước AI), POD + design sau AI.
@@ -64,7 +65,7 @@ export const WATCH_RUN_OPTIONS: {
   keywordTop: number;
   filters: ResearchFilters;
 } = {
-  maxPages: 2,
+  maxPages: 10,
   sorts: ["relevance"],
   keywordTop: 0,
   // Chỉ giữ sản phẩm POD (FBA hoặc FBM) có design quote/text/art và doanh thu từ $5/tháng (có số liệu bán) —
