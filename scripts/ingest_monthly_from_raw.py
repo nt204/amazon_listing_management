@@ -576,6 +576,10 @@ def parse_transactions(trans_file, sku_master, asin_to_sku, fnsku_to_sku, baseco
         elif ttype in ['Adjustment', 'Fee Adjustment']:
             if target_sku and target_sku in sku_master:
                 sku_trans[target_sku]['adjustment'] += total
+                # "Fee Adjustment" (VD "Weight and Dimension Change") chỉ là Amazon hoàn / thu lại phí — không có hàng
+                # ra vào kho nên không điều chỉnh basecost. Chỉ "Adjustment" (FBA Inventory Reimbursement) mới đụng basecost.
+                if ttype == 'Fee Adjustment':
+                    continue
                 bc_unit = basecosts.get(target_sku) or 0.0
                 qty = abs(get_f('quantity')) or 1.0
                 if total < 0:
