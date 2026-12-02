@@ -11,8 +11,8 @@
 //
 // Ảnh minh chứng (gửi về server, máy quét không giữ lại):
 //  - Lúc quét ngách: chụp ô kết quả search của mọi ASIN POD giữ lại (không mở thêm trang).
-//  - Hết ngách trong đêm: chụp phần đầu trang sản phẩm của mọi ASIN được giữ (server chọn, tối đa 2.000 ảnh/đêm),
-//    từng mẻ 20 ASIN trong tiến trình con riêng. Amazon hiện captcha → dừng chụp đêm đó, đêm sau chụp một nửa.
+//  - (Tắt mặc định, bật bằng --with-shots) Hết ngách trong đêm: chụp đầu trang sản phẩm của mọi ASIN được giữ
+//    (server chọn, tối đa 2.000 ảnh/đêm). Amazon hiện captcha → dừng chụp đêm đó, đêm sau chụp một nửa.
 //
 // Biến môi trường (file .env cạnh script trên máy quét):
 //   NICHE_SCANNER_URL=https://ncehub.net          NICHE_SCANNER_TOKEN=<trùng token trên server>
@@ -23,8 +23,8 @@
 //        node niche-scanner.mjs --stop-hour=6   (không nhận ngách mới từ 6h sáng giờ VN)
 //        node niche-scanner.mjs --max=3         (thử 3 ngách)
 //        node niche-scanner.mjs --check         (chỉ kiểm tra kết nối server + Chrome + RAM)
+//        node niche-scanner.mjs --with-shots    (quét ngách xong thì chụp thêm trang sản phẩm)
 //        node niche-scanner.mjs --shots-only --max-shots=5   (thử chụp 5 trang sản phẩm)
-//        node niche-scanner.mjs --no-shots      (không chụp trang sản phẩm)
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -421,7 +421,8 @@ async function main() {
   }
   if (!shotsOnly) log(`Kết thúc quét ngách: đã xử lý ${done} ngách.`);
 
-  if (process.argv.includes("--no-shots")) return 0;
+  // Team chỉ dùng ảnh ô search (chụp lúc quét ngách) — chụp trang sản phẩm chỉ khi bật rõ
+  if (!process.argv.includes("--with-shots") && !shotsOnly) return 0;
   if (amazonBlocked) {
     log("Amazon đang chặn — bỏ chụp trang sản phẩm đêm nay.");
     return 0;

@@ -596,7 +596,7 @@ function NoteCell({
         rows={compact ? 1 : 2}
         maxLength={2000}
         aria-label={`Note cho ${asin}`}
-        placeholder={compact ? "Ghi chú…" : "Ghi chú… (dán ảnh Ctrl+V)"}
+        placeholder="Ghi chú…"
         className={`w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[18px] text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-500 ${compact ? "min-w-0 focus:min-h-12" : ""}`}
       />
       <div className="flex flex-wrap items-center gap-1.5">
@@ -607,11 +607,11 @@ function NoteCell({
               type="button"
               onClick={() => fileInput.current?.click()}
               disabled={upload.busy}
-              title="Thêm ảnh chụp (hoặc dán Ctrl+V / kéo thả vào ô note)"
+              title="Thêm ảnh (hoặc dán Ctrl+V / kéo thả vào ô note)"
               aria-label={`Thêm ảnh cho ${asin}`}
-              className={`flex items-center gap-1 rounded-md border border-dashed border-slate-300 text-[12px] font-semibold text-slate-500 hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-50 ${compact ? "size-7 justify-center" : "h-10 px-2"}`}
+              className={`flex size-7 items-center justify-center rounded-md border border-dashed border-slate-300 text-slate-500 hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-50 ${upload.busy ? "animate-pulse" : ""}`}
             >
-              <ImageSquareIcon size={15} /> <span className={compact ? "sr-only" : undefined}>{upload.busy ? "Đang tải…" : "Ảnh"}</span>
+              <ImageSquareIcon size={15} />
             </button>
             <input
               ref={fileInput}
@@ -632,10 +632,9 @@ function NoteCell({
           <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />
         </div>
       )}
-      {(state !== "idle" || upload.error) && (
-        <div className={`col-span-full text-[12px] ${state === "error" || upload.error ? "text-rose-600" : "text-slate-400"}`}>
-          {upload.error ?? (state === "saving" ? "Đang lưu…" : state === "saved" ? "Đã lưu" : "Lỗi, chưa lưu được")}
-        </div>
+      {/* Chỉ báo khi có lỗi — lưu thành công thì im lặng cho gọn */}
+      {(state === "error" || upload.error) && (
+        <div className="col-span-full text-[12px] text-rose-600">{upload.error ?? "Chưa lưu được, thử lại"}</div>
       )}
     </div>
   );
@@ -723,7 +722,6 @@ function SnapshotStrip({ asin, snapshots }: { asin: string; snapshots: AsinSnaps
               className="h-full w-full object-cover object-top"
             />
           </span>
-          <span className="whitespace-nowrap text-[11px] text-slate-500">{SNAPSHOT_LABEL[snap.kind]}</span>
         </button>
       ))}
       {open != null && snapshots[open] && (

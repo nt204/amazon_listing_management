@@ -113,7 +113,8 @@ export async function listSnapshots(asins: string[]): Promise<Record<string, Asi
   const rows = await sql<{ id: string; asin: string; kind: SnapshotKind; width: number | null; height: number | null; captured_at: Date }[]>`
     SELECT DISTINCT ON (asin, kind) id, asin, kind, width, height, captured_at
     FROM niche_asin_snapshots
-    WHERE asin = ANY(${asins})
+    -- Chỉ dùng ảnh ô kết quả search (đủ minh chứng: design, "X+ bought", giá, review)
+    WHERE asin = ANY(${asins}) AND kind = 'card'
     ORDER BY asin, kind, captured_at DESC
   `;
   const out: Record<string, AsinSnapshot[]> = {};
