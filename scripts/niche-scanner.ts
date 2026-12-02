@@ -296,7 +296,13 @@ async function main() {
 
     log(`▶ ${claim.keyword} (hôm nay đã quét ${claim.doneToday})`);
     const started = Date.now();
-    const result = await runJobInChild(claim, workDir);
+    let result = await runJobInChild(claim, workDir);
+    // Lỗi mạng tạm thời (Amazon tải chậm, mất kết nối) → thử lại ngay 1 lần sau 30 giây, không bỏ ngách tới đêm sau
+    if (!result.ok && !result.stop && /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|net::ERR/i.test(result.error ?? "")) {
+      log(`  lỗi mạng tạm thời (${(result.error ?? "").split("\n")[0].slice(0, 120)}) — thử lại 1 lần sau 30 giây`);
+      await sleep(30_000);
+      result = await runJobInChild(claim, workDir);
+    }
     const secs = Math.round((Date.now() - started) / 1000);
 
     if (result.ok) {

@@ -26,6 +26,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { AccountMenu } from "@/components/account-menu";
 import { PpcStoreAccessPanel } from "@/components/admin/ppc-store-access-panel";
 import { AdminHelium10SyncPanel } from "@/components/admin/admin-helium10-sync-panel";
+import { AiUsagePanel } from "@/components/admin/ai-usage-panel";
 import { SystemSchedulesDialog } from "@/components/admin/system-schedules-dialog";
 import { Helium10SettingsModal } from "@/components/helium10-settings-modal";
 import type { SystemSchedules } from "@/lib/admin/system-schedules";
@@ -916,6 +917,9 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             )}
           </div>
         </section>
+
+        {/* AI (CheapKeyAI): đã dùng / còn lại */}
+        <AiUsagePanel />
 
         {/* QUẢN LÝ CRAWL HELIUM 10 (PPC & RANKING) */}
         <AdminHelium10SyncPanel />
