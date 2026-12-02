@@ -28,6 +28,8 @@ interface Props {
   presets?: string[];
   /** This week / This month / This year lấy trọn kỳ (tới thứ Bảy / cuối tháng / 31-12), không dừng ở ngày neo. */
   fullPeriods?: boolean;
+  /** Lịch một tháng và bộ chọn kỳ gọn cho Dashboard Accounting trên điện thoại. */
+  compactOnMobile?: boolean;
 }
 
 const MONTH_NAMES = [
@@ -84,6 +86,7 @@ export function PpcAmazonDatePicker({
   align = "left",
   presets = DEFAULT_PRESET_IDS,
   fullPeriods = false,
+  compactOnMobile = false,
 }: Props) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -288,14 +291,14 @@ export function PpcAmazonDatePicker({
   };
 
   // Render 1 calendar month
-  const renderMonth = (year: number, monthIndex: number) => {
+  const renderMonth = (year: number, monthIndex: number, className = "") => {
     const daysInMonth = getDaysInMonth(year, monthIndex);
     const firstDay = getFirstDayOfWeek(year, monthIndex);
     const days = [];
 
     // Empty blank days before month starts
     for (let i = 0; i < firstDay; i++) {
-      days.push(<div key={`blank-${i}`} className="w-8 h-8" />);
+      days.push(<div key={`blank-${i}`} className={`w-8 h-8 ${compactOnMobile ? "max-sm:w-full" : ""}`} />);
     }
 
     const effectiveEnd = isPickingEnd && hoverDate ? (hoverDate >= tempStart ? hoverDate : tempStart) : tempEnd;
@@ -318,7 +321,7 @@ export function PpcAmazonDatePicker({
           onMouseEnter={() => {
             if (isPickingEnd) setHoverDate(dayStr);
           }}
-          className={`w-8 h-8 flex items-center justify-center text-xs font-semibold transition-all relative select-none ${
+          className={`w-8 h-8 flex items-center justify-center text-xs font-semibold transition-all relative select-none ${compactOnMobile ? "max-sm:w-full" : ""} ${
             isDisabled
               ? "text-slate-300 cursor-not-allowed bg-transparent"
               : isSelected
@@ -334,7 +337,7 @@ export function PpcAmazonDatePicker({
     }
 
     return (
-      <div className="w-[240px]">
+      <div className={`w-[240px] ${compactOnMobile ? "max-sm:w-full" : ""} ${className}`}>
         <div className="text-center font-bold text-xs text-slate-800 mb-2.5">
           {MONTH_NAMES[monthIndex]} {year}
         </div>
@@ -363,12 +366,13 @@ export function PpcAmazonDatePicker({
   }, [value.startDate, value.endDate]);
 
   return (
-    <div className={`relative inline-block ${isOpen ? "z-[100]" : ""}`} ref={containerRef}>
+    <div className={`relative inline-block ${compactOnMobile ? "max-sm:block" : ""} ${isOpen ? "z-[100]" : ""}`} ref={containerRef}>
       {/* Trigger Button */}
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className="flex items-center gap-2 bg-white border border-slate-300 hover:border-slate-400 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-800 transition cursor-pointer shadow-2xs hover:bg-slate-50"
+        aria-expanded={isOpen}
+        className={`flex items-center gap-2 bg-white border border-slate-300 hover:border-slate-400 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-800 transition cursor-pointer shadow-2xs hover:bg-slate-50 ${compactOnMobile ? "max-sm:min-h-[42px] max-sm:w-full max-sm:justify-between" : ""}`}
         title="Chọn khoảng thời gian báo cáo"
       >
         <CalendarBlank size={15} weight="bold" className="text-indigo-600" />
@@ -393,11 +397,11 @@ export function PpcAmazonDatePicker({
 
       {/* Popover Container (Styled exactly like Amazon Ads Console) */}
       {isOpen && (
-        <div ref={popoverRef} className={`absolute ${align === "left" ? "left-0" : "right-0"} top-full mt-1.5 z-[100] bg-white border border-slate-300 rounded-xl shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in fade-in zoom-in-95 duration-150 max-w-[calc(100vw-2rem)]`}>
+        <div ref={popoverRef} role={compactOnMobile ? "group" : undefined} aria-label={compactOnMobile ? "Chọn khoảng ngày" : undefined} className={`absolute ${align === "left" ? "left-0" : "right-0"} top-full mt-1.5 z-[100] bg-white border border-slate-300 rounded-xl shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in fade-in zoom-in-95 duration-150 max-w-[calc(100vw-2rem)] ${compactOnMobile ? "max-sm:max-h-[min(54dvh,460px)] max-sm:w-[calc(100vw-2rem)] max-sm:overflow-y-auto max-sm:overscroll-contain" : ""}`}>
           {/* Left Sidebar: Presets list */}
           <div className="w-full md:w-44 border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50/70 p-2 flex flex-col justify-between">
-            <div className="space-y-0.5">
-              <div className="px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+            <div className={`space-y-0.5 ${compactOnMobile ? "max-sm:grid max-sm:grid-cols-2 max-sm:gap-1 max-sm:space-y-0" : ""}`}>
+              <div className={`px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-slate-400 ${compactOnMobile ? "max-sm:col-span-2" : ""}`}>
                 Khoảng thời gian
               </div>
               {presets.flatMap((id) => PRESETS.filter((p) => p.id === id)).map((p) => {
@@ -425,7 +429,7 @@ export function PpcAmazonDatePicker({
           </div>
 
           {/* Right Panel: Calendar Container */}
-          <div className="p-4 flex flex-col justify-between bg-white">
+          <div className={`p-4 flex flex-col justify-between bg-white ${compactOnMobile ? "max-sm:p-3" : ""}`}>
             {/* Top Month Navigation */}
             <div className="flex items-center justify-between mb-2">
               <button
@@ -460,11 +464,11 @@ export function PpcAmazonDatePicker({
             {/* Dual Calendars Side-by-Side */}
             <div className="flex flex-col sm:flex-row gap-6 items-start pb-4 border-b border-slate-100">
               {renderMonth(leftViewYear, leftViewMonth)}
-              {renderMonth(rightViewYear, rightViewMonth)}
+              {renderMonth(rightViewYear, rightViewMonth, compactOnMobile ? "max-sm:hidden" : "")}
             </div>
 
             {/* Bottom Actions Bar */}
-            <div className="flex items-center justify-between pt-3 gap-3">
+            <div className={`flex items-center justify-between pt-3 gap-3 ${compactOnMobile ? "max-sm:flex-wrap max-sm:gap-2" : ""}`}>
               <div className="text-xs text-slate-600 font-medium">
                 Đang chọn:{" "}
                 <span className="font-mono font-bold text-slate-900">

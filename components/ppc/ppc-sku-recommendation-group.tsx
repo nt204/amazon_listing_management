@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState, useMemo, useEffect, useRef, useCallback } from "react";
+import { Fragment, useId, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import type { RequestActor } from "@/lib/auth";
 import { usePpcColumnVisibility } from "./use-ppc-column-visibility";
 import { StockCells, stockKey, stockMetaTitle, useLiveStock } from "./ppc-live-stock";
@@ -169,6 +169,63 @@ function AcosValue({ spend, sales, breakEvenAcos, className = "" }: {
   const acos = (spend / sales) * 100;
   const tone = breakEvenAcos > 0 && acos > breakEvenAcos ? "text-rose-600" : "text-emerald-600";
   return <span className={`${tone} ${className}`}>{acos.toFixed(1)}%</span>;
+}
+
+function UnchangedTargetRows({ targets, windowDays, breakEvenAcos }: {
+  targets: SkuTargetStat[];
+  windowDays: number;
+  breakEvenAcos: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const rowsId = useId();
+
+  return (
+    <>
+      <tbody>
+        <tr className="bg-slate-50/80">
+          <td className="p-0" colSpan={15}>
+            <button
+              type="button"
+              aria-controls={rowsId}
+              aria-expanded={expanded}
+              onClick={() => setExpanded((value) => !value)}
+              className="flex min-h-9 w-full items-center gap-2 px-4 py-1.5 text-left text-[11px] font-semibold text-slate-600 hover:bg-indigo-50 hover:text-indigo-700 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-indigo-500"
+            >
+              {expanded ? <CaretDown aria-hidden="true" size={13} weight="bold" /> : <CaretRight aria-hidden="true" size={13} weight="bold" />}
+              <span>{targets.length} target giữ nguyên bid</span>
+              <span className="font-normal text-slate-500">· {windowDays} ngày</span>
+            </button>
+          </td>
+        </tr>
+      </tbody>
+      <tbody id={rowsId} hidden={!expanded} className="divide-y divide-slate-100">
+        {expanded && targets.map((t) => (
+          <tr key={`${t.campaignId}-${t.targetId || t.keyword}-${t.matchType}`} className="bg-slate-50/40 text-slate-500">
+            <td className="py-2 pl-4 pr-2"></td>
+            <td className="py-2 px-2 min-w-[180px]">
+              <div className="font-semibold text-[13px] text-slate-700 break-words">{t.keyword}</div>
+              <div className="text-[11px] text-slate-400 capitalize">
+                {t.matchType.toLowerCase()}
+                {t.state && t.state !== "enabled" && <span className="ml-1 text-amber-700">· {t.state}</span>}
+              </div>
+            </td>
+            <td className="py-2 px-2" colSpan={3}></td>
+            <td className={`py-2 px-2 text-right font-mono ${t.impressions ? "text-slate-700" : "text-slate-300"}`}>{t.impressions.toLocaleString()}</td>
+            <td className={`py-2 px-2 text-right font-mono ${t.clicks ? "text-slate-700" : "text-slate-300"}`}>{t.clicks}</td>
+            <td className={`py-2 px-2 text-right font-mono ${t.orders ? "text-slate-900 font-bold" : "text-slate-300"}`}>{t.orders}</td>
+            <td className={`py-2 px-2 text-right font-mono whitespace-nowrap ${t.spend ? "text-slate-700" : "text-slate-300"}`}>${t.spend.toFixed(2)}</td>
+            <td className={`py-2 px-2 text-right font-mono whitespace-nowrap ${t.sales ? "text-slate-700" : "text-slate-300"}`}>${t.sales.toFixed(2)}</td>
+            <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
+              <AcosValue spend={t.spend} sales={t.sales} breakEvenAcos={breakEvenAcos} />
+            </td>
+            <td className="py-2 px-2 text-right font-mono text-slate-600">${t.bid.toFixed(2)}</td>
+            <td className="py-2 px-2 text-right text-[11px] text-slate-400">Giữ</td>
+            <td className="py-2 px-2" colSpan={2}></td>
+          </tr>
+        ))}
+      </tbody>
+    </>
+  );
 }
 
 interface RecFinalBidInputProps {
@@ -2749,39 +2806,14 @@ export function PpcSkuRecommendationGroupView({
                                       </Fragment>
                                     );
                                   })}
-                                  {cg.otherTargets.length > 0 && (
-                                    <tr className="bg-slate-50/80">
-                                      <td></td>
-                                      <td colSpan={14} className="px-2 py-1.5 text-[11px] font-semibold text-slate-500">
-                                        Target không có đề xuất (giữ nguyên bid) — số {recommendationWindowDays} ngày
-                                      </td>
-                                    </tr>
-                                  )}
-                                  {cg.otherTargets.map((t) => (
-                                    <tr key={`${t.campaignId}-${t.targetId || t.keyword}-${t.matchType}`} className="bg-slate-50/40 text-slate-500">
-                                      <td className="py-2 pl-4 pr-2"></td>
-                                      <td className="py-2 px-2 min-w-[180px]">
-                                        <div className="font-semibold text-[13px] text-slate-700 break-words">{t.keyword}</div>
-                                        <div className="text-[11px] text-slate-400 capitalize">
-                                          {t.matchType.toLowerCase()}
-                                          {t.state && t.state !== "enabled" && <span className="ml-1 text-amber-700">· {t.state}</span>}
-                                        </div>
-                                      </td>
-                                      <td className="py-2 px-2" colSpan={3}></td>
-                                      <td className={`py-2 px-2 text-right font-mono ${t.impressions ? "text-slate-700" : "text-slate-300"}`}>{t.impressions.toLocaleString()}</td>
-                                      <td className={`py-2 px-2 text-right font-mono ${t.clicks ? "text-slate-700" : "text-slate-300"}`}>{t.clicks}</td>
-                                      <td className={`py-2 px-2 text-right font-mono ${t.orders ? "text-slate-900 font-bold" : "text-slate-300"}`}>{t.orders}</td>
-                                      <td className={`py-2 px-2 text-right font-mono whitespace-nowrap ${t.spend ? "text-slate-700" : "text-slate-300"}`}>${t.spend.toFixed(2)}</td>
-                                      <td className={`py-2 px-2 text-right font-mono whitespace-nowrap ${t.sales ? "text-slate-700" : "text-slate-300"}`}>${t.sales.toFixed(2)}</td>
-                                      <td className="py-2 px-2 text-right font-mono whitespace-nowrap">
-                                        <AcosValue spend={t.spend} sales={t.sales} breakEvenAcos={selectedSkuGroup.breakEvenAcos} />
-                                      </td>
-                                      <td className="py-2 px-2 text-right font-mono text-slate-600">${t.bid.toFixed(2)}</td>
-                                      <td className="py-2 px-2 text-right text-[11px] text-slate-400">Giữ</td>
-                                      <td className="py-2 px-2" colSpan={2}></td>
-                                    </tr>
-                                  ))}
                                 </tbody>
+                                {cg.otherTargets.length > 0 && (
+                                  <UnchangedTargetRows
+                                    targets={cg.otherTargets}
+                                    windowDays={recommendationWindowDays}
+                                    breakEvenAcos={selectedSkuGroup.breakEvenAcos}
+                                  />
+                                )}
                               </table>
                             </div>
                           )}
