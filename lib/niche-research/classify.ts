@@ -1,6 +1,7 @@
 // Phân loại ASIN theo ngách + phôi bằng model rẻ (đọc tiêu đề). Gửi theo lô, kèm danh sách ngách đã có
 // để model dùng lại đúng tên (tránh "weightlifting" / "weight lifting" / "gym" thành 3 ngách).
 import { createModelClient, resolveModelConfig, type ModelClient } from "../agent-core/model-gateway";
+import { codexEnabled, codexFirstClient } from "./codex-client";
 import {
   normalizeNiche,
   type AsinClassification,
@@ -79,18 +80,20 @@ function pick<T extends string>(value: unknown, allowed: T[], fallback: T): T {
   return allowed.includes(v) ? v : fallback;
 }
 
-function createClient(): ModelClient {
-  return createModelClient(
+function createClient(log: (message: string) => void): ModelClient {
+  const api = createModelClient(
     resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }),
   );
+  // Máy quét bật NICHE_RESEARCH_USE_CODEX=1: dùng hạn mức Codex trước, hết thì API
+  return codexEnabled() ? codexFirstClient(api, log) : api;
 }
 
 export async function classifyAsins(
   products: Array<{ asin: string; title: string }>,
   options: { client?: ModelClient; onProgress?: (message: string) => void; productType?: string } = {},
 ): Promise<Map<string, AsinClassification>> {
-  const client = options.client ?? createClient();
   const log = options.onProgress ?? (() => {});
+  const client = options.client ?? createClient(log);
   const result = new Map<string, AsinClassification>();
   const knownNiches = new Set<string>();
   const productType = options.productType?.trim().toLowerCase() || "Christmas ornament";
