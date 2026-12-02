@@ -26,53 +26,29 @@ type SortKey =
   | "top3SharePct"
   | "fbaPct";
 
+/** Tên cột ngắn + 1 dòng chữ nhỏ giải thích bên dưới (không làm cột rộng thêm). */
 const COLUMNS: Array<{
   key: SortKey;
   label: string;
-  title?: string;
+  sub?: string;
   right?: boolean;
 }> = [
   { key: "lastRunAt", label: "Ngày quét" },
-  {
-    key: "asinCount",
-    label: "ASIN",
-    right: true,
-    title: "Số ASIN trong 2 trang search",
-  },
-  { key: "podCount", label: "POD", right: true },
-  {
-    key: "totalSales",
-    label: "Tổng sales/tháng",
-    right: true,
-    title: "Tổng sales ước tính (SellerSprite) của mọi ASIN",
-  },
-  { key: "podSales", label: "Sales POD", right: true },
-  {
-    key: "winners",
-    label: "Bán tốt",
-    right: true,
-    title: "Số ASIN bán ≥ 100/tháng",
-  },
-  {
-    key: "newWinners",
-    label: "Mới nổi",
-    right: true,
-    title: "Lên kệ ≤ 120 ngày mà đã bán ≥ 50/tháng",
-  },
-  { key: "medianPrice", label: "Giá trung vị", right: true },
+  { key: "asinCount", label: "Số SP", sub: "2 trang đầu", right: true },
+  { key: "podCount", label: "SP POD", right: true },
+  { key: "totalSales", label: "Bán/tháng", sub: "tổng ngách", right: true },
+  { key: "podSales", label: "POD bán", sub: "/tháng", right: true },
+  { key: "winners", label: "Bán chạy", right: true },
+  { key: "newWinners", label: "SP mới", right: true },
+  { key: "medianPrice", label: "Giá phổ biến", right: true },
   {
     key: "top10MedianReviews",
-    label: "Review top 10",
+    label: "Review top",
+    sub: "10 SP đầu",
     right: true,
-    title: "Trung vị số review của 10 ASIN bán chạy nhất — thấp = dễ vào",
   },
-  {
-    key: "top3SharePct",
-    label: "Top 3 chiếm",
-    right: true,
-    title: "% sales của 3 ASIN đầu — cao = tập trung vào vài ASIN",
-  },
-  { key: "fbaPct", label: "% FBA", right: true },
+  { key: "top3SharePct", label: "Top 3", sub: "% doanh số", right: true },
+  { key: "fbaPct", label: "FBA", sub: "% SP", right: true },
 ];
 
 /** Giải thích từng thông số (dấu "?" cạnh tên cột và trong bộ lọc). */
@@ -113,16 +89,16 @@ function newWinnersHelp(def: Def) {
 type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt">;
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 const RANGE_FIELDS: Array<{ key: RangeKey; label: string; unit?: string }> = [
-  { key: "totalSales", label: "Tổng sales/tháng" },
-  { key: "podSales", label: "Sales POD" },
-  { key: "winners", label: "Số ASIN bán tốt" },
-  { key: "newWinners", label: "Số ASIN mới nổi" },
-  { key: "asinCount", label: "Số ASIN" },
-  { key: "podCount", label: "Số ASIN POD" },
-  { key: "medianPrice", label: "Giá trung vị", unit: "$" },
+  { key: "totalSales", label: "Bán/tháng" },
+  { key: "podSales", label: "POD bán/tháng" },
+  { key: "winners", label: "Số SP bán chạy" },
+  { key: "newWinners", label: "Số SP mới" },
+  { key: "asinCount", label: "Số SP" },
+  { key: "podCount", label: "SP POD" },
+  { key: "medianPrice", label: "Giá phổ biến", unit: "$" },
   { key: "top10MedianReviews", label: "Review top 10" },
-  { key: "top3SharePct", label: "Top 3 chiếm", unit: "%" },
-  { key: "fbaPct", label: "% FBA", unit: "%" },
+  { key: "top3SharePct", label: "Top 3", unit: "% doanh số" },
+  { key: "fbaPct", label: "FBA", unit: "% SP" },
 ];
 
 /** Định nghĩa mặc định khớp cách tính lúc quét (Bán tốt ≥ 100/tháng; Mới nổi ≤ 120 ngày & ≥ 50/tháng). */
@@ -163,18 +139,18 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
   const items: Array<[string, string]> = [
     ["Ngách", HELP.keyword],
     ["Ngày quét", HELP.lastRunAt],
-    ["ASIN", HELP.asinCount],
-    ["POD", HELP.podCount],
-    ["Tổng sales/tháng", HELP.totalSales],
-    ["Sales POD", HELP.podSales],
-    ["Bán tốt", winnersHelp(def)],
-    ["Mới nổi", newWinnersHelp(def)],
-    ["Giá trung vị", HELP.medianPrice],
-    ["Review top 10", HELP.top10MedianReviews],
-    ["Top 3 chiếm", HELP.top3SharePct],
-    ["% FBA", HELP.fbaPct],
-    ["Chất liệu chính", HELP.materials],
-    ["Top ASIN", HELP.top],
+    ["Số SP", HELP.asinCount],
+    ["SP POD", HELP.podCount],
+    ["Bán/tháng", HELP.totalSales],
+    ["POD bán", HELP.podSales],
+    ["Bán chạy", winnersHelp(def)],
+    ["SP mới", newWinnersHelp(def)],
+    ["Giá phổ biến", HELP.medianPrice],
+    ["Review top", HELP.top10MedianReviews],
+    ["Top 3", HELP.top3SharePct],
+    ["FBA", HELP.fbaPct],
+    ["Chất liệu", HELP.materials],
+    ["SP top", HELP.top],
   ];
   return (
     <div className="relative">
@@ -525,7 +501,7 @@ export function MarketOverview({
             <section className="rounded-xl border border-slate-200 bg-white p-3">
               <h3 className="mb-2 font-bold text-slate-800">Cách đếm</h3>
               <div className="grid grid-cols-[max-content_max-content] items-center gap-x-4 gap-y-1.5">
-                <FieldLabel title="Bán tốt" hint="sales/tháng của ASIN" />
+                <FieldLabel title="Bán chạy" hint="sales/tháng của SP" />
                 <span className="flex items-center gap-1.5">
                   <RangeInput
                     value={draftDef.winMin}
@@ -541,7 +517,7 @@ export function MarketOverview({
                     onChange={(v) => setDraftDef({ ...draftDef, winMax: v })}
                   />
                 </span>
-                <FieldLabel title="Mới nổi" hint="lên kệ tối đa (ngày)" />
+                <FieldLabel title="SP mới" hint="lên kệ tối đa (ngày)" />
                 <RangeInput
                   value={draftDef.newDays}
                   label="Mới nổi số ngày lên kệ tối đa"
@@ -636,7 +612,7 @@ export function MarketOverview({
 
       <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
         <table className="w-full min-w-[1500px] text-[14px]/[20px]">
-          <thead className="bg-indigo-50/70 text-left font-bold text-indigo-950">
+          <thead className="bg-indigo-50/70 text-left align-top font-bold text-indigo-950">
             <tr>
               <th className="px-4 py-3">
                 <button
@@ -660,10 +636,19 @@ export function MarketOverview({
                     {c.label}
                     {sortKey === c.key ? (asc ? " ▲" : " ▼") : ""}
                   </button>
+                  {(c.sub || c.key === "winners" || c.key === "newWinners") && (
+                    <div className="whitespace-nowrap text-[11px] font-medium text-slate-500">
+                      {c.key === "winners"
+                        ? `≥${def.winMin || 0}${def.winMax ? `–${def.winMax}` : ""}/th`
+                        : c.key === "newWinners"
+                          ? `≤${def.newDays || "∞"} ngày`
+                          : c.sub}
+                    </div>
+                  )}
                 </th>
               ))}
-              <th className="whitespace-nowrap px-2.5 py-3">Chất liệu chính</th>
-              <th className="whitespace-nowrap px-4 py-3">Top ASIN</th>
+              <th className="whitespace-nowrap px-2.5 py-3">Chất liệu</th>
+              <th className="whitespace-nowrap px-4 py-3">SP top</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
