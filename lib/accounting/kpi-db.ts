@@ -728,6 +728,12 @@ interface ProfitLayout {
   thanhly: boolean;
   /** Removal cộng thêm phí removal trong Trans Rp (cột total theo cột SKU (REMOVAL FEE)) */
   removalTrans: boolean;
+  /** Removal trừ thêm phí removal của tab Removal RP (cột O removal-fee), vd FASTPEACE 2025:
+   *  =-SUMIFS('Removal RP'!S:S,…)-SUMIFS('Removal RP'!O:O,…) */
+  removalFee: boolean;
+  /** Công thức Removal từng dòng (theo SKU) khi khác nhau giữa các dòng — vd FASTPEACE 2025: dòng 4 lấy phí removal
+   *  trong Trans Rp, 57 dòng còn lại trừ cột O của Removal RP. Không có SKU trong map thì theo removalTrans/removalFee. */
+  removalBySku?: Map<string, { trans: boolean; fee: boolean }>;
   /** Khoản nằm ở các cột M..S (ô "Lưu kho + CP khác" của file KẾ HOẠCH KINH DOANH lấy M:S) */
   mToS: Set<string>;
 }
@@ -749,6 +755,12 @@ async function readProfitLayout(spreadsheetId: string, tab: string, totalLetter:
   const other = new Set<OtherKey>();
   const mToS = new Set<string>();
   let removalTrans = false;
+  let removalFee = false;
+  let removalCol = -1;
+  const removalKind = (f: string) => {
+    const compact = f.replace(/\s+/g, "");
+    return { trans: compact.includes(`'TransRp'!${totalLetter}:${totalLetter}`), fee: compact.includes("'RemovalRP'!O:O") };
+  };
   for (let i = from; i <= to; i++) {
     const name = header[i] ?? "";
     const f = formulas[i] ?? "";
@@ -760,11 +772,31 @@ async function readProfitLayout(spreadsheetId: string, tab: string, totalLetter:
     }
     if (!f || f.includes("#REF!")) continue;
     other.add(key);
-    if (key === "removal") removalTrans = f.replace(/\s+/g, "").includes(`'TransRp'!${totalLetter}:${totalLetter}`);
+    if (key === "removal") {
+      ({ trans: removalTrans, fee: removalFee } = removalKind(f));
+      removalCol = i;
+    }
   }
   const subtract = m[3] ? colIndex(m[3]) : -1;
   const thanhly = subtract >= 0 && /thanh lý/i.test(formulas[subtract] ?? "");
-  return { other, thanhly, removalTrans, mToS };
+
+  // Công thức Removal có thể khác nhau giữa các dòng → đọc cả cột, gắn theo SKU (cột C, giá trị đã tính)
+  let removalBySku: ProfitLayout["removalBySku"];
+  if (removalCol >= 0) {
+    const t = tab.replace(/'/g, "''");
+    const letter = colLetter(removalCol);
+    const [skuRows, fRows] = await Promise.all([
+      readSpreadsheetRange(spreadsheetId, `'${t}'!C4:C`),
+      readSpreadsheetRange(spreadsheetId, `'${t}'!${letter}4:${letter}`, "FORMULA"),
+    ]);
+    removalBySku = new Map();
+    skuRows.forEach((r, i) => {
+      const sku = str(r?.[0]);
+      const f = str(fRows[i]?.[0]);
+      if (sku && f.startsWith("=") && !removalBySku!.has(sku)) removalBySku!.set(sku, removalKind(f));
+    });
+  }
+  return { other, thanhly, removalTrans, removalFee, removalBySku, mToS };
 }
 
 // Mặc định = file FASTPEACE (SKU-monthly / SKU FBA-monthly tổng hợp)
@@ -773,12 +805,14 @@ const DEFAULT_LAYOUT = {
     other: new Set<OtherKey>(["longterm", "custret", "liq", "bra", "removal"]),
     thanhly: true,
     removalTrans: true,
+    removalFee: false,
     mToS: new Set<string>(["adjustment", "lưu kho", "placement fee", "longterm", "custret", "liq", "bra"]),
   },
   tonghop: {
     other: new Set<OtherKey>(["bra", "bcRemoval", "liq", "otherFees"]),
     thanhly: true,
     removalTrans: false,
+    removalFee: false,
     mToS: new Set<string>(["adjustment", "lưu kho", "placement fee", "bra", "bcRemoval", "liq", "otherFees"]),
   },
 } satisfies Record<string, ProfitLayout>;
@@ -790,6 +824,45 @@ export interface PrevYearImportResult {
   rows: number;
   /** Chỉ khi dryRun + withRows: số từng SKU từng tháng (để đối chiếu) */
   detail?: { period: string; sku: string; variant: string; revenue: number; profit: number }[];
+  /** Đối chiếu tháng đang hiện trên tab SKU-monthly (ô C1 = E1): Profit tự tính so với cột Profit của tab */
+  check?: { period: string; skus: number; mismatches: { sku: string; sheet: number; calc: number }[] } | null;
+}
+
+/**
+ * Tab SKU-monthly chỉ hiện 1 tháng (ô C1..E1) — đối chiếu tháng đó: Profit từng SKU tự tính (variant monthly)
+ * phải bằng cột Profit trên tab. Lệch nghĩa là công thức tính lại đã khác sheet → không được ghi.
+ */
+async function checkShownMonth(
+  spreadsheetId: string,
+  tab: string | undefined,
+  year: number,
+  rows: { period: string; sku: string; variant: string; profit: number }[],
+): Promise<PrevYearImportResult["check"]> {
+  if (!tab) return null;
+  const t = tab.replace(/'/g, "''");
+  const [head, body] = await Promise.all([
+    readSpreadsheetRange(spreadsheetId, `'${t}'!A1:AJ3`),
+    readSpreadsheetRange(spreadsheetId, `'${t}'!A4:AJ`),
+  ]);
+  const from = Number(head[0]?.[2]);
+  const to = Number(head[0]?.[4]);
+  if (!Number.isInteger(from) || from !== to || from < 1 || from > 12) return null;
+  const profitCol = (head[2] ?? []).map(normHeader).indexOf("profit");
+  if (profitCol < 0) return null;
+  const period = `${year}-${String(from).padStart(2, "0")}`;
+  const calc = new Map<string, number>();
+  for (const r of rows) if (r.variant === "monthly" && r.period === period) calc.set(r.sku, r.profit);
+  const mismatches: { sku: string; sheet: number; calc: number }[] = [];
+  let skus = 0;
+  for (const r of body) {
+    const sku = str(r?.[2]);
+    const sheet = Number(r?.[profitCol]);
+    if (!sku || !Number.isFinite(sheet)) continue;
+    skus += 1;
+    const c = calc.get(sku) ?? 0;
+    if (Math.abs(c - sheet) > 0.01) mismatches.push({ sku, sheet: Math.round(sheet * 100) / 100, calc: Math.round(c * 100) / 100 });
+  }
+  return { period, skus, mismatches };
 }
 
 export async function importKpiHistoryFromSheet(
@@ -863,7 +936,7 @@ export async function importKpiHistoryFromSheet(
   //  cả hai trừ cột Thanh lý (SL đi trong tháng / SL đã removal 2024).
   const ACC_FIELDS = [
     "revenue", "quantity", "ads", "basecost", "amazon", "adsTax", "tncn", "ret", "adjustment", "storage", "placement",
-    "longterm", "custret", "liq", "bra", "removal", "removalTrans", "thanhly", "bcRemoval",
+    "longterm", "custret", "liq", "bra", "removal", "removalTrans", "removalFee", "thanhly", "bcRemoval",
   ] as const;
   type Acc = Record<(typeof ACC_FIELDS)[number], number>;
   const acc = new Map<string, Acc>();
@@ -925,6 +998,7 @@ export async function importKpiHistoryFromSheet(
   for (const r of iterRows(raw.rm)) {
     const m = monthOf(r.U);
     add(str(r.G), m, "removal", -Number(r.S || 0));
+    add(str(r.G), m, "removalFee", -Number(r.O || 0));
     add(str(r.G), m, "bcRemoval", -Number(r.S || 0) - Number(r.O || 0));
   }
   for (const r of iterRows(raw.tl)) {
@@ -976,12 +1050,17 @@ export async function importKpiHistoryFromSheet(
       otherFees,
     };
     // Profit = E + SUM(G:…) [− cột Thanh lý]; "Lưu kho + CP khác" (INPUT cùng kì / cùng kì tháng sau) = các cột M..S
+    // Removal như công thức của file: −Final Basecost (S) [− removal-fee (O)] [+ phí removal trong Trans Rp]
+    const removalOf = (l: ProfitLayout) => {
+      const k = l.removalBySku?.get(sku) ?? { trans: l.removalTrans, fee: l.removalFee };
+      return a.removal + (k.fee ? a.removalFee : 0) + (k.trans ? a.removalTrans : 0);
+    };
     const build = (variant: "monthly" | "tonghop", l: ProfitLayout) => {
       let other = l.thanhly ? a.thanhly : 0;
-      for (const k of l.other) other += k === "removal" ? a.removal + (l.removalTrans ? a.removalTrans : 0) : value[k];
+      for (const k of l.other) other += k === "removal" ? removalOf(l) : value[k];
       let mToS = 0;
       for (const k of l.mToS) {
-        if (k === "removal") mToS += a.removal + (l.removalTrans ? a.removalTrans : 0);
+        if (k === "removal") mToS += removalOf(l);
         else if (k in value && (!(k in OTHER_COMPONENTS_BY_KEY) || l.other.has(k as OtherKey))) mToS += value[k];
       }
       return { ...common, variant, other_fee: -other, storage_other: -mToS, profit: base + other };
@@ -1006,8 +1085,17 @@ export async function importKpiHistoryFromSheet(
       .map(([period, v]) => ({ period, skus: v.skus, revenue: Math.round(v.revenue * 100) / 100, profit: Math.round(v.profit * 100) / 100 })),
     rows: rows.length,
   };
+  result.check = await checkShownMonth(meta.spreadsheetId, monthlyTab, year, rows);
   if (options.dryRun) return options.withRows ? { ...result, detail: rows } : result;
   if (!rows.length) throw new ApiError("File không có số liệu SKU FBA nào của store.", 400);
+  if (result.check?.mismatches.length) {
+    const sample = result.check.mismatches.slice(0, 5).map((m) => `${m.sku}: sheet ${m.sheet} / tính ${m.calc}`).join("; ");
+    throw new ApiError(
+      `Không nạp: số tự tính tháng ${result.check.period} lệch tab SKU-monthly ở ${result.check.mismatches.length} SKU (${sample}). ` +
+        "Công thức trên sheet có thể đã đổi — cần sửa phần tính lại trước khi nạp.",
+      400,
+    );
+  }
 
   const source = `sheet:${meta.spreadsheetId}`;
   await sql.begin(async (tx) => {
