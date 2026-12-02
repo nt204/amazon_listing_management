@@ -1,6 +1,7 @@
 "use client";
 
 import { PpcH10UpdatedNote } from "@/components/ppc/ppc-h10-updated-note";
+import { canUseNicheResearch } from "@/lib/niche-research/access";
 import {
   EyeIcon,
   FilePdfIcon,
@@ -9,6 +10,7 @@ import {
   ImageSquareIcon,
   KanbanIcon,
   LightningIcon,
+  BinocularsIcon,
   WarningCircleIcon,
   XIcon,
   ChartLineUpIcon,
@@ -91,6 +93,10 @@ const SellerSpriteKeywordMiner = dynamic(
   () => import("@/components/sellersprite-keyword-miner").then((module) => module.SellerSpriteKeywordMiner),
   { loading: ViewLoading },
 );
+const NicheResearchView = dynamic(
+  () => import("@/components/niche-research/niche-research-view").then((module) => module.NicheResearchView),
+  { loading: ViewLoading },
+);
 const PpcDashboard = dynamic(
   () => import("@/components/ppc/ppc-dashboard").then((module) => module.PpcDashboard),
   { loading: ViewLoading },
@@ -142,7 +148,7 @@ const ACCOUNTING_ADMIN_SECTIONS = new Set<string>([
   "admin", "files", "stores", "orders", "import", "reports", "pnl", "settlements", "access",
 ]);
 
-type WorkspaceView = "listing" | "mockups" | "sellersprite" | "ppc" | "accounting" | "kanban" | "fulfill";
+type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill";
 type PpcSection = "dashboard" | "negative_keyword" | "sale_kw" | "new_camp" | "auto_bid" | "manual_bid" | "phoi" | "rules";
 type PpcDashboardTab = "overview" | "portfolios" | "campaigns" | "targets" | "search_terms" | "skus" | "st_campaigns";
 type AccountingSection =
@@ -448,6 +454,56 @@ function WorkspaceSidebar({
                 </motion.div>
                 <span>Đào Keyword</span>
               </div>
+            </motion.button>
+          )}
+
+          {/* Nghiên cứu ngách (Beta): quyền Đào Keyword + email trong danh sách Beta */}
+          {(actor?.allowedFeatures?.includes("sellersprite") ?? true) && canUseNicheResearch(actor) && (
+            <motion.button
+              type="button"
+              whileHover={{ x: 2 }}
+              whileTap={{ scale: 0.97 }}
+              transition={{ type: "spring", stiffness: 500, damping: 25 }}
+              onClick={() => {
+                selectView("niche");
+                onClose?.();
+              }}
+              className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "niche"
+                  ? "text-indigo-700 font-extrabold"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                }`}
+            >
+              {viewMode === "niche" && (
+                <motion.div
+                  layoutId="sidebar-top-active-pill"
+                  className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
+                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                />
+              )}
+              <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                <motion.div
+                  whileHover={{ scale: 1.15, rotate: -3 }}
+                  animate={viewMode === "niche" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
+                  transition={{ duration: 0.25, ease: "easeOut" }}
+                  className="shrink-0"
+                >
+                  <BinocularsIcon
+                    size={17}
+                    className={viewMode === "niche" ? "text-indigo-600" : "text-teal-600"}
+                    weight={viewMode === "niche" ? "fill" : "duotone"}
+                  />
+                </motion.div>
+                <span className="whitespace-nowrap">Nghiên cứu ngách</span>
+              </div>
+              {/* Nhãn Beta nhỏ ở góc trên phải: tên mục dài, đặt cạnh chữ sẽ bị chật */}
+              <span
+                className={`absolute right-1.5 top-1 z-10 text-[8.5px] leading-none font-extrabold px-1 py-[2px] rounded border transition-colors ${viewMode === "niche"
+                    ? "bg-indigo-100/70 text-indigo-700 border-indigo-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200"
+                  }`}
+              >
+                BETA
+              </span>
             </motion.button>
           )}
 
@@ -1186,8 +1242,17 @@ export function ListingWorkspace({
   initialSidebarDark = false,
 }: ListingWorkspaceProps) {
   const allowedFeatureSet = useMemo(
-    () => new Set<WorkspaceView>([...((actor?.allowedFeatures as WorkspaceView[] | undefined) ?? ["listing", "mockups", "sellersprite", "ppc", "accounting"]), "kanban", "fulfill"]),
-    [actor?.allowedFeatures],
+    () => {
+      const features = (actor?.allowedFeatures as WorkspaceView[] | undefined) ?? ["listing", "mockups", "sellersprite", "ppc", "accounting"];
+      // "Nghiên cứu ngách" dùng chung quyền với Đào Keyword (sellersprite)
+      return new Set<WorkspaceView>([
+        ...features,
+        ...(features.includes("sellersprite") && canUseNicheResearch(actor) ? (["niche"] as const) : []),
+        "kanban",
+        "fulfill",
+      ]);
+    },
+    [actor],
   );
   const hasTrelloAccess = allowedFeatureSet.has("listing") || allowedFeatureSet.has("mockups");
   const [brands, setBrands] = useState<BrandProfile[]>(initialBrands);
@@ -1200,7 +1265,7 @@ export function ListingWorkspace({
   const [accountingFreshnessTarget, setAccountingFreshnessTarget] = useState<HTMLDivElement | null>(null);
   const sidebarTab = activeView === "mockups" ? "mockups" : "trello";
   const viewMode =
-    activeView === "sellersprite" || activeView === "ppc" || activeView === "accounting" || activeView === "kanban" || activeView === "fulfill"
+    activeView === "sellersprite" || activeView === "niche" || activeView === "ppc" || activeView === "accounting" || activeView === "kanban" || activeView === "fulfill"
       ? activeView
       : "trello";
   const [showTrelloConfigModal, setShowTrelloConfigModal] = useState(false);
@@ -1378,7 +1443,7 @@ export function ListingWorkspace({
       const savedTab = localStorage.getItem("nce_ppc_last_tab") as PpcDashboardTab | null;
 
       const effectiveView = urlView || savedView;
-      const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "ppc", "accounting", "kanban", "fulfill"];
+      const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "kanban", "fulfill"];
       const validPpcSections: PpcSection[] = ["dashboard", "negative_keyword", "sale_kw", "new_camp", "auto_bid", "manual_bid", "phoi", "rules"];
       const validDashboardTabs: PpcDashboardTab[] = ["overview", "portfolios", "campaigns", "targets", "search_terms", "skus", "st_campaigns"];
       const validAccountingSections: AccountingSection[] = [
@@ -1634,6 +1699,8 @@ export function ListingWorkspace({
               <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 truncate max-w-[150px] xs:max-w-[220px] sm:max-w-md md:max-w-none">
                 {viewMode === "sellersprite"
                   ? "Đào Keyword"
+                  : viewMode === "niche"
+                    ? "Nghiên cứu ngách"
                   : viewMode === "ppc"
                     ? ppcSection === "phoi"
                       ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
@@ -1771,6 +1838,10 @@ export function ListingWorkspace({
                   notify("Đã đào xong từ khóa SellerSprite.");
                 }}
               />
+            </div>
+          ) : viewMode === "niche" ? (
+            <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+              <NicheResearchView />
             </div>
           ) : viewMode === "ppc" ? (
             <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">

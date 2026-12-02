@@ -40,6 +40,19 @@ export interface Helium10KeywordItem {
   cpr: number | null;
   title_density: number | null;
   search_volume_trend?: number | null;
+  // --- Trường thêm cho Nghiên cứu ngách (Cerebro trả sẵn) ---
+  /** Keyword Sales: lượt bán/tháng từ keyword. */
+  keyword_sales?: number | null;
+  cpc_low?: number | null;
+  cpc_high?: number | null;
+  sponsored_asins?: number | null;
+  organic_page?: number | null;
+  sponsored_page?: number | null;
+  /** Thời điểm H10 ghi nhận rank (ISO). */
+  organic_scraped_at?: string | null;
+  sponsored_scraped_at?: string | null;
+  /** ASIN đang giữ badge Amazon's Choice cho keyword. */
+  amazon_choice_asin?: string | null;
 }
 
 export interface Helium10MiningResult {
@@ -322,7 +335,7 @@ export async function saveHelium10PlaywrightCookies(rawCookies: string): Promise
 /**
  * Gets authentication tokens (site token + Pacvue bearer token) from Helium 10.
  */
-async function getHelium10ApiTokens(cookieHeader: string, accountIdHint?: string) {
+export async function getHelium10ApiTokens(cookieHeader: string, accountIdHint?: string) {
   const url = accountIdHint
     ? `https://members.helium10.com/api/v1/site/token?accountId=${accountIdHint}`
     : "https://members.helium10.com/api/v1/site/token";
@@ -352,6 +365,12 @@ async function getHelium10ApiTokens(cookieHeader: string, accountIdHint?: string
   }
 
   return { token, pacvueToken, accountId };
+}
+
+/** Giây Unix (chuỗi hoặc số) → ISO; trống/không hợp lệ → null. */
+function unixToIso(value: unknown): string | null {
+  const seconds = Number(value);
+  return Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000).toISOString() : null;
 }
 
 /**
@@ -541,7 +560,8 @@ async function fetchCerebroDirectApi(
 
   const keywords: Helium10KeywordItem[] = tableData.slice(0, limit).map((row) => {
     const rawVolume = typeof row.impressionExact30 === "number" ? row.impressionExact30 : (typeof row.searchVolume === "number" ? row.searchVolume : null);
-    const rawCpc = typeof row.cpc === "number" ? (row.cpc > 50 ? row.cpc / 100 : row.cpc) : null;
+    // Cerebro trả CPC theo cent (85 = $0.85, đã đối chiếu giao diện H10 01/12/2026) — luôn chia 100
+    const rawCpc = typeof row.cpc === "number" ? row.cpc / 100 : null;
     const currentAsin = row.currentAsin || row.asin || null;
 
     return {
@@ -556,6 +576,15 @@ async function fetchCerebroDirectApi(
       cpr: typeof row.newCprExact === "number" ? Math.round(row.newCprExact) : null,
       title_density: typeof row.exactTitleMatchProductsCount === "number" ? row.exactTitleMatchProductsCount : null,
       search_volume_trend: typeof row.searchVolumeTrend30 === "number" ? row.searchVolumeTrend30 : null,
+      keyword_sales: typeof row.monthlySales === "number" ? row.monthlySales : null,
+      cpc_low: typeof row.lowCpc === "number" ? row.lowCpc / 100 : null,
+      cpc_high: typeof row.highCpc === "number" ? row.highCpc / 100 : null,
+      sponsored_asins: typeof row.sponsoredAsins === "number" ? row.sponsoredAsins : null,
+      organic_page: typeof row.organicPage === "number" ? row.organicPage : null,
+      sponsored_page: typeof row.sponsoredPage === "number" ? row.sponsoredPage : null,
+      organic_scraped_at: unixToIso(row.organicScrapedAt),
+      sponsored_scraped_at: unixToIso(row.sponsoredScrapedAt),
+      amazon_choice_asin: typeof row.amazonChoice === "string" && row.amazonChoice ? row.amazonChoice : null,
     };
   }).filter((k) => k.keyword.length > 0);
 

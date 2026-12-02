@@ -1,0 +1,198 @@
+// Tra số liệu SellerSprite cho nhiều ASIN một lượt (competitor-lookup nhận tối đa ~20 ASIN/lần gọi)
+// và keyword ngược (reverse keyword) cho từng ASIN.
+import {
+  computeSellerSpriteTk,
+  getSellerSpriteExtensionToken,
+  refreshSellerSpriteExtensionToken,
+  reverseSellerSpriteKeywords,
+} from "../sellersprite";
+import type { AsinMetrics, KeywordRank } from "./types";
+
+const EXTENSION_PARAMS = {
+  version: "5.0.5",
+  language: "en",
+  extension: "lnbmbgocenenhhhdojdielgnmeflbnfb",
+  source: "chrome",
+};
+
+const BATCH_SIZE = 20;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isAuthError(payload: { code?: unknown; message?: unknown }) {
+  return (
+    ["ERR_NEED_RE_AUTHORIZED", "ERR_GLOBAL_403", "ERR_NEED_RENEWAL_AUTHORIZED", "ERR_TOKEN_EXPIRED"].includes(
+      String(payload.code),
+    ) ||
+    (typeof payload.message === "string" &&
+      /token expired|re-auth|sign out and login|unauthorized|forbidden/i.test(payload.message))
+  );
+}
+
+const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+const str = (value: unknown) => (value == null ? "" : String(value).trim());
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function toMetrics(item: any): AsinMetrics {
+  const badges: string[] = Array.isArray(item.badges) ? item.badges.map(String) : [];
+  return {
+    asin: str(item.asin).toUpperCase(),
+    parentAsin: str(item.parent) || null,
+    title: str(item.title),
+    brand: str(item.brand),
+    image: str(item.image_zoom || item.image),
+    price: num(item.price),
+    monthlySales: num(item.units) ?? num(item.month_units),
+    monthlyRevenue: num(item.amount) ?? num(item.sub_total_amount),
+    salesGrowth: num(item.units_growth),
+    bsr: num(item.bsr),
+    bsrCategory: str(item.bsr_label),
+    rating: num(item.rating),
+    reviews: num(item.reviews),
+    reviewsDelta: num(item.reviews_delta),
+    fulfillment: str(item.seller_type) || (num(item.fba) ? "FBA" : "FBM"),
+    sellerId: str(item.seller_id || item.seller_dto?.seller_id),
+    sellerName: str(item.seller_name || item.seller_dto?.name),
+    sellerCountry: str(item.seller_dto?.nation_name || item.seller_dto?.nation_code),
+    variations: num(item.variations),
+    availableDays: num(item.available_days),
+    badges,
+  };
+}
+
+/**
+ * Nguồn token SellerSprite. Mặc định: token của server (DB/env, tự đăng nhập lại khi hết hạn).
+ * Máy quét từ xa thay bằng nguồn "xin token từ server" — để CHỈ server đăng nhập SellerSprite
+ * (đăng nhập ở 2 máy cùng tài khoản sẽ đá token của nhau).
+ */
+export interface SellerSpriteTokenSource {
+  get: () => Promise<string>;
+  refresh: (expiredToken: string) => Promise<string>;
+}
+let tokenSource: SellerSpriteTokenSource = {
+  get: getSellerSpriteExtensionToken,
+  refresh: refreshSellerSpriteExtensionToken,
+};
+export function setSellerSpriteTokenSource(source: SellerSpriteTokenSource) {
+  tokenSource = source;
+}
+
+/** SellerSprite hỏng cả lượt (token / hết lượt / bị chặn) — lượt quét phải báo lỗi, không lưu số liệu thiếu. */
+export class SellerSpriteFailure extends Error {
+  constructor(
+    message: string,
+    /** auth = token hỏng, quota = hết lượt / bị giới hạn — máy quét nên dừng cả đêm. */
+    readonly kind: "auth" | "quota" | "other",
+  ) {
+    super(message);
+  }
+}
+
+function failureKind(payload: { code?: unknown; message?: unknown }): "auth" | "quota" | "other" {
+  if (isAuthError(payload)) return "auth";
+  const text = `${payload.code ?? ""} ${payload.message ?? ""}`;
+  return /limit|quota|exceed|too many|frequent|次数|上限|频繁|429/i.test(text) ? "quota" : "other";
+}
+
+async function lookupBatch(asins: string[], token: string) {
+  const asinsParam = asins.join(",");
+  const url = new URL("https://e.sellersprite.com/v2/extension/competitor-lookup/US");
+  url.searchParams.set("asins", asinsParam);
+  url.searchParams.set("tk", computeSellerSpriteTk("", asinsParam));
+  for (const [key, value] of Object.entries(EXTENSION_PARAMS)) url.searchParams.set(key, value);
+  const response = await fetch(url, {
+    headers: { "Auth-Token": token, Accept: "application/json" },
+    signal: AbortSignal.timeout(30_000),
+  });
+  if (response.status === 429) return { code: "HTTP_429", message: "Too many requests" };
+  return response.json().catch(() => ({ code: `HTTP_${response.status}`, message: "Phản hồi không phải JSON" }));
+}
+
+/** Tra số liệu cho danh sách ASIN; ASIN SellerSprite không có dữ liệu thì không nằm trong Map. */
+export async function lookupAsinMetrics(
+  asins: string[],
+  onProgress: (message: string) => void = () => {},
+): Promise<Map<string, AsinMetrics>> {
+  const unique = Array.from(new Set(asins.map((a) => a.toUpperCase())));
+  const result = new Map<string, AsinMetrics>();
+  let token = await tokenSource.get();
+  let failed = 0;
+  let lastFailure: { code?: unknown; message?: unknown } = {};
+  const batches = Math.ceil(unique.length / BATCH_SIZE);
+
+  for (let i = 0; i < unique.length; i += BATCH_SIZE) {
+    const batch = unique.slice(i, i + BATCH_SIZE);
+    let payload = await lookupBatch(batch, token);
+    if (isAuthError(payload)) {
+      token = await tokenSource.refresh(token);
+      payload = await lookupBatch(batch, token);
+    }
+    if (payload.code !== "OK") {
+      failed += 1;
+      lastFailure = payload;
+      onProgress(`SellerSprite lỗi ở lô ${i / BATCH_SIZE + 1}: ${payload.code} ${payload.message ?? ""}`);
+      // Token hỏng / hết lượt thì các lô sau cũng hỏng — dừng ngay, không tốn thêm request
+      const kind = failureKind(payload);
+      if (kind !== "other") {
+        throw new SellerSpriteFailure(`SellerSprite ${kind === "auth" ? "từ chối token" : "báo hết lượt / bị giới hạn"}: ${payload.code} ${payload.message ?? ""}`, kind);
+      }
+    } else {
+      for (const item of payload.data?.items ?? []) {
+        const metrics = toMetrics(item);
+        if (metrics.asin) result.set(metrics.asin, metrics);
+      }
+    }
+    onProgress(`SellerSprite: ${Math.min(i + BATCH_SIZE, unique.length)}/${unique.length} ASIN`);
+    await sleep(800);
+  }
+  // Quá nửa số lô lỗi → số liệu ngách không đáng tin, báo lỗi lượt thay vì lưu dữ liệu thiếu
+  if (batches > 0 && failed * 2 > batches) {
+    throw new SellerSpriteFailure(
+      `SellerSprite lỗi ${failed}/${batches} lô (lần cuối: ${lastFailure.code ?? ""} ${lastFailure.message ?? ""})`,
+      failureKind(lastFailure),
+    );
+  }
+  return result;
+}
+
+/** Keyword ngược cho từng ASIN (mỗi ASIN = 1 lượt gọi SellerSprite, nên chỉ chạy cho ASIN được chọn). */
+export async function lookupKeywordRanks(
+  asins: string[],
+  onProgress: (message: string) => void = () => {},
+): Promise<Map<string, KeywordRank[]>> {
+  const result = new Map<string, KeywordRank[]>();
+  for (let i = 0; i < asins.length; i++) {
+    const asin = asins[i];
+    try {
+      const { keywords } = await reverseSellerSpriteKeywords([asin]);
+      result.set(
+        asin,
+        keywords.map((k) => ({
+          asin,
+          keyword: k.keyword,
+          organicRank: k.organic_rank,
+          organicRankAt: k.organic_rank_at ?? null,
+          adRank: k.ad_rank ?? null,
+          adRankPage: k.ad_rank_page ?? null,
+          adRankAt: k.ad_rank_at ?? null,
+          purchases: k.purchases ?? null,
+          purchaseRate: k.purchase_rate ?? null,
+          bidMin: k.bid_min ?? null,
+          bidMax: k.bid_max ?? null,
+          sponsoredAsins: k.ad_products ?? null,
+          competingProducts: k.competing_products ?? null,
+          spr: k.spr ?? null,
+          titleDensity: k.title_density ?? null,
+          supplyDemandRatio: k.supply_demand_ratio ?? null,
+          clickRate: k.click_rate ?? null,
+          monthlySearches: k.monthly_searches ?? [],
+          searchVolume: k.search_volume,
+          cpc: k.cpc,
+        })),
+      );
+    } catch (error) {
+      onProgress(`Keyword ${asin} lỗi: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    if ((i + 1) % 10 === 0 || i === asins.length - 1) onProgress(`Keyword: ${i + 1}/${asins.length} ASIN`);
+  }
+  return result;
+}

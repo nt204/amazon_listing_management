@@ -1,0 +1,146 @@
+// Danh sách theo dõi của "Nghiên cứu ngách": chọn ngách + phôi hoặc keyword tự do để worker chạy lại định kỳ.
+// GET ?taxonomy=1 → từ điển ngách; GET → danh sách theo dõi.
+// POST { items, keywords, frequency } → thêm; POST { runNow: id } → chạy ngay một keyword.
+// PATCH { id, active?, frequency? }; DELETE ?id= → bỏ theo dõi (không còn ai theo dõi thì xoá).
+import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
+import { after } from "next/server";
+import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
+import { NicheRunBusyError, startNicheRun } from "@/lib/niche-research/store";
+import { WATCH_RUN_OPTIONS, type WatchFrequency } from "@/lib/niche-research/watch";
+import {
+  addWatchItems,
+  seedWatchFromTaxonomy,
+  getWatchItem,
+  listTaxonomy,
+  listWatchItems,
+  unfollowWatchItem,
+  updateWatchItem,
+  type WatchInput,
+} from "@/lib/niche-research/watch-store";
+
+export const runtime = "nodejs";
+export const maxDuration = 3600;
+
+const MAX_ITEMS_PER_REQUEST = 200;
+
+function parseFrequency(value: unknown): WatchFrequency | undefined {
+  return value === "daily" || value === "weekly" ? value : undefined;
+}
+
+const text = (value: unknown, max: number) => {
+  const v = typeof value === "string" ? value.trim().replace(/\s+/g, " ") : "";
+  return v && v.length <= max ? v : null;
+};
+
+export async function GET(request: Request) {
+  try {
+    const scope = dataScope(await authorizeNicheResearch(request, "read"));
+    if (new URL(request.url).searchParams.get("taxonomy") === "1") {
+      return Response.json({ taxonomy: await listTaxonomy() });
+    }
+    return Response.json({ items: await listWatchItems(scope.teamId), me: scope.actorId });
+  } catch (error) {
+    return routeErrorResponse(error, "Không tải được danh sách theo dõi.", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    const actor = await authorizeNicheResearch(request, "write");
+    const scope = dataScope(actor);
+    const body = (await readJsonBody(request, 100_000)) as {
+      runNow?: string;
+      seedTaxonomy?: { productType?: unknown; groups?: unknown; excludeGroups?: unknown };
+      items?: Array<{ niche?: unknown; group?: unknown; productType?: unknown }>;
+      keywords?: unknown[];
+      frequency?: unknown;
+    };
+
+    // Nạp cả từ điển (hoặc vài nhóm) × phôi: vd mọi ngách × "ornament", bỏ U.S. CITIES
+    if (body.seedTaxonomy) {
+      const productType = text(body.seedTaxonomy.productType, 40);
+      if (!productType) throw new ApiError("Thiếu phôi để ghép với ngách.", 400);
+      const list = (value: unknown) =>
+        Array.isArray(value) ? value.map((v) => text(v, 80)).filter((v): v is string => Boolean(v)) : [];
+      const added = await seedWatchFromTaxonomy({
+        teamId: scope.teamId,
+        actorId: scope.actorId,
+        actorName: actor.displayName || scope.actorId,
+        productType,
+        frequency: parseFrequency(body.frequency) ?? "weekly",
+        groups: list(body.seedTaxonomy.groups),
+        excludeGroups: list(body.seedTaxonomy.excludeGroups),
+      });
+      return Response.json({ added });
+    }
+
+    if (body.runNow) {
+      const item = await getWatchItem(scope.teamId, String(body.runNow));
+      if (!item) throw new ApiError("Không tìm thấy keyword theo dõi.", 404);
+      const { runId, execute } = await startNicheRun({
+        teamId: scope.teamId,
+        actorId: scope.actorId,
+        seedKeyword: item.keyword,
+        options: { ...WATCH_RUN_OPTIONS, productType: item.productType ?? undefined },
+        watchItemId: item.id,
+      });
+      after(execute);
+      return Response.json({ runId });
+    }
+
+    const inputs: WatchInput[] = [];
+    for (const raw of body.items ?? []) {
+      const niche = text(raw?.niche, 80);
+      const productType = text(raw?.productType, 40);
+      if (niche && productType) inputs.push({ niche, nicheGroup: text(raw?.group, 80), productType });
+    }
+    for (const raw of body.keywords ?? []) {
+      for (const part of typeof raw === "string" ? raw.split(/[\n,]/) : []) {
+        const keyword = text(part, 120);
+        if (keyword && keyword.length >= 3) inputs.push({ keyword });
+      }
+    }
+    if (inputs.length === 0) throw new ApiError("Chọn ít nhất một ngách + phôi, hoặc nhập keyword.", 400);
+    if (inputs.length > MAX_ITEMS_PER_REQUEST) {
+      throw new ApiError(`Mỗi lần thêm tối đa ${MAX_ITEMS_PER_REQUEST} keyword.`, 400);
+    }
+    const added = await addWatchItems({
+      teamId: scope.teamId,
+      actorId: scope.actorId,
+      actorName: actor.displayName || scope.actorId,
+      frequency: parseFrequency(body.frequency) ?? "weekly",
+      items: inputs,
+    });
+    return Response.json({ added });
+  } catch (error) {
+    if (error instanceof NicheRunBusyError) return Response.json({ error: error.message }, { status: 409 });
+    return routeErrorResponse(error, "Không thêm được vào danh sách theo dõi.", 500);
+  }
+}
+
+export async function PATCH(request: Request) {
+  try {
+    const scope = dataScope(await authorizeNicheResearch(request, "write"));
+    const body = (await readJsonBody(request, 10_000)) as { id?: string; active?: unknown; frequency?: unknown };
+    if (!body.id) throw new ApiError("Thiếu id.", 400);
+    await updateWatchItem(scope.teamId, String(body.id), {
+      active: typeof body.active === "boolean" ? body.active : undefined,
+      frequency: parseFrequency(body.frequency),
+    });
+    return Response.json({ ok: true });
+  } catch (error) {
+    return routeErrorResponse(error, "Không cập nhật được keyword theo dõi.", 500);
+  }
+}
+
+export async function DELETE(request: Request) {
+  try {
+    const scope = dataScope(await authorizeNicheResearch(request, "write"));
+    const id = new URL(request.url).searchParams.get("id");
+    if (!id) throw new ApiError("Thiếu id.", 400);
+    await unfollowWatchItem(scope.teamId, id, scope.actorId);
+    return Response.json({ ok: true });
+  } catch (error) {
+    return routeErrorResponse(error, "Không bỏ theo dõi được.", 500);
+  }
+}

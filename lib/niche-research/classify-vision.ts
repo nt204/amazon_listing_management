@@ -1,0 +1,162 @@
+// Bước 2 của phân loại: cho AI xem ẢNH sản phẩm với những ASIN mà tiêu đề không đủ để kết luận
+// (chưa rõ POD / design / phôi). Tiêu đề hay thiếu chất liệu và kiểu in, còn ảnh thì thấy ngay
+// "acrylic in phẳng" hay "tượng resin đúc".
+// Gọi thẳng OpenAI SDK (model-gateway chỉ nhận nội dung chữ) nhưng dùng chung cấu hình key/base URL.
+import OpenAI from "openai";
+import { resolveModelConfig } from "../agent-core/model-gateway";
+import { runWithConcurrency } from "../run-with-concurrency";
+import {
+  isBigBrand,
+  type DesignType,
+  type NicheResearchRow,
+  type OrnamentForm,
+  type OrnamentMaterial,
+  type ProductionType,
+} from "./types";
+
+const BATCH_SIZE = 8;
+const CONCURRENCY = 3;
+
+const MATERIALS: OrnamentMaterial[] = [
+  "acrylic", "resin", "wooden", "ceramic", "porcelain", "glass", "metal", "fabric", "other", "unknown",
+];
+const FORMS: OrnamentForm[] = ["flat_2d", "layered_2d", "3d", "unknown"];
+const PRODUCTIONS: ProductionType[] = ["pod", "manufactured", "unknown"];
+const DESIGN_TYPES: DesignType[] = ["quote", "text", "art", "none", "unknown"];
+
+const promptFor = (productType: string) => `You see Amazon ${productType} product images, one per product, in the order listed.
+For each product decide from the IMAGE (title is only a hint):
+- material: ${MATERIALS.join(", ")}
+- form: flat_2d (flat printed/cut sheet), layered_2d (several stacked flat layers), 3d (sculpted, molded, blown), unknown
+- production: "pod" if a design is printed/engraved/UV-printed on a flat or simple blank (acrylic, wood, ceramic or
+  porcelain disc, metal sheet, printed glass ball); "manufactured" if it is a sculpted/molded figurine, hand-blown or
+  hand-painted glass shape, plush, licensed toy (LEGO etc.) or a set of plain baubles; "unknown" if you cannot tell.
+- design_type: "quote" (a saying/pun/funny phrase is printed), "text" (names, years, short words), "art" (an
+  illustration/graphic/cartoon printed), "none" (no printed design), "unknown".
+Answer ONLY a JSON array: [{"asin":"...","material":"...","form":"...","production":"...","design_type":"..."}]`;
+
+export interface VisionVerdict {
+  asin: string;
+  material: OrnamentMaterial;
+  form: OrnamentForm;
+  production: ProductionType;
+  designType: DesignType;
+}
+
+/** Gửi một lô (ảnh + tiêu đề) tới model, trả về nội dung chữ. Test truyền bản giả. */
+export type VisionCaller = (items: Array<{ asin: string; title: string; image: string }>) => Promise<string>;
+
+function pick<T extends string>(value: unknown, allowed: T[]): T {
+  const v = String(value ?? "").toLowerCase().trim() as T;
+  return allowed.includes(v) ? v : ("unknown" as T);
+}
+
+/** Ảnh nhỏ cho AI xem: đổi hậu tố cỡ ảnh của Amazon (._AC_UL320_.jpg → ._AC_US300_.jpg). */
+export function amazonThumbnail(url: string, size = 300) {
+  return url.replace(/\._[A-Z0-9_,]+_\.(jpg|jpeg|png)$/i, `._AC_US${size}_.$1`);
+}
+
+function defaultCaller(productType: string): VisionCaller {
+  const PROMPT = promptFor(productType);
+  const config = resolveModelConfig("NICHE_RESEARCH", {
+    model: "gemini-3.5-flash-lite",
+    fallbackModel: "gemini-3.1-flash-lite",
+  });
+  const client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, maxRetries: 1 });
+  const ask = async (model: string, items: Array<{ asin: string; title: string; image: string }>) => {
+    const content: OpenAI.Chat.Completions.ChatCompletionContentPart[] = [
+      { type: "text", text: `${PROMPT}\n\nPRODUCTS:\n${items.map((it, i) => `${i + 1}. ${it.asin} | ${it.title}`).join("\n")}` },
+      ...items.map((it) => ({ type: "image_url" as const, image_url: { url: amazonThumbnail(it.image) } })),
+    ];
+    // Luôn stream: gateway cheapkey làm mất xuống dòng ở phản hồi non-stream
+    const stream = await client.chat.completions.create(
+      { model, stream: true, temperature: 0, messages: [{ role: "user", content }] },
+      { signal: AbortSignal.timeout(config.timeoutMs) },
+    );
+    let text = "";
+    for await (const chunk of stream) text += chunk.choices?.[0]?.delta?.content ?? "";
+    if (!text.trim()) throw new Error("Model không trả về kết quả.");
+    return text;
+  };
+  return async (items) => {
+    try {
+      return await ask(config.model, items);
+    } catch (error) {
+      if (!config.fallbackModel) throw error;
+      return ask(config.fallbackModel, items);
+    }
+  };
+}
+
+export function parseVisionVerdicts(content: string, asins: string[]): VisionVerdict[] {
+  const start = content.indexOf("[");
+  const end = content.lastIndexOf("]");
+  if (start < 0 || end <= start) return [];
+  try {
+    const parsed = JSON.parse(content.slice(start, end + 1));
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .map((raw: Record<string, unknown>) => ({
+        asin: String(raw.asin ?? "").toUpperCase(),
+        material: pick(raw.material, MATERIALS),
+        form: pick(raw.form, FORMS),
+        production: pick(raw.production, PRODUCTIONS),
+        designType: pick(raw.design_type, DESIGN_TYPES),
+      }))
+      .filter((v) => asins.includes(v.asin));
+  } catch {
+    return [];
+  }
+}
+
+/** ASIN cần xem ảnh: có ảnh, không phải brand lớn, và tiêu đề chưa cho biết POD / design / phôi. */
+export function needsVision(row: NicheResearchRow): boolean {
+  const c = row.classification;
+  if (!c || !(row.hit.image || row.metrics?.image)) return false;
+  if (isBigBrand(row.metrics?.brand ?? "")) return false;
+  return c.production === "unknown" || (c.designType ?? "unknown") === "unknown" || c.material === "unknown";
+}
+
+/**
+ * Bổ sung phân loại bằng ảnh, sửa thẳng vào row.classification. Chỉ ghi đè trường mà ảnh cho kết quả rõ
+ * (khác "unknown"); ngách vẫn giữ theo tiêu đề.
+ */
+export async function refineWithImages(
+  rows: NicheResearchRow[],
+  options: { caller?: VisionCaller; onProgress?: (message: string) => void; productType?: string } = {},
+): Promise<number> {
+  const targets = rows.filter(needsVision);
+  if (targets.length === 0) return 0;
+  const caller = options.caller ?? defaultCaller(options.productType?.trim().toLowerCase() || "Christmas ornament");
+  const log = options.onProgress ?? (() => {});
+  const batches: NicheResearchRow[][] = [];
+  for (let i = 0; i < targets.length; i += BATCH_SIZE) batches.push(targets.slice(i, i + BATCH_SIZE));
+
+  let done = 0;
+  let updated = 0;
+  await runWithConcurrency(batches, CONCURRENCY, async (batch) => {
+    const items = batch.map((r) => ({
+      asin: r.hit.asin,
+      title: r.metrics?.title || r.hit.title,
+      image: r.hit.image || r.metrics?.image || "",
+    }));
+    try {
+      const verdicts = parseVisionVerdicts(await caller(items), items.map((it) => it.asin));
+      for (const verdict of verdicts) {
+        const row = batch.find((r) => r.hit.asin === verdict.asin);
+        const c = row?.classification;
+        if (!c) continue;
+        if (verdict.material !== "unknown") c.material = verdict.material;
+        if (verdict.form !== "unknown") c.form = verdict.form;
+        if (verdict.production !== "unknown") c.production = verdict.production;
+        if (verdict.designType !== "unknown") c.designType = verdict.designType;
+        updated += 1;
+      }
+    } catch (error) {
+      log(`Xem ảnh lỗi 1 lô: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    done += batch.length;
+    if (done % 40 < BATCH_SIZE || done === targets.length) log(`AI xem ảnh: ${done}/${targets.length} ASIN`);
+  });
+  return updated;
+}

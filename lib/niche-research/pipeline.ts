@@ -1,0 +1,141 @@
+// Luồng nghiên cứu ngách: search Amazon nhiều trang/kiểu sort → gộp theo ASIN → số liệu SellerSprite
+// → bỏ ASIN giá thấp → AI phân loại ngách/phôi/POD/design (đọc tiêu đề, rồi xem ảnh với ASIN tiêu đề chưa đủ
+// để kết luận) → bỏ ASIN không phải POD hoặc không có
+// quote/text/art → keyword rank cho ASIN bán chạy nhất trong phần còn lại.
+import { crawlAmazonSearch, type SearchSort } from "./amazon-search";
+import { classifyAsins } from "./classify";
+import { refineWithImages } from "./classify-vision";
+import {
+  applyFilters,
+  classificationExcludeReason,
+  DEFAULT_FILTERS,
+  describeExcluded,
+  priceExcludeReason,
+  type ExcludedCounts,
+  type ResearchFilters,
+} from "./filters";
+import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
+import { lookupAsinMetrics, lookupKeywordRanks } from "./sellersprite-batch";
+import type { NicheResearchRow, SearchHit } from "./types";
+
+export interface NicheResearchOptions {
+  seedKeyword: string;
+  maxPages?: number;
+  sorts?: SearchSort[];
+  /** Số ASIN (bán chạy nhất) được tra keyword ngược — mỗi ASIN tốn 1 lượt SellerSprite. 0 = bỏ qua. */
+  keywordTop?: number;
+  /** Bỏ qua bước AI phân loại (vd để chạy thử nhanh) — khi đó không lọc POD/design được. */
+  skipClassify?: boolean;
+  /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
+  filters?: ResearchFilters;
+  /** Phôi đang nghiên cứu (ornament, mug, t-shirt…) — AI phân loại theo loại sản phẩm này. Trống = ornament. */
+  productType?: string;
+  onProgress?: (message: string) => void;
+}
+
+/** Gộp các lần thấy cùng ASIN: giữ lần thấy đầu tiên (thứ hạng tốt nhất theo thứ tự sort đã chạy). */
+export function mergeHits(hits: SearchHit[]): Map<string, { hit: SearchHit; seenAt: string[] }> {
+  const merged = new Map<string, { hit: SearchHit; seenAt: string[] }>();
+  for (const hit of hits) {
+    const label = `${hit.sort} p${hit.page}#${hit.position}${hit.sponsored ? " (ad)" : ""}`;
+    const existing = merged.get(hit.asin);
+    if (!existing) {
+      merged.set(hit.asin, { hit, seenAt: [label] });
+      continue;
+    }
+    existing.seenAt.push(label);
+    // Từng thấy ở vị trí tự nhiên thì không coi là ASIN chỉ chạy quảng cáo
+    if (existing.hit.sponsored && !hit.sponsored) existing.hit = { ...existing.hit, sponsored: false };
+    if (!existing.hit.boughtText && hit.boughtText) existing.hit = { ...existing.hit, boughtText: hit.boughtText };
+  }
+  return merged;
+}
+
+export interface NicheResearchResult {
+  rows: NicheResearchRow[];
+  /** Tổng ASIN khác nhau thấy trên search, trước khi lọc. */
+  totalFound: number;
+  excluded: ExcludedCounts;
+}
+
+export async function runNicheResearch(options: NicheResearchOptions): Promise<NicheResearchResult> {
+  const log = options.onProgress ?? (() => {});
+  const filters = options.filters ?? DEFAULT_FILTERS;
+
+  log(`1/4 Crawl search Amazon: "${options.seedKeyword}"`);
+  const hits = await crawlAmazonSearch(options.seedKeyword, {
+    maxPages: options.maxPages ?? 10,
+    sorts: options.sorts,
+    onProgress: log,
+  });
+  const merged = mergeHits(hits);
+  log(`→ ${hits.length} lượt hiển thị, ${merged.size} ASIN khác nhau`);
+
+  log("2/4 Tra số liệu SellerSprite");
+  const metrics = await lookupAsinMetrics(Array.from(merged.keys()), log);
+  log(`→ có số liệu ${metrics.size}/${merged.size} ASIN`);
+
+  const allRows: NicheResearchRow[] = Array.from(merged.values()).map(({ hit, seenAt }) => ({
+    hit,
+    seenAt,
+    metrics: metrics.get(hit.asin) ?? null,
+    classification: null,
+    keywords: [],
+  }));
+
+  // Lọc giá trước khi tốn lượt AI
+  let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters));
+
+  if (!options.skipClassify) {
+    log(`3/4 AI phân loại ngách + phôi + POD + design (${rows.length} ASIN)`);
+    const classes = await classifyAsins(
+      rows.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title })),
+      { onProgress: log, productType: options.productType },
+    );
+    for (const row of rows) row.classification = classes.get(row.hit.asin) ?? null;
+    await refineWithImages(rows, { onProgress: log, productType: options.productType });
+    ({ kept: rows, counts: excluded } = applyFilters(
+      rows,
+      (row) => classificationExcludeReason(row, filters),
+      excluded,
+    ));
+  }
+  log(`→ giữ ${rows.length}/${allRows.length} ASIN, ${describeExcluded(excluded, filters)}`);
+
+  const keywordTop = options.keywordTop ?? 50;
+  if (keywordTop > 0) {
+    const topAsins = [...rows]
+      .filter((r) => (r.metrics?.monthlySales ?? 0) > 0)
+      .sort((a, b) => (b.metrics?.monthlySales ?? 0) - (a.metrics?.monthlySales ?? 0))
+      .slice(0, keywordTop)
+      .map((r) => r.hit.asin);
+    // Cerebro (đủ search volume keyword đuôi dài, CPR, keyword sales…) chỉ bật khi đặt
+    // NICHE_RESEARCH_KEYWORD_SOURCE=helium10 — tốn lượt H10. Mặc định SellerSprite.
+    const useCerebro = process.env.NICHE_RESEARCH_KEYWORD_SOURCE?.trim().toLowerCase() === "helium10";
+    log(`4/4 Keyword rank cho ${topAsins.length} ASIN bán chạy nhất (${useCerebro ? "Helium 10 Cerebro" : "SellerSprite"})`);
+    let ranks = new Map<string, NicheResearchRow["keywords"]>();
+    let fallbackAsins = topAsins;
+    if (useCerebro) {
+      try {
+        const cerebro = await lookupCerebroKeywords(topAsins, log);
+        ranks = cerebro.keywords;
+        for (const row of rows) {
+          const sales = cerebro.sales.get(row.hit.asin);
+          if (sales) row.h10 = sales;
+        }
+        fallbackAsins = topAsins.filter((asin) => !ranks.has(asin));
+      } catch (error) {
+        if (!(error instanceof Helium10UnavailableError)) throw error;
+        log(`Helium 10 không dùng được (${error.message.slice(0, 120)}) → dùng SellerSprite`);
+      }
+    }
+    if (fallbackAsins.length) {
+      if (useCerebro) log(`SellerSprite cho ${fallbackAsins.length} ASIN Cerebro chưa có`);
+      const ss = await lookupKeywordRanks(fallbackAsins, log);
+      for (const [asin, list] of ss) ranks.set(asin, list.map((k) => ({ ...k, source: "sellersprite" as const })));
+    }
+    for (const row of rows) row.keywords = ranks.get(row.hit.asin) ?? [];
+  }
+
+  return { rows, totalFound: allRows.length, excluded };
+}

@@ -1,0 +1,242 @@
+// Kiểu dữ liệu + hàm thuần cho công cụ nghiên cứu ngách (crawl search Amazon → tra số liệu → phân loại ngách/phôi).
+
+/** Một ASIN thấy trên trang kết quả search Amazon. */
+export interface SearchHit {
+  asin: string;
+  title: string;
+  image: string;
+  priceText: string;
+  /** "500+ bought in past month" — Amazon tự hiển thị, đối chiếu với ước tính SellerSprite. */
+  boughtText: string;
+  sponsored: boolean;
+  /** Kiểu sắp xếp đã thấy ASIN (relevance, newest, bestseller…). */
+  sort: string;
+  page: number;
+  /** Vị trí trong trang (1-based), tính cả sponsored. */
+  position: number;
+}
+
+/** Số liệu SellerSprite cho một ASIN tại thời điểm crawl. */
+export interface AsinMetrics {
+  asin: string;
+  parentAsin: string | null;
+  title: string;
+  brand: string;
+  image: string;
+  price: number | null;
+  monthlySales: number | null;
+  monthlyRevenue: number | null;
+  salesGrowth: number | null;
+  bsr: number | null;
+  bsrCategory: string;
+  rating: number | null;
+  reviews: number | null;
+  reviewsDelta: number | null;
+  fulfillment: string;
+  sellerId: string;
+  sellerName: string;
+  sellerCountry: string;
+  variations: number | null;
+  /** Số ngày từ khi listing lên kệ. */
+  availableDays: number | null;
+  badges: string[];
+}
+
+export type OrnamentMaterial =
+  | "acrylic"
+  | "resin"
+  | "wooden"
+  | "ceramic"
+  | "porcelain"
+  | "glass"
+  | "metal"
+  | "fabric"
+  | "other"
+  | "unknown";
+
+export type OrnamentForm = "flat_2d" | "layered_2d" | "3d" | "unknown";
+
+/** pod = in/khắc/UV lên phôi trơn (acrylic, gỗ, ceramic, nhôm…), làm theo đơn được; manufactured = hàng đúc/thổi/license. */
+export type ProductionType = "pod" | "manufactured" | "unknown";
+
+/**
+ * Design in trên sản phẩm: quote = câu nói/câu đùa; text = chữ khác (tên, năm, "Class of", personalized);
+ * art = hình minh hoạ/graphic in lên phôi; none = không có design in (tượng đúc, bóng trơn, đồ thổi…).
+ */
+export type DesignType = "quote" | "text" | "art" | "none" | "unknown";
+
+export interface AsinClassification {
+  asin: string;
+  /** Ngách chủ đề, tiếng Anh, chữ thường, giống cách team ghi (vd "weight lifting", "racoon", "pizza"). */
+  niche: string;
+  /** Nhóm lớn của ngách (sport, food, animal, travel, job, hobby…) để lọc. */
+  nicheGroup: string;
+  material: OrnamentMaterial;
+  form: OrnamentForm;
+  personalized: boolean;
+  production: ProductionType;
+  /** Không có ở dữ liệu phân loại trước khi thêm trường này. */
+  designType?: DesignType;
+  /** Loại sản phẩm thật của ASIN (ornament, mug, tumbler, t-shirt…). Lượt cũ không có → dùng phôi của lượt. */
+  productType?: string;
+}
+
+/** Brand hãng lớn/nhà sản xuất truyền thống — không phải POD dù chất liệu là gì. */
+const BIG_BRANDS = [
+  "hallmark", "old world christmas", "kurt adler", "kurt s. adler", "swarovski", "department 56", "lenox",
+  "christopher radko", "enesco", "precious moments", "disney", "jim shore", "byers' choice", "inge-glas",
+  "polonaise", "rauch", "shatterproof", "national tree", "balsam hill", "waterford", "pandora", "lladro",
+  "hamilton collection", "bradford exchange", "boston warehouse", "midwest-cbk", "ganz", "demdaco",
+  "silvestri", "december diamonds", "clever creations", "trendy", "funko", "american greetings",
+];
+
+export function isBigBrand(brand: string): boolean {
+  const b = brand.toLowerCase().trim();
+  return Boolean(b) && BIG_BRANDS.some((big) => b === big || b.startsWith(`${big} `));
+}
+
+export type BusinessModel = "POD" | "Hãng/xưởng" | "?";
+
+/**
+ * Suy ra mô hình bán: POD khi AI thấy kiểu in/khắc lên phôi trơn, hoặc hàng personalized (làm theo đơn),
+ * và brand không phải hãng lớn. Hãng/xưởng khi là brand lớn hoặc AI thấy hàng đúc/thổi/license.
+ */
+export function detectBusinessModel(
+  brand: string,
+  production: ProductionType | undefined,
+  personalized = false,
+): BusinessModel {
+  if (isBigBrand(brand)) return "Hãng/xưởng";
+  if (production === "pod" || personalized) return "POD";
+  if (production === "manufactured") return "Hãng/xưởng";
+  return "?";
+}
+
+/** FBA / FBM / AMZ (Amazon tự bán) từ seller_type của SellerSprite. */
+export function normalizeFulfillment(raw: string): "FBA" | "FBM" | "AMZ" | "" {
+  const v = raw.toUpperCase();
+  if (v.includes("AMZ") || v === "AMAZON") return "AMZ";
+  if (v.includes("FBA")) return "FBA";
+  if (v.includes("FBM") || v.includes("MFN") || v.includes("MERCHANT")) return "FBM";
+  return "";
+}
+
+export interface KeywordRank {
+  asin: string;
+  keyword: string;
+  organicRank: number | null;
+  /** Ngày SellerSprite ghi nhận rank (ISO). Lượt chạy trước 01/12/2026 không có các trường dưới. */
+  organicRankAt?: string | null;
+  /** Vị trí quảng cáo Sponsored (SP rank); null = không thấy ASIN chạy QC trên keyword này. */
+  adRank?: number | null;
+  adRankPage?: number | null;
+  adRankAt?: string | null;
+  searchVolume: number | null;
+  /** Giá thầu PPC gợi ý (SellerSprite "bid"); bidMin–bidMax là khoảng. */
+  cpc: number | null;
+  // --- Các số giống cột Cerebro; lượt chạy trước 01/12/2026 không có ---
+  /** Lượt mua/tháng từ keyword (Keyword Sales). */
+  purchases?: number | null;
+  purchaseRate?: number | null;
+  bidMin?: number | null;
+  bidMax?: number | null;
+  /** Số ASIN đang chạy QC trên keyword (Sponsored ASINs). */
+  sponsoredAsins?: number | null;
+  competingProducts?: number | null;
+  /** Số đơn cần trong 8 ngày để lên trang 1 (tương đương CPR). */
+  spr?: number | null;
+  titleDensity?: number | null;
+  supplyDemandRatio?: number | null;
+  clickRate?: number | null;
+  /** Search volume theo tháng, cũ → mới. */
+  monthlySearches?: Array<[string, number]>;
+  /** Nguồn số liệu keyword; trống = SellerSprite (lượt cũ). */
+  source?: "helium10" | "sellersprite";
+  /** % đổi search volume 30 ngày do nguồn tính sẵn (Cerebro). Có thì ưu tiên hơn monthlySearches. */
+  svTrend?: number | null;
+  /** Cerebro IQ Score. */
+  iqScore?: number | null;
+  /** ASIN này đang giữ badge Amazon's Choice cho keyword (Cerebro). */
+  amazonChoice?: boolean;
+}
+
+/** Sales ước tính của Helium 10 cho ASIN (Black Box sales estimator), lấy cùng lượt Cerebro. */
+export interface Helium10AsinSales {
+  monthlySales: number | null;
+  bsr: number | null;
+  fetchedAt: string;
+}
+
+/** % thay đổi search volume tháng gần nhất so với tháng trước (như "Search Volume Trend" của Cerebro). */
+export function searchVolumeTrend(rank: Pick<KeywordRank, "monthlySearches" | "svTrend">): number | null {
+  if (rank.svTrend != null) return Math.round(rank.svTrend);
+  const months = rank.monthlySearches ?? [];
+  if (months.length < 2) return null;
+  const [, prev] = months[months.length - 2];
+  const [, last] = months[months.length - 1];
+  return prev > 0 ? Math.round(((last - prev) / prev) * 100) : null;
+}
+
+export interface NicheResearchRow {
+  hit: SearchHit;
+  /** Mọi kiểu sắp xếp/trang đã thấy ASIN, vd "relevance p1#3, newest p2#10". */
+  seenAt: string[];
+  metrics: AsinMetrics | null;
+  classification: AsinClassification | null;
+  keywords: KeywordRank[];
+  /** Sales Helium 10 (chỉ có với ASIN được tra Cerebro). Giữ riêng, không trộn với số SellerSprite. */
+  h10?: Helium10AsinSales | null;
+}
+
+const ASIN_RE = /(?:\/dp\/|\/gp\/product\/|\/product\/|asin=)([A-Z0-9]{10})(?=[/?&#]|$)/i;
+
+/** Lấy ASIN từ link Amazon (dp, gp/product) hoặc chuỗi chính là ASIN. */
+export function extractAsin(input: string): string | null {
+  const trimmed = input.trim();
+  if (/^[A-Z0-9]{10}$/i.test(trimmed)) return trimmed.toUpperCase();
+  const match = trimmed.match(ASIN_RE);
+  return match ? match[1].toUpperCase() : null;
+}
+
+/** Chuẩn hoá tên ngách để gộp: chữ thường, bỏ "ornament(s)" và năm, gộp khoảng trắng. */
+export function normalizeNiche(raw: string): string {
+  const cleaned = raw
+    .toLowerCase()
+    .replace(/\b(ornaments?|20\d\d)\b/g, " ")
+    .replace(/[^a-z0-9&' -]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return cleaned || "generic";
+}
+
+/** Đọc số từ "1K+ bought in past month" → 1000; không có thì null. */
+export function parseBoughtPastMonth(text: string): number | null {
+  const match = text.match(/([\d.,]+)\s*([kK])?\+?\s*bought/);
+  if (!match) return null;
+  const base = Number(match[1].replace(/,/g, ""));
+  if (!Number.isFinite(base)) return null;
+  return Math.round(match[2] ? base * 1000 : base);
+}
+
+/** Top keyword hiển thị trong cột "Top Ranking Kw": rank tự nhiên tốt (≤ maxRank), ưu tiên search volume lớn. */
+export function pickTopKeywords(ranks: KeywordRank[], limit = 5, maxRank = 20): KeywordRank[] {
+  return ranks
+    .filter((r) => r.organicRank != null && r.organicRank <= maxRank)
+    .sort(
+      (a, b) =>
+        (b.searchVolume ?? 0) - (a.searchVolume ?? 0) || (a.organicRank ?? 999) - (b.organicRank ?? 999),
+    )
+    .slice(0, limit);
+}
+
+/** Keyword ASIN đang chạy quảng cáo (có SP rank), ưu tiên search volume lớn rồi vị trí QC tốt. */
+export function pickAdKeywords(ranks: KeywordRank[], limit = 3): KeywordRank[] {
+  return ranks
+    .filter((r) => r.adRank != null)
+    .sort((a, b) => (b.searchVolume ?? 0) - (a.searchVolume ?? 0) || (a.adRank ?? 999) - (b.adRank ?? 999))
+    .slice(0, limit);
+}
+
+export function sellerStoreUrl(sellerId: string): string {
+  return sellerId ? `https://www.amazon.com/sp?seller=${sellerId}` : "";
+}

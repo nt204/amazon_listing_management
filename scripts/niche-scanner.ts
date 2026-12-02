@@ -1,0 +1,333 @@
+// Máy quét ngách chạy trên máy riêng (vd nceminipc): nhận ngách từ server NCE Hub → tự quét (search Amazon +
+// SellerSprite + AI) → gửi kết quả về server. Không kết nối DB; chỉ gọi API /api/niche-research/worker.
+//
+// Chống lỗi / tràn RAM:
+//  - Chỉ 1 tiến trình điều phối chạy cùng lúc (file khoá + flock ở cron).
+//  - Mỗi ngách chạy trong 1 TIẾN TRÌNH CON riêng (heap tối đa 1,5 GB, tối đa 15 phút). Xong/quá giờ thì tiến trình
+//    con và Chrome của nó bị kết thúc cả nhóm → bộ nhớ trả lại hết sau mỗi ngách, không tích tụ qua đêm.
+//  - Trước mỗi ngách kiểm tra RAM còn trống (MemAvailable); thiếu thì chờ, chờ lâu vẫn thiếu thì dừng đêm.
+//  - SellerSprite từ chối token / hết lượt, hoặc 3 ngách lỗi liên tiếp → dừng cả đêm (không chạy vô ích).
+//  - Token SellerSprite xin từ server; máy quét không tự đăng nhập SellerSprite.
+//
+// Biến môi trường (file .env cạnh script trên máy quét):
+//   NICHE_SCANNER_URL=https://ncehub.net          NICHE_SCANNER_TOKEN=<trùng token trên server>
+//   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET   (Service Token của Cloudflare Access)
+//   PLAYWRIGHT_CHROMIUM_PATH=<chromium của Playwright>   + key AI (CHEAPKEYAI_* / OPENAI_* như server)
+//
+// Chạy:  node niche-scanner.mjs                 (điều phối, dùng trong cron)
+//        node niche-scanner.mjs --stop-hour=6   (không nhận ngách mới từ 6h sáng giờ VN)
+//        node niche-scanner.mjs --max=3         (thử 3 ngách)
+//        node niche-scanner.mjs --check         (chỉ kiểm tra kết nối server + Chrome + RAM)
+import { spawn } from "node:child_process";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { hostname, tmpdir } from "node:os";
+import path from "node:path";
+
+/** Tối đa cho 1 ngách (mặc định 15 phút; đặt NICHE_SCANNER_JOB_TIMEOUT_MS để đổi). */
+const JOB_TIMEOUT_MS = Number(process.env.NICHE_SCANNER_JOB_TIMEOUT_MS) || 15 * 60_000;
+const CHILD_HEAP_MB = 1536;
+const MIN_FREE_MB = 1536;
+const PAUSE_BETWEEN_MS = 8_000;
+const MAX_CONSECUTIVE_FAILURES = 3;
+
+function arg(name: string) {
+  return process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
+}
+
+const log = (msg: string) =>
+  console.log(`[${new Date().toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${msg}`);
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function vnHour() {
+  return Number(new Date().toLocaleString("en-US", { timeZone: "Asia/Ho_Chi_Minh", hour: "numeric", hour12: false })) % 24;
+}
+
+/** RAM còn dùng được (MB) theo /proc/meminfo (Linux); máy khác thì bỏ qua kiểm tra. */
+function availableMemoryMb(): number | null {
+  try {
+    const match = readFileSync("/proc/meminfo", "utf8").match(/MemAvailable:\s+(\d+)\s+kB/);
+    return match ? Math.round(Number(match[1]) / 1024) : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------- Gọi server ----------
+function serverHeaders(): Record<string, string> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${process.env.NICHE_SCANNER_TOKEN ?? ""}`,
+    "X-Scanner-Host": hostname(),
+  };
+  if (process.env.CF_ACCESS_CLIENT_ID) headers["CF-Access-Client-Id"] = process.env.CF_ACCESS_CLIENT_ID;
+  if (process.env.CF_ACCESS_CLIENT_SECRET) headers["CF-Access-Client-Secret"] = process.env.CF_ACCESS_CLIENT_SECRET;
+  return headers;
+}
+
+async function callServer<T>(body: Record<string, unknown>, attempts = 3): Promise<T> {
+  const url = `${(process.env.NICHE_SCANNER_URL ?? "").replace(/\/$/, "")}/api/niche-research/worker`;
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: serverHeaders(),
+        body: JSON.stringify(body),
+        redirect: "manual", // Cloudflare Access chặn thì trả 302 → báo lỗi rõ, không đi theo trang đăng nhập
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (res.status >= 300 && res.status < 400) {
+        throw new Error(`Bị Cloudflare Access chặn (HTTP ${res.status}) — kiểm tra CF_ACCESS_CLIENT_ID/SECRET.`);
+      }
+      const text = await res.text();
+      const json = text ? JSON.parse(text) : {};
+      if (!res.ok) throw new Error(`Server ${res.status}: ${json.error ?? text.slice(0, 200)}`);
+      return json as T;
+    } catch (error) {
+      lastError = error;
+      const message = error instanceof Error ? error.message : String(error);
+      // Lỗi xác thực thì thử lại cũng vô ích
+      if (/Cloudflare Access|Server 401|Server 503/.test(message) || attempt === attempts) break;
+      await sleep(5_000 * attempt);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error(String(lastError));
+}
+
+// ---------- Tiến trình con: quét đúng 1 ngách ----------
+interface Job {
+  runId: string;
+  keyword: string;
+  options: {
+    maxPages: number;
+    sorts: string[];
+    keywordTop: number;
+    filters: { minPrice: number; podOnly: boolean; requireDesign: boolean };
+    productType?: string;
+  };
+}
+
+interface JobResult {
+  ok: boolean;
+  rows?: unknown[];
+  progress?: string;
+  error?: string;
+  /** stop = lỗi nặng (SellerSprite token/hết lượt, Amazon chặn) → dừng cả đêm. */
+  stop?: boolean;
+  log: string[];
+}
+
+async function runChild(jobFile: string, resultFile: string) {
+  const job = JSON.parse(readFileSync(jobFile, "utf8")) as Job;
+  const logs: string[] = [];
+  const onProgress = (message: string) => {
+    logs.push(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${message}`);
+    if (logs.length > 60) logs.splice(0, logs.length - 60);
+  };
+  const write = (result: JobResult) => writeFileSync(resultFile, JSON.stringify(result));
+  try {
+    const { runNicheResearch } = await import("../lib/niche-research/pipeline");
+    const { describeExcluded } = await import("../lib/niche-research/filters");
+    const { setSellerSpriteTokenSource } = await import("../lib/niche-research/sellersprite-batch");
+    setSellerSpriteTokenSource({
+      get: async () => (await callServer<{ token: string }>({ action: "token" })).token,
+      refresh: async (expiredToken) => (await callServer<{ token: string }>({ action: "token", expiredToken })).token,
+    });
+    const { rows, totalFound, excluded } = await runNicheResearch({
+      seedKeyword: job.keyword,
+      maxPages: job.options.maxPages,
+      sorts: job.options.sorts as never,
+      keywordTop: job.options.keywordTop,
+      filters: job.options.filters,
+      productType: job.options.productType,
+      onProgress,
+    });
+    const progress = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, job.options.filters)}`;
+    onProgress(progress);
+    write({ ok: true, rows, progress, log: logs });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    onProgress(`Lỗi: ${message}`);
+    const kind = (error as { kind?: string }).kind;
+    const stop = kind === "auth" || kind === "quota" || /captcha|bị chặn|503/i.test(message);
+    write({ ok: false, error: message, stop, log: logs });
+  }
+}
+
+/** Chạy 1 ngách trong tiến trình con riêng (nhóm tiến trình riêng để kết thúc được cả Chrome khi quá giờ). */
+function runJobInChild(job: Job, workDir: string): Promise<JobResult> {
+  const jobFile = path.join(workDir, `job-${job.runId}.json`);
+  const resultFile = path.join(workDir, `result-${job.runId}.json`);
+  writeFileSync(jobFile, JSON.stringify(job));
+  rmSync(resultFile, { force: true });
+
+  return new Promise((resolve) => {
+    const child = spawn(
+      process.execPath,
+      [`--max-old-space-size=${CHILD_HEAP_MB}`, ...process.execArgv.filter((a) => !a.startsWith("--max-old-space-size")), process.argv[1], `--child=${jobFile}`, `--result=${resultFile}`],
+      { detached: true, stdio: ["ignore", "inherit", "inherit"], env: process.env },
+    );
+    const killGroup = () => {
+      try {
+        if (child.pid) process.kill(-child.pid, "SIGKILL");
+      } catch {
+        // đã thoát
+      }
+    };
+    const timer = setTimeout(() => {
+      log(`  quá ${Math.round(JOB_TIMEOUT_MS / 1000)} giây — kết thúc tiến trình con và Chrome`);
+      killGroup();
+    }, JOB_TIMEOUT_MS);
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      killGroup(); // dọn Chrome con cháu nếu còn sót
+      let result: JobResult = {
+        ok: false,
+        error: signal ? `Tiến trình con bị dừng (${signal}) — quá giờ hoặc thiếu RAM` : `Tiến trình con thoát mã ${code}`,
+        log: [],
+      };
+      try {
+        if (existsSync(resultFile)) result = JSON.parse(readFileSync(resultFile, "utf8")) as JobResult;
+      } catch {
+        // giữ lỗi mặc định
+      }
+      rmSync(jobFile, { force: true });
+      rmSync(resultFile, { force: true });
+      resolve(result);
+    });
+  });
+}
+
+// ---------- Tiến trình điều phối ----------
+function acquireLock(lockFile: string): boolean {
+  try {
+    const fd = openSync(lockFile, "wx");
+    writeFileSync(fd, String(process.pid));
+    closeSync(fd);
+    return true;
+  } catch {
+    // Khoá cũ của tiến trình đã chết → lấy lại
+    const pid = Number(readFileSync(lockFile, "utf8").trim());
+    try {
+      if (pid) process.kill(pid, 0);
+      return false;
+    } catch {
+      rmSync(lockFile, { force: true });
+      return acquireLock(lockFile);
+    }
+  }
+}
+
+async function check() {
+  log(`Server: ${process.env.NICHE_SCANNER_URL || "(chưa đặt NICHE_SCANNER_URL)"}`);
+  const chrome = process.env.PLAYWRIGHT_CHROMIUM_PATH;
+  log(`Chrome: ${chrome && existsSync(chrome) ? chrome : "KHÔNG THẤY — đặt PLAYWRIGHT_CHROMIUM_PATH"}`);
+  log(`RAM còn dùng được: ${availableMemoryMb() ?? "?"} MB`);
+  const res = await callServer<{ token: string }>({ action: "token" });
+  log(`Server trả token SellerSprite: ${res.token ? "có" : "KHÔNG"} → kết nối server OK`);
+}
+
+async function main() {
+  const childJob = arg("child");
+  if (childJob) {
+    await runChild(childJob, arg("result")!);
+    return 0;
+  }
+  const missing = ["NICHE_SCANNER_URL", "NICHE_SCANNER_TOKEN"].filter((name) => !process.env[name]?.trim());
+  if (missing.length) {
+    log(`Thiếu biến môi trường: ${missing.join(", ")} — xem hướng dẫn đầu file.`);
+    return 1;
+  }
+  if (process.argv.includes("--check")) {
+    await check();
+    return 0;
+  }
+
+  const workDir = path.join(tmpdir(), "niche-scanner");
+  mkdirSync(workDir, { recursive: true });
+  const lockFile = path.join(workDir, "scanner.lock");
+  if (!acquireLock(lockFile)) {
+    log("Đang có máy quét khác chạy trên máy này — thoát.");
+    return 0;
+  }
+  const release = () => rmSync(lockFile, { force: true });
+  process.on("exit", release);
+  for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
+
+  const max = Number(arg("max") ?? Infinity);
+  const stopHour = arg("stop-hour") != null ? Number(arg("stop-hour")) : null;
+  let done = 0;
+  let failedInRow = 0;
+
+  while (done < max) {
+    if (stopHour != null && vnHour() >= stopHour && vnHour() < 12) {
+      log(`Tới ${stopHour}h — dừng nhận ngách mới.`);
+      break;
+    }
+
+    // Đợi RAM: tối đa 10 lần × 60 giây
+    let free = availableMemoryMb();
+    for (let wait = 0; free != null && free < MIN_FREE_MB && wait < 10; wait++) {
+      log(`RAM còn ${free} MB < ${MIN_FREE_MB} MB — chờ 60 giây`);
+      await sleep(60_000);
+      free = availableMemoryMb();
+    }
+    if (free != null && free < MIN_FREE_MB) {
+      log("RAM vẫn thiếu sau 10 phút — dừng đêm nay để không ảnh hưởng hệ thống khác trên máy.");
+      break;
+    }
+
+    const claim = await callServer<
+      | { status: "done"; reason: string; doneToday: number }
+      | { status: "busy"; keyword: string }
+      | ({ status: "job"; doneToday: number } & Job)
+    >({ action: "claim" });
+
+    if (claim.status === "done") {
+      log(claim.reason === "daily_limit" ? `Đủ hạn mức hôm nay (${claim.doneToday} ngách).` : "Không còn ngách tới hạn.");
+      break;
+    }
+    if (claim.status === "busy") {
+      log(`Server đang chạy lượt "${claim.keyword}" — chờ 60 giây`);
+      await sleep(60_000);
+      continue;
+    }
+
+    log(`▶ ${claim.keyword} (hôm nay đã quét ${claim.doneToday})`);
+    const started = Date.now();
+    const result = await runJobInChild(claim, workDir);
+    const secs = Math.round((Date.now() - started) / 1000);
+
+    if (result.ok) {
+      await callServer({ action: "complete", runId: claim.runId, rows: result.rows, progress: result.progress, log: result.log });
+      log(`  xong sau ${secs}s — ${result.progress}`);
+      failedInRow = 0;
+    } else {
+      await callServer({ action: "fail", runId: claim.runId, error: result.error, log: result.log }).catch((e) =>
+        log(`  không báo lỗi được về server: ${e instanceof Error ? e.message : e}`),
+      );
+      failedInRow += 1;
+      log(`  LỖI sau ${secs}s: ${result.error}`);
+      if (result.stop) {
+        log("Lỗi nặng (SellerSprite token/hết lượt hoặc Amazon chặn) — dừng cả đêm.");
+        break;
+      }
+      if (failedInRow >= MAX_CONSECUTIVE_FAILURES) {
+        log(`${failedInRow} ngách lỗi liên tiếp — dừng cả đêm.`);
+        break;
+      }
+    }
+    done += 1;
+    await sleep(PAUSE_BETWEEN_MS);
+  }
+  log(`Kết thúc: đã xử lý ${done} ngách.`);
+  return 0;
+}
+
+main()
+  .then((code) => process.exit(code))
+  .catch((error) => {
+    console.error("[niche-scanner] Lỗi:", error instanceof Error ? error.message : error);
+    process.exit(1);
+  });

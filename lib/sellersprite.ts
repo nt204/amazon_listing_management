@@ -958,6 +958,25 @@ export interface SellerSpriteReverseKeywordItem {
   cpc: number | null;
   aba_rank: number | null;
   organic_rank: number | null;
+  /** Ngày SellerSprite ghi nhận rank tự nhiên (ISO). */
+  organic_rank_at?: string | null;
+  /** Vị trí quảng cáo (Sponsored) của ASIN trên keyword này; null = không thấy chạy QC. */
+  ad_rank?: number | null;
+  ad_rank_page?: number | null;
+  ad_rank_at?: string | null;
+  /** Các số giống cột Cerebro (SellerSprite trả sẵn trong reverse keyword). */
+  purchases?: number | null;
+  purchase_rate?: number | null;
+  bid_min?: number | null;
+  bid_max?: number | null;
+  ad_products?: number | null;
+  /** SPR: số đơn cần trong 8 ngày để lên trang 1 (tương đương CPR của Helium 10). */
+  spr?: number | null;
+  title_density?: number | null;
+  supply_demand_ratio?: number | null;
+  click_rate?: number | null;
+  /** Search volume theo tháng, cũ → mới: [["202511", 41052], …] (tối đa 13 tháng gần nhất). */
+  monthly_searches?: Array<[string, number]>;
   relevance_score: number | null;
   competing_products: number | null;
   asin_count: number;
@@ -1067,6 +1086,29 @@ export async function reverseSellerSpriteKeywords(
             const abaRank = typeof it.searchRank === "number" ? it.searchRank : null;
             const competing = typeof it.products === "number" ? it.products : null;
             const rankPos = typeof it.rankPosition?.position === "number" ? it.rankPosition.position : null;
+            const rankAt = typeof it.rankPosition?.updatedTime === "number" ? new Date(it.rankPosition.updatedTime).toISOString() : null;
+            const adPos = typeof it.adPosition?.position === "number" ? it.adPosition.position : null;
+            const adPage = typeof it.adPosition?.page === "number" ? it.adPosition.page : null;
+            const adAt = typeof it.adPosition?.updatedTime === "number" ? new Date(it.adPosition.updatedTime).toISOString() : null;
+            const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+            const extra = {
+              purchases: num(it.purchases),
+              purchase_rate: num(it.purchaseRate),
+              bid_min: num(it.bidMin),
+              bid_max: num(it.bidMax),
+              ad_products: num(it.adProducts),
+              spr: num(it.spr),
+              title_density: num(it.titleDensity),
+              supply_demand_ratio: num(it.supplyDemandRatio),
+              click_rate: num(it.clickRate),
+              monthly_searches: Array.isArray(it.trends)
+                ? (it.trends as Array<{ month?: unknown; searches?: unknown }>)
+                    .filter((t) => typeof t.month === "string" && typeof t.searches === "number")
+                    .map((t) => [t.month as string, t.searches as number] as [string, number])
+                    .sort((a, b) => a[0].localeCompare(b[0]))
+                    .slice(-13)
+                : [],
+            };
             const clickRate = typeof it.clickRate === "number" ? it.clickRate : null;
 
             const existing = keywordMap.get(kwKey);
@@ -1077,6 +1119,12 @@ export async function reverseSellerSpriteKeywords(
               }
               if (rankPos && (!existing.organic_rank || rankPos < existing.organic_rank)) {
                 existing.organic_rank = rankPos;
+                existing.organic_rank_at = rankAt;
+              }
+              if (adPos && (!existing.ad_rank || adPos < existing.ad_rank)) {
+                existing.ad_rank = adPos;
+                existing.ad_rank_page = adPage;
+                existing.ad_rank_at = adAt;
               }
               if (!existing.search_volume && searches) {
                 existing.search_volume = searches;
@@ -1094,6 +1142,11 @@ export async function reverseSellerSpriteKeywords(
                 cpc: bid,
                 aba_rank: abaRank,
                 organic_rank: rankPos,
+                organic_rank_at: rankAt,
+                ad_rank: adPos,
+                ad_rank_page: adPage,
+                ad_rank_at: adAt,
+                ...extra,
                 relevance_score: clickRate ? Math.min(1, Math.max(0.1, Number((clickRate * 10).toFixed(2)))) : 0.8,
                 competing_products: competing,
                 asin_count: 1,
