@@ -240,6 +240,8 @@ export interface RunSummary {
   fbaPct: number | null;
   /** Trung vị số review của 10 ASIN bán chạy nhất — thấp = người mới dễ vào. */
   top10MedianReviews: number | null;
+  /** Số review trung bình của mọi ASIN có số review (bản tóm tắt cũ chưa có — API tính bù). */
+  avgReviews?: number | null;
   /** Phần sales của 3 ASIN đầu trên tổng — cao = thị trường tập trung vào vài ASIN. */
   top3SharePct: number | null;
   /** Chất liệu chính, vd "wooden 40, acrylic 22". */
@@ -284,6 +286,10 @@ export function summarizeRun(rows: NicheResearchRow[]): RunSummary {
       bySales.slice(0, 10).map((r) => r.metrics?.reviews).filter((n): n is number => n != null),
     ),
     top3SharePct: totalSales > 0 ? Math.round((100 * top3) / totalSales) : null,
+    avgReviews: (() => {
+      const reviews = rows.map((r) => r.metrics?.reviews).filter((n): n is number => n != null);
+      return reviews.length ? Math.round(reviews.reduce((a, b) => a + b, 0) / reviews.length) : null;
+    })(),
     materials: countBy(rows, (r) => r.classification?.material ?? "unknown")
       .split(", ")
       .slice(0, 3)

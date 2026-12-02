@@ -2,7 +2,14 @@
 
 // Tổng quan thị trường: mỗi ngách theo dõi một dòng, số liệu từ lượt chạy gần nhất (tóm tắt lưu sẵn).
 // Dùng để nhìn toàn bộ ngách trên một phôi (vd ornament), lọc/sắp xếp, rồi mở lượt chi tiết của ngách đáng xem.
-import { Fragment, useEffect, useMemo, useState } from "react";
+import {
+  Fragment,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { ProductTypeInput } from "./product-type-input";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
@@ -24,32 +31,207 @@ type SortKey =
   | "medianPrice"
   | "top10MedianReviews"
   | "top3SharePct"
+  | "avgReviews"
   | "fbaPct";
 
-/** Tên cột ngắn + 1 dòng chữ nhỏ giải thích bên dưới (không làm cột rộng thêm). */
+/**
+ * Các cột bảng Thị trường (theo thứ tự hiển thị). `sort` = cột số sắp xếp được; `def` = hiện mặc định.
+ * Người dùng bật/tắt ở nút "Cột"; lựa chọn nhớ theo trình duyệt.
+ */
+type ColumnId = Exclude<SortKey, "keyword"> | "materials" | "top";
 const COLUMNS: Array<{
-  key: SortKey;
+  id: ColumnId;
   label: string;
   sub?: string;
   right?: boolean;
+  sort?: boolean;
+  def: boolean;
 }> = [
-  { key: "lastRunAt", label: "Ngày quét" },
-  { key: "asinCount", label: "Số SP", sub: "2 trang đầu", right: true },
-  { key: "podCount", label: "SP POD", right: true },
-  { key: "totalSales", label: "Bán/tháng", sub: "tổng ngách", right: true },
-  { key: "podSales", label: "POD bán", sub: "/tháng", right: true },
-  { key: "winners", label: "Bán chạy", right: true },
-  { key: "newWinners", label: "SP mới", right: true },
-  { key: "medianPrice", label: "Giá phổ biến", right: true },
+  { id: "lastRunAt", label: "Ngày quét", sort: true, def: false },
   {
-    key: "top10MedianReviews",
-    label: "Review top",
-    sub: "10 SP đầu",
+    id: "podCount",
+    label: "ASIN",
+    sub: "POD",
     right: true,
+    sort: true,
+    def: true,
   },
-  { key: "top3SharePct", label: "Top 3", sub: "% doanh số", right: true },
-  { key: "fbaPct", label: "FBA", sub: "% SP", right: true },
+  {
+    id: "podSales",
+    label: "Bán/tháng",
+    sub: "POD",
+    right: true,
+    sort: true,
+    def: true,
+  },
+  { id: "winners", label: "Bán tốt", right: true, sort: true, def: true },
+  { id: "newWinners", label: "Mới nổi", right: true, sort: true, def: true },
+  {
+    id: "medianPrice",
+    label: "Giá phổ biến",
+    right: true,
+    sort: true,
+    def: true,
+  },
+  {
+    id: "avgReviews",
+    label: "TB review",
+    sub: "/ASIN",
+    right: true,
+    sort: true,
+    def: true,
+  },
+  { id: "fbaPct", label: "% FBA", right: true, sort: true, def: true },
+  { id: "materials", label: "Chất liệu", def: true },
+  { id: "top", label: "Top ASIN", def: true },
+  {
+    id: "asinCount",
+    label: "Tổng ASIN",
+    sub: "cả hãng",
+    right: true,
+    sort: true,
+    def: false,
+  },
+  {
+    id: "totalSales",
+    label: "Tổng bán/tháng",
+    sub: "cả hãng",
+    right: true,
+    sort: true,
+    def: false,
+  },
+  {
+    id: "top10MedianReviews",
+    label: "Review top 10",
+    sub: "trung vị",
+    right: true,
+    sort: true,
+    def: false,
+  },
+  {
+    id: "top3SharePct",
+    label: "Top 3",
+    sub: "% doanh số",
+    right: true,
+    sort: true,
+    def: false,
+  },
 ];
+const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.def).map((c) => c.id);
+
+// --- Cột đang hiện: nhớ trong localStorage (tiện riêng mỗi người; lỗi/không có thì dùng mặc định) ---
+const COLUMNS_KEY = "niche-research:market-columns:v1";
+const COLUMNS_EVENT = "niche-research-market-columns";
+function readColumns(): string {
+  try {
+    return window.localStorage.getItem(COLUMNS_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+function subscribeColumns(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener(COLUMNS_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(COLUMNS_EVENT, cb);
+  };
+}
+function useMarketColumns(): [ColumnId[], (ids: ColumnId[]) => void] {
+  const stored = useSyncExternalStore(subscribeColumns, readColumns, () => "");
+  const visible = useMemo(() => {
+    try {
+      const ids = stored ? (JSON.parse(stored) as string[]) : null;
+      return ids
+        ? COLUMNS.filter((c) => ids.includes(c.id)).map((c) => c.id)
+        : DEFAULT_COLUMNS;
+    } catch {
+      return DEFAULT_COLUMNS;
+    }
+  }, [stored]);
+  const set = (ids: ColumnId[]) => {
+    try {
+      window.localStorage.setItem(COLUMNS_KEY, JSON.stringify(ids));
+    } catch {
+      // trình duyệt chặn lưu → bỏ qua
+    }
+    window.dispatchEvent(new Event(COLUMNS_EVENT));
+  };
+  return [visible, set];
+}
+
+function ColumnsMenu({
+  visible,
+  onChange,
+}: {
+  visible: ColumnId[];
+  onChange: (ids: ColumnId[]) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node))
+        setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    return () => document.removeEventListener("mousedown", close);
+  }, [open]);
+  const toggle = (id: ColumnId) =>
+    onChange(
+      COLUMNS.filter((c) =>
+        c.id === id ? !visible.includes(id) : visible.includes(c.id),
+      ).map((c) => c.id),
+    );
+  return (
+    <div ref={box} className="relative">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+        className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
+          open
+            ? "border-indigo-200 bg-indigo-50 text-indigo-800"
+            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+        }`}
+      >
+        Cột ({visible.length}/{COLUMNS.length})
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
+          <ul className="max-h-80 overflow-y-auto">
+            {COLUMNS.map((c) => (
+              <li key={c.id}>
+                <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50">
+                  <input
+                    type="checkbox"
+                    className="size-[15px] accent-indigo-600"
+                    checked={visible.includes(c.id)}
+                    onChange={() => toggle(c.id)}
+                  />
+                  <span className="font-semibold text-slate-800">
+                    {c.label}
+                  </span>
+                  {c.sub && (
+                    <span className="text-[12px] text-slate-400">{c.sub}</span>
+                  )}
+                </label>
+              </li>
+            ))}
+          </ul>
+          <button
+            type="button"
+            onClick={() => onChange(DEFAULT_COLUMNS)}
+            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-[13px] font-semibold text-indigo-700 hover:bg-indigo-50"
+          >
+            Về mặc định
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
 
 /** Giải thích từng thông số (dấu "?" cạnh tên cột và trong bộ lọc). */
 const HELP: Record<string, string> = {
@@ -65,6 +247,8 @@ const HELP: Record<string, string> = {
     "Tổng lượt bán/tháng ước tính (SellerSprite) của mọi ASIN trong ngách. ASIN nhiều biến thể có thể bị tính theo cả listing cha nên số hơi cao.",
   podSales:
     "Tổng sales/tháng của riêng các ASIN POD — phần thị trường mình có thể chen vào.",
+  avgReviews:
+    "Số review trung bình của các ASIN trong ngách (2 trang search đầu). Thấp = đối thủ còn non, dễ vào; cao = ngách đã chín.",
   medianPrice:
     "Xếp giá mọi ASIN từ thấp đến cao rồi lấy giá ở giữa: mức giá phổ biến nhất của ngách.",
   top10MedianReviews:
@@ -89,16 +273,17 @@ function newWinnersHelp(def: Def) {
 type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt">;
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 const RANGE_FIELDS: Array<{ key: RangeKey; label: string; unit?: string }> = [
-  { key: "totalSales", label: "Bán/tháng" },
-  { key: "podSales", label: "POD bán/tháng" },
-  { key: "winners", label: "Số SP bán chạy" },
-  { key: "newWinners", label: "Số SP mới" },
-  { key: "asinCount", label: "Số SP" },
-  { key: "podCount", label: "SP POD" },
+  { key: "podCount", label: "ASIN POD" },
+  { key: "podSales", label: "Bán/tháng POD" },
+  { key: "winners", label: "Số ASIN bán tốt" },
+  { key: "newWinners", label: "Số ASIN mới nổi" },
   { key: "medianPrice", label: "Giá phổ biến", unit: "$" },
+  { key: "avgReviews", label: "TB review" },
+  { key: "fbaPct", label: "% FBA", unit: "%" },
+  { key: "asinCount", label: "Tổng ASIN" },
+  { key: "totalSales", label: "Tổng bán/tháng" },
   { key: "top10MedianReviews", label: "Review top 10" },
   { key: "top3SharePct", label: "Top 3", unit: "% doanh số" },
-  { key: "fbaPct", label: "FBA", unit: "% SP" },
 ];
 
 /** Định nghĩa mặc định khớp cách tính lúc quét (Bán tốt ≥ 100/tháng; Mới nổi ≤ 120 ngày & ≥ 50/tháng). */
@@ -138,19 +323,20 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
   const [open, setOpen] = useState(false);
   const items: Array<[string, string]> = [
     ["Ngách", HELP.keyword],
-    ["Ngày quét", HELP.lastRunAt],
-    ["Số SP", HELP.asinCount],
-    ["SP POD", HELP.podCount],
-    ["Bán/tháng", HELP.totalSales],
-    ["POD bán", HELP.podSales],
-    ["Bán chạy", winnersHelp(def)],
-    ["SP mới", newWinnersHelp(def)],
+    ["ASIN (POD)", HELP.podCount],
+    ["Bán/tháng (POD)", HELP.podSales],
+    ["Bán tốt", winnersHelp(def)],
+    ["Mới nổi", newWinnersHelp(def)],
     ["Giá phổ biến", HELP.medianPrice],
-    ["Review top", HELP.top10MedianReviews],
-    ["Top 3", HELP.top3SharePct],
-    ["FBA", HELP.fbaPct],
+    ["TB review", HELP.avgReviews],
+    ["% FBA", HELP.fbaPct],
     ["Chất liệu", HELP.materials],
-    ["SP top", HELP.top],
+    ["Top ASIN", HELP.top],
+    ["Ngày quét", HELP.lastRunAt],
+    ["Tổng ASIN", HELP.asinCount],
+    ["Tổng bán/tháng", HELP.totalSales],
+    ["Review top 10", HELP.top10MedianReviews],
+    ["Top 3", HELP.top3SharePct],
   ];
   return (
     <div className="relative">
@@ -255,6 +441,56 @@ function value(row: MarketOverviewRow, key: SortKey): number | string | null {
   return row.summary?.[key] ?? null;
 }
 
+function renderCell(id: ColumnId, r: MarketOverviewRow) {
+  const s = r.summary;
+  switch (id) {
+    case "lastRunAt":
+      return r.lastRunAt
+        ? new Date(r.lastRunAt).toLocaleDateString("vi-VN", {
+            timeZone: "Asia/Ho_Chi_Minh",
+          })
+        : "chờ chạy";
+    case "medianPrice":
+      return s?.medianPrice != null ? `$${s.medianPrice}` : "–";
+    case "fbaPct":
+    case "top3SharePct":
+      return s?.[id] != null ? `${s[id]}%` : "–";
+    case "materials":
+      return s?.materials || "–";
+    case "top":
+      return (
+        <div className="flex gap-1.5">
+          {(s?.top ?? []).map((t) => (
+            <a
+              key={t.asin}
+              href={`https://www.amazon.com/dp/${t.asin}`}
+              target="_blank"
+              rel="noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              title={`${t.title}\n${t.asin} · ${fmt(t.sales)}/tháng · ${fmt(t.reviews)} review`}
+              className="block w-14 text-center text-[11px] text-slate-500 hover:text-indigo-700"
+            >
+              {t.image ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={t.image}
+                  alt=""
+                  loading="lazy"
+                  className="mx-auto size-12 rounded border border-slate-200 object-contain"
+                />
+              ) : (
+                <div className="mx-auto size-12 rounded bg-slate-100" />
+              )}
+              {fmt(t.sales)}
+            </a>
+          ))}
+        </div>
+      );
+    default:
+      return fmt(s?.[id] ?? null);
+  }
+}
+
 async function fetchOverview(): Promise<MarketOverviewRow[]> {
   const res = await fetch("/api/niche-research/overview", {
     cache: "no-store",
@@ -281,7 +517,9 @@ export function MarketOverview({
   const [productType, setProductType] = useState("ornament");
   const [query, setQuery] = useState("");
   const [onlyCrawled, setOnlyCrawled] = useState(true);
-  const [sortKey, setSortKey] = useState<SortKey>("totalSales");
+  const [sortKey, setSortKey] = useState<SortKey>("podSales");
+  const [visibleColumns, setVisibleColumns] = useMarketColumns();
+  const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
   const [asc, setAsc] = useState(false);
   const [limit, setLimit] = useState(PAGE);
   // Bộ lọc đang áp dụng (ranges, def) và bản nháp đang gõ trong bảng lọc — chỉ áp khi bấm "Áp dụng"
@@ -469,6 +707,7 @@ export function MarketOverview({
         >
           Bộ lọc{filterCount ? ` (${filterCount})` : ""}
         </button>
+        <ColumnsMenu visible={visibleColumns} onChange={setVisibleColumns} />
         {filterCount > 0 && (
           <button
             type="button"
@@ -611,7 +850,7 @@ export function MarketOverview({
       )}
 
       <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
-        <table className="w-full min-w-[1500px] text-[14px]/[20px]">
+        <table className="w-full min-w-[900px] text-[14px]/[20px]">
           <thead className="bg-indigo-50/70 text-left align-top font-bold text-indigo-950">
             <tr>
               <th className="px-4 py-3">
@@ -623,37 +862,38 @@ export function MarketOverview({
                   Ngách{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
                 </button>
               </th>
-              {COLUMNS.map((c) => (
+              {shownColumns.map((c) => (
                 <th
-                  key={c.key}
-                  className={`px-2.5 py-3 ${c.right ? "text-right" : ""}`}
+                  key={c.id}
+                  className={`whitespace-nowrap px-2.5 py-3 ${c.right ? "text-right" : ""}`}
                 >
-                  <button
-                    type="button"
-                    onClick={() => sortBy(c.key)}
-                    className="whitespace-nowrap hover:text-indigo-700"
-                  >
-                    {c.label}
-                    {sortKey === c.key ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                  {(c.sub || c.key === "winners" || c.key === "newWinners") && (
+                  {c.sort ? (
+                    <button
+                      type="button"
+                      onClick={() => sortBy(c.id as SortKey)}
+                      className="whitespace-nowrap hover:text-indigo-700"
+                    >
+                      {c.label}
+                      {sortKey === c.id ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  ) : (
+                    c.label
+                  )}
+                  {(c.sub || c.id === "winners" || c.id === "newWinners") && (
                     <div className="whitespace-nowrap text-[11px] font-medium text-slate-500">
-                      {c.key === "winners"
+                      {c.id === "winners"
                         ? `≥${def.winMin || 0}${def.winMax ? `–${def.winMax}` : ""}/th`
-                        : c.key === "newWinners"
+                        : c.id === "newWinners"
                           ? `≤${def.newDays || "∞"} ngày`
                           : c.sub}
                     </div>
                   )}
                 </th>
               ))}
-              <th className="whitespace-nowrap px-2.5 py-3">Chất liệu</th>
-              <th className="whitespace-nowrap px-4 py-3">SP top</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {shown.slice(0, limit).map((r) => {
-              const s = r.summary;
               const open = () => r.lastRunId && onOpenRun(r.lastRunId);
               return (
                 <Fragment key={r.watchItemId}>
@@ -692,74 +932,16 @@ export function MarketOverview({
                         </span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-2.5 py-3 text-slate-600">
-                      {r.lastRunAt
-                        ? new Date(r.lastRunAt).toLocaleDateString("vi-VN", {
-                            timeZone: "Asia/Ho_Chi_Minh",
-                          })
-                        : "chờ chạy"}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {fmt(s?.asinCount)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {fmt(s?.podCount)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right font-bold tabular-nums text-slate-900">
-                      {fmt(s?.totalSales)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {fmt(s?.podSales)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {fmt(s?.winners)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {fmt(s?.newWinners)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {s?.medianPrice != null ? `$${s.medianPrice}` : "–"}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {fmt(s?.top10MedianReviews)}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {s?.top3SharePct != null ? `${s.top3SharePct}%` : "–"}
-                    </td>
-                    <td className="px-2.5 py-3 text-right tabular-nums">
-                      {s?.fbaPct != null ? `${s.fbaPct}%` : "–"}
-                    </td>
-                    <td className="max-w-[180px] px-2.5 py-3 text-slate-500">
-                      {s?.materials || "–"}
-                    </td>
-                    <td className="px-4 py-3">
-                      <div className="flex gap-1.5">
-                        {(s?.top ?? []).map((t) => (
-                          <a
-                            key={t.asin}
-                            href={`https://www.amazon.com/dp/${t.asin}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            onClick={(e) => e.stopPropagation()}
-                            title={`${t.title}\n${t.asin} · ${fmt(t.sales)}/tháng · ${fmt(t.reviews)} review`}
-                            className="block w-14 text-center text-[11px] text-slate-500 hover:text-indigo-700"
-                          >
-                            {t.image ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={t.image}
-                                alt=""
-                                loading="lazy"
-                                className="mx-auto size-12 rounded border border-slate-200 object-contain"
-                              />
-                            ) : (
-                              <div className="mx-auto size-12 rounded bg-slate-100" />
-                            )}
-                            {fmt(t.sales)}
-                          </a>
-                        ))}
-                      </div>
-                    </td>
+                    {shownColumns.map((c) => (
+                      <td
+                        key={c.id}
+                        className={`px-2.5 py-3 ${c.right ? "text-right tabular-nums" : ""} ${
+                          c.id === "podSales" ? "font-bold text-slate-900" : ""
+                        } ${c.id === "materials" ? "max-w-[180px] text-slate-500" : ""}`}
+                      >
+                        {renderCell(c.id, r)}
+                      </td>
+                    ))}
                   </tr>
                 </Fragment>
               );
