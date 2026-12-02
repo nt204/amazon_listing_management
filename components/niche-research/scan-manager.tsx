@@ -153,9 +153,9 @@ export function ScanManager({
           taxo
             ? {
                 items: [{ niche: taxo.niche, group: taxo.group, productType }],
-                frequency: "weekly",
+                frequency: "once",
               }
-            : { keywords: [kw], frequency: "weekly" },
+            : { keywords: [kw], frequency: "once" },
         ),
         "Không thêm được.",
       );

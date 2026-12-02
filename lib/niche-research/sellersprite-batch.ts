@@ -29,6 +29,11 @@ function isAuthError(payload: { code?: unknown; message?: unknown }) {
 }
 
 const num = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+/** Số đếm (sales, review, giá…): SellerSprite trả -1 khi không có số liệu → coi là trống. */
+const count = (value: unknown) => {
+  const n = num(value);
+  return n != null && n >= 0 ? n : null;
+};
 const str = (value: unknown) => (value == null ? "" : String(value).trim());
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -40,14 +45,14 @@ function toMetrics(item: any): AsinMetrics {
     title: str(item.title),
     brand: str(item.brand),
     image: str(item.image_zoom || item.image),
-    price: num(item.price),
-    monthlySales: num(item.units) ?? num(item.month_units),
-    monthlyRevenue: num(item.amount) ?? num(item.sub_total_amount),
+    price: count(item.price),
+    monthlySales: count(item.units) ?? count(item.month_units),
+    monthlyRevenue: count(item.amount) ?? count(item.sub_total_amount),
     salesGrowth: num(item.units_growth),
     bsr: num(item.bsr),
     bsrCategory: str(item.bsr_label),
-    rating: num(item.rating),
-    reviews: num(item.reviews),
+    rating: count(item.rating),
+    reviews: count(item.reviews),
     reviewsDelta: num(item.reviews_delta),
     fulfillment: str(item.seller_type) || (num(item.fba) ? "FBA" : "FBM"),
     sellerId: str(item.seller_id || item.seller_dto?.seller_id),

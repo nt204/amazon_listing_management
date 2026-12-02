@@ -2,9 +2,11 @@
 import type { SearchSort } from "./amazon-search";
 import type { ResearchFilters } from "./filters";
 
-export type WatchFrequency = "daily" | "weekly";
+/** once = chỉ quét một lần (giai đoạn dựng kho dữ liệu); lỗi thì quét lại, xong thì thôi. */
+export type WatchFrequency = "once" | "daily" | "weekly";
 
 export const WATCH_FREQUENCY_LABEL: Record<WatchFrequency, string> = {
+  once: "Một lần",
   daily: "Hằng ngày",
   weekly: "Hằng tuần",
 };
@@ -52,7 +54,9 @@ export interface TaxonomyEntry {
 /**
  * Lượt chạy tự động = chụp TỔNG QUAN thị trường của ngách: 2 trang search "liên quan" (~100 ASIN), số liệu
  * SellerSprite theo ASIN, AI phân loại. Không tra keyword (Cerebro/SellerSprite reverse) — làm sau khi cần.
- * Giữ cả ASIN không phải POD để thấy đúng quy mô ngách (cột Mô hình vẫn đánh dấu POD). ~45–90 giây/ngách.
+ * Chỉ lưu sản phẩm POD (FBA hoặc FBM) có design quote/text/art, doanh thu từ $5/tháng (có số liệu bán).
+ * Lọc doanh thu + brand lớn + Amazon tự bán ngay sau SellerSprite (trước AI), POD + design sau AI.
+ * ~45–90 giây/ngách.
  */
 export const WATCH_RUN_OPTIONS: {
   maxPages: number;
@@ -63,7 +67,9 @@ export const WATCH_RUN_OPTIONS: {
   maxPages: 2,
   sorts: ["relevance"],
   keywordTop: 0,
-  filters: { minPrice: 0, podOnly: false, requireDesign: false },
+  // Chỉ giữ sản phẩm POD (FBA hoặc FBM) có design quote/text/art và doanh thu từ $5/tháng (có số liệu bán) —
+  // hàng hãng lớn / hàng đúc / không có design in / không bán được không phải đối thủ của mình. Không lọc giá.
+  filters: { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 5 },
 };
 
 /** Số ngách tối đa worker chạy mỗi ngày (100–300 theo yêu cầu team). */
@@ -83,21 +89,27 @@ export function buildWatchKeyword(niche: string, productType: string): string {
   return `${n} ${p}`;
 }
 
-const DUE_HOURS: Record<WatchFrequency, number> = {
+const DUE_HOURS: Record<Exclude<WatchFrequency, "once">, number> = {
   // Chừa vài giờ để lượt hôm qua chạy muộn hôm nay vẫn tới hạn
   daily: 20,
   weekly: 6 * 24 + 20,
 };
 
+/** Lượt lỗi (Amazon chậm/chặn…) được quét lại sau chừng này giờ — kể cả ngách "một lần". */
+export const FAILED_RETRY_HOURS = 20;
+
 export function isWatchDue(
-  item: Pick<WatchItem, "active" | "frequency" | "lastRunAt">,
+  item: Pick<WatchItem, "active" | "frequency" | "lastRunAt"> & { lastStatus?: string | null },
   now: Date = new Date(),
 ): boolean {
   if (!item.active) return false;
   if (!item.lastRunAt) return true;
-  return now.getTime() - new Date(item.lastRunAt).getTime() >= DUE_HOURS[item.frequency] * 3_600_000;
+  const hours = (now.getTime() - new Date(item.lastRunAt).getTime()) / 3_600_000;
+  if (item.lastStatus === "failed" && hours >= FAILED_RETRY_HOURS) return true;
+  if (item.frequency === "once") return false;
+  return hours >= DUE_HOURS[item.frequency];
 }
 
-export function dueIntervalHours(frequency: WatchFrequency): number {
+export function dueIntervalHours(frequency: Exclude<WatchFrequency, "once">): number {
   return DUE_HOURS[frequency];
 }

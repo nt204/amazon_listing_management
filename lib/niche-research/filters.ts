@@ -1,7 +1,7 @@
 // Điều kiện giữ ASIN trong kho nghiên cứu: chỉ POD có design (quote/text/art), giá từ $5.
 // Lọc theo 2 chặng để tiết kiệm: giá lọc ngay sau SellerSprite (trước khi tốn lượt AI),
 // POD + design lọc sau khi AI phân loại (trước khi tốn lượt keyword).
-import { detectBusinessModel, type NicheResearchRow } from "./types";
+import { detectBusinessModel, isBigBrand, normalizeFulfillment, type NicheResearchRow } from "./types";
 
 export interface ResearchFilters {
   /** Bỏ ASIN giá thấp hơn mức này ($). 0 = không lọc. ASIN không rõ giá thì giữ. */
@@ -10,14 +10,20 @@ export interface ResearchFilters {
   podOnly: boolean;
   /** Chỉ giữ ASIN có design dạng quote / text / art. */
   requireDesign: boolean;
+  /**
+   * Bỏ ASIN doanh thu tháng (SellerSprite) dưới mức này ($), kể cả ASIN SellerSprite không có số liệu bán.
+   * Trống / 0 = không lọc.
+   */
+  minRevenue?: number;
 }
 
 export const DEFAULT_FILTERS: ResearchFilters = { minPrice: 5, podOnly: true, requireDesign: true };
 
-export type ExcludeReason = "low_price" | "not_pod" | "no_design";
+export type ExcludeReason = "low_price" | "low_revenue" | "not_pod" | "no_design";
 
 export const EXCLUDE_REASON_LABEL: Record<ExcludeReason, string> = {
   low_price: "giá thấp",
+  low_revenue: "doanh thu thấp / không có số liệu bán",
   not_pod: "không phải POD",
   no_design: "không có quote/text/art",
 };
@@ -28,10 +34,30 @@ function rowPrice(row: NicheResearchRow): number | null {
   return row.hit.priceText && Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-/** Chặng 1 — chỉ cần giá (chạy trước khi AI phân loại). */
-export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilters): ExcludeReason | null {
+/** Doanh thu tháng: số SellerSprite, thiếu thì sales × giá; không có số liệu bán thì null. */
+export function rowMonthlyRevenue(row: NicheResearchRow): number | null {
+  const m = row.metrics;
+  if (m?.monthlyRevenue != null && m.monthlyRevenue >= 0) return m.monthlyRevenue;
   const price = rowPrice(row);
-  return filters.minPrice > 0 && price != null && price < filters.minPrice ? "low_price" : null;
+  return m?.monthlySales != null && m.monthlySales >= 0 && price != null ? m.monthlySales * price : null;
+}
+
+/**
+ * Chặng 1 — chỉ cần số liệu SellerSprite (chạy trước khi AI phân loại → bỏ sớm đỡ tốn tiền AI):
+ * doanh thu / số liệu bán, giá, và chắc chắn không phải POD (brand lớn, hoặc Amazon tự bán).
+ */
+export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilters): ExcludeReason | null {
+  if (filters.minRevenue && filters.minRevenue > 0) {
+    const revenue = rowMonthlyRevenue(row);
+    if (revenue == null || revenue < filters.minRevenue) return "low_revenue";
+  }
+  const price = rowPrice(row);
+  if (filters.minPrice > 0 && price != null && price < filters.minPrice) return "low_price";
+  if (filters.podOnly && row.metrics) {
+    // Brand lớn (Hallmark, Old World Christmas…) hoặc Amazon tự bán (AMZ) thì không phải POD — khỏi hỏi AI
+    if (isBigBrand(row.metrics.brand ?? "") || normalizeFulfillment(row.metrics.fulfillment ?? "") === "AMZ") return "not_pod";
+  }
+  return null;
 }
 
 /** Chặng 2 — cần kết quả AI phân loại. */
@@ -52,7 +78,7 @@ export function excludeReason(row: NicheResearchRow, filters: ResearchFilters): 
 export type ExcludedCounts = Record<ExcludeReason, number>;
 
 export function emptyExcludedCounts(): ExcludedCounts {
-  return { low_price: 0, not_pod: 0, no_design: 0 };
+  return { low_price: 0, low_revenue: 0, not_pod: 0, no_design: 0 };
 }
 
 /** Tách danh sách thành phần giữ lại + số ASIN bị bỏ theo từng lý do. */
@@ -76,7 +102,9 @@ export function describeExcluded(counts: ExcludedCounts, filters: ResearchFilter
     .map((reason) =>
       reason === "low_price"
         ? `${counts[reason]} giá < $${filters.minPrice}`
-        : `${counts[reason]} ${EXCLUDE_REASON_LABEL[reason]}`,
+        : reason === "low_revenue"
+          ? `${counts[reason]} doanh thu < $${filters.minRevenue}/tháng hoặc không có số liệu bán`
+          : `${counts[reason]} ${EXCLUDE_REASON_LABEL[reason]}`,
     );
   return parts.length ? `đã bỏ ${parts.join(", ")}` : "không bỏ ASIN nào";
 }

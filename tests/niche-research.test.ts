@@ -162,7 +162,7 @@ test("filters keep only POD with quote/text/art priced from $5", () => {
   ];
   const { kept, counts } = applyFilters(rows, (row) => excludeReason(row, DEFAULT_FILTERS));
   assert.deepEqual(kept.map((r) => r.hit.asin), ["KEEP_ART", "KEEP_QUOTE", "KEEP_NOPRICE"]);
-  assert.deepEqual(counts, { low_price: 1, not_pod: 2, no_design: 2 });
+  assert.deepEqual(counts, { low_price: 1, low_revenue: 0, not_pod: 2, no_design: 2 });
   assert.equal(describeExcluded(counts, DEFAULT_FILTERS), "đã bỏ 1 giá < $5, 2 không phải POD, 2 không có quote/text/art");
 });
 
@@ -224,6 +224,11 @@ test("isWatchDue: chưa chạy thì tới hạn, hằng ngày ~20 giờ, hằng 
   assert.equal(isWatchDue({ active: true, frequency: "daily", lastRunAt: hoursAgo(22) }, now), true);
   assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: hoursAgo(5 * 24) }, now), false);
   assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: hoursAgo(7 * 24) }, now), true);
+  // Một lần: chưa chạy thì tới hạn, chạy xong thì thôi, lỗi thì quét lại sau ~20 giờ
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: null }, now), true);
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(30 * 24), lastStatus: "completed" }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(10), lastStatus: "failed" }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(21), lastStatus: "failed" }, now), true);
 });
 
 test("pickAdKeywords chỉ lấy keyword có SP rank, ưu tiên search volume", async () => {
@@ -340,4 +345,30 @@ test("authorizeScanner: đúng token mới cho qua, sai/thiếu token hoặc ser
     if (prev === undefined) delete process.env.NICHE_SCANNER_TOKEN;
     else process.env.NICHE_SCANNER_TOKEN = prev;
   }
+});
+
+test("lọc doanh thu: bỏ ASIN doanh thu < mức hoặc không có số liệu bán, giữ ASIN SellerSprite đủ số", async () => {
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const filters = { minPrice: 5, podOnly: true, requireDesign: true, minRevenue: 5 };
+  const row = (metrics: Record<string, unknown> | null) =>
+    ({ hit: { asin: "B000000001", priceText: "$12.99" }, seenAt: [], metrics, classification: null, keywords: [] }) as never;
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 30, monthlyRevenue: 389 }), filters), null);
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 0, monthlyRevenue: 0 }), filters), "low_revenue");
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: null, monthlyRevenue: null }), filters), "low_revenue");
+  assert.equal(priceExcludeReason(row(null), filters), "low_revenue");
+  // Không có monthlyRevenue thì tính sales × giá
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 2, monthlyRevenue: null }), filters), null);
+  // Không đặt minRevenue thì không lọc doanh thu
+  assert.equal(priceExcludeReason(row(null), { ...filters, minRevenue: 0 }), null);
+});
+
+test("lọc trước AI: brand lớn / Amazon tự bán bị bỏ là không phải POD; không lọc giá khi minPrice = 0", async () => {
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const filters = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 5 };
+  const row = (metrics: Record<string, unknown>) =>
+    ({ hit: { asin: "B000000001", priceText: "$3.99" }, seenAt: [], metrics: { brand: "", fulfillment: "FBM", price: 3.99, monthlySales: 40, monthlyRevenue: 160, ...metrics }, classification: null, keywords: [] }) as never;
+  assert.equal(priceExcludeReason(row({}), filters), null);
+  assert.equal(priceExcludeReason(row({ brand: "Old World Christmas" }), filters), "not_pod");
+  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), filters), "not_pod");
+  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), { ...filters, podOnly: false }), null);
 });

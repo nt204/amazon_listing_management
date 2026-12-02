@@ -176,6 +176,33 @@ export function mockupPromptReferenceObjectKey(input: {
   )}/${digest}.${objectExtension(input.mimeType)}`;
 }
 
+/** Ảnh chụp đính kèm note ASIN của Nghiên cứu ngách. */
+export function nicheNoteImageObjectKey(input: {
+  prefix: string;
+  teamId: string;
+  asin: string;
+  imageId: string;
+  mimeType: string;
+}) {
+  return `${teamRoot(input.prefix, input.teamId)}/niche-note-images/${safeIdSegment(input.asin)}/${safeIdSegment(
+    input.imageId,
+  )}.${objectExtension(input.mimeType)}`;
+}
+
+/** Ảnh chụp tự động của máy quét ngách (dữ liệu Amazon công khai → không chia theo team). */
+export function nicheSnapshotObjectKey(input: {
+  prefix: string;
+  kind: string;
+  asin: string;
+  snapshotId: string;
+  variant: "full" | "thumb";
+  mimeType: string;
+}) {
+  return `${normalizeObjectKeyPrefix(input.prefix)}/niche-snapshots/${safeIdSegment(input.kind)}/${safeIdSegment(
+    input.asin,
+  )}/${safeIdSegment(input.snapshotId)}-${input.variant}.${objectExtension(input.mimeType)}`;
+}
+
 export function listingTemplateObjectKey(input: {
   prefix: string;
   teamId: string;

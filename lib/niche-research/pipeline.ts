@@ -31,6 +31,8 @@ export interface NicheResearchOptions {
   /** Phôi đang nghiên cứu (ornament, mug, t-shirt…) — AI phân loại theo loại sản phẩm này. Trống = ornament. */
   productType?: string;
   onProgress?: (message: string) => void;
+  /** Chụp ô kết quả search của từng ASIN (máy quét dùng làm minh chứng). */
+  onCard?: (asin: string, jpeg: Buffer) => void;
 }
 
 /** Gộp các lần thấy cùng ASIN: giữ lần thấy đầu tiên (thứ hạng tốt nhất theo thứ tự sort đã chạy). */
@@ -67,6 +69,7 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     maxPages: options.maxPages ?? 10,
     sorts: options.sorts,
     onProgress: log,
+    onCard: options.onCard,
   });
   const merged = mergeHits(hits);
   log(`→ ${hits.length} lượt hiển thị, ${merged.size} ASIN khác nhau`);
@@ -92,6 +95,11 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
       rows.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title })),
       { onProgress: log, productType: options.productType },
     );
+    // AI lỗi (hết tiền CheapKeyAI, mất kết nối…) thì mọi ASIN thành "không phải POD" và ngách bị lưu rỗng →
+    // báo lỗi để lượt được quét lại, không âm thầm lưu kết quả sai
+    if (rows.length >= 4 && classes.size < rows.length / 2) {
+      throw new Error(`AI phân loại lỗi: chỉ phân loại được ${classes.size}/${rows.length} ASIN (kiểm tra số dư CheapKeyAI).`);
+    }
     for (const row of rows) row.classification = classes.get(row.hit.asin) ?? null;
     await refineWithImages(rows, { onProgress: log, productType: options.productType });
     ({ kept: rows, counts: excluded } = applyFilters(

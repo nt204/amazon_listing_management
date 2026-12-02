@@ -9,6 +9,11 @@
 //  - SellerSprite từ chối token / hết lượt, hoặc 3 ngách lỗi liên tiếp → dừng cả đêm (không chạy vô ích).
 //  - Token SellerSprite xin từ server; máy quét không tự đăng nhập SellerSprite.
 //
+// Ảnh minh chứng (gửi về server, máy quét không giữ lại):
+//  - Lúc quét ngách: chụp ô kết quả search của mọi ASIN POD giữ lại (không mở thêm trang).
+//  - Hết ngách trong đêm: chụp phần đầu trang sản phẩm của mọi ASIN được giữ (server chọn, tối đa 2.000 ảnh/đêm),
+//    từng mẻ 20 ASIN trong tiến trình con riêng. Amazon hiện captcha → dừng chụp đêm đó, đêm sau chụp một nửa.
+//
 // Biến môi trường (file .env cạnh script trên máy quét):
 //   NICHE_SCANNER_URL=https://ncehub.net          NICHE_SCANNER_TOKEN=<trùng token trên server>
 //   CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET   (Service Token của Cloudflare Access)
@@ -18,6 +23,8 @@
 //        node niche-scanner.mjs --stop-hour=6   (không nhận ngách mới từ 6h sáng giờ VN)
 //        node niche-scanner.mjs --max=3         (thử 3 ngách)
 //        node niche-scanner.mjs --check         (chỉ kiểm tra kết nối server + Chrome + RAM)
+//        node niche-scanner.mjs --shots-only --max-shots=5   (thử chụp 5 trang sản phẩm)
+//        node niche-scanner.mjs --no-shots      (không chụp trang sản phẩm)
 import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
@@ -29,6 +36,10 @@ const CHILD_HEAP_MB = 1536;
 const MIN_FREE_MB = 1536;
 const PAUSE_BETWEEN_MS = 8_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
+const SHOTS_BATCH = 20;
+/** Gửi ảnh lên server theo mẻ (ô search ~30 KB, trang sản phẩm ~200 KB). */
+const CARD_UPLOAD_BATCH = 25;
+const PAGE_UPLOAD_BATCH = 5;
 
 function arg(name: string) {
   return process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=").slice(1).join("=");
@@ -103,20 +114,37 @@ interface Job {
     maxPages: number;
     sorts: string[];
     keywordTop: number;
-    filters: { minPrice: number; podOnly: boolean; requireDesign: boolean };
+    filters: { minPrice: number; podOnly: boolean; requireDesign: boolean; minRevenue?: number };
     productType?: string;
   };
+}
+
+interface Shot {
+  asin: string;
+  /** JPEG base64 */
+  data: string;
 }
 
 interface JobResult {
   ok: boolean;
   rows?: unknown[];
+  /** Ảnh ô search của các ASIN được giữ lại. */
+  cards?: Shot[];
   progress?: string;
   error?: string;
   /** stop = lỗi nặng (SellerSprite token/hết lượt, Amazon chặn) → dừng cả đêm. */
   stop?: boolean;
   log: string[];
 }
+
+const MIN_REVENUE = 5;
+const scanFilters = (job: Job) => ({
+  ...job.options.filters,
+  podOnly: true,
+  requireDesign: true,
+  minPrice: 0,
+  minRevenue: Math.max(MIN_REVENUE, job.options.filters.minRevenue || 0),
+});
 
 async function runChild(jobFile: string, resultFile: string) {
   const job = JSON.parse(readFileSync(jobFile, "utf8")) as Job;
@@ -134,38 +162,94 @@ async function runChild(jobFile: string, resultFile: string) {
       get: async () => (await callServer<{ token: string }>({ action: "token" })).token,
       refresh: async (expiredToken) => (await callServer<{ token: string }>({ action: "token", expiredToken })).token,
     });
+    const cards = new Map<string, Buffer>();
     const { rows, totalFound, excluded } = await runNicheResearch({
       seedKeyword: job.keyword,
       maxPages: job.options.maxPages,
       sorts: job.options.sorts as never,
       keywordTop: job.options.keywordTop,
-      filters: job.options.filters,
+      // Máy quét chỉ giữ sản phẩm POD (FBA hoặc FBM) có design quote/text/art, doanh thu từ $5/tháng, không lọc
+      // giá — kể cả khi server gửi tuỳ chọn cũ
+      filters: scanFilters(job),
       productType: job.options.productType,
       onProgress,
+      onCard: (asin, jpeg) => cards.set(asin, jpeg),
     });
-    const progress = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, job.options.filters)}`;
+    const progress = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, scanFilters(job))}`;
     onProgress(progress);
-    write({ ok: true, rows, progress, log: logs });
+    const keptCards = rows.flatMap((row) => {
+      const jpeg = cards.get(row.hit.asin);
+      return jpeg ? [{ asin: row.hit.asin, data: jpeg.toString("base64") }] : [];
+    });
+    write({ ok: true, rows, cards: keptCards, progress, log: logs });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     onProgress(`Lỗi: ${message}`);
     const kind = (error as { kind?: string }).kind;
-    const stop = kind === "auth" || kind === "quota" || /captcha|bị chặn|503/i.test(message);
+    // AI phân loại lỗi (thường do hết tiền CheapKeyAI) cũng dừng cả đêm — chạy tiếp chỉ tốn lượt SellerSprite
+    const stop = kind === "auth" || kind === "quota" || /captcha|bị chặn|503|AI phân loại lỗi/i.test(message);
     write({ ok: false, error: message, stop, log: logs });
   }
 }
 
+interface ShotsResult {
+  shots: Shot[];
+  skips: Array<{ asin: string; reason: string }>;
+  /** ASIN lỗi tạm thời (không đánh dấu bỏ qua; đêm nay không thử lại). */
+  failed: string[];
+  captcha?: boolean;
+  error?: string;
+}
+
+async function runShotsChild(jobFile: string, resultFile: string) {
+  const asins = JSON.parse(readFileSync(jobFile, "utf8")) as string[];
+  const result: ShotsResult = { shots: [], skips: [], failed: [] };
+  const write = () => writeFileSync(resultFile, JSON.stringify(result));
+  try {
+    const { captureProductPages, AmazonCaptchaError } = await import("../lib/niche-research/amazon-page-shot");
+    try {
+      await captureProductPages(asins, {
+        onResult: (r) => {
+          if (r.ok) result.shots.push({ asin: r.asin, data: r.jpeg.toString("base64") });
+          else if (r.skip) result.skips.push({ asin: r.asin, reason: r.reason });
+          else result.failed.push(r.asin);
+          write(); // ghi dần: tiến trình con bị kết thúc giữa chừng vẫn giữ ảnh đã chụp
+        },
+      });
+    } catch (error) {
+      if (error instanceof AmazonCaptchaError) result.captcha = true;
+      result.error = error instanceof Error ? error.message : String(error);
+    }
+  } catch (error) {
+    result.error = error instanceof Error ? error.message : String(error);
+  }
+  write();
+}
+
 /** Chạy 1 ngách trong tiến trình con riêng (nhóm tiến trình riêng để kết thúc được cả Chrome khi quá giờ). */
 function runJobInChild(job: Job, workDir: string): Promise<JobResult> {
-  const jobFile = path.join(workDir, `job-${job.runId}.json`);
-  const resultFile = path.join(workDir, `result-${job.runId}.json`);
-  writeFileSync(jobFile, JSON.stringify(job));
+  return runInChild<JobResult>("child", job.runId, job, workDir, (error) => ({ ok: false, error, log: [] }));
+}
+
+function runShotsInChild(asins: string[], workDir: string): Promise<ShotsResult> {
+  return runInChild<ShotsResult>("shots", `shots-${Date.now()}`, asins, workDir, (error) => ({
+    shots: [],
+    skips: [],
+    failed: [],
+    error,
+  }));
+}
+
+function runInChild<T>(mode: "child" | "shots", id: string, payload: unknown, workDir: string, onError: (error: string) => T): Promise<T> {
+  const jobFile = path.join(workDir, `job-${id}.json`);
+  const resultFile = path.join(workDir, `result-${id}.json`);
+  writeFileSync(jobFile, JSON.stringify(payload));
   rmSync(resultFile, { force: true });
 
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
-      [`--max-old-space-size=${CHILD_HEAP_MB}`, ...process.execArgv.filter((a) => !a.startsWith("--max-old-space-size")), process.argv[1], `--child=${jobFile}`, `--result=${resultFile}`],
+      [`--max-old-space-size=${CHILD_HEAP_MB}`, ...process.execArgv.filter((a) => !a.startsWith("--max-old-space-size")), process.argv[1], `--${mode}=${jobFile}`, `--result=${resultFile}`],
       { detached: true, stdio: ["ignore", "inherit", "inherit"], env: process.env },
     );
     const killGroup = () => {
@@ -182,13 +266,11 @@ function runJobInChild(job: Job, workDir: string): Promise<JobResult> {
     child.on("exit", (code, signal) => {
       clearTimeout(timer);
       killGroup(); // dọn Chrome con cháu nếu còn sót
-      let result: JobResult = {
-        ok: false,
-        error: signal ? `Tiến trình con bị dừng (${signal}) — quá giờ hoặc thiếu RAM` : `Tiến trình con thoát mã ${code}`,
-        log: [],
-      };
+      let result = onError(
+        signal ? `Tiến trình con bị dừng (${signal}) — quá giờ hoặc thiếu RAM` : `Tiến trình con thoát mã ${code}`,
+      );
       try {
-        if (existsSync(resultFile)) result = JSON.parse(readFileSync(resultFile, "utf8")) as JobResult;
+        if (existsSync(resultFile)) result = JSON.parse(readFileSync(resultFile, "utf8")) as T;
       } catch {
         // giữ lỗi mặc định
       }
@@ -234,6 +316,11 @@ async function main() {
     await runChild(childJob, arg("result")!);
     return 0;
   }
+  const shotsJob = arg("shots");
+  if (shotsJob) {
+    await runShotsChild(shotsJob, arg("result")!);
+    return 0;
+  }
   const missing = ["NICHE_SCANNER_URL", "NICHE_SCANNER_TOKEN"].filter((name) => !process.env[name]?.trim());
   if (missing.length) {
     log(`Thiếu biến môi trường: ${missing.join(", ")} — xem hướng dẫn đầu file.`);
@@ -259,8 +346,10 @@ async function main() {
   const stopHour = arg("stop-hour") != null ? Number(arg("stop-hour")) : null;
   let done = 0;
   let failedInRow = 0;
+  let amazonBlocked = false;
+  const shotsOnly = process.argv.includes("--shots-only");
 
-  while (done < max) {
+  while (!shotsOnly && done < max) {
     if (stopHour != null && vnHour() >= stopHour && vnHour() < 12) {
       log(`Tới ${stopHour}h — dừng nhận ngách mới.`);
       break;
@@ -308,6 +397,8 @@ async function main() {
     if (result.ok) {
       await callServer({ action: "complete", runId: claim.runId, rows: result.rows, progress: result.progress, log: result.log });
       log(`  xong sau ${secs}s — ${result.progress}`);
+      const cardsSaved = await uploadShots("card", result.cards ?? [], CARD_UPLOAD_BATCH, claim.runId);
+      if (result.cards?.length) log(`  ảnh ô search: lưu ${cardsSaved}/${result.cards.length}`);
       failedInRow = 0;
     } else {
       await callServer({ action: "fail", runId: claim.runId, error: result.error, log: result.log }).catch((e) =>
@@ -317,6 +408,7 @@ async function main() {
       log(`  LỖI sau ${secs}s: ${result.error}`);
       if (result.stop) {
         log("Lỗi nặng (SellerSprite token/hết lượt hoặc Amazon chặn) — dừng cả đêm.");
+        amazonBlocked = /captcha|bị chặn/i.test(result.error ?? "");
         break;
       }
       if (failedInRow >= MAX_CONSECUTIVE_FAILURES) {
@@ -327,8 +419,77 @@ async function main() {
     done += 1;
     await sleep(PAUSE_BETWEEN_MS);
   }
-  log(`Kết thúc: đã xử lý ${done} ngách.`);
+  if (!shotsOnly) log(`Kết thúc quét ngách: đã xử lý ${done} ngách.`);
+
+  if (process.argv.includes("--no-shots")) return 0;
+  if (amazonBlocked) {
+    log("Amazon đang chặn — bỏ chụp trang sản phẩm đêm nay.");
+    return 0;
+  }
+  await shotsPhase(workDir, stopHour, Number(arg("max-shots") ?? Infinity));
   return 0;
+}
+
+/** Gửi ảnh lên server theo mẻ; lỗi một mẻ thì bỏ mẻ đó (không làm hỏng lượt quét). Trả số ảnh đã lưu. */
+async function uploadShots(kind: "card" | "page", shots: Shot[], batchSize: number, runId?: string): Promise<number> {
+  let saved = 0;
+  for (let i = 0; i < shots.length; i += batchSize) {
+    const items = shots.slice(i, i + batchSize).map((s) => ({ ...s, kind }));
+    try {
+      saved += (await callServer<{ saved: number }>({ action: "snapshots", runId, items })).saved;
+    } catch (error) {
+      log(`  không gửi được ${items.length} ảnh ${kind}: ${error instanceof Error ? error.message : error}`);
+    }
+  }
+  return saved;
+}
+
+/** Chụp trang sản phẩm theo hàng chờ của server tới khi hết việc / đủ 500 ảnh / tới giờ dừng / Amazon chặn. */
+async function shotsPhase(workDir: string, stopHour: number | null, maxShots: number) {
+  const tried = new Set<string>();
+  let shot = 0;
+  log("— Chụp trang sản phẩm (mọi ASIN được giữ) —");
+  while (shot < maxShots) {
+    if (stopHour != null && vnHour() >= stopHour && vnHour() < 12) {
+      log(`Tới ${stopHour}h — dừng chụp.`);
+      break;
+    }
+    const free = availableMemoryMb();
+    if (free != null && free < MIN_FREE_MB) {
+      log(`RAM còn ${free} MB — dừng chụp đêm nay.`);
+      break;
+    }
+    const claim = await callServer<
+      { status: "done"; reason: string; done: number } | { status: "job"; asins: string[]; done: number; remaining: number }
+    >({ action: "shots-claim", limit: Math.min(SHOTS_BATCH, maxShots - shot), exclude: Array.from(tried) });
+    if (claim.status === "done") {
+      log(claim.reason === "quota" ? `Đủ hạn mức ảnh đêm nay (${claim.done}).` : "Không còn ASIN cần chụp.");
+      break;
+    }
+    claim.asins.forEach((a) => tried.add(a));
+    const started = Date.now();
+    const result = await runShotsInChild(claim.asins, workDir);
+    const saved = await uploadShots("page", result.shots, PAGE_UPLOAD_BATCH);
+    if (result.skips.length) {
+      await callServer({ action: "shots-skip", items: result.skips }).catch(() => {});
+    }
+    shot += result.shots.length;
+    log(
+      `  mẻ ${claim.asins.length} ASIN sau ${Math.round((Date.now() - started) / 1000)}s: lưu ${saved}, bỏ ${result.skips.length}, lỗi ${result.failed.length}` +
+        ` (đêm nay ${claim.done + saved})`,
+    );
+    if (result.captcha) {
+      log("Amazon hiện captcha — dừng chụp đêm nay (đêm sau chụp một nửa).");
+      await callServer({ action: "shots-captcha" }).catch(() => {});
+      break;
+    }
+    if (result.error && result.shots.length === 0) {
+      log(`Mẻ chụp lỗi: ${result.error} — dừng chụp đêm nay.`);
+      break;
+    }
+    await sleep(PAUSE_BETWEEN_MS);
+  }
+  log(`Kết thúc chụp: ${shot} trang sản phẩm.`);
 }
 
 main()

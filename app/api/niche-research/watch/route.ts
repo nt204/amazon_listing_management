@@ -25,7 +25,7 @@ export const maxDuration = 3600;
 const MAX_ITEMS_PER_REQUEST = 200;
 
 function parseFrequency(value: unknown): WatchFrequency | undefined {
-  return value === "daily" || value === "weekly" ? value : undefined;
+  return value === "once" || value === "daily" || value === "weekly" ? value : undefined;
 }
 
 const text = (value: unknown, max: number) => {
@@ -72,7 +72,7 @@ export async function POST(request: Request) {
         actorId: scope.actorId,
         actorName: actor.displayName || scope.actorId,
         productType,
-        frequency: parseFrequency(body.frequency) ?? "weekly",
+        frequency: parseFrequency(body.frequency) ?? "once",
         groups: list(body.seedTaxonomy.groups),
         excludeGroups: list(body.seedTaxonomy.excludeGroups),
       });
@@ -113,7 +113,7 @@ export async function POST(request: Request) {
       teamId: scope.teamId,
       actorId: scope.actorId,
       actorName: actor.displayName || scope.actorId,
-      frequency: parseFrequency(body.frequency) ?? "weekly",
+      frequency: parseFrequency(body.frequency) ?? "once",
       items: inputs,
     });
     return Response.json({ added });

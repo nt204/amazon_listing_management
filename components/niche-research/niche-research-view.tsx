@@ -12,6 +12,8 @@ import {
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import type { NicheRun } from "@/lib/niche-research/store";
+import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
+import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
 import { ScanManager } from "./scan-manager";
@@ -157,7 +159,14 @@ export function NicheResearchView() {
   const leadColumns = shownColumns.filter((col) => "lead" in col && col.lead);
   const restColumns = shownColumns.filter((col) => !("lead" in col && col.lead));
   // Note theo ASIN (dùng chung cả team), tải riêng sau khi có kết quả lượt
-  const [notes, setNotes] = useState<{ runId: string; byAsin: Record<string, { note: string }> } | null>(null);
+  const [notes, setNotes] = useState<{
+    runId: string;
+    byAsin: Record<string, { note: string }>;
+    /** Ảnh chụp đính kèm note (minh chứng bán tốt), theo ASIN. */
+    images: Record<string, AsinNoteImage[]>;
+    /** Ảnh máy quét tự chụp, theo ASIN. */
+    snapshots: Record<string, AsinSnapshot[]>;
+  } | null>(null);
 
   const selectedRun = runs.find((r) => r.id === selectedId) ?? null;
   /** Phôi của lượt (lượt cũ / bấm tay = ornament) — dùng khi AI chưa gắn loại sản phẩm cho từng ASIN. */
@@ -231,7 +240,15 @@ export function NicheResearchView() {
     let cancelled = false;
     fetch(`/api/niche-research/notes?runId=${selectedId}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { notes: {} }))
-      .then((body: { notes: Record<string, { note: string }> }) => !cancelled && setNotes({ runId: selectedId, byAsin: body.notes }))
+      .then(
+        (body: {
+          notes: Record<string, { note: string }>;
+          images?: Record<string, AsinNoteImage[]>;
+          snapshots?: Record<string, AsinSnapshot[]>;
+        }) =>
+          !cancelled &&
+          setNotes({ runId: selectedId, byAsin: body.notes, images: body.images ?? {}, snapshots: body.snapshots ?? {} }),
+      )
       .catch(() => {});
     return () => {
       cancelled = true;
@@ -240,6 +257,12 @@ export function NicheResearchView() {
 
   const items = selectedDone && loaded?.runId === selectedId ? loaded.items : null;
   const noteByAsin = notes?.runId === selectedId ? notes.byAsin : {};
+  const noteImagesByAsin = notes?.runId === selectedId ? notes.images : {};
+  const snapshotsByAsin = notes?.runId === selectedId ? notes.snapshots : {};
+
+  function setNoteImages(asin: string, images: AsinNoteImage[]) {
+    setNotes((cur) => (cur ? { ...cur, images: { ...cur.images, [asin]: images } } : cur));
+  }
 
   async function saveNote(asin: string, note: string) {
     const res = await fetch("/api/niche-research/notes", {
@@ -909,6 +932,9 @@ export function NicheResearchView() {
                           competitors: competitorsByAsin.get(row.hit.asin) ?? [],
                           note: noteByAsin[row.hit.asin]?.note ?? "",
                           onSaveNote: saveNote,
+                          noteImages: noteImagesByAsin[row.hit.asin] ?? [],
+                          onNoteImagesChange: setNoteImages,
+                          snapshots: snapshotsByAsin[row.hit.asin] ?? [],
                           onShowKeywords: setKeywordRow,
                         };
                         const image = row.hit.image || m?.image || "";

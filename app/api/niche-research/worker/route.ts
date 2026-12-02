@@ -4,6 +4,10 @@
 //   complete → gửi kết quả lượt đã nhận
 //   fail     → báo lượt lỗi (máy quét tự dừng đêm nếu lỗi nặng)
 //   token    → xin token SellerSprite của server (máy quét KHÔNG tự đăng nhập SellerSprite)
+//   snapshots   → gửi ảnh chụp (ô kết quả tìm kiếm / trang sản phẩm) dạng JPEG base64
+//   shots-claim → nhận danh sách ASIN cần chụp trang sản phẩm (tối đa 2.000 ảnh/đêm; 1.000 nếu vừa bị captcha)
+//   shots-captcha → máy quét báo Amazon hiện captcha khi chụp (đêm sau tự giảm một nửa)
+//   shots-skip  → báo ASIN không chụp được (trang không tồn tại / ngừng bán) để bỏ khỏi hàng chờ
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
 import { claimRemoteRun, completeRun, failRun, getRemoteRun } from "@/lib/niche-research/store";
@@ -11,6 +15,14 @@ import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import { countWatchRunsToday, listDueWatchItems } from "@/lib/niche-research/watch-store";
 import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
+import {
+  countPageShotsTonight,
+  listPageShotCandidates,
+  markSnapshotSkips,
+  pageShotsLimitTonight,
+  recordShotsCaptcha,
+  saveSnapshot,
+} from "@/lib/niche-research/snapshot-store";
 
 export const runtime = "nodejs";
 
@@ -26,7 +38,15 @@ interface WorkerBody {
   log?: unknown;
   error?: unknown;
   expiredToken?: unknown;
+  items?: unknown;
+  limit?: unknown;
+  exclude?: unknown;
 }
+
+const ASIN_RE = /^[A-Z0-9]{10}$/;
+const MAX_SNAPSHOTS_PER_REQUEST = 40;
+/** JPEG một ảnh tối đa ~3 MB (base64 ~4 MB). */
+const MAX_SNAPSHOT_BASE64 = 4_000_000;
 
 const asLog = (value: unknown) =>
   Array.isArray(value) ? value.filter((l): l is string => typeof l === "string").map((l) => l.slice(0, 500)).slice(-60) : [];
@@ -36,7 +56,7 @@ function validRows(value: unknown): NicheResearchRow[] {
   if (value.length > MAX_ROWS) throw new ApiError(`Quá nhiều ASIN (${value.length} > ${MAX_ROWS}).`, 400);
   for (const row of value) {
     const asin = (row as NicheResearchRow | null)?.hit?.asin;
-    if (typeof asin !== "string" || !/^[A-Z0-9]{10}$/.test(asin)) throw new ApiError("Dữ liệu ASIN không hợp lệ.", 400);
+    if (typeof asin !== "string" || !ASIN_RE.test(asin)) throw new ApiError("Dữ liệu ASIN không hợp lệ.", 400);
   }
   return value as NicheResearchRow[];
 }
@@ -72,6 +92,65 @@ export async function POST(request: Request) {
       const expired = typeof body.expiredToken === "string" ? body.expiredToken : "";
       const token = expired ? await refreshSellerSpriteExtensionToken(expired) : await getSellerSpriteExtensionToken();
       return Response.json({ token });
+    }
+
+    if (body.action === "snapshots") {
+      const items = Array.isArray(body.items) ? body.items.slice(0, MAX_SNAPSHOTS_PER_REQUEST) : [];
+      const runId = typeof body.runId === "string" && /^[0-9a-f-]{36}$/i.test(body.runId) ? body.runId : null;
+      let saved = 0;
+      let skipped = 0;
+      for (const raw of items as Array<{ asin?: unknown; kind?: unknown; data?: unknown }>) {
+        const asin = typeof raw?.asin === "string" ? raw.asin : "";
+        const kind = raw?.kind === "page" || raw?.kind === "card" ? raw.kind : null;
+        const data = typeof raw?.data === "string" ? raw.data : "";
+        if (!ASIN_RE.test(asin) || !kind || !data || data.length > MAX_SNAPSHOT_BASE64) {
+          skipped += 1;
+          continue;
+        }
+        const result = await saveSnapshot({ asin, kind, runId, image: Buffer.from(data, "base64") }).catch((e) => {
+          console.warn(`[niche-scanner] Không lưu được ảnh ${kind} ${asin}:`, e instanceof Error ? e.message : e);
+          return "skipped" as const;
+        });
+        if (result === "saved") saved += 1;
+        else skipped += 1;
+      }
+      return Response.json({ saved, skipped });
+    }
+
+    if (body.action === "shots-claim") {
+      const [done, limitTonight] = await Promise.all([countPageShotsTonight(), pageShotsLimitTonight()]);
+      const remaining = limitTonight - done;
+      if (remaining <= 0) {
+        await recordScannerHeartbeat(host, `Đủ ${limitTonight} ảnh trang sản phẩm đêm nay`);
+        return Response.json({ status: "done", reason: "quota", done });
+      }
+      const limit = Math.min(Number(body.limit) || 20, 50, remaining);
+      const exclude = Array.isArray(body.exclude)
+        ? body.exclude.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)).slice(0, 5000)
+        : [];
+      const asins = await listPageShotCandidates(limit, exclude);
+      if (asins.length === 0) {
+        await recordScannerHeartbeat(host, "Không còn ASIN cần chụp trang");
+        return Response.json({ status: "done", reason: "nothing", done });
+      }
+      await recordScannerHeartbeat(host, `Đang chụp trang sản phẩm (${done}/${limitTonight} đêm nay)`);
+      return Response.json({ status: "job", asins, done, remaining });
+    }
+
+    if (body.action === "shots-captcha") {
+      await recordShotsCaptcha();
+      await recordScannerHeartbeat(host, "Amazon hiện captcha khi chụp — dừng chụp, đêm sau giảm một nửa");
+      return Response.json({ ok: true });
+    }
+
+    if (body.action === "shots-skip") {
+      const items = Array.isArray(body.items) ? body.items.slice(0, 100) : [];
+      await markSnapshotSkips(
+        (items as Array<{ asin?: unknown; reason?: unknown }>)
+          .filter((i) => typeof i?.asin === "string" && ASIN_RE.test(i.asin))
+          .map((i) => ({ asin: i.asin as string, reason: typeof i.reason === "string" ? i.reason : "" })),
+      );
+      return Response.json({ ok: true });
     }
 
     const run = body.runId ? await getRemoteRun(String(body.runId)) : null;

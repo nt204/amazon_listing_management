@@ -2,7 +2,11 @@
 
 // Các cột của bảng sản phẩm "Nghiên cứu ngách" + nút chọn cột hiển thị (nhớ theo trình duyệt từng người).
 // Cột "Sản phẩm" (ảnh + ASIN + tiêu đề) luôn hiện nên không nằm trong danh sách này.
-import { useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { CaretLeftIcon, CaretRightIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
+import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
+import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
   normalizeFulfillment,
   pickAdKeywords,
@@ -44,7 +48,8 @@ export function decodeEntities(text: string): string {
     .replace(/&gt;/g, ">");
 }
 
-const fmt = (n: number | null | undefined) => (n == null ? "–" : n.toLocaleString("en-US"));
+// Số âm (SellerSprite -1 = không có số liệu, ở các lượt cũ) cũng hiện "–"
+const fmt = (n: number | null | undefined) => (n == null || n < 0 ? "–" : n.toLocaleString("en-US"));
 
 function modelBadge(label: string) {
   if (label === "POD-FBM") return "bg-violet-50 text-violet-800 ring-violet-200";
@@ -76,6 +81,7 @@ export const PRODUCT_COLUMNS = [
   { id: "seller", label: "Link store", group: "Seller" },
   { id: "competitors", label: "Đối thủ cùng ngách khác", group: "Phân loại" },
   { id: "note", label: "Note", group: "Chung" },
+  { id: "shots", label: "Ảnh chụp", group: "Chung" },
   { id: "brand", label: "Brand", group: "Chung" },
   { id: "nicheGroup", label: "Nhóm ngách", group: "Phân loại" },
   { id: "design", label: "Design", group: "Phân loại" },
@@ -102,16 +108,23 @@ export type ProductColumnId = (typeof PRODUCT_COLUMNS)[number]["id"];
 
 const ALL_IDS = PRODUCT_COLUMNS.map((c) => c.id) as ProductColumnId[];
 /** Mặc định: đúng các cột của sheet nghiên cứu team đang làm tay. */
-const SHEET_IDS: ProductColumnId[] = ["date", "material", "sales", "niche", "topKw", "seller", "competitors", "note"];
+const SHEET_IDS: ProductColumnId[] = ["date", "material", "sales", "niche", "topKw", "seller", "competitors", "note", "shots"];
 
 // --- Lưu lựa chọn cột trong localStorage (tiện riêng từng người; lỗi/không có thì dùng mặc định) ---
 // v2: đổi mặc định sang bộ cột theo sheet team (bỏ lựa chọn cũ của bản "hiện tất cả")
-const STORAGE_KEY = "niche-research:product-columns:v2";
+// v3: thêm cột "Ảnh chụp" — ai đã chọn cột ở v2 thì giữ lựa chọn cũ + bật thêm cột này
+const STORAGE_KEY = "niche-research:product-columns:v3";
+const PREVIOUS_KEY = "niche-research:product-columns:v2";
 const CHANGE_EVENT = "niche-research-columns-change";
 
 function readStored(): string {
   try {
-    return window.localStorage.getItem(STORAGE_KEY) ?? "";
+    const current = window.localStorage.getItem(STORAGE_KEY);
+    if (current != null) return current;
+    const previous = window.localStorage.getItem(PREVIOUS_KEY);
+    if (!previous) return "";
+    const ids = JSON.parse(previous) as string[];
+    return JSON.stringify(Array.isArray(ids) ? [...ids, "shots"] : SHEET_IDS);
   } catch {
     return "";
   }
@@ -233,6 +246,11 @@ export function renderProductCell(
     onOpenAsin?: (asin: string) => void;
     note?: string;
     onSaveNote?: (asin: string, note: string) => Promise<void>;
+    /** Ảnh chụp đính kèm note (minh chứng bán tốt). */
+    noteImages?: AsinNoteImage[];
+    /** Ảnh máy quét tự chụp (trang sản phẩm / ô kết quả search). */
+    snapshots?: AsinSnapshot[];
+    onNoteImagesChange?: (asin: string, images: AsinNoteImage[]) => void;
     /** Mở bảng keyword đầy đủ của ASIN (kiểu Cerebro). */
     onShowKeywords?: (row: NicheResearchRow) => void;
   },
@@ -426,10 +444,22 @@ export function renderProductCell(
       );
     case "note":
       return ctx.onSaveNote ? (
-        <NoteCell key={`${row.hit.asin}:${ctx.note ?? ""}`} asin={row.hit.asin} initial={ctx.note ?? ""} onSave={ctx.onSaveNote} />
+        <NoteCell
+          key={`${row.hit.asin}:${ctx.note ?? ""}`}
+          asin={row.hit.asin}
+          initial={ctx.note ?? ""}
+          onSave={ctx.onSaveNote}
+          images={ctx.noteImages ?? []}
+          onImagesChange={ctx.onNoteImagesChange}
+        />
       ) : (
-        ctx.note || "–"
+        <>
+          {ctx.note || (ctx.noteImages?.length ? "" : "–")}
+          {!!ctx.noteImages?.length && <NoteImageStrip asin={row.hit.asin} images={ctx.noteImages} />}
+        </>
       );
+    case "shots":
+      return ctx.snapshots?.length ? <SnapshotStrip asin={row.hit.asin} snapshots={ctx.snapshots} /> : <span className="text-slate-400">–</span>;
     case "kwCount": {
       if (!row.keywords.length) return "–";
       const ads = row.keywords.filter((k) => k.adRank != null).length;
@@ -443,10 +473,41 @@ export function renderProductCell(
   }
 }
 
-/** Ô ghi chú sửa tại chỗ: lưu khi rời ô (blur). Note dùng chung cả team, theo ASIN. */
-function NoteCell({ asin, initial, onSave }: { asin: string; initial: string; onSave: (asin: string, note: string) => Promise<void> }) {
+const noteImageUrl = (id: string) => `/api/niche-research/notes/images/${id}`;
+
+/** Lấy các tệp ảnh từ clipboard / kéo thả. */
+function imageFiles(list: FileList | DataTransferItemList | null | undefined): File[] {
+  if (!list) return [];
+  const files: File[] = [];
+  for (const entry of Array.from(list as ArrayLike<File | DataTransferItem>)) {
+    const file = entry instanceof File ? entry : entry.kind === "file" ? entry.getAsFile() : null;
+    if (file && file.type.startsWith("image/")) files.push(file);
+  }
+  return files;
+}
+
+/**
+ * Ô ghi chú sửa tại chỗ: chữ lưu khi rời ô (blur). Note dùng chung cả team, theo ASIN.
+ * Ảnh chụp (minh chứng bán tốt): dán Ctrl+V vào ô, kéo thả vào ô, hoặc bấm nút ảnh.
+ */
+function NoteCell({
+  asin,
+  initial,
+  onSave,
+  images,
+  onImagesChange,
+}: {
+  asin: string;
+  initial: string;
+  onSave: (asin: string, note: string) => Promise<void>;
+  images: AsinNoteImage[];
+  onImagesChange?: (asin: string, images: AsinNoteImage[]) => void;
+}) {
   const [value, setValue] = useState(initial);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const [upload, setUpload] = useState<{ busy: boolean; error: string | null }>({ busy: false, error: null });
+  const [dragging, setDragging] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   async function save() {
     if (value.trim() === initial.trim()) return;
@@ -459,8 +520,57 @@ function NoteCell({ asin, initial, onSave }: { asin: string; initial: string; on
     }
   }
 
+  async function uploadFiles(files: File[]) {
+    if (!files.length || !onImagesChange || upload.busy) return;
+    setUpload({ busy: true, error: null });
+    let current = images;
+    try {
+      for (const file of files) {
+        const form = new FormData();
+        form.set("asin", asin);
+        form.set("file", file);
+        const res = await fetch("/api/niche-research/notes/images", { method: "POST", body: form });
+        const body = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(body.error || "Không lưu được ảnh.");
+        current = [...current, body.image as AsinNoteImage];
+        onImagesChange(asin, current);
+      }
+      setUpload({ busy: false, error: null });
+    } catch (e) {
+      setUpload({ busy: false, error: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
+  async function removeImage(id: string) {
+    if (!onImagesChange || !window.confirm("Xoá ảnh này khỏi note?")) return;
+    const res = await fetch(noteImageUrl(id), { method: "DELETE" });
+    if (!res.ok && res.status !== 404) {
+      setUpload({ busy: false, error: "Không xoá được ảnh." });
+      return;
+    }
+    onImagesChange(
+      asin,
+      images.filter((img) => img.id !== id),
+    );
+  }
+
   return (
-    <div className="min-w-52">
+    <div
+      className={`min-w-56 rounded-lg ${dragging ? "outline-2 outline-dashed outline-indigo-400" : ""}`}
+      onDragOver={(e) => {
+        if (!onImagesChange || !Array.from(e.dataTransfer.types).includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={() => setDragging(false)}
+      onDrop={(e) => {
+        setDragging(false);
+        const files = imageFiles(e.dataTransfer.files);
+        if (!files.length) return;
+        e.preventDefault();
+        void uploadFiles(files);
+      }}
+    >
       <textarea
         value={value}
         onChange={(e) => {
@@ -468,17 +578,227 @@ function NoteCell({ asin, initial, onSave }: { asin: string; initial: string; on
           setState("idle");
         }}
         onBlur={save}
+        onPaste={(e) => {
+          const files = imageFiles(e.clipboardData.items);
+          if (!files.length) return;
+          e.preventDefault();
+          void uploadFiles(files);
+        }}
         rows={2}
         maxLength={2000}
         aria-label={`Note cho ${asin}`}
-        placeholder="Ghi chú…"
+        placeholder="Ghi chú… (dán ảnh Ctrl+V)"
         className="w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[18px] text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-500"
       />
-      {state !== "idle" && (
-        <div className={`text-[12px] ${state === "error" ? "text-rose-600" : "text-slate-400"}`}>
-          {state === "saving" ? "Đang lưu…" : state === "saved" ? "Đã lưu" : "Lỗi, chưa lưu được"}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {images.length > 0 && <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />}
+        {onImagesChange && images.length < 6 && (
+          <>
+            <button
+              type="button"
+              onClick={() => fileInput.current?.click()}
+              disabled={upload.busy}
+              title="Thêm ảnh chụp (hoặc dán Ctrl+V / kéo thả vào ô note)"
+              aria-label={`Thêm ảnh cho ${asin}`}
+              className="flex h-10 items-center gap-1 rounded-md border border-dashed border-slate-300 px-2 text-[12px] font-semibold text-slate-500 hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-50"
+            >
+              <ImageSquareIcon size={15} /> {upload.busy ? "Đang tải…" : "Ảnh"}
+            </button>
+            <input
+              ref={fileInput}
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/gif"
+              multiple
+              hidden
+              onChange={(e) => {
+                void uploadFiles(imageFiles(e.target.files));
+                e.target.value = "";
+              }}
+            />
+          </>
+        )}
+      </div>
+      {(state !== "idle" || upload.error) && (
+        <div className={`text-[12px] ${state === "error" || upload.error ? "text-rose-600" : "text-slate-400"}`}>
+          {upload.error ?? (state === "saving" ? "Đang lưu…" : state === "saved" ? "Đã lưu" : "Lỗi, chưa lưu được")}
         </div>
       )}
     </div>
+  );
+}
+
+/** Dải ảnh nhỏ của note; bấm để phóng to. */
+function NoteImageStrip({
+  asin,
+  images,
+  onRemove,
+}: {
+  asin: string;
+  images: AsinNoteImage[];
+  onRemove?: (id: string) => void;
+}) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <>
+      {images.map((img, i) => (
+        <div key={img.id} className="group/img relative">
+          <button
+            type="button"
+            onClick={() => setOpen(i)}
+            title={`Ảnh ${i + 1} · ${img.createdByName} · ${new Date(img.createdAt).toLocaleDateString("vi-VN")}`}
+            className="block h-10 w-14 overflow-hidden rounded-md border border-slate-200 bg-slate-50 hover:border-indigo-400"
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh riêng tư qua API có đăng nhập */}
+            <img src={noteImageUrl(img.id)} alt={`Ảnh note ${i + 1} của ${asin}`} loading="lazy" className="h-full w-full object-cover object-top" />
+          </button>
+          {onRemove && (
+            <button
+              type="button"
+              onClick={() => onRemove(img.id)}
+              aria-label={`Xoá ảnh ${i + 1}`}
+              className="absolute -right-1.5 -top-1.5 hidden h-5 w-5 place-items-center rounded-full bg-slate-800 text-white shadow group-hover/img:grid focus-visible:grid"
+            >
+              <XIcon size={11} weight="bold" />
+            </button>
+          )}
+        </div>
+      ))}
+      {open != null && images[open] && (
+        <ImageViewer
+          title={`Ảnh note của ${asin}`}
+          items={images.map((img, i) => ({
+            src: noteImageUrl(img.id),
+            alt: `Ảnh note ${i + 1} của ${asin}`,
+            caption: `${asin} · ảnh ${i + 1}/${images.length} · ${img.createdByName} · ${new Date(img.createdAt).toLocaleString("vi-VN")}`,
+          }))}
+          index={open}
+          onIndex={setOpen}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </>
+  );
+}
+
+const SNAPSHOT_LABEL: Record<AsinSnapshot["kind"], string> = { page: "Trang SP", card: "Ô search" };
+const snapshotUrl = (id: string, thumb = false) => `/api/niche-research/snapshots/${id}${thumb ? "?size=thumb" : ""}`;
+
+/** Ảnh máy quét tự chụp: trang sản phẩm (đầu trang) + ô kết quả search. Bấm để phóng to. */
+function SnapshotStrip({ asin, snapshots }: { asin: string; snapshots: AsinSnapshot[] }) {
+  const [open, setOpen] = useState<number | null>(null);
+  return (
+    <div className="flex items-start gap-1.5">
+      {snapshots.map((snap, i) => (
+        <button
+          key={snap.id}
+          type="button"
+          onClick={() => setOpen(i)}
+          title={`${SNAPSHOT_LABEL[snap.kind]} · chụp ${new Date(snap.capturedAt).toLocaleDateString("vi-VN")}`}
+          className="group/shot flex flex-col items-center gap-0.5"
+        >
+          <span
+            className={`block overflow-hidden rounded-md border border-slate-200 bg-white group-hover/shot:border-indigo-400 ${
+              snap.kind === "page" ? "h-12 w-[72px]" : "h-12 w-9"
+            }`}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element -- ảnh riêng tư qua API có đăng nhập */}
+            <img
+              src={snapshotUrl(snap.id, snap.kind === "page")}
+              alt={`${SNAPSHOT_LABEL[snap.kind]} của ${asin}`}
+              loading="lazy"
+              className="h-full w-full object-cover object-top"
+            />
+          </span>
+          <span className="text-[11px] text-slate-500">{SNAPSHOT_LABEL[snap.kind]}</span>
+        </button>
+      ))}
+      {open != null && snapshots[open] && (
+        <ImageViewer
+          title={`Ảnh chụp của ${asin}`}
+          items={snapshots.map((snap) => ({
+            src: snapshotUrl(snap.id),
+            alt: `${SNAPSHOT_LABEL[snap.kind]} của ${asin}`,
+            caption: `${asin} · ${snap.kind === "page" ? "Trang sản phẩm" : "Ô kết quả search"} · chụp ${new Date(snap.capturedAt).toLocaleString("vi-VN")}`,
+          }))}
+          index={open}
+          onIndex={setOpen}
+          onClose={() => setOpen(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Xem ảnh cỡ lớn (Esc đóng, ← → chuyển ảnh). */
+function ImageViewer({
+  title,
+  items,
+  index,
+  onIndex,
+  onClose,
+}: {
+  title: string;
+  items: Array<{ src: string; alt: string; caption: string }>;
+  index: number;
+  onIndex: (i: number) => void;
+  onClose: () => void;
+}) {
+  const count = items.length;
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") onClose();
+      else if (e.key === "ArrowRight") onIndex((index + 1) % count);
+      else if (e.key === "ArrowLeft") onIndex((index - 1 + count) % count);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [index, count, onIndex, onClose]);
+
+  const item = items[index];
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+      className="fixed inset-0 z-[120] flex flex-col items-center justify-center gap-3 bg-slate-950/85 p-4"
+    >
+      <div className="flex w-full max-w-[92vw] items-center justify-between gap-3 text-xs font-semibold text-slate-200" onClick={(e) => e.stopPropagation()}>
+        <span>{item.caption}</span>
+        <span className="flex shrink-0 items-center gap-3">
+          <a href={item.src} target="_blank" rel="noreferrer" className="underline hover:text-white">
+            Mở tab mới
+          </a>
+          <button type="button" onClick={onClose} aria-label="Đóng" className="grid h-8 w-8 place-items-center rounded-full bg-white/10 hover:bg-white/20">
+            <XIcon size={16} />
+          </button>
+        </span>
+      </div>
+      <div className="relative flex min-h-0 items-center" onClick={(e) => e.stopPropagation()}>
+        {count > 1 && (
+          <button
+            type="button"
+            onClick={() => onIndex((index - 1 + count) % count)}
+            aria-label="Ảnh trước"
+            className="absolute -left-2 grid h-10 w-10 -translate-x-full place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+          >
+            <CaretLeftIcon size={20} />
+          </button>
+        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- ảnh riêng tư qua API có đăng nhập */}
+        <img src={item.src} alt={item.alt} className="max-h-[85vh] max-w-[86vw] rounded-lg bg-white object-contain shadow-2xl" />
+        {count > 1 && (
+          <button
+            type="button"
+            onClick={() => onIndex((index + 1) % count)}
+            aria-label="Ảnh sau"
+            className="absolute -right-2 grid h-10 w-10 translate-x-full place-items-center rounded-full bg-white/10 text-white hover:bg-white/20"
+          >
+            <CaretRightIcon size={20} />
+          </button>
+        )}
+      </div>
+    </div>,
+    document.body,
   );
 }

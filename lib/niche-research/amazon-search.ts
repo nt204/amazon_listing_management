@@ -24,14 +24,22 @@ export interface AmazonSearchOptions {
   zipCode?: string;
   headless?: boolean;
   onProgress?: (message: string) => void;
+  /**
+   * Chụp ô kết quả của từng ASIN (lần đầu thấy) ngay trên trang search đang mở — không mở thêm trang nào.
+   * Nhận JPEG; lỗi chụp một ô thì bỏ qua ô đó.
+   */
+  onCard?: (asin: string, jpeg: Buffer) => void;
 }
 
-const USER_AGENT =
+export const USER_AGENT =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function launchBrowser(headless: boolean): Promise<Browser> {
+/** Chờ tải trang Amazon tối đa 60 giây (40 giây hay bị quá giờ khi Amazon / mạng chậm buổi sáng). */
+export const PAGE_TIMEOUT_MS = 60_000;
+
+export async function launchBrowser(headless: boolean): Promise<Browser> {
   const { chromium } = await import("playwright-core");
   // Cùng thứ tự tìm Chrome với lib/helium10-playwright.ts (máy Mac dev và VPS Linux).
   const executablePath = [
@@ -52,8 +60,8 @@ async function launchBrowser(headless: boolean): Promise<Browser> {
 }
 
 /** Đổi địa chỉ giao hàng qua đúng endpoint mà popup "Deliver to" của Amazon gọi. */
-async function setDeliveryZip(page: Page, zipCode: string): Promise<string> {
-  await page.goto("https://www.amazon.com/s?k=ornament", { waitUntil: "domcontentloaded", timeout: 40_000 });
+export async function setDeliveryZip(page: Page, zipCode: string): Promise<string> {
+  await page.goto("https://www.amazon.com/s?k=ornament", { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
   const modalAttr = await page
     .$eval("#nav-global-location-data-modal-action", (el) => el.getAttribute("data-a-modal"))
     .catch(() => null);
@@ -117,6 +125,37 @@ async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">
   );
 }
 
+/** Chụp ô kết quả (ảnh, tên, sao, "bought in past month", giá) của các ASIN chưa chụp trên trang hiện tại. */
+async function captureCards(page: Page, asins: string[], captured: Set<string>, onCard: (asin: string, jpeg: Buffer) => void) {
+  for (const asin of asins) {
+    if (captured.has(asin)) continue;
+    captured.add(asin);
+    try {
+      const card = page.locator(`div[data-component-type='s-search-result'][data-asin='${asin}']`).first();
+      await card.scrollIntoViewIfNeeded({ timeout: 5_000 });
+      // Ảnh sản phẩm tải lười: chờ tối đa 3 giây cho ảnh hiện
+      await card
+        .locator("img.s-image")
+        .first()
+        .evaluate(
+          (img: HTMLImageElement) =>
+            img.complete
+              ? null
+              : new Promise((resolve) => {
+                  img.addEventListener("load", resolve, { once: true });
+                  setTimeout(resolve, 3_000);
+                }),
+          undefined,
+          { timeout: 5_000 },
+        )
+        .catch(() => {});
+      onCard(asin, await card.screenshot({ type: "jpeg", quality: 80, timeout: 10_000 }));
+    } catch {
+      // ô bị che / biến mất — bỏ qua, không ảnh hưởng dữ liệu
+    }
+  }
+}
+
 /**
  * Crawl `maxPages` trang cho mỗi kiểu sắp xếp. Trả về mọi lần thấy ASIN (cùng ASIN có thể xuất hiện ở nhiều
  * sort/trang) — bên gọi gộp theo ASIN.
@@ -143,6 +182,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
     log(`Địa chỉ giao hàng: ${location}`);
 
     const hits: SearchHit[] = [];
+    const captured = new Set<string>();
     for (const sort of sorts) {
       for (let pageNo = 1; pageNo <= maxPages; pageNo++) {
         const url = new URL("https://www.amazon.com/s");
@@ -150,7 +190,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         if (SEARCH_SORTS[sort]) url.searchParams.set("s", SEARCH_SORTS[sort]);
         if (pageNo > 1) url.searchParams.set("page", String(pageNo));
 
-        await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: 40_000 });
+        await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
         if (await page.$("form[action*='validateCaptcha']")) {
           throw new Error(`Amazon hiện captcha ở ${sort} trang ${pageNo} — dừng để tránh bị chặn thêm.`);
         }
@@ -158,6 +198,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         log(`[${sort}] trang ${pageNo}: ${pageHits.length} sản phẩm`);
         if (pageHits.length === 0) break; // hết trang
         hits.push(...pageHits.map((hit) => ({ ...hit, sort, page: pageNo })));
+        if (options.onCard) await captureCards(page, pageHits.map((h) => h.asin), captured, options.onCard);
         await sleep(2000 + Math.random() * 2000);
       }
     }

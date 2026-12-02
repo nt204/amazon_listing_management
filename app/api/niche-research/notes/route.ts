@@ -1,7 +1,9 @@
-// Ghi chú theo ASIN (cột "Note"). GET ?runId= → note của mọi ASIN trong lượt; PUT { asin, note } → lưu (rỗng = xoá).
+// Ghi chú theo ASIN (cột "Note"). GET ?runId= → note, ảnh đính kèm note và ảnh chụp tự động của mọi ASIN trong lượt; PUT { asin, note } → lưu (rỗng = xoá).
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { getAsinNotes, MAX_NOTE_LENGTH, setAsinNote } from "@/lib/niche-research/notes-store";
+import { listAsinNoteImages } from "@/lib/niche-research/note-images-store";
+import { listSnapshots } from "@/lib/niche-research/snapshot-store";
 import { getNicheRun, getNicheRunItems } from "@/lib/niche-research/store";
 import { extractAsin } from "@/lib/niche-research/types";
 
@@ -13,7 +15,12 @@ export async function GET(request: Request) {
     const run = await getNicheRun(scope.teamId, new URL(request.url).searchParams.get("runId") ?? "");
     if (!run) throw new ApiError("Không tìm thấy lượt nghiên cứu.", 404);
     const asins = run.status === "completed" ? (await getNicheRunItems(run.id)).map((r) => r.hit.asin) : [];
-    return Response.json({ notes: await getAsinNotes(scope.teamId, asins) });
+    const [notes, images, snapshots] = await Promise.all([
+      getAsinNotes(scope.teamId, asins),
+      listAsinNoteImages(scope.teamId, asins),
+      listSnapshots(asins),
+    ]);
+    return Response.json({ notes, images, snapshots });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được ghi chú.", 500);
   }
