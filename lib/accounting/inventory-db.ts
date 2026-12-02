@@ -4404,7 +4404,7 @@ export const BASE_COST_AUTO_FROM = /^\d{4}-\d{2}$/.test(process.env.BASE_COST_AU
  * để tiền lô không bị bỏ ra khỏi giá. Lô Closed dùng đúng số Amazon Received đã điền.
  * Chỉ tính lúc đọc (không ghi vào DB/sheet) và KHÔNG dùng cho Discrepancy (vẫn = Quantity − Số lượng Amazon nhận).
  */
-const EFFECTIVE_AMAZON_RECEIVED_SQL = `CASE
+export const EFFECTIVE_AMAZON_RECEIVED_SQL = `CASE
   WHEN COALESCE(amazon_received, 0) = 0 AND LOWER(TRIM(COALESCE(status, ''))) <> 'closed' THEN COALESCE(quantity, 0)
   ELSE COALESCE(amazon_received, 0)
 END`;

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
+import { EFFECTIVE_AMAZON_RECEIVED_SQL } from "@/lib/accounting/inventory-db";
 import { listSkuWin } from "@/lib/accounting/sku-win-db";
 
 // Tab KQKD — file "BÁO CÁO KQKD SKU TESTING": cohort SKU listing trong năm (BẢNG MÃ),
@@ -248,7 +249,10 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
 
   const [lots, closedRows, closedMonthRows, winResults] = await Promise.all([
     sql<{ sku: string; von_hang: string; qty_di: string }[]>`
-      SELECT sku, SUM(COALESCE(total_basecost, 0)) AS von_hang, SUM(COALESCE(quantity, 0)) AS qty_di
+      -- Số lượng đi hàng = số Amazon thực nhận (cột Amazon Received, theo từng SKU); lô chưa Closed chưa có số nhận
+      -- thì tạm lấy số đi. Không dùng "Số lượng Amazon nhận" — cột đó hay ghi tổng cả shipment vào 1 dòng.
+      SELECT sku, SUM(COALESCE(total_basecost, 0)) AS von_hang,
+        SUM(${sql.unsafe(EFFECTIVE_AMAZON_RECEIVED_SQL)}) AS qty_di
       FROM accounting_inbound_shipments
       WHERE store_id = ${storeId} AND deleted_at IS NULL AND sku = ANY(${skuList}::text[])
       GROUP BY sku
