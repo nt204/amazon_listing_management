@@ -134,6 +134,7 @@ export async function refineWithImages(
 
   let done = 0;
   let updated = 0;
+  let failedBatches = 0;
   await runWithConcurrency(batches, CONCURRENCY, async (batch) => {
     const items = batch.map((r) => ({
       asin: r.hit.asin,
@@ -153,10 +154,15 @@ export async function refineWithImages(
         updated += 1;
       }
     } catch (error) {
+      failedBatches += 1;
       log(`Xem ảnh lỗi 1 lô: ${error instanceof Error ? error.message : String(error)}`);
     }
     done += batch.length;
     if (done % 40 < BATCH_SIZE || done === targets.length) log(`AI xem ảnh: ${done}/${targets.length} ASIN`);
   });
+  // API hết tiền / hỏng: quá nửa số lô lỗi → báo lỗi để lượt được quét lại, không lưu phân loại thiếu ảnh
+  if (batches.length >= 2 && failedBatches * 2 > batches.length) {
+    throw new Error(`AI phân loại lỗi: xem ảnh hỏng ${failedBatches}/${batches.length} lô (kiểm tra số dư API).`);
+  }
   return updated;
 }

@@ -38,8 +38,10 @@ const MIN_FREE_MB = 1536;
 const PAUSE_BETWEEN_MS = 8_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const SHOTS_BATCH = 20;
-/** Dừng vì lỗi nặng (Amazon captcha, SellerSprite token/hết lượt, AI lỗi, lỗi liên tiếp) thì nghỉ chừng này. */
-const STOP_COOLDOWN_MS = 3 * 3_600_000;
+/** Hết key (AI / SellerSprite) hoặc lỗi liên tiếp: nghỉ 1 giờ rồi thử lại (cron mỗi giờ khởi động lại). */
+const STOP_COOLDOWN_MS = 3_600_000;
+/** Amazon hiện captcha: nghỉ lâu hơn để không bị chặn thêm. */
+const CAPTCHA_COOLDOWN_MS = 3 * 3_600_000;
 /** Gửi ảnh lên server theo mẻ (ô search ~30 KB, trang sản phẩm ~200 KB). */
 const CARD_UPLOAD_BATCH = 25;
 const PAGE_UPLOAD_BATCH = 5;
@@ -344,18 +346,19 @@ async function main() {
     return 0;
   }
   const release = () => rmSync(lockFile, { force: true });
-  // Cron khởi động lại mỗi giờ: vừa dừng vì lỗi nặng thì nghỉ cho đủ 3 giờ, không gọi Amazon/SellerSprite dồn dập
-  const cooldownFile = path.join(workDir, "stopped-at");
+  // Cron khởi động lại mỗi giờ: vừa dừng vì lỗi nặng thì nghỉ cho hết hạn (hết key 1 giờ, captcha 3 giờ)
+  const cooldownFile = path.join(workDir, "resume-at");
   if (existsSync(cooldownFile)) {
-    const stoppedAt = Number(readFileSync(cooldownFile, "utf8")) || 0;
-    if (Date.now() - stoppedAt < STOP_COOLDOWN_MS) {
-      log(`Vừa dừng vì lỗi nặng lúc ${new Date(stoppedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })} — nghỉ đủ 3 giờ rồi chạy lại.`);
+    const resumeAt = Number(readFileSync(cooldownFile, "utf8")) || 0;
+    // chừa 2 phút để lượt cron đúng giờ (phút :05) không lỡ hẹn vì lệch vài giây
+    if (Date.now() < resumeAt - 2 * 60_000) {
+      log(`Đang nghỉ vì lỗi nặng — chạy lại sau ${new Date(resumeAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}.`);
       release();
       return 0;
     }
     rmSync(cooldownFile, { force: true });
   }
-  const markStopped = () => writeFileSync(cooldownFile, String(Date.now()));
+  const markStopped = (ms: number) => writeFileSync(cooldownFile, String(Date.now() + ms));
   process.on("exit", release);
   for (const sig of ["SIGINT", "SIGTERM"] as const) process.on(sig, () => process.exit(130));
 
@@ -424,14 +427,18 @@ async function main() {
       failedInRow += 1;
       log(`  LỖI sau ${secs}s: ${result.error}`);
       if (result.stop) {
-        log("Lỗi nặng (SellerSprite token/hết lượt, AI lỗi hoặc Amazon chặn) — dừng, nghỉ 3 giờ.");
-        markStopped();
         amazonBlocked = /captcha|bị chặn/i.test(result.error ?? "");
+        log(
+          amazonBlocked
+            ? "Amazon chặn / captcha — dừng, nghỉ 3 giờ."
+            : "Hết key / lỗi nặng (AI hoặc SellerSprite) — dừng, 1 giờ sau thử lại.",
+        );
+        markStopped(amazonBlocked ? CAPTCHA_COOLDOWN_MS : STOP_COOLDOWN_MS);
         break;
       }
       if (failedInRow >= MAX_CONSECUTIVE_FAILURES) {
-        log(`${failedInRow} ngách lỗi liên tiếp — dừng, nghỉ 3 giờ.`);
-        markStopped();
+        log(`${failedInRow} ngách lỗi liên tiếp — dừng, 1 giờ sau thử lại.`);
+        markStopped(STOP_COOLDOWN_MS);
         break;
       }
     }
