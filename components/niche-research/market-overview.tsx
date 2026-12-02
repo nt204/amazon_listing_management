@@ -51,7 +51,6 @@ const COLUMNS: Array<{
   {
     id: "podCount",
     label: "ASIN",
-    sub: "POD",
     right: true,
     sort: true,
     def: true,
@@ -59,7 +58,6 @@ const COLUMNS: Array<{
   {
     id: "podSales",
     label: "Bán/tháng",
-    sub: "POD",
     right: true,
     sort: true,
     def: true,
@@ -76,7 +74,6 @@ const COLUMNS: Array<{
   {
     id: "avgReviews",
     label: "TB review",
-    sub: "/ASIN",
     right: true,
     sort: true,
     def: true,
@@ -879,13 +876,9 @@ export function MarketOverview({
                   ) : (
                     c.label
                   )}
-                  {(c.sub || c.id === "winners" || c.id === "newWinners") && (
+                  {c.sub && (
                     <div className="whitespace-nowrap text-[11px] font-medium text-slate-500">
-                      {c.id === "winners"
-                        ? `≥${def.winMin || 0}${def.winMax ? `–${def.winMax}` : ""}/th`
-                        : c.id === "newWinners"
-                          ? `≤${def.newDays || "∞"} ngày`
-                          : c.sub}
+                      {c.sub}
                     </div>
                   )}
                 </th>

@@ -930,6 +930,7 @@ export function NicheResearchView() {
                           productType: rowProductType(row, runProductType),
                           onNiche: setNicheFilter,
                           competitors: competitorsByAsin.get(row.hit.asin) ?? [],
+                          onOpenAsin: openAsinDetails,
                           note: noteByAsin[row.hit.asin]?.note ?? "",
                           onSaveNote: saveNote,
                           noteImages: noteImagesByAsin[row.hit.asin] ?? [],

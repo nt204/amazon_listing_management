@@ -238,7 +238,6 @@ export function renderProductCell(
   id: ProductColumnId,
   row: NicheResearchRow,
   ctx: {
-    compact?: boolean;
     model: string;
     scannedAt: string;
     productType?: string;
@@ -283,15 +282,13 @@ export function renderProductCell(
       return c?.nicheGroup || "–";
     case "material":
       return (
-        <div className={ctx.compact ? "whitespace-nowrap" : undefined}>
+        <>
           {(c?.productType || ctx.productType) && (
             <span className="font-semibold text-slate-800">{c?.productType || ctx.productType} · </span>
           )}
           {MATERIAL_LABELS[c?.material ?? "unknown"]}
-          {c?.form && FORM_LABELS[c.form] && (ctx.compact
-            ? <span className="text-slate-500"> · {FORM_LABELS[c.form]}</span>
-            : sub(FORM_LABELS[c.form]))}
-        </div>
+          {c?.form && FORM_LABELS[c.form] && sub(FORM_LABELS[c.form])}
+        </>
       );
     case "design":
       return DESIGN_LABELS[c?.designType ?? "unknown"] || "–";
@@ -303,7 +300,7 @@ export function renderProductCell(
       );
     case "sales":
       return (
-        <span className={`font-bold text-slate-900 ${ctx.compact ? "inline-flex min-w-max items-baseline gap-x-1.5 whitespace-nowrap" : ""}`} title="SellerSprite · Helium 10 · lượt mua hiển thị trên Amazon">
+        <span className="font-bold text-slate-900" title="Số đậm = SellerSprite · H10 = Helium 10 · dòng cuối = badge Amazon">
           {fmt(m?.monthlySales)}
           {row.h10?.monthlySales != null && (
             <span className="block whitespace-nowrap text-[13px] font-semibold text-sky-700">H10: {fmt(row.h10.monthlySales)}</span>
@@ -383,24 +380,22 @@ export function renderProductCell(
           aria-haspopup="dialog"
           aria-label={`Xem ${row.keywords.length} keyword của ${row.hit.asin}`}
           onClick={() => ctx.onShowKeywords!(row)}
-          className={`whitespace-nowrap text-[13px] font-semibold text-indigo-700 hover:underline ${ctx.compact ? "" : "mt-1"}`}
+          className="mt-1 text-[13px] font-semibold text-indigo-700 hover:underline"
         >
           {fmt(row.keywords.length)} keyword
         </button>
       );
       return topKw.length ? (
         <div className="min-w-52">
-          <ul className={ctx.compact ? "grid min-w-64 grid-cols-2 gap-x-2" : "space-y-1"}>
+          <ul className="space-y-1">
             {topKw.map((k) => (
-              <li key={k.keyword} className={ctx.compact ? "flex min-w-0 items-baseline gap-1" : "max-w-64 break-words"}>
-                <span className={ctx.compact ? "truncate" : undefined} title={ctx.compact ? k.keyword : undefined}>{k.keyword}</span>{" "}
-                <span className="font-bold text-slate-900">#{k.organicRank}</span>
-                {k.adRank != null && <span className="whitespace-nowrap font-semibold text-amber-700">{ctx.compact ? "" : " · "}QC #{k.adRank}</span>}
+              <li key={k.keyword} className="max-w-64 break-words">
+                {k.keyword} <span className="font-bold text-slate-900">#{k.organicRank}</span>
+                {k.adRank != null && <span className="whitespace-nowrap font-semibold text-amber-700"> · QC #{k.adRank}</span>}
               </li>
             ))}
-            {ctx.compact && showAll && <li>{showAll}</li>}
           </ul>
-          {!ctx.compact && showAll}
+          {showAll}
         </div>
       ) : (
         showAll || <span className="text-slate-500">–</span>
@@ -429,7 +424,7 @@ export function renderProductCell(
     case "competitors":
       if (!ctx.competitors) return "–";
       return ctx.competitors.length ? (
-        <ul className={ctx.compact ? "grid min-w-[300px] grid-cols-[repeat(2,max-content)] gap-x-3 gap-y-0.5 text-[12px]" : "min-w-40 space-y-0.5"}>
+        <ul className="min-w-40 space-y-0.5">
           {ctx.competitors.map((other) => (
             <li key={other.asin} className="whitespace-nowrap">
               {ctx.onOpenAsin ? (
@@ -446,13 +441,12 @@ export function renderProductCell(
           ))}
         </ul>
       ) : (
-        <span className="text-slate-500" title="Chỉ có ASIN này trong ngách">{ctx.compact ? "–" : "chỉ mình ASIN này"}</span>
+        <span className="text-slate-500">chỉ mình ASIN này</span>
       );
     case "note":
       return ctx.onSaveNote ? (
         <NoteCell
           key={`${row.hit.asin}:${ctx.note ?? ""}`}
-          compact={ctx.compact}
           asin={row.hit.asin}
           initial={ctx.note ?? ""}
           onSave={ctx.onSaveNote}
@@ -498,14 +492,12 @@ function imageFiles(list: FileList | DataTransferItemList | null | undefined): F
  * Ảnh chụp (minh chứng bán tốt): dán Ctrl+V vào ô, kéo thả vào ô, hoặc bấm nút ảnh.
  */
 function NoteCell({
-  compact = false,
   asin,
   initial,
   onSave,
   images,
   onImagesChange,
 }: {
-  compact?: boolean;
   asin: string;
   initial: string;
   onSave: (asin: string, note: string) => Promise<void>;
@@ -565,7 +557,7 @@ function NoteCell({
 
   return (
     <div
-      className={`rounded-lg ${compact ? "grid min-w-36 grid-cols-[minmax(0,1fr)_auto] items-start gap-x-1.5" : "min-w-56"} ${dragging ? "outline-2 outline-dashed outline-indigo-400" : ""}`}
+      className={`min-w-56 rounded-lg ${dragging ? "outline-2 outline-dashed outline-indigo-400" : ""}`}
       onDragOver={(e) => {
         if (!onImagesChange || !Array.from(e.dataTransfer.types).includes("Files")) return;
         e.preventDefault();
@@ -593,14 +585,14 @@ function NoteCell({
           e.preventDefault();
           void uploadFiles(files);
         }}
-        rows={compact ? 1 : 2}
+        rows={2}
         maxLength={2000}
         aria-label={`Note cho ${asin}`}
         placeholder="Ghi chú…"
-        className={`w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[18px] text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-500 ${compact ? "min-w-0 focus:min-h-12" : ""}`}
+        className="w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[18px] text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-500"
       />
       <div className="flex flex-wrap items-center gap-1.5">
-        {!compact && images.length > 0 && <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />}
+        {images.length > 0 && <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />}
         {onImagesChange && images.length < 6 && (
           <>
             <button
@@ -627,14 +619,9 @@ function NoteCell({
           </>
         )}
       </div>
-      {compact && images.length > 0 && (
-        <div className="col-span-full mt-1 flex flex-wrap items-center gap-1.5">
-          <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />
-        </div>
-      )}
       {/* Chỉ báo khi có lỗi — lưu thành công thì im lặng cho gọn */}
       {(state === "error" || upload.error) && (
-        <div className="col-span-full text-[12px] text-rose-600">{upload.error ?? "Chưa lưu được, thử lại"}</div>
+        <div className="text-[12px] text-rose-600">{upload.error ?? "Chưa lưu được, thử lại"}</div>
       )}
     </div>
   );
