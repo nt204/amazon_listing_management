@@ -127,34 +127,72 @@ async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">
   );
 }
 
+/** Chờ ô kết quả search hiện ra (tối đa 10 giây) rồi đọc; trang thật sự hết kết quả thì trả mảng rỗng. */
+async function waitForHits(page: Page) {
+  await page.waitForSelector("div[data-component-type='s-search-result'][data-asin]", { timeout: 10_000 }).catch(() => null);
+  return extractHits(page);
+}
+
 /** Chụp ô kết quả (ảnh, tên, sao, "bought in past month", giá) của các ASIN chưa chụp trên trang hiện tại. */
 async function captureCards(page: Page, asins: string[], captured: Set<string>, onCard: (asin: string, jpeg: Buffer) => void) {
-  for (const asin of asins) {
-    if (captured.has(asin)) continue;
-    captured.add(asin);
-    try {
-      const card = page.locator(`div[data-component-type='s-search-result'][data-asin='${asin}']`).first();
-      await card.scrollIntoViewIfNeeded({ timeout: 5_000 });
-      // Ảnh sản phẩm tải lười: chờ tối đa 3 giây cho ảnh hiện
-      await card
-        .locator("img.s-image")
-        .first()
-        .evaluate(
-          (img: HTMLImageElement) =>
-            img.complete
-              ? null
-              : new Promise((resolve) => {
-                  img.addEventListener("load", resolve, { once: true });
-                  setTimeout(resolve, 3_000);
-                }),
-          undefined,
-          { timeout: 5_000 },
-        )
-        .catch(() => {});
-      onCard(asin, await card.screenshot({ type: "jpeg", quality: 80, timeout: 10_000 }));
-    } catch {
-      // ô bị che / biến mất — bỏ qua, không ảnh hưởng dữ liệu
-    }
+  const todo = asins.filter((asin) => !captured.has(asin));
+  todo.forEach((asin) => captured.add(asin));
+  if (todo.length === 0) return;
+  // Không cuộn qua từng ô (Amazon coi cuộn + chụp dồn dập là bot → chuyển trang sau sang /checkpoint): lấy toạ độ
+  // các ô trên cả trang rồi chụp + cắt, không phát sinh thao tác cuộn.
+  const boxes = await page.$$eval(
+    "div[data-component-type='s-search-result'][data-asin]",
+    (els, wanted) =>
+      els
+        .map((el) => {
+          const r = el.getBoundingClientRect();
+          return {
+            asin: el.getAttribute("data-asin") || "",
+            x: Math.max(0, r.left + window.scrollX),
+            y: Math.max(0, r.top + window.scrollY),
+            width: r.width,
+            height: r.height,
+          };
+        })
+        .filter((b) => wanted.includes(b.asin) && b.width > 20 && b.height > 20),
+    todo,
+  );
+  if (boxes.length === 0) return;
+  // Chụp cả trang 1 lần rồi cắt từng ô bằng canvas trong một tab trống (không gửi gì tới Amazon) — nhanh hơn chụp
+  // từng vùng (~1 giây/ô) và máy quét không cần thư viện xử lý ảnh.
+  let full: Buffer;
+  try {
+    full = await page.screenshot({ type: "jpeg", quality: 85, fullPage: true, timeout: 30_000 });
+  } catch {
+    return; // chụp lỗi — bỏ qua ảnh trang này, không ảnh hưởng dữ liệu
+  }
+  const tool = await page.context().newPage();
+  try {
+    const crops = await tool.evaluate(
+      async ({ b64, cards }) => {
+        const img = new Image();
+        img.src = `data:image/jpeg;base64,${b64}`;
+        await img.decode();
+        const out: Array<[string, string]> = [];
+        const done = new Set<string>();
+        for (const c of cards) {
+          if (done.has(c.asin)) continue;
+          done.add(c.asin);
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(c.width);
+          canvas.height = Math.round(c.height);
+          canvas.getContext("2d")?.drawImage(img, c.x, c.y, c.width, c.height, 0, 0, canvas.width, canvas.height);
+          out.push([c.asin, canvas.toDataURL("image/jpeg", 0.8).split(",")[1]]);
+        }
+        return out;
+      },
+      { b64: full.toString("base64"), cards: boxes },
+    );
+    for (const [asin, data] of crops) onCard(asin, Buffer.from(data, "base64"));
+  } catch {
+    // cắt lỗi — bỏ qua ảnh trang này
+  } finally {
+    await tool.close().catch(() => {});
   }
 }
 
@@ -197,7 +235,13 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         if (await page.$("form[action*='validateCaptcha']")) {
           throw new Error(`Amazon hiện captcha ở ${sort} trang ${pageNo} — dừng để tránh bị chặn thêm.`);
         }
-        const pageHits = await extractHits(page);
+        // Sau khi cuộn chụp ô ở trang trước, Amazon tải trước trang sau bằng JS → lúc DOM vừa sẵn sàng kết quả có thể
+        // chưa hiện (đọc ra 0 rồi tưởng hết trang). Chờ kết quả hiện; vẫn trống thì tải lại trang 1 lần.
+        let pageHits = await waitForHits(page);
+        if (pageHits.length === 0) {
+          await page.reload({ waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+          pageHits = await waitForHits(page);
+        }
         log(`[${sort}] trang ${pageNo}: ${pageHits.length} sản phẩm`);
         if (pageHits.length === 0) break; // hết trang
         hits.push(...pageHits.map((hit) => ({ ...hit, sort, page: pageNo })));
