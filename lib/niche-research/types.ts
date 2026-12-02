@@ -107,8 +107,11 @@ export function detectBusinessModel(
   personalized = false,
 ): BusinessModel {
   if (isBigBrand(brand)) return "Hãng/xưởng";
-  if (production === "pod" || personalized) return "POD";
+  if (production === "pod") return "POD";
+  // Tượng resin / thuỷ tinh thổi đúc sẵn có thêm tên khách vẫn là hàng xưởng, không phải POD
   if (production === "manufactured") return "Hãng/xưởng";
+  // AI chưa rõ cách sản xuất mà có in tên khách → coi là POD
+  if (personalized) return "POD";
   return "?";
 }
 

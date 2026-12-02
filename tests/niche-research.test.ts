@@ -115,8 +115,9 @@ test("detectBusinessModel: big brands are never POD, otherwise trust the product
   assert.equal(detectBusinessModel("TEEBIM", "pod"), "POD");
   assert.equal(detectBusinessModel("Mayvoro", "manufactured"), "Hãng/xưởng");
   assert.equal(detectBusinessModel("Mayvoro", undefined), "?");
-  // Hàng personalized làm theo đơn → POD, trừ brand lớn
-  assert.equal(detectBusinessModel("Shop", "manufactured", true), "POD");
+  // Tượng đúc sẵn có in tên khách vẫn là hàng xưởng; in tên mà chưa rõ cách sản xuất → POD; brand lớn thì không
+  assert.equal(detectBusinessModel("Shop", "manufactured", true), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("Shop", "unknown", true), "POD");
   assert.equal(detectBusinessModel("Hallmark", "pod", true), "Hãng/xưởng");
 });
 
@@ -371,4 +372,13 @@ test("lọc trước AI: brand lớn / Amazon tự bán bị bỏ là không ph�
   assert.equal(priceExcludeReason(row({ brand: "Old World Christmas" }), filters), "not_pod");
   assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), filters), "not_pod");
   assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), { ...filters, podOnly: false }), null);
+});
+
+test("POD: tượng đúc sẵn có in tên khách vẫn là hàng xưởng; in tên mà AI chưa rõ cách sản xuất thì là POD", async () => {
+  const { detectBusinessModel } = await import("@/lib/niche-research/types");
+  assert.equal(detectBusinessModel("", "manufactured", true), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("", "pod", false), "POD");
+  assert.equal(detectBusinessModel("", "unknown", true), "POD");
+  assert.equal(detectBusinessModel("", "unknown", false), "?");
+  assert.equal(detectBusinessModel("Hallmark", "pod", true), "Hãng/xưởng");
 });
