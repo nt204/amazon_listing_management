@@ -37,7 +37,8 @@ fi
 echo "== 1/5 Đóng gói máy quét"
 mkdir -p "$DIST"
 (cd "$ROOT" && npx esbuild scripts/niche-scanner.ts --bundle --platform=node --format=esm --target=node22 \
-  --conditions=react-server --external:playwright-core --log-level=warning --outfile="$DIST/niche-scanner.mjs" \
+  --conditions=react-server --external:playwright-core --alias:sharp=./scripts/stubs/sharp-stub.ts \
+  --log-level=warning --outfile="$DIST/niche-scanner.mjs" \
   --banner:js="import { createRequire as __cr } from 'module'; const require = __cr(import.meta.url);")
 PW_VERSION="$(node -e "console.log(require('$ROOT/node_modules/playwright-core/package.json').version)")"
 cat > "$DIST/package.json" <<JSON
