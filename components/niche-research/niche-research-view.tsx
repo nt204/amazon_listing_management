@@ -12,7 +12,7 @@ import {
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { excludeReason } from "@/lib/niche-research/filters";
-import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
+import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
