@@ -232,7 +232,6 @@ export function BlankTable({
       }),
     [summaries, sort],
   );
-  const totalSales = summaries.reduce((sum, b) => sum + b.sales, 0);
   // Cả lượt chung một loại sản phẩm (vd ornament) thì không lặp lại dưới từng phôi
   const mixedTypes = new Set(summaries.map((b) => b.productType)).size > 1;
 
@@ -267,7 +266,6 @@ export function BlankTable({
         </thead>
         <tbody className="divide-y divide-slate-200/80">
           {rows.map((b) => {
-            const share = totalSales ? b.sales / totalSales : 0;
             return (
               <tr key={`${b.productType}|${b.material}`} className="align-middle transition-colors duration-150 hover:bg-[#F6F8FB]">
                 <td className="px-4 py-3">
@@ -284,16 +282,7 @@ export function BlankTable({
                   </button>
                 </td>
                 <td className="px-3 py-3 text-right tabular-nums">{b.count}</td>
-                <td className="px-3 py-3 text-right">
-                  {/* Số sales + thanh tỉ trọng so với tổng sales của lượt */}
-                  <span className="block text-[17px]/[22px] font-bold tabular-nums">{fmt(b.sales)}</span>
-                  <span className="mt-1 ml-auto flex w-24 items-center gap-1.5">
-                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#DBEAFE]">
-                      <span className="block h-full rounded-full bg-[#2563EB]" style={{ width: `${Math.max(2, share * 100)}%` }} />
-                    </span>
-                    <span className="w-8 text-right text-[12px] tabular-nums text-slate-500">{Math.round(share * 100)}%</span>
-                  </span>
-                </td>
+                <td className="px-3 py-3 text-right text-[17px]/[22px] font-bold tabular-nums">{fmt(b.sales)}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{fmt(b.avgSales)}</td>
                 <td className="px-3 py-3 text-right tabular-nums">{b.winners || <span className="text-slate-400">0</span>}</td>
                 <td className="px-3 py-3 text-right tabular-nums">

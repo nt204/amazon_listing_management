@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftIcon, CircleNotchIcon, FunnelIcon, GearSixIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CircleNotchIcon, FunnelIcon } from "@phosphor-icons/react";
 import {
   businessModelLabel,
   rowProductType,
@@ -12,14 +12,12 @@ import {
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { excludeReason } from "@/lib/niche-research/filters";
-import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
+import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
-import { ScanManager } from "./scan-manager";
-import { SidePanel } from "./side-panel";
 import { AsinKeywordsDialog } from "./asin-keywords-dialog";
 import {
   ColumnPicker,
@@ -142,7 +140,7 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 }
 
 /** Cửa sổ đang mở trên trang Thị trường: chi tiết một ngách, hoặc quản lý quét (nút bánh răng). */
-type Panel = "detail" | "manage" | null;
+type Panel = "detail" | null;
 
 export function NicheResearchView() {
   const [runs, setRuns] = useState<NicheRun[]>([]);
@@ -354,7 +352,6 @@ export function NicheResearchView() {
   }, [items]);
   const currentResultsError = resultsError?.runId === selectedId ? resultsError.message : null;
   const loadingItems = selectedDone && !items && !currentResultsError;
-  const showManage = panel === "manage";
   const isDetail = panel === "detail" && Boolean(selectedRun);
 
   // Đổi bộ lọc / lượt → về trang 1
@@ -575,7 +572,7 @@ export function NicheResearchView() {
               <ArrowLeftIcon size={18} weight="bold" />
             </button>
             <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
-              <span className="font-normal text-slate-400">Nghiên cứu ngách / </span>
+              <span className="font-normal text-slate-400">Khám phá ngách / </span>
               {selectedRun?.seedKeyword}
             </h1>
             {selectedRun && (
@@ -591,7 +588,7 @@ export function NicheResearchView() {
             )}
           </div>
         ) : (
-          <h1 className="text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">Nghiên cứu ngách</h1>
+          <h1 className="text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">Khám phá ngách</h1>
         )}
         <div className="flex items-center gap-2">
         {!isDetail && <MetricsHelp def={helpDef} />}
@@ -607,15 +604,6 @@ export function NicheResearchView() {
             Lịch sử
           </button>
         )}
-        <button
-          type="button"
-          onClick={() => setPanel("manage")}
-          aria-label="Quản lý quét"
-          title="Quản lý quét: máy quét, danh sách ngách, quét tay"
-          className="flex size-10 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-        >
-          <GearSixIcon size={20} />
-        </button>
         </div>
       </header>
 
@@ -629,23 +617,6 @@ export function NicheResearchView() {
       />
       </div>
 
-      <SidePanel
-        open={showManage}
-        title="Quản lý quét"
-        subtitle={`Máy tự quét tối đa ${WATCH_DAILY_LIMIT} ngách mỗi ngày`}
-        onClose={() => setPanel(null)}
-      >
-        <ScanManager
-          busy={Boolean(activeRun)}
-          onOpenRun={async (runId) => {
-            await goToDetail(runId);
-          }}
-          onRunStarted={async (runId) => {
-            await loadRuns().catch(() => {});
-            await goToDetail(runId);
-          }}
-        />
-      </SidePanel>
 
       {error && (
         <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[14px]/[20px] font-semibold text-rose-700">
@@ -1259,7 +1230,15 @@ export function NicheResearchView() {
       <AsinDetailsDialog
         dialogRef={asinDialog}
         row={asinDetails}
+        runId={selectedDone ? selectedId ?? undefined : undefined}
         scannedAt={selectedRun?.startedAt ?? selectedRun?.createdAt ?? ""}
+        onRowUpdated={(updated) => {
+          // Crawl lại xong: thay dòng của ASIN trong bảng đang xem (sales, keyword… là số mới nhất)
+          setAsinDetails(updated);
+          setLoaded((prev) =>
+            prev ? { ...prev, items: prev.items.map((item) => (item.hit.asin === updated.hit.asin ? updated : item)) } : prev,
+          );
+        }}
         onClose={() => setAsinDetails(null)}
         onImage={openProductImage}
       />

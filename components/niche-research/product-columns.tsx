@@ -80,7 +80,7 @@ export const PRODUCT_COLUMNS = [
   // Bán hàng
   { id: "sales", label: "Sales hiện tại", group: "Bán hàng", right: true },
   { id: "revenue", label: "Doanh thu/tháng", group: "Bán hàng", right: true },
-  { id: "growth", label: "Tăng trưởng sales", group: "Bán hàng", right: true },
+  { id: "growth", label: "Sales Growth (MoM)", group: "Bán hàng", right: true },
   { id: "price", label: "Giá", group: "Bán hàng", right: true },
   { id: "bsr", label: "BSR", group: "Bán hàng", right: true },
   { id: "rating", label: "Rating", group: "Bán hàng", right: true },

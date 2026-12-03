@@ -12,6 +12,7 @@ import {
 } from "react";
 import { ProductTypeInput } from "./product-type-input";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
+import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { ScrollableResultsTable } from "./scrollable-results-table";
 
@@ -189,7 +190,7 @@ function ColumnsMenu({
         onClick={() => setOpen((v) => !v)}
         className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
           open
-            ? "border-indigo-200 bg-indigo-50 text-indigo-800"
+            ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]"
             : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
         }`}
       >
@@ -203,7 +204,7 @@ function ColumnsMenu({
                 <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50">
                   <input
                     type="checkbox"
-                    className="size-[15px] accent-indigo-600"
+                    className="size-[15px] accent-[#2563EB]"
                     checked={visible.includes(c.id)}
                     onChange={() => toggle(c.id)}
                   />
@@ -220,7 +221,7 @@ function ColumnsMenu({
           <button
             type="button"
             onClick={() => onChange(DEFAULT_COLUMNS)}
-            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-[13px] font-semibold text-indigo-700 hover:bg-indigo-50"
+            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-[13px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
           >
             Về mặc định
           </button>
@@ -345,7 +346,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
         onClick={() => setOpen((v) => !v)}
         className={`flex size-10 shrink-0 items-center justify-center rounded-full border text-[16px] font-bold ${
           open
-            ? "border-indigo-300 bg-indigo-50 text-indigo-800"
+            ? "border-[#93C5FD] bg-[#EFF6FF] text-[#1E40AF]"
             : "border-slate-300 bg-white text-slate-500 hover:text-slate-900"
         }`}
       >
@@ -408,9 +409,9 @@ function RangeInput({
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-8 w-24 shrink-0 rounded-md border px-2 text-right tabular-nums placeholder:text-slate-300 focus-visible:outline-2 focus-visible:outline-indigo-500 ${
+      className={`h-8 w-24 shrink-0 rounded-md border px-2 text-right tabular-nums placeholder:text-slate-300 focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
         value
-          ? "border-indigo-300 bg-indigo-50/50 font-semibold"
+          ? "border-[#93C5FD] bg-[#EFF6FF] font-semibold"
           : "border-slate-200 bg-white"
       }`}
     />
@@ -465,7 +466,7 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               title={`${t.title}\n${t.asin} · ${fmt(t.sales)}/tháng · ${fmt(t.reviews)} review`}
-              className="block w-14 text-center text-[11px] text-slate-950 hover:text-indigo-700"
+              className="block w-14 text-center text-[11px] text-slate-950 hover:text-[#1D4ED8]"
             >
               {t.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -668,7 +669,7 @@ export function MarketOverview({
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           placeholder="Tìm ngách"
-          className="min-h-[40px] w-56 rounded-lg border border-slate-300 px-3 focus-visible:outline-2 focus-visible:outline-indigo-500"
+          className="min-h-[40px] w-56 rounded-lg border border-slate-300 px-3 focus-visible:outline-2 focus-visible:outline-[#2563EB]"
         />
         <select
           aria-label="Lọc theo nhóm ngách"
@@ -686,7 +687,7 @@ export function MarketOverview({
         <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
           <input
             type="checkbox"
-            className="size-[16px] accent-indigo-600"
+            className="size-[16px] accent-[#2563EB]"
             checked={onlyCrawled}
             onChange={(e) => setOnlyCrawled(e.target.checked)}
           />
@@ -698,7 +699,7 @@ export function MarketOverview({
           onClick={toggleFilters}
           className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
             filtersOpen || filterCount
-              ? "border-indigo-200 bg-indigo-50 text-indigo-800"
+              ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]"
               : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
           }`}
         >
@@ -709,7 +710,7 @@ export function MarketOverview({
           <button
             type="button"
             onClick={clearFilters}
-            className="min-h-[40px] rounded-lg px-2 font-semibold text-indigo-700 hover:bg-indigo-50"
+            className="min-h-[40px] rounded-lg px-2 font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
           >
             Xoá lọc
           </button>
@@ -832,7 +833,7 @@ export function MarketOverview({
             </button>
             <button
               type="submit"
-              className="min-h-[38px] rounded-lg bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-700"
+              className="min-h-[38px] rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8]"
             >
               Áp dụng
             </button>
@@ -848,13 +849,13 @@ export function MarketOverview({
 
       <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
         <table className="w-full min-w-[900px] text-[14px]/[20px]">
-          <thead className="bg-slate-800 text-left align-top font-bold text-white">
+          <thead className="bg-[#2563EB] text-left align-top font-bold text-white">
             <tr>
               <th className="px-4 py-3">
                 <button
                   type="button"
                   onClick={() => sortBy("keyword")}
-                  className="hover:text-indigo-200"
+                  className="hover:text-[#DBEAFE]"
                 >
                   Ngách{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
                 </button>
@@ -868,7 +869,7 @@ export function MarketOverview({
                     <button
                       type="button"
                       onClick={() => sortBy(c.id as SortKey)}
-                      className="whitespace-nowrap hover:text-indigo-200"
+                      className="whitespace-nowrap hover:text-[#DBEAFE]"
                     >
                       {c.label}
                       {sortKey === c.id ? (asc ? " ▲" : " ▼") : ""}
@@ -897,7 +898,7 @@ export function MarketOverview({
                         ? "Bấm để mở chi tiết ngách"
                         : "Ngách chưa được quét"
                     }
-                    className={`align-top ${r.lastRunId ? "cursor-pointer" : ""} even:bg-slate-50/60 hover:bg-indigo-50/70`}
+                    className={`align-top ${r.lastRunId ? "cursor-pointer" : ""} even:bg-slate-50/60 hover:bg-[#EFF6FF]`}
                   >
                     <td className="px-4 py-3">
                       {r.lastRunId ? (
@@ -909,7 +910,7 @@ export function MarketOverview({
                             open();
                           }}
                           title={`Keyword quét: "${r.keyword}"`}
-                          className="text-left font-bold text-slate-950 hover:text-indigo-700"
+                          className="text-left font-bold text-slate-950 hover:text-[#1D4ED8]"
                         >
                           {r.niche ?? r.keyword}
                         </button>
@@ -954,7 +955,7 @@ export function MarketOverview({
           <button
             type="button"
             onClick={() => setLimit((l) => l + PAGE)}
-            className="min-h-[40px] rounded-lg px-3 font-semibold text-indigo-700 ring-1 ring-slate-200 hover:bg-indigo-50"
+            className="min-h-[40px] rounded-lg px-3 font-semibold text-[#1D4ED8] ring-1 ring-slate-200 hover:bg-[#EFF6FF]"
           >
             Xem thêm {Math.min(PAGE, shown.length - limit)} ngách
           </button>
@@ -1019,12 +1020,9 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <div className="space-y-3 border-b border-slate-100 bg-slate-50/60 px-4 py-3 text-[14px]">
+    <div className="space-y-3 px-4 py-3 text-[14px]">
       <p className="text-slate-600">
-        Ghép mọi ngách trong từ điển (sheet &quot;NCE - LIST OF POD
-        NICHES&quot;) với phôi thành keyword, vd &quot;fishing ornament&quot;.
-        Ngách đã có thì giữ nguyên. Máy quét chạy dần tối đa 500 ngách/ngày, ngách
-        chưa chạy lần nào được ưu tiên.
+        Ghép mọi ngách trong từ điển với phôi thành keyword (vd &quot;fishing ornament&quot;). Ngách đã có giữ nguyên.
       </p>
       <label className="flex items-center gap-2 font-semibold text-slate-700">
         Phôi
@@ -1046,7 +1044,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
             >
               <input
                 type="checkbox"
-                className="size-[15px] accent-indigo-600"
+                className="size-[15px] accent-[#2563EB]"
                 checked={!excluded.includes(g)}
                 onChange={() =>
                   setExcluded((cur) =>
@@ -1064,7 +1062,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
           type="button"
           disabled={saving || !productType.trim() || total === 0}
           onClick={seed}
-          className="min-h-[40px] rounded-lg bg-indigo-600 px-4 font-semibold text-white hover:bg-indigo-700 disabled:opacity-50"
+          className="min-h-[40px] rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
         >
           {saving
             ? "Đang nạp…"
@@ -1072,8 +1070,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
         </button>
         {total > 0 && (
           <span className="text-slate-500">
-            ≈ {Math.ceil(total / 300)} ngày để chạy hết một vòng (300
-            ngách/ngày)
+            ≈ {Math.ceil(total / WATCH_DAILY_LIMIT)} ngày để quét hết
           </span>
         )}
         {message && (

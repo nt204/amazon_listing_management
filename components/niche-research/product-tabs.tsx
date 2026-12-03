@@ -31,7 +31,7 @@ export function ProductTabs({
 
   const tabClass = (active: boolean) =>
     `-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 ${
-      active ? "border-indigo-600 text-indigo-800" : "border-transparent text-slate-500 hover:text-slate-900"
+      active ? "border-[#2563EB] text-[#1E40AF]" : "border-transparent text-slate-500 hover:text-slate-900"
     }`;
 
   return (

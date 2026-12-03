@@ -97,6 +97,10 @@ const NicheResearchView = dynamic(
   () => import("@/components/niche-research/niche-research-view").then((module) => module.NicheResearchView),
   { loading: ViewLoading },
 );
+const ScanManager = dynamic(
+  () => import("@/components/niche-research/scan-manager").then((module) => module.ScanManager),
+  { loading: ViewLoading },
+);
 const PpcDashboard = dynamic(
   () => import("@/components/ppc/ppc-dashboard").then((module) => module.PpcDashboard),
   { loading: ViewLoading },
@@ -149,6 +153,8 @@ const ACCOUNTING_ADMIN_SECTIONS = new Set<string>([
 ]);
 
 type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill";
+/** Mục con của Nghiên cứu ngách: Khám phá ngách (xem kết quả) / Quản lý quét (máy quét + danh sách ngách). */
+type NicheSection = "explore" | "manage";
 type PpcSection = "dashboard" | "negative_keyword" | "sale_kw" | "new_camp" | "auto_bid" | "manual_bid" | "phoi" | "rules";
 type PpcDashboardTab = "overview" | "portfolios" | "campaigns" | "targets" | "search_terms" | "skus" | "st_campaigns";
 type AccountingSection =
@@ -249,6 +255,8 @@ interface WorkspaceSidebarProps {
   hasUnreadBatch: boolean;
   markBatchAsRead: () => void;
   selectView: (v: WorkspaceView) => void;
+  selectNicheSection: (s: NicheSection) => void;
+  nicheSection: NicheSection;
   selectPpcSection: (s: PpcSection) => void;
   selectPpcDashboardTab: (t: PpcDashboardTab) => void;
   ppcSection: PpcSection;
@@ -274,6 +282,8 @@ function WorkspaceSidebar({
   hasUnreadBatch,
   markBatchAsRead,
   selectView,
+  selectNicheSection,
+  nicheSection,
   selectPpcSection,
   selectPpcDashboardTab,
   ppcSection,
@@ -459,13 +469,14 @@ function WorkspaceSidebar({
 
           {/* Nghiên cứu ngách (Beta): quyền Đào Keyword + email trong danh sách Beta */}
           {(actor?.allowedFeatures?.includes("sellersprite") ?? true) && canUseNicheResearch(actor) && (
+            <div className="space-y-1">
             <motion.button
               type="button"
               whileHover={{ x: 2 }}
               whileTap={{ scale: 0.97 }}
               transition={{ type: "spring", stiffness: 500, damping: 25 }}
               onClick={() => {
-                selectView("niche");
+                selectNicheSection("explore");
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "niche"
@@ -505,6 +516,47 @@ function WorkspaceSidebar({
                 BETA
               </span>
             </motion.button>
+
+            {/* Mục con của Nghiên cứu ngách */}
+            <AnimatePresence initial={false}>
+              {viewMode === "niche" && (
+                <motion.div
+                  key="niche-submenu"
+                  initial={{ opacity: 0, height: 0 }}
+                  animate={{ opacity: 1, height: "auto" }}
+                  exit={{ opacity: 0, height: 0 }}
+                  transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
+                  className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
+                >
+                  {(
+                    [
+                      ["explore", "Khám phá ngách"],
+                      ["manage", "Quản lý quét"],
+                    ] as const
+                  ).map(([section, label]) => (
+                    <button
+                      key={section}
+                      type="button"
+                      onClick={() => {
+                        selectNicheSection(section);
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${nicheSection === section
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-2 w-2 rounded-full shrink-0 transition-colors ${nicheSection === section ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                          }`}
+                      />
+                      <span className="truncate">{label}</span>
+                    </button>
+                  ))}
+                </motion.div>
+              )}
+            </AnimatePresence>
+            </div>
           )}
 
           {/* Amazon PPC Analytics Group */}
@@ -1249,6 +1301,7 @@ export function ListingWorkspace({
   const hasTrelloAccess = allowedFeatureSet.has("listing") || allowedFeatureSet.has("mockups");
   const [brands, setBrands] = useState<BrandProfile[]>(initialBrands);
   const [activeView, setActiveView] = useState<WorkspaceView>(initialView);
+  const [nicheSection, setNicheSection] = useState<NicheSection>("explore");
   const [ppcSection, setPpcSection] = useState<PpcSection>("dashboard");
   const [ppcDashboardTab, setPpcDashboardTab] = useState<PpcDashboardTab>("overview");
   const [ppcNavNonce, setPpcNavNonce] = useState(0);
@@ -1331,6 +1384,45 @@ export function ListingWorkspace({
     }
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [allowedFeatureSet]);
+
+  const selectNicheSection = useCallback((section: NicheSection) => {
+    if (!allowedFeatureSet.has("niche")) return;
+    setActiveView("niche");
+    setNicheSection(section);
+    try {
+      localStorage.setItem("nce_last_active_view", "niche");
+      localStorage.setItem("nce_last_niche_section", section);
+    } catch { }
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "niche");
+    if (section === "manage") url.searchParams.set("section", "manage");
+    else url.searchParams.delete("section");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [allowedFeatureSet]);
+
+  // Từ Quản lý quét bấm vào một ngách → mở trang chi tiết lượt đó bên Khám phá ngách (nút Back quay lại Quản lý quét)
+  const openNicheRun = useCallback((runId: string) => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "niche");
+    url.searchParams.delete("section");
+    url.searchParams.set("run", runId);
+    window.history.pushState({ nicheRun: runId }, "", `${url.pathname}${url.search}${url.hash}`);
+    window.dispatchEvent(new PopStateEvent("popstate", { state: { nicheRun: runId } }));
+    try {
+      localStorage.setItem("nce_last_niche_section", "explore");
+    } catch { }
+  }, []);
+
+  // Nút Back / Forward: đồng bộ mục con Nghiên cứu ngách theo ?section=
+  useEffect(() => {
+    const onPop = () => {
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("view") !== "niche") return;
+      setNicheSection(url.searchParams.get("section") === "manage" ? "manage" : "explore");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
 
   const selectPpcDashboardTab = useCallback((tab: PpcDashboardTab) => {
     if (!allowedFeatureSet.has("ppc")) return;
@@ -1461,6 +1553,11 @@ export function ListingWorkspace({
       ];
       if (effectiveView && validViews.includes(effectiveView) && allowedFeatureSet.has(effectiveView)) {
         setActiveView(effectiveView);
+        if (effectiveView === "niche") {
+          const savedNiche = localStorage.getItem("nce_last_niche_section");
+          const fromUrl = urlView === "niche" ? (rawSection === "manage" ? "manage" : url.searchParams.get("run") ? "explore" : null) : null;
+          setNicheSection(fromUrl ?? (savedNiche === "manage" ? "manage" : "explore"));
+        }
         if (effectiveView === "ppc") {
           const effectiveSection = urlSection || savedSection;
           if (effectiveSection && validPpcSections.includes(effectiveSection)) {
@@ -1617,6 +1714,8 @@ export function ListingWorkspace({
           hasUnreadBatch={hasUnreadBatch}
           markBatchAsRead={markBatchAsRead}
           selectView={selectView}
+          selectNicheSection={selectNicheSection}
+          nicheSection={nicheSection}
           selectPpcSection={selectPpcSection}
           selectPpcDashboardTab={selectPpcDashboardTab}
           ppcSection={ppcSection}
@@ -1652,6 +1751,8 @@ export function ListingWorkspace({
               hasUnreadBatch={hasUnreadBatch}
               markBatchAsRead={markBatchAsRead}
               selectView={selectView}
+              selectNicheSection={selectNicheSection}
+              nicheSection={nicheSection}
               selectPpcSection={selectPpcSection}
               selectPpcDashboardTab={selectPpcDashboardTab}
               ppcSection={ppcSection}
@@ -1692,7 +1793,9 @@ export function ListingWorkspace({
                 {viewMode === "sellersprite"
                   ? "Đào Keyword"
                   : viewMode === "niche"
-                    ? "Nghiên cứu ngách"
+                    ? nicheSection === "manage"
+                      ? "Nghiên cứu ngách - Quản lý quét"
+                      : "Nghiên cứu ngách - Khám phá ngách"
                   : viewMode === "ppc"
                     ? ppcSection === "phoi"
                       ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
@@ -1832,9 +1935,20 @@ export function ListingWorkspace({
               />
             </div>
           ) : viewMode === "niche" ? (
-            <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
-              <NicheResearchView />
-            </div>
+            <>
+              {/* Khám phá ngách luôn giữ (ẩn khi sang Quản lý quét) để quay lại không mất bộ lọc / vị trí đang xem */}
+              <div
+                hidden={nicheSection !== "explore"}
+                className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar"
+              >
+                <NicheResearchView />
+              </div>
+              {nicheSection === "manage" && (
+                <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+                  <ScanManager onOpenRun={openNicheRun} />
+                </div>
+              )}
+            </>
           ) : viewMode === "ppc" ? (
             <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
               {/* Các mục PPC không dùng header của PpcDashboard: tự gắn nhãn thời điểm Helium 10 lên trên cùng */}

@@ -148,6 +148,30 @@ export async function updateWatchItem(
   `;
 }
 
+/**
+ * Thao tác hàng loạt trên các ngách đã chọn ở trang "Quản lý quét". retry = xoá mốc lần chạy để máy quét lấy lại
+ * sớm (chỉ ngách đang bật). Trả về số ngách bị đổi.
+ */
+export async function bulkUpdateWatchItems(
+  teamId: string,
+  ids: string[],
+  action: "pause" | "resume" | "retry" | "frequency",
+  frequency?: WatchFrequency,
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const sql = await getDatabaseClient();
+  const rows =
+    action === "retry"
+      ? await sql`UPDATE niche_watch_items SET last_run_at = NULL
+          WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) AND active RETURNING id`
+      : action === "frequency"
+        ? await sql`UPDATE niche_watch_items SET frequency = ${frequency ?? "once"}
+            WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`
+        : await sql`UPDATE niche_watch_items SET active = ${action === "resume"}
+            WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`;
+  return rows.length;
+}
+
 /** Bỏ theo dõi: gỡ người này; không còn ai theo dõi thì xoá keyword (các lượt đã chạy vẫn giữ). */
 export async function unfollowWatchItem(teamId: string, id: string, actorId: string) {
   const sql = await getDatabaseClient();

@@ -2,6 +2,7 @@
 // GET ?taxonomy=1 → từ điển ngách; GET → danh sách theo dõi.
 // POST { items, keywords, frequency } → thêm; POST { runNow: id } → chạy ngay một keyword;
 // POST { retryFailed: true } → đưa mọi ngách lỗi lên đầu hàng đợi máy quét.
+// POST { bulk: { ids, action, frequency? } } → nhiều ngách cùng lúc: pause | resume | retry | frequency | remove.
 // PATCH { id, active?, frequency? }; DELETE ?id= → bỏ theo dõi (không còn ai theo dõi thì xoá).
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { after } from "next/server";
@@ -10,6 +11,7 @@ import { NicheRunBusyError, startNicheRun } from "@/lib/niche-research/store";
 import { WATCH_RUN_OPTIONS, type WatchFrequency } from "@/lib/niche-research/watch";
 import {
   addWatchItems,
+  bulkUpdateWatchItems,
   listAccountingProductTypes,
   seedWatchFromTaxonomy,
   getWatchItem,
@@ -25,6 +27,9 @@ export const runtime = "nodejs";
 export const maxDuration = 3600;
 
 const MAX_ITEMS_PER_REQUEST = 200;
+const MAX_BULK_IDS = 5000;
+const BULK_ACTIONS = ["pause", "resume", "retry", "frequency", "remove"] as const;
+type BulkAction = (typeof BULK_ACTIONS)[number];
 
 function parseFrequency(value: unknown): WatchFrequency | undefined {
   return value === "once" || value === "daily" || value === "weekly" ? value : undefined;
@@ -55,9 +60,10 @@ export async function POST(request: Request) {
   try {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
-    const body = (await readJsonBody(request, 100_000)) as {
+    const body = (await readJsonBody(request, 300_000)) as {
       runNow?: string;
       retryFailed?: boolean;
+      bulk?: { ids?: unknown; action?: unknown; frequency?: unknown };
       seedTaxonomy?: { productType?: unknown; groups?: unknown; excludeGroups?: unknown };
       items?: Array<{ niche?: unknown; group?: unknown; productType?: unknown }>;
       keywords?: unknown[];
@@ -80,6 +86,23 @@ export async function POST(request: Request) {
         excludeGroups: list(body.seedTaxonomy.excludeGroups),
       });
       return Response.json({ added });
+    }
+
+    if (body.bulk) {
+      const action = body.bulk.action as BulkAction;
+      if (!BULK_ACTIONS.includes(action)) throw new ApiError("Thao tác không hợp lệ.", 400);
+      const ids = Array.isArray(body.bulk.ids)
+        ? body.bulk.ids.filter((id): id is string => typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id))
+        : [];
+      if (ids.length === 0) throw new ApiError("Chưa chọn ngách nào.", 400);
+      if (ids.length > MAX_BULK_IDS) throw new ApiError(`Mỗi lần tối đa ${MAX_BULK_IDS} ngách.`, 400);
+      if (action === "remove") {
+        for (const id of ids) await unfollowWatchItem(scope.teamId, id, scope.actorId);
+        return Response.json({ changed: ids.length });
+      }
+      const frequency = parseFrequency(body.bulk.frequency);
+      if (action === "frequency" && !frequency) throw new ApiError("Thiếu tần suất.", 400);
+      return Response.json({ changed: await bulkUpdateWatchItems(scope.teamId, ids, action, frequency) });
     }
 
     // Đưa mọi ngách lỗi lên đầu hàng đợi của máy quét
