@@ -36,6 +36,10 @@ const JOB_TIMEOUT_MS = Number(process.env.NICHE_SCANNER_JOB_TIMEOUT_MS) || 30 * 
 const CHILD_HEAP_MB = 1536;
 const MIN_FREE_MB = 1536;
 const PAUSE_BETWEEN_MS = 8_000;
+// Giãn nhịp để Amazon không chặn IP: mỗi ngách bắt đầu cách ngách trước ≥ 4,5 phút (±30 giây ngẫu nhiên) → ~13 ngách/giờ,
+// ~310 ngách/ngày chạy đều cả ngày. 03/12/2026 chạy dồn ~20 ngách/giờ thì sau ~90 ngách bị chặn, nghỉ 3 giờ/lần.
+const NICHE_INTERVAL_MS = (Number(process.env.NICHE_SCANNER_INTERVAL_MIN) || 4.5) * 60_000;
+const NICHE_INTERVAL_JITTER_MS = 30_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const SHOTS_BATCH = 20;
 /** Hết key (AI / SellerSprite) hoặc lỗi liên tiếp: nghỉ 1 giờ rồi thử lại (cron mỗi giờ khởi động lại). */
@@ -483,7 +487,8 @@ async function main() {
       }
     }
     done += 1;
-    await sleep(PAUSE_BETWEEN_MS);
+    const target = NICHE_INTERVAL_MS + (Math.random() * 2 - 1) * NICHE_INTERVAL_JITTER_MS;
+    await sleep(Math.max(PAUSE_BETWEEN_MS, started + target - Date.now()));
   }
   if (!shotsOnly) log(`Kết thúc quét ngách: đã xử lý ${done} ngách.`);
 
