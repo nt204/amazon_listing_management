@@ -1,7 +1,8 @@
 // Phân loại ASIN theo ngách + phôi bằng model rẻ (đọc tiêu đề). Gửi theo lô, kèm danh sách ngách đã có
 // để model dùng lại đúng tên (tránh "weightlifting" / "weight lifting" / "gym" thành 3 ngách).
 import { createModelClient, resolveModelConfig, type ModelClient } from "../agent-core/model-gateway";
-import { codexEnabled, codexFirstClient } from "./codex-client";
+import { runWithConcurrency } from "../run-with-concurrency";
+import { apiFirstClient, codexEnabled } from "./codex-client";
 import {
   normalizeNiche,
   type AsinClassification,
@@ -12,6 +13,8 @@ import {
 } from "./types";
 
 const BATCH_SIZE = 40;
+const CODEX_BATCH_SIZE = 10;
+const CODEX_CONCURRENCY = 4;
 
 const MATERIALS: OrnamentMaterial[] = [
   "acrylic", "resin", "wooden", "ceramic", "porcelain", "glass", "metal", "fabric", "other", "unknown",
@@ -84,8 +87,8 @@ function createClient(log: (message: string) => void): ModelClient {
   const api = createModelClient(
     resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }),
   );
-  // Máy quét bật NICHE_RESEARCH_USE_CODEX=1: dùng hạn mức Codex trước, hết thì API
-  return codexEnabled() ? codexFirstClient(api, log) : api;
+  // Máy quét bật Codex: tiêu đề vẫn gọi API trước (nhanh, ít token), API lỗi thì Codex; ảnh thì Codex trước
+  return codexEnabled() ? apiFirstClient(api, log) : api;
 }
 
 export async function classifyAsins(
@@ -99,8 +102,18 @@ export async function classifyAsins(
   const productType = options.productType?.trim().toLowerCase() || "Christmas ornament";
   const prompt = systemPrompt(productType);
 
-  for (let i = 0; i < products.length; i += BATCH_SIZE) {
-    const batch = products.slice(i, i + BATCH_SIZE);
+  // Máy quét (có Codex dự phòng): lô 10 chạy song song — API vẫn nhanh, mà khi API lỗi chuyển Codex thì lô nhỏ song song
+  // nhanh hơn hẳn (đo 03/12/2026: 40 tiêu đề 1 lô ~28s, 4 lô × 10 ~12s). Lô đầu chạy riêng để các lô sau có KNOWN NICHES.
+  // Web app (không Codex) giữ lô 40 chạy lần lượt như cũ.
+  const parallel = !options.client && codexEnabled();
+  const batchSize = parallel ? CODEX_BATCH_SIZE : BATCH_SIZE;
+  const batches: Array<{ index: number; items: Array<{ asin: string; title: string }> }> = [];
+  for (let i = 0; i < products.length; i += batchSize) {
+    batches.push({ index: batches.length + 1, items: products.slice(i, i + batchSize) });
+  }
+  let done = 0;
+
+  const runBatch = async ({ index, items: batch }: (typeof batches)[number]) => {
     const userContent =
       `KNOWN NICHES: ${Array.from(knownNiches).join(", ") || "(none yet)"}\n\nPRODUCTS:\n` +
       batch.map((p) => `${p.asin} | ${p.title}`).join("\n");
@@ -117,7 +130,7 @@ export async function classifyAsins(
         });
         items = parseJsonArray(response.content);
       } catch (error) {
-        log(`Phân loại lô ${i / BATCH_SIZE + 1} lỗi: ${error instanceof Error ? error.message : String(error)}`);
+        log(`Phân loại lô ${index} lỗi: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
 
@@ -140,7 +153,16 @@ export async function classifyAsins(
         ...(normalizeProductType(item.product_type) ? { productType: normalizeProductType(item.product_type) } : {}),
       });
     }
-    log(`Phân loại ngách: ${Math.min(i + BATCH_SIZE, products.length)}/${products.length} ASIN`);
+    done += batch.length;
+    log(`Phân loại ngách: ${done}/${products.length} ASIN`);
+  };
+
+  if (parallel) {
+    const [first, ...rest] = batches;
+    if (first) await runBatch(first);
+    await runWithConcurrency(rest, CODEX_CONCURRENCY, runBatch);
+  } else {
+    for (const batch of batches) await runBatch(batch);
   }
   return result;
 }

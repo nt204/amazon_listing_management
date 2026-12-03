@@ -5,6 +5,7 @@
 import OpenAI from "openai";
 import { resolveModelConfig } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
+import { codexEnabled, codexFirstVision } from "./codex-client";
 import {
   isBigBrand,
   type DesignType,
@@ -56,7 +57,7 @@ export function amazonThumbnail(url: string, size = 300) {
   return url.replace(/\._[A-Z0-9_,]+_\.(jpg|jpeg|png)$/i, `._AC_US${size}_.$1`);
 }
 
-function defaultCaller(productType: string): VisionCaller {
+function defaultCaller(productType: string, log: (message: string) => void): VisionCaller {
   const PROMPT = promptFor(productType);
   const config = resolveModelConfig("NICHE_RESEARCH", {
     model: "gemini-3.5-flash-lite",
@@ -78,7 +79,7 @@ function defaultCaller(productType: string): VisionCaller {
     if (!text.trim()) throw new Error("Model không trả về kết quả.");
     return text;
   };
-  return async (items) => {
+  const api: VisionCaller = async (items) => {
     try {
       return await ask(config.model, items);
     } catch (error) {
@@ -86,6 +87,8 @@ function defaultCaller(productType: string): VisionCaller {
       return ask(config.fallbackModel, items);
     }
   };
+  // Máy quét bật Codex (NICHE_RESEARCH_USE_CODEX=1 hoặc file cờ): xem ảnh bằng Codex trước, lỗi thì API
+  return codexEnabled() ? codexFirstVision(PROMPT, api, (url) => amazonThumbnail(url), log) : api;
 }
 
 export function parseVisionVerdicts(content: string, asins: string[]): VisionVerdict[] {
@@ -96,8 +99,13 @@ export function parseVisionVerdicts(content: string, asins: string[]): VisionVer
     const parsed = JSON.parse(content.slice(start, end + 1));
     if (!Array.isArray(parsed)) return [];
     return parsed
-      .map((raw: Record<string, unknown>) => ({
-        asin: String(raw.asin ?? "").toUpperCase(),
+      .map((raw: Record<string, unknown>, index: number) => {
+        const asin = String(raw.asin ?? "").toUpperCase().trim();
+        // Model đôi khi chép sai 1 ký tự ASIN (B0DGQCKMKQ → B0DGQCKKQ): đủ số dòng thì khớp theo thứ tự
+        return { raw, asin: asins.includes(asin) || parsed.length !== asins.length ? asin : asins[index] };
+      })
+      .map(({ raw, asin }) => ({
+        asin,
         material: pick(raw.material, MATERIALS),
         form: pick(raw.form, FORMS),
         production: pick(raw.production, PRODUCTIONS),
@@ -127,8 +135,8 @@ export async function refineWithImages(
 ): Promise<number> {
   const targets = rows.filter(needsVision);
   if (targets.length === 0) return 0;
-  const caller = options.caller ?? defaultCaller(options.productType?.trim().toLowerCase() || "Christmas ornament");
   const log = options.onProgress ?? (() => {});
+  const caller = options.caller ?? defaultCaller(options.productType?.trim().toLowerCase() || "Christmas ornament", log);
   const batches: NicheResearchRow[][] = [];
   for (let i = 0; i < targets.length; i += BATCH_SIZE) batches.push(targets.slice(i, i + BATCH_SIZE));
 

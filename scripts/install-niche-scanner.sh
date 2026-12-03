@@ -66,7 +66,9 @@ remote "cd ~/$REMOTE_DIR && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --omi
 
 echo "== 4/5 Tạo .env trên máy quét (chỉ lần đầu)"
 if remote "test -f ~/$REMOTE_DIR/.env"; then
-  echo "   .env đã có — giữ nguyên."
+  echo "   .env đã có — giữ nguyên (chỉ bổ sung dòng bật Codex nếu thiếu)."
+  # Codex trước, API sau là luồng mặc định (quyết định 02/12/2026) — .env cũ thiếu dòng này thì máy quét chỉ gọi API.
+  remote "cd ~/$REMOTE_DIR && (grep -q '^NICHE_RESEARCH_USE_CODEX=' .env || printf '\n# Phân loại tiêu đề bằng Codex trước, hết hạn mức/lỗi thì API\nNICHE_RESEARCH_USE_CODEX=1\n' >> .env)"
 else
   TOKEN="$(openssl rand -hex 32)"
   CHROME="$(remote 'ls -d ~/.cache/ms-playwright/chromium-*/chrome-linux*/chrome 2>/dev/null | sort -V | tail -1')"
@@ -79,6 +81,8 @@ else
     echo "CF_ACCESS_CLIENT_ID="
     echo "CF_ACCESS_CLIENT_SECRET="
     echo "PLAYWRIGHT_CHROMIUM_PATH=$CHROME"
+    echo "# Phân loại tiêu đề bằng Codex trước (đăng nhập ChatGPT trên máy quét), hết hạn mức/lỗi thì API"
+    echo "NICHE_RESEARCH_USE_CODEX=1"
     # Chỉ chép key AI cần cho bước phân loại (không chép DB, SellerSprite, Helium 10…)
     grep -E '^(NICHE_RESEARCH_[A-Z_]+|AGENT_(API_KEY|BASE_URL|MODEL|FALLBACK_MODEL)|CHEAPKEYAI_(TEXT_API_KEY|API_KEY|BASE_URL))=' "$ROOT/.env" || true
   } > "$ENV_TMP"
