@@ -9,7 +9,7 @@
 // Mỗi ngách ~75 giây (2 trang search + SellerSprite + AI, không tra keyword) → 300 ngách ≈ 6,3 giờ.
 // Cron gợi ý (22h30 VN mỗi tối, dừng nhận ngách mới lúc 7h): 30 22 * * * cd <app> && npm run niche:watch -- --stop-hour=7
 import { startNicheRun, NicheRunBusyError } from "../lib/niche-research/store";
-import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "../lib/niche-research/watch";
+import { getScannerSettings, runOptionsFromSettings } from "../lib/niche-research/scanner-settings";
 import { countWatchRunsToday, listDueWatchItems } from "../lib/niche-research/watch-store";
 
 function arg(name: string) {
@@ -27,7 +27,13 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function main() {
   // Hạn mức ngày: mặc định 300 ngách, trừ số đã chạy hôm nay (chạy lại worker không vượt mức)
-  const dailyLimit = Number(arg("daily-limit") ?? WATCH_DAILY_LIMIT);
+  const settings = await getScannerSettings();
+  if (settings.paused) {
+    log("Máy quét đang tạm dừng (trang Cài đặt) — không chạy.");
+    return 0;
+  }
+  const runOptions = runOptionsFromSettings(settings);
+  const dailyLimit = Number(arg("daily-limit") ?? settings.dailyLimit);
   const doneToday = await countWatchRunsToday();
   const max = Math.max(0, Math.min(Number(arg("max") ?? dailyLimit), dailyLimit - doneToday));
   log(`Hôm nay đã chạy ${doneToday}/${dailyLimit} ngách → lần này tối đa ${max}`);
@@ -58,7 +64,7 @@ async function main() {
           teamId: item.teamId,
           actorId: "watch-worker",
           seedKeyword: item.keyword,
-          options: { ...WATCH_RUN_OPTIONS, productType: item.productType ?? undefined },
+          options: { ...runOptions, productType: item.productType ?? undefined },
           watchItemId: item.id,
         });
       } catch (error) {

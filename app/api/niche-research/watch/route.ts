@@ -8,11 +8,12 @@ import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { after } from "next/server";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { NicheRunBusyError, startNicheRun } from "@/lib/niche-research/store";
-import { WATCH_RUN_OPTIONS, type WatchFrequency } from "@/lib/niche-research/watch";
+import { type WatchFrequency } from "@/lib/niche-research/watch";
+import { getScannerSettings, runOptionsFromSettings } from "@/lib/niche-research/scanner-settings";
+import { listDictionaryProductTypes } from "@/lib/niche-research/dictionary";
 import {
   addWatchItems,
   bulkUpdateWatchItems,
-  listAccountingProductTypes,
   seedWatchFromTaxonomy,
   getWatchItem,
   listTaxonomy,
@@ -43,9 +44,9 @@ const text = (value: unknown, max: number) => {
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
-    // Danh sách phôi lấy từ Accounting (gợi ý cho ô "Phôi")
+    // Phôi gợi ý cho ô "Phôi": phôi của Accounting + phôi tự thêm ở trang Từ điển
     if (new URL(request.url).searchParams.get("productTypes") === "1") {
-      return Response.json({ productTypes: await listAccountingProductTypes() });
+      return Response.json({ productTypes: await listDictionaryProductTypes() });
     }
     if (new URL(request.url).searchParams.get("taxonomy") === "1") {
       return Response.json({ taxonomy: await listTaxonomy() });
@@ -117,7 +118,7 @@ export async function POST(request: Request) {
         teamId: scope.teamId,
         actorId: scope.actorId,
         seedKeyword: item.keyword,
-        options: { ...WATCH_RUN_OPTIONS, productType: item.productType ?? undefined },
+        options: { ...runOptionsFromSettings(await getScannerSettings()), productType: item.productType ?? undefined },
         watchItemId: item.id,
       });
       after(execute);

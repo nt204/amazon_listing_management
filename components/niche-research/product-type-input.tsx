@@ -4,12 +4,17 @@
 // Vẫn gõ được phôi khác ngoài danh sách.
 import { useEffect, useId, useState } from "react";
 
-let cache: Promise<Array<{ name: string; skuCount: number }>> | null = null;
+let cache: Promise<Array<{ name: string; skuCount: number; createdBy?: string }>> | null = null;
 
-function loadProductTypes() {
+/** Gọi sau khi thêm / xoá phôi ở trang Từ điển để lần sau tải lại danh sách. */
+export function resetProductTypesCache() {
+  cache = null;
+}
+
+export function loadProductTypes() {
   cache ??= fetch("/api/niche-research/watch?productTypes=1", { cache: "no-store" })
     .then((res) => (res.ok ? res.json() : { productTypes: [] }))
-    .then((body: { productTypes?: Array<{ name: string; skuCount: number }> }) => body.productTypes ?? [])
+    .then((body: { productTypes?: Array<{ name: string; skuCount: number; createdBy?: string }> }) => body.productTypes ?? [])
     .catch(() => {
       cache = null; // lỗi mạng → lần sau thử lại
       return [];
@@ -27,7 +32,7 @@ export function ProductTypeInput({
   className?: string;
 }) {
   const listId = useId();
-  const [options, setOptions] = useState<Array<{ name: string; skuCount: number }>>([]);
+  const [options, setOptions] = useState<Array<{ name: string; skuCount: number; createdBy?: string }>>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -50,7 +55,7 @@ export function ProductTypeInput({
       <datalist id={listId}>
         {options.map((o) => (
           <option key={o.name} value={o.name}>
-            {o.skuCount ? `${o.skuCount} SKU` : "bảng giá vốn"}
+            {o.skuCount ? `${o.skuCount} SKU` : o.createdBy ? "tự thêm" : "bảng giá vốn"}
           </option>
         ))}
       </datalist>

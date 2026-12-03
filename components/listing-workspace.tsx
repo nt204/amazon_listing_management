@@ -97,8 +97,8 @@ const NicheResearchView = dynamic(
   () => import("@/components/niche-research/niche-research-view").then((module) => module.NicheResearchView),
   { loading: ViewLoading },
 );
-const ScanManager = dynamic(
-  () => import("@/components/niche-research/scan-manager").then((module) => module.ScanManager),
+const NicheScanAdmin = dynamic(
+  () => import("@/components/niche-research/scan-admin").then((module) => module.ScanAdmin),
   { loading: ViewLoading },
 );
 const PpcDashboard = dynamic(
@@ -153,8 +153,20 @@ const ACCOUNTING_ADMIN_SECTIONS = new Set<string>([
 ]);
 
 type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill";
-/** Mục con của Nghiên cứu ngách: Khám phá ngách (xem kết quả) / Quản lý quét (máy quét + danh sách ngách). */
-type NicheSection = "explore" | "manage";
+/**
+ * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
+ * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
+ */
+type NicheSection = "explore" | "list" | "scanner" | "runs" | "settings" | "dictionary";
+const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
+  { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
+  { key: "scanner", label: "Quản lý quét", sections: ["scanner", "runs", "settings", "dictionary"] },
+];
+const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "scanner", "runs", "settings", "dictionary"];
+const toNicheSection = (value: string | null): NicheSection | null =>
+  // "manage" = link cũ của trang Danh sách ngách
+  value === "manage" ? "list" : NICHE_SECTION_KEYS.includes(value as NicheSection) ? (value as NicheSection) : null;
+const isExploreSection = (section: NicheSection) => section === "explore" || section === "list";
 type PpcSection = "dashboard" | "negative_keyword" | "sale_kw" | "new_camp" | "auto_bid" | "manual_bid" | "phoi" | "rules";
 type PpcDashboardTab = "overview" | "portfolios" | "campaigns" | "targets" | "search_terms" | "skus" | "st_campaigns";
 type AccountingSection =
@@ -528,31 +540,30 @@ function WorkspaceSidebar({
                   transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
                   className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
                 >
-                  {(
-                    [
-                      ["explore", "Khám phá ngách"],
-                      ["manage", "Quản lý quét"],
-                    ] as const
-                  ).map(([section, label]) => (
-                    <button
-                      key={section}
-                      type="button"
-                      onClick={() => {
-                        selectNicheSection(section);
-                        onClose?.();
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${nicheSection === section
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-2 w-2 rounded-full shrink-0 transition-colors ${nicheSection === section ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                  {NICHE_NAV.map(({ key, label, sections }) => {
+                    const active = sections.includes(nicheSection);
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => {
+                          // Bấm lại mục đang mở thì giữ tab hiện tại
+                          if (!active) selectNicheSection(key);
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${active
+                            ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                            : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
-                      />
-                      <span className="truncate">{label}</span>
-                    </button>
-                  ))}
+                      >
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                            }`}
+                        />
+                        <span className="truncate">{label}</span>
+                      </button>
+                    );
+                  })}
                 </motion.div>
               )}
             </AnimatePresence>
@@ -1395,8 +1406,8 @@ export function ListingWorkspace({
     } catch { }
     const url = new URL(window.location.href);
     url.searchParams.set("view", "niche");
-    if (section === "manage") url.searchParams.set("section", "manage");
-    else url.searchParams.delete("section");
+    if (section === "explore") url.searchParams.delete("section");
+    else url.searchParams.set("section", section);
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, [allowedFeatureSet]);
 
@@ -1418,7 +1429,7 @@ export function ListingWorkspace({
     const onPop = () => {
       const url = new URL(window.location.href);
       if (url.searchParams.get("view") !== "niche") return;
-      setNicheSection(url.searchParams.get("section") === "manage" ? "manage" : "explore");
+      setNicheSection(toNicheSection(url.searchParams.get("section")) ?? "explore");
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -1554,9 +1565,10 @@ export function ListingWorkspace({
       if (effectiveView && validViews.includes(effectiveView) && allowedFeatureSet.has(effectiveView)) {
         setActiveView(effectiveView);
         if (effectiveView === "niche") {
-          const savedNiche = localStorage.getItem("nce_last_niche_section");
-          const fromUrl = urlView === "niche" ? (rawSection === "manage" ? "manage" : url.searchParams.get("run") ? "explore" : null) : null;
-          setNicheSection(fromUrl ?? (savedNiche === "manage" ? "manage" : "explore"));
+          const savedNiche = toNicheSection(localStorage.getItem("nce_last_niche_section"));
+          const fromUrl =
+            urlView === "niche" ? (toNicheSection(rawSection) ?? (url.searchParams.get("run") ? "explore" : null)) : null;
+          setNicheSection(fromUrl ?? savedNiche ?? "explore");
         }
         if (effectiveView === "ppc") {
           const effectiveSection = urlSection || savedSection;
@@ -1793,9 +1805,7 @@ export function ListingWorkspace({
                 {viewMode === "sellersprite"
                   ? "Đào Keyword"
                   : viewMode === "niche"
-                    ? nicheSection === "manage"
-                      ? "Nghiên cứu ngách - Quản lý quét"
-                      : "Nghiên cứu ngách - Khám phá ngách"
+                    ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : "Quản lý quét"}`
                   : viewMode === "ppc"
                     ? ppcSection === "phoi"
                       ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
@@ -1938,14 +1948,21 @@ export function ListingWorkspace({
             <>
               {/* Khám phá ngách luôn giữ (ẩn khi sang Quản lý quét) để quay lại không mất bộ lọc / vị trí đang xem */}
               <div
-                hidden={nicheSection !== "explore"}
+                hidden={!isExploreSection(nicheSection)}
                 className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar"
               >
-                <NicheResearchView />
+                <NicheResearchView
+                  tab={nicheSection === "list" ? "list" : "market"}
+                  onTabChange={(tab) => selectNicheSection(tab === "list" ? "list" : "explore")}
+                />
               </div>
-              {nicheSection === "manage" && (
+              {!isExploreSection(nicheSection) && (
                 <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
-                  <ScanManager onOpenRun={openNicheRun} />
+                  <NicheScanAdmin
+                    tab={nicheSection === "settings" || nicheSection === "dictionary" ? nicheSection : "scanner"}
+                    onTabChange={selectNicheSection}
+                    onOpenRun={openNicheRun}
+                  />
                 </div>
               )}
             </>

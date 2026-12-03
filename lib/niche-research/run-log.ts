@@ -1,0 +1,149 @@
+// Nhật ký lượt quét (trang "Lượt quét"): danh sách lượt theo khoảng thời gian / trạng thái / nguồn, kèm thời gian chạy
+// và chi phí AI; tổng hợp cho cả khoảng đang lọc.
+import "server-only";
+
+import { getDatabaseClient } from "../db";
+import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
+
+export const RUN_LOG_RANGES = ["today", "24h", "7d", "30d", "all"] as const;
+export type RunLogRange = (typeof RUN_LOG_RANGES)[number];
+export const RUN_LOG_STATUSES = ["all", "completed", "failed", "running"] as const;
+export type RunLogStatus = (typeof RUN_LOG_STATUSES)[number];
+export const RUN_LOG_SOURCES = ["all", "auto", "manual"] as const;
+export type RunLogSource = (typeof RUN_LOG_SOURCES)[number];
+
+export interface RunLogEntry {
+  id: string;
+  seedKeyword: string;
+  productType: string | null;
+  status: "queued" | "running" | "completed" | "failed";
+  progress: string;
+  error: string | null;
+  asinCount: number;
+  /** auto = máy quét / worker tự chạy; manual = người bấm. */
+  source: "auto" | "manual";
+  createdBy: string;
+  watchItemId: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+  durationSec: number | null;
+  aiCostUsd: number;
+}
+
+export interface RunLogTotals {
+  count: number;
+  completed: number;
+  failed: number;
+  running: number;
+  asins: number;
+  avgDurationSec: number | null;
+  aiCostUsd: number;
+}
+
+interface Row {
+  id: string;
+  seed_keyword: string;
+  options: { productType?: string } | null;
+  status: RunLogEntry["status"];
+  progress: string;
+  error: string | null;
+  asin_count: number;
+  created_by: string;
+  watch_item_id: string | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+  ai_usage: AiUsage | null;
+}
+
+const AUTO_ACTORS = ["watch-worker", "niche-scanner"];
+
+export async function listRunLog(
+  teamId: string,
+  filter: { range: RunLogRange; status: RunLogStatus; source: RunLogSource; query: string; limit: number; offset: number },
+): Promise<{ entries: RunLogEntry[]; totals: RunLogTotals; total: number }> {
+  const sql = await getDatabaseClient();
+  const since =
+    filter.range === "today"
+      ? sql`created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'`
+      : filter.range === "24h"
+        ? sql`created_at > NOW() - INTERVAL '24 hours'`
+        : filter.range === "7d"
+          ? sql`created_at > NOW() - INTERVAL '7 days'`
+          : filter.range === "30d"
+            ? sql`created_at > NOW() - INTERVAL '30 days'`
+            : sql`TRUE`;
+  const status =
+    filter.status === "all"
+      ? sql`TRUE`
+      : filter.status === "running"
+        ? sql`status IN ('queued', 'running')`
+        : sql`status = ${filter.status}`;
+  const source =
+    filter.source === "all"
+      ? sql`TRUE`
+      : filter.source === "auto"
+        ? sql`created_by = ANY(${AUTO_ACTORS})`
+        : sql`NOT (created_by = ANY(${AUTO_ACTORS}))`;
+  const q = filter.query.trim().toLowerCase();
+  const query = q ? sql`seed_keyword ILIKE ${`%${q.replace(/[%_\\]/g, "\\$&")}%`}` : sql`TRUE`;
+
+  // Tổng hợp cả khoảng đang lọc (chỉ đọc vài cột nhỏ, không đọc log)
+  const all = await sql<Pick<Row, "status" | "asin_count" | "started_at" | "finished_at" | "ai_usage">[]>`
+    SELECT status, asin_count, started_at, finished_at, ai_usage FROM niche_research_runs
+    WHERE team_id = ${teamId} AND ${since} AND ${status} AND ${source} AND ${query}
+  `;
+  let durationSum = 0;
+  let durationCount = 0;
+  const totals: RunLogTotals = { count: all.length, completed: 0, failed: 0, running: 0, asins: 0, avgDurationSec: null, aiCostUsd: 0 };
+  for (const r of all) {
+    if (r.status === "completed") totals.completed += 1;
+    else if (r.status === "failed") totals.failed += 1;
+    else totals.running += 1;
+    totals.asins += r.asin_count ?? 0;
+    totals.aiCostUsd += aiUsageCostUsd(r.ai_usage);
+    if (r.started_at && r.finished_at) {
+      durationSum += (r.finished_at.getTime() - r.started_at.getTime()) / 1000;
+      durationCount += 1;
+    }
+  }
+  totals.avgDurationSec = durationCount ? Math.round(durationSum / durationCount) : null;
+
+  const rows = await sql<Row[]>`
+    SELECT id, seed_keyword, options, status, progress, error, asin_count, created_by, watch_item_id,
+           created_at, started_at, finished_at, ai_usage
+    FROM niche_research_runs
+    WHERE team_id = ${teamId} AND ${since} AND ${status} AND ${source} AND ${query}
+    ORDER BY created_at DESC
+    LIMIT ${filter.limit} OFFSET ${filter.offset}
+  `;
+  const entries = rows.map((r) => ({
+    id: r.id,
+    seedKeyword: r.seed_keyword,
+    productType: r.options?.productType ?? null,
+    status: r.status,
+    progress: r.progress,
+    error: r.error,
+    asinCount: r.asin_count ?? 0,
+    source: AUTO_ACTORS.includes(r.created_by) ? ("auto" as const) : ("manual" as const),
+    createdBy: r.created_by,
+    watchItemId: r.watch_item_id,
+    createdAt: r.created_at.toISOString(),
+    finishedAt: r.finished_at?.toISOString() ?? null,
+    durationSec: r.started_at && r.finished_at ? Math.round((r.finished_at.getTime() - r.started_at.getTime()) / 1000) : null,
+    aiCostUsd: aiUsageCostUsd(r.ai_usage),
+  }));
+  return { entries, totals, total: all.length };
+}
+
+/** Xoá nhiều lượt đã xong / lỗi (lượt đang chạy giữ lại). */
+export async function deleteRuns(teamId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    DELETE FROM niche_research_runs
+    WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) AND status NOT IN ('queued', 'running')
+    RETURNING id
+  `;
+  return rows.length;
+}

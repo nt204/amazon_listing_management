@@ -28,6 +28,7 @@ interface WatchRow {
   last_run_at: Date | null;
   last_status: string | null;
   last_error?: string | null;
+  priority_at?: Date | null;
   created_at: Date;
 }
 
@@ -46,6 +47,7 @@ function toItem(row: WatchRow): WatchItem {
     lastRunAt: row.last_run_at?.toISOString() ?? null,
     lastStatus: row.last_status,
     ...(row.last_error !== undefined ? { lastError: row.last_error } : {}),
+    ...(row.priority_at ? { priorityAt: row.priority_at.toISOString() } : {}),
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -196,30 +198,59 @@ export async function unfollowWatchItem(teamId: string, id: string, actorId: str
 export async function recordWatchRun(watchItemId: string, runId: string, status: string) {
   const sql = await getDatabaseClient();
   await sql`
-    UPDATE niche_watch_items SET last_run_id = ${runId}, last_run_at = NOW(), last_status = ${status}
+    UPDATE niche_watch_items SET last_run_id = ${runId}, last_run_at = NOW(), last_status = ${status}, priority_at = NULL
     WHERE id = ${watchItemId}
   `;
 }
 
 /** Keyword tới hạn chạy lại (mọi team): chưa chạy lần nào trước, rồi hằng ngày, rồi lâu chưa chạy nhất. */
-export async function listDueWatchItems(limit: number): Promise<Array<WatchItem & { teamId: string }>> {
+export async function listDueWatchItems(limit: number, teamId?: string): Promise<Array<WatchItem & { teamId: string }>> {
   const sql = await getDatabaseClient();
   const rows = await sql<WatchRow[]>`
     SELECT * FROM niche_watch_items
-    WHERE active AND (
-      last_run_at IS NULL
+    WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null}) AND (
+      priority_at IS NOT NULL
+      OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
       OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
       -- Lần gần nhất lỗi (Amazon chặn, quá giờ…) → thử lại sau ~20 giờ (cả ngách "một lần"), không đợi tới tuần sau
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
     )
-    -- Ngách lỗi tới hạn quét lại trước, rồi ngách đã có dữ liệu nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa
-    -- quét lần nào, rồi ngách quét lâu nhất
-    ORDER BY (last_status = 'failed') DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
+    -- Ngách được "đưa lên đầu" trước (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu
+    -- nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
+    ORDER BY priority_at NULLS LAST, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
       last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
     LIMIT ${limit}
   `;
   return rows.map((r) => ({ ...toItem(r), teamId: r.team_id }));
+}
+
+/** Số ngách đang tới hạn của team (hàng đợi máy quét). */
+export async function countDueWatchItems(teamId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM niche_watch_items
+    WHERE team_id = ${teamId} AND active AND (
+      priority_at IS NOT NULL
+      OR last_run_at IS NULL
+      OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
+      OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
+      OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
+    )
+  `;
+  return row?.n ?? 0;
+}
+
+/** Đưa ngách lên đầu hàng đợi (on = true) hoặc bỏ ưu tiên. Ngách tạm dừng thì bật lại luôn khi đưa lên đầu. */
+export async function prioritizeWatchItems(teamId: string, ids: string[], on: boolean): Promise<number> {
+  if (ids.length === 0) return 0;
+  const sql = await getDatabaseClient();
+  const rows = on
+    ? await sql`UPDATE niche_watch_items SET priority_at = clock_timestamp(), active = TRUE
+        WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`
+    : await sql`UPDATE niche_watch_items SET priority_at = NULL
+        WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`;
+  return rows.length;
 }
 
 /**
@@ -334,6 +365,17 @@ export async function countWatchRunsToday(): Promise<number> {
       AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
   `;
   return row?.n ?? 0;
+}
+
+/** Chi phí AI ước tính hôm nay (giờ VN) của mọi lượt có ghi token — dùng cho ngân sách AI mỗi ngày. */
+export async function aiCostTodayUsd(): Promise<number> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ ai_usage: AiUsage }[]>`
+    SELECT ai_usage FROM niche_research_runs
+    WHERE ai_usage IS NOT NULL
+      AND finished_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
+  `.catch(() => []);
+  return rows.reduce((sum, r) => sum + aiUsageCostUsd(r.ai_usage), 0);
 }
 
 export interface ScanStatus {

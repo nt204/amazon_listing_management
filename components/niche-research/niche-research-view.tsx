@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftIcon, CircleNotchIcon, FunnelIcon } from "@phosphor-icons/react";
+import { ArrowLeftIcon, CircleNotchIcon, FunnelIcon, ListBulletsIcon } from "@phosphor-icons/react";
 import {
   businessModelLabel,
   rowProductType,
@@ -34,6 +34,7 @@ import {
   type ProductColumnId,
 } from "./product-columns";
 import { ScrollableResultsTable } from "./scrollable-results-table";
+import { ScanManager } from "./scan-manager";
 import { ActiveFilterChips, BlankTable, blankLabel, KeywordTable } from "./summary-tabs";
 
 const MODEL_FILTERS = [
@@ -142,7 +143,16 @@ function scrollParent(el: HTMLElement | null): HTMLElement | null {
 /** Cửa sổ đang mở trên trang Thị trường: chi tiết một ngách, hoặc quản lý quét (nút bánh răng). */
 type Panel = "detail" | null;
 
-export function NicheResearchView() {
+export type ExploreTab = "market" | "list";
+
+export function NicheResearchView({
+  tab: exploreTab = "market",
+  onTabChange,
+}: {
+  /** Tab của trang Khám phá: Thị trường (ngách đã có dữ liệu) / Danh sách ngách (thêm + quản lý ngách theo dõi). */
+  tab?: ExploreTab;
+  onTabChange?: (tab: ExploreTab) => void;
+} = {}) {
   const [runs, setRuns] = useState<NicheRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(true);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -559,7 +569,9 @@ export function NicheResearchView() {
 
   return (
     <div ref={rootRef} className="mx-auto w-full min-w-0 max-w-[1680px] space-y-3.5 pb-8 text-[16px]/[24px] text-slate-800">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-1 py-2.5 text-slate-950 sm:px-0 sm:py-3">
+      <header
+        className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-1 py-2.5 text-slate-950 sm:px-0 sm:py-3"
+      >
         {isDetail ? (
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -587,11 +599,39 @@ export function NicheResearchView() {
               </span>
             )}
           </div>
+        ) : exploreTab === "list" ? (
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onTabChange?.("market")}
+              aria-label="Quay lại"
+              title="Quay lại"
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+            >
+              <ArrowLeftIcon size={18} weight="bold" />
+            </button>
+            <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
+              <span className="font-normal text-slate-400">Khám phá ngách / </span>
+              Danh sách ngách
+            </h1>
+          </div>
         ) : (
           <h1 className="text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">Khám phá ngách</h1>
         )}
         <div className="flex items-center gap-2">
-        {!isDetail && <MetricsHelp def={helpDef} />}
+        {!isDetail && exploreTab === "market" && (
+          <>
+            <button
+              type="button"
+              onClick={() => onTabChange?.("list")}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-[14px]/[20px] font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#1D4ED8]"
+            >
+              <ListBulletsIcon size={18} weight="bold" />
+              Danh sách ngách
+            </button>
+            <MetricsHelp def={helpDef} />
+          </>
+        )}
         {isDetail && runs.length > 0 && (
           <button
             ref={historyButton}
@@ -607,7 +647,16 @@ export function NicheResearchView() {
         </div>
       </header>
 
-      <div hidden={isDetail}>
+      {!isDetail && exploreTab === "list" && (
+        <ScanManager
+          embedded
+          onOpenRun={async (runId) => {
+            await goToDetail(runId);
+          }}
+        />
+      )}
+
+      <div hidden={isDetail || exploreTab !== "market"}>
       <MarketOverview
         refreshKey={runs.filter((r) => r.status === "completed").length}
         onDefChange={setHelpDef}

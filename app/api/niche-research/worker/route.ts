@@ -1,6 +1,7 @@
 // API cho máy quét từ xa (vd nceminipc): nhận việc → tự quét Amazon/SellerSprite/AI tại máy → gửi kết quả về đây.
 // Chỉ xác thực bằng NICHE_SCANNER_TOKEN (không dùng tài khoản người dùng). Một route, chọn việc bằng "action":
-//   claim    → nhận 1 ngách tới hạn (tôn trọng hạn mức WATCH_DAILY_LIMIT ngách/ngày và "mỗi team một lượt cùng lúc")
+//   claim    → nhận 1 ngách tới hạn (theo trang Cài đặt: tạm dừng, hạn mức/ngày, khung giờ, ngân sách AI, bộ lọc;
+//              và "mỗi team một lượt cùng lúc")
 //   complete → gửi kết quả lượt đã nhận
 //   fail     → báo lượt lỗi (máy quét tự dừng đêm nếu lỗi nặng)
 //   token    → xin token SellerSprite của server (máy quét KHÔNG tự đăng nhập SellerSprite)
@@ -21,8 +22,8 @@ import {
 } from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
-import { countWatchRunsToday, listDueWatchItems } from "@/lib/niche-research/watch-store";
+import { aiCostTodayUsd, countWatchRunsToday, listDueWatchItems, prioritizeWatchItems } from "@/lib/niche-research/watch-store";
+import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
 import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
 import {
   countPageShotsTonight,
@@ -81,22 +82,37 @@ export async function POST(request: Request) {
     const body = (await readJsonBody(request, MAX_BODY_BYTES)) as WorkerBody;
 
     if (body.action === "claim") {
+      const settings = await getScannerSettings();
       const doneToday = await countWatchRunsToday();
-      if (doneToday >= WATCH_DAILY_LIMIT) {
-        await recordScannerHeartbeat(host, `Đủ hạn mức ${WATCH_DAILY_LIMIT} ngách hôm nay`);
+      if (settings.paused) {
+        await recordScannerHeartbeat(host, "Máy quét đang tạm dừng (trang Cài đặt)");
+        return Response.json({ status: "done", reason: "paused", doneToday });
+      }
+      if (!withinScanHours(settings)) {
+        await recordScannerHeartbeat(host, `Ngoài khung giờ quét ${settings.startHour}h–${settings.endHour}h`);
+        return Response.json({ status: "done", reason: "outside_hours", doneToday });
+      }
+      if (doneToday >= settings.dailyLimit) {
+        await recordScannerHeartbeat(host, `Đủ hạn mức ${settings.dailyLimit} ngách hôm nay`);
         return Response.json({ status: "done", reason: "daily_limit", doneToday });
+      }
+      if (settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd) {
+        await recordScannerHeartbeat(host, `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`);
+        return Response.json({ status: "done", reason: "ai_budget", doneToday });
       }
       const [item] = await listDueWatchItems(1);
       if (!item) {
         await recordScannerHeartbeat(host, "Không còn ngách tới hạn");
         return Response.json({ status: "done", reason: "nothing_due", doneToday });
       }
-      const options = { ...WATCH_RUN_OPTIONS, productType: item.productType ?? undefined };
+      const options = { ...runOptionsFromSettings(settings), productType: item.productType ?? undefined };
       const claimed = await claimRemoteRun({ teamId: item.teamId, watchItemId: item.id, keyword: item.keyword, options });
       if ("busy" in claimed) {
         await recordScannerHeartbeat(host, `Chờ lượt "${claimed.busy}" chạy xong`);
         return Response.json({ status: "busy", keyword: claimed.busy });
       }
+      // Đã nhận thì bỏ mốc "đưa lên đầu" (lượt hỏng giữa chừng không bị lấy lại mãi)
+      if (item.priorityAt) await prioritizeWatchItems(item.teamId, [item.id], false).catch(() => {});
       await recordScannerHeartbeat(host, `Đang quét "${item.keyword}"`);
       return Response.json({ status: "job", runId: claimed.runId, keyword: item.keyword, options, doneToday });
     }

@@ -45,6 +45,8 @@ export interface WatchItem {
   lastStatus: string | null;
   /** Lý do lỗi của lượt gần nhất (chỉ khi lastStatus = "failed"; chỉ có ở danh sách). */
   lastError?: string | null;
+  /** Được "đưa lên đầu hàng đợi" lúc này (máy quét lấy trước). */
+  priorityAt?: string;
   createdAt: string;
 }
 
