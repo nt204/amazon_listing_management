@@ -195,10 +195,11 @@ export async function unfollowWatchItem(teamId: string, id: string, actorId: str
 }
 
 /** Ghi kết quả lượt chạy gần nhất lên keyword theo dõi. */
-export async function recordWatchRun(watchItemId: string, runId: string, status: string) {
+export async function recordWatchRun(watchItemId: string, runId: string, status: string, retryAt: Date | null = null) {
   const sql = await getDatabaseClient();
   await sql`
-    UPDATE niche_watch_items SET last_run_id = ${runId}, last_run_at = NOW(), last_status = ${status}, priority_at = NULL
+    UPDATE niche_watch_items SET last_run_id = ${runId}, last_run_at = NOW(), last_status = ${status}, priority_at = NULL,
+      retry_at = ${retryAt}
     WHERE id = ${watchItemId}
   `;
 }
@@ -215,6 +216,8 @@ export async function listDueWatchItems(limit: number, teamId?: string): Promise
       OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
       -- Lần gần nhất lỗi (Amazon chặn, quá giờ…) → thử lại sau ~20 giờ (cả ngách "một lần"), không đợi tới tuần sau
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
+      -- Lỗi do mạng → quét lại sau ~10 phút
+      OR (retry_at IS NOT NULL AND retry_at <= NOW())
     )
     -- Ngách được "đưa lên đầu" trước (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu
     -- nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
@@ -236,6 +239,8 @@ export async function countDueWatchItems(teamId: string): Promise<number> {
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
       OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
+      -- Lỗi do mạng → quét lại sau ~10 phút
+      OR (retry_at IS NOT NULL AND retry_at <= NOW())
     )
   `;
   return row?.n ?? 0;

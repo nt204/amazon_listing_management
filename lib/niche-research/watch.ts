@@ -105,6 +105,14 @@ const DUE_HOURS: Record<Exclude<WatchFrequency, "once">, number> = {
 /** Lượt lỗi (Amazon chậm/chặn…) được quét lại sau chừng này giờ — kể cả ngách "một lần". */
 export const FAILED_RETRY_HOURS = 20;
 
+/**
+ * Lỗi do mạng / nguồn dữ liệu trả lời chậm (không phải bị chặn): quá giờ tải trang, mạng đổi giữa chừng, SellerSprite
+ * không trả lời hoặc trả dữ liệu hỏng. Ngách lỗi kiểu này quét lại sau NETWORK_RETRY_MINUTES, máy quét không nghỉ dài.
+ */
+export const NETWORK_ERROR_RE =
+  /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|ENOTFOUND|EAI_AGAIN|net::ERR|fetch failed|socket hang up|không phải JSON/i;
+export const NETWORK_RETRY_MINUTES = 10;
+
 export function isWatchDue(
   item: Pick<WatchItem, "active" | "frequency" | "lastRunAt"> & { lastStatus?: string | null },
   now: Date = new Date(),

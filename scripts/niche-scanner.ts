@@ -26,9 +26,10 @@
 //        node niche-scanner.mjs --with-shots    (quét ngách xong thì chụp thêm trang sản phẩm)
 //        node niche-scanner.mjs --shots-only --max-shots=5   (thử chụp 5 trang sản phẩm)
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
+import { NETWORK_ERROR_RE } from "../lib/niche-research/watch";
 
 /** Tối đa cho 1 ngách (mặc định 30 phút; đặt NICHE_SCANNER_JOB_TIMEOUT_MS để đổi). */
 // 6 trang search + chụp ô + SellerSprite + AI cho ~280 ASIN mất ~6–8 phút → chừa tới 30 phút
@@ -42,10 +43,13 @@ const NICHE_INTERVAL_MS = (Number(process.env.NICHE_SCANNER_INTERVAL_MIN) || 4.5
 const NICHE_INTERVAL_JITTER_MS = 30_000;
 const MAX_CONSECUTIVE_FAILURES = 3;
 const SHOTS_BATCH = 20;
-/** Hết key (AI / SellerSprite) hoặc lỗi liên tiếp: nghỉ 1 giờ rồi thử lại (cron mỗi giờ khởi động lại). */
+/** Hết key (AI / SellerSprite) hoặc lỗi liên tiếp: nghỉ 1 giờ rồi thử lại (cron 2 phút/lần khởi động lại). */
 const STOP_COOLDOWN_MS = 3_600_000;
-/** Amazon hiện captcha: nghỉ lâu hơn để không bị chặn thêm. */
-const CAPTCHA_COOLDOWN_MS = 3 * 3_600_000;
+/** Amazon chặn IP / captcha (đã chờ 20 giây trang kiểm tra bot mà không qua): nghỉ 1 giờ. */
+const CAPTCHA_COOLDOWN_MS = 3_600_000;
+/** Lỗi mạng: không nghỉ dài, chỉ chờ 2 → 4 → … tối đa 10 phút rồi quét tiếp (ngách lỗi tự quét lại sau ~10 phút). */
+const NETWORK_BACKOFF_STEP_MS = 2 * 60_000;
+const NETWORK_BACKOFF_MAX_MS = 10 * 60_000;
 /** Gửi ảnh lên server theo mẻ (ô search ~30 KB, trang sản phẩm ~200 KB). */
 const CARD_UPLOAD_BATCH = 25;
 const PAGE_UPLOAD_BATCH = 5;
@@ -366,26 +370,34 @@ async function main() {
   const workDir = path.join(tmpdir(), "niche-scanner");
   mkdirSync(workDir, { recursive: true });
   const lockFile = path.join(workDir, "scanner.lock");
-  if (!acquireLock(lockFile)) {
-    log("Đang có máy quét khác chạy trên máy này — thoát.");
+  // Cron khởi động mỗi 2 phút → các lần thoát vì không có việc chỉ ghi log 1 lần/giờ cho đỡ rác log
+  const hourlyLog = (message: string) => {
+    if (new Date().getMinutes() < 2) log(message);
+  };
+  if (!acquireLock(lockFile)) return 0; // đang có máy quét chạy
+  const release = () => rmSync(lockFile, { force: true });
+  // Hỏi server: tạm dừng trên web? vừa bấm "Chạy lại"? (server lỗi thì chạy như bình thường)
+  const wake = await callServer<{ paused: boolean; resumedAt: string }>({ action: "wake" }, 1).catch(() => null);
+  if (wake?.paused) {
+    hourlyLog("Máy quét đang tạm dừng trên web — chờ bấm Chạy lại.");
+    release();
     return 0;
   }
-  const release = () => rmSync(lockFile, { force: true });
-  // Cron khởi động lại mỗi giờ: vừa dừng vì lỗi nặng thì nghỉ cho hết hạn (hết key 1 giờ, captcha 3 giờ)
+  // Vừa dừng vì lỗi nặng thì nghỉ cho hết hạn (lỗi liên tiếp / hết key 1 giờ, Amazon chặn 3 giờ) —
+  // trừ khi người dùng bấm "Chạy lại" trên web sau lúc bắt đầu nghỉ
   const cooldownFile = path.join(workDir, "resume-at");
   if (existsSync(cooldownFile)) {
     const resumeAt = Number(readFileSync(cooldownFile, "utf8")) || 0;
-    const resumeText = new Date(resumeAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
-    const wait = resumeAt - Date.now();
-    // Hết giờ nghỉ trước lượt cron sau (mỗi giờ, phút :05) → chờ luôn tới đúng giờ rồi chạy, không bỏ phí tới ~1 giờ
-    if (wait > 60 * 60_000) {
-      log(`Đang nghỉ vì lỗi nặng — chạy lại sau ${resumeText}.`);
+    const pausedSince = statSync(cooldownFile).mtimeMs;
+    const resumedByUser = !!wake?.resumedAt && Date.parse(wake.resumedAt) > pausedSince;
+    if (resumedByUser) {
+      log("Đã bấm Chạy lại trên web — bỏ giờ nghỉ tự động, chạy luôn.");
+    } else if (Date.now() < resumeAt) {
+      hourlyLog(
+        `Đang nghỉ vì lỗi nặng — chạy lại sau ${new Date(resumeAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}.`,
+      );
       release();
       return 0;
-    }
-    if (wait > 0) {
-      log(`Đang nghỉ vì lỗi nặng — chờ tới ${resumeText} rồi chạy tiếp.`);
-      await sleep(wait);
     }
     rmSync(cooldownFile, { force: true });
   }
@@ -397,6 +409,7 @@ async function main() {
   const stopHour = arg("stop-hour") != null ? Number(arg("stop-hour")) : null;
   let done = 0;
   let failedInRow = 0;
+  let networkFailsInRow = 0;
   let amazonBlocked = false;
   const shotsOnly = process.argv.includes("--shots-only");
 
@@ -425,7 +438,18 @@ async function main() {
     >({ action: "claim" });
 
     if (claim.status === "done") {
-      log(claim.reason === "daily_limit" ? `Đủ hạn mức hôm nay (${claim.doneToday} ngách).` : "Không còn ngách tới hạn.");
+      const message =
+        claim.reason === "daily_limit"
+          ? `Đủ hạn mức hôm nay (${claim.doneToday} ngách).`
+          : claim.reason === "paused"
+            ? "Máy quét đang tạm dừng trên web."
+            : claim.reason === "outside_hours"
+              ? "Ngoài khung giờ quét (trang Cấu hình)."
+              : claim.reason === "ai_budget"
+                ? "Hết ngân sách AI hôm nay (trang Cấu hình)."
+                : "Không còn ngách tới hạn.";
+      if (done > 0) log(message);
+      else hourlyLog(message);
       break;
     }
     if (claim.status === "busy") {
@@ -438,7 +462,7 @@ async function main() {
     const started = Date.now();
     let result = await runJobInChild(claim, workDir);
     // Lỗi mạng tạm thời (Amazon tải chậm, mất kết nối) → thử lại ngay 1 lần sau 30 giây, không bỏ ngách tới đêm sau
-    if (!result.ok && !result.stop && /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|net::ERR/i.test(result.error ?? "")) {
+    if (!result.ok && !result.stop && NETWORK_ERROR_RE.test(result.error ?? "")) {
       log(`  lỗi mạng tạm thời (${(result.error ?? "").split("\n")[0].slice(0, 120)}) — thử lại 1 lần sau 30 giây`);
       await sleep(30_000);
       const firstUsage = result.aiUsage ?? {};
@@ -466,17 +490,28 @@ async function main() {
       const cardsSaved = await uploadShots("card", result.cards ?? [], CARD_UPLOAD_BATCH, claim.runId);
       if (result.cards?.length) log(`  ảnh ô search: lưu ${cardsSaved}/${result.cards.length}`);
       failedInRow = 0;
+      networkFailsInRow = 0;
     } else {
       await callServer({ action: "fail", runId: claim.runId, error: result.error, log: result.log, aiUsage: result.aiUsage }).catch((e) =>
         log(`  không báo lỗi được về server: ${e instanceof Error ? e.message : e}`),
       );
-      failedInRow += 1;
+      const networkError = !result.stop && NETWORK_ERROR_RE.test(result.error ?? "");
       log(`  LỖI sau ${secs}s: ${result.error}`);
+      if (networkError) {
+        // Lỗi mạng không tính vào "3 lỗi liên tiếp → nghỉ 1 giờ": chờ ngắn rồi quét tiếp, ngách này tự quét lại sau ~10 phút
+        networkFailsInRow += 1;
+        const wait = Math.min(NETWORK_BACKOFF_MAX_MS, NETWORK_BACKOFF_STEP_MS * networkFailsInRow);
+        log(`  lỗi mạng — chờ ${Math.round(wait / 60_000)} phút rồi quét tiếp (ngách này sẽ được quét lại sau ~10 phút)`);
+        done += 1;
+        await sleep(wait);
+        continue;
+      }
+      failedInRow += 1;
       if (result.stop) {
         amazonBlocked = /captcha|bị chặn/i.test(result.error ?? "");
         log(
           amazonBlocked
-            ? "Amazon chặn / captcha — dừng, nghỉ 3 giờ."
+            ? "Amazon chặn / captcha — dừng, nghỉ 1 giờ."
             : "Hết key / lỗi nặng (AI hoặc SellerSprite) — dừng, 1 giờ sau thử lại.",
         );
         markStopped(amazonBlocked ? CAPTCHA_COOLDOWN_MS : STOP_COOLDOWN_MS);
@@ -492,7 +527,7 @@ async function main() {
     const target = NICHE_INTERVAL_MS + (Math.random() * 2 - 1) * NICHE_INTERVAL_JITTER_MS;
     await sleep(Math.max(PAUSE_BETWEEN_MS, started + target - Date.now()));
   }
-  if (!shotsOnly) log(`Kết thúc quét ngách: đã xử lý ${done} ngách.`);
+  if (!shotsOnly && done > 0) log(`Kết thúc quét ngách: đã xử lý ${done} ngách.`);
 
   // Team chỉ dùng ảnh ô search (chụp lúc quét ngách) — chụp trang sản phẩm chỉ khi bật rõ
   if (!process.argv.includes("--with-shots") && !shotsOnly) return 0;

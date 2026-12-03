@@ -1,5 +1,6 @@
 // API cho máy quét từ xa (vd nceminipc): nhận việc → tự quét Amazon/SellerSprite/AI tại máy → gửi kết quả về đây.
 // Chỉ xác thực bằng NICHE_SCANNER_TOKEN (không dùng tài khoản người dùng). Một route, chọn việc bằng "action":
+//   wake     → máy quét hỏi lúc khởi động: đang tạm dừng trên web không, bấm "Chạy lại" lúc nào (bỏ giờ nghỉ tự động)
 //   claim    → nhận 1 ngách tới hạn (theo trang Cài đặt: tạm dừng, hạn mức/ngày, khung giờ, ngân sách AI, bộ lọc;
 //              và "mỗi team một lượt cùng lúc")
 //   complete → gửi kết quả lượt đã nhận
@@ -151,6 +152,12 @@ export async function POST(request: Request) {
         );
       await dbClassificationCache.save(entries, productType);
       return Response.json({ ok: true, saved: entries.length });
+    }
+
+    if (body.action === "wake") {
+      // Máy quét hỏi mỗi lần cron khởi động (2 phút/lần): đang tạm dừng trên web không, vừa bấm "Chạy lại" lúc nào
+      const settings = await getScannerSettings();
+      return Response.json({ paused: settings.paused, resumedAt: settings.resumedAt });
     }
 
     if (body.action === "token") {

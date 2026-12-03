@@ -427,3 +427,18 @@ test("phân loại cũ: dùng lại khi tiêu đề không đổi, chưa quá 90
   assert.equal(canReuse({ ...fresh, classification: { ...classification, designType: "unknown" } }, fresh.title, now), false);
   assert.equal(canReuse(undefined, fresh.title, now), false);
 });
+
+test("lỗi mạng (quét lại sau vài phút) khác lỗi bị chặn (nghỉ 1 giờ)", async () => {
+  const { NETWORK_ERROR_RE } = await import("../lib/niche-research/watch");
+  for (const network of [
+    'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "https://www.amazon.com/s?k=ornament"',
+    "page.goto: net::ERR_NETWORK_CHANGED at https://www.amazon.com/s?k=ornament",
+    "The operation was aborted due to timeout",
+    "SellerSprite lỗi 12/14 lô (lần cuối: HTTP_200 Phản hồi không phải JSON)",
+  ]) assert.equal(NETWORK_ERROR_RE.test(network), true, network);
+  for (const other of [
+    "Không thấy nút chọn địa chỉ giao hàng trên Amazon (có thể bị chặn/captcha).",
+    "Amazon hiện captcha ở relevance trang 2 — dừng để tránh bị chặn thêm.",
+    "AI phân loại lỗi: chỉ phân loại được 3/40 ASIN (kiểm tra số dư CheapKeyAI).",
+  ]) assert.equal(NETWORK_ERROR_RE.test(other), false, other);
+});

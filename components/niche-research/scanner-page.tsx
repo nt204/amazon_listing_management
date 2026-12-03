@@ -92,7 +92,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
     setNotice(null);
     try {
       await json(await sendJson("/api/niche-research/scanner", { settings: { paused: !paused } }, "PUT"), "Không lưu được.");
-      setNotice({ tone: "ok", text: paused ? "Máy quét chạy lại từ lượt tới." : "Đã tạm dừng — máy quét không nhận ngách mới." });
+      setNotice({ tone: "ok", text: paused ? "Máy quét chạy lại trong vòng 2 phút (bỏ cả giờ nghỉ tự động nếu đang nghỉ vì lỗi)." : "Đã tạm dừng — máy quét không nhận ngách mới." });
       reload();
     } catch (e) {
       fail(e);

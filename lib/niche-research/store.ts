@@ -6,6 +6,7 @@ import { businessModelLabel, summarizeRun } from "./aggregate";
 import { trackAiUsage, type AiUsage } from "./ai-usage";
 import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
+import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
 import { recordWatchRun } from "./watch-store";
 import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
@@ -229,7 +230,9 @@ export async function failRun(
     SET status = 'failed', error = ${message.slice(0, 2000)}, ai_usage = ${aiUsage ? sql.json(aiUsage) : null}, log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW()
     WHERE id = ${runId}
   `.catch(() => {});
-  if (watchItemId) await recordWatchRun(watchItemId, runId, "failed").catch(() => {});
+  // Lỗi mạng (không phải bị chặn) → quét lại sau vài phút
+  const retryAt = NETWORK_ERROR_RE.test(message) ? new Date(Date.now() + NETWORK_RETRY_MINUTES * 60_000) : null;
+  if (watchItemId) await recordWatchRun(watchItemId, runId, "failed", retryAt).catch(() => {});
 }
 
 /**

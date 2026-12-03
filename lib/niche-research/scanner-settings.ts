@@ -10,6 +10,8 @@ const KEY = "niche_scanner_settings";
 export interface ScannerSettings {
   /** Tạm dừng cả máy quét (không giao ngách mới). */
   paused: boolean;
+  /** Lúc bấm "Chạy lại" gần nhất (ISO) — máy quét thấy mốc này mới hơn lúc nó tự nghỉ (lỗi / bị chặn) thì bỏ giờ nghỉ. */
+  resumedAt: string;
   /** Số ngách tối đa mỗi ngày (giờ VN). */
   dailyLimit: number;
   /** Khung giờ nhận ngách mới (giờ VN, 0–23). startHour = endHour → cả ngày. Qua nửa đêm được (vd 22 → 7). */
@@ -29,6 +31,7 @@ export interface ScannerSettings {
 
 export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   paused: false,
+  resumedAt: "",
   dailyLimit: WATCH_DAILY_LIMIT,
   startHour: 0,
   endHour: 0,
@@ -56,6 +59,7 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
   const bool = (value: unknown, fallback: boolean) => (typeof value === "boolean" ? value : fallback);
   return {
     paused: bool(v.paused, base.paused),
+    resumedAt: typeof v.resumedAt === "string" && !Number.isNaN(Date.parse(v.resumedAt)) ? v.resumedAt : base.resumedAt,
     dailyLimit: clampInt(v.dailyLimit, 0, 2000, base.dailyLimit),
     startHour: clampInt(v.startHour, 0, 23, base.startHour),
     endHour: clampInt(v.endHour, 0, 23, base.endHour),
@@ -75,7 +79,10 @@ export async function getScannerSettings(): Promise<ScannerSettings> {
 }
 
 export async function saveScannerSettings(patch: unknown): Promise<ScannerSettings> {
-  const next = normalizeScannerSettings(patch, await getScannerSettings());
+  const current = await getScannerSettings();
+  const next = normalizeScannerSettings(patch, current);
+  // Mốc "Chạy lại" chỉ server đặt (không nhận từ người gửi lên)
+  next.resumedAt = current.paused && !next.paused ? new Date().toISOString() : current.resumedAt;
   await setAppSetting(KEY, next as unknown as Record<string, unknown>);
   return next;
 }
