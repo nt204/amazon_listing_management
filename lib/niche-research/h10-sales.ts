@@ -19,11 +19,15 @@ export class H10UnavailableError extends Error {}
 
 export type H10SalesSource = (asins: string[]) => Promise<Record<string, H10Sales>>;
 
-/** Mỗi request tới server tối đa từng này ASIN (8 song song: ~1,2 giây/ASIN → ~6 giây/40 ASIN, đo 03/12/2026). */
+/** Mỗi request tới server tối đa từng này ASIN (3 song song: ~1,2 giây/ASIN → ~16 giây/40 ASIN). */
 export const H10_ASINS_PER_REQUEST = 40;
 /** Mỗi ngách tra H10 tối đa từng này ASIN (ưu tiên vị trí cao trên search) — giữ lượt H10 của team. */
 export const H10_MAX_ASINS_PER_NICHE = 150;
-const CONCURRENCY = 8;
+// 8 song song bị H10 trả 429 sau vài ngách (03/12/2026) → 3, và gặp 429 thì cả lô nghỉ rồi thử lại.
+const CONCURRENCY = 3;
+const RATE_LIMIT_PAUSE_MS = 20_000;
+const MAX_RATE_LIMIT_HITS = 3;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Tra trực tiếp bằng cookie H10 lưu trên server (web app / route worker). */
 export async function fetchH10SalesDirect(asins: string[]): Promise<Record<string, H10Sales>> {
@@ -33,14 +37,31 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
   const result: Record<string, H10Sales> = {};
   let unavailable: string | null = null;
   let lastError = "";
+  let rateLimitHits = 0;
+  let pauseUntil = 0;
   await runWithConcurrency(asins, CONCURRENCY, async (asin) => {
-    if (unavailable) return;
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (unavailable) return;
+      const wait = pauseUntil - Date.now();
+      if (wait > 0) await sleep(wait);
       const r = await fetchHelium10AsinMetrics(asin, cookie);
       if (r.status === "error") lastError = r.error ?? "lỗi không rõ";
-      if (r.status === "unauthorized" || r.status === "rate_limited") {
+      if (r.status === "unauthorized") {
         unavailable = r.error ?? r.status;
         return;
+      }
+      if (r.status === "rate_limited") {
+        // Cả lô nghỉ 20 giây rồi thử lại; bị chặn quá 3 lần thì bỏ H10 cho lô này
+        if (Date.now() >= pauseUntil) {
+          rateLimitHits++;
+          pauseUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
+        }
+        if (rateLimitHits > MAX_RATE_LIMIT_HITS) {
+          unavailable = r.error ?? r.status;
+          return;
+        }
+        attempt--; // 429 không tính vào lượt thử lại
+        continue;
       }
       if (r.status === "ok") {
         result[asin] = {
