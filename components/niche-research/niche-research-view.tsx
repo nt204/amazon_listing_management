@@ -295,7 +295,7 @@ export function NicheResearchView() {
     for (const list of byNiche.values()) {
       list.sort((a, b) => (b.metrics?.monthlySales ?? -1) - (a.metrics?.monthlySales ?? -1));
     }
-    const result = new Map<string, Array<{ asin: string; sales: number | null }>>();
+    const result = new Map<string, Array<{ asin: string; sales: number | null; image: string; title: string }>>();
     for (const row of items ?? []) {
       const list = byNiche.get(row.classification?.niche ?? "") ?? [];
       result.set(
@@ -303,7 +303,12 @@ export function NicheResearchView() {
         list
           .filter((other) => other.hit.asin !== row.hit.asin)
           .slice(0, 3)
-          .map((other) => ({ asin: other.hit.asin, sales: other.metrics?.monthlySales ?? null })),
+          .map((other) => ({
+            asin: other.hit.asin,
+            sales: other.metrics?.monthlySales ?? null,
+            image: other.hit.image || other.metrics?.image || "",
+            title: decodeEntities(other.metrics?.title || other.hit.title || other.hit.asin),
+          })),
       );
     }
     return result;
@@ -518,9 +523,11 @@ export function NicheResearchView() {
             <button
               type="button"
               onClick={backToMarket}
-              className="flex min-h-[40px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 text-[14px] font-semibold text-slate-700 hover:bg-slate-100"
+              aria-label="Quay lại"
+              title="Quay lại"
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
             >
-              <ArrowLeftIcon size={16} weight="bold" /> Quay lại
+              <ArrowLeftIcon size={18} weight="bold" />
             </button>
             <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
               <span className="font-normal text-slate-400">Nghiên cứu ngách / </span>
@@ -910,7 +917,7 @@ export function NicheResearchView() {
                 />
                 <ScrollableResultsTable label="Bảng sản phẩm" summary={productRange} resetVerticalOn={`${filterKey}:${page}`}>
                   <table className="w-full text-[14px]/[19px] sm:text-[13.5px]/[18px]">
-                    <thead className="bg-slate-100 text-left text-[13px]/[18px] font-bold text-slate-700">
+                    <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
                       <tr>
                         <th className="px-3 py-3 text-right">STT</th>
                         {leadColumns.map((col) => (
@@ -918,7 +925,7 @@ export function NicheResearchView() {
                             {SHORT_COLUMN_LABELS[col.id] ?? col.label}
                           </th>
                         ))}
-                        <th className="sticky left-0 z-10 min-w-[175px] bg-slate-100 px-3 py-2.5 shadow-[2px_0_0_#cbd5e1] sm:min-w-[300px]">Sản phẩm</th>
+                        <th className="sticky left-0 z-10 min-w-[175px] bg-slate-800 px-3 py-2.5 shadow-[2px_0_0_#475569] sm:min-w-[300px]">Sản phẩm</th>
                         {restColumns.map((col) => (
                           <th
                             key={col.id}
@@ -930,7 +937,7 @@ export function NicheResearchView() {
                         ))}
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-slate-100">
+                    <tbody className="divide-y divide-slate-100 text-slate-950">
                       {pageRows.map(({ row, model }, index) => {
                         const m = row.metrics;
                         const cellContext = {
@@ -951,9 +958,9 @@ export function NicheResearchView() {
                         const title = decodeEntities(m?.title || row.hit.title || row.hit.asin);
                         return (
                           <tr key={row.hit.asin} className="group align-middle even:bg-slate-50/50 hover:bg-indigo-50/70">
-                            <td className="px-3 py-3 text-right tabular-nums text-slate-500">{page * pageSize + index + 1}</td>
+                            <td className="px-3 py-3 text-right tabular-nums">{page * pageSize + index + 1}</td>
                             {leadColumns.map((col) => (
-                              <td key={col.id} className="whitespace-nowrap px-2.5 py-3 text-slate-600">
+                              <td key={col.id} className="whitespace-nowrap px-2.5 py-3">
                                 {renderProductCell(col.id, row, cellContext)}
                               </td>
                             ))}
@@ -990,7 +997,7 @@ export function NicheResearchView() {
                             {restColumns.map((col) => (
                               <td
                                 key={col.id}
-                                className={`px-2.5 py-2 text-slate-700 ${"right" in col && col.right ? "text-right tabular-nums" : ""}`}
+                                className={`px-2.5 py-2 ${"right" in col && col.right ? "text-right tabular-nums" : ""}`}
                               >
                                 {renderProductCell(col.id, row, cellContext)}
                               </td>
@@ -1064,7 +1071,7 @@ export function NicheResearchView() {
             ) : (
               <ScrollableResultsTable label="Bảng ngách">
                 <table className="w-full min-w-[1050px] text-[14px]/[20px]">
-                  <thead className="bg-slate-100 text-left text-[13px]/[18px] font-bold text-slate-700">
+                  <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
                     <tr>
                       <th className="px-4 py-3">Ngách</th>
                       <th className="px-2.5 py-3 text-right">ASIN</th>
@@ -1079,7 +1086,7 @@ export function NicheResearchView() {
                       <th className="px-4 py-3">ASIN tốt nhất</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-100">
+                  <tbody className="divide-y divide-slate-100 text-slate-950">
                     {nicheSummaries.map((n) => (
                       <tr key={n.niche} className="even:bg-slate-50/60 hover:bg-indigo-50/70">
                         <td className="px-4 py-3">
@@ -1090,7 +1097,7 @@ export function NicheResearchView() {
                           >
                             {n.niche}
                           </button>
-                          <div className="text-[14px]/[20px] text-slate-600">{n.group}</div>
+                          <div className="text-[14px]/[20px] text-slate-700">{n.group}</div>
                         </td>
                         <td className="px-2.5 py-3 text-right tabular-nums">{n.count}</td>
                         <td className="px-2.5 py-3 text-right font-bold tabular-nums text-slate-900">{fmt(n.sales)}</td>
@@ -1100,7 +1107,7 @@ export function NicheResearchView() {
                         <td className="px-2.5 py-3 text-right tabular-nums">{n.avgPrice != null ? `$${n.avgPrice}` : "–"}</td>
                         <td className="px-2.5 py-3 text-right tabular-nums">{n.podFba}</td>
                         <td className="px-2.5 py-3 text-right tabular-nums">{n.podFbm}</td>
-                        <td className="max-w-[220px] px-2.5 py-3 text-slate-500">{n.materials}</td>
+                        <td className="max-w-[220px] px-2.5 py-3">{n.materials}</td>
                         <td className="px-4 py-3">
                           <button
                             type="button"
@@ -1110,7 +1117,7 @@ export function NicheResearchView() {
                           >
                             {n.topAsin}
                           </button>
-                          <span className="ml-1 text-slate-600">{fmt(n.topSales)}</span>
+                          <span className="ml-1">{fmt(n.topSales)}</span>
                         </td>
                       </tr>
                     ))}

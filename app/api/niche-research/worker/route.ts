@@ -11,6 +11,7 @@
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
 import { claimRemoteRun, completeRun, failRun, getRemoteRun } from "@/lib/niche-research/store";
+import { parseAiUsage } from "@/lib/niche-research/ai-usage";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import { countWatchRunsToday, listDueWatchItems } from "@/lib/niche-research/watch-store";
@@ -42,6 +43,7 @@ interface WorkerBody {
   limit?: unknown;
   exclude?: unknown;
   withShots?: unknown;
+  aiUsage?: unknown;
 }
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -164,14 +166,14 @@ export async function POST(request: Request) {
     if (body.action === "complete") {
       const rows = validRows(body.rows);
       const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
-      await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id);
+      await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
       await recordScannerHeartbeat(host, `Xong 1 ngách (${rows.length} ASIN)`);
       return Response.json({ ok: true });
     }
 
     if (body.action === "fail") {
       const message = typeof body.error === "string" && body.error ? body.error : "Máy quét báo lỗi không rõ.";
-      await failRun(run.id, message, asLog(body.log), run.watch_item_id);
+      await failRun(run.id, message, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
       await recordScannerHeartbeat(host, `Lỗi: ${message}`);
       return Response.json({ ok: true });
     }

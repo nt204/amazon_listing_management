@@ -465,7 +465,7 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               title={`${t.title}\n${t.asin} · ${fmt(t.sales)}/tháng · ${fmt(t.reviews)} review`}
-              className="block w-14 text-center text-[11px] text-slate-500 hover:text-indigo-700"
+              className="block w-14 text-center text-[11px] text-slate-950 hover:text-indigo-700"
             >
               {t.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -848,13 +848,13 @@ export function MarketOverview({
 
       <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
         <table className="w-full min-w-[900px] text-[14px]/[20px]">
-          <thead className="bg-indigo-50/70 text-left align-top font-bold text-indigo-950">
+          <thead className="bg-slate-800 text-left align-top font-bold text-white">
             <tr>
               <th className="px-4 py-3">
                 <button
                   type="button"
                   onClick={() => sortBy("keyword")}
-                  className="hover:text-indigo-700"
+                  className="hover:text-indigo-200"
                 >
                   Ngách{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
                 </button>
@@ -868,7 +868,7 @@ export function MarketOverview({
                     <button
                       type="button"
                       onClick={() => sortBy(c.id as SortKey)}
-                      className="whitespace-nowrap hover:text-indigo-700"
+                      className="whitespace-nowrap hover:text-indigo-200"
                     >
                       {c.label}
                       {sortKey === c.id ? (asc ? " ▲" : " ▼") : ""}
@@ -877,7 +877,7 @@ export function MarketOverview({
                     c.label
                   )}
                   {c.sub && (
-                    <div className="whitespace-nowrap text-[11px] font-medium text-slate-500">
+                    <div className="whitespace-nowrap text-[11px] font-medium text-slate-300">
                       {c.sub}
                     </div>
                   )}
@@ -885,7 +885,7 @@ export function MarketOverview({
               ))}
             </tr>
           </thead>
-          <tbody className="divide-y divide-slate-100">
+          <tbody className="divide-y divide-slate-100 text-slate-950">
             {shown.slice(0, limit).map((r) => {
               const open = () => r.lastRunId && onOpenRun(r.lastRunId);
               return (
@@ -909,7 +909,7 @@ export function MarketOverview({
                             open();
                           }}
                           title={`Keyword quét: "${r.keyword}"`}
-                          className="text-left font-bold text-slate-900 hover:text-indigo-700"
+                          className="text-left font-bold text-slate-950 hover:text-indigo-700"
                         >
                           {r.niche ?? r.keyword}
                         </button>
@@ -929,8 +929,8 @@ export function MarketOverview({
                       <td
                         key={c.id}
                         className={`px-2.5 py-3 ${c.right ? "text-right tabular-nums" : ""} ${
-                          c.id === "podSales" ? "font-bold text-slate-900" : ""
-                        } ${c.id === "materials" ? "max-w-[180px] text-slate-500" : ""}`}
+                          c.id === "podSales" ? "font-bold" : ""
+                        } ${c.id === "materials" ? "max-w-[180px]" : ""}`}
                       >
                         {renderCell(c.id, r)}
                       </td>

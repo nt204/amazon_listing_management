@@ -2,6 +2,7 @@
 // để model dùng lại đúng tên (tránh "weightlifting" / "weight lifting" / "gym" thành 3 ngách).
 import { createModelClient, resolveModelConfig, type ModelClient } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
+import { recordAiUsage } from "./ai-usage";
 import { apiFirstClient, codexEnabled } from "./codex-client";
 import {
   normalizeNiche,
@@ -128,6 +129,7 @@ export async function classifyAsins(
           ],
           temperature: 0,
         });
+        recordAiUsage(response.model, response.promptTokens, response.completionTokens);
         items = parseJsonArray(response.content);
       } catch (error) {
         log(`Phân loại lô ${index} lỗi: ${error instanceof Error ? error.message : String(error)}`);

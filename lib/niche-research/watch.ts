@@ -43,6 +43,8 @@ export interface WatchItem {
   lastRunId: string | null;
   lastRunAt: string | null;
   lastStatus: string | null;
+  /** Lý do lỗi của lượt gần nhất (chỉ khi lastStatus = "failed"; chỉ có ở danh sách). */
+  lastError?: string | null;
   createdAt: string;
 }
 

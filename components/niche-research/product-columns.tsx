@@ -10,7 +10,6 @@ import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
   normalizeFulfillment,
   pickAdKeywords,
-  pickTopKeywords,
   sellerStoreUrl,
   type NicheResearchRow,
 } from "@/lib/niche-research/types";
@@ -18,14 +17,14 @@ import {
 export const MATERIAL_LABELS: Record<string, string> = {
   acrylic: "Acrylic",
   resin: "Resin",
-  wooden: "Gỗ",
+  wooden: "Wooden",
   ceramic: "Ceramic",
-  porcelain: "Sứ",
-  glass: "Thuỷ tinh",
-  metal: "Kim loại",
-  fabric: "Vải",
-  other: "Khác",
-  unknown: "Chưa rõ",
+  porcelain: "Porcelain",
+  glass: "Glass",
+  metal: "Metal",
+  fabric: "Fabric",
+  other: "Other",
+  unknown: "Unknown",
 };
 const DESIGN_LABELS: Record<string, string> = { quote: "Quote", text: "Text", art: "Art", none: "Không design", unknown: "" };
 const FORM_LABELS: Record<string, string> = { flat_2d: "2D phẳng", layered_2d: "2D nhiều lớp", "3d": "3D", unknown: "" };
@@ -70,51 +69,61 @@ function listingMonth(availableDays: number | null | undefined, scannedAt: strin
   return Number.isNaN(listedAt.getTime()) ? "–" : LISTING_MONTH_FORMAT.format(listedAt);
 }
 
-// Thứ tự theo sheet nghiên cứu của team: Ngày · STT · ASIN/Link/Ảnh · Phôi · Sales · Ngách · Top Ranking Kw ·
-// Link store · Đối thủ cùng ngách khác · Note — rồi tới các cột thêm.
+// Thứ tự cột theo luồng xem một ASIN: Sản phẩm → bán được bao nhiêu → là phôi/ngách gì, đối thủ
+// → keyword → ai bán → listing/search → ghi chú. Cột thêm đứng cạnh cột cùng nhóm nên bật lên là liền mạch.
+// Ngày làm dữ liệu để cuối: cả lượt quét chung một ngày (đã ghi trên đầu trang).
 export const PRODUCT_COLUMNS = [
-  { id: "date", label: "Ngày làm dữ liệu", group: "Chung", lead: true },
   // Ảnh minh chứng đứng ngay sau cột Sản phẩm (bảng rộng — để cuối thì bị khuất bên phải)
   { id: "shots", label: "Ảnh chụp", group: "Chung" },
-  { id: "material", label: "Phôi (loại · chất liệu)", group: "Phân loại" },
+  // Bán hàng
   { id: "sales", label: "Sales hiện tại", group: "Bán hàng", right: true },
-  { id: "niche", label: "Ngách", group: "Phân loại" },
-  { id: "topKw", label: "Top Ranking Kw", group: "Keyword" },
-  { id: "seller", label: "Link store", group: "Seller" },
-  { id: "competitors", label: "Đối thủ cùng ngách khác", group: "Phân loại" },
-  { id: "note", label: "Note", group: "Chung" },
-  { id: "brand", label: "Brand", group: "Chung" },
-  { id: "nicheGroup", label: "Nhóm ngách", group: "Phân loại" },
-  { id: "design", label: "Design", group: "Phân loại" },
-  { id: "model", label: "Mô hình", group: "Phân loại" },
   { id: "revenue", label: "Doanh thu/tháng", group: "Bán hàng", right: true },
   { id: "growth", label: "Tăng trưởng sales", group: "Bán hàng", right: true },
   { id: "price", label: "Giá", group: "Bán hàng", right: true },
   { id: "bsr", label: "BSR", group: "Bán hàng", right: true },
   { id: "rating", label: "Rating", group: "Bán hàng", right: true },
   { id: "reviewsDelta", label: "Review mới/tháng", group: "Bán hàng", right: true },
+  // Phân loại & đối thủ
+  { id: "material", label: "Phôi (loại · chất liệu)", group: "Phân loại" },
+  { id: "design", label: "Design", group: "Phân loại" },
+  { id: "model", label: "Mô hình", group: "Phân loại" },
+  { id: "niche", label: "Ngách", group: "Phân loại" },
+  { id: "nicheGroup", label: "Nhóm ngách", group: "Phân loại" },
+  { id: "competitors", label: "Đối thủ cùng ngách khác", group: "Phân loại" },
+  // Keyword
+  { id: "topKw", label: "Top Ranking Kw", group: "Keyword" },
+  { id: "adKw", label: "Keyword chạy QC (SP)", group: "Keyword" },
+  { id: "kwCount", label: "Số keyword", group: "Keyword", right: true },
+  // Seller
+  { id: "seller", label: "Link store", group: "Seller" },
+  { id: "brand", label: "Brand", group: "Seller" },
+  { id: "fulfillment", label: "FBA/FBM", group: "Seller" },
+  { id: "sellerCountry", label: "Nước seller", group: "Seller" },
+  // Listing & search
   { id: "listing", label: "Tháng listing", group: "Listing", right: true },
   { id: "age", label: "Số ngày lên kệ", group: "Listing", right: true },
   { id: "variations", label: "Biến thể", group: "Listing", right: true },
   { id: "badges", label: "Badge", group: "Listing" },
-  { id: "sellerCountry", label: "Nước seller", group: "Seller" },
-  { id: "fulfillment", label: "FBA/FBM", group: "Seller" },
   { id: "seenAt", label: "Vị trí trên search", group: "Search" },
   { id: "sponsored", label: "Quảng cáo", group: "Search" },
-  { id: "adKw", label: "Keyword chạy QC (SP)", group: "Keyword" },
-  { id: "kwCount", label: "Số keyword", group: "Keyword", right: true },
+  // Ghi chép
+  { id: "note", label: "Note", group: "Chung" },
+  { id: "date", label: "Ngày làm dữ liệu", group: "Chung" },
 ] as const satisfies ReadonlyArray<{ id: string; label: string; group: string; right?: boolean; lead?: boolean }>;
 
 export type ProductColumnId = (typeof PRODUCT_COLUMNS)[number]["id"];
 
 const ALL_IDS = PRODUCT_COLUMNS.map((c) => c.id) as ProductColumnId[];
 /** Mặc định: đúng các cột của sheet nghiên cứu team đang làm tay. */
-const SHEET_IDS: ProductColumnId[] = ["date", "material", "sales", "niche", "topKw", "seller", "competitors", "note", "shots"];
+// Bỏ "Ngày làm dữ liệu": cả lượt quét chung một ngày, đã ghi trên đầu trang (vẫn bật lại được trong "Cột").
+const SHEET_IDS: ProductColumnId[] = ["material", "sales", "niche", "topKw", "seller", "competitors", "note", "shots"];
 
 // --- Lưu lựa chọn cột trong localStorage (tiện riêng từng người; lỗi/không có thì dùng mặc định) ---
 // v2: đổi mặc định sang bộ cột theo sheet team (bỏ lựa chọn cũ của bản "hiện tất cả")
 // v3: thêm cột "Ảnh chụp" — ai đã chọn cột ở v2 thì giữ lựa chọn cũ + bật thêm cột này
-const STORAGE_KEY = "niche-research:product-columns:v3";
+// v4: tắt cột "Ngày làm dữ liệu" — giữ lựa chọn cũ của v3/v2, chỉ bỏ cột này
+const STORAGE_KEY = "niche-research:product-columns:v4";
+const V3_KEY = "niche-research:product-columns:v3";
 const PREVIOUS_KEY = "niche-research:product-columns:v2";
 const CHANGE_EVENT = "niche-research-columns-change";
 
@@ -122,10 +131,12 @@ function readStored(): string {
   try {
     const current = window.localStorage.getItem(STORAGE_KEY);
     if (current != null) return current;
-    const previous = window.localStorage.getItem(PREVIOUS_KEY);
+    const v3 = window.localStorage.getItem(V3_KEY);
+    const previous = v3 ?? window.localStorage.getItem(PREVIOUS_KEY);
     if (!previous) return "";
     const ids = JSON.parse(previous) as string[];
-    return JSON.stringify(Array.isArray(ids) ? [...ids, "shots"] : SHEET_IDS);
+    if (!Array.isArray(ids)) return JSON.stringify(SHEET_IDS);
+    return JSON.stringify((v3 ? ids : [...ids, "shots"]).filter((id) => id !== "date"));
   } catch {
     return "";
   }
@@ -231,7 +242,7 @@ export function ColumnPicker({ visible, onChange }: { visible: ProductColumnId[]
   );
 }
 
-const sub = (text: ReactNode) => <div className="text-[14px]/[20px] text-slate-600">{text}</div>;
+const sub = (text: ReactNode) => <div className="text-[14px]/[20px] text-slate-700">{text}</div>;
 
 /** Nội dung một ô (không gồm thẻ td). */
 export function renderProductCell(
@@ -243,7 +254,7 @@ export function renderProductCell(
     productType?: string;
     onNiche?: (niche: string) => void;
     /** ASIN khác cùng ngách trong lượt, sales cao nhất trước. */
-    competitors?: Array<{ asin: string; sales: number | null }>;
+    competitors?: Array<{ asin: string; sales: number | null; image?: string; title?: string }>;
     onOpenAsin?: (asin: string) => void;
     note?: string;
     onSaveNote?: (asin: string, note: string) => Promise<void>;
@@ -275,21 +286,22 @@ export function renderProductCell(
               {c.niche}
             </button>
           ) : c?.niche || "–"}
+          {c?.nicheGroup && sub(c.nicheGroup)}
           {c?.personalized && sub("personalized")}
         </>
       );
     case "nicheGroup":
       return c?.nicheGroup || "–";
-    case "material":
+    case "material": {
+      // Dòng 1: chất liệu (đậm) · dòng 2: phôi · dạng — không xuống dòng giữa chừng
+      const meta = [c?.productType || ctx.productType, c?.form ? FORM_LABELS[c.form] : ""].filter(Boolean).join(" · ");
       return (
-        <>
-          {(c?.productType || ctx.productType) && (
-            <span className="font-semibold text-slate-800">{c?.productType || ctx.productType} · </span>
-          )}
-          {MATERIAL_LABELS[c?.material ?? "unknown"]}
-          {c?.form && FORM_LABELS[c.form] && sub(FORM_LABELS[c.form])}
-        </>
+        <div className="whitespace-nowrap">
+          <span className="font-semibold">{MATERIAL_LABELS[c?.material ?? "unknown"]}</span>
+          {meta && <div className="text-[13px]/[18px] text-slate-700">{meta}</div>}
+        </div>
       );
+    }
     case "design":
       return DESIGN_LABELS[c?.designType ?? "unknown"] || "–";
     case "model":
@@ -351,17 +363,23 @@ export function renderProductCell(
       );
     case "seller": {
       const store = sellerStoreUrl(m?.sellerId ?? "");
-      return store ? (
-        <a
-          href={store}
-          target="_blank"
-          rel="noreferrer"
-          className="block max-w-[150px] truncate font-semibold text-slate-700 hover:text-indigo-700"
-        >
-          {m?.sellerName || "Store"}
-        </a>
-      ) : (
-        m?.sellerName || "–"
+      // Brand làm dòng phụ khi khác tên store (trùng thì khỏi lặp)
+      const brand = m?.brand && m.brand.toLowerCase() !== (m?.sellerName ?? "").toLowerCase() ? m.brand : "";
+      return (
+        <div className="max-w-[160px]">
+          {store ? (
+            <a href={store} target="_blank" rel="noreferrer" className="block truncate font-semibold hover:text-indigo-700">
+              {m?.sellerName || "Store"}
+            </a>
+          ) : (
+            <span className="block truncate">{m?.sellerName || "–"}</span>
+          )}
+          {brand && (
+            <div className="truncate text-[13px]/[18px] text-slate-700" title={`Brand: ${brand}`}>
+              Brand: {brand}
+            </div>
+          )}
+        </div>
       );
     }
     case "sellerCountry":
@@ -373,32 +391,19 @@ export function renderProductCell(
     case "sponsored":
       return row.hit.sponsored ? "Có (chỉ thấy ở vị trí QC)" : "Không";
     case "topKw": {
-      const topKw = pickTopKeywords(row.keywords, 3);
-      const showAll = row.keywords.length > 0 && ctx.onShowKeywords && (
+      // Chỉ hiện số keyword; bấm mới mở bảng keyword đầy đủ
+      if (!row.keywords.length) return <span className="text-slate-500">–</span>;
+      if (!ctx.onShowKeywords) return `${fmt(row.keywords.length)} keyword`;
+      return (
         <button
           type="button"
           aria-haspopup="dialog"
           aria-label={`Xem ${row.keywords.length} keyword của ${row.hit.asin}`}
           onClick={() => ctx.onShowKeywords!(row)}
-          className="mt-1 text-[13px] font-semibold text-indigo-700 hover:underline"
+          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-indigo-50 px-2 py-0.5 text-[13px] font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
         >
-          {fmt(row.keywords.length)} keyword
+          {fmt(row.keywords.length)} keyword ›
         </button>
-      );
-      return topKw.length ? (
-        <div className="min-w-52">
-          <ul className="space-y-1">
-            {topKw.map((k) => (
-              <li key={k.keyword} className="max-w-64 break-words">
-                {k.keyword} <span className="font-bold text-slate-900">#{k.organicRank}</span>
-                {k.adRank != null && <span className="whitespace-nowrap font-semibold text-amber-700"> · QC #{k.adRank}</span>}
-              </li>
-            ))}
-          </ul>
-          {showAll}
-        </div>
-      ) : (
-        showAll || <span className="text-slate-500">–</span>
       );
     }
     case "adKw": {
@@ -424,22 +429,32 @@ export function renderProductCell(
     case "competitors":
       if (!ctx.competitors) return "–";
       return ctx.competitors.length ? (
-        <ul className="min-w-40 space-y-0.5">
-          {ctx.competitors.map((other) => (
-            <li key={other.asin} className="whitespace-nowrap">
-              {ctx.onOpenAsin ? (
-                <button type="button" aria-haspopup="dialog" onClick={() => ctx.onOpenAsin!(other.asin)} className="font-semibold text-indigo-700 hover:underline">
-                  {other.asin}
-                </button>
-              ) : (
-                <a href={`https://www.amazon.com/dp/${other.asin}`} target="_blank" rel="noreferrer" className="font-semibold text-indigo-700 hover:underline">
-                  {other.asin}
-                </a>
-              )}
-              <span className="text-slate-500"> · {fmt(other.sales)}/th</span>
-            </li>
-          ))}
-        </ul>
+        <div className="flex gap-1.5">
+          {ctx.competitors.map((other) => {
+            const thumb = (
+              <>
+                {other.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={other.image} alt="" loading="lazy" className="mx-auto size-12 rounded border border-slate-200 bg-white object-contain" />
+                ) : (
+                  <div className="mx-auto size-12 rounded bg-slate-100" />
+                )}
+                <span className="block tabular-nums">{fmt(other.sales)}</span>
+              </>
+            );
+            const tip = `${other.title}\n${other.asin} · ${fmt(other.sales)}/tháng`;
+            const cls = "block w-14 text-center text-[11px] text-slate-950 hover:text-indigo-700";
+            return ctx.onOpenAsin ? (
+              <button key={other.asin} type="button" aria-haspopup="dialog" aria-label={`Mở ${other.asin}`} title={tip} onClick={() => ctx.onOpenAsin!(other.asin)} className={cls}>
+                {thumb}
+              </button>
+            ) : (
+              <a key={other.asin} href={`https://www.amazon.com/dp/${other.asin}`} target="_blank" rel="noreferrer" title={tip} className={cls}>
+                {thumb}
+              </a>
+            );
+          })}
+        </div>
       ) : (
         <span className="text-slate-500">chỉ mình ASIN này</span>
       );
@@ -557,7 +572,7 @@ function NoteCell({
 
   return (
     <div
-      className={`min-w-56 rounded-lg ${dragging ? "outline-2 outline-dashed outline-indigo-400" : ""}`}
+      className={`w-56 rounded-lg ${dragging ? "outline-2 outline-dashed outline-indigo-400" : ""}`}
       onDragOver={(e) => {
         if (!onImagesChange || !Array.from(e.dataTransfer.types).includes("Files")) return;
         e.preventDefault();
@@ -572,27 +587,26 @@ function NoteCell({
         void uploadFiles(files);
       }}
     >
-      <textarea
-        value={value}
-        onChange={(e) => {
-          setValue(e.target.value);
-          setState("idle");
-        }}
-        onBlur={save}
-        onPaste={(e) => {
-          const files = imageFiles(e.clipboardData.items);
-          if (!files.length) return;
-          e.preventDefault();
-          void uploadFiles(files);
-        }}
-        rows={2}
-        maxLength={2000}
-        aria-label={`Note cho ${asin}`}
-        placeholder="Ghi chú…"
-        className="w-full resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[18px] text-slate-800 focus-visible:outline-2 focus-visible:outline-indigo-500"
-      />
-      <div className="flex flex-wrap items-center gap-1.5">
-        {images.length > 0 && <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />}
+      <div className="flex items-start gap-1.5">
+        <textarea
+          value={value}
+          onChange={(e) => {
+            setValue(e.target.value);
+            setState("idle");
+          }}
+          onBlur={save}
+          onPaste={(e) => {
+            const files = imageFiles(e.clipboardData.items);
+            if (!files.length) return;
+            e.preventDefault();
+            void uploadFiles(files);
+          }}
+          rows={value.includes("\n") || value.length > 30 ? 2 : 1}
+          maxLength={2000}
+          aria-label={`Note cho ${asin}`}
+          placeholder="Ghi chú…"
+          className="min-w-0 flex-1 resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[20px] text-slate-950 focus-visible:outline-2 focus-visible:outline-indigo-500"
+        />
         {onImagesChange && images.length < 6 && (
           <>
             <button
@@ -601,7 +615,7 @@ function NoteCell({
               disabled={upload.busy}
               title="Thêm ảnh (hoặc dán Ctrl+V / kéo thả vào ô note)"
               aria-label={`Thêm ảnh cho ${asin}`}
-              className={`flex size-7 items-center justify-center rounded-md border border-dashed border-slate-300 text-slate-500 hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-50 ${upload.busy ? "animate-pulse" : ""}`}
+              className={`flex size-[30px] shrink-0 items-center justify-center rounded-md border border-dashed border-slate-300 text-slate-500 hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-50 ${upload.busy ? "animate-pulse" : ""}`}
             >
               <ImageSquareIcon size={15} />
             </button>
@@ -619,6 +633,11 @@ function NoteCell({
           </>
         )}
       </div>
+      {images.length > 0 && (
+        <div className="mt-1 flex flex-wrap items-center gap-1.5">
+          <NoteImageStrip asin={asin} images={images} onRemove={onImagesChange ? removeImage : undefined} />
+        </div>
+      )}
       {/* Chỉ báo khi có lỗi — lưu thành công thì im lặng cho gọn */}
       {(state === "error" || upload.error) && (
         <div className="text-[12px] text-rose-600">{upload.error ?? "Chưa lưu được, thử lại"}</div>

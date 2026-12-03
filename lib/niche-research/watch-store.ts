@@ -2,6 +2,7 @@
 import "server-only";
 
 import { getAppSetting, getDatabaseClient } from "../db";
+import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
 import {
   buildWatchKeyword,
   dueIntervalHours,
@@ -26,6 +27,7 @@ interface WatchRow {
   last_run_id: string | null;
   last_run_at: Date | null;
   last_status: string | null;
+  last_error?: string | null;
   created_at: Date;
 }
 
@@ -43,6 +45,7 @@ function toItem(row: WatchRow): WatchItem {
     lastRunId: row.last_run_id,
     lastRunAt: row.last_run_at?.toISOString() ?? null,
     lastStatus: row.last_status,
+    ...(row.last_error !== undefined ? { lastError: row.last_error } : {}),
     createdAt: row.created_at.toISOString(),
   };
 }
@@ -58,9 +61,26 @@ export async function listTaxonomy(): Promise<TaxonomyEntry[]> {
 export async function listWatchItems(teamId: string): Promise<WatchItem[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<WatchRow[]>`
-    SELECT * FROM niche_watch_items WHERE team_id = ${teamId} ORDER BY created_at DESC
+    SELECT w.*, CASE WHEN w.last_status = 'failed' THEN r.error END AS last_error
+    FROM niche_watch_items w
+    LEFT JOIN niche_research_runs r ON r.id = w.last_run_id
+    WHERE w.team_id = ${teamId} ORDER BY w.created_at DESC
   `;
   return rows.map(toItem);
+}
+
+/**
+ * "Quét lại tất cả ngách lỗi": xoá mốc lần chạy của ngách lỗi đang bật → máy quét lấy chúng ngay lượt tới
+ * (listDueWatchItems ưu tiên ngách lỗi trước), không phải đợi đủ FAILED_RETRY_HOURS. Trả về số ngách.
+ */
+export async function retryFailedWatchItems(teamId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    UPDATE niche_watch_items SET last_run_at = NULL
+    WHERE team_id = ${teamId} AND active AND last_status = 'failed'
+    RETURNING id
+  `;
+  return rows.length;
 }
 
 export async function getWatchItem(teamId: string, id: string): Promise<WatchItem | null> {
@@ -306,6 +326,8 @@ export interface ScanStatus {
   /** Máy quét từ xa báo gần nhất (tên máy, lúc nào, đang làm gì) — null nếu chưa có máy quét từ xa. */
   scanner: { host: string; at: string; note: string } | null;
   recentFailures: Array<{ keyword: string; at: string | null; error: string | null }>;
+  /** Chi phí AI (USD, ước tính theo bảng giá) của các lượt có ghi token — tổng tất cả / hôm nay (giờ VN). */
+  aiCost: { todayUsd: number; totalUsd: number; runs: number; avgUsd: number };
 }
 
 /** Trạng thái máy quét cho màn "Quản lý quét". */
@@ -315,8 +337,9 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     { active: number; crawled: number; never_run: number; failed: number; paused: number }[]
   >`
     SELECT count(*) FILTER (WHERE active)::int AS active,
-           count(*) FILTER (WHERE active AND last_run_at IS NOT NULL)::int AS crawled,
-           count(*) FILTER (WHERE active AND last_run_at IS NULL)::int AS never_run,
+           -- Theo last_run_id: ngách được đưa lại hàng đợi (last_run_at = NULL) vẫn tính là đã quét
+           count(*) FILTER (WHERE active AND last_run_id IS NOT NULL)::int AS crawled,
+           count(*) FILTER (WHERE active AND last_run_id IS NULL)::int AS never_run,
            count(*) FILTER (WHERE active AND last_status = 'failed')::int AS failed,
            count(*) FILTER (WHERE NOT active)::int AS paused
     FROM niche_watch_items WHERE team_id = ${teamId}
@@ -329,6 +352,20 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     SELECT max(finished_at) AS finished_at FROM niche_research_runs
     WHERE team_id = ${teamId} AND watch_item_id IS NOT NULL AND status = 'completed'
   `;
+  // Bảng lượt chạy chỉ vài nghìn dòng; chỉ đọc cột ai_usage của lượt có ghi token
+  const usageRows = await sql<{ ai_usage: AiUsage; today: boolean }[]>`
+    SELECT ai_usage,
+           (finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today
+    FROM niche_research_runs
+    WHERE team_id = ${teamId} AND ai_usage IS NOT NULL AND finished_at IS NOT NULL
+  `.catch(() => []);
+  const aiCost = { todayUsd: 0, totalUsd: 0, runs: usageRows.length, avgUsd: 0 };
+  for (const row of usageRows) {
+    const cost = aiUsageCostUsd(row.ai_usage);
+    aiCost.totalUsd += cost;
+    if (row.today) aiCost.todayUsd += cost;
+  }
+  aiCost.avgUsd = aiCost.runs ? aiCost.totalUsd / aiCost.runs : 0;
   const failures = await sql<{ seed_keyword: string; finished_at: Date | null; error: string | null }[]>`
     SELECT r.seed_keyword, r.finished_at, r.error FROM niche_watch_items w
     JOIN niche_research_runs r ON r.id = w.last_run_id
@@ -348,6 +385,7 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
       : null,
     lastFinishedAt: last?.finished_at?.toISOString() ?? null,
     scanner: await getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null),
+    aiCost,
     recentFailures: failures.map((f) => ({
       keyword: f.seed_keyword,
       at: f.finished_at?.toISOString() ?? null,

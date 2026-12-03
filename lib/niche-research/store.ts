@@ -3,6 +3,7 @@ import "server-only";
 
 import { getDatabaseClient } from "../db";
 import { businessModelLabel, summarizeRun } from "./aggregate";
+import { trackAiUsage, type AiUsage } from "./ai-usage";
 import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { recordWatchRun } from "./watch-store";
@@ -165,6 +166,8 @@ export async function startNicheRun(input: {
       `.catch(() => {});
     };
 
+    const aiUsage: AiUsage = {};
+    const usageOrNull = () => (Object.keys(aiUsage).length ? aiUsage : null);
     try {
       await sql`UPDATE niche_research_runs SET status = 'running', started_at = NOW() WHERE id = ${runId}`;
       const pipelineOptions: NicheResearchOptions = {
@@ -176,15 +179,15 @@ export async function startNicheRun(input: {
         productType: input.options.productType,
         onProgress,
       };
-      const { rows, totalFound, excluded } = await runNicheResearch(pipelineOptions);
+      const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch(pipelineOptions));
       onProgress("Lưu kết quả…");
       const summary = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, pipelineOptions.filters!)}`;
       onProgress(summary);
-      await completeRun(runId, rows, summary, log, input.watchItemId);
+      await completeRun(runId, rows, summary, log, input.watchItemId, usageOrNull());
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.push(`Lỗi: ${message}`);
-      await failRun(runId, message, log, input.watchItemId);
+      await failRun(runId, message, log, input.watchItemId, usageOrNull());
     }
   };
 
@@ -198,12 +201,14 @@ export async function completeRun(
   progress: string,
   log: string[],
   watchItemId?: string | null,
+  aiUsage?: AiUsage | null,
 ) {
   const sql = await getDatabaseClient();
   await saveItems(runId, rows);
   await sql`
     UPDATE niche_research_runs
     SET status = 'completed', asin_count = ${rows.length}, progress = ${progress},
+        ai_usage = ${aiUsage ? sql.json(aiUsage) : null},
         log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW(), error = NULL,
         summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}
     WHERE id = ${runId}
@@ -211,11 +216,17 @@ export async function completeRun(
   if (watchItemId) await recordWatchRun(watchItemId, runId, "completed").catch(() => {});
 }
 
-export async function failRun(runId: string, message: string, log: string[], watchItemId?: string | null) {
+export async function failRun(
+  runId: string,
+  message: string,
+  log: string[],
+  watchItemId?: string | null,
+  aiUsage?: AiUsage | null,
+) {
   const sql = await getDatabaseClient();
   await sql`
     UPDATE niche_research_runs
-    SET status = 'failed', error = ${message.slice(0, 2000)}, log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW()
+    SET status = 'failed', error = ${message.slice(0, 2000)}, ai_usage = ${aiUsage ? sql.json(aiUsage) : null}, log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW()
     WHERE id = ${runId}
   `.catch(() => {});
   if (watchItemId) await recordWatchRun(watchItemId, runId, "failed").catch(() => {});

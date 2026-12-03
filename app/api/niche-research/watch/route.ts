@@ -1,6 +1,7 @@
 // Danh sách theo dõi của "Nghiên cứu ngách": chọn ngách + phôi hoặc keyword tự do để worker chạy lại định kỳ.
 // GET ?taxonomy=1 → từ điển ngách; GET → danh sách theo dõi.
-// POST { items, keywords, frequency } → thêm; POST { runNow: id } → chạy ngay một keyword.
+// POST { items, keywords, frequency } → thêm; POST { runNow: id } → chạy ngay một keyword;
+// POST { retryFailed: true } → đưa mọi ngách lỗi lên đầu hàng đợi máy quét.
 // PATCH { id, active?, frequency? }; DELETE ?id= → bỏ theo dõi (không còn ai theo dõi thì xoá).
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { after } from "next/server";
@@ -15,6 +16,7 @@ import {
   listTaxonomy,
   listWatchItems,
   unfollowWatchItem,
+  retryFailedWatchItems,
   updateWatchItem,
   type WatchInput,
 } from "@/lib/niche-research/watch-store";
@@ -55,6 +57,7 @@ export async function POST(request: Request) {
     const scope = dataScope(actor);
     const body = (await readJsonBody(request, 100_000)) as {
       runNow?: string;
+      retryFailed?: boolean;
       seedTaxonomy?: { productType?: unknown; groups?: unknown; excludeGroups?: unknown };
       items?: Array<{ niche?: unknown; group?: unknown; productType?: unknown }>;
       keywords?: unknown[];
@@ -77,6 +80,11 @@ export async function POST(request: Request) {
         excludeGroups: list(body.seedTaxonomy.excludeGroups),
       });
       return Response.json({ added });
+    }
+
+    // Đưa mọi ngách lỗi lên đầu hàng đợi của máy quét
+    if (body.retryFailed) {
+      return Response.json({ retried: await retryFailedWatchItems(scope.teamId) });
     }
 
     if (body.runNow) {

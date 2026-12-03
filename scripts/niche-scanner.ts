@@ -141,6 +141,8 @@ interface JobResult {
   /** stop = lỗi nặng (SellerSprite token/hết lượt, Amazon chặn) → dừng cả đêm. */
   stop?: boolean;
   log: string[];
+  /** Token AI đã dùng trong lượt (theo model) — server tính ra tiền. */
+  aiUsage?: Record<string, { calls: number; promptTokens: number; completionTokens: number }>;
 }
 
 const MIN_REVENUE = 5;
@@ -159,7 +161,9 @@ async function runChild(jobFile: string, resultFile: string) {
     logs.push(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${message}`);
     if (logs.length > 60) logs.splice(0, logs.length - 60);
   };
-  const write = (result: JobResult) => writeFileSync(resultFile, JSON.stringify(result));
+  const { trackAiUsage } = await import("../lib/niche-research/ai-usage");
+  const aiUsage: NonNullable<JobResult["aiUsage"]> = {};
+  const write = (result: JobResult) => writeFileSync(resultFile, JSON.stringify({ ...result, aiUsage }));
   try {
     const { runNicheResearch } = await import("../lib/niche-research/pipeline");
     const { describeExcluded } = await import("../lib/niche-research/filters");
@@ -169,7 +173,7 @@ async function runChild(jobFile: string, resultFile: string) {
       refresh: async (expiredToken) => (await callServer<{ token: string }>({ action: "token", expiredToken })).token,
     });
     const cards = new Map<string, Buffer>();
-    const { rows, totalFound, excluded } = await runNicheResearch({
+    const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,
       maxPages: job.options.maxPages,
       sorts: job.options.sorts as never,
@@ -181,7 +185,7 @@ async function runChild(jobFile: string, resultFile: string) {
       productType: job.options.productType,
       onProgress,
       onCard: (asin, jpeg) => cards.set(asin, jpeg),
-    });
+    }));
     const progress = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, scanFilters(job))}`;
     onProgress(progress);
     const keptCards = rows.flatMap((row) => {
@@ -410,18 +414,33 @@ async function main() {
     if (!result.ok && !result.stop && /timeout|timed out|ETIMEDOUT|ECONNRESET|ECONNREFUSED|net::ERR/i.test(result.error ?? "")) {
       log(`  lỗi mạng tạm thời (${(result.error ?? "").split("\n")[0].slice(0, 120)}) — thử lại 1 lần sau 30 giây`);
       await sleep(30_000);
+      const firstUsage = result.aiUsage ?? {};
       result = await runJobInChild(claim, workDir);
+      // Cộng token AI của lần chạy hỏng vào lần thử lại (tiền vẫn đã tốn)
+      for (const [model, u] of Object.entries(firstUsage)) {
+        const entry = ((result.aiUsage ??= {})[model] ??= { calls: 0, promptTokens: 0, completionTokens: 0 });
+        entry.calls += u.calls;
+        entry.promptTokens += u.promptTokens;
+        entry.completionTokens += u.completionTokens;
+      }
     }
     const secs = Math.round((Date.now() - started) / 1000);
 
     if (result.ok) {
-      await callServer({ action: "complete", runId: claim.runId, rows: result.rows, progress: result.progress, log: result.log });
+      await callServer({
+        action: "complete",
+        runId: claim.runId,
+        rows: result.rows,
+        progress: result.progress,
+        log: result.log,
+        aiUsage: result.aiUsage,
+      });
       log(`  xong sau ${secs}s — ${result.progress}`);
       const cardsSaved = await uploadShots("card", result.cards ?? [], CARD_UPLOAD_BATCH, claim.runId);
       if (result.cards?.length) log(`  ảnh ô search: lưu ${cardsSaved}/${result.cards.length}`);
       failedInRow = 0;
     } else {
-      await callServer({ action: "fail", runId: claim.runId, error: result.error, log: result.log }).catch((e) =>
+      await callServer({ action: "fail", runId: claim.runId, error: result.error, log: result.log, aiUsage: result.aiUsage }).catch((e) =>
         log(`  không báo lỗi được về server: ${e instanceof Error ? e.message : e}`),
       );
       failedInRow += 1;

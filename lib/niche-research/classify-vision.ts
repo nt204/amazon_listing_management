@@ -5,6 +5,7 @@
 import OpenAI from "openai";
 import { resolveModelConfig } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
+import { recordAiUsage } from "./ai-usage";
 import { codexEnabled, codexFirstVision } from "./codex-client";
 import {
   isBigBrand,
@@ -71,11 +72,22 @@ function defaultCaller(productType: string, log: (message: string) => void): Vis
     ];
     // Luôn stream: gateway cheapkey làm mất xuống dòng ở phản hồi non-stream
     const stream = await client.chat.completions.create(
-      { model, stream: true, temperature: 0, messages: [{ role: "user", content }] },
+      {
+        model,
+        stream: true,
+        stream_options: { include_usage: true },
+        temperature: 0,
+        messages: [{ role: "user", content }],
+      },
       { signal: AbortSignal.timeout(config.timeoutMs) },
     );
     let text = "";
-    for await (const chunk of stream) text += chunk.choices?.[0]?.delta?.content ?? "";
+    let usage: { prompt_tokens?: number; completion_tokens?: number } | null = null;
+    for await (const chunk of stream) {
+      text += chunk.choices?.[0]?.delta?.content ?? "";
+      if (chunk.usage) usage = chunk.usage;
+    }
+    recordAiUsage(model, usage?.prompt_tokens ?? 0, usage?.completion_tokens ?? 0);
     if (!text.trim()) throw new Error("Model không trả về kết quả.");
     return text;
   };

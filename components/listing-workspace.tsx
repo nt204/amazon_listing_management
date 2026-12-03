@@ -1754,7 +1754,7 @@ export function ListingWorkspace({
             {/* Right Header Items: Trello Config & User Avatar */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {viewMode === "accounting" && <div ref={setAccountingFreshnessTarget} className="empty:hidden" />}
-              {hasTrelloAccess && viewMode !== "ppc" && viewMode !== "accounting" ? (
+              {hasTrelloAccess && viewMode !== "ppc" && viewMode !== "accounting" && viewMode !== "niche" ? (
                 <button
                   type="button"
                   data-tour="lst-btn-trello-config"

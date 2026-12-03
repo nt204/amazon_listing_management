@@ -98,7 +98,7 @@ export function KeywordTable({
       </div>
       <ScrollableResultsTable label="Bảng keyword">
         <table className="w-full min-w-[1500px] text-[14px]/[20px]">
-          <thead className="bg-slate-100 text-left text-[13px]/[18px] font-bold text-slate-700">
+          <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
             <tr>
               <th className="px-4 py-3">Keyword</th>
               <th className="px-2.5 py-3 text-right" title="Lượt mua/tháng từ keyword">Keyword Sales</th>
@@ -173,7 +173,7 @@ export function KeywordTable({
                   )}
                 </td>
                 <td className="px-2.5 py-3 text-right tabular-nums">{fmt(k.sales)}</td>
-                <td className="max-w-[240px] px-4 py-3 text-slate-500">{k.niches}</td>
+                <td className="max-w-[240px] px-4 py-3">{k.niches}</td>
               </tr>
             ))}
           </tbody>
@@ -213,7 +213,7 @@ export function BlankTable({
   return (
     <ScrollableResultsTable label="Bảng phôi">
       <table className="w-full min-w-[1050px] text-[14px]/[20px]">
-        <thead className="bg-slate-100 text-left text-[13px]/[18px] font-bold text-slate-700">
+        <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
           <tr>
             <th className="px-4 py-3">Phôi (loại · chất liệu)</th>
             <th className="px-2.5 py-3 text-right">ASIN</th>
@@ -248,12 +248,12 @@ export function BlankTable({
               <td className="px-2.5 py-3 text-right tabular-nums">{b.avgPrice != null ? `$${b.avgPrice}` : "–"}</td>
               <td className="px-2.5 py-3 text-right tabular-nums">{b.podFba}</td>
               <td className="px-2.5 py-3 text-right tabular-nums">{b.podFbm}</td>
-              <td className="max-w-[260px] px-2.5 py-3 text-slate-500">{b.niches}</td>
+              <td className="max-w-[260px] px-2.5 py-3">{b.niches}</td>
               <td className="px-4 py-3">
                 <button type="button" aria-haspopup="dialog" onClick={() => onOpenAsin(b.topAsin)} className="font-semibold text-indigo-700 hover:underline">
                   {b.topAsin}
                 </button>
-                <span className="ml-1 text-slate-600">{fmt(b.topSales)}</span>
+                <span className="ml-1">{fmt(b.topSales)}</span>
               </td>
             </tr>
           ))}
