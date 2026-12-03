@@ -165,6 +165,8 @@ async function runChild(jobFile: string, resultFile: string) {
     logs.push(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${message}`);
     if (logs.length > 60) logs.splice(0, logs.length - 60);
   };
+  // Dùng chung cookie phiên Amazon giữa các ngách (mỗi ngách 1 tiến trình con) — xem lib/niche-research/amazon-search.ts
+  process.env.NICHE_AMAZON_SESSION_FILE ??= path.join(path.dirname(jobFile), "amazon-session.json");
   const { trackAiUsage, setProcessAiUsage } = await import("../lib/niche-research/ai-usage");
   const aiUsage: NonNullable<JobResult["aiUsage"]> = {};
   setProcessAiUsage(aiUsage);

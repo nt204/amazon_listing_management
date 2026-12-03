@@ -3,7 +3,8 @@
 // - Đặt địa chỉ giao hàng về zip Mỹ trước khi search: crawl từ IP Việt Nam mà không đặt thì Amazon hiện
 //   "Deliver to Vietnam", kết quả lệch so với người mua Mỹ (ít trang hơn, trùng ASIN giữa các trang).
 // - Amazon chỉ cho xem ~7 trang mỗi kiểu sắp xếp, nên chạy thêm các kiểu sort rồi gộp để phủ rộng hơn.
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
+import path from "node:path";
 import type { Browser, Page } from "playwright-core";
 import type { SearchHit } from "./types";
 
@@ -31,6 +32,11 @@ export interface AmazonSearchOptions {
    * Nhận JPEG; lỗi chụp một ô thì bỏ qua ô đó.
    */
   onCard?: (asin: string, jpeg: Buffer) => void;
+  /**
+   * File lưu cookie phiên Amazon để ngách sau dùng tiếp (Amazon thấy 1 khách quen thay vì ~300 khách mới/ngày cùng IP,
+   * và khỏi đặt lại zip mỗi ngách). Mặc định lấy NICHE_AMAZON_SESSION_FILE; trống = phiên mới mỗi lần như cũ.
+   */
+  sessionFile?: string;
 }
 
 export const USER_AGENT =
@@ -61,9 +67,39 @@ export async function launchBrowser(headless: boolean): Promise<Browser> {
   });
 }
 
+const CAPTCHA_FORM = "form[action*='validateCaptcha']";
+const BOT_CHECK_WAIT_MS = 20_000;
+
+/**
+ * Amazon hay trả trang kiểm tra bot bằng JavaScript (đoạn "bm-verify", hoặc nút "Continue shopping") thay vì trang thật:
+ * Chrome chạy xong thì Amazon tự tải lại trang. Trước 03/12/2026 máy quét kết luận "bị chặn" chỉ 1–2 giây sau khi mở
+ * trang rồi nghỉ 3 giờ. Giờ: có nút thì bấm, rồi chờ tới 20 giây cho phần tử của trang thật hiện ra.
+ * Trả false nếu là captcha chữ thật hoặc chờ vẫn không qua.
+ */
+export async function passBotCheck(page: Page, readySelector: string, log: (m: string) => void = () => {}): Promise<boolean> {
+  if (await page.$(readySelector)) return true;
+  if (await page.$(CAPTCHA_FORM)) return false;
+  const button = await page
+    .$("button:has-text('Continue shopping'), input[type='submit'][value*='Continue'], a:has-text('Continue shopping')")
+    .catch(() => null);
+  if (button) {
+    log("Amazon hỏi xác nhận (Continue shopping) — bấm tiếp");
+    await button.click().catch(() => {});
+  } else {
+    log("Amazon đang kiểm tra trình duyệt — chờ tối đa 20 giây");
+  }
+  const ok = await page.waitForSelector(readySelector, { timeout: BOT_CHECK_WAIT_MS }).then(() => true).catch(() => false);
+  if (ok) log("→ qua bước kiểm tra của Amazon");
+  return ok;
+}
+
 /** Đổi địa chỉ giao hàng qua đúng endpoint mà popup "Deliver to" của Amazon gọi. */
-export async function setDeliveryZip(page: Page, zipCode: string): Promise<string> {
+export async function setDeliveryZip(page: Page, zipCode: string, log: (m: string) => void = () => {}): Promise<string> {
   await page.goto("https://www.amazon.com/s?k=ornament", { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+  await passBotCheck(page, "#nav-global-location-data-modal-action", log);
+  // Phiên dùng lại đã đặt zip từ ngách trước → khỏi gọi lại (bớt 2–3 request mỗi ngách)
+  const current = (await page.$eval("#glow-ingress-line2", (el) => el.textContent?.trim() ?? "").catch(() => "")) || "";
+  if (current.includes(zipCode)) return current;
   const modalAttr = await page
     .$eval("#nav-global-location-data-modal-action", (el) => el.getAttribute("data-a-modal"))
     .catch(() => null);
@@ -206,8 +242,10 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
   const log = options.onProgress ?? (() => {});
 
   const browser = await launchBrowser(options.headless ?? true);
+  const sessionFile = options.sessionFile ?? process.env.NICHE_AMAZON_SESSION_FILE?.trim() ?? "";
   try {
     const context = await browser.newContext({
+      ...(sessionFile && existsSync(sessionFile) ? { storageState: sessionFile } : {}),
       userAgent: USER_AGENT,
       locale: "en-US",
       viewport: { width: 1366, height: 900 },
@@ -218,7 +256,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
       { name: "lc-main", value: "en_US", domain: ".amazon.com", path: "/" },
     ]);
     const page = await context.newPage();
-    const location = await setDeliveryZip(page, options.zipCode ?? "10001");
+    const location = await setDeliveryZip(page, options.zipCode ?? "10001", log);
     log(`Địa chỉ giao hàng: ${location}`);
 
     const hits: SearchHit[] = [];
@@ -232,7 +270,8 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         if (pageNo > 1) url.searchParams.set("page", String(pageNo));
 
         await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
-        if (await page.$("form[action*='validateCaptcha']")) {
+        await passBotCheck(page, "div[data-component-type='s-search-result'][data-asin], .s-no-results-filler, #search", log);
+        if (await page.$(CAPTCHA_FORM)) {
           throw new Error(`Amazon hiện captcha ở ${sort} trang ${pageNo} — dừng để tránh bị chặn thêm.`);
         }
         // Sau khi cuộn chụp ô ở trang trước, Amazon tải trước trang sau bằng JS → lúc DOM vừa sẵn sàng kết quả có thể
@@ -249,8 +288,18 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         await sleep(2000 + Math.random() * 2000);
       }
     }
+    if (sessionFile) {
+      mkdirSync(path.dirname(sessionFile), { recursive: true });
+      await context.storageState({ path: sessionFile }).catch(() => {});
+    }
     await context.close();
     return hits;
+  } catch (error) {
+    // Bị chặn / captcha thì bỏ phiên này, lần sau bắt đầu phiên mới
+    if (sessionFile && /captcha|chặn|địa chỉ giao hàng/i.test(error instanceof Error ? error.message : String(error))) {
+      rmSync(sessionFile, { force: true });
+    }
+    throw error;
   } finally {
     await browser.close().catch(() => {});
   }

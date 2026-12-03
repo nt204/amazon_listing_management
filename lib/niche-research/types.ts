@@ -41,7 +41,8 @@ export interface AsinMetrics {
   availableDays: number | null;
   badges: string[];
   /** Nguồn sales/BSR: SellerSprite (mặc định, không ghi) hoặc Helium 10 bù khi SellerSprite không có số liệu bán. */
-  salesSource?: "helium10";
+  /** Nguồn sales khi SellerSprite không có: Helium 10, hoặc nhãn "bought in past month" của Amazon (số tối thiểu). */
+  salesSource?: "helium10" | "amazon_badge";
 }
 
 export type OrnamentMaterial =

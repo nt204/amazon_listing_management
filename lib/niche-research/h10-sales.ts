@@ -25,15 +25,24 @@ export const H10_ASINS_PER_REQUEST = 40;
 export const H10_MAX_ASINS_PER_NICHE = 150;
 // 8 song song bị H10 trả 429 sau vài ngách (03/12/2026) → 3, và gặp 429 thì cả lô nghỉ rồi thử lại.
 const CONCURRENCY = 3;
-const RATE_LIMIT_PAUSE_MS = 20_000;
-const MAX_RATE_LIMIT_HITS = 3;
+const RATE_LIMIT_PAUSE_MS = 15_000;
+const MAX_RATE_LIMIT_HITS = 2;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+// H10 chặn thường kéo dài hàng chục phút: lần đầu bỏ cuộc thì server nhớ 30 phút, các ngách sau bỏ qua H10 ngay
+// (03/12/2026: mỗi ngách mất thêm ~2,5 phút chờ-thử-lại vô ích khi H10 đang chặn).
+const BLOCKED_COOLDOWN_MS = 30 * 60_000;
+let blockedUntil = 0;
+let blockedReason = "";
 
 /** Tra trực tiếp bằng cookie H10 lưu trên server (web app / route worker). */
 export async function fetchH10SalesDirect(asins: string[]): Promise<Record<string, H10Sales>> {
   const config = await getHelium10Config();
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
   if (!cookie) throw new H10UnavailableError("Server chưa có cookie Helium 10.");
+  if (Date.now() < blockedUntil) {
+    const minutes = Math.ceil((blockedUntil - Date.now()) / 60_000);
+    throw new H10UnavailableError(`${blockedReason} — tạm bỏ qua H10 thêm ${minutes} phút`);
+  }
   const result: Record<string, H10Sales> = {};
   let unavailable: string | null = null;
   let lastError = "";
@@ -51,7 +60,7 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
         return;
       }
       if (r.status === "rate_limited") {
-        // Cả lô nghỉ 20 giây rồi thử lại; bị chặn quá 3 lần thì bỏ H10 cho lô này
+        // Cả lô nghỉ 15 giây rồi thử lại; bị chặn quá 2 lần thì bỏ H10 cho lô này
         if (Date.now() >= pauseUntil) {
           rateLimitHits++;
           pauseUntil = Date.now() + RATE_LIMIT_PAUSE_MS;
@@ -75,6 +84,10 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
       // "error" thường là quá 8 giây — thử lại 1 lần
     }
   });
+  if (unavailable && rateLimitHits > MAX_RATE_LIMIT_HITS) {
+    blockedUntil = Date.now() + BLOCKED_COOLDOWN_MS;
+    blockedReason = unavailable;
+  }
   if (unavailable && Object.keys(result).length === 0) throw new H10UnavailableError(unavailable);
   // Không ASIN nào trả được (vd cookie lưu sai dạng → header hỏng) → báo rõ, không im lặng "bù được 0"
   if (Object.keys(result).length === 0 && lastError) throw new H10UnavailableError(lastError);

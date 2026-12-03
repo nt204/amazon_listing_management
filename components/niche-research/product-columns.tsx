@@ -389,9 +389,12 @@ export function renderProductCell(
       return (
         <span
           className="block min-w-[96px] text-slate-950"
-          title="Số đậm = SellerSprite (cả ASIN cha nếu có nhiều biến thể) · H10 = Helium 10 · dòng cuối = badge Amazon (riêng ASIN này)"
+          title="Số đậm = SellerSprite (cả ASIN cha nếu có nhiều biến thể); thiếu thì Helium 10, rồi đến nhãn Amazon (số tối thiểu) · H10 = Helium 10 · dòng cuối = badge Amazon (riêng ASIN này)"
         >
           <span className="block text-[22px]/[28px] font-bold tracking-tight tabular-nums text-[#0F172A]">{fmt(m?.monthlySales)}</span>
+          {m?.salesSource === "amazon_badge" && (
+            <span className="block whitespace-nowrap text-[12px] font-medium text-slate-500">tối thiểu, theo nhãn Amazon</span>
+          )}
           {(m?.variations ?? 0) > 1 && (
             <span className="block whitespace-nowrap text-[12px] font-medium text-amber-700">cả ASIN cha · {m!.variations} biến thể</span>
           )}

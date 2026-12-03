@@ -18,7 +18,7 @@ import {
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { lookupAsinMetrics, lookupKeywordRanks } from "./sellersprite-batch";
-import type { NicheResearchRow, SearchHit } from "./types";
+import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
 export interface NicheResearchOptions {
   seedKeyword: string;
@@ -56,6 +56,33 @@ export function mergeHits(hits: SearchHit[]): Map<string, { hit: SearchHit; seen
     if (!existing.hit.boughtText && hit.boughtText) existing.hit = { ...existing.hit, boughtText: hit.boughtText };
   }
   return merged;
+}
+
+/** Khung số liệu rỗng cho ASIN SellerSprite không có (bù sales từ nguồn khác). */
+function emptyMetrics(row: NicheResearchRow, title?: string | null, brand?: string | null): AsinMetrics {
+  return {
+    asin: row.hit.asin,
+    parentAsin: null,
+    title: title ?? row.hit.title,
+    brand: brand ?? "",
+    image: row.hit.image,
+    price: null,
+    monthlySales: null,
+    monthlyRevenue: null,
+    salesGrowth: null,
+    bsr: null,
+    bsrCategory: "",
+    rating: null,
+    reviews: null,
+    reviewsDelta: null,
+    fulfillment: "",
+    sellerId: "",
+    sellerName: "",
+    sellerCountry: "",
+    variations: null,
+    availableDays: null,
+    badges: [],
+  };
 }
 
 export interface NicheResearchResult {
@@ -109,27 +136,7 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
         filled += 1;
         row.h10 = { monthlySales: found.sales, bsr: found.bsr, fetchedAt };
         row.metrics = {
-          ...(row.metrics ?? {
-            asin: row.hit.asin,
-            parentAsin: null,
-            title: found.title ?? row.hit.title,
-            brand: found.brand ?? "",
-            image: row.hit.image,
-            price: null,
-            monthlyRevenue: null,
-            salesGrowth: null,
-            bsrCategory: "",
-            rating: null,
-            reviews: null,
-            reviewsDelta: null,
-            fulfillment: "",
-            sellerId: "",
-            sellerName: "",
-            sellerCountry: "",
-            variations: null,
-            availableDays: null,
-            badges: [],
-          }),
+          ...(row.metrics ?? emptyMetrics(row, found.title, found.brand)),
           monthlySales: found.sales,
           bsr: row.metrics?.bsr ?? found.bsr,
           salesSource: "helium10",
@@ -138,6 +145,22 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
       log(`→ Helium 10 bù được ${filled}/${missing.length} ASIN`);
     }
   }
+
+  // Vẫn thiếu sales → lấy nhãn "50+ bought in past month" trên trang search (số tối thiểu, riêng ASIN con).
+  // Amazon chỉ hiện nhãn khi bán từ ~50/tháng → đủ biết doanh thu vượt ngưỡng, không loại oan ASIN bán được.
+  let badgeFilled = 0;
+  for (const row of allRows) {
+    if (row.metrics?.monthlySales != null) continue;
+    const bought = parseBoughtPastMonth(row.hit.boughtText ?? "");
+    if (bought == null) continue;
+    badgeFilled += 1;
+    row.metrics = {
+      ...(row.metrics ?? emptyMetrics(row)),
+      monthlySales: bought,
+      salesSource: "amazon_badge",
+    };
+  }
+  if (badgeFilled) log(`→ Nhãn "bought in past month" của Amazon bù sales cho ${badgeFilled} ASIN còn thiếu`);
 
   // Lọc giá trước khi tốn lượt AI
   let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters));

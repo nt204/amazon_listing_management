@@ -104,10 +104,17 @@ async function lookupBatch(asins: string[], token: string) {
   url.searchParams.set("asins", asinsParam);
   url.searchParams.set("tk", computeSellerSpriteTk("", asinsParam));
   for (const [key, value] of Object.entries(EXTENSION_PARAMS)) url.searchParams.set(key, value);
-  const response = await fetch(url, {
-    headers: { "Auth-Token": token, Accept: "application/json" },
-    signal: AbortSignal.timeout(30_000),
-  });
+  // Quá giờ / mất mạng → trả mã lỗi để lô được thử lại, không làm hỏng cả ngách (03/12/2026 SellerSprite chập chờn:
+  // 3 ngách liền hỏng vì 1 lô quá 30 giây, máy quét nghỉ 1 giờ)
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      headers: { "Auth-Token": token, Accept: "application/json" },
+      signal: AbortSignal.timeout(45_000),
+    });
+  } catch (error) {
+    return { code: "NETWORK", message: error instanceof Error ? error.message : String(error) };
+  }
   if (response.status === 429) return { code: "HTTP_429", message: "Too many requests" };
   return response.json().catch(() => ({ code: `HTTP_${response.status}`, message: "Phản hồi không phải JSON" }));
 }
@@ -129,6 +136,12 @@ export async function lookupAsinMetrics(
     let payload = await lookupBatch(batch, token);
     if (isAuthError(payload)) {
       token = await tokenSource.refresh(token);
+      payload = await lookupBatch(batch, token);
+    }
+    // Lỗi tạm (quá giờ, phản hồi hỏng) → thử lại tối đa 2 lần, nghỉ 3 rồi 6 giây
+    for (let retry = 1; retry <= 2 && payload.code !== "OK" && failureKind(payload) === "other"; retry++) {
+      onProgress(`SellerSprite lô ${i / BATCH_SIZE + 1} lỗi tạm (${payload.code} ${String(payload.message ?? "").slice(0, 60)}) — thử lại`);
+      await sleep(3_000 * retry);
       payload = await lookupBatch(batch, token);
     }
     if (payload.code !== "OK") {
