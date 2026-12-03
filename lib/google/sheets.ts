@@ -36,6 +36,7 @@ async function getAccessToken(): Promise<string> {
 
   const res = await fetch("https://oauth2.googleapis.com/token", {
     method: "POST",
+    signal: AbortSignal.timeout(30_000),
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: new URLSearchParams({
       grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -59,6 +60,10 @@ export function parseSpreadsheetId(url: string): string | null {
 // Google giới hạn số lượt đọc / phút cho mỗi tài khoản bot (HTTP 429 "Quota exceeded … per minute").
 // Gặp lỗi này thì đợi rồi đọc lại, tổng đợi ~65s để qua cửa sổ 1 phút của Google.
 const QUOTA_RETRY_DELAYS_MS = [20_000, 45_000];
+// Mỗi lần gọi Google (cả tải nội dung) tối đa 90s. Không có giới hạn này, 1 kết nối kẹt làm lượt đồng bộ treo mãi:
+// 03/12 lượt 16h kẹt ở File INVENTORY của EKASPEEK, khóa trong tiến trình giữ luôn nên bấm Đồng bộ tay cũng chỉ báo
+// "đang được đồng bộ" cho tới khi app khởi động lại.
+const GOOGLE_FETCH_TIMEOUT_MS = 90_000;
 
 async function sheetsGet<T>(path: string): Promise<T> {
   const token = await getAccessToken();
@@ -67,6 +72,7 @@ async function sheetsGet<T>(path: string): Promise<T> {
     res = await fetch(`https://sheets.googleapis.com/v4/spreadsheets/${path}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
+      signal: AbortSignal.timeout(GOOGLE_FETCH_TIMEOUT_MS),
     });
     if (res.status !== 429 || attempt >= QUOTA_RETRY_DELAYS_MS.length) break;
     const retryAfterSec = Number(res.headers.get("retry-after"));

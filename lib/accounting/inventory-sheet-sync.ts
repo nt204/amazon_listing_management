@@ -1011,7 +1011,10 @@ async function recordPart(
 type Preloaded = Awaited<ReturnType<typeof readSheet>>;
 
 // Lớp khóa trong tiến trình: cùng store + phần chỉ chạy 1 lần tại 1 thời điểm (DB còn khóa advisory).
-const inFlight = new Set<string>();
+// Khóa quá IN_FLIGHT_STALE_MS coi như lượt cũ đã treo (03/12 lượt 16h kẹt ở File INVENTORY EKASPEEK, giữ khóa tới khi
+// app khởi động lại → bấm Đồng bộ chỉ nhận "đang được đồng bộ"): cho chạy lượt mới, khóa advisory DB vẫn chặn chạy chồng.
+const IN_FLIGHT_STALE_MS = 10 * 60_000;
+const inFlight = new Map<string, number>();
 
 async function runPart(
   link: { id: string; store_id: string; sheet_url: string },
@@ -1023,10 +1026,15 @@ async function runPart(
 ): Promise<SheetPartOutcome> {
   const flightKey = `${link.store_id}:${part}`;
   const startedAt = new Date();
-  if (inFlight.has(flightKey)) {
-    return { ok: false, at: startedAt.toISOString(), trigger, error: `${SHEET_TYPE_LABELS[part]} đang được đồng bộ, thử lại sau ít phút.` };
+  const heldSince = inFlight.get(flightKey);
+  if (heldSince !== undefined) {
+    if (Date.now() - heldSince < IN_FLIGHT_STALE_MS) {
+      return { ok: false, at: startedAt.toISOString(), trigger, error: `${SHEET_TYPE_LABELS[part]} đang được đồng bộ, thử lại sau ít phút.` };
+    }
+    console.warn(`[InventorySheetSync] ${flightKey}: lượt trước giữ khóa từ ${new Date(heldSince).toISOString()} (treo?) — chạy lượt mới`);
   }
-  inFlight.add(flightKey);
+  const token = startedAt.getTime();
+  inFlight.set(flightKey, token);
   let outcome: SheetPartOutcome;
   try {
     const result = await syncSheetToDatabase(link.store_id, part, link.sheet_url, `google-sheet:${trigger}${force ? ":force" : ""}:${actor}`, { preloaded, force });
@@ -1040,7 +1048,8 @@ async function runPart(
     console.error(`[InventorySheetSync] ${link.store_id}/${part} (${trigger}) lỗi:`, message);
     outcome = { ok: false, at: new Date().toISOString(), trigger, error: message, ...(error instanceof DeleteGuardError && { blocked: true }) };
   } finally {
-    inFlight.delete(flightKey);
+    // Lượt treo cũ có kết thúc muộn cũng không xóa khóa của lượt mới
+    if (inFlight.get(flightKey) === token) inFlight.delete(flightKey);
   }
   await recordPart(link, part, trigger, actor, startedAt, outcome).catch((error) =>
     console.error("[InventorySheetSync] Không ghi được nhật ký:", error),
