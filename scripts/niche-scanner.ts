@@ -369,11 +369,17 @@ async function main() {
   const cooldownFile = path.join(workDir, "resume-at");
   if (existsSync(cooldownFile)) {
     const resumeAt = Number(readFileSync(cooldownFile, "utf8")) || 0;
-    // chừa 2 phút để lượt cron đúng giờ (phút :05) không lỡ hẹn vì lệch vài giây
-    if (Date.now() < resumeAt - 2 * 60_000) {
-      log(`Đang nghỉ vì lỗi nặng — chạy lại sau ${new Date(resumeAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}.`);
+    const resumeText = new Date(resumeAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" });
+    const wait = resumeAt - Date.now();
+    // Hết giờ nghỉ trước lượt cron sau (mỗi giờ, phút :05) → chờ luôn tới đúng giờ rồi chạy, không bỏ phí tới ~1 giờ
+    if (wait > 60 * 60_000) {
+      log(`Đang nghỉ vì lỗi nặng — chạy lại sau ${resumeText}.`);
       release();
       return 0;
+    }
+    if (wait > 0) {
+      log(`Đang nghỉ vì lỗi nặng — chờ tới ${resumeText} rồi chạy tiếp.`);
+      await sleep(wait);
     }
     rmSync(cooldownFile, { force: true });
   }
