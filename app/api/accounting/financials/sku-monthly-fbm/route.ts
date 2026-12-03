@@ -2,6 +2,7 @@ import { compressedJson } from "@/lib/compressed-json";
 import { authorize, routeErrorResponse } from "@/lib/api-guard";
 import { requireStoreAccess } from "@/lib/accounting/access";
 import { listFbmSkuMonthly } from "@/lib/accounting/fbm-sku-monthly-db";
+import { syncAllLinksOfStore } from "@/lib/accounting/inventory-sheet-sync";
 import { enqueueSkuMonthlyRecalc } from "@/lib/accounting/sku-monthly-recalc";
 
 // Tab "SKU FBM-monthly" (file TỔNG KẾT CUỐI THÁNG) — cùng tham số với /api/accounting/financials/sku-monthly
@@ -52,11 +53,18 @@ export async function POST(request: Request) {
     if (!/^\d{4}-\d{2}$/.test(period)) {
       return Response.json({ error: "Kỳ không hợp lệ" }, { status: 400 });
     }
+    // Đồng bộ lại các link Google Sheet của store trước (Bảng mã FBM, Đầu vào FBM PW…); lỗi không chặn việc tính
+    const sync = await syncAllLinksOfStore(storeId, `${actor.email || actor.displayName || actor.userId} (Tính lại SKU FBM-monthly)`).catch(
+      (e: unknown) => ({ links: 0, failed: [{ link_type: "fbm", error: e instanceof Error ? e.message : String(e) }] }),
+    );
     // accounting-import-worker tải file thô từ R2 rồi chạy ingest_monthly_from_raw.py --channel fbm
     await enqueueSkuMonthlyRecalc(storeId, [period], "sku-monthly-fbm-button", "fbm");
     return Response.json({
       success: true,
-      message: `Đã xếp hàng tính lại SKU FBM-monthly kỳ ${period} từ file thô trên R2 — khoảng 1–3 phút nữa tải lại trang để xem số mới`,
+      sync,
+      message:
+        `Đã đồng bộ ${sync.links} link Google Sheet${sync.failed.length ? ` (lỗi ${sync.failed.length})` : ""} và xếp hàng tính lại ` +
+        `SKU FBM-monthly kỳ ${period} từ file thô trên R2 — khoảng 1–3 phút nữa tải lại trang để xem số mới`,
     });
   } catch (error) {
     return routeErrorResponse(error, "Lỗi khi xếp hàng tính lại SKU FBM-monthly", 500);

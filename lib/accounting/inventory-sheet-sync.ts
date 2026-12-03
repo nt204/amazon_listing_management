@@ -1129,6 +1129,22 @@ export async function syncStoreLink(
   return runLink(link, target.part ? [target.part] : LINK_PARTS[link.link_type], trigger, actor, {}, force);
 }
 
+/**
+ * Đồng bộ mọi link Google Sheet của 1 store (Bảng mã FBA → Bảng mã FBM → Kế toán tổng hợp FBM), dùng trước khi tính
+ * lại SKU Monthly để số tháng lấy đúng giá / Printway kế toán vừa sửa. Trả danh sách link lỗi (rỗng = ổn).
+ */
+export async function syncAllLinksOfStore(storeId: string, actor: string) {
+  const links = (await listSheetLinks())
+    .filter((link) => link.store_id === storeId)
+    .sort((a, b) => LINK_TYPES.indexOf(a.link_type) - LINK_TYPES.indexOf(b.link_type));
+  const failed: { link_type: LinkType; error?: string }[] = [];
+  for (const link of links) {
+    const outcome = await runLink(link, LINK_PARTS[link.link_type], "manual", actor);
+    if (!outcome.ok) failed.push({ link_type: link.link_type, error: outcome.error });
+  }
+  return { links: links.length, failed };
+}
+
 /** Đồng bộ tất cả link (lịch hằng ngày). Link vừa đồng bộ thành công gần đây thì bỏ qua. */
 export async function syncAllSheetLinks(trigger: SyncTrigger, actor = "system", options: { skipRecentMinutes?: number } = {}) {
   const recentAfter = Date.now() - (options.skipRecentMinutes ?? 0) * 60_000;

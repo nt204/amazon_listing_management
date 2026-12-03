@@ -891,6 +891,30 @@ async function main() {
     if (!shouldAutoIngest) {
       console.log(`\n⏭️ [AUTO-INGEST] Bỏ qua bước tính toán tự động (${noIngest ? "--no-ingest được kích hoạt" : "đang chạy chế độ lọc báo cáo lẻ"}).`);
     } else {
+      // Đồng bộ lại mọi link Google Sheet (Bảng mã FBA/FBM, Chi tiết đi hàng, Đầu vào FBM PW) ngay trước khi tính:
+      // lịch đồng bộ của web chỉ chạy 4h & 16h, kế toán sửa giá / dán Printway sau đó thì số tháng sẽ lệch sheet.
+      // Lỗi thì ghi log rồi vẫn tính tiếp bằng dữ liệu đã có.
+      const webUrl = (process.env.WEB_APP_URL || "https://ncehub.net").replace(/\/$/, "");
+      if (process.env.WEB_APP_AUTH_TOKEN) {
+        console.log(`\n🔄 [SHEET-SYNC] Đồng bộ lại các link Google Sheet trước khi tính...`);
+        try {
+          const res = await fetch(`${webUrl}/api/accounting/inventory/sheet-links/sync-all`, {
+            method: "POST",
+            headers: { Authorization: `Bearer ${process.env.WEB_APP_AUTH_TOKEN}`, "Content-Type": "application/json" },
+            body: "{}",
+            signal: AbortSignal.timeout(300_000),
+          });
+          const body: any = await res.json().catch(() => ({}));
+          if (!res.ok) console.warn(`⚠️ [SHEET-SYNC] HTTP ${res.status}: ${body?.error || ""} — vẫn tính tiếp.`);
+          else if (body.failed?.length) console.warn(`⚠️ [SHEET-SYNC] ${body.links} link, lỗi ${body.failed.length}:`, JSON.stringify(body.failed).slice(0, 800));
+          else console.log(`✅ [SHEET-SYNC] Đã đồng bộ ${body.links} link (${Math.round((body.ms || 0) / 1000)}s).`);
+        } catch (err: any) {
+          console.warn(`⚠️ [SHEET-SYNC] Không gọi được web (${err?.message || err}) — vẫn tính tiếp.`);
+        }
+      } else {
+        console.warn(`⚠️ [SHEET-SYNC] Thiếu WEB_APP_AUTH_TOKEN trong config.env — bỏ qua đồng bộ sheet.`);
+      }
+
       console.log(`\n📊 [AUTO-INGEST] Bắt đầu tính toán kế toán tháng từ file thô cho các store thành công...`);
       const pythonBin = process.env.PYTHON_BIN || (fs.existsSync("/opt/homebrew/bin/python3") ? "/opt/homebrew/bin/python3" : (fs.existsSync("/usr/local/bin/python3") ? "/usr/local/bin/python3" : "python3"));
       const ingestErrors: { store: string; error: string }[] = [];
