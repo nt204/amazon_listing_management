@@ -20,7 +20,24 @@ type LarkApiResponse = {
 
 export type LarkNotificationResult =
   | { sent: true }
-  | { sent: false; reason: "not_configured" };
+  | { sent: false; reason: "not_configured" | "disabled_on_mac" };
+
+/**
+ * Máy Mac (máy dev, Mac mini) không bao giờ gửi tin Lark: chỉ server production (Linux) gửi.
+ * 2026-12-03 `next dev` trên Mac dùng DB local nên khoá "đã gửi" không thấy bản production → nhóm Lark nhận 2 tin.
+ * Không dựa vào NODE_ENV vì cron trên server chạy script bằng tsx không đặt NODE_ENV.
+ * Cần thử gửi thật từ Mac: đặt LARK_ALLOW_SEND_ON_MAC=1. Test (node --test) dùng fetch giả nên vẫn chạy.
+ */
+export function larkSendingDisabledOnThisMachine() {
+  if (process.platform !== "darwin") return false;
+  if (process.env.LARK_ALLOW_SEND_ON_MAC === "1") return false;
+  if (process.env.NODE_TEST_CONTEXT) return false;
+  return true;
+}
+
+function logSkippedOnMac(what: string) {
+  console.warn(`[Lark] Bỏ qua gửi ${what}: máy Mac không gửi Lark (đặt LARK_ALLOW_SEND_ON_MAC=1 nếu thật sự cần).`);
+}
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
 let pendingToken: Promise<string> | null = null;
@@ -110,6 +127,7 @@ export async function addLarkMessageReaction(messageId: string, emojiType: strin
   const appId = process.env.LARK_APP_ID?.trim();
   const appSecret = process.env.LARK_APP_SECRET?.trim();
   if (!appId || !appSecret || !messageId.trim()) return;
+  if (larkSendingDisabledOnThisMachine()) return logSkippedOnMac("reaction");
 
   const token = await getTenantAccessToken(appId, appSecret);
   await fetchJson<LarkApiResponse>(
@@ -167,6 +185,10 @@ export async function sendLarkWebhookNotification(
 ): Promise<LarkNotificationResult> {
   const url = webhookUrl.trim();
   if (!url) return { sent: false, reason: "not_configured" };
+  if (larkSendingDisabledOnThisMachine()) {
+    logSkippedOnMac("webhook");
+    return { sent: false, reason: "disabled_on_mac" };
+  }
 
   const body = payload.card
     ? { msg_type: "interactive", card: payload.card }
@@ -207,6 +229,10 @@ export async function sendLarkTextNotification(
   const appSecret = process.env.LARK_APP_SECRET?.trim();
 
   if (!appId || !appSecret || !receiveId) return { sent: false, reason: "not_configured" };
+  if (larkSendingDisabledOnThisMachine()) {
+    logSkippedOnMac("tin nhắn");
+    return { sent: false, reason: "disabled_on_mac" };
+  }
 
   const token = await getTenantAccessToken(appId, appSecret);
   const request = larkSendRequest(recipient, "text", JSON.stringify({ text }));
@@ -243,6 +269,10 @@ export async function sendLarkCardNotification(
   const appSecret = process.env.LARK_APP_SECRET?.trim();
 
   if (!appId || !appSecret || !receiveId) return { sent: false, reason: "not_configured" };
+  if (larkSendingDisabledOnThisMachine()) {
+    logSkippedOnMac("tin nhắn");
+    return { sent: false, reason: "disabled_on_mac" };
+  }
 
   const token = await getTenantAccessToken(appId, appSecret);
   const request = larkSendRequest(recipient, "interactive", JSON.stringify(card));
@@ -273,6 +303,7 @@ export async function uploadLarkImage(
   const appId = process.env.LARK_APP_ID?.trim();
   const appSecret = process.env.LARK_APP_SECRET?.trim();
   if (!appId || !appSecret) throw new Error("Lark credentials not configured");
+  if (larkSendingDisabledOnThisMachine()) throw new Error("Máy Mac không gửi Lark (đặt LARK_ALLOW_SEND_ON_MAC=1 nếu thật sự cần).");
 
   const token = await getTenantAccessToken(appId, appSecret);
   const formData = new FormData();
@@ -309,6 +340,10 @@ export async function sendLarkImageNotification(
   const receiveIdType = recipient.receiveIdType.trim();
 
   if (!appId || !appSecret || !receiveId) return { sent: false, reason: "not_configured" };
+  if (larkSendingDisabledOnThisMachine()) {
+    logSkippedOnMac("tin nhắn");
+    return { sent: false, reason: "disabled_on_mac" };
+  }
 
   const token = await getTenantAccessToken(appId, appSecret);
   await fetchJson<LarkApiResponse>(

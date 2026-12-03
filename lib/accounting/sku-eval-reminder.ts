@@ -266,8 +266,17 @@ function scheduleHour() {
   return Number.isInteger(h) && h >= 0 && h <= 23 ? h : 10;
 }
 
+/**
+ * Chỉ chạy khi NODE_ENV=production (tắt bằng SKU_EVAL_REMINDER_SCHEDULE=off, bật ở máy dev bằng =on).
+ * Máy dev dùng DB local nên khoá theo tháng không chặn được bản production → 2026-12-03 nhóm Lark nhận 2 tin.
+ */
+function scheduleEnabled() {
+  const mode = process.env.SKU_EVAL_REMINDER_SCHEDULE;
+  return mode !== "off" && (mode === "on" || process.env.NODE_ENV === "production");
+}
+
 export function getSkuEvalReminderSchedule() {
-  return { enabled: process.env.SKU_EVAL_REMINDER_SCHEDULE !== "off", day: scheduleDay(), hour: scheduleHour() };
+  return { enabled: scheduleEnabled(), day: scheduleDay(), hour: scheduleHour() };
 }
 
 async function runIfDue() {
@@ -298,7 +307,7 @@ async function runIfDue() {
 }
 
 export function startSkuEvalReminderScheduler() {
-  if (process.env.SKU_EVAL_REMINDER_SCHEDULE === "off") return;
+  if (!scheduleEnabled()) return;
   if (g.skuEvalReminderTimer) {
     if (g.skuEvalReminderOwner === MODULE_ID) return;
     clearInterval(g.skuEvalReminderTimer);
