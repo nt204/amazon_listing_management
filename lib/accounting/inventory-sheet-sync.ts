@@ -7,6 +7,7 @@ import { getServiceAccountEmail, parseSpreadsheetId, readSpreadsheetTab } from "
 import { getStoreById } from "@/lib/accounting/accounting-db";
 import { syncBaseCostOpeningFromSheet } from "@/lib/accounting/base-cost-opening-sheet";
 import { storeHasFbaTeam, storeHasTeam } from "@/lib/accounting/store-teams";
+import { isDecidedStatus } from "@/lib/accounting/sku-win-criteria";
 import { FULFILL_LOT_DELETED, hasShipmentEvidence, inboundSheetLockKey, lotNameOf } from "@/lib/fulfill/lot-state";
 import {
   INBOUND_HEADER_MAP,
@@ -59,6 +60,8 @@ export interface SheetSyncResult {
   keptFulfillRows?: number;
   /** Bảng Mã FBA: SKU tạo từ thẻ Trello — đồng bộ sheet không ghi đè, không xóa */
   keptTrelloSkus?: number;
+  /** BẢNG MÃ FBA: SKU web đã chốt đánh giá mà sheet còn để Test / trống → giữ kết quả web */
+  keptWebEvaluations?: number;
   /** Số dòng thay đổi theo từng cột (để biết lần đồng bộ sửa những gì). */
   changedFields: Record<string, number>;
   duplicatesInSheet: string[];
@@ -554,6 +557,18 @@ async function writeSkuRecords(
     const changes: Row = {};
     for (const [field, value] of Object.entries(fields)) {
       if (!sameValue(value, current[field], scales.get(field))) changes[field] = roundTo(value, scales.get(field));
+    }
+    // BẢNG MÃ FBA — kết quả đánh giá SKU: ưu tiên người điền trước. Web (tab SKU Testing) hoặc hệ thống tự đánh giá
+    // (lib/accounting/sku-auto-eval.ts) đã chốt Phát triển / Hủy + Tháng đánh giá thì sheet còn để Test / trống
+    // không kéo ngược về. Sheet đổi sang một kết quả khác (vd Phát triển → Hủy) vẫn áp dụng như cũ.
+    if (channel === "fba") {
+      if ("status" in changes && isDecidedStatus(current.status as string | null) && !isDecidedStatus(changes.status as string | null)) {
+        delete changes.status;
+        result.keptWebEvaluations = (result.keptWebEvaluations ?? 0) + 1;
+      }
+      if ("thang_danh_gia" in changes && changes.thang_danh_gia == null && current.thang_danh_gia != null && String(current.thang_danh_gia).trim()) {
+        delete changes.thang_danh_gia;
+      }
     }
     const wasDeleted = current.deleted_at != null;
     for (const field of Object.keys(changes)) result.changedFields[field] = (result.changedFields[field] ?? 0) + 1;

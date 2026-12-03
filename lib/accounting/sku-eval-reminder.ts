@@ -2,15 +2,19 @@ import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
 import { sendLarkWebhookNotification } from "@/lib/lark-notifications";
+import { autoEvalMarkdown, autoEvaluateExpiredLot, type AutoEvalResult } from "@/lib/accounting/sku-auto-eval";
 
 // Nhắc đánh giá SKU Testing — gửi Lark sáng mùng 3 hằng tháng.
-// SKU chỉ được test 3–4 tháng kể từ tháng listing (cùng quy tắc cột "Thời gian đánh giá" ở tab SKU Testing,
-// components/accounting/kqkd-view.tsx evalWindow/evalState): tới tháng listing+3 là đến hạn, listing+4 là hạn chót,
-// sau đó là quá hạn. "Cần điền" = trạng thái Bảng mã chưa phải Phát triển / Hủy.
+// Đếm tháng từ sau tháng listing; SKU test tối đa 4 tháng (lib/accounting/sku-win-criteria.ts, cùng cột "Thời gian
+// đánh giá" ở tab SKU Testing): listing+3 = tháng thứ 3, bắt đầu đánh giá · listing+4 = tháng thứ 4, hạn chót ·
+// sau đó là quá hạn (listing+5 hệ thống tự đánh giá — lib/accounting/sku-auto-eval.ts). "Cần điền" = trạng thái Bảng mã chưa phải Phát triển / Hủy.
+// m3 = lô đang ở tháng thứ 3 (listing+3), m4 = lô đang ở tháng thứ 4 (listing+4).
 //
 // Lịch chạy trong app (instrumentation.ts), BẬT mặc định (người dùng yêu cầu 2026-11-25):
 //   mùng 3 hằng tháng 10h sáng giờ VN, mỗi team 1 tin gồm các store team quản lý → nhóm tổng
 //   (LARK_ACCOUNTING_WEBHOOK_URL) + nhóm riêng của team nếu có (app_settings daily_report_team_webhooks).
+//   Trước khi gửi: tự đánh giá lô vừa quá hạn chót (lib/accounting/sku-auto-eval.ts), kết quả in cuối tin.
+//   SKU_AUTO_EVAL=off                    tắt tự đánh giá (vẫn gửi nhắc)
 //   SKU_EVAL_REMINDER_SCHEDULE=off       tắt lịch
 //   SKU_EVAL_REMINDER_DAY=3 / _HOUR=10   đổi ngày / giờ
 //   SKU_EVAL_REMINDER_WEBHOOK_URL=...    đổi nhóm tổng
@@ -134,7 +138,10 @@ function skuListUrl(s: StoreEvalReminder, year: string, skus: string[], label: s
 }
 
 /** Card Lark: mỗi store 3 dòng đếm (quá hạn / tháng thứ 4 / tháng thứ 3) + link mở bảng SKU Testing đã lọc sẵn. */
-export function buildSkuEvalReminderCard(r: SkuEvalReminder, options: { titlePrefix?: string } = {}): Record<string, unknown> {
+export function buildSkuEvalReminderCard(
+  r: SkuEvalReminder,
+  options: { titlePrefix?: string; autoMarkdown?: string } = {},
+): Record<string, unknown> {
   const total = r.stores.reduce((sum, s) => sum + s.total, 0);
   const elements: Record<string, unknown>[] = [];
 
@@ -170,6 +177,11 @@ export function buildSkuEvalReminderCard(r: SkuEvalReminder, options: { titlePre
         .filter(Boolean)
         .join("\n"),
     });
+  }
+
+  if (options.autoMarkdown) {
+    elements.push({ tag: "hr" });
+    elements.push({ tag: "markdown", content: options.autoMarkdown });
   }
 
   return {
@@ -215,7 +227,7 @@ export interface TeamReminderResult {
  */
 export async function sendSkuEvalReminderByTeam(
   month: string,
-  options: { teamIds?: string[]; mainWebhookUrl?: string; dryRun?: boolean } = {},
+  options: { teamIds?: string[]; mainWebhookUrl?: string; dryRun?: boolean; auto?: AutoEvalResult } = {},
 ): Promise<TeamReminderResult[]> {
   const mainWebhookUrl = options.mainWebhookUrl ?? reminderWebhookUrl();
   if (!mainWebhookUrl && !options.dryRun) throw new Error("Chưa cấu hình webhook nhóm tổng (LARK_ACCOUNTING_WEBHOOK_URL).");
@@ -232,8 +244,14 @@ export async function sendSkuEvalReminderByTeam(
     const total = reminder.stores.reduce((sum, s) => sum + s.total, 0);
     const res: TeamReminderResult = { teamId: team.id, teamName: team.name, stores: reminder.stores.length, total, sentTo: [] };
     results.push(res);
-    if (!total || options.dryRun) continue;
-    const card = buildSkuEvalReminderCard(reminder, { titlePrefix: `${team.name.toUpperCase()} (${team.lead.toUpperCase()})` });
+    // Kết quả tự đánh giá của các store thuộc team (cột team "FBA 2 / FBM" vẫn thuộc FBA 2)
+    const teamAuto = options.auto?.stores.filter((s) => s.team.split("/")[0].trim().toUpperCase() === team.id.toUpperCase()) || [];
+    const autoMarkdown = options.auto ? autoEvalMarkdown(options.auto, teamAuto) : "";
+    if ((!total && !autoMarkdown) || options.dryRun) continue;
+    const card = buildSkuEvalReminderCard(reminder, {
+      titlePrefix: `${team.name.toUpperCase()} (${team.lead.toUpperCase()})`,
+      autoMarkdown,
+    });
     const targets: Array<[string, string]> = [["tổng", mainWebhookUrl]];
     const teamUrl = teamWebhooks[team.id.toUpperCase()];
     if (teamUrl && teamUrl !== mainWebhookUrl) targets.push(["team", teamUrl]);
@@ -293,7 +311,14 @@ async function runIfDue() {
   `;
   if (!claimed.length) return;
   try {
-    const results = await sendSkuEvalReminderByTeam(now.month);
+    // Tự đánh giá trước để tin nhắc không còn đếm các SKU vừa được chấm
+    let auto: AutoEvalResult | undefined;
+    if (process.env.SKU_AUTO_EVAL !== "off") {
+      auto = await autoEvaluateExpiredLot(now.month, { dryRun: false });
+      const autoSummary = auto.stores.map((s) => ({ store: s.storeName, win: s.win.map((i) => i.sku), loss: s.loss.map((i) => i.sku), skipped: s.skipped, updatedRows: s.updatedRows }));
+      await sql`UPDATE app_settings SET value = value || ${sql.json({ autoEval: { lot: auto.lot, evalMonth: auto.evalMonth, stores: autoSummary } } as never)}, updated_at = NOW() WHERE key = ${key}`;
+    }
+    const results = await sendSkuEvalReminderByTeam(now.month, { auto });
     await sql`UPDATE app_settings SET value = value || ${sql.json({ sentAt: new Date().toISOString(), results } as never)}, updated_at = NOW() WHERE key = ${key}`;
     console.log(
       `[SkuEvalReminder] Đã gửi nhắc đánh giá ${now.month}: ` +

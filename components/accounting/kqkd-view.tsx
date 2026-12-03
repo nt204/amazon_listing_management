@@ -2,12 +2,13 @@
 "use client";
 
 import { AccountingFreshness } from "./accounting-freshness";
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useDeferredValue, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useDeferredValue, type ReactNode } from "react";
 import {
   ArrowClockwiseIcon,
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowsDownUpIcon,
+  CaretLeftIcon,
   CaretRightIcon,
   CheckIcon,
   FunnelSimpleIcon,
@@ -17,6 +18,7 @@ import {
 import { createPortal } from "react-dom";
 import { storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
+import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
 import { AccountingTopProgressBar, AccountingViewTransition, AnimatedTabPill } from "./accounting-skeleton";
 import { StoreSelect } from "./store-select";
@@ -160,8 +162,8 @@ const NEG_CELL = "!bg-[#FF0000] !text-slate-950 !font-bold";
 const POS_CELL = "!bg-[#83C75D] !text-slate-950 !font-normal";
 // Hai cột Tổng vốn hàng / Hoàn vốn: nền vàng (như sheet) để dễ so với nhau
 const YELLOW_CELL = "!bg-[#FACE9C]";
-// Cột Profit (SKU Testing): vàng rất nhạt
-const PROFIT_CELL = "!bg-[#FFF9DB]";
+// Cột Profit (SKU Testing): nền xanh khi ≥ 0 như ô Profit các bảng khác (FBA theo ngày), âm thì NEG_CELL đỏ
+const PROFIT_CELL = "!bg-[#83C75D] !text-slate-950";
 // Ô Trạng thái tô như sheet: Phát triển xanh lá · Test vàng nhạt · Hủy đỏ
 function statusCellClass(status: string | null) {
   const s = (status || "").normalize("NFC").trim().toLowerCase();
@@ -943,6 +945,187 @@ function RatePill({ v }: { v: number | null }) {
   );
 }
 
+// ===== SKU Testing: sửa Trạng thái / Tháng đánh giá ngay trên bảng → ghi thẳng vào Bảng mã =====
+// (PATCH /api/accounting/inventory/sku-master, có kiểm quyền + lịch sử). Đồng bộ Google Sheet không kéo ngược kết quả
+// đã chốt về Test / trống (lib/accounting/inventory-sheet-sync.ts) — ưu tiên người điền trước.
+function StatusSelect({ value, disabled, onChange }: { value: string | null; disabled: boolean; onChange: (v: string) => void }) {
+  const norm = (v: string | null) => (v || "").normalize("NFC").trim().toLowerCase();
+  const known = SKU_EVAL_STATUSES.find((o) => norm(o) === norm(value));
+  return (
+    <select
+      aria-label="Trạng thái đánh giá"
+      title="Đổi trạng thái — lưu luôn vào Bảng mã"
+      value={known ?? value ?? ""}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      className="-mx-1 w-[calc(100%+8px)] cursor-pointer rounded bg-transparent px-1 py-0.5 text-[12px] text-slate-950 outline-hidden transition-colors hover:bg-white/60 focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-wait disabled:opacity-50"
+    >
+      {!known && <option value={value ?? ""}>{value || "(trống)"}</option>}
+      {SKU_EVAL_STATUSES.map((o) => (
+        <option key={o} value={o}>
+          {o}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+// Chọn tháng bằng lịch: lưới 12 tháng + đổi năm. Các tháng trong thời gian đánh giá (tháng thứ 3–4) tô vàng để dễ chọn.
+function EvalMonthPicker({
+  value,
+  windowFrom,
+  windowTo,
+  required = false,
+  disabled,
+  onChange,
+}: {
+  value: string | null;
+  windowFrom: string;
+  windowTo: string;
+  /** SKU đã chốt Phát triển / Hủy: bắt buộc có tháng đánh giá → không cho xoá */
+  required?: boolean;
+  disabled: boolean;
+  onChange: (v: string | null) => void;
+}) {
+  // top: vị trí đã chốt; anchorTop / anchorBottom: mép trên / dưới của ô để lật hộp lên trên khi bên dưới không đủ chỗ
+  const [pos, setPos] = useState<{ top: number; left: number; anchorTop: number; anchorBottom: number } | null>(null);
+  const [viewYear, setViewYear] = useState(() => Number((value || windowFrom).slice(0, 4)));
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!pos) return;
+    const inside = (t: EventTarget | null) =>
+      t instanceof Node && (!!popRef.current?.contains(t) || !!btnRef.current?.contains(t));
+    const onDown = (e: MouseEvent) => !inside(e.target) && setPos(null);
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setPos(null);
+    const onScroll = (e: Event) => !inside(e.target) && setPos(null);
+    const onResize = () => setPos(null);
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", onScroll, true);
+    window.addEventListener("resize", onResize);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", onScroll, true);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [pos]);
+
+  const openPicker = () => {
+    const r = btnRef.current?.getBoundingClientRect();
+    if (!r) return;
+    const width = 300;
+    setViewYear(Number((value || windowFrom).slice(0, 4)));
+    setPos({ top: r.bottom + 4, left: Math.max(8, Math.min(r.right - width, window.innerWidth - width - 8)), anchorTop: r.top, anchorBottom: r.bottom });
+  };
+  // Đo hộp sau khi hiện: tràn đáy màn hình (dòng cuối bảng) → mở lên phía trên ô
+  useLayoutEffect(() => {
+    const el = popRef.current;
+    if (!pos || !el) return;
+    const h = el.offsetHeight;
+    const below = pos.anchorBottom + 4;
+    const top = below + h > window.innerHeight - 8 ? Math.max(8, pos.anchorTop - h - 4) : below;
+    if (top !== pos.top) setPos({ ...pos, top });
+  }, [pos]);
+  const pick = (v: string | null) => {
+    setPos(null);
+    if (v !== value) onChange(v);
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        disabled={disabled}
+        onClick={() => (pos ? setPos(null) : openPicker())}
+        title="Chọn tháng đánh giá — lưu luôn vào Bảng mã"
+        aria-haspopup="dialog"
+        aria-expanded={!!pos}
+        aria-label={value ? `Tháng đánh giá ${monthLabel(value)}` : "Chọn tháng đánh giá"}
+        className={`-mx-1 block min-h-[22px] w-[calc(100%+8px)] cursor-pointer rounded px-1 py-0.5 text-right transition-colors hover:bg-blue-50 focus-visible:ring-2 focus-visible:ring-blue-400 disabled:cursor-wait disabled:opacity-50 ${
+          pos ? "bg-blue-50 ring-2 ring-blue-400" : ""
+        }`}
+      >
+        {value ? monthLabel(value) : ""}
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={popRef}
+            role="dialog"
+            aria-label="Chọn tháng đánh giá"
+            style={{ top: pos.top, left: pos.left, width: 300 }}
+            className="animate-in fade-in zoom-in-95 fixed z-[80] rounded-xl border border-slate-300 bg-white p-3 font-sans text-sm shadow-[0_12px_32px_rgba(15,23,42,0.22)] ring-1 ring-slate-900/5 duration-100"
+          >
+            <div className="mb-1 text-[11px] font-bold uppercase text-slate-500">Tháng đánh giá</div>
+            <div className="mb-2.5 flex items-center justify-between rounded-lg bg-slate-100 p-1">
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y - 1)}
+                className="grid h-8 w-8 cursor-pointer place-items-center rounded-md text-slate-700 transition-colors hover:bg-white hover:shadow-xs"
+                aria-label="Năm trước"
+              >
+                <CaretLeftIcon size={14} weight="bold" />
+              </button>
+              <span className="text-[15px] font-bold tabular-nums text-slate-900">{viewYear}</span>
+              <button
+                type="button"
+                onClick={() => setViewYear((y) => y + 1)}
+                className="grid h-8 w-8 cursor-pointer place-items-center rounded-md text-slate-700 transition-colors hover:bg-white hover:shadow-xs"
+                aria-label="Năm sau"
+              >
+                <CaretRightIcon size={14} weight="bold" />
+              </button>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {MONTHS_12.map((m) => {
+                const ym = `${viewYear}-${String(m).padStart(2, "0")}`;
+                const selected = ym === value;
+                const inWindow = ym >= windowFrom && ym <= windowTo;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => pick(ym)}
+                    title={inWindow ? "Trong thời gian đánh giá" : undefined}
+                    className={`h-10 cursor-pointer rounded-lg border text-[14px] font-bold transition-colors ${
+                      selected
+                        ? "border-blue-600 bg-blue-600 text-white shadow-sm"
+                        : inWindow
+                          ? "border-amber-400 bg-amber-100 text-amber-950 hover:bg-amber-200"
+                          : "border-slate-200 bg-white text-slate-800 hover:border-blue-300 hover:bg-blue-50"
+                    }`}
+                  >
+                    T{m}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="mt-2.5 flex items-center justify-between border-t border-slate-200 pt-2.5 text-[12px]">
+              <span className="text-slate-600">
+                <span className="mr-1.5 inline-block h-2.5 w-2.5 rounded-sm border border-amber-400 bg-amber-100 align-middle" />
+                Hạn đánh giá {monthLabel(windowFrom)} – {monthLabel(windowTo)}
+              </span>
+              {value && !required && (
+                <button
+                  type="button"
+                  onClick={() => pick(null)}
+                  className="cursor-pointer rounded-md px-2 py-1 font-semibold text-rose-600 transition-colors hover:bg-rose-50"
+                >
+                  Xoá
+                </button>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+}
+
 function StatusPill({ status }: { status: string | null }) {
   if (!status) return null;
   // Ô đã tô màu theo trạng thái (statusCellClass) nên chữ luôn đen, kể cả Hủy
@@ -1626,6 +1809,50 @@ export function KqkdView() {
       }
     },
     [selectedStoreId]
+  );
+
+  // Sửa Trạng thái / Tháng đánh giá của 1 SKU → Bảng mã. Hiện ngay trên bảng, lỗi thì trả lại giá trị cũ.
+  const [savingSkuId, setSavingSkuId] = useState<string | null>(null);
+  const saveSkuEval = useCallback(
+    async (s: KqkdSku, next: { status?: string; eval_month?: string | null }) => {
+      if (!selectedStoreId) return;
+      // Chốt Phát triển / Hủy mà chưa có tháng đánh giá → điền tháng hiện tại (sửa lại được)
+      if (next.status && statusKind(next.status) !== "test" && !s.eval_month && next.eval_month === undefined) {
+        next = { ...next, eval_month: currentMonth };
+      }
+      const apply = (src: Pick<KqkdSku, "status" | "eval_month">) =>
+        setData((prev) =>
+          prev ? { ...prev, skus: prev.skus.map((x) => (x.id === s.id ? { ...x, status: src.status, eval_month: src.eval_month } : x)) } : prev
+        );
+      apply({
+        status: next.status !== undefined ? next.status : s.status,
+        eval_month: next.eval_month !== undefined ? next.eval_month : s.eval_month,
+      });
+      setSavingSkuId(s.id);
+      setError(null);
+      try {
+        const fields: [string, string | null | undefined][] = [
+          ["status", next.status],
+          ["thang_danh_gia", next.eval_month],
+        ];
+        for (const [field, value] of fields) {
+          if (value === undefined) continue;
+          const res = await fetch("/api/accounting/inventory/sku-master", {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id: s.id, store_id: selectedStoreId, field, value: value ?? "", channel: "fba" }),
+          });
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) throw new Error(json?.error || `Không lưu được ${field === "status" ? "trạng thái" : "tháng đánh giá"} của ${s.sku}`);
+        }
+      } catch (err) {
+        apply({ status: s.status, eval_month: s.eval_month });
+        setError(err instanceof Error ? err.message : `Không lưu được ${s.sku}`);
+      } finally {
+        setSavingSkuId(null);
+      }
+    },
+    [selectedStoreId, currentMonth]
   );
 
   const allSkus = useMemo(() => data?.skus || [], [data]);
@@ -2614,7 +2841,7 @@ export function KqkdView() {
                   <td className={`${TD} font-semibold`}>{fmtUsd(totals.basecost)}</td>
                   <td className={`${TD} font-semibold`}>{fmtUsd(totals.ads)}</td>
                   <td className={`${TD} font-semibold`}>{fmtPct(ratio(-totals.ads, totals.revenue))}</td>
-                  <td className={`${TD} ${PROFIT_CELL} font-semibold ${signClass(totals.profit)}`}>{fmtUsd(totals.profit)}</td>
+                  <td className={`${TD} font-semibold ${totals.profit <= -0.005 ? NEG_CELL : PROFIT_CELL}`}>{fmtUsd(totals.profit)}</td>
                   <td className={`${TD} font-semibold`}>{fmtPct(ratio(totals.profit, totals.basecost))}</td>
                   <td className={`${TD} font-semibold`}>{fmtInt(totals.qtyDi)}</td>
                   <td className={`${TD} font-semibold`}>{fmtInt(totals.ton)}</td>
@@ -2661,11 +2888,30 @@ export function KqkdView() {
                         </span>
                       </td>
                       <td className={`${TDL} ${statusCellClass(s.status)}`}>
-                        <StatusPill status={s.status} />
+                        {canEdit ? (
+                          <StatusSelect value={s.status} disabled={savingSkuId === s.id} onChange={(v) => saveSkuEval(s, { status: v })} />
+                        ) : (
+                          <StatusPill status={s.status} />
+                        )}
                       </td>
                       <td className={TDL}>{s.pic_idea}</td>
                       <td className={TD}>{monthLabel(s.listing_month)}</td>
-                      <td className={TD}>{s.eval_month ? monthLabel(s.eval_month) : ""}</td>
+                      <td className={TD}>
+                        {canEdit ? (
+                          <EvalMonthPicker
+                            value={s.eval_month}
+                            windowFrom={evalWindow(s.listing_month).from}
+                            windowTo={evalWindow(s.listing_month).to}
+                            required={statusKind(s.status) !== "test"}
+                            disabled={savingSkuId === s.id}
+                            onChange={(v) => saveSkuEval(s, { eval_month: v })}
+                          />
+                        ) : s.eval_month ? (
+                          monthLabel(s.eval_month)
+                        ) : (
+                          ""
+                        )}
+                      </td>
                       {(() => {
                         const w = evalWindow(s.listing_month);
                         // Chưa đánh giá mà quá hạn / đến hạn / sắp đến hạn: đỏ tươi; đã đánh giá: nền nhạt; còn xa: hồng nhạt
@@ -2690,7 +2936,7 @@ export function KqkdView() {
                       <td className={`${TD} ${zc(d.basecost)}`}>{fmtUsd(d.basecost)}</td>
                       <td className={`${TD} ${zc(s.ads_fee)}`}>{fmtUsd(s.ads_fee)}</td>
                       <td className={`${TD} ${zc(d.tacos)}`}>{fmtPct(d.tacos)}</td>
-                      <td className={`${TD} ${s.profit <= -0.005 ? NEG_CELL : `${PROFIT_CELL} font-semibold ${profitCls(s.profit)}`}`}>{fmtUsd(s.profit)}</td>
+                      <td className={`${TD} ${s.profit <= -0.005 ? NEG_CELL : `${PROFIT_CELL} font-semibold`}`}>{fmtUsd(s.profit)}</td>
                       <td className={`${TD} ${zc(d.roi)}`}>{fmtPct(d.roi)}</td>
                       <td className={`${TD} ${zc(s.qty_di)}`}>{fmtInt(s.qty_di)}</td>
                       <td
