@@ -32,10 +32,12 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
   if (!cookie) throw new H10UnavailableError("Server chưa có cookie Helium 10.");
   const result: Record<string, H10Sales> = {};
   let unavailable: string | null = null;
+  let lastError = "";
   await runWithConcurrency(asins, CONCURRENCY, async (asin) => {
     if (unavailable) return;
     for (let attempt = 0; attempt < 2; attempt++) {
       const r = await fetchHelium10AsinMetrics(asin, cookie);
+      if (r.status === "error") lastError = r.error ?? "lỗi không rõ";
       if (r.status === "unauthorized" || r.status === "rate_limited") {
         unavailable = r.error ?? r.status;
         return;
@@ -53,6 +55,8 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
     }
   });
   if (unavailable && Object.keys(result).length === 0) throw new H10UnavailableError(unavailable);
+  // Không ASIN nào trả được (vd cookie lưu sai dạng → header hỏng) → báo rõ, không im lặng "bù được 0"
+  if (Object.keys(result).length === 0 && lastError) throw new H10UnavailableError(lastError);
   return result;
 }
 

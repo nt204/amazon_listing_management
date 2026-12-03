@@ -401,3 +401,13 @@ test("tổng sales ngách: mỗi ASIN cha chỉ tính một lần", async () => 
   assert.equal(run.salesBasis, "parent");
   assert.equal(summarizeNiches(rows)[0].sales, 2523);
 });
+
+test("cookie Helium 10: đọc được file xuất dạng { url, cookies: [...] }", async () => {
+  const { parseHelium10Cookies, buildHelium10CookieHeader } = await import("../lib/helium10-service");
+  const raw = JSON.stringify({ url: "https://members.helium10.com", cookies: [
+    { name: "a", value: "1", expirationDate: 4102444800 },
+    { name: "old", value: "x", expirationDate: 1 },
+    { name: "b", value: "2" },
+  ] }, null, 2);
+  assert.equal(buildHelium10CookieHeader(parseHelium10Cookies(raw)), "a=1; b=2");
+});

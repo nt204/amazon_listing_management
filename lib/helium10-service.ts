@@ -11,12 +11,17 @@ export function parseHelium10Cookies(raw: string): Array<{ name: string; value: 
   const trimmed = raw.trim();
   if (!trimmed) return [];
 
-  // 1. Check if JSON array
-  if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
+  // 1. JSON: mảng cookie, hoặc file xuất từ extension dạng { "url": ..., "cookies": [...] }
+  //    (trước 03/12/2026 dạng object rơi xuống nhánh "key=value" → header lẫn JSON + xuống dòng → mọi request H10 lỗi)
+  if ((trimmed.startsWith("[") && trimmed.endsWith("]")) || (trimmed.startsWith("{") && trimmed.endsWith("}"))) {
     try {
-      const parsed = JSON.parse(trimmed);
+      const json = JSON.parse(trimmed);
+      const parsed = Array.isArray(json) ? json : Array.isArray(json?.cookies) ? json.cookies : null;
       if (Array.isArray(parsed)) {
+        const now = Date.now() / 1000;
         return parsed
+          // Bỏ cookie đã hết hạn (file xuất có expirationDate tính bằng giây)
+          .filter((item: Record<string, unknown>) => !(typeof item.expirationDate === "number" && item.expirationDate < now))
           .map((item: Record<string, unknown>) => {
             const name = String(item.name || "").trim();
             const value = String(item.value || "").trim();
