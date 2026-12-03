@@ -1651,7 +1651,16 @@ interface RowCtx {
   lyNext: KpiMetrics | null;
   tc: KpiMetrics | null;
   tn: KpiMetrics | null;
+  /**
+   * SKU mới WIN trong tháng đang xem (Tháng đánh giá = tháng này): cột thực tế hiện số tháng này (actual.curAsTest) để
+   * leader có căn cứ lập mục tiêu tháng sau, nhưng KHÔNG cộng vào dòng Tổng — Báo cáo tháng / Dashboard vẫn tính số
+   * tháng này vào nhóm TEST như sheet (lib/accounting/kpi-db.ts "graduating").
+   */
+  newWin?: boolean;
 }
+
+/** Cột lấy số thực tế tháng đang xem — SKU mới WIN không cộng vào Tổng của các cột này */
+const usesCur = (col: { id: string }) => col.id.startsWith("c-") || col.id === "vs-prev" || col.id === "diff";
 
 interface ColDef {
   id: string;
@@ -1690,6 +1699,22 @@ const GROUP_PALETTE: Record<string, { head: string; sub: string }> = {
 };
 /** Sheet tô đỏ nhạt ô % tăng trưởng âm (Đánh giá mục tiêu) */
 const NEG_PCT_BG = "bg-[#ea9999]";
+
+/** Cột Profit (mọi nhóm): nền xanh khi ≥ 0, đỏ khi âm — cùng màu ô Profit bảng SKU Testing / FBA theo ngày */
+const isProfitCol = (col: ColDef) => col.label === "Profit";
+const profitBg = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(v) ? "" : v <= -0.005 ? "!bg-[#FF0000] !text-slate-950 font-semibold" : "!bg-[#83C75D] !text-slate-950 font-semibold";
+
+/** Bảng CHI TIẾT SKU: nhóm cột đang thu gọn (bấm −/+ ở tên nhóm) — nhớ theo trình duyệt */
+const COLLAPSED_GROUPS_KEY = "acc_kpi_sku_collapsed_groups";
+function loadCollapsedGroups(): Set<string> {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(COLLAPSED_GROUPS_KEY) : null;
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
 
 const neg = (v: number | null | undefined) => (v == null ? null : -v);
 
@@ -1733,15 +1758,19 @@ function SkuTable({
   const { periods } = data;
   const rows: RowCtx[] = useMemo(
     () =>
-      skus.map((s) => ({
-        s,
-        ly: s.actual.ly,
-        prev: s.actual.prev,
-        cur: s.actual.cur,
-        lyNext: s.actual.lyNext,
-        tc: targetOf(s, "cur", data.targetFormula),
-        tn: targetOf(s, "next", data.targetFormula),
-      })),
+      skus.map((s) => {
+        const newWin = !s.actual.cur && !!s.actual.curAsTest;
+        return {
+          s,
+          ly: s.actual.ly,
+          prev: s.actual.prev,
+          cur: s.actual.cur ?? s.actual.curAsTest ?? null,
+          lyNext: s.actual.lyNext,
+          tc: targetOf(s, "cur", data.targetFormula),
+          tn: targetOf(s, "next", data.targetFormula),
+          newWin,
+        };
+      }),
     [skus, data.targetFormula],
   );
 
@@ -1763,7 +1792,7 @@ function SkuTable({
       s: skus[0],
       ly: sumOf((r) => r.ly),
       prev: sumOf((r) => r.prev),
-      cur: sumOf((r) => r.cur),
+      cur: sumOf((r) => (r.newWin ? null : r.cur)),
       lyNext: sumOf((r) => r.lyNext),
       tc: sumOf((r) => r.tc),
       tn: sumOf((r) => r.tn),
@@ -1901,7 +1930,34 @@ function SkuTable({
     },
   ];
 
-  const shown = groups;
+  // Nhóm thu gọn chỉ còn cột Profit (nhóm không có Profit: còn cột đầu). Nhóm "Thông tin sản phẩm" không thu gọn.
+  const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsedGroups);
+  const toggleGroup = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...next]));
+      } catch {
+        // trình duyệt chặn storage
+      }
+      return next;
+    });
+  // Xét trên nhóm gốc (nhóm đã thu gọn chỉ còn 1 cột nhưng vẫn phải hiện nút + để mở lại)
+  const collapsible = new Set(groups.filter((g) => g.key !== "info" && g.cols.length > 1).map((g) => g.key));
+  // Thu gọn: mọi nhóm tháng giữ Quantity / TACoS / Lưu kho / Profit (khớp 3 cột nhập mục tiêu ✎ + Profit);
+  // nhóm không có cột nào như vậy giữ cột đầu
+  const collapsedCols = (g: ColGroup) => {
+    const keep = g.cols.filter(
+      (c) => isProfitCol(c) || /-(qty|tacos|sto)$/.test(c.id) || (c.id.endsWith("-other") && c.label.includes("Lưu kho")),
+    );
+    return keep.length ? keep : [g.cols[0]];
+  };
+  const canCollapse = (g: ColGroup) => collapsible.has(g.key);
+  const shown = groups.map((g) =>
+    canCollapse(g) && collapsed.has(g.key) ? { ...g, cols: collapsedCols(g) } : g,
+  );
   const fmtCell = (col: ColDef, v: number | null | undefined) => {
     if (v == null || !Number.isFinite(v)) return "";
     if (col.kind === "int") return fmtInt(v);
@@ -1916,6 +1972,7 @@ function SkuTable({
     let sum = 0;
     let any = false;
     for (const r of rows) {
+      if (r.newWin && usesCur(col)) continue;
       const v = col.value(r);
       if (v != null && Number.isFinite(v)) {
         sum += v;
@@ -1923,6 +1980,21 @@ function SkuTable({
       }
     }
     return any ? <span className={toneCls(col, sum)}>{fmtCell(col, sum)}</span> : "";
+  };
+  /** Tổng của 1 cột (để tô màu ô Profit dòng Tổng) */
+  const totalValue = (col: ColDef) => {
+    if (col.total || !col.value) return null;
+    let sum = 0;
+    let any = false;
+    for (const r of rows) {
+      if (r.newWin && usesCur(col)) continue;
+      const v = col.value(r);
+      if (v != null && Number.isFinite(v)) {
+        sum += v;
+        any = true;
+      }
+    }
+    return any ? sum : null;
   };
 
   // 4 cột đầu cố định (Product Type, Mockup, SKU, Price)
@@ -1962,7 +2034,27 @@ function SkuTable({
               </th>
               {shown.map((g) => (
                 <th key={g.key} colSpan={g.cols.length} className={`px-2.5 py-2.5 text-center text-[13.5px] font-bold text-black ${grid} ${groupDivider(g)} ${pal(g).head}`}>
-                  {g.key === "info" ? "" : g.title}
+                  {g.key === "info" ? (
+                    ""
+                  ) : (
+                    <span className={`flex min-w-0 items-center justify-center gap-1.5 ${collapsed.has(g.key) ? "max-w-[170px]" : ""}`}>
+                      {canCollapse(g) && (
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(g.key)}
+                          title={collapsed.has(g.key) ? "Mở nhóm cột" : "Thu gọn nhóm cột (giữ Quantity, TACoS, Lưu kho, Profit)"}
+                          aria-label={`${collapsed.has(g.key) ? "Mở" : "Thu gọn"} nhóm ${g.title}`}
+                          aria-expanded={!collapsed.has(g.key)}
+                          className="grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border border-black/50 bg-white/70 text-[14px] font-black leading-none text-black transition-colors hover:bg-white"
+                        >
+                          {collapsed.has(g.key) ? "+" : "−"}
+                        </button>
+                      )}
+                      <span className="min-w-0 truncate" title={g.title}>
+                        {g.title}
+                      </span>
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -1998,7 +2090,10 @@ function SkuTable({
               </td>
               {shown.map((g) =>
                 g.cols.map((col, colIndex) => (
-                  <td key={col.id} className={`${td} border-b-2 bg-[#FFF2CC] text-black ${colIndex === 0 ? groupDivider(g) : ""}`}>
+                  <td
+                    key={col.id}
+                    className={`${td} border-b-2 bg-[#FFF2CC] text-black ${colIndex === 0 ? groupDivider(g) : ""} ${isProfitCol(col) ? profitBg(totalValue(col)) : ""}`}
+                  >
                     {totalCell(col)}
                   </td>
                 )),
@@ -2040,7 +2135,7 @@ function SkuTable({
                     return (
                       <td
                         key={col.id}
-                        className={`${td} bg-white text-black group-hover:bg-yellow-50 ${colIndex === 0 ? groupDivider(g) : ""} ${toneCls(col, v)} ${col.kind === "text" ? "text-left" : ""}`}
+                        className={`${td} bg-white text-black group-hover:bg-yellow-50 ${colIndex === 0 ? groupDivider(g) : ""} ${toneCls(col, v)} ${isProfitCol(col) ? profitBg(v) : ""} ${col.kind === "text" ? "text-left" : ""}`}
                       >
                         {col.render ? col.render(c) : fmtCell(col, v)}
                       </td>
@@ -2084,7 +2179,8 @@ function SkuDrawer({
     { label: `Cùng kỳ ${periodLabel(periods.ly)}`, m: sku.actual.ly },
     { label: `Tháng trước ${periodLabel(periods.prev)}`, m: sku.actual.prev },
     { label: `Mục tiêu ${periodLabel(periods.cur)}`, m: tc, tone: "bg-amber-50/60" },
-    { label: `Thực tế ${periodLabel(periods.cur)}`, m: sku.actual.cur, tone: "bg-blue-50/60" },
+    // SKU mới WIN tháng này: số tháng này nằm ở curAsTest (vẫn tính vào nhóm TEST) — drawer vẫn hiện để lập mục tiêu
+    { label: `Thực tế ${periodLabel(periods.cur)}`, m: sku.actual.cur ?? sku.actual.curAsTest ?? null, tone: "bg-blue-50/60" },
     { label: `Cùng kỳ ${periodLabel(periods.lyNext)}`, m: sku.actual.lyNext },
     { label: `Mục tiêu ${periodLabel(periods.next)}`, m: tn, tone: "bg-indigo-50/60" },
   ];
