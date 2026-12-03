@@ -7,13 +7,22 @@ export type AiUsage = Record<string, { calls: number; promptTokens: number; comp
 
 const current = new AsyncLocalStorage<AiUsage>();
 
+// Máy quét: mỗi tiến trình con chỉ chạy 1 ngách → gom vào biến chung của tiến trình. Chỉ dựa AsyncLocalStorage thì
+// lượt của máy quét không ghi được token nào (ai_usage NULL ở mọi lượt tới 03/12/2026).
+let processUsage: AiUsage | null = null;
+
 /** Chạy fn và gom mọi lần gọi model bên trong vào `usage`. */
 export function trackAiUsage<T>(usage: AiUsage, fn: () => Promise<T>): Promise<T> {
   return current.run(usage, fn);
 }
 
+/** Tiến trình chỉ chạy một lượt (máy quét): mọi lần gọi model không nằm trong trackAiUsage cũng gom vào `usage`. */
+export function setProcessAiUsage(usage: AiUsage | null) {
+  processUsage = usage;
+}
+
 export function recordAiUsage(model: string, promptTokens: number, completionTokens: number) {
-  const usage = current.getStore();
+  const usage = current.getStore() ?? processUsage;
   if (!usage) return;
   const key = (model || "unknown").slice(0, 80);
   const entry = (usage[key] ??= { calls: 0, promptTokens: 0, completionTokens: 0 });

@@ -94,12 +94,18 @@ function createClient(log: (message: string) => void): ModelClient {
 
 export async function classifyAsins(
   products: Array<{ asin: string; title: string }>,
-  options: { client?: ModelClient; onProgress?: (message: string) => void; productType?: string } = {},
+  options: {
+    client?: ModelClient;
+    onProgress?: (message: string) => void;
+    productType?: string;
+    /** Tên ngách đã có (vd từ phân loại dùng lại) để model đặt tên khớp. */
+    knownNiches?: Iterable<string>;
+  } = {},
 ): Promise<Map<string, AsinClassification>> {
   const log = options.onProgress ?? (() => {});
   const client = options.client ?? createClient(log);
   const result = new Map<string, AsinClassification>();
-  const knownNiches = new Set<string>();
+  const knownNiches = new Set<string>(options.knownNiches ?? []);
   const productType = options.productType?.trim().toLowerCase() || "Christmas ornament";
   const prompt = systemPrompt(productType);
 

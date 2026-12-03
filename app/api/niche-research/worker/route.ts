@@ -5,6 +5,7 @@
 //   fail     → báo lượt lỗi (máy quét tự dừng đêm nếu lỗi nặng)
 //   token    → xin token SellerSprite của server (máy quét KHÔNG tự đăng nhập SellerSprite)
 //   h10-metrics → server tra sales Helium 10 cho ASIN SellerSprite thiếu (cookie H10 không rời server)
+//   classify-cache-get / classify-cache-save → đọc/ghi phân loại AI đã có theo ASIN (lần quét sau không gửi AI lại)
 //   snapshots   → gửi ảnh chụp (ô kết quả tìm kiếm / trang sản phẩm) dạng JPEG base64
 //   shots-claim → nhận danh sách ASIN cần chụp trang sản phẩm (tối đa 2.000 ảnh/đêm; 1.000 nếu vừa bị captcha)
 //   shots-captcha → máy quét báo Amazon hiện captcha khi chụp (đêm sau tự giảm một nửa)
@@ -13,6 +14,11 @@ import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
 import { claimRemoteRun, completeRun, failRun, getRemoteRun } from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
+import {
+  CLASSIFICATION_CACHE_BATCH,
+  dbClassificationCache,
+  type ClassificationCacheEntry,
+} from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
@@ -47,6 +53,8 @@ interface WorkerBody {
   withShots?: unknown;
   aiUsage?: unknown;
   asins?: unknown;
+  productType?: unknown;
+  entries?: unknown;
 }
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -105,6 +113,28 @@ export async function POST(request: Request) {
         if (error instanceof H10UnavailableError) throw new ApiError(`Helium 10 không dùng được: ${error.message}`, 409);
         throw error;
       }
+    }
+
+    if (body.action === "classify-cache-get" || body.action === "classify-cache-save") {
+      const productType = typeof body.productType === "string" ? body.productType.trim().toLowerCase().slice(0, 80) : "";
+      if (body.action === "classify-cache-get") {
+        const asins = Array.isArray(body.asins) ? body.asins.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)) : [];
+        if (asins.length > CLASSIFICATION_CACHE_BATCH) throw new ApiError(`Tối đa ${CLASSIFICATION_CACHE_BATCH} ASIN.`, 400);
+        return Response.json({ entries: await dbClassificationCache.get(asins, productType) });
+      }
+      const entries = (Array.isArray(body.entries) ? body.entries : [])
+        .slice(0, CLASSIFICATION_CACHE_BATCH)
+        .filter(
+          (e): e is ClassificationCacheEntry =>
+            !!e &&
+            typeof e === "object" &&
+            typeof (e as ClassificationCacheEntry).asin === "string" &&
+            typeof (e as ClassificationCacheEntry).title === "string" &&
+            !!(e as ClassificationCacheEntry).classification &&
+            typeof (e as ClassificationCacheEntry).classification === "object",
+        );
+      await dbClassificationCache.save(entries, productType);
+      return Response.json({ ok: true, saved: entries.length });
     }
 
     if (body.action === "token") {

@@ -5,6 +5,7 @@
 import { crawlAmazonSearch, type SearchSort } from "./amazon-search";
 import { classifyAsins } from "./classify";
 import { refineWithImages } from "./classify-vision";
+import { cacheProductType, canReuse, isSettled, lookupClassifications, saveClassifications } from "./classification-cache";
 import {
   applyFilters,
   classificationExcludeReason,
@@ -142,18 +143,46 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters));
 
   if (!options.skipClassify) {
-    log(`3/4 AI phân loại ngách + phôi + POD + design (${rows.length} ASIN)`);
-    const classes = await classifyAsins(
-      rows.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title })),
-      { onProgress: log, productType: options.productType },
-    );
-    // AI lỗi (hết tiền CheapKeyAI, mất kết nối…) thì mọi ASIN thành "không phải POD" và ngách bị lưu rỗng →
-    // báo lỗi để lượt được quét lại, không âm thầm lưu kết quả sai
-    if (rows.length >= 4 && classes.size < rows.length / 2) {
-      throw new Error(`AI phân loại lỗi: chỉ phân loại được ${classes.size}/${rows.length} ASIN (kiểm tra số dư CheapKeyAI).`);
+    // ASIN đã phân loại ở lượt trước (tiêu đề không đổi, chưa quá 90 ngày) → dùng lại, không gửi AI
+    const titleOf = (r: NicheResearchRow) => r.metrics?.title || r.hit.title;
+    const cacheType = cacheProductType(options.productType);
+    const cached = await lookupClassifications(rows.map((r) => r.hit.asin), cacheType, log);
+    const fresh: NicheResearchRow[] = [];
+    for (const row of rows) {
+      const hit = cached[row.hit.asin];
+      if (canReuse(hit, titleOf(row))) row.classification = { ...hit.classification, asin: row.hit.asin };
+      else fresh.push(row);
     }
-    for (const row of rows) row.classification = classes.get(row.hit.asin) ?? null;
-    await refineWithImages(rows, { onProgress: log, productType: options.productType });
+    const reused = rows.length - fresh.length;
+    log(
+      `3/4 AI phân loại ngách + phôi + POD + design (${fresh.length} ASIN` +
+        (reused ? `; dùng lại phân loại cũ cho ${reused} ASIN` : "") +
+        ")",
+    );
+    if (fresh.length) {
+      const knownNiches = new Set(rows.flatMap((r) => (r.classification?.niche ? [r.classification.niche] : [])));
+      const classes = await classifyAsins(
+        fresh.map((r) => ({ asin: r.hit.asin, title: titleOf(r) })),
+        { onProgress: log, productType: options.productType, knownNiches },
+      );
+      // AI lỗi (hết tiền CheapKeyAI, mất kết nối…) thì mọi ASIN thành "không phải POD" và ngách bị lưu rỗng →
+      // báo lỗi để lượt được quét lại, không âm thầm lưu kết quả sai
+      if (fresh.length >= 4 && classes.size < fresh.length / 2) {
+        throw new Error(`AI phân loại lỗi: chỉ phân loại được ${classes.size}/${fresh.length} ASIN (kiểm tra số dư CheapKeyAI).`);
+      }
+      for (const row of fresh) row.classification = classes.get(row.hit.asin) ?? null;
+      await refineWithImages(fresh, { onProgress: log, productType: options.productType });
+      // Lưu để lần sau dùng lại — chỉ dòng đã rõ (còn "unknown" thì lần sau AI thử lại)
+      await saveClassifications(
+        fresh.flatMap((r) =>
+          isSettled(r.classification)
+            ? [{ asin: r.hit.asin, title: titleOf(r), classification: r.classification }]
+            : [],
+        ),
+        cacheType,
+        log,
+      );
+    }
     ({ kept: rows, counts: excluded } = applyFilters(
       rows,
       (row) => classificationExcludeReason(row, filters),

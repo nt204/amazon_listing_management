@@ -411,3 +411,19 @@ test("cookie Helium 10: đọc được file xuất dạng { url, cookies: [...]
   ] }, null, 2);
   assert.equal(buildHelium10CookieHeader(parseHelium10Cookies(raw)), "a=1; b=2");
 });
+
+test("phân loại cũ: dùng lại khi tiêu đề không đổi, chưa quá 90 ngày và đã rõ POD/design/chất liệu", async () => {
+  const { canReuse } = await import("../lib/niche-research/classification-cache");
+  const classification = {
+    asin: "B000000001", niche: "cat", nicheGroup: "animal", material: "acrylic", form: "flat_2d",
+    personalized: false, production: "pod", designType: "art",
+  } as const;
+  const now = Date.parse("2026-12-03T00:00:00Z");
+  const fresh = { title: "Cat Ornament, Acrylic 2026!", classification, updatedAt: "2026-11-30T00:00:00Z" };
+  assert.equal(canReuse(fresh, "cat ornament acrylic 2026", now), true);
+  assert.equal(canReuse(fresh, "Cat Ornament", now), true); // tiêu đề search bị cắt
+  assert.equal(canReuse(fresh, "Dog Mug 11oz", now), false); // đổi sản phẩm
+  assert.equal(canReuse({ ...fresh, updatedAt: "2026-08-01T00:00:00Z" }, fresh.title, now), false); // quá 90 ngày
+  assert.equal(canReuse({ ...fresh, classification: { ...classification, designType: "unknown" } }, fresh.title, now), false);
+  assert.equal(canReuse(undefined, fresh.title, now), false);
+});

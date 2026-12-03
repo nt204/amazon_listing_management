@@ -161,8 +161,9 @@ async function runChild(jobFile: string, resultFile: string) {
     logs.push(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${message}`);
     if (logs.length > 60) logs.splice(0, logs.length - 60);
   };
-  const { trackAiUsage } = await import("../lib/niche-research/ai-usage");
+  const { trackAiUsage, setProcessAiUsage } = await import("../lib/niche-research/ai-usage");
   const aiUsage: NonNullable<JobResult["aiUsage"]> = {};
+  setProcessAiUsage(aiUsage);
   const write = (result: JobResult) => writeFileSync(resultFile, JSON.stringify({ ...result, aiUsage }));
   try {
     const { runNicheResearch } = await import("../lib/niche-research/pipeline");
@@ -176,6 +177,16 @@ async function runChild(jobFile: string, resultFile: string) {
     type H10Sales = import("../lib/niche-research/h10-sales").H10Sales;
     // 1 lần thử: H10 hỏng (409) thì pipeline bỏ phần bù H10, không chờ thử lại
     setH10SalesSource(async (asins) => (await callServer<{ results: Record<string, H10Sales> }>({ action: "h10-metrics", asins }, 1)).results);
+    const { setClassificationCacheStore } = await import("../lib/niche-research/classification-cache");
+    type CachedClassification = import("../lib/niche-research/classification-cache").CachedClassification;
+    // Phân loại AI đã có theo ASIN nằm trên server (máy quét không có DB)
+    setClassificationCacheStore({
+      get: async (asins, productType) =>
+        (await callServer<{ entries: Record<string, CachedClassification> }>({ action: "classify-cache-get", asins, productType }, 2)).entries,
+      save: async (entries, productType) => {
+        await callServer({ action: "classify-cache-save", entries, productType }, 2);
+      },
+    });
     const cards = new Map<string, Buffer>();
     const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,
