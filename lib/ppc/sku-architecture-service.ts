@@ -2803,6 +2803,20 @@ export async function getAutoUploadLogs(storeId?: string | null): Promise<PpcAut
   }));
 }
 
+/**
+ * actions_payload lưu status "PENDING" lúc tạo job và không được cập nhật lại từng dòng,
+ * nên khi job đã kết thúc thì lấy trạng thái của cả job (Amazon chỉ trả kết quả theo file).
+ */
+function payloadActionStatus(itemStatus: unknown, runStatus: string): string {
+  const own = typeof itemStatus === "string" ? itemStatus.toUpperCase() : "";
+  if (own && own !== "PENDING") return own;
+  if (runStatus === "SUCCESS") return "APPLIED";
+  if (runStatus === "FAILED" || runStatus === "RESULT_TIMEOUT") return "FAILED";
+  if (runStatus === "CANCELLED") return "CANCELLED";
+  if (runStatus === "PARTIAL_SUCCESS") return "PARTIAL";
+  return "PENDING";
+}
+
 export async function getAutoUploadDetails(logId: string): Promise<{
   log: PpcAutoUploadLog & { actionIds?: string[] };
   actions: Array<{
@@ -2872,8 +2886,8 @@ export async function getAutoUploadDetails(logId: string): Promise<{
         matchType: p.matchType || p.match_type || "Negative Exact",
         actionType: p.actionType || p.action_type || "NEGATIVE_KEYWORD",
         oldValue: p.oldValue != null ? Number(p.oldValue) : null,
-        finalValue: p.finalValue != null ? Number(p.finalValue) : null,
-        status: p.status || (r.status === "SUCCESS" ? "APPLIED" : (r.status === "FAILED" ? "FAILED" : "PENDING")),
+        finalValue: p.finalValue != null ? Number(p.finalValue) : (p.bid != null ? Number(p.bid) : null),
+        status: payloadActionStatus(p.status, r.status),
       }));
     }
   }
