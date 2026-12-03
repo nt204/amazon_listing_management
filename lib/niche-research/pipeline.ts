@@ -15,6 +15,7 @@ import {
   type ResearchFilters,
 } from "./filters";
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
+import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { lookupAsinMetrics, lookupKeywordRanks } from "./sellersprite-batch";
 import type { NicheResearchRow, SearchHit } from "./types";
 
@@ -27,6 +28,8 @@ export interface NicheResearchOptions {
   keywordTop?: number;
   /** Bỏ qua bước AI phân loại (vd để chạy thử nhanh) — khi đó không lọc POD/design được. */
   skipClassify?: boolean;
+  /** Không tra Helium 10 bù cho ASIN SellerSprite thiếu số liệu bán. */
+  skipH10?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
   filters?: ResearchFilters;
   /** Phôi đang nghiên cứu (ornament, mug, t-shirt…) — AI phân loại theo loại sản phẩm này. Trống = ornament. */
@@ -87,6 +90,53 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     classification: null,
     keywords: [],
   }));
+
+  // Helium 10 bù sales cho ASIN SellerSprite không có số liệu bán (ưu tiên vị trí cao trên search)
+  if (!options.skipH10) {
+    const missing = allRows
+      .filter((r) => r.metrics?.monthlySales == null)
+      .sort((a, b) => a.hit.page - b.hit.page || a.hit.position - b.hit.position)
+      .slice(0, H10_MAX_ASINS_PER_NICHE);
+    if (missing.length) {
+      log(`Helium 10: tra sales cho ${missing.length} ASIN SellerSprite chưa có số liệu`);
+      const h10 = await lookupH10Sales(missing.map((r) => r.hit.asin), log);
+      let filled = 0;
+      const fetchedAt = new Date().toISOString();
+      for (const row of missing) {
+        const found = h10.get(row.hit.asin);
+        if (found?.sales == null) continue;
+        filled += 1;
+        row.h10 = { monthlySales: found.sales, bsr: found.bsr, fetchedAt };
+        row.metrics = {
+          ...(row.metrics ?? {
+            asin: row.hit.asin,
+            parentAsin: null,
+            title: found.title ?? row.hit.title,
+            brand: found.brand ?? "",
+            image: row.hit.image,
+            price: null,
+            monthlyRevenue: null,
+            salesGrowth: null,
+            bsrCategory: "",
+            rating: null,
+            reviews: null,
+            reviewsDelta: null,
+            fulfillment: "",
+            sellerId: "",
+            sellerName: "",
+            sellerCountry: "",
+            variations: null,
+            availableDays: null,
+            badges: [],
+          }),
+          monthlySales: found.sales,
+          bsr: row.metrics?.bsr ?? found.bsr,
+          salesSource: "helium10",
+        };
+      }
+      log(`→ Helium 10 bù được ${filled}/${missing.length} ASIN`);
+    }
+  }
 
   // Lọc giá trước khi tốn lượt AI
   let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters));

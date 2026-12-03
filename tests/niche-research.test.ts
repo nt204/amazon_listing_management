@@ -382,3 +382,22 @@ test("POD: tượng đúc sẵn có in tên khách vẫn là hàng xưởng; in 
   assert.equal(detectBusinessModel("", "unknown", false), "?");
   assert.equal(detectBusinessModel("Hallmark", "pod", true), "Hãng/xưởng");
 });
+
+test("tổng sales ngách: mỗi ASIN cha chỉ tính một lần", async () => {
+  const { summarizeRun, summarizeNiches } = await import("../lib/niche-research/aggregate");
+  const row = (asin: string, parent: string | null, sales: number) =>
+    ({
+      hit: { asin, title: "", image: "", priceText: "", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1 },
+      metrics: { asin, parentAsin: parent, monthlySales: sales, availableDays: 30, variations: parent ? 5 : 1 },
+      classification: { niche: "fox", production: "pod" },
+      keywords: [],
+    }) as never;
+  const rows = [row("A1", "P1", 2423), row("A2", "P1", 2423), row("B1", null, 100)];
+  const run = summarizeRun(rows);
+  assert.equal(run.totalSales, 2523);
+  assert.equal(run.asinCount, 3);
+  assert.equal(run.winners, 2);
+  assert.equal(run.newWinners, 2);
+  assert.equal(run.salesBasis, "parent");
+  assert.equal(summarizeNiches(rows)[0].sales, 2523);
+});

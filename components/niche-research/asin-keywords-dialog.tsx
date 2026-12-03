@@ -72,7 +72,7 @@ function activeFilterCount(f: Filters) {
 function RangeInputs({ label, value, onChange }: { label: string; value: Range | undefined; onChange: (r: Range) => void }) {
   const v = value ?? { min: "", max: "" };
   const cls =
-    "h-8 w-full min-w-0 rounded-md border border-slate-300 px-2 text-right tabular-nums placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-indigo-500";
+    "h-8 w-full min-w-0 rounded-md border border-slate-300 px-2 text-right tabular-nums placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-blue-500";
   return (
     <div>
       <p className="mb-1 font-semibold text-slate-800">{label}</p>
@@ -100,13 +100,24 @@ export function TrendBadge({ value }: { value: number | null }) {
   );
 }
 
-export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; onClose: () => void }) {
+export function AsinKeywordsDialog({
+  row,
+  onClose,
+  adOnly = false,
+}: {
+  row: NicheResearchRow;
+  onClose: () => void;
+  /** Mở từ cột "Keyword QC": lọc sẵn keyword có SP Rank, xếp theo SP Rank tăng dần. */
+  adOnly?: boolean;
+}) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [sortKey, setSortKey] = useState<SortKey>("searchVolume");
-  const [asc, setAsc] = useState(false);
-  const [filters, setFilters] = useState<Filters>(EMPTY_FILTERS);
+  const [sortKey, setSortKey] = useState<SortKey>(adOnly ? "adRank" : "searchVolume");
+  const [asc, setAsc] = useState(adOnly);
+  const [filters, setFilters] = useState<Filters>(adOnly ? { ...EMPTY_FILTERS, adRank: { min: "1", max: "" } } : EMPTY_FILTERS);
   const [showFilters, setShowFilters] = useState(false);
   const filterCount = activeFilterCount(filters);
+  const adFilterOn = Boolean(filters.adRank?.min || filters.adRank?.max);
+  const adCount = row.keywords.filter((k) => k.adRank != null).length;
 
   useEffect(() => {
     dialog.current?.showModal();
@@ -167,7 +178,7 @@ export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; on
             aria-expanded={showFilters}
             onClick={() => setShowFilters((v) => !v)}
             className={`min-h-[36px] rounded-lg border px-3 text-[14px] font-semibold ${
-              filterCount ? "border-indigo-300 bg-indigo-50 text-indigo-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+              filterCount ? "border-blue-300 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
             Filter{filterCount ? ` (${filterCount})` : ""}
@@ -175,10 +186,23 @@ export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; on
           <button
             type="button"
             onClick={() => setFilters((f) => ({ ...f, organicRank: { min: "", max: "20" } }))}
-            className="min-h-[36px] rounded-lg px-2 text-[14px] font-semibold text-indigo-700 hover:bg-indigo-50"
+            className="min-h-[36px] rounded-lg px-2 text-[14px] font-semibold text-blue-700 hover:bg-blue-50"
             title="Lọc nhanh: Org Rank ≤ 20"
           >
             Org Rank ≤ 20
+          </button>
+          <button
+            type="button"
+            aria-pressed={adFilterOn}
+            onClick={() =>
+              setFilters((f) => ({ ...f, adRank: adFilterOn ? { min: "", max: "" } : { min: "1", max: "" } }))
+            }
+            className={`min-h-[36px] rounded-lg border px-3 text-[14px] font-semibold transition-colors duration-150 ${
+              adFilterOn ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+            }`}
+            title="Chỉ hiện keyword ASIN đang chạy quảng cáo (có SP Rank)"
+          >
+            Chỉ keyword QC{adCount ? ` (${adCount})` : ""}
           </button>
           <button
             type="button"
@@ -197,7 +221,7 @@ export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; on
                   value={filters.include}
                   onChange={(e) => setFilters((f) => ({ ...f, include: e.target.value }))}
                   placeholder="vd: fishing, bass (cách nhau dấu phẩy)"
-                  className="h-8 w-full rounded-md border border-slate-300 px-2 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-indigo-500"
+                  className="h-8 w-full rounded-md border border-slate-300 px-2 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-blue-500"
                 />
               </label>
               <label className="col-span-2 sm:col-span-3 lg:col-span-2">
@@ -206,7 +230,7 @@ export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; on
                   value={filters.exclude}
                   onChange={(e) => setFilters((f) => ({ ...f, exclude: e.target.value }))}
                   placeholder="vd: gift, decor"
-                  className="h-8 w-full rounded-md border border-slate-300 px-2 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-indigo-500"
+                  className="h-8 w-full rounded-md border border-slate-300 px-2 placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-blue-500"
                 />
               </label>
               <RangeInputs label="Word Count" value={filters.words} onChange={(words) => setFilters((f) => ({ ...f, words }))} />
@@ -232,12 +256,12 @@ export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; on
         )}
         <div className="overflow-auto">
           <table className="w-full min-w-[1100px] text-[14px]/[20px]">
-            <thead className="sticky top-0 z-10 bg-slate-800 text-left font-bold text-white">
+            <thead className="sticky top-0 z-10 bg-[#2563EB] text-left font-semibold text-white">
               <tr>
                 <th className="px-4 py-2.5">Keyword</th>
                 {COLUMNS.map((column) => (
                   <th key={column.key} className="px-2.5 py-2.5 text-right" title={column.title}>
-                    <button type="button" onClick={() => sortBy(column)} className="whitespace-nowrap hover:text-indigo-200">
+                    <button type="button" onClick={() => sortBy(column)} className="whitespace-nowrap hover:text-blue-200">
                       {column.label}
                       {sortKey === column.key ? (asc ? " ▲" : " ▼") : ""}
                     </button>
@@ -247,13 +271,13 @@ export function AsinKeywordsDialog({ row, onClose }: { row: NicheResearchRow; on
             </thead>
             <tbody className="divide-y divide-slate-100 text-slate-950">
               {keywords.map((k) => (
-                <tr key={k.keyword} className="even:bg-slate-50/60 hover:bg-indigo-50/70">
+                <tr key={k.keyword} className="even:bg-slate-50/60 hover:bg-blue-50/70">
                   <td className="px-4 py-2 font-semibold">
                     <a
                       href={`https://www.amazon.com/s?k=${encodeURIComponent(k.keyword)}`}
                       target="_blank"
                       rel="noreferrer"
-                      className="hover:text-indigo-700 hover:underline"
+                      className="hover:text-blue-700 hover:underline"
                     >
                       {k.keyword}
                     </a>

@@ -72,13 +72,13 @@ export function KeywordTable({
           type="search"
           aria-label="Tìm keyword"
           placeholder="Tìm keyword"
-          className="min-h-[40px] w-full sm:w-64 rounded-lg border border-slate-300 px-3 focus-visible:outline-2 focus-visible:outline-indigo-500"
+          className="min-h-[40px] w-full sm:w-64 rounded-lg border border-slate-300 px-3 focus-visible:outline-2 focus-visible:outline-blue-500"
         />
         <select
           aria-label="Sắp xếp keyword"
           value={sortKey}
           onChange={(e) => setSortKey(e.target.value as KeywordSort)}
-          className="min-h-[40px] max-w-full rounded-lg border border-slate-300 bg-white px-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-indigo-500"
+          className="min-h-[40px] max-w-full rounded-lg border border-slate-300 bg-white px-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-blue-500"
         >
           {(Object.keys(KEYWORD_SORTS) as KeywordSort[]).map((key) => (
             <option key={key} value={key}>
@@ -87,44 +87,44 @@ export function KeywordTable({
           ))}
         </select>
         <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
-          <input type="checkbox" className="size-[16px] accent-indigo-600" checked={onlyShared} onChange={(e) => setOnlyShared(e.target.checked)} />
+          <input type="checkbox" className="size-[16px] accent-blue-600" checked={onlyShared} onChange={(e) => setOnlyShared(e.target.checked)} />
           Nhiều đối thủ cùng có (≥ 2 ASIN)
         </label>
         <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
-          <input type="checkbox" className="size-[16px] accent-indigo-600" checked={onlyAds} onChange={(e) => setOnlyAds(e.target.checked)} />
+          <input type="checkbox" className="size-[16px] accent-blue-600" checked={onlyAds} onChange={(e) => setOnlyAds(e.target.checked)} />
           Có đối thủ chạy QC
         </label>
         <span className="ml-auto text-slate-500">{shown.length.toLocaleString("en-US")} keyword</span>
       </div>
       <ScrollableResultsTable label="Bảng keyword">
         <table className="w-full min-w-[1500px] text-[14px]/[20px]">
-          <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
+          <thead className="bg-[#2563EB] text-left text-[12px]/[16px] font-medium tracking-[0.01em] text-white">
             <tr>
-              <th className="px-4 py-3">Keyword</th>
-              <th className="px-2.5 py-3 text-right" title="Lượt mua/tháng từ keyword">Keyword Sales</th>
-              <th className="px-2.5 py-3 text-right">Search volume</th>
-              <th className="px-2.5 py-3 text-right" title="% đổi search volume tháng gần nhất">Xu hướng</th>
-              <th className="px-2.5 py-3 text-right">Giá thầu PPC</th>
-              <th className="px-2.5 py-3 text-right" title="Số ASIN chạy QC trên keyword (toàn Amazon)">Sponsored ASINs</th>
-              <th className="px-2.5 py-3 text-right" title="Số đơn cần trong 8 ngày để lên trang 1">CPR</th>
-              <th className="px-2.5 py-3 text-right" title="Số ASIN (đã tra keyword) có keyword này">ASIN có</th>
-              <th className="px-2.5 py-3 text-right" title="Số ASIN rank tự nhiên ≤ 20">Rank ≤ 20</th>
-              <th className="px-2.5 py-3 text-right" title="Số ASIN đang chạy quảng cáo Sponsored trên keyword">Chạy QC</th>
-              <th className="px-2.5 py-3">Rank tự nhiên tốt nhất</th>
-              <th className="px-2.5 py-3">QC tốt nhất</th>
-              <th className="px-2.5 py-3 text-right" title="Tổng sales/tháng của các ASIN có keyword này">Sales ASIN có</th>
-              <th className="px-4 py-3">Ngách</th>
+              <th className="px-4 py-2">Keyword</th>
+              <th className="px-2.5 py-2 text-right" title="Lượt mua/tháng từ keyword">Keyword Sales</th>
+              <th className="px-2.5 py-2 text-right">Search volume</th>
+              <th className="px-2.5 py-2 text-right" title="% đổi search volume tháng gần nhất">Xu hướng</th>
+              <th className="px-2.5 py-2 text-right">Giá thầu PPC</th>
+              <th className="px-2.5 py-2 text-right" title="Số ASIN chạy QC trên keyword (toàn Amazon)">Sponsored ASINs</th>
+              <th className="px-2.5 py-2 text-right" title="Số đơn cần trong 8 ngày để lên trang 1">CPR</th>
+              <th className="px-2.5 py-2 text-right" title="Số ASIN (đã tra keyword) có keyword này">ASIN có</th>
+              <th className="px-2.5 py-2 text-right" title="Số ASIN rank tự nhiên ≤ 20">Rank ≤ 20</th>
+              <th className="px-2.5 py-2 text-right" title="Số ASIN đang chạy quảng cáo Sponsored trên keyword">Chạy QC</th>
+              <th className="px-2.5 py-2">Rank tự nhiên tốt nhất</th>
+              <th className="px-2.5 py-2">QC tốt nhất</th>
+              <th className="px-2.5 py-2 text-right" title="Tổng sales/tháng của các ASIN có keyword này">Sales ASIN có</th>
+              <th className="px-4 py-2">Ngách</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {shown.slice(0, limit).map((k) => (
-              <tr key={k.keyword} className="even:bg-slate-50/60 hover:bg-indigo-50/70">
+              <tr key={k.keyword} className="even:bg-slate-50/60 hover:bg-blue-50/70">
                 <td className="px-4 py-3">
                   <button
                     type="button"
                     onClick={() => onOpenKeyword(k.keyword)}
                     title="Xem các ASIN có keyword này"
-                    className="text-left font-bold text-slate-900 hover:text-indigo-700"
+                    className="text-left font-bold text-slate-900 hover:text-blue-700"
                   >
                     {k.keyword}
                   </button>
@@ -151,7 +151,7 @@ export function KeywordTable({
                   {k.bestOrganic ? (
                     <>
                       <span className="font-bold text-slate-900">#{k.bestOrganic.rank}</span>{" "}
-                      <button type="button" aria-haspopup="dialog" onClick={() => onOpenAsin(k.bestOrganic!.asin)} className="text-indigo-700 hover:underline">
+                      <button type="button" aria-haspopup="dialog" onClick={() => onOpenAsin(k.bestOrganic!.asin)} className="text-blue-700 hover:underline">
                         {k.bestOrganic.asin}
                       </button>
                     </>
@@ -164,7 +164,7 @@ export function KeywordTable({
                     <>
                       <span className="font-bold text-amber-700">QC #{k.bestAd.rank}</span>
                       {k.bestAd.page != null && <span className="text-slate-500"> trang {k.bestAd.page}</span>}{" "}
-                      <button type="button" aria-haspopup="dialog" onClick={() => onOpenAsin(k.bestAd!.asin)} className="text-indigo-700 hover:underline">
+                      <button type="button" aria-haspopup="dialog" onClick={() => onOpenAsin(k.bestAd!.asin)} className="text-blue-700 hover:underline">
                         {k.bestAd.asin}
                       </button>
                     </>
@@ -187,7 +187,7 @@ export function KeywordTable({
           <button
             type="button"
             onClick={() => setLimit((l) => l + KEYWORD_PAGE)}
-            className="min-h-[40px] rounded-lg px-3 font-semibold text-indigo-700 ring-1 ring-slate-200 hover:bg-indigo-50"
+            className="min-h-[40px] rounded-lg px-3 font-semibold text-blue-700 ring-1 ring-slate-200 hover:bg-blue-50"
           >
             Xem thêm {Math.min(KEYWORD_PAGE, shown.length - limit)} keyword
           </button>
@@ -196,6 +196,18 @@ export function KeywordTable({
     </>
   );
 }
+
+type BlankSortKey = "count" | "sales" | "avgSales" | "winners" | "newWinners" | "avgPrice" | "podFba" | "podFbm";
+const BLANK_COLUMNS: Array<{ key: BlankSortKey; label: string; title?: string }> = [
+  { key: "count", label: "ASIN" },
+  { key: "sales", label: "Sales/tháng" },
+  { key: "avgSales", label: "TB/ASIN" },
+  { key: "winners", label: "Bán tốt", title: "ASIN có sales ≥ 100/tháng" },
+  { key: "newWinners", label: "Mới nổi", title: "Lên kệ ≤ 120 ngày, sales ≥ 50/tháng" },
+  { key: "avgPrice", label: "Giá TB" },
+  { key: "podFba", label: "FBA" },
+  { key: "podFbm", label: "FBM" },
+];
 
 export function BlankTable({
   summaries,
@@ -206,57 +218,114 @@ export function BlankTable({
   onOpenBlank: (productType: string, material: string) => void;
   onOpenAsin: (asin: string) => void;
 }) {
+  // Bấm tiêu đề cột để sắp xếp (lần đầu lớn → nhỏ, bấm lại đảo chiều)
+  const [sort, setSort] = useState<{ key: BlankSortKey; asc: boolean }>({ key: "sales", asc: false });
+  const rows = useMemo(
+    () =>
+      [...summaries].sort((x, y) => {
+        const a = x[sort.key];
+        const b = y[sort.key];
+        if (a == null && b == null) return 0;
+        if (a == null) return 1;
+        if (b == null) return -1;
+        return sort.asc ? a - b : b - a;
+      }),
+    [summaries, sort],
+  );
+  const totalSales = summaries.reduce((sum, b) => sum + b.sales, 0);
+  // Cả lượt chung một loại sản phẩm (vd ornament) thì không lặp lại dưới từng phôi
+  const mixedTypes = new Set(summaries.map((b) => b.productType)).size > 1;
+
   if (!summaries.length) {
     return <p className="px-4 py-8 text-center text-[14px]/[20px] text-slate-600">Không có phôi nào trong kết quả này.</p>;
   }
 
   return (
-    <ScrollableResultsTable label="Bảng phôi">
-      <table className="w-full min-w-[1050px] text-[14px]/[20px]">
-        <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
+    <ScrollableResultsTable label="Bảng phôi" fitViewport={30}>
+      <table className="w-full min-w-[1100px] text-[14px]/[20px] text-[#0F172A]">
+        <thead className="bg-[#2563EB] text-left text-[13px]/[18px] font-semibold text-white">
           <tr>
-            <th className="px-4 py-3">Phôi (loại · chất liệu)</th>
-            <th className="px-2.5 py-3 text-right">ASIN</th>
-            <th className="px-2.5 py-3 text-right">Sales/tháng</th>
-            <th className="px-2.5 py-3 text-right">TB/ASIN</th>
-            <th className="px-2.5 py-3 text-right" title="ASIN có sales ≥ 100/tháng">Bán tốt</th>
-            <th className="px-2.5 py-3 text-right" title="Lên kệ ≤ 120 ngày, sales ≥ 50/tháng">Mới nổi</th>
-            <th className="px-2.5 py-3 text-right">Giá TB</th>
-            <th className="px-2.5 py-3 text-right">POD-FBA</th>
-            <th className="px-2.5 py-3 text-right">POD-FBM</th>
-            <th className="px-2.5 py-3">Ngách bán nhiều nhất</th>
+            <th className="px-4 py-3">Phôi</th>
+            {BLANK_COLUMNS.map(({ key, label, title }) => {
+              const active = sort.key === key;
+              return (
+                <th key={key} title={title} aria-sort={active ? (sort.asc ? "ascending" : "descending") : undefined} className="whitespace-nowrap px-3 py-3 text-right">
+                  <button
+                    type="button"
+                    onClick={() => setSort((prev) => (prev.key === key ? { key, asc: !prev.asc } : { key, asc: false }))}
+                    className={`-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 font-semibold transition-colors duration-150 hover:bg-white/15 ${active ? "text-white" : "text-white/90"}`}
+                  >
+                    {label}
+                    <span aria-hidden="true" className={`text-[10px] ${active ? "" : "opacity-40"}`}>{active ? (sort.asc ? "▲" : "▼") : "↕"}</span>
+                  </button>
+                </th>
+              );
+            })}
+            <th className="px-3 py-3">Ngách bán nhiều</th>
             <th className="px-4 py-3">ASIN tốt nhất</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
-          {summaries.map((b) => (
-            <tr key={`${b.productType}|${b.material}`} className="even:bg-slate-50/60 hover:bg-indigo-50/70">
-              <td className="px-4 py-3">
-                <button
-                  type="button"
-                  onClick={() => onOpenBlank(b.productType, b.material)}
-                  className="text-left font-bold text-slate-900 hover:text-indigo-700"
-                >
-                  {blankLabel(b.productType, b.material)}
-                </button>
-              </td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{b.count}</td>
-              <td className="px-2.5 py-3 text-right font-bold tabular-nums text-slate-900">{fmt(b.sales)}</td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{fmt(b.avgSales)}</td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{b.winners}</td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{b.newWinners}</td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{b.avgPrice != null ? `$${b.avgPrice}` : "–"}</td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{b.podFba}</td>
-              <td className="px-2.5 py-3 text-right tabular-nums">{b.podFbm}</td>
-              <td className="max-w-[260px] px-2.5 py-3">{b.niches}</td>
-              <td className="px-4 py-3">
-                <button type="button" aria-haspopup="dialog" onClick={() => onOpenAsin(b.topAsin)} className="font-semibold text-indigo-700 hover:underline">
-                  {b.topAsin}
-                </button>
-                <span className="ml-1">{fmt(b.topSales)}</span>
-              </td>
-            </tr>
-          ))}
+        <tbody className="divide-y divide-slate-200/80">
+          {rows.map((b) => {
+            const share = totalSales ? b.sales / totalSales : 0;
+            return (
+              <tr key={`${b.productType}|${b.material}`} className="align-middle transition-colors duration-150 hover:bg-[#F6F8FB]">
+                <td className="px-4 py-3">
+                  <button
+                    type="button"
+                    onClick={() => onOpenBlank(b.productType, b.material)}
+                    title="Xem các ASIN của phôi này"
+                    className="group/blank text-left"
+                  >
+                    <span className="block text-[15px]/[20px] font-semibold group-hover/blank:text-[#2563EB] group-hover/blank:underline">
+                      {MATERIAL_LABELS[b.material] ?? b.material}
+                    </span>
+                    {mixedTypes && <span className="block text-[13px] text-slate-500">{b.productType}</span>}
+                  </button>
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums">{b.count}</td>
+                <td className="px-3 py-3 text-right">
+                  {/* Số sales + thanh tỉ trọng so với tổng sales của lượt */}
+                  <span className="block text-[17px]/[22px] font-bold tabular-nums">{fmt(b.sales)}</span>
+                  <span className="mt-1 ml-auto flex w-24 items-center gap-1.5">
+                    <span className="h-1.5 flex-1 overflow-hidden rounded-full bg-[#DBEAFE]">
+                      <span className="block h-full rounded-full bg-[#2563EB]" style={{ width: `${Math.max(2, share * 100)}%` }} />
+                    </span>
+                    <span className="w-8 text-right text-[12px] tabular-nums text-slate-500">{Math.round(share * 100)}%</span>
+                  </span>
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums">{fmt(b.avgSales)}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{b.winners || <span className="text-slate-400">0</span>}</td>
+                <td className="px-3 py-3 text-right tabular-nums">
+                  {b.newWinners ? <span className="font-semibold text-emerald-700">{b.newWinners}</span> : <span className="text-slate-400">0</span>}
+                </td>
+                <td className="px-3 py-3 text-right tabular-nums">{b.avgPrice != null ? `$${b.avgPrice}` : "–"}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{b.podFba || <span className="text-slate-400">0</span>}</td>
+                <td className="px-3 py-3 text-right tabular-nums">{b.podFbm || <span className="text-slate-400">0</span>}</td>
+                <td className="max-w-[240px] px-3 py-3 text-slate-700">{b.niches}</td>
+                <td className="px-4 py-3">
+                  <button
+                    type="button"
+                    aria-haspopup="dialog"
+                    onClick={() => onOpenAsin(b.topAsin)}
+                    title={b.topTitle}
+                    className="group/top flex items-center gap-3 text-left"
+                  >
+                    {b.topImage ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={b.topImage} alt="" loading="lazy" className="size-14 shrink-0 rounded-md border border-slate-200 bg-white object-contain transition-colors duration-150 group-hover/top:border-[#2563EB]" />
+                    ) : (
+                      <span className="size-14 shrink-0 rounded-md bg-slate-100" />
+                    )}
+                    <span>
+                      <span className="block text-[13px] font-semibold tabular-nums text-[#2563EB] group-hover/top:underline">{b.topAsin}</span>
+                      <span className="block font-semibold tabular-nums">{fmt(b.topSales)}</span>
+                    </span>
+                  </button>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
     </ScrollableResultsTable>
@@ -268,16 +337,16 @@ export function ActiveFilterChips({ chips }: { chips: Array<{ label: string; onC
   if (chips.length === 0) return null;
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-2 text-[14px]/[20px]">
-      <span className="font-semibold text-slate-500">Đang lọc:</span>
       {chips.map((chip) => (
         <button
           key={chip.label}
           type="button"
           onClick={chip.onClear}
           title="Bỏ lọc này"
-          className="rounded-lg bg-indigo-50 px-2.5 py-1 font-semibold text-indigo-800 ring-1 ring-indigo-200 hover:bg-indigo-100"
+          className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-[#DBEAFE] px-2.5 text-[13px] font-semibold text-[#1D4ED8] transition-colors duration-150 hover:bg-[#BFDBFE]"
         >
-          {chip.label} ✕
+          {chip.label}
+          <span aria-hidden="true" className="text-[#2563EB]/70">✕</span>
         </button>
       ))}
     </div>

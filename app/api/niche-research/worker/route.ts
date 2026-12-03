@@ -4,6 +4,7 @@
 //   complete → gửi kết quả lượt đã nhận
 //   fail     → báo lượt lỗi (máy quét tự dừng đêm nếu lỗi nặng)
 //   token    → xin token SellerSprite của server (máy quét KHÔNG tự đăng nhập SellerSprite)
+//   h10-metrics → server tra sales Helium 10 cho ASIN SellerSprite thiếu (cookie H10 không rời server)
 //   snapshots   → gửi ảnh chụp (ô kết quả tìm kiếm / trang sản phẩm) dạng JPEG base64
 //   shots-claim → nhận danh sách ASIN cần chụp trang sản phẩm (tối đa 2.000 ảnh/đêm; 1.000 nếu vừa bị captcha)
 //   shots-captcha → máy quét báo Amazon hiện captcha khi chụp (đêm sau tự giảm một nửa)
@@ -12,6 +13,7 @@ import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
 import { claimRemoteRun, completeRun, failRun, getRemoteRun } from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
+import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import { countWatchRunsToday, listDueWatchItems } from "@/lib/niche-research/watch-store";
@@ -44,6 +46,7 @@ interface WorkerBody {
   exclude?: unknown;
   withShots?: unknown;
   aiUsage?: unknown;
+  asins?: unknown;
 }
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -88,6 +91,20 @@ export async function POST(request: Request) {
       }
       await recordScannerHeartbeat(host, `Đang quét "${item.keyword}"`);
       return Response.json({ status: "job", runId: claimed.runId, keyword: item.keyword, options, doneToday });
+    }
+
+    if (body.action === "h10-metrics") {
+      // Bù sales Helium 10 cho ASIN SellerSprite thiếu — cookie H10 chỉ dùng ở server, không gửi xuống máy quét
+      const asins = Array.isArray(body.asins) ? body.asins.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)) : [];
+      if (asins.length === 0 || asins.length > H10_ASINS_PER_REQUEST) {
+        throw new ApiError(`Cần 1–${H10_ASINS_PER_REQUEST} ASIN hợp lệ.`, 400);
+      }
+      try {
+        return Response.json({ results: await fetchH10SalesDirect(asins) });
+      } catch (error) {
+        if (error instanceof H10UnavailableError) throw new ApiError(`Helium 10 không dùng được: ${error.message}`, 409);
+        throw error;
+      }
     }
 
     if (body.action === "token") {

@@ -40,6 +40,8 @@ export interface AsinMetrics {
   /** Số ngày từ khi listing lên kệ. */
   availableDays: number | null;
   badges: string[];
+  /** Nguồn sales/BSR: SellerSprite (mặc định, không ghi) hoặc Helium 10 bù khi SellerSprite không có số liệu bán. */
+  salesSource?: "helium10";
 }
 
 export type OrnamentMaterial =
@@ -189,6 +191,8 @@ export interface NicheResearchRow {
   keywords: KeywordRank[];
   /** Sales Helium 10 (chỉ có với ASIN được tra Cerebro). Giữ riêng, không trộn với số SellerSprite. */
   h10?: Helium10AsinSales | null;
+  /** Lúc bấm crawl lại riêng ASIN (số liệu + keyword là bản mới nhất, không còn là số lúc quét). */
+  refreshedAt?: string;
 }
 
 const ASIN_RE = /(?:\/dp\/|\/gp\/product\/|\/product\/|asin=)([A-Z0-9]{10})(?=[/?&#]|$)/i;

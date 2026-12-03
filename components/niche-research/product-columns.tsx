@@ -9,7 +9,6 @@ import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
   normalizeFulfillment,
-  pickAdKeywords,
   sellerStoreUrl,
   type NicheResearchRow,
 } from "@/lib/niche-research/types";
@@ -50,9 +49,12 @@ export function decodeEntities(text: string): string {
 // Số âm (SellerSprite -1 = không có số liệu, ở các lượt cũ) cũng hiện "–"
 const fmt = (n: number | null | undefined) => (n == null || n < 0 ? "–" : n.toLocaleString("en-US"));
 
+/** Mặc định chỉ lấy POD nên bỏ tiền tố "POD-": "POD-FBA" → "FBA". */
+export const modelDisplay = (label: string) => label.replace(/^POD-?/, "") || label;
+
 function modelBadge(label: string) {
   if (label === "POD-FBM") return "bg-violet-50 text-violet-800 ring-violet-200";
-  if (label.startsWith("POD")) return "bg-indigo-50 text-indigo-800 ring-indigo-200";
+  if (label.startsWith("POD")) return "bg-blue-50 text-blue-800 ring-blue-200";
   if (label.startsWith("Hãng")) return "bg-slate-100 text-slate-600 ring-slate-200";
   return "bg-white text-slate-500 ring-slate-200";
 }
@@ -92,7 +94,7 @@ export const PRODUCT_COLUMNS = [
   { id: "competitors", label: "Đối thủ cùng ngách khác", group: "Phân loại" },
   // Keyword
   { id: "topKw", label: "Top Ranking Kw", group: "Keyword" },
-  { id: "adKw", label: "Keyword chạy QC (SP)", group: "Keyword" },
+  { id: "adKw", label: "Keyword QC", group: "Keyword" },
   { id: "kwCount", label: "Số keyword", group: "Keyword", right: true },
   // Seller
   { id: "seller", label: "Link store", group: "Seller" },
@@ -189,7 +191,7 @@ export function ColumnPicker({ visible, onChange }: { visible: ProductColumnId[]
         onClick={() => dialog.current?.showModal()}
         className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-100"
       >
-        Cột <span className="ml-1 tabular-nums text-slate-500">{visible.length + 2}/{ALL_IDS.length + 2}</span>
+        Cột
       </button>
       <dialog
         ref={dialog}
@@ -201,22 +203,21 @@ export function ColumnPicker({ visible, onChange }: { visible: ProductColumnId[]
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
           <h2 id="niche-column-picker-title" className="text-[18px]/[24px] font-bold">Cột hiển thị</h2>
-          <button type="button" onClick={() => dialog.current?.close()} className="min-h-[40px] rounded-lg bg-indigo-700 px-4 font-bold text-white hover:bg-indigo-800">
+          <button type="button" onClick={() => dialog.current?.close()} className="min-h-[40px] rounded-lg bg-blue-700 px-4 font-bold text-white hover:bg-blue-800">
             Xong
           </button>
         </div>
         <div className="p-4">
           <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3 text-[14px] font-semibold">
-            <button type="button" onClick={() => onChange(ALL_IDS)} className="min-h-[36px] rounded-md bg-indigo-50 px-2 text-indigo-800 hover:bg-indigo-100">
+            <button type="button" onClick={() => onChange(ALL_IDS)} className="min-h-[36px] rounded-md bg-blue-50 px-2 text-blue-800 hover:bg-blue-100">
               Hiện tất cả
             </button>
-            <button type="button" onClick={() => onChange(SHEET_IDS)} className="min-h-[36px] rounded-md bg-indigo-50 px-2 text-indigo-800 hover:bg-indigo-100">
-              Như sheet team (mặc định)
+            <button type="button" onClick={() => onChange(SHEET_IDS)} className="min-h-[36px] rounded-md bg-blue-50 px-2 text-blue-800 hover:bg-blue-100">
+              Mặc định
             </button>
             <button type="button" onClick={() => onChange([])} className="min-h-[36px] rounded-md px-2 text-slate-700 hover:bg-slate-100">
               Bỏ chọn hết
             </button>
-            <span className="w-full text-slate-600">STT và ASIN (ảnh, link) luôn hiện</span>
           </div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
             {groups.map((group) => (
@@ -226,7 +227,7 @@ export function ColumnPicker({ visible, onChange }: { visible: ProductColumnId[]
                   <label key={c.id} className="flex min-h-[34px] cursor-pointer items-center gap-2 text-[14px] text-slate-700">
                     <input
                       type="checkbox"
-                      className="size-[15px] accent-indigo-600"
+                      className="size-[15px] accent-blue-600"
                       checked={visible.includes(c.id)}
                       onChange={() => toggle(c.id)}
                     />
@@ -243,6 +244,80 @@ export function ColumnPicker({ visible, onChange }: { visible: ProductColumnId[]
 }
 
 const sub = (text: ReactNode) => <div className="text-[14px]/[20px] text-slate-700">{text}</div>;
+
+/** Seller (link store) + brand trên một dòng, đặt dưới ASIN trong ô Sản phẩm. */
+export function renderSellerInline(row: NicheResearchRow): ReactNode {
+  const m = row.metrics;
+  if (!m?.sellerName && !m?.brand) return null;
+  const store = sellerStoreUrl(m?.sellerId ?? "");
+  const brand = m?.brand && m.brand.toLowerCase() !== (m?.sellerName ?? "").toLowerCase() ? m.brand : "";
+  return (
+    <span className="min-w-0 truncate text-[13px] text-slate-700">
+      {m?.sellerName &&
+        (store ? (
+          <a href={store} target="_blank" rel="noreferrer" className="font-medium hover:text-blue-700 hover:underline">
+            {m.sellerName}
+          </a>
+        ) : (
+          <span className="font-medium">{m.sellerName}</span>
+        ))}
+      {brand && <span className="text-slate-500">{m?.sellerName ? " · " : ""}Brand {brand}</span>}
+    </span>
+  );
+}
+
+/** Ô gộp "Phôi · Ngách" của bảng ASIN: 2 dòng nhãn – giá trị, phần phụ (phôi, dạng, nhóm ngách) nhạt hơn. */
+export function renderBlankNiche(
+  row: NicheResearchRow,
+  ctx: { productType?: string; onNiche?: (niche: string) => void },
+): ReactNode {
+  const c = row.classification;
+  const productType = c?.productType && c.productType !== ctx.productType ? c.productType : "";
+  const blankMeta = [productType, c?.form ? FORM_LABELS[c.form] : ""].filter(Boolean).join(" · ");
+  const nicheMeta = [c?.nicheGroup, c?.personalized ? "personalized" : ""].filter(Boolean).join(" · ");
+  return (
+    <div className="min-w-[180px] space-y-1">
+      <div className="whitespace-nowrap">
+        <span className="font-semibold">{MATERIAL_LABELS[c?.material ?? "unknown"]}</span>
+        {blankMeta && <span className="text-[13px] text-slate-600"> · {blankMeta}</span>}
+      </div>
+      <div className="min-w-0">
+        {c?.niche && ctx.onNiche ? (
+          <button type="button" onClick={() => ctx.onNiche?.(c.niche)} className="text-left font-semibold hover:text-blue-700 hover:underline">
+            {c.niche}
+          </button>
+        ) : (
+          <span className="font-semibold">{c?.niche || "–"}</span>
+        )}
+        {nicheMeta && <span className="text-[13px] text-slate-600"> · {nicheMeta}</span>}
+      </div>
+    </div>
+  );
+}
+
+/** Giá trị để sắp xếp khi bấm tiêu đề cột; null = cột không sắp xếp được / ô trống (luôn xuống cuối). */
+const SORT_VALUE: Partial<Record<ProductColumnId, (row: NicheResearchRow) => number | null | undefined>> = {
+  sales: (r) => r.metrics?.monthlySales,
+  revenue: (r) => r.metrics?.monthlyRevenue,
+  growth: (r) => r.metrics?.salesGrowth,
+  price: (r) => r.metrics?.price,
+  bsr: (r) => r.metrics?.bsr,
+  rating: (r) => r.metrics?.rating,
+  reviewsDelta: (r) => r.metrics?.reviewsDelta,
+  listing: (r) => (r.metrics?.availableDays != null ? -r.metrics.availableDays : null),
+  age: (r) => r.metrics?.availableDays,
+  variations: (r) => r.metrics?.variations,
+  topKw: (r) => (r.keywords.length ? r.keywords.length : null),
+  kwCount: (r) => (r.keywords.length ? r.keywords.length : null),
+  adKw: (r) => (r.keywords.some((k) => "adRank" in k) ? r.keywords.filter((k) => k.adRank != null).length : null),
+};
+export const isSortableColumn = (id: ProductColumnId) => id in SORT_VALUE;
+export function productSortValue(id: ProductColumnId, row: NicheResearchRow): number | null {
+  const v = SORT_VALUE[id]?.(row);
+  return v == null || !Number.isFinite(v) ? null : v;
+}
+/** Bấm lần đầu: BSR xếp nhỏ → lớn (hạng tốt trước), còn lại lớn → nhỏ. */
+export const defaultSortAsc = (id: ProductColumnId) => id === "bsr";
 
 /** Nội dung một ô (không gồm thẻ td). */
 export function renderProductCell(
@@ -264,7 +339,7 @@ export function renderProductCell(
     snapshots?: AsinSnapshot[];
     onNoteImagesChange?: (asin: string, images: AsinNoteImage[]) => void;
     /** Mở bảng keyword đầy đủ của ASIN (kiểu Cerebro). */
-    onShowKeywords?: (row: NicheResearchRow) => void;
+    onShowKeywords?: (row: NicheResearchRow, adOnly?: boolean) => void;
   },
 ): ReactNode {
   const m = row.metrics;
@@ -281,7 +356,7 @@ export function renderProductCell(
             <button
               type="button"
               onClick={() => ctx.onNiche?.(c.niche)}
-              className="text-left font-semibold text-slate-800 hover:text-indigo-700"
+              className="text-left font-semibold text-slate-800 hover:text-blue-700"
             >
               {c.niche}
             </button>
@@ -307,13 +382,19 @@ export function renderProductCell(
     case "model":
       return (
         <span className={`whitespace-nowrap rounded-md px-1.5 py-0.5 text-[14px]/[20px] font-bold ring-1 ${modelBadge(ctx.model)}`}>
-          {ctx.model}
+          {modelDisplay(ctx.model)}
         </span>
       );
     case "sales":
       return (
-        <span className="font-bold text-slate-900" title="Số đậm = SellerSprite · H10 = Helium 10 · dòng cuối = badge Amazon">
-          {fmt(m?.monthlySales)}
+        <span
+          className="block min-w-[96px] text-slate-950"
+          title="Số đậm = SellerSprite (cả ASIN cha nếu có nhiều biến thể) · H10 = Helium 10 · dòng cuối = badge Amazon (riêng ASIN này)"
+        >
+          <span className="block text-[22px]/[28px] font-bold tracking-tight tabular-nums text-[#0F172A]">{fmt(m?.monthlySales)}</span>
+          {(m?.variations ?? 0) > 1 && (
+            <span className="block whitespace-nowrap text-[12px] font-medium text-amber-700">cả ASIN cha · {m!.variations} biến thể</span>
+          )}
           {row.h10?.monthlySales != null && (
             <span className="block whitespace-nowrap text-[13px] font-semibold text-sky-700">H10: {fmt(row.h10.monthlySales)}</span>
           )}
@@ -338,8 +419,15 @@ export function renderProductCell(
     case "rating":
       return (
         <>
-          {m?.rating != null ? `${m.rating.toFixed(1)}★` : "–"}
-          {sub(`${fmt(m?.reviews)} review`)}
+          {m?.rating != null ? (
+            <span className="inline-flex items-center gap-1 font-semibold tabular-nums">
+              {m.rating.toFixed(1)}
+              <span aria-hidden="true" className="text-[15px] text-amber-400">★</span>
+            </span>
+          ) : (
+            "–"
+          )}
+          <div className="whitespace-nowrap text-[14px]/[20px] text-slate-700">{fmt(m?.reviews)} review</div>
         </>
       );
     case "reviewsDelta":
@@ -368,7 +456,7 @@ export function renderProductCell(
       return (
         <div className="max-w-[160px]">
           {store ? (
-            <a href={store} target="_blank" rel="noreferrer" className="block truncate font-semibold hover:text-indigo-700">
+            <a href={store} target="_blank" rel="noreferrer" className="block truncate font-semibold hover:text-blue-700">
               {m?.sellerName || "Store"}
             </a>
           ) : (
@@ -393,57 +481,62 @@ export function renderProductCell(
     case "topKw": {
       // Chỉ hiện số keyword; bấm mới mở bảng keyword đầy đủ
       if (!row.keywords.length) return <span className="text-slate-500">–</span>;
-      if (!ctx.onShowKeywords) return `${fmt(row.keywords.length)} keyword`;
+      if (!ctx.onShowKeywords) return fmt(row.keywords.length);
       return (
         <button
           type="button"
           aria-haspopup="dialog"
           aria-label={`Xem ${row.keywords.length} keyword của ${row.hit.asin}`}
           onClick={() => ctx.onShowKeywords!(row)}
-          className="inline-flex items-center gap-1 whitespace-nowrap rounded-md bg-indigo-50 px-2 py-0.5 text-[13px] font-bold text-indigo-700 ring-1 ring-indigo-200 hover:bg-indigo-100"
+          className="inline-flex min-h-[28px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-md bg-[#DBEAFE] px-2.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] transition-colors duration-150 hover:bg-[#BFDBFE]"
         >
-          {fmt(row.keywords.length)} keyword ›
+          {fmt(row.keywords.length)}
         </button>
       );
     }
     case "adKw": {
-      const ads = pickAdKeywords(row.keywords, 3);
-      if (!row.keywords.length) return "–";
+      // Chỉ hiện số keyword đang chạy QC (có SP Rank); bấm mở bảng keyword đã lọc sẵn SP Rank
+      if (!row.keywords.length) return <span className="text-slate-500">–</span>;
       // Lượt chạy trước khi lấy SP rank không có trường adRank
-      if (!row.keywords.some((k) => "adRank" in k)) return <span className="text-slate-500">chưa lấy (lượt cũ)</span>;
-      return ads.length ? (
-        <ul className="min-w-60 space-y-0.5">
-          {ads.map((k) => (
-            <li key={k.keyword} className="max-w-72 break-words" title={k.adRankAt ? `SellerSprite ghi nhận ${k.adRankAt.slice(0, 10)}` : undefined}>
-              {k.keyword} <span className="font-bold text-amber-700">QC #{k.adRank}</span>
-              {k.adRankPage != null && <span className="text-slate-500"> trang {k.adRankPage}</span>}
-              {k.organicRank != null && <span className="text-slate-500"> · tự nhiên #{k.organicRank}</span>}
-              {k.searchVolume != null && <span className="text-slate-400"> · {fmt(k.searchVolume)}</span>}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <span className="text-slate-500">không thấy chạy QC</span>
+      if (!row.keywords.some((k) => "adRank" in k)) return <span className="whitespace-nowrap text-slate-500">chưa lấy</span>;
+      const adCount = row.keywords.filter((k) => k.adRank != null).length;
+      if (!adCount) return <span className="text-slate-500">0</span>;
+      if (!ctx.onShowKeywords) return fmt(adCount);
+      return (
+        <button
+          type="button"
+          aria-haspopup="dialog"
+          aria-label={`Xem ${adCount} keyword chạy QC của ${row.hit.asin}`}
+          onClick={() => ctx.onShowKeywords!(row, true)}
+          className="inline-flex min-h-[28px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-md bg-[#DBEAFE] px-2.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] transition-colors duration-150 hover:bg-[#BFDBFE]"
+        >
+          {fmt(adCount)}
+        </button>
       );
     }
     case "competitors":
       if (!ctx.competitors) return "–";
       return ctx.competitors.length ? (
-        <div className="flex gap-1.5">
+        <div className="flex gap-2">
           {ctx.competitors.map((other) => {
             const thumb = (
               <>
                 {other.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={other.image} alt="" loading="lazy" className="mx-auto size-12 rounded border border-slate-200 bg-white object-contain" />
+                  <img
+                    src={other.image}
+                    alt=""
+                    loading="lazy"
+                    className="mx-auto size-[var(--comp-thumb,3rem)] rounded-md border border-slate-200 bg-white object-contain transition-colors duration-150 group-hover/comp:border-blue-500"
+                  />
                 ) : (
-                  <div className="mx-auto size-12 rounded bg-slate-100" />
+                  <div className="mx-auto size-[var(--comp-thumb,3rem)] rounded-md bg-slate-100" />
                 )}
-                <span className="block tabular-nums">{fmt(other.sales)}</span>
+                <span className="mt-1 block font-semibold tabular-nums">{fmt(other.sales)}</span>
               </>
             );
             const tip = `${other.title}\n${other.asin} · ${fmt(other.sales)}/tháng`;
-            const cls = "block w-14 text-center text-[11px] text-slate-950 hover:text-indigo-700";
+            const cls = "group/comp block w-[calc(var(--comp-thumb,3rem)+0.5rem)] text-center text-[12px] text-slate-950 hover:text-blue-700";
             return ctx.onOpenAsin ? (
               <button key={other.asin} type="button" aria-haspopup="dialog" aria-label={`Mở ${other.asin}`} title={tip} onClick={() => ctx.onOpenAsin!(other.asin)} className={cls}>
                 {thumb}
@@ -572,7 +665,7 @@ function NoteCell({
 
   return (
     <div
-      className={`w-56 rounded-lg ${dragging ? "outline-2 outline-dashed outline-indigo-400" : ""}`}
+      className={`w-48 rounded-lg 2xl:w-60 ${dragging ? "outline-2 outline-dashed outline-blue-400" : ""}`}
       onDragOver={(e) => {
         if (!onImagesChange || !Array.from(e.dataTransfer.types).includes("Files")) return;
         e.preventDefault();
@@ -601,11 +694,11 @@ function NoteCell({
             e.preventDefault();
             void uploadFiles(files);
           }}
-          rows={value.includes("\n") || value.length > 30 ? 2 : 1}
+          rows={1}
           maxLength={2000}
           aria-label={`Note cho ${asin}`}
           placeholder="Ghi chú…"
-          className="min-w-0 flex-1 resize-y rounded-lg border border-slate-200 bg-white px-2 py-1 text-[13px]/[20px] text-slate-950 focus-visible:outline-2 focus-visible:outline-indigo-500"
+          className="max-h-40 min-h-[36px] min-w-0 flex-1 resize-none rounded-lg border border-slate-200 bg-white px-2.5 py-[7px] text-[13px]/[20px] text-slate-950 [field-sizing:content] placeholder:text-slate-400 hover:border-slate-300 focus-visible:outline-2 focus-visible:outline-blue-500"
         />
         {onImagesChange && images.length < 6 && (
           <>
@@ -615,7 +708,7 @@ function NoteCell({
               disabled={upload.busy}
               title="Thêm ảnh (hoặc dán Ctrl+V / kéo thả vào ô note)"
               aria-label={`Thêm ảnh cho ${asin}`}
-              className={`flex size-[30px] shrink-0 items-center justify-center rounded-md border border-dashed border-slate-300 text-slate-500 hover:border-indigo-400 hover:text-indigo-600 disabled:opacity-50 ${upload.busy ? "animate-pulse" : ""}`}
+              className={`flex size-9 shrink-0 items-center justify-center rounded-lg border border-dashed border-slate-300 text-slate-500 hover:border-blue-400 hover:text-blue-600 disabled:opacity-50 ${upload.busy ? "animate-pulse" : ""}`}
             >
               <ImageSquareIcon size={15} />
             </button>
@@ -665,7 +758,7 @@ function NoteImageStrip({
             type="button"
             onClick={() => setOpen(i)}
             title={`Ảnh ${i + 1} · ${img.createdByName} · ${new Date(img.createdAt).toLocaleDateString("vi-VN")}`}
-            className="block h-10 w-14 overflow-hidden rounded-md border border-slate-200 bg-slate-50 hover:border-indigo-400"
+            className="block h-10 w-14 overflow-hidden rounded-md border border-slate-200 bg-slate-50 hover:border-blue-400"
           >
             {/* eslint-disable-next-line @next/next/no-img-element -- ảnh riêng tư qua API có đăng nhập */}
             <img src={noteImageUrl(img.id)} alt={`Ảnh note ${i + 1} của ${asin}`} loading="lazy" className="h-full w-full object-cover object-top" />
@@ -716,7 +809,7 @@ function SnapshotStrip({ asin, snapshots }: { asin: string; snapshots: AsinSnaps
           className="group/shot flex flex-col items-center gap-0.5"
         >
           <span
-            className={`block overflow-hidden rounded-md border border-slate-200 bg-white group-hover/shot:border-indigo-400 ${
+            className={`block overflow-hidden rounded-md border border-slate-200 bg-white group-hover/shot:border-blue-400 ${
               snap.kind === "page" ? "h-12 w-[72px]" : "h-12 w-9"
             }`}
           >

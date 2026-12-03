@@ -1,0 +1,79 @@
+// Helium 10 (Xray: sales 30 ngày + BSR) bù cho ASIN mà SellerSprite không có số liệu bán.
+// Đo 03/12/2026 trên 100 ASIN trang 1: SellerSprite có sales 63, H10 74; dùng cả hai = 81. Sales hai nguồn cùng cỡ
+// (tổng lệch < 2%, ASIN đơn đều sát nhãn "bought in past month") → SellerSprite vẫn là nguồn chính (đủ trường hơn,
+// 20 ASIN/request), H10 chỉ tra phần còn thiếu (2 request/ASIN, cookie hết hạn sau vài ngày).
+// Cookie H10 chỉ nằm trên server: máy quét gọi qua /api/niche-research/worker (action "h10-metrics").
+import { fetchHelium10AsinMetrics } from "../helium10-direct";
+import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
+import { runWithConcurrency } from "../run-with-concurrency";
+
+export interface H10Sales {
+  sales: number | null;
+  bsr: number | null;
+  brand: string | null;
+  title: string | null;
+}
+
+/** Cookie hết hạn / bị giới hạn tần suất: bỏ H10 cho lượt này, KHÔNG làm lỗi ngách. */
+export class H10UnavailableError extends Error {}
+
+export type H10SalesSource = (asins: string[]) => Promise<Record<string, H10Sales>>;
+
+/** Mỗi request tới server tối đa từng này ASIN (8 song song: ~1,2 giây/ASIN → ~6 giây/40 ASIN, đo 03/12/2026). */
+export const H10_ASINS_PER_REQUEST = 40;
+/** Mỗi ngách tra H10 tối đa từng này ASIN (ưu tiên vị trí cao trên search) — giữ lượt H10 của team. */
+export const H10_MAX_ASINS_PER_NICHE = 150;
+const CONCURRENCY = 8;
+
+/** Tra trực tiếp bằng cookie H10 lưu trên server (web app / route worker). */
+export async function fetchH10SalesDirect(asins: string[]): Promise<Record<string, H10Sales>> {
+  const config = await getHelium10Config();
+  const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
+  if (!cookie) throw new H10UnavailableError("Server chưa có cookie Helium 10.");
+  const result: Record<string, H10Sales> = {};
+  let unavailable: string | null = null;
+  await runWithConcurrency(asins, CONCURRENCY, async (asin) => {
+    if (unavailable) return;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetchHelium10AsinMetrics(asin, cookie);
+      if (r.status === "unauthorized" || r.status === "rate_limited") {
+        unavailable = r.error ?? r.status;
+        return;
+      }
+      if (r.status === "ok") {
+        result[asin] = {
+          sales: r.data?.sales ?? null,
+          bsr: r.data?.bsr ?? null,
+          brand: r.data?.brand ?? null,
+          title: r.data?.title ?? null,
+        };
+        return;
+      }
+      // "error" thường là quá 8 giây — thử lại 1 lần
+    }
+  });
+  if (unavailable && Object.keys(result).length === 0) throw new H10UnavailableError(unavailable);
+  return result;
+}
+
+let source: H10SalesSource = fetchH10SalesDirect;
+/** Máy quét thay bằng hàm gọi server (không giữ cookie H10 trên máy quét). */
+export function setH10SalesSource(next: H10SalesSource) {
+  source = next;
+}
+
+/** Tra H10 theo lô; H10 hỏng thì ghi log và trả phần đã có. */
+export async function lookupH10Sales(asins: string[], log: (message: string) => void = () => {}) {
+  const result = new Map<string, H10Sales>();
+  for (let i = 0; i < asins.length; i += H10_ASINS_PER_REQUEST) {
+    try {
+      const part = await source(asins.slice(i, i + H10_ASINS_PER_REQUEST));
+      for (const [asin, sales] of Object.entries(part)) result.set(asin, sales);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log(`Helium 10 không dùng được (${message.slice(0, 160)}) → bỏ qua phần bù H10`);
+      break;
+    }
+  }
+  return result;
+}

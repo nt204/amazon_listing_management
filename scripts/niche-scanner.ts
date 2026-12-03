@@ -172,6 +172,10 @@ async function runChild(jobFile: string, resultFile: string) {
       get: async () => (await callServer<{ token: string }>({ action: "token" })).token,
       refresh: async (expiredToken) => (await callServer<{ token: string }>({ action: "token", expiredToken })).token,
     });
+    const { setH10SalesSource } = await import("../lib/niche-research/h10-sales");
+    type H10Sales = import("../lib/niche-research/h10-sales").H10Sales;
+    // 1 lần thử: H10 hỏng (409) thì pipeline bỏ phần bù H10, không chờ thử lại
+    setH10SalesSource(async (asins) => (await callServer<{ results: Record<string, H10Sales> }>({ action: "h10-metrics", asins }, 1)).results);
     const cards = new Map<string, Buffer>();
     const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,

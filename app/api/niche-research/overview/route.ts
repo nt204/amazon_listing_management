@@ -15,9 +15,10 @@ export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
     let rows = await listMarketOverview(scope.teamId);
-    // Chưa có tóm tắt, hoặc tóm tắt bản cũ chưa có points (cần cho ngưỡng Bán tốt / Mới nổi tự đặt)
+    // Chưa có tóm tắt, hoặc tóm tắt bản cũ: chưa có points (ngưỡng Bán tốt / Mới nổi tự đặt) hoặc còn cộng sales
+    // theo từng ASIN con (chưa gộp ASIN cha — salesBasis)
     const missing = rows
-      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined))
+      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined || r.summary.salesBasis !== "parent"))
       .slice(0, BACKFILL_PER_REQUEST);
     if (missing.length) {
       const sql = await getDatabaseClient();
