@@ -47,6 +47,32 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Chờ tải trang Amazon tối đa 60 giây (40 giây hay bị quá giờ khi Amazon / mạng chậm buổi sáng). */
 export const PAGE_TIMEOUT_MS = 60_000;
 
+/** Card mạng của máy đổi (vd cổng LAN chập) → Chrome huỷ trang đang tải; lỗi mạng chớp nhoáng (mất kết nối, reset). */
+const FLAKY_NAV_RE = /ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_NETWORK_IO_SUSPENDED|ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED|ERR_EMPTY_RESPONSE/;
+
+/**
+ * Mở / tải lại trang, lỗi mạng thì thử lại ĐÚNG trang đó thay vì làm hỏng cả ngách (trước 04/12/2026: 1 trang lỗi →
+ * quét lại cả 6 trang sau ~10 phút; máy quét nceminipc có cổng LAN chập ~7 lần/phút → 1/3 số ngách hỏng).
+ * Lỗi kiểu "mạng đổi" thử lại tới 3 lần (hỏng nhanh, thử rẻ); quá giờ 60 giây chỉ thử lại 1 lần.
+ */
+export async function navigate(page: Page, action: () => Promise<unknown>, what: string, log: (m: string) => void) {
+  let timeouts = 0;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await action();
+      return;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      const flaky = FLAKY_NAV_RE.test(message);
+      const timeout = !flaky && /Timeout \d+ms exceeded/.test(message);
+      if (timeout) timeouts++;
+      if ((!flaky && !timeout) || attempt >= 4 || timeouts > 1) throw error;
+      log(`${what}: ${flaky ? message.match(FLAKY_NAV_RE)?.[0] : "quá giờ"} — thử lại trang này (lần ${attempt})`);
+      await sleep(flaky ? 3_000 : 5_000);
+    }
+  }
+}
+
 export async function launchBrowser(headless: boolean): Promise<Browser> {
   const { chromium } = await import("playwright-core");
   // Cùng thứ tự tìm Chrome với lib/helium10-playwright.ts (máy Mac dev và VPS Linux).
@@ -125,7 +151,12 @@ export async function setDeliveryZip(page: Page, zipCode: string, log: (m: strin
 
 /** Đổi địa chỉ giao hàng qua đúng endpoint mà popup "Deliver to" của Amazon gọi. */
 async function setDeliveryZipOnce(page: Page, zipCode: string, log: (m: string) => void): Promise<string> {
-  await page.goto("https://www.amazon.com/s?k=ornament", { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+  await navigate(
+    page,
+    () => page.goto("https://www.amazon.com/s?k=ornament", { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }),
+    "Mở Amazon",
+    log,
+  );
   await passBotCheck(page, "#nav-global-location-data-modal-action", log);
   // Phiên dùng lại đã đặt zip từ ngách trước → khỏi gọi lại (bớt 2–3 request mỗi ngách)
   const current = (await page.$eval("#glow-ingress-line2", (el) => el.textContent?.trim() ?? "").catch(() => "")) || "";
@@ -167,7 +198,7 @@ async function setDeliveryZipOnce(page: Page, zipCode: string, log: (m: string) 
   if (status !== "ok") throw new Error(`Không đặt được zip ${zipCode} trên Amazon (${status}).`);
 
   // Cùng giới hạn 60 giây như mở trang (mặc định 30 giây hay quá giờ qua proxy)
-  await page.reload({ waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+  await navigate(page, () => page.reload({ waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }), "Tải lại sau khi đặt zip", log);
   return (await page.$eval("#glow-ingress-line2", (el) => el.textContent?.trim() ?? "").catch(() => "")) || zipCode;
 }
 
@@ -300,7 +331,12 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         if (SEARCH_SORTS[sort]) url.searchParams.set("s", SEARCH_SORTS[sort]);
         if (pageNo > 1) url.searchParams.set("page", String(pageNo));
 
-        await page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+        await navigate(
+          page,
+          () => page.goto(url.toString(), { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }),
+          `[${sort}] trang ${pageNo}`,
+          log,
+        );
         await passBotCheck(page, "div[data-component-type='s-search-result'][data-asin], .s-no-results-filler, #search", log);
         if (await page.$(CAPTCHA_FORM)) {
           throw new Error(`Amazon hiện captcha ở ${sort} trang ${pageNo} — dừng để tránh bị chặn thêm.`);
@@ -309,7 +345,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
         // chưa hiện (đọc ra 0 rồi tưởng hết trang). Chờ kết quả hiện; vẫn trống thì tải lại trang 1 lần.
         let pageHits = await waitForHits(page);
         if (pageHits.length === 0) {
-          await page.reload({ waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
+          await navigate(page, () => page.reload({ waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }), `[${sort}] trang ${pageNo} (tải lại)`, log);
           pageHits = await waitForHits(page);
         }
         log(`[${sort}] trang ${pageNo}: ${pageHits.length} sản phẩm`);
