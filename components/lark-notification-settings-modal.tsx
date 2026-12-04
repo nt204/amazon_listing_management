@@ -218,7 +218,7 @@ export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean
                     </button>
                   ) : (
                     <a
-                      href={LARK_CONNECT_PATH}
+                      href={`${LARK_CONNECT_PATH}?return=${encodeURIComponent(window.location.pathname + window.location.search)}`}
                       className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 text-xs font-bold text-white transition hover:bg-indigo-700"
                     >
                       <LinkSimpleIcon size={15} weight="bold" /> Liên kết Lark

@@ -14,6 +14,22 @@ import { listActorLarkStores } from "@/lib/ppc/store-user-access";
 
 const STATE_TTL_MINUTES = 10;
 export const LARK_OAUTH_STATE_COOKIE = "lark_oauth_state";
+export const LARK_OAUTH_RETURN_COOKIE = "lark_oauth_return";
+
+/** Chỉ nhận đường dẫn nội bộ ("/..."), chặn chuyển sang trang ngoài ("//evil.com", "/\\evil.com"). */
+export function safeReturnPath(value: string | null | undefined): string {
+  const path = (value || "").trim();
+  if (!path.startsWith("/") || path.startsWith("//") || path.startsWith("/\\") || path.length > 500) return "/";
+  if (path.startsWith("/lark/") || path.startsWith("/api/")) return "/";
+  return path;
+}
+
+/** Trang quay về sau khi liên kết xong, kèm ?lark=linked để web hiện thông báo. */
+export function linkedReturnUrl(returnPath: string) {
+  const url = new URL(safeReturnPath(returnPath), appBaseUrl());
+  url.searchParams.set("lark", "linked");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
 
 const LARK_AUTHORIZE_URL = "https://accounts.larksuite.com/open-apis/authen/v1/authorize";
 const LARK_TOKEN_URL = "https://open.larksuite.com/open-apis/authen/v2/oauth/token";

@@ -326,6 +326,22 @@ function WorkspaceSidebar({
   settingsTab,
   selectSettingsTab,
 }: WorkspaceSidebarProps) {
+  // Nhóm (Nghiên cứu ngách / PPC / Accounting) người dùng đã bấm thu vào.
+  const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
+  const toggleGroup = (group: string) =>
+    setCollapsedGroups((current) => {
+      const next = new Set(current);
+      if (next.has(group)) next.delete(group);
+      else next.add(group);
+      return next;
+    });
+  const expandGroup = (group: string) =>
+    setCollapsedGroups((current) => {
+      if (!current.has(group)) return current;
+      const next = new Set(current);
+      next.delete(group);
+      return next;
+    });
   return (
     <div className="flex h-full flex-col justify-between">
       <div>
@@ -503,6 +519,12 @@ function WorkspaceSidebar({
               whileTap={{ scale: 0.97 }}
               transition={{ type: "spring", stiffness: 500, damping: 25 }}
               onClick={() => {
+                // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
+                if (viewMode === "niche") {
+                  toggleGroup("niche");
+                  return;
+                }
+                expandGroup("niche");
                 selectNicheSection("explore");
                 onClose?.();
               }}
@@ -546,7 +568,7 @@ function WorkspaceSidebar({
 
             {/* Mục con của Nghiên cứu ngách */}
             <AnimatePresence initial={false}>
-              {viewMode === "niche" && (
+              {viewMode === "niche" && !collapsedGroups.has("niche") && (
                 <motion.div
                   key="niche-submenu"
                   initial={{ opacity: 0, height: 0 }}
@@ -594,6 +616,12 @@ function WorkspaceSidebar({
                 whileTap={{ scale: 0.97 }}
                 transition={{ type: "spring", stiffness: 500, damping: 25 }}
                 onClick={() => {
+                  // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
+                  if (viewMode === "ppc") {
+                    toggleGroup("ppc");
+                    return;
+                  }
+                  expandGroup("ppc");
                   selectPpcSection("dashboard");
                   onClose?.();
                 }}
@@ -626,7 +654,7 @@ function WorkspaceSidebar({
                 </div>
                 <div className="relative z-10 flex items-center gap-1.5">
                   <motion.div
-                    animate={{ rotate: viewMode === "ppc" ? 0 : -90 }}
+                    animate={{ rotate: viewMode === "ppc" && !collapsedGroups.has("ppc") ? 0 : -90 }}
                     transition={{ duration: 0.2, ease: "easeOut" }}
                     className="shrink-0"
                   >
@@ -641,7 +669,7 @@ function WorkspaceSidebar({
 
               {/* Sub-items under PPC Analytics */}
               <AnimatePresence initial={false}>
-                {viewMode === "ppc" && (
+                {viewMode === "ppc" && !collapsedGroups.has("ppc") && (
                   <motion.div
                     key="ppc-submenu"
                     initial={{ opacity: 0, height: 0 }}
@@ -946,6 +974,12 @@ function WorkspaceSidebar({
               whileTap={{ scale: 0.97 }}
               transition={{ type: "spring", stiffness: 500, damping: 25 }}
               onClick={() => {
+                // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
+                if (viewMode === "accounting") {
+                  toggleGroup("accounting");
+                  return;
+                }
+                expandGroup("accounting");
                 selectAccountingSection("overview");
                 onClose?.();
               }}
@@ -977,7 +1011,7 @@ function WorkspaceSidebar({
                 <span>Accounting</span>
               </div>
               <motion.div
-                animate={{ rotate: viewMode === "accounting" ? 0 : -90 }}
+                animate={{ rotate: viewMode === "accounting" && !collapsedGroups.has("accounting") ? 0 : -90 }}
                 transition={{ duration: 0.2, ease: "easeOut" }}
                 className="relative z-10 shrink-0"
               >
@@ -991,7 +1025,7 @@ function WorkspaceSidebar({
 
             {/* Sub-items under Accounting: 6 main groups + System Admin */}
             <AnimatePresence initial={false}>
-              {viewMode === "accounting" && (
+              {viewMode === "accounting" && !collapsedGroups.has("accounting") && (
                 <motion.div
                   key="accounting-submenu"
                   initial={{ opacity: 0, height: 0 }}
@@ -1405,6 +1439,22 @@ export function ListingWorkspace({
     setToast(message);
     setTimeout(() => setToast(null), 3000);
   }, []);
+
+  // Quay về từ liên kết Lark (/api/lark/oauth/callback thêm ?lark=linked): báo thành công rồi bỏ tham số khỏi URL.
+  // Đọc ngay lúc render đầu: effect của component con chạy trước và có thể đã viết lại URL.
+  const [larkLinkedOnLoad] = useState(
+    () => typeof window !== "undefined" && new URLSearchParams(window.location.search).get("lark") === "linked",
+  );
+  useEffect(() => {
+    if (!larkLinkedOnLoad) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("lark")) {
+      url.searchParams.delete("lark");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+    const timer = window.setTimeout(() => notify("Đã liên kết Lark. Bot Report Hub vừa nhắn riêng cho bạn trên Lark."), 0);
+    return () => window.clearTimeout(timer);
+  }, [larkLinkedOnLoad, notify]);
 
   const selectView = useCallback((view: WorkspaceView) => {
     if (!allowedFeatureSet.has(view)) return;
