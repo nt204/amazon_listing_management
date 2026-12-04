@@ -108,8 +108,23 @@ export async function passBotCheck(page: Page, readySelector: string, log: (m: s
   return ok;
 }
 
-/** Đổi địa chỉ giao hàng qua đúng endpoint mà popup "Deliver to" của Amazon gọi. */
+/**
+ * Đặt zip; lỗi thì thử lại 1 lần sau 5 giây. Phiên mới (nhất là qua proxy) hay trả "no-csrf" / "fail-200" ở lần đầu
+ * rồi lần sau qua (04/12/2026: luồng proxy us1 hỏng ngách đầu tiên vì lỗi này).
+ */
 export async function setDeliveryZip(page: Page, zipCode: string, log: (m: string) => void = () => {}): Promise<string> {
+  try {
+    return await setDeliveryZipOnce(page, zipCode, log);
+  } catch (error) {
+    if (!(error instanceof Error) || !error.message.startsWith("Không đặt được zip")) throw error;
+    log(`${error.message} — thử lại sau 5 giây`);
+    await sleep(5_000);
+    return setDeliveryZipOnce(page, zipCode, log);
+  }
+}
+
+/** Đổi địa chỉ giao hàng qua đúng endpoint mà popup "Deliver to" của Amazon gọi. */
+async function setDeliveryZipOnce(page: Page, zipCode: string, log: (m: string) => void): Promise<string> {
   await page.goto("https://www.amazon.com/s?k=ornament", { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
   await passBotCheck(page, "#nav-global-location-data-modal-action", log);
   // Phiên dùng lại đã đặt zip từ ngách trước → khỏi gọi lại (bớt 2–3 request mỗi ngách)
