@@ -163,7 +163,7 @@ test("filters keep only POD with quote/text/art priced from $5", () => {
   ];
   const { kept, counts } = applyFilters(rows, (row) => excludeReason(row, DEFAULT_FILTERS));
   assert.deepEqual(kept.map((r) => r.hit.asin), ["KEEP_ART", "KEEP_QUOTE", "KEEP_NOPRICE"]);
-  assert.deepEqual(counts, { low_price: 1, low_revenue: 0, not_pod: 2, no_design: 2 });
+  assert.deepEqual(counts, { low_price: 1, low_revenue: 0, no_sales: 0, not_pod: 2, no_design: 2 });
   assert.equal(describeExcluded(counts, DEFAULT_FILTERS), "đã bỏ 1 giá < $5, 2 không phải POD, 2 không có quote/text/art");
 });
 
@@ -355,8 +355,8 @@ test("lọc doanh thu: bỏ ASIN doanh thu < mức hoặc không có số liệu
     ({ hit: { asin: "B000000001", priceText: "$12.99" }, seenAt: [], metrics, classification: null, keywords: [] }) as never;
   assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 30, monthlyRevenue: 389 }), filters), null);
   assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 0, monthlyRevenue: 0 }), filters), "low_revenue");
-  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: null, monthlyRevenue: null }), filters), "low_revenue");
-  assert.equal(priceExcludeReason(row(null), filters), "low_revenue");
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: null, monthlyRevenue: null }), filters), "no_sales");
+  assert.equal(priceExcludeReason(row(null), filters), "no_sales");
   // Không có monthlyRevenue thì tính sales × giá
   assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 2, monthlyRevenue: null }), filters), null);
   // Không đặt minRevenue thì không lọc doanh thu

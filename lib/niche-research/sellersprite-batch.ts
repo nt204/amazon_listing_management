@@ -178,10 +178,18 @@ export async function lookupKeywordRanks(
   onProgress: (message: string) => void = () => {},
 ): Promise<Map<string, KeywordRank[]>> {
   const result = new Map<string, KeywordRank[]>();
+  let emptyInRow = 0;
   for (let i = 0; i < asins.length; i++) {
     const asin = asins[i];
+    // ASIN bán chạy gần như luôn có keyword: 3 ASIN liền trống → SellerSprite đang từ chối (hết lượt / lỗi) → dừng,
+    // không đốt tiếp lượt gọi
+    if (emptyInRow >= 3) {
+      onProgress(`Keyword: 3 ASIN liền không có kết quả → dừng tra keyword ngách này (${i}/${asins.length})`);
+      break;
+    }
     try {
-      const { keywords } = await reverseSellerSpriteKeywords([asin]);
+      const { keywords } = await reverseSellerSpriteKeywords([asin], "US", 300, tokenSource);
+      emptyInRow = keywords.length ? 0 : emptyInRow + 1;
       result.set(
         asin,
         keywords.map((k) => ({
@@ -208,6 +216,7 @@ export async function lookupKeywordRanks(
         })),
       );
     } catch (error) {
+      emptyInRow += 1;
       onProgress(`Keyword ${asin} lỗi: ${error instanceof Error ? error.message : String(error)}`);
     }
     if ((i + 1) % 10 === 0 || i === asins.length - 1) onProgress(`Keyword: ${i + 1}/${asins.length} ASIN`);

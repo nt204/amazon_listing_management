@@ -990,7 +990,9 @@ export interface SellerSpriteReverseKeywordItem {
 export async function reverseSellerSpriteKeywords(
   asins: string[],
   marketplace: string = "US",
-  limit: number = 300
+  limit: number = 300,
+  /** Nguồn token khác (máy quét ngách xin token từ server, không tự đăng nhập SellerSprite). */
+  tokens?: { get: () => Promise<string>; refresh: (expiredToken: string) => Promise<string> }
 ): Promise<{ keywords: SellerSpriteReverseKeywordItem[]; total: number }> {
   const validAsins = Array.from(new Set(asins.map((a) => a.trim().toUpperCase()))).filter(
     (a) => /^[A-Z0-9]{10}$/.test(a)
@@ -1000,7 +1002,8 @@ export async function reverseSellerSpriteKeywords(
     throw new Error("Không có ASIN hợp lệ nào để Reverse từ khóa.");
   }
 
-  let token = await getSellerSpriteExtensionToken();
+  const refreshToken = tokens?.refresh ?? refreshSellerSpriteExtensionToken;
+  let token = await (tokens?.get ?? getSellerSpriteExtensionToken)();
   const marketCode = marketplace.toUpperCase();
   const keywordMap = new Map<string, SellerSpriteReverseKeywordItem>();
 
@@ -1058,7 +1061,7 @@ export async function reverseSellerSpriteKeywords(
             (typeof json.message === "string" && /token expired|re-auth|sign out and login|unauthorized|forbidden/i.test(json.message));
 
           if (isAuthError) {
-            token = await refreshSellerSpriteExtensionToken(token);
+            token = await refreshToken(token);
             res = await fetch(url.toString(), {
               method: "POST",
               headers: {

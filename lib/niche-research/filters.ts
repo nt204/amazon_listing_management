@@ -19,11 +19,12 @@ export interface ResearchFilters {
 
 export const DEFAULT_FILTERS: ResearchFilters = { minPrice: 5, podOnly: true, requireDesign: true };
 
-export type ExcludeReason = "low_price" | "low_revenue" | "not_pod" | "no_design";
+export type ExcludeReason = "low_price" | "low_revenue" | "no_sales" | "not_pod" | "no_design";
 
 export const EXCLUDE_REASON_LABEL: Record<ExcludeReason, string> = {
   low_price: "giá thấp",
-  low_revenue: "doanh thu thấp / không có số liệu bán",
+  low_revenue: "doanh thu thấp",
+  no_sales: "không có số liệu bán",
   not_pod: "không phải POD",
   no_design: "không có quote/text/art",
 };
@@ -49,7 +50,9 @@ export function rowMonthlyRevenue(row: NicheResearchRow): number | null {
 export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilters): ExcludeReason | null {
   if (filters.minRevenue && filters.minRevenue > 0) {
     const revenue = rowMonthlyRevenue(row);
-    if (revenue == null || revenue < filters.minRevenue) return "low_revenue";
+    // Đếm riêng "không có số liệu" (SellerSprite, Helium 10, nhãn Amazon đều trống) để biết bị bỏ vì thiếu nguồn
+    if (revenue == null) return "no_sales";
+    if (revenue < filters.minRevenue) return "low_revenue";
   }
   const price = rowPrice(row);
   if (filters.minPrice > 0 && price != null && price < filters.minPrice) return "low_price";
@@ -78,7 +81,7 @@ export function excludeReason(row: NicheResearchRow, filters: ResearchFilters): 
 export type ExcludedCounts = Record<ExcludeReason, number>;
 
 export function emptyExcludedCounts(): ExcludedCounts {
-  return { low_price: 0, low_revenue: 0, not_pod: 0, no_design: 0 };
+  return { low_price: 0, low_revenue: 0, no_sales: 0, not_pod: 0, no_design: 0 };
 }
 
 /** Tách danh sách thành phần giữ lại + số ASIN bị bỏ theo từng lý do. */
@@ -103,7 +106,7 @@ export function describeExcluded(counts: ExcludedCounts, filters: ResearchFilter
       reason === "low_price"
         ? `${counts[reason]} giá < $${filters.minPrice}`
         : reason === "low_revenue"
-          ? `${counts[reason]} doanh thu < $${filters.minRevenue}/tháng hoặc không có số liệu bán`
+          ? `${counts[reason]} doanh thu < $${filters.minRevenue}/tháng`
           : `${counts[reason]} ${EXCLUDE_REASON_LABEL[reason]}`,
     );
   return parts.length ? `đã bỏ ${parts.join(", ")}` : "không bỏ ASIN nào";

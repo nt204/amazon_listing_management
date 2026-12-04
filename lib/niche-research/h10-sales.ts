@@ -21,10 +21,13 @@ export type H10SalesSource = (asins: string[]) => Promise<Record<string, H10Sale
 
 /** Mỗi request tới server tối đa từng này ASIN (3 song song: ~1,2 giây/ASIN → ~16 giây/40 ASIN). */
 export const H10_ASINS_PER_REQUEST = 40;
-/** Mỗi ngách tra H10 tối đa từng này ASIN (ưu tiên vị trí cao trên search) — giữ lượt H10 của team. */
-export const H10_MAX_ASINS_PER_NICHE = 150;
-// 8 song song bị H10 trả 429 sau vài ngách (03/12/2026) → 3, và gặp 429 thì cả lô nghỉ rồi thử lại.
-const CONCURRENCY = 3;
+/**
+ * Mỗi ngách tra H10 tối đa từng này ASIN (ưu tiên vị trí cao trên search). 04/12/2026: 150 ASIN/ngách (~300 request
+ * mỗi 4–5 phút) làm H10 trả 429 ở 148/175 ngách, cả ngày chỉ bù được 60 ASIN → giảm còn 40 + 2 song song.
+ */
+export const H10_MAX_ASINS_PER_NICHE = 40;
+// 8 song song bị H10 trả 429 sau vài ngách (03/12/2026) → 3 → 2 (04/12), và gặp 429 thì cả lô nghỉ rồi thử lại.
+const CONCURRENCY = 2;
 const RATE_LIMIT_PAUSE_MS = 15_000;
 const MAX_RATE_LIMIT_HITS = 2;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
