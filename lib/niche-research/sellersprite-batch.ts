@@ -172,6 +172,10 @@ export async function lookupAsinMetrics(
   return result;
 }
 
+/** 50 keyword SV cao nhất/ASIN = 1 lượt gọi SellerSprite (1 trang), bỏ keyword search volume ≤ 20. */
+const KEYWORDS_PER_ASIN = 50;
+const KEYWORD_MIN_SEARCH_VOLUME = 20;
+
 /** Keyword ngược cho từng ASIN (mỗi ASIN = 1 lượt gọi SellerSprite, nên chỉ chạy cho ASIN được chọn). */
 export async function lookupKeywordRanks(
   asins: string[],
@@ -188,8 +192,12 @@ export async function lookupKeywordRanks(
       break;
     }
     try {
-      const { keywords } = await reverseSellerSpriteKeywords([asin], "US", 300, tokenSource);
-      emptyInRow = keywords.length ? 0 : emptyInRow + 1;
+      const { keywords, rawCount } = await reverseSellerSpriteKeywords([asin], "US", KEYWORDS_PER_ASIN, tokenSource, {
+        perAsinLimit: KEYWORDS_PER_ASIN,
+        minSearchVolume: KEYWORD_MIN_SEARCH_VOLUME,
+      });
+      // Trống thật (SellerSprite không trả dòng nào) mới tính là bị từ chối; bị lọc SV hết thì không
+      emptyInRow = rawCount ? 0 : emptyInRow + 1;
       result.set(
         asin,
         keywords.map((k) => ({
