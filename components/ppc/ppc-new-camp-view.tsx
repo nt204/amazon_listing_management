@@ -52,6 +52,7 @@ interface LaunchedSummary {
   createdByName: string;
   updatedAt: string;
   partCount: number;
+  partNames: string[];
   keywordCount: number;
   bidMin: number | null;
   bidMax: number | null;
@@ -227,16 +228,6 @@ function LaunchedOutputBadge({ output }: { output: "download" | "upload" }) {
     <span className="shrink-0 rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">Upload Amazon</span>
   ) : (
     <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Tải file</span>
-  );
-}
-
-/** Ảnh mockup các SKU của một bộ (tối đa `max` ảnh, còn lại hiện +n). */
-function LaunchedThumbs({ skus, mockupOf, size = 36, max = 3 }: { skus: string[]; mockupOf: (sku: string) => string | undefined; size?: number; max?: number }) {
-  return (
-    <span className="flex shrink-0 items-center gap-1">
-      {skus.slice(0, max).map((sku) => <MockupThumb key={sku} url={mockupOf(sku)} size={size} />)}
-      {skus.length > max && <span className="text-[11px] font-bold text-slate-500">+{skus.length - max}</span>}
-    </span>
   );
 }
 
@@ -728,6 +719,8 @@ export function PpcNewCampView() {
   const [launchedSet, setLaunchedSet] = useState<LaunchedSet | null>(null);
   const [launchedLoadingId, setLaunchedLoadingId] = useState<number | null>(null);
   const [launchedViewId, setLaunchedViewId] = useState<number | null>(null);
+  // SKU của dòng đã bấm (bộ chung nhiều SKU: ảnh / tên SKU này hiện trước)
+  const [launchedFocusSku, setLaunchedFocusSku] = useState<string | null>(null);
   // Tạo mới: nhiều part, mỗi part một ô dán keyword → bảng điền bid
   const [draftParts, setDraftParts] = useState<DraftPart[]>(NEW_DRAFT);
   const [kwParts, setKwParts] = useState<KwPart[]>([]);
@@ -929,7 +922,8 @@ export function PpcNewCampView() {
     return () => clearTimeout(timer);
   }, [launchedQuery, launchedSet, launchedTabOpen]);
 
-  const pickLaunched = async (id: number) => {
+  const pickLaunched = async (id: number, sku?: string) => {
+    setLaunchedFocusSku(sku ?? null);
     setLaunchedLoadingId(id);
     try {
       const res = await fetch(`/api/ppc/new-camp/launched-kw?id=${id}`, { cache: "no-store" });
@@ -1043,20 +1037,44 @@ export function PpcNewCampView() {
       .map((x) => x.item);
   }, [libResults, libQuery, autoName.user, autoName.niche, autoName.phoi]);
 
-  // Bộ đã lên camp: SKU đang chọn từng lên → đầu danh sách, rồi tới bộ cùng Ngách / Phôi / PIC
-  const launchedItems = useMemo(() => {
+  // Mỗi SKU một dòng (ảnh mockup riêng); bộ lên chung nhiều SKU thì các dòng cùng trỏ về một bộ.
+  // SKU có nhiều bộ khác nhau (đổi bid / keyword giữa các lần lên) → "Bản n/N" theo thời gian lên của SKU đó.
+  const launchedVariant = useMemo(() => {
+    const bySku = new Map<string, LaunchedSummary[]>();
+    for (const x of launchedResults?.items ?? []) {
+      for (const sku of x.skus) {
+        const key = sku.toUpperCase();
+        bySku.set(key, [...(bySku.get(key) ?? []), x]);
+      }
+    }
+    const out = new Map<string, { n: number; total: number }>();
+    for (const [sku, list] of bySku) {
+      if (list.length < 2) continue;
+      [...list].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).forEach((x, i) => out.set(`${x.id}:${sku}`, { n: i + 1, total: list.length }));
+    }
+    return out;
+  }, [launchedResults]);
+
+  // Dòng danh sách: SKU đang chọn ở bước 1 → đầu danh sách, rồi tới bộ cùng Ngách / Phôi / PIC.
+  // Gõ tìm theo SKU thì bộ chung chỉ hiện dòng của SKU khớp.
+  const launchedRows = useMemo(() => {
     if (!launchedResults || launchedResults.query !== launchedQuery.trim()) return null;
     const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
+    const tokens = fold(launchedQuery).split(/\s+/).filter(Boolean);
     const chosen = new Set(selected.map((s) => s.toUpperCase()));
-    const score = (x: LaunchedSummary) =>
-      (x.skus.some((s) => chosen.has(s.toUpperCase())) ? 10 : 0) +
-      (autoName.niche && fold(x.niche) === fold(autoName.niche) ? 2 : 0) +
-      (autoName.phoi && fold(x.productType) === fold(autoName.phoi) ? 2 : 0) +
-      (autoName.user && fold(x.pic) === fold(autoName.user) ? 1 : 0);
-    return launchedResults.items
-      .map((item, i) => ({ item, i, s: score(item) }))
+    const rows = launchedResults.items.flatMap((set) => {
+      const hit = set.skus.filter((sku) => tokens.some((t) => fold(sku).includes(t)));
+      return (hit.length ? hit : set.skus).map((sku) => ({ key: `${set.id}:${sku.toUpperCase()}`, sku, set, others: set.skus.filter((o) => o !== sku) }));
+    });
+    const score = (r: (typeof rows)[number]) =>
+      (chosen.has(r.sku.toUpperCase()) ? 10 : 0) +
+      (autoName.niche && fold(r.set.niche) === fold(autoName.niche) ? 2 : 0) +
+      (autoName.phoi && fold(r.set.productType) === fold(autoName.phoi) ? 2 : 0) +
+      (autoName.user && fold(r.set.pic) === fold(autoName.user) ? 1 : 0);
+    return rows
+      .map((row, i) => ({ row, i, s: score(row) }))
       .sort((a, b) => b.s - a.s || a.i - b.i)
-      .map((x) => x.item);
+      .map((x) => x.row);
   }, [launchedResults, launchedQuery, selected, autoName.niche, autoName.phoi, autoName.user]);
 
   // --- Kiểm tra thông tin SB: ô nào Bảng mã còn trống thì hiện ô để bổ sung ---
@@ -1926,34 +1944,44 @@ export function PpcNewCampView() {
                         <MagnifyingGlass size={16} weight="bold" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
                         <input className={`${inputCls} pl-9`} placeholder="SKU, ngách, phôi, keyword…" value={launchedQuery} onChange={(e) => setLaunchedQuery(e.target.value)} />
                       </div>
-                      {(launchedSearching || launchedItems) && (
+                      {(launchedSearching || launchedRows) && (
                         <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 thin-scrollbar">
-                          {launchedSearching && !launchedItems ? (
+                          {launchedSearching && !launchedRows ? (
                             <div className="flex items-center gap-2 p-3 text-sm font-medium text-slate-500"><CircleNotch size={16} className="animate-spin" /> Đang tìm…</div>
-                          ) : launchedItems && launchedItems.length > 0 ? (
-                            launchedItems.map((x) => (
-                              <div key={x.id} className="flex items-stretch border-b border-slate-100 last:border-b-0 hover:bg-indigo-50">
+                          ) : launchedRows && launchedRows.length > 0 ? (
+                            launchedRows.map(({ key: rowKey, sku, set: x, others }) => (
+                              <div key={rowKey} className="flex items-stretch border-b border-slate-100 last:border-b-0 hover:bg-indigo-50">
                               <button
                                 type="button"
                                 disabled={launchedLoadingId !== null}
-                                onClick={() => void pickLaunched(x.id)}
+                                onClick={() => void pickLaunched(x.id, sku)}
                                 className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left cursor-pointer disabled:cursor-wait"
                               >
-                                <LaunchedThumbs skus={x.skus} mockupOf={mockupOf} size={44} max={2} />
+                                <MockupThumb url={mockupOf(sku)} size={44} />
                                 <div className="min-w-0 flex-1">
                                 <div className="flex items-center gap-2">
-                                  <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-black text-slate-900" title={x.skus.join(", ")}>
-                                    {x.skus.slice(0, 3).join(", ")}{x.skus.length > 3 ? ` +${x.skus.length - 3}` : ""}
+                                  <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-black text-slate-900">
+                                    {sku}
+                                    {others.length > 0 && (
+                                      <span className="ml-2 font-sans text-[11px] font-semibold text-indigo-600" title={`Bộ keyword dùng chung với: ${others.join(", ")}`}>
+                                        chung bộ với {others.slice(0, 2).join(", ")}{others.length > 2 ? ` +${others.length - 2}` : ""}
+                                      </span>
+                                    )}
                                   </span>
                                   {launchedLoadingId === x.id && <CircleNotch size={14} className="animate-spin text-indigo-600" />}
+                                  {launchedVariant.get(rowKey) && (
+                                    <span className="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="SKU này có nhiều bộ keyword / bid khác nhau; số lớn hơn = lên gần đây hơn">
+                                      Bản {launchedVariant.get(rowKey)!.n}/{launchedVariant.get(rowKey)!.total}
+                                    </span>
+                                  )}
                                   <LaunchedOutputBadge output={x.output} />
                                   <span className="shrink-0 text-[11px] font-medium text-slate-400">{new Date(x.updatedAt).toLocaleDateString("vi-VN")}</span>
                                 </div>
                                 <div className="mt-0.5 truncate text-[12px] font-semibold text-slate-600">
                                   {[x.niche, x.productType, x.pic].filter(Boolean).join(" · ") || x.sourceName || "—"}
                                 </div>
-                                <div className="mt-0.5 text-[12px] font-medium text-slate-500">
-                                  {launchedStats(x)}
+                                <div className="mt-0.5 truncate text-[12px] font-medium text-slate-500" title={x.partNames.join(", ")}>
+                                  {launchedStats(x)}{x.partNames.length ? ` · ${x.partNames.join(", ")}` : ""}
                                 </div>
                                 </div>
                               </button>
@@ -1961,14 +1989,14 @@ export function PpcNewCampView() {
                                 type="button"
                                 onClick={() => setLaunchedViewId(x.id)}
                                 title="Xem chi tiết / sửa"
-                                aria-label={`Xem chi tiết bộ keyword ${x.skus.join(", ")}`}
+                                aria-label={`Xem chi tiết bộ keyword ${sku}`}
                                 className="flex w-11 shrink-0 items-center justify-center border-l border-slate-100 text-slate-500 hover:bg-indigo-100 hover:text-indigo-700 cursor-pointer"
                               >
                                 <Eye size={18} weight="bold" />
                               </button>
                               </div>
                             ))
-                          ) : launchedItems ? (
+                          ) : launchedRows ? (
                             <div className="p-3 text-sm font-semibold text-slate-500">
                               {launchedQuery.trim() ? "Không tìm thấy bộ keyword nào" : "Chưa có bộ keyword nào. Bộ keyword được lưu tự động mỗi lần tạo file hoặc upload camp có keyword."}
                             </div>
@@ -1980,14 +2008,25 @@ export function PpcNewCampView() {
                     <div className="space-y-3">
                       <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900">
                         <div className="flex items-start gap-3">
-                          <LaunchedThumbs skus={launchedSet.skus} mockupOf={mockupOf} size={48} max={4} />
-                          <div className="min-w-0 flex-1">
-                            <div className="font-mono text-[13px] font-black break-words">{launchedSet.skus.join(", ")}</div>
+                          {(() => {
+                            const focus = launchedSet.skus.find((s) => s === launchedFocusSku) ?? launchedSet.skus[0];
+                            const others = launchedSet.skus.filter((s) => s !== focus);
+                            return (
+                              <>
+                                <MockupThumb url={mockupOf(focus)} size={48} />
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-mono text-[13px] font-black break-words">
+                                    {focus}
+                                    {others.length > 0 && <span className="ml-2 font-sans text-[11px] font-semibold text-indigo-700">chung bộ với {others.join(", ")}</span>}
+                                  </div>
                             <div className="mt-0.5 text-[12px] font-semibold text-emerald-800">
                               {[launchedSet.niche, launchedSet.productType, launchedSet.pic].filter(Boolean).join(" · ")}
                               {launchedSet.sourceName ? ` — ${launchedSet.sourceName}` : ""}
                             </div>
-                          </div>
+                                </div>
+                              </>
+                            );
+                          })()}
                           <button type="button" onClick={() => setLaunchedViewId(launchedSet.id)} className="shrink-0 rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100 cursor-pointer" title="Xem chi tiết / sửa" aria-label="Xem chi tiết / sửa">
                             <Eye size={16} weight="bold" />
                           </button>

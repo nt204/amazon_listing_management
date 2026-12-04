@@ -411,6 +411,8 @@ export interface LaunchedKwSetSummary {
   createdAt: string;
   updatedAt: string;
   partCount: number;
+  /** Tên các part (đuôi tên camp) để phân biệt các bản của cùng SKU */
+  partNames: string[];
   keywordCount: number;
   bidMin: number | null;
   bidMax: number | null;
@@ -511,6 +513,7 @@ function toLaunchedSet(r: LaunchedRow): LaunchedKwSet {
     createdAt: new Date(r.created_at).toISOString(),
     updatedAt: new Date(r.updated_at).toISOString(),
     partCount: parts.length,
+    partNames: parts.map((p) => p.name),
     keywordCount: parts.reduce((n, p) => n + p.keywords.length, 0),
     bidMin: bids.length ? Math.min(...bids) : null,
     bidMax: bids.length ? Math.max(...bids) : null,
