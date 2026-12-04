@@ -17,6 +17,9 @@ const DEFAULT_MAX_TOOL_RESULT_CHARS = 14_000;
 
 /** Schema zod → JSON Schema cho tham số tool (bỏ khóa $schema mà một số nhà cung cấp từ chối). */
 export function toolSpec(tool: AgentTool<unknown>): ModelToolSpec {
+  if (tool.parameters) {
+    return { type: "function", function: { name: tool.name, description: tool.description, parameters: tool.parameters } };
+  }
   const parameters = { ...(z.toJSONSchema(tool.input, { io: "input" }) as Record<string, unknown>) };
   delete parameters.$schema;
   return { type: "function", function: { name: tool.name, description: tool.description, parameters } };

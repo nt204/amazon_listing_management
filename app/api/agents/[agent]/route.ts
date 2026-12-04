@@ -36,6 +36,8 @@ async function resolveAgent(params: RouteContext["params"]) {
   const { agent } = await params;
   const agentModule = getAgentModule(agent);
   if (!agentModule) throw new ApiError(`Không có agent "${agent}".`, 404);
+  // Agent chỉ dành cho bot Lark (vd business-analyst: tạo thao tác PPC chờ xác nhận bằng thẻ Lark) không mở trên web.
+  if (agentModule.channels && !agentModule.channels.includes("web")) throw new ApiError(`Không có agent "${agent}".`, 404);
   return agentModule;
 }
 

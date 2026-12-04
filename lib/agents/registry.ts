@@ -2,6 +2,7 @@ import "server-only";
 
 import type { AgentModule } from "@/lib/agents/types";
 import { accountingReconciliationAgent } from "@/lib/agents/accounting-reconciliation/agent";
+import { businessAnalystAgent } from "@/lib/agents/business-analyst/agent";
 import { ppcAutobidGuideAgent } from "@/lib/agents/ppc-autobid-guide/agent";
 import { ppcManualbidGuideAgent } from "@/lib/agents/ppc-manualbid-guide/agent";
 import { ppcNegativeGuideAgent } from "@/lib/agents/ppc-negative-guide/agent";
@@ -17,6 +18,7 @@ export type AnyAgentModule = AgentModule<unknown, unknown>;
 
 export const AGENT_MODULES: Record<string, AnyAgentModule> = {
   [accountingReconciliationAgent.definition.name]: accountingReconciliationAgent,
+  [businessAnalystAgent.definition.name]: businessAnalystAgent as AnyAgentModule,
   [ppcAutobidGuideAgent.definition.name]: ppcAutobidGuideAgent as AnyAgentModule,
   [ppcManualbidGuideAgent.definition.name]: ppcManualbidGuideAgent as AnyAgentModule,
   [ppcNegativeGuideAgent.definition.name]: ppcNegativeGuideAgent as AnyAgentModule,

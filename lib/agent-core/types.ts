@@ -37,6 +37,8 @@ export interface AgentTool<Scope, Input = unknown, Output = unknown> {
   label: string;
   permission: ToolPermission;
   input: z.ZodType<Input>;
+  /** Schema JSON viết sẵn gửi cho model (tool cũ đã có schema); bỏ trống = sinh từ `input`. */
+  parameters?: Record<string, unknown>;
   // Cú pháp method (không phải thuộc tính hàm) để danh sách tool khác kiểu tham số gán được vào AgentTool<Scope>[].
   run(input: Input, ctx: AgentContext<Scope>): Promise<Output>;
 }

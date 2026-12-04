@@ -65,8 +65,11 @@ function snapshot(scope: AccountingRunScope, query: AccountingQuery, compare: Da
   return promise;
 }
 
+/** Câu duy nhất agent được nói khi người không phải admin hỏi Payout (không giải thích ai được xem). */
+export const PAYOUT_DENIED = "Tôi không có quyền đưa thông tin này cho bạn.";
+
 function assertPayoutAllowed(scope: AccountingRunScope, def: MetricDefinition<AccountingMetricRow>) {
-  if (def.id === "payout" && !scope.canViewPayout) throw new Error("Chỉ Admin / Kế toán được xem Payout.");
+  if (def.id === "payout" && !scope.canViewPayout) throw new Error(PAYOUT_DENIED);
 }
 
 /**
@@ -156,8 +159,9 @@ const getDefinition: Tool<{ metric: string }> = {
   description:
     "Công thức, quy tắc tính (FBA/FBM), nguồn dữ liệu và các kiểm tra liên quan của 1 chỉ số. Dùng cho câu hỏi 'X tính thế nào', không cần số liệu.",
   input: z.object({ metric: metricField }),
-  async run({ metric }) {
+  async run({ metric }, ctx) {
     const def = requireMetric(metric);
+    assertPayoutAllowed(ctx.scope, def);
     return {
       ...describeMetric(def),
       inputs:

@@ -6,7 +6,7 @@ import { createModelClient, resolveModelConfig, type ModelClient } from "@/lib/a
 import { runAgent } from "@/lib/agent-core/runner";
 import { failAgentRun, finishAgentRun, loadSessionRows, startAgentRun } from "@/lib/agent-core/run-store";
 import { buildHistoryTurns, stripHistoryMarkers, withHistoryNotes } from "@/lib/agent-core/history";
-import type { AgentActor, AgentEvent } from "@/lib/agent-core/types";
+import type { AgentActor, AgentEvent, ChatTurn } from "@/lib/agent-core/types";
 import type { AgentModule } from "@/lib/agents/types";
 
 /**
@@ -24,6 +24,11 @@ export async function executeAgentTurn(options: {
   emit: (event: AgentEvent) => void;
   /** Test / eval truyền model giả. */
   client?: ModelClient;
+  /**
+   * Lịch sử hội thoại do kênh gọi đưa vào (bot Lark: lịch sử chung của cuộc chat, gồm cả lượt các agent khác trả lời).
+   * Bỏ trống = dựng từ agent_runs của chính agent này.
+   */
+  history?: ChatTurn[];
 }) {
   const { agentModule, actor } = options;
   const agent = agentModule.definition;
@@ -53,9 +58,9 @@ export async function executeAgentTurn(options: {
   try {
     const [scope, historyRows] = await Promise.all([
       agentModule.createScope(actor),
-      loadSessionRows(agent.name, options.sessionId, agentActor),
+      options.history ? Promise.resolve([]) : loadSessionRows(agent.name, options.sessionId, agentActor),
     ]);
-    const history = buildHistoryTurns(historyRows);
+    const history = options.history ? { turns: options.history, notes: null } : buildHistoryTurns(historyRows);
     const client =
       options.client ??
       createModelClient(

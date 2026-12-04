@@ -8,6 +8,7 @@ import {
   CloudArrowDownIcon,
   GearSixIcon,
   HardDrivesIcon,
+  RobotIcon,
   SignOutIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
@@ -34,7 +35,7 @@ function PendingBadge({ count }: { count: number }) {
 
 /**
  * Nhóm "Cài đặt" của admin trong sidebar. Bấm "Cài đặt" → mở màn phân quyền (/?view=settings, sidebar vẫn giữ)
- * và xổ nhóm con: Phân quyền, Crawl H10, Hệ thống (sức khỏe server + lưu trữ + CheapKey), Thông báo Lark, Đăng xuất.
+ * và xổ nhóm con: Phân quyền, Crawl H10, Hệ thống (sức khỏe server + lưu trữ + CheapKey), AI Agent, Thông báo Lark, Đăng xuất.
  * Chỉ render cho admin; user thường vẫn dùng menu góc.
  */
 export function SidebarAdminSettings({
@@ -131,6 +132,17 @@ export function SidebarAdminSettings({
               <span className="flex min-w-0 items-center gap-2">
                 <HardDrivesIcon size={15} weight="duotone" className="shrink-0 text-rose-600" />
                 <span className="truncate">Hệ thống</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go("agent")}
+              title="Bật agent trên bot Lark, xem lượt chạy, tool, lời dặn"
+              className={activeTab === "agent" ? SUB_ITEM_ACTIVE_CLASS : SUB_ITEM_CLASS}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <RobotIcon size={15} weight="duotone" className="shrink-0 text-violet-600" />
+                <span className="truncate">AI Agent</span>
               </span>
             </button>
             <button

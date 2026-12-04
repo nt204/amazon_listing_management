@@ -29,6 +29,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import { storeShortName, useStoreAccess } from "@/components/admin/use-store-access";
 import { AdminHelium10SyncPanel } from "@/components/admin/admin-helium10-sync-panel";
 import { AiUsagePanel } from "@/components/admin/ai-usage-panel";
+import { AgentAdminPanel } from "@/components/admin/agent-admin-panel";
 import { SystemSchedulesDialog } from "@/components/admin/system-schedules-dialog";
 import { ServerHealthPanel } from "@/components/server-health-modal";
 import { ADMIN_TABS, type AdminTab } from "@/lib/admin/admin-tabs";
@@ -1137,6 +1138,7 @@ export function AdminConsole({
 
         {/* QUẢN LÝ CRAWL HELIUM 10 (PPC & RANKING) */}
         {tab === "h10" ? <AdminHelium10SyncPanel /> : null}
+        {tab === "agent" ? <AgentAdminPanel /> : null}
 
       </div>
     </main>

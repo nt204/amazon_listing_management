@@ -12,6 +12,10 @@ export interface AgentModule<Scope, Context = unknown> {
   /** Tính năng người dùng phải được cấp (lib/auth.ts). */
   feature: SystemFeature;
   rateLimitPerMinute: number;
+  /** Kênh được dùng; bỏ trống = mọi kênh. Agent chỉ có "lark" không mở qua /api/agents trên web. */
+  channels?: Array<"web" | "lark">;
+  /** Ghi chú phân quyền riêng hiện ở Cài đặt → AI Agent (khi quyền không theo `feature`). */
+  accessNote?: string;
   /** Dựng phạm vi dữ liệu MỖI LƯỢT từ phân quyền hiện tại của người hỏi (không cache quyền). */
   createScope(actor: RequestActor): Promise<Scope>;
   contextSchema?: z.ZodType<Context>;

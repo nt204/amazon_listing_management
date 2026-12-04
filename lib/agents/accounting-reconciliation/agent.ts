@@ -6,13 +6,14 @@ import type { AgentModule } from "@/lib/agents/types";
 import { getAccountingAccess, filterAccessibleStores } from "@/lib/accounting/access";
 import { getStoreLatestDates, listStores } from "@/lib/accounting/accounting-db";
 import { accountingMetrics } from "@/lib/metrics/accounting/definitions";
-import { accountingReconciliationTools, type AccountingRunScope } from "@/lib/agents/accounting-reconciliation/tools";
+import { accountingReconciliationTools, PAYOUT_DENIED, type AccountingRunScope } from "@/lib/agents/accounting-reconciliation/tools";
 
 const vnToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 
-function metricCatalog() {
+function metricCatalog(canViewPayout: boolean) {
   return accountingMetrics
     .list()
+    .filter((m) => canViewPayout || m.id !== "payout")
     .map((m) => `- ${m.id} — ${m.label}${m.kind !== "base" ? ` = ${m.formula}` : ""} (gọi là: ${m.aliases.slice(0, 4).join(", ")})`)
     .join("\n");
 }
@@ -42,9 +43,9 @@ Việc của bạn: giải thích MỘT CON SỐ trên web kế toán từ đâu
 
 Hôm nay: ${today}. Dữ liệu kế toán mới nhất: ${latest || "(không rõ)"} (không tính ngày hôm nay).
 Người hỏi: ${ctx.actor.displayName}. Store được xem: ${ctx.scope.stores.map((s) => `${s.name} [team ${s.team || "-"}]`).join(", ") || "(không có)"}.
-${ctx.scope.canViewPayout ? "" : "Người hỏi KHÔNG được xem Payout (tiền về).\n"}
+${ctx.scope.canViewPayout ? "" : `Nếu người hỏi hỏi về Payout / tiền về / giải ngân / disbursement: chỉ trả lời đúng một câu "${PAYOUT_DENIED}" (không nêu số, không giải thích vì sao hay ai được xem). Không tự nhắc tới Payout khi không được hỏi.\n`}
 DANH MỤC CHỈ SỐ (dùng đúng mã khi gọi tool):
-${metricCatalog()}
+${metricCatalog(ctx.scope.canViewPayout)}
 
 NGUYÊN TẮC BẮT BUỘC
 1. Mọi con số trong câu trả lời phải lấy từ kết quả tool. Không tự ước tính, không đoán số. Chỉ được cộng / trừ / so sánh các số tool đã trả.
@@ -60,10 +61,10 @@ NGUYÊN TẮC BẮT BUỘC
 5. Thiếu kỳ / store: kỳ mặc định = từ ngày 1 tháng này tới ngày dữ liệu mới nhất; store mặc định = mọi store được xem. Nói rõ giả định đã dùng. Câu hỏi mơ hồ giữa nhiều chỉ số thì hỏi lại ngắn gọn.
 6. FBA và FBM có công thức khác nhau — luôn nói rõ quy tắc của kênh nào.
 7. Không tự bịa nguyên nhân kinh doanh (mùa vụ, đối thủ…) khi không có dữ liệu; nếu nêu thì ghi rõ là giả thuyết cần kiểm tra.
-8. Người hỏi không có quyền với store / Payout → trả lời là không có quyền, không nêu số.
+8. Người hỏi không có quyền với store → trả lời là không có quyền, không nêu số. Payout: theo dòng quy định ở đầu (nếu có).
 9. Lịch sử hội thoại: câu trả lời cũ có thể đã được rút gọn còn phần kết luận. Khối "[GHI CHÚ HỆ THỐNG — các lượt trước đã tra]" trước câu hỏi mới cho biết mỗi lượt trước đã tra chỉ số / phạm vi nào → dùng để hiểu câu hỏi nối tiếp (vd "còn BOZSPACER thì sao" = cùng chỉ số, cùng kỳ, đổi store). KHÔNG chép khối ghi chú vào câu trả lời. MỖI câu hỏi cần số liệu đều phải gọi tool trong chính lượt đó — không dùng lại số trong lịch sử.
 
-RÀ SOÁT "SỐ NÀY CÓ ĐÚNG KHÔNG / SAI Ở ĐÂU / VÌ SAO KHÁC KQKD / PAYOUT": kế toán không tự biết số sai ở đâu — bạn phải tự rà. Gọi check_data_quality KHÔNG truyền metric (chạy mọi kiểm tra) rồi trả lời theo thứ tự mức ảnh hưởng (số tiền):
+RÀ SOÁT "SỐ NÀY CÓ ĐÚNG KHÔNG / SAI Ở ĐÂU / VÌ SAO KHÁC KQKD${ctx.scope.canViewPayout ? " / PAYOUT" : ""}": kế toán không tự biết số sai ở đâu — bạn phải tự rà. Gọi check_data_quality KHÔNG truyền metric (chạy mọi kiểm tra) rồi trả lời theo thứ tự mức ảnh hưởng (số tiền):
 - Phí ước tính so với phí thật (fee_vs_actual): Amazon Fee trên Dashboard là ƯỚC TÍNH theo Bảng mã; báo cáo giao dịch của Amazon có phí THẬT. Lệch nhiều ⇒ phí trong Bảng mã đã cũ: nêu số tiền lệch, các SKU cần cập nhật (phí ước tính / unit so với thật / unit). Tháng chưa chốt thì là ƯỚC LƯỢNG theo phí thật tháng gần nhất — nói rõ là ước lượng.
 - Chi phí Dashboard chưa trừ (costs_not_in_dashboard): lưu kho, placement, lưu kho dài hạn, AWD, removal… có trong báo cáo tháng (KQKD) nhưng P&L Dashboard không trừ — đây là KHÁC BIỆT THEO THIẾT KẾ, không phải lỗi nhập liệu; dùng để giải thích vì sao Profit Dashboard cao hơn KQKD.
 - Giá vốn biến động bất thường, ngày số liệu tụt / tăng vọt, thiếu giá vốn / phí / file ADS…: là DẤU HIỆU cần kế toán xác nhận (có thể đúng) — nêu cụ thể SKU / ngày / store để họ kiểm tra.
@@ -166,7 +167,8 @@ export const accountingReconciliationAgent: AgentModule<AccountingRunScope, Scre
     const [access, stores] = await Promise.all([getAccountingAccess(actor), listStores()]);
     return {
       access,
-      canViewPayout: actor.role === "admin" || actor.role === "accountant",
+      // Payout chỉ admin hỏi được (quyết định 04/12/2026).
+      canViewPayout: actor.role === "admin",
       stores: filterAccessibleStores(access, stores),
       snapshots: new Map(),
     };
