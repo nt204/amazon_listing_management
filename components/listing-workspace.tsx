@@ -37,6 +37,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { AccBlackGrid } from "@/components/accounting/acc-black-grid";
 import { financialsGroupOf, type FinancialsGroup } from "@/components/accounting/financials-groups";
 import { AccountMenu } from "@/components/account-menu";
+import { SidebarAdminSettings } from "@/components/sidebar-admin-settings";
 import { AccountingFreshnessTarget } from "@/components/accounting/accounting-freshness";
 import { GlobalListingBatchBar } from "@/components/global-listing-batch-bar";
 import type { RequestActor } from "@/lib/auth";
@@ -1249,6 +1250,9 @@ function WorkspaceSidebar({
             </span>
           )}
         </motion.button>
+
+        {/* Cài đặt của admin (Quản trị, Sức khỏe server) — user thường không thấy, vẫn dùng menu góc như cũ */}
+        {actor?.role === "admin" && <SidebarAdminSettings onNavigate={onClose} />}
         </nav>
       </div>
 
@@ -1893,9 +1897,10 @@ export function ListingWorkspace({
               ) : null}
 
               {actor ? (
-                <AccountMenu actor={actor} />
+                <AccountMenu actor={actor} adminItemsInSidebar />
               ) : (
                 <AccountMenu
+                  adminItemsInSidebar
                   actor={{
                     teamId: "default",
                     userId: "guest",

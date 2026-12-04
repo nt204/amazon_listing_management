@@ -3250,9 +3250,10 @@ export function PpcDashboard({
                 <div className="hidden sm:block h-4 w-px bg-slate-200 shrink-0 ml-0.5" />
                 <div className="shrink-0">
                   {actor ? (
-                    <AccountMenu actor={actor} />
+                    <AccountMenu actor={actor} adminItemsInSidebar />
                   ) : (
                     <AccountMenu
+                      adminItemsInSidebar
                       actor={{
                         teamId: "default",
                         userId: "guest",
