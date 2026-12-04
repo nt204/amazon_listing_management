@@ -233,7 +233,13 @@ export function NicheResearchView({
 
   const loadRuns = useCallback(async () => {
     const list = await fetchRuns();
-    setRuns(list);
+    // Giữ các lượt cũ đã mở riêng (ngoài ~30 lượt mới nhất API trả về). Trước 04/12/2026 thay hẳn danh sách:
+    // máy quét chạy liên tục → hỏi lại mỗi 4 giây → lượt đang xem rơi khỏi danh sách → trang chi tiết tự đóng
+    // ("bấm vào ngách cứ out ra").
+    setRuns((cur) => {
+      const ids = new Set(list.map((r) => r.id));
+      return [...list, ...cur.filter((r) => !ids.has(r.id))];
+    });
     return list;
   }, []);
 
@@ -242,7 +248,11 @@ export function NicheResearchView({
     fetchRuns()
       .then((list) => {
         if (cancelled) return;
-        setRuns(list);
+        // Lượt mở trước khi danh sách tải xong (bấm từ Quản lý quét) vẫn giữ
+        setRuns((cur) => {
+          const ids = new Set(list.map((r) => r.id));
+          return [...list, ...cur.filter((r) => !ids.has(r.id))];
+        });
         const firstDone = list.find((r) => r.status === "completed");
         setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
         // Link có ?run=… (chia sẻ / tải lại trang) → mở thẳng trang chi tiết ngách đó
