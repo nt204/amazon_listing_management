@@ -148,10 +148,13 @@ export type ExploreTab = "market" | "list";
 export function NicheResearchView({
   tab: exploreTab = "market",
   onTabChange,
+  origin = "explore",
 }: {
   /** Tab của trang Khám phá: Thị trường (ngách đã có dữ liệu) / Danh sách ngách (thêm + quản lý ngách theo dõi). */
   tab?: ExploreTab;
   onTabChange?: (tab: ExploreTab) => void;
+  /** Trang chi tiết đang mở từ đâu — chỉ đổi tiêu đề "Khám phá ngách / …" ↔ "Quản lý quét / …". */
+  origin?: "explore" | "scanner";
 } = {}) {
   const [runs, setRuns] = useState<NicheRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(true);
@@ -223,7 +226,9 @@ export function NicheResearchView({
     () => runs.find((r) => r.id === selectedId)?.options.productType || "ornament",
     [runs, selectedId],
   );
-  const otherRuns = runs.filter((run) => run.id !== selectedId);
+  // Lịch sử trong trang chi tiết: chỉ lượt đã quét xong (lượt đang chạy / lỗi xem ở Quản lý quét)
+  const doneRuns = runs.filter((run) => run.status === "completed");
+  const otherRuns = doneRuns.filter((run) => run.id !== selectedId);
   const activeRun = runs.find((r) => r.status === "queued" || r.status === "running") ?? null;
 
   const loadRuns = useCallback(async () => {
@@ -589,7 +594,7 @@ export function NicheResearchView({
               <ArrowLeftIcon size={18} weight="bold" />
             </button>
             <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
-              <span className="font-normal text-slate-400">Khám phá ngách / </span>
+              <span className="font-normal text-slate-400">{origin === "scanner" ? "Quản lý quét" : "Khám phá ngách"} / </span>
               {selectedRun?.seedKeyword}
             </h1>
             {selectedRun && (
@@ -637,7 +642,7 @@ export function NicheResearchView({
             <MetricsHelp def={helpDef} />
           </>
         )}
-        {isDetail && runs.length > 0 && (
+        {isDetail && doneRuns.length > 1 && (
           <button
             ref={historyButton}
             type="button"
@@ -688,21 +693,10 @@ export function NicheResearchView({
           aria-label="Lượt nghiên cứu"
           className="overflow-hidden rounded-lg border border-slate-200 border-l-[3px] border-l-[#2563EB] bg-white [&>*]:-mt-px"
         >
-          {activeRun && activeRun.id !== selectedId && (
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-amber-100 bg-amber-50/70 px-4 py-2 text-[14px]/[20px] text-amber-950 sm:px-6">
-              <p><span className="font-semibold">{STATUS_LABEL[activeRun.status]}</span> · {activeRun.seedKeyword}</p>
-              <button
-                type="button"
-                onClick={() => setSelectedId(activeRun.id)}
-                className="min-h-[40px] rounded-lg px-2 font-semibold text-amber-950 hover:bg-amber-100"
-              >
-                Xem tiến độ
-              </button>
-            </div>
-          )}
-          <div id="niche-run-history" hidden={!historyOpen || runs.length === 0}>
+          {/* Không hiện lượt đang chạy / tiến độ ở đây — xem tiến độ ở Quản lý quét (yêu cầu 04/12/2026) */}
+          <div id="niche-run-history" hidden={!historyOpen || doneRuns.length === 0}>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2 text-[14px]/[20px] sm:px-6">
-              <p className="font-semibold text-slate-700">{fmt(runs.length)} lượt quét</p>
+              <p className="font-semibold text-slate-700">{fmt(doneRuns.length)} lượt quét</p>
               {(selectedRun.status === "completed" || selectedRun.status === "failed") && (
                   <button
                     type="button"

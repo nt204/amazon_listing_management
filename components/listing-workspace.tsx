@@ -1313,6 +1313,8 @@ export function ListingWorkspace({
   const [brands, setBrands] = useState<BrandProfile[]>(initialBrands);
   const [activeView, setActiveView] = useState<WorkspaceView>(initialView);
   const [nicheSection, setNicheSection] = useState<NicheSection>("explore");
+  /** Đang xem chi tiết một ngách mở từ Quản lý quét (?section=scanner&run=…) — ở lại Quản lý quét, không sang Khám phá. */
+  const [scannerRunOpen, setScannerRunOpen] = useState(false);
   const [ppcSection, setPpcSection] = useState<PpcSection>("dashboard");
   const [ppcDashboardTab, setPpcDashboardTab] = useState<PpcDashboardTab>("overview");
   const [ppcNavNonce, setPpcNavNonce] = useState(0);
@@ -1408,30 +1410,34 @@ export function ListingWorkspace({
     url.searchParams.set("view", "niche");
     if (section === "explore") url.searchParams.delete("section");
     else url.searchParams.set("section", section);
+    // Đổi mục ở thanh bên thì đóng trang chi tiết ngách đang mở (của Khám phá hoặc Quản lý quét)
+    const hadRun = url.searchParams.has("run");
+    url.searchParams.delete("run");
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    setScannerRunOpen(false);
+    if (hadRun) window.dispatchEvent(new CustomEvent("nce:niche-open-run"));
   }, [allowedFeatureSet]);
 
-  // Từ Quản lý quét bấm vào một ngách → mở trang chi tiết lượt đó bên Khám phá ngách (nút Back quay lại Quản lý quét)
+  // Từ Quản lý quét bấm vào một ngách → mở trang chi tiết ngay trong Quản lý quét (giữ ?section=…, nút Quay lại /
+  // Back của trình duyệt về đúng danh sách Quản lý quét). Không chuyển sang Khám phá ngách.
   const openNicheRun = useCallback((runId: string) => {
     const url = new URL(window.location.href);
     url.searchParams.set("view", "niche");
-    url.searchParams.delete("section");
     url.searchParams.set("run", runId);
     window.history.pushState({ nicheRun: runId }, "", `${url.pathname}${url.search}${url.hash}`);
+    setScannerRunOpen(true);
     // Không phát PopStateEvent giả: state thiếu __NA của Next.js nên router Next sẽ tải lại cả trang.
-    setNicheSection("explore");
     window.dispatchEvent(new CustomEvent("nce:niche-open-run", { detail: runId }));
-    try {
-      localStorage.setItem("nce_last_niche_section", "explore");
-    } catch { }
   }, []);
 
-  // Nút Back / Forward: đồng bộ mục con Nghiên cứu ngách theo ?section=
+  // Nút Back / Forward: đồng bộ mục con Nghiên cứu ngách theo ?section= (và trang chi tiết ngách mở từ Quản lý quét)
   useEffect(() => {
     const onPop = () => {
       const url = new URL(window.location.href);
       if (url.searchParams.get("view") !== "niche") return;
-      setNicheSection(toNicheSection(url.searchParams.get("section")) ?? "explore");
+      const section = toNicheSection(url.searchParams.get("section")) ?? "explore";
+      setNicheSection(section);
+      setScannerRunOpen(!isExploreSection(section) && url.searchParams.has("run"));
     };
     window.addEventListener("popstate", onPop);
     return () => window.removeEventListener("popstate", onPop);
@@ -1570,7 +1576,10 @@ export function ListingWorkspace({
           const savedNiche = toNicheSection(localStorage.getItem("nce_last_niche_section"));
           const fromUrl =
             urlView === "niche" ? (toNicheSection(rawSection) ?? (url.searchParams.get("run") ? "explore" : null)) : null;
-          setNicheSection(fromUrl ?? savedNiche ?? "explore");
+          const initialSection = fromUrl ?? savedNiche ?? "explore";
+          setNicheSection(initialSection);
+          // Tải lại trang khi đang xem chi tiết ngách mở từ Quản lý quét → vẫn ở Quản lý quét
+          setScannerRunOpen(urlView === "niche" && !isExploreSection(initialSection) && url.searchParams.has("run"));
         }
         if (effectiveView === "ppc") {
           const effectiveSection = urlSection || savedSection;
@@ -1949,17 +1958,20 @@ export function ListingWorkspace({
           ) : viewMode === "niche" ? (
             <>
               {/* Khám phá ngách luôn giữ (ẩn khi sang Quản lý quét) để quay lại không mất bộ lọc / vị trí đang xem */}
+              {/* Chi tiết ngách mở từ Quản lý quét cũng dùng khung này (tiêu đề "Quản lý quét / …"), danh sách
+                  Quản lý quét chỉ ẩn đi nên quay lại vẫn giữ nguyên bộ lọc / vị trí */}
               <div
-                hidden={!isExploreSection(nicheSection)}
+                hidden={!isExploreSection(nicheSection) && !scannerRunOpen}
                 className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar"
               >
                 <NicheResearchView
                   tab={nicheSection === "list" ? "list" : "market"}
                   onTabChange={(tab) => selectNicheSection(tab === "list" ? "list" : "explore")}
+                  origin={isExploreSection(nicheSection) ? "explore" : "scanner"}
                 />
               </div>
               {!isExploreSection(nicheSection) && (
-                <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+                <div hidden={scannerRunOpen} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
                   <NicheScanAdmin
                     tab={nicheSection === "settings" || nicheSection === "dictionary" ? nicheSection : "scanner"}
                     onTabChange={selectNicheSection}
