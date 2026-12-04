@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { RequestActor } from "@/lib/auth";
 import { createModelClient, resolveModelConfig, type ModelClient } from "@/lib/agent-core/model-gateway";
 import { runAgent } from "@/lib/agent-core/runner";
+import { observeAgentRun } from "@/lib/agent-core/run-activity";
 import { failAgentRun, finishAgentRun, loadSessionRows, startAgentRun } from "@/lib/agent-core/run-store";
 import { buildHistoryTurns, stripHistoryMarkers, withHistoryNotes } from "@/lib/agent-core/history";
 import type { AgentActor, AgentEvent, ChatTurn } from "@/lib/agent-core/types";
@@ -76,7 +77,7 @@ export async function executeAgentTurn(options: {
       history: history.turns,
       // Ghi chú "các lượt trước đã tra gì" chỉ gửi model, không lưu vào agent_runs.input
       message: withHistoryNotes(message, history.notes),
-      ctx: { actor: agentActor, scope, runId, signal: options.signal, emit: options.emit },
+      ctx: { actor: agentActor, scope, runId, signal: options.signal, emit: observeAgentRun(runId, options.emit) },
     });
     result.answer = stripHistoryMarkers(result.answer);
     await finishAgentRun(runId, result, Date.now() - started);

@@ -2,7 +2,7 @@
 // lời dặn theo tham số); PATCH = đổi cấu hình (bật agent trên Lark, từng agent bật / tắt). Chỉ admin.
 import { z } from "zod";
 import { ApiError, authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
-import { getAgentAdminOverview, getAgentRunForAdmin, listAgentRunsForAdmin, renderAgentInstructions } from "@/lib/agents/admin";
+import { getAgentAdminOverview, getAgentRunForAdmin, getAgentWorkspaceActivity, listAgentRunsForAdmin, renderAgentInstructions } from "@/lib/agents/admin";
 import { getAgentModule } from "@/lib/agents/registry";
 import { getAgentSettings, LARK_ROUTER_MODES, setAgentLarkEnabled, setLarkRouterMode } from "@/lib/agents/settings";
 
@@ -18,6 +18,9 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const view = url.searchParams.get("view") || "overview";
 
+    if (view === "activity") {
+      return Response.json(await getAgentWorkspaceActivity(), noStore);
+    }
     if (view === "runs") {
       const feedback = url.searchParams.get("feedback");
       return Response.json(

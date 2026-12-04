@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import type { RequestActor } from "@/lib/auth";
 import { getDatabaseClient } from "@/lib/db";
 import { resolveModelConfig } from "@/lib/agent-core/model-gateway";
+import { getAgentRunPhases, type AgentRunPhase } from "@/lib/agent-core/run-activity";
 import type { AgentStepLog, AgentUsage } from "@/lib/agent-core/types";
 import { AGENT_MODULES, getAgentModule } from "@/lib/agents/registry";
 import { ROUTING_RULES } from "@/lib/agents/router";
@@ -130,6 +131,36 @@ export interface AgentRunListItem {
   tools: string[];
   feedback: number | null;
   createdAt: string;
+}
+
+export interface AgentWorkspaceActivity {
+  agent: string;
+  runId: string;
+  state: AgentRunPhase | "done" | "error";
+}
+
+export async function getAgentWorkspaceActivity(): Promise<AgentWorkspaceActivity[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ agent: string; id: string; status: "running" | "done" | "error" }[]>`
+    SELECT a.agent, r.id, r.status
+    FROM unnest(${Object.keys(AGENT_MODULES)}::text[]) AS a(agent)
+    CROSS JOIN LATERAL (
+      SELECT id, status FROM agent_runs
+      WHERE agent = a.agent
+        AND created_at > NOW() - INTERVAL '10 minutes'
+        AND (status = 'running' OR finished_at > NOW() - INTERVAL '2 minutes')
+      ORDER BY (status = 'running') DESC, created_at DESC
+      LIMIT 1
+    ) AS r
+  `;
+  const running = rows.filter((row) => row.status === "running");
+  const phases = await getAgentRunPhases(running.map((row) => row.id));
+  const byRun = new Map(running.map((row, index) => [row.id, phases[index]]));
+  return rows.map((row) => ({
+    agent: row.agent,
+    runId: row.id,
+    state: row.status === "running" ? byRun.get(row.id) ?? "processing" : row.status,
+  }));
 }
 
 export async function listAgentRunsForAdmin(filter: {
