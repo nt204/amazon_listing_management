@@ -9,7 +9,7 @@ export const PPC_NEW_CAMP_KNOWLEDGE = `
   • Bước 1: Chọn SKU từ Bảng Mã FBA / FBM.
   • Bước 2: Cấu hình chung (Loại hình FBA/FBM tự theo SKU, Trạng thái Test / Win, Ngày lên camp). "Người lên camp" KHÔNG ở bước 2 mà là 1 trong 4 ô lưu kho keyword ở bước 4.
   • Bước 3: Chọn loại chạy & Ngân sách (SP03, SB01, SB05, SP04 Auto, FL Asin).
-  • Bước 4: Chuẩn bị file Keyword (Upload / Từ kho / Tạo mới).
+  • Bước 4: Chuẩn bị file Keyword (Upload / Từ kho / Tạo mới / Đã lên camp).
   • Bước 5: Xem lại tên chiến dịch & Xử lý trùng lặp.
 - ĐẶC ĐIỂM QUAN TRỌNG VỀ ĐẦU RA: Màn Lên Camp SKU Mới KHÔNG đi qua Action Queue. Hai đầu ra thực thi là:
   • TẠO FILE: Tải về một file nén (.zip) chứa từng file Excel Bulksheet format chuẩn của Amazon để tự upload ở Bulk operations của Amazon Ads.
@@ -46,10 +46,11 @@ export const PPC_NEW_CAMP_KNOWLEDGE = `
   • Bidding strategy: Dynamic bids - down only (mặc định), Dynamic bids - up and down, hoặc Fixed bids.
 
 # E. BƯỚC 4: CHUẨN BỊ FILE KEYWORD & KHO DÙNG CHUNG
-- Bắt buộc đối với SP03, SB01, SB05. Ba chế độ nạp:
+- Bắt buộc đối với SP03, SB01, SB05. Bốn chế độ nạp:
   1. Upload file: Chọn file Excel (.xlsx) từ máy tính.
   2. Từ kho keyword: Chọn bộ từ khóa đã được lưu sẵn trong kho dùng chung của team.
   3. Tạo mới: Dán danh sách keyword trực tiếp vào ô văn bản, gõ mức bid chung cho toàn bộ từ khóa.
+  4. Đã lên camp: Mỗi lần Tạo file / Upload camp có keyword, app tự lưu bộ keyword + bid kèm SKU, ngách, phôi, PIC. Tab này tìm theo SKU / ngách / phôi / keyword, bấm một bộ để xem toàn bộ keyword + bid rồi lên camp luôn; muốn chỉnh thì bấm "Sửa bid / keyword trước khi lên" (chép sang Tạo mới). Bộ chỉ có từ lúc tính năng ra mắt (04/12/2026), các lượt cũ trước đó không có.
 - Bốn trường bắt buộc lưu kho:
   • Dù upload file hay tạo mới, người dùng bắt buộc phải điền đủ 4 ô: **Người lên camp**, **Ngách**, **Phôi**, và **Bộ keyword**.
   • Mục đích: File sẽ được tự động lưu trữ vào Kho Keyword dùng chung của công ty để các nhân sự khác có thể tái sử dụng cho các đợt chạy sau.
