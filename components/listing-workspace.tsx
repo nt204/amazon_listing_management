@@ -41,6 +41,8 @@ import { SidebarAdminSettings } from "@/components/sidebar-admin-settings";
 import { AccountingFreshnessTarget } from "@/components/accounting/accounting-freshness";
 import { GlobalListingBatchBar } from "@/components/global-listing-batch-bar";
 import type { RequestActor } from "@/lib/auth";
+import type { SystemSchedules } from "@/lib/admin/system-schedules";
+import { ADMIN_TABS, parseAdminTab, type AdminTab } from "@/lib/admin/admin-tabs";
 import { canAccessFulfill } from "@/lib/fulfill/access";
 import type { BrandProfile } from "@/lib/types";
 
@@ -126,6 +128,10 @@ const KanbanBoard = dynamic(
   () => import("@/components/kanban/kanban-board").then((module) => module.KanbanBoard),
   { loading: ViewLoading },
 );
+const AdminConsole = dynamic(
+  () => import("@/components/admin-console").then((module) => module.AdminConsole),
+  { ssr: false },
+);
 const FulfillView = dynamic(
   () => import("@/components/fulfill/fulfill-view").then((module) => module.FulfillView),
   { loading: ViewLoading },
@@ -146,6 +152,9 @@ interface ListingWorkspaceProps {
   initialView?: WorkspaceView;
   /** Sidebar nền tối có ảnh — lưu theo từng tài khoản (ui_prefs trong app_settings). */
   initialSidebarDark?: boolean;
+  /** Màn Cài đặt (admin): tab mở đầu (?tab=) và lịch tự động của hệ thống (đọc ở server). */
+  initialSettingsTab?: AdminTab;
+  systemSchedules?: SystemSchedules;
 }
 
 /** Các mục thuộc System Admin của Accounting — chỉ Admin / Kế toán thấy. */
@@ -153,7 +162,7 @@ const ACCOUNTING_ADMIN_SECTIONS = new Set<string>([
   "admin", "files", "stores", "orders", "import", "reports", "pnl", "settlements", "access",
 ]);
 
-type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill";
+type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill" | "settings";
 /**
  * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
  * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
@@ -285,6 +294,9 @@ interface WorkspaceSidebarProps {
   onClose?: () => void;
   dark: boolean;
   onToggleDark: () => void;
+  /** Tab Cài đặt đang mở (null = không ở màn Cài đặt). */
+  settingsTab: AdminTab | null;
+  selectSettingsTab: (tab: AdminTab) => void;
 }
 
 function WorkspaceSidebar({
@@ -311,6 +323,8 @@ function WorkspaceSidebar({
   onClose,
   dark,
   onToggleDark,
+  settingsTab,
+  selectSettingsTab,
 }: WorkspaceSidebarProps) {
   return (
     <div className="flex h-full flex-col justify-between">
@@ -1251,8 +1265,10 @@ function WorkspaceSidebar({
           )}
         </motion.button>
 
-        {/* Cài đặt của admin (Quản trị, Sức khỏe server) — user thường không thấy, vẫn dùng menu góc như cũ */}
-        {actor?.role === "admin" && <SidebarAdminSettings onNavigate={onClose} />}
+        {/* Cài đặt của admin (Phân quyền, Crawl H10, Hệ thống) — user thường không thấy, vẫn dùng menu góc như cũ */}
+        {actor?.role === "admin" && (
+          <SidebarAdminSettings activeTab={settingsTab} onSelectTab={selectSettingsTab} onNavigate={onClose} />
+        )}
         </nav>
       </div>
 
@@ -1299,6 +1315,8 @@ export function ListingWorkspace({
   actor,
   initialView = "listing",
   initialSidebarDark = false,
+  initialSettingsTab = "quyen",
+  systemSchedules,
 }: ListingWorkspaceProps) {
   const allowedFeatureSet = useMemo(
     () => {
@@ -1309,6 +1327,7 @@ export function ListingWorkspace({
         ...(features.includes("sellersprite") && canUseNicheResearch(actor) ? (["niche"] as const) : []),
         "kanban",
         "fulfill",
+        ...(actor?.role === "admin" ? (["settings"] as const) : []),
       ]);
     },
     [actor],
@@ -1325,9 +1344,10 @@ export function ListingWorkspace({
   const [accountingSection, setAccountingSection] = useState<AccountingSection>("overview");
   const [accountingSubTab, setAccountingSubTab] = useState<string | undefined>(undefined);
   const [accountingFreshnessTarget, setAccountingFreshnessTarget] = useState<HTMLDivElement | null>(null);
+  const [settingsTab, setSettingsTab] = useState<AdminTab>(initialSettingsTab);
   const sidebarTab = activeView === "mockups" ? "mockups" : "trello";
   const viewMode =
-    activeView === "sellersprite" || activeView === "niche" || activeView === "ppc" || activeView === "accounting" || activeView === "kanban" || activeView === "fulfill"
+    activeView === "sellersprite" || activeView === "niche" || activeView === "ppc" || activeView === "accounting" || activeView === "kanban" || activeView === "fulfill" || activeView === "settings"
       ? activeView
       : "trello";
   const [showTrelloConfigModal, setShowTrelloConfigModal] = useState(false);
@@ -1399,6 +1419,20 @@ export function ListingWorkspace({
     } else {
       url.searchParams.set("view", view);
     }
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [allowedFeatureSet]);
+
+  // Màn Cài đặt (chỉ admin): không ghi vào nce_last_active_view để lần sau mở app không rơi vào Cài đặt.
+  const selectSettingsTab = useCallback((tab: AdminTab) => {
+    if (!allowedFeatureSet.has("settings")) return;
+    setActiveView("settings");
+    setSettingsTab(tab);
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", "settings");
+    url.searchParams.delete("section");
+    url.searchParams.delete("subtab");
+    if (tab === "quyen") url.searchParams.delete("tab");
+    else url.searchParams.set("tab", tab);
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [allowedFeatureSet]);
 
@@ -1574,7 +1608,10 @@ export function ListingWorkspace({
         "pnl",
         "settlements",
       ];
-      if (effectiveView && validViews.includes(effectiveView) && allowedFeatureSet.has(effectiveView)) {
+      if (urlView === "settings" && allowedFeatureSet.has("settings")) {
+        setActiveView("settings");
+        setSettingsTab(parseAdminTab(url.searchParams.get("tab") ?? undefined));
+      } else if (effectiveView && validViews.includes(effectiveView) && allowedFeatureSet.has(effectiveView)) {
         setActiveView(effectiveView);
         if (effectiveView === "niche") {
           const savedNiche = toNicheSection(localStorage.getItem("nce_last_niche_section"));
@@ -1755,6 +1792,8 @@ export function ListingWorkspace({
           handleOpenGuides={handleOpenGuides}
           dark={sidebarDark}
           onToggleDark={toggleSidebarDark}
+          settingsTab={activeView === "settings" ? settingsTab : null}
+          selectSettingsTab={selectSettingsTab}
         />
       </aside>
 
@@ -1794,6 +1833,8 @@ export function ListingWorkspace({
               onClose={() => setMobileNavOpen(false)}
               dark={sidebarDark}
               onToggleDark={toggleSidebarDark}
+          settingsTab={activeView === "settings" ? settingsTab : null}
+          selectSettingsTab={selectSettingsTab}
             />
           </aside>
         </div>
@@ -1817,7 +1858,9 @@ export function ListingWorkspace({
               </button>
               <span className="hidden sm:flex h-2.5 w-2.5 rounded-full bg-indigo-600 ring-4 ring-indigo-100 shrink-0" />
               <h2 className="text-xs font-black uppercase tracking-wider text-slate-800 truncate max-w-[150px] xs:max-w-[220px] sm:max-w-md md:max-w-none">
-                {viewMode === "sellersprite"
+                {viewMode === "settings"
+                  ? `Cài đặt - ${ADMIN_TABS.find((item) => item.id === settingsTab)?.label ?? ""}`
+                  : viewMode === "sellersprite"
                   ? "Đào Keyword"
                   : viewMode === "niche"
                     ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : "Quản lý quét"}`
@@ -1882,7 +1925,7 @@ export function ListingWorkspace({
             {/* Right Header Items: Trello Config & User Avatar */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {viewMode === "accounting" && <div ref={setAccountingFreshnessTarget} className="empty:hidden" />}
-              {hasTrelloAccess && viewMode !== "ppc" && viewMode !== "accounting" && viewMode !== "niche" ? (
+              {hasTrelloAccess && viewMode !== "ppc" && viewMode !== "accounting" && viewMode !== "niche" && viewMode !== "settings" ? (
                 <button
                   type="button"
                   data-tour="lst-btn-trello-config"
@@ -1947,7 +1990,15 @@ export function ListingWorkspace({
 
         {/* VIEW MODE CONTENT */}
         <div className="flex-1 min-h-0 overflow-hidden">
-          {viewMode === "kanban" ? (
+          {viewMode === "settings" && actor ? (
+            <div className="h-full w-full overflow-y-auto bg-slate-100 thin-scrollbar">
+              <AdminConsole
+                actor={actor}
+                schedules={systemSchedules}
+                tab={settingsTab}
+              />
+            </div>
+          ) : viewMode === "kanban" ? (
             <div className="font-accounting-system h-full w-full overflow-hidden bg-slate-50">
               <KanbanBoard currentUser={actor ? { displayName: actor.displayName, email: actor.email } : undefined} />
             </div>

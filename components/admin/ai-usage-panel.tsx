@@ -55,8 +55,8 @@ export function AiUsagePanel() {
             <Robot size={19} weight="fill" />
           </div>
           <div>
-            <h2 className="text-sm font-extrabold text-slate-900">AI · CheapKeyAI</h2>
-            <p className="mt-0.5 text-[11px] font-medium text-slate-500">
+            <h2 className="text-base font-extrabold text-slate-900">AI · CheapKeyAI</h2>
+            <p className="mt-0.5 text-[13px] font-medium text-slate-500">
               Đã dùng / còn lại của tài khoản và từng key
               {report && ` · cập nhật ${new Date(report.checkedAt).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`}
             </p>
@@ -66,31 +66,31 @@ export function AiUsagePanel() {
           type="button"
           onClick={load}
           disabled={loading}
-          className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+          className="flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50"
         >
           <ArrowsClockwise size={14} className={loading ? "animate-spin" : ""} /> Làm mới
         </button>
       </div>
 
       <div className="space-y-4 px-4 py-4 sm:px-5">
-        {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700">{error}</p>}
+        {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700">{error}</p>}
 
         {report?.account && (
           <div className="grid grid-cols-2 gap-3 sm:max-w-md">
             <div className={`rounded-xl border px-4 py-3 ${low ? "border-rose-200 bg-rose-50" : "border-slate-200"}`}>
-              <div className="text-[11px] font-bold text-slate-500">Còn lại</div>
+              <div className="text-[13px] font-bold text-slate-500">Còn lại</div>
               <div className={`text-xl font-extrabold tabular-nums ${low ? "text-rose-700" : "text-emerald-700"}`}>
                 {money(report.account.remaining)}
               </div>
             </div>
             <div className="rounded-xl border border-slate-200 px-4 py-3">
-              <div className="text-[11px] font-bold text-slate-500">Đã dùng</div>
+              <div className="text-[13px] font-bold text-slate-500">Đã dùng</div>
               <div className="text-xl font-extrabold tabular-nums text-slate-900">{money(report.account.used)}</div>
             </div>
           </div>
         )}
         {low && (
-          <p className="flex items-center gap-1.5 text-xs font-semibold text-rose-700">
+          <p className="flex items-center gap-1.5 text-sm font-semibold text-rose-700">
             <WarningCircle size={15} weight="fill" /> Số dư dưới {money(LOW_BALANCE)} — nạp thêm trên cheapkeyai.shop để AI
             (Listing, Mockup, Nghiên cứu ngách) không bị dừng.
           </p>
@@ -98,7 +98,7 @@ export function AiUsagePanel() {
 
         {report && report.keys.length > 0 && (
           <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full min-w-[640px] text-xs">
+            <table className="w-full min-w-[640px] text-sm">
               <thead className="bg-slate-50 text-left font-bold text-slate-600">
                 <tr>
                   <th className="px-3 py-2">Key</th>
@@ -113,9 +113,9 @@ export function AiUsagePanel() {
                   <tr key={k.masked + k.envNames.join()}>
                     <td className="px-3 py-2">
                       <div className="font-bold text-slate-900">{k.keyName ?? "—"}</div>
-                      <div className="font-mono text-[11px] text-slate-400">{k.masked}</div>
+                      <div className="font-mono text-[13px] text-slate-400">{k.masked}</div>
                     </td>
-                    <td className="px-3 py-2 font-mono text-[11px] text-slate-500">{k.envNames.join(", ")}</td>
+                    <td className="px-3 py-2 font-mono text-[13px] text-slate-500">{k.envNames.join(", ")}</td>
                     {k.error ? (
                       <td colSpan={3} className="px-3 py-2 font-semibold text-rose-700">
                         Lỗi: {k.error}
@@ -138,7 +138,7 @@ export function AiUsagePanel() {
           </div>
         )}
         {report && report.keys.length === 0 && (
-          <p className="text-xs text-slate-500">Chưa cấu hình key CheapKeyAI nào (biến CHEAPKEYAI_*API_KEY).</p>
+          <p className="text-sm text-slate-500">Chưa cấu hình key CheapKeyAI nào (biến CHEAPKEYAI_*API_KEY).</p>
         )}
       </div>
     </section>

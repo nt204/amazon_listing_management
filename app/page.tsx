@@ -5,8 +5,10 @@ import { ListingWorkspace } from "@/components/listing-workspace";
 import { resolveActorFromHeaders } from "@/lib/auth-server";
 import { DEFAULT_UI_PREFERENCES, getUiPreferences } from "@/lib/ui-preferences";
 import { canUseNicheResearch } from "@/lib/niche-research/access";
+import { getSystemSchedules } from "@/lib/admin/system-schedules";
+import { parseAdminTab } from "@/lib/admin/admin-tabs";
 
-type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill";
+type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill" | "settings";
 
 function resolveAllowedView(
   candidateView: string | string[] | undefined,
@@ -42,7 +44,7 @@ function resolveAllowedView(
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; tab?: string | string[] }>;
 }) {
   const headerStore = await headers();
   const { actor, status, email } = await resolveActorFromHeaders(headerStore);
@@ -63,12 +65,24 @@ export default async function Home({
   if (search.view === "fulfill" || host.startsWith("fulfill.")) {
     redirect("/fulfill");
   }
-  let initialView = resolveAllowedView(search.view, features, canUseNicheResearch(actor));
+  // Màn Cài đặt (phân quyền, crawl H10, hệ thống) chỉ dành cho admin, nằm trong workspace để giữ sidebar.
+  const isSettings = actor.role === "admin" && search.view === "settings";
+  let initialView: WorkspaceView | null = isSettings
+    ? "settings"
+    : resolveAllowedView(search.view, features, canUseNicheResearch(actor));
   if (!initialView) {
     initialView = "listing";
   }
 
   const uiPreferences = await getUiPreferences(actor).catch(() => DEFAULT_UI_PREFERENCES);
 
-  return <ListingWorkspace actor={actor} initialView={initialView} initialSidebarDark={uiPreferences.sidebarDark} />;
+  return (
+    <ListingWorkspace
+      actor={actor}
+      initialView={initialView}
+      initialSidebarDark={uiPreferences.sidebarDark}
+      initialSettingsTab={isSettings ? parseAdminTab(search.tab) : undefined}
+      systemSchedules={actor.role === "admin" ? getSystemSchedules() : undefined}
+    />
+  );
 }

@@ -7,8 +7,13 @@ import {
   CircleNotch,
   ClockCounterClockwise,
   Gear,
+  CalendarCheck,
+  Hourglass,
   Lightning,
+  MagnifyingGlass,
   Play,
+  Storefront,
+  TextAa,
   SlidersHorizontal,
   Stop,
   UploadSimple,
@@ -26,6 +31,65 @@ interface StoreItem {
 }
 
 const formatCount = (value: number | null | undefined) => (typeof value === "number" ? value.toLocaleString() : "—");
+
+/** Ô số liệu có màu: nhãn ngắn, số lớn, thanh tiến độ (nếu có tổng). */
+const STAT_TONES = {
+  sky: { card: "border-sky-200 bg-gradient-to-br from-sky-50 to-white", icon: "bg-sky-500 text-white", value: "text-sky-900", bar: "bg-sky-500", track: "bg-sky-100" },
+  amber: { card: "border-amber-200 bg-gradient-to-br from-amber-50 to-white", icon: "bg-amber-500 text-white", value: "text-amber-900", bar: "bg-amber-500", track: "bg-amber-100" },
+  emerald: { card: "border-emerald-200 bg-gradient-to-br from-emerald-50 to-white", icon: "bg-emerald-500 text-white", value: "text-emerald-900", bar: "bg-emerald-500", track: "bg-emerald-100" },
+  rose: { card: "border-rose-200 bg-gradient-to-br from-rose-50 to-white", icon: "bg-rose-500 text-white", value: "text-rose-900", bar: "bg-rose-500", track: "bg-rose-100" },
+} as const;
+
+function StatCard({
+  tone,
+  icon,
+  label,
+  value,
+  total,
+  unit,
+}: {
+  tone: keyof typeof STAT_TONES;
+  icon: React.ReactNode;
+  label: string;
+  value: number | null | undefined;
+  total?: number | null;
+  unit?: string;
+}) {
+  const t = STAT_TONES[tone];
+  const percent = total && value != null ? Math.min(100, Math.round((value / total) * 100)) : null;
+  return (
+    <div className={`min-w-0 rounded-2xl border p-3 shadow-2xs sm:p-4 ${t.card}`}>
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-sm font-bold text-slate-700 sm:text-[15px]">{label}</span>
+        <span className={`hidden h-8 w-8 shrink-0 place-items-center rounded-lg sm:grid ${t.icon}`}>{icon}</span>
+      </div>
+      <div className="mt-2 flex flex-wrap items-baseline gap-x-1.5">
+        <span className={`font-mono text-2xl font-black tracking-tight sm:text-3xl ${t.value}`}>{formatCount(value)}</span>
+        {total != null ? (
+          <span className="font-mono text-[15px] font-semibold text-slate-500">/ {formatCount(total)}</span>
+        ) : unit ? (
+          <span className="text-[15px] font-semibold text-slate-500">{unit}</span>
+        ) : null}
+      </div>
+      {percent !== null ? (
+        <div className="mt-3 flex items-center gap-2">
+          <div className={`h-2 flex-1 overflow-hidden rounded-full ${t.track}`}>
+            <div className={`h-full rounded-full ${t.bar}`} style={{ width: `${percent}%` }} />
+          </div>
+          <span className={`font-mono text-sm font-bold ${t.value}`}>{percent}%</span>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Rút gọn thông báo lỗi dài của lượt quét thành một câu dễ đọc; bản đầy đủ để ở tooltip. */
+function shortRunMessage(message: string | null | undefined) {
+  if (!message) return "Không có thông tin lỗi.";
+  if (/not enough uses|hết lượt/i.test(message)) return "Helium 10 đã hết lượt Cerebro/Magnet — tiến độ được giữ, chạy tiếp khi H10 có lượt mới.";
+  if (/cookie|đăng nhập|login|401|403/i.test(message)) return "Cookie Helium 10 hết hạn — cập nhật lại ở nút Cookie H10.";
+  return message.length > 160 ? `${message.slice(0, 157)}…` : message;
+}
 
 const formatElapsed = (fromIso: string, toMs: number) => {
   const total = Math.max(0, Math.floor((toMs - new Date(fromIso).getTime()) / 1000));
@@ -202,14 +266,12 @@ export function AdminHelium10SyncPanel() {
       {/* Header gọn gàng */}
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
         <div className="flex items-center gap-2.5">
-          <div className="grid h-8 w-8 place-items-center rounded-lg bg-sky-50 text-sky-700 border border-sky-100">
-            <Lightning size={18} weight="fill" />
+          <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-500 text-white shadow-sm">
+            <Lightning size={20} weight="fill" />
           </div>
           <div>
-            <h2 className="text-sm font-extrabold text-slate-900">Helium 10 Auto Crawl (Search Volume & Rank)</h2>
-            <p className="text-[11px] text-slate-500 font-medium">
-              Quét Search Volume, Organic Rank (#) và Sponsored Rank (#) cho Target & Search Term
-            </p>
+            <h2 className="text-lg font-extrabold text-slate-900">Helium 10 Auto Crawl</h2>
+            <p className="text-sm text-slate-500 font-medium">Search Volume & thứ hạng cho keyword PPC</p>
           </div>
         </div>
 
@@ -225,7 +287,7 @@ export function AdminHelium10SyncPanel() {
             type="button"
             disabled={uploadingExcel}
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-800 hover:bg-emerald-100 shadow-2xs transition cursor-pointer disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 shadow-2xs transition cursor-pointer disabled:opacity-50"
             title="Nạp trực tiếp file Excel xuất từ Helium 10 Cerebro/Magnet hoặc DataDive"
           >
             {uploadingExcel ? (
@@ -238,7 +300,7 @@ export function AdminHelium10SyncPanel() {
           <button
             type="button"
             onClick={() => setShowCookieModal(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer"
+            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer"
           >
             <Gear size={14} weight="bold" /> Cookie H10
           </button>
@@ -259,7 +321,7 @@ export function AdminHelium10SyncPanel() {
         <button
           type="button"
           onClick={() => setActiveTab("overview")}
-          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition cursor-pointer ${
             activeTab === "overview"
               ? "bg-white text-sky-700 shadow-2xs border border-slate-200"
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
@@ -275,7 +337,7 @@ export function AdminHelium10SyncPanel() {
         <button
           type="button"
           onClick={() => setActiveTab("history")}
-          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+          className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-bold transition cursor-pointer ${
             activeTab === "history"
               ? "bg-white text-sky-700 shadow-2xs border border-slate-200"
               : "text-slate-600 hover:text-slate-900 hover:bg-slate-100"
@@ -284,94 +346,45 @@ export function AdminHelium10SyncPanel() {
           <ClockCounterClockwise size={14} weight={activeTab === "history" ? "fill" : "regular"} />
           <span>Lịch sử lượt quét</span>
           {Array.isArray(status?.recentRuns) && status.recentRuns.length > 0 && (
-            <span className="rounded-full bg-slate-200 px-1.5 py-0.2 text-[10px] font-mono font-bold text-slate-700">
+            <span className="rounded-full bg-slate-200 px-1.5 py-0.2 text-xs font-mono font-bold text-slate-700">
               {status.recentRuns.length}
             </span>
           )}
         </button>
       </div>
 
-      {/* Thanh Tóm Tắt Nhanh: Luôn hiển thị tức thì ASIN & Từ khóa trên tổng bao nhiêu (bất kể ở tab nào) */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 border-b border-slate-200 bg-slate-50/60 px-4 py-2.5 sm:px-5 text-xs">
-        <div className="rounded-lg bg-white p-2.5 border border-slate-200/80 shadow-2xs">
-          <span className="text-[10.5px] font-medium text-slate-500 block">ASIN đã quét</span>
-          <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="font-mono text-sm font-black text-slate-900">
-              {formatCount(asins?.done)}
-            </span>
-            <span className="text-[11px] text-slate-500 font-mono">
-              / {formatCount(asins?.total)}
-            </span>
-            {asins?.total && asins?.done !== null ? (
-              <span className="ml-auto rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
-                {Math.round((asins.done / asins.total) * 100)}%
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="rounded-lg bg-white p-2.5 border border-slate-200/80 shadow-2xs">
-          <span className="text-[10.5px] font-medium text-slate-500 block">ASIN còn lại</span>
-          <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="font-mono text-sm font-black text-amber-700">
-              {formatCount(asins?.pending)}
-            </span>
-            <span className="text-[11px] text-slate-500 font-medium">ASIN</span>
-          </div>
-        </div>
-
-        <div className="rounded-lg bg-white p-2.5 border border-slate-200/80 shadow-2xs">
-          <span className="text-[10.5px] font-medium text-slate-500 block">Từ khóa có Volume</span>
-          <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="font-mono text-sm font-black text-emerald-700">
-              {formatCount(status?.coverage?.withVolume)}
-            </span>
-            <span className="text-[11px] text-slate-500 font-mono">
-              / {formatCount(status?.coverage?.keywords)}
-            </span>
-            {status?.coverage?.keywords && status?.coverage?.withVolume ? (
-              <span className="ml-auto rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-bold text-emerald-800">
-                {Math.round((status.coverage.withVolume / status.coverage.keywords) * 100)}%
-              </span>
-            ) : null}
-          </div>
-        </div>
-
-        <div className="rounded-lg bg-white p-2.5 border border-slate-200/80 shadow-2xs">
-          <span className="text-[10.5px] font-medium text-slate-500 block">Từ khóa còn thiếu</span>
-          <div className="flex items-baseline gap-1 mt-0.5">
-            <span className="font-mono text-sm font-black text-slate-700">
-              {formatCount(status?.coverage?.missing)}
-            </span>
-            <span className="text-[11px] text-slate-500 font-medium">từ khóa</span>
-          </div>
-        </div>
+      {/* 4 ô số liệu chính (luôn hiện, bất kể tab) */}
+      <div className="grid grid-cols-2 gap-3 border-b border-slate-200 bg-slate-50/60 px-4 py-4 sm:px-5 xl:grid-cols-4">
+        <StatCard tone="sky" icon={<Storefront size={17} weight="fill" />} label="ASIN đã quét" value={asins?.done} total={asins?.total} />
+        <StatCard tone="amber" icon={<Hourglass size={17} weight="fill" />} label="ASIN còn lại" value={asins?.pending} unit="ASIN" />
+        <StatCard tone="emerald" icon={<TextAa size={17} weight="bold" />} label="Keyword có Volume" value={status?.coverage?.withVolume} total={status?.coverage?.keywords} />
+        <StatCard tone="rose" icon={<MagnifyingGlass size={17} weight="bold" />} label="Keyword còn thiếu" value={status?.coverage?.missing} unit="keyword" />
       </div>
 
       <div className="p-4 sm:p-5 space-y-4">
         {/* Thông báo kết quả */}
         {error && (
-          <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-800 text-xs font-semibold">
+          <div className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-rose-800 text-sm font-semibold">
             <WarningCircle size={15} weight="fill" className="shrink-0" />
             <span>{error}</span>
           </div>
         )}
         {notice && (
-          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-800 text-xs font-semibold">
+          <div className="flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-emerald-800 text-sm font-semibold">
             <CheckCircle size={15} weight="fill" className="shrink-0" />
             <span>{notice}</span>
           </div>
         )}
         {runProblem && (
           <div
-            className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border px-3.5 py-2.5 text-xs ${
+            className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border-l-4 border px-4 py-3 text-[15px] ${
               runProblem.status === "failed"
-                ? "border-rose-200 bg-rose-50 text-rose-800"
-                : "border-amber-200 bg-amber-50 text-amber-900"
+                ? "border-rose-200 border-l-rose-500 bg-rose-50 text-rose-800"
+                : "border-amber-200 border-l-amber-500 bg-amber-50 text-amber-900"
             }`}
           >
-            <div className="flex min-w-0 flex-1 items-start gap-2">
-              <WarningCircle size={15} weight="fill" className="mt-0.5 shrink-0" />
+            <div className="flex min-w-0 basis-full items-start gap-2 sm:basis-0 sm:flex-1">
+              <WarningCircle size={20} weight="fill" className="mt-0.5 shrink-0" />
               <div className="min-w-0">
                 <div className="font-bold">
                   {runProblem.status === "failed" ? "Lượt quét gần nhất bị lỗi" : "Lượt quét gần nhất đang tạm dừng"}
@@ -382,7 +395,7 @@ export function AdminHelium10SyncPanel() {
                     </span>
                   )}
                 </div>
-                <p className="mt-0.5 break-words font-medium">{runProblem.message || "Không có thông tin lỗi."}</p>
+                <p className="mt-0.5 break-words font-medium" title={runProblem.message || undefined}>{shortRunMessage(runProblem.message)}</p>
               </div>
             </div>
             {asins && asins.pending > 0 && (
@@ -390,9 +403,9 @@ export function AdminHelium10SyncPanel() {
                 type="button"
                 onClick={handleStartCrawl}
                 disabled={triggering}
-                className="flex shrink-0 items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                className="flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-[15px] font-bold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
               >
-                <Play size={12} weight="fill" /> Chạy tiếp ({formatCount(asins.pending)} ASIN)
+                <Play size={14} weight="fill" /> Chạy tiếp ({formatCount(asins.pending)} ASIN)
               </button>
             )}
           </div>
@@ -409,14 +422,14 @@ export function AdminHelium10SyncPanel() {
                 </span>
                 <div>
                   <div className="flex items-center gap-2">
-                    <span className="text-xs font-black uppercase tracking-wider text-sky-900">
+                    <span className="text-sm font-black uppercase tracking-wider text-sky-900">
                       Đang Quét Dữ Liệu Thực Tế
                     </span>
-                    <span className="rounded bg-sky-200 px-1.5 py-0.5 text-[10px] font-bold text-sky-800">
+                    <span className="rounded bg-sky-200 px-1.5 py-0.5 text-xs font-bold text-sky-800">
                       Live
                     </span>
                   </div>
-                  <p className="text-xs font-medium text-sky-800 mt-0.5">
+                  <p className="text-sm font-medium text-sky-800 mt-0.5">
                     {status?.latestRun?.message || "Đang xử lý kết nối Helium 10 Cerebro..."}
                   </p>
                 </div>
@@ -427,7 +440,7 @@ export function AdminHelium10SyncPanel() {
                 type="button"
                 onClick={handleStopCrawl}
                 disabled={stopping}
-                className="flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-rose-700 shadow-xs transition cursor-pointer disabled:opacity-50"
+                className="flex items-center gap-1.5 rounded-lg border border-rose-300 bg-rose-600 px-3.5 py-1.5 text-sm font-bold text-white hover:bg-rose-700 shadow-xs transition cursor-pointer disabled:opacity-50"
               >
                 {stopping ? (
                   <CircleNotch size={14} className="animate-spin" />
@@ -445,7 +458,7 @@ export function AdminHelium10SyncPanel() {
               const percent = total && done !== null ? Math.min(100, Math.round((done / total) * 100)) : null;
               return (
                 <div className="space-y-1.5">
-                  <div className="flex justify-between text-[11px] font-semibold text-sky-900">
+                  <div className="flex justify-between text-[13px] font-semibold text-sky-900">
                     <span>
                       {total === null ? (
                         "Đang gom keyword & ASIN cần quét..."
@@ -468,31 +481,31 @@ export function AdminHelium10SyncPanel() {
             })()}
 
             {/* Thống kê trực tiếp của lượt này */}
-            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-white/80 p-2.5 border border-sky-100 text-xs text-slate-700">
+            <div className="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 rounded-lg bg-white/80 p-2.5 border border-sky-100 text-sm text-slate-700">
               <div className="text-center">
-                <span className="block text-[10px] text-slate-500 font-medium">ASIN quét lượt này</span>
-                <span className="font-mono text-sm font-extrabold text-slate-900">
+                <span className="block text-xs text-slate-500 font-medium">ASIN quét lượt này</span>
+                <span className="font-mono text-base font-extrabold text-slate-900">
                   {formatCount(latestRun?.asins_queried)}
                 </span>
               </div>
               <div className="text-center sm:border-l border-slate-200">
-                <span className="block text-[10px] text-slate-500 font-medium">Từ Khóa Thu Được</span>
-                <span className="font-mono text-sm font-extrabold text-emerald-700">
+                <span className="block text-xs text-slate-500 font-medium">Từ Khóa Thu Được</span>
+                <span className="font-mono text-base font-extrabold text-emerald-700">
                   +{formatCount(latestRun?.keywords_upserted)}
                 </span>
               </div>
               <div className="text-center sm:border-l border-slate-200">
-                <span className="block text-[10px] text-slate-500 font-medium">Lượt Cerebro (tháng)</span>
-                <span className="font-mono text-sm font-bold text-slate-900">
+                <span className="block text-xs text-slate-500 font-medium">Lượt Cerebro (tháng)</span>
+                <span className="font-mono text-base font-bold text-slate-900">
                   {latestRun?.cerebro_calls ?? 0}
-                  <span className="text-[10px] font-semibold text-slate-500">
+                  <span className="text-xs font-semibold text-slate-500">
                     {" "}· {formatCount(status?.budget.cerebroUsed)}/{status?.budget.cerebroLimit ? formatCount(status.budget.cerebroLimit) : "đến khi H10 hết lượt"}
                   </span>
                 </span>
               </div>
               <div className="text-center sm:border-l border-slate-200">
-                <span className="block text-[10px] text-slate-500 font-medium">Thời Gian Chạy</span>
-                <span className="font-mono text-sm font-bold text-sky-800">
+                <span className="block text-xs text-slate-500 font-medium">Thời Gian Chạy</span>
+                <span className="font-mono text-base font-bold text-sky-800">
                   {latestRun?.started_at ? formatElapsed(latestRun.started_at, nowMs) : "—"}
                 </span>
               </div>
@@ -502,47 +515,44 @@ export function AdminHelium10SyncPanel() {
 
         {/* NỘI DUNG TAB 1: ĐIỀU KHIỂN & TIẾN ĐỘ */}
         {activeTab === "overview" && (
-          <div className="grid gap-3 sm:grid-cols-3">
-            {/* Cột 1: Chọn Store & Nút Crawl / Dừng */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-between">
-              <div>
-                <label className="block text-[11px] font-bold text-slate-700 mb-1.5">
-                  Chọn Store quét
-                </label>
-                <select
-                  value={selectedStore}
-                  onChange={(e) => setSelectedStore(e.target.value)}
-                  disabled={isRunning}
-                  className="w-full rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-bold text-slate-800 focus:border-sky-500 focus:outline-hidden"
-                >
-                  <option value="ALL">🌟 Tất cả các Store</option>
-                  {stores.map((s) => (
-                    <option key={s.id} value={s.name}>
-                      {s.name} ({s.marketplace || "US"})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="pt-3 mt-3 border-t border-slate-200">
+          <div className="grid gap-3 md:grid-cols-3">
+            {/* Chọn store & chạy */}
+            <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
+              <label className="flex items-center gap-2 text-[15px] font-bold text-sky-900">
+                <Storefront size={18} weight="duotone" className="text-sky-600" /> Store quét
+              </label>
+              <select
+                value={selectedStore}
+                onChange={(e) => setSelectedStore(e.target.value)}
+                disabled={isRunning}
+                className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-[15px] font-bold text-slate-800 focus:border-sky-500 focus:outline-hidden"
+              >
+                <option value="ALL">Tất cả store</option>
+                {stores.map((s) => (
+                  <option key={s.id} value={s.name}>
+                    {s.name} ({s.marketplace || "US"})
+                  </option>
+                ))}
+              </select>
+              <div className="mt-auto">
                 {isRunning ? (
                   <div className="flex gap-2">
                     <button
                       type="button"
                       disabled
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-lg bg-sky-100 px-3 py-2 text-xs font-bold text-sky-800 border border-sky-300 cursor-not-allowed"
+                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-100 px-3 py-2.5 text-[15px] font-bold text-sky-800 cursor-not-allowed"
                     >
-                      <CircleNotch size={14} className="animate-spin text-sky-600" />
+                      <CircleNotch size={16} className="animate-spin text-sky-600" />
                       <span>Đang crawl...</span>
                     </button>
                     <button
                       type="button"
                       onClick={handleStopCrawl}
                       disabled={stopping}
-                      className="flex items-center justify-center gap-1 rounded-lg bg-rose-600 hover:bg-rose-700 px-3 py-2 text-xs font-bold text-white shadow-xs transition cursor-pointer disabled:opacity-50"
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-xs transition hover:bg-rose-700 cursor-pointer disabled:opacity-50"
                       title="Dừng tiến trình quét ngay lập tức"
                     >
-                      {stopping ? <CircleNotch size={13} className="animate-spin" /> : <Stop size={13} weight="fill" />}
+                      {stopping ? <CircleNotch size={15} className="animate-spin" /> : <Stop size={15} weight="fill" />}
                       <span>Dừng</span>
                     </button>
                   </div>
@@ -551,81 +561,58 @@ export function AdminHelium10SyncPanel() {
                     type="button"
                     onClick={handleStartCrawl}
                     disabled={triggering}
-                    className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-sky-700 disabled:opacity-50 shadow-2xs transition cursor-pointer"
+                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
                   >
-                    <Play size={13} weight="fill" />
-                    <span>{canResume ? `Chạy tiếp (còn ${formatCount(asins?.pending)} ASIN)` : "Chạy Crawl Ngay"}</span>
+                    <Play size={15} weight="fill" />
+                    <span>{canResume ? `Chạy tiếp (còn ${formatCount(asins?.pending)} ASIN)` : "Chạy crawl ngay"}</span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Cột 2: Lịch tự động định kỳ */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-between">
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <span className="text-[11px] font-bold text-slate-700">Lịch tự động</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                    <CheckCircle size={10} weight="fill" /> Bật
-                  </span>
-                </div>
-                <p className="text-xs font-black text-slate-900 mt-1">
-                  03:00 Sáng • Ngày 03 hàng tháng
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  Tự động chạy định kỳ 1 tháng / lần lúc vắng người, bảo toàn quota.
-                </p>
+            {/* Lịch tự động */}
+            <div className="flex flex-col gap-2 rounded-2xl border border-violet-200 bg-violet-50/50 p-4">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-2 text-[15px] font-bold text-violet-900">
+                  <CalendarCheck size={18} weight="duotone" className="text-violet-600" /> Lịch tự động
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-white">
+                  <CheckCircle size={12} weight="fill" /> Bật
+                </span>
               </div>
-
-              <div className="pt-2 text-[10.5px] font-mono font-semibold text-slate-500">
-                Cron: <span className="bg-white px-1.5 py-0.5 rounded border border-slate-200 text-slate-700">0 3 3 * *</span>
-              </div>
+              <p className="text-2xl font-black text-violet-950">03:00</p>
+              <p className="text-[15px] font-semibold text-violet-800">Ngày 3 hằng tháng</p>
+              <span
+                className="mt-auto w-fit rounded-md border border-violet-200 bg-white px-2 py-0.5 font-mono text-sm text-violet-700"
+                title="Biểu thức cron"
+              >
+                0 3 3 * *
+              </span>
             </div>
 
-            {/* Cột 3: Trạng thái dữ liệu */}
-            <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 flex flex-col justify-between">
-              <div>
-                <span className="text-[11px] font-bold text-slate-700 mb-1.5 block">
-                  Trạng thái ({selectedStore})
-                </span>
-                <div className="space-y-1 text-xs">
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Keyword đã tra / tổng:</span>
-                    <span className="font-mono font-bold text-emerald-700">
-                      {formatCount(status?.coverage?.withVolume)} / {formatCount(status?.coverage?.keywords)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">Keyword còn thiếu:</span>
-                    <span className="font-mono font-bold text-amber-700">
-                      {formatCount(status?.coverage?.missing)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">ASIN đã quét / tổng:</span>
-                    <span className="font-mono font-bold text-emerald-700">
-                      {formatCount(asins?.done)} / {formatCount(asins?.total)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between">
-                    <span className="text-slate-500">ASIN có Rank · lỗi bỏ qua:</span>
-                    <span className="font-mono font-bold text-slate-700">
-                      {formatCount(asins?.withRank)} · {formatCount(asins?.failed)}
-                    </span>
-                  </div>
-                  <div className="flex justify-between pt-1 border-t border-slate-200 text-[11px]">
-                    <span className="text-slate-500">Gần nhất:</span>
-                    <span className="font-mono text-slate-700">
-                      {status?.latestRun?.finished_at
-                        ? new Date(status.latestRun.finished_at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })
-                        : (status?.latestRun?.status === "running" ? "Đang chạy..." : "Chưa có")}
-                    </span>
-                  </div>
+            {/* Trạng thái thêm (không lặp 4 ô trên) */}
+            <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4">
+              <span className="text-[15px] font-bold text-slate-800">Trạng thái · {selectedStore === "ALL" ? "Tất cả store" : selectedStore}</span>
+              <dl className="space-y-2 text-[15px]">
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">ASIN có Rank</dt>
+                  <dd className="font-mono font-bold text-indigo-700">{formatCount(asins?.withRank)}</dd>
                 </div>
-              </div>
-
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500">ASIN lỗi bỏ qua</dt>
+                  <dd className={`font-mono font-bold ${asins?.failed ? "text-rose-600" : "text-slate-400"}`}>{formatCount(asins?.failed)}</dd>
+                </div>
+                <div className="flex items-center justify-between border-t border-slate-100 pt-2">
+                  <dt className="text-slate-500">Lượt gần nhất</dt>
+                  <dd className="font-mono font-semibold text-slate-700">
+                    {status?.latestRun?.finished_at
+                      ? new Date(status.latestRun.finished_at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })
+                      : (status?.latestRun?.status === "running" ? "Đang chạy..." : "Chưa có")}
+                  </dd>
+                </div>
+              </dl>
               {status?.latestRun?.message && isRunning && (
-                <div className="mt-2 p-1.5 rounded bg-sky-100 text-[10.5px] text-sky-800 font-semibold truncate animate-pulse">
+                <div className="mt-auto truncate rounded-lg bg-sky-100 p-2 text-sm font-semibold text-sky-800 animate-pulse">
                   {status.latestRun.message}
                 </div>
               )}
@@ -637,17 +624,17 @@ export function AdminHelium10SyncPanel() {
         {activeTab === "history" && (
           <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
             <div className="border-b border-slate-200 bg-slate-50/80 px-4 py-2.5 flex items-center justify-between">
-              <span className="text-xs font-bold text-slate-700">
+              <span className="text-sm font-bold text-slate-700">
                 Lịch sử các lượt chạy gần nhất ({status?.recentRuns?.length || 0})
               </span>
-              <span className="text-[11px] text-slate-500 font-medium">
+              <span className="text-[13px] text-slate-500 font-medium">
                 Tự động lưu lại số ASIN, từ khóa thu được và thông báo
               </span>
             </div>
 
             <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-50 text-[11px] font-bold text-slate-500 border-b border-slate-200">
+              <table className="w-full text-left text-sm">
+                <thead className="bg-slate-50 text-[13px] font-bold text-slate-500 border-b border-slate-200">
                   <tr>
                     <th className="px-3.5 py-2">Thời gian</th>
                     <th className="px-3 py-2">Store</th>
@@ -661,7 +648,7 @@ export function AdminHelium10SyncPanel() {
                 <tbody className="divide-y divide-slate-100">
                   {loadingStatus && !status ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-8 text-center text-xs text-slate-500">
+                      <td colSpan={7} className="px-4 py-8 text-center text-sm text-slate-500">
                         <div className="flex items-center justify-center gap-2">
                           <CircleNotch size={15} className="animate-spin text-sky-600" />
                           <span>Đang tải thông tin tiến độ & lịch sử quét...</span>
@@ -670,7 +657,7 @@ export function AdminHelium10SyncPanel() {
                     </tr>
                   ) : (!status?.recentRuns || status.recentRuns.length === 0) ? (
                     <tr>
-                      <td colSpan={7} className="px-4 py-6 text-center text-xs text-slate-400">
+                      <td colSpan={7} className="px-4 py-6 text-center text-sm text-slate-400">
                         Chưa có lượt chạy nào được ghi nhận.
                       </td>
                     </tr>
@@ -682,31 +669,31 @@ export function AdminHelium10SyncPanel() {
                       const isInterrupted = run.status === "interrupted";
                       return (
                         <tr key={run.id} className={isRunRunning ? "bg-sky-50/50" : "hover:bg-slate-50/70"}>
-                          <td className="px-3.5 py-2.5 font-mono text-[11px] text-slate-600 whitespace-nowrap">
+                          <td className="px-3.5 py-2.5 font-mono text-[13px] text-slate-600 whitespace-nowrap">
                             <div>{new Date(run.started_at).toLocaleTimeString("vi-VN")}</div>
-                            <div className="text-[10px] text-slate-400">{new Date(run.started_at).toLocaleDateString("vi-VN")}</div>
+                            <div className="text-xs text-slate-400">{new Date(run.started_at).toLocaleDateString("vi-VN")}</div>
                           </td>
                           <td className="px-3 py-2.5 font-bold text-slate-800 whitespace-nowrap">
                             {run.store_name || "🌟 ALL Stores"}
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             {isRunRunning && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10.5px] font-bold text-sky-800 animate-pulse">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[13px] font-bold text-sky-800 animate-pulse">
                                 <CircleNotch size={11} className="animate-spin" /> Đang chạy
                               </span>
                             )}
                             {isSuccess && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[10.5px] font-bold text-emerald-800">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[13px] font-bold text-emerald-800">
                                 <CheckCircle size={11} weight="fill" /> Hoàn thành
                               </span>
                             )}
                             {isFailed && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[10.5px] font-bold text-rose-800">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[13px] font-bold text-rose-800">
                                 <XCircle size={11} weight="fill" /> Lỗi
                               </span>
                             )}
                             {isInterrupted && (
-                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10.5px] font-bold text-amber-800">
+                              <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[13px] font-bold text-amber-800">
                                 <Stop size={11} weight="fill" /> Tạm dừng (chạy tiếp được)
                               </span>
                             )}
@@ -717,7 +704,7 @@ export function AdminHelium10SyncPanel() {
                           <td className="px-3 py-2.5 text-right font-mono font-semibold text-slate-700">
                             {formatCount(run.asins_queried)}
                             {run.asins_total !== null && (
-                              <div className="text-[10px] font-normal text-slate-400">
+                              <div className="text-xs font-normal text-slate-400">
                                 tổng {formatCount(run.asins_done)}/{formatCount(run.asins_total)}
                               </div>
                             )}
@@ -725,7 +712,7 @@ export function AdminHelium10SyncPanel() {
                           <td className="px-3 py-2.5 text-right font-mono font-bold text-emerald-700">
                             +{run.keywords_upserted?.toLocaleString() ?? 0}
                           </td>
-                          <td className="px-3.5 py-2.5 text-slate-600 text-[11px] max-w-[280px] truncate" title={run.message || ""}>
+                          <td className="px-3.5 py-2.5 text-slate-600 text-[13px] max-w-[280px] truncate" title={run.message || ""}>
                             {run.message || "—"}
                           </td>
                         </tr>

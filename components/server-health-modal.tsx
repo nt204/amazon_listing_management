@@ -29,8 +29,8 @@ function MetricRow({ label, metric }: { label: string; metric: HealthMetric }) {
   return (
     <div>
       <div className="flex items-baseline justify-between gap-3">
-        <span className="text-xs font-bold text-slate-700">{label}</span>
-        <span className={`text-sm font-black tabular-nums ${style.text}`}>
+        <span className="text-sm font-bold text-slate-700">{label}</span>
+        <span className={`text-base font-black tabular-nums ${style.text}`}>
           {metric.percent !== null ? `${metric.percent}%` : "—"}
         </span>
       </div>
@@ -40,12 +40,12 @@ function MetricRow({ label, metric }: { label: string; metric: HealthMetric }) {
           style={{ width: `${Math.min(100, Math.max(0, metric.percent ?? 0))}%` }}
         />
       </div>
-      <p className="mt-1 text-[11px] text-slate-500">{metric.detail}</p>
+      <p className="mt-1 text-[13px] text-slate-500">{metric.detail}</p>
     </div>
   );
 }
 
-function ServerHealthContent({ onClose }: { onClose: () => void }) {
+function ServerHealthContent({ onClose, inline = false }: { onClose?: () => void; inline?: boolean }) {
   const [report, setReport] = useState<ServerHealthReport | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -78,7 +78,9 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
 
   return (
     <div
-      className="flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"
+      className={inline
+        ? "flex h-full w-full flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm"
+        : "flex max-h-[90vh] w-full max-w-md flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"}
       onClick={(event) => event.stopPropagation()}
     >
       <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
@@ -86,8 +88,8 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
           <HeartbeatIcon size={19} weight="fill" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 id="server-health-title" className="text-sm font-extrabold text-slate-900">Sức khỏe server</h2>
-          <p className="truncate text-[11px] text-slate-500">
+          <h2 id="server-health-title" className="text-base font-extrabold text-slate-900">Sức khỏe server</h2>
+          <p className="truncate text-[13px] text-slate-500">
             {report
               ? `Chạy ${formatUptime(report.uptimeSeconds)} · cập nhật ${new Date(report.checkedAt).toLocaleTimeString("vi-VN")}`
               : error ? "Không tải được dữ liệu" : "Đang kiểm tra…"}
@@ -102,21 +104,23 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
         >
           <ArrowClockwiseIcon size={15} weight="bold" className={loading ? "animate-spin" : ""} />
         </button>
-        <button
-          type="button"
-          onClick={onClose}
-          title="Đóng"
-          className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
-        >
-          <XIcon size={16} weight="bold" />
-        </button>
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            title="Đóng"
+            className="grid h-8 w-8 shrink-0 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+          >
+            <XIcon size={16} weight="bold" />
+          </button>
+        ) : null}
       </header>
 
       <div className="space-y-5 overflow-y-auto px-5 py-4">
         {error ? (
           <div className="flex items-start gap-2 rounded-xl bg-red-50 px-3 py-2.5 text-red-700" role="alert">
             <WarningCircleIcon className="mt-0.5 shrink-0" size={16} weight="fill" />
-            <p className="text-xs font-semibold">{error}</p>
+            <p className="text-sm font-semibold">{error}</p>
           </div>
         ) : null}
 
@@ -130,7 +134,7 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
 
         {report && overall ? (
           <>
-            <div className={`rounded-xl px-3 py-2 text-xs font-extrabold ${overall.badge}`}>
+            <div className={`rounded-xl px-3 py-2 text-sm font-extrabold ${overall.badge}`}>
               Tình trạng chung: {overall.label}
             </div>
 
@@ -142,7 +146,7 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
 
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
               {report.services.map((service) => (
-                <li key={service.name} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                <li key={service.name} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <span className="flex items-center gap-2 font-bold text-slate-700">
                     <span className={`h-2 w-2 rounded-full ${levelStyle[service.level].dot}`} />
                     {service.name}
@@ -154,10 +158,10 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
 
             {report.processes && report.processes.length > 0 ? (
               <div>
-                <p className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-400">Tiến trình</p>
+                <p className="mb-1.5 text-[13px] font-bold uppercase tracking-wide text-slate-400">Tiến trình</p>
                 <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
                   {report.processes.map((item) => (
-                    <li key={item.name} className="flex items-center justify-between gap-3 px-3 py-2 text-xs">
+                    <li key={item.name} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                       <span className="flex min-w-0 items-center gap-2 font-semibold text-slate-700">
                         <span className={`h-2 w-2 shrink-0 rounded-full ${item.online ? "bg-emerald-500" : "bg-red-500"}`} />
                         <span className="truncate">{item.name}</span>
@@ -175,6 +179,11 @@ function ServerHealthContent({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   );
+}
+
+/** Bản nằm trong trang Cài đặt (/admin?tab=he-thong), không có nút đóng. */
+export function ServerHealthPanel() {
+  return <ServerHealthContent inline />;
 }
 
 /** Chỉ dành cho admin; chỉ gọi API khi modal đang mở. */
