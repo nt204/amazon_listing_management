@@ -47,6 +47,35 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Chờ tải trang Amazon tối đa 60 giây (40 giây hay bị quá giờ khi Amazon / mạng chậm buổi sáng). */
 export const PAGE_TIMEOUT_MS = 60_000;
 
+/**
+ * Bỏ tải những thứ không cần để đọc kết quả + chụp ô search (bớt dung lượng, nhất là luồng đi qua proxy Mỹ).
+ * NICHE_AMAZON_BLOCK=fonts,media,ads[,scripts] — trống = tải đủ như cũ. Đo 04/12/2026 một trang search ~7 MB:
+ * script 3,1 MB, ảnh 1,9 MB (ảnh sản phẩm — giữ để chụp ô), font 1,2 MB (40 request), quảng cáo/đo lường ~0.
+ * Chặn qua CDP Network.setBlockedURLs (không dùng page.route: route tắt cache HTTP của Chrome).
+ */
+const BLOCK_PATTERNS: Record<string, string[]> = {
+  fonts: ["*.woff2*", "*.woff*", "*.ttf*", "*.otf*"],
+  media: ["*.mp4*", "*.webm*", "*.m3u8*"],
+  ads: ["*amazon-adsystem.com*", "*googlesyndication.com*", "*advertising.amazon.dev*", "*unagi*.amazon.com*", "*fls-na.amazon.com*", "*sponsored-ads.amazon.com*"],
+  scripts: ["*.js", "*.js?*"],
+};
+
+export async function blockHeavyResources(page: Page, log: (m: string) => void = () => {}) {
+  const kinds = (process.env.NICHE_AMAZON_BLOCK ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter((k) => k in BLOCK_PATTERNS);
+  if (!kinds.length) return;
+  try {
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Network.enable");
+    await cdp.send("Network.setBlockedURLs", { urls: kinds.flatMap((k) => BLOCK_PATTERNS[k]) });
+    log(`Bỏ tải: ${kinds.join(", ")}`);
+  } catch (error) {
+    log(`Không bật được chặn tải (${error instanceof Error ? error.message.slice(0, 80) : error}) — tải đủ như cũ`);
+  }
+}
+
 /** Card mạng của máy đổi (vd cổng LAN chập) → Chrome huỷ trang đang tải; lỗi mạng chớp nhoáng (mất kết nối, reset). */
 const FLAKY_NAV_RE = /ERR_NETWORK_CHANGED|ERR_INTERNET_DISCONNECTED|ERR_CONNECTION_RESET|ERR_CONNECTION_CLOSED|ERR_NETWORK_IO_SUSPENDED|ERR_TUNNEL_CONNECTION_FAILED|ERR_PROXY_CONNECTION_FAILED|ERR_EMPTY_RESPONSE/;
 
@@ -318,6 +347,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
       { name: "lc-main", value: "en_US", domain: ".amazon.com", path: "/" },
     ]);
     const page = await context.newPage();
+    await blockHeavyResources(page, log);
     const location = await setDeliveryZip(page, options.zipCode ?? "10001", log);
     log(`Địa chỉ giao hàng: ${location}`);
 
