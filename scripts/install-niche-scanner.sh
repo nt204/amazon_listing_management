@@ -9,6 +9,10 @@
 # không đụng các dự án khác. Lần đầu tạo file .env trên máy quét (token máy quét mới + key AI + đường dẫn Chrome);
 # các lần sau giữ nguyên .env, chỉ thay code.
 #
+# Nhiều luồng quét (mỗi luồng 1 IP): thêm vào .env trên máy quét dòng NICHE_PROXY_<TÊN>=http://user:pass@host:port
+# (vd NICHE_PROXY_US1=...). --cron bật 1 luồng chính (mạng của máy) + 1 luồng cho mỗi proxy (--lane=us1), log riêng
+# logs/scanner-us1-<ngày>.log.
+#
 # Trước khi bật --cron: server phải có cùng NICHE_SCANNER_TOKEN (in ra ở cuối lần cài đầu) và Cloudflare Access
 # phải cho máy quét đi qua (điền CF_ACCESS_CLIENT_ID / CF_ACCESS_CLIENT_SECRET vào .env trên máy quét).
 set -euo pipefail
@@ -51,9 +55,12 @@ cat > "$DIST/run.sh" <<'SH'
 cd "$(dirname "$0")"
 mkdir -p logs
 find logs -name 'scanner-*.log' -mtime +14 -delete 2>/dev/null || true
-exec /usr/bin/flock -n /tmp/niche-scanner.cron.lock \
+# --lane=us1 → khoá + log riêng của luồng đó (chạy song song với luồng chính)
+LANE=""
+for a in "$@"; do case "$a" in --lane=*) LANE="-${a#--lane=}" ;; esac; done
+exec /usr/bin/flock -n "/tmp/niche-scanner.cron${LANE}.lock" \
   nice -n 10 node --env-file=.env --max-old-space-size=512 niche-scanner.mjs "$@" \
-  >> "logs/scanner-$(date +%F).log" 2>&1
+  >> "logs/scanner${LANE}-$(date +%F).log" 2>&1
 SH
 chmod +x "$DIST/run.sh"
 
@@ -99,7 +106,18 @@ remote "cd ~/$REMOTE_DIR && node --env-file=.env niche-scanner.mjs --check" || e
 
 if [[ "$mode" == "cron" ]]; then
   # 2 phút/lần: máy quét đang chạy thì lượt mới thoát ngay (flock); bấm "Chạy lại" trên web có hiệu lực trong ~2 phút.
-  remote "(crontab -l 2>/dev/null | grep -v 'niche-scanner/run.sh'; echo '*/2 * * * * \$HOME/$REMOTE_DIR/run.sh') | crontab -"
+  # 1 dòng cho luồng chính + 1 dòng cho mỗi NICHE_PROXY_<TÊN> trong .env (luồng --lane=<tên>)
+  remote bash -s -- "$REMOTE_DIR" <<'SH'
+set -euo pipefail
+dir="$1"
+lanes=$(grep -oE '^NICHE_PROXY_[A-Z0-9_]+=' "$HOME/$dir/.env" | sed -E 's/^NICHE_PROXY_//; s/=$//' | tr 'A-Z_' 'a-z-' || true)
+{
+  crontab -l 2>/dev/null | grep -v 'niche-scanner/run.sh' || true
+  echo "*/2 * * * * \$HOME/$dir/run.sh"
+  for l in $lanes; do echo "*/2 * * * * \$HOME/$dir/run.sh --lane=$l"; done
+} | crontab -
+crontab -l | grep 'niche-scanner/run.sh'
+SH
   echo "Đã bật lịch: cron 2 phút/lần, máy quét chạy cả ngày."
 fi
 echo "Xong."

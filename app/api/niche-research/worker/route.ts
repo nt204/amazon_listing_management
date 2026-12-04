@@ -14,7 +14,7 @@
 //   shots-skip  → báo ASIN không chụp được (trang không tồn tại / ngừng bán) để bỏ khỏi hàng chờ
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
-import { claimRemoteRun, completeRun, failRun, getRemoteRun } from "@/lib/niche-research/store";
+import { claimRemoteRun, completeRun, failRun, getRemoteRun, withRemoteClaimLock } from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
 import {
   CLASSIFICATION_CACHE_BATCH,
@@ -101,13 +101,19 @@ export async function POST(request: Request) {
         await recordScannerHeartbeat(host, `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`);
         return Response.json({ status: "done", reason: "ai_budget", doneToday });
       }
-      const [item] = await listDueWatchItems(1);
-      if (!item) {
+      // Nhiều luồng quét (mỗi luồng 1 IP) cùng xin việc → chọn ngách + tạo lượt trong 1 khoá, không giao trùng ngách
+      const picked = await withRemoteClaimLock(async () => {
+        const [item] = await listDueWatchItems(1);
+        if (!item) return null;
+        const options = { ...runOptionsFromSettings(settings), productType: item.productType ?? undefined };
+        const claimed = await claimRemoteRun({ teamId: item.teamId, watchItemId: item.id, keyword: item.keyword, options });
+        return { item, options, claimed };
+      });
+      if (!picked) {
         await recordScannerHeartbeat(host, "Không còn ngách tới hạn");
         return Response.json({ status: "done", reason: "nothing_due", doneToday });
       }
-      const options = { ...runOptionsFromSettings(settings), productType: item.productType ?? undefined };
-      const claimed = await claimRemoteRun({ teamId: item.teamId, watchItemId: item.id, keyword: item.keyword, options });
+      const { item, options, claimed } = picked;
       if ("busy" in claimed) {
         await recordScannerHeartbeat(host, `Chờ lượt "${claimed.busy}" chạy xong`);
         return Response.json({ status: "busy", keyword: claimed.busy });

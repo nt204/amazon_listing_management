@@ -82,7 +82,7 @@ function serverHeaders(): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${process.env.NICHE_SCANNER_TOKEN ?? ""}`,
-    "X-Scanner-Host": hostname(),
+    "X-Scanner-Host": process.env.NICHE_SCANNER_LANE ? `${hostname()}/${process.env.NICHE_SCANNER_LANE}` : hostname(),
   };
   if (process.env.CF_ACCESS_CLIENT_ID) headers["CF-Access-Client-Id"] = process.env.CF_ACCESS_CLIENT_ID;
   if (process.env.CF_ACCESS_CLIENT_SECRET) headers["CF-Access-Client-Secret"] = process.env.CF_ACCESS_CLIENT_SECRET;
@@ -342,6 +342,8 @@ async function check() {
   const chrome = process.env.PLAYWRIGHT_CHROMIUM_PATH;
   log(`Chrome: ${chrome && existsSync(chrome) ? chrome : "KHÔNG THẤY — đặt PLAYWRIGHT_CHROMIUM_PATH"}`);
   log(`RAM còn dùng được: ${availableMemoryMb() ?? "?"} MB`);
+  const proxy = process.env.NICHE_AMAZON_PROXY;
+  log(`Đi Amazon qua: ${proxy ? `proxy ${new URL(proxy).host}` : "mạng của máy (không proxy)"}`);
   const res = await callServer<{ token: string }>({ action: "token" });
   log(`Server trả token SellerSprite: ${res.token ? "có" : "KHÔNG"} → kết nối server OK`);
 }
@@ -362,12 +364,29 @@ async function main() {
     log(`Thiếu biến môi trường: ${missing.join(", ")} — xem hướng dẫn đầu file.`);
     return 1;
   }
+  // Luồng quét (--lane=us1): đi Amazon qua proxy NICHE_PROXY_US1 trong .env, khoá / giờ nghỉ / phiên Amazon riêng
+  // → chạy song song với luồng chính (mạng của máy), mỗi IP giữ nhịp 4,5 phút/ngách như cũ
+  const lane = arg("lane");
+  if (lane) {
+    if (!/^[a-z0-9-]{1,20}$/.test(lane)) {
+      log(`Tên luồng "${lane}" không hợp lệ (chỉ a-z, 0-9, -).`);
+      return 1;
+    }
+    const envName = `NICHE_PROXY_${lane.toUpperCase().replace(/-/g, "_")}`;
+    const proxy = process.env[envName]?.trim();
+    if (!proxy) {
+      log(`Luồng ${lane}: thiếu ${envName} trong .env — không chạy (tránh đi thẳng, trùng IP luồng chính).`);
+      return 1;
+    }
+    process.env.NICHE_AMAZON_PROXY = proxy; // tiến trình con kế thừa
+    process.env.NICHE_SCANNER_LANE = lane;
+  }
   if (process.argv.includes("--check")) {
     await check();
     return 0;
   }
 
-  const workDir = path.join(tmpdir(), "niche-scanner");
+  const workDir = path.join(tmpdir(), lane ? `niche-scanner-${lane}` : "niche-scanner");
   mkdirSync(workDir, { recursive: true });
   const lockFile = path.join(workDir, "scanner.lock");
   // Cron khởi động mỗi 2 phút → các lần thoát vì không có việc chỉ ghi log 1 lần/giờ cho đỡ rác log

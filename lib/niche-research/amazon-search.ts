@@ -64,7 +64,22 @@ export async function launchBrowser(headless: boolean): Promise<Browser> {
     headless,
     executablePath,
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
+    proxy: amazonProxy(),
   });
+}
+
+/**
+ * Proxy cho Chrome đi Amazon (luồng quét thứ 2+ của máy quét, mỗi luồng 1 IP): NICHE_AMAZON_PROXY=http://user:pass@host:port.
+ * Trống = đi thẳng bằng mạng của máy.
+ */
+export function amazonProxy(raw = process.env.NICHE_AMAZON_PROXY?.trim()) {
+  if (!raw) return undefined;
+  const url = new URL(raw);
+  return {
+    server: `${url.protocol}//${url.host}`,
+    username: url.username ? decodeURIComponent(url.username) : undefined,
+    password: url.password ? decodeURIComponent(url.password) : undefined,
+  };
 }
 
 const CAPTCHA_FORM = "form[action*='validateCaptcha']";

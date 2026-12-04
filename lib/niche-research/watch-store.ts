@@ -209,7 +209,13 @@ export async function listDueWatchItems(limit: number, teamId?: string): Promise
   const sql = await getDatabaseClient();
   const rows = await sql<WatchRow[]>`
     SELECT * FROM niche_watch_items
-    WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null}) AND (
+    WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null})
+      -- Ngách đang được luồng quét khác chạy thì bỏ qua (nhiều luồng chạy song song)
+      AND NOT EXISTS (
+        SELECT 1 FROM niche_research_runs r
+        WHERE r.watch_item_id = niche_watch_items.id AND r.status IN ('queued', 'running')
+      )
+      AND (
       priority_at IS NOT NULL
       OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))

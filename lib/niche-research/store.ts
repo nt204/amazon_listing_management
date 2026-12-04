@@ -239,6 +239,23 @@ export async function failRun(
  * Máy quét từ xa nhận việc: tạo lượt "running" cho keyword theo dõi. Team đang có lượt chạy dở (vd ai đó bấm
  * "Quét ngay") thì báo bận — mỗi team chỉ một lượt cùng lúc (Amazon / SellerSprite dùng chung).
  */
+/**
+ * Số lượt chạy cùng lúc tối đa (mỗi luồng máy quét = 1 IP: mạng nhà + từng proxy). Trước 04/12/2026 chỉ 1 lượt
+ * → ~13 ngách/giờ, không kịp quét lại ~1.300 ngách mỗi tuần.
+ */
+const MAX_PARALLEL_RUNS = Math.max(1, Number(process.env.NICHE_SCANNER_MAX_PARALLEL) || 4);
+
+/** Chạy `fn` khi giữ khoá Postgres chung: 2 luồng xin việc cùng lúc không nhận trùng 1 ngách. */
+export async function withRemoteClaimLock<T>(fn: () => Promise<T>): Promise<T> {
+  const sql = await getDatabaseClient();
+  let result!: T;
+  await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('niche-remote-claim'))`;
+    result = await fn();
+  });
+  return result;
+}
+
 export async function claimRemoteRun(input: {
   teamId: string;
   watchItemId: string;
@@ -249,9 +266,10 @@ export async function claimRemoteRun(input: {
   const sql = await getDatabaseClient();
   const busy = await sql<{ seed_keyword: string }[]>`
     SELECT seed_keyword FROM niche_research_runs
-    WHERE team_id = ${input.teamId} AND status IN ('queued', 'running') LIMIT 1
+    WHERE team_id = ${input.teamId} AND status IN ('queued', 'running')
+    ORDER BY created_at
   `;
-  if (busy[0]) return { busy: busy[0].seed_keyword };
+  if (busy.length >= MAX_PARALLEL_RUNS) return { busy: busy[0].seed_keyword };
   const [created] = await sql<{ id: string }[]>`
     INSERT INTO niche_research_runs
       (team_id, seed_keyword, options, status, progress, created_by, watch_item_id, started_at)
