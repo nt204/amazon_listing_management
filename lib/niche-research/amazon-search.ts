@@ -166,7 +166,8 @@ async function setDeliveryZipOnce(page: Page, zipCode: string, log: (m: string) 
   );
   if (status !== "ok") throw new Error(`Không đặt được zip ${zipCode} trên Amazon (${status}).`);
 
-  await page.reload({ waitUntil: "domcontentloaded" });
+  // Cùng giới hạn 60 giây như mở trang (mặc định 30 giây hay quá giờ qua proxy)
+  await page.reload({ waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS });
   return (await page.$eval("#glow-ingress-line2", (el) => el.textContent?.trim() ?? "").catch(() => "")) || zipCode;
 }
 
