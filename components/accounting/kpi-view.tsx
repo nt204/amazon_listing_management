@@ -554,16 +554,27 @@ function Thumb({ url, size = "md" }: { url: string | null; size?: "sm" | "md" })
 
 // ───────────────────────── Tổng quan tháng ─────────────────────────
 /** Mũi tên tăng / giảm + màu tốt / xấu (chi phí như TACoS: giảm là tốt). Không dấu +/−: mũi tên đã thể hiện. */
-function Delta({ label, value, base, kind, cost, baseLabel, masked }: { label: string; value: number | null; base: number | null; kind: "usd" | "int" | "pct"; cost?: boolean; baseLabel: string; masked?: boolean }) {
+function Delta({ label, value, base, kind, cost, baseLabel, maskBase, hideChange }: {
+  label: string;
+  value: number | null;
+  base: number | null;
+  kind: "usd" | "int" | "pct";
+  cost?: boolean;
+  baseLabel: string;
+  maskBase?: boolean;
+  hideChange?: boolean;
+}) {
   // pct (TACoS): chênh lệch theo điểm %; số tiền / số lượng: % tăng trưởng
   const d = kind === "pct" ? (value != null && base != null ? value - base : null) : growth(value, base);
-  const fmtBase = kind === "usd" ? (masked ? MASK : fmtUsd0(base)) : kind === "int" ? fmtInt(base) : fmtPct(base);
+  const fmtBase = maskBase ? MASK : kind === "usd" ? fmtUsd0(base) : kind === "int" ? fmtInt(base) : fmtPct(base);
   const flat = d == null || Math.abs(d) < 0.0005;
   return (
     <span className="inline-flex items-center gap-1" title={base != null ? `${baseLabel}: ${fmtBase}` : `${baseLabel}: chưa có số`}>
       <span className="text-slate-500">{label}</span>
       {d == null ? (
         <b className="text-slate-400">—</b>
+      ) : hideChange ? (
+        <b className="text-slate-400">{MASK}</b>
       ) : (
         <b className={`inline-flex items-center gap-0.5 tabular-nums ${growthTone(d, cost)}`}>
           {!flat && (d > 0 ? <ArrowUpRightIcon size={11} weight="bold" /> : <ArrowDownRightIcon size={11} weight="bold" />)}
@@ -613,15 +624,17 @@ function Tile({
   pace: number | null;
   extra?: ReactNode;
   middleContent?: ReactNode;
-  /** Che số tiền của thẻ (lợi nhuận khi trình chiếu), % vẫn hiện — bật ở nút "Ẩn lợi nhuận" cạnh bảng */
+  /** Che giá trị của thẻ khi trình chiếu. Với Gross Profit, vẫn hiện tỷ lệ tăng trưởng. */
   hidden?: boolean;
   /** All: % từng store (bấm thẻ để xổ ra) */
   stores?: StorePct[];
   expanded?: boolean;
   onToggle?: () => void;
 }) {
-  // Ẩn: chỉ che số tiền, % đạt / tăng trưởng vẫn hiện
-  const fmt = (v: number | null) => (kind === "usd" ? (hidden && v != null ? MASK : fmtUsd0(v)) : kind === "int" ? fmtInt(v) : fmtPct(v));
+  const fmt = (v: number | null) => {
+    if (hidden && v != null) return MASK;
+    return kind === "usd" ? fmtUsd0(v) : kind === "int" ? fmtInt(v) : fmtPct(v);
+  };
   const ach = cost ? null : achievement(actual, target);
   // Tháng đang chạy: so với nhịp (đạt ≥ nhịp là xanh), tháng đã qua: so với 100%
   const goal = pace ?? 1;
@@ -723,8 +736,8 @@ function Tile({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-2.5 text-[11.5px]">
-        <Delta label="Tháng trước" value={actual} base={prev} kind={kind} cost={cost} baseLabel={prevLabel} masked={hidden} />
-        <Delta label="Cùng kỳ" value={actual} base={ly} kind={kind} cost={cost} baseLabel={lyLabel} masked={hidden} />
+        <Delta label="Tháng trước" value={actual} base={prev} kind={kind} cost={cost} baseLabel={prevLabel} maskBase={hidden} />
+        <Delta label="Cùng kỳ" value={actual} base={ly} kind={kind} cost={cost} baseLabel={lyLabel} maskBase={hidden} hideChange={hidden && kind === "pct"} />
       </div>
       {clickable && expanded && <StorePctList stores={stores!} />}
     </div>
@@ -1492,9 +1505,9 @@ function OverviewPage({
           kind="pct"
           middleContent={
             <div className="flex h-full flex-col justify-center text-[11.5px] text-slate-500">
-              {grossCur != null && total.cur.revenue ? (
+              {!hideProfit && grossCur != null && total.cur.revenue ? (
                 <span className="font-semibold text-slate-600 tabular-nums">
-                  {hideProfit ? MASK : fmtUsd0(grossCur)} / {fmtUsd0(total.cur.revenue)}
+                  {fmtUsd0(grossCur)} / {fmtUsd0(total.cur.revenue)}
                 </span>
               ) : null}
             </div>
