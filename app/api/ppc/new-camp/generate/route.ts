@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { normalizeKeywordList } from "@/lib/ppc/keyword-text";
 import { ApiError, authorize, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { withKwPlus } from "@/lib/ppc/campaign-launch";
@@ -338,6 +339,13 @@ export async function POST(request: Request) {
         uploadStatus = "error";
         uploadMessage = `File keyword '${pendingSaveName}' không được lưu vào kho vì không đọc được keyword${kwParseError ? `: ${kwParseError}` : "."}`;
       }
+    }
+    // Keyword Text chuẩn hoá (bỏ dấu gạch phân cách Amazon không nhận), trùng trong part sau chuẩn hoá thì bỏ; file trong kho giữ nguyên
+    if (keywordParts) {
+      keywordParts = keywordParts.map((p) => {
+        const rows = normalizeKeywordList(p.keywords.map((kw, i) => ({ kw, bid: p.bids[i] ?? "" })), (r) => r.kw, (r, kw) => ({ ...r, kw }));
+        return { ...p, keywords: rows.map((r) => r.kw), bids: rows.map((r) => r.bid) };
+      });
     }
     // Bộ keyword gốc (trước KW plus) để lưu "Đã lên camp"
     const baseKeywordParts = keywordParts;

@@ -1,4 +1,5 @@
 import { ApiError, authorize, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
+import { normalizeKeywordList, normalizeKeywordText } from "@/lib/ppc/keyword-text";
 import { getDatabaseClient } from "@/lib/db";
 import { applySaleKwSb, parseSbOverrides, saleKwSbRun } from "@/lib/ppc/sale-kw-sb";
 import { invalidateCachePattern } from "@/lib/redis";
@@ -188,7 +189,8 @@ export async function POST(request: Request) {
         ];
 
         for (const cfg of configs) {
-          const keywords = items.map((it) => {
+          // Keyword Text chuẩn hoá (bỏ dấu gạch phân cách Amazon không nhận), trùng sau chuẩn hoá thì bỏ
+          const keywords = normalizeKeywordList(items.map((it) => {
             const kwBid = it.bid && it.bid > 0
               ? it.bid
               : it.cpc && it.cpc > 0
@@ -199,7 +201,7 @@ export async function POST(request: Request) {
 
             return {
               customerSearchTerm: it.customerSearchTerm.trim(),
-              keyword: it.customerSearchTerm.trim(),
+              keyword: normalizeKeywordText(it.customerSearchTerm),
               matchType: cfg.matchTypeLower,
               bid: kwBid,
               orders: it.orders || 0,
@@ -211,7 +213,7 @@ export async function POST(request: Request) {
               sourceAdGroupId: it.adGroupId || "",
               sourceAdGroupName: it.adGroupName || "",
             };
-          });
+          }), (k) => k.keyword, (k, keyword) => ({ ...k, keyword }));
 
           campaignsPayload.push({
             sourceCampaignName: items[0]?.campaignName || sku,

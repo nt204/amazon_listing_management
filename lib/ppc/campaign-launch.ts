@@ -1,5 +1,6 @@
 // Lên camp từ search term đã chọn (tách riêng khỏi Sale KW).
 // File này dùng được cả client lẫn server: chỉ dựng cấu trúc campaign, không ghi file.
+import { normalizeKeywordList } from "./keyword-text";
 import { isWinStatus } from "./new-camp-fields";
 import { extractSkuFromText, isAsinProductTarget, normalizeSaleKwDate, sanitizeSaleKwUserName } from "./sku-extractor";
 
@@ -260,10 +261,12 @@ export function buildLaunchPlan(terms: LaunchTerm[], options: LaunchOptions): La
     };
     const defaultBid = opts.commonBid && opts.commonBid > 0 ? opts.commonBid : adGroupDefaultBid(skuTerms);
     if (runType.target === "keyword") {
+      // Keyword Text chuẩn hoá (bỏ dấu gạch phân cách Amazon không nhận), trùng sau chuẩn hoá thì bỏ
+      const keywordTerms = normalizeKeywordList(skuTerms, (t) => t.term, (t, term) => ({ ...t, term }));
       for (const m of opts.matchTypes) {
         campaigns.push(makeCampaign(sku, m, {
           defaultBid,
-          keywords: (options.kwPlus ? withKwPlus(skuTerms, (t) => t.term, (t, plus) => ({ ...t, term: plus })) : skuTerms)
+          keywords: (options.kwPlus ? withKwPlus(keywordTerms, (t) => t.term, (t, plus) => ({ ...t, term: plus })) : keywordTerms)
             .map((t) => ({ text: t.term, matchType: m, bid: t.bid })),
           productTargets: [],
         }));
