@@ -1418,7 +1418,9 @@ export function ListingWorkspace({
     url.searchParams.delete("section");
     url.searchParams.set("run", runId);
     window.history.pushState({ nicheRun: runId }, "", `${url.pathname}${url.search}${url.hash}`);
-    window.dispatchEvent(new PopStateEvent("popstate", { state: { nicheRun: runId } }));
+    // Không phát PopStateEvent giả: state thiếu __NA của Next.js nên router Next sẽ tải lại cả trang.
+    setNicheSection("explore");
+    window.dispatchEvent(new CustomEvent("nce:niche-open-run", { detail: runId }));
     try {
       localStorage.setItem("nce_last_niche_section", "explore");
     } catch { }

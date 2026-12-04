@@ -435,8 +435,13 @@ export function NicheResearchView({
         setPanel("detail");
       });
     };
+    // Quản lý quét bấm vào ngách: URL đã có ?run=… (pushState bên workspace), chỉ cần mở trang chi tiết
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
+    window.addEventListener("nce:niche-open-run", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("nce:niche-open-run", onPop);
+    };
   }, []);
 
   async function removeRun(run: NicheRun) {
