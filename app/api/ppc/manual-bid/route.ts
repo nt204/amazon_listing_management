@@ -138,6 +138,8 @@ export async function GET(request: Request) {
       perSku = new Map();
       skuPayloadCache.set(attribution, perSku);
     }
+    // fresh=1: vừa crawl H10 cho ASIN này → tính lại để lấy SV / rank mới
+    if (searchParams.get("fresh") === "1") perSku.delete(skuKey);
     let payloadPromise = perSku.get(skuKey);
     if (payloadPromise) {
       perSku.delete(skuKey);

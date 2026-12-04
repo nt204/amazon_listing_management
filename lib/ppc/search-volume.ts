@@ -254,7 +254,12 @@ export type SearchVolumeStatus = {
 async function monthlyUsage(sql: Sql) {
   // Tài khoản Helium 10 dùng chung toàn hệ thống → tính hạn mức trên mọi team
   const [row] = await sql<Array<{ cerebro: number; magnet: number }>>`
-    SELECT COALESCE(SUM(cerebro_calls), 0)::integer AS cerebro, COALESCE(SUM(magnet_calls), 0)::integer AS magnet
+    SELECT
+      COALESCE(SUM(cerebro_calls), 0)::integer
+        -- lượt Cerebro mới tạo từ nút "Crawl H10" theo ASIN (lib/ppc/h10-asin-crawl.ts) cũng trừ vào hạn mức tháng
+        + (SELECT COUNT(DISTINCT (asin, finished_at))::integer FROM h10_asin_crawl_jobs
+           WHERE status = 'done' AND reused = false AND finished_at >= date_trunc('month', NOW())) AS cerebro,
+      COALESCE(SUM(magnet_calls), 0)::integer AS magnet
     FROM ppc_search_volume_sync_runs
     WHERE started_at >= date_trunc('month', NOW())
   `;
@@ -590,7 +595,7 @@ async function callHelium10<T>(call: () => Promise<T>): Promise<T> {
 }
 
 /** Lý do dừng khi lỗi không thuộc về ASIN (phiên đăng nhập / đường truyền); null = lỗi riêng của lượt này. */
-function helium10StopReason(error: unknown) {
+export function helium10StopReason(error: unknown) {
   const errMsg = (error instanceof Error ? error.message : String(error)).slice(0, 160);
   // Helium 10 trả 403 "rta-7017 Not enough uses" khi tài khoản hết lượt — không phải lỗi cookie
   if (isQuotaExhaustedError(error)) {

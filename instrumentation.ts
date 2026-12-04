@@ -18,5 +18,7 @@ export async function register() {
     startAutoBidPrewarm();
     const { startAutoDecreaseScheduler } = await import("@/lib/ppc/auto-decrease");
     startAutoDecreaseScheduler();
+    const { startH10AsinCrawlWorker } = await import("@/lib/ppc/h10-asin-crawl");
+    startH10AsinCrawlWorker();
   }
 }

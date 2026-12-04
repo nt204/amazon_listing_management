@@ -3,6 +3,7 @@
 import { Fragment, useId, useState, useMemo, useEffect, useRef, useCallback } from "react";
 import type { RequestActor } from "@/lib/auth";
 import { usePpcColumnVisibility } from "./use-ppc-column-visibility";
+import { H10CrawlButton, useH10CrawlDone } from "@/components/h10-crawl";
 import { StockCells, stockKey, stockMetaTitle, useLiveStock } from "./ppc-live-stock";
 import {
   Tag,
@@ -685,6 +686,21 @@ export function PpcSkuRecommendationGroupView({
 
   // Số thật theo campaign / target (cả target không có đề xuất) — để thấy spend đến từ đâu.
   const selectedSkuCode = selectedSkuGroup?.sku || "";
+
+  // Bấm "Crawl H10" xong → tải lại đề xuất của SKU đang mở để cột SV / Org / SP lấy số mới
+  const selectedSkuCodeRef = useRef(selectedSkuCode);
+  useEffect(() => {
+    selectedSkuCodeRef.current = selectedSkuCode;
+  }, [selectedSkuCode]);
+  useH10CrawlDone(selectedSkuGroup?.asin, () => {
+    const sku = selectedSkuCodeRef.current;
+    if (!sku) return;
+    onLoadSkuRecommendations(sku, true)
+      .then((recs) => {
+        if (selectedSkuCodeRef.current === sku) setModalSkuRecs(recs || []);
+      })
+      .catch(() => undefined);
+  });
   const campaignStatsKey = `${selectedStore || "ALL"}|${selectedSkuCode}|${recommendationWindowDays}`;
   const [campaignStatsResult, setCampaignStatsResult] = useState<{ key: string; data: SkuCampaignStatsResponse } | null>(null);
   const skuCampaignStats = campaignStatsResult?.key === campaignStatsKey ? campaignStatsResult.data : null;
@@ -2173,14 +2189,17 @@ export function PpcSkuRecommendationGroupView({
                   </p>
                 </div>
               </div>
-              <button
-                data-tour="sku-modal-close"
-                aria-label="Đóng chi tiết SKU"
-                onClick={closeSkuModal}
-                className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
-              >
-                <X size={20} />
-              </button>
+              <div className="flex items-center gap-2 shrink-0">
+                <H10CrawlButton asin={selectedSkuGroup.asin} />
+                <button
+                  data-tour="sku-modal-close"
+                  aria-label="Đóng chi tiết SKU"
+                  onClick={closeSkuModal}
+                  className="p-1.5 hover:bg-slate-100 rounded-lg text-slate-400 hover:text-slate-600 cursor-pointer shrink-0"
+                >
+                  <X size={20} />
+                </button>
+              </div>
             </div>
 
             <div className="flex-1 min-h-0 flex flex-col lg:flex-row">
