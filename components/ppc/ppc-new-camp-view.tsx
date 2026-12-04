@@ -968,7 +968,15 @@ export function PpcNewCampView() {
     const parts = launchedSet.parts.map((p) => ({ name: p.name, keywords: [...p.keywords], bids: p.keywords.map((_, i) => p.bids[i] ?? "") }));
     const nameParts = launchedSet.sourceName.replace(/\.(xlsx|xls|csv)$/i, "").split(" - ").map((x) => x.trim());
     setKwParts(parts);
-    setCreateName(nameParts.length === 4 && nameParts.every(Boolean) ? { user: nameParts[0], niche: nameParts[1], phoi: nameParts[2], set: nameParts[3] } : {});
+    // 4 ô lưu kho: tên file nguồn đúng mẫu "Người - Ngách - Phôi - Bộ" thì lấy theo tên file,
+    // không thì lấy PIC / Ngách / Phôi đã lưu cùng bộ, Bộ KW = phần cuối tên file (hoặc tên các part)
+    const fromFile = nameParts.length === 4 && nameParts.every(Boolean);
+    setCreateName({
+      user: fromFile ? nameParts[0] : launchedSet.pic || autoName.user,
+      niche: fromFile ? nameParts[1] : launchedSet.niche || autoName.niche,
+      phoi: fromFile ? nameParts[2] : launchedSet.productType || autoName.phoi,
+      set: fromFile ? nameParts[3] : (nameParts.length > 1 ? nameParts[nameParts.length - 1] : "") || parts.map((p) => p.name).join(" + "),
+    });
     setLaunchedSet(null);
     setKwTab("create");
     setKwMode("create");
