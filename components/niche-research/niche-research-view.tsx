@@ -58,7 +58,6 @@ const SHORT_COLUMN_LABELS: Partial<Record<ProductColumnId, string>> = {
 
 const PAGE_SIZES = [25, 50, 100] as const;
 type PageSize = (typeof PAGE_SIZES)[number];
-const POLL_MS = 4000;
 
 type RangeKey = "sales" | "price" | "rating" | "reviews" | "age";
 const RANGE_FIELDS: Array<{ key: RangeKey; label: string; step?: string }> = [
@@ -229,7 +228,6 @@ export function NicheResearchView({
   // Lịch sử trong trang chi tiết: chỉ lượt đã quét xong (lượt đang chạy / lỗi xem ở Quản lý quét)
   const doneRuns = runs.filter((run) => run.status === "completed");
   const otherRuns = doneRuns.filter((run) => run.id !== selectedId);
-  const activeRun = runs.find((r) => r.status === "queued" || r.status === "running") ?? null;
 
   const loadRuns = useCallback(async () => {
     const list = await fetchRuns();
@@ -273,14 +271,8 @@ export function NicheResearchView({
     };
   }, []);
 
-  // Có lượt đang chạy → hỏi lại tiến độ định kỳ
-  useEffect(() => {
-    if (!activeRun) return;
-    const timer = setInterval(() => {
-      loadRuns().catch(() => {});
-    }, POLL_MS);
-    return () => clearInterval(timer);
-  }, [activeRun, loadRuns]);
+  // Không tự hỏi lại danh sách lượt theo máy quét: tiến độ quét xem ở Quản lý quét. Trước 04/12/2026 trang này hỏi lại
+  // 4 giây/lần khi có lượt đang chạy (máy quét chạy cả ngày → hỏi liên tục, trang chi tiết ngách tự thoát).
 
   // Tải kết quả khi chọn lượt đã xong (kể cả khi lượt vừa chạy xong lúc đang xem)
   const selectedDone = selectedRun?.status === "completed";
@@ -467,7 +459,9 @@ export function NicheResearchView({
       return;
     }
     const list = await loadRuns();
-    if (selectedId === run.id) setSelectedId(list[0]?.id ?? null);
+    // loadRuns giữ lượt mở riêng ngoài danh sách → bỏ hẳn lượt vừa xoá
+    setRuns((cur) => cur.filter((r) => r.id !== run.id));
+    if (selectedId === run.id) setSelectedId(list.find((r) => r.id !== run.id)?.id ?? null);
   }
 
   // Dữ liệu đã tính sẵn nhãn mô hình
