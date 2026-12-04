@@ -119,8 +119,10 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     keywords: [],
   }));
 
-  // Helium 10 bù sales cho ASIN SellerSprite không có số liệu bán (ưu tiên vị trí cao trên search)
-  if (!options.skipH10) {
+  // Helium 10 bù sales cho ASIN SellerSprite không có số liệu bán (ưu tiên vị trí cao trên search).
+  // NICHE_RESEARCH_SKIP_H10=1 tắt hẳn (04/12/2026 tắt trên máy quét: H10 trả 429 ngay cả khi chỉ tra 40 ASIN/ngách,
+  // gọi tiếp chỉ làm tài khoản H10 của team bị khoá lâu hơn)
+  if (!options.skipH10 && process.env.NICHE_RESEARCH_SKIP_H10 !== "1") {
     const missing = allRows
       .filter((r) => r.metrics?.monthlySales == null)
       .sort((a, b) => a.hit.page - b.hit.page || a.hit.position - b.hit.position)
