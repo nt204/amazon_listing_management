@@ -154,6 +154,7 @@ export async function processLarkMessageEvent(
     receiveIdType: "chat_id" as const,
     sessionId,
     larkSenderId: senderId,
+    privateChat: message.chat_type === "p2p",
     replyToMessageId: message.message_id,
     messageCreatedAt: Number(message.create_time) || undefined,
   };

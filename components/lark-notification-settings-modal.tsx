@@ -3,11 +3,8 @@
 import {
   BellRingingIcon,
   CheckCircleIcon,
-  FlaskIcon,
-  PlusIcon,
-  TrashIcon,
-  UserCircleIcon,
-  UsersThreeIcon,
+  LinkBreakIcon,
+  LinkSimpleIcon,
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -16,69 +13,58 @@ import { createPortal } from "react-dom";
 
 type Category = "listing" | "mockups" | "ppc" | "accounting";
 
-type ChannelItem = {
-  id: string;
-  name: string;
-  chatId: string;
-  enabled: boolean;
-  categories: Record<Category, boolean>;
-};
-
 type Snapshot = {
-  isAdmin: boolean;
+  botName: string;
   allowedCategories: Category[];
-  personal: { receiveId: string; receiveIdType: "email" | "open_id" | "user_id"; enabled: boolean };
+  personal: { linked: boolean };
   personalRules: Record<Category, boolean>;
-  channels: ChannelItem[];
 };
 
-const categories: Array<{ id: Category; label: string }> = [
-  { id: "listing", label: "Listing" },
-  { id: "mockups", label: "Mockup" },
-  { id: "ppc", label: "PPC" },
-  { id: "accounting", label: "Kế toán" },
+const categories: Array<{ id: Category; label: string; hint: string }> = [
+  { id: "listing", label: "Listing", hint: "Khi listing xử lý xong" },
+  { id: "mockups", label: "Mockup", hint: "Khi mockup tạo xong" },
+  { id: "ppc", label: "PPC", hint: "Khi action PPC bạn làm chạy xong" },
+  { id: "accounting", label: "Kế toán", hint: "Thông báo của mảng kế toán" },
 ];
 
+// Liên kết Lark bằng Lark OAuth (app/lark/connect/route.ts): bấm → Lark hỏi Đồng ý → tự liên kết.
+const LARK_CONNECT_PATH = "/lark/connect";
+
 const emptySnapshot: Snapshot = {
-  isAdmin: false,
+  botName: "",
   allowedCategories: [],
-  personal: { receiveId: "", receiveIdType: "email", enabled: false },
+  personal: { linked: false },
   personalRules: { listing: false, mockups: false, ppc: false, accounting: false },
-  channels: [],
 };
 
-function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (value: boolean) => void; label: string }) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-indigo-500/20 ${
-        checked ? "bg-indigo-600" : "bg-slate-300"
-      }`}
-    >
-      <span
-        className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-          checked ? "translate-x-5" : "translate-x-0"
-        }`}
-      />
-    </button>
-  );
+type SettingsResponse = {
+  botName?: string;
+  allowedCategories?: Category[];
+  personal?: { linked?: boolean };
+  personalRules?: Partial<Record<Category, boolean>>;
+};
+
+function readSnapshot(body: SettingsResponse, fallbackCategories: Category[], fallbackBotName = ""): Snapshot {
+  return {
+    botName: body.botName || fallbackBotName,
+    allowedCategories: Array.isArray(body.allowedCategories) && body.allowedCategories.length > 0
+      ? body.allowedCategories
+      : fallbackCategories,
+    personal: { linked: Boolean(body.personal?.linked) },
+    personalRules: {
+      listing: Boolean(body.personalRules?.listing),
+      mockups: Boolean(body.personalRules?.mockups),
+      ppc: Boolean(body.personalRules?.ppc),
+      accounting: Boolean(body.personalRules?.accounting),
+    },
+  };
 }
 
 export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
-  const [mounted, setMounted] = useState(false);
   const [settings, setSettings] = useState<Snapshot>(emptySnapshot);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [testing, setTesting] = useState<string>("");
+  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -87,37 +73,7 @@ export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean
       const response = await fetch("/api/settings/lark", { cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Không thể tải cài đặt.");
-      setSettings({
-        isAdmin: Boolean(body.isAdmin),
-        allowedCategories: Array.isArray(body.allowedCategories) && body.allowedCategories.length > 0
-          ? body.allowedCategories
-          : categories.map((c) => c.id),
-        personal: {
-          receiveId: body.personal?.receiveId || "",
-          receiveIdType: body.personal?.receiveIdType || "email",
-          enabled: Boolean(body.personal?.enabled),
-        },
-        personalRules: {
-          listing: Boolean(body.personalRules?.listing),
-          mockups: Boolean(body.personalRules?.mockups),
-          ppc: Boolean(body.personalRules?.ppc),
-          accounting: Boolean(body.personalRules?.accounting),
-        },
-        channels: Array.isArray(body.channels)
-          ? body.channels.map((ch: any) => ({
-              id: ch.id || "",
-              name: ch.name || "",
-              chatId: ch.chatId || "",
-              enabled: ch.enabled ?? true,
-              categories: {
-                listing: Boolean(ch.categories?.listing),
-                mockups: Boolean(ch.categories?.mockups),
-                ppc: Boolean(ch.categories?.ppc),
-                accounting: Boolean(ch.categories?.accounting),
-              },
-            }))
-          : [],
-      });
+      setSettings(readSnapshot(body, categories.map((c) => c.id)));
     } catch (error) {
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Không thể tải cài đặt." });
     } finally {
@@ -138,99 +94,47 @@ export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean
     return () => window.removeEventListener("keydown", closeOnEscape);
   }, [onClose, open]);
 
-  if (!open || !mounted) return null;
+  // Chỉ mở sau tương tác trên client → lúc render server luôn là null, không lệch hydrate.
+  if (!open || typeof document === "undefined") return null;
 
-  const allowedList = Array.isArray(settings.allowedCategories) && settings.allowedCategories.length > 0
-    ? settings.allowedCategories
-    : categories.map((c) => c.id);
-  const visibleCategories = categories.filter((category) => allowedList.includes(category.id));
+  const visibleCategories = categories.filter((category) => settings.allowedCategories.includes(category.id));
+  const linked = settings.personal.linked;
 
-  const save = async () => {
-    setSaving(true);
+  // Tích / bỏ tích loại thông báo → lưu ngay.
+  const saveRules = async (personalRules: Snapshot["personalRules"]) => {
+    const previous = settings;
+    setSettings((current) => ({ ...current, personalRules }));
     setNotice(null);
     try {
       const response = await fetch("/api/settings/lark", {
         method: "PUT",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify(settings),
+        body: JSON.stringify({ personalRules }),
       });
       const body = await response.json();
       if (!response.ok) throw new Error(body.error || "Không thể lưu cài đặt.");
-      setSettings((current) => ({
-        isAdmin: typeof body.isAdmin === "boolean" ? body.isAdmin : current.isAdmin,
-        allowedCategories: Array.isArray(body.allowedCategories) && body.allowedCategories.length > 0
-          ? body.allowedCategories
-          : current.allowedCategories,
-        personal: {
-          receiveId: body.personal?.receiveId || "",
-          receiveIdType: body.personal?.receiveIdType || "email",
-          enabled: Boolean(body.personal?.enabled),
-        },
-        personalRules: {
-          listing: Boolean(body.personalRules?.listing),
-          mockups: Boolean(body.personalRules?.mockups),
-          ppc: Boolean(body.personalRules?.ppc),
-          accounting: Boolean(body.personalRules?.accounting),
-        },
-        channels: Array.isArray(body.channels)
-          ? body.channels.map((ch: any) => ({
-              id: ch.id || "",
-              name: ch.name || "",
-              chatId: ch.chatId || "",
-              enabled: ch.enabled ?? true,
-              categories: {
-                listing: Boolean(ch.categories?.listing),
-                mockups: Boolean(ch.categories?.mockups),
-                ppc: Boolean(ch.categories?.ppc),
-                accounting: Boolean(ch.categories?.accounting),
-              },
-            }))
-          : [],
-      }));
-      setNotice({ type: "success", text: "Đã lưu cài đặt thông báo Lark thành công." });
+      setSettings((current) => readSnapshot(body, current.allowedCategories, current.botName));
     } catch (error) {
+      setSettings(previous);
       setNotice({ type: "error", text: error instanceof Error ? error.message : "Không thể lưu cài đặt." });
-    } finally {
-      setSaving(false);
     }
   };
 
-  const sendTest = async (target: "personal" | "channel", channelId?: string) => {
-    setTesting(channelId || target);
+  const unlink = async () => {
+    if (!window.confirm("Huỷ liên kết Lark? Bot sẽ không nhận ra bạn và bạn sẽ không nhận thông báo qua Lark nữa.")) return;
+    setBusy(true);
     setNotice(null);
     try {
-      const response = await fetch("/api/settings/lark", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          target,
-          channelId,
-          receiveId: target === "personal" ? settings.personal.receiveId : undefined,
-          receiveIdType: target === "personal" ? settings.personal.receiveIdType : undefined,
-        }),
-      });
+      const response = await fetch("/api/settings/lark", { method: "DELETE" });
       const body = await response.json();
-      if (!response.ok) throw new Error(body.error || "Không thể gửi tin nhắn thử.");
-      setNotice({ type: "success", text: body.message || "Đã gửi tin nhắn thử nghiệm thành công." });
+      if (!response.ok) throw new Error(body.error || "Không huỷ được liên kết.");
+      setSettings((current) => readSnapshot(body, current.allowedCategories, current.botName));
+      setNotice({ type: "success", text: "Đã huỷ liên kết Lark." });
     } catch (error) {
-      setNotice({ type: "error", text: error instanceof Error ? error.message : "Gửi tin nhắn thử thất bại." });
+      setNotice({ type: "error", text: error instanceof Error ? error.message : "Không huỷ được liên kết." });
     } finally {
-      setTesting("");
+      setBusy(false);
     }
-  };
-
-  const updateChannel = (index: number, patch: Partial<ChannelItem>) => {
-    setSettings((current) => ({
-      ...current,
-      channels: current.channels.map((item, i) => (i === index ? { ...item, ...patch } : item)),
-    }));
-  };
-
-  const removeChannel = (index: number) => {
-    setSettings((current) => ({
-      ...current,
-      channels: current.channels.filter((_, i) => i !== index),
-    }));
   };
 
   return createPortal(
@@ -242,7 +146,7 @@ export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean
       onClick={(e) => e.target === e.currentTarget && onClose()}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl bg-white shadow-2xl ring-1 ring-slate-900/10"
         onClick={(e) => e.stopPropagation()}
       >
         <header className="flex items-center justify-between border-b border-slate-100 bg-white px-5 py-4 sm:px-6">
@@ -257,6 +161,7 @@ export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean
           <button
             type="button"
             onClick={onClose}
+            aria-label="Đóng"
             className="grid h-8 w-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600"
           >
             <XIcon size={18} />
@@ -281,262 +186,93 @@ export function LarkNotificationSettingsModal({ open, onClose }: { open: boolean
             <div className="py-12 text-center text-xs font-medium text-slate-500">Đang tải cấu hình...</div>
           ) : (
             <div className="space-y-5">
-              {/* Cấu hình cá nhân */}
-              <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3.5">
-                <div className="flex items-center justify-between gap-4">
-                  <div className="flex items-center gap-2.5">
-                    <UserCircleIcon size={20} className="text-indigo-600" weight="duotone" />
-                    <h3 className="text-sm font-black text-slate-900">Thông báo cá nhân</h3>
+              {/* 1. Tài khoản Lark: trạng thái + Liên kết / Huỷ liên kết */}
+              <section>
+                <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Tài khoản Lark</h3>
+                <div className="flex items-center justify-between gap-4 rounded-xl border border-slate-200 px-4 py-3.5">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <span
+                      className={`grid h-10 w-10 shrink-0 place-items-center rounded-full ${
+                        linked ? "bg-emerald-50 text-emerald-600" : "bg-amber-50 text-amber-600"
+                      }`}
+                    >
+                      {linked ? <CheckCircleIcon size={22} weight="fill" /> : <WarningCircleIcon size={22} weight="fill" />}
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-slate-900">{linked ? "Đã liên kết" : "Chưa liên kết"}</p>
+                      <p className="text-xs text-slate-500">
+                        {linked
+                          ? `Hỏi dữ liệu và nhận thông báo qua bot ${settings.botName || "Lark"}.`
+                          : `Bấm Liên kết rồi chọn Đồng ý trên Lark. Bot ${settings.botName || "Lark"} sẽ nhắn báo khi xong.`}
+                      </p>
+                    </div>
                   </div>
-                  <Toggle
-                    checked={settings.personal.enabled}
-                    onChange={(enabled) =>
-                      setSettings((current) => ({
-                        ...current,
-                        personal: { ...current.personal, enabled },
-                      }))
-                    }
-                    label="Bật tin nhắn Lark cá nhân"
-                  />
-                </div>
-
-                <div className="grid gap-2.5 sm:grid-cols-[150px_1fr_auto]">
-                  <select
-                    value={settings.personal.receiveIdType}
-                    onChange={(event) =>
-                      setSettings((current) => ({
-                        ...current,
-                        personal: {
-                          ...current.personal,
-                          receiveIdType: event.target.value as Snapshot["personal"]["receiveIdType"],
-                        },
-                      }))
-                    }
-                    className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  >
-                    <option value="email">Email Lark</option>
-                    <option value="open_id">Open ID (ou_...)</option>
-                    <option value="user_id">User ID</option>
-                  </select>
-                  <input
-                    value={settings.personal.receiveId}
-                    onChange={(event) =>
-                      setSettings((current) => ({
-                        ...current,
-                        personal: { ...current.personal, receiveId: event.target.value },
-                      }))
-                    }
-                    placeholder={
-                      settings.personal.receiveIdType === "email"
-                        ? "Email Lark cá nhân"
-                        : settings.personal.receiveIdType === "open_id"
-                        ? "ou_..."
-                        : "User ID"
-                    }
-                    className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 placeholder:text-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                  />
-                  <button
-                    type="button"
-                    disabled={!settings.personal.receiveId || testing === "personal"}
-                    onClick={() => void sendTest("personal")}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 text-xs font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
-                  >
-                    <FlaskIcon size={14} /> {testing === "personal" ? "Đang gửi..." : "Gửi thử"}
-                  </button>
-                </div>
-                {settings.personal.receiveIdType === "email" ? (
-                  <p className="rounded-lg border border-amber-200 bg-amber-50 p-2 text-[11px] font-medium leading-4 text-amber-800">
-                    💡 <strong>Điền Email:</strong> Dùng tốt để <strong>nhận thông báo</strong>. Nếu muốn <strong>chat hỏi đáp với bot</strong>, bạn chỉ cần mở Lark nhắn tin cho bot: <code className="rounded bg-amber-100 px-1 font-bold">kết nối &lt;email&gt;</code> (hoặc đổi mục chọn sang <strong>Open ID</strong>) để bot nhận diện bạn.
-                  </p>
-                ) : null}
-
-                {/* Chức năng nhận cá nhân theo quyền của tài khoản */}
-                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100">
-                  <span className="text-[11px] font-bold text-slate-500 mr-1">Nhận khi hoàn tất:</span>
-                  {visibleCategories.map((category) => {
-                    const isChecked = Boolean(settings.personalRules?.[category.id]);
-                    return (
-                      <label
-                        key={category.id}
-                        className={`inline-flex items-center gap-1.5 cursor-pointer rounded-lg border px-2.5 py-1 text-xs font-bold transition select-none ${
-                          isChecked
-                            ? "border-indigo-300 bg-indigo-50 text-indigo-700"
-                            : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={isChecked}
-                          onChange={(event) =>
-                            setSettings((current) => ({
-                              ...current,
-                              personalRules: {
-                                ...current.personalRules,
-                                [category.id]: event.target.checked,
-                              },
-                            }))
-                          }
-                          className="h-3.5 w-3.5 accent-indigo-600 rounded"
-                        />
-                        {category.label}
-                      </label>
-                    );
-                  })}
+                  {linked ? (
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void unlink()}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3.5 text-xs font-bold text-slate-700 transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50"
+                    >
+                      <LinkBreakIcon size={15} weight="bold" /> {busy ? "Đang huỷ..." : "Huỷ liên kết"}
+                    </button>
+                  ) : (
+                    <a
+                      href={LARK_CONNECT_PATH}
+                      className="inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3.5 text-xs font-bold text-white transition hover:bg-indigo-700"
+                    >
+                      <LinkSimpleIcon size={15} weight="bold" /> Liên kết Lark
+                    </a>
+                  )}
                 </div>
               </section>
 
-              {/* Cấu hình từng kênh nhóm (Admin) */}
-              {settings.isAdmin && (
-                <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4">
-                  <div className="flex items-center justify-between gap-4">
-                    <div className="flex items-center gap-2.5">
-                      <UsersThreeIcon size={20} className="text-indigo-600" weight="duotone" />
-                      <h3 className="text-sm font-black text-slate-900">Kênh nhóm nhận thông báo</h3>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSettings((current) => ({
-                          ...current,
-                          channels: [
-                            ...current.channels,
-                            {
-                              id: `new:${crypto.randomUUID()}`,
-                              name: "",
-                              chatId: "",
-                              enabled: true,
-                              categories: { listing: true, mockups: true, ppc: true, accounting: true },
-                            },
-                          ],
-                        }))
-                      }
-                      className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg bg-indigo-600 px-3 text-xs font-bold text-white transition hover:bg-indigo-700 active:scale-[0.98]"
-                    >
-                      <PlusIcon size={14} weight="bold" /> Thêm nhóm
-                    </button>
-                  </div>
-
-                  <div className="space-y-3">
-                    {settings.channels.length === 0 ? (
-                      <div className="rounded-xl border border-dashed border-slate-300 py-6 text-center text-xs text-slate-400">
-                        Chưa có nhóm nào. Bấm &quot;Thêm nhóm&quot; để cấu hình nhóm Lark.
-                      </div>
-                    ) : (
-                      settings.channels.map((channel, index) => (
-                        <div
-                          key={channel.id || index}
-                          className="rounded-xl border border-slate-200 bg-slate-50/80 p-3 space-y-2"
+              {/* 2. Loại thông báo bot nhắn riêng (bật/tắt là lưu ngay) */}
+              {linked ? (
+                <section>
+                  <h3 className="mb-2 text-[11px] font-bold uppercase tracking-wide text-slate-500">Nhận thông báo</h3>
+                  <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+                    {visibleCategories.map((category) => {
+                      const isOn = Boolean(settings.personalRules?.[category.id]);
+                      return (
+                        <label
+                          key={category.id}
+                          className="flex cursor-pointer select-none items-center justify-between gap-4 px-4 py-3 transition hover:bg-slate-50"
                         >
-                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1.4fr]">
-                            <input
-                              value={channel.name}
-                              onChange={(event) => updateChannel(index, { name: event.target.value })}
-                              placeholder="Tên nhóm (ví dụ: Cuong Nguyen, Trí Dev)"
-                              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-bold text-slate-800 placeholder:text-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                          <span className="min-w-0">
+                            <span className="block text-sm font-semibold text-slate-800">{category.label}</span>
+                            <span className="block text-xs text-slate-500">{category.hint}</span>
+                          </span>
+                          <input
+                            type="checkbox"
+                            role="switch"
+                            checked={isOn}
+                            onChange={(event) =>
+                              void saveRules({ ...settings.personalRules, [category.id]: event.target.checked })
+                            }
+                            className="peer sr-only"
+                          />
+                          <span
+                            aria-hidden="true"
+                            className={`relative inline-flex h-6 w-11 shrink-0 rounded-full transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-300 ${
+                              isOn ? "bg-indigo-600" : "bg-slate-300"
+                            }`}
+                          >
+                            <span
+                              className={`absolute left-0 top-0.5 h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${
+                                isOn ? "translate-x-[22px]" : "translate-x-[2px]"
+                              }`}
                             />
-                            <input
-                              value={channel.chatId}
-                              onChange={(event) => updateChannel(index, { chatId: event.target.value })}
-                              placeholder="Chat ID (oc_...)"
-                              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 font-mono text-xs text-slate-800 placeholder:text-slate-400 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
-                            />
-                          </div>
-
-                          <div className="flex items-center justify-between gap-1.5 pt-1.5 border-t border-slate-200/60">
-                            <div className="flex items-center gap-1 shrink-0">
-                              <span className="text-[10px] font-bold text-slate-500 whitespace-nowrap mr-0.5">Chức năng:</span>
-                              {categories.map((category) => {
-                                const isChecked = Boolean(channel.categories?.[category.id]);
-                                return (
-                                  <label
-                                    key={category.id}
-                                    className={`inline-flex items-center gap-1 cursor-pointer whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[11px] font-bold transition select-none ${
-                                      isChecked
-                                        ? "border-indigo-300 bg-indigo-50 text-indigo-700"
-                                        : "border-slate-200 bg-white text-slate-600 hover:border-slate-300"
-                                    }`}
-                                  >
-                                    <input
-                                      type="checkbox"
-                                      checked={isChecked}
-                                      onChange={(event) =>
-                                        updateChannel(index, {
-                                          categories: {
-                                            ...channel.categories,
-                                            [category.id]: event.target.checked,
-                                          },
-                                        })
-                                      }
-                                      className="h-3 w-3 accent-indigo-600 rounded"
-                                    />
-                                    {category.label}
-                                  </label>
-                                );
-                              })}
-                            </div>
-
-                            <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-                              <button
-                                type="button"
-                                disabled={channel.id.startsWith("new:") || !channel.chatId || testing === channel.id}
-                                onClick={() => void sendTest("channel", channel.id)}
-                                className="inline-flex h-6 items-center justify-center gap-1 whitespace-nowrap rounded-md border border-slate-300 bg-white px-2 text-[11px] font-bold text-slate-700 hover:border-indigo-300 hover:text-indigo-700 disabled:opacity-50"
-                              >
-                                <FlaskIcon size={11} /> {testing === channel.id ? "Đang gửi..." : "Gửi thử"}
-                              </button>
-                              <button
-                                type="button"
-                                role="switch"
-                                aria-checked={channel.enabled}
-                                aria-label="Bật/Tắt nhóm"
-                                onClick={() => updateChannel(index, { enabled: !channel.enabled })}
-                                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
-                                  channel.enabled ? "bg-indigo-600" : "bg-slate-300"
-                                }`}
-                              >
-                                <span
-                                  className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm transition duration-200 ease-in-out ${
-                                    channel.enabled ? "translate-x-4" : "translate-x-0"
-                                  }`}
-                                />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => removeChannel(index)}
-                                aria-label="Xóa nhóm"
-                                className="grid h-6 w-6 place-items-center rounded-md text-slate-400 hover:bg-rose-50 hover:text-rose-600"
-                              >
-                                <TrashIcon size={13} />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      ))
-                    )}
+                          </span>
+                        </label>
+                      );
+                    })}
                   </div>
                 </section>
-              )}
+              ) : null}
             </div>
           )}
         </div>
-
-        <footer className="flex items-center justify-end gap-2.5 border-t border-slate-100 bg-white px-5 py-3.5 sm:px-6">
-          <button
-            type="button"
-            onClick={onClose}
-            className="h-9 rounded-xl px-4 text-xs font-bold text-slate-600 hover:bg-slate-100"
-          >
-            Đóng
-          </button>
-          <button
-            type="button"
-            disabled={loading || saving}
-            onClick={() => void save()}
-            className="h-9 whitespace-nowrap rounded-xl bg-indigo-600 px-5 text-xs font-bold text-white transition hover:bg-indigo-700 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {saving ? "Đang lưu..." : "Lưu cài đặt"}
-          </button>
-        </footer>
       </div>
     </div>,
     document.body,

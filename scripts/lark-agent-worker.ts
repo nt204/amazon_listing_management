@@ -82,6 +82,7 @@ async function processJob(raw: string, job: LarkAgentJob) {
       receiveIdType: job.receiveIdType,
       sessionId: job.sessionId,
       larkSenderId: job.larkSenderId,
+      privateChat: job.privateChat,
       replyToMessageId: job.replyToMessageId,
       sendToLark: true,
     });

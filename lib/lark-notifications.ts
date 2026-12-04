@@ -179,6 +179,32 @@ export async function getLarkBotOpenId(): Promise<string | null> {
   return cachedBotOpenId;
 }
 
+let cachedBotName: string | null = null;
+
+/**
+ * Tên bot Lark của app LARK_APP_ID (hiện là "Report Hub"). Ghi rõ tên trong tin nhắn / màn liên kết
+ * để người dùng không nhắn nhầm bot khác: open_id chỉ đúng với đúng app này.
+ */
+export async function getLarkBotName(): Promise<string> {
+  const configured = process.env.LARK_BOT_NAME?.trim();
+  if (configured) return configured;
+  if (cachedBotName) return cachedBotName;
+  const appId = process.env.LARK_APP_ID?.trim();
+  const appSecret = process.env.LARK_APP_SECRET?.trim();
+  if (!appId || !appSecret) return "bot NCE Hub";
+  try {
+    const token = await getTenantAccessToken(appId, appSecret);
+    const result = await fetchJson<{ bot?: { app_name?: string } }>(
+      `${LARK_API_BASE_URL}/bot/v3/info`,
+      { method: "GET", headers: { authorization: `Bearer ${token}` } },
+    );
+    cachedBotName = result.bot?.app_name?.trim() || null;
+  } catch {
+    // Không lấy được tên thì dùng tên chung, không chặn luồng liên kết.
+  }
+  return cachedBotName || "bot NCE Hub";
+}
+
 export async function sendLarkWebhookNotification(
   webhookUrl: string,
   payload: { card?: Record<string, any>; text?: string },
