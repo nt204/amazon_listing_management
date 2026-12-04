@@ -208,7 +208,7 @@ export async function POST(request: Request) {
     options.skuNames = Object.fromEntries(
       [...new Set(terms.map((t) => t.sku))].map((sku) => {
         const info = skuInfos.get(sku);
-        return [sku, { productType: info?.productType, niche: info?.niche, status: info?.status }];
+        return [sku, { productType: info?.productType, niche: info?.niche, status: info?.status, picMkt: info?.picMkt }];
       }),
     );
     const plan = buildMultiLaunchPlan(terms, options, runs);

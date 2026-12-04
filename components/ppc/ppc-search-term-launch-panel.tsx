@@ -1,5 +1,6 @@
 "use client";
 
+import { useLauncherName } from "./use-launcher-name";
 import { Fragment, useEffect, useMemo, useState } from "react";
 import { X, CircleNotch, CaretDown, Download } from "@phosphor-icons/react";
 import type { RequestActor } from "@/lib/auth";
@@ -118,14 +119,6 @@ function actorStorageId(actor?: RequestActor): string {
   return (actor?.userId || actor?.displayName || "default").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-function defaultUserName(actor?: RequestActor): string {
-  const raw = actor?.displayName?.trim();
-  if (!raw) return "Loan";
-  const part = raw.includes("@")
-    ? raw.split("@")[0].replace(/[^a-zA-Z0-9]/g, "")
-    : raw.replace(/[^a-zA-Z0-9\s]/g, "").trim().split(/\s+/)[0];
-  return part ? part.charAt(0).toUpperCase() + part.slice(1) : "Loan";
-}
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -227,13 +220,13 @@ export function PpcSearchTermLaunchPanel({
 }: Props) {
   const storageId = actorStorageId(actor);
   const settingsKey = `ppc_campaign_launch_settings_${storageId}`;
-  const userNameKey = `ppc_sale_kw_username_${storageId}`;
 
   const [open, setOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportBidPct, setExportBidPct] = useState("0");
   const [settings, setSettings] = useState<LaunchSettings>(DEFAULT_SETTINGS);
-  const [userName, setUserName] = useState(() => defaultUserName(actor));
+  // Lưu theo tài khoản trên server (đổi máy / trình duyệt vẫn giữ)
+  const [userName, updateUserName] = useLauncherName(actor);
   const [dateStr, setDateStr] = useState(() => formatYYYYMMDD());
   const [items, setItems] = useState<LaunchItem[]>([]);
   const [commonBid, setCommonBid] = useState("");
@@ -257,20 +250,10 @@ export function PpcSearchTermLaunchPanel({
     });
   };
 
-  const updateUserName = (value: string) => {
-    setUserName(value);
-    try {
-      localStorage.setItem(userNameKey, value);
-    } catch { }
-  };
 
   const openPanel = () => {
     const savedSettings = readSavedSettings(settingsKey);
     if (savedSettings) setSettings(savedSettings);
-    try {
-      const savedName = localStorage.getItem(userNameKey);
-      if (savedName?.trim()) setUserName(savedName.trim());
-    } catch { }
     setItems(buildItems(selectedRows, selectedSku));
     setCommonBid("");
     setKwPlus(false);
@@ -429,7 +412,7 @@ export function PpcSearchTermLaunchPanel({
       ? Object.fromEntries(
         [...new Set(launchTerms.map((t) => t.sku.toUpperCase()))].map((sku) => {
           const info = sbInfos.map.get(sku);
-          return [sku, { productType: info?.productType, niche: info?.niche, status: info?.status }];
+          return [sku, { productType: info?.productType, niche: info?.niche, status: info?.status, picMkt: info?.picMkt }];
         }),
       )
       : undefined,
@@ -908,8 +891,8 @@ export function PpcSearchTermLaunchPanel({
                       className={`${inputCls} w-24`}
                     />
                   </label>
-                  <label>
-                    <span className={labelCls}>Người làm</span>
+                  <label title="Tên camp lấy PIC của SKU trong Bảng mã; SKU chưa có PIC mới dùng tên này">
+                    <span className={labelCls}>Người làm (SKU chưa có PIC)</span>
                     <input value={userName} onChange={(e) => updateUserName(e.target.value)} className={`${inputCls} w-20`} />
                   </label>
                   <label>

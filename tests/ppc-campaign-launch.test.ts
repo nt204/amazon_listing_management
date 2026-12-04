@@ -21,9 +21,9 @@ const terms: LaunchTerm[] = [
 test("campaign launch: SP03 mỗi match type 1 camp, chỉ lấy keyword chữ", () => {
   const plan = buildLaunchPlan(terms, base);
   assert.deepEqual(plan.campaigns.map((c) => c.name), [
-    "GF123 SP03 KW Exact FBA Tri 20261028",
-    "GF123 SP03 KW Phrase FBA Tri 20261028",
-    "GF123 SP03 KW Broad FBA Tri 20261028",
+    "GF123 SP03 KW Exact FBA Test Tri 20261028",
+    "GF123 SP03 KW Phrase FBA Test Tri 20261028",
+    "GF123 SP03 KW Broad FBA Test Tri 20261028",
   ]);
   assert.deepEqual(plan.campaigns[0].adGroups[0].keywords.map((k) => k.text), ["dog flag", "cat flag"]);
   assert.equal(plan.campaigns[0].targetingType, "MANUAL");
@@ -32,7 +32,7 @@ test("campaign launch: SP03 mỗi match type 1 camp, chỉ lấy keyword chữ",
 test("campaign launch: SP02 PAT chỉ lấy ASIN thành product targeting", () => {
   const plan = buildLaunchPlan(terms, { ...base, runType: "SP02", suffix: "test" });
   assert.equal(plan.campaigns.length, 1);
-  assert.equal(plan.campaigns[0].name, "GF123 SP02 PAT FBA Tri 20261028 test");
+  assert.equal(plan.campaigns[0].name, "GF123 SP02 PAT FBA Test Tri 20261028 test");
   assert.deepEqual(plan.campaigns[0].adGroups[0].productTargets, [{ expression: 'asin="B0ABCDEFGH"', bid: 0.5 }]);
   assert.equal(plan.campaigns[0].adGroups[0].keywords.length, 0);
 });
@@ -41,7 +41,7 @@ test("campaign launch: SP04 Auto 1 camp AUTO / SKU, không có target", () => {
   const plan = buildLaunchPlan(terms, { ...base, runType: "SP04" });
   assert.equal(plan.campaigns.length, 1);
   assert.equal(plan.campaigns[0].targetingType, "AUTO");
-  assert.equal(plan.campaigns[0].name, "GF123 SP04 Auto FBA Tri 20261028");
+  assert.equal(plan.campaigns[0].name, "GF123 SP04 Auto FBA Test Tri 20261028");
   assert.equal(plan.campaigns[0].adGroups[0].keywords.length + plan.campaigns[0].adGroups[0].productTargets.length, 0);
 });
 
@@ -76,4 +76,21 @@ test("campaign launch: target từ tab Target — bỏ target auto, giữ nguyê
 test("campaign launch: bid chung thành Ad Group Default Bid (SP04 Auto)", () => {
   const plan = buildLaunchPlan([{ term: "dog flag", sku: "GF123", bid: 0.45, clicks: 10, spend: 8 }], { ...base, runType: "SP04", commonBid: 0.45 });
   assert.equal(plan.campaigns[0].adGroups[0].defaultBid, 0.45);
+});
+
+test("campaign launch: tên camp lấy PIC Bảng mã, SKU chưa có PIC mới dùng người làm", () => {
+  const plan = buildLaunchPlan(
+    [{ term: "jewelry tray", sku: "JT1", bid: 0.5 }, { term: "ring dish", sku: "JT2", bid: 0.5 }],
+    {
+      ...base,
+      matchTypes: ["exact"],
+      userName: "Lmducnce2",
+      fulfillment: "FBM",
+      skuNames: { JT1: { productType: "Jewelry Tray", niche: "Friend", picMkt: "Duc" }, JT2: { productType: "Dish", niche: "Mom" } },
+    },
+  );
+  assert.deepEqual(plan.campaigns.map((c) => c.name), [
+    "JT1 SP03 KW Exact Jewelry Tray Friend FBM Test Duc 20261028",
+    "JT2 SP03 KW Exact Dish Mom FBM Test Lmducnce2 20261028",
+  ]);
 });

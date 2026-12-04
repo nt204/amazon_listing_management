@@ -87,6 +87,8 @@ export interface LaunchSkuNameInfo {
   productType?: string;
   niche?: string;
   status?: string;
+  /** PIC MKT trong BẢNG MÃ: ô "người làm" của tên camp lấy PIC này (như Lên Camp SKU Mới), trống mới dùng userName */
+  picMkt?: string;
 }
 
 export interface LaunchAdGroup {
@@ -169,7 +171,7 @@ export function productTargetExpression(term: string): string {
   return `asin="${t.toUpperCase().replace(/["']/g, "")}"`;
 }
 
-/** Giống Lên Camp SKU Mới: "{SKU} {dạng chạy} [{Match}] {Phôi} {Ngách} {FBA|FBM} {Test|Win} {người làm} {YYYYMMDD} [{đuôi}]" */
+/** Giống Lên Camp SKU Mới: "{SKU} {dạng chạy} [{Match}] {Phôi} {Ngách} {FBA|FBM} {Test|Win} {PIC Bảng mã, trống thì người làm} {YYYYMMDD} [{đuôi}]" */
 export function buildLaunchCampaignName(params: {
   sku: string;
   runType: LaunchRunType;
@@ -194,7 +196,7 @@ export function buildLaunchCampaignName(params: {
     params.info?.niche || "",
     fba ? "FBA" : "FBM",
     trangThai,
-    sanitizeSaleKwUserName(params.userName),
+    sanitizeSaleKwUserName(params.info?.picMkt?.trim() || params.userName),
     normalizeSaleKwDate(params.dateStr),
     (params.suffix || "").trim(),
   );
