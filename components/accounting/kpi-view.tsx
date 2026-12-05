@@ -1694,6 +1694,8 @@ interface RowCtx {
    * SKU mới WIN trong tháng đang xem (Tháng đánh giá = tháng này): cột thực tế hiện số tháng này (actual.curAsTest) để
    * leader có căn cứ lập mục tiêu tháng sau, nhưng KHÔNG cộng vào dòng Tổng — Báo cáo tháng / Dashboard vẫn tính số
    * tháng này vào nhóm TEST như sheet (lib/accounting/kpi-db.ts "graduating").
+   * Cũng dùng cho SKU vừa Hủy mà tháng đang xem còn đang test (bảng SKU HỦY): số tháng này thuộc TEST, chỉ kế hoạch
+   * tháng sau thuộc nhóm Hủy.
    */
   newWin?: boolean;
 }
@@ -1801,7 +1803,8 @@ function SkuTable({
   const rows: RowCtx[] = useMemo(
     () =>
       skus.map((s) => {
-        const newWin = !s.actual.cur && !!s.actual.curAsTest;
+        // Đánh giá tháng nào thì số tháng đó giữ nguyên nhóm cũ (TEST); chỉ kế hoạch tháng sau theo nhóm mới
+        const newWin = (!s.actual.cur && !!s.actual.curAsTest) || (isCancelledSku(s) && s.targetGroup?.cur === "test");
         return {
           s,
           ly: s.actual.ly,
