@@ -79,12 +79,12 @@ function computeKpi(data: KpiData) {
 export type KpiStorePart = { id: string; name: string; team: string; data: KpiData };
 
 // ── All store: vinh danh từng store vượt mục tiêu (không gộp theo team) (như "Điểm sáng tháng này" của Báo cáo Tổng quan) ──
-// Thẻ store, dòng tổng team, Tổng FBA = cả store (SKU WIN + TEST + Hủy), mục tiêu WIN + TEST + Hủy — khớp tab Monthly.
+// Thẻ store, dòng tổng team, Tổng FBA: SKU WIN + TEST / mục tiêu WIN + TEST — SKU Hủy không tính vào KPI.
 const STORE_COLORS = ["#5b9ce6", "#f28a5e", "#4fb8b1", "#8a7ae0", "#ffc247", "#3fd39a", "#f39cc0", "#e06a8a", "#6bbf59", "#c08a5b"];
 
 type Pair = { actual: number; target: number | null };
-/** revenue / quantity = tổng FBA của store (SKU WIN + TEST + Hủy, mục tiêu cả 3 nhóm); card* hiện giống vậy;
- *  Điểm sáng dùng win* / test* */
+/** revenue / quantity = KPI của store (SKU WIN + TEST, mục tiêu WIN + TEST) — cộng vào dòng tổng team / Tổng FBA;
+ *  thẻ store dùng card* (giống vậy), Điểm sáng dùng win* / test* */
 type StoreRow = { name: string; color: string; revenue: Pair; quantity: Pair; cardRevenue: Pair; cardQuantity: Pair; winRevenue: Pair; winQuantity: Pair; testRevenue: Pair; testQuantity: Pair; prevRevenue: number };
 type TeamRow = { name: string; stores: StoreRow[]; revenue: Pair; quantity: Pair };
 type Highlight = { store: string; color: string; items: { metric: string; ratio: number }[] };
@@ -106,34 +106,26 @@ function buildAllStores(parts: KpiStorePart[]) {
   const stores = parts.map((p, i): StoreRow & { team: string } => {
     const k = computeKpi(p.data);
     const r = k.report;
-    const cancelled = p.data.cancelled;
-    // Mục tiêu SKU HỦY (SKU Hủy không còn test trong tháng)
-    let cancelT: KpiMetrics | null = null;
-    for (const s of p.data.cancelledSkus ?? []) {
-      const t = targetOf(s, p.data);
-      if (t) cancelT = addMetrics(cancelT ?? emptyMetrics(), t);
-    }
-    // Thẻ store và dòng tổng team = cả store: WIN + TEST + SKU Hủy (khớp tổng tab Monthly); mục tiêu cũng cộng cả 3 nhóm
-    const total = (m: "revenue" | "quantity"): Pair => {
-      const t = [r[m].tCur, r[m].tCurTest, cancelT?.[m] ?? null].filter((v): v is number => v != null);
-      return {
-        actual: (r[m].cur ?? 0) + (r[m].curTest ?? 0) + (cancelled?.cur?.[m] ?? 0),
-        target: t.length ? t.reduce((a, v) => a + v, 0) : null,
-      };
+    // Thẻ store, dòng tổng team, Tổng FBA = SKU WIN + TEST, mục tiêu WIN + TEST (thiếu cả hai thì để trống)
+    const winTest = (m: "revenue" | "quantity"): Pair => {
+      const t = [r[m].tCur, r[m].tCurTest].filter((v): v is number => v != null);
+      return { actual: (r[m].cur ?? 0) + (r[m].curTest ?? 0), target: t.length ? t.reduce((a, v) => a + v, 0) : null };
     };
+    // SKU Hủy không tính vào KPI (chỉ hiện ở bảng Báo cáo tổng team) → tổng team / Tổng FBA cũng chỉ WIN + TEST
+    const total = winTest;
     return {
       name: p.name,
       team: teamLabel(p.team),
       color: STORE_COLORS[i % STORE_COLORS.length],
       revenue: total("revenue"),
       quantity: total("quantity"),
-      cardRevenue: total("revenue"),
-      cardQuantity: total("quantity"),
+      cardRevenue: winTest("revenue"),
+      cardQuantity: winTest("quantity"),
       winRevenue: { actual: r.revenue.cur ?? 0, target: r.revenue.tCur ?? null },
       winQuantity: { actual: r.quantity.cur ?? 0, target: r.quantity.tCur ?? null },
       testRevenue: { actual: r.revenue.curTest ?? 0, target: r.revenue.tCurTest ?? null },
       testQuantity: { actual: r.quantity.curTest ?? 0, target: r.quantity.tCurTest ?? null },
-      prevRevenue: k.prevTotal.revenue + (cancelled?.prev?.revenue ?? 0),
+      prevRevenue: k.prevTotal.revenue,
     };
   });
   const teamNames = [...new Set(stores.map((s) => s.team))].sort((a, b) => (a === "Khác" ? 1 : b === "Khác" ? -1 : a.localeCompare(b, undefined, { numeric: true })));
@@ -158,7 +150,7 @@ function buildAllStores(parts: KpiStorePart[]) {
       if (items.length) highlights.push({ store: st.name, color: st.color, items });
     }
   }
-  // TỔNG FBA = cộng tổng FBA (WIN + TEST + Hủy) mọi store
+  // TỔNG FBA = cộng KPI (WIN + TEST) mọi store
   const total = {
     revenue: sumPair(stores.map((s) => s.revenue)),
     quantity: sumPair(stores.map((s) => s.quantity)),
