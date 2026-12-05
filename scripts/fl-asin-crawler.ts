@@ -48,6 +48,7 @@ async function main() {
     try {
       await fetchAmazonSearchFast(keywords, {
         pages,
+        concurrency: 2, // chung IP với máy quét ngách → nhẹ tay để Amazon không chặn
         onPage: (query, hits) => { sends.push(call({ action: "fl-page", runId: id, query, items: hits }).catch(() => {})); },
       });
     } catch (e) {
