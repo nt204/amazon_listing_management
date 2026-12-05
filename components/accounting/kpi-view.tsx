@@ -99,12 +99,14 @@ export interface KpiData {
   historyYears: number[];
   /** Kết quả cộng các SKU FBA trạng thái Hủy (không có mục tiêu) */
   cancelled?: { prev: KpiMetrics | null; cur: KpiMetrics | null };
+  /** SKU Hủy đã hết test trong tháng đang xem (tab SKU hủy) — mục tiêu / kết quả riêng, không cộng vào WIN / TEST */
+  cancelledSkus?: KpiSku[];
   /** Công thức tính mục tiêu của store (nạp từ sheet KẾ HOẠCH, sửa tay được) */
   targetFormula?: KpiTargetFormula & { source?: string | null; updated_by?: string | null };
   generatedAt: string;
 }
 
-type Mode = "dashboard" | "overview" | "dev" | "test" | "plan" | "targets";
+type Mode = "dashboard" | "overview" | "dev" | "test" | "cancel" | "plan" | "targets";
 type TargetSlot = "cur" | "next";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -120,6 +122,8 @@ const fmtPct = (v: number | null | undefined) => (v == null || !Number.isFinite(
 const MASK = "••••";
 
 const GROUP_LABEL = { dev: "SKU phát triển", test: "SKU test" } as const;
+/** SKU thuộc tab SKU hủy (Hủy, đã hết test trong tháng đang xem → không thuộc WIN / TEST) */
+const isCancelledSku = (s: KpiSku) => ["hủy", "huỷ"].includes((s.status || "").trim().toLowerCase()) && s.targetGroup?.cur == null;
 
 // Dòng của bảng P&L — đúng thứ tự tab BÁO CÁO THÁNG: Gross Profit chưa trừ Adjustment / Placement Fee,
 // hai khoản này nằm dưới; "Profit SKU" = sau cả hai (= cột Profit của CHI TIẾT SKU).
@@ -2237,7 +2241,7 @@ function SkuDrawer({
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-slate-900">{sku.sku}</div>
             <div className="truncate text-xs text-slate-500">
-              {GROUP_LABEL[sku.group]} · {sku.product_type || "—"} · {sku.asin || "—"}
+              {isCancelledSku(sku) ? "SKU hủy" : GROUP_LABEL[sku.group]} · {sku.product_type || "—"} · {sku.asin || "—"}
               {sku.pic_mkt ? ` · PIC ${sku.pic_mkt}` : ""}
             </div>
           </div>
@@ -2434,7 +2438,7 @@ function HistoryImportModal({ storeId, storeName, onClose, onDone }: { storeId: 
 // ───────────────────────── Hộp nạp mục tiêu từ file KẾ HOẠCH KINH DOANH ─────────────────────────
 type TargetImportResult = {
   title: string;
-  skuTargets: { tab: string; group: "dev" | "test"; period: string; count: number; notInMaster: string[] }[];
+  skuTargets: { tab: string; group: "dev" | "test" | "cancel"; period: string; count: number; notInMaster: string[] }[];
   teamTargets: { tab: string; group: "dev" | "test"; period: string; revenue: number; profit: number }[];
 };
 function TargetImportModal({ storeId, storeName, onClose, onDone }: { storeId: string; storeName: string; onClose: () => void; onDone: () => void }) {
@@ -2592,7 +2596,7 @@ export function KpiView() {
       // Link từ card Lark "Xem / sửa trên web": ?kpi=targets mở thẳng tab Mục tiêu tuần
       if (new URLSearchParams(window.location.search).get("kpi") === "targets") return "targets";
       const saved = window.sessionStorage.getItem("acc_kpi_mode");
-      return saved === "dev" || saved === "test" || saved === "dashboard" || saved === "plan" || saved === "targets" ? saved : "overview";
+      return saved === "dev" || saved === "test" || saved === "cancel" || saved === "dashboard" || saved === "plan" || saved === "targets" ? saved : "overview";
     } catch {
       return "overview";
     }
@@ -2702,7 +2706,7 @@ export function KpiView() {
   const selectedStore = stores.find((s) => s.id === selectedStoreId);
   const canEdit = !isAll && storeCanEdit(selectedStore, "FBA");
   // All chỉ có Dashboard + Tổng quan tháng (danh sách / sửa SKU chỉ có nghĩa trong từng store)
-  const viewMode: Mode = isAll && (mode === "dev" || mode === "test") ? "overview" : mode;
+  const viewMode: Mode = isAll && (mode === "dev" || mode === "test" || mode === "cancel") ? "overview" : mode;
 
   const saveTarget = useCallback(
     async (sku: string, slot: TargetSlot, patch: Partial<TargetRow>) => {
@@ -2711,16 +2715,14 @@ export function KpiView() {
       // Cập nhật ngay trên giao diện, lỗi thì tải lại
       setData((prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          skus: prev.skus.map((s) => {
+        const upd = (s: KpiSku): KpiSku => {
             if (s.sku !== sku) return s;
             const base: TargetRow = s.target[slot] || { units: null, tacos: null, price: null, storage_fee: null, cause: null, solution: null, action: null, review: null, target_action: null, updated_by: null, updated_at: null };
             // Sửa Unit / TACoS / giá / lưu kho thì bỏ số gõ tay nạp từ sheet (server cũng xoá) → tính lại theo công thức
             const edited = ["units", "tacos", "price", "storage_fee"].some((k) => k in patch);
             return { ...s, target: { ...s.target, [slot]: { ...base, ...patch, ...(edited ? { sheet_metrics: null } : {}) } } };
-          }),
         };
+        return { ...prev, skus: prev.skus.map(upd), cancelledSkus: prev.cancelledSkus?.map(upd) };
       });
       try {
         const res = await fetch("/api/accounting/financials/kpi", {
@@ -2744,9 +2746,7 @@ export function KpiView() {
       // Cập nhật ngay trên giao diện: đổi giá bán, bỏ sheet_metrics của SKU để mục tiêu tự tính lại theo giá mới
       setData((prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          skus: prev.skus.map((s) => {
+        const upd = (s: KpiSku): KpiSku => {
             if (s.sku !== sku) return s;
             return {
               ...s,
@@ -2756,8 +2756,8 @@ export function KpiView() {
                 next: s.target.next ? { ...s.target.next, price, sheet_metrics: null } : null,
               },
             };
-          }),
         };
+        return { ...prev, skus: prev.skus.map(upd), cancelledSkus: prev.cancelledSkus?.map(upd) };
       });
       try {
         const res = await fetch("/api/accounting/financials/kpi", {
@@ -2812,7 +2812,10 @@ export function KpiView() {
   );
 
   const deferredSearch = useDeferredValue(search);
-  const groupSkus = useMemo(() => (data?.skus || []).filter((s) => s.group === (mode === "test" ? "test" : "dev")), [data, mode]);
+  const groupSkus = useMemo(
+    () => (mode === "cancel" ? data?.cancelledSkus || [] : (data?.skus || []).filter((s) => s.group === (mode === "test" ? "test" : "dev"))),
+    [data, mode],
+  );
   const typeOptions = useMemo(() => Array.from(new Set(groupSkus.map((s) => s.product_type || "(trống)"))).sort(), [groupSkus]);
   const visibleSkus = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -2824,13 +2827,13 @@ export function KpiView() {
     });
   }, [groupSkus, deferredSearch, fType, onlyActive]);
 
-  const openSkuRow = data?.skus.find((s) => s.sku === openSku) || null;
+  const openSkuRow = data?.skus.find((s) => s.sku === openSku) || data?.cancelledSkus?.find((s) => s.sku === openSku) || null;
 
   const filterCls = (v: string) =>
     `h-8 cursor-pointer rounded-lg border px-2.5 text-xs font-semibold focus:outline-hidden ${v ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-700"}`;
 
   const counts = useMemo(() => {
-    const c = { dev: 0, test: 0 };
+    const c = { dev: 0, test: 0, cancel: data?.cancelledSkus?.length ?? 0 };
     for (const s of data?.skus || []) c[s.group] += 1;
     return c;
   }, [data]);
@@ -2905,6 +2908,8 @@ export function KpiView() {
                 { key: "overview", label: "Tổng quan tháng" },
                 { key: "dev", label: `SKU phát triển${data ? ` (${counts.dev})` : ""}` },
                 { key: "test", label: `SKU test${data ? ` (${counts.test})` : ""}` },
+                // SKU Hủy đã hết test: theo dõi + mục tiêu thanh lý tồn, không cộng vào WIN / TEST
+                { key: "cancel", label: `SKU hủy${data ? ` (${counts.cancel})` : ""}` },
                 // Kỳ I = T1–T6, Kỳ II = T7–T12 — theo tháng báo cáo đang chọn
                 { key: "plan", label: `Plan (${halfLabel(halfOf(period).year, halfOf(period).half)})` },
                 // Mục tiêu sếp giao cho team qua Lark (không theo store / tháng đang chọn)
@@ -2942,7 +2947,7 @@ export function KpiView() {
           </div>
         </div>
 
-        {(viewMode === "dev" || viewMode === "test") && data && (
+        {(viewMode === "dev" || viewMode === "test" || viewMode === "cancel") && data && (
           <div className="flex flex-wrap items-center gap-2 bg-slate-50/60 p-2">
             <div className="relative w-56 transition-all duration-200 focus-within:w-72">
               <MagnifyingGlassIcon size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
