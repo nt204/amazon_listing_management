@@ -79,12 +79,12 @@ function computeKpi(data: KpiData) {
 export type KpiStorePart = { id: string; name: string; team: string; data: KpiData };
 
 // ── All store: vinh danh từng store vượt mục tiêu (không gộp theo team) (như "Điểm sáng tháng này" của Báo cáo Tổng quan) ──
-// Thẻ store: SKU WIN + TEST / mục tiêu WIN + TEST; dòng tổng team + Tổng FBA = SKU WIN + TEST + Hủy.
+// Thẻ store, dòng tổng team, Tổng FBA = cả store (SKU WIN + TEST + Hủy), mục tiêu WIN + TEST + Hủy — khớp tab Monthly.
 const STORE_COLORS = ["#5b9ce6", "#f28a5e", "#4fb8b1", "#8a7ae0", "#ffc247", "#3fd39a", "#f39cc0", "#e06a8a", "#6bbf59", "#c08a5b"];
 
 type Pair = { actual: number; target: number | null };
-/** revenue / quantity = tổng FBA của store (SKU WIN + TEST + Hủy, mục tiêu WIN + TEST) — chỉ cộng vào dòng tổng team / Tổng FBA;
- *  thẻ store dùng card* (WIN + TEST), Điểm sáng dùng win* / test* */
+/** revenue / quantity = tổng FBA của store (SKU WIN + TEST + Hủy, mục tiêu cả 3 nhóm); card* hiện giống vậy;
+ *  Điểm sáng dùng win* / test* */
 type StoreRow = { name: string; color: string; revenue: Pair; quantity: Pair; cardRevenue: Pair; cardQuantity: Pair; winRevenue: Pair; winQuantity: Pair; testRevenue: Pair; testQuantity: Pair; prevRevenue: number };
 type TeamRow = { name: string; stores: StoreRow[]; revenue: Pair; quantity: Pair };
 type Highlight = { store: string; color: string; items: { metric: string; ratio: number }[] };
@@ -107,14 +107,19 @@ function buildAllStores(parts: KpiStorePart[]) {
     const k = computeKpi(p.data);
     const r = k.report;
     const cancelled = p.data.cancelled;
-    // Thẻ store = WIN + TEST; dòng tổng team = WIN + TEST + SKU Hủy (không có mục tiêu); mục tiêu = WIN + TEST (thiếu cả hai thì để trống)
-    const winTest = (m: "revenue" | "quantity"): Pair => {
-      const t = [r[m].tCur, r[m].tCurTest].filter((v): v is number => v != null);
-      return { actual: (r[m].cur ?? 0) + (r[m].curTest ?? 0), target: t.length ? t.reduce((a, v) => a + v, 0) : null };
-    };
+    // Mục tiêu SKU HỦY (SKU Hủy không còn test trong tháng)
+    let cancelT: KpiMetrics | null = null;
+    for (const s of p.data.cancelledSkus ?? []) {
+      const t = targetOf(s, p.data);
+      if (t) cancelT = addMetrics(cancelT ?? emptyMetrics(), t);
+    }
+    // Thẻ store và dòng tổng team = cả store: WIN + TEST + SKU Hủy (khớp tổng tab Monthly); mục tiêu cũng cộng cả 3 nhóm
     const total = (m: "revenue" | "quantity"): Pair => {
-      const p = winTest(m);
-      return { ...p, actual: p.actual + (cancelled?.cur?.[m] ?? 0) };
+      const t = [r[m].tCur, r[m].tCurTest, cancelT?.[m] ?? null].filter((v): v is number => v != null);
+      return {
+        actual: (r[m].cur ?? 0) + (r[m].curTest ?? 0) + (cancelled?.cur?.[m] ?? 0),
+        target: t.length ? t.reduce((a, v) => a + v, 0) : null,
+      };
     };
     return {
       name: p.name,
@@ -122,8 +127,8 @@ function buildAllStores(parts: KpiStorePart[]) {
       color: STORE_COLORS[i % STORE_COLORS.length],
       revenue: total("revenue"),
       quantity: total("quantity"),
-      cardRevenue: winTest("revenue"),
-      cardQuantity: winTest("quantity"),
+      cardRevenue: total("revenue"),
+      cardQuantity: total("quantity"),
       winRevenue: { actual: r.revenue.cur ?? 0, target: r.revenue.tCur ?? null },
       winQuantity: { actual: r.quantity.cur ?? 0, target: r.quantity.tCur ?? null },
       testRevenue: { actual: r.revenue.curTest ?? 0, target: r.revenue.tCurTest ?? null },

@@ -816,8 +816,13 @@ function sumOverview(data: KpiData) {
     if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
   // SKU HỦY: kết quả + mục tiêu tháng này của SKU Hủy không còn test; mục tiêu tháng sau của mọi SKU tháng sau là Hủy
-  const cancel = { cur: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(), hasCur: false, hasTCur: false, hasTNext: false };
+  const cancel = {
+    prev: emptyMetrics(), cur: emptyMetrics(), ly: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(),
+    hasCur: false, hasTCur: false, hasTNext: false,
+  };
   for (const s of data.cancelledSkus ?? []) {
+    cancel.prev = addMetrics(cancel.prev, s.actual.prev);
+    cancel.ly = addMetrics(cancel.ly, s.actual.ly);
     if (s.actual.cur) Object.assign(cancel, { cur: addMetrics(cancel.cur, s.actual.cur), hasCur: true });
     const tc = targetOf(s, "cur", data.targetFormula);
     if (tc) Object.assign(cancel, { tCur: addMetrics(cancel.tCur, tc), hasTCur: true });
@@ -854,15 +859,20 @@ function computeOverview(data: KpiData) {
     storeFeeCur: fees.cur,
     formula: data.targetFormula,
   });
-  // Tổng cả WIN + TEST cho 4 card tổng quan
-  const hasTCur = a.hasTCur || t.hasTCur;
+  // 4 card tổng quan = cả store: WIN + TEST + SKU HỦY (khớp tổng tab Monthly); mục tiêu cũng cộng cả 3 nhóm
+  const c = sum.cancel;
+  const hasTCur = a.hasTCur || t.hasTCur || c.hasTCur;
   const total = {
-    cur: addMetrics(a.cur, t.cur),
-    prev: addMetrics(a.prev, t.prev),
-    ly: addMetrics(a.ly, t.ly),
-    tCur: hasTCur ? addMetrics(a.hasTCur ? a.tCur : emptyMetrics(), t.hasTCur ? t.tCur : emptyMetrics()) : null,
+    cur: addMetrics(addMetrics(a.cur, t.cur), c.cur),
+    prev: addMetrics(addMetrics(a.prev, t.prev), c.prev),
+    ly: addMetrics(addMetrics(a.ly, t.ly), c.ly),
+    tCur: hasTCur
+      ? addMetrics(addMetrics(a.hasTCur ? a.tCur : emptyMetrics(), t.hasTCur ? t.tCur : emptyMetrics()), c.hasTCur ? c.tCur : emptyMetrics())
+      : null,
   };
-  const grossCur = report.gross.curTotal ?? null;
+  const grossCur = report.gross.curTotal == null && report.gross.curCancel == null
+    ? null
+    : (report.gross.curTotal ?? 0) + (report.gross.curCancel ?? 0);
   const grossTarget = total.tCur?.profit ?? null;
   const grossPrev = total.prev.profit;
   const grossLy = lyOk ? total.ly.profit : null;
