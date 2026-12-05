@@ -121,13 +121,17 @@ const fmtPct = (v: number | null | undefined) => (v == null || !Number.isFinite(
 /** Che số tiền khi ẩn lợi nhuận */
 const MASK = "••••";
 
-const GROUP_LABEL = { dev: "SKU phát triển", test: "SKU test" } as const;
+const GROUP_LABEL = { dev: "SKU phát triển", test: "SKU test", cancel: "SKU HỦY" } as const;
+type TableGroup = keyof typeof GROUP_LABEL;
 /**
- * Bảng SKU theo trạng thái hiện tại trong Bảng mã (giống Test → Phát triển là sang bảng SKU phát triển ngay):
- * cứ Hủy là vào bảng SKU HỦY. Số tổng (Tổng quan / Dashboard) vẫn cộng theo nhóm của tháng — SKU Hủy còn đang test
- * trong tháng đó vẫn tính vào TEST tháng đó.
+ * Bảng SKU của báo cáo tháng M = ảnh chụp trạng thái SKU tính đến HẾT tháng M (đã đánh giá tháng M) — dữ liệu để lập
+ * kế hoạch tháng M+1 → bảng = nhóm của SKU trong tháng M+1, tính theo Trạng thái + Tháng đánh giá (skuGroupInMonth),
+ * không theo trạng thái hiện tại: Bảng mã đổi sau đó không làm đổi bảng của tháng cũ.
+ *   VD Tháng đánh giá 11/2026, Hủy: báo cáo T10 → bảng TEST (còn test tháng 11), báo cáo T11 → bảng SKU HỦY.
  */
-const isCancelledSku = (s: KpiSku) => ["hủy", "huỷ"].includes((s.status || "").trim().toLowerCase());
+const tableGroupOf = (s: KpiSku): TableGroup => (s.targetGroup ? (s.targetGroup.next ?? "cancel") : s.group);
+/** Nhóm của SKU TRONG tháng đang xem (số thực tế tháng này cộng vào nhóm này ở Tổng quan / Dashboard) */
+const monthGroupOf = (s: KpiSku): TableGroup => (s.targetGroup ? (s.targetGroup.cur ?? "cancel") : s.group);
 
 // Dòng của bảng P&L — đúng thứ tự tab BÁO CÁO THÁNG: Gross Profit chưa trừ Adjustment / Placement Fee,
 // hai khoản này nằm dưới; "Profit SKU" = sau cả hai (= cột Profit của CHI TIẾT SKU).
@@ -1804,7 +1808,8 @@ function SkuTable({
     () =>
       skus.map((s) => {
         // Đánh giá tháng nào thì số tháng đó giữ nguyên nhóm cũ (TEST); chỉ kế hoạch tháng sau theo nhóm mới
-        const newWin = (!s.actual.cur && !!s.actual.curAsTest) || (isCancelledSku(s) && s.targetGroup?.cur === "test");
+        // SKU vừa đánh giá trong tháng (bảng = nhóm tháng sau ≠ nhóm tháng này): số tháng này thuộc nhóm cũ → không cộng dòng Tổng
+        const newWin = tableGroupOf(s) !== monthGroupOf(s);
         return {
           s,
           ly: s.actual.ly,
@@ -2253,7 +2258,7 @@ function SkuDrawer({
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-slate-900">{sku.sku}</div>
             <div className="truncate text-xs text-slate-500">
-              {isCancelledSku(sku) ? "SKU HỦY" : GROUP_LABEL[sku.group]} · {sku.product_type || "—"} · {sku.asin || "—"}
+              {GROUP_LABEL[tableGroupOf(sku)]} · {sku.product_type || "—"} · {sku.asin || "—"}
               {sku.pic_mkt ? ` · PIC ${sku.pic_mkt}` : ""}
             </div>
           </div>
@@ -2827,8 +2832,8 @@ export function KpiView() {
   const groupSkus = useMemo(
     () =>
       mode === "cancel"
-        ? [...(data?.skus || []).filter(isCancelledSku), ...(data?.cancelledSkus || [])]
-        : (data?.skus || []).filter((s) => !isCancelledSku(s) && s.group === (mode === "test" ? "test" : "dev")),
+        ? [...(data?.skus || []), ...(data?.cancelledSkus || [])].filter((s) => tableGroupOf(s) === "cancel")
+        : (data?.skus || []).filter((s) => tableGroupOf(s) === (mode === "test" ? "test" : "dev")),
     [data, mode],
   );
   const typeOptions = useMemo(() => Array.from(new Set(groupSkus.map((s) => s.product_type || "(trống)"))).sort(), [groupSkus]);
@@ -2848,8 +2853,8 @@ export function KpiView() {
     `h-8 cursor-pointer rounded-lg border px-2.5 text-xs font-semibold focus:outline-hidden ${v ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-700"}`;
 
   const counts = useMemo(() => {
-    const c = { dev: 0, test: 0, cancel: data?.cancelledSkus?.length ?? 0 };
-    for (const s of data?.skus || []) c[isCancelledSku(s) ? "cancel" : s.group] += 1;
+    const c = { dev: 0, test: 0, cancel: 0 };
+    for (const s of [...(data?.skus || []), ...(data?.cancelledSkus || [])]) c[tableGroupOf(s)] += 1;
     return c;
   }, [data]);
 
