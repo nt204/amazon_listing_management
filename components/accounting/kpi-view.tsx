@@ -92,6 +92,8 @@ export interface KpiData {
   note: { note: string; updated_by: string | null; updated_at: string | null } | null;
   teamTargets?: Record<"cur" | "next", Partial<Record<"dev" | "test", KpiMetrics>>>;
   historyYears: number[];
+  /** Kết quả cộng các SKU FBA trạng thái Hủy (không có mục tiêu) */
+  cancelled?: { prev: KpiMetrics | null; cur: KpiMetrics | null };
   /** Công thức tính mục tiêu của store (nạp từ sheet KẾ HOẠCH, sửa tay được) */
   targetFormula?: KpiTargetFormula & { source?: string | null; updated_by?: string | null };
   generatedAt: string;

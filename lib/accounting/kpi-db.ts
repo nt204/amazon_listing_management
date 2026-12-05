@@ -84,6 +84,8 @@ export interface KpiResult {
   targetFormula: KpiTargetFormula & { source?: string | null; updated_by?: string | null };
   /** Các năm đã nạp số từ file TỔNG KẾT (để giao diện báo thiếu) */
   historyYears: number[];
+  /** Kết quả cộng các SKU FBA trạng thái Hủy của store (không có mục tiêu) — Dashboard cộng vào tổng store */
+  cancelled?: { prev: KpiMetrics | null; cur: KpiMetrics | null };
   generatedAt: string;
 }
 
@@ -412,6 +414,23 @@ export async function getKpi(storeId: string, period: string, options: { refresh
       ORDER BY sku, period DESC
     `,
   ]);
+  // SKU Hủy (FBA): cộng kết quả tháng trước / tháng đang xem cho tổng store ở Dashboard
+  const cancelledRows = await sql<{ sku: string }[]>`
+    SELECT DISTINCT sku FROM accounting_sku_master
+    WHERE store_id = ${storeId} AND deleted_at IS NULL
+      AND UPPER(COALESCE(loai, 'FBA')) = 'FBA'
+      AND LOWER(TRIM(status)) IN ('hủy', 'huỷ')
+  `;
+  const sumCancelled = (data: Map<string, KpiMetrics>) => {
+    let acc: KpiMetrics | null = null;
+    for (const r of cancelledRows) {
+      const m = data.get(String(r.sku));
+      if (m) acc = addMetrics(acc ?? emptyMetrics(), m);
+    }
+    return acc;
+  };
+  const cancelled = { prev: sumCancelled(prev.data), cur: sumCancelled(cur.data) };
+
   const lastPrice = new Map(priceRows.map((r) => [r.sku, Math.round(Number(r.price) * 100) / 100]));
   const monthBase = new Map(baseRows.map((r) => [r.sku, Number(r.basecost)]));
 
@@ -480,6 +499,7 @@ export async function getKpi(storeId: string, period: string, options: { refresh
     teamTargets: teamTargetMap(teamTargetRows, periods),
     targetFormula: readFormulaValue(formulaRows[0]?.value),
     historyYears: historyYearRows.map((r) => Number(r.y)),
+    cancelled,
     generatedAt: new Date().toISOString(),
   };
 }
