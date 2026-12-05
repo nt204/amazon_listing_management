@@ -137,10 +137,20 @@ function buildAllStores(parts: KpiStorePart[]) {
   return { teams, highlights, total, storeCount: stores.length };
 }
 
-function TonePct({ p }: { p: Pair }) {
+/** Tổng team gọn trên dòng tiêu đề: thực tế / mục tiêu + % đạt */
+function TeamTotal({ label, p, fmt }: { label: string; p: Pair; fmt: Fmt }) {
   const r = achievement(p.actual, p.target);
   const tone = kpiTone(r);
-  return <b className={`ml-2 rounded-full px-2.5 py-0.5 text-sm font-extrabold text-white ${tone ? TONE_PILL[tone] : "bg-slate-400"}`}>{fmtPct(r)}</b>;
+  return (
+    <div className="flex items-baseline">
+      <span className="mr-2 text-[15px] font-bold text-slate-700">{label}</span>
+      <span className="font-mono tabular-nums">
+        <b className="text-[15px] font-extrabold text-slate-900">{fmtBy(p.actual, fmt)}</b>
+        <span className="text-sm font-bold text-slate-500"> / {p.target == null ? "—" : fmtBy(p.target, fmt)}</span>
+      </span>
+      <b className={`ml-2 rounded-full px-2.5 py-0.5 text-sm font-extrabold text-white ${tone ? TONE_PILL[tone] : "bg-slate-400"}`}>{fmtPct(r)}</b>
+    </div>
+  );
 }
 
 function StoreStat({ label, p, fmt, color }: { label: string; p: Pair; fmt: Fmt; color: string }) {
@@ -324,8 +334,8 @@ function AllStoresSections({ parts, period, prevLabel }: { parts: KpiStorePart[]
                   {t.name} · {t.stores.map((s) => s.name).join(" + ")}
                 </span>
                 <div className="flex flex-wrap gap-5 font-semibold">
-                  <div><span className="text-[15px] font-bold text-slate-700">Doanh thu</span><TonePct p={t.revenue} /></div>
-                  <div><span className="text-[15px] font-bold text-slate-700">Lượng bán</span><TonePct p={t.quantity} /></div>
+                  <TeamTotal label="Doanh thu" p={t.revenue} fmt="usd" />
+                  <TeamTotal label="Lượng bán" p={t.quantity} fmt="int" />
                 </div>
               </div>
               <div className="grid gap-3.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
