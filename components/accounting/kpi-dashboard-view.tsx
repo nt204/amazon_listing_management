@@ -148,14 +148,13 @@ function buildAllStores(parts: KpiStorePart[]) {
   return { teams, highlights, total, storeCount: stores.length };
 }
 
-/** Tổng team gọn trên dòng tiêu đề: thực tế / mục tiêu (không hiện % — % đã có ở thẻ từng store) */
+/** Tổng team gọn trên dòng tiêu đề: chỉ số thực tế (không mục tiêu / % — đã có ở thẻ từng store) */
 function TeamTotal({ label, p, fmt }: { label: string; p: Pair; fmt: Fmt }) {
   return (
     <div className="flex items-baseline">
       <span className="mr-2 text-[15px] font-bold text-slate-700">{label}</span>
       <span className="font-mono tabular-nums">
         <b className="text-[15px] font-extrabold text-slate-900">{fmtBy(p.actual, fmt)}</b>
-        <span className="text-sm font-bold text-slate-500"> / {p.target == null ? "—" : fmtBy(p.target, fmt)}</span>
       </span>
     </div>
   );
