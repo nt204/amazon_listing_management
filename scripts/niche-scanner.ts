@@ -148,6 +148,8 @@ interface JobResult {
   error?: string;
   /** stop = lỗi nặng (SellerSprite token/hết lượt, Amazon chặn) → dừng cả đêm. */
   stop?: boolean;
+  /** Các nguồn dự phòng chưa đủ dữ liệu bán; báo lỗi ngách nhưng tiếp tục hàng chờ. */
+  salesUnavailable?: boolean;
   log: string[];
   /** Token AI đã dùng trong lượt (theo model) — server tính ra tiền. */
   aiUsage?: Record<string, { calls: number; promptTokens: number; completionTokens: number }>;
@@ -224,7 +226,7 @@ async function runChild(jobFile: string, resultFile: string) {
     const kind = (error as { kind?: string }).kind;
     // AI phân loại lỗi (thường do hết tiền CheapKeyAI) cũng dừng cả đêm — chạy tiếp chỉ tốn lượt SellerSprite
     const stop = kind === "auth" || kind === "quota" || /captcha|bị chặn|503|AI phân loại lỗi/i.test(message);
-    write({ ok: false, error: message, stop, log: logs });
+    write({ ok: false, error: message, stop, salesUnavailable: kind === "quota_for_sales", log: logs });
   }
 }
 
@@ -525,7 +527,7 @@ async function main() {
         await sleep(wait);
         continue;
       }
-      failedInRow += 1;
+      if (!result.salesUnavailable) failedInRow += 1;
       if (result.stop) {
         amazonBlocked = /captcha|bị chặn/i.test(result.error ?? "");
         log(

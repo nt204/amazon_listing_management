@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import {
   ArrowLeftIcon,
   ChatCircleTextIcon,
@@ -94,6 +94,8 @@ export interface AgentChatRequest {
 
 export interface AgentChatPanelProps {
   agent: string;
+  /** Tham số tách lịch sử chat gửi kèm khi tải lịch sử (vd agent Hướng dẫn: { screen: "ppc-negative" }). */
+  historyParams?: Record<string, string>;
   title: string;
   /** Bối cảnh màn hình gửi kèm câu hỏi người dùng tự gõ. */
   context?: ScreenContext | null;
@@ -131,6 +133,7 @@ const headerButton =
 
 export function AgentChatPanel({
   agent,
+  historyParams,
   title,
   context,
   contextChips,
@@ -148,6 +151,17 @@ export function AgentChatPanel({
   renderAnswerExtras,
 }: AgentChatPanelProps) {
   const apiUrl = `/api/agents/${encodeURIComponent(agent)}`;
+  const historyQuery = historyParams ? new URLSearchParams(historyParams).toString() : "";
+  /** URL đọc / xóa lịch sử: kèm tham số tách lịch sử (nếu có). */
+  const readUrl = useCallback(
+    (extra: Record<string, string> = {}) => {
+      const query = new URLSearchParams(historyQuery);
+      for (const [key, value] of Object.entries(extra)) query.set(key, value);
+      const text = query.toString();
+      return text ? `${apiUrl}?${text}` : apiUrl;
+    },
+    [apiUrl, historyQuery],
+  );
   // Lịch sử chat lưu trên server (bảng agent_runs) theo TỪNG TÀI KHOẢN: đóng / mở panel, F5, đổi máy vẫn còn.
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
@@ -170,7 +184,7 @@ export function AgentChatPanel({
   // Không hủy request khi đóng panel: server vẫn trả lời xong và lưu lại, mở lại là thấy.
   useEffect(() => {
     let cancelled = false;
-    fetch(apiUrl, { cache: "no-store" })
+    fetch(readUrl(), { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { sessionId: string | null; messages: SessionMessage[] } | null) => {
         if (cancelled) return;
@@ -186,20 +200,20 @@ export function AgentChatPanel({
     return () => {
       cancelled = true;
     };
-  }, [apiUrl]);
+  }, [readUrl]);
 
   // Có lượt đang chạy trên server (đóng panel lúc AI đang trả lời): hỏi lại mỗi 3 giây tới khi xong.
   const hasPending = messages.some((m) => m.pending);
   useEffect(() => {
     if (!hasPending || !sessionId || isLoading) return;
     const timer = setInterval(async () => {
-      const data = await fetch(`${apiUrl}?sessionId=${encodeURIComponent(sessionId)}`, { cache: "no-store" })
+      const data = await fetch(readUrl({ sessionId }), { cache: "no-store" })
         .then((res) => (res.ok ? res.json() : null))
         .catch(() => null);
       if (data?.messages) setMessages(toChatMessages(data.messages));
     }, 3000);
     return () => clearInterval(timer);
-  }, [apiUrl, hasPending, sessionId, isLoading]);
+  }, [readUrl, hasPending, sessionId, isLoading]);
 
   useEffect(() => {
     if (hidden) return;
@@ -308,7 +322,7 @@ export function AgentChatPanel({
   const openHistory = async () => {
     setView("history");
     setSessions(null);
-    const data = await fetch(`${apiUrl}?list=1`, { cache: "no-store" })
+    const data = await fetch(readUrl({ list: "1" }), { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null);
     setSessions(data?.sessions ?? []);
@@ -319,7 +333,7 @@ export function AgentChatPanel({
     if (id === sessionId) return;
     setHistoryLoading(true);
     setMessages([]);
-    const data = await fetch(`${apiUrl}?sessionId=${encodeURIComponent(id)}`, { cache: "no-store" })
+    const data = await fetch(readUrl({ sessionId: id }), { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .catch(() => null);
     setSessionId(id);
@@ -329,7 +343,7 @@ export function AgentChatPanel({
 
   const deleteSession = async (id: string) => {
     if (!confirm("Xóa cuộc chat này khỏi lịch sử?")) return;
-    const res = await fetch(`${apiUrl}?sessionId=${encodeURIComponent(id)}`, { method: "DELETE" }).catch(() => null);
+    const res = await fetch(readUrl({ sessionId: id }), { method: "DELETE" }).catch(() => null);
     if (!res?.ok) return;
     setSessions((list) => list?.filter((x) => x.sessionId !== id) ?? null);
     if (id === sessionId) {

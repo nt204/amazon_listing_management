@@ -587,3 +587,45 @@ export async function deleteLaunchedKwSet(teamId: string, id: number): Promise<b
   const rows = await sql`DELETE FROM ppc_new_camp_launched_kw_sets WHERE team_id = ${teamId} AND id = ${id} RETURNING id`;
   return rows.length > 0;
 }
+
+export interface FlAsinSet { key: string; store: string; campaign: string; asins: string[]; spend: number; sales: number; orders: number }
+const flAsinCache = new Map<string, { at: number; sets: FlAsinSet[] }>();
+
+/** ASIN của các camp FL Asin đã chạy (báo cáo dài nhất mỗi store). Quét vài trăm nghìn dòng facts → giữ 6 giờ. */
+export async function listFlAsinSets(teamId: string): Promise<FlAsinSet[]> {
+  const cached = flAsinCache.get(teamId);
+  if (cached && Date.now() - cached.at < 6 * 3600_000) return cached.sets;
+  const sql = await getDatabaseClient();
+  const rows = await sql.begin(async (tx) => {
+    await tx`SET LOCAL statement_timeout = '30s'`;
+    return tx<{ store: string; campaign: string; asin: string; spend: string; sales: string; orders: string }[]>`
+      WITH snap AS (
+        SELECT DISTINCT ON (store_id) store_id, report_start_date, report_end_date
+        FROM ppc_active_snapshots WHERE team_id = ${teamId}
+        ORDER BY store_id, coverage_days DESC
+      )
+      SELECT s.name AS store, p.campaign_name AS campaign,
+        upper(substring(p.target_expression from '[A-Za-z0-9]{10}')) AS asin,
+        sum(p.spend) AS spend, sum(p.sales) AS sales, sum(p.orders) AS orders
+      FROM snap
+      JOIN ppc_stores s ON s.id = snap.store_id
+      JOIN ppc_performance_facts p ON p.store_id = snap.store_id AND p.report_start_date = snap.report_start_date
+        AND p.report_end_date = snap.report_end_date AND p.grain = 'TARGET'
+      WHERE p.campaign_name ILIKE '%fl asin%' AND p.target_expression ILIKE 'asin%' AND NOT p.is_negative
+      GROUP BY 1, 2, 3`;
+  });
+  const byKey = new Map<string, FlAsinSet>();
+  for (const r of rows) {
+    if (!r.asin) continue;
+    const key = `${r.store}|${r.campaign}`;
+    let set = byKey.get(key);
+    if (!set) byKey.set(key, (set = { key, store: r.store, campaign: r.campaign, asins: [], spend: 0, sales: 0, orders: 0 }));
+    set.asins.push(r.asin);
+    set.spend += Number(r.spend) || 0;
+    set.sales += Number(r.sales) || 0;
+    set.orders += Number(r.orders) || 0;
+  }
+  const sets = [...byKey.values()].sort((a, b) => b.orders - a.orders || b.sales - a.sales);
+  flAsinCache.set(teamId, { at: Date.now(), sets });
+  return sets;
+}

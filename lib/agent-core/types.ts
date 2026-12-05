@@ -65,7 +65,7 @@ export interface AgentDefinition<Scope> {
    * Kiểm tra câu trả lời trước khi nhận (chống bịa): trả về lời nhắc nếu không đạt (vd có số liệu mà lượt này chưa
    * gọi tool nào) → runner bắt model làm lại 1 lần với lời nhắc đó; null = đạt.
    */
-  verifyAnswer?(answer: string, toolsUsedThisTurn: string[]): string | null;
+  verifyAnswer?(answer: string, toolsUsedThisTurn: string[], ctx: AgentContext<Scope>): string | null;
 }
 
 export type AgentEvent =

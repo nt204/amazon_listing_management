@@ -2823,7 +2823,7 @@ export function AccountingDashboardView() {
       </div>
 
       <GuideAssistant
-        agent="acc-dashboard-guide"
+        screen="acc-dashboard"
         title="Trợ lý hướng dẫn Dashboard Kế toán"
         tours={ACC_DASHBOARD_TOURS}
         context={{

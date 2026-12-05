@@ -86,14 +86,14 @@ const ALL_CASES: Case[] = [
 ];
 
 async function run() {
-  const agentModule = getAgentModule("listing-guide");
+  const agentModule = getAgentModule("guide");
   if (!agentModule) {
-    console.error("Chưa đăng ký agent listing-guide trong registry");
+    console.error("Chưa đăng ký agent guide trong registry");
     process.exit(1);
   }
 
   const cases = ONLY ? ALL_CASES.filter((c) => c.q.some((q) => ONLY.test(q))) : ALL_CASES;
-  console.log(`\nChạy ${cases.length}/${ALL_CASES.length} case eval cho listing-guide (model: ${process.env.AGENT_PPC_GUIDE_MODEL || "mặc định"})\n`);
+  console.log(`\nChạy ${cases.length}/${ALL_CASES.length} case eval cho agent guide (màn listing) (model: ${process.env.AGENT_PPC_GUIDE_MODEL || "mặc định"})\n`);
 
   let passed = 0;
   let failed = 0;
@@ -112,7 +112,7 @@ async function run() {
         message: q,
         sessionId,
         emit: () => {},
-        context: { page: "Bảng Trello Kanban · Tool Listing" },
+        context: { screen: "listing", page: "Bảng Trello Kanban · Tool Listing" },
       });
       last = { answer: r.answer, ms: Date.now() - t };
     }

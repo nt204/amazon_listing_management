@@ -983,6 +983,12 @@ export interface SellerSpriteReverseKeywordItem {
   matched_asins: string[];
 }
 
+export function isSellerSpriteQuotaError(payload: { code?: unknown; message?: unknown }) {
+  return /ERR_ROBOT_CHECK|limit|quota|exceed|too many|frequent|次数|上限|频繁|429/i.test(
+    `${payload.code ?? ""} ${payload.message ?? ""}`,
+  );
+}
+
 /**
  * Reverses keywords for a list of ASINs directly from SellerSprite extension API.
  * 100% authentic live data without simulation or fallback.
@@ -1000,7 +1006,7 @@ export async function reverseSellerSpriteKeywords(
      *  keyword ≤ ngưỡng là dừng gọi trang sau. */
     minSearchVolume?: number;
   }
-): Promise<{ keywords: SellerSpriteReverseKeywordItem[]; total: number; rawCount: number }> {
+): Promise<{ keywords: SellerSpriteReverseKeywordItem[]; total: number; rawCount: number; quotaExceeded: boolean }> {
   const validAsins = Array.from(new Set(asins.map((a) => a.trim().toUpperCase()))).filter(
     (a) => /^[A-Z0-9]{10}$/.test(a)
   );
@@ -1019,16 +1025,17 @@ export async function reverseSellerSpriteKeywords(
   const minSearchVolume = options?.minSearchVolume ?? null;
   /** Tổng số dòng SellerSprite trả về (trước khi lọc SV) — để biết ASIN "không có dữ liệu" hay chỉ bị lọc hết. */
   let rawCount = 0;
+  let quotaExceeded = false;
 
   // Process ASINs in parallel chunks (up to 5 concurrently) to maintain high speed
   const chunkSize = 5;
-  for (let i = 0; i < validAsins.length; i += chunkSize) {
+  for (let i = 0; i < validAsins.length && !quotaExceeded; i += chunkSize) {
     const batch = validAsins.slice(i, i + chunkSize);
     await Promise.all(
       batch.map(async (asin) => {
         try {
           let takenForAsin = 0;
-          for (let pageNum = 1; pageNum <= maxPages; pageNum++) {
+          for (let pageNum = 1; pageNum <= maxPages && !quotaExceeded; pageNum++) {
             const tk = computeSellerSpriteTk(asin, null);
             const url = new URL("https://e.sellersprite.com/v2/extension/keyword/reverse/v2/list");
             url.searchParams.set("asin", asin);
@@ -1067,6 +1074,10 @@ export async function reverseSellerSpriteKeywords(
               body: JSON.stringify(body),
             });
 
+            if (res.status === 429) {
+              quotaExceeded = true;
+              break;
+            }
             let json = await res.json();
             const isAuthError =
               json.code === "ERR_NEED_RE_AUTHORIZED" ||
@@ -1088,11 +1099,18 @@ export async function reverseSellerSpriteKeywords(
                 },
                 body: JSON.stringify(body),
               });
+              if (res.status === 429) {
+                quotaExceeded = true;
+                break;
+              }
               json = await res.json();
             }
 
             // Trang sau lỗi (hết lượt / gói không cho xem sâu) → giữ các trang đã lấy
-            if (json.code !== "OK" && json.code !== 200 && json.code !== "200") break;
+            if (json.code !== "OK" && json.code !== 200 && json.code !== "200") {
+              quotaExceeded ||= isSellerSpriteQuotaError(json);
+              break;
+            }
 
             const items: any[] = json.data?.items || [];
             rawCount += items.length;
@@ -1202,5 +1220,6 @@ export async function reverseSellerSpriteKeywords(
     keywords: resultList.slice(0, limit),
     total: resultList.length,
     rawCount,
+    quotaExceeded,
   };
 }

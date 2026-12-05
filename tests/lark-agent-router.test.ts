@@ -5,21 +5,22 @@ import { classifyLarkMessage, isShortFollowUp } from "../lib/agents/router";
 
 const route = (text: string) => {
   const r = classifyLarkMessage(text);
-  return r.kind === "legacy" ? "legacy" : r.agent;
+  if (r.kind === "legacy") return "legacy";
+  return r.kind === "guide" ? `guide:${r.screen ?? "?"}` : r.agent;
 };
 
-test("câu hỏi cách dùng có tên màn → agent hướng dẫn đúng màn", () => {
-  assert.equal(route("làm sao để lên camp Sale KW"), "ppc-salekw-guide");
-  assert.equal(route("cách duyệt negative keyword ở đâu"), "ppc-negative-guide");
-  assert.equal(route("hướng dẫn chỉnh bid tay"), "ppc-manualbid-guide");
-  assert.equal(route("auto bid dùng thế nào"), "ppc-autobid-guide");
-  assert.equal(route("cách tạo mockup"), "auto-mockup-guide");
-  assert.equal(route("làm thế nào để import file vào kế toán"), "acc-dashboard-guide");
-  assert.equal(route("lên camp cho sku mới làm sao"), "ppc-newcamp-guide");
+test("câu hỏi cách dùng có tên màn → agent Hướng dẫn, đúng gói kiến thức của màn", () => {
+  assert.equal(route("làm sao để lên camp Sale KW"), "guide:ppc-salekw");
+  assert.equal(route("cách duyệt negative keyword ở đâu"), "guide:ppc-negative");
+  assert.equal(route("hướng dẫn chỉnh bid tay"), "guide:ppc-manualbid");
+  assert.equal(route("auto bid dùng thế nào"), "guide:ppc-autobid");
+  assert.equal(route("cách tạo mockup"), "guide:auto-mockup");
+  assert.equal(route("làm thế nào để import file vào kế toán"), "guide:acc-dashboard");
+  assert.equal(route("lên camp cho sku mới làm sao"), "guide:ppc-newcamp");
 });
 
-test("hỏi cách dùng nhưng không rõ màn → bot cũ", () => {
-  assert.equal(route("làm sao để dùng cái này"), "legacy");
+test("hỏi cách dùng nhưng không rõ màn → agent Hướng dẫn hỏi lại màn", () => {
+  assert.equal(route("làm sao để dùng cái này"), "guide:?");
 });
 
 test("giải thích / đối soát số → agent kế toán", () => {

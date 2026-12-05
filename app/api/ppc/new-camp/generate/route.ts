@@ -376,6 +376,14 @@ export async function POST(request: Request) {
     if (form.flasin.run && preview) {
       // Xem trước: tên camp FL Asin không phụ thuộc danh sách ASIN
       asins = ["preview"];
+    } else if (form.flasin.run && formData.get("asins")) {
+      try {
+        const list: unknown = JSON.parse(str(formData.get("asins")));
+        asins = Array.isArray(list) ? [...new Set(list.map((a) => str(a).trim().toUpperCase()).filter((a) => /^[A-Z0-9]{10}$/.test(a)))] : [];
+      } catch {
+        throw new ApiError("Danh sách ASIN không hợp lệ.", 400);
+      }
+      if (asins.length === 0) throw new ApiError("Chưa chọn ASIN nào cho FL Asin.", 400);
     } else if (form.flasin.run) {
       const asinBuffer = await fileBytes(formData.get("asin_file"), "File ASIN");
       if (!asinBuffer) throw new ApiError("Đã chọn chạy FL Asin nhưng không upload file ASIN.", 400);

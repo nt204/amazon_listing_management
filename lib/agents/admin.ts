@@ -90,8 +90,8 @@ export async function getAgentAdminOverview() {
     return {
       name: def.name,
       title: def.title,
-      group: def.name.endsWith("-guide") ? "Hướng dẫn" : "Phân tích",
-      feature: module.feature,
+      group: def.name === "guide" ? "Hướng dẫn" : "Phân tích",
+      feature: module.feature ?? "theo màn",
       accessNote: module.accessNote ?? null,
       envPrefix: def.envPrefix,
       model,

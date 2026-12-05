@@ -39,7 +39,8 @@ export async function executeAgentTurn(options: {
   let message = options.message.trim();
   if (options.context != null && agentModule.contextSchema) {
     context = agentModule.contextSchema.parse(options.context);
-    if (agentModule.formatContext) message = `${agentModule.formatContext(context)}\n\n${message}`;
+    const block = agentModule.formatContext?.(context);
+    if (block) message = `${block}\n\n${message}`;
   }
 
   const runId = randomUUID();
@@ -58,7 +59,7 @@ export async function executeAgentTurn(options: {
 
   try {
     const [scope, historyRows] = await Promise.all([
-      agentModule.createScope(actor),
+      agentModule.createScope(actor, context ?? null),
       options.history ? Promise.resolve([]) : loadSessionRows(agent.name, options.sessionId, agentActor),
     ]);
     const history = options.history ? { turns: options.history, notes: null } : buildHistoryTurns(historyRows);

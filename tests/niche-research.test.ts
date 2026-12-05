@@ -4,6 +4,8 @@ import { classifyAsins } from "@/lib/niche-research/classify";
 import { amazonThumbnail, parseVisionVerdicts, refineWithImages } from "@/lib/niche-research/classify-vision";
 import { applyFilters, DEFAULT_FILTERS, describeExcluded, excludeReason } from "@/lib/niche-research/filters";
 import { mergeHits } from "@/lib/niche-research/pipeline";
+import { lookupAsinMetrics, lookupKeywordRanks, setSellerSpriteTokenSource } from "@/lib/niche-research/sellersprite-batch";
+import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
 import {
   detectBusinessModel,
   extractAsin,
@@ -13,6 +15,45 @@ import {
   pickTopKeywords,
   type SearchHit,
 } from "@/lib/niche-research/types";
+
+function useTestSellerSpriteToken(t: test.TestContext) {
+  const token = async () => "test-token";
+  setSellerSpriteTokenSource({ get: token, refresh: token });
+  t.after(() => setSellerSpriteTokenSource({ get: getSellerSpriteExtensionToken, refresh: refreshSellerSpriteExtensionToken }));
+}
+
+test("quota in ASIN metrics preserves previous batches for the niche scanner", async (t) => {
+  useTestSellerSpriteToken(t);
+  const asins = Array.from({ length: 41 }, (_, index) => "B" + String(index).padStart(9, "0"));
+  const fetch = t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const batch = input.searchParams.get("asins")?.split(",") ?? [];
+    if (batch.includes(asins[0])) return Response.json({ code: "OK", data: { items: [{ asin: asins[0], units: 25 }] } });
+    return Response.json({ code: "ERR_ROBOT_CHECK", message: "Too many requests" });
+  });
+  let reason = "";
+  const metrics = await lookupAsinMetrics(asins, undefined, (message) => { reason = message; });
+  assert.equal(metrics.get(asins[0])?.monthlySales, 25);
+  assert.match(reason, /ERR_ROBOT_CHECK/);
+  assert.equal(fetch.mock.callCount(), 2);
+  await assert.rejects(() => lookupAsinMetrics(asins.slice(20)), { kind: "quota" });
+});
+
+test("keyword quota stops ranking further ASINs and keeps the ranks already returned", async (t) => {
+  useTestSellerSpriteToken(t);
+  const fetch = t.mock.method(globalThis, "fetch", async (input: string) => {
+    const asin = new URL(input).searchParams.get("asin");
+    if (asin === "B000000001") {
+      return Response.json({ code: "OK", data: { items: [{ keyword: "test phrase", searches: 100 }] } });
+    }
+    return new Response("Too Many Requests", { status: 429 });
+  });
+  const logs: string[] = [];
+  const ranks = await lookupKeywordRanks(["B000000001", "B000000002", "B000000003"], (line) => logs.push(line));
+  assert.equal(ranks.get("B000000001")?.[0]?.keyword, "test phrase");
+  assert.equal(ranks.has("B000000003"), false);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.match(logs.join("\n"), /bỏ qua phần rank còn lại/);
+});
 
 test("extractAsin reads ASIN from the long search links the team pastes", () => {
   assert.equal(

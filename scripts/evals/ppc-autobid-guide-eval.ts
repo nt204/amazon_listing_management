@@ -41,7 +41,7 @@ const ALL_CASES: Case[] = [
 const CASES = ONLY ? ALL_CASES.filter((c) => c.q.some((q) => ONLY.test(q))) : ALL_CASES;
 
 async function main() {
-const agentModule = getAgentModule("ppc-autobid-guide")!;
+const agentModule = getAgentModule("guide")!;
 let pass = 0;
 const sessions: string[] = [];
 for (const c of CASES) {
@@ -52,7 +52,7 @@ for (const c of CASES) {
     const t = Date.now();
     const r = await executeAgentTurn({
       agentModule, actor, message: q, sessionId, emit: () => {},
-      context: { page: "PPC · Đề xuất & Auto Bid", store: "HSOSTORE", windowDays: 30 },
+      context: { screen: "ppc-autobid", page: "PPC · Đề xuất & Auto Bid", store: "HSOSTORE", windowDays: 30 },
     });
     last = { answer: r.answer, toolsUsed: r.toolsUsed, model: r.model, ms: Date.now() - t };
   }

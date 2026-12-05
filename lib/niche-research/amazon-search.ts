@@ -401,3 +401,66 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
     await browser.close().catch(() => {});
   }
 }
+
+/**
+ * Bản nhanh cho FL Asin: đặt zip 1 lần rồi fetch HTML trang search của mọi keyword song song ngay trong phiên trình duyệt
+ * (cookie zip đi kèm), đọc ô kết quả bằng DOMParser — không vẽ trang, không chụp ảnh.
+ */
+export async function fetchAmazonSearchFast(
+  queries: string[],
+  options: { pages?: number; zipCode?: string; concurrency?: number; onProgress?: (m: string) => void; onPage?: (query: string, hits: SearchHit[]) => void } = {},
+): Promise<void> {
+  const log = options.onProgress ?? (() => {});
+  const browser = await launchBrowser(true);
+  try {
+    const context = await browser.newContext({ userAgent: USER_AGENT, locale: "en-US", extraHTTPHeaders: { "Accept-Language": "en-US,en;q=0.9" } });
+    await context.addCookies([
+      { name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" },
+      { name: "lc-main", value: "en_US", domain: ".amazon.com", path: "/" },
+    ]);
+    await context.route(/\.(jpe?g|png|gif|webp|svg|woff2?|ttf|mp4|webm)(\?|$)/i, (route) => route.abort());
+    const page = await context.newPage();
+    log(`Địa chỉ giao hàng: ${await setDeliveryZip(page, options.zipCode ?? "10001", log)}`);
+
+    const tasks = queries.flatMap((query) => Array.from({ length: options.pages ?? 1 }, (_, i) => ({ query, pageNo: i + 1 })));
+    let next = 0;
+    let blocked = "";
+    const worker = async () => {
+      while (next < tasks.length && !blocked) {
+        const { query, pageNo } = tasks[next++];
+        const url = `/s?k=${encodeURIComponent(query)}${pageNo > 1 ? `&page=${pageNo}` : ""}`;
+        let result: { captcha: boolean; hits: Omit<SearchHit, "sort" | "page">[] } | null = null;
+        for (let attempt = 0; attempt < 2 && !result?.hits.length; attempt++) {
+          result = await page.evaluate(async (u) => {
+            const html = await (await fetch(u, { credentials: "include" })).text();
+            const doc = new DOMParser().parseFromString(html, "text/html");
+            const captcha = Boolean(doc.querySelector("form[action*='validateCaptcha']"));
+            const hits = Array.from(doc.querySelectorAll("div[data-component-type='s-search-result'][data-asin]"))
+              .map((el, index) => {
+                const asin = (el.getAttribute("data-asin") || "").trim();
+                if (asin.length !== 10) return null;
+                return {
+                  asin,
+                  title: (el.querySelector("h2")?.textContent || "").replace(/\s+/g, " ").trim(),
+                  priceText: (el.querySelector(".a-price .a-offscreen")?.textContent || "").trim(),
+                  image: el.querySelector("img.s-image")?.getAttribute("src") || "",
+                  boughtText: "",
+                  sponsored: el.classList.contains("AdHolder") || Boolean(el.querySelector(".puis-sponsored-label-text")) || /^\s*Sponsored\b/.test(el.textContent || ""),
+                  position: index + 1,
+                };
+              })
+              .filter((h): h is NonNullable<typeof h> => h !== null);
+            return { captcha, hits };
+          }, url).catch(() => null);
+          if (result?.captcha) { blocked = `Amazon hiện captcha ở "${query}"`; return; }
+        }
+        const hits = (result?.hits ?? []).map((h) => ({ ...h, sort: "relevance", page: pageNo }));
+        options.onPage?.(query, hits);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(options.concurrency ?? 4, tasks.length) }, worker));
+    if (blocked) throw new Error(blocked);
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}

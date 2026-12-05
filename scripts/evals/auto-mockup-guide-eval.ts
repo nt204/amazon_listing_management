@@ -47,9 +47,9 @@ const ALL_CASES: Case[] = [
 ];
 
 async function run() {
-  const agentModule = getAgentModule("auto-mockup-guide");
+  const agentModule = getAgentModule("guide");
   if (!agentModule) {
-    console.error("Chưa đăng ký agent auto-mockup-guide trong registry");
+    console.error("Chưa đăng ký agent guide trong registry");
     process.exit(1);
   }
 
@@ -73,7 +73,7 @@ async function run() {
         message: q,
         sessionId,
         emit: () => {},
-        context: { page: "Mockup design · Auto Mockup Generator" },
+        context: { screen: "auto-mockup", page: "Mockup design · Auto Mockup Generator" },
       });
       last = { answer: r.answer, toolsUsed: r.toolsUsed, model: r.model, ms: Date.now() - t };
     }

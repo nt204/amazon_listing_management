@@ -7,6 +7,10 @@ import { sendLarkCardNotification, sendLarkTextNotification } from "@/lib/lark-n
 import { toAccountingStoreName } from "@/lib/accounting/lark-insight-tools";
 import type { AccountingRunScope } from "@/lib/agents/accounting-reconciliation/tools";
 import { getAgentModule, type AnyAgentModule } from "@/lib/agents/registry";
+import { requiredFeature } from "@/lib/agents/types";
+import { GUIDE_AGENT_NAME } from "@/lib/agents/guide/agent";
+import { GUIDE_SCREENS } from "@/lib/agents/guide/screens";
+import { isGuideScreenId } from "@/lib/agents/guide/types";
 import { getAgentSettings } from "@/lib/agents/settings";
 import { executeAgentTurn } from "@/lib/agents/run";
 import { classifyLarkMessage, isShortFollowUp, type LarkRoute } from "@/lib/agents/router";
@@ -32,21 +36,23 @@ export type RoutedReply = { replyText: string; toolsUsed: string[]; larkSent: bo
 /** Lượt trước trong cùng cuộc chat Lark (≤ 15 phút) do agent mới trả lời → câu nối tiếp ngắn đi theo agent đó. */
 async function previousLarkAgent(actor: RequestActor, sessionId: string) {
   const sql = await getDatabaseClient();
-  const rows = await sql<Array<{ agent: string }>>`
-    SELECT agent FROM agent_runs
+  const rows = await sql<Array<{ agent: string; screen: string | null }>>`
+    SELECT agent, context->>'screen' AS screen FROM agent_runs
     WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND session_id = ${sessionId}
       AND channel = 'lark' AND status = 'done'
       AND created_at > NOW() - ${FOLLOW_UP_WINDOW_MINUTES} * INTERVAL '1 minute'
     ORDER BY created_at DESC
     LIMIT 1
   `;
-  return rows[0]?.agent ?? null;
+  return rows[0] ?? null;
 }
 
-function routeFromAgent(agent: string): LarkRoute {
-  return agent === "accounting-reconciliation"
-    ? { kind: "accounting", agent, reason: "nối tiếp lượt trước" }
-    : { kind: "guide", agent, reason: "nối tiếp lượt trước" };
+function routeFromAgent(previous: { agent: string; screen: string | null }): LarkRoute | null {
+  if (previous.agent === "accounting-reconciliation") return { kind: "accounting", agent: "accounting-reconciliation", reason: "nối tiếp lượt trước" };
+  if (previous.agent === GUIDE_AGENT_NAME) {
+    return { kind: "guide", agent: "guide", screen: isGuideScreenId(previous.screen) ? previous.screen : null, reason: "nối tiếp lượt trước" };
+  }
+  return null;
 }
 
 const storeKey = (name: string) => toAccountingStoreName(name).trim().toUpperCase();
@@ -124,7 +130,7 @@ export async function tryAgentCoreRoute(input: {
   let route = classifyLarkMessage(input.message);
   if (route.kind === "legacy" && isShortFollowUp(input.message)) {
     const previous = await previousLarkAgent(actor, sessionId).catch(() => null);
-    if (previous) route = routeFromAgent(previous);
+    if (previous) route = routeFromAgent(previous) ?? route;
   }
   if (route.kind === "legacy") return null;
 
@@ -132,7 +138,9 @@ export async function tryAgentCoreRoute(input: {
   if (!registered) return null;
   if (settings?.larkDisabled.includes(route.agent)) return null;
   // Quyền tính năng (Listing / PPC / Kế toán…) tính lại mỗi lượt từ tài khoản, giống web.
-  if (!(actor.allowedFeatures || []).includes(registered.feature as SystemFeature)) return null;
+  const context = route.kind === "guide" ? { screen: route.screen ?? undefined } : undefined;
+  const feature = requiredFeature(registered, context ?? null);
+  if (feature && !(actor.allowedFeatures || []).includes(feature as SystemFeature)) return null;
   // Agent đọc số liệu chỉ được chạy khi có store Hỏi đáp; agent hướng dẫn không đọc dữ liệu kinh doanh.
   if (route.kind === "accounting" && input.larkStoreNames.length === 0) return null;
   const agentModule = route.kind === "accounting" ? withLarkStoreLimit(registered, input.larkStoreNames) : registered;
@@ -143,6 +151,7 @@ export async function tryAgentCoreRoute(input: {
       actor,
       message: input.message,
       sessionId,
+      context,
       channel: "lark",
       signal: AbortSignal.timeout(TURN_TIMEOUT_MS),
       emit: () => undefined,
@@ -153,7 +162,8 @@ export async function tryAgentCoreRoute(input: {
     let larkSent = false;
     let larkDetail: unknown = { status: "not_sent", route };
     if (input.sendToLark && input.recipient) {
-      const card = answerCard(`AI Agent · ${agentModule.definition.title}`, replyText);
+      const cardTitle = route.kind === "guide" && route.screen ? GUIDE_SCREENS[route.screen].title : agentModule.definition.title;
+      const card = answerCard(`AI Agent · ${cardTitle}`, replyText);
       try {
         const sent = await sendLarkCardNotification(card, input.recipient);
         larkSent = sent.sent;

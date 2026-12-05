@@ -3,6 +3,7 @@
 import {
   computeSellerSpriteTk,
   getSellerSpriteExtensionToken,
+  isSellerSpriteQuotaError,
   refreshSellerSpriteExtensionToken,
   reverseSellerSpriteKeywords,
 } from "../sellersprite";
@@ -81,12 +82,12 @@ export function setSellerSpriteTokenSource(source: SellerSpriteTokenSource) {
   tokenSource = source;
 }
 
-/** SellerSprite hỏng cả lượt (token / hết lượt / bị chặn) — lượt quét phải báo lỗi, không lưu số liệu thiếu. */
+/** Lỗi nguồn số liệu; quota_for_sales dùng khi các nguồn dự phòng cũng thiếu số liệu bán. */
 export class SellerSpriteFailure extends Error {
   constructor(
     message: string,
-    /** auth = token hỏng, quota = hết lượt / bị giới hạn — máy quét nên dừng cả đêm. */
-    readonly kind: "auth" | "quota" | "other",
+    /** auth = token hỏng, quota = hết lượt / bị giới hạn. */
+    readonly kind: "auth" | "quota" | "quota_for_sales" | "other",
   ) {
     super(message);
   }
@@ -94,8 +95,7 @@ export class SellerSpriteFailure extends Error {
 
 function failureKind(payload: { code?: unknown; message?: unknown }): "auth" | "quota" | "other" {
   if (isAuthError(payload)) return "auth";
-  const text = `${payload.code ?? ""} ${payload.message ?? ""}`;
-  return /limit|quota|exceed|too many|frequent|次数|上限|频繁|429/i.test(text) ? "quota" : "other";
+  return isSellerSpriteQuotaError(payload) ? "quota" : "other";
 }
 
 async function lookupBatch(asins: string[], token: string) {
@@ -123,6 +123,7 @@ async function lookupBatch(asins: string[], token: string) {
 export async function lookupAsinMetrics(
   asins: string[],
   onProgress: (message: string) => void = () => {},
+  onQuotaExceeded?: (message: string) => void,
 ): Promise<Map<string, AsinMetrics>> {
   const unique = Array.from(new Set(asins.map((a) => a.toUpperCase())));
   const result = new Map<string, AsinMetrics>();
@@ -150,6 +151,10 @@ export async function lookupAsinMetrics(
       onProgress(`SellerSprite lỗi ở lô ${i / BATCH_SIZE + 1}: ${payload.code} ${payload.message ?? ""}`);
       // Token hỏng / hết lượt thì các lô sau cũng hỏng — dừng ngay, không tốn thêm request
       const kind = failureKind(payload);
+      if (kind === "quota" && onQuotaExceeded) {
+        onQuotaExceeded(`SellerSprite báo hết lượt / bị giới hạn: ${payload.code} ${payload.message ?? ""}`);
+        return result;
+      }
       if (kind !== "other") {
         throw new SellerSpriteFailure(`SellerSprite ${kind === "auth" ? "từ chối token" : "báo hết lượt / bị giới hạn"}: ${payload.code} ${payload.message ?? ""}`, kind);
       }
@@ -192,7 +197,7 @@ export async function lookupKeywordRanks(
       break;
     }
     try {
-      const { keywords, rawCount } = await reverseSellerSpriteKeywords([asin], "US", KEYWORDS_PER_ASIN, tokenSource, {
+      const { keywords, rawCount, quotaExceeded } = await reverseSellerSpriteKeywords([asin], "US", KEYWORDS_PER_ASIN, tokenSource, {
         perAsinLimit: KEYWORDS_PER_ASIN,
         minSearchVolume: KEYWORD_MIN_SEARCH_VOLUME,
       });
@@ -223,6 +228,10 @@ export async function lookupKeywordRanks(
           cpc: k.cpc,
         })),
       );
+      if (quotaExceeded) {
+        onProgress(`Keyword: SellerSprite hết lượt / bị giới hạn ở ${asin} → bỏ qua phần rank còn lại`);
+        break;
+      }
     } catch (error) {
       emptyInRow += 1;
       onProgress(`Keyword ${asin} lỗi: ${error instanceof Error ? error.message : String(error)}`);

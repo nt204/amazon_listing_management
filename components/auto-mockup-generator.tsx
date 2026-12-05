@@ -3720,7 +3720,7 @@ export function AutoMockupGenerator({
       />
 
       <GuideAssistant
-        agent="auto-mockup-guide"
+        screen="auto-mockup"
         title="Trợ lý hướng dẫn Auto Mockup"
         tours={AUTO_MOCKUP_TOURS}
         context={{ page: "Mockup design · Auto Mockup Generator" }}

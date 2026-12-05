@@ -94,6 +94,9 @@ export interface SessionMessage {
 // Lượt "running" quá 10 phút coi như đã chết (server khởi động lại giữa chừng) — không bắt giao diện chờ mãi.
 const STALE_RUNNING = "10 minutes";
 
+/** Lọc lịch sử theo 1 trường bối cảnh (vd agent Hướng dẫn: mỗi màn một lịch sử riêng, context.screen). */
+export type ContextFilter = { key: string; value: string } | null | undefined;
+
 /**
  * Hội thoại để hiển thị lại khi mở khung chat. Không truyền sessionId → lấy hội thoại gần nhất chưa xóa của
  * người dùng với agent này (mở trên máy khác / sau khi F5 vẫn thấy). Trả null nếu chưa có hội thoại nào.
@@ -103,6 +106,7 @@ export async function loadSessionMessages(
   actor: AgentActor,
   sessionId?: string,
   limit = 40,
+  filter?: ContextFilter,
 ): Promise<{ sessionId: string; messages: SessionMessage[] } | null> {
   const sql = await getDatabaseClient();
   let sid = sessionId;
@@ -110,6 +114,7 @@ export async function loadSessionMessages(
     const [latest] = await sql<{ session_id: string }[]>`
       SELECT session_id FROM agent_runs
       WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND agent = ${agent} AND cleared_at IS NULL
+        ${filter ? sql`AND context->>${filter.key} = ${filter.value}` : sql``}
       ORDER BY created_at DESC
       LIMIT 1
     `;
@@ -162,7 +167,12 @@ export interface AgentSessionSummary {
 }
 
 /** Lịch sử chat của 1 tài khoản với 1 agent (mới nhất trước) — mỗi người chỉ thấy cuộc chat của chính mình. */
-export async function listAgentSessions(agent: string, actor: AgentActor, limit = 50): Promise<AgentSessionSummary[]> {
+export async function listAgentSessions(
+  agent: string,
+  actor: AgentActor,
+  limit = 50,
+  filter?: ContextFilter,
+): Promise<AgentSessionSummary[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<{ session_id: string; first_message: string; first_context: unknown; turns: number; started_at: Date; last_at: Date }[]>`
     SELECT session_id,
@@ -171,6 +181,7 @@ export async function listAgentSessions(agent: string, actor: AgentActor, limit 
       COUNT(*)::int AS turns, MIN(created_at) AS started_at, MAX(created_at) AS last_at
     FROM agent_runs
     WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND agent = ${agent} AND cleared_at IS NULL
+      ${filter ? sql`AND context->>${filter.key} = ${filter.value}` : sql``}
     GROUP BY session_id
     ORDER BY MAX(created_at) DESC
     LIMIT ${limit}

@@ -52,7 +52,7 @@ export class Helium10UnavailableError extends Error {}
 export async function lookupCerebroKeywords(
   asins: string[],
   onProgress: (message: string) => void = () => {},
-): Promise<{ keywords: Map<string, KeywordRank[]>; sales: Map<string, Helium10AsinSales>; failed: string[] }> {
+): Promise<{ keywords: Map<string, KeywordRank[]>; sales: Map<string, Helium10AsinSales>; failed: string[]; quotaExceeded: boolean }> {
   const keywords = new Map<string, KeywordRank[]>();
   const sales = new Map<string, Helium10AsinSales>();
   const failed: string[] = [];
@@ -77,6 +77,10 @@ export async function lookupCerebroKeywords(
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (/rta-7017|not enough uses|quota exceeded|rate.limit|too many requests|\b429\b/i.test(message)) {
+        onProgress(`Keyword: Helium 10 hết lượt / bị giới hạn ở ${asin} → bỏ qua phần rank còn lại`);
+        return { keywords, sales, failed: [...failed, ...asins.slice(i)], quotaExceeded: true };
+      }
       if (i === 0 && /cookie|401|403|đăng nhập|unauthor|expired/i.test(message)) {
         throw new Helium10UnavailableError(message);
       }
@@ -87,5 +91,5 @@ export async function lookupCerebroKeywords(
       onProgress(`Cerebro: ${i + 1}/${asins.length} ASIN (đọc lại ${reused} lượt cũ, không tốn lượt)`);
     }
   }
-  return { keywords, sales, failed };
+  return { keywords, sales, failed, quotaExceeded: false };
 }

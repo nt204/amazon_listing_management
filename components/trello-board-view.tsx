@@ -3384,7 +3384,7 @@ export function TrelloBoardView({
 
       {activeTab === "listing" && (
         <GuideAssistant
-          agent="listing-guide"
+          screen="listing"
           title="Trợ lý hướng dẫn Listing"
           tours={LISTING_TOURS}
           context={{ page: "Bảng Trello Kanban · Tool Listing" }}

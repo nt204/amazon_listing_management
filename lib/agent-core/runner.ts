@@ -121,7 +121,7 @@ export async function runAgent<Scope>(options: {
 
     if (!res.toolCalls.length) {
       answer = res.content.trim();
-      const nudge = agent.verifyAnswer?.(answer, [...new Set(steps.map((s) => s.tool))]) ?? null;
+      const nudge = agent.verifyAnswer?.(answer, [...new Set(steps.map((s) => s.tool))], ctx) ?? null;
       // Còn ít nhất 1 vòng có tool sau vòng này thì mới bắt làm lại (vòng cuối không gửi tool)
       if (nudge && verifyRetries > 0 && step + 1 < maxSteps - 1) {
         verifyRetries -= 1;

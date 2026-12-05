@@ -12,12 +12,13 @@ import {
   DEFAULT_FILTERS,
   describeExcluded,
   priceExcludeReason,
+  rowMonthlyRevenue,
   type ExcludedCounts,
   type ResearchFilters,
 } from "./filters";
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
-import { lookupAsinMetrics, lookupKeywordRanks } from "./sellersprite-batch";
+import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
 import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
 export interface NicheResearchOptions {
@@ -108,7 +109,11 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   log(`→ ${hits.length} lượt hiển thị, ${merged.size} ASIN khác nhau`);
 
   log("2/4 Tra số liệu SellerSprite");
-  const metrics = await lookupAsinMetrics(Array.from(merged.keys()), log);
+  let sellerSpriteLimited = false;
+  const metrics = await lookupAsinMetrics(Array.from(merged.keys()), log, (message) => {
+    sellerSpriteLimited = true;
+    log(message);
+  });
   log(`→ có số liệu ${metrics.size}/${merged.size} ASIN`);
 
   const allRows: NicheResearchRow[] = Array.from(merged.values()).map(({ hit, seenAt }) => ({
@@ -164,6 +169,10 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   }
   if (badgeFilled) log(`→ Nhãn "bought in past month" của Amazon bù sales cho ${badgeFilled} ASIN còn thiếu`);
 
+  if (sellerSpriteLimited && filters.minRevenue && allRows.length && allRows.every((row) => rowMonthlyRevenue(row) == null)) {
+    throw new SellerSpriteFailure("Thiếu dữ liệu bán sau giới hạn SellerSprite, ngách cần được quét lại.", "quota_for_sales");
+  }
+
   // Lọc giá trước khi tốn lượt AI
   let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters));
 
@@ -217,7 +226,9 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   log(`→ giữ ${rows.length}/${allRows.length} ASIN, ${describeExcluded(excluded, filters)}`);
 
   const keywordTop = options.keywordTop ?? 50;
-  if (keywordTop > 0) {
+  if (keywordTop > 0 && sellerSpriteLimited) {
+    log("4/4 Bỏ qua Keyword rank vì SellerSprite hết lượt / bị giới hạn");
+  } else if (keywordTop > 0) {
     const topAsins = [...rows]
       .filter((r) => (r.metrics?.monthlySales ?? 0) > 0)
       .sort((a, b) => (b.metrics?.monthlySales ?? 0) - (a.metrics?.monthlySales ?? 0))
@@ -237,7 +248,7 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
           const sales = cerebro.sales.get(row.hit.asin);
           if (sales) row.h10 = sales;
         }
-        fallbackAsins = topAsins.filter((asin) => !ranks.has(asin));
+        fallbackAsins = cerebro.quotaExceeded ? [] : topAsins.filter((asin) => !ranks.has(asin));
       } catch (error) {
         if (!(error instanceof Helium10UnavailableError)) throw error;
         log(`Helium 10 không dùng được (${error.message.slice(0, 120)}) → dùng SellerSprite`);

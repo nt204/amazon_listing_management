@@ -517,6 +517,228 @@ function LaunchedSetDialog({
   );
 }
 
+type CrawledAsin = { asin: string; title: string; image: string; price: string; sponsored: boolean; keywords: string[]; bestPosition: number };
+
+/** Crawl search Amazon theo vài keyword rồi tick chọn ASIN cho FL Asin. */
+function AsinCrawlDialog({ initial, onClose, onUse }: {
+  initial: { keywords: string; items: CrawledAsin[]; selected: string[] } | null;
+  onClose: (draft: { keywords: string; items: CrawledAsin[]; selected: string[] }) => void;
+  onUse: (r: { keywords: string; items: CrawledAsin[]; selected: string[] }) => void;
+}) {
+  const [kwText, setKwText] = useState(initial?.keywords ?? "");
+  const [items, setItems] = useState<CrawledAsin[]>(initial?.items ?? []);
+  const [selected, setSelected] = useState<Set<string>>(new Set(initial?.selected ?? []));
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+
+  const keywords = kwText.split(/\n|,/).map((k) => k.trim()).filter(Boolean);
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? items.filter((it) => it.title.toLowerCase().includes(q) || it.asin.toLowerCase().includes(q)) : items;
+  }, [items, filter]);
+
+  const crawl = async () => {
+    setRunning(true); setError(""); setProgress("Đang mở Amazon…");
+    try {
+      const res = await fetch("/api/ppc/new-camp/asin-crawl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keywords }) });
+      if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || "Crawl lỗi.");
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line) as { progress?: string; items?: CrawledAsin[]; error?: string; warning?: string };
+          if (msg.progress) setProgress(msg.progress);
+          if (msg.error) throw new Error(msg.error);
+          if (msg.items) {
+            setItems(msg.items);
+            setSelected(new Set(msg.items.map((it) => it.asin)));
+            if (msg.warning) setError(`Dừng giữa chừng: ${msg.warning}`);
+          }
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false); setProgress("");
+    }
+  };
+
+  const toggle = (asin: string) => setSelected((prev) => { const n = new Set(prev); if (n.has(asin)) n.delete(asin); else n.add(asin); return n; });
+  const setMany = (list: CrawledAsin[], on: boolean) => setSelected((prev) => { const n = new Set(prev); for (const it of list) if (on) n.add(it.asin); else n.delete(it.asin); return n; });
+  const draft = () => ({ keywords: kwText, items, selected: items.filter((it) => selected.has(it.asin)).map((it) => it.asin) });
+  const close = () => onClose(draft());
+  const downloadXlsx = async () => {
+    const res = await fetch("/api/ppc/new-camp/asin-crawl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportItems: items.filter((it) => selected.has(it.asin)) }) });
+    if (!res.ok) return setError("Không tạo được file.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `${keywords[0] || "ASIN"}_Follow_ASIN.xlsx`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const btn = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-bold text-slate-600 hover:bg-slate-50 cursor-pointer";
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={running ? undefined : close}>
+      <div role="dialog" aria-modal="true" aria-label="Crawl ASIN theo keyword" className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><MagnifyingGlass size={18} weight="bold" /></span>
+          <h2 className="text-lg font-black text-slate-900">Crawl ASIN theo keyword</h2>
+          <button type="button" onClick={close} disabled={running} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer disabled:opacity-40" aria-label="Đóng"><X size={16} weight="bold" /></button>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 px-6 py-4">
+          <label className="min-w-[260px] flex-1">
+            <span className={labelCls}>Keyword (mỗi dòng 1 keyword, tối đa 10)</span>
+            <textarea value={kwText} onChange={(e) => setKwText(e.target.value)} rows={3} disabled={running} placeholder={"retirement wind chime\nretirement gifts for women"} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+          </label>
+          <button type="button" onClick={crawl} disabled={running || keywords.length === 0 || keywords.length > 10} className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer">
+            {running ? <CircleNotch size={16} weight="bold" className="animate-spin" /> : <MagnifyingGlass size={16} weight="bold" />}
+            {running ? "Đang crawl…" : items.length ? "Crawl lại" : "Crawl"}
+          </button>
+          {keywords.length > 10 && <p className="w-full text-[12px] font-semibold text-rose-600">Tối đa 10 keyword.</p>}
+          {running && <p className="w-full text-[12px] font-semibold text-slate-500">{progress}</p>}
+          {error && <p className="w-full text-[12px] font-semibold text-rose-600">{error}</p>}
+        </div>
+
+        {items.length > 0 && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 px-6 py-3">
+              <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Lọc theo title / ASIN" className="w-56 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-indigo-400 focus:outline-none" />
+              <button type="button" className={btn} onClick={() => setMany(shown, true)}>Chọn hết{filter ? " (đang lọc)" : ""}</button>
+              <button type="button" className={btn} onClick={() => setMany(shown, false)}>Bỏ hết{filter ? " (đang lọc)" : ""}</button>
+              <button type="button" className={btn} onClick={() => setMany(items.filter((it) => it.sponsored), false)}>Bỏ ASIN chỉ thấy ở Ad</button>
+              <span className="ml-auto text-sm font-bold text-slate-600">{selected.size}/{items.length} ASIN</span>
+            </div>
+            <div className="grid flex-1 grid-cols-2 gap-2.5 overflow-y-auto px-6 pb-4 sm:grid-cols-4 lg:grid-cols-6">
+              {shown.map((it) => {
+                const on = selected.has(it.asin);
+                return (
+                  <button key={it.asin} type="button" onClick={() => toggle(it.asin)} className={`relative flex flex-col rounded-xl border-2 p-2 text-left transition cursor-pointer ${on ? "border-indigo-500 bg-indigo-50/50" : "border-slate-200 opacity-50 hover:opacity-80"}`}>
+                    <span className={`absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-md border-2 ${on ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white"}`}>{on && <Check size={12} weight="bold" />}</span>
+                    {it.image ? <img src={it.image} alt="" loading="lazy" className="mb-1.5 aspect-square w-full rounded-lg object-contain" /> : <span className="mb-1.5 flex aspect-square w-full items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageSquare size={28} /></span>}
+                    <span className="line-clamp-2 text-[11px] font-semibold leading-snug text-slate-700" title={it.title}>{it.title || it.asin}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                      <a href={`https://www.amazon.com/dp/${it.asin}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-mono font-bold text-indigo-600 hover:underline">{it.asin}</a>
+                      {it.price && <span className="font-bold text-slate-900">{it.price}</span>}
+                      {it.sponsored && <span className="rounded bg-amber-100 px-1 font-bold text-amber-800">Ad</span>}
+                      {keywords.length > 1 && <span className="rounded bg-slate-100 px-1 font-bold text-slate-600" title={it.keywords.join("\n")}>{it.keywords.length} kw</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-3">
+              <button type="button" onClick={downloadXlsx} disabled={selected.size === 0} className="mr-auto flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"><DownloadSimple size={16} weight="bold" /> Tải file</button>
+              <button type="button" onClick={close} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer">Huỷ</button>
+              <button type="button" disabled={selected.size === 0 || running} onClick={() => onUse(draft())} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer">
+                Dùng {selected.size} ASIN
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+type FlAsinSetRow = { key: string; store: string; campaign: string; asinCount: number; spend: number; sales: number; orders: number };
+
+/** Chọn camp FL Asin đã chạy để dùng lại danh sách ASIN của chúng. */
+function LaunchedAsinDialog({ initialKeys, onClose, onUse }: { initialKeys: string[]; onClose: () => void; onUse: (keys: string[], asins: string[]) => void }) {
+  const [sets, setSets] = useState<FlAsinSetRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set(initialKeys));
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/ppc/new-camp/fl-asin-sets")
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || "Lỗi tải dữ liệu."); setSets(d.sets); })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+
+  const shown = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return (sets ?? []).filter((s) => words.every((w) => `${s.campaign} ${s.store}`.toLowerCase().includes(w))).slice(0, 300);
+  }, [sets, query]);
+  const toggle = (key: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  const use = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/ppc/new-camp/fl-asin-sets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: [...picked] }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Lỗi.");
+      onUse([...picked], d.asins);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="ASIN từ camp FL Asin đã lên" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><ClockCounterClockwise size={18} weight="bold" /></span>
+          <h2 className="text-lg font-black text-slate-900">Camp FL Asin đã lên</h2>
+          <button type="button" onClick={onClose} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer" aria-label="Đóng"><X size={16} weight="bold" /></button>
+        </div>
+        <div className="px-6 py-3">
+          <div className="relative">
+            <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Tìm theo SKU, ngách, phôi, store… (vd: blanket daughter)" className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-400 focus:outline-none" />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-6">
+          {!sets && !error && <p className="flex items-center gap-2 py-8 text-sm text-slate-500"><CircleNotch size={16} className="animate-spin" /> Đang tải…</p>}
+          {error && <p className="py-4 text-sm font-semibold text-rose-600">{error}</p>}
+          {sets && (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-white text-left text-[12px] text-slate-500">
+                <tr><th className="w-8 py-2" /><th className="py-2">Campaign</th><th className="py-2 pl-4 text-right">ASIN</th><th className="py-2 pl-4 text-right">Đơn</th><th className="py-2 pl-4 text-right">Sales</th><th className="py-2 pl-4 text-right">Spend</th></tr>
+              </thead>
+              <tbody>
+                {shown.map((s) => (
+                  <tr key={s.key} onClick={() => toggle(s.key)} className={`cursor-pointer border-t border-slate-100 ${picked.has(s.key) ? "bg-indigo-50" : "hover:bg-slate-50"}`}>
+                    <td className="py-2"><input type="checkbox" readOnly checked={picked.has(s.key)} className="accent-indigo-600" /></td>
+                    <td className="py-2"><div className="font-semibold text-slate-800">{s.campaign}</div><div className="text-[11px] text-slate-400">{s.store}</div></td>
+                    <td className="py-2 pl-4 text-right font-bold">{s.asinCount}</td>
+                    <td className="py-2 pl-4 text-right">{s.orders}</td>
+                    <td className="py-2 pl-4 text-right">{money(s.sales)}</td>
+                    <td className="py-2 pl-4 text-right">{money(s.spend)}</td>
+                  </tr>
+                ))}
+                {shown.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-slate-400">Không có camp nào khớp.</td></tr>}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-3">
+          <span className="mr-auto text-[12px] text-slate-500">Số liệu theo báo cáo dài nhất của mỗi store</span>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer">Huỷ</button>
+          <button type="button" disabled={picked.size === 0 || busy} onClick={use} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer">
+            Dùng ASIN của {picked.size} camp
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
 function SelectedChip({ label, onClear }: { label: string; onClear: () => void }) {
   return (
     <div className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900">
@@ -739,6 +961,10 @@ export function PpcNewCampView() {
   // --- File ASIN ---
   const [asinFile, setAsinFile] = useState<File | null>(null);
   const asinFileRef = useRef<HTMLInputElement>(null);
+  const [asinPick, setAsinPick] = useState<{ label: string; asins: string[]; source: "crawl" | "launched" } | null>(null);
+  const [asinDialog, setAsinDialog] = useState<"crawl" | "launched" | null>(null);
+  const [asinDraft, setAsinDraft] = useState<{ keywords: string; items: CrawledAsin[]; selected: string[] } | null>(null);
+  const [launchedKeys, setLaunchedKeys] = useState<string[]>([]);
 
   const [kwPlus, setKwPlus] = useState(false);
   // --- Dạng chạy ---
@@ -1302,7 +1528,7 @@ export function PpcNewCampView() {
     if (flasin.run) {
       if (!(Number(flasin.dailyBudget) > 0)) list.push({ step: "3", text: "FL Asin: chưa nhập budget / ngày" });
       if (!(Number(flasin.bid) > 0)) list.push({ step: "3", text: "FL Asin: chưa nhập bid" });
-      if (!asinFile) list.push({ step: "3", text: "FL Asin: chưa chọn file ASIN Crawl" });
+      if (!asinFile && !asinPick?.asins.length) list.push({ step: "3", text: "FL Asin: chưa có ASIN (crawl theo keyword hoặc upload file)" });
     }
     if (kwCampaignSelected) {
       const nameMissing = (n: KwName) => [n.user, n.niche, n.phoi, n.set].some((v) => !v.trim());
@@ -1375,6 +1601,7 @@ export function PpcNewCampView() {
     fd.append("output", mode === "upload" ? "upload" : "zip");
     fd.append("options", JSON.stringify(buildOptions(true)));
     if (asinFile) fd.append("asin_file", asinFile);
+    else if (asinPick?.asins.length) fd.append("asins", JSON.stringify(asinPick.asins));
     fd.append("kwMode", kwMode);
 
     const nameOk = (n: KwName) => [n.user, n.niche, n.phoi, n.set].every((v) => v.trim());
@@ -1773,11 +2000,40 @@ export function PpcNewCampView() {
                     <MoneyInput label="Bid" step="0.01" value={flasin.bid} onChange={(v) => setFlasin({ ...flasin, bid: v })} />
                   </div>
                   <div>
-                    <span className={labelCls}>File ASIN Crawl</span>
+                    <span className={labelCls}>ASIN đối thủ</span>
                     {asinFile ? (
                       <SelectedChip label={asinFile.name} onClear={() => { setAsinFile(null); if (asinFileRef.current) asinFileRef.current.value = ""; }} />
+                    ) : asinPick?.asins.length ? (
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setAsinDialog(asinPick.source)} className="flex-1 truncate rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-left text-sm font-bold text-emerald-900 hover:bg-emerald-100 cursor-pointer" title="Bấm để chọn lại">
+                          {asinPick.label} · sửa
+                        </button>
+                        <button type="button" onClick={() => setAsinPick(null)} className="rounded-lg p-2 text-emerald-700 hover:bg-emerald-100 cursor-pointer" title="Bỏ danh sách này"><X size={16} weight="bold" /></button>
+                      </div>
                     ) : (
-                      <FilePicker inputRef={asinFileRef} onPick={setAsinFile} />
+                      <div className="grid grid-cols-3 gap-2">
+                        <button type="button" onClick={() => setAsinDialog("crawl")} className="flex items-center justify-center gap-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-4 text-sm font-bold text-indigo-700 hover:border-indigo-400 cursor-pointer">
+                          <MagnifyingGlass size={18} weight="bold" /> Crawl theo keyword
+                        </button>
+                        <button type="button" onClick={() => setAsinDialog("launched")} className="flex items-center justify-center gap-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-4 text-sm font-bold text-indigo-700 hover:border-indigo-400 cursor-pointer">
+                          <ClockCounterClockwise size={18} weight="bold" /> Đã lên camp
+                        </button>
+                        <FilePicker inputRef={asinFileRef} onPick={setAsinFile} label="Upload file" />
+                      </div>
+                    )}
+                    {asinDialog === "crawl" && (
+                      <AsinCrawlDialog
+                        initial={asinDraft}
+                        onClose={(d) => { setAsinDraft(d); setAsinDialog(null); }}
+                        onUse={(r) => { setAsinDraft(r); setAsinPick({ label: `${r.selected.length} ASIN crawl`, asins: r.selected, source: "crawl" }); setAsinDialog(null); }}
+                      />
+                    )}
+                    {asinDialog === "launched" && (
+                      <LaunchedAsinDialog
+                        initialKeys={launchedKeys}
+                        onClose={() => setAsinDialog(null)}
+                        onUse={(keys, asins) => { setLaunchedKeys(keys); setAsinPick({ label: `${asins.length} ASIN từ ${keys.length} camp đã lên`, asins, source: "launched" }); setAsinDialog(null); }}
+                      />
                     )}
                   </div>
                 </div>
@@ -2561,7 +2817,7 @@ export function PpcNewCampView() {
       </div>
 
       <GuideAssistant
-        agent="ppc-newcamp-guide"
+        screen="ppc-newcamp"
         title="Trợ lý hướng dẫn Lên Camp SKU Mới"
         tours={PPC_NEW_CAMP_TOURS}
         context={{ page: "PPC · Lên Camp SKU Mới" }}
