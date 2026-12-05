@@ -489,7 +489,7 @@ export async function getAccountingDashboard(options: {
   allChannels?: boolean;
 }): Promise<AccountingDashboardData> {
   const channelsOf = (s: { id: string; team?: string | null }): DashboardChannel[] => {
-    if (!options.allChannels) return channelsOf(s);
+    if (!options.allChannels) return storeChannels(s.team, options.team, options.allowedChannels?.(s.id));
     const allowed = options.allowedChannels?.(s.id);
     return (["Amazon", "Merchant"] as const).filter((c) => !allowed || allowed.includes(c === "Merchant" ? "FBM" : "FBA"));
   };
