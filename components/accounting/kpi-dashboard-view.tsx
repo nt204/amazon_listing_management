@@ -137,10 +137,8 @@ function buildAllStores(parts: KpiStorePart[]) {
   return { teams, highlights, total, storeCount: stores.length };
 }
 
-/** Tổng team gọn trên dòng tiêu đề: thực tế / mục tiêu + % đạt */
+/** Tổng team gọn trên dòng tiêu đề: thực tế / mục tiêu (không hiện % — % đã có ở thẻ từng store) */
 function TeamTotal({ label, p, fmt }: { label: string; p: Pair; fmt: Fmt }) {
-  const r = achievement(p.actual, p.target);
-  const tone = kpiTone(r);
   return (
     <div className="flex items-baseline">
       <span className="mr-2 text-[15px] font-bold text-slate-700">{label}</span>
@@ -148,7 +146,6 @@ function TeamTotal({ label, p, fmt }: { label: string; p: Pair; fmt: Fmt }) {
         <b className="text-[15px] font-extrabold text-slate-900">{fmtBy(p.actual, fmt)}</b>
         <span className="text-sm font-bold text-slate-500"> / {p.target == null ? "—" : fmtBy(p.target, fmt)}</span>
       </span>
-      <b className={`ml-2 rounded-full px-2.5 py-0.5 text-sm font-extrabold text-white ${tone ? TONE_PILL[tone] : "bg-slate-400"}`}>{fmtPct(r)}</b>
     </div>
   );
 }
@@ -269,6 +266,14 @@ function FbmSection({ period, prevLabel }: { period: string; prevLabel: string }
         <div className="rounded-[10px] border border-dashed border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-500">Chưa có số liệu FBM tháng này.</div>
       ) : (
         <>
+          <div className="rounded-[14px] border border-slate-200 bg-slate-100/60 p-3.5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+            <span className="text-lg font-extrabold text-slate-900">Team FBM · {stores.map((s) => s.storeName).join(" + ")}</span>
+            <div className="flex flex-wrap gap-5 font-semibold">
+              <TeamTotal label="Doanh thu" p={sumPair(stores.map((s) => ({ actual: s.revenue, target: s.target?.revenue ?? null })))} fmt="usd" />
+              <TeamTotal label="Lượng bán" p={sumPair(stores.map((s) => ({ actual: s.quantity, target: s.target?.quantity ?? null })))} fmt="int" />
+            </div>
+          </div>
           <div className="grid gap-3.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
             {stores.map((st, i) => {
               const color = STORE_COLORS[i % STORE_COLORS.length];
@@ -283,6 +288,7 @@ function FbmSection({ period, prevLabel }: { period: string; prevLabel: string }
                 </div>
               );
             })}
+          </div>
           </div>
           {total && <TotalBox title="Tổng FBM" note={total.note} revenue={total.revenue} quantity={total.quantity} prevRevenue={total.prevRevenue} prevLabel={prevLabel} />}
         </>
