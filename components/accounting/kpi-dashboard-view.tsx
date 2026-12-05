@@ -510,23 +510,16 @@ function StatRow({ label, actual, target, fmt }: { label: string; actual: number
   );
 }
 
-function BigCard({ label, actual, target, fmt, mom, momLabel, hideBar, sub }: { label: string; actual: number | null; target: number | null; fmt: Fmt; mom: number | null; momLabel: string; hideBar?: boolean; sub?: string }) {
-  const a = actual ?? 0;
-  const r = achievement(a, target);
-  const tone = kpiTone(r);
+/** Thẻ Tổng quan tháng: chỉ số thực tế + so tháng trước (không mục tiêu / % đạt / thanh tiến độ) */
+function BigCard({ label, actual, fmt, mom, momLabel, sub }: { label: string; actual: number | null; fmt: Fmt; mom: number | null; momLabel: string; sub?: string }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-2xs">
       <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-600">{label}</div>
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="font-mono text-[32px] font-extrabold tabular-nums text-slate-900">{fmtBy(a, fmt)}</span>
-        <span className="font-mono text-base font-bold text-slate-500">/ {target == null ? "—" : fmtBy(target, fmt)}</span>
-      </div>
-      <div className="mb-2 mt-1 flex flex-wrap items-center justify-between gap-2">
-        {target == null ? <Pill tone={null} big>Chưa có mục tiêu</Pill> : <Pill tone={tone} big>{tone ? `${TONE_TEXT[tone]} · ${fmtPct(r)}` : fmtPct(r)}</Pill>}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="font-mono text-[32px] font-extrabold tabular-nums text-slate-900">{actual == null ? "—" : fmtBy(actual, fmt)}</span>
         <Mom value={mom} label={momLabel} />
       </div>
-      {sub && <div className="mb-1 text-[13px] font-semibold text-slate-500">{sub}</div>}
-      {!hideBar && <Bullet actual={a} target={target} tone={tone} noMarker />}
+      {sub && <div className="mt-1 text-[13px] font-semibold text-slate-500">{sub}</div>}
     </div>
   );
 }
@@ -601,12 +594,6 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
       active = false;
     };
   }, [storeId, periods.cur]);
-  // Mục tiêu tổng = mục tiêu FBA (SKU WIN + SKU TEST) + mục tiêu FBM; SKU Hủy / ngoài Bảng mã không có mục tiêu
-  const totalTarget = (m: "revenue" | "quantity") => {
-    const fba = k.tTotal?.[m] ?? null;
-    const fbm = company?.fbmTarget?.[m] ?? null;
-    return fba == null && fbm == null ? null : (fba ?? 0) + (fbm ?? 0);
-  };
   const channelSub = (m: "revenue" | "quantity") => {
     if (!company?.byChannel.FBM[m]) return undefined;
     const f = m === "revenue" ? fmtUsd : fmtInt;
@@ -641,8 +628,8 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
         </div>
 
         <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-          <BigCard label="Doanh thu" actual={company ? company.current.revenue : null} target={totalTarget("revenue")} fmt="usd" mom={company ? growth(company.current.revenue, company.previous.revenue) : null} momLabel={prevLabel} hideBar={isAll} sub={channelSub("revenue")} />
-          <BigCard label="Lượng bán" actual={company ? company.current.quantity : null} target={totalTarget("quantity")} fmt="int" mom={company ? growth(company.current.quantity, company.previous.quantity) : null} momLabel={prevLabel} hideBar={isAll} sub={channelSub("quantity")} />
+          <BigCard label="Doanh thu" actual={company ? company.current.revenue : null} fmt="usd" mom={company ? growth(company.current.revenue, company.previous.revenue) : null} momLabel={prevLabel} sub={channelSub("revenue")} />
+          <BigCard label="Lượng bán" actual={company ? company.current.quantity : null} fmt="int" mom={company ? growth(company.current.quantity, company.previous.quantity) : null} momLabel={prevLabel} sub={channelSub("quantity")} />
         </div>
 
         {storeParts && storeParts.length > 0 && <AllStoresSections parts={storeParts} period={periods.cur} prevLabel={prevLabel} />}
