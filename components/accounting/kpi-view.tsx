@@ -35,6 +35,7 @@ import {
   type KpiMetrics,
   type KpiTargetFormula,
   type KpiTargetInput,
+  usableTeamTarget,
 } from "@/lib/accounting/kpi-calc";
 import { AccountingTopProgressBar, AnimatedTabPill } from "./accounting-skeleton";
 import { KpiDashboardView, type KpiStorePart } from "./kpi-dashboard-view";
@@ -781,11 +782,13 @@ function sumOverview(data: KpiData) {
     g.tCur = addMetrics(g.tCur, tc);
     g.tNext = addMetrics(g.tNext, tn);
   }
-  // Tháng không có mục tiêu từng SKU (sheet đã ghi đè) → dùng số tổng team nạp từ BÁO CÁO THÁNG
+  // Có tổng team nạp từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet; SKU đổi trạng thái sau khi lập kế hoạch làm tổng cộng
+  // từng SKU lệch). Không có mới cộng từng SKU; tháng không có mục tiêu SKU thì vẫn lấy số tổng team.
   for (const k of ["dev", "test"] as const) {
-    const team = data.teamTargets;
-    if (!by[k].hasTCur && team?.cur[k]) Object.assign(by[k], { tCur: team.cur[k], hasTCur: true });
-    if (!by[k].hasTNext && team?.next[k]) Object.assign(by[k], { tNext: team.next[k], hasTNext: true });
+    const tc = data.teamTargets?.cur[k];
+    const tn = data.teamTargets?.next[k];
+    if (tc && (usableTeamTarget(tc) || !by[k].hasTCur)) Object.assign(by[k], { tCur: tc, hasTCur: true });
+    if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
   return { by };
 }
@@ -2515,29 +2518,17 @@ const ALL_STORES = "__all__";
 function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
   const first = list[0].data;
   const skus: KpiSku[] = [];
-  const blankRow = (metrics: KpiMetrics): TargetRow => ({
-    units: 0,
-    tacos: null,
-    price: null,
-    storage_fee: null,
-    sheet_metrics: metrics,
-    cause: null,
-    solution: null,
-    action: null,
-    review: null,
-    target_action: null,
-    updated_by: null,
-    updated_at: null,
-  } as TargetRow);
+  // Mục tiêu tổng nhóm của bản gộp = cộng mục tiêu hiệu lực từng store (tổng team BÁO CÁO THÁNG nếu có, không thì cộng từng SKU)
+  const mergedTeam: NonNullable<KpiData["teamTargets"]> = { cur: {}, next: {} };
   for (const { name, data } of list) {
-    const has = { cur: { dev: false, test: false }, next: { dev: false, test: false } };
+    const skuSum: Record<TargetSlot, Partial<Record<"dev" | "test", KpiMetrics>>> = { cur: {}, next: {} };
     for (const s of data.skus) {
       const target = { ...s.target };
       for (const slot of ["cur", "next"] as const) {
         const m = targetOf(s, slot, data.targetFormula);
         if (m && target[slot]) {
           target[slot] = { ...(target[slot] as TargetRow), sheet_metrics: m };
-          has[slot][s.group] = true;
+          skuSum[slot][s.group] = addMetrics(skuSum[slot][s.group] ?? emptyMetrics(), m);
         }
       }
       skus.push({ ...s, sku: `${name} · ${s.sku}`, target });
@@ -2545,24 +2536,8 @@ function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
     for (const slot of ["cur", "next"] as const) {
       for (const g of ["dev", "test"] as const) {
         const team = data.teamTargets?.[slot]?.[g];
-        if (has[slot][g] || !team) continue;
-        skus.push({
-          sku: `${name} · (mục tiêu tổng team ${g === "dev" ? "WIN" : "TEST"})`,
-          group: g,
-          status: null,
-          brand: name,
-          asin: null,
-          product_type: null,
-          mockup_url: null,
-          pic_mkt: null,
-          ton_kho: null,
-          price: null,
-          basecost_unit: null,
-          amazon_fee_unit: null,
-          referral_pct: null,
-          actual: { prev: null, cur: null, ly: null, lyNext: null },
-          target: { cur: slot === "cur" ? blankRow({ ...emptyMetrics(), ...team }) : null, next: slot === "next" ? blankRow({ ...emptyMetrics(), ...team }) : null },
-        });
+        const eff = team && (usableTeamTarget(team) || !skuSum[slot][g]) ? { ...emptyMetrics(), ...team } : skuSum[slot][g];
+        if (eff) mergedTeam[slot][g] = addMetrics(mergedTeam[slot][g] ?? emptyMetrics(), eff);
       }
     }
   }
@@ -2583,7 +2558,7 @@ function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
     storeFees,
     skus,
     note: null,
-    teamTargets: undefined,
+    teamTargets: mergedTeam,
     historyYears: Array.from(new Set(list.flatMap((x) => x.data.historyYears))).sort(),
     targetFormula: first.targetFormula,
     generatedAt: new Date().toISOString(),

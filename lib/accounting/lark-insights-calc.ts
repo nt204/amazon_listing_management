@@ -11,6 +11,7 @@ import {
   type KpiTargetFormula,
   type KpiTargetInput,
   type MonthReport,
+  usableTeamTarget,
 } from "./kpi-calc";
 
 // ───────────── Ngày giờ (giờ Việt Nam) ─────────────
@@ -118,8 +119,11 @@ export function summarizeKpi(input: KpiSummaryInput): { report: MonthReport; has
     g.tNext = addMetrics(g.tNext, tn);
   }
   for (const k of ["dev", "test"] as const) {
-    if (!by[k].hasTCur && input.teamTargets?.cur?.[k]) Object.assign(by[k], { tCur: input.teamTargets.cur[k], hasTCur: true });
-    if (!by[k].hasTNext && input.teamTargets?.next?.[k]) Object.assign(by[k], { tNext: input.teamTargets.next[k], hasTNext: true });
+    // Có tổng team từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet); không có mới cộng từng SKU
+    const tc = input.teamTargets?.cur?.[k];
+    const tn = input.teamTargets?.next?.[k];
+    if (tc && (usableTeamTarget(tc) || !by[k].hasTCur)) Object.assign(by[k], { tCur: tc, hasTCur: true });
+    if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
   const a = by.dev;
   const t = by.test;

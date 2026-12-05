@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowsInIcon, ArrowsOutIcon } from "@phosphor-icons/react";
-import { achievement, addMetrics, buildMonthReport, computeTarget, emptyMetrics, growth, periodLabel, type KpiMetrics } from "@/lib/accounting/kpi-calc";
+import { achievement, addMetrics, buildMonthReport, computeTarget, emptyMetrics, growth, periodLabel, usableTeamTarget, type KpiMetrics } from "@/lib/accounting/kpi-calc";
 import { kpiTone } from "@/lib/accounting/kpi-progress";
 import { parseStoreTeams } from "@/lib/accounting/store-teams";
 import type { KpiData, KpiSku } from "./kpi-view";
@@ -52,8 +52,10 @@ function computeKpi(data: KpiData) {
     g.tCur = addMetrics(g.tCur, t);
   }
   for (const g of ["dev", "test"] as const) {
+    // Có tổng team từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet); không có mới cộng từng SKU
     const team = data.teamTargets?.cur[g];
-    if (!by[g].hasT && team) Object.assign(by[g], { tCur: { ...emptyMetrics(), ...team }, hasT: true });
+    if (usableTeamTarget(team)) Object.assign(by[g], { tCur: { ...emptyMetrics(), ...team }, hasT: true });
+    else if (!by[g].hasT && team) Object.assign(by[g], { tCur: { ...emptyMetrics(), ...team }, hasT: true });
   }
   const dev = by.dev;
   const test = by.test;

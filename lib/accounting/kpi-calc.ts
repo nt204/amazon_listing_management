@@ -150,6 +150,15 @@ export const DEFAULT_TARGET_FORMULA: KpiTargetFormula = {
   other_fee_sign: 1,
 };
 
+/**
+ * Mục tiêu tổng team nạp từ tab BÁO CÁO THÁNG (cột [Target] SKU WIN / SKU TEST) có số thật.
+ * Có thì dùng thẳng số này cho tổng nhóm thay vì cộng mục tiêu từng SKU: SKU đổi trạng thái sau khi lập kế hoạch
+ * (TEST → Phát triển, → Hủy) làm tổng cộng theo trạng thái hiện tại lệch với sheet.
+ */
+export function usableTeamTarget(m: Partial<KpiMetrics> | null | undefined): boolean {
+  return Boolean(m && (m.revenue || m.profit));
+}
+
 export function normalizeTargetFormula(v: unknown): KpiTargetFormula {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const pct = (x: unknown, d: number) => (x != null && x !== "" && Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= 1 ? Number(x) : d);
