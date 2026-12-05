@@ -9,7 +9,7 @@ import type { KpiData, KpiSku } from "./kpi-view";
 
 // Tab "Dashboard" của KPI kinh doanh — bản trình chiếu của "Tổng quan tháng" cho store đang chọn:
 // chỉ giữ chỉ số chính (Doanh thu · Lượng bán) dạng thanh thực tế / mục tiêu.
-//   Tổng quan  = SKU WIN + SKU TEST (như 4 card của Tổng quan tháng), so tháng trước
+//   Tổng quan  = toàn bộ SKU đang bán (WIN + TEST + Hủy + ngoài Bảng mã), FBA + FBM, như Dashboard kế toán; so tháng trước
 //   SKU WIN    = cột [Target] / [Result] SKU WIN của bảng BÁO CÁO THÁNG
 //   SKU TEST   = cột [Target] / [Result] SKU TEST
 //   R&D        = số mẫu test đi hàng / KPI store, SKU WIN / SKU đánh giá (mục tiêu 40%) — như bảng "Theo phôi"
@@ -201,6 +201,13 @@ function TotalBox({ title, note, revenue, quantity, prevRevenue, prevLabel }: { 
     </div>
   );
 }
+
+type CompanySummary = {
+  current: { revenue: number; quantity: number };
+  previous: { revenue: number; quantity: number };
+  byChannel: Record<"FBA" | "FBM", { revenue: number; quantity: number }>;
+  fbmTarget: { revenue: number; quantity: number } | null;
+};
 
 type FbmStore = { storeId: string; storeName: string; revenue: number; quantity: number; prevRevenue: number; prevQuantity: number; target: { revenue: number; quantity: number } | null };
 
@@ -503,7 +510,7 @@ function StatRow({ label, actual, target, fmt }: { label: string; actual: number
   );
 }
 
-function BigCard({ label, actual, target, fmt, mom, momLabel, hideBar }: { label: string; actual: number | null; target: number | null; fmt: Fmt; mom: number | null; momLabel: string; hideBar?: boolean }) {
+function BigCard({ label, actual, target, fmt, mom, momLabel, hideBar, sub }: { label: string; actual: number | null; target: number | null; fmt: Fmt; mom: number | null; momLabel: string; hideBar?: boolean; sub?: string }) {
   const a = actual ?? 0;
   const r = achievement(a, target);
   const tone = kpiTone(r);
@@ -518,6 +525,7 @@ function BigCard({ label, actual, target, fmt, mom, momLabel, hideBar }: { label
         {target == null ? <Pill tone={null} big>Chưa có mục tiêu</Pill> : <Pill tone={tone} big>{tone ? `${TONE_TEXT[tone]} · ${fmtPct(r)}` : fmtPct(r)}</Pill>}
         <Mom value={mom} label={momLabel} />
       </div>
+      {sub && <div className="mb-1 text-[13px] font-semibold text-slate-500">{sub}</div>}
       {!hideBar && <Bullet actual={a} target={target} tone={tone} noMarker />}
     </div>
   );
@@ -579,6 +587,32 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
     };
   }, [storeId, year, periods.cur]);
 
+  // ── 2 thẻ Tổng quan: toàn bộ SKU đang bán (WIN + TEST + Hủy + ngoài Bảng mã), cả FBA + FBM — như Dashboard kế toán ──
+  const [company, setCompany] = useState<CompanySummary | null>(null);
+  useEffect(() => {
+    let active = true;
+    const qs = new URLSearchParams({ period: periods.cur });
+    if (storeId) qs.set("store_id", storeId);
+    fetch(`/api/accounting/financials/kpi/company-summary?${qs}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => active && json && setCompany(json))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [storeId, periods.cur]);
+  // Mục tiêu tổng = mục tiêu FBA (SKU WIN + SKU TEST) + mục tiêu FBM; SKU Hủy / ngoài Bảng mã không có mục tiêu
+  const totalTarget = (m: "revenue" | "quantity") => {
+    const fba = k.tTotal?.[m] ?? null;
+    const fbm = company?.fbmTarget?.[m] ?? null;
+    return fba == null && fbm == null ? null : (fba ?? 0) + (fbm ?? 0);
+  };
+  const channelSub = (m: "revenue" | "quantity") => {
+    if (!company?.byChannel.FBM[m]) return undefined;
+    const f = m === "revenue" ? fmtUsd : fmtInt;
+    return `FBA ${f(company.byChannel.FBA[m])} · FBM ${f(company.byChannel.FBM[m])}`;
+  };
+
   const curPeriod = periods.cur;
   const rnd = useMemo(() => (kqkd ? computeRnd(kqkd, curPeriod) : null), [kqkd, curPeriod]);
 
@@ -607,8 +641,8 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
         </div>
 
         <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-          <BigCard label="Doanh thu" actual={r.revenue.curTotal ?? null} target={k.tTotal?.revenue ?? null} fmt="usd" mom={growth(r.revenue.curTotal, k.prevTotal.revenue)} momLabel={prevLabel} hideBar={isAll} />
-          <BigCard label="Lượng bán" actual={r.quantity.curTotal ?? null} target={k.tTotal?.quantity ?? null} fmt="int" mom={growth(r.quantity.curTotal, k.prevTotal.quantity)} momLabel={prevLabel} hideBar={isAll} />
+          <BigCard label="Doanh thu" actual={company ? company.current.revenue : null} target={totalTarget("revenue")} fmt="usd" mom={company ? growth(company.current.revenue, company.previous.revenue) : null} momLabel={prevLabel} hideBar={isAll} sub={channelSub("revenue")} />
+          <BigCard label="Lượng bán" actual={company ? company.current.quantity : null} target={totalTarget("quantity")} fmt="int" mom={company ? growth(company.current.quantity, company.previous.quantity) : null} momLabel={prevLabel} hideBar={isAll} sub={channelSub("quantity")} />
         </div>
 
         {storeParts && storeParts.length > 0 && <AllStoresSections parts={storeParts} period={periods.cur} prevLabel={prevLabel} />}
