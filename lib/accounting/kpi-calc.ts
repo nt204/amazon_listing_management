@@ -166,6 +166,37 @@ export function skuGroupInMonth(status: string | null | undefined, evalMonth: st
   return null;
 }
 
+type SkuMonthData = { prev: KpiMetrics | null; cur: KpiMetrics | null; ly: KpiMetrics | null; lyNext: KpiMetrics | null };
+
+/**
+ * 1 SKU trong báo cáo tháng `period` (dùng chung cho getKpi và test use case):
+ *  - null: SKU Hủy đã hủy trước tháng đó → không nằm trong danh sách tháng đó
+ *  - group: nhóm theo trạng thái hiện tại (Test / Hủy → test, Phát triển → dev)
+ *  - actual: kết quả các tháng; SKU Phát triển mà tháng đó còn đang test (Tháng đánh giá ≥ tháng đó) → kết quả tháng
+ *    đó chuyển sang curAsTest (cộng vào [Result] SKU TEST), như sheet CHI TIẾT SKU
+ *  - targetGroup: nhóm của SKU trong tháng đó / tháng sau (mục tiêu + cột so sánh cộng theo nhóm này)
+ */
+export function skuInMonth(status: string | null | undefined, evalMonth: unknown, period: string, data: SkuMonthData) {
+  const st = (status || "").trim().toLowerCase();
+  const ev = String(evalMonth ?? "").slice(0, 7);
+  const cancelled = st === "hủy" || st === "huỷ";
+  const cur = skuGroupInMonth(status, ev, period);
+  if (cancelled && cur == null) return null;
+  const group: "dev" | "test" = st === "test" || cancelled ? "test" : "dev";
+  const graduating = group === "dev" && /^\d{4}-\d{2}$/.test(ev) && ev >= period;
+  return {
+    group,
+    actual: {
+      prev: data.prev,
+      cur: graduating ? null : data.cur,
+      ly: data.ly,
+      lyNext: data.lyNext,
+      curAsTest: graduating ? data.cur : null,
+    },
+    targetGroup: { cur, next: skuGroupInMonth(status, ev, shiftPeriod(period, 1)) },
+  };
+}
+
 /** Nhóm cộng mục tiêu của SKU (theo skuGroupInMonth của tháng mục tiêu); dữ liệu cũ chưa có targetGroup → group */
 export function targetGroupOf(s: { group: "dev" | "test"; targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null } }, slot: "cur" | "next"): "dev" | "test" | null {
   return s.targetGroup ? s.targetGroup[slot] : s.group;

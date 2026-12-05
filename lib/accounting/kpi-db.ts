@@ -11,6 +11,7 @@ import {
   residualOther,
   shiftPeriod,
   skuGroupInMonth,
+  skuInMonth,
   splitTax,
   type KpiMetrics,
   type KpiTargetFormula,
@@ -344,6 +345,8 @@ function mapTarget(r: Record<string, unknown> | undefined): KpiTargetRow | null 
   };
 }
 
+const NO_DATA = { prev: null, cur: null, ly: null, lyNext: null };
+
 export async function getKpi(storeId: string, period: string, options: { refresh?: boolean } = {}): Promise<KpiResult> {
   const sql = await getDatabaseClient();
   const today = new Date().toISOString().slice(0, 10);
@@ -402,7 +405,7 @@ export async function getKpi(storeId: string, period: string, options: { refresh
   const isCancelledStatus = (st: unknown) => ["hủy", "huỷ"].includes(String(st ?? "").trim().toLowerCase());
   // SKU Hủy còn đang test tháng này (Tháng đánh giá ≥ tháng đó) → nằm trong danh sách, nhóm TEST.
   // Cột tháng trước tính trên đúng danh sách SKU này (như sheet: so tăng trưởng trên cùng tập SKU).
-  const master = masterAll.filter((r) => !isCancelledStatus(r.status) || skuGroupInMonth(String(r.status), String(r.thang_danh_gia ?? ""), period) != null);
+  const master = masterAll.filter((r) => skuInMonth(r.status ? String(r.status) : null, r.thang_danh_gia, period, NO_DATA) != null);
   // SKU Hủy đã tính vào TEST tháng này → không cộng lại vào phần "SKU Hủy" của tổng store
   const cancelledInTest = new Set(master.filter((r) => isCancelledStatus(r.status)).map((r) => String(r.sku)));
   const skuList = master.map((r) => String(r.sku));
@@ -452,21 +455,15 @@ export async function getKpi(storeId: string, period: string, options: { refresh
   const skus: KpiSku[] = master.map((r) => {
     const sku = String(r.sku);
     const status = r.status ? String(r.status) : null;
-    const group: KpiGroup = (status || "").trim().toLowerCase() === "test" || isCancelledStatus(status) ? "test" : "dev";
     // Như sheet (CHI TIẾT SKU, cột thực tế tháng đang báo cáo: FILTER TEXT('INPUT KQ hiện tại'!AI,"m/yyyy")<>"M/YYYY"):
-    // SKU phát triển chỉ tính kết quả tháng đang xem khi Tháng đánh giá đã qua (< tháng đó). Đúng tháng đánh giá: sheet
-    // loại khỏi tab phát triển và tab TEST cũng không có (trạng thái đã là Phát triển); trước tháng đánh giá SKU còn là
-    // Test nên không nằm trong danh sách phát triển của tháng đó. Cột tháng trước / cùng kỳ không lọc.
-    const evalMonth = String(r.thang_danh_gia ?? "").slice(0, 7);
-    const graduating = group === "dev" && /^\d{4}-\d{2}$/.test(evalMonth) && evalMonth >= period;
-    const a = {
+    // SKU phát triển chỉ tính kết quả tháng đang xem khi Tháng đánh giá đã qua (< tháng đó) — xem skuInMonth
+    const inMonth = skuInMonth(status, r.thang_danh_gia, period, {
       prev: prev.data.get(sku) ?? null,
-      cur: graduating ? null : (cur.data.get(sku) ?? null),
+      cur: cur.data.get(sku) ?? null,
       ly: ly.data.get(sku) ?? null,
       lyNext: lyNext.data.get(sku) ?? null,
-      // Tháng đó SKU còn là Test → bảng tổng cộng kết quả vào [Result] SKU TEST (tab SKU test vẫn không liệt kê)
-      curAsTest: graduating ? (cur.data.get(sku) ?? null) : null,
-    };
+    })!;
+    const { group, actual: a } = inMonth;
     // Dự phòng khi chưa có đơn / chưa có giá vốn tháng: bình quân từ kết quả các tháng
     const avgPrice = [a.prev, a.cur, a.ly, a.lyNext].find((m) => m && m.quantity > 0);
     const avgBase = [a.prev, a.cur, a.ly].find((m) => m && m.quantity > 0 && m.basecost > 0);
@@ -491,7 +488,7 @@ export async function getKpi(storeId: string, period: string, options: { refresh
       referral_pct: nullableNum(r.referral_fee_pct),
       actual: a,
       target: { cur: mapTarget(targetCur.get(sku)), next: mapTarget(targetNext.get(sku)) },
-      targetGroup: { cur: skuGroupInMonth(status, evalMonth, periods.cur), next: skuGroupInMonth(status, evalMonth, periods.next) },
+      targetGroup: inMonth.targetGroup,
     };
   });
 

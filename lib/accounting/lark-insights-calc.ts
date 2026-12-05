@@ -143,7 +143,7 @@ export function summarizeKpi(input: KpiSummaryInput): { report: MonthReport; has
   const lyNextOk = input.sources.lyNext !== "none";
   const report = buildMonthReport({
     dev: { prev: a.prev, cur: a.cur, ly: lyOk ? a.ly : null, lyNext: lyNextOk ? a.lyNext : null, tCur: a.hasTCur ? a.tCur : null, tNext: a.hasTNext ? a.tNext : null },
-    test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: t.hasTNext ? t.tNext : null },
+    test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: t.hasTNext ? t.tNext : null, tCur: t.hasTCur ? t.tCur : null },
     storeFeeCur: input.storeFees?.cur ?? null,
   });
   return { report, hasTargetCur: a.hasTCur, devCur: a.cur, testCur: t.cur };

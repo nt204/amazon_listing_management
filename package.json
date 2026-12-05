@@ -41,7 +41,9 @@
     "lark:agent-worker": "node --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/lark-agent-worker.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --conditions=react-server --import tsx --test tests/*.test.ts"
+    "test": "node --conditions=react-server --import tsx --test tests/*.test.ts",
+    "test:kpi": "node --conditions=react-server --import tsx --test tests/kpi-usecase.test.ts",
+    "kpi:sim": "bash scripts/kpi-usecase-sim.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1116.0",
