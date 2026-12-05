@@ -1,22 +1,25 @@
 // Crawl search Amazon theo 1–10 keyword để chọn ASIN cho camp FL Asin. Trả NDJSON: {progress} … rồi {items} hoặc {error}.
+// Server production bị Amazon chặn IP → giao việc cho mini PC (scripts/fl-asin-crawler.ts). Máy Mac dev crawl tại chỗ.
 import ExcelJS from "exceljs";
 import { ApiError, authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { fetchAmazonSearchFast } from "@/lib/niche-research/amazon-search";
+import { activeFlCrawlJob, addFlCrawlHits, createFlCrawlJob, flCrawlItems, type CrawledAsin, type FlCrawlJob } from "@/lib/ppc/fl-crawl-queue";
 
 export const runtime = "nodejs";
-export const maxDuration = 900;
+export const maxDuration = 300;
 
-interface CrawledAsin {
-  asin: string;
-  title: string;
-  image: string;
-  price: string;
-  sponsored: boolean;
-  keywords: string[];
-  bestPosition: number;
+const CRAWL_LOCALLY = process.env.FL_CRAWL_LOCAL ? process.env.FL_CRAWL_LOCAL === "1" : process.platform === "darwin";
+const CLAIM_TIMEOUT_MS = 20_000;
+const JOB_TIMEOUT_MS = 180_000;
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function runLocally(job: FlCrawlJob) {
+  job.status = "running";
+  job.claimedAt = Date.now();
+  fetchAmazonSearchFast(job.keywords, { pages: job.pages, onProgress: (m) => (job.progress = m), onPage: (q, hits) => addFlCrawlHits(job, q, hits) })
+    .catch((e) => (job.error = e instanceof Error ? e.message : String(e)))
+    .finally(() => (job.status = job.byAsin.size ? "done" : "error"));
 }
-
-let busy = false;
 
 export async function POST(request: Request) {
   try {
@@ -29,45 +32,32 @@ export async function POST(request: Request) {
     if (keywords.length === 0) throw new ApiError("Nhập ít nhất 1 keyword.", 400);
     if (keywords.length > 10) throw new ApiError("Tối đa 10 keyword mỗi lần.", 400);
     const pages = Math.min(3, Math.max(1, Math.round(Number(body.pages) || 3)));
-    if (busy) throw new ApiError("Đang có người crawl ASIN, đợi 1–2 phút rồi thử lại.", 409);
-    busy = true;
+    if (activeFlCrawlJob()) throw new ApiError("Đang có người crawl ASIN, đợi 1 phút rồi thử lại.", 409);
 
-    const byAsin = new Map<string, CrawledAsin>();
+    const job = createFlCrawlJob(keywords, pages);
+    if (CRAWL_LOCALLY) runLocally(job);
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
       async start(controller) {
         const send = (obj: unknown) => controller.enqueue(encoder.encode(JSON.stringify(obj) + "\n"));
-        let error = "";
-        try {
-          await fetchAmazonSearchFast(keywords, {
-            pages,
-            onProgress: (m) => send({ progress: m }),
-            onPage: (query, hits) => {
-              for (const h of hits) {
-                const pos = (h.page - 1) * 60 + h.position;
-                const cur = byAsin.get(h.asin);
-                if (!cur) {
-                  byAsin.set(h.asin, { asin: h.asin, title: h.title, image: h.image, price: h.priceText, sponsored: h.sponsored, keywords: [query], bestPosition: pos });
-                  continue;
-                }
-                if (!cur.keywords.includes(query)) cur.keywords.push(query);
-                if (!h.sponsored) cur.sponsored = false;
-                cur.bestPosition = Math.min(cur.bestPosition, pos);
-                if (!cur.title) cur.title = h.title;
-                if (!cur.image) cur.image = h.image;
-                if (!cur.price) cur.price = h.priceText;
-              }
-              send({ progress: `"${query}": ${byAsin.size} ASIN` });
-            },
-          });
-        } catch (e) {
-          error = e instanceof Error ? e.message : String(e);
-        } finally {
-          busy = false;
+        send({ progress: CRAWL_LOCALLY ? "Đang crawl…" : "Đang gửi việc cho mini PC…" });
+        let last = "";
+        while (job.status === "queued" || job.status === "running") {
+          const age = Date.now() - job.createdAt;
+          if (job.status === "queued" && age > CLAIM_TIMEOUT_MS) {
+            job.status = "error";
+            job.error = "Mini PC không nhận việc (máy tắt hoặc tiến trình crawl chưa chạy).";
+          } else if (age > JOB_TIMEOUT_MS) {
+            job.status = job.byAsin.size ? "done" : "error";
+            job.error = "Quá 3 phút chưa xong.";
+          } else {
+            if (job.progress !== last) send({ progress: (last = job.progress) });
+            await sleep(700);
+          }
         }
-        const items = [...byAsin.values()].sort((a, b) => b.keywords.length - a.keywords.length || a.bestPosition - b.bestPosition);
-        if (items.length === 0) send({ error: error || "Không đọc được ASIN nào." });
-        else send({ items, warning: error || undefined });
+        const items = flCrawlItems(job);
+        if (items.length === 0) send({ error: job.error || "Không đọc được ASIN nào." });
+        else send({ items, warning: job.error || undefined });
         controller.close();
       },
     });

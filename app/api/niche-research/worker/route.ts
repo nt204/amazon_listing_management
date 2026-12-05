@@ -12,6 +12,9 @@
 //   shots-claim → nhận danh sách ASIN cần chụp trang sản phẩm (tối đa 2.000 ảnh/đêm; 1.000 nếu vừa bị captcha)
 //   shots-captcha → máy quét báo Amazon hiện captcha khi chụp (đêm sau tự giảm một nửa)
 //   shots-skip  → báo ASIN không chụp được (trang không tồn tại / ngừng bán) để bỏ khỏi hàng chờ
+//   fl-claim / fl-page / fl-done → crawl ASIN cho FL Asin (scripts/fl-asin-crawler.ts, lib/ppc/fl-crawl-queue.ts)
+import { addFlCrawlHits, claimFlCrawlJob, getFlCrawlJob } from "@/lib/ppc/fl-crawl-queue";
+import type { SearchHit } from "@/lib/niche-research/types";
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
 import { claimRemoteRun, completeRun, failRun, getRemoteRun, withRemoteClaimLock } from "@/lib/niche-research/store";
@@ -57,6 +60,7 @@ interface WorkerBody {
   asins?: unknown;
   productType?: unknown;
   entries?: unknown;
+  query?: unknown;
 }
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -81,6 +85,23 @@ export async function POST(request: Request) {
   try {
     const host = authorizeScanner(request);
     const body = (await readJsonBody(request, MAX_BODY_BYTES)) as WorkerBody;
+
+    if (body.action === "fl-claim") {
+      const job = await claimFlCrawlJob(25_000);
+      return Response.json(job ? { job: { id: job.id, keywords: job.keywords, pages: job.pages } } : { job: null });
+    }
+    if (body.action === "fl-page" || body.action === "fl-done") {
+      const job = getFlCrawlJob(String(body.runId ?? ""));
+      if (!job || job.status !== "running") return Response.json({ ok: false });
+      if (body.action === "fl-page") {
+        const hits = (Array.isArray(body.items) ? body.items : []).filter((h): h is SearchHit => ASIN_RE.test(String((h as SearchHit)?.asin ?? "")));
+        addFlCrawlHits(job, String(body.query ?? ""), hits);
+      } else {
+        if (typeof body.error === "string" && body.error) job.error = body.error.slice(0, 300);
+        job.status = job.byAsin.size ? "done" : "error";
+      }
+      return Response.json({ ok: true });
+    }
 
     if (body.action === "claim") {
       const settings = await getScannerSettings();
