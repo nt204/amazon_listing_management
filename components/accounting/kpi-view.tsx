@@ -815,7 +815,19 @@ function sumOverview(data: KpiData) {
     if (tc && (usableTeamTarget(tc) || !by[k].hasTCur)) Object.assign(by[k], { tCur: tc, hasTCur: true });
     if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
-  return { by };
+  // SKU HỦY: kết quả + mục tiêu tháng này của SKU Hủy không còn test; mục tiêu tháng sau của mọi SKU tháng sau là Hủy
+  const cancel = { cur: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(), hasCur: false, hasTCur: false, hasTNext: false };
+  for (const s of data.cancelledSkus ?? []) {
+    if (s.actual.cur) Object.assign(cancel, { cur: addMetrics(cancel.cur, s.actual.cur), hasCur: true });
+    const tc = targetOf(s, "cur", data.targetFormula);
+    if (tc) Object.assign(cancel, { tCur: addMetrics(cancel.tCur, tc), hasTCur: true });
+  }
+  for (const s of [...data.skus, ...(data.cancelledSkus ?? [])]) {
+    if (!s.targetGroup || s.targetGroup.next != null) continue;
+    const tn = targetOf(s, "next", data.targetFormula);
+    if (tn) Object.assign(cancel, { tNext: addMetrics(cancel.tNext, tn), hasTNext: true });
+  }
+  return { by, cancel };
 }
 
 /** Số của Tổng quan tháng (báo cáo tổng team + 4 card) từ KpiData — dùng cho cả số gộp và từng store ở All */
@@ -834,6 +846,11 @@ function computeOverview(data: KpiData) {
   const report = buildMonthReport({
     dev: { prev: a.prev, cur: a.cur, ly: lyOk ? a.ly : null, lyNext: lyNextOk ? a.lyNext : null, tCur, tNext },
     test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: testTNext, tCur: testTCur },
+    cancel: {
+      cur: sum.cancel.hasCur ? sum.cancel.cur : null,
+      tCur: sum.cancel.hasTCur ? sum.cancel.tCur : null,
+      tNext: sum.cancel.hasTNext ? sum.cancel.tNext : null,
+    },
     storeFeeCur: fees.cur,
     formula: data.targetFormula,
   });
@@ -1411,6 +1428,30 @@ function OverviewPage({
       cellCls: "bg-[#d9ead3] font-bold text-emerald-950",
       divider: true,
     },
+    // 3b. SKU HỦY tháng này (SKU Hủy không còn test) — không cộng vào WIN / TEST
+    {
+      key: "tCurCancel",
+      label: ["[Target]", "SKU HỦY", periodLabel(periods.cur)],
+      title: `[Target] SKU HỦY ${periodLabel(periods.cur)} (Mục tiêu thanh lý)`,
+      headCls: "bg-[#fdba74] text-black font-extrabold",
+      cellCls: "bg-[#ffedd5]",
+    },
+    {
+      key: "curCancel",
+      label: ["[Result]", "SKU HỦY", periodLabel(periods.cur)],
+      title: `[Result] SKU HỦY ${periodLabel(periods.cur)} (Thực tế)`,
+      headCls: "bg-[#fdba74] text-black font-extrabold",
+      cellCls: "bg-[#ffedd5]",
+    },
+    {
+      key: "kpiCancel",
+      label: ["Tỷ lệ", "đạt KPI HỦY"],
+      title: "Tỷ lệ đạt KPI SKU HỦY (Thực tế / Mục tiêu)",
+      ratio: true,
+      headCls: "bg-[#a3cf95] text-black font-black",
+      cellCls: "bg-[#d9ead3] font-bold text-emerald-950",
+      divider: true,
+    },
     // 4. Kế hoạch tháng sau (4 cột) — đồng bộ màu theo cụm
     {
       key: "lyNext",
@@ -1438,6 +1479,13 @@ function OverviewPage({
       key: "tNextTest",
       label: ["[Target]", "SKU TEST", periodLabel(periods.next)],
       title: `[Target] SKU TEST ${periodLabel(periods.next)} (Mục tiêu TEST tháng sau)`,
+      headCls: "bg-[#fdba74] text-black font-extrabold",
+      cellCls: "bg-[#ffedd5]",
+    },
+    {
+      key: "tNextCancel",
+      label: ["[Target]", "SKU HỦY", periodLabel(periods.next)],
+      title: `[Target] SKU HỦY ${periodLabel(periods.next)} (Mục tiêu thanh lý tháng sau)`,
       headCls: "bg-[#fdba74] text-black font-extrabold",
       cellCls: "bg-[#ffedd5]",
     },
@@ -1568,7 +1616,10 @@ function OverviewPage({
                 <th colSpan={3} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black border-r-2 border-r-black`}>
                   SKU TEST {periodLabel(periods.cur)}
                 </th>
-                <th colSpan={4} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black`}>
+                <th colSpan={3} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black border-r-2 border-r-black`}>
+                  SKU HỦY {periodLabel(periods.cur)}
+                </th>
+                <th colSpan={5} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black`}>
                   Mục tiêu tháng {periodLabel(periods.next)}
                 </th>
               </tr>
@@ -2552,6 +2603,7 @@ const ALL_STORES = "__all__";
 function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
   const first = list[0].data;
   const skus: KpiSku[] = [];
+  const cancelledSkus: KpiSku[] = [];
   // Mục tiêu tổng nhóm của bản gộp = cộng mục tiêu hiệu lực từng store (tổng team BÁO CÁO THÁNG nếu có, không thì cộng từng SKU)
   const mergedTeam: NonNullable<KpiData["teamTargets"]> = { cur: {}, next: {} };
   for (const { name, data } of list) {
@@ -2567,6 +2619,14 @@ function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
         }
       }
       skus.push({ ...s, sku: `${name} · ${s.sku}`, target });
+    }
+    for (const s of data.cancelledSkus ?? []) {
+      const target = { ...s.target };
+      for (const slot of ["cur", "next"] as const) {
+        const m = targetOf(s, slot, data.targetFormula);
+        if (m && target[slot]) target[slot] = { ...(target[slot] as TargetRow), sheet_metrics: m };
+      }
+      cancelledSkus.push({ ...s, sku: `${name} · ${s.sku}`, target });
     }
     for (const slot of ["cur", "next"] as const) {
       for (const g of ["dev", "test"] as const) {
@@ -2592,6 +2652,7 @@ function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
     sources,
     storeFees,
     skus,
+    cancelledSkus,
     note: null,
     teamTargets: mergedTeam,
     historyYears: Array.from(new Set(list.flatMap((x) => x.data.historyYears))).sort(),

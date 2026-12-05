@@ -374,13 +374,17 @@ export type ReportCol =
   | "curTotal"
   | "curTest"
   | "kpiTest"
+  | "tCurCancel"
+  | "curCancel"
+  | "kpiCancel"
   | "rPrev"
   | "rLy"
   | "kpi"
   | "lyNext"
   | "tNextDev"
   | "tNextGrowth"
-  | "tNextTest";
+  | "tNextTest"
+  | "tNextCancel";
 export type MonthReport = Record<ReportRowKey, Partial<Record<ReportCol, number | null>>>;
 
 export interface MonthReportInput {
@@ -394,6 +398,8 @@ export interface MonthReportInput {
     /** Mục tiêu SKU TEST tháng đang xem (cột [Target] SKU TEST) */
     tCur?: KpiMetrics | null;
   };
+  /** SKU HỦY (không còn test trong tháng): kết quả + mục tiêu tháng này, mục tiêu tháng sau — không cộng vào WIN / TEST */
+  cancel?: { cur: KpiMetrics | null; tCur: KpiMetrics | null; tNext: KpiMetrics | null };
   /** Phí AWD/Subscription/Disposal cấp store của tháng đang báo cáo (chi phí dương) */
   storeFeeCur: number | null;
   /** Công thức của store (cột tăng trưởng mục tiêu, dấu CP khác); bỏ trống = như FASTPEACE */
@@ -462,6 +468,7 @@ function targetValue(m: KpiMetrics | null, key: ReportRowKey): number | null {
 
 export function buildMonthReport(input: MonthReportInput): MonthReport {
   const { dev, test } = input;
+  const cancel = input.cancel ?? null;
   const f = input.formula ?? DEFAULT_TARGET_FORMULA;
   const out = {} as MonthReport;
   for (const { key } of REPORT_ROWS) {
@@ -514,6 +521,10 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
       tNextDev,
       tNextGrowth: isKpi ? g(tNextDev, f.growth_base === "actual" ? cur : tCur) : null,
       tNextTest: targetValue(test.tNext, key),
+      tCurCancel: targetValue(cancel?.tCur ?? null, key),
+      curCancel: signed(currentValue(cancel?.cur ?? null, key, null)),
+      kpiCancel: isKpi ? ratioOf(currentValue(cancel?.cur ?? null, key, null), targetValue(cancel?.tCur ?? null, key)) : null,
+      tNextCancel: targetValue(cancel?.tNext ?? null, key),
     };
   }
   return out;
