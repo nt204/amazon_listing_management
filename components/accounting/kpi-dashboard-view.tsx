@@ -205,6 +205,7 @@ function TotalBox({ title, note, revenue, quantity, prevRevenue, prevLabel }: { 
 type CompanySummary = {
   current: { revenue: number; quantity: number };
   previous: { revenue: number; quantity: number };
+  lastYear?: { period: string; revenue: number; quantity: number };
   byChannel: Record<"FBA" | "FBM", { revenue: number; quantity: number }>;
   fbmTarget: { revenue: number; quantity: number } | null;
 };
@@ -511,13 +512,16 @@ function StatRow({ label, actual, target, fmt }: { label: string; actual: number
 }
 
 /** Thẻ Tổng quan tháng: chỉ số thực tế + so tháng trước (không mục tiêu / % đạt / thanh tiến độ) */
-function BigCard({ label, actual, fmt, mom, momLabel, sub }: { label: string; actual: number | null; fmt: Fmt; mom: number | null; momLabel: string; sub?: string }) {
+function BigCard({ label, actual, fmt, mom, momLabel, yoy, yoyLabel, sub }: { label: string; actual: number | null; fmt: Fmt; mom: number | null; momLabel: string; yoy?: number | null; yoyLabel?: string; sub?: string }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-2xs">
       <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-600">{label}</div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <span className="font-mono text-[32px] font-extrabold tabular-nums text-slate-900">{actual == null ? "—" : fmtBy(actual, fmt)}</span>
-        <Mom value={mom} label={momLabel} />
+        <span className="flex flex-col items-end gap-0.5">
+          <Mom value={mom} label={momLabel} />
+          {yoyLabel && <Mom value={yoy ?? null} label={yoyLabel} />}
+        </span>
       </div>
       {sub && <div className="mt-1 text-[13px] font-semibold text-slate-500">{sub}</div>}
     </div>
@@ -628,8 +632,8 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
         </div>
 
         <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-          <BigCard label="Doanh thu" actual={company ? company.current.revenue : null} fmt="usd" mom={company ? growth(company.current.revenue, company.previous.revenue) : null} momLabel={prevLabel} sub={channelSub("revenue")} />
-          <BigCard label="Lượng bán" actual={company ? company.current.quantity : null} fmt="int" mom={company ? growth(company.current.quantity, company.previous.quantity) : null} momLabel={prevLabel} sub={channelSub("quantity")} />
+          <BigCard label="Doanh thu" actual={company ? company.current.revenue : null} fmt="usd" mom={company ? growth(company.current.revenue, company.previous.revenue) : null} momLabel={prevLabel} yoy={company?.lastYear ? growth(company.current.revenue, company.lastYear.revenue) : null} yoyLabel={company?.lastYear ? periodLabel(company.lastYear.period) : undefined} sub={channelSub("revenue")} />
+          <BigCard label="Lượng bán" actual={company ? company.current.quantity : null} fmt="int" mom={company ? growth(company.current.quantity, company.previous.quantity) : null} momLabel={prevLabel} yoy={company?.lastYear ? growth(company.current.quantity, company.lastYear.quantity) : null} yoyLabel={company?.lastYear ? periodLabel(company.lastYear.period) : undefined} sub={channelSub("quantity")} />
         </div>
 
         {storeParts && storeParts.length > 0 && <AllStoresSections parts={storeParts} period={periods.cur} prevLabel={prevLabel} />}

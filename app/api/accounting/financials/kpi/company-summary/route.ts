@@ -36,6 +36,9 @@ export async function GET(request: Request) {
     // Tuần tự: 2 lần tải Dashboard nặng không chạy chồng
     const cur = await getAccountingDashboard({ ...monthRange(period), storeIds, compare: "none", allowedChannels, allChannels: true });
     const prev = await getAccountingDashboard({ ...monthRange(prevMonth(period)), storeIds, compare: "none", allowedChannels, allChannels: true });
+    // Cùng tháng năm trước (so cùng kỳ)
+    const lyPeriod = `${Number(period.slice(0, 4)) - 1}${period.slice(4)}`;
+    const ly = await getAccountingDashboard({ ...monthRange(lyPeriod), storeIds, compare: "none", allowedChannels, allChannels: true });
 
     const byChannel = (data: typeof cur) => {
       const out: Record<"FBA" | "FBM", Totals> = { FBA: { revenue: 0, quantity: 0 }, FBM: { revenue: 0, quantity: 0 } };
@@ -65,6 +68,7 @@ export async function GET(request: Request) {
       period,
       current: { revenue: cur.current.revenue, quantity: cur.current.quantity },
       previous: { revenue: prev.current.revenue, quantity: prev.current.quantity },
+      lastYear: { period: lyPeriod, revenue: ly.current.revenue, quantity: ly.current.quantity },
       byChannel: byChannel(cur),
       fbmTarget,
     });
