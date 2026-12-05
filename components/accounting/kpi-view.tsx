@@ -122,8 +122,12 @@ const fmtPct = (v: number | null | undefined) => (v == null || !Number.isFinite(
 const MASK = "••••";
 
 const GROUP_LABEL = { dev: "SKU phát triển", test: "SKU test" } as const;
-/** SKU thuộc tab SKU hủy (Hủy, đã hết test trong tháng đang xem → không thuộc WIN / TEST) */
-const isCancelledSku = (s: KpiSku) => ["hủy", "huỷ"].includes((s.status || "").trim().toLowerCase()) && s.targetGroup?.cur == null;
+/**
+ * Bảng SKU theo trạng thái hiện tại trong Bảng mã (giống Test → Phát triển là sang bảng SKU phát triển ngay):
+ * cứ Hủy là vào bảng SKU HỦY. Số tổng (Tổng quan / Dashboard) vẫn cộng theo nhóm của tháng — SKU Hủy còn đang test
+ * trong tháng đó vẫn tính vào TEST tháng đó.
+ */
+const isCancelledSku = (s: KpiSku) => ["hủy", "huỷ"].includes((s.status || "").trim().toLowerCase());
 
 // Dòng của bảng P&L — đúng thứ tự tab BÁO CÁO THÁNG: Gross Profit chưa trừ Adjustment / Placement Fee,
 // hai khoản này nằm dưới; "Profit SKU" = sau cả hai (= cột Profit của CHI TIẾT SKU).
@@ -2818,7 +2822,10 @@ export function KpiView() {
 
   const deferredSearch = useDeferredValue(search);
   const groupSkus = useMemo(
-    () => (mode === "cancel" ? data?.cancelledSkus || [] : (data?.skus || []).filter((s) => s.group === (mode === "test" ? "test" : "dev"))),
+    () =>
+      mode === "cancel"
+        ? [...(data?.skus || []).filter(isCancelledSku), ...(data?.cancelledSkus || [])]
+        : (data?.skus || []).filter((s) => !isCancelledSku(s) && s.group === (mode === "test" ? "test" : "dev")),
     [data, mode],
   );
   const typeOptions = useMemo(() => Array.from(new Set(groupSkus.map((s) => s.product_type || "(trống)"))).sort(), [groupSkus]);
@@ -2839,7 +2846,7 @@ export function KpiView() {
 
   const counts = useMemo(() => {
     const c = { dev: 0, test: 0, cancel: data?.cancelledSkus?.length ?? 0 };
-    for (const s of data?.skus || []) c[s.group] += 1;
+    for (const s of data?.skus || []) c[isCancelledSku(s) ? "cancel" : s.group] += 1;
     return c;
   }, [data]);
 
@@ -2933,7 +2940,7 @@ export function KpiView() {
                   className={`relative z-10 cursor-pointer rounded-md px-3.5 py-1 text-xs font-bold select-none transition-colors duration-150 ${isActive ? "text-white" : "text-slate-600 hover:text-slate-900"}`}
                 >
                   {isActive && <AnimatedTabPill layoutId="kpi-mode-pill" className="bg-blue-600 shadow-xs rounded-md" />}
-                  <span className="relative z-10">{o.label}</span>
+                  <span className="relative z-10">{o.label.toUpperCase()}</span>
                 </button>
               );
             })}
