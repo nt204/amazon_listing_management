@@ -71,11 +71,12 @@ function computeKpi(data: KpiData) {
 export type KpiStorePart = { id: string; name: string; team: string; data: KpiData };
 
 // ── All store: vinh danh từng store vượt mục tiêu (không gộp theo team) (như "Điểm sáng tháng này" của Báo cáo Tổng quan) ──
-// Thẻ store: tổng FBA (SKU WIN + TEST + Hủy) / mục tiêu WIN + TEST; team = cộng các store của team.
+// Thẻ store: SKU WIN thực tế / mục tiêu; dòng tổng team + Tổng FBA = SKU WIN + TEST + Hủy / mục tiêu WIN + TEST.
 const STORE_COLORS = ["#5b9ce6", "#f28a5e", "#4fb8b1", "#8a7ae0", "#ffc247", "#3fd39a", "#f39cc0", "#e06a8a", "#6bbf59", "#c08a5b"];
 
 type Pair = { actual: number; target: number | null };
-/** revenue / quantity = tổng FBA của store (SKU WIN + SKU TEST + SKU Hủy), mục tiêu = WIN + TEST; win* / test* dùng cho Điểm sáng */
+/** revenue / quantity = tổng FBA của store (SKU WIN + TEST + Hủy, mục tiêu WIN + TEST) — chỉ cộng vào dòng tổng team / Tổng FBA;
+ *  thẻ store và Điểm sáng dùng win* / test* */
 type StoreRow = { name: string; color: string; revenue: Pair; quantity: Pair; winRevenue: Pair; winQuantity: Pair; testRevenue: Pair; testQuantity: Pair; prevRevenue: number };
 type TeamRow = { name: string; stores: StoreRow[]; revenue: Pair; quantity: Pair };
 type Highlight = { store: string; color: string; items: { metric: string; ratio: number }[] };
@@ -118,8 +119,8 @@ function buildAllStores(parts: KpiStorePart[]) {
   });
   const teamNames = [...new Set(stores.map((s) => s.team))].sort((a, b) => (a === "Khác" ? 1 : b === "Khác" ? -1 : a.localeCompare(b, undefined, { numeric: true })));
   const teams: TeamRow[] = teamNames.map((name) => {
-    // Trong team: store doanh thu cao xếp trước
-    const list = stores.filter((s) => s.team === name).sort((a, b) => b.revenue.actual - a.revenue.actual);
+    // Trong team: store doanh thu SKU WIN cao xếp trước
+    const list = stores.filter((s) => s.team === name).sort((a, b) => b.winRevenue.actual - a.winRevenue.actual);
     return { name, stores: list, revenue: sumPair(list.map((s) => s.revenue)), quantity: sumPair(list.map((s) => s.quantity)) };
   });
   const highlights: Highlight[] = [];
@@ -361,8 +362,8 @@ function AllStoresSections({ parts, period, prevLabel }: { parts: KpiStorePart[]
                       <span className="h-3 w-3 flex-none rounded-full" style={{ background: st.color }} />
                       <span className="text-lg font-extrabold text-slate-900">{st.name}</span>
                     </div>
-                    <StoreStat label="Doanh thu" p={st.revenue} fmt="usd" color={st.color} />
-                    <StoreStat label="Lượng bán" p={st.quantity} fmt="int" color={st.color} />
+                    <StoreStat label="Doanh thu" p={st.winRevenue} fmt="usd" color={st.color} />
+                    <StoreStat label="Lượng bán" p={st.winQuantity} fmt="int" color={st.color} />
                   </div>
                 ))}
               </div>
