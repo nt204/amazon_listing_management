@@ -1782,6 +1782,7 @@ function SkuTable({
   onSaveTarget,
   onSavePrice,
   onOpen,
+  cancelMode = false,
 }: {
   data: KpiData;
   skus: KpiSku[];
@@ -1789,6 +1790,8 @@ function SkuTable({
   onSaveTarget: (sku: string, slot: TargetSlot, patch: Partial<TargetRow>) => void;
   onSavePrice?: (sku: string, price: number | null) => void;
   onOpen: (sku: string) => void;
+  /** Tab SKU HỦY: chỉ kết quả tháng đang xem + kế hoạch tháng sau (như sheet CHI TIẾT SKU HỦY) */
+  cancelMode?: boolean;
 }) {
   const { periods } = data;
   const rows: RowCtx[] = useMemo(
@@ -1856,7 +1859,7 @@ function SkuTable({
   };
   const tn = (c: RowCtx) => c.tn;
 
-  const groups: ColGroup[] = [
+  const allGroups: ColGroup[] = [
     {
       key: "info",
       title: "Thông tin sản phẩm",
@@ -1964,6 +1967,8 @@ function SkuTable({
       ],
     },
   ];
+
+  const groups = cancelMode ? allGroups.filter((g) => g.key === "info" || g.key === "cur" || g.key === "tnext") : allGroups;
 
   // Nhóm thu gọn chỉ còn cột Profit (nhóm không có Profit: còn cột đầu). Nhóm "Thông tin sản phẩm" không thu gọn.
   const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsedGroups);
@@ -2241,7 +2246,7 @@ function SkuDrawer({
           <div className="min-w-0 flex-1">
             <div className="text-sm font-bold text-slate-900">{sku.sku}</div>
             <div className="truncate text-xs text-slate-500">
-              {isCancelledSku(sku) ? "SKU hủy" : GROUP_LABEL[sku.group]} · {sku.product_type || "—"} · {sku.asin || "—"}
+              {isCancelledSku(sku) ? "SKU HỦY" : GROUP_LABEL[sku.group]} · {sku.product_type || "—"} · {sku.asin || "—"}
               {sku.pic_mkt ? ` · PIC ${sku.pic_mkt}` : ""}
             </div>
           </div>
@@ -2865,7 +2870,7 @@ export function KpiView() {
           aggregate={isAll}
         />
       );
-    else body = <SkuTable data={data} skus={visibleSkus} canEdit={canEdit} onSaveTarget={saveTarget} onSavePrice={savePrice} onOpen={setOpenSku} />;
+    else body = <SkuTable data={data} skus={visibleSkus} canEdit={canEdit} onSaveTarget={saveTarget} onSavePrice={savePrice} onOpen={setOpenSku} cancelMode={viewMode === "cancel"} />;
   }
 
   return (
@@ -2909,7 +2914,7 @@ export function KpiView() {
                 { key: "dev", label: `SKU phát triển${data ? ` (${counts.dev})` : ""}` },
                 { key: "test", label: `SKU test${data ? ` (${counts.test})` : ""}` },
                 // SKU Hủy đã hết test: theo dõi + mục tiêu thanh lý tồn, không cộng vào WIN / TEST
-                { key: "cancel", label: `SKU hủy${data ? ` (${counts.cancel})` : ""}` },
+                { key: "cancel", label: `SKU HỦY${data ? ` (${counts.cancel})` : ""}` },
                 // Kỳ I = T1–T6, Kỳ II = T7–T12 — theo tháng báo cáo đang chọn
                 { key: "plan", label: `Plan (${halfLabel(halfOf(period).year, halfOf(period).half)})` },
                 // Mục tiêu sếp giao cho team qua Lark (không theo store / tháng đang chọn)
