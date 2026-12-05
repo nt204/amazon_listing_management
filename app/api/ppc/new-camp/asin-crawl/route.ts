@@ -61,7 +61,7 @@ export async function POST(request: Request) {
         controller.close();
       },
     });
-    return new Response(stream, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store" } });
+    return new Response(stream, { headers: { "Content-Type": "application/x-ndjson", "Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no" } });
   } catch (error) {
     return routeErrorResponse(error, "Không crawl được ASIN.", 500);
   }
