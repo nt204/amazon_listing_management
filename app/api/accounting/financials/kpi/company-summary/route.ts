@@ -20,7 +20,7 @@ const prevMonth = (ym: string) => {
 type Totals = { revenue: number; quantity: number };
 
 // Tab Dashboard của KPI kinh doanh — 2 thẻ "Tổng quan tháng": toàn bộ doanh thu / lượng bán của store (hoặc mọi store),
-// mọi SKU đang bán (WIN + TEST + Hủy + SKU chưa có trong Bảng mã), cả FBA lẫn FBM — cùng số với Dashboard kế toán.
+// mọi SKU đang bán (WIN + TEST + Hủy + SKU chưa có trong Bảng mã), cả FBA lẫn FBM của mọi store (kể cả store Team không ghi FBM).
 // GET ?period=YYYY-MM[&store_id=…]
 export async function GET(request: Request) {
   try {
@@ -34,8 +34,8 @@ export async function GET(request: Request) {
     const allowedChannels = access.full ? undefined : (id: string) => storeChannelsFor(access, id);
 
     // Tuần tự: 2 lần tải Dashboard nặng không chạy chồng
-    const cur = await getAccountingDashboard({ ...monthRange(period), storeIds, compare: "none", allowedChannels });
-    const prev = await getAccountingDashboard({ ...monthRange(prevMonth(period)), storeIds, compare: "none", allowedChannels });
+    const cur = await getAccountingDashboard({ ...monthRange(period), storeIds, compare: "none", allowedChannels, allChannels: true });
+    const prev = await getAccountingDashboard({ ...monthRange(prevMonth(period)), storeIds, compare: "none", allowedChannels, allChannels: true });
 
     const byChannel = (data: typeof cur) => {
       const out: Record<"FBA" | "FBM", Totals> = { FBA: { revenue: 0, quantity: 0 }, FBM: { revenue: 0, quantity: 0 } };
