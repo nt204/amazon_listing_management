@@ -35,6 +35,8 @@ import {
   type KpiMetrics,
   type KpiTargetFormula,
   type KpiTargetInput,
+  reportGroupOf,
+  targetGroupOf,
   usableTeamTarget,
 } from "@/lib/accounting/kpi-calc";
 import { AccountingTopProgressBar, AnimatedTabPill } from "./accounting-skeleton";
@@ -81,6 +83,8 @@ export interface KpiSku {
   referral_pct: number | null;
   actual: { prev: KpiMetrics | null; cur: KpiMetrics | null; ly: KpiMetrics | null; lyNext: KpiMetrics | null; curAsTest?: KpiMetrics | null };
   target: { cur: TargetRow | null; next: TargetRow | null };
+  /** Nhóm cộng mục tiêu tháng đang xem / tháng sau (giống nhóm tính kết quả); null = không tính */
+  targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null };
 }
 
 type Source = "closed" | "history" | "live" | "none";
@@ -769,18 +773,27 @@ function sumOverview(data: KpiData) {
   const by = { dev: blank(), test: blank() };
   for (const s of data.skus) {
     const g = by[s.group];
-    g.prev = addMetrics(g.prev, s.actual.prev);
+    // Cột so sánh tính theo nhóm của SKU trong tháng đang xem → đánh giá SKU tháng sau không làm đổi báo cáo cũ
+    const rg = by[reportGroupOf(s)];
+    rg.prev = addMetrics(rg.prev, s.actual.prev);
     g.cur = addMetrics(g.cur, s.actual.cur);
     // SKU mới lên WIN trong tháng: tháng đó còn là Test → tính vào [Result] SKU TEST (tab SKU test không liệt kê)
     by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
-    g.ly = addMetrics(g.ly, s.actual.ly);
-    g.lyNext = addMetrics(g.lyNext, s.actual.lyNext);
-    const tc = targetOf(s, "cur", data.targetFormula);
-    const tn = targetOf(s, "next", data.targetFormula);
-    if (tc) g.hasTCur = true;
-    if (tn) g.hasTNext = true;
-    g.tCur = addMetrics(g.tCur, tc);
-    g.tNext = addMetrics(g.tNext, tn);
+    rg.ly = addMetrics(rg.ly, s.actual.ly);
+    rg.lyNext = addMetrics(rg.lyNext, s.actual.lyNext);
+    // Mục tiêu cộng theo nhóm của SKU trong tháng mục tiêu (giống nhóm tính kết quả, có SKU Hủy còn đang test)
+    const gc = targetGroupOf(s, "cur");
+    const gn = targetGroupOf(s, "next");
+    const tc = gc ? targetOf(s, "cur", data.targetFormula) : null;
+    const tn = gn ? targetOf(s, "next", data.targetFormula) : null;
+    if (tc && gc) {
+      by[gc].hasTCur = true;
+      by[gc].tCur = addMetrics(by[gc].tCur, tc);
+    }
+    if (tn && gn) {
+      by[gn].hasTNext = true;
+      by[gn].tNext = addMetrics(by[gn].tNext, tn);
+    }
   }
   // Có tổng team nạp từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet; SKU đổi trạng thái sau khi lập kế hoạch làm tổng cộng
   // từng SKU lệch). Không có mới cộng từng SKU; tháng không có mục tiêu SKU thì vẫn lấy số tổng team.
@@ -2528,7 +2541,8 @@ function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
         const m = targetOf(s, slot, data.targetFormula);
         if (m && target[slot]) {
           target[slot] = { ...(target[slot] as TargetRow), sheet_metrics: m };
-          skuSum[slot][s.group] = addMetrics(skuSum[slot][s.group] ?? emptyMetrics(), m);
+          const tg = targetGroupOf(s, slot);
+          if (tg) skuSum[slot][tg] = addMetrics(skuSum[slot][tg] ?? emptyMetrics(), m);
         }
       }
       skus.push({ ...s, sku: `${name} · ${s.sku}`, target });

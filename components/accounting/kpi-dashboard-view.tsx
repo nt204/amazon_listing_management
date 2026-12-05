@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowsInIcon, ArrowsOutIcon } from "@phosphor-icons/react";
-import { achievement, addMetrics, buildMonthReport, computeTarget, emptyMetrics, growth, periodLabel, usableTeamTarget, type KpiMetrics } from "@/lib/accounting/kpi-calc";
+import { achievement, addMetrics, buildMonthReport, computeTarget, emptyMetrics, growth, periodLabel, reportGroupOf, targetGroupOf, usableTeamTarget, type KpiMetrics } from "@/lib/accounting/kpi-calc";
 import { kpiTone } from "@/lib/accounting/kpi-progress";
 import { parseStoreTeams } from "@/lib/accounting/store-teams";
 import type { KpiData, KpiSku } from "./kpi-view";
@@ -44,12 +44,18 @@ function computeKpi(data: KpiData) {
   const by = { dev: blank(), test: blank() };
   for (const s of data.skus) {
     const g = by[s.group];
-    g.prev = addMetrics(g.prev, s.actual.prev);
+    // Cột so sánh tính theo nhóm của SKU trong tháng đang xem → đánh giá SKU tháng sau không làm đổi báo cáo cũ
+    const rg = by[reportGroupOf(s)];
+    rg.prev = addMetrics(rg.prev, s.actual.prev);
     g.cur = addMetrics(g.cur, s.actual.cur);
     by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
-    const t = targetOf(s, data);
-    if (t) g.hasT = true;
-    g.tCur = addMetrics(g.tCur, t);
+    // Mục tiêu cộng theo nhóm của SKU trong tháng (giống nhóm tính kết quả, có SKU Hủy còn đang test)
+    const tg = targetGroupOf(s, "cur");
+    const t = tg ? targetOf(s, data) : null;
+    if (t && tg) {
+      by[tg].hasT = true;
+      by[tg].tCur = addMetrics(by[tg].tCur, t);
+    }
   }
   for (const g of ["dev", "test"] as const) {
     // Có tổng team từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet); không có mới cộng từng SKU

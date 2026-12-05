@@ -151,6 +151,36 @@ export const DEFAULT_TARGET_FORMULA: KpiTargetFormula = {
 };
 
 /**
+ * Nhóm của SKU trong 1 tháng — dùng chung cho kết quả và mục tiêu:
+ *  - Test → TEST
+ *  - Phát triển: Tháng đánh giá ≥ tháng đó (tháng đó còn đang test) → TEST, trước đó → WIN
+ *  - Hủy: Tháng đánh giá ≥ tháng đó (tháng đó còn đang test) → TEST, trước đó (đã hủy) → không tính (null)
+ */
+export function skuGroupInMonth(status: string | null | undefined, evalMonth: string | null | undefined, period: string): "dev" | "test" | null {
+  const st = (status || "").trim().toLowerCase();
+  const ev = String(evalMonth ?? "").slice(0, 7);
+  const stillTesting = /^\d{4}-\d{2}$/.test(ev) && ev >= period;
+  if (st === "test") return "test";
+  if (st === "phát triển") return stillTesting ? "test" : "dev";
+  if (st === "hủy" || st === "huỷ") return stillTesting ? "test" : null;
+  return null;
+}
+
+/** Nhóm cộng mục tiêu của SKU (theo skuGroupInMonth của tháng mục tiêu); dữ liệu cũ chưa có targetGroup → group */
+export function targetGroupOf(s: { group: "dev" | "test"; targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null } }, slot: "cur" | "next"): "dev" | "test" | null {
+  return s.targetGroup ? s.targetGroup[slot] : s.group;
+}
+
+/**
+ * Nhóm cộng các cột so sánh (kết quả tháng trước, cùng kỳ) của báo cáo 1 tháng: theo nhóm của SKU TRONG tháng đang xem
+ * (Trạng thái + Tháng đánh giá), không theo trạng thái hiện tại — đánh giá SKU ở các tháng sau không làm đổi báo cáo cũ.
+ * SKU Hủy chỉ còn trong danh sách khi tháng đó nó còn đang test → TEST.
+ */
+export function reportGroupOf(s: { group: "dev" | "test"; targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null } }): "dev" | "test" {
+  return targetGroupOf(s, "cur") ?? s.group;
+}
+
+/**
  * Mục tiêu tổng team nạp từ tab BÁO CÁO THÁNG (cột [Target] SKU WIN / SKU TEST) có số thật.
  * Có thì dùng thẳng số này cho tổng nhóm thay vì cộng mục tiêu từng SKU: SKU đổi trạng thái sau khi lập kế hoạch
  * (TEST → Phát triển, → Hủy) làm tổng cộng theo trạng thái hiện tại lệch với sheet.
