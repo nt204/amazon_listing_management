@@ -407,6 +407,7 @@ function NumInput({
   width = "w-16",
   ariaLabel,
   decimals = 2,
+  big = false,
 }: {
   value: number | null;
   onCommit: (v: number | null) => void;
@@ -417,6 +418,8 @@ function NumInput({
   ariaLabel: string;
   /** Số chữ số lẻ khi hiển thị (giá trị lưu giữ nguyên) — Unit hiện số nguyên như sheet (114.4 → 114) */
   decimals?: number;
+  /** Ô to hơn (khung chi tiết SKU) */
+  big?: boolean;
 }) {
   // Làm tròn khi hiển thị để không hiện đuôi số thực (29.700000000000003)
   const shown = value == null ? "" : percent ? String(Math.round(value * 1000) / 10) : String(Number(value.toFixed(decimals)));
@@ -449,7 +452,7 @@ function NumInput({
           }
         }}
         onClick={(e) => e.stopPropagation()}
-        className={`${width} h-7 rounded-md border border-slate-200 ${value == null && draft == null ? "bg-white" : "bg-amber-50/40"} px-1.5 text-right text-xs font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 hover:border-amber-300 focus:border-blue-500 focus:bg-white focus:outline-hidden disabled:cursor-not-allowed disabled:bg-transparent disabled:hover:border-slate-200 ${percent ? "pr-4" : ""}`}
+        className={`${width} ${big ? "h-8 text-sm" : "h-7 text-xs"} rounded-md border border-slate-200 ${value == null && draft == null ? "bg-white" : "bg-amber-50/40"} px-1.5 text-right font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 hover:border-amber-300 focus:border-blue-500 focus:bg-white focus:outline-hidden disabled:cursor-not-allowed disabled:bg-transparent disabled:hover:border-slate-200 ${percent ? "pr-4" : ""}`}
       />
       {percent && <span className="pointer-events-none absolute right-1.5 text-[10px] text-slate-400">%</span>}
     </div>
@@ -816,13 +819,8 @@ function sumOverview(data: KpiData) {
     if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
   // SKU HỦY: kết quả + mục tiêu tháng này của SKU Hủy không còn test; mục tiêu tháng sau của mọi SKU tháng sau là Hủy
-  const cancel = {
-    prev: emptyMetrics(), cur: emptyMetrics(), ly: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(),
-    hasCur: false, hasTCur: false, hasTNext: false,
-  };
+  const cancel = { cur: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(), hasCur: false, hasTCur: false, hasTNext: false };
   for (const s of data.cancelledSkus ?? []) {
-    cancel.prev = addMetrics(cancel.prev, s.actual.prev);
-    cancel.ly = addMetrics(cancel.ly, s.actual.ly);
     if (s.actual.cur) Object.assign(cancel, { cur: addMetrics(cancel.cur, s.actual.cur), hasCur: true });
     const tc = targetOf(s, "cur", data.targetFormula);
     if (tc) Object.assign(cancel, { tCur: addMetrics(cancel.tCur, tc), hasTCur: true });
@@ -859,20 +857,15 @@ function computeOverview(data: KpiData) {
     storeFeeCur: fees.cur,
     formula: data.targetFormula,
   });
-  // 4 card tổng quan = cả store: WIN + TEST + SKU HỦY (khớp tổng tab Monthly); mục tiêu cũng cộng cả 3 nhóm
-  const c = sum.cancel;
-  const hasTCur = a.hasTCur || t.hasTCur || c.hasTCur;
+  // Tổng cả WIN + TEST cho 4 card tổng quan
+  const hasTCur = a.hasTCur || t.hasTCur;
   const total = {
-    cur: addMetrics(addMetrics(a.cur, t.cur), c.cur),
-    prev: addMetrics(addMetrics(a.prev, t.prev), c.prev),
-    ly: addMetrics(addMetrics(a.ly, t.ly), c.ly),
-    tCur: hasTCur
-      ? addMetrics(addMetrics(a.hasTCur ? a.tCur : emptyMetrics(), t.hasTCur ? t.tCur : emptyMetrics()), c.hasTCur ? c.tCur : emptyMetrics())
-      : null,
+    cur: addMetrics(a.cur, t.cur),
+    prev: addMetrics(a.prev, t.prev),
+    ly: addMetrics(a.ly, t.ly),
+    tCur: hasTCur ? addMetrics(a.hasTCur ? a.tCur : emptyMetrics(), t.hasTCur ? t.tCur : emptyMetrics()) : null,
   };
-  const grossCur = report.gross.curTotal == null && report.gross.curCancel == null
-    ? null
-    : (report.gross.curTotal ?? 0) + (report.gross.curCancel ?? 0);
+  const grossCur = report.gross.curTotal ?? null;
   const grossTarget = total.tCur?.profit ?? null;
   const grossPrev = total.prev.profit;
   const grossLy = lyOk ? total.ly.profit : null;
@@ -2313,12 +2306,12 @@ function SkuDrawer({
 
   return createPortal(
     <div className="fixed inset-0 z-[80] flex justify-end bg-slate-900/30" onClick={onClose}>
-      <div className="flex h-full w-full max-w-[860px] flex-col overflow-hidden bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="flex h-full w-full max-w-[1080px] flex-col overflow-hidden bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3">
           <Thumb url={sku.mockup_url} />
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-slate-900">{sku.sku}</div>
-            <div className="truncate text-xs text-slate-500">
+            <div className="text-base font-bold text-slate-900">{sku.sku}</div>
+            <div className="truncate text-sm text-slate-500">
               {GROUP_LABEL[tableGroupOf(sku)]} · {sku.product_type || "—"} · {sku.asin || "—"}
               {sku.pic_mkt ? ` · PIC ${sku.pic_mkt}` : ""}
             </div>
@@ -2329,7 +2322,7 @@ function SkuDrawer({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             {[
               ["Giá bán", fmtUsd(sku.price)],
               ["Basecost/unit", fmtUsd(sku.basecost_unit)],
@@ -2337,7 +2330,7 @@ function SkuDrawer({
               ["Referral", fmtPct(sku.referral_pct)],
             ].map(([k, v]) => (
               <div key={k} className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-                <div className="text-[11px] text-slate-500">{k}</div>
+                <div className="text-xs text-slate-500">{k}</div>
                 <div className="font-semibold tabular-nums text-slate-900">{v || "—"}</div>
               </div>
             ))}
@@ -2348,23 +2341,23 @@ function SkuDrawer({
               const t = sku.target[slot];
               return (
                 <div key={slot} className={`rounded-lg border p-3 ${slot === "cur" ? "border-amber-200 bg-amber-50/40" : "border-indigo-200 bg-indigo-50/40"}`}>
-                  <div className="mb-2 text-xs font-bold text-slate-800">Mục tiêu {periodLabel(slot === "cur" ? periods.cur : periods.next)}</div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+                  <div className="mb-2 text-sm font-bold text-slate-800">Mục tiêu {periodLabel(slot === "cur" ? periods.cur : periods.next)}</div>
+                  <div className="grid grid-cols-2 gap-2 text-sm text-slate-600">
                     <label className="flex items-center justify-between gap-2">
                       Unit
-                      <NumInput ariaLabel="Unit" width="w-20" decimals={0} value={t?.units ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { units: v })} />
+                      <NumInput ariaLabel="Unit" width="w-24" big decimals={0} value={t?.units ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { units: v })} />
                     </label>
                     <label className="flex items-center justify-between gap-2">
                       TACoS
-                      <NumInput ariaLabel="TACoS" width="w-20" percent value={t?.tacos ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { tacos: v })} />
+                      <NumInput ariaLabel="TACoS" width="w-24" big percent value={t?.tacos ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { tacos: v })} />
                     </label>
                     <label className="flex items-center justify-between gap-2">
                       Giá
-                      <NumInput ariaLabel="Giá" width="w-20" value={t?.price ?? null} placeholder={sku.price != null ? String(sku.price) : ""} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { price: v })} />
+                      <NumInput ariaLabel="Giá" width="w-24" big value={t?.price ?? null} placeholder={sku.price != null ? String(sku.price) : ""} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { price: v })} />
                     </label>
                     <label className="flex items-center justify-between gap-2">
                       Lưu kho dự tính
-                      <NumInput ariaLabel="Lưu kho dự tính" width="w-20" value={t?.storage_fee ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { storage_fee: v })} />
+                      <NumInput ariaLabel="Lưu kho dự tính" width="w-24" big value={t?.storage_fee ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { storage_fee: v })} />
                     </label>
                   </div>
                 </div>
@@ -2373,12 +2366,12 @@ function SkuDrawer({
           </div>
 
           <div className="overflow-x-auto rounded-lg border border-slate-200">
-            <table className="w-full border-collapse text-xs">
+            <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50">
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-slate-700">Chỉ số</th>
+                  <th className="px-3 py-2.5 text-left text-sm font-semibold text-slate-700">Chỉ số</th>
                   {cols.map((c) => (
-                    <th key={c.label} className={`px-3 py-2.5 text-right text-xs font-semibold text-slate-700 ${c.tone || ""}`}>
+                    <th key={c.label} className={`px-3 py-2.5 text-right text-sm font-semibold text-slate-700 ${c.tone || ""}`}>
                       {c.label}
                     </th>
                   ))}
@@ -2387,11 +2380,11 @@ function SkuDrawer({
               <tbody>
                 {PL_ROWS.filter((r) => !r.storeOnly).map((r) => (
                   <tr key={r.key} className={`border-b border-slate-100 ${r.strong ? "font-bold" : ""}`}>
-                    <td className="px-2.5 py-1.5 text-slate-700">{r.label}</td>
+                    <td className="px-3 py-2 text-slate-700">{r.label}</td>
                     {cols.map((c) => {
                       const v = metricValue(c.m, r.key);
                       return (
-                        <td key={c.label} className={`px-2.5 py-1.5 text-right tabular-nums ${c.tone || ""} ${r.key === "profit" && v != null && v < 0 ? "text-rose-700" : ""}`}>
+                        <td key={c.label} className={`px-3 py-2 text-right tabular-nums ${c.tone || ""} ${r.key === "profit" && v != null && v < 0 ? "text-rose-700" : ""}`}>
                           {fmtMetric(v, r.kind)}
                         </td>
                       );
@@ -2403,7 +2396,7 @@ function SkuDrawer({
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-800">Đánh giá {periodLabel(periods.cur)}</div>
+            <div className="text-sm font-bold text-slate-800">Đánh giá {periodLabel(periods.cur)}</div>
             {(
               [
                 ["cause", "Nguyên nhân"],
@@ -2412,14 +2405,14 @@ function SkuDrawer({
               ] as const
             ).map(([k, label]) => (
               <label key={k} className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-slate-500">{label}</span>
+                <span className="mb-1 block text-xs font-semibold text-slate-500">{label}</span>
                 <textarea
                   value={texts[k]}
                   disabled={!canEdit}
                   rows={2}
                   onChange={(e) => setTexts((p) => ({ ...p, [k]: e.target.value }))}
                   onBlur={() => saveText(k)}
-                  className="w-full resize-y rounded-lg border border-slate-200 p-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-50"
+                  className="w-full resize-y rounded-lg border border-slate-200 p-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-50"
                 />
               </label>
             ))}
