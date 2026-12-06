@@ -34,7 +34,24 @@ export function generateTOTP(secret: string, timeStep = 30): string {
   return otp.toString().padStart(6, "0");
 }
 
+/**
+ * Seller Central của profile mới/đăng nhập lại hay mặc định tiếng Việt (proxy VN) → CSV có tiêu đề + ngày tiếng Việt,
+ * crawler/ingest từ chối (MALFIRST 2026-12-06). Trang Seller Central không phải en-US → chuyển về English rồi mở lại URL cũ.
+ */
+async function ensureSellerCentralEnglish(page: Page, storeName: string): Promise<void> {
+  const url = page.url();
+  if (!/^https:\/\/sellercentral\.amazon\.com\//.test(url) || url.includes("/ap/")) return;
+  const lang = await page.evaluate(() => document.documentElement.lang || "").catch(() => "");
+  if (!lang || /^en(-US)?$/i.test(lang)) return;
+  console.log(`[${storeName}] 🌐 Seller Central đang ở ngôn ngữ "${lang}", chuyển về English (US)...`);
+  await page.goto("https://sellercentral.amazon.com/home?mons_sel_locale=en_US", { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+  await page.waitForTimeout(3000);
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 45000 }).catch(() => {});
+  await page.waitForTimeout(2000);
+}
+
 export async function ensureAmazonSession(page: Page, storeName: string): Promise<void> {
+  await ensureSellerCentralEnglish(page, storeName);
   const currentUrl = page.url();
   const isSignInUrl =
     currentUrl.includes("/signin") ||
@@ -168,4 +185,5 @@ export async function ensureAmazonSession(page: Page, storeName: string): Promis
     throw new Error(`[${storeName}] Đăng nhập tự động không thành công. URL hiện tại: ${afterUrl}`);
   }
   console.log(`[${storeName}] ✅ Đăng nhập thành công! URL hiện tại: ${afterUrl}`);
+  await ensureSellerCentralEnglish(page, storeName);
 }
