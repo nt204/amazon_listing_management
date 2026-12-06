@@ -53,15 +53,9 @@ export async function ensureAmazonSession(page: Page, storeName: string): Promis
   }
 
   const storeKey = storeName.toUpperCase().replace(/[^A-Z0-9]/g, "_");
-  const email =
-    process.env[`${storeKey}_AMAZON_EMAIL`] ||
-    (storeKey === "BOZSPACER" ? (process.env.BOZSPACER_AMAZON_EMAIL || "jennie662quynhnhunce@gmail.com") : "");
-  const password =
-    process.env[`${storeKey}_AMAZON_PASSWORD`] ||
-    (storeKey === "BOZSPACER" ? (process.env.BOZSPACER_AMAZON_PASSWORD || "") : "");
-  const secret =
-    process.env[`${storeKey}_AMAZON_2FA_SECRET`] ||
-    (storeKey === "BOZSPACER" ? (process.env.BOZSPACER_AMAZON_2FA_SECRET || "") : "");
+  const email = process.env[`${storeKey}_AMAZON_EMAIL`] || "";
+  const password = process.env[`${storeKey}_AMAZON_PASSWORD`] || "";
+  const secret = process.env[`${storeKey}_AMAZON_2FA_SECRET`] || "";
 
   if (!password) {
     throw new Error(

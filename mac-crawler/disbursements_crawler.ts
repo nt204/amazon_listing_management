@@ -12,6 +12,7 @@
  */
 
 import { chromium, type Page } from "playwright-core";
+import { ensureAmazonSession } from "./amazon_auth";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -213,6 +214,12 @@ async function scrapeStoreDisbursements(storeName: string, profileId: string): P
     const targetUrl = "https://sellercentral.amazon.com/payments/allstatements/index.html?ref_=xx_disbmt_ttab_rrepo";
     console.log(`[${storeName}] Đang điều hướng đến trang Disbursements...`);
     await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+
+    // Bị out phiên → tự đăng nhập (config.env) rồi mở lại trang
+    await ensureAmazonSession(page, storeName);
+    if (!page.url().includes("/payments/")) {
+      await page.goto(targetUrl, { waitUntil: "domcontentloaded", timeout: 45000 });
+    }
 
     // Đợi container bảng thanh toán xuất hiện (tối đa 15s)
     await page.waitForSelector(".content.settlement-groups-summary, .fund-transfer-box", { timeout: 15000 }).catch(() => {});
