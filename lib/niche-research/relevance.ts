@@ -25,7 +25,10 @@ Return false ONLY when it clearly does not, for example:
   pop star/music design is true; keyword "it" meaning the IT/tech profession → a teacher, wedding or dog design is false);
 - Amazon dropped a stop-word and returned generic results unrelated to the theme;
 - the product is a different theme that only shares a brand name, a word or a general category.
-A related or adjacent theme (microphone, music note, choir for "singer") stays true. Judge by the title and the NICHE label.
+A related, adjacent or same-family theme stays true: microphone / music note / choir for "singer"; whiskey, bourbon, cocktail
+for "moonshine"; hockey / ice hockey / field hockey for "floorball"; a candle design for "candle maker". Synonyms, plurals and
+spelling variants of the keyword ("glow sticks" for "glowstick") are true. Judge by the title and the NICHE label; when in doubt
+between a near theme and an unrelated one, prefer true.
 Answer ONLY a JSON array: [{"asin":"...","relevant":true}]`;
 }
 
@@ -46,7 +49,8 @@ function parseArray(content: string): unknown[] {
  * ("teacher" trong "teacher ornament", "it guy" cho "it ornament") thì chắc chắn đúng chủ đề.
  */
 export function nicheMatchesTheme(niche: string | null | undefined, seedKeyword: string, productType = "ornament"): boolean {
-  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  // Bỏ chữ hoa, dấu câu và "s" số nhiều ("glow sticks" ~ "glowstick": so thêm dạng viết liền)
+  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
   const type = new Set(words(productType));
   const theme = words(seedKeyword).filter((w) => !type.has(w));
   const have = words(niche ?? "");
@@ -54,7 +58,8 @@ export function nicheMatchesTheme(niche: string | null | undefined, seedKeyword:
   for (let i = 0; i + theme.length <= have.length; i++) {
     if (theme.every((w, k) => have[i + k] === w)) return true;
   }
-  return false;
+  // Viết liền / tách rời: "glowstick" ~ "glow sticks"
+  return have.join("") === theme.join("");
 }
 
 /** Trả asin → true/false. ASIN AI không trả lời (lỗi, thiếu) không có trong map = chưa kết luận. */
