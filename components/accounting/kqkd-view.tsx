@@ -1697,8 +1697,9 @@ export function KqkdView() {
     });
   const [metric, setMetric] = useState<Metric | "all">("profit");
   const [fPhoi, setFPhoi] = useState("");
-  // SKU Testing: lọc theo tháng listing ("" = cả năm)
-  const [fMonth, setFMonth] = useState("");
+  // Lọc khoảng tháng listing (cả Tổng quan lẫn SKU Testing); "" = không giới hạn đầu / cuối
+  const [fFrom, setFFrom] = useState("");
+  const [fTo, setFTo] = useState("");
   // Tháng đang mở xem chi tiết phôi (mặc định mở sẵn tháng hiện tại, các tháng khác thu gọn)
   const [openMonths, setOpenMonths] = useState<Set<string>>(() => new Set([currentMonth]));
   const toggleMonth = (m: string) =>
@@ -1863,7 +1864,11 @@ export function KqkdView() {
     [selectedStoreId, currentMonth]
   );
 
-  const allSkus = useMemo(() => data?.skus || [], [data]);
+  const rawSkus = useMemo(() => data?.skus || [], [data]);
+  const allSkus = useMemo(
+    () => (fFrom || fTo ? rawSkus.filter((s) => (!fFrom || s.listing_month >= fFrom) && (!fTo || s.listing_month <= fTo)) : rawSkus),
+    [rawSkus, fFrom, fTo]
+  );
   // Tổng quan: lọc theo Tên Phôi (= Product Type) — KPI, biểu đồ, bảng cùng cập nhật
   const allEvalSkus = useMemo(() => data?.evalSkus || [], [data]);
   const phoiOptions = useMemo(
@@ -1877,10 +1882,9 @@ export function KqkdView() {
     [baseSkus, allEvalSkus, fPhoi]
   );
   const deferredSearch = useDeferredValue(search);
-  const activeFilters = (search ? 1 : 0) + (fMonth ? 1 : 0) + Object.keys(colFilters).length + (kpiPreset ? 1 : 0);
+  const activeFilters = (search ? 1 : 0) + Object.keys(colFilters).length + (kpiPreset ? 1 : 0);
   const clearFilters = () => {
     setSearch("");
-    setFMonth("");
     setColFilters({});
     setKpiPreset(null);
   };
@@ -1889,8 +1893,7 @@ export function KqkdView() {
   // (cột Product Type có bộ lọc riêng).
   const searchedSkus = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
-    let pool = kpiPreset ? allSkus.filter((s) => kpiPreset.skus.has(s.sku)) : allSkus;
-    if (fMonth) pool = pool.filter((s) => s.listing_month === fMonth);
+    const pool = kpiPreset ? allSkus.filter((s) => kpiPreset.skus.has(s.sku)) : allSkus;
     if (!q) return pool;
     return pool.filter(
       (s) =>
@@ -1899,7 +1902,7 @@ export function KqkdView() {
         (s.product_type || "").toLowerCase().includes(q) ||
         (s.pic_idea || "").toLowerCase().includes(q)
     );
-  }, [allSkus, deferredSearch, kpiPreset, fMonth]);
+  }, [allSkus, deferredSearch, kpiPreset]);
 
   const skus = useMemo(() => {
     const out = searchedSkus.filter((s) => passesColFilters(s, colFilters, year));
@@ -2230,6 +2233,7 @@ export function KqkdView() {
     `h-8 cursor-pointer rounded-lg border px-2.5 text-xs font-semibold focus:outline-hidden ${
       value ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-800"
     }`;
+  const monthOptions = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
   const phoiSelect = (
     <select id="kqkd-phoi" aria-label="Tên Phôi" value={fPhoi} onChange={(e) => setFPhoi(e.target.value)} className={filterCls(fPhoi)}>
       <option value="">Phôi: tất cả</option>
@@ -2257,13 +2261,62 @@ export function KqkdView() {
             size="sm"
           />
 
-          <select id="kqkd-year-select" aria-label="Năm listing" value={year} onChange={(e) => setYear(Number(e.target.value))} className={selectCls}>
+          <select id="kqkd-year-select" aria-label="Năm listing" value={year} onChange={(e) => {
+              setYear(Number(e.target.value));
+              setFFrom("");
+              setFTo("");
+            }} className={selectCls}>
             {years.map((y) => (
               <option key={y} value={y}>
                 Listing {y}
               </option>
             ))}
           </select>
+
+          <div className="flex items-center gap-1" title="Lọc theo khoảng tháng listing">
+            <select
+              id="kqkd-month-from"
+              aria-label="Từ tháng listing"
+              value={fFrom}
+              onChange={(e) => setFFrom(e.target.value)}
+              className={filterCls(fFrom)}
+            >
+              <option value="">Từ tháng: đầu năm</option>
+              {monthOptions.map((m) => (
+                <option key={m} value={m}>
+                  Từ T{monthNum(m)}
+                </option>
+              ))}
+            </select>
+            <select
+              id="kqkd-month-to"
+              aria-label="Đến tháng listing"
+              value={fTo}
+              onChange={(e) => setFTo(e.target.value)}
+              className={filterCls(fTo)}
+            >
+              <option value="">Đến: cuối năm</option>
+              {monthOptions.map((m) => (
+                <option key={m} value={m}>
+                  Đến T{monthNum(m)}
+                </option>
+              ))}
+            </select>
+            {(fFrom || fTo) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setFFrom("");
+                  setFTo("");
+                }}
+                className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
+                aria-label="Bỏ lọc tháng"
+                title="Bỏ lọc tháng"
+              >
+                <XIcon size={11} weight="bold" />
+              </button>
+            )}
+          </div>
 
           <span className="mx-0.5 hidden h-5 w-px bg-slate-200 sm:block" aria-hidden />
 
@@ -2297,7 +2350,7 @@ export function KqkdView() {
             })}
           </div>
 
-          {mode === "overview" && allSkus.length > 0 && phoiSelect}
+          {mode === "overview" && rawSkus.length > 0 && phoiSelect}
 
           <button
             type="button"
@@ -2310,7 +2363,7 @@ export function KqkdView() {
           </button>
         </div>
 
-        {mode === "skus" && allSkus.length > 0 && (
+        {mode === "skus" && rawSkus.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 bg-slate-50/60 p-2">
             <div className="relative w-56 transition-all duration-200 focus-within:w-72">
               <MagnifyingGlassIcon size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
@@ -2328,21 +2381,6 @@ export function KqkdView() {
                 </button>
               )}
             </div>
-
-            <select
-              id="kqkd-month-filter"
-              aria-label="Lọc theo tháng listing"
-              value={fMonth}
-              onChange={(e) => setFMonth(e.target.value)}
-              className={filterCls(fMonth)}
-            >
-              <option value="">Tháng: cả năm</option>
-              {Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`).map((m) => (
-                <option key={m} value={m}>
-                  Listing T{monthNum(m)}/{year}
-                </option>
-              ))}
-            </select>
 
             {kpiPreset && (() => {
               // Mở từ KPI kinh doanh: chưa biết SKU nào nằm ngoài bảng lúc tạo lọc → đếm theo dữ liệu đã tải
@@ -2409,14 +2447,18 @@ export function KqkdView() {
 
         {loading && !data && <KqkdSkeleton />}
 
-        {!loading && data && allSkus.length === 0 && (
+        {!loading && data && rawSkus.length > 0 && allSkus.length === 0 && (
+          <div className="flex flex-1 items-center justify-center p-10 text-sm text-slate-500">Không có SKU listing trong khoảng tháng đã chọn</div>
+        )}
+
+        {!loading && data && rawSkus.length === 0 && (
           <div className="flex flex-1 items-center justify-center p-10 text-sm text-slate-500">
             Không có SKU listing năm {year}
           </div>
         )}
 
         {/* TỔNG QUAN THÁNG */}
-        {mode === "overview" && allSkus.length > 0 && (
+        {mode === "overview" && rawSkus.length > 0 && (
           <AccountingViewTransition transitionKey="overview" className="flex-1 overflow-auto bg-slate-50">
             <div className="grid grid-cols-2 gap-3 p-3 pb-0 md:grid-cols-3 xl:grid-cols-6">
               <Kpi
@@ -2794,7 +2836,7 @@ export function KqkdView() {
         )}
 
         {/* SKU TESTING */}
-        {mode === "skus" && allSkus.length > 0 && (
+        {mode === "skus" && rawSkus.length > 0 && (
           <AccountingViewTransition transitionKey="skus" className="flex-1 overflow-auto scrollbar-thin">
             {/* border-separate: tiêu đề dính (sticky) mang theo viền của ô — border-collapse để lại khe trong suốt giữa các dòng khi cuộn.
                 Bỏ viền trên/trái của từng ô để không bị viền đôi; giữ vạch dọc đậm (kq-sep) đầu mỗi nhóm cột. */}

@@ -133,9 +133,13 @@ export async function setKqkdWinResult(
 }
 
 const LIVE_CONCURRENCY = 3;
-const PAST_MONTH_TTL_MS = 10 * 60_000;
+// Tháng đã qua ít đổi: giữ 3 giờ (bộ tính sẵn bên dưới làm mới mỗi 2,5 giờ nên người dùng không phải chờ)
+const PAST_MONTH_TTL_MS = 3 * 60 * 60_000;
 const CURRENT_MONTH_TTL_MS = 2 * 60_000;
-const liveCache = new Map<string, { at: number; ttl: number; data: Map<string, KqkdMonthCell> }>();
+// Gắn vào globalThis: tiến trình tính sẵn (instrumentation) và route API dùng chung một cache dù bundle tách riêng
+type LiveEntry = { at: number; ttl: number; data: Map<string, KqkdMonthCell> };
+const globalForKqkd = globalThis as unknown as { __kqkdLiveCache?: Map<string, LiveEntry> };
+const liveCache = (globalForKqkd.__kqkdLiveCache ??= new Map<string, LiveEntry>());
 
 function ym(year: number, month: number) {
   return `${year}-${String(month).padStart(2, "0")}`;
@@ -464,5 +468,37 @@ export async function getKqkdAll(storeIds: string[], year: number, options: { re
     evalSkus: results.flatMap((r) => r.evalSkus),
     winResults: Array.from(win.values()).sort((a, b) => a.eval_month.localeCompare(b.eval_month) || a.product_type.localeCompare(b.product_type)),
     generatedAt: new Date().toISOString(),
+  };
+}
+
+// Tính sẵn cache "live" của KQKD năm hiện tại cho mọi store (chạy trong tiến trình web, cache nằm trong RAM).
+// Mặc định: bật khi chạy dev, TẮT trên production (khởi động / deploy giờ làm việc sẽ chạy truy vấn nặng lên DB prod).
+// Bật trên production bằng KQKD_PREWARM=on, tắt hẳn bằng KQKD_PREWARM=off.
+export function startKqkdPrewarm(): () => void {
+  const flag = process.env.KQKD_PREWARM;
+  if (flag === "off" || (flag !== "on" && process.env.NODE_ENV === "production")) return () => {};
+  let running = false;
+  const run = async () => {
+    if (running) return;
+    running = true;
+    const started = Date.now();
+    try {
+      const { listStores } = await import("@/lib/accounting/accounting-db");
+      const ids = (await listStores()).map((s) => s.id);
+      await getKqkdAll(ids, new Date().getFullYear());
+      console.log(`[kqkd] prewarm ${ids.length} store, ${Date.now() - started}ms`);
+    } catch (error) {
+      console.error("[kqkd] prewarm lỗi:", error);
+    } finally {
+      running = false;
+    }
+  };
+  const first = setTimeout(run, 20_000);
+  const timer = setInterval(run, 150 * 60_000);
+  first.unref?.();
+  timer.unref?.();
+  return () => {
+    clearTimeout(first);
+    clearInterval(timer);
   };
 }
