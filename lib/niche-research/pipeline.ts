@@ -18,6 +18,7 @@ import {
 } from "./filters";
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
+import { judgeRelevance, OFF_TOPIC_WARN_PCT } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
 import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
@@ -225,12 +226,33 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   }
   log(`→ giữ ${rows.length}/${allRows.length} ASIN, ${describeExcluded(excluded, filters)}`);
 
+  // AI kiểm tra ASIN có đúng chủ đề keyword không ("singer ornament" ra máy khâu Singer…). Dòng lạc đề vẫn lưu
+  // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
+  if (!options.skipClassify && rows.length) {
+    try {
+      const verdicts = await judgeRelevance(
+        options.seedKeyword,
+        rows.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title, niche: r.classification?.niche })),
+        { onProgress: log },
+      );
+      for (const row of rows) {
+        const relevant = verdicts.get(row.hit.asin);
+        if (relevant != null) row.offTopic = !relevant;
+      }
+      const off = rows.filter((r) => r.offTopic).length;
+      log(`→ Chủ đề: ${off}/${rows.length} ASIN lạc đề so với "${options.seedKeyword}"` +
+        (off * 100 >= rows.length * OFF_TOPIC_WARN_PCT ? " — keyword có thể không khớp ngách" : ""));
+    } catch (error) {
+      log(`Kiểm tra chủ đề lỗi, bỏ qua: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   const keywordTop = options.keywordTop ?? 50;
   if (keywordTop > 0 && sellerSpriteLimited) {
     log("4/4 Bỏ qua Keyword rank vì SellerSprite hết lượt / bị giới hạn");
   } else if (keywordTop > 0) {
     const topAsins = [...rows]
-      .filter((r) => (r.metrics?.monthlySales ?? 0) > 0)
+      .filter((r) => !r.offTopic && (r.metrics?.monthlySales ?? 0) > 0)
       .sort((a, b) => (b.metrics?.monthlySales ?? 0) - (a.metrics?.monthlySales ?? 0))
       .slice(0, keywordTop)
       .map((r) => r.hit.asin);

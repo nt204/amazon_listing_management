@@ -108,12 +108,14 @@ export async function getNicheRun(teamId: string, runId: string): Promise<NicheR
   return rows[0] ? toRun(rows[0]) : null;
 }
 
-export async function getNicheRunItems(runId: string): Promise<NicheResearchRow[]> {
+/** `includeOffTopic`: lấy cả ASIN AI đã loại vì lạc đề keyword (mặc định bỏ — không tính vào ngách). */
+export async function getNicheRunItems(runId: string, options: { includeOffTopic?: boolean } = {}): Promise<NicheResearchRow[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<{ data: NicheResearchRow }[]>`
     SELECT data FROM niche_research_items WHERE run_id = ${runId} ORDER BY monthly_sales DESC NULLS LAST
   `;
-  return rows.map((r) => r.data);
+  const all = rows.map((r) => r.data);
+  return options.includeOffTopic ? all : all.filter((r) => !r.offTopic);
 }
 
 export async function deleteNicheRun(teamId: string, runId: string) {
@@ -208,7 +210,7 @@ export async function completeRun(
   await saveItems(runId, rows);
   await sql`
     UPDATE niche_research_runs
-    SET status = 'completed', asin_count = ${rows.length}, progress = ${progress},
+    SET status = 'completed', asin_count = ${rows.filter((r) => !r.offTopic).length}, progress = ${progress},
         ai_usage = ${aiUsage ? sql.json(aiUsage) : null},
         log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW(), error = NULL,
         summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}

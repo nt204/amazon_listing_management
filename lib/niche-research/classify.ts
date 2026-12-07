@@ -84,7 +84,7 @@ function pick<T extends string>(value: unknown, allowed: T[], fallback: T): T {
   return allowed.includes(v) ? v : fallback;
 }
 
-function createClient(log: (message: string) => void): ModelClient {
+export function createClient(log: (message: string) => void): ModelClient {
   const api = createModelClient(
     resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }),
   );

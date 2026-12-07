@@ -194,6 +194,12 @@ export interface NicheResearchRow {
   h10?: Helium10AsinSales | null;
   /** Lúc bấm crawl lại riêng ASIN (số liệu + keyword là bản mới nhất, không còn là số lúc quét). */
   refreshedAt?: string;
+  /**
+   * AI đã đọc tiêu đề và thấy ASIN không thuộc chủ đề keyword của lượt (vd "singer ornament" ra máy khâu Singer).
+   * true = loại khỏi tổng / thống kê của ngách (dòng vẫn giữ để hoàn tác); false = đã kiểm tra, đúng chủ đề;
+   * không có = chưa kiểm tra (lượt cũ).
+   */
+  offTopic?: boolean;
 }
 
 const ASIN_RE = /(?:\/dp\/|\/gp\/product\/|\/product\/|asin=)([A-Z0-9]{10})(?=[/?&#]|$)/i;

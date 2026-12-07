@@ -285,7 +285,8 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid] : Number(((sorted[mid - 1] + sorted[mid]) / 2).toFixed(2));
 }
 
-export function summarizeRun(rows: NicheResearchRow[]): RunSummary {
+export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
+  const rows = allRows.filter((r) => !r.offTopic); // ASIN lạc đề keyword không tính vào ngách
   const parents = onePerParent(rows);
   const bySales = [...parents].sort((a, b) => (b.metrics?.monthlySales ?? -1) - (a.metrics?.monthlySales ?? -1));
   const totalSales = sumSales(rows);

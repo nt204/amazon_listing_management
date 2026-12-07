@@ -1,0 +1,84 @@
+// Kiểm tra ASIN có đúng chủ đề keyword của lượt không. Amazon search theo từ, nên keyword nhiều nghĩa hoặc có stop-word
+// trả về sản phẩm lạc đề: "singer ornament" ra máy khâu Singer, "it ornament" bỏ chữ "it" nên ra ornament chung chung.
+// Phân loại từng ASIN (classify.ts) vẫn đúng; thiếu là bước hỏi "ASIN này có thuộc ngách mà keyword nhắm tới không".
+// Chỉ đọc tiêu đề + ngách AI đã gán (rẻ, cùng model phân loại). AI lỗi → coi là đúng chủ đề (không loại oan).
+import type { ModelClient } from "../agent-core/model-gateway";
+import { runWithConcurrency } from "../run-with-concurrency";
+import { recordAiUsage } from "./ai-usage";
+import { createClient } from "./classify";
+
+const BATCH_SIZE = 40;
+const CONCURRENCY = 3;
+
+export interface RelevanceItem {
+  asin: string;
+  title: string;
+  niche?: string | null;
+}
+
+function systemPrompt(seedKeyword: string) {
+  return `A seller searched Amazon for "${seedKeyword}" to research a niche: they want products whose design theme is the
+subject/theme named by the keyword (the keyword is "<theme> <product type>").
+For each product decide "relevant": true when the product's design theme matches what the seller meant by the keyword.
+Return false ONLY when it clearly does not, for example:
+- the search matched another meaning of the word (keyword "singer" → Singer sewing machines are false, a singer/microphone/
+  pop star/music design is true; keyword "it" meaning the IT/tech profession → a teacher, wedding or dog design is false);
+- Amazon dropped a stop-word and returned generic results unrelated to the theme;
+- the product is a different theme that only shares a brand name, a word or a general category.
+A related or adjacent theme (microphone, music note, choir for "singer") stays true. Judge by the title and the NICHE label.
+Answer ONLY a JSON array: [{"asin":"...","relevant":true}]`;
+}
+
+function parseArray(content: string): unknown[] {
+  const start = content.indexOf("[");
+  const end = content.lastIndexOf("]");
+  if (start < 0 || end <= start) return [];
+  try {
+    const parsed = JSON.parse(content.slice(start, end + 1));
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Trả asin → true/false. ASIN AI không trả lời (lỗi, thiếu) không có trong map = chưa kết luận. */
+export async function judgeRelevance(
+  seedKeyword: string,
+  items: RelevanceItem[],
+  options: { client?: ModelClient; onProgress?: (message: string) => void } = {},
+): Promise<Map<string, boolean>> {
+  const log = options.onProgress ?? (() => {});
+  const client = options.client ?? createClient(log);
+  const prompt = systemPrompt(seedKeyword);
+  const result = new Map<string, boolean>();
+  const batches: RelevanceItem[][] = [];
+  for (let i = 0; i < items.length; i += BATCH_SIZE) batches.push(items.slice(i, i + BATCH_SIZE));
+
+  await runWithConcurrency(batches, CONCURRENCY, async (batch) => {
+    const content = "PRODUCTS:\n" + batch.map((p) => `${p.asin} | NICHE: ${p.niche || "?"} | ${p.title}`).join("\n");
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await client.complete({
+          messages: [
+            { role: "system", content: prompt },
+            { role: "user", content },
+          ],
+          temperature: 0,
+        });
+        recordAiUsage(response.model, response.promptTokens, response.completionTokens);
+        for (const raw of parseArray(response.content)) {
+          const item = raw as Record<string, unknown>;
+          const asin = String(item.asin ?? "").toUpperCase();
+          if (typeof item.relevant === "boolean" && batch.some((p) => p.asin === asin)) result.set(asin, item.relevant);
+        }
+        if (batch.every((p) => result.has(p.asin))) return;
+      } catch (error) {
+        log(`Kiểm tra chủ đề lỗi: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+  });
+  return result;
+}
+
+/** Một lượt tới mức này ASIN lạc đề thì gắn cờ "keyword không khớp" (UI cảnh báo). */
+export const OFF_TOPIC_WARN_PCT = 40;
