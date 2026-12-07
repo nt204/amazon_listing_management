@@ -277,8 +277,8 @@ export async function listSkuMonthly(
     const tacos = revenue > 0 ? Math.abs(ads_fee) / revenue : null;
     const acos = revenue_ads > 0 ? Math.abs(ads_fee) / revenue_ads : null;
     const margin = revenue > 0 ? profit / revenue : null;
-    const cost = revenue - profit;
-    const roi = cost !== 0 ? profit / cost : null;
+    // ROI = profit / basecost (cùng công thức báo cáo ngày)
+    const roi = basecost !== 0 ? profit / Math.abs(basecost) : null;
     const profit_per_item = quantity > 0 ? profit / quantity : null;
     const basecost_per_item = quantity > 0 ? Math.abs(basecost) / quantity : null;
 
@@ -394,7 +394,9 @@ export async function listSkuMonthly(
         tacos: storedSummary.tacos !== null ? Math.abs(Number(storedSummary.tacos)) : null,
         acos: storedSummary.acos !== null ? Math.abs(Number(storedSummary.acos)) : null,
         margin: storedSummary.margin !== null ? Number(storedSummary.margin) : null,
-        roi: storedSummary.roi !== null ? Number(storedSummary.roi) : null,
+        roi: Number(storedSummary.total_basecost || 0) !== 0
+          ? Number(storedSummary.net_profit || 0) / Math.abs(Number(storedSummary.total_basecost))
+          : null,
         active_sku_count: Number(storedSummary.active_sku_count || 0),
         total_sku_count: Number(storedSummary.total_sku_count || 0),
       };
@@ -491,8 +493,7 @@ function calculateSummaryFromItems(
   const tacos = total_revenue > 0 ? Math.abs(total_ads_fee) / total_revenue : null;
   const acos = total_revenue_ads > 0 ? Math.abs(total_ads_fee) / total_revenue_ads : null;
   const margin = total_revenue > 0 ? net_profit / total_revenue : null;
-  const cost = total_revenue - net_profit;
-  const roi = cost !== 0 ? net_profit / cost : null;
+  const roi = total_basecost !== 0 ? net_profit / Math.abs(total_basecost) : null;
 
   return {
     store_id: storeId,
