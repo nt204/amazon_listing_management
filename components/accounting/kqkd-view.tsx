@@ -22,6 +22,7 @@ import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
 import { AccountingTopProgressBar, AccountingViewTransition, AnimatedTabPill } from "./accounting-skeleton";
 import { StoreSelect } from "./store-select";
+import { MonthRangePicker } from "./month-range-picker";
 
 // Tab KQKD — tham khảo file "BÁO CÁO KQKD SKU TESTING" (tab Tổng quan tháng + SKU TESTING).
 
@@ -172,6 +173,8 @@ function statusCellClass(status: string | null) {
   if (s === LOSS_STATUS) return "!bg-[#FF0000] !text-slate-950";
   return "";
 }
+
+const ym2 = (y: number, m: number) => `${y}-${String(m).padStart(2, "0")}`;
 
 function monthNum(period: string) {
   return Number(period.slice(5, 7));
@@ -1866,7 +1869,7 @@ export function KqkdView() {
 
   const rawSkus = useMemo(() => data?.skus || [], [data]);
   const allSkus = useMemo(
-    () => (fFrom || fTo ? rawSkus.filter((s) => (!fFrom || s.listing_month >= fFrom) && (!fTo || s.listing_month <= fTo)) : rawSkus),
+    () => (fFrom ? rawSkus.filter((s) => s.listing_month >= fFrom && s.listing_month <= (fTo || fFrom)) : rawSkus),
     [rawSkus, fFrom, fTo]
   );
   // Tổng quan: lọc theo Tên Phôi (= Product Type) — KPI, biểu đồ, bảng cùng cập nhật
@@ -2233,7 +2236,6 @@ export function KqkdView() {
     `h-8 cursor-pointer rounded-lg border px-2.5 text-xs font-semibold focus:outline-hidden ${
       value ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-800"
     }`;
-  const monthOptions = Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`);
   const phoiSelect = (
     <select id="kqkd-phoi" aria-label="Tên Phôi" value={fPhoi} onChange={(e) => setFPhoi(e.target.value)} className={filterCls(fPhoi)}>
       <option value="">Phôi: tất cả</option>
@@ -2273,36 +2275,29 @@ export function KqkdView() {
             ))}
           </select>
 
+          {/* Chọn tháng / khoảng tháng listing — cùng bộ chọn với SKU Monthly (lưới 12 tháng, Apply) */}
           <div className="flex items-center gap-1" title="Lọc theo khoảng tháng listing">
-            <select
-              id="kqkd-month-from"
-              aria-label="Từ tháng listing"
-              value={fFrom}
-              onChange={(e) => setFFrom(e.target.value)}
-              className={filterCls(fFrom)}
-            >
-              <option value="">Từ tháng: đầu năm</option>
-              {monthOptions.map((m) => (
-                <option key={m} value={m}>
-                  Từ T{monthNum(m)}
-                </option>
-              ))}
-            </select>
-            <select
-              id="kqkd-month-to"
-              aria-label="Đến tháng listing"
-              value={fTo}
-              onChange={(e) => setFTo(e.target.value)}
-              className={filterCls(fTo)}
-            >
-              <option value="">Đến: cuối năm</option>
-              {monthOptions.map((m) => (
-                <option key={m} value={m}>
-                  Đến T{monthNum(m)}
-                </option>
-              ))}
-            </select>
-            {(fFrom || fTo) && (
+            <MonthRangePicker
+              value={
+                fFrom
+                  ? { year: Number(fFrom.slice(0, 4)), from: monthNum(fFrom), to: fTo && fTo !== fFrom ? monthNum(fTo) : null }
+                  : { year, from: "all", to: null }
+              }
+              onChange={(v) => {
+                if (v.from === "all") {
+                  setFFrom("");
+                  setFTo("");
+                  return;
+                }
+                // Cohort theo năm listing: chọn tháng ở năm khác thì đổi năm, tháng cuối vượt năm thì cắt ở T12
+                const from = ym2(v.year, v.from);
+                const to = v.to == null ? "" : v.toYear && v.toYear > v.year ? ym2(v.year, 12) : ym2(v.year, v.to);
+                if (v.year !== year) setYear(v.year);
+                setFFrom(from);
+                setFTo(to);
+              }}
+            />
+            {fFrom && (
               <button
                 type="button"
                 onClick={() => {
@@ -2311,7 +2306,7 @@ export function KqkdView() {
                 }}
                 className="grid h-8 w-8 cursor-pointer place-items-center rounded-lg text-slate-500 hover:bg-slate-100"
                 aria-label="Bỏ lọc tháng"
-                title="Bỏ lọc tháng"
+                title="Bỏ lọc tháng (cả năm)"
               >
                 <XIcon size={11} weight="bold" />
               </button>
