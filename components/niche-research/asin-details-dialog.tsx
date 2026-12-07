@@ -375,6 +375,9 @@ export function AsinDetailsDialog({
             </dl>
           </section>
 
+          {/* Biểu đồ lịch sử số liệu ngay dưới thẻ chỉ số để thấy xu hướng không cần cuộn (từ các lần quét / crawl lại đã lưu) */}
+          <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
+
           {/* Thông tin phụ: hàng nhãn — giá trị, ẩn ô trống */}
           <div className="grid gap-3 md:grid-cols-2">
             {SECTIONS.map(({ title: heading, ids }) => {
@@ -397,9 +400,6 @@ export function AsinDetailsDialog({
               );
             })}
           </div>
-
-          {/* Biểu đồ lịch sử số liệu (từ các lần quét / crawl lại đã lưu) */}
-          <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
 
           {/* Keyword */}
           <section className="rounded-lg border border-[#DBEAFE] bg-white">
