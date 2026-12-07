@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, ClockCounterClockwiseIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, XIcon } from "@phosphor-icons/react";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import { businessModelLabel } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
@@ -67,17 +67,11 @@ export function AsinDetailsDialog({
   onRowUpdated?: (row: NicheResearchRow) => void;
 }) {
   const asin = currentRow?.hit.asin;
-  // Lịch sử bản ghi của ASIN (bản quét các lượt + các lần crawl lại); viewing = id bản cũ đang xem, null = bản hiện tại
+  // Lịch sử bản ghi của ASIN (bản quét các lượt + các lần crawl lại): chỉ dùng để vẽ biểu đồ và tính mức tăng giảm
   const [history, setHistory] = useState<{ asin: string; records: AsinRecord[] } | null>(null);
   // Các trạng thái gắn với ASIN: mở ASIN khác thì tự về mặc định (không cần reset trong effect)
-  const [viewingState, setViewingState] = useState<{ asin: string; id: string | null } | null>(null);
-  const [historyFor, setHistoryFor] = useState<string | null>(null);
   const [refreshState, setRefresh] = useState<{ asin: string; state: "running" | "done" | "error"; message?: string } | null>(null);
   const records = history && history.asin === asin ? history.records : [];
-  const viewing = viewingState && viewingState.asin === asin ? viewingState.id : null;
-  const setViewing = (id: string | null) => asin && setViewingState({ asin, id });
-  const historyOpen = Boolean(asin) && historyFor === asin;
-  const setHistoryOpen = (open: boolean) => setHistoryFor(open && asin ? asin : null);
   const refresh = refreshState && refreshState.asin === asin ? refreshState : null;
 
   useEffect(() => {
@@ -100,10 +94,8 @@ export function AsinDetailsDialog({
           : r.id === `run:${runId}`,
       )
     : -1;
-  const viewingIndex = viewing ? records.findIndex((r) => r.id === viewing) : currentIndex;
-  const viewingRecord = viewing ? records[viewingIndex] : null;
-  const row = viewingRecord?.row ?? currentRow;
-  const previous = viewingIndex >= 0 ? records[viewingIndex + 1]?.row.metrics : undefined;
+  const row = currentRow;
+  const previous = currentIndex >= 0 ? records[currentIndex + 1]?.row.metrics : undefined;
   const refreshing = refresh?.state === "running";
 
   async function crawlAgain() {
@@ -118,7 +110,6 @@ export function AsinDetailsDialog({
       const body = (await res.json().catch(() => ({}))) as { row?: NicheResearchRow; warnings?: string[]; records?: AsinRecord[]; error?: string };
       if (!res.ok || !body.row) throw new Error(body.error || `Lỗi ${res.status}`);
       setHistory({ asin, records: body.records ?? [] });
-      setViewing(null);
       onRowUpdated?.(body.row);
       setRefresh({ asin, state: "done", message: body.warnings?.length ? body.warnings.join(" ") : undefined });
     } catch (error) {
@@ -225,17 +216,6 @@ export function AsinDetailsDialog({
           </a>
         )}
         <div className="relative ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            aria-expanded={historyOpen}
-            aria-haspopup="menu"
-            onClick={() => setHistoryOpen(!historyOpen)}
-            title="Bản ghi cũ của ASIN"
-            className={`inline-flex h-9 items-center gap-1.5 rounded-md px-2.5 text-[13px] font-medium transition-colors duration-150 hover:bg-white/15 ${historyOpen ? "bg-white/15" : ""}`}
-          >
-            <ClockCounterClockwiseIcon aria-hidden="true" size={17} />
-            <span className="tabular-nums">{records.length || ""}</span>
-          </button>
           {runId && (
             <button
               type="button"
@@ -248,47 +228,6 @@ export function AsinDetailsDialog({
               <ArrowClockwiseIcon aria-hidden="true" size={18} className={refreshing ? "animate-spin" : ""} />
             </button>
           )}
-          {historyOpen && (
-            <div role="menu" className="absolute right-0 top-11 z-20 w-[340px] overflow-hidden rounded-lg border border-slate-200 bg-white text-[#0F172A] shadow-lg">
-              <p className="border-b border-slate-100 bg-[#DBEAFE] px-3 py-2 text-[13px] font-semibold text-[#1E40AF]">Bản ghi của {asin}</p>
-              {records.length ? (
-                <ul className="max-h-80 overflow-y-auto py-1">
-                  {records.map((r, index) => {
-                    const active = index === viewingIndex;
-                    return (
-                      <li key={r.id}>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            setViewing(index === currentIndex ? null : r.id);
-                            setHistoryOpen(false);
-                          }}
-                          className={`flex w-full items-center gap-3 px-3 py-2 text-left text-[13px] transition-colors duration-150 ${active ? "bg-[#EFF6FF]" : "hover:bg-[#F1F5F9]"}`}
-                        >
-                          <span className="min-w-0 flex-1">
-                            <span className="block font-semibold tabular-nums">
-                              {when(r.capturedAt)}
-                              {index === currentIndex && <span className="ml-1.5 font-medium text-[#2563EB]">· hiện tại</span>}
-                            </span>
-                            <span className="block truncate text-slate-500">
-                              {r.kind === "refresh" ? "Crawl lại" : `Quét ngách${r.seedKeyword ? ` · ${r.seedKeyword}` : ""}`}
-                            </span>
-                          </span>
-                          <span className="text-right tabular-nums">
-                            <span className="block font-semibold">{fmt(r.row.metrics?.monthlySales)}</span>
-                            <span className="block text-[12px] text-slate-500">sales</span>
-                          </span>
-                        </button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              ) : (
-                <p className="px-3 py-3 text-[13px] text-slate-500">Chưa có bản ghi nào.</p>
-              )}
-            </div>
-          )}
         </div>
         <button
           type="button"
@@ -300,20 +239,8 @@ export function AsinDetailsDialog({
         </button>
       </header>
 
-      {(viewingRecord || refresh) && (
+      {refresh && (
         <div className="space-y-2 px-3 pt-3 text-[13px]/[18px] sm:px-4">
-          {viewingRecord && (
-            <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900">
-              <ClockCounterClockwiseIcon aria-hidden="true" size={16} />
-              <span>
-                Đang xem bản ghi <b className="tabular-nums">{when(viewingRecord.capturedAt)}</b> ·{" "}
-                {viewingRecord.kind === "refresh" ? "crawl lại" : `quét ngách${viewingRecord.seedKeyword ? ` "${viewingRecord.seedKeyword}"` : ""}`}
-              </span>
-              <button type="button" onClick={() => setViewing(null)} className="ml-auto rounded-md px-2 py-1 font-semibold text-[#2563EB] hover:bg-white">
-                Về bản hiện tại
-              </button>
-            </div>
-          )}
           {refresh?.state === "running" && (
             <p role="status" className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-[#1E40AF]">
               Đang crawl lại số liệu + keyword từ SellerSprite…
@@ -356,11 +283,9 @@ export function AsinDetailsDialog({
                 {(m?.brand || m?.sellerName) && (
                   <p className="mt-1 text-slate-600">{[m?.brand, m?.sellerName !== m?.brand ? m?.sellerName : ""].filter(Boolean).join(" · ")}</p>
                 )}
-                {!viewingRecord && row.refreshedAt && (
-                  <p className="mt-2 text-[13px] text-slate-500">
-                    Crawl lại lúc <span className="tabular-nums">{when(row.refreshedAt)}</span>
-                  </p>
-                )}
+                <p className="mt-2 text-[13px] text-slate-500">
+                  Số liệu {row.refreshedAt ? "crawl lại" : "quét"} lúc <span className="tabular-nums">{when(row.refreshedAt ?? scannedAt)}</span>
+                </p>
               </div>
             </div>
             <dl className="grid grid-cols-2 border-t border-slate-200 sm:grid-cols-3 lg:grid-cols-6">
