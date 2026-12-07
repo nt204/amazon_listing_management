@@ -3250,9 +3250,10 @@ export function PpcDashboard({
                 <div className="hidden sm:block h-4 w-px bg-slate-200 shrink-0 ml-0.5" />
                 <div className="shrink-0">
                   {actor ? (
-                    <AccountMenu actor={actor} />
+                    <AccountMenu actor={actor} adminItemsInSidebar />
                   ) : (
                     <AccountMenu
+                      adminItemsInSidebar
                       actor={{
                         teamId: "default",
                         userId: "guest",
@@ -6469,7 +6470,7 @@ export function PpcDashboard({
       {/* Trợ lý hướng dẫn sử dụng (thử nghiệm) — chỉ ở tab Đề xuất & Auto Bid */}
       {activeTab === "recommendations" && (
         <GuideAssistant
-          agent="ppc-autobid-guide"
+          screen="ppc-autobid"
           title="Trợ lý hướng dẫn Auto Bid"
           tours={PPC_AUTOBID_TOURS}
           context={{ page: "PPC · Đề xuất & Auto Bid", store: selectedStore, windowDays: selectedDays }}
@@ -6485,7 +6486,7 @@ export function PpcDashboard({
       {/* Trợ lý hướng dẫn sử dụng — tab Negative Keyword */}
       {activeTab === "st_optimization" && (
         <GuideAssistant
-          agent="ppc-negative-guide"
+          screen="ppc-negative"
           title="Trợ lý hướng dẫn Negative Keyword"
           tours={PPC_NEGATIVE_TOURS}
           context={{ page: "PPC · Negative Keyword", store: selectedStore, windowDays: selectedDays }}
@@ -6501,7 +6502,7 @@ export function PpcDashboard({
       {/* Trợ lý hướng dẫn sử dụng — tab Lên Camp Sale KW */}
       {activeTab === "sale_kw" && (
         <GuideAssistant
-          agent="ppc-salekw-guide"
+          screen="ppc-salekw"
           title="Trợ lý hướng dẫn Lên Camp Sale KW"
           tours={PPC_SALE_KW_TOURS}
           context={{ page: "PPC · Lên Camp Sale KW", store: selectedStore, windowDays: selectedDays }}
@@ -6517,7 +6518,7 @@ export function PpcDashboard({
       {/* Trợ lý hướng dẫn sử dụng — tab Chỉnh Bid Tay */}
       {activeTab === "manual_bid" && (
         <GuideAssistant
-          agent="ppc-manualbid-guide"
+          screen="ppc-manualbid"
           title="Trợ lý hướng dẫn Chỉnh Bid Tay"
           tours={PPC_MANUAL_BID_TOURS}
           context={{ page: "PPC · Chỉnh Bid Tay", store: selectedStore, windowDays: selectedDays }}

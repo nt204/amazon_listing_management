@@ -150,6 +150,76 @@ export const DEFAULT_TARGET_FORMULA: KpiTargetFormula = {
   other_fee_sign: 1,
 };
 
+/**
+ * Nhóm của SKU trong 1 tháng — dùng chung cho kết quả và mục tiêu:
+ *  - Test → TEST
+ *  - Phát triển: Tháng đánh giá ≥ tháng đó (tháng đó còn đang test) → TEST, trước đó → WIN
+ *  - Hủy: Tháng đánh giá ≥ tháng đó (tháng đó còn đang test) → TEST, trước đó (đã hủy) → không tính (null)
+ */
+export function skuGroupInMonth(status: string | null | undefined, evalMonth: string | null | undefined, period: string): "dev" | "test" | null {
+  const st = (status || "").trim().toLowerCase();
+  const ev = String(evalMonth ?? "").slice(0, 7);
+  const stillTesting = /^\d{4}-\d{2}$/.test(ev) && ev >= period;
+  if (st === "test") return "test";
+  if (st === "phát triển") return stillTesting ? "test" : "dev";
+  if (st === "hủy" || st === "huỷ") return stillTesting ? "test" : null;
+  return null;
+}
+
+type SkuMonthData = { prev: KpiMetrics | null; cur: KpiMetrics | null; ly: KpiMetrics | null; lyNext: KpiMetrics | null };
+
+/**
+ * 1 SKU trong báo cáo tháng `period` (dùng chung cho getKpi và test use case):
+ *  - null: SKU Hủy đã hủy trước tháng đó → không nằm trong danh sách tháng đó
+ *  - group: nhóm theo trạng thái hiện tại (Test / Hủy → test, Phát triển → dev)
+ *  - actual: kết quả các tháng; SKU Phát triển mà tháng đó còn đang test (Tháng đánh giá ≥ tháng đó) → kết quả tháng
+ *    đó chuyển sang curAsTest (cộng vào [Result] SKU TEST), như sheet CHI TIẾT SKU
+ *  - targetGroup: nhóm của SKU trong tháng đó / tháng sau (mục tiêu + cột so sánh cộng theo nhóm này)
+ */
+export function skuInMonth(status: string | null | undefined, evalMonth: unknown, period: string, data: SkuMonthData) {
+  const st = (status || "").trim().toLowerCase();
+  const ev = String(evalMonth ?? "").slice(0, 7);
+  const cancelled = st === "hủy" || st === "huỷ";
+  const cur = skuGroupInMonth(status, ev, period);
+  if (cancelled && cur == null) return null;
+  const group: "dev" | "test" = st === "test" || cancelled ? "test" : "dev";
+  const graduating = group === "dev" && /^\d{4}-\d{2}$/.test(ev) && ev >= period;
+  return {
+    group,
+    actual: {
+      prev: data.prev,
+      cur: graduating ? null : data.cur,
+      ly: data.ly,
+      lyNext: data.lyNext,
+      curAsTest: graduating ? data.cur : null,
+    },
+    targetGroup: { cur, next: skuGroupInMonth(status, ev, shiftPeriod(period, 1)) },
+  };
+}
+
+/** Nhóm cộng mục tiêu của SKU (theo skuGroupInMonth của tháng mục tiêu); dữ liệu cũ chưa có targetGroup → group */
+export function targetGroupOf(s: { group: "dev" | "test"; targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null } }, slot: "cur" | "next"): "dev" | "test" | null {
+  return s.targetGroup ? s.targetGroup[slot] : s.group;
+}
+
+/**
+ * Nhóm cộng các cột so sánh (kết quả tháng trước, cùng kỳ) của báo cáo 1 tháng: theo nhóm của SKU TRONG tháng đang xem
+ * (Trạng thái + Tháng đánh giá), không theo trạng thái hiện tại — đánh giá SKU ở các tháng sau không làm đổi báo cáo cũ.
+ * SKU Hủy chỉ còn trong danh sách khi tháng đó nó còn đang test → TEST.
+ */
+export function reportGroupOf(s: { group: "dev" | "test"; targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null } }): "dev" | "test" {
+  return targetGroupOf(s, "cur") ?? s.group;
+}
+
+/**
+ * Mục tiêu tổng team nạp từ tab BÁO CÁO THÁNG (cột [Target] SKU WIN / SKU TEST) có số thật.
+ * Có thì dùng thẳng số này cho tổng nhóm thay vì cộng mục tiêu từng SKU: SKU đổi trạng thái sau khi lập kế hoạch
+ * (TEST → Phát triển, → Hủy) làm tổng cộng theo trạng thái hiện tại lệch với sheet.
+ */
+export function usableTeamTarget(m: Partial<KpiMetrics> | null | undefined): boolean {
+  return Boolean(m && (m.revenue || m.profit));
+}
+
 export function normalizeTargetFormula(v: unknown): KpiTargetFormula {
   const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const pct = (x: unknown, d: number) => (x != null && x !== "" && Number.isFinite(Number(x)) && Number(x) >= 0 && Number(x) <= 1 ? Number(x) : d);
@@ -304,13 +374,17 @@ export type ReportCol =
   | "curTotal"
   | "curTest"
   | "kpiTest"
+  | "tCurCancel"
+  | "curCancel"
+  | "kpiCancel"
   | "rPrev"
   | "rLy"
   | "kpi"
   | "lyNext"
   | "tNextDev"
   | "tNextGrowth"
-  | "tNextTest";
+  | "tNextTest"
+  | "tNextCancel";
 export type MonthReport = Record<ReportRowKey, Partial<Record<ReportCol, number | null>>>;
 
 export interface MonthReportInput {
@@ -324,6 +398,8 @@ export interface MonthReportInput {
     /** Mục tiêu SKU TEST tháng đang xem (cột [Target] SKU TEST) */
     tCur?: KpiMetrics | null;
   };
+  /** SKU HỦY (không còn test trong tháng): kết quả + mục tiêu tháng này, mục tiêu tháng sau — không cộng vào WIN / TEST */
+  cancel?: { cur: KpiMetrics | null; tCur: KpiMetrics | null; tNext: KpiMetrics | null };
   /** Phí AWD/Subscription/Disposal cấp store của tháng đang báo cáo (chi phí dương) */
   storeFeeCur: number | null;
   /** Công thức của store (cột tăng trưởng mục tiêu, dấu CP khác); bỏ trống = như FASTPEACE */
@@ -392,6 +468,7 @@ function targetValue(m: KpiMetrics | null, key: ReportRowKey): number | null {
 
 export function buildMonthReport(input: MonthReportInput): MonthReport {
   const { dev, test } = input;
+  const cancel = input.cancel ?? null;
   const f = input.formula ?? DEFAULT_TARGET_FORMULA;
   const out = {} as MonthReport;
   for (const { key } of REPORT_ROWS) {
@@ -444,6 +521,10 @@ export function buildMonthReport(input: MonthReportInput): MonthReport {
       tNextDev,
       tNextGrowth: isKpi ? g(tNextDev, f.growth_base === "actual" ? cur : tCur) : null,
       tNextTest: targetValue(test.tNext, key),
+      tCurCancel: targetValue(cancel?.tCur ?? null, key),
+      curCancel: signed(currentValue(cancel?.cur ?? null, key, null)),
+      kpiCancel: isKpi ? ratioOf(currentValue(cancel?.cur ?? null, key, null), targetValue(cancel?.tCur ?? null, key)) : null,
+      tNextCancel: targetValue(cancel?.tNext ?? null, key),
     };
   }
   return out;

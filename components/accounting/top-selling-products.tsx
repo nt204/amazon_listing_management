@@ -446,11 +446,11 @@ function ChannelTopCard({
   return (
     <div
       style={{ animationDelay: `${delay}ms` }}
-      className="acc-rise @container flex h-full flex-col rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)]"
+      className="acc-rise @container flex h-full flex-col rounded-2xl border border-slate-200/70 bg-white p-5 shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] max-sm:p-3"
     >
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-        <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900">
+        <h2 className="flex items-center gap-2 text-lg font-bold tracking-tight text-slate-900 max-sm:flex-wrap">
           {channels.length > 1 ? (
             <span className="inline-flex rounded-md bg-slate-100 p-0.5" role="tablist" aria-label="Kênh">
               {channels.map((c) => (
@@ -486,7 +486,7 @@ function ChannelTopCard({
             <span className={`font-extrabold ${tab === "loss" ? "text-rose-600" : "text-emerald-600"}`}>{activeTab.title}</span>)
           </span>
         </h2>
-        <div role="tablist" className="flex rounded-lg bg-slate-100 p-0.5 text-[12.5px] font-semibold">
+        <div role="tablist" className="flex rounded-lg bg-slate-100 p-0.5 text-[12.5px] font-semibold max-sm:flex-wrap">
           {tabs.map((t) => (
             <button
               key={t.key}
@@ -534,148 +534,156 @@ function ChannelTopCard({
           </p>
         </div>
       ) : (
-        <div className={`mt-1 overflow-x-auto transition-opacity ${loading ? "opacity-60" : ""}`}>
-          {/* Luôn hiện đủ cột chỉ số; tên phôi + SKU co lại (cắt "…") theo độ rộng thẻ, thẻ hẹp thì thu nhỏ ảnh/khoảng cách; màn quá hẹp mới cuộn ngang */}
-          <table className="w-full min-w-[440px] text-left">
-            <thead>
-              <tr className="bg-slate-50/90 text-[12px] font-semibold text-slate-500">
-                <th className="rounded-l-lg py-2.5 pl-2 pr-1 text-center w-10">#</th>
-                <th className="py-2.5 px-2">{tab === "niche" ? "Niche" : tab === "productType" ? "Product Type" : "Product / SKU"}</th>
-                <th className="py-2.5 px-2 @max-[560px]:px-1.5 text-right">Units</th>
-                <th className={`py-2.5 px-2 @max-[560px]:px-1.5 text-right ${tab === "revenue" ? "font-bold text-slate-800" : ""}`}>Revenue</th>
-                <th
-                  className={`py-2.5 px-2 @max-[560px]:px-1.5 text-right ${
-                    tab === "revenue" ? "" : tab === "loss" ? "font-bold text-rose-600" : "font-bold text-emerald-600"
-                  }`}
-                >
-                  Profit
-                </th>
-                <th className="py-2.5 px-2 @max-[560px]:px-1.5 text-right" title="Margin = Profit / Revenue">Margin</th>
-                <th className="py-2.5 pl-2 pr-3 text-right">TACOS</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 text-[13px]">
-              {groups.map((g, index) => (
-                <tr key={g.name} className="group transition-colors hover:bg-slate-50/60">
-                  <td className="py-3 pl-2 pr-1 text-center align-middle">
-                    <RankBadge rank={index + 1} />
-                  </td>
-                  <td className="w-full max-w-0 py-3 px-2 @max-[560px]:px-1.5 align-middle">
-                    <div className="flex items-center gap-3 @max-[560px]:gap-2">
-                      <ProductThumbnail src={g.imageUrl} alt={g.name} />
-                      <div className="min-w-0">
-                        <p title={g.name} className="truncate text-[13px] font-semibold text-slate-800 transition-colors group-hover:text-blue-600">
-                          {g.name}
-                        </p>
-                        <p className="mt-0.5 truncate text-[11.5px] font-medium text-slate-500" title={g.storeNames.join(", ")}>
-                          {g.skuCount.toLocaleString("en-US")} SKU
-                          {multiStore && g.storeNames.length > 0 && (
-                            <span className="text-slate-400">
-                              {" "}· {g.storeNames.length === 1 ? g.storeNames[0] : `${g.storeNames.length} store`}
-                            </span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                  </td>
-                  <td className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
-                    {g.units.toLocaleString("en-US")}
-                  </td>
-                  <td className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
-                    {formatCurrency(g.revenue)}
-                  </td>
-                  <td
-                    className="py-3 px-2 @max-[560px]:px-1.5 text-right font-bold align-middle tabular-nums text-sm"
-                    style={{ color: g.profit >= 0 ? "#16a34a" : "#e11d48" }}
+        <div className={`mt-1 min-w-0 transition-opacity ${loading ? "opacity-60" : ""}`}>
+          <p className="mb-1 text-xs text-slate-500 sm:hidden">Vuốt ngang để xem các chỉ số</p>
+          <div
+            role="region"
+            aria-label={`Bảng ${activeTab.heading}`}
+            tabIndex={0}
+            className="overflow-x-auto max-sm:overscroll-x-contain"
+          >
+            {/* Luôn hiện đủ cột chỉ số; tên phôi + SKU co lại (cắt "…") theo độ rộng thẻ, thẻ hẹp thì thu nhỏ ảnh/khoảng cách; màn quá hẹp mới cuộn ngang */}
+            <table className="w-full min-w-[440px] text-left max-sm:[&_tr>:nth-child(2)]:min-w-[132px]">
+              <thead>
+                <tr className="bg-slate-50/90 text-[12px] font-semibold text-slate-500">
+                  <th className="rounded-l-lg py-2.5 pl-2 pr-1 text-center w-10">#</th>
+                  <th className="py-2.5 px-2">{tab === "niche" ? "Niche" : tab === "productType" ? "Product Type" : "Product / SKU"}</th>
+                  <th className="py-2.5 px-2 @max-[560px]:px-1.5 text-right">Units</th>
+                  <th className={`py-2.5 px-2 @max-[560px]:px-1.5 text-right ${tab === "revenue" ? "font-bold text-slate-800" : ""}`}>Revenue</th>
+                  <th
+                    className={`py-2.5 px-2 @max-[560px]:px-1.5 text-right ${
+                      tab === "revenue" ? "" : tab === "loss" ? "font-bold text-rose-600" : "font-bold text-emerald-600"
+                    }`}
                   >
-                    {formatCurrency(g.profit)}
-                  </td>
-                  <td
-                    className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm"
-                    style={g.margin < 0 ? { color: "#e11d48" } : undefined}
-                  >
-                    {g.revenue > 0 ? formatPercent(g.margin) : "—"}
-                  </td>
-                  <td className="py-3 pl-2 pr-3 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
-                    {g.tacos > 0 ? formatPercent(g.tacos) : "—"}
-                  </td>
+                    Profit
+                  </th>
+                  <th className="py-2.5 px-2 @max-[560px]:px-1.5 text-right" title="Margin = Profit / Revenue">Margin</th>
+                  <th className="py-2.5 pl-2 pr-3 text-right">TACOS</th>
                 </tr>
-              ))}
-              {products.map((p, index) => {
-                const rank = index + 1;
-                return (
-                  <tr key={`${p.storeId}-${p.sku}-${p.asin ?? ""}`} className="group transition-colors hover:bg-slate-50/60">
-                    {/* Huy chương cho top 3 Profit / Revenue; Top Loss chỉ đánh số */}
+              </thead>
+              <tbody className="divide-y divide-slate-100 text-[13px]">
+                {groups.map((g, index) => (
+                  <tr key={g.name} className="group transition-colors hover:bg-slate-50/60">
                     <td className="py-3 pl-2 pr-1 text-center align-middle">
-                      {tab === "loss" ? (
-                        <div className="flex items-center justify-center">
-                          <span className="flex h-6 w-6 items-center justify-center rounded-full border border-rose-200 bg-rose-50 font-semibold text-xs text-rose-600">
-                            {rank}
-                          </span>
-                        </div>
-                      ) : (
-                        <RankBadge rank={rank} />
-                      )}
+                      <RankBadge rank={index + 1} />
                     </td>
-
-                    {/* Product image, name, SKU, store; max-w-0 + w-full để tên co theo độ rộng thẻ */}
                     <td className="w-full max-w-0 py-3 px-2 @max-[560px]:px-1.5 align-middle">
                       <div className="flex items-center gap-3 @max-[560px]:gap-2">
-                        <ProductThumbnail src={p.imageUrl} alt={p.productName} />
+                        <ProductThumbnail src={g.imageUrl} alt={g.name} />
                         <div className="min-w-0">
-                          {/* Title sản phẩm trên đơn (bỏ brand), cắt "…" theo độ rộng; di chuột xem đủ title */}
-                          <p
-                            title={p.productName}
-                            className="truncate text-[13px] font-semibold text-slate-800 transition-colors group-hover:text-blue-600"
-                          >
-                            {stripBrand(p.productName, p.storeName)}
+                          <p title={g.name} className="truncate text-[13px] font-semibold text-slate-800 transition-colors group-hover:text-blue-600">
+                            {g.name}
                           </p>
-                          <p className="mt-0.5 truncate font-mono text-[11.5px] font-medium text-slate-500">
-                            {p.sku}
-                            {multiStore && <span className="font-sans text-slate-400"> · {p.storeName}</span>}
+                          <p className="mt-0.5 truncate text-[11.5px] font-medium text-slate-500" title={g.storeNames.join(", ")}>
+                            {g.skuCount.toLocaleString("en-US")} SKU
+                            {multiStore && g.storeNames.length > 0 && (
+                              <span className="text-slate-400">
+                                {" "}· {g.storeNames.length === 1 ? g.storeNames[0] : `${g.storeNames.length} store`}
+                              </span>
+                            )}
                           </p>
                         </div>
                       </div>
                     </td>
-
-                    {/* Chỉ Profit in đậm; các chỉ số khác chữ thường */}
                     <td className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
-                      {p.units.toLocaleString("en-US")}
+                      {g.units.toLocaleString("en-US")}
                     </td>
                     <td className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
-                      {formatCurrency(p.revenue)}
+                      {formatCurrency(g.revenue)}
                     </td>
-                    {/* Profit: dương xanh, âm đỏ (inline như bản cũ để không bị style bảng đè) */}
                     <td
                       className="py-3 px-2 @max-[560px]:px-1.5 text-right font-bold align-middle tabular-nums text-sm"
-                      style={{ color: p.profit >= 0 ? "#16a34a" : "#e11d48" }}
+                      style={{ color: g.profit >= 0 ? "#16a34a" : "#e11d48" }}
                     >
-                      {formatCurrency(p.profit)}
+                      {formatCurrency(g.profit)}
                     </td>
-                    {/* Margin = Profit / Revenue; âm thì đỏ */}
                     <td
                       className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm"
-                      style={p.margin < 0 ? { color: "#e11d48" } : undefined}
+                      style={g.margin < 0 ? { color: "#e11d48" } : undefined}
                     >
-                      {p.revenue > 0 ? formatPercent(p.margin) : "—"}
+                      {g.revenue > 0 ? formatPercent(g.margin) : "—"}
                     </td>
                     <td className="py-3 pl-2 pr-3 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
-                      {p.tacos > 0 ? formatPercent(p.tacos) : "—"}
+                      {g.tacos > 0 ? formatPercent(g.tacos) : "—"}
                     </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-          {totalRows > ROWS_COLLAPSED && (
-            <button
-              type="button"
-              onClick={() => setExpanded((v) => !v)}
-              className="mt-2 w-full cursor-pointer rounded-lg py-2 text-[12.5px] font-semibold text-indigo-600 transition-colors hover:bg-indigo-50"
-            >
-              {expanded ? "Thu gọn" : `Xem thêm ${totalRows - ROWS_COLLAPSED} ${itemLabel}`}
-            </button>
-          )}
+                ))}
+                {products.map((p, index) => {
+                  const rank = index + 1;
+                  return (
+                    <tr key={`${p.storeId}-${p.sku}-${p.asin ?? ""}`} className="group transition-colors hover:bg-slate-50/60">
+                      {/* Huy chương cho top 3 Profit / Revenue; Top Loss chỉ đánh số */}
+                      <td className="py-3 pl-2 pr-1 text-center align-middle">
+                        {tab === "loss" ? (
+                          <div className="flex items-center justify-center">
+                            <span className="flex h-6 w-6 items-center justify-center rounded-full border border-rose-200 bg-rose-50 font-semibold text-xs text-rose-600">
+                              {rank}
+                            </span>
+                          </div>
+                        ) : (
+                          <RankBadge rank={rank} />
+                        )}
+                      </td>
+
+                      {/* Product image, name, SKU, store; max-w-0 + w-full để tên co theo độ rộng thẻ */}
+                      <td className="w-full max-w-0 py-3 px-2 @max-[560px]:px-1.5 align-middle">
+                        <div className="flex items-center gap-3 @max-[560px]:gap-2">
+                          <ProductThumbnail src={p.imageUrl} alt={p.productName} />
+                          <div className="min-w-0">
+                            {/* Title sản phẩm trên đơn (bỏ brand), cắt "…" theo độ rộng; di chuột xem đủ title */}
+                            <p
+                              title={p.productName}
+                              className="truncate text-[13px] font-semibold text-slate-800 transition-colors group-hover:text-blue-600"
+                            >
+                              {stripBrand(p.productName, p.storeName)}
+                            </p>
+                            <p className="mt-0.5 truncate font-mono text-[11.5px] font-medium text-slate-500">
+                              {p.sku}
+                              {multiStore && <span className="font-sans text-slate-400"> · {p.storeName}</span>}
+                            </p>
+                          </div>
+                        </div>
+                      </td>
+
+                      {/* Chỉ Profit in đậm; các chỉ số khác chữ thường */}
+                      <td className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
+                        {p.units.toLocaleString("en-US")}
+                      </td>
+                      <td className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
+                        {formatCurrency(p.revenue)}
+                      </td>
+                      {/* Profit: dương xanh, âm đỏ (inline như bản cũ để không bị style bảng đè) */}
+                      <td
+                        className="py-3 px-2 @max-[560px]:px-1.5 text-right font-bold align-middle tabular-nums text-sm"
+                        style={{ color: p.profit >= 0 ? "#16a34a" : "#e11d48" }}
+                      >
+                        {formatCurrency(p.profit)}
+                      </td>
+                      {/* Margin = Profit / Revenue; âm thì đỏ */}
+                      <td
+                        className="py-3 px-2 @max-[560px]:px-1.5 text-right font-normal text-slate-700 align-middle tabular-nums text-sm"
+                        style={p.margin < 0 ? { color: "#e11d48" } : undefined}
+                      >
+                        {p.revenue > 0 ? formatPercent(p.margin) : "—"}
+                      </td>
+                      <td className="py-3 pl-2 pr-3 text-right font-normal text-slate-700 align-middle tabular-nums text-sm">
+                        {p.tacos > 0 ? formatPercent(p.tacos) : "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+            {totalRows > ROWS_COLLAPSED && (
+              <button
+                type="button"
+                onClick={() => setExpanded((v) => !v)}
+                className="mt-2 w-full cursor-pointer rounded-lg py-2 text-[12.5px] font-semibold text-indigo-600 transition-colors hover:bg-indigo-50"
+              >
+                {expanded ? "Thu gọn" : `Xem thêm ${totalRows - ROWS_COLLAPSED} ${itemLabel}`}
+              </button>
+            )}
+          </div>
         </div>
       )}
     </div>

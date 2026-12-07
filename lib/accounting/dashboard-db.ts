@@ -485,7 +485,14 @@ export async function getAccountingDashboard(options: {
   allowedChannels?: DashboardAllowedChannels;
   /** Quyền xem số tiền giải ngân (admin hoặc accountant) */
   canViewPayout?: boolean;
+  /** Tính cả FBA lẫn FBM của mọi store, không theo cột Team (tổng toàn công ty của KPI kinh doanh). */
+  allChannels?: boolean;
 }): Promise<AccountingDashboardData> {
+  const channelsOf = (s: { id: string; team?: string | null }): DashboardChannel[] => {
+    if (!options.allChannels) return storeChannels(s.team, options.team, options.allowedChannels?.(s.id));
+    const allowed = options.allowedChannels?.(s.id);
+    return (["Amazon", "Merchant"] as const).filter((c) => !allowed || allowed.includes(c === "Merchant" ? "FBM" : "FBA"));
+  };
   const [allStores, latestDate, cache] = await Promise.all([
     listStores(),
     getDashboardLatestDate(),
@@ -497,7 +504,7 @@ export async function getAccountingDashboard(options: {
     (s) =>
       (!requested.size || requested.has(s.id)) &&
       (!options.team || storeHasTeam(s.team, options.team)) &&
-      storeChannels(s.team, options.team, options.allowedChannels?.(s.id)).length > 0,
+      channelsOf(s).length > 0,
   );
 
   const periods = resolveDashboardPeriods(
@@ -519,7 +526,7 @@ export async function getAccountingDashboard(options: {
   // Giá trị tồn và tiền về (nếu được phép) chạy song song với số liệu ngày (không chờ nhau)
   const stockPromise = loadStockValues(
     cache,
-    stores.filter((s) => storeChannels(s.team, options.team, options.allowedChannels?.(s.id)).includes("Amazon")).map((s) => s.id),
+    stores.filter((s) => channelsOf(s).includes("Amazon")).map((s) => s.id),
     periods.current.endDate,
   );
   const payoutPromise = options.canViewPayout
@@ -535,7 +542,7 @@ export async function getAccountingDashboard(options: {
   const perStore = await Promise.all(
     stores.map(async (store) => {
       const channels = await Promise.all(
-        storeChannels(store.team, options.team, options.allowedChannels?.(store.id)).map(async (channel) => ({
+        channelsOf(store).map(async (channel) => ({
           channel: channel === "Merchant" ? ("FBM" as const) : ("FBA" as const),
           items: await loadStoreDaily(cache, store.id, hasRange ? fetchStart : "", hasRange ? fetchEnd : "", channel),
         })),

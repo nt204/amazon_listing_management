@@ -7,7 +7,7 @@
 import type React from "react";
 import { findPpcStoreForAccountingName } from "@/lib/ppc/store-aliases";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowCounterClockwise, ArrowsClockwise, CaretDown, Check, CheckCircle, CircleNotch, CloudArrowUp, DownloadSimple, FileXls, FolderOpen, GearSix, ImageSquare, MagnifyingGlass, PencilSimple, Plus, RocketLaunch, UploadSimple, WarningCircle, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowsClockwise, CaretDown, Check, CheckCircle, CircleNotch, ClockCounterClockwise, Eye, Trash, CloudArrowUp, DownloadSimple, FileXls, FolderOpen, GearSix, ImageSquare, MagnifyingGlass, PencilSimple, Plus, RocketLaunch, UploadSimple, WarningCircle, X } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { PPC_NEW_CAMP_TOURS } from "@/lib/guide/ppc-new-camp-tours";
@@ -35,7 +35,29 @@ import {
 } from "@/lib/ppc/new-camp-fields";
 
 type LoaiHinh = "FBM" | "FBA";
-type KwMode = "none" | "upload" | "library" | "create";
+type KwMode = "none" | "upload" | "library" | "create" | "launched";
+/** Bộ keyword + bid của một lượt đã lên camp (API /api/ppc/new-camp/launched-kw). */
+interface LaunchedSummary {
+  id: number;
+  skus: string[];
+  sourceName: string;
+  niche: string;
+  productType: string;
+  pic: string;
+  kwPlus: boolean;
+  campaigns: string[];
+  output: "download" | "upload";
+  stores: string[];
+  launchCount: number;
+  createdByName: string;
+  updatedAt: string;
+  partCount: number;
+  partNames: string[];
+  keywordCount: number;
+  bidMin: number | null;
+  bidMax: number | null;
+}
+interface LaunchedSet extends LaunchedSummary { parts: KwPart[] }
 type MatchKey = "sp03" | "sb01" | "sb05";
 interface MatchRun { run: boolean; exact: boolean; phrase: boolean; broad: boolean; dailyBudget: string }
 interface KwName { user: string; niche: string; phoi: string; set: string }
@@ -189,6 +211,531 @@ function NameFields({ value, edits, onChange }: { value: KwName; edits: KwNameEd
         ))}
       </div>
     </div>
+  );
+}
+
+function launchedStats(x: { partCount: number; keywordCount: number; bidMin: number | null; bidMax: number | null }): string {
+  const bid = x.bidMin === null || x.bidMax === null
+    ? "chưa có bid"
+    : x.bidMin === x.bidMax
+      ? `bid $${x.bidMin.toFixed(2)}`
+      : `bid $${x.bidMin.toFixed(2)}–$${x.bidMax.toFixed(2)}`;
+  return `${x.partCount} part · ${x.keywordCount} keyword · ${bid}`;
+}
+
+function LaunchedOutputBadge({ output }: { output: "download" | "upload" }) {
+  return output === "upload" ? (
+    <span className="shrink-0 rounded-md bg-indigo-100 px-1.5 py-0.5 text-[10px] font-bold text-indigo-700">Upload Amazon</span>
+  ) : (
+    <span className="shrink-0 rounded-md bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold text-slate-600">Tải file</span>
+  );
+}
+
+/**
+ * Khung xem chi tiết một bộ "Đã lên camp" giữa màn hình: ảnh mockup + thông tin SKU, bảng keyword / bid sửa được
+ * (sửa tên part, keyword, bid, thêm / xoá keyword, bid chung), lưu lại, xoá bộ, hoặc dùng luôn cho lượt lên camp này.
+ */
+function LaunchedSetDialog({
+  id,
+  skuInfo,
+  onClose,
+  onUse,
+  onSaved,
+  onDeleted,
+}: {
+  id: number;
+  skuInfo: (sku: string) => { mockupUrl?: string; asin?: string; productType?: string; niche?: string } | undefined;
+  onClose: () => void;
+  onUse: (set: LaunchedSet) => void;
+  onSaved: (set: LaunchedSet) => void;
+  onDeleted: (id: number) => void;
+}) {
+  const [set, setSet] = useState<LaunchedSet | null>(null);
+  const [parts, setParts] = useState<KwPart[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [bulk, setBulk] = useState("");
+  const [badBids, setBadBids] = useState<Set<string>>(new Set());
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await fetch(`/api/ppc/new-camp/launched-kw?id=${id}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (cancelled) return;
+      if (!res.ok) {
+        setError(json.error || "Không tải được bộ keyword này.");
+        return;
+      }
+      const data = json.data as LaunchedSet;
+      setSet(data);
+      setParts(data.parts.map((p) => ({ name: p.name, keywords: [...p.keywords], bids: p.keywords.map((_, i) => p.bids[i] ?? "") })));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [id]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const dirty = !!set && JSON.stringify(parts) !== JSON.stringify(set.parts.map((p) => ({ name: p.name, keywords: p.keywords, bids: p.keywords.map((_, i) => p.bids[i] ?? "") })));
+  const kwCount = parts.reduce((n, p) => n + p.keywords.filter((k) => k.trim()).length, 0);
+  const editPart = (pi: number, patch: (p: KwPart) => KwPart) => setParts((prev) => prev.map((p, j) => (j === pi ? patch(p) : p)));
+
+  const save = async (): Promise<LaunchedSet | null> => {
+    const bad = new Set<string>();
+    parts.forEach((p, pi) => p.keywords.forEach((k, i) => {
+      if (k.trim() && !(Number.parseFloat(p.bids[i]) >= 0.02)) bad.add(`${pi}:${i}`);
+    }));
+    setBadBids(bad);
+    if (bad.size) {
+      setError("Bid mỗi keyword phải từ 0.02 trở lên (ô đỏ).");
+      return null;
+    }
+    setSaving(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/ppc/new-camp/launched-kw?id=${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parts }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error || "Không lưu được bộ keyword.");
+        return null;
+      }
+      const data = json.data as LaunchedSet;
+      setSet(data);
+      setParts(data.parts.map((p) => ({ name: p.name, keywords: [...p.keywords], bids: p.keywords.map((_, i) => p.bids[i] ?? "") })));
+      onSaved(data);
+      return data;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    if (!window.confirm("Xoá bộ keyword này khỏi danh sách Đã lên camp? Camp trên Amazon không bị ảnh hưởng.")) return;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/ppc/new-camp/launched-kw?id=${id}`, { method: "DELETE" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setError(json.error || "Không xoá được bộ keyword.");
+        return;
+      }
+      onDeleted(id);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const use = async () => {
+    const data = dirty ? await save() : set;
+    if (data) onUse(data);
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Chi tiết bộ keyword đã lên camp"
+        className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl"
+        onMouseDown={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><ClockCounterClockwise size={18} weight="bold" /></span>
+          <div className="min-w-0">
+            <h2 className="text-lg font-black text-slate-900">Bộ keyword đã lên camp</h2>
+            {set?.sourceName && <p className="truncate text-[12px] font-semibold text-slate-500">{set.sourceName}</p>}
+          </div>
+          <button type="button" onClick={onClose} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer" aria-label="Đóng"><X size={16} weight="bold" /></button>
+        </div>
+
+        {!set ? (
+          <div className="flex items-center gap-2 px-6 py-10 text-sm font-semibold text-slate-500">
+            {error ? <span className="text-rose-600">{error}</span> : <><CircleNotch size={16} className="animate-spin" /> Đang tải…</>}
+          </div>
+        ) : (
+          <>
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5 thin-scrollbar">
+              <div className="flex flex-wrap gap-3">
+                {set.skus.map((sku) => {
+                  const info = skuInfo(sku);
+                  return (
+                    <div key={sku} className="flex items-center gap-3 rounded-xl border border-slate-200 p-2 pr-4">
+                      <MockupThumb url={info?.mockupUrl} size={72} />
+                      <div className="min-w-0">
+                        <div className="font-mono text-[13px] font-black text-slate-900">{sku}</div>
+                        {info?.asin && <div className="text-[12px] font-semibold text-slate-500">{info.asin}</div>}
+                        {info?.productType && <div className="text-[12px] font-medium text-slate-500">{info.productType}</div>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                {[
+                  ["Ngách · Phôi", [set.niche, set.productType].filter(Boolean).join(" · ") || "—"],
+                  ["PIC", set.pic || "—"],
+                  ["Lên camp", `${set.output === "upload" ? "Upload Amazon" : "Tải file"}${set.stores.length ? ` · ${set.stores.join(", ")}` : ""}`],
+                  ["Lần gần nhất", `${new Date(set.updatedAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}${set.launchCount > 1 ? ` · ${set.launchCount} lần` : ""}${set.createdByName ? ` · ${set.createdByName}` : ""}`],
+                ].map(([k, v]) => (
+                  <div key={k} className="rounded-xl bg-slate-50 px-3 py-2.5">
+                    <div className="text-[11px] font-bold uppercase tracking-wide text-slate-500">{k}</div>
+                    <div className="mt-0.5 break-words text-[14px] font-bold leading-snug text-slate-900">{v}</div>
+                  </div>
+                ))}
+              </div>
+
+              {set.campaigns.length > 0 && (
+                <details className="rounded-xl border border-slate-200 px-3 py-2">
+                  <summary className="cursor-pointer text-[13px] font-bold text-slate-700">{set.campaigns.length} camp keyword đã tạo{set.kwPlus ? " · có KW plus" : ""}</summary>
+                  <ul className="mt-2 space-y-1">
+                    {set.campaigns.map((c) => <li key={c} className="break-words font-mono text-[12px] text-slate-600">{c}</li>)}
+                  </ul>
+                </details>
+              )}
+
+              <div className="overflow-hidden rounded-xl border border-slate-200">
+                <div className="grid grid-cols-[1fr_7.5rem_2rem] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-black uppercase tracking-wide text-slate-600">
+                  <span>Keyword ({kwCount})</span>
+                  <span>Bid ($)</span>
+                  <span />
+                </div>
+                <div className="grid grid-cols-[1fr_7.5rem_2rem] items-center gap-2 border-b border-slate-200 bg-indigo-50/60 px-3 py-2">
+                  <span className="text-right text-[13px] font-bold text-indigo-900">Bid chung</span>
+                  <input
+                    type="number" step="0.01" min="0.02" placeholder="0.00" value={bulk}
+                    onChange={(e) => setBulk(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && bulk.trim()) setParts((prev) => prev.map((p) => ({ ...p, bids: p.bids.map(() => bulk.trim()) })));
+                    }}
+                    className={`${cellInputBase} border-indigo-300 bg-white`}
+                  />
+                  <button
+                    type="button"
+                    title="Điền bid chung cho mọi keyword"
+                    onClick={() => bulk.trim() && setParts((prev) => prev.map((p) => ({ ...p, bids: p.bids.map(() => bulk.trim()) })))}
+                    className="rounded-md p-1 text-indigo-700 hover:bg-indigo-100 cursor-pointer"
+                  >
+                    <Check size={14} weight="bold" />
+                  </button>
+                </div>
+                {parts.map((p, pi) => (
+                  <div key={pi}>
+                    <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-1.5">
+                      <input
+                        className={`${cellInputBase} max-w-[18rem] border-transparent bg-transparent font-extrabold text-indigo-900 hover:border-slate-300 focus:bg-white`}
+                        value={p.name}
+                        onChange={(e) => editPart(pi, (x) => ({ ...x, name: e.target.value }))}
+                        title="Tên part (đuôi tên camp)"
+                      />
+                      <span className="text-xs font-semibold text-slate-500">{p.keywords.length} keyword</span>
+                      <button
+                        type="button"
+                        onClick={() => editPart(pi, (x) => ({ ...x, keywords: [...x.keywords, ""], bids: [...x.bids, x.bids[x.bids.length - 1] ?? ""] }))}
+                        className="ml-auto flex items-center gap-1 rounded-md px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-50 cursor-pointer"
+                      >
+                        <Plus size={12} weight="bold" /> Thêm keyword
+                      </button>
+                    </div>
+                    <div className="divide-y divide-slate-100">
+                      {p.keywords.map((kw, i) => (
+                        <div key={i} className="grid grid-cols-[1fr_7.5rem_2rem] items-center gap-2 px-3 py-1">
+                          <input
+                            className={`${cellInputBase} border-transparent bg-transparent font-semibold text-slate-800 hover:border-slate-300 focus:bg-white`}
+                            value={kw}
+                            placeholder="keyword mới"
+                            onChange={(e) => editPart(pi, (x) => ({ ...x, keywords: x.keywords.map((k, j) => (j === i ? e.target.value : k)) }))}
+                          />
+                          <input
+                            type="number" step="0.01" min="0.02" placeholder="0.00"
+                            value={p.bids[i] ?? ""}
+                            onChange={(e) => editPart(pi, (x) => ({ ...x, bids: x.bids.map((b, j) => (j === i ? e.target.value : b)) }))}
+                            className={`${cellInputBase} ${badBids.has(`${pi}:${i}`) ? "border-rose-500 bg-rose-50" : "border-slate-300 bg-white"}`}
+                          />
+                          <button
+                            type="button"
+                            title="Xoá keyword"
+                            onClick={() => editPart(pi, (x) => ({ ...x, keywords: x.keywords.filter((_, j) => j !== i), bids: x.bids.filter((_, j) => j !== i) }))}
+                            className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
+                          >
+                            <X size={14} weight="bold" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-100 px-6 py-4">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => void remove()}
+                className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-bold text-rose-600 hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+              >
+                <Trash size={15} weight="bold" /> Xoá bộ
+              </button>
+              {error && <span className="min-w-0 flex-1 text-[13px] font-semibold text-rose-600">{error}</span>}
+              <div className="ml-auto flex items-center gap-2">
+                {dirty && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void save()}
+                    className="flex items-center gap-1.5 rounded-lg border border-slate-300 px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+                  >
+                    {saving ? <CircleNotch size={15} className="animate-spin" /> : <Check size={15} weight="bold" />} Lưu thay đổi
+                  </button>
+                )}
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => void use()}
+                  className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 cursor-pointer disabled:opacity-50"
+                >
+                  {dirty ? "Lưu & dùng bộ này" : "Dùng bộ này"}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+type CrawledAsin = { asin: string; title: string; image: string; price: string; sponsored: boolean; keywords: string[]; bestPosition: number };
+
+/** Crawl search Amazon theo vài keyword rồi tick chọn ASIN cho FL Asin. */
+function AsinCrawlDialog({ initial, onClose, onUse }: {
+  initial: { keywords: string; items: CrawledAsin[]; selected: string[] } | null;
+  onClose: (draft: { keywords: string; items: CrawledAsin[]; selected: string[] }) => void;
+  onUse: (r: { keywords: string; items: CrawledAsin[]; selected: string[] }) => void;
+}) {
+  const [kwText, setKwText] = useState(initial?.keywords ?? "");
+  const [items, setItems] = useState<CrawledAsin[]>(initial?.items ?? []);
+  const [selected, setSelected] = useState<Set<string>>(new Set(initial?.selected ?? []));
+  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState("");
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState("");
+
+  const keywords = kwText.split(/\n|,/).map((k) => k.trim()).filter(Boolean);
+  const shown = useMemo(() => {
+    const q = filter.trim().toLowerCase();
+    return q ? items.filter((it) => it.title.toLowerCase().includes(q) || it.asin.toLowerCase().includes(q)) : items;
+  }, [items, filter]);
+
+  const crawl = async () => {
+    setRunning(true); setError(""); setProgress("Đang mở Amazon…");
+    try {
+      const res = await fetch("/api/ppc/new-camp/asin-crawl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keywords }) });
+      if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || "Crawl lỗi.");
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        const lines = buf.split("\n");
+        buf = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const msg = JSON.parse(line) as { progress?: string; items?: CrawledAsin[]; error?: string; warning?: string };
+          if (msg.progress) setProgress(msg.progress);
+          if (msg.error) throw new Error(msg.error);
+          if (msg.items) {
+            setItems(msg.items);
+            setSelected(new Set(msg.items.map((it) => it.asin)));
+            if (msg.warning) setError(`Dừng giữa chừng: ${msg.warning}`);
+          }
+        }
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setRunning(false); setProgress("");
+    }
+  };
+
+  const toggle = (asin: string) => setSelected((prev) => { const n = new Set(prev); if (n.has(asin)) n.delete(asin); else n.add(asin); return n; });
+  const setMany = (list: CrawledAsin[], on: boolean) => setSelected((prev) => { const n = new Set(prev); for (const it of list) if (on) n.add(it.asin); else n.delete(it.asin); return n; });
+  const draft = () => ({ keywords: kwText, items, selected: items.filter((it) => selected.has(it.asin)).map((it) => it.asin) });
+  const close = () => onClose(draft());
+  const downloadXlsx = async () => {
+    const res = await fetch("/api/ppc/new-camp/asin-crawl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ exportItems: items.filter((it) => selected.has(it.asin)) }) });
+    if (!res.ok) return setError("Không tạo được file.");
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(await res.blob());
+    a.download = `${keywords[0] || "ASIN"}_Follow_ASIN.xlsx`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const btn = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[12px] font-bold text-slate-600 hover:bg-slate-50 cursor-pointer";
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={running ? undefined : close}>
+      <div role="dialog" aria-modal="true" aria-label="Crawl ASIN theo keyword" className="flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><MagnifyingGlass size={18} weight="bold" /></span>
+          <h2 className="text-lg font-black text-slate-900">Crawl ASIN theo keyword</h2>
+          <button type="button" onClick={close} disabled={running} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer disabled:opacity-40" aria-label="Đóng"><X size={16} weight="bold" /></button>
+        </div>
+
+        <div className="flex flex-wrap items-end gap-3 border-b border-slate-100 px-6 py-4">
+          <label className="min-w-[260px] flex-1">
+            <span className={labelCls}>Keyword (mỗi dòng 1 keyword, tối đa 10)</span>
+            <textarea value={kwText} onChange={(e) => setKwText(e.target.value)} rows={3} disabled={running} placeholder={"retirement wind chime\nretirement gifts for women"} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none" />
+          </label>
+          <button type="button" onClick={crawl} disabled={running || keywords.length === 0 || keywords.length > 10} className="flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer">
+            {running ? <CircleNotch size={16} weight="bold" className="animate-spin" /> : <MagnifyingGlass size={16} weight="bold" />}
+            {running ? "Đang crawl…" : items.length ? "Crawl lại" : "Crawl"}
+          </button>
+          {keywords.length > 10 && <p className="w-full text-[12px] font-semibold text-rose-600">Tối đa 10 keyword.</p>}
+          {running && <p className="w-full text-[12px] font-semibold text-slate-500">{progress}</p>}
+          {error && <p className="w-full text-[12px] font-semibold text-rose-600">{error}</p>}
+        </div>
+
+        {items.length > 0 && (
+          <>
+            <div className="flex flex-wrap items-center gap-2 px-6 py-3">
+              <input value={filter} onChange={(e) => setFilter(e.target.value)} placeholder="Lọc theo title / ASIN" className="w-56 rounded-lg border border-slate-200 px-3 py-1.5 text-sm focus:border-indigo-400 focus:outline-none" />
+              <button type="button" className={btn} onClick={() => setMany(shown, true)}>Chọn hết{filter ? " (đang lọc)" : ""}</button>
+              <button type="button" className={btn} onClick={() => setMany(shown, false)}>Bỏ hết{filter ? " (đang lọc)" : ""}</button>
+              <button type="button" className={btn} onClick={() => setMany(items.filter((it) => it.sponsored), false)}>Bỏ ASIN chỉ thấy ở Ad</button>
+              <span className="ml-auto text-sm font-bold text-slate-600">{selected.size}/{items.length} ASIN</span>
+            </div>
+            <div className="grid flex-1 grid-cols-2 gap-2.5 overflow-y-auto px-6 pb-4 sm:grid-cols-4 lg:grid-cols-6">
+              {shown.map((it) => {
+                const on = selected.has(it.asin);
+                return (
+                  <button key={it.asin} type="button" onClick={() => toggle(it.asin)} className={`relative flex flex-col rounded-xl border-2 p-2 text-left transition cursor-pointer ${on ? "border-indigo-500 bg-indigo-50/50" : "border-slate-200 opacity-50 hover:opacity-80"}`}>
+                    <span className={`absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-md border-2 ${on ? "border-indigo-600 bg-indigo-600 text-white" : "border-slate-300 bg-white"}`}>{on && <Check size={12} weight="bold" />}</span>
+                    {it.image ? <img src={it.image} alt="" loading="lazy" className="mb-1.5 aspect-square w-full rounded-lg object-contain" /> : <span className="mb-1.5 flex aspect-square w-full items-center justify-center rounded-lg bg-slate-100 text-slate-300"><ImageSquare size={28} /></span>}
+                    <span className="line-clamp-2 text-[11px] font-semibold leading-snug text-slate-700" title={it.title}>{it.title || it.asin}</span>
+                    <span className="mt-1 flex flex-wrap items-center gap-1 text-[11px]">
+                      <a href={`https://www.amazon.com/dp/${it.asin}`} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} className="font-mono font-bold text-indigo-600 hover:underline">{it.asin}</a>
+                      {it.price && <span className="font-bold text-slate-900">{it.price}</span>}
+                      {it.sponsored && <span className="rounded bg-amber-100 px-1 font-bold text-amber-800">Ad</span>}
+                      {keywords.length > 1 && <span className="rounded bg-slate-100 px-1 font-bold text-slate-600" title={it.keywords.join("\n")}>{it.keywords.length} kw</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-slate-100 px-6 py-3">
+              <button type="button" onClick={downloadXlsx} disabled={selected.size === 0} className="mr-auto flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50 cursor-pointer"><DownloadSimple size={16} weight="bold" /> Tải file</button>
+              <button type="button" onClick={close} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer">Huỷ</button>
+              <button type="button" disabled={selected.size === 0 || running} onClick={() => onUse(draft())} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer">
+                Dùng {selected.size} ASIN
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+type FlAsinSetRow = { key: string; store: string; campaign: string; asinCount: number; spend: number; sales: number; orders: number };
+
+/** Chọn camp FL Asin đã chạy để dùng lại danh sách ASIN của chúng. */
+function LaunchedAsinDialog({ initialKeys, onClose, onUse }: { initialKeys: string[]; onClose: () => void; onUse: (keys: string[], asins: string[]) => void }) {
+  const [sets, setSets] = useState<FlAsinSetRow[] | null>(null);
+  const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [picked, setPicked] = useState<Set<string>>(new Set(initialKeys));
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    fetch("/api/ppc/new-camp/fl-asin-sets")
+      .then(async (r) => { const d = await r.json(); if (!r.ok) throw new Error(d.error || "Lỗi tải dữ liệu."); setSets(d.sets); })
+      .catch((e) => setError(e instanceof Error ? e.message : String(e)));
+  }, []);
+
+  const shown = useMemo(() => {
+    const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+    return (sets ?? []).filter((s) => words.every((w) => `${s.campaign} ${s.store}`.toLowerCase().includes(w))).slice(0, 300);
+  }, [sets, query]);
+  const toggle = (key: string) => setPicked((prev) => { const n = new Set(prev); if (n.has(key)) n.delete(key); else n.add(key); return n; });
+  const use = async () => {
+    setBusy(true);
+    try {
+      const res = await fetch("/api/ppc/new-camp/fl-asin-sets", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keys: [...picked] }) });
+      const d = await res.json();
+      if (!res.ok) throw new Error(d.error || "Lỗi.");
+      onUse([...picked], d.asins);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
+
+  return createPortal(
+    <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={onClose}>
+      <div role="dialog" aria-modal="true" aria-label="ASIN từ camp FL Asin đã lên" className="flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-4">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-600 text-white"><ClockCounterClockwise size={18} weight="bold" /></span>
+          <h2 className="text-lg font-black text-slate-900">Camp FL Asin đã lên</h2>
+          <button type="button" onClick={onClose} className="ml-auto rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer" aria-label="Đóng"><X size={16} weight="bold" /></button>
+        </div>
+        <div className="px-6 py-3">
+          <div className="relative">
+            <MagnifyingGlass size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Tìm theo SKU, ngách, phôi, store… (vd: blanket daughter)" className="w-full rounded-xl border border-slate-200 py-2 pl-9 pr-3 text-sm focus:border-indigo-400 focus:outline-none" />
+          </div>
+        </div>
+        <div className="flex-1 overflow-y-auto px-6">
+          {!sets && !error && <p className="flex items-center gap-2 py-8 text-sm text-slate-500"><CircleNotch size={16} className="animate-spin" /> Đang tải…</p>}
+          {error && <p className="py-4 text-sm font-semibold text-rose-600">{error}</p>}
+          {sets && (
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-white text-left text-[12px] text-slate-500">
+                <tr><th className="w-8 py-2" /><th className="py-2">Campaign</th><th className="py-2 pl-4 text-right">ASIN</th><th className="py-2 pl-4 text-right">Đơn</th><th className="py-2 pl-4 text-right">Sales</th><th className="py-2 pl-4 text-right">Spend</th></tr>
+              </thead>
+              <tbody>
+                {shown.map((s) => (
+                  <tr key={s.key} onClick={() => toggle(s.key)} className={`cursor-pointer border-t border-slate-100 ${picked.has(s.key) ? "bg-indigo-50" : "hover:bg-slate-50"}`}>
+                    <td className="py-2"><input type="checkbox" readOnly checked={picked.has(s.key)} className="accent-indigo-600" /></td>
+                    <td className="py-2"><div className="font-semibold text-slate-800">{s.campaign}</div><div className="text-[11px] text-slate-400">{s.store}</div></td>
+                    <td className="py-2 pl-4 text-right font-bold">{s.asinCount}</td>
+                    <td className="py-2 pl-4 text-right">{s.orders}</td>
+                    <td className="py-2 pl-4 text-right">{money(s.sales)}</td>
+                    <td className="py-2 pl-4 text-right">{money(s.spend)}</td>
+                  </tr>
+                ))}
+                {shown.length === 0 && <tr><td colSpan={6} className="py-8 text-center text-slate-400">Không có camp nào khớp.</td></tr>}
+              </tbody>
+            </table>
+          )}
+        </div>
+        <div className="flex items-center justify-end gap-2 border-t border-slate-100 px-6 py-3">
+          <span className="mr-auto text-[12px] text-slate-500">Số liệu theo báo cáo dài nhất của mỗi store</span>
+          <button type="button" onClick={onClose} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer">Huỷ</button>
+          <button type="button" disabled={picked.size === 0 || busy} onClick={use} className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white hover:bg-indigo-700 disabled:opacity-50 cursor-pointer">
+            Dùng ASIN của {picked.size} camp
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 
@@ -387,6 +934,15 @@ export function PpcNewCampView() {
   const [libResults, setLibResults] = useState<{ query: string; items: Array<{ id: number; name: string; createdAt?: string }> } | null>(null);
   const [libSearching, setLibSearching] = useState(false);
   const [libFile, setLibFile] = useState<{ id: number; name: string } | null>(null);
+  // Đã lên camp: bộ keyword + bid của các SKU đã lên camp trước đó
+  const [launchedQuery, setLaunchedQuery] = useState("");
+  const [launchedResults, setLaunchedResults] = useState<{ query: string; items: LaunchedSummary[] } | null>(null);
+  const [launchedSearching, setLaunchedSearching] = useState(false);
+  const [launchedSet, setLaunchedSet] = useState<LaunchedSet | null>(null);
+  const [launchedLoadingId, setLaunchedLoadingId] = useState<number | null>(null);
+  const [launchedViewId, setLaunchedViewId] = useState<number | null>(null);
+  // SKU của dòng đã bấm (bộ chung nhiều SKU: ảnh / tên SKU này hiện trước)
+  const [launchedFocusSku, setLaunchedFocusSku] = useState<string | null>(null);
   // Tạo mới: nhiều part, mỗi part một ô dán keyword → bảng điền bid
   const [draftParts, setDraftParts] = useState<DraftPart[]>(NEW_DRAFT);
   const [kwParts, setKwParts] = useState<KwPart[]>([]);
@@ -405,6 +961,10 @@ export function PpcNewCampView() {
   // --- File ASIN ---
   const [asinFile, setAsinFile] = useState<File | null>(null);
   const asinFileRef = useRef<HTMLInputElement>(null);
+  const [asinPick, setAsinPick] = useState<{ label: string; asins: string[]; source: "crawl" | "launched" } | null>(null);
+  const [asinDialog, setAsinDialog] = useState<"crawl" | "launched" | null>(null);
+  const [asinDraft, setAsinDraft] = useState<{ keywords: string; items: CrawledAsin[]; selected: string[] } | null>(null);
+  const [launchedKeys, setLaunchedKeys] = useState<string[]>([]);
 
   const [kwPlus, setKwPlus] = useState(false);
   // --- Dạng chạy ---
@@ -542,6 +1102,9 @@ export function PpcNewCampView() {
     setLibQuery("");
     setLibResults(null);
     setLibFile(null);
+    setLaunchedQuery("");
+    setLaunchedResults(null);
+    setLaunchedSet(null);
     setDraftParts(NEW_DRAFT);
     setKwParts([]);
     setCreateName({});
@@ -566,6 +1129,84 @@ export function PpcNewCampView() {
     }, q ? 400 : 0);
     return () => clearTimeout(timer);
   }, [libQuery, libFile, libTabOpen]);
+
+  // Tab "Đã lên camp": ô trống → bộ mới lên gần nhất; gõ SKU / ngách / phôi / keyword để tìm (server lọc)
+  const launchedTabOpen = kwMode === "launched" || (kwMode === "none" && kwTab === "launched");
+  useEffect(() => {
+    if (!launchedTabOpen || launchedSet) return;
+    const q = launchedQuery.trim();
+    const timer = setTimeout(async () => {
+      setLaunchedSearching(true);
+      try {
+        const res = await fetch(`/api/ppc/new-camp/launched-kw?query=${encodeURIComponent(q)}`, { cache: "no-store" });
+        const json = await res.json().catch(() => ({}));
+        setLaunchedResults({ query: q, items: res.ok ? json.data || [] : [] });
+      } finally {
+        setLaunchedSearching(false);
+      }
+    }, q ? 400 : 0);
+    return () => clearTimeout(timer);
+  }, [launchedQuery, launchedSet, launchedTabOpen]);
+
+  const pickLaunched = async (id: number, sku?: string) => {
+    setLaunchedFocusSku(sku ?? null);
+    setLaunchedLoadingId(id);
+    try {
+      const res = await fetch(`/api/ppc/new-camp/launched-kw?id=${id}`, { cache: "no-store" });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setNotices([{ kind: "error", text: json.error || "Không tải được bộ keyword này." }]);
+        return;
+      }
+      const set = json.data as LaunchedSet;
+      setLaunchedSet(set);
+      setKwPlus(set.kwPlus);
+      setKwMode("launched");
+    } finally {
+      setLaunchedLoadingId(null);
+    }
+  };
+
+  const mockupOf = (sku: string) => skuByUpper.get(sku.toUpperCase())?.mockupUrl;
+  // Khung chi tiết: lưu xong thì cập nhật dòng trong danh sách + bộ đang chọn
+  const onLaunchedSaved = (set: LaunchedSet) => {
+    const { parts: _p, ...summary } = set;
+    void _p;
+    setLaunchedResults((prev) => (prev ? { ...prev, items: prev.items.map((x) => (x.id === set.id ? summary : x)) } : prev));
+    setLaunchedSet((cur) => (cur?.id === set.id ? set : cur));
+  };
+  const onLaunchedDeleted = (id: number) => {
+    setLaunchedViewId(null);
+    setLaunchedResults((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.id !== id) } : prev));
+    if (launchedSet?.id === id) resetKeyword();
+  };
+  const applyLaunched = (set: LaunchedSet) => {
+    setLaunchedViewId(null);
+    setLaunchedSet(set);
+    setKwPlus(set.kwPlus);
+    setKwTab("launched");
+    setKwMode("launched");
+  };
+
+  // Chép bộ đã lên camp sang "Tạo mới" để sửa bid / keyword trước khi lên
+  const editLaunchedBids = () => {
+    if (!launchedSet) return;
+    const parts = launchedSet.parts.map((p) => ({ name: p.name, keywords: [...p.keywords], bids: p.keywords.map((_, i) => p.bids[i] ?? "") }));
+    const nameParts = launchedSet.sourceName.replace(/\.(xlsx|xls|csv)$/i, "").split(" - ").map((x) => x.trim());
+    setKwParts(parts);
+    // 4 ô lưu kho: tên file nguồn đúng mẫu "Người - Ngách - Phôi - Bộ" thì lấy theo tên file,
+    // không thì lấy PIC / Ngách / Phôi đã lưu cùng bộ, Bộ KW = phần cuối tên file (hoặc tên các part)
+    const fromFile = nameParts.length === 4 && nameParts.every(Boolean);
+    setCreateName({
+      user: fromFile ? nameParts[0] : launchedSet.pic || autoName.user,
+      niche: fromFile ? nameParts[1] : launchedSet.niche || autoName.niche,
+      phoi: fromFile ? nameParts[2] : launchedSet.productType || autoName.phoi,
+      set: fromFile ? nameParts[3] : (nameParts.length > 1 ? nameParts[nameParts.length - 1] : "") || parts.map((p) => p.name).join(" + "),
+    });
+    setLaunchedSet(null);
+    setKwTab("create");
+    setKwMode("create");
+  };
 
   const processKwList = () => {
     const parts = draftParts
@@ -630,6 +1271,46 @@ export function PpcNewCampView() {
       .map((x) => x.item);
   }, [libResults, libQuery, autoName.user, autoName.niche, autoName.phoi]);
 
+  // Mỗi SKU một dòng (ảnh mockup riêng); bộ lên chung nhiều SKU thì các dòng cùng trỏ về một bộ.
+  // SKU có nhiều bộ khác nhau (đổi bid / keyword giữa các lần lên) → "Bản n/N" theo thời gian lên của SKU đó.
+  const launchedVariant = useMemo(() => {
+    const bySku = new Map<string, LaunchedSummary[]>();
+    for (const x of launchedResults?.items ?? []) {
+      for (const sku of x.skus) {
+        const key = sku.toUpperCase();
+        bySku.set(key, [...(bySku.get(key) ?? []), x]);
+      }
+    }
+    const out = new Map<string, { n: number; total: number }>();
+    for (const [sku, list] of bySku) {
+      if (list.length < 2) continue;
+      [...list].sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)).forEach((x, i) => out.set(`${x.id}:${sku}`, { n: i + 1, total: list.length }));
+    }
+    return out;
+  }, [launchedResults]);
+
+  // Dòng danh sách: SKU đang chọn ở bước 1 → đầu danh sách, rồi tới bộ cùng Ngách / Phôi / PIC.
+  // Gõ tìm theo SKU thì bộ chung chỉ hiện dòng của SKU khớp.
+  const launchedRows = useMemo(() => {
+    if (!launchedResults || launchedResults.query !== launchedQuery.trim()) return null;
+    const fold = (v: string) => v.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
+    const tokens = fold(launchedQuery).split(/\s+/).filter(Boolean);
+    const chosen = new Set(selected.map((s) => s.toUpperCase()));
+    const rows = launchedResults.items.flatMap((set) => {
+      const hit = set.skus.filter((sku) => tokens.some((t) => fold(sku).includes(t)));
+      return (hit.length ? hit : set.skus).map((sku) => ({ key: `${set.id}:${sku.toUpperCase()}`, sku, set, others: set.skus.filter((o) => o !== sku) }));
+    });
+    const score = (r: (typeof rows)[number]) =>
+      (chosen.has(r.sku.toUpperCase()) ? 10 : 0) +
+      (autoName.niche && fold(r.set.niche) === fold(autoName.niche) ? 2 : 0) +
+      (autoName.phoi && fold(r.set.productType) === fold(autoName.phoi) ? 2 : 0) +
+      (autoName.user && fold(r.set.pic) === fold(autoName.user) ? 1 : 0);
+    return rows
+      .map((row, i) => ({ row, i, s: score(row) }))
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .map((x) => x.row);
+  }, [launchedResults, launchedQuery, selected, autoName.niche, autoName.phoi, autoName.user]);
+
   // --- Kiểm tra thông tin SB: ô nào Bảng mã còn trống thì hiện ô để bổ sung ---
   const sbRuns = useMemo(() => ({ sb01: match.sb01.run, sb05: match.sb05.run }), [match.sb01.run, match.sb05.run]);
   const sbActive = sbRuns.sb01 || sbRuns.sb05;
@@ -667,7 +1348,7 @@ export function PpcNewCampView() {
 
   const previewDeps = JSON.stringify({
     selected, loaiHinh, trangThai: effectiveTrangThai, ngay, match, sp04: sp04.run, flasin: flasin.run, naming, nameOverrides,
-    kwMode, upload: uploadFile ? `${uploadFile.name}|${uploadFile.size}|${uploadFile.lastModified}` : null, lib: libFile?.id ?? null, kwParts: kwParts.map((p) => [p.name, p.keywords]), kwPlus,
+    kwMode, upload: uploadFile ? `${uploadFile.name}|${uploadFile.size}|${uploadFile.lastModified}` : null, lib: libFile?.id ?? null, launched: launchedSet?.id ?? null, kwParts: kwParts.map((p) => [p.name, p.keywords]), kwPlus,
   });
   useEffect(() => {
     if (selected.length === 0) return;
@@ -681,6 +1362,7 @@ export function PpcNewCampView() {
         fd.append("kwMode", kwMode);
         if (kwMode === "upload" && uploadFile) fd.append("keyword_file", uploadFile);
         if (kwMode === "library" && libFile) fd.append("kwFileId", String(libFile.id));
+        if (kwMode === "launched" && launchedSet) fd.append("launchedId", String(launchedSet.id));
         if (kwMode === "create") fd.append("kwParts", JSON.stringify(kwParts));
         const res = await fetch("/api/ppc/new-camp/generate", { method: "POST", body: fd });
         const json = await res.json().catch(() => ({}));
@@ -846,7 +1528,7 @@ export function PpcNewCampView() {
     if (flasin.run) {
       if (!(Number(flasin.dailyBudget) > 0)) list.push({ step: "3", text: "FL Asin: chưa nhập budget / ngày" });
       if (!(Number(flasin.bid) > 0)) list.push({ step: "3", text: "FL Asin: chưa nhập bid" });
-      if (!asinFile) list.push({ step: "3", text: "FL Asin: chưa chọn file ASIN Crawl" });
+      if (!asinFile && !asinPick?.asins.length) list.push({ step: "3", text: "FL Asin: chưa có ASIN (crawl theo keyword hoặc upload file)" });
     }
     if (kwCampaignSelected) {
       const nameMissing = (n: KwName) => [n.user, n.niche, n.phoi, n.set].some((v) => !v.trim());
@@ -919,6 +1601,7 @@ export function PpcNewCampView() {
     fd.append("output", mode === "upload" ? "upload" : "zip");
     fd.append("options", JSON.stringify(buildOptions(true)));
     if (asinFile) fd.append("asin_file", asinFile);
+    else if (asinPick?.asins.length) fd.append("asins", JSON.stringify(asinPick.asins));
     fd.append("kwMode", kwMode);
 
     const nameOk = (n: KwName) => [n.user, n.niche, n.phoi, n.set].every((v) => v.trim());
@@ -930,6 +1613,9 @@ export function PpcNewCampView() {
     } else if (kwMode === "library") {
       if (!libFile) return setNotices([{ kind: "error", text: "Chưa chọn file keyword trong kho." }]);
       fd.append("kwFileId", String(libFile.id));
+    } else if (kwMode === "launched") {
+      if (!launchedSet) return setNotices([{ kind: "error", text: "Chưa chọn bộ keyword đã lên camp." }]);
+      fd.append("launchedId", String(launchedSet.id));
     } else if (kwMode === "create") {
       if (!nameOk(createNameValue)) return setNotices([{ kind: "error", text: "Vui lòng điền đủ 4 trường thông tin file (Tên người, Ngách, Phôi, Bộ KW) cho file tạo mới." }]);
       const bad = new Set<string>();
@@ -1314,11 +2000,40 @@ export function PpcNewCampView() {
                     <MoneyInput label="Bid" step="0.01" value={flasin.bid} onChange={(v) => setFlasin({ ...flasin, bid: v })} />
                   </div>
                   <div>
-                    <span className={labelCls}>File ASIN Crawl</span>
+                    <span className={labelCls}>ASIN đối thủ</span>
                     {asinFile ? (
                       <SelectedChip label={asinFile.name} onClear={() => { setAsinFile(null); if (asinFileRef.current) asinFileRef.current.value = ""; }} />
+                    ) : asinPick?.asins.length ? (
+                      <div className="flex items-center gap-2">
+                        <button type="button" onClick={() => setAsinDialog(asinPick.source)} className="flex-1 truncate rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-left text-sm font-bold text-emerald-900 hover:bg-emerald-100 cursor-pointer" title="Bấm để chọn lại">
+                          {asinPick.label} · sửa
+                        </button>
+                        <button type="button" onClick={() => setAsinPick(null)} className="rounded-lg p-2 text-emerald-700 hover:bg-emerald-100 cursor-pointer" title="Bỏ danh sách này"><X size={16} weight="bold" /></button>
+                      </div>
                     ) : (
-                      <FilePicker inputRef={asinFileRef} onPick={setAsinFile} />
+                      <div className="grid grid-cols-3 gap-2">
+                        <button type="button" onClick={() => setAsinDialog("crawl")} className="flex items-center justify-center gap-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-4 text-sm font-bold text-indigo-700 hover:border-indigo-400 cursor-pointer">
+                          <MagnifyingGlass size={18} weight="bold" /> Crawl theo keyword
+                        </button>
+                        <button type="button" onClick={() => setAsinDialog("launched")} className="flex items-center justify-center gap-2 rounded-xl border-2 border-indigo-200 bg-indigo-50 px-3 py-4 text-sm font-bold text-indigo-700 hover:border-indigo-400 cursor-pointer">
+                          <ClockCounterClockwise size={18} weight="bold" /> Đã lên camp
+                        </button>
+                        <FilePicker inputRef={asinFileRef} onPick={setAsinFile} label="Upload file" />
+                      </div>
+                    )}
+                    {asinDialog === "crawl" && (
+                      <AsinCrawlDialog
+                        initial={asinDraft}
+                        onClose={(d) => { setAsinDraft(d); setAsinDialog(null); }}
+                        onUse={(r) => { setAsinDraft(r); setAsinPick({ label: `${r.selected.length} ASIN crawl`, asins: r.selected, source: "crawl" }); setAsinDialog(null); }}
+                      />
+                    )}
+                    {asinDialog === "launched" && (
+                      <LaunchedAsinDialog
+                        initialKeys={launchedKeys}
+                        onClose={() => setAsinDialog(null)}
+                        onUse={(keys, asins) => { setLaunchedKeys(keys); setAsinPick({ label: `${asins.length} ASIN từ ${keys.length} camp đã lên`, asins, source: "launched" }); setAsinDialog(null); }}
+                      />
                     )}
                   </div>
                 </div>
@@ -1418,6 +2133,7 @@ export function PpcNewCampView() {
                   { value: "upload", label: <><UploadSimple size={16} weight="bold" /> Upload</> },
                   { value: "library", label: <><FolderOpen size={16} weight="bold" /> Từ kho</> },
                   { value: "create", label: <><PencilSimple size={16} weight="bold" /> Tạo mới</> },
+                  { value: "launched", label: <><ClockCounterClockwise size={16} weight="bold" /> Đã lên camp</> },
                 ]}
               />
               </div>
@@ -1481,6 +2197,149 @@ export function PpcNewCampView() {
                     <div className="flex items-center gap-2">
                       <div className="min-w-0 flex-1"><SelectedChip label={libFile.name} onClear={resetKeyword} /></div>
                       <a href={`/api/ppc/new-camp/kw-files?id=${libFile.id}`} className="rounded-xl border border-slate-300 p-2.5 text-slate-700 hover:bg-slate-50" title="Tải file keyword về"><DownloadSimple size={18} weight="bold" /></a>
+                    </div>
+                  )
+                )}
+
+                {shownTab === "launched" && (
+                  !launchedSet ? (
+                    <>
+                      <div className="relative">
+                        <MagnifyingGlass size={16} weight="bold" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                        <input className={`${inputCls} pl-9`} placeholder="SKU, ngách, phôi, keyword…" value={launchedQuery} onChange={(e) => setLaunchedQuery(e.target.value)} />
+                      </div>
+                      {(launchedSearching || launchedRows) && (
+                        <div className="mt-2 max-h-72 overflow-y-auto rounded-lg border border-slate-200 thin-scrollbar">
+                          {launchedSearching && !launchedRows ? (
+                            <div className="flex items-center gap-2 p-3 text-sm font-medium text-slate-500"><CircleNotch size={16} className="animate-spin" /> Đang tìm…</div>
+                          ) : launchedRows && launchedRows.length > 0 ? (
+                            launchedRows.map(({ key: rowKey, sku, set: x, others }) => (
+                              <div key={rowKey} className="flex items-stretch border-b border-slate-100 last:border-b-0 hover:bg-indigo-50">
+                              <button
+                                type="button"
+                                disabled={launchedLoadingId !== null}
+                                onClick={() => void pickLaunched(x.id, sku)}
+                                className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5 text-left cursor-pointer disabled:cursor-wait"
+                              >
+                                <MockupThumb url={mockupOf(sku)} size={44} />
+                                <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="min-w-0 flex-1 truncate font-mono text-[13px] font-black text-slate-900">
+                                    {sku}
+                                    {others.length > 0 && (
+                                      <span className="ml-2 font-sans text-[11px] font-semibold text-indigo-600" title={`Bộ keyword dùng chung với: ${others.join(", ")}`}>
+                                        chung bộ với {others.slice(0, 2).join(", ")}{others.length > 2 ? ` +${others.length - 2}` : ""}
+                                      </span>
+                                    )}
+                                  </span>
+                                  {launchedLoadingId === x.id && <CircleNotch size={14} className="animate-spin text-indigo-600" />}
+                                  {launchedVariant.get(rowKey) && (
+                                    <span className="shrink-0 rounded-md bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold text-amber-800" title="SKU này có nhiều bộ keyword / bid khác nhau; số lớn hơn = lên gần đây hơn">
+                                      Bản {launchedVariant.get(rowKey)!.n}/{launchedVariant.get(rowKey)!.total}
+                                    </span>
+                                  )}
+                                  <LaunchedOutputBadge output={x.output} />
+                                  <span className="shrink-0 text-[11px] font-medium text-slate-400">{new Date(x.updatedAt).toLocaleDateString("vi-VN")}</span>
+                                </div>
+                                <div className="mt-0.5 truncate text-[12px] font-semibold text-slate-600">
+                                  {[x.niche, x.productType, x.pic].filter(Boolean).join(" · ") || x.sourceName || "—"}
+                                </div>
+                                <div className="mt-0.5 truncate text-[12px] font-medium text-slate-500" title={x.partNames.join(", ")}>
+                                  {launchedStats(x)}{x.partNames.length ? ` · ${x.partNames.join(", ")}` : ""}
+                                </div>
+                                </div>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setLaunchedViewId(x.id)}
+                                title="Xem chi tiết / sửa"
+                                aria-label={`Xem chi tiết bộ keyword ${sku}`}
+                                className="flex w-11 shrink-0 items-center justify-center border-l border-slate-100 text-slate-500 hover:bg-indigo-100 hover:text-indigo-700 cursor-pointer"
+                              >
+                                <Eye size={18} weight="bold" />
+                              </button>
+                              </div>
+                            ))
+                          ) : launchedRows ? (
+                            <div className="p-3 text-sm font-semibold text-slate-500">
+                              {launchedQuery.trim() ? "Không tìm thấy bộ keyword nào" : "Chưa có bộ keyword nào. Bộ keyword được lưu tự động mỗi lần tạo file hoặc upload camp có keyword."}
+                            </div>
+                          ) : null}
+                        </div>
+                      )}
+                    </>
+                  ) : (
+                    <div className="space-y-3">
+                      <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-sm text-emerald-900">
+                        <div className="flex items-start gap-3">
+                          {(() => {
+                            const focus = launchedSet.skus.find((s) => s === launchedFocusSku) ?? launchedSet.skus[0];
+                            const others = launchedSet.skus.filter((s) => s !== focus);
+                            return (
+                              <>
+                                <MockupThumb url={mockupOf(focus)} size={48} />
+                                <div className="min-w-0 flex-1">
+                                  <div className="font-mono text-[13px] font-black break-words">
+                                    {focus}
+                                    {others.length > 0 && <span className="ml-2 font-sans text-[11px] font-semibold text-indigo-700">chung bộ với {others.join(", ")}</span>}
+                                  </div>
+                            <div className="mt-0.5 text-[12px] font-semibold text-emerald-800">
+                              {[launchedSet.niche, launchedSet.productType, launchedSet.pic].filter(Boolean).join(" · ")}
+                              {launchedSet.sourceName ? ` — ${launchedSet.sourceName}` : ""}
+                            </div>
+                                </div>
+                              </>
+                            );
+                          })()}
+                          <button type="button" onClick={() => setLaunchedViewId(launchedSet.id)} className="shrink-0 rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100 cursor-pointer" title="Xem chi tiết / sửa" aria-label="Xem chi tiết / sửa">
+                            <Eye size={16} weight="bold" />
+                          </button>
+                          <button type="button" onClick={resetKeyword} className="shrink-0 rounded-lg p-1.5 text-emerald-700 hover:bg-emerald-100 cursor-pointer" title="Bỏ chọn bộ này">
+                            <X size={16} weight="bold" />
+                          </button>
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] font-semibold text-emerald-900">
+                          <span>{launchedStats(launchedSet)}</span>
+                          {launchedSet.kwPlus && <span>KW plus</span>}
+                          <span className="flex items-center gap-1.5"><LaunchedOutputBadge output={launchedSet.output} />{launchedSet.stores.length ? launchedSet.stores.join(", ") : ""}</span>
+                          <span>
+                            {launchedSet.createdByName ? `${launchedSet.createdByName} · ` : ""}
+                            {new Date(launchedSet.updatedAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+                            {launchedSet.launchCount > 1 ? ` · đã lên ${launchedSet.launchCount} lần` : ""}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="overflow-hidden rounded-xl border border-slate-200">
+                        <div className="grid grid-cols-[1fr_6rem] gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2 text-[11px] font-black uppercase tracking-wide text-slate-600">
+                          <span>Keyword ({launchedSet.keywordCount})</span>
+                          <span className="text-right">Bid ($)</span>
+                        </div>
+                        <div className="max-h-80 overflow-y-auto thin-scrollbar">
+                          {launchedSet.parts.map((p, pi) => (
+                            <div key={pi}>
+                              <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-3 py-1.5">
+                                <span className="font-extrabold text-indigo-900 text-sm">{p.name}</span>
+                                <span className="text-xs font-semibold text-slate-500">{p.keywords.length} keyword</span>
+                              </div>
+                              <div className="divide-y divide-slate-100">
+                                {p.keywords.map((kw, i) => (
+                                  <div key={`${kw}-${i}`} className="grid grid-cols-[1fr_6rem] items-center gap-2 px-3 py-1.5">
+                                    <span className="break-words text-sm font-semibold text-slate-800">{kw}</span>
+                                    <span className="text-right font-mono text-sm font-bold tabular-nums text-slate-700">{p.bids[i] || "—"}</span>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={editLaunchedBids}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold text-slate-700 hover:border-indigo-400 hover:text-indigo-700 cursor-pointer"
+                      >
+                        <PencilSimple size={15} weight="bold" /> Sửa bid / keyword trước khi lên
+                      </button>
                     </div>
                   )
                 )}
@@ -1766,6 +2625,17 @@ export function PpcNewCampView() {
         </div>
       )}
 
+      {launchedViewId !== null && (
+        <LaunchedSetDialog
+          id={launchedViewId}
+          skuInfo={(sku) => skuByUpper.get(sku.toUpperCase())}
+          onClose={() => setLaunchedViewId(null)}
+          onUse={applyLaunched}
+          onSaved={onLaunchedSaved}
+          onDeleted={onLaunchedDeleted}
+        />
+      )}
+
       {confirmOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={() => setConfirmOpen(false)}>
           <div className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white shadow-2xl thin-scrollbar" onMouseDown={(e) => e.stopPropagation()}>
@@ -1947,7 +2817,7 @@ export function PpcNewCampView() {
       </div>
 
       <GuideAssistant
-        agent="ppc-newcamp-guide"
+        screen="ppc-newcamp"
         title="Trợ lý hướng dẫn Lên Camp SKU Mới"
         tours={PPC_NEW_CAMP_TOURS}
         context={{ page: "PPC · Lên Camp SKU Mới" }}

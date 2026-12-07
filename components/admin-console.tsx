@@ -1,8 +1,6 @@
 "use client";
 
-import Link from "next/link";
 import {
-  ArrowLeftIcon,
   CheckCircleIcon,
   DatabaseIcon,
   EyeIcon,
@@ -21,12 +19,20 @@ import {
   XCircleIcon,
   XIcon,
   GearIcon,
+  BellRingingIcon,
+  CaretDownIcon,
+  ChatCircleDotsIcon,
+  FloppyDiskIcon,
+  ArrowCounterClockwiseIcon,
 } from "@phosphor-icons/react";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { AccountMenu } from "@/components/account-menu";
-import { PpcStoreAccessPanel } from "@/components/admin/ppc-store-access-panel";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import { storeShortName, useStoreAccess } from "@/components/admin/use-store-access";
 import { AdminHelium10SyncPanel } from "@/components/admin/admin-helium10-sync-panel";
+import { AiUsagePanel } from "@/components/admin/ai-usage-panel";
+import { AgentAdminPanel } from "@/components/admin/agent-admin-panel";
 import { SystemSchedulesDialog } from "@/components/admin/system-schedules-dialog";
+import { ServerHealthPanel } from "@/components/server-health-modal";
+import { ADMIN_TABS, type AdminTab } from "@/lib/admin/admin-tabs";
 import { Helium10SettingsModal } from "@/components/helium10-settings-modal";
 import type { SystemSchedules } from "@/lib/admin/system-schedules";
 import type { RequestActor, TeamRole } from "@/lib/auth";
@@ -58,6 +64,44 @@ const availableFeatures = [
 
 const defaultFeatureIds = availableFeatures.map((feature) => feature.id);
 
+/** Màu chip chức năng — khớp màu icon của mục đó trên sidebar. */
+const featureChipStyles: Record<string, string> = {
+  listing: "border-indigo-200 bg-indigo-50 text-indigo-700",
+  mockups: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700",
+  sellersprite: "border-orange-200 bg-orange-50 text-orange-700",
+  ppc: "border-emerald-200 bg-emerald-50 text-emerald-700",
+  accounting: "border-sky-200 bg-sky-50 text-sky-700",
+};
+
+const roleSelectStyles: Record<string, string> = {
+  admin: "border-violet-200 bg-violet-50 text-violet-700",
+  editor: "border-blue-200 bg-blue-50 text-blue-700",
+  reviewer: "border-amber-200 bg-amber-50 text-amber-800",
+  accountant: "border-emerald-200 bg-emerald-50 text-emerald-700",
+};
+
+const avatarPalette = [
+  "bg-indigo-100 text-indigo-700",
+  "bg-rose-100 text-rose-700",
+  "bg-amber-100 text-amber-800",
+  "bg-emerald-100 text-emerald-700",
+  "bg-sky-100 text-sky-700",
+  "bg-fuchsia-100 text-fuchsia-700",
+  "bg-teal-100 text-teal-700",
+  "bg-orange-100 text-orange-700",
+];
+
+function avatarStyle(key: string) {
+  let hash = 0;
+  for (const char of key) hash = (hash * 31 + char.charCodeAt(0)) >>> 0;
+  return avatarPalette[hash % avatarPalette.length];
+}
+
+function avatarInitials(name: string) {
+  const parts = name.replace(/@.*/, "").split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  return (parts.length > 1 ? parts[0][0] + parts[1][0] : (parts[0] || "?").slice(0, 2)).toUpperCase();
+}
+
 function formatBytes(bytes: number) {
   const units = ["B", "KB", "MB", "GB", "TB"];
   let value = bytes;
@@ -77,7 +121,16 @@ function formatDate(value: string | null) {
   }).format(new Date(value));
 }
 
-export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedules: SystemSchedules }) {
+export function AdminConsole({
+  actor,
+  schedules,
+  tab = "quyen",
+}: {
+  actor: RequestActor;
+  schedules?: SystemSchedules;
+  tab?: AdminTab;
+}) {
+  const currentTab = ADMIN_TABS.find((item) => item.id === tab);
   const [users, setUsers] = useState<AppUserSummary[]>([]);
   const [storage, setStorage] = useState<{ driver: string; stats: ImageStorageStats } | null>(null);
   const [guides, setGuides] = useState<SystemGuideSummary[]>([]);
@@ -185,6 +238,10 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
     const timer = window.setTimeout(() => void load(), 0);
     return () => window.clearTimeout(timer);
   }, [load]);
+
+  // Quyền theo store PPC (Hỏi đáp Lark / Action PPC) — gộp vào bảng tài khoản: cột Store + dòng mở rộng.
+  const storeAccess = useStoreAccess();
+  const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
 
   const pendingCount = useMemo(
     () => users.filter((user) => user.status === "pending").length,
@@ -362,50 +419,44 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
     : 0;
 
   return (
-    <main className="min-h-[100dvh] bg-slate-100 text-slate-800">
-      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3">
-            <Link href="/" className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-100" aria-label="Quay lại NCE HUB">
-              <ArrowLeftIcon size={16} />
-            </Link>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-extrabold text-slate-900">Quản trị NCE HUB</h1>
-              <p className="truncate text-[10px] font-semibold text-slate-500">Phân quyền Email Cloudflare & Lưu trữ</p>
-            </div>
+    <main className="min-h-full bg-slate-100 text-slate-800">
+      <div className="mx-auto w-full max-w-[1600px] px-4 pt-5 sm:px-6 sm:pt-6 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <div className="min-w-0">
+            <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">{currentTab?.label}</h1>
+            <p className="mt-1 text-[15px] text-slate-500">{currentTab?.desc}</p>
           </div>
-          <div className="ml-2 flex min-w-0 items-center gap-2">
-            <SystemSchedulesDialog schedules={schedules} />
-            <AccountMenu actor={actor} pendingUserCount={pendingCount} />
-          </div>
+          {schedules ? <SystemSchedulesDialog schedules={schedules} /> : null}
         </div>
-      </header>
+      </div>
 
-      <div className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6">
+      <div className="mx-auto w-full max-w-[1600px] space-y-6 px-4 py-5 sm:px-6 sm:py-6 lg:px-8">
         {error ? (
           <div className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-red-800" role="alert">
             <WarningCircleIcon className="mt-0.5 shrink-0" size={17} weight="fill" />
-            <p className="text-xs font-semibold leading-5">{error}</p>
+            <p className="text-sm font-semibold leading-5">{error}</p>
           </div>
         ) : null}
         {notice ? (
           <div className="flex items-start gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-emerald-800" role="status">
             <CheckCircleIcon className="mt-0.5 shrink-0" size={17} weight="fill" />
-            <p className="text-xs font-semibold leading-5">{notice}</p>
+            <p className="text-sm font-semibold leading-5">{notice}</p>
           </div>
         ) : null}
 
-        {/* BẢNG TÀI KHOẢN VÀ PHÂN QUYỀN CHỨC NĂNG */}
-        <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {tab === "quyen" ? (
+        <>
+        {/* BẢNG TÀI KHOẢN, PHÂN QUYỀN CHỨC NĂNG & QUYỀN STORE (overflow-clip để thanh lưu sticky vẫn dính đáy) */}
+        <section className="overflow-clip rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
             <div className="flex items-center gap-3">
-              <div className="grid h-9 w-9 place-items-center rounded-xl bg-blue-50 text-blue-700">
-                <UsersThreeIcon size={19} weight="fill" />
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-indigo-500 to-violet-500 text-white shadow-sm">
+                <UsersThreeIcon size={20} weight="fill" />
               </div>
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">Quản lý Tài khoản & Phân quyền chức năng</h2>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-500">
-                  {users.length} tài khoản • {pendingCount} tài khoản đang chờ duyệt • Bảo vệ qua Cloudflare Access
+                <h2 className="text-lg font-extrabold text-slate-900">Tài khoản & phân quyền</h2>
+                <p className="mt-0.5 text-[13px] font-medium text-slate-500">
+                  {users.length} tài khoản • {pendingCount} chờ duyệt • {storeAccess.stores.length} store PPC — bấm cột Store để chỉnh từng store
                 </p>
               </div>
             </div>
@@ -413,7 +464,7 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
               <button
                 type="button"
                 onClick={() => setShowAddUserModal(true)}
-                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-indigo-700 shadow-2xs transition cursor-pointer"
+                className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-[13px] font-bold text-white hover:bg-indigo-700 shadow-2xs transition cursor-pointer"
               >
                 <PlusIcon size={14} weight="bold" /> Thêm Email
               </button>
@@ -421,7 +472,7 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                 type="button"
                 onClick={() => void load()}
                 disabled={loading}
-                className="rounded-lg border border-slate-200 px-3 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+                className="rounded-lg border border-slate-200 px-3 py-1.5 text-[13px] font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
               >
                 {loading ? "Đang tải..." : "Làm mới"}
               </button>
@@ -437,143 +488,299 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
           ) : users.length === 0 ? (
             <div className="px-5 py-12 text-center">
               <UsersThreeIcon className="mx-auto text-slate-300" size={34} />
-              <p className="mt-3 text-xs font-bold text-slate-700">Chưa có tài khoản nào.</p>
+              <p className="mt-3 text-sm font-bold text-slate-700">Chưa có tài khoản nào.</p>
             </div>
           ) : (
-            <div className="divide-y divide-slate-100">
-              {users.map((user) => {
-                const isSelf = user.userId === actor.userId;
-                return (
-                  <article key={user.userId} className="grid gap-3 px-4 py-4 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center sm:px-5 hover:bg-slate-50/50 transition">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="truncate text-xs font-black text-slate-900">{user.displayName || user.username}</p>
-                        <span className={`rounded-md border px-2 py-0.5 text-[10px] font-bold ${statusStyles[user.status]}`}>
-                          {statusLabels[user.status]}
-                        </span>
-                        {isSelf ? <span className="rounded-md bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 text-[10px] font-extrabold">Bạn (Admin)</span> : null}
-                      </div>
-
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
-                        <span className="font-semibold text-slate-700">{user.username}</span>
-                        <span className="text-slate-300">•</span>
-                        {/* Dropdown đổi role */}
-                        {isSelf ? (
-                          <span className="font-bold text-indigo-700 uppercase tracking-wide text-[10px]">
-                            {user.role}
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[1040px] text-left text-[15px]">
+                <thead>
+                  <tr className="border-b border-indigo-100 bg-indigo-50/50 text-sm font-bold uppercase tracking-wide text-indigo-900/60">
+                    <th className="px-4 py-3 sm:px-5">Tài khoản</th>
+                    <th className="px-3 py-3">Vai trò</th>
+                    <th className="px-3 py-3">Chức năng</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Store PPC</th>
+                    <th className="px-3 py-3 whitespace-nowrap">Đăng nhập gần nhất</th>
+                    <th className="px-4 py-2.5 text-right sm:px-5">Thao tác</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {users.map((user) => {
+                    const isSelf = user.userId === actor.userId;
+                    const expanded = expandedUserId === user.userId;
+                    const access = storeAccess.summaryFor(user.userId);
+                    return (
+                      <Fragment key={user.userId}>
+                      <tr className={`align-middle transition hover:bg-indigo-50/40 ${expanded ? "bg-indigo-50/50" : ""} ${user.status === "pending" ? "bg-amber-50/60" : user.status === "disabled" || user.status === "rejected" ? "bg-slate-50 opacity-75" : ""}`}>
+                        <td className="px-4 py-3 sm:px-5">
+                          <div className="flex min-w-0 items-center gap-3">
+                          <span
+                            aria-hidden
+                            className={`grid h-10 w-10 shrink-0 place-items-center rounded-full text-sm font-black ${avatarStyle(user.username)}`}
+                          >
+                            {avatarInitials(user.displayName || user.username)}
                           </span>
-                        ) : (
-                          <select
-                            value={user.role}
-                            onChange={(e) => void handleRoleChange(user, e.target.value as TeamRole)}
-                            disabled={Boolean(actionKey)}
-                            className="rounded border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700 hover:border-slate-300 focus:outline-hidden cursor-pointer"
-                          >
-                            <option value="editor">Editor (Thành viên)</option>
-                            <option value="reviewer">Reviewer (Kiểm duyệt)</option>
-                            <option value="accountant">Kế toán (Phân quyền kế toán)</option>
-                            <option value="admin">Admin (Quản trị)</option>
-                          </select>
-                        )}
-                      </div>
-
-                      {/* Danh sách các chức năng được cấp */}
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
-                        <span className="text-[10px] font-bold text-slate-400">Chức năng:</span>
-                        {(user.allowedFeatures || defaultFeatureIds).map((feat) => {
-                          const item = availableFeatures.find((f) => f.id === feat);
-                          return (
-                            <span
-                              key={feat}
-                              className="rounded-md border border-slate-200 bg-slate-100/80 px-1.5 py-0.5 text-[9px] font-semibold text-slate-600"
+                          <div className="min-w-0">
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span className="truncate font-bold text-slate-900">{user.displayName || user.username}</span>
+                            {user.status !== "approved" ? (
+                              <span className={`shrink-0 rounded border px-1.5 py-px text-[13px] font-bold ${statusStyles[user.status]}`}>
+                                {statusLabels[user.status]}
+                              </span>
+                            ) : null}
+                            {isSelf ? (
+                              <span className="shrink-0 rounded border border-blue-200 bg-blue-50 px-1.5 py-px text-[13px] font-bold text-blue-700">Bạn</span>
+                            ) : null}
+                          </div>
+                          <div className="truncate text-sm text-slate-500" title={`Tạo lúc ${formatDate(user.createdAt)}`}>
+                            {user.username}
+                          </div>
+                          </div>
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          {isSelf ? (
+                            <span className={`inline-block rounded-md border px-2.5 py-1.5 text-sm font-bold uppercase tracking-wide ${roleSelectStyles[user.role] ?? roleSelectStyles.editor}`}>{user.role}</span>
+                          ) : (
+                            <select
+                              value={user.role}
+                              onChange={(e) => void handleRoleChange(user, e.target.value as TeamRole)}
+                              disabled={Boolean(actionKey)}
+                              aria-label={`Vai trò của ${user.username}`}
+                              className={`rounded-md border px-2.5 py-1.5 text-sm font-bold hover:brightness-95 focus:outline-hidden cursor-pointer ${roleSelectStyles[user.role] ?? roleSelectStyles.editor}`}
                             >
-                              {item ? item.label : feat}
+                              <option value="editor">Editor</option>
+                              <option value="reviewer">Reviewer</option>
+                              <option value="accountant">Kế toán</option>
+                              <option value="admin">Admin</option>
+                            </select>
+                          )}
+                        </td>
+                        <td className="px-3 py-3">
+                          <div className="flex flex-wrap gap-1">
+                            {(user.allowedFeatures || defaultFeatureIds).map((feat) => {
+                              const item = availableFeatures.find((f) => f.id === feat);
+                              return (
+                                <span
+                                  key={feat}
+                                  className={`rounded-md border px-2 py-0.5 text-[13px] font-semibold ${featureChipStyles[feat] ?? "border-slate-200 bg-slate-50 text-slate-600"}`}
+                                >
+                                  {item ? item.label : feat}
+                                </span>
+                              );
+                            })}
+                          </div>
+                        </td>
+                        <td className="px-3 py-3">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedUserId(expanded ? null : user.userId)}
+                            aria-expanded={expanded}
+                            disabled={storeAccess.loading || access.total === 0}
+                            title="Bật/tắt Hỏi đáp Lark và Action PPC theo từng store"
+                            className={`flex items-center gap-1.5 rounded-lg border px-2 py-1.5 transition cursor-pointer disabled:cursor-default disabled:opacity-60 ${expanded ? "border-indigo-300 bg-white shadow-2xs" : "border-transparent hover:border-indigo-200 hover:bg-white"}`}
+                          >
+                            <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[13px] font-bold ${access.lark ? "bg-indigo-600 text-white" : "bg-slate-100 text-slate-400"}`}>
+                              <ChatCircleDotsIcon size={14} weight="fill" /> {access.lark}/{access.total}
                             </span>
-                          );
-                        })}
-                        <button
-                          type="button"
-                          onClick={() => openEditFeatures(user)}
-                          className="flex items-center gap-1 rounded border border-indigo-200 bg-indigo-50/50 px-1.5 py-0.5 text-[9px] font-bold text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
-                          title="Sửa quyền chức năng"
-                        >
-                          <PencilSimpleIcon size={10} /> Phân quyền
-                        </button>
-                      </div>
-
-                      <p className="mt-1.5 text-[10px] text-slate-400">
-                        Tạo lúc: {formatDate(user.createdAt)} | Đăng nhập gần nhất: {formatDate(user.lastLoginAt)}
-                      </p>
-                    </div>
-
-                    {/* Actions buttons */}
-                    <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                      {user.status === "pending" ? (
-                        <>
-                          <button
-                            type="button"
-                            disabled={Boolean(actionKey)}
-                            onClick={() => void updateUser(user, "approve")}
-                            className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-extrabold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
-                          >
-                            <UserCheckIcon size={14} /> Duyệt
+                            <span className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[13px] font-bold ${access.action ? "bg-amber-500 text-white" : "bg-slate-100 text-slate-400"}`}>
+                              <BellRingingIcon size={14} weight="fill" /> {access.action}/{access.total}
+                            </span>
+                            <CaretDownIcon size={14} weight="bold" className={`text-slate-400 transition-transform ${expanded ? "rotate-180 text-indigo-600" : ""}`} />
                           </button>
-                          <button
-                            type="button"
-                            disabled={Boolean(actionKey)}
-                            onClick={() => void updateUser(user, "reject")}
-                            className="flex items-center gap-1.5 rounded-lg border border-red-200 bg-white px-3 py-1.5 text-[11px] font-extrabold text-red-700 hover:bg-red-50 disabled:opacity-60 cursor-pointer"
-                          >
-                            <XCircleIcon size={14} /> Từ chối
-                          </button>
-                        </>
-                      ) : user.status === "approved" && !isSelf ? (
-                        <button
-                          type="button"
-                          disabled={Boolean(actionKey)}
-                          onClick={() => void updateUser(user, "disable")}
-                          className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-[11px] font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
-                        >
-                          <UserMinusIcon size={14} /> Khóa
-                        </button>
-                      ) : (user.status === "disabled" || user.status === "rejected") && !isSelf ? (
-                        <button
-                          type="button"
-                          disabled={Boolean(actionKey)}
-                          onClick={() => void updateUser(user, "restore")}
-                          className="flex items-center gap-1.5 rounded-lg border border-blue-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60 cursor-pointer"
-                        >
-                          <ShieldCheckIcon size={14} /> Mở lại
-                        </button>
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-500">{formatDate(user.lastLoginAt)}</td>
+                        <td className="px-4 py-3 sm:px-5">
+                          <div className="flex items-center justify-end gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => openEditFeatures(user)}
+                              className="flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-sm font-bold text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
+                              title="Sửa quyền chức năng"
+                            >
+                              <PencilSimpleIcon size={14} /> Quyền
+                            </button>
+                            {user.status === "pending" ? (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(actionKey)}
+                                  onClick={() => void updateUser(user, "approve")}
+                                  className="flex items-center gap-1 rounded-md bg-emerald-600 px-2.5 py-1.5 text-sm font-bold text-white hover:bg-emerald-700 disabled:opacity-60 cursor-pointer"
+                                >
+                                  <UserCheckIcon size={15} /> Duyệt
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={Boolean(actionKey)}
+                                  onClick={() => void updateUser(user, "reject")}
+                                  className="flex items-center gap-1 rounded-md border border-red-200 bg-white px-2.5 py-1.5 text-sm font-bold text-red-700 hover:bg-red-50 disabled:opacity-60 cursor-pointer"
+                                >
+                                  <XCircleIcon size={15} /> Từ chối
+                                </button>
+                              </>
+                            ) : user.status === "approved" && !isSelf ? (
+                              <button
+                                type="button"
+                                disabled={Boolean(actionKey)}
+                                onClick={() => void updateUser(user, "disable")}
+                                className="flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-bold text-slate-600 hover:bg-slate-100 disabled:opacity-60 cursor-pointer"
+                                title="Khoá tài khoản"
+                              >
+                                <UserMinusIcon size={15} /> Khóa
+                              </button>
+                            ) : (user.status === "disabled" || user.status === "rejected") && !isSelf ? (
+                              <button
+                                type="button"
+                                disabled={Boolean(actionKey)}
+                                onClick={() => void updateUser(user, "restore")}
+                                className="flex items-center gap-1 rounded-md border border-blue-200 bg-white px-2.5 py-1.5 text-sm font-bold text-blue-700 hover:bg-blue-50 disabled:opacity-60 cursor-pointer"
+                              >
+                                <ShieldCheckIcon size={15} /> Mở lại
+                              </button>
+                            ) : null}
+                            {!isSelf ? (
+                              <button
+                                type="button"
+                                disabled={Boolean(actionKey)}
+                                onClick={() => void handleDeleteUser(user)}
+                                className="rounded-md border border-slate-200 p-1.5 text-slate-400 hover:border-red-300 hover:bg-red-50 hover:text-red-600 transition disabled:opacity-60 cursor-pointer"
+                                title="Xóa tài khoản khỏi hệ thống"
+                                aria-label={`Xóa ${user.username}`}
+                              >
+                                <TrashIcon size={16} />
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                      {expanded ? (
+                        <tr className="bg-indigo-50/40">
+                          <td colSpan={6} className="px-4 pb-4 pt-1 sm:px-5">
+                            <div className="rounded-xl border border-indigo-100 bg-white p-3 shadow-2xs sm:p-4">
+                              <div className="mb-3 flex flex-wrap items-center gap-2">
+                                <span className="mr-auto text-sm font-bold text-slate-700">
+                                  Quyền theo store của {user.displayName || user.username}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() => storeAccess.setAllForUser(user.userId, null, true)}
+                                  className="rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-sm font-bold text-emerald-700 hover:bg-emerald-100 cursor-pointer"
+                                >
+                                  Bật tất cả
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => storeAccess.setAllForUser(user.userId, null, false)}
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-bold text-slate-600 hover:bg-slate-100 cursor-pointer"
+                                >
+                                  Tắt tất cả
+                                </button>
+                                <select
+                                  value=""
+                                  onChange={(e) => {
+                                    if (e.target.value) storeAccess.copyFromUser(e.target.value, user.userId);
+                                  }}
+                                  aria-label="Sao chép quyền store từ người khác"
+                                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm font-semibold text-slate-700 cursor-pointer"
+                                >
+                                  <option value="">Sao chép từ…</option>
+                                  {users
+                                    .filter((other) => other.userId !== user.userId)
+                                    .map((other) => (
+                                      <option key={other.userId} value={other.userId}>
+                                        {other.displayName || other.username}
+                                      </option>
+                                    ))}
+                                </select>
+                              </div>
+                              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 xl:grid-cols-7">
+                                {storeAccess.stores.map((store) => {
+                                  const grant = storeAccess.getGrant(store.id, user.userId);
+                                  return (
+                                    <div key={store.id} className="rounded-lg border border-slate-200 bg-slate-50/60 p-2.5" title={store.name}>
+                                      <p className="mb-2 truncate text-center text-sm font-black text-slate-800">{storeShortName(store.name)}</p>
+                                      <div className="flex justify-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => storeAccess.toggle(store.id, user.userId, "canAskLark")}
+                                          aria-pressed={grant.canAskLark}
+                                          title={`Hỏi đáp Lark @ ${store.name}`}
+                                          className={`grid h-9 w-9 place-items-center rounded-lg border transition cursor-pointer ${grant.canAskLark ? "border-indigo-600 bg-indigo-600 text-white hover:bg-indigo-700" : "border-slate-200 bg-white text-slate-300 hover:text-slate-500"}`}
+                                        >
+                                          <ChatCircleDotsIcon size={17} weight={grant.canAskLark ? "fill" : "regular"} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => storeAccess.toggle(store.id, user.userId, "receiveActionNotifications")}
+                                          aria-pressed={grant.receiveActionNotifications}
+                                          title={`Action PPC @ ${store.name}`}
+                                          className={`grid h-9 w-9 place-items-center rounded-lg border transition cursor-pointer ${grant.receiveActionNotifications ? "border-amber-500 bg-amber-500 text-white hover:bg-amber-600" : "border-slate-200 bg-white text-slate-300 hover:text-slate-500"}`}
+                                        >
+                                          <BellRingingIcon size={17} weight={grant.receiveActionNotifications ? "fill" : "regular"} />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
                       ) : null}
-
-                      {!isSelf ? (
-                        <button
-                          type="button"
-                          disabled={Boolean(actionKey)}
-                          onClick={() => void handleDeleteUser(user)}
-                          className="flex items-center gap-1 rounded-lg border border-slate-200 p-1.5 text-slate-400 hover:border-red-300 hover:bg-red-50 hover:text-red-600 transition disabled:opacity-60 cursor-pointer"
-                          title="Xóa tài khoản khỏi hệ thống"
-                        >
-                          <TrashIcon size={14} />
-                        </button>
-                      ) : null}
-                    </div>
-                  </article>
-                );
-              })}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           )}
-        </section>
 
-        <PpcStoreAccessPanel />
+          {/* Chú thích + thanh lưu quyền store */}
+          <div
+            className={`sticky bottom-0 flex flex-wrap items-center gap-3 border-t px-4 py-3 text-sm sm:px-5 ${storeAccess.changedCount > 0 ? "border-amber-200 bg-amber-50" : "border-slate-100 bg-slate-50/70"}`}
+          >
+            <span className="flex items-center gap-1.5 font-semibold text-slate-600">
+              <span className="grid h-6 w-6 place-items-center rounded-md bg-indigo-600 text-white"><ChatCircleDotsIcon size={14} weight="fill" /></span>
+              Hỏi đáp Lark
+            </span>
+            <span className="flex items-center gap-1.5 font-semibold text-slate-600">
+              <span className="grid h-6 w-6 place-items-center rounded-md bg-amber-500 text-white"><BellRingingIcon size={14} weight="fill" /></span>
+              Action PPC
+            </span>
+            {storeAccess.error ? <span className="font-semibold text-rose-700">{storeAccess.error}</span> : null}
+            {storeAccess.changedCount > 0 ? (
+              <div className="ml-auto flex items-center gap-2">
+                <span className="font-bold text-amber-900">{storeAccess.changedCount} thay đổi quyền store chưa lưu</span>
+                <button
+                  type="button"
+                  onClick={storeAccess.reset}
+                  className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                >
+                  <ArrowCounterClockwiseIcon size={14} /> Hoàn tác
+                </button>
+                <button
+                  type="button"
+                  disabled={storeAccess.saving}
+                  onClick={async () => {
+                    if (await storeAccess.save()) setNotice("Đã lưu quyền store.");
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 font-bold text-white shadow-2xs hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                >
+                  <FloppyDiskIcon size={15} weight="fill" /> {storeAccess.saving ? "Đang lưu..." : "Lưu"}
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </section>
+        </>
+        ) : null}
 
         {/* MODAL THÊM EMAIL MỚI */}
         {showAddUserModal && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
             <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                <h3 className="text-sm font-black text-slate-900">Cấp quyền trước cho Email</h3>
+                <h3 className="text-base font-black text-slate-900">Cấp quyền trước cho Email</h3>
                 <button
                   type="button"
                   onClick={() => setShowAddUserModal(false)}
@@ -585,35 +792,35 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
 
               <form onSubmit={handleAddUser} className="mt-4 space-y-4">
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-700">Email Cloudflare (Gmail / Work email) *</label>
+                  <label className="block text-[13px] font-extrabold text-slate-700">Email Cloudflare (Gmail / Work email) *</label>
                   <input
                     type="email"
                     required
                     placeholder="vidu@gmail.com"
                     value={newEmail}
                     onChange={(e) => setNewEmail(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-hidden"
                   />
-                  <p className="mt-1 text-[10px] text-slate-400">Email này sẽ được cấp quyền đăng nhập thẳng mà không cần duyệt.</p>
+                  <p className="mt-1 text-xs text-slate-400">Email này sẽ được cấp quyền đăng nhập thẳng mà không cần duyệt.</p>
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-700">Tên hiển thị (Tùy chọn)</label>
+                  <label className="block text-[13px] font-extrabold text-slate-700">Tên hiển thị (Tùy chọn)</label>
                   <input
                     type="text"
                     placeholder="Ví dụ: Nguyễn Văn A"
                     value={newName}
                     onChange={(e) => setNewName(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-indigo-500 focus:outline-hidden"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-700">Vai trò hệ thống</label>
+                  <label className="block text-[13px] font-extrabold text-slate-700">Vai trò hệ thống</label>
                   <select
                     value={newRole}
                     onChange={(e) => setNewRole(e.target.value as TeamRole)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-semibold focus:border-indigo-500 focus:outline-hidden"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold focus:border-indigo-500 focus:outline-hidden"
                   >
                     <option value="editor">Editor (Thành viên - thao tác dữ liệu thông thường)</option>
                     <option value="reviewer">Reviewer (Kiểm duyệt - xem và xuất báo cáo)</option>
@@ -623,7 +830,7 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                 </div>
 
                 <div>
-                  <label className="block text-[11px] font-extrabold text-slate-700 mb-2">Các chức năng được phép dùng</label>
+                  <label className="block text-[13px] font-extrabold text-slate-700 mb-2">Các chức năng được phép dùng</label>
                   <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
                     {availableFeatures.map((feat) => {
                       const checked = newFeatures.includes(feat.id);
@@ -642,8 +849,8 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                             className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                           />
                           <div>
-                            <span className="block text-xs font-bold text-slate-800">{feat.label}</span>
-                            <span className="block text-[10px] text-slate-500">{feat.desc}</span>
+                            <span className="block text-sm font-bold text-slate-800">{feat.label}</span>
+                            <span className="block text-xs text-slate-500">{feat.desc}</span>
                           </div>
                         </label>
                       );
@@ -655,14 +862,14 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                   <button
                     type="button"
                     onClick={() => setShowAddUserModal(false)}
-                    className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                    className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
                     Hủy
                   </button>
                   <button
                     type="submit"
                     disabled={addingUser}
-                    className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                    className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
                   >
                     {addingUser ? "Đang lưu..." : "Cấp quyền Email"}
                   </button>
@@ -678,8 +885,8 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-xl animate-in fade-in zoom-in-95 duration-150">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3">
                 <div>
-                  <h3 className="text-sm font-black text-slate-900">Phân quyền chức năng</h3>
-                  <p className="text-[11px] font-semibold text-slate-500">{editingFeaturesUser.username}</p>
+                  <h3 className="text-base font-black text-slate-900">Phân quyền chức năng</h3>
+                  <p className="text-[13px] font-semibold text-slate-500">{editingFeaturesUser.username}</p>
                 </div>
                 <button
                   type="button"
@@ -691,7 +898,7 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
               </div>
 
               <div className="mt-4 space-y-3">
-                <p className="text-xs text-slate-600">Chọn các phân hệ được phép truy cập cho tài khoản này:</p>
+                <p className="text-sm text-slate-600">Chọn các phân hệ được phép truy cập cho tài khoản này:</p>
                 <div className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/50 p-3.5">
                   {availableFeatures.map((feat) => {
                     const checked = editFeatures.includes(feat.id);
@@ -710,8 +917,8 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                           className="mt-0.5 rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
                         />
                         <div>
-                          <span className="block text-xs font-bold text-slate-800">{feat.label}</span>
-                          <span className="block text-[10px] text-slate-500">{feat.desc}</span>
+                          <span className="block text-sm font-bold text-slate-800">{feat.label}</span>
+                          <span className="block text-xs text-slate-500">{feat.desc}</span>
                         </div>
                       </label>
                     );
@@ -723,7 +930,7 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                 <button
                   type="button"
                   onClick={() => setEditingFeaturesUser(null)}
-                  className="rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
                 >
                   Đóng
                 </button>
@@ -731,7 +938,7 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                   type="button"
                   onClick={handleSaveFeatures}
                   disabled={savingFeatures}
-                  className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
+                  className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
                 >
                   {savingFeatures ? "Đang lưu..." : "Lưu quyền"}
                 </button>
@@ -739,6 +946,13 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             </div>
           </div>
         )}
+
+        {tab === "he-thong" ? (
+        <>
+        <div className="grid gap-6 xl:grid-cols-2">
+          <ServerHealthPanel />
+          <AiUsagePanel />
+        </div>
 
         {/* LƯU TRỮ ẢNH R2 */}
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
@@ -748,8 +962,8 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                 <DatabaseIcon size={19} weight="fill" />
               </div>
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">Lưu trữ ảnh</h2>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-500">Giữ ảnh gốc trên R2, dọn bản sao byte trong PostgreSQL</p>
+                <h2 className="text-base font-extrabold text-slate-900">Lưu trữ ảnh</h2>
+                <p className="mt-0.5 text-[13px] font-medium text-slate-500">Giữ ảnh gốc trên R2, dọn bản sao byte trong PostgreSQL</p>
               </div>
             </div>
           </div>
@@ -758,16 +972,16 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             <div className="p-4 sm:p-5">
               <div className="grid gap-3 md:grid-cols-2">
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="flex items-center gap-2 text-slate-700"><HardDrivesIcon size={17} /><h3 className="text-xs font-extrabold">Ảnh listing</h3></div>
+                  <div className="flex items-center gap-2 text-slate-700"><HardDrivesIcon size={17} /><h3 className="text-sm font-extrabold">Ảnh listing</h3></div>
                   <p className="mt-3 text-xl font-black text-slate-900">{formatBytes(storage.stats.listingDatabaseBytes)}</p>
-                  <p className="mt-1 text-[11px] font-medium text-slate-500">{storage.stats.listingRows} hàng ảnh trong DB</p>
-                  <p className="mt-2 text-[10px] font-semibold text-blue-700">Có thể dọn: {formatBytes(storage.stats.listingR2BackedDatabaseBytes)}</p>
+                  <p className="mt-1 text-[13px] font-medium text-slate-500">{storage.stats.listingRows} hàng ảnh trong DB</p>
+                  <p className="mt-2 text-xs font-semibold text-blue-700">Có thể dọn: {formatBytes(storage.stats.listingR2BackedDatabaseBytes)}</p>
                 </div>
                 <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="flex items-center gap-2 text-slate-700"><DatabaseIcon size={17} /><h3 className="text-xs font-extrabold">Preview Trello</h3></div>
+                  <div className="flex items-center gap-2 text-slate-700"><DatabaseIcon size={17} /><h3 className="text-sm font-extrabold">Preview Trello</h3></div>
                   <p className="mt-3 text-xl font-black text-slate-900">{formatBytes(storage.stats.trelloPreviewDatabaseBytes)}</p>
-                  <p className="mt-1 text-[11px] font-medium text-slate-500">{storage.stats.trelloPreviewRows} hàng preview trong DB</p>
-                  <p className="mt-2 text-[10px] font-semibold text-blue-700">Có thể dọn: {formatBytes(storage.stats.trelloR2BackedDatabaseBytes)}</p>
+                  <p className="mt-1 text-[13px] font-medium text-slate-500">{storage.stats.trelloPreviewRows} hàng preview trong DB</p>
+                  <p className="mt-2 text-xs font-semibold text-blue-700">Có thể dọn: {formatBytes(storage.stats.trelloR2BackedDatabaseBytes)}</p>
                 </div>
               </div>
 
@@ -775,15 +989,15 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                 <div className="flex items-start gap-2">
                   {storage.driver === "r2" ? <CheckCircleIcon className="mt-0.5 shrink-0 text-emerald-700" size={17} weight="fill" /> : <ProhibitIcon className="mt-0.5 shrink-0 text-red-700" size={17} weight="fill" />}
                   <div>
-                    <p className="text-xs font-extrabold text-slate-900">Object storage: {storage.driver.toUpperCase()}</p>
-                    <p className="mt-1 max-w-2xl text-[11px] font-medium leading-5 text-slate-600">Thao tác chỉ đặt trường byte trong PostgreSQL về rỗng khi hàng đó đã có object key trên R2. Metadata, listing, prompt và cấu hình không bị xóa.</p>
+                    <p className="text-sm font-extrabold text-slate-900">Object storage: {storage.driver.toUpperCase()}</p>
+                    <p className="mt-1 max-w-2xl text-[13px] font-medium leading-5 text-slate-600">Thao tác chỉ đặt trường byte trong PostgreSQL về rỗng khi hàng đó đã có object key trên R2. Metadata, listing, prompt và cấu hình không bị xóa.</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   disabled={storage.driver !== "r2" || eligibleBytes <= 0 || Boolean(actionKey)}
                   onClick={() => void cleanupDatabaseImages()}
-                  className="shrink-0 rounded-lg bg-red-700 px-4 py-2.5 text-[11px] font-extrabold text-white hover:bg-red-800 disabled:bg-slate-300 cursor-pointer"
+                  className="shrink-0 rounded-lg bg-red-700 px-4 py-2.5 text-[13px] font-extrabold text-white hover:bg-red-800 disabled:bg-slate-300 cursor-pointer"
                 >
                   {actionKey === "storage:cleanup" ? "Đang dọn..." : `Dọn ${formatBytes(eligibleBytes)} ảnh trong PostgreSQL`}
                 </button>
@@ -792,7 +1006,11 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
           ) : null}
         </section>
 
+        </>
+        ) : null}
+
         {/* TÀI LIỆU HƯỚNG DẪN */}
+        {tab === "quyen" ? (
         <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
             <div className="flex items-center gap-3">
@@ -800,14 +1018,14 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                 <FilePdfIcon size={19} weight="fill" />
               </div>
               <div>
-                <h2 className="text-sm font-extrabold text-slate-900">Tài liệu hướng dẫn</h2>
-                <p className="mt-0.5 text-[11px] font-medium text-slate-500">Tải lên file PDF hướng dẫn cho các thành viên trong team</p>
+                <h2 className="text-base font-extrabold text-slate-900">Tài liệu hướng dẫn</h2>
+                <p className="mt-0.5 text-[13px] font-medium text-slate-500">Tải lên file PDF hướng dẫn cho các thành viên trong team</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => setShowUploadGuideModal(true)}
-              className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-purple-700 shadow-2xs transition cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg bg-purple-600 px-3 py-1.5 text-[13px] font-bold text-white hover:bg-purple-700 shadow-2xs transition cursor-pointer"
             >
               <PlusIcon size={14} weight="bold" /> Tải lên tài liệu
             </button>
@@ -816,52 +1034,52 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
           {/* Form tải lên PDF (bị mất ở commit 2a8c798, khôi phục) */}
           {showUploadGuideModal && (
             <form onSubmit={handleUploadGuide} className="space-y-3 border-b border-slate-200 bg-slate-50/80 p-4 sm:p-5">
-              <h3 className="text-xs font-extrabold text-slate-800">Thêm tài liệu hướng dẫn mới</h3>
+              <h3 className="text-sm font-extrabold text-slate-800">Thêm tài liệu hướng dẫn mới</h3>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-bold text-slate-700">Tiêu đề tài liệu *</span>
+                  <span className="mb-1 block text-[13px] font-bold text-slate-700">Tiêu đề tài liệu *</span>
                   <input
                     type="text"
                     required
                     value={guideTitle}
                     onChange={(e) => setGuideTitle(e.target.value)}
                     placeholder="Ví dụ: Hướng dẫn tạo Listing & Đào Keyword"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-purple-500"
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-purple-500"
                   />
                 </label>
                 <label className="block">
-                  <span className="mb-1 block text-[11px] font-bold text-slate-700">Chọn file PDF *</span>
+                  <span className="mb-1 block text-[13px] font-bold text-slate-700">Chọn file PDF *</span>
                   <input
                     type="file"
                     required
                     accept=".pdf,application/pdf"
                     onChange={(e) => setGuideFile(e.target.files?.[0] || null)}
-                    className="w-full cursor-pointer text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-purple-100 file:px-3 file:py-1.5 file:text-xs file:font-bold file:text-purple-700 hover:file:bg-purple-200"
+                    className="w-full cursor-pointer text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-purple-100 file:px-3 file:py-1.5 file:text-sm file:font-bold file:text-purple-700 hover:file:bg-purple-200"
                   />
                 </label>
               </div>
               <label className="block">
-                <span className="mb-1 block text-[11px] font-bold text-slate-700">Mô tả ngắn</span>
+                <span className="mb-1 block text-[13px] font-bold text-slate-700">Mô tả ngắn</span>
                 <input
                   type="text"
                   value={guideDesc}
                   onChange={(e) => setGuideDesc(e.target.value)}
                   placeholder="Ví dụ: Quy trình từng bước xuất Excel và đồng bộ Trello..."
-                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-900 outline-none focus:border-purple-500"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-purple-500"
                 />
               </label>
               <div className="flex items-center justify-end gap-2 pt-1">
                 <button
                   type="button"
                   onClick={() => setShowUploadGuideModal(false)}
-                  className="cursor-pointer rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-600 hover:bg-slate-50"
+                  className="cursor-pointer rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-sm font-bold text-slate-600 hover:bg-slate-50"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={uploadingGuide || !guideTitle.trim() || !guideFile}
-                  className="cursor-pointer rounded-xl bg-purple-600 px-4 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
+                  className="cursor-pointer rounded-xl bg-purple-600 px-4 py-1.5 text-sm font-bold text-white shadow-xs hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
                   {uploadingGuide ? "Đang tải lên..." : "Lưu tài liệu"}
                 </button>
@@ -873,8 +1091,8 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             {guides.length === 0 ? (
               <div className="py-8 text-center text-slate-400">
                 <FilePdfIcon size={32} className="mx-auto text-slate-300 mb-2" />
-                <p className="text-xs font-semibold">Chưa có tài liệu hướng dẫn nào</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">Bấm &quot;Tải lên tài liệu&quot; để thêm file hướng dẫn cho team</p>
+                <p className="text-sm font-semibold">Chưa có tài liệu hướng dẫn nào</p>
+                <p className="text-[13px] text-slate-400 mt-0.5">Bấm &quot;Tải lên tài liệu&quot; để thêm file hướng dẫn cho team</p>
               </div>
             ) : (
               <div className="divide-y divide-slate-100">
@@ -889,15 +1107,15 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
                           href={`/api/guides/${guide.id}`}
                           target="_blank"
                           rel="noreferrer"
-                          className="text-xs font-extrabold text-slate-900 hover:text-indigo-600 hover:underline flex items-center gap-1"
+                          className="text-sm font-extrabold text-slate-900 hover:text-indigo-600 hover:underline flex items-center gap-1"
                         >
                           {guide.title}
                           <EyeIcon size={13} className="text-slate-400" />
                         </a>
                         {guide.description && (
-                          <p className="text-[11px] text-slate-500 mt-0.5">{guide.description}</p>
+                          <p className="text-[13px] text-slate-500 mt-0.5">{guide.description}</p>
                         )}
-                        <p className="text-[10px] text-slate-400 mt-0.5">
+                        <p className="text-xs text-slate-400 mt-0.5">
                           {formatBytes(guide.byteSize)} • {formatDate(guide.createdAt)}
                         </p>
                       </div>
@@ -916,9 +1134,11 @@ export function AdminConsole({ actor, schedules }: { actor: RequestActor; schedu
             )}
           </div>
         </section>
+        ) : null}
 
         {/* QUẢN LÝ CRAWL HELIUM 10 (PPC & RANKING) */}
-        <AdminHelium10SyncPanel />
+        {tab === "h10" ? <AdminHelium10SyncPanel /> : null}
+        {tab === "agent" ? <AgentAdminPanel /> : null}
 
       </div>
     </main>

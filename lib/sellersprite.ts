@@ -958,10 +958,35 @@ export interface SellerSpriteReverseKeywordItem {
   cpc: number | null;
   aba_rank: number | null;
   organic_rank: number | null;
+  /** Ngày SellerSprite ghi nhận rank tự nhiên (ISO). */
+  organic_rank_at?: string | null;
+  /** Vị trí quảng cáo (Sponsored) của ASIN trên keyword này; null = không thấy chạy QC. */
+  ad_rank?: number | null;
+  ad_rank_page?: number | null;
+  ad_rank_at?: string | null;
+  /** Các số giống cột Cerebro (SellerSprite trả sẵn trong reverse keyword). */
+  purchases?: number | null;
+  purchase_rate?: number | null;
+  bid_min?: number | null;
+  bid_max?: number | null;
+  ad_products?: number | null;
+  /** SPR: số đơn cần trong 8 ngày để lên trang 1 (tương đương CPR của Helium 10). */
+  spr?: number | null;
+  title_density?: number | null;
+  supply_demand_ratio?: number | null;
+  click_rate?: number | null;
+  /** Search volume theo tháng, cũ → mới: [["202511", 41052], …] (tối đa 13 tháng gần nhất). */
+  monthly_searches?: Array<[string, number]>;
   relevance_score: number | null;
   competing_products: number | null;
   asin_count: number;
   matched_asins: string[];
+}
+
+export function isSellerSpriteQuotaError(payload: { code?: unknown; message?: unknown }) {
+  return /ERR_ROBOT_CHECK|limit|quota|exceed|too many|frequent|次数|上限|频繁|429/i.test(
+    `${payload.code ?? ""} ${payload.message ?? ""}`,
+  );
 }
 
 /**
@@ -971,8 +996,17 @@ export interface SellerSpriteReverseKeywordItem {
 export async function reverseSellerSpriteKeywords(
   asins: string[],
   marketplace: string = "US",
-  limit: number = 300
-): Promise<{ keywords: SellerSpriteReverseKeywordItem[]; total: number }> {
+  limit: number = 300,
+  /** Nguồn token khác (máy quét ngách xin token từ server, không tự đăng nhập SellerSprite). */
+  tokens?: { get: () => Promise<string>; refresh: (expiredToken: string) => Promise<string> },
+  options?: {
+    /** Số keyword tối đa lấy cho MỖI ASIN (SellerSprite trả 50/trang → gọi thêm trang). Mặc định 50 = 1 trang. */
+    perAsinLimit?: number;
+    /** Chỉ giữ keyword có search volume > số này (bỏ keyword không có SV). Kết quả xếp SV giảm dần nên gặp
+     *  keyword ≤ ngưỡng là dừng gọi trang sau. */
+    minSearchVolume?: number;
+  }
+): Promise<{ keywords: SellerSpriteReverseKeywordItem[]; total: number; rawCount: number; quotaExceeded: boolean }> {
   const validAsins = Array.from(new Set(asins.map((a) => a.trim().toUpperCase()))).filter(
     (a) => /^[A-Z0-9]{10}$/.test(a)
   );
@@ -981,66 +1015,54 @@ export async function reverseSellerSpriteKeywords(
     throw new Error("Không có ASIN hợp lệ nào để Reverse từ khóa.");
   }
 
-  let token = await getSellerSpriteExtensionToken();
+  const refreshToken = tokens?.refresh ?? refreshSellerSpriteExtensionToken;
+  let token = await (tokens?.get ?? getSellerSpriteExtensionToken)();
   const marketCode = marketplace.toUpperCase();
   const keywordMap = new Map<string, SellerSpriteReverseKeywordItem>();
+  const PAGE_SIZE = 50;
+  const perAsinLimit = Math.max(1, Math.round(options?.perAsinLimit ?? PAGE_SIZE));
+  const maxPages = Math.min(20, Math.ceil(perAsinLimit / PAGE_SIZE));
+  const minSearchVolume = options?.minSearchVolume ?? null;
+  /** Tổng số dòng SellerSprite trả về (trước khi lọc SV) — để biết ASIN "không có dữ liệu" hay chỉ bị lọc hết. */
+  let rawCount = 0;
+  let quotaExceeded = false;
 
   // Process ASINs in parallel chunks (up to 5 concurrently) to maintain high speed
   const chunkSize = 5;
-  for (let i = 0; i < validAsins.length; i += chunkSize) {
+  for (let i = 0; i < validAsins.length && !quotaExceeded; i += chunkSize) {
     const batch = validAsins.slice(i, i + chunkSize);
     await Promise.all(
       batch.map(async (asin) => {
         try {
-          const tk = computeSellerSpriteTk(asin, null);
-          const url = new URL("https://e.sellersprite.com/v2/extension/keyword/reverse/v2/list");
-          url.searchParams.set("asin", asin);
-          url.searchParams.set("tk", tk);
-          url.searchParams.set("version", "5.0.5");
-          url.searchParams.set("language", "en");
-          url.searchParams.set("extension", "lnbmbgocenenhhhdojdielgnmeflbnfb");
-          url.searchParams.set("source", "chrome");
+          let takenForAsin = 0;
+          for (let pageNum = 1; pageNum <= maxPages && !quotaExceeded; pageNum++) {
+            const tk = computeSellerSpriteTk(asin, null);
+            const url = new URL("https://e.sellersprite.com/v2/extension/keyword/reverse/v2/list");
+            url.searchParams.set("asin", asin);
+            url.searchParams.set("tk", tk);
+            url.searchParams.set("version", "5.0.5");
+            url.searchParams.set("language", "en");
+            url.searchParams.set("extension", "lnbmbgocenenhhhdojdielgnmeflbnfb");
+            url.searchParams.set("source", "chrome");
 
-          const body = {
-            marketplace: marketCode,
-            asin: asin,
-            pageNum: 1,
-            pageSize: 50,
-            orderBy: 5, // SEARCHES desc
-            desc: true,
-            onlyAC: false,
-            filterRoot: false,
-            badges: [],
-            trafficKeywordTypes: [],
-            conversionKeywordTypes: [],
-            exactly: false,
-            includeKeywords: [],
-            excludeKeywords: [],
-          };
+            const body = {
+              marketplace: marketCode,
+              asin: asin,
+              pageNum,
+              pageSize: PAGE_SIZE,
+              orderBy: 5, // SEARCHES desc
+              desc: true,
+              onlyAC: false,
+              filterRoot: false,
+              badges: [],
+              trafficKeywordTypes: [],
+              conversionKeywordTypes: [],
+              exactly: false,
+              includeKeywords: [],
+              excludeKeywords: [],
+            };
 
-          let res = await fetch(url.toString(), {
-            method: "POST",
-            headers: {
-              "Auth-Token": token,
-              "Content-Type": "application/json",
-              Accept: "application/json",
-              "User-Agent":
-                "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
-            },
-            body: JSON.stringify(body),
-          });
-
-          let json = await res.json();
-          const isAuthError =
-            json.code === "ERR_NEED_RE_AUTHORIZED" ||
-            json.code === "ERR_GLOBAL_403" ||
-            json.code === "ERR_NEED_RENEWAL_AUTHORIZED" ||
-            json.code === "ERR_TOKEN_EXPIRED" ||
-            (typeof json.message === "string" && /token expired|re-auth|sign out and login|unauthorized|forbidden/i.test(json.message));
-
-          if (isAuthError) {
-            token = await refreshSellerSpriteExtensionToken(token);
-            res = await fetch(url.toString(), {
+            let res = await fetch(url.toString(), {
               method: "POST",
               headers: {
                 "Auth-Token": token,
@@ -1051,55 +1073,132 @@ export async function reverseSellerSpriteKeywords(
               },
               body: JSON.stringify(body),
             });
-            json = await res.json();
-          }
 
-          if (json.code !== "OK" && json.code !== 200 && json.code !== "200") return;
-
-          const items: any[] = json.data?.items || [];
-          for (const it of items) {
-            const kw = String(it.keyword || "").trim();
-            if (!kw) continue;
-            const kwKey = kw.toLowerCase();
-
-            const searches = typeof it.searches === "number" ? it.searches : null;
-            const bid = typeof it.bid === "number" ? it.bid : typeof it.phrasePpc === "number" ? it.phrasePpc : null;
-            const abaRank = typeof it.searchRank === "number" ? it.searchRank : null;
-            const competing = typeof it.products === "number" ? it.products : null;
-            const rankPos = typeof it.rankPosition?.position === "number" ? it.rankPosition.position : null;
-            const clickRate = typeof it.clickRate === "number" ? it.clickRate : null;
-
-            const existing = keywordMap.get(kwKey);
-            if (existing) {
-              if (!existing.matched_asins.includes(asin)) {
-                existing.matched_asins.push(asin);
-                existing.asin_count = existing.matched_asins.length;
-              }
-              if (rankPos && (!existing.organic_rank || rankPos < existing.organic_rank)) {
-                existing.organic_rank = rankPos;
-              }
-              if (!existing.search_volume && searches) {
-                existing.search_volume = searches;
-              }
-              if (!existing.cpc && bid) {
-                existing.cpc = bid;
-              }
-              if (!existing.aba_rank && abaRank) {
-                existing.aba_rank = abaRank;
-              }
-            } else {
-              keywordMap.set(kwKey, {
-                keyword: kw,
-                search_volume: searches,
-                cpc: bid,
-                aba_rank: abaRank,
-                organic_rank: rankPos,
-                relevance_score: clickRate ? Math.min(1, Math.max(0.1, Number((clickRate * 10).toFixed(2)))) : 0.8,
-                competing_products: competing,
-                asin_count: 1,
-                matched_asins: [asin],
-              });
+            if (res.status === 429) {
+              quotaExceeded = true;
+              break;
             }
+            let json = await res.json();
+            const isAuthError =
+              json.code === "ERR_NEED_RE_AUTHORIZED" ||
+              json.code === "ERR_GLOBAL_403" ||
+              json.code === "ERR_NEED_RENEWAL_AUTHORIZED" ||
+              json.code === "ERR_TOKEN_EXPIRED" ||
+              (typeof json.message === "string" && /token expired|re-auth|sign out and login|unauthorized|forbidden/i.test(json.message));
+
+            if (isAuthError) {
+              token = await refreshToken(token);
+              res = await fetch(url.toString(), {
+                method: "POST",
+                headers: {
+                  "Auth-Token": token,
+                  "Content-Type": "application/json",
+                  Accept: "application/json",
+                  "User-Agent":
+                    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36",
+                },
+                body: JSON.stringify(body),
+              });
+              if (res.status === 429) {
+                quotaExceeded = true;
+                break;
+              }
+              json = await res.json();
+            }
+
+            // Trang sau lỗi (hết lượt / gói không cho xem sâu) → giữ các trang đã lấy
+            if (json.code !== "OK" && json.code !== 200 && json.code !== "200") {
+              quotaExceeded ||= isSellerSpriteQuotaError(json);
+              break;
+            }
+
+            const items: any[] = json.data?.items || [];
+            rawCount += items.length;
+            for (const it of items) {
+              const kw = String(it.keyword || "").trim();
+              if (!kw) continue;
+              const kwKey = kw.toLowerCase();
+
+              const searches = typeof it.searches === "number" ? it.searches : null;
+              if (minSearchVolume != null && !(searches != null && searches > minSearchVolume)) continue;
+              if (takenForAsin >= perAsinLimit) break;
+              takenForAsin += 1;
+              const bid = typeof it.bid === "number" ? it.bid : typeof it.phrasePpc === "number" ? it.phrasePpc : null;
+              const abaRank = typeof it.searchRank === "number" ? it.searchRank : null;
+              const competing = typeof it.products === "number" ? it.products : null;
+              const rankPos = typeof it.rankPosition?.position === "number" ? it.rankPosition.position : null;
+              const rankAt = typeof it.rankPosition?.updatedTime === "number" ? new Date(it.rankPosition.updatedTime).toISOString() : null;
+              const adPos = typeof it.adPosition?.position === "number" ? it.adPosition.position : null;
+              const adPage = typeof it.adPosition?.page === "number" ? it.adPosition.page : null;
+              const adAt = typeof it.adPosition?.updatedTime === "number" ? new Date(it.adPosition.updatedTime).toISOString() : null;
+              const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+              const extra = {
+                purchases: num(it.purchases),
+                purchase_rate: num(it.purchaseRate),
+                bid_min: num(it.bidMin),
+                bid_max: num(it.bidMax),
+                ad_products: num(it.adProducts),
+                spr: num(it.spr),
+                title_density: num(it.titleDensity),
+                supply_demand_ratio: num(it.supplyDemandRatio),
+                click_rate: num(it.clickRate),
+                monthly_searches: Array.isArray(it.trends)
+                  ? (it.trends as Array<{ month?: unknown; searches?: unknown }>)
+                      .filter((t) => typeof t.month === "string" && typeof t.searches === "number")
+                      .map((t) => [t.month as string, t.searches as number] as [string, number])
+                      .sort((a, b) => a[0].localeCompare(b[0]))
+                      .slice(-13)
+                  : [],
+              };
+              const clickRate = typeof it.clickRate === "number" ? it.clickRate : null;
+
+              const existing = keywordMap.get(kwKey);
+              if (existing) {
+                if (!existing.matched_asins.includes(asin)) {
+                  existing.matched_asins.push(asin);
+                  existing.asin_count = existing.matched_asins.length;
+                }
+                if (rankPos && (!existing.organic_rank || rankPos < existing.organic_rank)) {
+                  existing.organic_rank = rankPos;
+                  existing.organic_rank_at = rankAt;
+                }
+                if (adPos && (!existing.ad_rank || adPos < existing.ad_rank)) {
+                  existing.ad_rank = adPos;
+                  existing.ad_rank_page = adPage;
+                  existing.ad_rank_at = adAt;
+                }
+                if (!existing.search_volume && searches) {
+                  existing.search_volume = searches;
+                }
+                if (!existing.cpc && bid) {
+                  existing.cpc = bid;
+                }
+                if (!existing.aba_rank && abaRank) {
+                  existing.aba_rank = abaRank;
+                }
+              } else {
+                keywordMap.set(kwKey, {
+                  keyword: kw,
+                  search_volume: searches,
+                  cpc: bid,
+                  aba_rank: abaRank,
+                  organic_rank: rankPos,
+                  organic_rank_at: rankAt,
+                  ad_rank: adPos,
+                  ad_rank_page: adPage,
+                  ad_rank_at: adAt,
+                  ...extra,
+                  relevance_score: clickRate ? Math.min(1, Math.max(0.1, Number((clickRate * 10).toFixed(2)))) : 0.8,
+                  competing_products: competing,
+                  asin_count: 1,
+                  matched_asins: [asin],
+                });
+              }
+            }
+            if (items.length < PAGE_SIZE || takenForAsin >= perAsinLimit) break;
+            // Xếp SV giảm dần: dòng cuối trang đã ≤ ngưỡng thì các trang sau cũng vậy
+            const lastSv = items[items.length - 1]?.searches;
+            if (minSearchVolume != null && !(typeof lastSv === "number" && lastSv > minSearchVolume)) break;
           }
         } catch (err) {
           console.warn(`SellerSprite reverse failed for ASIN ${asin}:`, err);
@@ -1120,5 +1219,7 @@ export async function reverseSellerSpriteKeywords(
   return {
     keywords: resultList.slice(0, limit),
     total: resultList.length,
+    rawCount,
+    quotaExceeded,
   };
 }

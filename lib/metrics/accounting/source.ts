@@ -20,6 +20,11 @@ export interface AccountingAgentScope {
   canViewPayout: boolean;
   /** Store người hỏi được xem (đã lọc theo phân quyền). */
   stores: Store[];
+  /**
+   * Bật khi kênh hỏi có giới hạn store chặt hơn quyền kế toán (bot Lark: chỉ store được tích "Hỏi đáp").
+   * Khi bật, câu hỏi "mọi store" chỉ gom các store trong `stores`, kể cả với tài khoản xem được mọi store.
+   */
+  limitToScopeStores?: boolean;
 }
 
 /** Phạm vi của một câu hỏi: store / team / kỳ. */
@@ -61,6 +66,10 @@ export function resolveAccountingQuery(scope: AccountingAgentScope, query: Accou
   const team = query.team?.trim() || "";
   if (team && !scope.stores.some((s) => storeHasTeam(s.team, team))) {
     throw new Error(`Không có store nào thuộc team "${team}" trong phạm vi được xem.`);
+  }
+  if (scope.limitToScopeStores && ids.size === 0) {
+    for (const s of scope.stores) if (!team || storeHasTeam(s.team, team)) ids.add(s.id);
+    if (ids.size === 0) throw new Error("Không có store nào trong phạm vi được hỏi.");
   }
   return { storeIds: [...ids], team, startDate: query.startDate, endDate: query.endDate };
 }

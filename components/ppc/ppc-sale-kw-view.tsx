@@ -1,5 +1,6 @@
 "use client";
 
+import { useLauncherName } from "./use-launcher-name";
 import { Fragment, useState, useMemo, useEffect, useCallback, useRef } from "react";
 import {
   RocketLaunch,
@@ -214,68 +215,9 @@ export function PpcSaleKwView({
   const [orderThreshold, setOrderThreshold] = useState<number>(2);
   const [orderOperator, setOrderOperator] = useState<">" | ">=">(">");
 
-  // Storage key theo từng tài khoản (actor.userId hoặc actor.displayName)
-  const userStorageKey = useMemo(() => {
-    const id = actor?.userId || actor?.displayName || "default";
-    return `ppc_sale_kw_username_${id.trim().replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-  }, [actor?.userId, actor?.displayName]);
-
   // 2. Campaign Naming: SKU + dạng chạy + match type + FBA + người dùng + YYYYMMDD + (sale kw)
-  const [userName, setUserName] = useState<string>(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const id = actor?.userId || actor?.displayName || "default";
-        const key = `ppc_sale_kw_username_${id.trim().replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-        const saved = localStorage.getItem(key);
-        if (saved && saved.trim()) return saved.trim();
-      } catch (e) { }
-    }
-    if (actor?.displayName) {
-      const raw = actor.displayName.trim();
-      if (raw.includes("@")) {
-        const part = raw.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
-        return part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : "Loan";
-      }
-      const clean = raw.replace(/[^a-zA-Z0-9\s]/g, "").trim().split(/\s+/)[0];
-      return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "Loan";
-    }
-    return "Loan";
-  });
-
-  // Tự động đồng bộ / load lại tên khi đổi tài khoản
-  useEffect(() => {
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem(userStorageKey);
-        if (saved && saved.trim()) {
-          setUserName(saved.trim());
-          return;
-        }
-      } catch (e) { }
-    }
-    if (actor?.displayName) {
-      const raw = actor.displayName.trim();
-      if (raw.includes("@")) {
-        const part = raw.split("@")[0].replace(/[^a-zA-Z0-9]/g, "");
-        setUserName(part ? part.charAt(0).toUpperCase() + part.slice(1).toLowerCase() : "Loan");
-        return;
-      }
-      const clean = raw.replace(/[^a-zA-Z0-9\s]/g, "").trim().split(/\s+/)[0];
-      setUserName(clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "Loan");
-    }
-  }, [userStorageKey, actor?.displayName]);
-
-  // Hàm thay đổi tên người dùng: Lưu ngay lập tức vào localStorage theo tài khoản mà không cần bấm nút lưu
-  const handleUserNameChange = (val: string) => {
-    setUserName(val);
-    if (typeof window !== "undefined") {
-      try {
-        localStorage.setItem(userStorageKey, val);
-      } catch (e) {
-        console.error("Lỗi khi lưu userName vào localStorage:", e);
-      }
-    }
-  };
+  // Tên "Người làm" lưu theo tài khoản trên server (đổi máy / trình duyệt vẫn giữ)
+  const [userName, handleUserNameChange] = useLauncherName(actor);
 
   // Tự động trích xuất ngày tạo file / ngày báo cáo theo định dạng YYYYMMDD.
   const fileReportDate = useMemo(() => {

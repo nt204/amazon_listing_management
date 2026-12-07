@@ -4,23 +4,32 @@ import { AccessStatusScreen } from "@/components/access-status-screen";
 import { ListingWorkspace } from "@/components/listing-workspace";
 import { resolveActorFromHeaders } from "@/lib/auth-server";
 import { DEFAULT_UI_PREFERENCES, getUiPreferences } from "@/lib/ui-preferences";
+import { canUseNicheResearch } from "@/lib/niche-research/access";
+import { getSystemSchedules } from "@/lib/admin/system-schedules";
+import { parseAdminTab } from "@/lib/admin/admin-tabs";
 
-type WorkspaceView = "listing" | "mockups" | "sellersprite" | "ppc" | "accounting" | "kanban" | "fulfill";
+type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill" | "settings";
 
 function resolveAllowedView(
   candidateView: string | string[] | undefined,
   allowedFeatures: string[] = ["listing", "mockups", "sellersprite", "ppc", "accounting", "fulfill"],
+  nicheBeta = false,
 ): WorkspaceView | null {
   const candidate = (Array.isArray(candidateView) ? candidateView[0] : candidateView) as WorkspaceView;
-  const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "ppc", "accounting", "kanban", "fulfill"];
+  const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "kanban", "fulfill"];
 
   // Cho phép view kanban và fulfill cho người dùng được cấp quyền hoặc admin
   if (candidate === "kanban" || candidate === "fulfill") {
     return candidate;
   }
 
+  // "Nghiên cứu ngách" (Beta): quyền Đào Keyword + email trong danh sách Beta; không có quyền → về màn khác
+  if (candidate === "niche") {
+    if (allowedFeatures.includes("sellersprite") && nicheBeta) return candidate;
+  }
+
   // Nếu người dùng chọn một view hợp lệ và có quyền, cho phép
-  if (candidate && validViews.includes(candidate) && allowedFeatures.includes(candidate)) {
+  if (candidate && candidate !== "niche" && validViews.includes(candidate) && allowedFeatures.includes(candidate)) {
     return candidate;
   }
 
@@ -35,7 +44,7 @@ function resolveAllowedView(
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; tab?: string | string[] }>;
 }) {
   const headerStore = await headers();
   const { actor, status, email } = await resolveActorFromHeaders(headerStore);
@@ -56,12 +65,24 @@ export default async function Home({
   if (search.view === "fulfill" || host.startsWith("fulfill.")) {
     redirect("/fulfill");
   }
-  let initialView = resolveAllowedView(search.view, features);
+  // Màn Cài đặt (phân quyền, crawl H10, hệ thống) chỉ dành cho admin, nằm trong workspace để giữ sidebar.
+  const isSettings = actor.role === "admin" && search.view === "settings";
+  let initialView: WorkspaceView | null = isSettings
+    ? "settings"
+    : resolveAllowedView(search.view, features, canUseNicheResearch(actor));
   if (!initialView) {
     initialView = "listing";
   }
 
   const uiPreferences = await getUiPreferences(actor).catch(() => DEFAULT_UI_PREFERENCES);
 
-  return <ListingWorkspace actor={actor} initialView={initialView} initialSidebarDark={uiPreferences.sidebarDark} />;
+  return (
+    <ListingWorkspace
+      actor={actor}
+      initialView={initialView}
+      initialSidebarDark={uiPreferences.sidebarDark}
+      initialSettingsTab={isSettings ? parseAdminTab(search.tab) : undefined}
+      systemSchedules={actor.role === "admin" ? getSystemSchedules() : undefined}
+    />
+  );
 }

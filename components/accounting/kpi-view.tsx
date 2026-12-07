@@ -35,6 +35,9 @@ import {
   type KpiMetrics,
   type KpiTargetFormula,
   type KpiTargetInput,
+  reportGroupOf,
+  targetGroupOf,
+  usableTeamTarget,
 } from "@/lib/accounting/kpi-calc";
 import { AccountingTopProgressBar, AnimatedTabPill } from "./accounting-skeleton";
 import { KpiDashboardView, type KpiStorePart } from "./kpi-dashboard-view";
@@ -80,6 +83,8 @@ export interface KpiSku {
   referral_pct: number | null;
   actual: { prev: KpiMetrics | null; cur: KpiMetrics | null; ly: KpiMetrics | null; lyNext: KpiMetrics | null; curAsTest?: KpiMetrics | null };
   target: { cur: TargetRow | null; next: TargetRow | null };
+  /** Nhóm cộng mục tiêu tháng đang xem / tháng sau (giống nhóm tính kết quả); null = không tính */
+  targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null };
 }
 
 type Source = "closed" | "history" | "live" | "none";
@@ -92,12 +97,16 @@ export interface KpiData {
   note: { note: string; updated_by: string | null; updated_at: string | null } | null;
   teamTargets?: Record<"cur" | "next", Partial<Record<"dev" | "test", KpiMetrics>>>;
   historyYears: number[];
+  /** Kết quả cộng các SKU FBA trạng thái Hủy (không có mục tiêu) */
+  cancelled?: { prev: KpiMetrics | null; cur: KpiMetrics | null };
+  /** SKU Hủy đã hết test trong tháng đang xem (tab SKU hủy) — mục tiêu / kết quả riêng, không cộng vào WIN / TEST */
+  cancelledSkus?: KpiSku[];
   /** Công thức tính mục tiêu của store (nạp từ sheet KẾ HOẠCH, sửa tay được) */
   targetFormula?: KpiTargetFormula & { source?: string | null; updated_by?: string | null };
   generatedAt: string;
 }
 
-type Mode = "dashboard" | "overview" | "dev" | "test" | "plan" | "targets";
+type Mode = "dashboard" | "overview" | "dev" | "test" | "cancel" | "plan" | "targets";
 type TargetSlot = "cur" | "next";
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -112,7 +121,17 @@ const fmtPct = (v: number | null | undefined) => (v == null || !Number.isFinite(
 /** Che số tiền khi ẩn lợi nhuận */
 const MASK = "••••";
 
-const GROUP_LABEL = { dev: "SKU phát triển", test: "SKU test" } as const;
+const GROUP_LABEL = { dev: "SKU phát triển", test: "SKU test", cancel: "SKU HỦY" } as const;
+type TableGroup = keyof typeof GROUP_LABEL;
+/**
+ * Bảng SKU của báo cáo tháng M = ảnh chụp trạng thái SKU tính đến HẾT tháng M (đã đánh giá tháng M) — dữ liệu để lập
+ * kế hoạch tháng M+1 → bảng = nhóm của SKU trong tháng M+1, tính theo Trạng thái + Tháng đánh giá (skuGroupInMonth),
+ * không theo trạng thái hiện tại: Bảng mã đổi sau đó không làm đổi bảng của tháng cũ.
+ *   VD Tháng đánh giá 11/2026, Hủy: báo cáo T10 → bảng TEST (còn test tháng 11), báo cáo T11 → bảng SKU HỦY.
+ */
+const tableGroupOf = (s: KpiSku): TableGroup => (s.targetGroup ? (s.targetGroup.next ?? "cancel") : s.group);
+/** Nhóm của SKU TRONG tháng đang xem (số thực tế tháng này cộng vào nhóm này ở Tổng quan / Dashboard) */
+const monthGroupOf = (s: KpiSku): TableGroup => (s.targetGroup ? (s.targetGroup.cur ?? "cancel") : s.group);
 
 // Dòng của bảng P&L — đúng thứ tự tab BÁO CÁO THÁNG: Gross Profit chưa trừ Adjustment / Placement Fee,
 // hai khoản này nằm dưới; "Profit SKU" = sau cả hai (= cột Profit của CHI TIẾT SKU).
@@ -388,6 +407,7 @@ function NumInput({
   width = "w-16",
   ariaLabel,
   decimals = 2,
+  big = false,
 }: {
   value: number | null;
   onCommit: (v: number | null) => void;
@@ -398,6 +418,8 @@ function NumInput({
   ariaLabel: string;
   /** Số chữ số lẻ khi hiển thị (giá trị lưu giữ nguyên) — Unit hiện số nguyên như sheet (114.4 → 114) */
   decimals?: number;
+  /** Ô to hơn (khung chi tiết SKU) */
+  big?: boolean;
 }) {
   // Làm tròn khi hiển thị để không hiện đuôi số thực (29.700000000000003)
   const shown = value == null ? "" : percent ? String(Math.round(value * 1000) / 10) : String(Number(value.toFixed(decimals)));
@@ -430,7 +452,7 @@ function NumInput({
           }
         }}
         onClick={(e) => e.stopPropagation()}
-        className={`${width} h-7 rounded-md border border-slate-200 ${value == null && draft == null ? "bg-white" : "bg-amber-50/40"} px-1.5 text-right text-xs font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 hover:border-amber-300 focus:border-blue-500 focus:bg-white focus:outline-hidden disabled:cursor-not-allowed disabled:bg-transparent disabled:hover:border-slate-200 ${percent ? "pr-4" : ""}`}
+        className={`${width} ${big ? "h-8 text-sm" : "h-7 text-xs"} rounded-md border border-slate-200 ${value == null && draft == null ? "bg-white" : "bg-amber-50/40"} px-1.5 text-right font-semibold tabular-nums text-slate-900 placeholder:font-normal placeholder:text-slate-400 hover:border-amber-300 focus:border-blue-500 focus:bg-white focus:outline-hidden disabled:cursor-not-allowed disabled:bg-transparent disabled:hover:border-slate-200 ${percent ? "pr-4" : ""}`}
       />
       {percent && <span className="pointer-events-none absolute right-1.5 text-[10px] text-slate-400">%</span>}
     </div>
@@ -554,16 +576,27 @@ function Thumb({ url, size = "md" }: { url: string | null; size?: "sm" | "md" })
 
 // ───────────────────────── Tổng quan tháng ─────────────────────────
 /** Mũi tên tăng / giảm + màu tốt / xấu (chi phí như TACoS: giảm là tốt). Không dấu +/−: mũi tên đã thể hiện. */
-function Delta({ label, value, base, kind, cost, baseLabel, masked }: { label: string; value: number | null; base: number | null; kind: "usd" | "int" | "pct"; cost?: boolean; baseLabel: string; masked?: boolean }) {
+function Delta({ label, value, base, kind, cost, baseLabel, maskBase, hideChange }: {
+  label: string;
+  value: number | null;
+  base: number | null;
+  kind: "usd" | "int" | "pct";
+  cost?: boolean;
+  baseLabel: string;
+  maskBase?: boolean;
+  hideChange?: boolean;
+}) {
   // pct (TACoS): chênh lệch theo điểm %; số tiền / số lượng: % tăng trưởng
   const d = kind === "pct" ? (value != null && base != null ? value - base : null) : growth(value, base);
-  const fmtBase = kind === "usd" ? (masked ? MASK : fmtUsd0(base)) : kind === "int" ? fmtInt(base) : fmtPct(base);
+  const fmtBase = maskBase ? MASK : kind === "usd" ? fmtUsd0(base) : kind === "int" ? fmtInt(base) : fmtPct(base);
   const flat = d == null || Math.abs(d) < 0.0005;
   return (
     <span className="inline-flex items-center gap-1" title={base != null ? `${baseLabel}: ${fmtBase}` : `${baseLabel}: chưa có số`}>
       <span className="text-slate-500">{label}</span>
       {d == null ? (
         <b className="text-slate-400">—</b>
+      ) : hideChange ? (
+        <b className="text-slate-400">{MASK}</b>
       ) : (
         <b className={`inline-flex items-center gap-0.5 tabular-nums ${growthTone(d, cost)}`}>
           {!flat && (d > 0 ? <ArrowUpRightIcon size={11} weight="bold" /> : <ArrowDownRightIcon size={11} weight="bold" />)}
@@ -613,15 +646,17 @@ function Tile({
   pace: number | null;
   extra?: ReactNode;
   middleContent?: ReactNode;
-  /** Che số tiền của thẻ (lợi nhuận khi trình chiếu), % vẫn hiện — bật ở nút "Ẩn lợi nhuận" cạnh bảng */
+  /** Che giá trị của thẻ khi trình chiếu. Với Gross Profit, vẫn hiện tỷ lệ tăng trưởng. */
   hidden?: boolean;
   /** All: % từng store (bấm thẻ để xổ ra) */
   stores?: StorePct[];
   expanded?: boolean;
   onToggle?: () => void;
 }) {
-  // Ẩn: chỉ che số tiền, % đạt / tăng trưởng vẫn hiện
-  const fmt = (v: number | null) => (kind === "usd" ? (hidden && v != null ? MASK : fmtUsd0(v)) : kind === "int" ? fmtInt(v) : fmtPct(v));
+  const fmt = (v: number | null) => {
+    if (hidden && v != null) return MASK;
+    return kind === "usd" ? fmtUsd0(v) : kind === "int" ? fmtInt(v) : fmtPct(v);
+  };
   const ach = cost ? null : achievement(actual, target);
   // Tháng đang chạy: so với nhịp (đạt ≥ nhịp là xanh), tháng đã qua: so với 100%
   const goal = pace ?? 1;
@@ -723,8 +758,8 @@ function Tile({
       </div>
 
       <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 border-t border-slate-100 pt-2.5 text-[11.5px]">
-        <Delta label="Tháng trước" value={actual} base={prev} kind={kind} cost={cost} baseLabel={prevLabel} masked={hidden} />
-        <Delta label="Cùng kỳ" value={actual} base={ly} kind={kind} cost={cost} baseLabel={lyLabel} masked={hidden} />
+        <Delta label="Tháng trước" value={actual} base={prev} kind={kind} cost={cost} baseLabel={prevLabel} maskBase={hidden} />
+        <Delta label="Cùng kỳ" value={actual} base={ly} kind={kind} cost={cost} baseLabel={lyLabel} maskBase={hidden} hideChange={hidden && kind === "pct"} />
       </div>
       {clickable && expanded && <StorePctList stores={stores!} />}
     </div>
@@ -753,26 +788,49 @@ function sumOverview(data: KpiData) {
   const by = { dev: blank(), test: blank() };
   for (const s of data.skus) {
     const g = by[s.group];
-    g.prev = addMetrics(g.prev, s.actual.prev);
+    // Cột so sánh tính theo nhóm của SKU trong tháng đang xem → đánh giá SKU tháng sau không làm đổi báo cáo cũ
+    const rg = by[reportGroupOf(s)];
+    rg.prev = addMetrics(rg.prev, s.actual.prev);
     g.cur = addMetrics(g.cur, s.actual.cur);
     // SKU mới lên WIN trong tháng: tháng đó còn là Test → tính vào [Result] SKU TEST (tab SKU test không liệt kê)
     by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
-    g.ly = addMetrics(g.ly, s.actual.ly);
-    g.lyNext = addMetrics(g.lyNext, s.actual.lyNext);
-    const tc = targetOf(s, "cur", data.targetFormula);
-    const tn = targetOf(s, "next", data.targetFormula);
-    if (tc) g.hasTCur = true;
-    if (tn) g.hasTNext = true;
-    g.tCur = addMetrics(g.tCur, tc);
-    g.tNext = addMetrics(g.tNext, tn);
+    rg.ly = addMetrics(rg.ly, s.actual.ly);
+    rg.lyNext = addMetrics(rg.lyNext, s.actual.lyNext);
+    // Mục tiêu cộng theo nhóm của SKU trong tháng mục tiêu (giống nhóm tính kết quả, có SKU Hủy còn đang test)
+    const gc = targetGroupOf(s, "cur");
+    const gn = targetGroupOf(s, "next");
+    const tc = gc ? targetOf(s, "cur", data.targetFormula) : null;
+    const tn = gn ? targetOf(s, "next", data.targetFormula) : null;
+    if (tc && gc) {
+      by[gc].hasTCur = true;
+      by[gc].tCur = addMetrics(by[gc].tCur, tc);
+    }
+    if (tn && gn) {
+      by[gn].hasTNext = true;
+      by[gn].tNext = addMetrics(by[gn].tNext, tn);
+    }
   }
-  // Tháng không có mục tiêu từng SKU (sheet đã ghi đè) → dùng số tổng team nạp từ BÁO CÁO THÁNG
+  // Có tổng team nạp từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet; SKU đổi trạng thái sau khi lập kế hoạch làm tổng cộng
+  // từng SKU lệch). Không có mới cộng từng SKU; tháng không có mục tiêu SKU thì vẫn lấy số tổng team.
   for (const k of ["dev", "test"] as const) {
-    const team = data.teamTargets;
-    if (!by[k].hasTCur && team?.cur[k]) Object.assign(by[k], { tCur: team.cur[k], hasTCur: true });
-    if (!by[k].hasTNext && team?.next[k]) Object.assign(by[k], { tNext: team.next[k], hasTNext: true });
+    const tc = data.teamTargets?.cur[k];
+    const tn = data.teamTargets?.next[k];
+    if (tc && (usableTeamTarget(tc) || !by[k].hasTCur)) Object.assign(by[k], { tCur: tc, hasTCur: true });
+    if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
-  return { by };
+  // SKU HỦY: kết quả + mục tiêu tháng này của SKU Hủy không còn test; mục tiêu tháng sau của mọi SKU tháng sau là Hủy
+  const cancel = { cur: emptyMetrics(), tCur: emptyMetrics(), tNext: emptyMetrics(), hasCur: false, hasTCur: false, hasTNext: false };
+  for (const s of data.cancelledSkus ?? []) {
+    if (s.actual.cur) Object.assign(cancel, { cur: addMetrics(cancel.cur, s.actual.cur), hasCur: true });
+    const tc = targetOf(s, "cur", data.targetFormula);
+    if (tc) Object.assign(cancel, { tCur: addMetrics(cancel.tCur, tc), hasTCur: true });
+  }
+  for (const s of [...data.skus, ...(data.cancelledSkus ?? [])]) {
+    if (!s.targetGroup || s.targetGroup.next != null) continue;
+    const tn = targetOf(s, "next", data.targetFormula);
+    if (tn) Object.assign(cancel, { tNext: addMetrics(cancel.tNext, tn), hasTNext: true });
+  }
+  return { by, cancel };
 }
 
 /** Số của Tổng quan tháng (báo cáo tổng team + 4 card) từ KpiData — dùng cho cả số gộp và từng store ở All */
@@ -791,6 +849,11 @@ function computeOverview(data: KpiData) {
   const report = buildMonthReport({
     dev: { prev: a.prev, cur: a.cur, ly: lyOk ? a.ly : null, lyNext: lyNextOk ? a.lyNext : null, tCur, tNext },
     test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: testTNext, tCur: testTCur },
+    cancel: {
+      cur: sum.cancel.hasCur ? sum.cancel.cur : null,
+      tCur: sum.cancel.hasTCur ? sum.cancel.tCur : null,
+      tNext: sum.cancel.hasTNext ? sum.cancel.tNext : null,
+    },
     storeFeeCur: fees.cur,
     formula: data.targetFormula,
   });
@@ -1368,6 +1431,30 @@ function OverviewPage({
       cellCls: "bg-[#d9ead3] font-bold text-emerald-950",
       divider: true,
     },
+    // 3b. SKU HỦY tháng này (SKU Hủy không còn test) — không cộng vào WIN / TEST
+    {
+      key: "tCurCancel",
+      label: ["[Target]", "SKU HỦY", periodLabel(periods.cur)],
+      title: `[Target] SKU HỦY ${periodLabel(periods.cur)} (Mục tiêu thanh lý)`,
+      headCls: "bg-[#fdba74] text-black font-extrabold",
+      cellCls: "bg-[#ffedd5]",
+    },
+    {
+      key: "curCancel",
+      label: ["[Result]", "SKU HỦY", periodLabel(periods.cur)],
+      title: `[Result] SKU HỦY ${periodLabel(periods.cur)} (Thực tế)`,
+      headCls: "bg-[#fdba74] text-black font-extrabold",
+      cellCls: "bg-[#ffedd5]",
+    },
+    {
+      key: "kpiCancel",
+      label: ["Tỷ lệ", "đạt KPI HỦY"],
+      title: "Tỷ lệ đạt KPI SKU HỦY (Thực tế / Mục tiêu)",
+      ratio: true,
+      headCls: "bg-[#a3cf95] text-black font-black",
+      cellCls: "bg-[#d9ead3] font-bold text-emerald-950",
+      divider: true,
+    },
     // 4. Kế hoạch tháng sau (4 cột) — đồng bộ màu theo cụm
     {
       key: "lyNext",
@@ -1395,6 +1482,13 @@ function OverviewPage({
       key: "tNextTest",
       label: ["[Target]", "SKU TEST", periodLabel(periods.next)],
       title: `[Target] SKU TEST ${periodLabel(periods.next)} (Mục tiêu TEST tháng sau)`,
+      headCls: "bg-[#fdba74] text-black font-extrabold",
+      cellCls: "bg-[#ffedd5]",
+    },
+    {
+      key: "tNextCancel",
+      label: ["[Target]", "SKU HỦY", periodLabel(periods.next)],
+      title: `[Target] SKU HỦY ${periodLabel(periods.next)} (Mục tiêu thanh lý tháng sau)`,
       headCls: "bg-[#fdba74] text-black font-extrabold",
       cellCls: "bg-[#ffedd5]",
     },
@@ -1492,9 +1586,9 @@ function OverviewPage({
           kind="pct"
           middleContent={
             <div className="flex h-full flex-col justify-center text-[11.5px] text-slate-500">
-              {grossCur != null && total.cur.revenue ? (
+              {!hideProfit && grossCur != null && total.cur.revenue ? (
                 <span className="font-semibold text-slate-600 tabular-nums">
-                  {hideProfit ? MASK : fmtUsd0(grossCur)} / {fmtUsd0(total.cur.revenue)}
+                  {fmtUsd0(grossCur)} / {fmtUsd0(total.cur.revenue)}
                 </span>
               ) : null}
             </div>
@@ -1525,7 +1619,10 @@ function OverviewPage({
                 <th colSpan={3} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black border-r-2 border-r-black`}>
                   SKU TEST {periodLabel(periods.cur)}
                 </th>
-                <th colSpan={4} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black`}>
+                <th colSpan={3} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black border-r-2 border-r-black`}>
+                  SKU HỦY {periodLabel(periods.cur)}
+                </th>
+                <th colSpan={5} className={`${hd} bg-[#fb923c] text-black text-center uppercase tracking-wide font-black`}>
                   Mục tiêu tháng {periodLabel(periods.next)}
                 </th>
               </tr>
@@ -1651,7 +1748,18 @@ interface RowCtx {
   lyNext: KpiMetrics | null;
   tc: KpiMetrics | null;
   tn: KpiMetrics | null;
+  /**
+   * SKU mới WIN trong tháng đang xem (Tháng đánh giá = tháng này): cột thực tế hiện số tháng này (actual.curAsTest) để
+   * leader có căn cứ lập mục tiêu tháng sau, nhưng KHÔNG cộng vào dòng Tổng — Báo cáo tháng / Dashboard vẫn tính số
+   * tháng này vào nhóm TEST như sheet (lib/accounting/kpi-db.ts "graduating").
+   * Cũng dùng cho SKU vừa Hủy mà tháng đang xem còn đang test (bảng SKU HỦY): số tháng này thuộc TEST, chỉ kế hoạch
+   * tháng sau thuộc nhóm Hủy.
+   */
+  newWin?: boolean;
 }
+
+/** Cột lấy số thực tế tháng đang xem — SKU mới WIN không cộng vào Tổng của các cột này */
+const usesCur = (col: { id: string }) => col.id.startsWith("c-") || col.id === "vs-prev" || col.id === "diff";
 
 interface ColDef {
   id: string;
@@ -1691,6 +1799,22 @@ const GROUP_PALETTE: Record<string, { head: string; sub: string }> = {
 /** Sheet tô đỏ nhạt ô % tăng trưởng âm (Đánh giá mục tiêu) */
 const NEG_PCT_BG = "bg-[#ea9999]";
 
+/** Cột Profit (mọi nhóm): nền xanh khi ≥ 0, đỏ khi âm — cùng màu ô Profit bảng SKU Testing / FBA theo ngày */
+const isProfitCol = (col: ColDef) => col.label === "Profit";
+const profitBg = (v: number | null | undefined) =>
+  v == null || !Number.isFinite(v) ? "" : v <= -0.005 ? "!bg-[#FF0000] !text-slate-950 font-semibold" : "!bg-[#83C75D] !text-slate-950 font-semibold";
+
+/** Bảng CHI TIẾT SKU: nhóm cột đang thu gọn (bấm −/+ ở tên nhóm) — nhớ theo trình duyệt */
+const COLLAPSED_GROUPS_KEY = "acc_kpi_sku_collapsed_groups";
+function loadCollapsedGroups(): Set<string> {
+  try {
+    const raw = typeof window !== "undefined" ? window.localStorage.getItem(COLLAPSED_GROUPS_KEY) : null;
+    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+  } catch {
+    return new Set();
+  }
+}
+
 const neg = (v: number | null | undefined) => (v == null ? null : -v);
 
 /** 12 cột kết quả 1 tháng như sheet (Lưu kho + CP khác gộp) */
@@ -1722,6 +1846,7 @@ function SkuTable({
   onSaveTarget,
   onSavePrice,
   onOpen,
+  cancelMode = false,
 }: {
   data: KpiData;
   skus: KpiSku[];
@@ -1729,19 +1854,27 @@ function SkuTable({
   onSaveTarget: (sku: string, slot: TargetSlot, patch: Partial<TargetRow>) => void;
   onSavePrice?: (sku: string, price: number | null) => void;
   onOpen: (sku: string) => void;
+  /** Tab SKU HỦY: chỉ kết quả tháng đang xem + kế hoạch tháng sau (như sheet CHI TIẾT SKU HỦY) */
+  cancelMode?: boolean;
 }) {
   const { periods } = data;
   const rows: RowCtx[] = useMemo(
     () =>
-      skus.map((s) => ({
-        s,
-        ly: s.actual.ly,
-        prev: s.actual.prev,
-        cur: s.actual.cur,
-        lyNext: s.actual.lyNext,
-        tc: targetOf(s, "cur", data.targetFormula),
-        tn: targetOf(s, "next", data.targetFormula),
-      })),
+      skus.map((s) => {
+        // Đánh giá tháng nào thì số tháng đó giữ nguyên nhóm cũ (TEST); chỉ kế hoạch tháng sau theo nhóm mới
+        // SKU vừa đánh giá trong tháng (bảng = nhóm tháng sau ≠ nhóm tháng này): số tháng này thuộc nhóm cũ → không cộng dòng Tổng
+        const newWin = tableGroupOf(s) !== monthGroupOf(s);
+        return {
+          s,
+          ly: s.actual.ly,
+          prev: s.actual.prev,
+          cur: s.actual.cur ?? s.actual.curAsTest ?? null,
+          lyNext: s.actual.lyNext,
+          tc: targetOf(s, "cur", data.targetFormula),
+          tn: targetOf(s, "next", data.targetFormula),
+          newWin,
+        };
+      }),
     [skus, data.targetFormula],
   );
 
@@ -1763,7 +1896,7 @@ function SkuTable({
       s: skus[0],
       ly: sumOf((r) => r.ly),
       prev: sumOf((r) => r.prev),
-      cur: sumOf((r) => r.cur),
+      cur: sumOf((r) => (r.newWin ? null : r.cur)),
       lyNext: sumOf((r) => r.lyNext),
       tc: sumOf((r) => r.tc),
       tn: sumOf((r) => r.tn),
@@ -1792,7 +1925,7 @@ function SkuTable({
   };
   const tn = (c: RowCtx) => c.tn;
 
-  const groups: ColGroup[] = [
+  const allGroups: ColGroup[] = [
     {
       key: "info",
       title: "Thông tin sản phẩm",
@@ -1901,7 +2034,36 @@ function SkuTable({
     },
   ];
 
-  const shown = groups;
+  const groups = cancelMode ? allGroups.filter((g) => g.key === "info" || g.key === "cur" || g.key === "tnext") : allGroups;
+
+  // Nhóm thu gọn chỉ còn cột Profit (nhóm không có Profit: còn cột đầu). Nhóm "Thông tin sản phẩm" không thu gọn.
+  const [collapsed, setCollapsed] = useState<Set<string>>(loadCollapsedGroups);
+  const toggleGroup = (key: string) =>
+    setCollapsed((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      try {
+        window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify([...next]));
+      } catch {
+        // trình duyệt chặn storage
+      }
+      return next;
+    });
+  // Xét trên nhóm gốc (nhóm đã thu gọn chỉ còn 1 cột nhưng vẫn phải hiện nút + để mở lại)
+  const collapsible = new Set(groups.filter((g) => g.key !== "info" && g.cols.length > 1).map((g) => g.key));
+  // Thu gọn: mọi nhóm tháng giữ Quantity / TACoS / Lưu kho / Profit (khớp 3 cột nhập mục tiêu ✎ + Profit);
+  // nhóm không có cột nào như vậy giữ cột đầu
+  const collapsedCols = (g: ColGroup) => {
+    const keep = g.cols.filter(
+      (c) => isProfitCol(c) || /-(qty|tacos|sto)$/.test(c.id) || (c.id.endsWith("-other") && c.label.includes("Lưu kho")),
+    );
+    return keep.length ? keep : [g.cols[0]];
+  };
+  const canCollapse = (g: ColGroup) => collapsible.has(g.key);
+  const shown = groups.map((g) =>
+    canCollapse(g) && collapsed.has(g.key) ? { ...g, cols: collapsedCols(g) } : g,
+  );
   const fmtCell = (col: ColDef, v: number | null | undefined) => {
     if (v == null || !Number.isFinite(v)) return "";
     if (col.kind === "int") return fmtInt(v);
@@ -1916,6 +2078,7 @@ function SkuTable({
     let sum = 0;
     let any = false;
     for (const r of rows) {
+      if (r.newWin && usesCur(col)) continue;
       const v = col.value(r);
       if (v != null && Number.isFinite(v)) {
         sum += v;
@@ -1923,6 +2086,21 @@ function SkuTable({
       }
     }
     return any ? <span className={toneCls(col, sum)}>{fmtCell(col, sum)}</span> : "";
+  };
+  /** Tổng của 1 cột (để tô màu ô Profit dòng Tổng) */
+  const totalValue = (col: ColDef) => {
+    if (col.total || !col.value) return null;
+    let sum = 0;
+    let any = false;
+    for (const r of rows) {
+      if (r.newWin && usesCur(col)) continue;
+      const v = col.value(r);
+      if (v != null && Number.isFinite(v)) {
+        sum += v;
+        any = true;
+      }
+    }
+    return any ? sum : null;
   };
 
   // 4 cột đầu cố định (Product Type, Mockup, SKU, Price)
@@ -1962,7 +2140,27 @@ function SkuTable({
               </th>
               {shown.map((g) => (
                 <th key={g.key} colSpan={g.cols.length} className={`px-2.5 py-2.5 text-center text-[13.5px] font-bold text-black ${grid} ${groupDivider(g)} ${pal(g).head}`}>
-                  {g.key === "info" ? "" : g.title}
+                  {g.key === "info" ? (
+                    ""
+                  ) : (
+                    <span className={`flex min-w-0 items-center justify-center gap-1.5 ${collapsed.has(g.key) ? "max-w-[170px]" : ""}`}>
+                      {canCollapse(g) && (
+                        <button
+                          type="button"
+                          onClick={() => toggleGroup(g.key)}
+                          title={collapsed.has(g.key) ? "Mở nhóm cột" : "Thu gọn nhóm cột (giữ Quantity, TACoS, Lưu kho, Profit)"}
+                          aria-label={`${collapsed.has(g.key) ? "Mở" : "Thu gọn"} nhóm ${g.title}`}
+                          aria-expanded={!collapsed.has(g.key)}
+                          className="grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border border-black/50 bg-white/70 text-[14px] font-black leading-none text-black transition-colors hover:bg-white"
+                        >
+                          {collapsed.has(g.key) ? "+" : "−"}
+                        </button>
+                      )}
+                      <span className="min-w-0 truncate" title={g.title}>
+                        {g.title}
+                      </span>
+                    </span>
+                  )}
                 </th>
               ))}
             </tr>
@@ -1998,7 +2196,10 @@ function SkuTable({
               </td>
               {shown.map((g) =>
                 g.cols.map((col, colIndex) => (
-                  <td key={col.id} className={`${td} border-b-2 bg-[#FFF2CC] text-black ${colIndex === 0 ? groupDivider(g) : ""}`}>
+                  <td
+                    key={col.id}
+                    className={`${td} border-b-2 bg-[#FFF2CC] text-black ${colIndex === 0 ? groupDivider(g) : ""} ${isProfitCol(col) ? profitBg(totalValue(col)) : ""}`}
+                  >
                     {totalCell(col)}
                   </td>
                 )),
@@ -2040,7 +2241,7 @@ function SkuTable({
                     return (
                       <td
                         key={col.id}
-                        className={`${td} bg-white text-black group-hover:bg-yellow-50 ${colIndex === 0 ? groupDivider(g) : ""} ${toneCls(col, v)} ${col.kind === "text" ? "text-left" : ""}`}
+                        className={`${td} bg-white text-black group-hover:bg-yellow-50 ${colIndex === 0 ? groupDivider(g) : ""} ${toneCls(col, v)} ${isProfitCol(col) ? profitBg(v) : ""} ${col.kind === "text" ? "text-left" : ""}`}
                       >
                         {col.render ? col.render(c) : fmtCell(col, v)}
                       </td>
@@ -2084,7 +2285,8 @@ function SkuDrawer({
     { label: `Cùng kỳ ${periodLabel(periods.ly)}`, m: sku.actual.ly },
     { label: `Tháng trước ${periodLabel(periods.prev)}`, m: sku.actual.prev },
     { label: `Mục tiêu ${periodLabel(periods.cur)}`, m: tc, tone: "bg-amber-50/60" },
-    { label: `Thực tế ${periodLabel(periods.cur)}`, m: sku.actual.cur, tone: "bg-blue-50/60" },
+    // SKU mới WIN tháng này: số tháng này nằm ở curAsTest (vẫn tính vào nhóm TEST) — drawer vẫn hiện để lập mục tiêu
+    { label: `Thực tế ${periodLabel(periods.cur)}`, m: sku.actual.cur ?? sku.actual.curAsTest ?? null, tone: "bg-blue-50/60" },
     { label: `Cùng kỳ ${periodLabel(periods.lyNext)}`, m: sku.actual.lyNext },
     { label: `Mục tiêu ${periodLabel(periods.next)}`, m: tn, tone: "bg-indigo-50/60" },
   ];
@@ -2104,13 +2306,13 @@ function SkuDrawer({
 
   return createPortal(
     <div className="fixed inset-0 z-[80] flex justify-end bg-slate-900/30" onClick={onClose}>
-      <div className="flex h-full w-full max-w-[860px] flex-col overflow-hidden bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
+      <div className="flex h-full w-full max-w-[1080px] flex-col overflow-hidden bg-white shadow-2xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-3 border-b border-slate-200 px-4 py-3">
           <Thumb url={sku.mockup_url} />
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-bold text-slate-900">{sku.sku}</div>
-            <div className="truncate text-xs text-slate-500">
-              {GROUP_LABEL[sku.group]} · {sku.product_type || "—"} · {sku.asin || "—"}
+            <div className="text-base font-bold text-slate-900">{sku.sku}</div>
+            <div className="truncate text-sm text-slate-500">
+              {GROUP_LABEL[tableGroupOf(sku)]} · {sku.product_type || "—"} · {sku.asin || "—"}
               {sku.pic_mkt ? ` · PIC ${sku.pic_mkt}` : ""}
             </div>
           </div>
@@ -2120,7 +2322,7 @@ function SkuDrawer({
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          <div className="grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
             {[
               ["Giá bán", fmtUsd(sku.price)],
               ["Basecost/unit", fmtUsd(sku.basecost_unit)],
@@ -2128,7 +2330,7 @@ function SkuDrawer({
               ["Referral", fmtPct(sku.referral_pct)],
             ].map(([k, v]) => (
               <div key={k} className="rounded-lg bg-slate-50 px-2.5 py-1.5">
-                <div className="text-[11px] text-slate-500">{k}</div>
+                <div className="text-xs text-slate-500">{k}</div>
                 <div className="font-semibold tabular-nums text-slate-900">{v || "—"}</div>
               </div>
             ))}
@@ -2139,23 +2341,23 @@ function SkuDrawer({
               const t = sku.target[slot];
               return (
                 <div key={slot} className={`rounded-lg border p-3 ${slot === "cur" ? "border-amber-200 bg-amber-50/40" : "border-indigo-200 bg-indigo-50/40"}`}>
-                  <div className="mb-2 text-xs font-bold text-slate-800">Mục tiêu {periodLabel(slot === "cur" ? periods.cur : periods.next)}</div>
-                  <div className="grid grid-cols-2 gap-2 text-[11px] text-slate-600">
+                  <div className="mb-2 text-sm font-bold text-slate-800">Mục tiêu {periodLabel(slot === "cur" ? periods.cur : periods.next)}</div>
+                  <div className="grid grid-cols-2 gap-2 text-sm text-slate-600">
                     <label className="flex items-center justify-between gap-2">
                       Unit
-                      <NumInput ariaLabel="Unit" width="w-20" decimals={0} value={t?.units ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { units: v })} />
+                      <NumInput ariaLabel="Unit" width="w-24" big decimals={0} value={t?.units ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { units: v })} />
                     </label>
                     <label className="flex items-center justify-between gap-2">
                       TACoS
-                      <NumInput ariaLabel="TACoS" width="w-20" percent value={t?.tacos ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { tacos: v })} />
+                      <NumInput ariaLabel="TACoS" width="w-24" big percent value={t?.tacos ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { tacos: v })} />
                     </label>
                     <label className="flex items-center justify-between gap-2">
                       Giá
-                      <NumInput ariaLabel="Giá" width="w-20" value={t?.price ?? null} placeholder={sku.price != null ? String(sku.price) : ""} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { price: v })} />
+                      <NumInput ariaLabel="Giá" width="w-24" big value={t?.price ?? null} placeholder={sku.price != null ? String(sku.price) : ""} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { price: v })} />
                     </label>
                     <label className="flex items-center justify-between gap-2">
                       Lưu kho dự tính
-                      <NumInput ariaLabel="Lưu kho dự tính" width="w-20" value={t?.storage_fee ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { storage_fee: v })} />
+                      <NumInput ariaLabel="Lưu kho dự tính" width="w-24" big value={t?.storage_fee ?? null} disabled={!canEdit} onCommit={(v) => onSaveTarget(sku.sku, slot, { storage_fee: v })} />
                     </label>
                   </div>
                 </div>
@@ -2164,12 +2366,12 @@ function SkuDrawer({
           </div>
 
           <div className="overflow-x-auto rounded-lg border border-slate-200">
-            <table className="w-full border-collapse text-xs">
+            <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50">
-                  <th className="px-3 py-2.5 text-left text-xs font-semibold text-slate-700">Chỉ số</th>
+                  <th className="px-3 py-2.5 text-left text-sm font-semibold text-slate-700">Chỉ số</th>
                   {cols.map((c) => (
-                    <th key={c.label} className={`px-3 py-2.5 text-right text-xs font-semibold text-slate-700 ${c.tone || ""}`}>
+                    <th key={c.label} className={`px-3 py-2.5 text-right text-sm font-semibold text-slate-700 ${c.tone || ""}`}>
                       {c.label}
                     </th>
                   ))}
@@ -2178,11 +2380,11 @@ function SkuDrawer({
               <tbody>
                 {PL_ROWS.filter((r) => !r.storeOnly).map((r) => (
                   <tr key={r.key} className={`border-b border-slate-100 ${r.strong ? "font-bold" : ""}`}>
-                    <td className="px-2.5 py-1.5 text-slate-700">{r.label}</td>
+                    <td className="px-3 py-2 text-slate-700">{r.label}</td>
                     {cols.map((c) => {
                       const v = metricValue(c.m, r.key);
                       return (
-                        <td key={c.label} className={`px-2.5 py-1.5 text-right tabular-nums ${c.tone || ""} ${r.key === "profit" && v != null && v < 0 ? "text-rose-700" : ""}`}>
+                        <td key={c.label} className={`px-3 py-2 text-right tabular-nums ${c.tone || ""} ${r.key === "profit" && v != null && v < 0 ? "text-rose-700" : ""}`}>
                           {fmtMetric(v, r.kind)}
                         </td>
                       );
@@ -2194,7 +2396,7 @@ function SkuDrawer({
           </div>
 
           <div className="space-y-2">
-            <div className="text-xs font-bold text-slate-800">Đánh giá {periodLabel(periods.cur)}</div>
+            <div className="text-sm font-bold text-slate-800">Đánh giá {periodLabel(periods.cur)}</div>
             {(
               [
                 ["cause", "Nguyên nhân"],
@@ -2203,14 +2405,14 @@ function SkuDrawer({
               ] as const
             ).map(([k, label]) => (
               <label key={k} className="block">
-                <span className="mb-1 block text-[11px] font-semibold text-slate-500">{label}</span>
+                <span className="mb-1 block text-xs font-semibold text-slate-500">{label}</span>
                 <textarea
                   value={texts[k]}
                   disabled={!canEdit}
                   rows={2}
                   onChange={(e) => setTexts((p) => ({ ...p, [k]: e.target.value }))}
                   onBlur={() => saveText(k)}
-                  className="w-full resize-y rounded-lg border border-slate-200 p-2 text-xs text-slate-800 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-50"
+                  className="w-full resize-y rounded-lg border border-slate-200 p-2 text-sm text-slate-800 focus:border-blue-500 focus:outline-hidden disabled:bg-slate-50"
                 />
               </label>
             ))}
@@ -2307,7 +2509,7 @@ function HistoryImportModal({ storeId, storeName, onClose, onDone }: { storeId: 
 // ───────────────────────── Hộp nạp mục tiêu từ file KẾ HOẠCH KINH DOANH ─────────────────────────
 type TargetImportResult = {
   title: string;
-  skuTargets: { tab: string; group: "dev" | "test"; period: string; count: number; notInMaster: string[] }[];
+  skuTargets: { tab: string; group: "dev" | "test" | "cancel"; period: string; count: number; notInMaster: string[] }[];
   teamTargets: { tab: string; group: "dev" | "test"; period: string; revenue: number; profit: number }[];
 };
 function TargetImportModal({ storeId, storeName, onClose, onDone }: { storeId: string; storeName: string; onClose: () => void; onDone: () => void }) {
@@ -2404,54 +2606,36 @@ const ALL_STORES = "__all__";
 function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
   const first = list[0].data;
   const skus: KpiSku[] = [];
-  const blankRow = (metrics: KpiMetrics): TargetRow => ({
-    units: 0,
-    tacos: null,
-    price: null,
-    storage_fee: null,
-    sheet_metrics: metrics,
-    cause: null,
-    solution: null,
-    action: null,
-    review: null,
-    target_action: null,
-    updated_by: null,
-    updated_at: null,
-  } as TargetRow);
+  const cancelledSkus: KpiSku[] = [];
+  // Mục tiêu tổng nhóm của bản gộp = cộng mục tiêu hiệu lực từng store (tổng team BÁO CÁO THÁNG nếu có, không thì cộng từng SKU)
+  const mergedTeam: NonNullable<KpiData["teamTargets"]> = { cur: {}, next: {} };
   for (const { name, data } of list) {
-    const has = { cur: { dev: false, test: false }, next: { dev: false, test: false } };
+    const skuSum: Record<TargetSlot, Partial<Record<"dev" | "test", KpiMetrics>>> = { cur: {}, next: {} };
     for (const s of data.skus) {
       const target = { ...s.target };
       for (const slot of ["cur", "next"] as const) {
         const m = targetOf(s, slot, data.targetFormula);
         if (m && target[slot]) {
           target[slot] = { ...(target[slot] as TargetRow), sheet_metrics: m };
-          has[slot][s.group] = true;
+          const tg = targetGroupOf(s, slot);
+          if (tg) skuSum[slot][tg] = addMetrics(skuSum[slot][tg] ?? emptyMetrics(), m);
         }
       }
       skus.push({ ...s, sku: `${name} · ${s.sku}`, target });
     }
+    for (const s of data.cancelledSkus ?? []) {
+      const target = { ...s.target };
+      for (const slot of ["cur", "next"] as const) {
+        const m = targetOf(s, slot, data.targetFormula);
+        if (m && target[slot]) target[slot] = { ...(target[slot] as TargetRow), sheet_metrics: m };
+      }
+      cancelledSkus.push({ ...s, sku: `${name} · ${s.sku}`, target });
+    }
     for (const slot of ["cur", "next"] as const) {
       for (const g of ["dev", "test"] as const) {
         const team = data.teamTargets?.[slot]?.[g];
-        if (has[slot][g] || !team) continue;
-        skus.push({
-          sku: `${name} · (mục tiêu tổng team ${g === "dev" ? "WIN" : "TEST"})`,
-          group: g,
-          status: null,
-          brand: name,
-          asin: null,
-          product_type: null,
-          mockup_url: null,
-          pic_mkt: null,
-          ton_kho: null,
-          price: null,
-          basecost_unit: null,
-          amazon_fee_unit: null,
-          referral_pct: null,
-          actual: { prev: null, cur: null, ly: null, lyNext: null },
-          target: { cur: slot === "cur" ? blankRow({ ...emptyMetrics(), ...team }) : null, next: slot === "next" ? blankRow({ ...emptyMetrics(), ...team }) : null },
-        });
+        const eff = team && (usableTeamTarget(team) || !skuSum[slot][g]) ? { ...emptyMetrics(), ...team } : skuSum[slot][g];
+        if (eff) mergedTeam[slot][g] = addMetrics(mergedTeam[slot][g] ?? emptyMetrics(), eff);
       }
     }
   }
@@ -2471,8 +2655,9 @@ function mergeKpiStores(list: { name: string; data: KpiData }[]): KpiData {
     sources,
     storeFees,
     skus,
+    cancelledSkus,
     note: null,
-    teamTargets: undefined,
+    teamTargets: mergedTeam,
     historyYears: Array.from(new Set(list.flatMap((x) => x.data.historyYears))).sort(),
     targetFormula: first.targetFormula,
     generatedAt: new Date().toISOString(),
@@ -2492,7 +2677,7 @@ export function KpiView() {
       // Link từ card Lark "Xem / sửa trên web": ?kpi=targets mở thẳng tab Mục tiêu tuần
       if (new URLSearchParams(window.location.search).get("kpi") === "targets") return "targets";
       const saved = window.sessionStorage.getItem("acc_kpi_mode");
-      return saved === "dev" || saved === "test" || saved === "dashboard" || saved === "plan" || saved === "targets" ? saved : "overview";
+      return saved === "dev" || saved === "test" || saved === "cancel" || saved === "dashboard" || saved === "plan" || saved === "targets" ? saved : "overview";
     } catch {
       return "overview";
     }
@@ -2602,7 +2787,7 @@ export function KpiView() {
   const selectedStore = stores.find((s) => s.id === selectedStoreId);
   const canEdit = !isAll && storeCanEdit(selectedStore, "FBA");
   // All chỉ có Dashboard + Tổng quan tháng (danh sách / sửa SKU chỉ có nghĩa trong từng store)
-  const viewMode: Mode = isAll && (mode === "dev" || mode === "test") ? "overview" : mode;
+  const viewMode: Mode = isAll && (mode === "dev" || mode === "test" || mode === "cancel") ? "overview" : mode;
 
   const saveTarget = useCallback(
     async (sku: string, slot: TargetSlot, patch: Partial<TargetRow>) => {
@@ -2611,16 +2796,14 @@ export function KpiView() {
       // Cập nhật ngay trên giao diện, lỗi thì tải lại
       setData((prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          skus: prev.skus.map((s) => {
+        const upd = (s: KpiSku): KpiSku => {
             if (s.sku !== sku) return s;
             const base: TargetRow = s.target[slot] || { units: null, tacos: null, price: null, storage_fee: null, cause: null, solution: null, action: null, review: null, target_action: null, updated_by: null, updated_at: null };
             // Sửa Unit / TACoS / giá / lưu kho thì bỏ số gõ tay nạp từ sheet (server cũng xoá) → tính lại theo công thức
             const edited = ["units", "tacos", "price", "storage_fee"].some((k) => k in patch);
             return { ...s, target: { ...s.target, [slot]: { ...base, ...patch, ...(edited ? { sheet_metrics: null } : {}) } } };
-          }),
         };
+        return { ...prev, skus: prev.skus.map(upd), cancelledSkus: prev.cancelledSkus?.map(upd) };
       });
       try {
         const res = await fetch("/api/accounting/financials/kpi", {
@@ -2644,9 +2827,7 @@ export function KpiView() {
       // Cập nhật ngay trên giao diện: đổi giá bán, bỏ sheet_metrics của SKU để mục tiêu tự tính lại theo giá mới
       setData((prev) => {
         if (!prev) return prev;
-        return {
-          ...prev,
-          skus: prev.skus.map((s) => {
+        const upd = (s: KpiSku): KpiSku => {
             if (s.sku !== sku) return s;
             return {
               ...s,
@@ -2656,8 +2837,8 @@ export function KpiView() {
                 next: s.target.next ? { ...s.target.next, price, sheet_metrics: null } : null,
               },
             };
-          }),
         };
+        return { ...prev, skus: prev.skus.map(upd), cancelledSkus: prev.cancelledSkus?.map(upd) };
       });
       try {
         const res = await fetch("/api/accounting/financials/kpi", {
@@ -2712,7 +2893,13 @@ export function KpiView() {
   );
 
   const deferredSearch = useDeferredValue(search);
-  const groupSkus = useMemo(() => (data?.skus || []).filter((s) => s.group === (mode === "test" ? "test" : "dev")), [data, mode]);
+  const groupSkus = useMemo(
+    () =>
+      mode === "cancel"
+        ? [...(data?.skus || []), ...(data?.cancelledSkus || [])].filter((s) => tableGroupOf(s) === "cancel")
+        : (data?.skus || []).filter((s) => tableGroupOf(s) === (mode === "test" ? "test" : "dev")),
+    [data, mode],
+  );
   const typeOptions = useMemo(() => Array.from(new Set(groupSkus.map((s) => s.product_type || "(trống)"))).sort(), [groupSkus]);
   const visibleSkus = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
@@ -2724,14 +2911,14 @@ export function KpiView() {
     });
   }, [groupSkus, deferredSearch, fType, onlyActive]);
 
-  const openSkuRow = data?.skus.find((s) => s.sku === openSku) || null;
+  const openSkuRow = data?.skus.find((s) => s.sku === openSku) || data?.cancelledSkus?.find((s) => s.sku === openSku) || null;
 
   const filterCls = (v: string) =>
     `h-8 cursor-pointer rounded-lg border px-2.5 text-xs font-semibold focus:outline-hidden ${v ? "border-blue-400 bg-blue-50 text-blue-800" : "border-slate-300 bg-white text-slate-700"}`;
 
   const counts = useMemo(() => {
-    const c = { dev: 0, test: 0 };
-    for (const s of data?.skus || []) c[s.group] += 1;
+    const c = { dev: 0, test: 0, cancel: 0 };
+    for (const s of [...(data?.skus || []), ...(data?.cancelledSkus || [])]) c[tableGroupOf(s)] += 1;
     return c;
   }, [data]);
 
@@ -2762,7 +2949,7 @@ export function KpiView() {
           aggregate={isAll}
         />
       );
-    else body = <SkuTable data={data} skus={visibleSkus} canEdit={canEdit} onSaveTarget={saveTarget} onSavePrice={savePrice} onOpen={setOpenSku} />;
+    else body = <SkuTable data={data} skus={visibleSkus} canEdit={canEdit} onSaveTarget={saveTarget} onSavePrice={savePrice} onOpen={setOpenSku} cancelMode={viewMode === "cancel"} />;
   }
 
   return (
@@ -2805,6 +2992,8 @@ export function KpiView() {
                 { key: "overview", label: "Tổng quan tháng" },
                 { key: "dev", label: `SKU phát triển${data ? ` (${counts.dev})` : ""}` },
                 { key: "test", label: `SKU test${data ? ` (${counts.test})` : ""}` },
+                // SKU Hủy đã hết test: theo dõi + mục tiêu thanh lý tồn, không cộng vào WIN / TEST
+                { key: "cancel", label: `SKU HỦY${data ? ` (${counts.cancel})` : ""}` },
                 // Kỳ I = T1–T6, Kỳ II = T7–T12 — theo tháng báo cáo đang chọn
                 { key: "plan", label: `Plan (${halfLabel(halfOf(period).year, halfOf(period).half)})` },
                 // Mục tiêu sếp giao cho team qua Lark (không theo store / tháng đang chọn)
@@ -2823,7 +3012,7 @@ export function KpiView() {
                   className={`relative z-10 cursor-pointer rounded-md px-3.5 py-1 text-xs font-bold select-none transition-colors duration-150 ${isActive ? "text-white" : "text-slate-600 hover:text-slate-900"}`}
                 >
                   {isActive && <AnimatedTabPill layoutId="kpi-mode-pill" className="bg-blue-600 shadow-xs rounded-md" />}
-                  <span className="relative z-10">{o.label}</span>
+                  <span className="relative z-10">{o.label.toUpperCase()}</span>
                 </button>
               );
             })}
@@ -2842,7 +3031,7 @@ export function KpiView() {
           </div>
         </div>
 
-        {(viewMode === "dev" || viewMode === "test") && data && (
+        {(viewMode === "dev" || viewMode === "test" || viewMode === "cancel") && data && (
           <div className="flex flex-wrap items-center gap-2 bg-slate-50/60 p-2">
             <div className="relative w-56 transition-all duration-200 focus-within:w-72">
               <MagnifyingGlassIcon size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />

@@ -1,0 +1,1332 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeftIcon, CircleNotchIcon, FunnelIcon, ListBulletsIcon } from "@phosphor-icons/react";
+import {
+  businessModelLabel,
+  rowProductType,
+  summarizeBlanks,
+  summarizeKeywords,
+  summarizeNiches,
+  type NicheSummary,
+} from "@/lib/niche-research/aggregate";
+import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { excludeReason } from "@/lib/niche-research/filters";
+import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
+import type { NicheRun } from "@/lib/niche-research/store";
+import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
+import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
+import { AsinDetailsDialog } from "./asin-details-dialog";
+import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
+import { AsinKeywordsDialog } from "./asin-keywords-dialog";
+import {
+  ColumnPicker,
+  decodeEntities,
+  MATERIAL_LABELS,
+  PRODUCT_COLUMNS,
+  defaultSortAsc,
+  isSortableColumn,
+  productSortValue,
+  renderBlankNiche,
+  renderProductCell,
+  renderSellerInline,
+  useVisibleColumns,
+  type ProductColumnId,
+} from "./product-columns";
+import { ScrollableResultsTable } from "./scrollable-results-table";
+import { ScanManager } from "./scan-manager";
+import { ActiveFilterChips, BlankTable, blankLabel, KeywordTable } from "./summary-tabs";
+
+const MODEL_FILTERS = [
+  { id: "all", label: "Tất cả" },
+  { id: "POD-FBA", label: "FBA" },
+  { id: "POD-FBM", label: "FBM" },
+  { id: "brand", label: "Hãng/xưởng" },
+] as const;
+type ModelFilter = (typeof MODEL_FILTERS)[number]["id"];
+
+const SHORT_COLUMN_LABELS: Partial<Record<ProductColumnId, string>> = {
+  date: "Ngày quét",
+  material: "Phôi",
+  sales: "Sales/tháng",
+  topKw: "Top keyword",
+  seller: "Seller",
+  competitors: "Đối thủ",
+  note: "Ghi chú",
+};
+
+
+const PAGE_SIZES = [25, 50, 100] as const;
+type PageSize = (typeof PAGE_SIZES)[number];
+
+type RangeKey = "sales" | "price" | "rating" | "reviews" | "age";
+const RANGE_FIELDS: Array<{ key: RangeKey; label: string; step?: string }> = [
+  { key: "sales", label: "Sales/tháng" },
+  { key: "price", label: "Giá ($)", step: "0.01" },
+  { key: "rating", label: "Rating", step: "0.1" },
+  { key: "reviews", label: "Review" },
+  { key: "age", label: "Ngày lên kệ" },
+];
+type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
+function rangeValue(key: RangeKey, m: NicheResearchRow["metrics"]): number | null | undefined {
+  if (key === "sales") return m?.monthlySales;
+  if (key === "price") return m?.price;
+  if (key === "rating") return m?.rating;
+  if (key === "reviews") return m?.reviews;
+  return m?.availableDays;
+}
+const toNum = (v: string | undefined) => (v == null || v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
+type ImagePreview = { url: string; fallbackUrl: string; title: string };
+
+const fmt = (n: number | null | undefined) => (n == null ? "–" : n.toLocaleString("en-US"));
+
+function statusBadge(status: NicheRun["status"]) {
+  switch (status) {
+    case "completed":
+      return "bg-emerald-50 text-emerald-700 ring-emerald-200";
+    case "failed":
+      return "bg-rose-50 text-rose-700 ring-rose-200";
+    default:
+      return "bg-amber-50 text-amber-700 ring-amber-200";
+  }
+}
+const STATUS_LABEL: Record<NicheRun["status"], string> = {
+  queued: "Đang chờ",
+  running: "Đang chạy",
+  completed: "Xong",
+  failed: "Lỗi",
+};
+
+function matchesModel(label: string, filter: ModelFilter) {
+  if (filter === "all") return true;
+  if (filter === "brand") return label.startsWith("Hãng");
+  return label === filter;
+}
+
+async function fetchRuns(): Promise<NicheRun[]> {
+  const res = await fetch("/api/niche-research", { cache: "no-store" });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || "Không tải được danh sách lượt.");
+  return body.runs;
+}
+
+async function fetchItems(runId: string): Promise<NicheResearchRow[]> {
+  const res = await fetch(`/api/niche-research?runId=${runId}&items=1`, { cache: "no-store" });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error || "Không tải được kết quả.");
+  return body.items ?? [];
+}
+
+/** ?run=… trên URL = đang ở trang chi tiết của lượt quét đó. */
+function runFromUrl(): string | null {
+  return new URLSearchParams(window.location.search).get("run");
+}
+
+/** Lấy lượt theo id: có sẵn trong danh sách thì dùng, không thì tải riêng (lượt cũ ngoài 150 lượt gần nhất). */
+async function ensureRun(runId: string, list: NicheRun[]): Promise<NicheRun | null> {
+  const found = list.find((r) => r.id === runId);
+  if (found) return found;
+  const res = await fetch(`/api/niche-research?runId=${encodeURIComponent(runId)}`, { cache: "no-store" });
+  return res.ok ? ((await res.json()) as { run: NicheRun }).run : null;
+}
+
+/** Khung cuộn gần nhất (trang nằm trong khung cuộn của workspace, không phải window). */
+function scrollParent(el: HTMLElement | null): HTMLElement | null {
+  for (let node = el?.parentElement ?? null; node; node = node.parentElement) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight) return node;
+  }
+  return null;
+}
+
+/** Cửa sổ đang mở trên trang Thị trường: chi tiết một ngách, hoặc quản lý quét (nút bánh răng). */
+type Panel = "detail" | null;
+
+export type ExploreTab = "market" | "list";
+
+export function NicheResearchView({
+  tab: exploreTab = "market",
+  onTabChange,
+  origin = "explore",
+}: {
+  /** Tab của trang Khám phá: Thị trường (ngách đã có dữ liệu) / Danh sách ngách (thêm + quản lý ngách theo dõi). */
+  tab?: ExploreTab;
+  onTabChange?: (tab: ExploreTab) => void;
+  /** Trang chi tiết đang mở từ đâu — chỉ đổi tiêu đề "Khám phá ngách / …" ↔ "Quản lý quét / …". */
+  origin?: "explore" | "scanner";
+} = {}) {
+  const [runs, setRuns] = useState<NicheRun[]>([]);
+  const [runsLoading, setRunsLoading] = useState(true);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Kết quả gắn với runId đã tải, để chuyển lượt không hiện nhầm dữ liệu lượt cũ
+  const [loaded, setLoaded] = useState<{ runId: string; items: NicheResearchRow[] } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [resultsError, setResultsError] = useState<{ runId: string; message: string } | null>(null);
+  const [resultsAttempt, setResultsAttempt] = useState(0);
+  const [preview, setPreview] = useState<ImagePreview | null>(null);
+  const previewDialog = useRef<HTMLDialogElement>(null);
+  const [asinDetails, setAsinDetails] = useState<NicheResearchRow | null>(null);
+  const [keywordRow, setKeywordRow] = useState<{ row: NicheResearchRow; adOnly: boolean } | null>(null);
+  const asinDialog = useRef<HTMLDialogElement>(null);
+
+  const [panel, setPanel] = useState<Panel>(null);
+  // Cách đếm Bán tốt / Mới nổi đang áp dụng ở bảng Thị trường (để bảng giải thích "?" ghi đúng mức)
+  const [helpDef, setHelpDef] = useState<Def | undefined>(undefined);
+  const [runPanel, setRunPanel] = useState<"history" | null>(null);
+  const historyOpen = runPanel === "history";
+  const historyButton = useRef<HTMLButtonElement>(null);
+
+  // Bộ lọc kết quả
+  const [tab, setTab] = useState<"products" | "niches" | "keywords" | "blanks">("products");
+  const [modelFilter, setModelFilter] = useState<ModelFilter>("all");
+  const [nicheFilter, setNicheFilter] = useState("");
+  // Lọc từ tab Keyword / Phôi
+  const [keywordFilter, setKeywordFilter] = useState("");
+  const [productTypeFilter, setProductTypeFilter] = useState("");
+  const [materialFilter, setMaterialFilter] = useState("");
+  const [ranges, setRanges] = useState<Ranges>({});
+  const [search, setSearch] = useState("");
+  // Bấm tiêu đề cột để sắp xếp; bấm lại đảo chiều
+  const [sort, setSort] = useState<{ id: ProductColumnId; asc: boolean }>({ id: "sales", asc: false });
+  const [pageSize, setPageSize] = useState<PageSize>(25);
+  const [pageState, setPageState] = useState({ key: "", page: 0 });
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [visibleColumns, setVisibleColumns] = useVisibleColumns();
+  const shownColumns = PRODUCT_COLUMNS.filter((col) => visibleColumns.includes(col.id));
+  // Cột "lead" (Ngày làm dữ liệu) đứng trước cột ASIN như sheet team
+  const leadColumns = shownColumns.filter((col) => "lead" in col && col.lead);
+  const restColumns = shownColumns.filter((col) => !("lead" in col && col.lead));
+  // Ảnh chụp hiện ngay trong ô Sản phẩm (bấm để xem nhanh); Phôi + Ngách gộp thành một ô khi cùng bật
+  const showShots = visibleColumns.includes("shots");
+  const mergeBlankNiche = visibleColumns.includes("material") && visibleColumns.includes("niche");
+  // Seller nằm dưới ASIN trong ô Sản phẩm; nút keyword đứng trên ô ghi chú (một vùng "ghi chép")
+  const showSellerInline = visibleColumns.includes("seller");
+  const mergeKwNote = visibleColumns.includes("topKw") && visibleColumns.includes("note");
+  const tableColumns = restColumns.filter(
+    (col) =>
+      col.id !== "shots" &&
+      col.id !== "seller" &&
+      !(mergeBlankNiche && col.id === "niche") &&
+      !(mergeKwNote && col.id === "topKw"),
+  );
+  // Note theo ASIN (dùng chung cả team), tải riêng sau khi có kết quả lượt
+  const [notes, setNotes] = useState<{
+    runId: string;
+    byAsin: Record<string, { note: string }>;
+    /** Ảnh chụp đính kèm note (minh chứng bán tốt), theo ASIN. */
+    images: Record<string, AsinNoteImage[]>;
+    /** Ảnh máy quét tự chụp, theo ASIN. */
+    snapshots: Record<string, AsinSnapshot[]>;
+  } | null>(null);
+
+  const selectedRun = runs.find((r) => r.id === selectedId) ?? null;
+  /** Phôi của lượt (lượt cũ / bấm tay = ornament) — dùng khi AI chưa gắn loại sản phẩm cho từng ASIN. */
+  const runProductType = useMemo(
+    () => runs.find((r) => r.id === selectedId)?.options.productType || "ornament",
+    [runs, selectedId],
+  );
+  // Lịch sử trong trang chi tiết: chỉ lượt đã quét xong (lượt đang chạy / lỗi xem ở Quản lý quét)
+  const doneRuns = runs.filter((run) => run.status === "completed");
+  const otherRuns = doneRuns.filter((run) => run.id !== selectedId);
+
+  const loadRuns = useCallback(async () => {
+    const list = await fetchRuns();
+    // Giữ các lượt cũ đã mở riêng (ngoài ~30 lượt mới nhất API trả về). Trước 04/12/2026 thay hẳn danh sách:
+    // máy quét chạy liên tục → hỏi lại mỗi 4 giây → lượt đang xem rơi khỏi danh sách → trang chi tiết tự đóng
+    // ("bấm vào ngách cứ out ra").
+    setRuns((cur) => {
+      const ids = new Set(list.map((r) => r.id));
+      return [...list, ...cur.filter((r) => !ids.has(r.id))];
+    });
+    return list;
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchRuns()
+      .then((list) => {
+        if (cancelled) return;
+        // Lượt mở trước khi danh sách tải xong (bấm từ Quản lý quét) vẫn giữ
+        setRuns((cur) => {
+          const ids = new Set(list.map((r) => r.id));
+          return [...list, ...cur.filter((r) => !ids.has(r.id))];
+        });
+        const firstDone = list.find((r) => r.status === "completed");
+        setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
+        // Link có ?run=… (chia sẻ / tải lại trang) → mở thẳng trang chi tiết ngách đó
+        const urlRun = runFromUrl();
+        if (urlRun) {
+          void ensureRun(urlRun, list).then((run) => {
+            if (cancelled || !run) return;
+            setRuns((cur) => (cur.some((r) => r.id === run.id) ? cur : [run, ...cur]));
+            setSelectedId(run.id);
+            setPanel("detail");
+          });
+        }
+      })
+      .catch((e) => !cancelled && setError(e.message))
+      .finally(() => { if (!cancelled) setRunsLoading(false); });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Không tự hỏi lại danh sách lượt theo máy quét: tiến độ quét xem ở Quản lý quét. Trước 04/12/2026 trang này hỏi lại
+  // 4 giây/lần khi có lượt đang chạy (máy quét chạy cả ngày → hỏi liên tục, trang chi tiết ngách tự thoát).
+
+  // Tải kết quả khi chọn lượt đã xong (kể cả khi lượt vừa chạy xong lúc đang xem)
+  const selectedDone = selectedRun?.status === "completed";
+  useEffect(() => {
+    if (!selectedId || !selectedDone) return;
+    let cancelled = false;
+    fetchItems(selectedId)
+      .then((items) => {
+        if (cancelled) return;
+        setLoaded({ runId: selectedId, items });
+        setResultsError(null);
+      })
+      .catch((e) => !cancelled && setResultsError({ runId: selectedId, message: e.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, selectedDone, resultsAttempt]);
+
+  useEffect(() => {
+    if (!selectedId || !selectedDone) return;
+    let cancelled = false;
+    fetch(`/api/niche-research/notes?runId=${selectedId}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { notes: {} }))
+      .then(
+        (body: {
+          notes: Record<string, { note: string }>;
+          images?: Record<string, AsinNoteImage[]>;
+          snapshots?: Record<string, AsinSnapshot[]>;
+        }) =>
+          !cancelled &&
+          setNotes({ runId: selectedId, byAsin: body.notes, images: body.images ?? {}, snapshots: body.snapshots ?? {} }),
+      )
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, selectedDone]);
+
+  // Lượt quét tự động: chỉ hiện ASIN đạt bộ lọc hiện tại (POD, có design, có doanh thu) — lượt cũ quét trước khi
+  // có bộ lọc vẫn hiển thị đúng trong lúc chờ quét lại
+  const items = useMemo(() => {
+    const raw = selectedDone && loaded?.runId === selectedId ? loaded.items : null;
+    const run = runs.find((r) => r.id === selectedId);
+    if (!raw || !run?.watchItemId) return raw;
+    return raw.filter((row) => excludeReason(row, WATCH_RUN_OPTIONS.filters) === null);
+  }, [selectedDone, loaded, selectedId, runs]);
+  const noteByAsin = notes?.runId === selectedId ? notes.byAsin : {};
+  const noteImagesByAsin = notes?.runId === selectedId ? notes.images : {};
+  const snapshotsByAsin = notes?.runId === selectedId ? notes.snapshots : {};
+
+  function setNoteImages(asin: string, images: AsinNoteImage[]) {
+    setNotes((cur) => (cur ? { ...cur, images: { ...cur.images, [asin]: images } } : cur));
+  }
+
+  async function saveNote(asin: string, note: string) {
+    const res = await fetch("/api/niche-research/notes", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ asin, note }),
+    });
+    if (!res.ok) throw new Error("save failed");
+    setNotes((cur) =>
+      cur ? { ...cur, byAsin: { ...cur.byAsin, [asin]: { note: note.trim() } } } : cur,
+    );
+  }
+
+  // "Đối thủ cùng ngách khác": 3 ASIN khác cùng ngách trong lượt, sales cao nhất
+  const competitorsByAsin = useMemo(() => {
+    const byNiche = new Map<string, NicheResearchRow[]>();
+    for (const row of items ?? []) {
+      const niche = row.classification?.niche;
+      if (niche) byNiche.set(niche, [...(byNiche.get(niche) ?? []), row]);
+    }
+    for (const list of byNiche.values()) {
+      list.sort((a, b) => (b.metrics?.monthlySales ?? -1) - (a.metrics?.monthlySales ?? -1));
+    }
+    const result = new Map<string, Array<{ asin: string; sales: number | null; image: string; title: string }>>();
+    for (const row of items ?? []) {
+      const list = byNiche.get(row.classification?.niche ?? "") ?? [];
+      result.set(
+        row.hit.asin,
+        list
+          .filter((other) => other.hit.asin !== row.hit.asin)
+          .slice(0, 3)
+          .map((other) => ({
+            asin: other.hit.asin,
+            sales: other.metrics?.monthlySales ?? null,
+            image: other.hit.image || other.metrics?.image || "",
+            title: decodeEntities(other.metrics?.title || other.hit.title || other.hit.asin),
+          })),
+      );
+    }
+    return result;
+  }, [items]);
+  const currentResultsError = resultsError?.runId === selectedId ? resultsError.message : null;
+  const loadingItems = selectedDone && !items && !currentResultsError;
+  const isDetail = panel === "detail" && Boolean(selectedRun);
+
+  // Đổi bộ lọc / lượt → về trang 1
+  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, ranges, search, sort, pageSize]);
+  const page = pageState.key === filterKey ? pageState.page : 0;
+  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
+
+  /** Mở một lượt (vd từ danh sách theo dõi); lượt cũ ngoài danh sách đang tải thì tải riêng. */
+  async function openRun(runId: string) {
+    setError(null);
+    if (!runs.some((r) => r.id === runId)) {
+      const res = await fetch(`/api/niche-research?runId=${runId}`, { cache: "no-store" });
+      if (!res.ok) {
+        setError("Không tìm thấy lượt này (có thể đã bị xoá).");
+        return false;
+      }
+      const body = (await res.json()) as { run: NicheRun };
+      setRuns((cur) => (cur.some((r) => r.id === runId) ? cur : [body.run, ...cur]));
+    }
+    setSelectedId(runId);
+    return true;
+  }
+
+  // --- Chuyển trang Thị trường ⇄ Chi tiết ngách (giữ được nút Back của trình duyệt và link chia sẻ) ---
+  const marketScroll = useRef(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  async function goToDetail(runId: string) {
+    if (!(await openRun(runId))) return;
+    const scroller = scrollParent(rootRef.current);
+    if (panel !== "detail") {
+      marketScroll.current = scroller?.scrollTop ?? 0;
+      const url = new URL(window.location.href);
+      url.searchParams.set("run", runId);
+      window.history.pushState({ nicheRun: runId }, "", url);
+    }
+    setPanel("detail");
+    scroller?.scrollTo({ top: 0 });
+  }
+
+  function backToMarket() {
+    // Vào trang chi tiết từ bảng Thị trường → lùi lịch sử (nút Back trình duyệt cũng đi đường này)
+    if ((window.history.state as { nicheRun?: string } | null)?.nicheRun) {
+      window.history.back();
+      return;
+    }
+    const url = new URL(window.location.href);
+    url.searchParams.delete("run");
+    window.history.replaceState(null, "", url);
+    showMarket();
+  }
+
+  function showMarket() {
+    setPanel(null);
+    const scroller = scrollParent(rootRef.current);
+    requestAnimationFrame(() => scroller?.scrollTo({ top: marketScroll.current }));
+  }
+
+  // Nút Back / Forward của trình duyệt
+  useEffect(() => {
+    const onPop = () => {
+      const run = runFromUrl();
+      if (!run) {
+        showMarket();
+        return;
+      }
+      void ensureRun(run, []).then((found) => {
+        if (!found) return;
+        setRuns((cur) => (cur.some((r) => r.id === found.id) ? cur : [found, ...cur]));
+        setSelectedId(found.id);
+        setPanel("detail");
+      });
+    };
+    // Quản lý quét bấm vào ngách: URL đã có ?run=… (pushState bên workspace), chỉ cần mở trang chi tiết
+    window.addEventListener("popstate", onPop);
+    window.addEventListener("nce:niche-open-run", onPop);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("nce:niche-open-run", onPop);
+    };
+  }, []);
+
+  async function removeRun(run: NicheRun) {
+    if (!window.confirm(`Xoá lượt "${run.seedKeyword}" và toàn bộ kết quả?`)) return;
+    const res = await fetch(`/api/niche-research?runId=${run.id}`, { method: "DELETE" });
+    if (!res.ok) {
+      setError((await res.json().catch(() => ({}))).error || "Không xoá được.");
+      return;
+    }
+    const list = await loadRuns();
+    // loadRuns giữ lượt mở riêng ngoài danh sách → bỏ hẳn lượt vừa xoá
+    setRuns((cur) => cur.filter((r) => r.id !== run.id));
+    if (selectedId === run.id) setSelectedId(list.find((r) => r.id !== run.id)?.id ?? null);
+  }
+
+  // Dữ liệu đã tính sẵn nhãn mô hình
+  const labeled = useMemo(
+    () => (items ?? []).map((row) => ({ row, model: businessModelLabel(row) })),
+    [items],
+  );
+  const nicheOptions = useMemo(
+    () => Array.from(new Set(labeled.map((x) => x.row.classification?.niche ?? ""))).filter(Boolean).sort(),
+    [labeled],
+  );
+
+  const modelFiltered = useMemo(
+    () => labeled.filter((x) => matchesModel(x.model, modelFilter)),
+    [labeled, modelFilter],
+  );
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const activeRanges = RANGE_FIELDS.map(({ key }) => ({ key, min: toNum(ranges[key]?.min), max: toNum(ranges[key]?.max) })).filter(
+      (r) => r.min != null || r.max != null,
+    );
+    const list = modelFiltered.filter(({ row }) => {
+      const c = row.classification;
+      const m = row.metrics;
+      if (nicheFilter && c?.niche !== nicheFilter) return false;
+      if (materialFilter && (c?.material ?? "unknown") !== materialFilter) return false;
+      if (productTypeFilter && rowProductType(row, runProductType) !== productTypeFilter) return false;
+      if (keywordFilter && !row.keywords.some((k) => k.keyword.toLowerCase() === keywordFilter)) return false;
+      for (const r of activeRanges) {
+        const v = rangeValue(r.key, m);
+        if (v == null) return false;
+        if (r.min != null && v < r.min) return false;
+        if (r.max != null && v > r.max) return false;
+      }
+      if (q) {
+        const hay = `${row.hit.asin} ${m?.title || row.hit.title} ${m?.brand ?? ""} ${c?.niche ?? ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const keyed = list.map((x) => ({ x, v: productSortValue(sort.id, x.row) }));
+    keyed.sort((a, b) => {
+      if (a.v == null && b.v == null) return 0;
+      if (a.v == null) return 1;
+      if (b.v == null) return -1;
+      return sort.asc ? a.v - b.v : b.v - a.v;
+    });
+    return keyed.map(({ x }) => x);
+  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, ranges, search, sort]);
+
+  const nicheSummaries = useMemo(() => summarizeNiches(modelFiltered.map((x) => x.row)), [modelFiltered]);
+  const keywordSummaries = useMemo(() => summarizeKeywords(modelFiltered.map((x) => x.row)), [modelFiltered]);
+  const blankSummaries = useMemo(
+    () => summarizeBlanks(modelFiltered.map((x) => x.row), runProductType),
+    [modelFiltered, runProductType],
+  );
+
+  const stats = useMemo(() => {
+    const count = (label: string) => labeled.filter((x) => x.model === label).length;
+    return {
+      total: labeled.length,
+      podFba: count("POD-FBA"),
+      podFbm: count("POD-FBM"),
+      sales: modelFiltered.reduce((sum, x) => sum + (x.row.metrics?.monthlySales ?? 0), 0),
+      niches: nicheSummaries.length,
+    };
+  }, [labeled, modelFiltered, nicheSummaries]);
+
+  const rangeCount = RANGE_FIELDS.filter(({ key }) => toNum(ranges[key]?.min) != null || toNum(ranges[key]?.max) != null).length;
+  const advancedFilterCount = [modelFilter !== "all", nicheFilter, materialFilter].filter(Boolean).length + rangeCount;
+  const hasFilters = Boolean(search || advancedFilterCount || keywordFilter || productTypeFilter);
+  const pageRows = filtered.slice(page * pageSize, (page + 1) * pageSize);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
+  const productRange = filtered.length
+    ? `${fmt(page * pageSize + 1)}–${fmt(Math.min((page + 1) * pageSize, filtered.length))} / ${fmt(filtered.length)} ASIN`
+    : "0 ASIN";
+
+  function clearFilters() {
+    setSearch("");
+    setModelFilter("all");
+    setNicheFilter("");
+    setMaterialFilter("");
+    setKeywordFilter("");
+    setProductTypeFilter("");
+    setRanges({});
+  }
+
+  function openKeyword(keyword: string) {
+    setKeywordFilter(keyword.toLowerCase());
+    setTab("products");
+  }
+
+  function openBlank(productType: string, material: string) {
+    setProductTypeFilter(productType);
+    setMaterialFilter(material);
+    setTab("products");
+  }
+
+  function openNiche(summary: NicheSummary) {
+    setNicheFilter(summary.niche);
+    setTab("products");
+  }
+
+  function openAsinDetails(asin: string) {
+    const row = items?.find((item) => item.hit.asin === asin);
+    if (!row) return;
+    setAsinDetails(row);
+    asinDialog.current?.showModal();
+  }
+
+  function openProductImage(row: NicheResearchRow) {
+    const url = row.metrics?.image || row.hit.image;
+    if (!url) return;
+    const title = decodeEntities(row.metrics?.title || row.hit.title || row.hit.asin);
+    setPreview({ url, fallbackUrl: url === row.hit.image ? "" : row.hit.image, title });
+    previewDialog.current?.showModal();
+  }
+
+  return (
+    <div ref={rootRef} className="mx-auto w-full min-w-0 max-w-[1680px] space-y-3.5 pb-8 text-[16px]/[24px] text-slate-800">
+      <header
+        className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-1 py-2.5 text-slate-950 sm:px-0 sm:py-3"
+      >
+        {isDetail ? (
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={backToMarket}
+              aria-label="Quay lại"
+              title="Quay lại"
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+            >
+              <ArrowLeftIcon size={18} weight="bold" />
+            </button>
+            <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
+              <span className="font-normal text-slate-400">{origin === "scanner" ? "Quản lý quét" : "Khám phá ngách"} / </span>
+              {selectedRun?.seedKeyword}
+            </h1>
+            {selectedRun && (
+              <time dateTime={selectedRun.createdAt} className="shrink-0 self-end pb-0.5 text-[14px]/[20px] text-slate-500 sm:pb-1">
+                {new Date(selectedRun.createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" })}
+              </time>
+            )}
+            {/* Lượt xong thì không cần nhãn; đang chạy / lỗi thì hiện */}
+            {selectedRun && selectedRun.status !== "completed" && (
+              <span className={`shrink-0 rounded-full px-2.5 py-1 text-[14px]/[20px] font-semibold ring-1 ${statusBadge(selectedRun.status)}`}>
+                {STATUS_LABEL[selectedRun.status]}
+              </span>
+            )}
+          </div>
+        ) : exploreTab === "list" ? (
+          <div className="flex min-w-0 items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onTabChange?.("market")}
+              aria-label="Quay lại"
+              title="Quay lại"
+              className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+            >
+              <ArrowLeftIcon size={18} weight="bold" />
+            </button>
+            <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
+              <span className="font-normal text-slate-400">Khám phá ngách / </span>
+              Danh sách ngách
+            </h1>
+          </div>
+        ) : (
+          <h1 className="text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">Khám phá ngách</h1>
+        )}
+        <div className="flex items-center gap-2">
+        {!isDetail && exploreTab === "market" && (
+          <>
+            <button
+              type="button"
+              onClick={() => onTabChange?.("list")}
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-[14px]/[20px] font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#1D4ED8]"
+            >
+              <ListBulletsIcon size={18} weight="bold" />
+              Danh sách ngách
+            </button>
+            <MetricsHelp def={helpDef} />
+          </>
+        )}
+        {isDetail && doneRuns.length > 1 && (
+          <button
+            ref={historyButton}
+            type="button"
+            aria-expanded={historyOpen}
+            aria-controls="niche-run-history"
+            onClick={() => setRunPanel(historyOpen ? null : "history")}
+            className="min-h-10 rounded-lg border border-slate-300 bg-white px-3 text-[14px]/[20px] font-semibold text-slate-700 hover:bg-slate-100"
+          >
+            Lịch sử
+          </button>
+        )}
+        </div>
+      </header>
+
+      {!isDetail && exploreTab === "list" && (
+        <ScanManager
+          embedded
+          onOpenRun={async (runId) => {
+            await goToDetail(runId);
+          }}
+        />
+      )}
+
+      <div hidden={isDetail || exploreTab !== "market"}>
+      <MarketOverview
+        refreshKey={runs.filter((r) => r.status === "completed").length}
+        onDefChange={setHelpDef}
+        onOpenRun={async (runId) => {
+          await goToDetail(runId);
+        }}
+      />
+      </div>
+
+
+      {error && (
+        <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[14px]/[20px] font-semibold text-rose-700">
+          {error}
+        </div>
+      )}
+      {panel === "detail" && runsLoading && (
+        <p role="status" className="rounded-xl border border-slate-200 bg-white px-4 py-5 text-[14px] text-slate-600">Đang tải lượt nghiên cứu…</p>
+      )}
+
+      {isDetail && selectedRun && (
+        // Tên ngách, thời gian, trạng thái, nút Lịch sử nằm ở tiêu đề trang. Các khối con có border-t làm vạch ngăn:
+        // -mt-px để vạch của khối đầu tiên trùng viền trên của khung (không thành 2 vạch)
+        <section
+          aria-label="Lượt nghiên cứu"
+          className="overflow-hidden rounded-lg border border-slate-200 border-l-[3px] border-l-[#2563EB] bg-white [&>*]:-mt-px"
+        >
+          {/* Không hiện lượt đang chạy / tiến độ ở đây — xem tiến độ ở Quản lý quét (yêu cầu 04/12/2026) */}
+          <div id="niche-run-history" hidden={!historyOpen || doneRuns.length === 0}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 bg-slate-50 px-4 py-2 text-[14px]/[20px] sm:px-6">
+              <p className="font-semibold text-slate-700">{fmt(doneRuns.length)} lượt quét</p>
+              {(selectedRun.status === "completed" || selectedRun.status === "failed") && (
+                  <button
+                    type="button"
+                    aria-label={`Xoá lượt ${selectedRun.seedKeyword}`}
+                    onClick={() => removeRun(selectedRun)}
+                    className="min-h-[40px] rounded-md px-3 font-semibold text-rose-700 hover:bg-rose-50"
+                  >
+                    Xoá lượt đang xem
+                  </button>
+              )}
+            </div>
+            <ul className="max-h-56 overflow-y-auto thin-scrollbar">
+              {otherRuns.map((run) => (
+                <li key={run.id} className="flex items-center gap-2 border-t border-slate-100 px-4 hover:bg-slate-50 sm:px-6">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedId(run.id);
+                      setRunPanel(null);
+                      historyButton.current?.focus();
+                    }}
+                    className="flex min-h-[48px] min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1 py-2 text-left text-[14px]/[20px]"
+                  >
+                    <span className="min-w-0 basis-full break-words font-bold text-slate-900 sm:flex-1">{run.seedKeyword}</span>
+                    <span className={`rounded-md px-2 py-1 font-semibold ring-1 ${statusBadge(run.status)}`}>
+                      {STATUS_LABEL[run.status]}
+                    </span>
+                    {run.status === "completed" && (
+                      <span className="whitespace-nowrap text-slate-700">{fmt(run.asinCount)} ASIN</span>
+                    )}
+                    <time dateTime={run.createdAt} className="text-slate-600">
+                      {new Date(run.createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+                    </time>
+                  </button>
+                  {(run.status === "completed" || run.status === "failed") && (
+                    <button
+                      type="button"
+                      aria-label={`Xoá lượt ${run.seedKeyword}`}
+                      onClick={() => removeRun(run)}
+                      className="min-h-[40px] rounded-md px-3 text-[14px]/[20px] font-semibold text-rose-700 hover:bg-rose-50"
+                    >
+                      Xoá
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </div>
+          {selectedRun.status !== "completed" && (
+            <div className="border-t border-slate-100 px-4 py-3 text-[14px]/[20px] sm:px-6">
+              <p role="status" className={selectedRun.error ? "font-semibold text-rose-700" : "text-slate-700"}>
+                {selectedRun.error || selectedRun.progress || "Đang chuẩn bị…"}
+              </p>
+              {selectedRun.log.length > 0 && (
+                <details className="mt-2">
+                  <summary className="w-fit cursor-pointer rounded-md py-1 font-semibold text-slate-600">Nhật ký chạy</summary>
+                  <pre className="mt-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-slate-50 p-3 text-slate-600">
+                    {selectedRun.log.slice(-12).join("\n")}
+                  </pre>
+                </details>
+              )}
+            </div>
+          )}
+          {selectedDone && (
+            <div id="niche-run-summary" className="flex flex-wrap items-stretch divide-x divide-slate-200 border-t border-slate-200">
+              {[
+                { label: "Tổng ASIN", value: stats.total, filter: "all" as ModelFilter },
+                { label: "FBA", value: stats.podFba, filter: "POD-FBA" as ModelFilter },
+                { label: "FBM", value: stats.podFbm, filter: "POD-FBM" as ModelFilter },
+                { label: "Ngách", value: stats.niches },
+                { label: "Sales/tháng", value: stats.sales, primary: true },
+              ].map(({ label, value, filter, primary }) => {
+                const content = (
+                  <>
+                    <span className="block text-[12px]/[16px] font-medium text-slate-500">{label}</span>
+                    <span className={`block text-[18px]/[24px] font-bold tabular-nums ${primary ? "text-[#2563EB]" : "text-[#0F172A]"}`}>
+                      {fmt(items ? value : null)}
+                    </span>
+                  </>
+                );
+                if (!filter) return <div key={label} className="min-w-[110px] flex-1 px-4 py-2">{content}</div>;
+                const active = filter !== "all" && modelFilter === filter;
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={active}
+                    title={filter === "all" ? "Xem tất cả mô hình" : `Chỉ xem ${label}`}
+                    onClick={() => {
+                      setModelFilter(active ? "all" : filter);
+                      setTab("products");
+                    }}
+                    className={`min-w-[110px] flex-1 px-4 py-2 text-left transition-colors duration-150 ${active ? "bg-[#DBEAFE]" : "hover:bg-[#F1F5F9]"}`}
+                  >
+                    {content}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {isDetail && selectedRun?.status === "completed" && (
+        <section className="min-w-0" aria-label="Kết quả nghiên cứu">
+          <div className="overflow-clip rounded-lg border border-slate-200 bg-white">
+            {/* Một thanh duy nhất: tab · tìm · sắp xếp · lọc · (khoảng kết quả) · cột · Excel */}
+            <div className="sticky -top-3 z-30 border-b border-slate-200 bg-white sm:-top-4 md:-top-6">
+              <div className="flex flex-wrap items-center gap-2 px-3 py-2 text-[13px]/[18px]">
+                <div className="flex shrink-0 rounded-lg bg-[#F1F5F9] p-0.5" role="group" aria-label="Xem kết quả">
+                  {([
+                    { id: "products", label: "ASIN" },
+                    { id: "blanks", label: "Phôi" },
+                  ] as const).map(({ id, label }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      onClick={() => setTab(id)}
+                      aria-pressed={tab === id}
+                      className={`min-h-[32px] rounded-md px-3 text-[13px] font-semibold transition-colors duration-150 ${
+                        tab === id ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-[#0F172A]"
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {tab === "products" && (
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    aria-label="Tìm ASIN, tiêu đề hoặc thương hiệu"
+                    placeholder="Tìm ASIN, tên…"
+                    className="min-h-[36px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 font-medium focus-visible:outline-2 focus-visible:outline-blue-600 sm:w-64"
+                  />
+                )}
+                {tab !== "products" && (
+                  <select
+                    aria-label="Lọc theo mô hình bán"
+                    value={modelFilter}
+                    onChange={(e) => setModelFilter(e.target.value as ModelFilter)}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold focus-visible:outline-2 focus-visible:outline-blue-500"
+                  >
+                    {MODEL_FILTERS.map(({ id, label }) => (
+                      <option key={id} value={id}>{id === "all" ? "Mọi mô hình" : label}</option>
+                    ))}
+                  </select>
+                )}
+                {(tab === "products" ? hasFilters : modelFilter !== "all") && (
+                  <button
+                    type="button"
+                    onClick={tab === "products" ? clearFilters : () => setModelFilter("all")}
+                    className="min-h-[36px] rounded-lg px-2 font-semibold text-[#2563EB] transition-colors duration-150 hover:bg-[#DBEAFE]"
+                  >
+                    Xóa lọc
+                  </button>
+                )}
+                <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {tab === "products" && productRange && (
+                    <span aria-live="polite" className="mr-1 whitespace-nowrap font-medium tabular-nums text-slate-600">
+                      {productRange}
+                    </span>
+                  )}
+                  {tab === "products" && (
+                    <button
+                      type="button"
+                      aria-expanded={filtersOpen}
+                      aria-controls="niche-product-filters"
+                      aria-label={advancedFilterCount ? `Lọc (${advancedFilterCount} đang bật)` : "Lọc"}
+                      title="Lọc"
+                      onClick={() => setFiltersOpen((value) => !value)}
+                      className={`relative flex size-9 items-center justify-center rounded-md border transition-colors duration-150 ${
+                        filtersOpen || advancedFilterCount ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]" : "border-slate-300 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                      }`}
+                    >
+                      <FunnelIcon aria-hidden="true" size={18} weight={advancedFilterCount ? "fill" : "regular"} />
+                      {advancedFilterCount > 0 && (
+                        <span className="absolute -right-1.5 -top-1.5 flex size-[18px] items-center justify-center rounded-full bg-[#2563EB] text-[11px] font-bold tabular-nums text-white">
+                          {advancedFilterCount}
+                        </span>
+                      )}
+                    </button>
+                  )}
+                  {tab === "products" && <ColumnPicker visible={visibleColumns} onChange={setVisibleColumns} />}
+                  <a
+                    href={`/api/niche-research/export?runId=${selectedRun.id}`}
+                    aria-label="Tải Excel"
+                    className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-3 font-semibold text-[#0F172A] transition-colors duration-150 hover:border-[#2563EB] hover:text-[#2563EB]"
+                  >
+                    Excel
+                  </a>
+                </div>
+              </div>
+              {tab === "products" && (
+                <div id="niche-product-filters" hidden={!filtersOpen}>
+                  {/* Lưới bộ lọc: nhãn ở trên, ô nhập ở dưới (như form). Khoảng dữ liệu của lượt ghi nhỏ cạnh nhãn. */}
+                  <div className="flex flex-wrap items-end gap-x-5 gap-y-3 border-t border-slate-200 bg-[#F8FAFC] px-4 py-3">
+                    {(
+                      [
+                        {
+                          label: "Mô hình",
+                          value: modelFilter,
+                          active: modelFilter !== "all",
+                          onChange: (v: string) => setModelFilter(v as ModelFilter),
+                          options: MODEL_FILTERS.map(({ id, label }) => ({ id: id as string, label: id === "all" ? "Tất cả" : label })),
+                        },
+                        {
+                          label: "Ngách",
+                          value: nicheFilter,
+                          active: Boolean(nicheFilter),
+                          onChange: setNicheFilter,
+                          options: [{ id: "", label: "Tất cả" }, ...nicheOptions.map((n) => ({ id: n, label: n }))],
+                        },
+                        {
+                          label: "Phôi",
+                          value: materialFilter,
+                          active: Boolean(materialFilter),
+                          onChange: setMaterialFilter,
+                          options: [{ id: "", label: "Tất cả" }, ...Object.entries(MATERIAL_LABELS).map(([id, label]) => ({ id, label }))],
+                        },
+                      ]
+                    ).map((f) => (
+                      <label key={f.label} className="flex w-32 min-w-0 flex-col gap-1">
+                        <span className="text-[13px]/[18px] font-semibold text-slate-800">{f.label}</span>
+                        <select
+                          value={f.value}
+                          onChange={(e) => f.onChange(e.target.value)}
+                          className={`h-9 w-full min-w-0 rounded-md border bg-white px-2.5 text-[14px] font-semibold tabular-nums text-[#0F172A] transition-colors duration-150 placeholder:font-normal placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2563EB] cursor-pointer ${f.active ? "border-[#2563EB] bg-[#EFF6FF]" : "border-slate-300 hover:border-slate-400"}`}
+                        >
+                          {f.options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                        </select>
+                      </label>
+                    ))}
+                    {RANGE_FIELDS.map(({ key, label, step }) => {
+                      const r = ranges[key] ?? { min: "", max: "" };
+                      const set = (patch: Partial<{ min: string; max: string }>) =>
+                        setRanges((prev) => ({ ...prev, [key]: { ...r, ...patch } }));
+                      const cls = (on: boolean) =>
+                        `h-9 w-16 rounded-md border bg-white px-2 text-[14px] font-semibold tabular-nums text-[#0F172A] transition-colors duration-150 placeholder:font-normal placeholder:text-slate-400 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2563EB] text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none ${on ? "border-[#2563EB] bg-[#EFF6FF]" : "border-slate-300 hover:border-slate-400"}`;
+                      return (
+                        <fieldset key={key} className="flex flex-col gap-1">
+                          <legend className="contents">
+                            <span className="text-[13px]/[18px] font-semibold text-slate-800">{label}</span>
+                          </legend>
+                          <div className="flex items-center gap-1">
+                            <input type="number" min={0} step={step} value={r.min} onChange={(e) => set({ min: e.target.value })} placeholder="Từ" aria-label={`${label} từ`} className={cls(toNum(r.min) != null)} />
+                            <span aria-hidden="true" className="text-slate-400">–</span>
+                            <input type="number" min={0} step={step} value={r.max} onChange={(e) => set({ max: e.target.value })} placeholder="Đến" aria-label={`${label} đến`} className={cls(toNum(r.max) != null)} />
+                          </div>
+                        </fieldset>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {currentResultsError ? (
+              <div role="alert" className="flex flex-wrap items-center justify-center gap-3 px-4 py-8 text-[14px] text-rose-800">
+                <p>{currentResultsError}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setResultsError(null);
+                    setResultsAttempt((attempt) => attempt + 1);
+                  }}
+                  className="min-h-[40px] rounded-lg border border-rose-200 bg-rose-50 px-3 font-semibold hover:bg-rose-100"
+                >
+                  Thử tải lại
+                </button>
+              </div>
+            ) : loadingItems ? (
+              <div className="flex items-center justify-center gap-2 py-16 text-[14px]/[20px] font-semibold text-slate-600">
+                <CircleNotchIcon aria-hidden="true" size={16} className="animate-spin" /> Đang tải kết quả…
+              </div>
+            ) : tab === "products" ? (
+              <>
+                <ActiveFilterChips
+                  chips={[
+                    ...(keywordFilter ? [{ label: `Keyword: ${keywordFilter}`, onClear: () => setKeywordFilter("") }] : []),
+                    ...(productTypeFilter
+                      ? [
+                          {
+                            label: `Phôi: ${materialFilter ? blankLabel(productTypeFilter, materialFilter) : productTypeFilter}`,
+                            onClear: () => {
+                              setProductTypeFilter("");
+                              setMaterialFilter("");
+                            },
+                          },
+                        ]
+                      : []),
+                    ...(nicheFilter ? [{ label: `Ngách: ${nicheFilter}`, onClear: () => setNicheFilter("") }] : []),
+                    ...(modelFilter !== "all"
+                      ? [{ label: MODEL_FILTERS.find((f) => f.id === modelFilter)?.label ?? modelFilter, onClear: () => setModelFilter("all") }]
+                      : []),
+                    ...RANGE_FIELDS.flatMap(({ key, label }) => {
+                      const min = toNum(ranges[key]?.min);
+                      const max = toNum(ranges[key]?.max);
+                      if (min == null && max == null) return [];
+                      const text = min != null && max != null ? `${fmt(min)}–${fmt(max)}` : min != null ? `≥ ${fmt(min)}` : `≤ ${fmt(max)}`;
+                      return [{ label: `${label} ${text}`, onClear: () => setRanges((prev) => ({ ...prev, [key]: { min: "", max: "" } })) }];
+                    }),
+                  ]}
+                />
+                <ScrollableResultsTable label="Bảng sản phẩm" resetVerticalOn={`${filterKey}:${page}`} fitViewport={84}>
+                  {/* Mỗi dòng là một phiếu nghiên cứu: mockup lớn · sản phẩm · sales · phôi/ngách · đối thủ · keyword · ghi chú */}
+                  <table className="w-full text-[14px]/[20px] text-[#0F172A] [--comp-thumb:64px] 2xl:[--comp-thumb:76px]">
+                    <thead className="bg-[#2563EB] text-left text-[13px]/[18px] font-semibold text-white">
+                      <tr>
+                        <th className="w-10 py-3 pl-3 pr-1 text-right font-semibold text-[#DBEAFE]">#</th>
+                        {leadColumns.map((col) => (
+                          <th key={col.id} title={col.label} className="whitespace-nowrap px-3 py-3">
+                            {SHORT_COLUMN_LABELS[col.id] ?? col.label}
+                          </th>
+                        ))}
+                        <th className="sticky left-0 z-10 min-w-[260px] bg-[#2563EB] px-3 py-3 sm:min-w-[320px] 2xl:min-w-[420px]">Sản phẩm</th>
+                        {tableColumns.map((col) => {
+                          const label =
+                            col.id === "material" && mergeBlankNiche
+                              ? "Phôi · Ngách"
+                              : col.id === "note" && mergeKwNote
+                                ? "Keyword · Ghi chú"
+                                : SHORT_COLUMN_LABELS[col.id] ?? col.label;
+                          const right = "right" in col && col.right;
+                          // Ô gộp "Keyword · Ghi chú" sắp xếp theo số keyword
+                          const sortId: ProductColumnId | null = isSortableColumn(col.id)
+                            ? col.id
+                            : col.id === "note" && mergeKwNote
+                              ? "topKw"
+                              : null;
+                          const active = sortId != null && sort.id === sortId;
+                          return (
+                            <th
+                              key={col.id}
+                              title={col.label}
+                              aria-sort={active ? (sort.asc ? "ascending" : "descending") : undefined}
+                              className={`whitespace-nowrap px-3 py-3 ${right ? "text-right" : ""}`}
+                            >
+                              {sortId ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setSort((prev) => (prev.id === sortId ? { id: sortId, asc: !prev.asc } : { id: sortId, asc: defaultSortAsc(sortId) }))
+                                  }
+                                  className={`-mx-1 inline-flex items-center gap-1 rounded px-1 py-0.5 font-semibold transition-colors duration-150 hover:bg-white/15 ${active ? "text-white" : "text-white/90"}`}
+                                >
+                                  {label}
+                                  <span aria-hidden="true" className={`text-[10px] ${active ? "opacity-100" : "opacity-40"}`}>
+                                    {active ? (sort.asc ? "▲" : "▼") : "↕"}
+                                  </span>
+                                </button>
+                              ) : (
+                                label
+                              )}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-200/80">
+                      {pageRows.map(({ row, model }, index) => {
+                        const m = row.metrics;
+                        const cellContext = {
+                          model,
+                          scannedAt: selectedRun.startedAt ?? selectedRun.createdAt,
+                          productType: rowProductType(row, runProductType),
+                          onNiche: setNicheFilter,
+                          competitors: competitorsByAsin.get(row.hit.asin) ?? [],
+                          onOpenAsin: openAsinDetails,
+                          note: noteByAsin[row.hit.asin]?.note ?? "",
+                          onSaveNote: saveNote,
+                          noteImages: noteImagesByAsin[row.hit.asin] ?? [],
+                          onNoteImagesChange: setNoteImages,
+                          snapshots: snapshotsByAsin[row.hit.asin] ?? [],
+                          onShowKeywords: (target: NicheResearchRow, adOnly?: boolean) => setKeywordRow({ row: target, adOnly: Boolean(adOnly) }),
+                        };
+                        const image = row.hit.image || m?.image || "";
+                        const title = decodeEntities(m?.title || row.hit.title || row.hit.asin);
+                        const shots = showShots && (snapshotsByAsin[row.hit.asin]?.length ?? 0) > 0;
+                        return (
+                          <tr key={row.hit.asin} className="group align-middle transition-colors duration-150 hover:bg-[#F6F8FB]">
+                            <td className="py-3 pl-3 pr-1 text-right text-[12.5px] tabular-nums text-slate-500">{page * pageSize + index + 1}</td>
+                            {leadColumns.map((col) => (
+                              <td key={col.id} className="whitespace-nowrap px-3 py-3">
+                                {renderProductCell(col.id, row, cellContext)}
+                              </td>
+                            ))}
+                            {/* Ghim cột Sản phẩm khi cuộn ngang qua nhiều cột */}
+                            <td className="sticky left-0 z-[1] bg-white px-3 py-3 transition-colors duration-150 group-hover:bg-[#F6F8FB]">
+                              <div className="flex max-w-[240px] items-center gap-3 sm:max-w-[320px] 2xl:max-w-[430px] 2xl:gap-3.5">
+                                {image ? (
+                                  <button
+                                    type="button"
+                                    aria-label={`Phóng to ảnh ${row.hit.asin}`}
+                                    aria-haspopup="dialog"
+                                    onClick={() => openProductImage(row)}
+                                    className="size-[88px] shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-blue-500 focus-visible:outline-2 focus-visible:outline-blue-600 sm:size-[100px] 2xl:size-[112px]"
+                                  >
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img src={image} alt="" loading="lazy" className="size-full object-contain" />
+                                  </button>
+                                ) : (
+                                  <div className="size-[88px] shrink-0 rounded-lg bg-slate-100 sm:size-[100px] 2xl:size-[112px]" />
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="line-clamp-2 text-[14.5px]/[20px] font-semibold text-slate-950" title={title}>{title}</p>
+                                  <div className="mt-1 flex min-w-0 items-baseline gap-1.5">
+                                    <button
+                                      type="button"
+                                      aria-haspopup="dialog"
+                                      onClick={() => openAsinDetails(row.hit.asin)}
+                                      className="shrink-0 text-left text-[13px] font-semibold tabular-nums text-blue-600 hover:underline"
+                                    >
+                                      {row.hit.asin}
+                                    </button>
+                                    {showSellerInline && renderSellerInline(row) && (
+                                      <>
+                                        <span aria-hidden="true" className="text-slate-300">·</span>
+                                        {renderSellerInline(row)}
+                                      </>
+                                    )}
+                                  </div>
+                                  {shots && <div className="mt-2">{renderProductCell("shots", row, cellContext)}</div>}
+                                </div>
+                              </div>
+                            </td>
+                            {tableColumns.map((col) => (
+                              <td
+                                key={col.id}
+                                className={`px-3 py-3 ${"right" in col && col.right ? "text-right tabular-nums" : ""}`}
+                              >
+                                {col.id === "material" && mergeBlankNiche ? (
+                                  renderBlankNiche(row, cellContext)
+                                ) : col.id === "note" && mergeKwNote ? (
+                                  <div className="space-y-2">
+                                    {renderProductCell("topKw", row, cellContext)}
+                                    {renderProductCell("note", row, cellContext)}
+                                  </div>
+                                ) : (
+                                  renderProductCell(col.id, row, cellContext)
+                                )}
+                              </td>
+                            ))}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </ScrollableResultsTable>
+                {pageRows.length === 0 && (
+                  <p className="border-t border-slate-100 py-8 text-center text-[14px]/[20px] text-slate-600">
+                    Không có sản phẩm nào khớp bộ lọc.
+                  </p>
+                )}
+                {filtered.length > 0 && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-3 py-2 text-[13px]/[18px] text-slate-700">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={page === 0}
+                        onClick={() => setPage(page - 1)}
+                        className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        Trước
+                      </button>
+                      <label className="flex items-center gap-1.5 font-medium">
+                        Trang
+                        <select
+                          aria-label="Trang kết quả"
+                          value={page}
+                          disabled={pageCount === 1}
+                          onChange={(e) => setPage(Number(e.target.value))}
+                          className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                        >
+                          {Array.from({ length: pageCount }, (_, index) => (
+                            <option key={index} value={index}>{index + 1}</option>
+                          ))}
+                        </select>
+                        <span aria-hidden="true">/ {pageCount}</span>
+                      </label>
+                      <button
+                        type="button"
+                        disabled={page + 1 >= pageCount}
+                        onClick={() => setPage(page + 1)}
+                        className="min-h-[36px] rounded-lg border border-slate-300 px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                      >
+                        Sau
+                      </button>
+                    </div>
+                    <label className="flex items-center gap-2 font-medium">
+                      Dòng/trang
+                      <select
+                        aria-label="Dòng mỗi trang"
+                        value={pageSize}
+                        onChange={(e) => setPageSize(Number(e.target.value) as PageSize)}
+                        className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                      >
+                        {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                      </select>
+                    </label>
+                  </div>
+                )}
+              </>
+            ) : tab === "keywords" ? (
+              <KeywordTable summaries={keywordSummaries} onOpenKeyword={openKeyword} onOpenAsin={openAsinDetails} />
+            ) : tab === "blanks" ? (
+              <BlankTable summaries={blankSummaries} onOpenBlank={openBlank} onOpenAsin={openAsinDetails} />
+            ) : nicheSummaries.length === 0 ? (
+              <p className="px-4 py-8 text-center text-[14px]/[20px] text-slate-600">Không có ngách nào trong kết quả này.</p>
+            ) : (
+              <ScrollableResultsTable label="Bảng ngách">
+                <table className="w-full min-w-[1050px] text-[14px]/[20px]">
+                  <thead className="bg-slate-800 text-left text-[13px]/[18px] font-bold text-white">
+                    <tr>
+                      <th className="px-4 py-3">Ngách</th>
+                      <th className="px-2.5 py-3 text-right">ASIN</th>
+                      <th className="px-2.5 py-3 text-right">Sales/tháng</th>
+                      <th className="px-2.5 py-3 text-right">TB/ASIN</th>
+                      <th className="px-2.5 py-3 text-right" title="ASIN có sales ≥ 100/tháng">Bán tốt</th>
+                      <th className="px-2.5 py-3 text-right" title="Lên kệ ≤ 120 ngày, sales ≥ 50/tháng">Mới nổi</th>
+                      <th className="px-2.5 py-3 text-right">Giá TB</th>
+                      <th className="px-2.5 py-3 text-right">FBA</th>
+                      <th className="px-2.5 py-3 text-right">FBM</th>
+                      <th className="px-2.5 py-3">Phôi</th>
+                      <th className="px-4 py-3">ASIN tốt nhất</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-slate-950">
+                    {nicheSummaries.map((n) => (
+                      <tr key={n.niche} className="even:bg-slate-50/60 hover:bg-blue-50/70">
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            onClick={() => openNiche(n)}
+                            className="text-left font-bold text-slate-900 hover:text-blue-700"
+                          >
+                            {n.niche}
+                          </button>
+                          <div className="text-[14px]/[20px] text-slate-700">{n.group}</div>
+                        </td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{n.count}</td>
+                        <td className="px-2.5 py-3 text-right font-bold tabular-nums text-slate-900">{fmt(n.sales)}</td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{fmt(n.avgSales)}</td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{n.winners}</td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{n.newWinners}</td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{n.avgPrice != null ? `$${n.avgPrice}` : "–"}</td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{n.podFba}</td>
+                        <td className="px-2.5 py-3 text-right tabular-nums">{n.podFbm}</td>
+                        <td className="max-w-[220px] px-2.5 py-3">{n.materials}</td>
+                        <td className="px-4 py-3">
+                          <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            onClick={() => openAsinDetails(n.topAsin)}
+                            className="font-semibold text-blue-700 hover:underline"
+                          >
+                            {n.topAsin}
+                          </button>
+                          <span className="ml-1">{fmt(n.topSales)}</span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </ScrollableResultsTable>
+            )}
+          </div>
+        </section>
+      )}
+      {keywordRow && (
+        <AsinKeywordsDialog
+          key={`${keywordRow.row.hit.asin}:${keywordRow.adOnly}`}
+          row={keywordRow.row}
+          adOnly={keywordRow.adOnly}
+          onClose={() => setKeywordRow(null)}
+        />
+      )}
+      <AsinDetailsDialog
+        dialogRef={asinDialog}
+        row={asinDetails}
+        runId={selectedDone ? selectedId ?? undefined : undefined}
+        scannedAt={selectedRun?.startedAt ?? selectedRun?.createdAt ?? ""}
+        onRowUpdated={(updated) => {
+          // Crawl lại xong: thay dòng của ASIN trong bảng đang xem (sales, keyword… là số mới nhất)
+          setAsinDetails(updated);
+          setLoaded((prev) =>
+            prev ? { ...prev, items: prev.items.map((item) => (item.hit.asin === updated.hit.asin ? updated : item)) } : prev,
+          );
+        }}
+        onClose={() => setAsinDetails(null)}
+        onImage={openProductImage}
+      />
+      <dialog
+        ref={previewDialog}
+        aria-labelledby="niche-preview-title"
+        onClose={() => setPreview(null)}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) previewDialog.current?.close();
+        }}
+        className="m-auto max-h-[92dvh] w-[min(92vw,880px)] max-w-none overflow-y-auto rounded-2xl bg-white text-slate-900 shadow-xl backdrop:bg-slate-950/65"
+      >
+        <div className="p-3 sm:p-4">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <h2 id="niche-preview-title" className="text-[16px]/[24px] font-bold">Ảnh sản phẩm</h2>
+            <button
+              type="button"
+              onClick={() => previewDialog.current?.close()}
+              className="min-h-[40px] rounded-lg border border-slate-200 px-3 text-[14px]/[20px] font-semibold hover:bg-slate-50"
+            >
+              Đóng
+            </button>
+          </div>
+          {preview?.url ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={preview.url}
+              alt={preview.title}
+              onError={() => setPreview({ ...preview, url: preview.fallbackUrl, fallbackUrl: "" })}
+              className="mx-auto max-h-[calc(92dvh-75px)] w-full rounded-lg object-contain"
+            />
+          ) : preview && (
+            <p className="rounded-lg bg-slate-50 p-6 text-center text-slate-600">Không tải được ảnh.</p>
+          )}
+        </div>
+      </dialog>
+    </div>
+  );
+}

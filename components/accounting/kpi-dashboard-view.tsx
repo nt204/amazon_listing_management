@@ -2,14 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowsInIcon, ArrowsOutIcon } from "@phosphor-icons/react";
-import { achievement, addMetrics, buildMonthReport, computeTarget, emptyMetrics, growth, periodLabel, type KpiMetrics } from "@/lib/accounting/kpi-calc";
+import { achievement, addMetrics, buildMonthReport, computeTarget, emptyMetrics, growth, periodLabel, reportGroupOf, targetGroupOf, usableTeamTarget, type KpiMetrics } from "@/lib/accounting/kpi-calc";
 import { kpiTone } from "@/lib/accounting/kpi-progress";
 import { parseStoreTeams } from "@/lib/accounting/store-teams";
 import type { KpiData, KpiSku } from "./kpi-view";
 
 // Tab "Dashboard" của KPI kinh doanh — bản trình chiếu của "Tổng quan tháng" cho store đang chọn:
 // chỉ giữ chỉ số chính (Doanh thu · Lượng bán) dạng thanh thực tế / mục tiêu.
-//   Tổng quan  = SKU WIN + SKU TEST (như 4 card của Tổng quan tháng), so tháng trước
+//   Tổng quan  = toàn bộ SKU đang bán (WIN + TEST + Hủy + ngoài Bảng mã), FBA + FBM, như Dashboard kế toán; so tháng trước
 //   SKU WIN    = cột [Target] / [Result] SKU WIN của bảng BÁO CÁO THÁNG
 //   SKU TEST   = cột [Target] / [Result] SKU TEST
 //   R&D        = số mẫu test đi hàng / KPI store, SKU WIN / SKU đánh giá (mục tiêu 40%) — như bảng "Theo phôi"
@@ -44,16 +44,24 @@ function computeKpi(data: KpiData) {
   const by = { dev: blank(), test: blank() };
   for (const s of data.skus) {
     const g = by[s.group];
-    g.prev = addMetrics(g.prev, s.actual.prev);
+    // Cột so sánh tính theo nhóm của SKU trong tháng đang xem → đánh giá SKU tháng sau không làm đổi báo cáo cũ
+    const rg = by[reportGroupOf(s)];
+    rg.prev = addMetrics(rg.prev, s.actual.prev);
     g.cur = addMetrics(g.cur, s.actual.cur);
     by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
-    const t = targetOf(s, data);
-    if (t) g.hasT = true;
-    g.tCur = addMetrics(g.tCur, t);
+    // Mục tiêu cộng theo nhóm của SKU trong tháng (giống nhóm tính kết quả, có SKU Hủy còn đang test)
+    const tg = targetGroupOf(s, "cur");
+    const t = tg ? targetOf(s, data) : null;
+    if (t && tg) {
+      by[tg].hasT = true;
+      by[tg].tCur = addMetrics(by[tg].tCur, t);
+    }
   }
   for (const g of ["dev", "test"] as const) {
+    // Có tổng team từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet); không có mới cộng từng SKU
     const team = data.teamTargets?.cur[g];
-    if (!by[g].hasT && team) Object.assign(by[g], { tCur: { ...emptyMetrics(), ...team }, hasT: true });
+    if (usableTeamTarget(team)) Object.assign(by[g], { tCur: { ...emptyMetrics(), ...team }, hasT: true });
+    else if (!by[g].hasT && team) Object.assign(by[g], { tCur: { ...emptyMetrics(), ...team }, hasT: true });
   }
   const dev = by.dev;
   const test = by.test;
@@ -71,11 +79,13 @@ function computeKpi(data: KpiData) {
 export type KpiStorePart = { id: string; name: string; team: string; data: KpiData };
 
 // ── All store: vinh danh từng store vượt mục tiêu (không gộp theo team) (như "Điểm sáng tháng này" của Báo cáo Tổng quan) ──
-// Số theo SKU đang target (SKU WIN): thực tế / mục tiêu Doanh thu · Lượng bán; team = cộng các store của team.
+// Thẻ store, dòng tổng team, Tổng FBA: SKU WIN + TEST / mục tiêu WIN + TEST — SKU Hủy không tính vào KPI.
 const STORE_COLORS = ["#5b9ce6", "#f28a5e", "#4fb8b1", "#8a7ae0", "#ffc247", "#3fd39a", "#f39cc0", "#e06a8a", "#6bbf59", "#c08a5b"];
 
 type Pair = { actual: number; target: number | null };
-type StoreRow = { name: string; color: string; revenue: Pair; quantity: Pair; testRevenue: Pair; testQuantity: Pair; prevRevenue: number };
+/** revenue / quantity = KPI của store (SKU WIN + TEST, mục tiêu WIN + TEST) — cộng vào dòng tổng team / Tổng FBA;
+ *  thẻ store dùng card* (giống vậy), Điểm sáng dùng win* / test* */
+type StoreRow = { name: string; color: string; revenue: Pair; quantity: Pair; cardRevenue: Pair; cardQuantity: Pair; winRevenue: Pair; winQuantity: Pair; testRevenue: Pair; testQuantity: Pair; prevRevenue: number };
 type TeamRow = { name: string; stores: StoreRow[]; revenue: Pair; quantity: Pair };
 type Highlight = { store: string; color: string; items: { metric: string; ratio: number }[] };
 
@@ -94,22 +104,34 @@ const sumPair = (list: Pair[]): Pair => {
 
 function buildAllStores(parts: KpiStorePart[]) {
   const stores = parts.map((p, i): StoreRow & { team: string } => {
-    const r = computeKpi(p.data).report;
+    const k = computeKpi(p.data);
+    const r = k.report;
+    // Thẻ store, dòng tổng team, Tổng FBA = SKU WIN + TEST, mục tiêu WIN + TEST (thiếu cả hai thì để trống)
+    const winTest = (m: "revenue" | "quantity"): Pair => {
+      const t = [r[m].tCur, r[m].tCurTest].filter((v): v is number => v != null);
+      return { actual: (r[m].cur ?? 0) + (r[m].curTest ?? 0), target: t.length ? t.reduce((a, v) => a + v, 0) : null };
+    };
+    // SKU Hủy không tính vào KPI (chỉ hiện ở bảng Báo cáo tổng team) → tổng team / Tổng FBA cũng chỉ WIN + TEST
+    const total = winTest;
     return {
       name: p.name,
       team: teamLabel(p.team),
       color: STORE_COLORS[i % STORE_COLORS.length],
-      revenue: { actual: r.revenue.cur ?? 0, target: r.revenue.tCur ?? null },
-      quantity: { actual: r.quantity.cur ?? 0, target: r.quantity.tCur ?? null },
+      revenue: total("revenue"),
+      quantity: total("quantity"),
+      cardRevenue: winTest("revenue"),
+      cardQuantity: winTest("quantity"),
+      winRevenue: { actual: r.revenue.cur ?? 0, target: r.revenue.tCur ?? null },
+      winQuantity: { actual: r.quantity.cur ?? 0, target: r.quantity.tCur ?? null },
       testRevenue: { actual: r.revenue.curTest ?? 0, target: r.revenue.tCurTest ?? null },
       testQuantity: { actual: r.quantity.curTest ?? 0, target: r.quantity.tCurTest ?? null },
-      prevRevenue: r.revenue.prev ?? 0,
+      prevRevenue: k.prevTotal.revenue,
     };
   });
   const teamNames = [...new Set(stores.map((s) => s.team))].sort((a, b) => (a === "Khác" ? 1 : b === "Khác" ? -1 : a.localeCompare(b, undefined, { numeric: true })));
   const teams: TeamRow[] = teamNames.map((name) => {
-    // Trong team: store doanh thu (SKU WIN) cao xếp trước
-    const list = stores.filter((s) => s.team === name).sort((a, b) => b.revenue.actual - a.revenue.actual);
+    // Trong team: store doanh thu (WIN + TEST) cao xếp trước
+    const list = stores.filter((s) => s.team === name).sort((a, b) => b.cardRevenue.actual - a.cardRevenue.actual);
     return { name, stores: list, revenue: sumPair(list.map((s) => s.revenue)), quantity: sumPair(list.map((s) => s.quantity)) };
   });
   const highlights: Highlight[] = [];
@@ -121,14 +143,14 @@ function buildAllStores(parts: KpiStorePart[]) {
         const ratio = achievement(p.actual, p.target);
         if (p.target != null && p.target > 0 && ratio != null && ratio >= 1) items.push({ metric, ratio });
       };
-      push("Doanh thu SKU WIN", st.revenue);
-      push("Lượng bán SKU WIN", st.quantity);
+      push("Doanh thu SKU WIN", st.winRevenue);
+      push("Lượng bán SKU WIN", st.winQuantity);
       push("Doanh thu SKU TEST", st.testRevenue);
       push("Lượng bán SKU TEST", st.testQuantity);
       if (items.length) highlights.push({ store: st.name, color: st.color, items });
     }
   }
-  // TỔNG FBA = cộng SKU WIN mọi store (như "TỔNG FBA" của Báo cáo Tổng quan)
+  // TỔNG FBA = cộng KPI (WIN + TEST) mọi store
   const total = {
     revenue: sumPair(stores.map((s) => s.revenue)),
     quantity: sumPair(stores.map((s) => s.quantity)),
@@ -137,10 +159,16 @@ function buildAllStores(parts: KpiStorePart[]) {
   return { teams, highlights, total, storeCount: stores.length };
 }
 
-function TonePct({ p }: { p: Pair }) {
-  const r = achievement(p.actual, p.target);
-  const tone = kpiTone(r);
-  return <b className={`ml-2 rounded-full px-2.5 py-0.5 text-sm font-extrabold text-white ${tone ? TONE_PILL[tone] : "bg-slate-400"}`}>{fmtPct(r)}</b>;
+/** Tổng team gọn trên dòng tiêu đề: chỉ số thực tế (không mục tiêu / % — đã có ở thẻ từng store) */
+function TeamTotal({ label, p, fmt }: { label: string; p: Pair; fmt: Fmt }) {
+  return (
+    <div className="flex items-baseline">
+      <span className="mr-2 text-[15px] font-bold text-slate-700">{label}</span>
+      <span className="font-mono tabular-nums">
+        <b className="text-[15px] font-extrabold text-slate-900">{fmtBy(p.actual, fmt)}</b>
+      </span>
+    </div>
+  );
 }
 
 function StoreStat({ label, p, fmt, color }: { label: string; p: Pair; fmt: Fmt; color: string }) {
@@ -202,6 +230,14 @@ function TotalBox({ title, note, revenue, quantity, prevRevenue, prevLabel }: { 
   );
 }
 
+type CompanySummary = {
+  current: { revenue: number; quantity: number };
+  previous: { revenue: number; quantity: number };
+  lastYear?: { period: string; revenue: number; quantity: number };
+  byChannel: Record<"FBA" | "FBM", { revenue: number; quantity: number }>;
+  fbmTarget: { revenue: number; quantity: number } | null;
+};
+
 type FbmStore = { storeId: string; storeName: string; revenue: number; quantity: number; prevRevenue: number; prevQuantity: number; target: { revenue: number; quantity: number } | null };
 
 /** All store: "Hiệu quả kinh doanh FBM" — toàn bộ FBM của store (như BÁO CÁO TUẦN), mục tiêu nạp từ file FBM */
@@ -251,6 +287,14 @@ function FbmSection({ period, prevLabel }: { period: string; prevLabel: string }
         <div className="rounded-[10px] border border-dashed border-slate-300 bg-white px-4 py-3 text-sm font-semibold text-slate-500">Chưa có số liệu FBM tháng này.</div>
       ) : (
         <>
+          <div className="rounded-[14px] border border-slate-200 bg-slate-100/60 p-3.5">
+          <div className="mb-3 flex flex-wrap items-baseline justify-between gap-2 px-0.5">
+            <span className="text-lg font-extrabold text-slate-900">Team FBM · {stores.map((s) => s.storeName).join(" + ")}</span>
+            <div className="flex flex-wrap gap-5 font-semibold">
+              <TeamTotal label="Doanh thu" p={sumPair(stores.map((s) => ({ actual: s.revenue, target: s.target?.revenue ?? null })))} fmt="usd" />
+              <TeamTotal label="Lượng bán" p={sumPair(stores.map((s) => ({ actual: s.quantity, target: s.target?.quantity ?? null })))} fmt="int" />
+            </div>
+          </div>
           <div className="grid gap-3.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
             {stores.map((st, i) => {
               const color = STORE_COLORS[i % STORE_COLORS.length];
@@ -265,6 +309,7 @@ function FbmSection({ period, prevLabel }: { period: string; prevLabel: string }
                 </div>
               );
             })}
+          </div>
           </div>
           {total && <TotalBox title="Tổng FBM" note={total.note} revenue={total.revenue} quantity={total.quantity} prevRevenue={total.prevRevenue} prevLabel={prevLabel} />}
         </>
@@ -316,8 +361,8 @@ function AllStoresSections({ parts, period, prevLabel }: { parts: KpiStorePart[]
                   {t.name} · {t.stores.map((s) => s.name).join(" + ")}
                 </span>
                 <div className="flex flex-wrap gap-5 font-semibold">
-                  <div><span className="text-[15px] font-bold text-slate-700">Doanh thu</span><TonePct p={t.revenue} /></div>
-                  <div><span className="text-[15px] font-bold text-slate-700">Lượng bán</span><TonePct p={t.quantity} /></div>
+                  <TeamTotal label="Doanh thu" p={t.revenue} fmt="usd" />
+                  <TeamTotal label="Lượng bán" p={t.quantity} fmt="int" />
                 </div>
               </div>
               <div className="grid gap-3.5" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))" }}>
@@ -327,8 +372,8 @@ function AllStoresSections({ parts, period, prevLabel }: { parts: KpiStorePart[]
                       <span className="h-3 w-3 flex-none rounded-full" style={{ background: st.color }} />
                       <span className="text-lg font-extrabold text-slate-900">{st.name}</span>
                     </div>
-                    <StoreStat label="Doanh thu" p={st.revenue} fmt="usd" color={st.color} />
-                    <StoreStat label="Lượng bán" p={st.quantity} fmt="int" color={st.color} />
+                    <StoreStat label="Doanh thu" p={st.cardRevenue} fmt="usd" color={st.color} />
+                    <StoreStat label="Lượng bán" p={st.cardQuantity} fmt="int" color={st.color} />
                   </div>
                 ))}
               </div>
@@ -503,22 +548,19 @@ function StatRow({ label, actual, target, fmt }: { label: string; actual: number
   );
 }
 
-function BigCard({ label, actual, target, fmt, mom, momLabel, hideBar }: { label: string; actual: number | null; target: number | null; fmt: Fmt; mom: number | null; momLabel: string; hideBar?: boolean }) {
-  const a = actual ?? 0;
-  const r = achievement(a, target);
-  const tone = kpiTone(r);
+/** Thẻ Tổng quan tháng: chỉ số thực tế + so tháng trước (không mục tiêu / % đạt / thanh tiến độ) */
+function BigCard({ label, actual, fmt, mom, momLabel, yoy, yoyLabel, sub }: { label: string; actual: number | null; fmt: Fmt; mom: number | null; momLabel: string; yoy?: number | null; yoyLabel?: string; sub?: string }) {
   return (
     <div className="rounded-2xl border border-slate-200 bg-white px-5 py-4 shadow-2xs">
       <div className="mb-1 text-sm font-bold uppercase tracking-wide text-slate-600">{label}</div>
-      <div className="flex flex-wrap items-baseline gap-x-2">
-        <span className="font-mono text-[32px] font-extrabold tabular-nums text-slate-900">{fmtBy(a, fmt)}</span>
-        <span className="font-mono text-base font-bold text-slate-500">/ {target == null ? "—" : fmtBy(target, fmt)}</span>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <span className="font-mono text-[32px] font-extrabold tabular-nums text-slate-900">{actual == null ? "—" : fmtBy(actual, fmt)}</span>
+        <span className="flex flex-col items-end gap-0.5">
+          <Mom value={mom} label={momLabel} />
+          {yoyLabel && <Mom value={yoy ?? null} label={yoyLabel} />}
+        </span>
       </div>
-      <div className="mb-2 mt-1 flex flex-wrap items-center justify-between gap-2">
-        {target == null ? <Pill tone={null} big>Chưa có mục tiêu</Pill> : <Pill tone={tone} big>{tone ? `${TONE_TEXT[tone]} · ${fmtPct(r)}` : fmtPct(r)}</Pill>}
-        <Mom value={mom} label={momLabel} />
-      </div>
-      {!hideBar && <Bullet actual={a} target={target} tone={tone} noMarker />}
+      {sub && <div className="mt-1 text-[13px] font-semibold text-slate-500">{sub}</div>}
     </div>
   );
 }
@@ -579,6 +621,26 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
     };
   }, [storeId, year, periods.cur]);
 
+  // ── 2 thẻ Tổng quan: toàn bộ SKU đang bán (WIN + TEST + Hủy + ngoài Bảng mã), cả FBA + FBM — như Dashboard kế toán ──
+  const [company, setCompany] = useState<CompanySummary | null>(null);
+  useEffect(() => {
+    let active = true;
+    const qs = new URLSearchParams({ period: periods.cur });
+    if (storeId) qs.set("store_id", storeId);
+    fetch(`/api/accounting/financials/kpi/company-summary?${qs}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => active && json && setCompany(json))
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [storeId, periods.cur]);
+  const channelSub = (m: "revenue" | "quantity") => {
+    if (!company?.byChannel.FBM[m]) return undefined;
+    const f = m === "revenue" ? fmtUsd : fmtInt;
+    return `FBA ${f(company.byChannel.FBA[m])} · FBM ${f(company.byChannel.FBM[m])}`;
+  };
+
   const curPeriod = periods.cur;
   const rnd = useMemo(() => (kqkd ? computeRnd(kqkd, curPeriod) : null), [kqkd, curPeriod]);
 
@@ -607,8 +669,8 @@ export function KpiDashboardView({ data, storeId, storeParts }: { data: KpiData;
         </div>
 
         <div className="mb-6 grid grid-cols-1 gap-4 md:grid-cols-2">
-          <BigCard label="Doanh thu" actual={r.revenue.curTotal ?? null} target={k.tTotal?.revenue ?? null} fmt="usd" mom={growth(r.revenue.curTotal, k.prevTotal.revenue)} momLabel={prevLabel} hideBar={isAll} />
-          <BigCard label="Lượng bán" actual={r.quantity.curTotal ?? null} target={k.tTotal?.quantity ?? null} fmt="int" mom={growth(r.quantity.curTotal, k.prevTotal.quantity)} momLabel={prevLabel} hideBar={isAll} />
+          <BigCard label="Doanh thu" actual={company ? company.current.revenue : null} fmt="usd" mom={company ? growth(company.current.revenue, company.previous.revenue) : null} momLabel={prevLabel} yoy={company?.lastYear ? growth(company.current.revenue, company.lastYear.revenue) : null} yoyLabel={company?.lastYear ? periodLabel(company.lastYear.period) : undefined} sub={channelSub("revenue")} />
+          <BigCard label="Lượng bán" actual={company ? company.current.quantity : null} fmt="int" mom={company ? growth(company.current.quantity, company.previous.quantity) : null} momLabel={prevLabel} yoy={company?.lastYear ? growth(company.current.quantity, company.lastYear.quantity) : null} yoyLabel={company?.lastYear ? periodLabel(company.lastYear.period) : undefined} sub={channelSub("quantity")} />
         </div>
 
         {storeParts && storeParts.length > 0 && <AllStoresSections parts={storeParts} period={periods.cur} prevLabel={prevLabel} />}

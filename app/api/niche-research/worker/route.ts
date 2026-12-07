@@ -1,0 +1,282 @@
+// API cho máy quét từ xa (vd nceminipc): nhận việc → tự quét Amazon/SellerSprite/AI tại máy → gửi kết quả về đây.
+// Chỉ xác thực bằng NICHE_SCANNER_TOKEN (không dùng tài khoản người dùng). Một route, chọn việc bằng "action":
+//   wake     → máy quét hỏi lúc khởi động: đang tạm dừng trên web không, bấm "Chạy lại" lúc nào (bỏ giờ nghỉ tự động)
+//   claim    → nhận 1 ngách tới hạn (theo trang Cài đặt: tạm dừng, hạn mức/ngày, khung giờ, ngân sách AI, bộ lọc;
+//              và "mỗi team một lượt cùng lúc")
+//   complete → gửi kết quả lượt đã nhận
+//   fail     → báo lượt lỗi (máy quét tự dừng đêm nếu lỗi nặng)
+//   token    → xin token SellerSprite của server (máy quét KHÔNG tự đăng nhập SellerSprite)
+//   h10-metrics → server tra sales Helium 10 cho ASIN SellerSprite thiếu (cookie H10 không rời server)
+//   classify-cache-get / classify-cache-save → đọc/ghi phân loại AI đã có theo ASIN (lần quét sau không gửi AI lại)
+//   snapshots   → gửi ảnh chụp (ô kết quả tìm kiếm / trang sản phẩm) dạng JPEG base64
+//   shots-claim → nhận danh sách ASIN cần chụp trang sản phẩm (tối đa 2.000 ảnh/đêm; 1.000 nếu vừa bị captcha)
+//   shots-captcha → máy quét báo Amazon hiện captcha khi chụp (đêm sau tự giảm một nửa)
+//   shots-skip  → báo ASIN không chụp được (trang không tồn tại / ngừng bán) để bỏ khỏi hàng chờ
+//   fl-claim / fl-page / fl-done → crawl ASIN cho FL Asin (scripts/fl-asin-crawler.ts, lib/ppc/fl-crawl-queue.ts)
+import { addFlCrawlHits, claimFlCrawlJob, getFlCrawlJob } from "@/lib/ppc/fl-crawl-queue";
+import type { SearchHit } from "@/lib/niche-research/types";
+import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
+import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
+import { claimRemoteRun, completeRun, failRun, getRemoteRun, withRemoteClaimLock } from "@/lib/niche-research/store";
+import { parseAiUsage } from "@/lib/niche-research/ai-usage";
+import {
+  CLASSIFICATION_CACHE_BATCH,
+  dbClassificationCache,
+  type ClassificationCacheEntry,
+} from "@/lib/niche-research/classification-cache";
+import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
+import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { aiCostTodayUsd, countWatchRunsToday, listDueWatchItems, prioritizeWatchItems } from "@/lib/niche-research/watch-store";
+import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
+import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
+import {
+  countPageShotsTonight,
+  listPageShotCandidates,
+  markSnapshotSkips,
+  pageShotsLimitTonight,
+  recordShotsCaptcha,
+  saveSnapshot,
+} from "@/lib/niche-research/snapshot-store";
+
+export const runtime = "nodejs";
+
+/** Kết quả một ngách ~100 ASIN ≈ 200–400 KB; chặn trên để một request lỗi không làm đầy RAM server. */
+const MAX_BODY_BYTES = 20_000_000;
+const MAX_ROWS = 2_000;
+
+interface WorkerBody {
+  action?: string;
+  runId?: string;
+  rows?: unknown;
+  progress?: unknown;
+  log?: unknown;
+  error?: unknown;
+  expiredToken?: unknown;
+  items?: unknown;
+  limit?: unknown;
+  exclude?: unknown;
+  withShots?: unknown;
+  aiUsage?: unknown;
+  asins?: unknown;
+  productType?: unknown;
+  entries?: unknown;
+  query?: unknown;
+}
+
+const ASIN_RE = /^[A-Z0-9]{10}$/;
+const MAX_SNAPSHOTS_PER_REQUEST = 40;
+/** JPEG một ảnh tối đa ~3 MB (base64 ~4 MB). */
+const MAX_SNAPSHOT_BASE64 = 4_000_000;
+
+const asLog = (value: unknown) =>
+  Array.isArray(value) ? value.filter((l): l is string => typeof l === "string").map((l) => l.slice(0, 500)).slice(-60) : [];
+
+function validRows(value: unknown): NicheResearchRow[] {
+  if (!Array.isArray(value)) throw new ApiError("Thiếu danh sách ASIN.", 400);
+  if (value.length > MAX_ROWS) throw new ApiError(`Quá nhiều ASIN (${value.length} > ${MAX_ROWS}).`, 400);
+  for (const row of value) {
+    const asin = (row as NicheResearchRow | null)?.hit?.asin;
+    if (typeof asin !== "string" || !ASIN_RE.test(asin)) throw new ApiError("Dữ liệu ASIN không hợp lệ.", 400);
+  }
+  return value as NicheResearchRow[];
+}
+
+export async function POST(request: Request) {
+  try {
+    const host = authorizeScanner(request);
+    const body = (await readJsonBody(request, MAX_BODY_BYTES)) as WorkerBody;
+
+    if (body.action === "fl-claim") {
+      const job = await claimFlCrawlJob(25_000);
+      return Response.json(job ? { job: { id: job.id, keywords: job.keywords, pages: job.pages } } : { job: null });
+    }
+    if (body.action === "fl-page" || body.action === "fl-done") {
+      const job = getFlCrawlJob(String(body.runId ?? ""));
+      if (!job || job.status !== "running") return Response.json({ ok: false });
+      if (body.action === "fl-page") {
+        const hits = (Array.isArray(body.items) ? body.items : []).filter((h): h is SearchHit => ASIN_RE.test(String((h as SearchHit)?.asin ?? "")));
+        addFlCrawlHits(job, String(body.query ?? ""), hits);
+      } else {
+        if (typeof body.error === "string" && body.error) job.error = body.error.slice(0, 300);
+        job.status = job.byAsin.size ? "done" : "error";
+      }
+      return Response.json({ ok: true });
+    }
+
+    if (body.action === "claim") {
+      const settings = await getScannerSettings();
+      const doneToday = await countWatchRunsToday();
+      if (settings.paused) {
+        await recordScannerHeartbeat(host, "Máy quét đang tạm dừng (trang Cài đặt)");
+        return Response.json({ status: "done", reason: "paused", doneToday });
+      }
+      if (!withinScanHours(settings)) {
+        await recordScannerHeartbeat(host, `Ngoài khung giờ quét ${settings.startHour}h–${settings.endHour}h`);
+        return Response.json({ status: "done", reason: "outside_hours", doneToday });
+      }
+      if (doneToday >= settings.dailyLimit) {
+        await recordScannerHeartbeat(host, `Đủ hạn mức ${settings.dailyLimit} ngách hôm nay`);
+        return Response.json({ status: "done", reason: "daily_limit", doneToday });
+      }
+      if (settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd) {
+        await recordScannerHeartbeat(host, `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`);
+        return Response.json({ status: "done", reason: "ai_budget", doneToday });
+      }
+      // Nhiều luồng quét (mỗi luồng 1 IP) cùng xin việc → chọn ngách + tạo lượt trong 1 khoá, không giao trùng ngách
+      const picked = await withRemoteClaimLock(async () => {
+        const [item] = await listDueWatchItems(1);
+        if (!item) return null;
+        const options = { ...runOptionsFromSettings(settings), productType: item.productType ?? undefined };
+        const claimed = await claimRemoteRun({ teamId: item.teamId, watchItemId: item.id, keyword: item.keyword, options });
+        return { item, options, claimed };
+      });
+      if (!picked) {
+        await recordScannerHeartbeat(host, "Không còn ngách tới hạn");
+        return Response.json({ status: "done", reason: "nothing_due", doneToday });
+      }
+      const { item, options, claimed } = picked;
+      if ("busy" in claimed) {
+        await recordScannerHeartbeat(host, `Chờ lượt "${claimed.busy}" chạy xong`);
+        return Response.json({ status: "busy", keyword: claimed.busy });
+      }
+      // Đã nhận thì bỏ mốc "đưa lên đầu" (lượt hỏng giữa chừng không bị lấy lại mãi)
+      if (item.priorityAt) await prioritizeWatchItems(item.teamId, [item.id], false).catch(() => {});
+      await recordScannerHeartbeat(host, `Đang quét "${item.keyword}"`);
+      return Response.json({ status: "job", runId: claimed.runId, keyword: item.keyword, options, doneToday });
+    }
+
+    if (body.action === "h10-metrics") {
+      // Bù sales Helium 10 cho ASIN SellerSprite thiếu — cookie H10 chỉ dùng ở server, không gửi xuống máy quét
+      const asins = Array.isArray(body.asins) ? body.asins.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)) : [];
+      if (asins.length === 0 || asins.length > H10_ASINS_PER_REQUEST) {
+        throw new ApiError(`Cần 1–${H10_ASINS_PER_REQUEST} ASIN hợp lệ.`, 400);
+      }
+      try {
+        return Response.json({ results: await fetchH10SalesDirect(asins) });
+      } catch (error) {
+        if (error instanceof H10UnavailableError) throw new ApiError(`Helium 10 không dùng được: ${error.message}`, 409);
+        throw error;
+      }
+    }
+
+    if (body.action === "classify-cache-get" || body.action === "classify-cache-save") {
+      const productType = typeof body.productType === "string" ? body.productType.trim().toLowerCase().slice(0, 80) : "";
+      if (body.action === "classify-cache-get") {
+        const asins = Array.isArray(body.asins) ? body.asins.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)) : [];
+        if (asins.length > CLASSIFICATION_CACHE_BATCH) throw new ApiError(`Tối đa ${CLASSIFICATION_CACHE_BATCH} ASIN.`, 400);
+        return Response.json({ entries: await dbClassificationCache.get(asins, productType) });
+      }
+      const entries = (Array.isArray(body.entries) ? body.entries : [])
+        .slice(0, CLASSIFICATION_CACHE_BATCH)
+        .filter(
+          (e): e is ClassificationCacheEntry =>
+            !!e &&
+            typeof e === "object" &&
+            typeof (e as ClassificationCacheEntry).asin === "string" &&
+            typeof (e as ClassificationCacheEntry).title === "string" &&
+            !!(e as ClassificationCacheEntry).classification &&
+            typeof (e as ClassificationCacheEntry).classification === "object",
+        );
+      await dbClassificationCache.save(entries, productType);
+      return Response.json({ ok: true, saved: entries.length });
+    }
+
+    if (body.action === "wake") {
+      // Máy quét hỏi mỗi lần cron khởi động (2 phút/lần): đang tạm dừng trên web không, vừa bấm "Chạy lại" lúc nào
+      const settings = await getScannerSettings();
+      return Response.json({ paused: settings.paused, resumedAt: settings.resumedAt });
+    }
+
+    if (body.action === "token") {
+      // Chỉ làm mới khi máy quét báo đúng token đang dùng đã hỏng (tránh làm mới dồn dập)
+      const expired = typeof body.expiredToken === "string" ? body.expiredToken : "";
+      const token = expired ? await refreshSellerSpriteExtensionToken(expired) : await getSellerSpriteExtensionToken();
+      return Response.json({ token });
+    }
+
+    if (body.action === "snapshots") {
+      const items = Array.isArray(body.items) ? body.items.slice(0, MAX_SNAPSHOTS_PER_REQUEST) : [];
+      const runId = typeof body.runId === "string" && /^[0-9a-f-]{36}$/i.test(body.runId) ? body.runId : null;
+      let saved = 0;
+      let skipped = 0;
+      for (const raw of items as Array<{ asin?: unknown; kind?: unknown; data?: unknown }>) {
+        const asin = typeof raw?.asin === "string" ? raw.asin : "";
+        const kind = raw?.kind === "page" || raw?.kind === "card" ? raw.kind : null;
+        const data = typeof raw?.data === "string" ? raw.data : "";
+        if (!ASIN_RE.test(asin) || !kind || !data || data.length > MAX_SNAPSHOT_BASE64) {
+          skipped += 1;
+          continue;
+        }
+        const result = await saveSnapshot({ asin, kind, runId, image: Buffer.from(data, "base64") }).catch((e) => {
+          console.warn(`[niche-scanner] Không lưu được ảnh ${kind} ${asin}:`, e instanceof Error ? e.message : e);
+          return "skipped" as const;
+        });
+        if (result === "saved") saved += 1;
+        else skipped += 1;
+      }
+      return Response.json({ saved, skipped });
+    }
+
+    if (body.action === "shots-claim") {
+      // Team chỉ dùng ảnh ô search: chỉ giao việc chụp trang sản phẩm khi máy quét bật rõ (--with-shots)
+      if (body.withShots !== true) {
+        return Response.json({ status: "done", reason: "disabled", done: 0 });
+      }
+      const [done, limitTonight] = await Promise.all([countPageShotsTonight(), pageShotsLimitTonight()]);
+      const remaining = limitTonight - done;
+      if (remaining <= 0) {
+        await recordScannerHeartbeat(host, `Đủ ${limitTonight} ảnh trang sản phẩm đêm nay`);
+        return Response.json({ status: "done", reason: "quota", done });
+      }
+      const limit = Math.min(Number(body.limit) || 20, 50, remaining);
+      const exclude = Array.isArray(body.exclude)
+        ? body.exclude.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)).slice(0, 5000)
+        : [];
+      const asins = await listPageShotCandidates(limit, exclude);
+      if (asins.length === 0) {
+        await recordScannerHeartbeat(host, "Không còn ASIN cần chụp trang");
+        return Response.json({ status: "done", reason: "nothing", done });
+      }
+      await recordScannerHeartbeat(host, `Đang chụp trang sản phẩm (${done}/${limitTonight} đêm nay)`);
+      return Response.json({ status: "job", asins, done, remaining });
+    }
+
+    if (body.action === "shots-captcha") {
+      await recordShotsCaptcha();
+      await recordScannerHeartbeat(host, "Amazon hiện captcha khi chụp — dừng chụp, đêm sau giảm một nửa");
+      return Response.json({ ok: true });
+    }
+
+    if (body.action === "shots-skip") {
+      const items = Array.isArray(body.items) ? body.items.slice(0, 100) : [];
+      await markSnapshotSkips(
+        (items as Array<{ asin?: unknown; reason?: unknown }>)
+          .filter((i) => typeof i?.asin === "string" && ASIN_RE.test(i.asin))
+          .map((i) => ({ asin: i.asin as string, reason: typeof i.reason === "string" ? i.reason : "" })),
+      );
+      return Response.json({ ok: true });
+    }
+
+    const run = body.runId ? await getRemoteRun(String(body.runId)) : null;
+    if (!run) throw new ApiError("Không tìm thấy lượt của máy quét.", 404);
+
+    if (body.action === "complete") {
+      const rows = validRows(body.rows);
+      const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
+      await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
+      await recordScannerHeartbeat(host, `Xong 1 ngách (${rows.length} ASIN)`);
+      return Response.json({ ok: true });
+    }
+
+    if (body.action === "fail") {
+      const message = typeof body.error === "string" && body.error ? body.error : "Máy quét báo lỗi không rõ.";
+      await failRun(run.id, message, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
+      await recordScannerHeartbeat(host, `Lỗi: ${message}`);
+      return Response.json({ ok: true });
+    }
+
+    throw new ApiError("action không hợp lệ.", 400);
+  } catch (error) {
+    return routeErrorResponse(error, "Máy quét: xử lý thất bại.", 500);
+  }
+}

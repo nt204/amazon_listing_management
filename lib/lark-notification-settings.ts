@@ -15,7 +15,8 @@ export interface LarkChannelConfig {
 }
 
 export interface LarkSettingsSnapshot {
-  personal: { receiveId: string; receiveIdType: LarkReceiveIdType; enabled: boolean };
+  /** linked: đã liên kết Lark qua /lark/connect (open_id do Lark xác nhận). */
+  personal: { receiveId: string; receiveIdType: LarkReceiveIdType; enabled: boolean; linked: boolean };
   personalRules: Record<LarkNotificationCategory, boolean>;
   channels: LarkChannelConfig[];
   teamRules?: Record<LarkNotificationCategory, { enabled: boolean; channelId: string }>;
@@ -89,6 +90,7 @@ export async function getLarkSettings(scope: DataScope): Promise<LarkSettingsSna
       receiveId: connection?.receive_id || "",
       receiveIdType: connection?.receive_id_type || "email",
       enabled: connection?.enabled ?? false,
+      linked: Boolean(connection?.receive_id) && (connection?.receive_id_type === "open_id" || connection?.receive_id_type === "user_id"),
     },
     personalRules,
     channels: channelConfigs,
@@ -96,19 +98,20 @@ export async function getLarkSettings(scope: DataScope): Promise<LarkSettingsSna
   };
 }
 
-export async function savePersonalLarkSettings(
+/**
+ * Lưu bật/tắt + loại thông báo cá nhân. Không đổi địa chỉ nhận: địa chỉ chỉ do /lark/connect (Lark OAuth) ghi,
+ * để không ai điền open_id của người khác vào tài khoản mình.
+ */
+export async function savePersonalLarkPreferences(
   scope: DataScope,
-  personal: LarkSettingsSnapshot["personal"],
+  enabled: boolean,
   rules: Record<LarkNotificationCategory, boolean>,
 ) {
   const sql = await getDatabaseClient();
   await sql.begin(async (transaction) => {
     await transaction`
-      INSERT INTO lark_user_connections (team_id, actor_id, receive_id, receive_id_type, enabled, updated_at)
-      VALUES (${scope.teamId}, ${scope.actorId}, ${personal.receiveId}, ${personal.receiveIdType}, ${personal.enabled}, NOW())
-      ON CONFLICT (team_id, actor_id) DO UPDATE SET
-        receive_id = EXCLUDED.receive_id, receive_id_type = EXCLUDED.receive_id_type,
-        enabled = EXCLUDED.enabled, updated_at = NOW()
+      UPDATE lark_user_connections SET enabled = ${enabled}, updated_at = NOW()
+      WHERE team_id = ${scope.teamId} AND actor_id = ${scope.actorId}
     `;
     for (const category of LARK_NOTIFICATION_CATEGORIES) {
       await transaction`

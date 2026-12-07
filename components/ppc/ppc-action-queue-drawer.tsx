@@ -31,6 +31,8 @@ import {
   SlidersHorizontal,
   MagnifyingGlass,
   PencilSimple,
+  Plus,
+  Prohibit,
 } from "@phosphor-icons/react";
 import type { BulkExport, PpcAction, PpcAutoUploadLog } from "@/lib/ppc/sku-architecture-types";
 import { PpcCopyButton } from "./ppc-copy-button";
@@ -100,6 +102,20 @@ export function getActionTypeBadge(actionType: string) {
       label: "Budget",
       className: "bg-purple-50 text-purple-700 border border-purple-200",
       icon: SlidersHorizontal,
+    };
+  }
+  if (norm.startsWith("CREATE")) {
+    return {
+      label: "Tạo camp",
+      className: "bg-emerald-50 text-emerald-700 border border-emerald-200",
+      icon: Plus,
+    };
+  }
+  if (norm.includes("NEGATIVE")) {
+    return {
+      label: "Phủ định",
+      className: "bg-rose-50 text-rose-700 border border-rose-200",
+      icon: Prohibit,
     };
   }
   if (norm.includes("ENABLE") || norm.includes("UNPAUSE")) {
@@ -2604,6 +2620,9 @@ export function PpcActionQueueDrawer({
                           const badge = getActionTypeBadge(act.actionType);
                           const Icon = badge.icon;
                           const isPause = (act.actionType || "").toUpperCase().includes("PAUSE");
+                          const typeNorm = (act.actionType || "").toUpperCase();
+                          const isCreate = typeNorm.startsWith("CREATE");
+                          const isNegative = typeNorm.includes("NEGATIVE");
 
                           return (
                             <tr key={act.id || idx} className="hover:bg-slate-50/80 transition">
@@ -2650,6 +2669,12 @@ export function PpcActionQueueDrawer({
                               <td className="py-2.5 px-3 text-right whitespace-nowrap font-mono text-xs">
                                 {isPause ? (
                                   <span className="text-amber-700 font-semibold text-[11px]">Bật → Tạm dừng</span>
+                                ) : isNegative ? (
+                                  <span className="text-slate-400">—</span>
+                                ) : isCreate ? (
+                                  <span className="font-extrabold text-indigo-700">
+                                    {act.finalValue !== null && act.finalValue !== undefined ? `Bid $${Number(act.finalValue).toFixed(2)}` : "—"}
+                                  </span>
                                 ) : (
                                   <div className="flex items-center justify-end gap-1.5">
                                     <span className="text-slate-400 line-through text-[11px]">
@@ -2673,6 +2698,8 @@ export function PpcActionQueueDrawer({
                                       ? "bg-emerald-50 text-emerald-700"
                                       : act.status === "PENDING"
                                       ? "bg-blue-50 text-blue-700"
+                                      : act.status === "FAILED"
+                                      ? "bg-rose-50 text-rose-700"
                                       : "bg-slate-100 text-slate-600"
                                   }`}
                                 >
@@ -2680,6 +2707,12 @@ export function PpcActionQueueDrawer({
                                     ? "Đã áp dụng"
                                     : act.status === "PENDING"
                                     ? "Chờ xử lý"
+                                    : act.status === "FAILED"
+                                    ? "Thất bại"
+                                    : act.status === "CANCELLED"
+                                    ? "Đã hủy"
+                                    : act.status === "PARTIAL"
+                                    ? "Xem file kết quả"
                                     : act.status || "Hoàn tất"}
                                 </span>
                               </td>

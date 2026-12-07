@@ -1,0 +1,45 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import { classifyLarkMessage, isShortFollowUp } from "../lib/agents/router";
+
+const route = (text: string) => {
+  const r = classifyLarkMessage(text);
+  if (r.kind === "legacy") return "legacy";
+  return r.kind === "guide" ? `guide:${r.screen ?? "?"}` : r.agent;
+};
+
+test("câu hỏi cách dùng có tên màn → agent Hướng dẫn, đúng gói kiến thức của màn", () => {
+  assert.equal(route("làm sao để lên camp Sale KW"), "guide:ppc-salekw");
+  assert.equal(route("cách duyệt negative keyword ở đâu"), "guide:ppc-negative");
+  assert.equal(route("hướng dẫn chỉnh bid tay"), "guide:ppc-manualbid");
+  assert.equal(route("auto bid dùng thế nào"), "guide:ppc-autobid");
+  assert.equal(route("cách tạo mockup"), "guide:auto-mockup");
+  assert.equal(route("làm thế nào để import file vào kế toán"), "guide:acc-dashboard");
+  assert.equal(route("lên camp cho sku mới làm sao"), "guide:ppc-newcamp");
+});
+
+test("hỏi cách dùng nhưng không rõ màn → agent Hướng dẫn hỏi lại màn", () => {
+  assert.equal(route("làm sao để dùng cái này"), "guide:?");
+});
+
+test("giải thích / đối soát số → agent kế toán", () => {
+  assert.equal(route("profit tháng này tính thế nào"), "accounting-reconciliation");
+  assert.equal(route("vì sao lợi nhuận dashboard lệch với KQKD"), "accounting-reconciliation");
+  assert.equal(route("số phí FBA của LIMIMA có đúng không"), "accounting-reconciliation");
+  assert.equal(route("công thức margin là gì"), "accounting-reconciliation");
+});
+
+test("câu số liệu chung và lệnh thao tác PPC → bot cũ", () => {
+  assert.equal(route("doanh thu hôm qua của BOZSPACER"), "legacy");
+  assert.equal(route("store nào cần chú ý hôm nay"), "legacy");
+  assert.equal(route("xác nhận"), "legacy");
+  assert.equal(route("giảm bid cho target abc 20%"), "legacy");
+  assert.equal(route("thêm negative cho keyword free"), "legacy");
+});
+
+test("câu nối tiếp ngắn", () => {
+  assert.equal(isShortFollowUp("còn LIMIMA thì sao"), true);
+  assert.equal(isShortFollowUp("tháng trước?"), true);
+  assert.equal(isShortFollowUp("doanh thu hôm qua của BOZSPACER"), false);
+});

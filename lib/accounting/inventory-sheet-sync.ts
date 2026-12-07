@@ -7,6 +7,7 @@ import { getServiceAccountEmail, parseSpreadsheetId, readSpreadsheetTab } from "
 import { getStoreById } from "@/lib/accounting/accounting-db";
 import { syncBaseCostOpeningFromSheet } from "@/lib/accounting/base-cost-opening-sheet";
 import { storeHasFbaTeam, storeHasTeam } from "@/lib/accounting/store-teams";
+import { isDecidedStatus } from "@/lib/accounting/sku-win-criteria";
 import { FULFILL_LOT_DELETED, hasShipmentEvidence, inboundSheetLockKey, lotNameOf } from "@/lib/fulfill/lot-state";
 import {
   INBOUND_HEADER_MAP,
@@ -59,6 +60,8 @@ export interface SheetSyncResult {
   keptFulfillRows?: number;
   /** Bảng Mã FBA: SKU tạo từ thẻ Trello — đồng bộ sheet không ghi đè, không xóa */
   keptTrelloSkus?: number;
+  /** BẢNG MÃ FBA: SKU web đã chốt đánh giá mà sheet còn để Test / trống → giữ kết quả web */
+  keptWebEvaluations?: number;
   /** Số dòng thay đổi theo từng cột (để biết lần đồng bộ sửa những gì). */
   changedFields: Record<string, number>;
   duplicatesInSheet: string[];
@@ -555,6 +558,18 @@ async function writeSkuRecords(
     for (const [field, value] of Object.entries(fields)) {
       if (!sameValue(value, current[field], scales.get(field))) changes[field] = roundTo(value, scales.get(field));
     }
+    // BẢNG MÃ FBA — kết quả đánh giá SKU: ưu tiên người điền trước. Web (tab SKU Testing) hoặc hệ thống tự đánh giá
+    // (lib/accounting/sku-auto-eval.ts) đã chốt Phát triển / Hủy + Tháng đánh giá thì sheet còn để Test / trống
+    // không kéo ngược về. Sheet đổi sang một kết quả khác (vd Phát triển → Hủy) vẫn áp dụng như cũ.
+    if (channel === "fba") {
+      if ("status" in changes && isDecidedStatus(current.status as string | null) && !isDecidedStatus(changes.status as string | null)) {
+        delete changes.status;
+        result.keptWebEvaluations = (result.keptWebEvaluations ?? 0) + 1;
+      }
+      if ("thang_danh_gia" in changes && changes.thang_danh_gia == null && current.thang_danh_gia != null && String(current.thang_danh_gia).trim()) {
+        delete changes.thang_danh_gia;
+      }
+    }
     const wasDeleted = current.deleted_at != null;
     for (const field of Object.keys(changes)) result.changedFields[field] = (result.changedFields[field] ?? 0) + 1;
     if (Object.keys(changes).length === 0 && !wasDeleted) {
@@ -996,7 +1011,10 @@ async function recordPart(
 type Preloaded = Awaited<ReturnType<typeof readSheet>>;
 
 // Lớp khóa trong tiến trình: cùng store + phần chỉ chạy 1 lần tại 1 thời điểm (DB còn khóa advisory).
-const inFlight = new Set<string>();
+// Khóa quá IN_FLIGHT_STALE_MS coi như lượt cũ đã treo (03/12 lượt 16h kẹt ở File INVENTORY EKASPEEK, giữ khóa tới khi
+// app khởi động lại → bấm Đồng bộ chỉ nhận "đang được đồng bộ"): cho chạy lượt mới, khóa advisory DB vẫn chặn chạy chồng.
+const IN_FLIGHT_STALE_MS = 10 * 60_000;
+const inFlight = new Map<string, number>();
 
 async function runPart(
   link: { id: string; store_id: string; sheet_url: string },
@@ -1008,10 +1026,15 @@ async function runPart(
 ): Promise<SheetPartOutcome> {
   const flightKey = `${link.store_id}:${part}`;
   const startedAt = new Date();
-  if (inFlight.has(flightKey)) {
-    return { ok: false, at: startedAt.toISOString(), trigger, error: `${SHEET_TYPE_LABELS[part]} đang được đồng bộ, thử lại sau ít phút.` };
+  const heldSince = inFlight.get(flightKey);
+  if (heldSince !== undefined) {
+    if (Date.now() - heldSince < IN_FLIGHT_STALE_MS) {
+      return { ok: false, at: startedAt.toISOString(), trigger, error: `${SHEET_TYPE_LABELS[part]} đang được đồng bộ, thử lại sau ít phút.` };
+    }
+    console.warn(`[InventorySheetSync] ${flightKey}: lượt trước giữ khóa từ ${new Date(heldSince).toISOString()} (treo?) — chạy lượt mới`);
   }
-  inFlight.add(flightKey);
+  const token = startedAt.getTime();
+  inFlight.set(flightKey, token);
   let outcome: SheetPartOutcome;
   try {
     const result = await syncSheetToDatabase(link.store_id, part, link.sheet_url, `google-sheet:${trigger}${force ? ":force" : ""}:${actor}`, { preloaded, force });
@@ -1025,7 +1048,8 @@ async function runPart(
     console.error(`[InventorySheetSync] ${link.store_id}/${part} (${trigger}) lỗi:`, message);
     outcome = { ok: false, at: new Date().toISOString(), trigger, error: message, ...(error instanceof DeleteGuardError && { blocked: true }) };
   } finally {
-    inFlight.delete(flightKey);
+    // Lượt treo cũ có kết thúc muộn cũng không xóa khóa của lượt mới
+    if (inFlight.get(flightKey) === token) inFlight.delete(flightKey);
   }
   await recordPart(link, part, trigger, actor, startedAt, outcome).catch((error) =>
     console.error("[InventorySheetSync] Không ghi được nhật ký:", error),
@@ -1127,6 +1151,22 @@ export async function syncStoreLink(
   const link = await getSheetLink(storeId, target.linkType);
   if (!link) return { ok: false, skipped: true, parts: {}, error: "Chưa lưu link Google Sheet cho store này." };
   return runLink(link, target.part ? [target.part] : LINK_PARTS[link.link_type], trigger, actor, {}, force);
+}
+
+/**
+ * Đồng bộ mọi link Google Sheet của 1 store (Bảng mã FBA → Bảng mã FBM → Kế toán tổng hợp FBM), dùng trước khi tính
+ * lại SKU Monthly để số tháng lấy đúng giá / Printway kế toán vừa sửa. Trả danh sách link lỗi (rỗng = ổn).
+ */
+export async function syncAllLinksOfStore(storeId: string, actor: string) {
+  const links = (await listSheetLinks())
+    .filter((link) => link.store_id === storeId)
+    .sort((a, b) => LINK_TYPES.indexOf(a.link_type) - LINK_TYPES.indexOf(b.link_type));
+  const failed: { link_type: LinkType; error?: string }[] = [];
+  for (const link of links) {
+    const outcome = await runLink(link, LINK_PARTS[link.link_type], "manual", actor);
+    if (!outcome.ok) failed.push({ link_type: link.link_type, error: outcome.error });
+  }
+  return { links: links.length, failed };
 }
 
 /** Đồng bộ tất cả link (lịch hằng ngày). Link vừa đồng bộ thành công gần đây thì bỏ qua. */

@@ -1,8 +1,10 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useLauncherName } from "./use-launcher-name";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { X, CircleNotch, CaretDown, Download } from "@phosphor-icons/react";
 import type { RequestActor } from "@/lib/auth";
+import { dismissLaunchJob, enqueueLaunchJob, isLaunchJobDone, isLaunchJobFailed, useLaunchUploadJobs } from "@/lib/ppc/launch-upload-queue";
 import {
   LAUNCH_BIDDING_STRATEGIES,
   LAUNCH_MATCH_TYPES,
@@ -117,14 +119,6 @@ function actorStorageId(actor?: RequestActor): string {
   return (actor?.userId || actor?.displayName || "default").trim().replace(/[^a-zA-Z0-9_-]/g, "_");
 }
 
-function defaultUserName(actor?: RequestActor): string {
-  const raw = actor?.displayName?.trim();
-  if (!raw) return "Loan";
-  const part = raw.includes("@")
-    ? raw.split("@")[0].replace(/[^a-zA-Z0-9]/g, "")
-    : raw.replace(/[^a-zA-Z0-9\s]/g, "").trim().split(/\s+/)[0];
-  return part ? part.charAt(0).toUpperCase() + part.slice(1) : "Loan";
-}
 
 function round2(value: number): number {
   return Math.round(value * 100) / 100;
@@ -226,13 +220,13 @@ export function PpcSearchTermLaunchPanel({
 }: Props) {
   const storageId = actorStorageId(actor);
   const settingsKey = `ppc_campaign_launch_settings_${storageId}`;
-  const userNameKey = `ppc_sale_kw_username_${storageId}`;
 
   const [open, setOpen] = useState(false);
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
   const [exportBidPct, setExportBidPct] = useState("0");
   const [settings, setSettings] = useState<LaunchSettings>(DEFAULT_SETTINGS);
-  const [userName, setUserName] = useState(() => defaultUserName(actor));
+  // Lưu theo tài khoản trên server (đổi máy / trình duyệt vẫn giữ)
+  const [userName, updateUserName] = useLauncherName(actor);
   const [dateStr, setDateStr] = useState(() => formatYYYYMMDD());
   const [items, setItems] = useState<LaunchItem[]>([]);
   const [commonBid, setCommonBid] = useState("");
@@ -242,14 +236,9 @@ export function PpcSearchTermLaunchPanel({
   const [skuOverrides, setSkuOverrides] = useState<Record<string, LaunchSkuOverride>>({});
   const [expandedSkus, setExpandedSkus] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"export" | "upload" | null>(null);
-  const [uploadStatus, setUploadStatus] = useState<{ jobId: string; status: string; progress?: number; error?: string } | null>(null);
-  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const uploadJobs = useLaunchUploadJobs(notify);
   const [sbInfos, setSbInfos] = useState<{ type: LaunchFulfillment; store: string; map: Map<string, NewCampSkuInfo>; storeDefaults: StoreSbDefaults | null } | null>(null);
   const [sbOverrides, setSbOverrides] = useState<SbOverrides>({});
-
-  useEffect(() => () => {
-    if (pollRef.current) clearTimeout(pollRef.current);
-  }, []);
 
   const updateSettings = (patch: Partial<LaunchSettings>) => {
     setSettings((prev) => {
@@ -261,20 +250,10 @@ export function PpcSearchTermLaunchPanel({
     });
   };
 
-  const updateUserName = (value: string) => {
-    setUserName(value);
-    try {
-      localStorage.setItem(userNameKey, value);
-    } catch { }
-  };
 
   const openPanel = () => {
     const savedSettings = readSavedSettings(settingsKey);
     if (savedSettings) setSettings(savedSettings);
-    try {
-      const savedName = localStorage.getItem(userNameKey);
-      if (savedName?.trim()) setUserName(savedName.trim());
-    } catch { }
     setItems(buildItems(selectedRows, selectedSku));
     setCommonBid("");
     setKwPlus(false);
@@ -282,7 +261,6 @@ export function PpcSearchTermLaunchPanel({
     setEditingName(null);
     setSkuOverrides({});
     setExpandedSkus(new Set());
-    setUploadStatus(null);
     setSbInfos(null);
     setSbOverrides({});
     // Mỗi lần mở: ngày trong tên campaign mặc định là hôm nay (giờ VN), sửa được.
@@ -434,7 +412,7 @@ export function PpcSearchTermLaunchPanel({
       ? Object.fromEntries(
         [...new Set(launchTerms.map((t) => t.sku.toUpperCase()))].map((sku) => {
           const info = sbInfos.map.get(sku);
-          return [sku, { productType: info?.productType, niche: info?.niche, status: info?.status }];
+          return [sku, { productType: info?.productType, niche: info?.niche, status: info?.status, picMkt: info?.picMkt }];
         }),
       )
       : undefined,
@@ -590,32 +568,7 @@ export function PpcSearchTermLaunchPanel({
     }
   };
 
-  const pollUpload = (jobId: string) => {
-    const tick = async () => {
-      try {
-        const res = await fetch(`/api/ppc/auto-upload?id=${encodeURIComponent(jobId)}`, { cache: "no-store" });
-        const json = await res.json().catch(() => ({}));
-        const log = json.data?.log;
-        if (res.ok && json.success && log) {
-          const status = String(log.status || "");
-          const error = log.errorMessage ?? log.error_message ?? log.resultSummary ?? log.result_summary;
-          setUploadStatus({ jobId, status, progress: log.progressPct ?? log.progress_pct, error });
-          if (status === "SUCCESS" || status === "PARTIAL_SUCCESS") {
-            notify("Upload lên Amazon thành công.", "success");
-            finish();
-            return;
-          }
-          if (status === "FAILED" || status === "RESULT_TIMEOUT") {
-            notify(`Upload thất bại: ${error || status}`, "error");
-            return;
-          }
-        }
-      } catch { }
-      pollRef.current = setTimeout(tick, 3000);
-    };
-    void tick();
-  };
-
+  // Server đã xếp job vào hàng chờ: đóng panel ngay, theo dõi trạng thái ở nền (chip cạnh nút Lên camp).
   const handleUpload = async () => {
     if (blocker || uploadBlocker) return;
     if (!confirm(`Upload ${plan.campaigns.length} campaign lên Amazon store ${storeName}?`)) return;
@@ -628,8 +581,11 @@ export function PpcSearchTermLaunchPanel({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok || !json.success) throw new Error(json.error || json.message || `Lỗi upload (HTTP ${res.status})`);
-      setUploadStatus({ jobId: json.jobId, status: "QUEUED" });
-      pollUpload(json.jobId);
+      const skus = [...campaignsBySku.keys()];
+      const label = `${skus.length === 1 ? skus[0] : `${skus.length} SKU`} · ${plan.campaigns.length} camp`;
+      enqueueLaunchJob({ jobId: json.jobId, storeName, label }, notify);
+      notify(`Đã xếp hàng upload ${plan.campaigns.length} campaign. Có thể lên camp tiếp.`, "success");
+      finish();
     } catch (err) {
       notify(err instanceof Error ? err.message : "Lỗi khi upload.", "error");
     } finally {
@@ -637,8 +593,7 @@ export function PpcSearchTermLaunchPanel({
     }
   };
 
-  const uploading = Boolean(uploadStatus && !["FAILED", "RESULT_TIMEOUT"].includes(uploadStatus.status));
-  const uploadFailed = Boolean(uploadStatus && ["FAILED", "RESULT_TIMEOUT"].includes(uploadStatus.status));
+  const storeJobs = uploadJobs.filter((j) => j.storeName === storeName);
   const inputCls = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
   const labelCls = "mb-1 block text-xs font-medium text-slate-500";
   const sectionTitleCls = "text-xs font-bold uppercase tracking-wide text-slate-400";
@@ -647,6 +602,28 @@ export function PpcSearchTermLaunchPanel({
   return (
     <>
       <div className="flex items-center gap-1.5">
+        {storeJobs.map((job) => {
+          const failed = isLaunchJobFailed(job.status);
+          const done = isLaunchJobDone(job.status);
+          return (
+            <span
+              key={job.jobId}
+              title={failed ? `Upload thất bại: ${job.error || job.status}` : done ? "Đã upload xong" : `Đang upload lên Amazon: ${job.status}`}
+              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold ${
+                failed ? "border-rose-200 bg-rose-50 text-rose-700" : done ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-slate-200 bg-slate-50 text-slate-600"
+              }`}
+            >
+              {!done && <CircleNotch size={12} className="animate-spin" />}
+              <span className="max-w-[180px] truncate">{job.label}</span>
+              <span>{failed ? "lỗi" : done ? "xong" : job.progress != null ? `${job.progress}%` : "chờ"}</span>
+              {done && (
+                <button type="button" onClick={() => dismissLaunchJob(job.jobId)} className="cursor-pointer opacity-60 hover:opacity-100" aria-label="Ẩn">
+                  <X size={11} weight="bold" />
+                </button>
+              )}
+            </span>
+          );
+        })}
         {selectedRows.length > 0 && (
           <button
             type="button"
@@ -721,7 +698,7 @@ export function PpcSearchTermLaunchPanel({
       </div>
 
       {open && (
-        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/25" onClick={() => !busy && !uploading && setOpen(false)}>
+        <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/25" onClick={() => !busy && setOpen(false)}>
           <div
             className="flex h-full w-full max-w-[960px] flex-col bg-white shadow-2xl"
             onClick={(e) => e.stopPropagation()}
@@ -734,7 +711,7 @@ export function PpcSearchTermLaunchPanel({
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                disabled={Boolean(busy) || uploading}
+                disabled={Boolean(busy)}
                 className="rounded-lg p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer disabled:opacity-40"
               >
                 <X size={18} />
@@ -914,8 +891,8 @@ export function PpcSearchTermLaunchPanel({
                       className={`${inputCls} w-24`}
                     />
                   </label>
-                  <label>
-                    <span className={labelCls}>Người làm</span>
+                  <label title="Tên camp lấy PIC của SKU trong Bảng mã; SKU chưa có PIC mới dùng tên này">
+                    <span className={labelCls}>Người làm (SKU chưa có PIC)</span>
                     <input value={userName} onChange={(e) => updateUserName(e.target.value)} className={`${inputCls} w-20`} />
                   </label>
                   <label>
@@ -1268,18 +1245,11 @@ export function PpcSearchTermLaunchPanel({
                 </span>
                 {(blocker || uploadBlocker) && <span className="font-semibold text-amber-700">{blocker || uploadBlocker}</span>}
               </div>
-              {uploadStatus && (
-                <div className={`text-sm ${uploadFailed ? "text-rose-600" : "text-slate-600"}`}>
-                  {uploadFailed
-                    ? `Upload thất bại: ${uploadStatus.error || uploadStatus.status}`
-                    : `Đang upload lên Amazon… ${uploadStatus.progress != null ? `${uploadStatus.progress}%` : uploadStatus.status}`}
-                </div>
-              )}
               <div className="flex gap-2.5">
                 <button
                   type="button"
                   onClick={handleExport}
-                  disabled={Boolean(blocker) || Boolean(busy) || uploading}
+                  disabled={Boolean(blocker) || Boolean(busy)}
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-indigo-600 py-3 text-sm font-bold text-white hover:bg-indigo-700 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {busy === "export" && <CircleNotch size={15} className="animate-spin" />}
@@ -1288,10 +1258,10 @@ export function PpcSearchTermLaunchPanel({
                 <button
                   type="button"
                   onClick={handleUpload}
-                  disabled={Boolean(blocker) || Boolean(uploadBlocker) || Boolean(busy) || uploading}
+                  disabled={Boolean(blocker) || Boolean(uploadBlocker) || Boolean(busy)}
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-300 py-3 text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {(busy === "upload" || uploading) && <CircleNotch size={15} className="animate-spin" />}
+                  {busy === "upload" && <CircleNotch size={15} className="animate-spin" />}
                   Upload lên Amazon
                 </button>
               </div>

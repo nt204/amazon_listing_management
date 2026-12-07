@@ -5,6 +5,8 @@ import { executeAgentTurn } from "@/lib/agents/run";
 import { clearAgentSession, listAgentSessions, loadSessionMessages, setAgentRunFeedback } from "@/lib/agent-core/run-store";
 import type { AgentActor, AgentEvent } from "@/lib/agent-core/types";
 import type { RequestActor } from "@/lib/auth";
+import { requiredFeature } from "@/lib/agents/types";
+import type { AnyAgentModule } from "@/lib/agents/registry";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -36,7 +38,24 @@ async function resolveAgent(params: RouteContext["params"]) {
   const { agent } = await params;
   const agentModule = getAgentModule(agent);
   if (!agentModule) throw new ApiError(`Không có agent "${agent}".`, 404);
+  // Agent chỉ dành cho bot Lark (vd business-analyst: tạo thao tác PPC chờ xác nhận bằng thẻ Lark) không mở trên web.
+  if (agentModule.channels && !agentModule.channels.includes("web")) throw new ApiError(`Không có agent "${agent}".`, 404);
   return agentModule;
+}
+
+const historyValueSchema = z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/);
+
+/**
+ * Agent tách lịch sử theo 1 trường bối cảnh (historyKey, vd agent Hướng dẫn: ?screen=ppc-negative) → đọc trường đó
+ * từ URL: vừa lọc lịch sử, vừa tính quyền tính năng cần có cho màn đó.
+ */
+function historyScope(agentModule: AnyAgentModule, query: URLSearchParams) {
+  const key = agentModule.historyKey;
+  const raw = key ? query.get(key) : null;
+  if (!key || !raw) return { filter: null, context: null };
+  const value = historyValueSchema.parse(raw);
+  const context = agentModule.contextSchema ? agentModule.contextSchema.parse({ [key]: value }) : null;
+  return { filter: { key, value }, context };
 }
 
 /**
@@ -48,10 +67,11 @@ async function resolveAgent(params: RouteContext["params"]) {
 export async function GET(request: Request, { params }: RouteContext) {
   try {
     const agentModule = await resolveAgent(params);
-    const actor = await authorize(request, "read", agentModule.feature);
     const query = new URL(request.url).searchParams;
+    const scope = historyScope(agentModule, query);
+    const actor = await authorize(request, "read", requiredFeature(agentModule, scope.context) ?? undefined);
     if (query.get("list") === "1") {
-      const sessions = (await listAgentSessions(agentModule.definition.name, agentActor(actor))).map(({ firstContext, ...s }) => ({
+      const sessions = (await listAgentSessions(agentModule.definition.name, agentActor(actor), 50, scope.filter)).map(({ firstContext, ...s }) => ({
         ...s,
         title: (firstContext != null && agentModule.describeContext?.(firstContext)) || s.title,
       }));
@@ -59,7 +79,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     }
     const raw = query.get("sessionId");
     const sessionId = raw ? sessionIdSchema.parse(raw) : undefined;
-    const history = await loadSessionMessages(agentModule.definition.name, agentActor(actor), sessionId);
+    const history = await loadSessionMessages(agentModule.definition.name, agentActor(actor), sessionId, 40, scope.filter);
     const rows = history?.messages ?? [];
     const lastDone = rows.length && rows[rows.length - 1].status === "done" ? rows.length - 1 : -1;
     const messages = rows.map(({ context, toolsUsed, ...m }, i) => ({
@@ -79,7 +99,7 @@ export async function GET(request: Request, { params }: RouteContext) {
 export async function DELETE(request: Request, { params }: RouteContext) {
   try {
     const agentModule = await resolveAgent(params);
-    const actor = await authorize(request, "read", agentModule.feature);
+    const actor = await authorize(request, "read", requiredFeature(agentModule, null) ?? undefined);
     const sessionId = sessionIdSchema.parse(new URL(request.url).searchParams.get("sessionId") ?? "");
     const removed = await clearAgentSession(agentModule.definition.name, agentActor(actor), sessionId);
     if (!removed) throw new ApiError("Không tìm thấy cuộc chat.", 404);
@@ -93,9 +113,15 @@ export async function DELETE(request: Request, { params }: RouteContext) {
 export async function POST(request: Request, { params }: RouteContext) {
   try {
     const agentModule = await resolveAgent(params);
-    const actor = await authorize(request, "read", agentModule.feature);
+    let actor = await authorize(request, "read", agentModule.featureFor ? undefined : agentModule.feature);
     await enforceRateLimit(actor, `agent:${agentModule.definition.name}`, agentModule.rateLimitPerMinute, 60);
     const input = postSchema.parse(await readJsonBody(request, 60_000));
+    // Quyền theo bối cảnh (vd agent Hướng dẫn: màn PPC cần quyền PPC) — chỉ biết sau khi đọc bối cảnh.
+    if (agentModule.featureFor) {
+      const context = input.context != null && agentModule.contextSchema ? agentModule.contextSchema.parse(input.context) : null;
+      const feature = agentModule.featureFor(context);
+      if (feature) actor = await authorize(request, "read", feature);
+    }
 
     const encoder = new TextEncoder();
     const body = new ReadableStream<Uint8Array>({
@@ -143,7 +169,7 @@ export async function POST(request: Request, { params }: RouteContext) {
 export async function PATCH(request: Request, { params }: RouteContext) {
   try {
     const agentModule = await resolveAgent(params);
-    const actor = await authorize(request, "read", agentModule.feature);
+    const actor = await authorize(request, "read", requiredFeature(agentModule, null) ?? undefined);
     const input = feedbackSchema.parse(await readJsonBody(request, 10_000));
     const ok = await setAgentRunFeedback(
       input.runId,

@@ -19,20 +19,21 @@ function initials(name: string) {
   return name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase() || "").join("") || "U";
 }
 
-export function AccountMenu({
-  actor,
-  pendingUserCount,
-}: {
-  actor: RequestActor;
-  pendingUserCount?: number;
-}) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [loadedPendingUserCount, setLoadedPendingUserCount] = useState(0);
-  const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
-  const [serverHealthOpen, setServerHealthOpen] = useState(false);
+/** Đăng xuất: xoá phiên NCE Hub rồi đăng xuất Cloudflare Access. */
+export async function logoutNceHub() {
+  try {
+    await fetch("/api/auth/session", { method: "DELETE" });
+  } catch {
+    // ignore
+  }
+  window.location.href = "/cdn-cgi/access/logout";
+}
 
+/** Số tài khoản chờ duyệt (chỉ admin gọi API); tải lại mỗi 60s và khi quay lại cửa sổ. */
+export function usePendingUserCount(enabled: boolean) {
+  const [count, setCount] = useState(0);
   useEffect(() => {
-    if (actor.role !== "admin" || pendingUserCount !== undefined) return;
+    if (!enabled) return;
 
     let cancelled = false;
     let lastLoadedAt = 0;
@@ -44,7 +45,7 @@ export function AccountMenu({
           users?: Array<{ status?: string }>;
         };
         if (!response.ok || cancelled) return;
-        setLoadedPendingUserCount(
+        setCount(
           (body.users || []).filter((user) => user.status === "pending").length,
         );
       } catch {
@@ -68,10 +69,33 @@ export function AccountMenu({
       window.clearInterval(refreshTimer);
       window.removeEventListener("focus", refreshOnFocus);
     };
-  }, [actor.role, pendingUserCount]);
+  }, [enabled]);
+  return count;
+}
+
+export function AccountMenu({
+  actor,
+  pendingUserCount,
+  adminItemsInSidebar = false,
+}: {
+  actor: RequestActor;
+  pendingUserCount?: number;
+  /** Màn có sidebar: admin dùng nhóm "Cài đặt" ở sidebar (SidebarAdminSettings), góc chỉ hiện tên. User thường không đổi. */
+  adminItemsInSidebar?: boolean;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [larkSettingsOpen, setLarkSettingsOpen] = useState(false);
+  const [serverHealthOpen, setServerHealthOpen] = useState(false);
+
+  const loadedPendingUserCount = usePendingUserCount(
+    actor.role === "admin" && pendingUserCount === undefined && !adminItemsInSidebar,
+  );
 
   const effectivePendingUserCount = pendingUserCount ?? loadedPendingUserCount;
-  const hasPendingUsers = actor.role === "admin" && effectivePendingUserCount > 0;
+  const showAdminItems = actor.role === "admin" && !adminItemsInSidebar;
+  // Admin ở màn có sidebar: mọi mục cài đặt nằm trong nhóm "Cài đặt" của sidebar → góc chỉ hiện tên.
+  const settingsInSidebar = actor.role === "admin" && adminItemsInSidebar;
+  const hasPendingUsers = showAdminItems && effectivePendingUserCount > 0;
 
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -81,24 +105,22 @@ export function AccountMenu({
 
   const handleLogout = async () => {
     setLoggingOut(true);
-    try {
-      await fetch("/api/auth/session", { method: "DELETE" });
-    } catch {
-      // ignore
-    }
-    window.location.href = "/cdn-cgi/access/logout";
+    await logoutNceHub();
   };
 
   return (
     <div className="relative">
       <button
         type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
+        onClick={() => {
+          if (!settingsInSidebar) setIsOpen((prev) => !prev);
+        }}
+        title={settingsInSidebar ? `${actor.displayName} · cài đặt ở mục Cài đặt trên sidebar` : undefined}
         className="relative flex cursor-pointer list-none items-center gap-2 rounded-xl border border-slate-200/80 bg-white py-1 pl-1 pr-2.5 text-left shadow-2xs hover:border-indigo-200 hover:bg-slate-50 transition outline-none focus:ring-2 focus:ring-indigo-100"
         aria-label={hasPendingUsers
           ? `Mở menu tài khoản, có ${effectivePendingUserCount} người dùng chờ duyệt`
           : "Mở menu tài khoản"}
-        aria-expanded={isOpen}
+        aria-expanded={settingsInSidebar ? undefined : isOpen}
       >
         {hasPendingUsers ? (
           <span
@@ -138,7 +160,7 @@ export function AccountMenu({
               </div>
             </div>
             <div className="pt-1.5 space-y-0.5">
-              {actor.role === "admin" ? (
+              {showAdminItems ? (
                 <Link
                   href="/admin"
                   onClick={() => setIsOpen(false)}
@@ -148,7 +170,7 @@ export function AccountMenu({
                 </Link>
               ) : null}
 
-              {actor.role === "admin" ? (
+              {showAdminItems ? (
                 <button
                   type="button"
                   onClick={() => {
@@ -193,7 +215,7 @@ export function AccountMenu({
         </>
       )}
       <LarkNotificationSettingsModal open={larkSettingsOpen} onClose={() => setLarkSettingsOpen(false)} />
-      {actor.role === "admin" ? (
+      {showAdminItems ? (
         <ServerHealthModal open={serverHealthOpen} onClose={() => setServerHealthOpen(false)} />
       ) : null}
     </div>

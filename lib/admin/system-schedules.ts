@@ -55,7 +55,7 @@ export function getSystemSchedules() {
     { name: "Báo cáo KPI ngày qua Lark", kind: "Thông báo", source: "VPS", time: "15:00–18:45 mỗi ngày", detail: "Kiểm tra mỗi 15 phút và gửi khi đủ dữ liệu." },
     { name: "Báo cáo KPI tuần qua Lark", kind: "Thông báo", source: "VPS", time: "10:00 thứ Hai hằng tuần" },
     { name: "Tóm tắt tuần qua Lark cá nhân", kind: "Thông báo", source: "VPS", time: "08:00 thứ Hai hằng tuần", detail: "Lịch tùy chọn của Lark worker.", enabled: false },
-    { name: "Nhắc đánh giá SKU qua Lark", kind: "Thông báo", source: "Web app", time: `${hour(skuReminder.hour)} ngày ${skuReminder.day} hằng tháng`, enabled: skuReminder.enabled },
+    { name: "Tự đánh giá SKU quá hạn + nhắc đánh giá qua Lark", kind: "Thông báo", source: "Web app", time: `${hour(skuReminder.hour)} ngày ${skuReminder.day} hằng tháng`, enabled: skuReminder.enabled, detail: "Trước khi gửi nhắc: SKU lô listing tháng trước 5 tháng (vd T7 → chạy T12) còn Test thì tự ghi Phát triển / Hủy vào Bảng mã theo tiêu chí WIN (tắt riêng bằng SKU_AUTO_EVAL=off)." },
     ...maintenance,
   ];
 

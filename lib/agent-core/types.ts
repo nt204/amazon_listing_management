@@ -37,6 +37,8 @@ export interface AgentTool<Scope, Input = unknown, Output = unknown> {
   label: string;
   permission: ToolPermission;
   input: z.ZodType<Input>;
+  /** Schema JSON viết sẵn gửi cho model (tool cũ đã có schema); bỏ trống = sinh từ `input`. */
+  parameters?: Record<string, unknown>;
   // Cú pháp method (không phải thuộc tính hàm) để danh sách tool khác kiểu tham số gán được vào AgentTool<Scope>[].
   run(input: Input, ctx: AgentContext<Scope>): Promise<Output>;
 }
@@ -63,7 +65,7 @@ export interface AgentDefinition<Scope> {
    * Kiểm tra câu trả lời trước khi nhận (chống bịa): trả về lời nhắc nếu không đạt (vd có số liệu mà lượt này chưa
    * gọi tool nào) → runner bắt model làm lại 1 lần với lời nhắc đó; null = đạt.
    */
-  verifyAnswer?(answer: string, toolsUsedThisTurn: string[]): string | null;
+  verifyAnswer?(answer: string, toolsUsedThisTurn: string[], ctx: AgentContext<Scope>): string | null;
 }
 
 export type AgentEvent =

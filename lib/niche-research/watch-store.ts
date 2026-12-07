@@ -1,0 +1,494 @@
+// Đọc / ghi danh sách theo dõi + từ điển ngách (bảng niche_watch_items, niche_taxonomy).
+import "server-only";
+
+import { getAppSetting, getDatabaseClient } from "../db";
+import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
+import {
+  buildWatchKeyword,
+  dueIntervalHours,
+  FAILED_RETRY_HOURS,
+  normalizeWatchKeyword,
+  type TaxonomyEntry,
+  type WatchFrequency,
+  type WatchItem,
+} from "./watch";
+
+interface WatchRow {
+  id: string;
+  team_id: string;
+  keyword: string;
+  niche: string | null;
+  niche_group: string | null;
+  product_type: string | null;
+  frequency: WatchFrequency;
+  active: boolean;
+  owner_ids: string[];
+  owner_names: string[];
+  last_run_id: string | null;
+  last_run_at: Date | null;
+  last_status: string | null;
+  last_error?: string | null;
+  priority_at?: Date | null;
+  created_at: Date;
+}
+
+function toItem(row: WatchRow): WatchItem {
+  return {
+    id: row.id,
+    keyword: row.keyword,
+    niche: row.niche,
+    nicheGroup: row.niche_group,
+    productType: row.product_type,
+    frequency: row.frequency,
+    active: row.active,
+    ownerIds: row.owner_ids ?? [],
+    ownerNames: row.owner_names ?? [],
+    lastRunId: row.last_run_id,
+    lastRunAt: row.last_run_at?.toISOString() ?? null,
+    lastStatus: row.last_status,
+    ...(row.last_error !== undefined ? { lastError: row.last_error } : {}),
+    ...(row.priority_at ? { priorityAt: row.priority_at.toISOString() } : {}),
+    createdAt: row.created_at.toISOString(),
+  };
+}
+
+export async function listTaxonomy(): Promise<TaxonomyEntry[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ group_name: string; niche: string }[]>`
+    SELECT group_name, niche FROM niche_taxonomy ORDER BY group_name, id
+  `;
+  return rows.map((r) => ({ group: r.group_name, niche: r.niche }));
+}
+
+export async function listWatchItems(teamId: string): Promise<WatchItem[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<WatchRow[]>`
+    SELECT w.*, CASE WHEN w.last_status = 'failed' THEN r.error END AS last_error
+    FROM niche_watch_items w
+    LEFT JOIN niche_research_runs r ON r.id = w.last_run_id
+    WHERE w.team_id = ${teamId} ORDER BY w.created_at DESC
+  `;
+  return rows.map(toItem);
+}
+
+/**
+ * "Quét lại tất cả ngách lỗi": xoá mốc lần chạy của ngách lỗi đang bật → máy quét lấy chúng ngay lượt tới
+ * (listDueWatchItems ưu tiên ngách lỗi trước), không phải đợi đủ FAILED_RETRY_HOURS. Trả về số ngách.
+ */
+export async function retryFailedWatchItems(teamId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    UPDATE niche_watch_items SET last_run_at = NULL
+    WHERE team_id = ${teamId} AND active AND last_status = 'failed'
+    RETURNING id
+  `;
+  return rows.length;
+}
+
+export async function getWatchItem(teamId: string, id: string): Promise<WatchItem | null> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<WatchRow[]>`SELECT * FROM niche_watch_items WHERE team_id = ${teamId} AND id = ${id}`;
+  return rows[0] ? toItem(rows[0]) : null;
+}
+
+export interface WatchInput {
+  keyword?: string;
+  niche?: string | null;
+  nicheGroup?: string | null;
+  productType?: string | null;
+}
+
+/**
+ * Thêm keyword vào danh sách theo dõi. Keyword đã có (người khác chọn trùng) thì chỉ thêm người theo dõi,
+ * không tạo bản thứ hai — mỗi keyword chỉ chạy một lần mỗi kỳ.
+ */
+export async function addWatchItems(input: {
+  teamId: string;
+  actorId: string;
+  actorName: string;
+  frequency: WatchFrequency;
+  items: WatchInput[];
+}): Promise<number> {
+  const sql = await getDatabaseClient();
+  let added = 0;
+  for (const item of input.items) {
+    const keyword = item.niche && item.productType
+      ? buildWatchKeyword(item.niche, item.productType)
+      : normalizeWatchKeyword(item.keyword ?? "");
+    if (keyword.length < 3 || keyword.length > 120) continue;
+    await sql`
+      INSERT INTO niche_watch_items
+        (team_id, keyword, niche, niche_group, product_type, frequency, owner_ids, owner_names)
+      VALUES (${input.teamId}, ${keyword}, ${item.niche ?? null}, ${item.nicheGroup ?? null},
+              ${item.productType ? normalizeWatchKeyword(item.productType) : null}, ${input.frequency},
+              ${[input.actorId]}, ${[input.actorName]})
+      ON CONFLICT (team_id, keyword) DO UPDATE SET
+        active = TRUE,
+        owner_ids = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_ids
+                         ELSE niche_watch_items.owner_ids || ${input.actorId}::text END,
+        owner_names = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_names
+                           ELSE niche_watch_items.owner_names || ${input.actorName}::text END,
+        -- Ai chọn hằng ngày thì keyword chạy hằng ngày
+        frequency = CASE WHEN ${input.frequency} = 'daily' THEN 'daily' ELSE niche_watch_items.frequency END
+    `;
+    added += 1;
+  }
+  return added;
+}
+
+export async function updateWatchItem(
+  teamId: string,
+  id: string,
+  patch: { active?: boolean; frequency?: WatchFrequency },
+) {
+  const sql = await getDatabaseClient();
+  await sql`
+    UPDATE niche_watch_items SET
+      active = COALESCE(${patch.active ?? null}::boolean, active),
+      frequency = COALESCE(${patch.frequency ?? null}::text, frequency)
+    WHERE team_id = ${teamId} AND id = ${id}
+  `;
+}
+
+/**
+ * Thao tác hàng loạt trên các ngách đã chọn ở trang "Quản lý quét". retry = xoá mốc lần chạy để máy quét lấy lại
+ * sớm (chỉ ngách đang bật). Trả về số ngách bị đổi.
+ */
+export async function bulkUpdateWatchItems(
+  teamId: string,
+  ids: string[],
+  action: "pause" | "resume" | "retry" | "frequency",
+  frequency?: WatchFrequency,
+): Promise<number> {
+  if (ids.length === 0) return 0;
+  const sql = await getDatabaseClient();
+  const rows =
+    action === "retry"
+      ? await sql`UPDATE niche_watch_items SET last_run_at = NULL
+          WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) AND active RETURNING id`
+      : action === "frequency"
+        ? await sql`UPDATE niche_watch_items SET frequency = ${frequency ?? "once"}
+            WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`
+        : await sql`UPDATE niche_watch_items SET active = ${action === "resume"}
+            WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`;
+  return rows.length;
+}
+
+/** Bỏ theo dõi: gỡ người này; không còn ai theo dõi thì xoá keyword (các lượt đã chạy vẫn giữ). */
+export async function unfollowWatchItem(teamId: string, id: string, actorId: string) {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ owner_ids: string[]; owner_names: string[] }[]>`
+    SELECT owner_ids, owner_names FROM niche_watch_items WHERE team_id = ${teamId} AND id = ${id}
+  `;
+  if (!rows[0]) return;
+  const index = rows[0].owner_ids.indexOf(actorId);
+  const ownerIds = rows[0].owner_ids.filter((_, i) => i !== index);
+  const ownerNames = rows[0].owner_names.filter((_, i) => i !== index);
+  if (index < 0 || ownerIds.length === 0) {
+    await sql`DELETE FROM niche_watch_items WHERE team_id = ${teamId} AND id = ${id}`;
+    return;
+  }
+  await sql`
+    UPDATE niche_watch_items SET owner_ids = ${ownerIds}, owner_names = ${ownerNames}
+    WHERE team_id = ${teamId} AND id = ${id}
+  `;
+}
+
+/** Ghi kết quả lượt chạy gần nhất lên keyword theo dõi. */
+export async function recordWatchRun(watchItemId: string, runId: string, status: string, retryAt: Date | null = null) {
+  const sql = await getDatabaseClient();
+  await sql`
+    UPDATE niche_watch_items SET last_run_id = ${runId}, last_run_at = NOW(), last_status = ${status}, priority_at = NULL,
+      retry_at = ${retryAt}
+    WHERE id = ${watchItemId}
+  `;
+}
+
+/** Keyword tới hạn chạy lại (mọi team): chưa chạy lần nào trước, rồi hằng ngày, rồi lâu chưa chạy nhất. */
+export async function listDueWatchItems(limit: number, teamId?: string): Promise<Array<WatchItem & { teamId: string }>> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<WatchRow[]>`
+    SELECT * FROM niche_watch_items
+    WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null})
+      -- Ngách đang được luồng quét khác chạy thì bỏ qua (nhiều luồng chạy song song)
+      AND NOT EXISTS (
+        SELECT 1 FROM niche_research_runs r
+        WHERE r.watch_item_id = niche_watch_items.id AND r.status IN ('queued', 'running')
+      )
+      AND (
+      priority_at IS NOT NULL
+      OR last_run_at IS NULL
+      OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
+      OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
+      -- Lần gần nhất lỗi (Amazon chặn, quá giờ…) → thử lại sau ~20 giờ (cả ngách "một lần"), không đợi tới tuần sau
+      OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
+      -- Lỗi do mạng → quét lại sau ~10 phút
+      OR (retry_at IS NOT NULL AND retry_at <= NOW())
+    )
+    -- Ngách được "đưa lên đầu" trước (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu
+    -- nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
+    ORDER BY priority_at NULLS LAST, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
+      last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
+    LIMIT ${limit}
+  `;
+  return rows.map((r) => ({ ...toItem(r), teamId: r.team_id }));
+}
+
+/** Số ngách đang tới hạn của team (hàng đợi máy quét). */
+export async function countDueWatchItems(teamId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM niche_watch_items
+    WHERE team_id = ${teamId} AND active AND (
+      priority_at IS NOT NULL
+      OR last_run_at IS NULL
+      OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
+      OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
+      OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
+      -- Lỗi do mạng → quét lại sau ~10 phút
+      OR (retry_at IS NOT NULL AND retry_at <= NOW())
+    )
+  `;
+  return row?.n ?? 0;
+}
+
+/** Đưa ngách lên đầu hàng đợi (on = true) hoặc bỏ ưu tiên. Ngách tạm dừng thì bật lại luôn khi đưa lên đầu. */
+export async function prioritizeWatchItems(teamId: string, ids: string[], on: boolean): Promise<number> {
+  if (ids.length === 0) return 0;
+  const sql = await getDatabaseClient();
+  const rows = on
+    ? await sql`UPDATE niche_watch_items SET priority_at = clock_timestamp(), active = TRUE
+        WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`
+    : await sql`UPDATE niche_watch_items SET priority_at = NULL
+        WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) RETURNING id`;
+  return rows.length;
+}
+
+/**
+ * Nạp hàng loạt ngách trong từ điển × phôi vào danh sách theo dõi (vd mọi ngách × "ornament").
+ * groups trống = mọi nhóm; excludeGroups bỏ nhóm quá rộng (vd U.S. CITIES). Keyword đã có thì chỉ thêm người theo dõi.
+ */
+export async function seedWatchFromTaxonomy(input: {
+  teamId: string;
+  actorId: string;
+  actorName: string;
+  productType: string;
+  frequency: WatchFrequency;
+  groups?: string[];
+  excludeGroups?: string[];
+}): Promise<number> {
+  const sql = await getDatabaseClient();
+  const productType = normalizeWatchKeyword(input.productType);
+  const taxonomy = (await listTaxonomy()).filter(
+    (t) =>
+      (!input.groups?.length || input.groups.includes(t.group)) && !(input.excludeGroups ?? []).includes(t.group),
+  );
+  const seen = new Set<string>();
+  const records = [];
+  for (const t of taxonomy) {
+    const keyword = buildWatchKeyword(t.niche, productType);
+    if (keyword.length < 3 || keyword.length > 120 || seen.has(keyword)) continue;
+    seen.add(keyword);
+    records.push({ keyword, niche: t.niche, niche_group: t.group });
+  }
+  for (let i = 0; i < records.length; i += 500) {
+    const chunk = records.slice(i, i + 500);
+    await sql`
+      INSERT INTO niche_watch_items (team_id, keyword, niche, niche_group, product_type, frequency, owner_ids, owner_names)
+      SELECT ${input.teamId}, x.keyword, x.niche, x.niche_group, ${productType}, ${input.frequency},
+             ARRAY[${input.actorId}::text], ARRAY[${input.actorName}::text]
+      FROM jsonb_to_recordset(${sql.json(chunk)}) AS x(keyword text, niche text, niche_group text)
+      ON CONFLICT (team_id, keyword) DO UPDATE SET
+        active = TRUE,
+        owner_ids = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_ids
+                         ELSE niche_watch_items.owner_ids || ${input.actorId}::text END,
+        owner_names = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_names
+                           ELSE niche_watch_items.owner_names || ${input.actorName}::text END
+    `;
+  }
+  return records.length;
+}
+
+export interface MarketOverviewRow {
+  watchItemId: string;
+  keyword: string;
+  niche: string | null;
+  nicheGroup: string | null;
+  productType: string | null;
+  active: boolean;
+  lastRunId: string | null;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  summary: import("./aggregate").RunSummary | null;
+}
+
+/** Tổng quan thị trường: mỗi keyword theo dõi một dòng + tóm tắt lượt chạy gần nhất đã xong. */
+export async function listMarketOverview(teamId: string): Promise<MarketOverviewRow[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<
+    Array<{
+      id: string;
+      keyword: string;
+      niche: string | null;
+      niche_group: string | null;
+      product_type: string | null;
+      active: boolean;
+      last_run_id: string | null;
+      last_run_at: Date | null;
+      last_status: string | null;
+      run_id: string | null;
+      run_finished_at: Date | null;
+      summary: import("./aggregate").RunSummary | null;
+    }>
+  >`
+    SELECT w.id, w.keyword, w.niche, w.niche_group, w.product_type, w.active,
+           w.last_run_id, w.last_run_at, w.last_status,
+           r.id AS run_id, r.finished_at AS run_finished_at, r.summary
+    FROM niche_watch_items w
+    LEFT JOIN LATERAL (
+      SELECT id, finished_at, summary FROM niche_research_runs
+      WHERE team_id = w.team_id AND watch_item_id = w.id AND status = 'completed'
+      ORDER BY created_at DESC LIMIT 1
+    ) r ON TRUE
+    WHERE w.team_id = ${teamId}
+    ORDER BY w.keyword
+  `;
+  return rows.map((r) => ({
+    watchItemId: r.id,
+    keyword: r.keyword,
+    niche: r.niche,
+    nicheGroup: r.niche_group,
+    productType: r.product_type,
+    active: r.active,
+    lastRunId: r.run_id,
+    lastRunAt: r.run_finished_at?.toISOString() ?? null,
+    lastStatus: r.last_status,
+    summary: r.summary,
+  }));
+}
+
+/** Số lượt worker theo dõi đã tạo hôm nay (giờ VN) — để không vượt hạn mức ngách/ngày khi chạy lại worker. */
+export async function countWatchRunsToday(): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM niche_research_runs
+    WHERE created_by = 'watch-worker'
+      AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
+  `;
+  return row?.n ?? 0;
+}
+
+/** Chi phí AI ước tính hôm nay (giờ VN) của mọi lượt có ghi token — dùng cho ngân sách AI mỗi ngày. */
+export async function aiCostTodayUsd(): Promise<number> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ ai_usage: AiUsage }[]>`
+    SELECT ai_usage FROM niche_research_runs
+    WHERE ai_usage IS NOT NULL
+      AND finished_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
+  `.catch(() => []);
+  return rows.reduce((sum, r) => sum + aiUsageCostUsd(r.ai_usage), 0);
+}
+
+export interface ScanStatus {
+  todayDone: number;
+  dailyLimit: number;
+  /** Ngách đang theo dõi (bật), đã có dữ liệu, chưa chạy lần nào, lần gần nhất lỗi. */
+  active: number;
+  crawled: number;
+  neverRun: number;
+  failed: number;
+  paused: number;
+  running: { keyword: string; progress: string; startedAt: string | null } | null;
+  lastFinishedAt: string | null;
+  /** Máy quét từ xa báo gần nhất (tên máy, lúc nào, đang làm gì) — null nếu chưa có máy quét từ xa. */
+  scanner: { host: string; at: string; note: string } | null;
+  recentFailures: Array<{ keyword: string; at: string | null; error: string | null }>;
+  /** Chi phí AI (USD, ước tính theo bảng giá) của các lượt có ghi token — tổng tất cả / hôm nay (giờ VN). */
+  aiCost: { todayUsd: number; totalUsd: number; runs: number; avgUsd: number };
+}
+
+/** Trạng thái máy quét cho màn "Quản lý quét". */
+export async function getScanStatus(teamId: string, dailyLimit: number): Promise<ScanStatus> {
+  const sql = await getDatabaseClient();
+  const [counts] = await sql<
+    { active: number; crawled: number; never_run: number; failed: number; paused: number }[]
+  >`
+    SELECT count(*) FILTER (WHERE active)::int AS active,
+           -- Theo last_run_id: ngách được đưa lại hàng đợi (last_run_at = NULL) vẫn tính là đã quét
+           count(*) FILTER (WHERE active AND last_run_id IS NOT NULL)::int AS crawled,
+           count(*) FILTER (WHERE active AND last_run_id IS NULL)::int AS never_run,
+           count(*) FILTER (WHERE active AND last_status = 'failed')::int AS failed,
+           count(*) FILTER (WHERE NOT active)::int AS paused
+    FROM niche_watch_items WHERE team_id = ${teamId}
+  `;
+  const [running] = await sql<{ seed_keyword: string; progress: string; started_at: Date | null }[]>`
+    SELECT seed_keyword, progress, started_at FROM niche_research_runs
+    WHERE team_id = ${teamId} AND status IN ('queued', 'running') ORDER BY created_at DESC LIMIT 1
+  `;
+  const [last] = await sql<{ finished_at: Date | null }[]>`
+    SELECT max(finished_at) AS finished_at FROM niche_research_runs
+    WHERE team_id = ${teamId} AND watch_item_id IS NOT NULL AND status = 'completed'
+  `;
+  // Bảng lượt chạy chỉ vài nghìn dòng; chỉ đọc cột ai_usage của lượt có ghi token
+  const usageRows = await sql<{ ai_usage: AiUsage; today: boolean }[]>`
+    SELECT ai_usage,
+           (finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = (NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date AS today
+    FROM niche_research_runs
+    WHERE team_id = ${teamId} AND ai_usage IS NOT NULL AND finished_at IS NOT NULL
+  `.catch(() => []);
+  const aiCost = { todayUsd: 0, totalUsd: 0, runs: usageRows.length, avgUsd: 0 };
+  for (const row of usageRows) {
+    const cost = aiUsageCostUsd(row.ai_usage);
+    aiCost.totalUsd += cost;
+    if (row.today) aiCost.todayUsd += cost;
+  }
+  aiCost.avgUsd = aiCost.runs ? aiCost.totalUsd / aiCost.runs : 0;
+  const failures = await sql<{ seed_keyword: string; finished_at: Date | null; error: string | null }[]>`
+    SELECT r.seed_keyword, r.finished_at, r.error FROM niche_watch_items w
+    JOIN niche_research_runs r ON r.id = w.last_run_id
+    WHERE w.team_id = ${teamId} AND w.last_status = 'failed'
+    ORDER BY r.finished_at DESC NULLS LAST LIMIT 5
+  `;
+  return {
+    todayDone: await countWatchRunsToday(),
+    dailyLimit,
+    active: counts?.active ?? 0,
+    crawled: counts?.crawled ?? 0,
+    neverRun: counts?.never_run ?? 0,
+    failed: counts?.failed ?? 0,
+    paused: counts?.paused ?? 0,
+    running: running
+      ? { keyword: running.seed_keyword, progress: running.progress, startedAt: running.started_at?.toISOString() ?? null }
+      : null,
+    lastFinishedAt: last?.finished_at?.toISOString() ?? null,
+    scanner: await getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null),
+    aiCost,
+    recentFailures: failures.map((f) => ({
+      keyword: f.seed_keyword,
+      at: f.finished_at?.toISOString() ?? null,
+      error: f.error,
+    })),
+  };
+}
+
+/**
+ * Danh sách phôi lấy từ Accounting (Bảng Mã SKU + bảng giá vốn), nhiều SKU trước. Gộp tên trùng khác hoa/thường,
+ * trả về chữ thường để ghép keyword (vd "Glass Ornament" → "glass ornament").
+ */
+export async function listAccountingProductTypes(): Promise<Array<{ name: string; skuCount: number }>> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ name: string; sku_count: number }[]>`
+    WITH types AS (
+      SELECT lower(regexp_replace(BTRIM(product_type), '\\s+', ' ', 'g')) AS name, count(*)::int AS n
+      FROM accounting_sku_master
+      WHERE deleted_at IS NULL AND product_type IS NOT NULL AND BTRIM(product_type) <> ''
+      GROUP BY 1
+      UNION ALL
+      SELECT lower(regexp_replace(BTRIM(product_type), '\\s+', ' ', 'g')), 0
+      FROM product_cost_master
+      WHERE product_type IS NOT NULL AND BTRIM(product_type) <> ''
+    )
+    SELECT name, sum(n)::int AS sku_count FROM types GROUP BY name ORDER BY sku_count DESC, name
+  `.catch(() => []);
+  return rows.map((r) => ({ name: r.name, skuCount: r.sku_count }));
+}

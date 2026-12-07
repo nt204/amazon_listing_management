@@ -1,16 +1,12 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { AdminConsole } from "@/components/admin-console";
-import { getSystemSchedules } from "@/lib/admin/system-schedules";
-import { resolveActorFromHeaders } from "@/lib/auth-server";
+import { parseAdminTab } from "@/lib/admin/admin-tabs";
 
-export default async function AdminPage() {
-  const headerStore = await headers();
-  const { actor } = await resolveActorFromHeaders(headerStore);
-
-  if (!actor || actor.role !== "admin") {
-    redirect("/");
-  }
-
-  return <AdminConsole actor={actor} schedules={getSystemSchedules()} />;
+/** Trang Cài đặt nằm trong workspace (giữ sidebar): /admin chỉ chuyển sang /?view=settings. */
+export default async function AdminPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[] }>;
+}) {
+  const tab = parseAdminTab((await searchParams).tab);
+  redirect(tab === "quyen" ? "/?view=settings" : `/?view=settings&tab=${tab}`);
 }

@@ -50,7 +50,7 @@ const TOURS: GuideTour[] = [
       {
         target: "nc-step-4",
         title: "Chuẩn bị file keyword",
-        body: "SP03 và SB cần keyword: Upload file, chọn “Từ kho” hoặc “Tạo mới”. SP04 Auto và FL Asin không cần bước này.",
+        body: "SP03 và SB cần keyword: Upload file, chọn “Từ kho”, “Tạo mới” hoặc lấy lại bộ “Đã lên camp”. SP04 Auto và FL Asin không cần bước này.",
         side: "left",
       },
       {
@@ -130,7 +130,7 @@ const TOURS: GuideTour[] = [
     page: PPC_NEW_CAMP_GUIDE_PAGE,
     kind: "extra",
     title: "Chuẩn bị file keyword",
-    summary: "3 cách: Upload / Từ kho / Tạo mới. Điền đủ 4 ô lưu kho, mọi keyword cần bid từ $0.02.",
+    summary: "4 cách: Upload / Từ kho / Tạo mới / Đã lên camp. Điền đủ 4 ô lưu kho, mọi keyword cần bid từ $0.02.",
     whenToUse: "Cách nạp file keyword, lấy từ kho keyword, tạo mới keyword, lỗi bid dưới 0.02, 4 ô lưu kho, tải file keyword về.",
     cleanup: [],
     steps: [
@@ -144,7 +144,7 @@ const TOURS: GuideTour[] = [
       {
         target: ["nc-kw-mode", "nc-step-4"],
         title: "Chọn một trong ba cách",
-        body: "“Upload” lấy file Excel trên máy, “Từ kho” dùng bộ keyword team đã lưu, “Tạo mới” dán list keyword và nhập bid. Mỗi lượt chỉ dùng một cách.",
+        body: "“Upload” lấy file Excel trên máy, “Từ kho” dùng bộ keyword team đã lưu, “Tạo mới” dán list keyword và nhập bid, “Đã lên camp” lấy lại bộ keyword + bid của SKU đã lên camp trước đó. Mỗi lượt chỉ dùng một cách.",
         side: "left",
       },
       {

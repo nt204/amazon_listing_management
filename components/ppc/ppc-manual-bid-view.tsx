@@ -9,6 +9,7 @@ import type { PpcSkuDailyTrendPoint } from "@/lib/ppc/types";
 import { SkuTrendSparkline } from "./ppc-sku-trend-modal";
 import { PpcSkuStatusBadge, PpcSkuStatusFilter } from "./ppc-sku-status";
 import { PpcFilterDropdown } from "./ppc-filter-dropdown";
+import { H10CrawlButton, useH10CrawlDone } from "@/components/h10-crawl";
 import { getSkuStatus } from "@/lib/ppc/sku-status";
 import { StockCells, stockMetaTitle, type SkuStock, type StockMeta } from "./ppc-live-stock";
 import {
@@ -509,9 +510,14 @@ export function PpcManualBidView({
   // Lưu luôn promise nên tải trước và bấm mở cùng lúc chỉ gọi API 1 lần.
   type TargetPayload = { sku: string; items: ManualBidRow[]; reportRange: { start: string; end: string } | null; scope: TargetScope };
   const targetCacheRef = useRef(new Map<string, { at: number; p: Promise<TargetPayload> }>());
-  const getTargets = (code: string, scope: TargetScope): Promise<TargetPayload> => {
+  /** bypassCache = bỏ cache cả 2 phía (vd. vừa crawl H10 xong, cần SV / rank mới). */
+  const getTargets = (code: string, scope: TargetScope, bypassCache = false): Promise<TargetPayload> => {
     const baseKey = `${selectedStore}|${selectedDays}|${code.toUpperCase()}`;
     const key = `${baseKey}|${scope}`;
+    if (bypassCache) {
+      targetCacheRef.current.delete(`${baseKey}|all`);
+      targetCacheRef.current.delete(`${baseKey}|active`);
+    }
     const fresh = (k: string) => {
       const h = targetCacheRef.current.get(k);
       return h && Date.now() - h.at < CACHE_MS ? h : null;
@@ -520,7 +526,7 @@ export function PpcManualBidView({
     if (hit) return hit.p;
     // Gửi sẵn ASIN (đã có trong danh sách SKU) để API khỏi dò lại trong bảng facts.
     const knownAsin = skuGroups.find((g) => g.sku.toUpperCase() === code.toUpperCase())?.asin || "";
-    const url = `/api/ppc/manual-bid?storeName=${encodeURIComponent(selectedStore)}&days=${selectedDays}&sku=${encodeURIComponent(code)}${knownAsin ? `&asin=${encodeURIComponent(knownAsin)}` : ""}${scope === "active" ? "&active=1" : ""}`;
+    const url = `/api/ppc/manual-bid?storeName=${encodeURIComponent(selectedStore)}&days=${selectedDays}&sku=${encodeURIComponent(code)}${knownAsin ? `&asin=${encodeURIComponent(knownAsin)}` : ""}${scope === "active" ? "&active=1" : ""}${bypassCache ? "&fresh=1" : ""}`;
     const promise = fetchWithTimeout(url).then(async (res) => {
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.success) throw new Error(data?.error || "Không tải được target.");
@@ -660,6 +666,28 @@ export function PpcManualBidView({
     () => (query ? skuRows?.find((g) => g.sku === query.sku) : undefined),
     [skuRows, query],
   );
+
+  // Crawl H10 cho ASIN của SKU đang mở xong → tải lại target, chỉ thay SV / Org / SP (giữ bid đang sửa, dòng đang chọn)
+  const skuAsin = skuGroups.find((g) => g.sku.toUpperCase() === (query?.sku || "").toUpperCase())?.asin || "";
+  useH10CrawlDone(skuAsin, () => {
+    if (!query || !result || result.error) return;
+    getTargets(query.sku, result.scope, true)
+      .then((data) => {
+        const fresh = new Map(data.items.map((it) => [it.key, it]));
+        setResult((prev) =>
+          prev && prev.sku === data.sku
+            ? {
+                ...prev,
+                items: prev.items.map((it) => {
+                  const n = fresh.get(it.key);
+                  return n ? { ...it, searchVolume: n.searchVolume, organicRank: n.organicRank, sponsoredRank: n.sponsoredRank } : it;
+                }),
+              }
+            : prev,
+        );
+      })
+      .catch(() => undefined);
+  });
 
   const skuMockupUrl = useMemo(
     () => currentGroup?.mockupUrl || skuGroups.find((g) => g.sku.toUpperCase() === (query?.sku || "").toUpperCase())?.mockupUrl || null,
@@ -1551,6 +1579,7 @@ export function PpcManualBidView({
         {sku && (
           <div className="ml-auto flex items-center gap-2">
             <IncludePausedCheckbox checked={!activeOnly} onChange={(v) => setActiveOnly(!v)} />
+            <H10CrawlButton asin={skuAsin} />
           </div>
         )}
       </div>

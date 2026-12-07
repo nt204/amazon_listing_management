@@ -103,7 +103,14 @@ Thứ tự ưu tiên: `<PREFIX>_*` → `AGENT_*` → key CheapKey sẵn có. Pre
 
 Cổng model luôn gọi dạng **stream**: phản hồi non-stream của cheapkeyai làm mất ký tự xuống dòng.
 
-## Trợ lý hướng dẫn Auto Bid (thử nghiệm) — `ppc-autobid-guide`
+## Agent Hướng dẫn — `guide` (1 agent, mỗi màn 1 gói kiến thức)
+
+Từ 05/12/2026 tám trợ lý hướng dẫn cũ (`ppc-autobid-guide`, …, `acc-dashboard-guide`) gộp thành MỘT agent `guide` (`lib/agents/guide/agent.ts`).
+Mỗi màn là một gói `lib/agents/guide/screens/<màn>.ts` (prompt, tour, kiểm câu trả lời) + `knowledge/<màn>.ts`; agent nạp gói theo
+`context.screen` (web: `<GuideAssistant screen=…>`; Lark: bộ phân loại đoán màn, không rõ màn thì hỏi lại). Quyền theo màn (`featureFor`),
+lịch sử chat tách theo màn (`historyKey: "screen"`, web gửi `?screen=`). Migration 201 đổi lượt cũ sang `guide`.
+
+### Màn Auto Bid — `screen: "ppc-autobid"`
 
 Nút chat tròn góc dưới phải tab PPC **Đề xuất & Auto Bid**. Hỏi cách dùng → AI trả lời và gắn kịch bản
 `[[tour:<id>]]` → nút **Xem mình làm** chạy hướng dẫn ngay trên màn hình (làm sáng phần tử + con trỏ giả tự bấm).
@@ -112,7 +119,7 @@ Nút chat tròn góc dưới phải tab PPC **Đề xuất & Auto Bid**. Hỏi c
   AI chỉ CHỌN id kịch bản, không tự đoán nút. Thêm kịch bản = thêm vào danh mục, AI tự thấy.
 - Chạy kịch bản: `components/guide/guide-tour-runner.ts` (driver.js MIT; cách bấm học theo alibaba/page-agent).
   Con trỏ giả chỉ mở / đóng / lọc; nút có chữ Duyệt, Lưu, Xoá, Xác nhận… bị chặn bấm. Kết thúc / đóng giữa chừng thì `cleanup` trả màn hình về như cũ.
-- Kiến thức: `lib/agents/ppc-autobid-guide/knowledge.ts` (viết theo code). Ngưỡng luật lấy LIVE từ `ppc_rule_versions` qua tool `get_bid_rules`.
+- Kiến thức: `lib/agents/guide/knowledge/ppc-autobid.ts` (viết theo code). Ngưỡng luật lấy LIVE từ `ppc_rule_versions` qua tool `get_bid_rules`.
 - Chống bịa (`verifyAnswer`): mọi câu trả lời phải kết thúc bằng `[[tour:<id>]]` hoặc `[[tour:none]]`; id phải có trong danh mục;
   nêu ngưỡng ACoS / click thì phải đã gọi `get_bid_rules`.
 - Trí nhớ theo tài khoản: lịch sử chat lưu `agent_runs` như mọi agent; prompt kèm các câu người đó từng hỏi + hướng dẫn đã gợi ý.

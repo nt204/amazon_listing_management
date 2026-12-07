@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
+import { H10CrawlToaster } from "@/components/h10-crawl";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin", "vietnamese"],
@@ -27,7 +28,10 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="vi" className={`h-full ${plusJakartaSans.variable}`}>
-      <body className="h-full antialiased selection:bg-indigo-500 selection:text-white">{children}</body>
+      <body className="h-full antialiased selection:bg-indigo-500 selection:text-white">
+        {children}
+        <H10CrawlToaster />
+      </body>
     </html>
   );
 }

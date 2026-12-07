@@ -15,6 +15,8 @@ export interface LarkAgentJob {
   sessionId: string;
   /** Lark user identity used to enforce per-store permissions. */
   larkSenderId?: string;
+  /** Chat riêng 1-1 với bot (p2p). Dùng để quyết định có được đăng link liên kết vào chat này không. */
+  privateChat?: boolean;
   /** Original Lark message to reply to, so answers stay attached to the asker. */
   replyToMessageId?: string;
   /** When the user sent the Lark message (ms). Stale jobs are dropped by the worker. */
@@ -25,7 +27,7 @@ export interface LarkAgentJob {
 
 export type NewLarkAgentJob = Pick<
   LarkAgentJob,
-  "message" | "receiveId" | "receiveIdType" | "sessionId" | "larkSenderId" | "replyToMessageId" | "messageCreatedAt"
+  "message" | "receiveId" | "receiveIdType" | "sessionId" | "larkSenderId" | "privateChat" | "replyToMessageId" | "messageCreatedAt"
 >;
 
 const DEFAULT_MAX_MESSAGE_AGE_MINUTES = 30;

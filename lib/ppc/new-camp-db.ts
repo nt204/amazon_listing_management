@@ -1,5 +1,6 @@
 // Lên camp SKU mới — dữ liệu: thông tin SKU từ BẢNG MÃ (thay Google Sheets của tool cũ)
 // và kho file keyword (thay SQLite kw_files).
+import crypto from "node:crypto";
 import { getDatabaseClient } from "@/lib/db";
 import type { NewCampSkuInfo } from "./new-camp-generator";
 import { BRAND_ENTITY_PATTERN, storeKey, type StoreSbDefaults } from "./new-camp-fields";
@@ -382,4 +383,249 @@ export function rememberUploadedCampaigns(teamId: string, storeName: string, nam
   const cached = existingCache.get(teamId);
   if (!cached) return;
   for (const n of names) cached.index.set(normalizeCampaignName(n), { name: n, store: storeName, state: "vừa upload" });
+}
+
+// ---------------------------------------------------------------------------
+// Bộ keyword + bid đã lên camp (tab "Đã lên camp" ở bước File keyword)
+// ---------------------------------------------------------------------------
+
+export interface LaunchedKwPart {
+  name: string;
+  keywords: string[];
+  bids: string[];
+}
+
+export interface LaunchedKwSetSummary {
+  id: number;
+  skus: string[];
+  sourceName: string;
+  niche: string;
+  productType: string;
+  pic: string;
+  kwPlus: boolean;
+  campaigns: string[];
+  output: "download" | "upload";
+  stores: string[];
+  launchCount: number;
+  createdByName: string;
+  createdAt: string;
+  updatedAt: string;
+  partCount: number;
+  /** Tên các part (đuôi tên camp) để phân biệt các bản của cùng SKU */
+  partNames: string[];
+  keywordCount: number;
+  bidMin: number | null;
+  bidMax: number | null;
+}
+
+export interface LaunchedKwSet extends LaunchedKwSetSummary {
+  parts: LaunchedKwPart[];
+}
+
+/** Chữ ký nội dung bộ keyword (tên part + keyword + bid) để lên lại cùng bộ không lưu trùng. */
+export function launchedKwSignature(parts: LaunchedKwPart[]): string {
+  return crypto
+    .createHash("sha256")
+    .update(JSON.stringify(parts.map((p) => [p.name.trim(), p.keywords.map((k) => k.trim()), p.bids.map((b) => b.trim())])))
+    .digest("hex");
+}
+
+export async function saveLaunchedKwSet(input: {
+  teamId: string;
+  userId: string;
+  userName: string;
+  skus: string[];
+  parts: LaunchedKwPart[];
+  kwPlus: boolean;
+  sourceName: string;
+  niche: string;
+  productType: string;
+  pic: string;
+  campaigns: string[];
+  output: "download" | "upload";
+  stores: string[];
+}): Promise<number> {
+  const skus = [...new Set(input.skus.map((s) => s.trim().toUpperCase()).filter(Boolean))].sort();
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ id: string }[]>`
+    INSERT INTO ppc_new_camp_launched_kw_sets (
+      team_id, skus, skus_key, signature, kw_parts, kw_plus, source_name, niche, product_type, pic,
+      campaigns, output, stores, created_by, created_by_name
+    ) VALUES (
+      ${input.teamId}, ${skus}, ${skus.join("|")}, ${launchedKwSignature(input.parts)}, ${sql.json(input.parts as never)},
+      ${input.kwPlus}, ${input.sourceName.slice(0, 300)}, ${input.niche.slice(0, 200)}, ${input.productType.slice(0, 200)},
+      ${input.pic.slice(0, 100)}, ${sql.json(input.campaigns.slice(0, 500) as never)}, ${input.output}, ${input.stores},
+      ${input.userId}, ${input.userName.slice(0, 120)}
+    )
+    ON CONFLICT (team_id, skus_key, signature) DO UPDATE SET
+      kw_plus = EXCLUDED.kw_plus,
+      source_name = CASE WHEN EXCLUDED.source_name <> '' THEN EXCLUDED.source_name ELSE ppc_new_camp_launched_kw_sets.source_name END,
+      niche = EXCLUDED.niche,
+      product_type = EXCLUDED.product_type,
+      pic = EXCLUDED.pic,
+      campaigns = EXCLUDED.campaigns,
+      -- Đã upload Amazon một lần thì giữ nhãn upload
+      output = CASE WHEN ppc_new_camp_launched_kw_sets.output = 'upload' THEN 'upload' ELSE EXCLUDED.output END,
+      stores = (SELECT ARRAY(SELECT DISTINCT unnest(ppc_new_camp_launched_kw_sets.stores || EXCLUDED.stores))),
+      launch_count = ppc_new_camp_launched_kw_sets.launch_count + 1,
+      created_by = EXCLUDED.created_by,
+      created_by_name = EXCLUDED.created_by_name,
+      updated_at = NOW()
+    RETURNING id
+  `;
+  return Number(rows[0].id);
+}
+
+type LaunchedRow = {
+  id: string;
+  skus: string[];
+  kw_parts: LaunchedKwPart[];
+  kw_plus: boolean;
+  source_name: string;
+  niche: string;
+  product_type: string;
+  pic: string;
+  campaigns: string[];
+  output: string;
+  stores: string[];
+  launch_count: number;
+  created_by_name: string;
+  created_at: Date;
+  updated_at: Date;
+};
+
+function toLaunchedSet(r: LaunchedRow): LaunchedKwSet {
+  const parts = Array.isArray(r.kw_parts) ? r.kw_parts : [];
+  const bids = parts.flatMap((p) => p.bids.map((b) => Number.parseFloat(b))).filter((n) => Number.isFinite(n));
+  return {
+    id: Number(r.id),
+    skus: r.skus ?? [],
+    sourceName: r.source_name,
+    niche: r.niche,
+    productType: r.product_type,
+    pic: r.pic,
+    kwPlus: r.kw_plus,
+    campaigns: Array.isArray(r.campaigns) ? r.campaigns : [],
+    output: r.output === "upload" ? "upload" : "download",
+    stores: r.stores ?? [],
+    launchCount: r.launch_count,
+    createdByName: r.created_by_name,
+    createdAt: new Date(r.created_at).toISOString(),
+    updatedAt: new Date(r.updated_at).toISOString(),
+    partCount: parts.length,
+    partNames: parts.map((p) => p.name),
+    keywordCount: parts.reduce((n, p) => n + p.keywords.length, 0),
+    bidMin: bids.length ? Math.min(...bids) : null,
+    bidMax: bids.length ? Math.max(...bids) : null,
+    parts,
+  };
+}
+
+/**
+ * Tìm bộ keyword đã lên camp: mỗi từ gõ vào phải có trong SKU / ngách / phôi / PIC / tên file / keyword
+ * (không phân biệt dấu). Query rỗng → mới nhất trước.
+ */
+export async function searchLaunchedKwSets(teamId: string, query: string, limit = 40): Promise<LaunchedKwSetSummary[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<LaunchedRow[]>`
+    SELECT id, skus, kw_parts, kw_plus, source_name, niche, product_type, pic, campaigns, output, stores,
+           launch_count, created_by_name, created_at, updated_at
+    FROM ppc_new_camp_launched_kw_sets
+    WHERE team_id = ${teamId}
+    ORDER BY updated_at DESC, id DESC
+    LIMIT 1000
+  `;
+  const tokens = foldText(query).split(" ").filter(Boolean);
+  const out: LaunchedKwSetSummary[] = [];
+  for (const r of rows) {
+    if (tokens.length) {
+      const hay = ` ${foldText([r.skus.join(" "), r.niche, r.product_type, r.pic, r.source_name, r.created_by_name, ...(r.kw_parts ?? []).flatMap((p) => p.keywords)].join(" "))} `;
+      if (!tokens.every((t) => hay.includes(t))) continue;
+    }
+    const { parts: _parts, ...summary } = toLaunchedSet(r);
+    void _parts;
+    out.push(summary);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
+export async function getLaunchedKwSet(teamId: string, id: number): Promise<LaunchedKwSet | null> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<LaunchedRow[]>`
+    SELECT id, skus, kw_parts, kw_plus, source_name, niche, product_type, pic, campaigns, output, stores,
+           launch_count, created_by_name, created_at, updated_at
+    FROM ppc_new_camp_launched_kw_sets
+    WHERE team_id = ${teamId} AND id = ${id}
+    LIMIT 1
+  `;
+  return rows[0] ? toLaunchedSet(rows[0]) : null;
+}
+
+/** Sửa keyword / bid của một bộ đã lên camp. Trùng y hệt một bộ khác cùng nhóm SKU → báo lỗi. */
+export async function updateLaunchedKwSet(teamId: string, id: number, parts: LaunchedKwPart[]): Promise<LaunchedKwSet | null> {
+  const sql = await getDatabaseClient();
+  const signature = launchedKwSignature(parts);
+  const dup = await sql<{ id: string }[]>`
+    SELECT b.id FROM ppc_new_camp_launched_kw_sets a
+    JOIN ppc_new_camp_launched_kw_sets b ON b.team_id = a.team_id AND b.skus_key = a.skus_key AND b.signature = ${signature} AND b.id <> a.id
+    WHERE a.team_id = ${teamId} AND a.id = ${id}
+    LIMIT 1
+  `;
+  if (dup[0]) throw new Error(`Đã có bộ keyword y hệt cho nhóm SKU này (ID ${dup[0].id}).`);
+  const rows = await sql<{ id: string }[]>`
+    UPDATE ppc_new_camp_launched_kw_sets
+    SET kw_parts = ${sql.json(parts as never)}, signature = ${signature}
+    WHERE team_id = ${teamId} AND id = ${id}
+    RETURNING id
+  `;
+  return rows[0] ? getLaunchedKwSet(teamId, id) : null;
+}
+
+export async function deleteLaunchedKwSet(teamId: string, id: number): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`DELETE FROM ppc_new_camp_launched_kw_sets WHERE team_id = ${teamId} AND id = ${id} RETURNING id`;
+  return rows.length > 0;
+}
+
+export interface FlAsinSet { key: string; store: string; campaign: string; asins: string[]; spend: number; sales: number; orders: number }
+const flAsinCache = new Map<string, { at: number; sets: FlAsinSet[] }>();
+
+/** ASIN của các camp FL Asin đã chạy (báo cáo dài nhất mỗi store). Quét vài trăm nghìn dòng facts → giữ 6 giờ. */
+export async function listFlAsinSets(teamId: string): Promise<FlAsinSet[]> {
+  const cached = flAsinCache.get(teamId);
+  if (cached && Date.now() - cached.at < 6 * 3600_000) return cached.sets;
+  const sql = await getDatabaseClient();
+  const rows = await sql.begin(async (tx) => {
+    await tx`SET LOCAL statement_timeout = '30s'`;
+    return tx<{ store: string; campaign: string; asin: string; spend: string; sales: string; orders: string }[]>`
+      WITH snap AS (
+        SELECT DISTINCT ON (store_id) store_id, report_start_date, report_end_date
+        FROM ppc_active_snapshots WHERE team_id = ${teamId}
+        ORDER BY store_id, coverage_days DESC
+      )
+      SELECT s.name AS store, p.campaign_name AS campaign,
+        upper(substring(p.target_expression from '[A-Za-z0-9]{10}')) AS asin,
+        sum(p.spend) AS spend, sum(p.sales) AS sales, sum(p.orders) AS orders
+      FROM snap
+      JOIN ppc_stores s ON s.id = snap.store_id
+      JOIN ppc_performance_facts p ON p.store_id = snap.store_id AND p.report_start_date = snap.report_start_date
+        AND p.report_end_date = snap.report_end_date AND p.grain = 'TARGET'
+      WHERE p.campaign_name ILIKE '%fl asin%' AND p.target_expression ILIKE 'asin%' AND NOT p.is_negative
+      GROUP BY 1, 2, 3`;
+  });
+  const byKey = new Map<string, FlAsinSet>();
+  for (const r of rows) {
+    if (!r.asin) continue;
+    const key = `${r.store}|${r.campaign}`;
+    let set = byKey.get(key);
+    if (!set) byKey.set(key, (set = { key, store: r.store, campaign: r.campaign, asins: [], spend: 0, sales: 0, orders: 0 }));
+    set.asins.push(r.asin);
+    set.spend += Number(r.spend) || 0;
+    set.sales += Number(r.sales) || 0;
+    set.orders += Number(r.orders) || 0;
+  }
+  const sets = [...byKey.values()].sort((a, b) => b.orders - a.orders || b.sales - a.sales);
+  flAsinCache.set(teamId, { at: Date.now(), sets });
+  return sets;
 }

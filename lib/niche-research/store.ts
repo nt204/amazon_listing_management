@@ -1,0 +1,338 @@
+// Lưu / đọc lượt nghiên cứu ngách và chạy lượt crawl ở nền (route gọi qua `after`, client hỏi lại tiến độ).
+import "server-only";
+
+import { getDatabaseClient } from "../db";
+import { businessModelLabel, summarizeRun } from "./aggregate";
+import { trackAiUsage, type AiUsage } from "./ai-usage";
+import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
+import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
+import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
+import { recordWatchRun } from "./watch-store";
+import type { SearchSort } from "./amazon-search";
+import type { NicheResearchRow } from "./types";
+
+export type NicheRunStatus = "queued" | "running" | "completed" | "failed";
+
+export interface NicheRunOptions {
+  maxPages: number;
+  sorts: SearchSort[];
+  keywordTop: number;
+  /** Lượt cũ (trước khi có bộ lọc) không có trường này = không lọc. */
+  filters?: ResearchFilters;
+  /** Phôi (ornament, mug…) để AI phân loại đúng loại sản phẩm; trống = ornament. */
+  productType?: string;
+}
+
+export interface NicheRun {
+  id: string;
+  seedKeyword: string;
+  options: NicheRunOptions;
+  status: NicheRunStatus;
+  progress: string;
+  log: string[];
+  asinCount: number;
+  error: string | null;
+  createdBy: string;
+  /** Lượt do danh sách theo dõi tạo (tự động hoặc bấm "Chạy ngay"). */
+  watchItemId: string | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+}
+
+interface RunRow {
+  id: string;
+  seed_keyword: string;
+  options: NicheRunOptions;
+  status: NicheRunStatus;
+  progress: string;
+  log: string[];
+  asin_count: number;
+  error: string | null;
+  created_by: string;
+  watch_item_id: string | null;
+  created_at: Date;
+  started_at: Date | null;
+  finished_at: Date | null;
+}
+
+/** Đang có lượt khác chạy — route trả 409 kèm thông báo này cho người dùng. */
+export class NicheRunBusyError extends Error {}
+
+const LOG_LIMIT = 60;
+/** Lượt "running" quá lâu nghĩa là server đã khởi động lại giữa chừng → coi như hỏng để mở khoá. */
+const STALE_RUN_MINUTES = 90;
+
+function toRun(row: RunRow): NicheRun {
+  return {
+    id: row.id,
+    seedKeyword: row.seed_keyword,
+    options: row.options,
+    status: row.status,
+    progress: row.progress,
+    log: row.log ?? [],
+    asinCount: row.asin_count,
+    error: row.error,
+    createdBy: row.created_by,
+    watchItemId: row.watch_item_id ?? null,
+    createdAt: row.created_at.toISOString(),
+    startedAt: row.started_at?.toISOString() ?? null,
+    finishedAt: row.finished_at?.toISOString() ?? null,
+  };
+}
+
+async function markStaleRuns(teamId: string) {
+  const sql = await getDatabaseClient();
+  await sql`
+    UPDATE niche_research_runs
+    SET status = 'failed', error = 'Lượt chạy bị gián đoạn (server khởi động lại).', finished_at = NOW()
+    WHERE team_id = ${teamId} AND status IN ('queued', 'running')
+      AND created_at < NOW() - make_interval(mins => ${STALE_RUN_MINUTES})
+  `;
+}
+
+export async function listNicheRuns(teamId: string, limit = 30): Promise<NicheRun[]> {
+  await markStaleRuns(teamId);
+  const sql = await getDatabaseClient();
+  const rows = await sql<RunRow[]>`
+    SELECT * FROM niche_research_runs WHERE team_id = ${teamId} ORDER BY created_at DESC LIMIT ${limit}
+  `;
+  return rows.map(toRun);
+}
+
+export async function getNicheRun(teamId: string, runId: string): Promise<NicheRun | null> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<RunRow[]>`
+    SELECT * FROM niche_research_runs WHERE team_id = ${teamId} AND id = ${runId}
+  `;
+  return rows[0] ? toRun(rows[0]) : null;
+}
+
+export async function getNicheRunItems(runId: string): Promise<NicheResearchRow[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ data: NicheResearchRow }[]>`
+    SELECT data FROM niche_research_items WHERE run_id = ${runId} ORDER BY monthly_sales DESC NULLS LAST
+  `;
+  return rows.map((r) => r.data);
+}
+
+export async function deleteNicheRun(teamId: string, runId: string) {
+  const sql = await getDatabaseClient();
+  await sql`
+    DELETE FROM niche_research_runs
+    WHERE team_id = ${teamId} AND id = ${runId} AND status NOT IN ('queued', 'running')
+  `;
+}
+
+/**
+ * Tạo lượt mới và trả về hàm chạy nền. Mỗi team chỉ một lượt chạy cùng lúc: crawl Amazon dồn dập
+ * dễ bị captcha, và SellerSprite dùng chung một tài khoản.
+ */
+export async function startNicheRun(input: {
+  teamId: string;
+  actorId: string;
+  seedKeyword: string;
+  options: NicheRunOptions;
+  watchItemId?: string;
+}): Promise<{ runId: string; execute: () => Promise<void> }> {
+  await markStaleRuns(input.teamId);
+  const sql = await getDatabaseClient();
+  const busy = await sql<{ seed_keyword: string }[]>`
+    SELECT seed_keyword FROM niche_research_runs
+    WHERE team_id = ${input.teamId} AND status IN ('queued', 'running') LIMIT 1
+  `;
+  if (busy[0]) {
+    throw new NicheRunBusyError(`Đang có lượt "${busy[0].seed_keyword}" chạy. Đợi lượt đó xong rồi chạy tiếp.`);
+  }
+  const [created] = await sql<{ id: string }[]>`
+    INSERT INTO niche_research_runs (team_id, seed_keyword, options, created_by, watch_item_id)
+    VALUES (${input.teamId}, ${input.seedKeyword}, ${sql.json(JSON.parse(JSON.stringify(input.options)))}, ${input.actorId},
+            ${input.watchItemId ?? null})
+    RETURNING id
+  `;
+  const runId = created.id;
+
+  const execute = async () => {
+    const log: string[] = [];
+    let lastWrite = 0;
+    const onProgress = (message: string) => {
+      log.push(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${message}`);
+      if (log.length > LOG_LIMIT) log.splice(0, log.length - LOG_LIMIT);
+      // Ghi DB tối đa ~1 lần/giây để không dội update khi log dày
+      const now = Date.now();
+      if (now - lastWrite < 1000) return;
+      lastWrite = now;
+      void sql`
+        UPDATE niche_research_runs SET progress = ${message}, log = ${sql.json(log)} WHERE id = ${runId}
+      `.catch(() => {});
+    };
+
+    const aiUsage: AiUsage = {};
+    const usageOrNull = () => (Object.keys(aiUsage).length ? aiUsage : null);
+    try {
+      await sql`UPDATE niche_research_runs SET status = 'running', started_at = NOW() WHERE id = ${runId}`;
+      const pipelineOptions: NicheResearchOptions = {
+        seedKeyword: input.seedKeyword,
+        maxPages: input.options.maxPages,
+        sorts: input.options.sorts,
+        keywordTop: input.options.keywordTop,
+        filters: input.options.filters ?? DEFAULT_FILTERS,
+        productType: input.options.productType,
+        onProgress,
+      };
+      const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch(pipelineOptions));
+      onProgress("Lưu kết quả…");
+      const summary = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, pipelineOptions.filters!)}`;
+      onProgress(summary);
+      await completeRun(runId, rows, summary, log, input.watchItemId, usageOrNull());
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      log.push(`Lỗi: ${message}`);
+      await failRun(runId, message, log, input.watchItemId, usageOrNull());
+    }
+  };
+
+  return { runId, execute };
+}
+
+/** Lưu kết quả một lượt đã chạy xong (dùng cho cả lượt chạy trên server lẫn máy quét từ xa). */
+export async function completeRun(
+  runId: string,
+  rows: NicheResearchRow[],
+  progress: string,
+  log: string[],
+  watchItemId?: string | null,
+  aiUsage?: AiUsage | null,
+) {
+  const sql = await getDatabaseClient();
+  await saveItems(runId, rows);
+  await sql`
+    UPDATE niche_research_runs
+    SET status = 'completed', asin_count = ${rows.length}, progress = ${progress},
+        ai_usage = ${aiUsage ? sql.json(aiUsage) : null},
+        log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW(), error = NULL,
+        summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}
+    WHERE id = ${runId}
+  `;
+  if (watchItemId) await recordWatchRun(watchItemId, runId, "completed").catch(() => {});
+}
+
+export async function failRun(
+  runId: string,
+  message: string,
+  log: string[],
+  watchItemId?: string | null,
+  aiUsage?: AiUsage | null,
+) {
+  const sql = await getDatabaseClient();
+  await sql`
+    UPDATE niche_research_runs
+    SET status = 'failed', error = ${message.slice(0, 2000)}, ai_usage = ${aiUsage ? sql.json(aiUsage) : null}, log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW()
+    WHERE id = ${runId}
+  `.catch(() => {});
+  // Lỗi mạng (không phải bị chặn) → quét lại sau vài phút
+  const retryAt = NETWORK_ERROR_RE.test(message) ? new Date(Date.now() + NETWORK_RETRY_MINUTES * 60_000) : null;
+  if (watchItemId) await recordWatchRun(watchItemId, runId, "failed", retryAt).catch(() => {});
+}
+
+/**
+ * Máy quét từ xa nhận việc: tạo lượt "running" cho keyword theo dõi. Team đang có lượt chạy dở (vd ai đó bấm
+ * "Quét ngay") thì báo bận — mỗi team chỉ một lượt cùng lúc (Amazon / SellerSprite dùng chung).
+ */
+/**
+ * Số lượt chạy cùng lúc tối đa (mỗi luồng máy quét = 1 IP: mạng nhà + từng proxy). Trước 04/12/2026 chỉ 1 lượt
+ * → ~13 ngách/giờ, không kịp quét lại ~1.300 ngách mỗi tuần.
+ */
+const MAX_PARALLEL_RUNS = Math.max(1, Number(process.env.NICHE_SCANNER_MAX_PARALLEL) || 4);
+
+/** Chạy `fn` khi giữ khoá Postgres chung: 2 luồng xin việc cùng lúc không nhận trùng 1 ngách. */
+export async function withRemoteClaimLock<T>(fn: () => Promise<T>): Promise<T> {
+  const sql = await getDatabaseClient();
+  let result!: T;
+  await sql.begin(async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('niche-remote-claim'))`;
+    result = await fn();
+  });
+  return result;
+}
+
+export async function claimRemoteRun(input: {
+  teamId: string;
+  watchItemId: string;
+  keyword: string;
+  options: NicheRunOptions;
+}): Promise<{ runId: string } | { busy: string }> {
+  await markStaleRuns(input.teamId);
+  const sql = await getDatabaseClient();
+  const busy = await sql<{ seed_keyword: string }[]>`
+    SELECT seed_keyword FROM niche_research_runs
+    WHERE team_id = ${input.teamId} AND status IN ('queued', 'running')
+    ORDER BY created_at
+  `;
+  if (busy.length >= MAX_PARALLEL_RUNS) return { busy: busy[0].seed_keyword };
+  const [created] = await sql<{ id: string }[]>`
+    INSERT INTO niche_research_runs
+      (team_id, seed_keyword, options, status, progress, created_by, watch_item_id, started_at)
+    VALUES (${input.teamId}, ${input.keyword}, ${sql.json(JSON.parse(JSON.stringify(input.options)))}, 'running',
+            'Máy quét từ xa đang chạy…', 'watch-worker', ${input.watchItemId}, NOW())
+    RETURNING id
+  `;
+  return { runId: created.id };
+}
+
+/** Lượt đang chạy của máy quét từ xa (để nhận kết quả / báo lỗi đúng lượt, kèm keyword theo dõi). */
+export async function getRemoteRun(runId: string) {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ id: string; status: string; watch_item_id: string | null }[]>`
+    SELECT id, status, watch_item_id FROM niche_research_runs WHERE id = ${runId} AND created_by = 'watch-worker'
+  `;
+  return rows[0] ?? null;
+}
+
+async function saveItems(runId: string, rows: NicheResearchRow[]) {
+  const sql = await getDatabaseClient();
+  const records = rows.map((row) => ({
+    run_id: runId,
+    asin: row.hit.asin,
+    niche: row.classification?.niche ?? null,
+    business_model: businessModelLabel(row),
+    monthly_sales: row.metrics?.monthlySales != null ? Math.round(row.metrics.monthlySales) : null,
+    data: JSON.parse(JSON.stringify(row)),
+  }));
+  for (let i = 0; i < records.length; i += 200) {
+    await sql`
+      INSERT INTO niche_research_items ${sql(records.slice(i, i + 200))}
+      ON CONFLICT (run_id, asin) DO UPDATE
+      SET niche = EXCLUDED.niche, business_model = EXCLUDED.business_model,
+          monthly_sales = EXCLUDED.monthly_sales, data = EXCLUDED.data
+    `;
+  }
+}
+
+/** Nạp kết quả đã crawl bằng lệnh (file JSON) vào DB như một lượt đã xong — để xem trên web. */
+export async function importNicheRun(input: {
+  teamId: string;
+  actorId: string;
+  seedKeyword: string;
+  crawledAt: Date;
+  options: NicheRunOptions;
+  rows: NicheResearchRow[];
+  /** Dòng tóm tắt hiển thị trên web; mặc định "Nhập từ file: N ASIN". */
+  summary?: string;
+}) {
+  const sql = await getDatabaseClient();
+  const [created] = await sql<{ id: string }[]>`
+    INSERT INTO niche_research_runs
+      (team_id, seed_keyword, options, status, progress, asin_count, created_by, created_at, started_at, finished_at)
+    VALUES (${input.teamId}, ${input.seedKeyword}, ${sql.json(JSON.parse(JSON.stringify(input.options)))}, 'completed',
+            ${input.summary ?? `Nhập từ file: ${input.rows.length} ASIN`}, ${input.rows.length}, ${input.actorId},
+            ${input.crawledAt}, ${input.crawledAt}, ${input.crawledAt})
+    RETURNING id
+  `;
+  await saveItems(created.id, input.rows);
+  await sql`
+    UPDATE niche_research_runs SET summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(input.rows))))}
+    WHERE id = ${created.id}
+  `;
+  return created.id;
+}

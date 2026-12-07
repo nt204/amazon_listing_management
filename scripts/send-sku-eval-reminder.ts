@@ -42,7 +42,7 @@ async function main() {
 
   console.log(`Tháng ${month} · tháng thứ 3 = listing ${reminder.m3Listing} · tháng thứ 4 = listing ${reminder.m4Listing}`);
   for (const s of reminder.stores) {
-    console.log(`  ${s.storeName} (${s.team}): ${s.total} SKU — quá hạn ${s.late.length}, tháng 4: ${s.m4.length}, tháng 3: ${s.m3.length}`);
+    console.log(`  ${s.storeName} (${s.team}): ${s.total} SKU — quá hạn ${s.late.length}, tháng thứ 4: ${s.m4.length}, tháng thứ 3: ${s.m3.length}`);
   }
   if (process.argv.includes("--json")) console.log(JSON.stringify(card, null, 2));
 

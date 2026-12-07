@@ -10,6 +10,8 @@ import {
   normalizeTargetFormula,
   residualOther,
   shiftPeriod,
+  skuGroupInMonth,
+  skuInMonth,
   splitTax,
   type KpiMetrics,
   type KpiTargetFormula,
@@ -68,6 +70,8 @@ export interface KpiSku {
     curAsTest?: KpiMetrics | null;
   };
   target: { cur: KpiTargetRow | null; next: KpiTargetRow | null };
+  /** Nhóm cộng mục tiêu tháng đang xem / tháng sau (skuGroupInMonth) — giống nhóm tính kết quả; null = không tính */
+  targetGroup?: { cur: KpiGroup | null; next: KpiGroup | null };
 }
 
 export interface KpiResult {
@@ -84,6 +88,10 @@ export interface KpiResult {
   targetFormula: KpiTargetFormula & { source?: string | null; updated_by?: string | null };
   /** Các năm đã nạp số từ file TỔNG KẾT (để giao diện báo thiếu) */
   historyYears: number[];
+  /** Kết quả cộng các SKU FBA trạng thái Hủy của store (không có mục tiêu) — Dashboard cộng vào tổng store */
+  cancelled?: { prev: KpiMetrics | null; cur: KpiMetrics | null };
+  /** SKU Hủy đã hết test trong tháng đang xem (tab "SKU hủy") — mục tiêu / kết quả riêng, không cộng vào WIN / TEST */
+  cancelledSkus?: KpiSku[];
   generatedAt: string;
 }
 
@@ -339,6 +347,8 @@ function mapTarget(r: Record<string, unknown> | undefined): KpiTargetRow | null 
   };
 }
 
+const NO_DATA = { prev: null, cur: null, ly: null, lyNext: null };
+
 export async function getKpi(storeId: string, period: string, options: { refresh?: boolean } = {}): Promise<KpiResult> {
   const sql = await getDatabaseClient();
   const today = new Date().toISOString().slice(0, 10);
@@ -354,8 +364,9 @@ export async function getKpi(storeId: string, period: string, options: { refresh
     for (const key of Array.from(liveCache.keys())) if (key.startsWith(`${storeId}:`)) liveCache.delete(key);
   }
 
-  const statuses = KPI_GROUPS.map((g) => g.status.toLowerCase());
-  const [master, targetRows, teamTargetRows, noteRows, historyYearRows, formulaRows] = await Promise.all([
+  // Lấy cả SKU Hủy: tháng nào SKU Hủy còn đang test (Tháng đánh giá ≥ tháng đó) thì tính vào TEST tháng đó
+  const statuses = [...KPI_GROUPS.map((g) => g.status.toLowerCase()), "hủy", "huỷ"];
+  const [masterAll, targetRows, teamTargetRows, noteRows, historyYearRows, formulaRows] = await Promise.all([
     sql<Record<string, string | number | null>[]>`
       SELECT DISTINCT ON (sku)
         sku, status, brand, asin, product_type, mockup_url, pic_mkt, pic_idea, ton_kho, thang_danh_gia,
@@ -393,7 +404,16 @@ export async function getKpi(storeId: string, period: string, options: { refresh
 
   // Price = giá bán đơn gần nhất tới cuối tháng đang xem; Basecost = giá vốn tháng (bảng Giá vốn theo tháng,
   // cùng nguồn kế toán tính Basecost). Cột basecost_tb / giá bình quân tháng hay lệch nên chỉ để dự phòng.
-  const skuList = master.map((r) => String(r.sku));
+  const isCancelledStatus = (st: unknown) => ["hủy", "huỷ"].includes(String(st ?? "").trim().toLowerCase());
+  // SKU Hủy còn đang test tháng này (Tháng đánh giá ≥ tháng đó) → nằm trong danh sách, nhóm TEST.
+  // Cột tháng trước tính trên đúng danh sách SKU này (như sheet: so tăng trưởng trên cùng tập SKU).
+  const master = masterAll.filter((r) => skuInMonth(r.status ? String(r.status) : null, r.thang_danh_gia, period, NO_DATA) != null);
+  // SKU Hủy đã tính vào TEST tháng này → không cộng lại vào phần "SKU Hủy" của tổng store
+  const cancelledInTest = new Set(master.filter((r) => isCancelledStatus(r.status)).map((r) => String(r.sku)));
+  // SKU Hủy đã hết test trong tháng này (Tháng đánh giá < tháng đó / trống) → tab "SKU hủy": theo dõi + lập mục tiêu
+  // (thanh lý tồn) riêng, KHÔNG cộng vào WIN / TEST (như sheet CHI TIẾT SKU HỦY, BÁO CÁO THÁNG không có nhóm Hủy)
+  const cancelledMaster = masterAll.filter((r) => isCancelledStatus(r.status) && !cancelledInTest.has(String(r.sku)));
+  const skuList = [...master, ...cancelledMaster].map((r) => String(r.sku));
   const periodEnd = monthBounds(period, "9999-12-31").end;
   const [priceRows, baseRows] = await Promise.all([
     sql<{ sku: string; price: string }[]>`
@@ -412,6 +432,24 @@ export async function getKpi(storeId: string, period: string, options: { refresh
       ORDER BY sku, period DESC
     `,
   ]);
+  // SKU Hủy (FBA): cộng kết quả tháng trước / tháng đang xem cho tổng store ở Dashboard
+  const cancelledRows = await sql<{ sku: string }[]>`
+    SELECT DISTINCT sku FROM accounting_sku_master
+    WHERE store_id = ${storeId} AND deleted_at IS NULL
+      AND UPPER(COALESCE(loai, 'FBA')) = 'FBA'
+      AND LOWER(TRIM(status)) IN ('hủy', 'huỷ')
+  `;
+  const sumCancelled = (data: Map<string, KpiMetrics>) => {
+    let acc: KpiMetrics | null = null;
+    for (const r of cancelledRows) {
+      if (cancelledInTest.has(String(r.sku))) continue;
+      const m = data.get(String(r.sku));
+      if (m) acc = addMetrics(acc ?? emptyMetrics(), m);
+    }
+    return acc;
+  };
+  const cancelled = { prev: sumCancelled(prev.data), cur: sumCancelled(cur.data) };
+
   const lastPrice = new Map(priceRows.map((r) => [r.sku, Math.round(Number(r.price) * 100) / 100]));
   const monthBase = new Map(baseRows.map((r) => [r.sku, Number(r.basecost)]));
 
@@ -419,24 +457,22 @@ export async function getKpi(storeId: string, period: string, options: { refresh
   const targetNext = new Map<string, Record<string, unknown>>();
   for (const t of targetRows) (t.period === periods.cur ? targetCur : targetNext).set(String(t.sku), t);
 
-  const skus: KpiSku[] = master.map((r) => {
+  const toSku = (r: Record<string, string | number | null>, isCancelled: boolean): KpiSku => {
     const sku = String(r.sku);
     const status = r.status ? String(r.status) : null;
-    const group: KpiGroup = (status || "").trim().toLowerCase() === "test" ? "test" : "dev";
-    // Như sheet (CHI TIẾT SKU, cột thực tế tháng đang báo cáo: FILTER TEXT('INPUT KQ hiện tại'!AI,"m/yyyy")<>"M/YYYY"):
-    // SKU phát triển chỉ tính kết quả tháng đang xem khi Tháng đánh giá đã qua (< tháng đó). Đúng tháng đánh giá: sheet
-    // loại khỏi tab phát triển và tab TEST cũng không có (trạng thái đã là Phát triển); trước tháng đánh giá SKU còn là
-    // Test nên không nằm trong danh sách phát triển của tháng đó. Cột tháng trước / cùng kỳ không lọc.
-    const evalMonth = String(r.thang_danh_gia ?? "").slice(0, 7);
-    const graduating = group === "dev" && /^\d{4}-\d{2}$/.test(evalMonth) && evalMonth >= period;
-    const a = {
+    const data = {
       prev: prev.data.get(sku) ?? null,
-      cur: graduating ? null : (cur.data.get(sku) ?? null),
+      cur: cur.data.get(sku) ?? null,
       ly: ly.data.get(sku) ?? null,
       lyNext: lyNext.data.get(sku) ?? null,
-      // Tháng đó SKU còn là Test → bảng tổng cộng kết quả vào [Result] SKU TEST (tab SKU test vẫn không liệt kê)
-      curAsTest: graduating ? (cur.data.get(sku) ?? null) : null,
     };
+    // Như sheet (CHI TIẾT SKU, cột thực tế tháng đang báo cáo: FILTER TEXT('INPUT KQ hiện tại'!AI,"m/yyyy")<>"M/YYYY"):
+    // SKU phát triển chỉ tính kết quả tháng đang xem khi Tháng đánh giá đã qua (< tháng đó) — xem skuInMonth.
+    // SKU Hủy (tab SKU hủy): kết quả nguyên các tháng, không thuộc nhóm nào (targetGroup null → không cộng vào WIN / TEST)
+    const inMonth = isCancelled
+      ? { group: "test" as const, actual: { ...data, curAsTest: null }, targetGroup: { cur: null, next: null } }
+      : skuInMonth(status, r.thang_danh_gia, period, data)!;
+    const { group, actual: a } = inMonth;
     // Dự phòng khi chưa có đơn / chưa có giá vốn tháng: bình quân từ kết quả các tháng
     const avgPrice = [a.prev, a.cur, a.ly, a.lyNext].find((m) => m && m.quantity > 0);
     const avgBase = [a.prev, a.cur, a.ly].find((m) => m && m.quantity > 0 && m.basecost > 0);
@@ -461,10 +497,12 @@ export async function getKpi(storeId: string, period: string, options: { refresh
       referral_pct: nullableNum(r.referral_fee_pct),
       actual: a,
       target: { cur: mapTarget(targetCur.get(sku)), next: mapTarget(targetNext.get(sku)) },
+      targetGroup: inMonth.targetGroup,
     };
-  });
-
-  skus.sort((x, y) => (y.actual.cur?.revenue ?? 0) - (x.actual.cur?.revenue ?? 0) || x.sku.localeCompare(y.sku));
+  };
+  const byRevenue = (x: KpiSku, y: KpiSku) => (y.actual.cur?.revenue ?? 0) - (x.actual.cur?.revenue ?? 0) || x.sku.localeCompare(y.sku);
+  const skus = master.map((r) => toSku(r, false)).sort(byRevenue);
+  const cancelledSkus = cancelledMaster.map((r) => toSku(r, true)).sort(byRevenue);
 
   const note = noteRows[0]
     ? { note: noteRows[0].note, updated_by: noteRows[0].updated_by, updated_at: new Date(noteRows[0].updated_at).toISOString() }
@@ -480,6 +518,8 @@ export async function getKpi(storeId: string, period: string, options: { refresh
     teamTargets: teamTargetMap(teamTargetRows, periods),
     targetFormula: readFormulaValue(formulaRows[0]?.value),
     historyYears: historyYearRows.map((r) => Number(r.y)),
+    cancelled,
+    cancelledSkus,
     generatedAt: new Date().toISOString(),
   };
 }
@@ -562,6 +602,42 @@ export async function setKpiTarget(storeId: string, period: string, sku: string,
       AND units IS NULL AND tacos IS NULL AND price IS NULL AND storage_fee IS NULL
       AND cause IS NULL AND solution IS NULL AND action IS NULL AND review IS NULL AND target_action IS NULL
   `;
+  // Team lập mục tiêu trên app: sửa số của 1 SKU thì bỏ số tổng nạp từ sheet (BÁO CÁO THÁNG) của nhóm chứa SKU
+  // trong tháng đó → ô tổng nhóm cộng lại từ mục tiêu từng SKU (đã gồm số vừa sửa). Nhóm / tháng khác giữ nguyên.
+  if (has("units") || has("tacos") || has("price") || has("storage_fee")) {
+    const [m] = await sql<{ status: string | null; thang_danh_gia: string | null }[]>`
+      SELECT status, thang_danh_gia::text AS thang_danh_gia FROM accounting_sku_master
+      WHERE store_id = ${storeId} AND sku = ${sku} AND deleted_at IS NULL AND UPPER(COALESCE(loai, 'FBA')) = 'FBA'
+      ORDER BY row_order NULLS LAST, updated_at DESC LIMIT 1
+    `;
+    const grp = m ? skuGroupInMonth(m.status, m.thang_danh_gia, period) : null;
+    // SKU Hủy đã hết test (tab SKU hủy) không thuộc WIN / TEST → giữ nguyên số tổng team
+    const cancelledNow = Boolean(m) && grp == null && ["hủy", "huỷ"].includes(String(m?.status ?? "").trim().toLowerCase());
+    const groups: KpiGroup[] = cancelledNow ? [] : grp ? [grp] : ["dev", "test"];
+    if (groups.length) await sql`DELETE FROM accounting_kpi_team_targets WHERE store_id = ${storeId} AND period = ${period} AND grp = ANY(${groups}::text[])`;
+
+    // Chốt giá bán / giá vốn / phí Amazon mỗi unit lúc lập mục tiêu (đúng số màn hình đang dùng) → sau này có đơn giá mới,
+    // sửa Bảng mã / giá vốn không làm đổi mục tiêu của tháng đã lập. Ô đã có số (gõ tay / nạp từ sheet / chốt trước) giữ nguyên.
+    const [cur] = await sql<{ price: string | null; basecost_unit: string | null; amazon_fee_unit: string | null }[]>`
+      SELECT price, basecost_unit, amazon_fee_unit FROM accounting_kpi_targets
+      WHERE store_id = ${storeId} AND period = ${period} AND sku = ${sku}
+    `;
+    if (cur && (cur.price == null || cur.basecost_unit == null || cur.amazon_fee_unit == null)) {
+      const kpi = await getKpi(storeId, period);
+      const unit = [...kpi.skus, ...(kpi.cancelledSkus ?? [])].find((s) => s.sku === sku);
+      if (unit && (unit.price != null || unit.basecost_unit != null || unit.amazon_fee_unit != null)) {
+        await sql`
+          UPDATE accounting_kpi_targets
+          SET price = COALESCE(price, ${unit.price}),
+              basecost_unit = COALESCE(basecost_unit, ${unit.basecost_unit}),
+              amazon_fee_unit = COALESCE(amazon_fee_unit, ${unit.amazon_fee_unit})
+          WHERE store_id = ${storeId} AND period = ${period} AND sku = ${sku}
+        `;
+        // Trả về giá vừa chốt để màn hình hiện đúng số đang dùng
+        if (row && row.price == null && unit.price != null) row.price = unit.price;
+      }
+    }
+  }
   return row && TARGET_FIELDS.some((f) => row[f] != null) ? row : null;
 }
 
@@ -728,6 +804,12 @@ interface ProfitLayout {
   thanhly: boolean;
   /** Removal cộng thêm phí removal trong Trans Rp (cột total theo cột SKU (REMOVAL FEE)) */
   removalTrans: boolean;
+  /** Removal trừ thêm phí removal của tab Removal RP (cột O removal-fee), vd FASTPEACE 2025:
+   *  =-SUMIFS('Removal RP'!S:S,…)-SUMIFS('Removal RP'!O:O,…) */
+  removalFee: boolean;
+  /** Công thức Removal từng dòng (theo SKU) khi khác nhau giữa các dòng — vd FASTPEACE 2025: dòng 4 lấy phí removal
+   *  trong Trans Rp, 57 dòng còn lại trừ cột O của Removal RP. Không có SKU trong map thì theo removalTrans/removalFee. */
+  removalBySku?: Map<string, { trans: boolean; fee: boolean }>;
   /** Khoản nằm ở các cột M..S (ô "Lưu kho + CP khác" của file KẾ HOẠCH KINH DOANH lấy M:S) */
   mToS: Set<string>;
 }
@@ -749,6 +831,12 @@ async function readProfitLayout(spreadsheetId: string, tab: string, totalLetter:
   const other = new Set<OtherKey>();
   const mToS = new Set<string>();
   let removalTrans = false;
+  let removalFee = false;
+  let removalCol = -1;
+  const removalKind = (f: string) => {
+    const compact = f.replace(/\s+/g, "");
+    return { trans: compact.includes(`'TransRp'!${totalLetter}:${totalLetter}`), fee: compact.includes("'RemovalRP'!O:O") };
+  };
   for (let i = from; i <= to; i++) {
     const name = header[i] ?? "";
     const f = formulas[i] ?? "";
@@ -760,11 +848,31 @@ async function readProfitLayout(spreadsheetId: string, tab: string, totalLetter:
     }
     if (!f || f.includes("#REF!")) continue;
     other.add(key);
-    if (key === "removal") removalTrans = f.replace(/\s+/g, "").includes(`'TransRp'!${totalLetter}:${totalLetter}`);
+    if (key === "removal") {
+      ({ trans: removalTrans, fee: removalFee } = removalKind(f));
+      removalCol = i;
+    }
   }
   const subtract = m[3] ? colIndex(m[3]) : -1;
   const thanhly = subtract >= 0 && /thanh lý/i.test(formulas[subtract] ?? "");
-  return { other, thanhly, removalTrans, mToS };
+
+  // Công thức Removal có thể khác nhau giữa các dòng → đọc cả cột, gắn theo SKU (cột C, giá trị đã tính)
+  let removalBySku: ProfitLayout["removalBySku"];
+  if (removalCol >= 0) {
+    const t = tab.replace(/'/g, "''");
+    const letter = colLetter(removalCol);
+    const [skuRows, fRows] = await Promise.all([
+      readSpreadsheetRange(spreadsheetId, `'${t}'!C4:C`),
+      readSpreadsheetRange(spreadsheetId, `'${t}'!${letter}4:${letter}`, "FORMULA"),
+    ]);
+    removalBySku = new Map();
+    skuRows.forEach((r, i) => {
+      const sku = str(r?.[0]);
+      const f = str(fRows[i]?.[0]);
+      if (sku && f.startsWith("=") && !removalBySku!.has(sku)) removalBySku!.set(sku, removalKind(f));
+    });
+  }
+  return { other, thanhly, removalTrans, removalFee, removalBySku, mToS };
 }
 
 // Mặc định = file FASTPEACE (SKU-monthly / SKU FBA-monthly tổng hợp)
@@ -773,12 +881,14 @@ const DEFAULT_LAYOUT = {
     other: new Set<OtherKey>(["longterm", "custret", "liq", "bra", "removal"]),
     thanhly: true,
     removalTrans: true,
+    removalFee: false,
     mToS: new Set<string>(["adjustment", "lưu kho", "placement fee", "longterm", "custret", "liq", "bra"]),
   },
   tonghop: {
     other: new Set<OtherKey>(["bra", "bcRemoval", "liq", "otherFees"]),
     thanhly: true,
     removalTrans: false,
+    removalFee: false,
     mToS: new Set<string>(["adjustment", "lưu kho", "placement fee", "bra", "bcRemoval", "liq", "otherFees"]),
   },
 } satisfies Record<string, ProfitLayout>;
@@ -790,6 +900,45 @@ export interface PrevYearImportResult {
   rows: number;
   /** Chỉ khi dryRun + withRows: số từng SKU từng tháng (để đối chiếu) */
   detail?: { period: string; sku: string; variant: string; revenue: number; profit: number }[];
+  /** Đối chiếu tháng đang hiện trên tab SKU-monthly (ô C1 = E1): Profit tự tính so với cột Profit của tab */
+  check?: { period: string; skus: number; mismatches: { sku: string; sheet: number; calc: number }[] } | null;
+}
+
+/**
+ * Tab SKU-monthly chỉ hiện 1 tháng (ô C1..E1) — đối chiếu tháng đó: Profit từng SKU tự tính (variant monthly)
+ * phải bằng cột Profit trên tab. Lệch nghĩa là công thức tính lại đã khác sheet → không được ghi.
+ */
+async function checkShownMonth(
+  spreadsheetId: string,
+  tab: string | undefined,
+  year: number,
+  rows: { period: string; sku: string; variant: string; profit: number }[],
+): Promise<PrevYearImportResult["check"]> {
+  if (!tab) return null;
+  const t = tab.replace(/'/g, "''");
+  const [head, body] = await Promise.all([
+    readSpreadsheetRange(spreadsheetId, `'${t}'!A1:AJ3`),
+    readSpreadsheetRange(spreadsheetId, `'${t}'!A4:AJ`),
+  ]);
+  const from = Number(head[0]?.[2]);
+  const to = Number(head[0]?.[4]);
+  if (!Number.isInteger(from) || from !== to || from < 1 || from > 12) return null;
+  const profitCol = (head[2] ?? []).map(normHeader).indexOf("profit");
+  if (profitCol < 0) return null;
+  const period = `${year}-${String(from).padStart(2, "0")}`;
+  const calc = new Map<string, number>();
+  for (const r of rows) if (r.variant === "monthly" && r.period === period) calc.set(r.sku, r.profit);
+  const mismatches: { sku: string; sheet: number; calc: number }[] = [];
+  let skus = 0;
+  for (const r of body) {
+    const sku = str(r?.[2]);
+    const sheet = Number(r?.[profitCol]);
+    if (!sku || !Number.isFinite(sheet)) continue;
+    skus += 1;
+    const c = calc.get(sku) ?? 0;
+    if (Math.abs(c - sheet) > 0.01) mismatches.push({ sku, sheet: Math.round(sheet * 100) / 100, calc: Math.round(c * 100) / 100 });
+  }
+  return { period, skus, mismatches };
 }
 
 export async function importKpiHistoryFromSheet(
@@ -863,7 +1012,7 @@ export async function importKpiHistoryFromSheet(
   //  cả hai trừ cột Thanh lý (SL đi trong tháng / SL đã removal 2024).
   const ACC_FIELDS = [
     "revenue", "quantity", "ads", "basecost", "amazon", "adsTax", "tncn", "ret", "adjustment", "storage", "placement",
-    "longterm", "custret", "liq", "bra", "removal", "removalTrans", "thanhly", "bcRemoval",
+    "longterm", "custret", "liq", "bra", "removal", "removalTrans", "removalFee", "thanhly", "bcRemoval",
   ] as const;
   type Acc = Record<(typeof ACC_FIELDS)[number], number>;
   const acc = new Map<string, Acc>();
@@ -925,6 +1074,7 @@ export async function importKpiHistoryFromSheet(
   for (const r of iterRows(raw.rm)) {
     const m = monthOf(r.U);
     add(str(r.G), m, "removal", -Number(r.S || 0));
+    add(str(r.G), m, "removalFee", -Number(r.O || 0));
     add(str(r.G), m, "bcRemoval", -Number(r.S || 0) - Number(r.O || 0));
   }
   for (const r of iterRows(raw.tl)) {
@@ -976,12 +1126,17 @@ export async function importKpiHistoryFromSheet(
       otherFees,
     };
     // Profit = E + SUM(G:…) [− cột Thanh lý]; "Lưu kho + CP khác" (INPUT cùng kì / cùng kì tháng sau) = các cột M..S
+    // Removal như công thức của file: −Final Basecost (S) [− removal-fee (O)] [+ phí removal trong Trans Rp]
+    const removalOf = (l: ProfitLayout) => {
+      const k = l.removalBySku?.get(sku) ?? { trans: l.removalTrans, fee: l.removalFee };
+      return a.removal + (k.fee ? a.removalFee : 0) + (k.trans ? a.removalTrans : 0);
+    };
     const build = (variant: "monthly" | "tonghop", l: ProfitLayout) => {
       let other = l.thanhly ? a.thanhly : 0;
-      for (const k of l.other) other += k === "removal" ? a.removal + (l.removalTrans ? a.removalTrans : 0) : value[k];
+      for (const k of l.other) other += k === "removal" ? removalOf(l) : value[k];
       let mToS = 0;
       for (const k of l.mToS) {
-        if (k === "removal") mToS += a.removal + (l.removalTrans ? a.removalTrans : 0);
+        if (k === "removal") mToS += removalOf(l);
         else if (k in value && (!(k in OTHER_COMPONENTS_BY_KEY) || l.other.has(k as OtherKey))) mToS += value[k];
       }
       return { ...common, variant, other_fee: -other, storage_other: -mToS, profit: base + other };
@@ -1006,8 +1161,17 @@ export async function importKpiHistoryFromSheet(
       .map(([period, v]) => ({ period, skus: v.skus, revenue: Math.round(v.revenue * 100) / 100, profit: Math.round(v.profit * 100) / 100 })),
     rows: rows.length,
   };
+  result.check = await checkShownMonth(meta.spreadsheetId, monthlyTab, year, rows);
   if (options.dryRun) return options.withRows ? { ...result, detail: rows } : result;
   if (!rows.length) throw new ApiError("File không có số liệu SKU FBA nào của store.", 400);
+  if (result.check?.mismatches.length) {
+    const sample = result.check.mismatches.slice(0, 5).map((m) => `${m.sku}: sheet ${m.sheet} / tính ${m.calc}`).join("; ");
+    throw new ApiError(
+      `Không nạp: số tự tính tháng ${result.check.period} lệch tab SKU-monthly ở ${result.check.mismatches.length} SKU (${sample}). ` +
+        "Công thức trên sheet có thể đã đổi — cần sửa phần tính lại trước khi nạp.",
+      400,
+    );
+  }
 
   const source = `sheet:${meta.spreadsheetId}`;
   await sql.begin(async (tx) => {
@@ -1031,9 +1195,12 @@ export async function importKpiHistoryFromSheet(
 // - Tổng team: các cột "[Target] (SKU WIN|SKU TEST) TM/YYYY" ở các tab BÁO CÁO THÁNG N (số tổng, dùng khi tháng đó
 //   không còn mục tiêu từng SKU — sheet ghi đè khối mục tiêu mỗi tháng).
 
-const TARGET_SKU_TABS = [
-  { tab: "CHI TIẾT SKU", group: "dev" as KpiGroup },
-  { tab: "CHI TIẾT SKU TEST", group: "test" as KpiGroup },
+type TargetTabGroup = KpiGroup | "cancel";
+const TARGET_SKU_TABS: { tab: string; group: TargetTabGroup }[] = [
+  { tab: "CHI TIẾT SKU", group: "dev" },
+  { tab: "CHI TIẾT SKU TEST", group: "test" },
+  // SKU Hủy (thanh lý tồn): mục tiêu riêng, không cộng vào WIN / TEST — file nào chưa có tab này thì bỏ qua
+  { tab: "CHI TIẾT SKU HỦY", group: "cancel" },
 ];
 /** Các cột của khối mục tiêu (vị trí tìm theo header — resolveTargetBlock) */
 type TargetSkuKey = "sku" | "price" | "basecost" | "amazon" | "head" | "units" | "tacos" | "storage";
@@ -1267,7 +1434,7 @@ export interface KpiTargetImportResult {
   /** Công thức mục tiêu đọc được từ sheet (null: không đọc được, giữ công thức đang lưu) */
   targetFormula: KpiTargetFormula | null;
   /** typed: SKU có dòng mục tiêu gõ tay trên sheet (nạp nguyên số, không tính lại theo công thức) */
-  skuTargets: { tab: string; group: KpiGroup; period: string; count: number; notInMaster: string[]; typed: string[] }[];
+  skuTargets: { tab: string; group: TargetTabGroup; period: string; count: number; notInMaster: string[]; typed: string[] }[];
   teamTargets: { tab: string; group: KpiGroup; period: string; revenue: number; profit: number }[];
 }
 
@@ -1285,15 +1452,17 @@ export async function importKpiTargetsFromSheet(
     throw new ApiError(`File "${meta.title}" không phải của store ${store.name}.`, 400);
   }
   const skuTabs = TARGET_SKU_TABS.filter((t) => meta.tabs.includes(t.tab));
-  if (!skuTabs.length) throw new ApiError("File thiếu tab CHI TIẾT SKU / CHI TIẾT SKU TEST.", 400);
+  if (!skuTabs.some((t) => t.group !== "cancel")) throw new ApiError("File thiếu tab CHI TIẾT SKU / CHI TIẾT SKU TEST.", 400);
 
   const masterRows = await sql<{ sku: string; status: string | null }[]>`
     SELECT sku, status FROM accounting_sku_master
     WHERE store_id = ${storeId} AND deleted_at IS NULL AND UPPER(COALESCE(loai, 'FBA')) = 'FBA'
   `;
-  const masterGroup = new Map(
-    masterRows.map((r) => [r.sku, (r.status || "").trim().toLowerCase() === "test" ? "test" : (r.status || "").trim().toLowerCase() === "phát triển" ? "dev" : null]),
-  );
+  const statusGroup = (st: string | null): TargetTabGroup | null => {
+    const x = (st || "").trim().toLowerCase();
+    return x === "test" ? "test" : x === "phát triển" ? "dev" : x === "hủy" || x === "huỷ" ? "cancel" : null;
+  };
+  const masterGroup = new Map(masterRows.map((r) => [r.sku, statusGroup(r.status)]));
 
   // 1) Mục tiêu từng SKU
   type SkuTarget = {
@@ -1314,6 +1483,8 @@ export async function importKpiTargetsFromSheet(
   for (const { tab, group } of skuTabs) {
     const block = await resolveTargetBlock(meta.spreadsheetId, tab);
     if (!block) {
+      // Tab SKU hủy chưa lập mục tiêu → bỏ qua, vẫn nạp WIN / TEST
+      if (group === "cancel") continue;
       throw new ApiError(`Tab ${tab}: không nhận ra khối mục tiêu tháng sau (tiêu đề "Tháng M/YYYY", Quantity/Unit, Tacos, Lưu kho).`, 400);
     }
     const { period, formula, storageSign, metricCols, ...letters } = block;

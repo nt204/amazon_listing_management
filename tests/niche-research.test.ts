@@ -1,0 +1,485 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { classifyAsins } from "@/lib/niche-research/classify";
+import { amazonThumbnail, parseVisionVerdicts, refineWithImages } from "@/lib/niche-research/classify-vision";
+import { applyFilters, DEFAULT_FILTERS, describeExcluded, excludeReason } from "@/lib/niche-research/filters";
+import { mergeHits } from "@/lib/niche-research/pipeline";
+import { lookupAsinMetrics, lookupKeywordRanks, setSellerSpriteTokenSource } from "@/lib/niche-research/sellersprite-batch";
+import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
+import {
+  detectBusinessModel,
+  extractAsin,
+  normalizeFulfillment,
+  normalizeNiche,
+  parseBoughtPastMonth,
+  pickTopKeywords,
+  type SearchHit,
+} from "@/lib/niche-research/types";
+
+function useTestSellerSpriteToken(t: test.TestContext) {
+  const token = async () => "test-token";
+  setSellerSpriteTokenSource({ get: token, refresh: token });
+  t.after(() => setSellerSpriteTokenSource({ get: getSellerSpriteExtensionToken, refresh: refreshSellerSpriteExtensionToken }));
+}
+
+test("quota in ASIN metrics preserves previous batches for the niche scanner", async (t) => {
+  useTestSellerSpriteToken(t);
+  const asins = Array.from({ length: 41 }, (_, index) => "B" + String(index).padStart(9, "0"));
+  const fetch = t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const batch = input.searchParams.get("asins")?.split(",") ?? [];
+    if (batch.includes(asins[0])) return Response.json({ code: "OK", data: { items: [{ asin: asins[0], units: 25 }] } });
+    return Response.json({ code: "ERR_ROBOT_CHECK", message: "Too many requests" });
+  });
+  let reason = "";
+  const metrics = await lookupAsinMetrics(asins, undefined, (message) => { reason = message; });
+  assert.equal(metrics.get(asins[0])?.monthlySales, 25);
+  assert.match(reason, /ERR_ROBOT_CHECK/);
+  assert.equal(fetch.mock.callCount(), 2);
+  await assert.rejects(() => lookupAsinMetrics(asins.slice(20)), { kind: "quota" });
+});
+
+test("keyword quota stops ranking further ASINs and keeps the ranks already returned", async (t) => {
+  useTestSellerSpriteToken(t);
+  const fetch = t.mock.method(globalThis, "fetch", async (input: string) => {
+    const asin = new URL(input).searchParams.get("asin");
+    if (asin === "B000000001") {
+      return Response.json({ code: "OK", data: { items: [{ keyword: "test phrase", searches: 100 }] } });
+    }
+    return new Response("Too Many Requests", { status: 429 });
+  });
+  const logs: string[] = [];
+  const ranks = await lookupKeywordRanks(["B000000001", "B000000002", "B000000003"], (line) => logs.push(line));
+  assert.equal(ranks.get("B000000001")?.[0]?.keyword, "test phrase");
+  assert.equal(ranks.has("B000000003"), false);
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.match(logs.join("\n"), /bỏ qua phần rank còn lại/);
+});
+
+test("extractAsin reads ASIN from the long search links the team pastes", () => {
+  assert.equal(
+    extractAsin(
+      "http://amazon.com/Weight-Lifting-Ornament-2026-Weightlifting/dp/B0H6WSHQC9/ref=sr_1_1?crid=VPH3&keywords=weight+lifting",
+    ),
+    "B0H6WSHQC9",
+  );
+  assert.equal(
+    extractAsin("https://www.amazon.com/Christmas-Citizen-Ornament/dp/B0HHLWJZFT/ref=zg_bsnr_g_12659354011_d_sccl_23/146?psc=1"),
+    "B0HHLWJZFT",
+  );
+  assert.equal(extractAsin("b0h6wshqc9"), "B0H6WSHQC9");
+  assert.equal(extractAsin("https://www.etsy.com/listing/4575192076/personalized-pilates"), null);
+});
+
+test("normalizeNiche merges spelling variants but keeps meaningful words", () => {
+  assert.equal(normalizeNiche("Weight Lifting Ornaments"), "weight lifting");
+  assert.equal(normalizeNiche("First Christmas New Citizen 2026"), "first christmas new citizen");
+  assert.equal(normalizeNiche("ornament"), "generic");
+});
+
+test("parseBoughtPastMonth reads Amazon's rounded badge", () => {
+  assert.equal(parseBoughtPastMonth("1K+ bought in past month"), 1000);
+  assert.equal(parseBoughtPastMonth("50+ bought in past month"), 50);
+  assert.equal(parseBoughtPastMonth(""), null);
+});
+
+test("pickTopKeywords keeps good organic ranks, biggest search volume first", () => {
+  const top = pickTopKeywords([
+    { asin: "A", keyword: "gym ornament", organicRank: 19, searchVolume: 300, cpc: 0.5 },
+    { asin: "A", keyword: "weight lifting ornament", organicRank: 1, searchVolume: 900, cpc: 0.7 },
+    { asin: "A", keyword: "ornaments for men", organicRank: 60, searchVolume: 5000, cpc: 0.9 },
+  ]);
+  assert.deepEqual(top.map((k) => k.keyword), ["weight lifting ornament", "gym ornament"]);
+});
+
+test("mergeHits keeps one row per ASIN and records every place it was seen", () => {
+  const base: Omit<SearchHit, "sort" | "page" | "position" | "sponsored"> = {
+    asin: "B0H6WSHQC9",
+    title: "Weight Lifting Ornament",
+    image: "",
+    priceText: "$15.99",
+    boughtText: "",
+  };
+  const merged = mergeHits([
+    { ...base, sort: "relevance", page: 1, position: 3, sponsored: true },
+    { ...base, sort: "newest", page: 2, position: 10, sponsored: false, boughtText: "100+ bought in past month" },
+  ]);
+  const row = merged.get("B0H6WSHQC9")!;
+  assert.equal(merged.size, 1);
+  assert.deepEqual(row.seenAt, ["relevance p1#3 (ad)", "newest p2#10"]);
+  assert.equal(row.hit.sponsored, false);
+  assert.equal(row.hit.boughtText, "100+ bought in past month");
+});
+
+test("classifyAsins reuses known niches and rejects unknown enum values", async () => {
+  const prompts: string[] = [];
+  const client = {
+    async complete(request: { messages: Array<{ role: string; content: string | null }> }) {
+      prompts.push(String(request.messages[1].content));
+      return {
+        content:
+          '```json\n[{"asin":"B0H6WSHQC9","niche":"Weight Lifting","niche_group":"sport","material":"Acrylic","form":"flat_2d","personalized":false,"production":"pod","design_type":"quote"},' +
+          '{"asin":"B0HDZ388FY","niche":"raccoon ornament","niche_group":"animal","material":"plastic","form":"3d","personalized":true},' +
+          '{"asin":"NOTINBATCH","niche":"x"}]\n```',
+        toolCalls: [],
+        model: "fake",
+        promptTokens: 0,
+        completionTokens: 0,
+      };
+    },
+  };
+  const result = await classifyAsins(
+    [
+      { asin: "B0H6WSHQC9", title: "Weight Lifting Ornament 2026" },
+      { asin: "B0HDZ388FY", title: "Raccoon Christmas Ornament 2026" },
+    ],
+    { client },
+  );
+  assert.equal(result.size, 2);
+  assert.deepEqual(result.get("B0H6WSHQC9"), {
+    asin: "B0H6WSHQC9",
+    niche: "weight lifting",
+    nicheGroup: "sport",
+    material: "acrylic",
+    form: "flat_2d",
+    personalized: false,
+    production: "pod",
+    designType: "quote",
+  });
+  assert.equal(result.get("B0HDZ388FY")?.niche, "raccoon");
+  assert.equal(result.get("B0HDZ388FY")?.material, "unknown");
+  assert.match(prompts[0], /KNOWN NICHES: \(none yet\)/);
+});
+
+test("detectBusinessModel: big brands are never POD, otherwise trust the production type", () => {
+  assert.equal(detectBusinessModel("Hallmark Keepsake", "pod"), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("Old World Christmas", "unknown"), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("TEEBIM", "pod"), "POD");
+  assert.equal(detectBusinessModel("Mayvoro", "manufactured"), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("Mayvoro", undefined), "?");
+  // Tượng đúc sẵn có in tên khách vẫn là hàng xưởng; in tên mà chưa rõ cách sản xuất → POD; brand lớn thì không
+  assert.equal(detectBusinessModel("Shop", "manufactured", true), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("Shop", "unknown", true), "POD");
+  assert.equal(detectBusinessModel("Hallmark", "pod", true), "Hãng/xưởng");
+});
+
+test("normalizeFulfillment maps SellerSprite seller types", () => {
+  assert.equal(normalizeFulfillment("FBA"), "FBA");
+  assert.equal(normalizeFulfillment("FBM"), "FBM");
+  assert.equal(normalizeFulfillment("AMZ"), "AMZ");
+  assert.equal(normalizeFulfillment("NA"), "");
+});
+
+function researchRow(
+  asin: string,
+  opts: { price?: number | null; brand?: string; production?: "pod" | "manufactured" | "unknown"; design?: "quote" | "text" | "art" | "none" | "unknown" },
+) {
+  return {
+    hit: { asin, title: asin, image: "", priceText: "", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1 },
+    seenAt: [],
+    metrics: opts.price === undefined ? null : ({ price: opts.price, brand: opts.brand ?? "Shop" } as never),
+    classification: {
+      asin,
+      niche: "x",
+      nicheGroup: "other",
+      material: "acrylic" as const,
+      form: "flat_2d" as const,
+      personalized: false,
+      production: opts.production ?? "pod",
+      designType: opts.design ?? "art",
+    },
+    keywords: [],
+  };
+}
+
+test("filters keep only POD with quote/text/art priced from $5", () => {
+  const rows = [
+    researchRow("KEEP_ART", { price: 9.99 }),
+    researchRow("KEEP_QUOTE", { price: 5, design: "quote" }),
+    researchRow("KEEP_NOPRICE", {}),
+    researchRow("CHEAP", { price: 4.99 }),
+    researchRow("FIGURINE", { price: 12, production: "manufactured", design: "none" }),
+    researchRow("HALLMARK", { price: 20, brand: "Hallmark Keepsake" }),
+    researchRow("PLAIN", { price: 8, design: "none" }),
+    researchRow("UNSURE", { price: 8, design: "unknown" }),
+  ];
+  const { kept, counts } = applyFilters(rows, (row) => excludeReason(row, DEFAULT_FILTERS));
+  assert.deepEqual(kept.map((r) => r.hit.asin), ["KEEP_ART", "KEEP_QUOTE", "KEEP_NOPRICE"]);
+  assert.deepEqual(counts, { low_price: 1, low_revenue: 0, no_sales: 0, not_pod: 2, no_design: 2 });
+  assert.equal(describeExcluded(counts, DEFAULT_FILTERS), "đã bỏ 1 giá < $5, 2 không phải POD, 2 không có quote/text/art");
+});
+
+test("filters can be switched off", () => {
+  const rows = [researchRow("CHEAP", { price: 1 }), researchRow("FIGURINE", { price: 12, production: "manufactured", design: "none" })];
+  const { kept } = applyFilters(rows, (row) =>
+    excludeReason(row, { minPrice: 0, podOnly: false, requireDesign: false }),
+  );
+  assert.equal(kept.length, 2);
+});
+
+test("refineWithImages only sends unclear, non-brand rows and overrides with clear image verdicts", async () => {
+  const unclear = researchRow("UNCLEAR", { price: 9, production: "unknown", design: "unknown" });
+  unclear.hit.image = "https://m.media-amazon.com/images/I/abc._AC_UL320_.jpg";
+  unclear.classification.material = "unknown" as never;
+  const clear = researchRow("CLEAR", { price: 9 });
+  clear.hit.image = "https://m.media-amazon.com/images/I/def._AC_UL320_.jpg";
+  const brand = researchRow("BRAND", { price: 20, brand: "Hallmark", production: "unknown" });
+  brand.hit.image = "https://m.media-amazon.com/images/I/ghi._AC_UL320_.jpg";
+
+  const sent: string[][] = [];
+  const updated = await refineWithImages([unclear, clear, brand] as never, {
+    caller: async (items) => {
+      sent.push(items.map((it) => it.asin));
+      return '[{"asin":"UNCLEAR","material":"acrylic","form":"flat_2d","production":"pod","design_type":"art"}]';
+    },
+  });
+  assert.deepEqual(sent, [["UNCLEAR"]]);
+  assert.equal(updated, 1);
+  assert.equal(unclear.classification.production, "pod");
+  assert.equal(unclear.classification.designType, "art");
+  assert.equal(unclear.classification.material, "acrylic");
+  assert.equal(amazonThumbnail(unclear.hit.image), "https://m.media-amazon.com/images/I/abc._AC_US300_.jpg");
+});
+
+test("parseVisionVerdicts ignores ASINs outside the batch and maps unknown values", () => {
+  const verdicts = parseVisionVerdicts(
+    'ok [{"asin":"a1","material":"plastic","form":"3d","production":"manufactured","design_type":"none"},{"asin":"ZZ"}]',
+    ["A1"],
+  );
+  assert.deepEqual(verdicts, [{ asin: "A1", material: "unknown", form: "3d", production: "manufactured", designType: "none" }]);
+});
+
+test("buildWatchKeyword ghép ngách + phôi, không lặp tên phôi", async () => {
+  const { buildWatchKeyword, normalizeWatchKeyword } = await import("@/lib/niche-research/watch");
+  assert.equal(buildWatchKeyword("Fishing", "ornament"), "fishing ornament");
+  assert.equal(buildWatchKeyword("  Nurse  Practitioner ", "Mug"), "nurse practitioner mug");
+  assert.equal(buildWatchKeyword("christmas ornament", "ornament"), "christmas ornament");
+  assert.equal(normalizeWatchKeyword("  Funny   Fishing MUG "), "funny fishing mug");
+});
+
+test("isWatchDue: chưa chạy thì tới hạn, hằng ngày ~20 giờ, hằng tuần ~7 ngày, tạm dừng thì không", async () => {
+  const { isWatchDue } = await import("@/lib/niche-research/watch");
+  const now = new Date("2026-12-02T00:00:00Z");
+  const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  assert.equal(isWatchDue({ active: true, frequency: "daily", lastRunAt: null }, now), true);
+  assert.equal(isWatchDue({ active: false, frequency: "daily", lastRunAt: null }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "daily", lastRunAt: hoursAgo(10) }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "daily", lastRunAt: hoursAgo(22) }, now), true);
+  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: hoursAgo(5 * 24) }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: hoursAgo(7 * 24) }, now), true);
+  // Một lần: chưa chạy thì tới hạn, chạy xong thì thôi, lỗi thì quét lại sau ~20 giờ
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: null }, now), true);
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(30 * 24), lastStatus: "completed" }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(10), lastStatus: "failed" }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(21), lastStatus: "failed" }, now), true);
+});
+
+test("pickAdKeywords chỉ lấy keyword có SP rank, ưu tiên search volume", async () => {
+  const { pickAdKeywords } = await import("@/lib/niche-research/types");
+  const base = { asin: "B000000001", organicRank: null, cpc: null };
+  const picked = pickAdKeywords([
+    { ...base, keyword: "a", adRank: 20, searchVolume: 100 },
+    { ...base, keyword: "b", adRank: null, searchVolume: 9000 },
+    { ...base, keyword: "c", adRank: 5, searchVolume: 5000 },
+    { ...base, keyword: "d", searchVolume: 8000 },
+  ]);
+  assert.deepEqual(picked.map((k) => k.keyword), ["c", "a"]);
+});
+
+test("summarizeKeywords gom keyword của nhiều ASIN, đếm rank ≤ 20 và số ASIN chạy QC", async () => {
+  const { summarizeKeywords, summarizeBlanks } = await import("@/lib/niche-research/aggregate");
+  const mk = (asin: string, sales: number, material: string, productType: string | undefined, keywords: Array<[string, number | null, number | null]>) => ({
+    hit: { asin, title: "", image: "", priceText: "", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1 },
+    seenAt: [],
+    metrics: { monthlySales: sales, price: 10 } as never,
+    classification: { asin, niche: "nurse", nicheGroup: "job", material, form: "flat_2d", personalized: false, production: "pod", productType } as never,
+    keywords: keywords.map(([keyword, organicRank, adRank]) => ({ asin, keyword, organicRank, adRank, searchVolume: 1000, cpc: 1 })),
+  });
+  const rows = [
+    mk("A000000001", 500, "ceramic", "mug", [["nurse gifts", 6, 11], ["nurse mug", 30, null]]),
+    mk("A000000002", 200, "ceramic", "mug", [["Nurse Gifts", 40, null]]),
+    mk("A000000003", 100, "metal", undefined, []),
+  ];
+  const kw = summarizeKeywords(rows).find((k) => k.keyword.toLowerCase() === "nurse gifts")!;
+  assert.equal(kw.asinCount, 2);
+  assert.equal(kw.organicTop, 1);
+  assert.equal(kw.adCount, 1);
+  assert.deepEqual(kw.bestOrganic, { rank: 6, asin: "A000000001" });
+  assert.equal(kw.sales, 700);
+
+  const blanks = summarizeBlanks(rows, "tumbler");
+  assert.deepEqual(blanks.map((b) => `${b.productType}|${b.material}|${b.count}`), ["mug|ceramic|2", "tumbler|metal|1"]);
+});
+
+test("Cerebro: CPC theo cent, giữ keyword có rank trước, nhận Amazon's Choice của đúng ASIN", async () => {
+  const { toKeywordRank, trimKeywords } = await import("@/lib/niche-research/helium10-batch");
+  const base = {
+    iq_score: 1152.7, cpc: 0.85, competing_products: 655, cpr: 11, title_density: 5, search_volume_trend: 108,
+    keyword_sales: 12, cpc_low: 0.71, cpc_high: 0.93, sponsored_asins: 0, sponsored_rank: null, sponsored_page: null,
+    organic_scraped_at: "2026-11-30T00:00:00.000Z", sponsored_scraped_at: null,
+  };
+  const k = toKeywordRank("B0H6WSHQC9", { ...base, keyword: "weight lifting christmas ornament", search_volume: 755, organic_rank: 1, amazon_choice_asin: "B0H6WSHQC9" });
+  assert.equal(k.source, "helium10");
+  assert.equal(k.amazonChoice, true);
+  assert.equal(k.bidMin, 0.71);
+  assert.equal(k.purchases, 12);
+
+  const many = [
+    toKeywordRank("A", { ...base, keyword: "big no rank", search_volume: 9999, organic_rank: null }),
+    toKeywordRank("A", { ...base, keyword: "small ranked", search_volume: 10, organic_rank: 3 }),
+    toKeywordRank("A", { ...base, keyword: "mid no rank", search_volume: 500, organic_rank: 400 }),
+  ];
+  assert.deepEqual(trimKeywords(many, 2).map((r) => r.keyword), ["small ranked", "big no rank"]);
+});
+
+test("buildWatchKeyword bỏ ghi chú trong ngoặc của từ điển", async () => {
+  const { buildWatchKeyword } = await import("@/lib/niche-research/watch");
+  assert.equal(buildWatchKeyword("Jiaohu (Chinese bowed stringed instrument)", "ornament"), "jiaohu ornament");
+  assert.equal(buildWatchKeyword("Cumbia (gracias Richard Kemp", "ornament"), "cumbia ornament");
+  assert.equal(buildWatchKeyword("Jew’s harp", "ornament"), "jews harp ornament");
+});
+
+test("summarizeRun: bán tốt, mới nổi, top 3 chiếm, trung vị review top 10", async () => {
+  const { summarizeRun } = await import("@/lib/niche-research/aggregate");
+  const mk = (asin: string, sales: number, reviews: number, days: number) => ({
+    hit: { asin, title: asin, image: "", priceText: "", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1 },
+    seenAt: [],
+    metrics: { monthlySales: sales, reviews, availableDays: days, price: 10, fulfillment: "FBA", brand: "" } as never,
+    classification: { asin, niche: "x", nicheGroup: "x", material: "wooden", form: "flat_2d", personalized: false, production: "pod", designType: "text" } as never,
+    keywords: [],
+  });
+  const s = summarizeRun([mk("A", 600, 50, 60), mk("B", 300, 1000, 900), mk("C", 80, 10, 30), mk("D", 20, 5, 400)]);
+  assert.equal(s.asinCount, 4);
+  assert.equal(s.totalSales, 1000);
+  assert.equal(s.winners, 2);
+  assert.equal(s.newWinners, 2);
+  assert.equal(s.top3SharePct, 98);
+  assert.equal(s.top10MedianReviews, 30);
+  assert.equal(s.podCount, 4);
+});
+
+test("Nghiên cứu ngách mở cho mọi người khi danh sách Beta trống; có danh sách thì chỉ email trong đó", async () => {
+  const access = await import("@/lib/niche-research/access");
+  assert.equal(access.canUseNicheResearch({ email: "someone@nceglobal.online" }), true);
+  assert.equal(access.canUseNicheResearch({}), true);
+  access.NICHE_RESEARCH_BETA_EMAILS.push("ndtrince@gmail.com");
+  try {
+    assert.equal(access.canUseNicheResearch({ email: "  NDTrince@Gmail.com " }), true);
+    assert.equal(access.canUseNicheResearch({ email: "someone@nceglobal.online" }), false);
+    assert.equal(access.canUseNicheResearch(null), false);
+  } finally {
+    access.NICHE_RESEARCH_BETA_EMAILS.length = 0;
+  }
+});
+
+test("authorizeScanner: đúng token mới cho qua, sai/thiếu token hoặc server chưa đặt token thì chặn", async () => {
+  const { authorizeScanner } = await import("@/lib/niche-research/scanner-auth");
+  const prev = process.env.NICHE_SCANNER_TOKEN;
+  const req = (auth?: string) =>
+    new Request("http://x/api/niche-research/worker", { method: "POST", headers: auth ? { authorization: auth, "x-scanner-host": "nceminipc" } : {} });
+  try {
+    delete process.env.NICHE_SCANNER_TOKEN;
+    assert.throws(() => authorizeScanner(req("Bearer abc")), /chưa được bật/);
+    process.env.NICHE_SCANNER_TOKEN = "t".repeat(40);
+    assert.equal(authorizeScanner(req(`Bearer ${"t".repeat(40)}`)), "nceminipc");
+    assert.throws(() => authorizeScanner(req("Bearer wrong")), /không hợp lệ/);
+    assert.throws(() => authorizeScanner(req()), /không hợp lệ/);
+  } finally {
+    if (prev === undefined) delete process.env.NICHE_SCANNER_TOKEN;
+    else process.env.NICHE_SCANNER_TOKEN = prev;
+  }
+});
+
+test("lọc doanh thu: bỏ ASIN doanh thu < mức hoặc không có số liệu bán, giữ ASIN SellerSprite đủ số", async () => {
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const filters = { minPrice: 5, podOnly: true, requireDesign: true, minRevenue: 5 };
+  const row = (metrics: Record<string, unknown> | null) =>
+    ({ hit: { asin: "B000000001", priceText: "$12.99" }, seenAt: [], metrics, classification: null, keywords: [] }) as never;
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 30, monthlyRevenue: 389 }), filters), null);
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 0, monthlyRevenue: 0 }), filters), "low_revenue");
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: null, monthlyRevenue: null }), filters), "no_sales");
+  assert.equal(priceExcludeReason(row(null), filters), "no_sales");
+  // Không có monthlyRevenue thì tính sales × giá
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 2, monthlyRevenue: null }), filters), null);
+  // Không đặt minRevenue thì không lọc doanh thu
+  assert.equal(priceExcludeReason(row(null), { ...filters, minRevenue: 0 }), null);
+});
+
+test("lọc trước AI: brand lớn / Amazon tự bán bị bỏ là không phải POD; không lọc giá khi minPrice = 0", async () => {
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const filters = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 5 };
+  const row = (metrics: Record<string, unknown>) =>
+    ({ hit: { asin: "B000000001", priceText: "$3.99" }, seenAt: [], metrics: { brand: "", fulfillment: "FBM", price: 3.99, monthlySales: 40, monthlyRevenue: 160, ...metrics }, classification: null, keywords: [] }) as never;
+  assert.equal(priceExcludeReason(row({}), filters), null);
+  assert.equal(priceExcludeReason(row({ brand: "Old World Christmas" }), filters), "not_pod");
+  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), filters), "not_pod");
+  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), { ...filters, podOnly: false }), null);
+});
+
+test("POD: tượng đúc sẵn có in tên khách vẫn là hàng xưởng; in tên mà AI chưa rõ cách sản xuất thì là POD", async () => {
+  const { detectBusinessModel } = await import("@/lib/niche-research/types");
+  assert.equal(detectBusinessModel("", "manufactured", true), "Hãng/xưởng");
+  assert.equal(detectBusinessModel("", "pod", false), "POD");
+  assert.equal(detectBusinessModel("", "unknown", true), "POD");
+  assert.equal(detectBusinessModel("", "unknown", false), "?");
+  assert.equal(detectBusinessModel("Hallmark", "pod", true), "Hãng/xưởng");
+});
+
+test("tổng sales ngách: mỗi ASIN cha chỉ tính một lần", async () => {
+  const { summarizeRun, summarizeNiches } = await import("../lib/niche-research/aggregate");
+  const row = (asin: string, parent: string | null, sales: number) =>
+    ({
+      hit: { asin, title: "", image: "", priceText: "", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1 },
+      metrics: { asin, parentAsin: parent, monthlySales: sales, availableDays: 30, variations: parent ? 5 : 1 },
+      classification: { niche: "fox", production: "pod" },
+      keywords: [],
+    }) as never;
+  const rows = [row("A1", "P1", 2423), row("A2", "P1", 2423), row("B1", null, 100)];
+  const run = summarizeRun(rows);
+  assert.equal(run.totalSales, 2523);
+  assert.equal(run.asinCount, 3);
+  assert.equal(run.winners, 2);
+  assert.equal(run.newWinners, 2);
+  assert.equal(run.salesBasis, "parent");
+  assert.equal(summarizeNiches(rows)[0].sales, 2523);
+});
+
+test("cookie Helium 10: đọc được file xuất dạng { url, cookies: [...] }", async () => {
+  const { parseHelium10Cookies, buildHelium10CookieHeader } = await import("../lib/helium10-service");
+  const raw = JSON.stringify({ url: "https://members.helium10.com", cookies: [
+    { name: "a", value: "1", expirationDate: 4102444800 },
+    { name: "old", value: "x", expirationDate: 1 },
+    { name: "b", value: "2" },
+  ] }, null, 2);
+  assert.equal(buildHelium10CookieHeader(parseHelium10Cookies(raw)), "a=1; b=2");
+});
+
+test("phân loại cũ: dùng lại khi tiêu đề không đổi, chưa quá 90 ngày và đã rõ POD/design/chất liệu", async () => {
+  const { canReuse } = await import("../lib/niche-research/classification-cache");
+  const classification = {
+    asin: "B000000001", niche: "cat", nicheGroup: "animal", material: "acrylic", form: "flat_2d",
+    personalized: false, production: "pod", designType: "art",
+  } as const;
+  const now = Date.parse("2026-12-03T00:00:00Z");
+  const fresh = { title: "Cat Ornament, Acrylic 2026!", classification, updatedAt: "2026-11-30T00:00:00Z" };
+  assert.equal(canReuse(fresh, "cat ornament acrylic 2026", now), true);
+  assert.equal(canReuse(fresh, "Cat Ornament", now), true); // tiêu đề search bị cắt
+  assert.equal(canReuse(fresh, "Dog Mug 11oz", now), false); // đổi sản phẩm
+  assert.equal(canReuse({ ...fresh, updatedAt: "2026-08-01T00:00:00Z" }, fresh.title, now), false); // quá 90 ngày
+  assert.equal(canReuse({ ...fresh, classification: { ...classification, designType: "unknown" } }, fresh.title, now), false);
+  assert.equal(canReuse(undefined, fresh.title, now), false);
+});
+
+test("lỗi mạng (quét lại sau vài phút) khác lỗi bị chặn (nghỉ 1 giờ)", async () => {
+  const { NETWORK_ERROR_RE } = await import("../lib/niche-research/watch");
+  for (const network of [
+    'page.goto: Timeout 60000ms exceeded.\nCall log:\n  - navigating to "https://www.amazon.com/s?k=ornament"',
+    "page.goto: net::ERR_NETWORK_CHANGED at https://www.amazon.com/s?k=ornament",
+    "The operation was aborted due to timeout",
+    "SellerSprite lỗi 12/14 lô (lần cuối: HTTP_200 Phản hồi không phải JSON)",
+  ]) assert.equal(NETWORK_ERROR_RE.test(network), true, network);
+  for (const other of [
+    "Không thấy nút chọn địa chỉ giao hàng trên Amazon (có thể bị chặn/captcha).",
+    "Amazon hiện captcha ở relevance trang 2 — dừng để tránh bị chặn thêm.",
+    "AI phân loại lỗi: chỉ phân loại được 3/40 ASIN (kiểm tra số dư CheapKeyAI).",
+  ]) assert.equal(NETWORK_ERROR_RE.test(other), false, other);
+});

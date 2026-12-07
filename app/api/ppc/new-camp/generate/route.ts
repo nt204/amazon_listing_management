@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
+import { normalizeKeywordList } from "@/lib/ppc/keyword-text";
 import { ApiError, authorize, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { withKwPlus } from "@/lib/ppc/campaign-launch";
 import { objectStorageDriver, putStoredObject, r2KeyPrefix } from "@/lib/object-storage";
 import { assertActorPpcStoreActionAccess } from "@/lib/ppc/store-user-access";
 import { findPpcStoreForAccountingName } from "@/lib/ppc/store-aliases";
-import { findExistingCampaigns, listNewCampSkus, getKwFile, listKwFilesByName, rememberUploadedCampaigns, saveKwFile } from "@/lib/ppc/new-camp-db";
+import { findExistingCampaigns, listNewCampSkus, getKwFile, getLaunchedKwSet, listKwFilesByName, rememberUploadedCampaigns, saveKwFile, saveLaunchedKwSet } from "@/lib/ppc/new-camp-db";
 import {
   NewCampInputError,
   applyNameEdits,
@@ -176,8 +177,8 @@ async function findSameKwFile(teamId: string, fileName: string, parts: KeywordPa
 }
 
 /**
- * POST multipart: options (JSON), kwMode (upload | library | create | none),
- * keyword_file, kwFileId, kwName (JSON {user, niche, phoi, set}), kwList / bidList (JSON), asin_file.
+ * POST multipart: options (JSON), kwMode (upload | library | create | launched | none),
+ * keyword_file, kwFileId, launchedId (bộ keyword đã lên camp), kwName (JSON {user, niche, phoi, set}), kwList / bidList (JSON), asin_file.
  * Trả về file zip; thông báo lưu file keyword nằm ở header X-Upload-Status / X-Upload-Message.
  * mode=preview: không tạo file, không lưu kho — trả JSON danh sách camp sẽ tạo (để xem trước / sửa tên).
  * output=upload + storeId: lưu từng file lên R2 và xếp job cho Mac mini upload lên Amazon (AdsPower).
@@ -237,6 +238,9 @@ export async function POST(request: Request) {
     const kwMode = str(formData.get("kwMode"));
     let kwBuffer: Buffer | null = null;
     let pendingSaveName: string | null = null;
+    // Tên nguồn bộ keyword (tên file kho / file mới) để lưu cùng bộ "Đã lên camp"
+    let kwSourceName = "";
+    let launchedParts: KeywordPart[] | null = null;
     if (kwMode === "upload" || kwMode === "create") {
       let names: Record<string, unknown> = {};
       try {
@@ -279,14 +283,25 @@ export async function POST(request: Request) {
       }
 
       if (!preview) pendingSaveName = newFileName;
+      kwSourceName = newFileName;
     } else if (kwMode === "library") {
       const id = Number(formData.get("kwFileId"));
       const file = Number.isInteger(id) && id > 0 ? await getKwFile(actor.teamId, id) : null;
       if (!file) throw new ApiError(`Không tìm thấy file keyword ID ${str(formData.get("kwFileId"))} trong kho.`, 400);
       kwBuffer = file.data;
+      kwSourceName = file.name;
+    } else if (kwMode === "launched") {
+      const id = Number(formData.get("launchedId"));
+      const set = Number.isInteger(id) && id > 0 ? await getLaunchedKwSet(actor.teamId, id) : null;
+      if (!set) throw new ApiError(`Không tìm thấy bộ keyword đã lên camp ID ${str(formData.get("launchedId"))}.`, 400);
+      launchedParts = set.parts.map((p) => ({ name: p.name, keywords: [...p.keywords], bids: p.bids.map((b) => {
+        const n = Number.parseFloat(b);
+        return b.trim() && Number.isFinite(n) ? n : b;
+      }) }));
+      kwSourceName = set.sourceName;
     }
 
-    let keywordParts: KeywordPart[] | null = null;
+    let keywordParts: KeywordPart[] | null = launchedParts;
     let kwParseError: string | null = null;
     if (kwBuffer) {
       try {
@@ -325,6 +340,15 @@ export async function POST(request: Request) {
         uploadMessage = `File keyword '${pendingSaveName}' không được lưu vào kho vì không đọc được keyword${kwParseError ? `: ${kwParseError}` : "."}`;
       }
     }
+    // Keyword Text chuẩn hoá (bỏ dấu gạch phân cách Amazon không nhận), trùng trong part sau chuẩn hoá thì bỏ; file trong kho giữ nguyên
+    if (keywordParts) {
+      keywordParts = keywordParts.map((p) => {
+        const rows = normalizeKeywordList(p.keywords.map((kw, i) => ({ kw, bid: p.bids[i] ?? "" })), (r) => r.kw, (r, kw) => ({ ...r, kw }));
+        return { ...p, keywords: rows.map((r) => r.kw), bids: rows.map((r) => r.bid) };
+      });
+    }
+    // Bộ keyword gốc (trước KW plus) để lưu "Đã lên camp"
+    const baseKeywordParts = keywordParts;
     // KW plus: chỉ thêm khi lên camp, file trong kho giữ nguyên
     if (rawOptions.kwPlus === true && keywordParts) {
       keywordParts = keywordParts.map((p) => {
@@ -352,6 +376,14 @@ export async function POST(request: Request) {
     if (form.flasin.run && preview) {
       // Xem trước: tên camp FL Asin không phụ thuộc danh sách ASIN
       asins = ["preview"];
+    } else if (form.flasin.run && formData.get("asins")) {
+      try {
+        const list: unknown = JSON.parse(str(formData.get("asins")));
+        asins = Array.isArray(list) ? [...new Set(list.map((a) => str(a).trim().toUpperCase()).filter((a) => /^[A-Z0-9]{10}$/.test(a)))] : [];
+      } catch {
+        throw new ApiError("Danh sách ASIN không hợp lệ.", 400);
+      }
+      if (asins.length === 0) throw new ApiError("Chưa chọn ASIN nào cho FL Asin.", 400);
     } else if (form.flasin.run) {
       const asinBuffer = await fileBytes(formData.get("asin_file"), "File ASIN");
       if (!asinBuffer) throw new ApiError("Đã chọn chạy FL Asin nhưng không upload file ASIN.", 400);
@@ -420,6 +452,39 @@ export async function POST(request: Request) {
       );
     }
 
+    // Lưu bộ keyword + bid đã lên camp (để lần sau chọn lại ở tab "Đã lên camp"); lỗi lưu không chặn lên camp
+    const rememberLaunched = async (out: "download" | "upload", stores: string[]) => {
+      if (!baseKeywordParts?.length || !needsKeywordFile(form)) return;
+      const cell = (v: unknown) => (typeof v === "number" ? (Number.isFinite(v) ? String(v) : "") : String(v ?? "").trim());
+      const top = (pick: (i: NewCampSkuInfo) => string | undefined) => {
+        const count = new Map<string, number>();
+        for (const info of infos.values()) {
+          const v = (pick(info) || "").trim();
+          if (v) count.set(v, (count.get(v) ?? 0) + 1);
+        }
+        return [...count.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? "";
+      };
+      try {
+        await saveLaunchedKwSet({
+          teamId: actor.teamId,
+          userId: actor.userId,
+          userName: actor.displayName || actor.userId,
+          skus: form.selectedSkus,
+          parts: baseKeywordParts.map((p) => ({ name: p.name, keywords: p.keywords.map(cell), bids: p.keywords.map((_, i) => cell(p.bids[i])) })),
+          kwPlus: rawOptions.kwPlus === true,
+          sourceName: kwSourceName,
+          niche: top((i) => i.niche),
+          productType: top((i) => i.productType),
+          pic: top((i) => i.picMkt),
+          campaigns: finalNames.filter((_, i) => /^(SP03|SB01|SB05)\|/.test(plan[i].key)),
+          output: out,
+          stores,
+        });
+      } catch (error) {
+        console.warn("[new-camp] Không lưu được bộ keyword đã lên camp:", error instanceof Error ? error.message : String(error));
+      }
+    };
+
     // Upload thẳng lên Amazon: tách theo store của SKU, mỗi store sinh file riêng, mỗi file 1 job (Mac mini + AdsPower)
     if (uploadStoreOf.size) {
       const sql = await getDatabaseClient();
@@ -476,8 +541,11 @@ export async function POST(request: Request) {
         }
         rememberUploadedCampaigns(actor.teamId, store.name, planG.map((c) => finalByKey.get(c.key) || c.name));
       }
+      await rememberLaunched("upload", [...groups.values()].map((g) => g.store.name));
       return withUploadHeaders(Response.json({ success: true, stores: [...groups.values()].map((g) => g.store.name), jobs }, { status: 202 }));
     }
+
+    await rememberLaunched("download", []);
 
     // Trả từng file Excel riêng (không nén zip); output=zip vẫn giữ để tương thích
     if (str(formData.get("output")) !== "zip") {

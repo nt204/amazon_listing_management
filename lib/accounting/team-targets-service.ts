@@ -245,7 +245,7 @@ export async function handleTeamTargetMessage(input: TeamTargetMessageInput): Pr
 
 // ───────────────────────── Nút trên card ─────────────────────────
 
-const NOT_LINKED = { toast: { type: "error", content: "Tài khoản Lark của bạn chưa liên kết NCE HUB (nhắn bot: kết nối <email>)." } };
+const NOT_LINKED = { toast: { type: "error", content: "Tài khoản Lark của bạn chưa liên kết NCE HUB (nhắn riêng cho bot một câu bất kỳ để nhận link liên kết, hoặc mở ncehub.net/lark/connect)." } };
 
 /** Tên người bấm nút trên card (tài khoản NCE HUB đã liên kết Lark); chưa liên kết → null. */
 async function larkOperatorName(operatorIds: string[]): Promise<string | null> {

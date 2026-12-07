@@ -6,13 +6,15 @@ import { AgentChatPanel } from "@/components/agents/agent-chat-panel";
 import { GuideFab } from "@/components/guide/guide-fab";
 import { extractTourIds, stripTourMarkers, type GuideTour } from "@/lib/guide/types";
 import type { GuideTourMode } from "@/components/guide/guide-tour-runner";
+import type { GuideScreenId } from "@/lib/agents/guide/types";
 
 // Trợ lý hướng dẫn sử dụng (THỬ NGHIỆM): nút chat nổi (kéo thả, components/guide/guide-fab.tsx) → hỏi AI cách dùng màn hình → AI gắn kịch bản
 // [[tour:<id>]] → nút "Xem mình làm" chạy hướng dẫn ngay trên màn hình (components/guide/guide-tour-runner.ts).
 // Lịch sử chat lưu theo tài khoản (agent_runs) như mọi agent khác.
 
 export interface GuideAssistantProps {
-  agent: string;
+  /** Màn đang đứng → agent Hướng dẫn nạp đúng gói kiến thức của màn này; lịch sử chat cũng tách theo màn. */
+  screen: GuideScreenId;
   title: string;
   tours: GuideTour[];
   /** Bối cảnh màn hình gửi kèm câu hỏi (store, kỳ dữ liệu…). */
@@ -21,7 +23,7 @@ export interface GuideAssistantProps {
   suggestions?: string[];
 }
 
-export function GuideAssistant({ agent, title, tours, context, contextChips, suggestions }: GuideAssistantProps) {
+export function GuideAssistant({ screen, title, tours, context, contextChips, suggestions }: GuideAssistantProps) {
   const [open, setOpen] = useState(false);
   const [running, setRunning] = useState<string | null>(null);
   const [showTours, setShowTours] = useState(false);
@@ -183,11 +185,12 @@ export function GuideAssistant({ agent, title, tours, context, contextChips, sug
     <>
       {open && (
         <AgentChatPanel
-          agent={agent}
+          agent="guide"
+          historyParams={{ screen }}
           title={title}
           variant="floating"
           hidden={Boolean(running)}
-          context={context}
+          context={{ ...(context ?? {}), screen }}
           contextChips={contextChips}
           suggestions={suggestions}
           welcome={welcome}

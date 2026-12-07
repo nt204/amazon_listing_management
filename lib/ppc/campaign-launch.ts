@@ -1,5 +1,6 @@
 // Lên camp từ search term đã chọn (tách riêng khỏi Sale KW).
 // File này dùng được cả client lẫn server: chỉ dựng cấu trúc campaign, không ghi file.
+import { normalizeKeywordList } from "./keyword-text";
 import { isWinStatus } from "./new-camp-fields";
 import { extractSkuFromText, isAsinProductTarget, normalizeSaleKwDate, sanitizeSaleKwUserName } from "./sku-extractor";
 
@@ -87,6 +88,8 @@ export interface LaunchSkuNameInfo {
   productType?: string;
   niche?: string;
   status?: string;
+  /** PIC MKT trong BẢNG MÃ: ô "người làm" của tên camp lấy PIC này (như Lên Camp SKU Mới), trống mới dùng userName */
+  picMkt?: string;
 }
 
 export interface LaunchAdGroup {
@@ -169,7 +172,7 @@ export function productTargetExpression(term: string): string {
   return `asin="${t.toUpperCase().replace(/["']/g, "")}"`;
 }
 
-/** Giống Lên Camp SKU Mới: "{SKU} {dạng chạy} [{Match}] {Phôi} {Ngách} {FBA|FBM} {Test|Win} {người làm} {YYYYMMDD} [{đuôi}]" */
+/** Giống Lên Camp SKU Mới: "{SKU} {dạng chạy} [{Match}] {Phôi} {Ngách} {FBA|FBM} {Test|Win} {PIC Bảng mã, trống thì người làm} {YYYYMMDD} [{đuôi}]" */
 export function buildLaunchCampaignName(params: {
   sku: string;
   runType: LaunchRunType;
@@ -194,7 +197,7 @@ export function buildLaunchCampaignName(params: {
     params.info?.niche || "",
     fba ? "FBA" : "FBM",
     trangThai,
-    sanitizeSaleKwUserName(params.userName),
+    sanitizeSaleKwUserName(params.info?.picMkt?.trim() || params.userName),
     normalizeSaleKwDate(params.dateStr),
     (params.suffix || "").trim(),
   );
@@ -258,10 +261,12 @@ export function buildLaunchPlan(terms: LaunchTerm[], options: LaunchOptions): La
     };
     const defaultBid = opts.commonBid && opts.commonBid > 0 ? opts.commonBid : adGroupDefaultBid(skuTerms);
     if (runType.target === "keyword") {
+      // Keyword Text chuẩn hoá (bỏ dấu gạch phân cách Amazon không nhận), trùng sau chuẩn hoá thì bỏ
+      const keywordTerms = normalizeKeywordList(skuTerms, (t) => t.term, (t, term) => ({ ...t, term }));
       for (const m of opts.matchTypes) {
         campaigns.push(makeCampaign(sku, m, {
           defaultBid,
-          keywords: (options.kwPlus ? withKwPlus(skuTerms, (t) => t.term, (t, plus) => ({ ...t, term: plus })) : skuTerms)
+          keywords: (options.kwPlus ? withKwPlus(keywordTerms, (t) => t.term, (t, plus) => ({ ...t, term: plus })) : keywordTerms)
             .map((t) => ({ text: t.term, matchType: m, bid: t.bid })),
           productTargets: [],
         }));

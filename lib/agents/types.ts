@@ -9,15 +9,31 @@ import type { AgentDefinition } from "@/lib/agent-core/types";
  */
 export interface AgentModule<Scope, Context = unknown> {
   definition: AgentDefinition<Scope>;
-  /** Tính năng người dùng phải được cấp (lib/auth.ts). */
-  feature: SystemFeature;
+  /** Tính năng người dùng phải được cấp (lib/auth.ts). Bỏ trống khi quyền tùy bối cảnh (xem featureFor). */
+  feature?: SystemFeature;
+  /**
+   * Quyền tính năng theo bối cảnh của lượt hỏi (vd agent Hướng dẫn: màn PPC cần "ppc", màn Mockup cần "mockups").
+   * null = không đòi tính năng riêng. Có hàm này thì dùng thay `feature`.
+   */
+  featureFor?(context: Context | null): SystemFeature | null;
+  /** Trường bối cảnh tách lịch sử chat (vd "screen": mỗi màn một lịch sử). Web gửi kèm ?<trường>=… khi tải lịch sử. */
+  historyKey?: string;
   rateLimitPerMinute: number;
+  /** Kênh được dùng; bỏ trống = mọi kênh. Agent chỉ có "lark" không mở qua /api/agents trên web. */
+  channels?: Array<"web" | "lark">;
+  /** Ghi chú phân quyền riêng hiện ở Cài đặt → AI Agent (khi quyền không theo `feature`). */
+  accessNote?: string;
   /** Dựng phạm vi dữ liệu MỖI LƯỢT từ phân quyền hiện tại của người hỏi (không cache quyền). */
-  createScope(actor: RequestActor): Promise<Scope>;
+  createScope(actor: RequestActor, context?: Context | null): Promise<Scope>;
   contextSchema?: z.ZodType<Context>;
   formatContext?(context: Context): string;
   /** Nhãn ngắn của bối cảnh (vd "Profit · 01/11–18/11 · Tất cả store"): tên cuộc chat + nhãn trên câu hỏi. */
   describeContext?(context: Context): string | null;
   /** Gợi ý câu hỏi tiếp theo dưới câu trả lời (theo bối cảnh + tool agent đã dùng). */
   followUps?(context: Context | null, toolsUsed: string[]): string[];
+}
+
+/** Tính năng cần có cho 1 lượt với bối cảnh này (null = chỉ cần đăng nhập). */
+export function requiredFeature<Scope, Context>(agentModule: AgentModule<Scope, Context>, context: Context | null): SystemFeature | null {
+  return agentModule.featureFor ? agentModule.featureFor(context) : (agentModule.feature ?? null);
 }

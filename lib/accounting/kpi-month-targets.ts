@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getKpi } from "@/lib/accounting/kpi-db";
-import { computeTarget } from "@/lib/accounting/kpi-calc";
+import { computeTarget, targetGroupOf } from "@/lib/accounting/kpi-calc";
 import { addProgressTotals, kpiWindowWeights, type KpiProgressTotals, type KpiWindow } from "@/lib/accounting/kpi-progress";
 
 // Mục tiêu tháng của 1 store: ưu tiên mục tiêu tổng team nạp từ tab BÁO CÁO THÁNG của file KPI (ô "[Target] SKU WIN T…",
@@ -24,8 +24,10 @@ async function computeMonthTargets(storeId: string, period: string): Promise<Sto
     const unit = { price: s.price, basecost_unit: s.basecost_unit, amazon_fee_unit: s.amazon_fee_unit, referral_pct: s.referral_pct };
     // Như giao diện KPI: Return "theo thực tế" của mục tiêu tháng đang xem = Return thực tế tháng trước
     const t = computeTarget(s.target.cur, unit, data.targetFormula, s.actual.prev ? Math.abs(s.actual.prev.return_amount) : null);
-    if (!t) continue;
-    out[s.group] = addProgressTotals(out[s.group], { revenue: t.revenue, quantity: t.quantity, profit: t.profit });
+    // Cộng theo nhóm của SKU trong tháng (giống nhóm tính kết quả, có SKU Hủy còn đang test)
+    const tg = targetGroupOf(s, "cur");
+    if (!t || !tg) continue;
+    out[tg] = addProgressTotals(out[tg], { revenue: t.revenue, quantity: t.quantity, profit: t.profit });
   }
   for (const g of ["dev", "test"] as const) {
     const team = data.teamTargets?.cur[g];

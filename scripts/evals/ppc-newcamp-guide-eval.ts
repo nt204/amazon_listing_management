@@ -92,9 +92,9 @@ const ALL_CASES: Case[] = [
 ];
 
 async function run() {
-  const agentModule = getAgentModule("ppc-newcamp-guide");
+  const agentModule = getAgentModule("guide");
   if (!agentModule) {
-    console.error("Chưa đăng ký agent ppc-newcamp-guide trong registry");
+    console.error("Chưa đăng ký agent guide trong registry");
     process.exit(1);
   }
 
@@ -118,7 +118,7 @@ async function run() {
         message: q,
         sessionId,
         emit: () => {},
-        context: { page: "PPC · Lên Camp SKU Mới", store: "HSOSTORE" },
+        context: { screen: "ppc-newcamp", page: "PPC · Lên Camp SKU Mới", store: "HSOSTORE" },
       });
       last = { answer: r.answer, toolsUsed: r.toolsUsed, model: r.model, ms: Date.now() - t };
     }

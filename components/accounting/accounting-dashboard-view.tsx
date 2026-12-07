@@ -320,7 +320,7 @@ function DropdownShell({
         className={`flex cursor-pointer items-center justify-between gap-2 border text-[13px] font-semibold transition-colors ${
           active ? "border-indigo-300 bg-indigo-50 text-indigo-700" : "border-slate-200 bg-white text-slate-800 hover:border-slate-300"
         } ${
-          variant === "chip" ? "rounded-full px-3 py-1" : "w-full min-w-0 rounded-xl px-3 py-2 shadow-2xs @min-[640px]:min-w-[150px]"
+          variant === "chip" ? "rounded-full px-3 py-1" : "w-full min-w-0 rounded-xl px-3 py-2 shadow-2xs max-sm:min-h-[42px] @min-[640px]:min-w-[150px]"
         }`}
       >
         <span className="flex min-w-0 items-center gap-2">
@@ -331,6 +331,7 @@ function DropdownShell({
       </button>
       <div
         data-tour={panelTour}
+        inert={!open}
         className={`absolute z-40 mt-1.5 rounded-xl ${align === "left" ? "left-0 origin-top-left" : "right-0 origin-top-right"} border border-slate-200 bg-white p-1 shadow-xl transition-all duration-150 ${widthClass} ${
           open ? "scale-100 opacity-100" : "pointer-events-none scale-95 opacity-0"
         }`}
@@ -437,7 +438,7 @@ function KpiCard({
           <span className="flex min-w-0 items-center gap-1">
             <span
               title={kpi.label}
-              className="truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500 @min-[180px]:text-[11.5px]"
+              className="truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500 @min-[180px]:text-[11.5px] max-sm:overflow-visible max-sm:whitespace-normal"
             >
               {kpi.label}
             </span>
@@ -461,14 +462,14 @@ function KpiCard({
         </div>
         <div
           title={formatted}
-          className={`mt-1.5 truncate font-bold leading-tight tracking-tight tabular-nums ${sizeClasses} ${
+          className={`mt-1.5 truncate font-bold leading-tight tracking-tight tabular-nums max-sm:overflow-visible max-sm:break-words max-sm:whitespace-normal ${sizeClasses} ${
             kpi.negativeRed && kpi.value < 0 ? "text-rose-600" : "text-slate-900"
           }`}
         >
           <AnimatedNumber value={kpi.value} format={kpi.format} />
         </div>
         {showDelta && (
-          <div className="mt-2 flex min-w-0 items-center gap-1.5">
+          <div className="mt-2 flex min-w-0 items-center gap-1.5 max-sm:flex-wrap">
             <DeltaPill ratio={kpi.ratio} />
             {compareLabel && <span className="truncate text-[11px] text-slate-400">{compareLabel}</span>}
           </div>
@@ -900,7 +901,7 @@ function TrendChart({
   const activeDot = (color: string) => ({ r: 4.5, fill: color, stroke: "#fff", strokeWidth: 2 });
 
   return (
-    <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full flex-col p-5">
+    <Card delay={delay} data-tour="acc-dash-trend-chart" className="flex h-full min-w-0 flex-col p-5 max-sm:p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-bold text-slate-900">
           <span className="text-teal-700">{selectedSeries.map((s) => s.label).join(" / ")}</span>{" "}
@@ -932,7 +933,7 @@ function TrendChart({
         </div>
       </div>
 
-      <div ref={chartBoxRef} className="mt-2 h-[260px] w-full @min-[420px]:h-[300px] @min-[900px]:h-auto @min-[900px]:min-h-[300px] @min-[900px]:flex-1">
+      <div ref={chartBoxRef} className="mt-2 h-[260px] w-full min-w-0 @min-[420px]:h-[300px] @min-[900px]:h-auto @min-[900px]:min-h-[300px] @min-[900px]:flex-1">
         {!mounted ? null : data.length === 0 ? (
           <div className="grid h-full place-items-center rounded-xl border border-dashed border-slate-200 text-[13px] text-slate-400">
             No data for this period
@@ -987,8 +988,8 @@ function TrendChart({
                     .filter((c) => c.point);
                   return (
                     // Mỗi kỳ một hàng, mỗi chỉ số một cột (hẹp ~380px) để tooltip luôn nằm cạnh điểm đang rê, không che điểm.
-                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[12.5px] shadow-lg">
-                      <div className="grid items-stretch gap-x-4 tabular-nums" style={{ gridTemplateColumns: "auto repeat(3, auto)" }}>
+                    <div className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-[12.5px] shadow-lg max-sm:max-w-[calc(100vw-3.5rem)] max-sm:px-2">
+                      <div className="grid grid-cols-[auto_repeat(3,auto)] items-stretch gap-x-4 tabular-nums max-sm:grid-cols-[minmax(0,1fr)_repeat(3,minmax(0,auto))] max-sm:gap-x-1.5 max-sm:[&_span]:whitespace-normal">
                         <div />
                         {SERIES.map((s) => (
                           <div
@@ -1342,7 +1343,7 @@ function StoresPerformance({
   };
 
   return (
-    <Card delay={delay} data-tour="acc-dash-stores-table" className="flex h-full flex-col p-5">
+    <Card delay={delay} data-tour="acc-dash-stores-table" className="flex h-full flex-col p-5 max-sm:p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-lg font-bold text-slate-900">Stores Performance</h2>
         <div className="flex items-center gap-2">
@@ -1616,61 +1617,100 @@ function TeamPerformance({
   const th = "bg-slate-50 px-3 py-2 text-right !text-[13px] !font-bold !tracking-normal !text-slate-700";
 
   return (
-    <Card delay={delay} data-tour="acc-dash-team-table" className="flex h-full flex-col p-5">
+    <Card delay={delay} data-tour="acc-dash-team-table" className="flex h-full flex-col p-5 max-sm:p-3">
       <h2 className="text-lg font-bold text-slate-900">Team Performance</h2>
       {rows.length === 0 ? (
         <div className="mt-3 grid flex-1 place-items-center rounded-xl border border-dashed border-slate-200 py-10 text-[13px] text-slate-400">
           No data in this period
         </div>
       ) : (
-        <div className="mt-3 overflow-x-auto">
-          <table className="w-full border-separate border-spacing-0 text-left">
-            <thead>
-              <tr>
-                <th className={`${th} rounded-l-lg pl-4 !text-left`}>Team</th>
-                <th className={th}>Revenue</th>
-                <th className={th}>Units</th>
-                <th className={th}>Profit</th>
-                <th className={th}>Margin</th>
-                <th className={`${th} rounded-r-lg pr-4`}>TACOS</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => {
-                const focusable = canFocus(row.team);
-                return (
-                  <tr
-                    key={row.team}
-                    onClick={focusable ? () => onFocusTeam(row.team) : undefined}
-                    title={focusable ? `Xem riêng team ${row.team}` : undefined}
-                    className={`transition-colors duration-150 ${focusable ? "cursor-pointer hover:bg-indigo-50/40" : ""}`}
-                  >
-                    <td className="border-b border-slate-100 py-2.5 pl-4 pr-3">
+        <>
+          <div role="group" aria-label="Kết quả theo team" className="mt-2 divide-y divide-slate-100 sm:hidden">
+            {rows.map((row) => (
+              <div key={row.team} className="py-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  {canFocus(row.team) ? (
+                    <button
+                      type="button"
+                      onClick={() => onFocusTeam(row.team)}
+                      className="inline-flex min-h-[36px] items-center rounded-md focus-visible:outline-2 focus-visible:outline-indigo-500"
+                    >
                       <ChannelBadge channel={row.channel} label={row.team} />
-                    </td>
-                    <StoreMetricCells t={row.totals} hideAcos />
-                  </tr>
-                );
-              })}
-            </tbody>
+                    </button>
+                  ) : <ChannelBadge channel={row.channel} label={row.team} />}
+                  <span className={`font-bold tabular-nums ${profitTone(row.totals.profit)}`}>{money(row.totals.profit)} profit</span>
+                </div>
+                <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums text-slate-600">
+                  <span>Revenue {money(row.totals.revenue)}</span>
+                  <span>{int.format(row.totals.quantity)} units</span>
+                  <span>Margin <MarginCell t={row.totals} /></span>
+                  <span>TACOS <TacosCell t={row.totals} /></span>
+                </div>
+              </div>
+            ))}
             {rows.length > 1 && (
-              <tfoot>
-                <tr
-                  className={`text-[13px] font-semibold tabular-nums ${
-                    total.profit < 0 ? "bg-rose-50 [&>td]:!text-rose-700" : "bg-emerald-50 [&>td]:!text-emerald-800"
-                  }`}
-                >
-                  <td className="rounded-l-lg py-2.5 pl-4 pr-3">Total</td>
-                  <td className="px-3 py-2.5 text-right">{money(total.revenue)}</td>
-                  <td className="px-3 py-2.5 text-right">{int.format(total.quantity)}</td>
-                  <td className="px-3 py-2.5 text-right text-[15px] !font-bold">{money(total.profit)}</td>
-                  <td className="px-3 py-2.5 text-right"><MarginCell t={total} /></td>
-                  <td className="rounded-r-lg px-3 py-2.5 pr-4 text-right"><TacosCell t={total} /></td>
-                </tr>
-              </tfoot>
+              <div className={`space-y-1 rounded-lg px-2.5 py-2 text-xs font-semibold tabular-nums ${total.profit < 0 ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-800"}`}>
+                <div className="flex flex-wrap justify-between gap-x-2 gap-y-1">
+                  <span>Total · {money(total.revenue)}</span>
+                  <span>{money(total.profit)} profit</span>
+                </div>
+                <div className="flex flex-wrap gap-x-3 gap-y-1">
+                  <span>{int.format(total.quantity)} units</span>
+                  <span>Margin <MarginCell t={total} /></span>
+                  <span>TACOS <TacosCell t={total} /></span>
+                </div>
+              </div>
             )}
-          </table>
-        </div>
+          </div>
+          <div className="mt-3 overflow-x-auto max-sm:hidden">
+            <table className="w-full border-separate border-spacing-0 text-left">
+              <thead>
+                <tr>
+                  <th className={`${th} rounded-l-lg pl-4 !text-left`}>Team</th>
+                  <th className={th}>Revenue</th>
+                  <th className={th}>Units</th>
+                  <th className={th}>Profit</th>
+                  <th className={th}>Margin</th>
+                  <th className={`${th} rounded-r-lg pr-4`}>TACOS</th>
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((row) => {
+                  const focusable = canFocus(row.team);
+                  return (
+                    <tr
+                      key={row.team}
+                      onClick={focusable ? () => onFocusTeam(row.team) : undefined}
+                      title={focusable ? `Xem riêng team ${row.team}` : undefined}
+                      className={`transition-colors duration-150 ${focusable ? "cursor-pointer hover:bg-indigo-50/40" : ""}`}
+                    >
+                      <td className="border-b border-slate-100 py-2.5 pl-4 pr-3">
+                        <ChannelBadge channel={row.channel} label={row.team} />
+                      </td>
+                      <StoreMetricCells t={row.totals} hideAcos />
+                    </tr>
+                  );
+                })}
+              </tbody>
+              {rows.length > 1 && (
+                <tfoot>
+                  <tr
+                    className={`text-[13px] font-semibold tabular-nums ${
+                      total.profit < 0 ? "bg-rose-50 [&>td]:!text-rose-700" : "bg-emerald-50 [&>td]:!text-emerald-800"
+                    }`}
+                  >
+                    <td className="rounded-l-lg py-2.5 pl-4 pr-3">Total</td>
+                    <td className="px-3 py-2.5 text-right">{money(total.revenue)}</td>
+                    <td className="px-3 py-2.5 text-right">{int.format(total.quantity)}</td>
+                    <td className="px-3 py-2.5 text-right text-[15px] !font-bold">{money(total.profit)}</td>
+                    <td className="px-3 py-2.5 text-right"><MarginCell t={total} /></td>
+                    <td className="rounded-r-lg px-3 py-2.5 pr-4 text-right"><TacosCell t={total} /></td>
+                  </tr>
+                </tfoot>
+              )}
+            </table>
+          </div>
+        </>
       )}
     </Card>
   );
@@ -2292,7 +2332,7 @@ export function AccountingDashboardView() {
               className="min-w-0 flex-1 @min-[640px]:flex-none"
               toggleTour="acc-dash-store-toggle"
               panelTour="acc-dash-store-menu"
-              widthClass="w-60 sm:w-64"
+              widthClass="w-60 sm:w-64 max-sm:max-h-[55dvh] max-sm:w-full max-sm:overflow-y-auto max-sm:overscroll-contain"
               align="left"
               label={storeLabel}
               icon={
@@ -2312,8 +2352,60 @@ export function AccountingDashboardView() {
                 if (!open) setActiveFlyout(null);
               }}
             >
+              {storeMenuOpen && (
+                <div role="group" aria-label="Lọc cửa hàng và team" className="p-1 sm:hidden [&_button]:min-h-[42px]">
+                  <MenuItem active={allSelected && !selectedTeam} onClick={handleSelectAll}>
+                    <span className="font-semibold">Tất cả cửa hàng</span>
+                  </MenuItem>
+                  {stores.length > 0 && (
+                    <div className="mt-1 border-t border-slate-100 pt-1">
+                      <p className="px-2.5 py-1 text-xs font-bold text-slate-500">Cửa hàng</p>
+                      {stores.map((store) => {
+                        const storeTeams = parseStoreTeams(store.team);
+                        const visibleStoreTeams = storeTeams.filter((team) =>
+                          storeCanView(store, /^fbm$/i.test(team) ? "FBM" : "FBA"),
+                        );
+                        const isSelected = selectedStore?.id === store.id;
+                        return (
+                          <div key={store.id} className="rounded-lg">
+                            <MenuItem
+                              active={isSelected && !selectedTeam}
+                              onClick={() => handleSelectStore(store.id)}
+                            >
+                              <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(store.id) }} />
+                              <span className="min-w-0 break-words">{store.name}</span>
+                            </MenuItem>
+                            {storeTeams.length > 1 && visibleStoreTeams.length > 0 && (
+                              <details className="ml-4 border-l border-slate-200 pl-2">
+                                <summary className="cursor-pointer px-2 py-2 text-[13px] font-semibold text-indigo-700">
+                                  Team của {store.name}
+                                </summary>
+                                {visibleStoreTeams.map((team) => (
+                                  <MenuItem key={team} active={isSelected && selectedTeam === team} onClick={() => handleSelectStore(store.id, team)}>
+                                    Team {team}
+                                  </MenuItem>
+                                ))}
+                              </details>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                  {teams.length > 0 && (
+                    <div className="mt-1 border-t border-slate-100 pt-1">
+                      <p className="px-2.5 py-1 text-xs font-bold text-slate-500">Theo team</p>
+                      {teams.map((team) => (
+                        <MenuItem key={team} active={allSelected && selectedTeam === team} onClick={() => handleSelectTeam(team)}>
+                          {team}
+                        </MenuItem>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
               <div
-                className="relative p-1 text-[13px]"
+                className="relative p-1 text-[13px] max-sm:hidden"
                 onMouseLeave={() => setActiveFlyout(null)}
               >
                 {/* MỤC ALL */}
@@ -2577,6 +2669,7 @@ export function AccountingDashboardView() {
                 anchorDate={maxDate}
                 align="right"
                 presets={OVERVIEW_DATE_PRESETS}
+                compactOnMobile
               />
             </div>
             {AI_RECONCILIATION_ENABLED && (
@@ -2598,7 +2691,7 @@ export function AccountingDashboardView() {
               disabled={loading}
               title="Refresh"
               aria-label="Refresh"
-              className="grid h-[34px] w-[34px] shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:border-slate-300 disabled:cursor-default"
+              className="grid h-[34px] w-[34px] shrink-0 cursor-pointer place-items-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-2xs transition-colors hover:border-slate-300 disabled:cursor-default max-sm:size-[42px]"
             >
               <ArrowClockwiseIcon size={15} weight="bold" className={loading ? "animate-spin text-indigo-600" : ""} />
             </button>
@@ -2730,7 +2823,7 @@ export function AccountingDashboardView() {
       </div>
 
       <GuideAssistant
-        agent="acc-dashboard-guide"
+        screen="acc-dashboard"
         title="Trợ lý hướng dẫn Dashboard Kế toán"
         tours={ACC_DASHBOARD_TOURS}
         context={{

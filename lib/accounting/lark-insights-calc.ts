@@ -11,6 +11,9 @@ import {
   type KpiTargetFormula,
   type KpiTargetInput,
   type MonthReport,
+  reportGroupOf,
+  targetGroupOf,
+  usableTeamTarget,
 } from "./kpi-calc";
 
 // ───────────── Ngày giờ (giờ Việt Nam) ─────────────
@@ -71,6 +74,7 @@ export interface KpiSkuLike {
   referral_pct: number | null;
   actual: { prev: KpiMetrics | null; cur: KpiMetrics | null; ly: KpiMetrics | null; lyNext: KpiMetrics | null; curAsTest?: KpiMetrics | null };
   target: { cur: KpiTargetInput | null; next: KpiTargetInput | null };
+  targetGroup?: { cur: "dev" | "test" | null; next: "dev" | "test" | null };
 }
 
 export interface KpiSummaryInput {
@@ -104,22 +108,34 @@ export function summarizeKpi(input: KpiSummaryInput): { report: MonthReport; has
   const by = { dev: blank(), test: blank() };
   for (const s of input.skus) {
     const g = by[s.group];
-    g.prev = addMetrics(g.prev, s.actual.prev);
+    // Cột so sánh tính theo nhóm của SKU trong tháng đang xem → đánh giá SKU tháng sau không làm đổi báo cáo cũ
+    const rg = by[reportGroupOf(s)];
+    rg.prev = addMetrics(rg.prev, s.actual.prev);
     g.cur = addMetrics(g.cur, s.actual.cur);
     // SKU mới lên WIN trong tháng: tháng đó còn là Test → tính vào tổng SKU TEST
     by.test.cur = addMetrics(by.test.cur, s.actual.curAsTest);
-    g.ly = addMetrics(g.ly, s.actual.ly);
-    g.lyNext = addMetrics(g.lyNext, s.actual.lyNext);
-    const tc = skuTarget(s, "cur", input.targetFormula);
-    const tn = skuTarget(s, "next", input.targetFormula);
-    if (tc) g.hasTCur = true;
-    if (tn) g.hasTNext = true;
-    g.tCur = addMetrics(g.tCur, tc);
-    g.tNext = addMetrics(g.tNext, tn);
+    rg.ly = addMetrics(rg.ly, s.actual.ly);
+    rg.lyNext = addMetrics(rg.lyNext, s.actual.lyNext);
+    // Mục tiêu cộng theo nhóm của SKU trong tháng mục tiêu (giống nhóm tính kết quả, có SKU Hủy còn đang test)
+    const gc = targetGroupOf(s, "cur");
+    const gn = targetGroupOf(s, "next");
+    const tc = gc ? skuTarget(s, "cur", input.targetFormula) : null;
+    const tn = gn ? skuTarget(s, "next", input.targetFormula) : null;
+    if (tc && gc) {
+      by[gc].hasTCur = true;
+      by[gc].tCur = addMetrics(by[gc].tCur, tc);
+    }
+    if (tn && gn) {
+      by[gn].hasTNext = true;
+      by[gn].tNext = addMetrics(by[gn].tNext, tn);
+    }
   }
   for (const k of ["dev", "test"] as const) {
-    if (!by[k].hasTCur && input.teamTargets?.cur?.[k]) Object.assign(by[k], { tCur: input.teamTargets.cur[k], hasTCur: true });
-    if (!by[k].hasTNext && input.teamTargets?.next?.[k]) Object.assign(by[k], { tNext: input.teamTargets.next[k], hasTNext: true });
+    // Có tổng team từ BÁO CÁO THÁNG → dùng thẳng (khớp sheet); không có mới cộng từng SKU
+    const tc = input.teamTargets?.cur?.[k];
+    const tn = input.teamTargets?.next?.[k];
+    if (tc && (usableTeamTarget(tc) || !by[k].hasTCur)) Object.assign(by[k], { tCur: tc, hasTCur: true });
+    if (tn && (usableTeamTarget(tn) || !by[k].hasTNext)) Object.assign(by[k], { tNext: tn, hasTNext: true });
   }
   const a = by.dev;
   const t = by.test;
@@ -127,7 +143,7 @@ export function summarizeKpi(input: KpiSummaryInput): { report: MonthReport; has
   const lyNextOk = input.sources.lyNext !== "none";
   const report = buildMonthReport({
     dev: { prev: a.prev, cur: a.cur, ly: lyOk ? a.ly : null, lyNext: lyNextOk ? a.lyNext : null, tCur: a.hasTCur ? a.tCur : null, tNext: a.hasTNext ? a.tNext : null },
-    test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: t.hasTNext ? t.tNext : null },
+    test: { prev: t.prev, cur: t.cur, ly: lyOk ? t.ly : null, lyNext: lyNextOk ? t.lyNext : null, tNext: t.hasTNext ? t.tNext : null, tCur: t.hasTCur ? t.tCur : null },
     storeFeeCur: input.storeFees?.cur ?? null,
   });
   return { report, hasTargetCur: a.hasTCur, devCur: a.cur, testCur: t.cur };

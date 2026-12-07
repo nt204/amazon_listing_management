@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { authorize, routeErrorResponse } from "@/lib/api-guard";
 import { requireStoreAccess } from "@/lib/accounting/access";
 import { listSkuMonthly } from "@/lib/accounting/sku-monthly-db";
+import { syncAllLinksOfStore } from "@/lib/accounting/inventory-sheet-sync";
 import { enqueueSkuMonthlyRecalc } from "@/lib/accounting/sku-monthly-recalc";
 
 export async function GET(req: NextRequest) {
@@ -70,12 +71,21 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Kỳ không hợp lệ" }, { status: 400 });
     }
 
+    // Đồng bộ lại các link Google Sheet của store trước (giá Bảng mã, lô hàng…): thay đổi kéo về sẽ tính lại
+    // Base Cost trước, hàng đợi SKU Monthly chờ Base Cost của store xong mới chạy. Lỗi đồng bộ không chặn việc tính.
+    const sync = await syncAllLinksOfStore(storeId, `${actor.email || actor.displayName || actor.userId} (Tính lại SKU Monthly)`).catch(
+      (e: unknown) => ({ links: 0, failed: [{ link_type: "inventory", error: e instanceof Error ? e.message : String(e) }] }),
+    );
+
     // Không chạy script trong web process: accounting-import-worker tải file thô từ R2 rồi tính lại
     await enqueueSkuMonthlyRecalc(storeId, [period], "sku-monthly-button");
 
     return NextResponse.json({
       success: true,
-      message: `Đã xếp hàng tính lại kỳ ${period} từ file thô trên R2 — khoảng 1–3 phút nữa tải lại trang để xem số mới`,
+      sync,
+      message:
+        `Đã đồng bộ ${sync.links} link Google Sheet${sync.failed.length ? ` (lỗi ${sync.failed.length})` : ""} và xếp hàng tính lại kỳ ${period} ` +
+        "từ file thô trên R2 — khoảng 1–3 phút nữa tải lại trang để xem số mới",
     });
   } catch (err) {
     return routeErrorResponse(err, "Lỗi khi tính toán dữ liệu thô", 500);

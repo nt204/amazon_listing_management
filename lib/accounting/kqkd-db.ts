@@ -1,7 +1,15 @@
 import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
+import { EFFECTIVE_AMAZON_RECEIVED_SQL } from "@/lib/accounting/inventory-db";
 import { listSkuWin } from "@/lib/accounting/sku-win-db";
+import {
+  EVAL_LAST_OFFSET,
+  addMonthsYm,
+  monthsBetween,
+  winWindowEnd,
+  type SkuWinWindow,
+} from "@/lib/accounting/sku-win-criteria";
 
 // Tab KQKD — file "BÁO CÁO KQKD SKU TESTING": cohort SKU listing trong năm (BẢNG MÃ),
 // vốn hàng từ lô đi hàng, kết quả từng tháng. Bám đúng nguồn của sheet:
@@ -52,6 +60,8 @@ export interface KqkdSku {
   ads_fee: number;
   profit: number;
   months: Record<string, KqkdMonthCell>;
+  /** Cộng dồn từ tháng listing tới tháng đánh giá (tối đa tháng thứ 4 = listing + 4) — chấm tiêu chí SKU WIN (lib/accounting/sku-win-criteria.ts) */
+  win_window: SkuWinWindow;
 }
 
 /** Ô "Số SKU WIN KQ Thực tế" — Team điền tay theo (tháng đánh giá, phôi) */
@@ -247,8 +257,13 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
   const skuList = cohort.map((c) => c.sku);
 
   const [lots, closedRows, closedMonthRows, winResults] = await Promise.all([
-    sql<{ sku: string; von_hang: string; qty_di: string }[]>`
-      SELECT sku, SUM(COALESCE(total_basecost, 0)) AS von_hang, SUM(COALESCE(quantity, 0)) AS qty_di
+    sql<{ sku: string; von_hang: string; qty_di: string; lot_count: number }[]>`
+      -- Số lượng đi hàng = số Amazon thực nhận (cột Amazon Received, theo từng SKU); lô chưa Closed chưa có số nhận
+      -- thì tạm lấy số đi. Không dùng "Số lượng Amazon nhận" — cột đó hay ghi tổng cả shipment vào 1 dòng.
+      SELECT sku, SUM(COALESCE(total_basecost, 0)) AS von_hang,
+        SUM(${sql.unsafe(EFFECTIVE_AMAZON_RECEIVED_SQL)}) AS qty_di,
+        -- Số lần đi hàng = số lô (tên lô; lô chưa đặt tên gom theo SUP + ngày request như lotNameOf) — tiêu chí WIN
+        COUNT(DISTINCT lower(COALESCE(NULLIF(trim(ten_lo_hang), ''), 'FBA ' || COALESCE(NULLIF(trim(sup), ''), '?') || ' ' || COALESCE(NULLIF(trim(ngay_request), ''), 'chưa có ngày'))))::int AS lot_count
       FROM accounting_inbound_shipments
       WHERE store_id = ${storeId} AND deleted_at IS NULL AND sku = ANY(${skuList}::text[])
       GROUP BY sku
@@ -266,15 +281,41 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
   ]);
 
   const closedMonths = new Set(closedMonthRows.map((r) => ym(year, Number(r.month))));
+
+  // Tiêu chí WIN cộng dồn tối đa tới tháng thứ 4 (listing + 4): lô listing T9–T12 sang tới tháng 1–4 năm sau.
+  // Các tháng đó chỉ dùng để chấm tiêu chí, không hiện thành cột / không cộng vào Lifetime của năm.
+  const nextYearPeriods: string[] = [];
+  if (cohort.some((c) => addMonthsYm(c.listing_month, EVAL_LAST_OFFSET) > `${year}-12`)) {
+    for (let m = 1; m <= EVAL_LAST_OFFSET; m++) {
+      const p = ym(year + 1, m);
+      if (p <= currentPeriod) nextYearPeriods.push(p);
+    }
+  }
+  const [nextClosedRows, nextClosedMonthRows] = nextYearPeriods.length
+    ? await Promise.all([
+        sql<{ sku: string; month: number; revenue: string; quantity: number; ads_fee: string; profit: string }[]>`
+          SELECT sku, month, revenue, quantity, ads_fee, profit
+          FROM accounting_sku_monthly
+          WHERE store_id = ${storeId} AND year = ${year + 1} AND month <= ${EVAL_LAST_OFFSET} AND sku = ANY(${skuList}::text[])
+        `,
+        sql<{ month: number }[]>`
+          SELECT DISTINCT month FROM accounting_monthly_store_summary
+          WHERE store_id = ${storeId} AND year = ${year + 1} AND month <= ${EVAL_LAST_OFFSET}
+        `,
+      ])
+    : [[], []];
+  const nextClosed = new Set(nextClosedMonthRows.map((r) => ym(year + 1, Number(r.month))));
   const months: KqkdMonthMeta[] = periods.map((p) => ({
     month: p,
     source: closedMonths.has(p) && p !== currentPeriod ? "closed" : "live",
   }));
 
   const cells = new Map<string, Map<string, KqkdMonthCell>>();
-  for (const r of closedRows) {
-    const p = ym(year, Number(r.month));
-    if (!closedMonths.has(p)) continue;
+  type MonthRow = { sku: string; month: number; revenue: string; quantity: number; ads_fee: string; profit: string };
+  const closedCells: [string, readonly MonthRow[]][] = [[String(year), closedRows], [String(year + 1), nextClosedRows]];
+  for (const [y, rows] of closedCells) for (const r of rows) {
+    const p = ym(Number(y), Number(r.month));
+    if (!(closedMonths.has(p) || nextClosed.has(p))) continue;
     if (!cells.has(p)) cells.set(p, new Map());
     cells.get(p)!.set(r.sku, {
       revenue: Number(r.revenue || 0),
@@ -287,14 +328,17 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
   if (options.refresh) {
     for (const key of Array.from(liveCache.keys())) if (key.startsWith(`${storeId}:`)) liveCache.delete(key);
   }
-  const livePeriods = months.filter((m) => m.source === "live").map((m) => m.month);
+  const livePeriods = [
+    ...months.filter((m) => m.source === "live").map((m) => m.month),
+    ...nextYearPeriods.filter((p) => !nextClosed.has(p) || p === currentPeriod),
+  ];
   const liveData = await mapLimit(livePeriods, LIVE_CONCURRENCY, (p) => liveMonth(storeId, p, today, p === currentPeriod));
   livePeriods.forEach((p, i) => cells.set(p, liveData[i]));
 
-  const lotBySku = new Map(lots.map((l) => [l.sku, { von: Number(l.von_hang || 0), qty: Number(l.qty_di || 0) }]));
+  const lotBySku = new Map(lots.map((l) => [l.sku, { von: Number(l.von_hang || 0), qty: Number(l.qty_di || 0), count: Number(l.lot_count || 0) }]));
 
   const skus: KqkdSku[] = cohort.map((c) => {
-    const lot = lotBySku.get(c.sku) || { von: 0, qty: 0 };
+    const lot = lotBySku.get(c.sku) || { von: 0, qty: 0, count: 0 };
     const byMonth: Record<string, KqkdMonthCell> = {};
     let revenue = 0;
     let quantity = 0;
@@ -309,6 +353,19 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
       adsFee += cell.ads_fee;
       profit += cell.profit;
     }
+    // Cộng dồn tiêu chí WIN: tháng listing → tháng đánh giá (SKU đã chốt) / tháng hiện tại, tối đa tháng thứ 4
+    const decided = DECIDED_STATUSES.has((c.status || "").normalize("NFC").trim().toLowerCase());
+    const winTo = winWindowEnd(c.listing_month, c.eval_month, decided, currentPeriod);
+    let winQty = 0;
+    let winProfit = 0;
+    for (let p = c.listing_month; p <= winTo; p = addMonthsYm(p, 1)) {
+      const cell = cells.get(p)?.get(c.sku);
+      if (!cell) continue;
+      winQty += cell.quantity;
+      winProfit += cell.profit;
+    }
+    const unitCost = lot.qty > 0 ? lot.von / lot.qty : null;
+    const winBasecost = unitCost != null ? unitCost * winQty : null;
     return {
       id: c.id,
       sku: c.sku,
@@ -331,6 +388,16 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
       ads_fee: adsFee,
       profit,
       months: byMonth,
+      win_window: {
+        from: c.listing_month,
+        to: winTo,
+        months: monthsBetween(c.listing_month, winTo),
+        quantity: winQty,
+        profit: winProfit,
+        basecost: winBasecost,
+        roi: winBasecost ? winProfit / winBasecost : null,
+        lot_count: lot.count,
+      },
     };
   });
 
@@ -347,6 +414,9 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
 // (khớp các ô Team điền tay của sheet T7/T8/T10/2026). Team chỉ cần cập nhật trạng thái trong Bảng mã;
 // ô nhập tay (accounting_kqkd_win_results) nếu có thì ưu tiên — để sửa ngoại lệ.
 const WIN_STATUS = "phát triển";
+/** Trạng thái Bảng mã đã chốt đánh giá: Phát triển (WIN) / Hủy */
+const DECIDED_STATUSES = new Set([WIN_STATUS, "hủy"]);
+
 function withAutoWin(skus: Pick<KqkdSku, "eval_month" | "product_type" | "status">[], manual: KqkdWinResult[], currentPeriod: string): KqkdWinResult[] {
   const out = new Map<string, KqkdWinResult>();
   for (const s of skus) {

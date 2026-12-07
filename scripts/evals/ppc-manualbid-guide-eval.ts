@@ -105,9 +105,9 @@ const ALL_CASES: Case[] = [
 const CASES = ONLY ? ALL_CASES.filter((c) => c.q.some((q) => ONLY.test(q))) : ALL_CASES;
 
 async function main() {
-  const agentModule = getAgentModule("ppc-manualbid-guide");
+  const agentModule = getAgentModule("guide");
   if (!agentModule) {
-    console.error("Không tìm thấy agent ppc-manualbid-guide");
+    console.error("Không tìm thấy agent guide");
     process.exit(1);
   }
 
@@ -127,7 +127,7 @@ async function main() {
         message: q,
         sessionId,
         emit: () => { },
-        context: { page: "PPC · Chỉnh Bid Tay", store: "HSOSTORE", windowDays: 30 },
+        context: { screen: "ppc-manualbid", page: "PPC · Chỉnh Bid Tay", store: "HSOSTORE", windowDays: 30 },
       });
       last = { answer: r.answer, toolsUsed: r.toolsUsed, model: r.model, ms: Date.now() - t };
     }
