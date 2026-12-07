@@ -1,6 +1,7 @@
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
-import { requireStoreAccess } from "@/lib/accounting/access";
-import { getKqkd, setKqkdWinResult } from "@/lib/accounting/kqkd-db";
+import { canAccessStore, getAccountingAccess, requireStoreAccess } from "@/lib/accounting/access";
+import { listStores } from "@/lib/accounting/accounting-db";
+import { getKqkd, getKqkdAll, setKqkdWinResult } from "@/lib/accounting/kqkd-db";
 
 export async function GET(request: Request) {
   try {
@@ -10,12 +11,18 @@ export async function GET(request: Request) {
     if (!storeId) {
       return Response.json({ error: "store_id is required" }, { status: 400 });
     }
-    await requireStoreAccess(actor, storeId, "FBA");
-
     const yearParam = Number.parseInt(searchParams.get("year") || "", 10);
     const year = Number.isFinite(yearParam) && yearParam >= 2020 && yearParam <= 2100 ? yearParam : new Date().getFullYear();
     const refresh = searchParams.get("refresh") === "1";
 
+    if (storeId === "__all__") {
+      // Tổng toàn công ty: chỉ gộp các store người dùng được xem kênh FBA
+      const stores = await listStores();
+      const access = await getAccountingAccess(actor, stores);
+      const ids = stores.filter((st) => canAccessStore(access, st.id, "FBA")).map((st) => st.id);
+      return Response.json(await getKqkdAll(ids, year, { refresh }));
+    }
+    await requireStoreAccess(actor, storeId, "FBA");
     const result = await getKqkd(storeId, year, { refresh });
     return Response.json(result);
   } catch (error) {

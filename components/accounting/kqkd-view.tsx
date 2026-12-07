@@ -1607,6 +1607,8 @@ function clearUrlJump() {
   }
 }
 
+const ALL_STORES = "__all__";
+
 export function KqkdView() {
   const now = new Date();
   const currentYear = now.getFullYear();
@@ -1695,6 +1697,8 @@ export function KqkdView() {
     });
   const [metric, setMetric] = useState<Metric | "all">("profit");
   const [fPhoi, setFPhoi] = useState("");
+  // SKU Testing: lọc theo tháng listing ("" = cả năm)
+  const [fMonth, setFMonth] = useState("");
   // Tháng đang mở xem chi tiết phôi (mặc định mở sẵn tháng hiện tại, các tháng khác thu gọn)
   const [openMonths, setOpenMonths] = useState<Set<string>>(() => new Set([currentMonth]));
   const toggleMonth = (m: string) =>
@@ -1746,6 +1750,8 @@ export function KqkdView() {
 
   const handleStoreSelect = (id: string) => {
     setSelectedStoreId(id);
+    // "All" chỉ có ở tab này: không ghi vào store dùng chung của các tab khác
+    if (id === ALL_STORES) return;
     window.localStorage.setItem("acc_selected_store_id", id);
     window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: id }));
   };
@@ -1776,7 +1782,9 @@ export function KqkdView() {
     void load();
   }, [load]);
 
-  const canEdit = storeCanEdit(stores.find((s) => s.id === selectedStoreId), "FBA");
+  const isAllStores = selectedStoreId === ALL_STORES;
+  // Tổng toàn công ty chỉ để xem (SKU thuộc nhiều store)
+  const canEdit = !isAllStores && storeCanEdit(stores.find((s) => s.id === selectedStoreId), "FBA");
 
   const saveWin = useCallback(
     async (evalMonth: string, productType: string, winCount: number | null) => {
@@ -1869,9 +1877,10 @@ export function KqkdView() {
     [baseSkus, allEvalSkus, fPhoi]
   );
   const deferredSearch = useDeferredValue(search);
-  const activeFilters = (search ? 1 : 0) + Object.keys(colFilters).length + (kpiPreset ? 1 : 0);
+  const activeFilters = (search ? 1 : 0) + (fMonth ? 1 : 0) + Object.keys(colFilters).length + (kpiPreset ? 1 : 0);
   const clearFilters = () => {
     setSearch("");
+    setFMonth("");
     setColFilters({});
     setKpiPreset(null);
   };
@@ -1880,7 +1889,8 @@ export function KqkdView() {
   // (cột Product Type có bộ lọc riêng).
   const searchedSkus = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
-    const pool = kpiPreset ? allSkus.filter((s) => kpiPreset.skus.has(s.sku)) : allSkus;
+    let pool = kpiPreset ? allSkus.filter((s) => kpiPreset.skus.has(s.sku)) : allSkus;
+    if (fMonth) pool = pool.filter((s) => s.listing_month === fMonth);
     if (!q) return pool;
     return pool.filter(
       (s) =>
@@ -1889,7 +1899,7 @@ export function KqkdView() {
         (s.product_type || "").toLowerCase().includes(q) ||
         (s.pic_idea || "").toLowerCase().includes(q)
     );
-  }, [allSkus, deferredSearch, kpiPreset]);
+  }, [allSkus, deferredSearch, kpiPreset, fMonth]);
 
   const skus = useMemo(() => {
     const out = searchedSkus.filter((s) => passesColFilters(s, colFilters, year));
@@ -2233,7 +2243,7 @@ export function KqkdView() {
 
   return (
     <div className="flex h-full w-full flex-col gap-2 overflow-auto p-2 font-sans">
-      <AccountingFreshness view="testing" storeIds={[selectedStoreId]} channel="FBA" enabled={Boolean(selectedStoreId) && !loadingStores} showStock={mode === "skus" && baseSkus.some((sku) => sku.ton_kho != null)} />
+      <AccountingFreshness view="testing" storeIds={isAllStores ? stores.map((st) => st.id) : [selectedStoreId]} channel="FBA" enabled={Boolean(selectedStoreId) && !loadingStores} showStock={mode === "skus" && baseSkus.some((sku) => sku.ton_kho != null)} />
       {/* TOOLBAR — tầng 1: bối cảnh (store · năm · chế độ) · tầng 2 (SKU Testing): tìm + lọc · tuỳ chọn hiển thị */}
       <div className="flex shrink-0 flex-col divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-2 p-2">
@@ -2243,6 +2253,7 @@ export function KqkdView() {
             value={selectedStoreId}
             onChange={handleStoreSelect}
             loading={loadingStores}
+            allOption={{ id: ALL_STORES, name: "All" }}
             size="sm"
           />
 
@@ -2317,6 +2328,21 @@ export function KqkdView() {
                 </button>
               )}
             </div>
+
+            <select
+              id="kqkd-month-filter"
+              aria-label="Lọc theo tháng listing"
+              value={fMonth}
+              onChange={(e) => setFMonth(e.target.value)}
+              className={filterCls(fMonth)}
+            >
+              <option value="">Tháng: cả năm</option>
+              {Array.from({ length: 12 }, (_, i) => `${year}-${String(i + 1).padStart(2, "0")}`).map((m) => (
+                <option key={m} value={m}>
+                  Listing T{monthNum(m)}/{year}
+                </option>
+              ))}
+            </select>
 
             {kpiPreset && (() => {
               // Mở từ KPI kinh doanh: chưa biết SKU nào nằm ngoài bảng lúc tạo lọc → đếm theo dữ liệu đã tải
@@ -2871,7 +2897,7 @@ export function KqkdView() {
                 {skus.map((s, i) => {
                   const d = derive(s);
                   return (
-                    <tr key={s.sku} className="group bg-white even:bg-slate-50/70 transition-colors duration-150 hover:!bg-orange-50 [content-visibility:auto] [contain-intrinsic-size:36px]">
+                    <tr key={s.id} className="group bg-white even:bg-slate-50/70 transition-colors duration-150 hover:!bg-orange-50 [content-visibility:auto] [contain-intrinsic-size:36px]">
                       <td className={`${TD} sticky left-0 z-10 w-[36px] min-w-[36px] max-w-[36px] !px-1 !text-center !text-slate-400 bg-white group-even:bg-slate-50 group-hover:!bg-orange-50 transition-colors duration-150`}>
                         {i + 1}
                       </td>

@@ -430,3 +430,39 @@ function withAutoWin(skus: Pick<KqkdSku, "eval_month" | "product_type" | "status
   for (const m of manual) out.set(`${m.eval_month}|${m.product_type}`, m);
   return Array.from(out.values()).sort((a, b) => a.eval_month.localeCompare(b.eval_month) || a.product_type.localeCompare(b.product_type));
 }
+
+/**
+ * Tổng toàn công ty: gộp KQKD của các store (mỗi store tính như getKqkd rồi nối SKU lại).
+ * Tháng: hợp các tháng của mọi store ("live" nếu có store chưa chốt). Số SKU WIN cộng theo (tháng đánh giá, phôi).
+ */
+export async function getKqkdAll(storeIds: string[], year: number, options: { refresh?: boolean } = {}): Promise<KqkdResult> {
+  const results = await mapLimit(storeIds, 2, (id) => getKqkd(id, year, options));
+  const monthMap = new Map<string, KqkdMonthMeta>();
+  const win = new Map<string, KqkdWinResult>();
+  for (const r of results) {
+    for (const m of r.months) {
+      const cur = monthMap.get(m.month);
+      if (!cur || m.source === "live") monthMap.set(m.month, m);
+    }
+    for (const w of r.winResults) {
+      const key = `${w.eval_month}|${w.product_type}`;
+      const cur = win.get(key);
+      if (cur) cur.win_count += w.win_count;
+      else win.set(key, { ...w });
+    }
+  }
+  const skus = results.flatMap((r) => r.skus);
+  skus.sort((a, b) =>
+    a.listing_month.localeCompare(b.listing_month) ||
+    (a.product_type || "").localeCompare(b.product_type || "") ||
+    a.sku.localeCompare(b.sku)
+  );
+  return {
+    year,
+    months: Array.from(monthMap.values()).sort((a, b) => a.month.localeCompare(b.month)),
+    skus,
+    evalSkus: results.flatMap((r) => r.evalSkus),
+    winResults: Array.from(win.values()).sort((a, b) => a.eval_month.localeCompare(b.eval_month) || a.product_type.localeCompare(b.product_type)),
+    generatedAt: new Date().toISOString(),
+  };
+}
