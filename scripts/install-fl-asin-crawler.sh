@@ -30,6 +30,7 @@ chmod +x "$DIST/fl-run.sh"
 remote "test -f ~/$REMOTE_DIR/.env" || { echo "Chưa có ~/$REMOTE_DIR/.env — cài máy quét ngách trước."; exit 1; }
 scp "${SSH_OPTS[@]}" -q "$DIST/fl-asin-crawler.mjs" "$DIST/fl-run.sh" "$REMOTE:$REMOTE_DIR/"
 # Thay bản đang chạy bằng code mới, rồi cron 2 phút/lần khởi động lại nếu đã dừng
-remote "pkill -f fl-asin-crawler.mjs || true; (crontab -l 2>/dev/null | grep -v 'niche-scanner/fl-run.sh'; echo '*/2 * * * * \$HOME/$REMOTE_DIR/fl-run.sh') | crontab - && nohup ~/$REMOTE_DIR/fl-run.sh >/dev/null 2>&1 &"
+# [f]… để pkill/pgrep không khớp chính dòng lệnh ssh này; setsid + </dev/null để ssh không bị giữ lại
+remote "pkill -f '[f]l-asin-crawler.mjs' || true; (crontab -l 2>/dev/null | grep -v 'niche-scanner/fl-run.sh'; echo '*/2 * * * * \$HOME/$REMOTE_DIR/fl-run.sh') | crontab - && setsid nohup ~/$REMOTE_DIR/fl-run.sh >/dev/null 2>&1 </dev/null &"
 sleep 3
-remote "pgrep -f fl-asin-crawler.mjs >/dev/null && echo 'fl-asin-crawler đang chạy' ; tail -3 ~/$REMOTE_DIR/logs/fl-asin-\$(date +%F).log"
+remote "pgrep -f '[f]l-asin-crawler.mjs' >/dev/null && echo 'fl-asin-crawler đang chạy' ; tail -3 ~/$REMOTE_DIR/logs/fl-asin-\$(date +%F).log"

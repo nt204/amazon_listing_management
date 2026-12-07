@@ -540,7 +540,7 @@ function AsinCrawlDialog({ initial, onClose, onUse }: {
   }, [items, filter]);
 
   const crawl = async () => {
-    setRunning(true); setError(""); setProgress("Đang mở Amazon…");
+    setRunning(true); setError(""); setProgress("Đang crawl… (thường 15–30 giây)");
     try {
       const res = await fetch("/api/ppc/new-camp/asin-crawl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keywords }) });
       if (!res.ok || !res.body) throw new Error(((await res.json().catch(() => ({}))) as { error?: string }).error || "Crawl lỗi.");
