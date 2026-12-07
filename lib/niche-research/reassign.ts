@@ -27,10 +27,31 @@ function systemPrompt(themes: string[]) {
 NICHES (the only allowed answers):
 ${themes.join(" | ")}
 
-For each product pick the ONE niche from the list whose theme the product's design is clearly about (same subject, a synonym,
-or the obvious parent subject: "sewing machine" → "sewing", "largemouth bass" → "fishing" if "fishing" exists).
-Use null when no niche in the list clearly fits — do not force a loose match. Never answer the product's FROM niche.
-Answer ONLY a JSON array: [{"key":"...","niche":"sewing" or null}]`;
+For each product pick the ONE niche whose theme is the MAIN subject of the product's design, or null.
+- Pick a niche only when a buyer searching "<niche> ornament" would clearly want this product: the same subject, a synonym
+  or plural ("black cat" → "cats", "book lover" → "reading", "rockhound" → "rock collecting"), or a clear specific case of it
+  ("largemouth bass" → "fishing", "karate" → "karate", "bernese mountain dog" → "dogs").
+- CANDIDATES lists niches sharing a word with the product's label; prefer one of them when it fits.
+- Answer null for products whose design is an occasion, relationship or generic decoration rather than a niche subject:
+  custom/family photo, thank you, friendship, coworker, family, baby's first christmas, wedding/married, santa, snowman,
+  gingerbread, generic christmas balls, funny/adult humor — unless the list has that exact niche.
+- Do not stretch by loose association: an excavator is not "building", a retirement plane is not "flying", a dumpster fire is
+  not "dumpster diving", a custom photo ornament is not "photography".
+- But do map a clear subject to its niche even if the word differs: "kayak" → "kayaking", "cannabis" → "weed", "lao tzu" →
+  "taoism", "world series" → "baseball", "lgbtq" → "gay", "nativity" → "christianity", "dog lover" → "dogs".
+- Never answer the product's FROM niche.
+Answer ONLY a JSON array: [{"key":"...","niche":"cats" or null}]`;
+}
+
+/** Ngách có chung từ (bỏ số nhiều) với nhãn ngách của ASIN — gợi ý cho AI ("black cat" → "cats"). */
+function candidatesFor(label: string | null | undefined, themes: string[]): string[] {
+  const stem = (w: string) => w.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/(ies)$/, "y").replace(/(?<=..)s$/, "");
+  const stop = new Set(["and", "the", "for", "of", "a", "in", "to", "lover", "lovers", "gift", "gifts", "christmas", "funny"]);
+  const words = new Set((label ?? "").split(/\s+/).filter((w) => w && !stop.has(w.toLowerCase())).map(stem).filter((w) => w.length > 2));
+  if (!words.size) return [];
+  // Khớp cả đầu từ ("kayak" ~ "kayaking", "rock" ~ "rockhound")
+  const hit = (w: string) => [...words].some((x) => x === w || (Math.min(x.length, w.length) >= 4 && (x.startsWith(w) || w.startsWith(x))));
+  return themes.filter((t) => t.split(/\s+/).some((w) => hit(stem(w)))).slice(0, 8);
 }
 
 function parseArray(content: string): unknown[] {
@@ -73,8 +94,13 @@ export async function reassignToNiches(
 
   await runWithConcurrency(batches, CONCURRENCY, async (batch) => {
     const content =
-      "PRODUCTS (key | FROM niche | AI niche label | title):\n" +
-      batch.map((p) => `${p.key} | FROM: ${p.fromTheme} | LABEL: ${p.niche || "?"} | ${p.title}`).join("\n");
+      "PRODUCTS (key | FROM niche | AI niche label | candidate niches | title):\n" +
+      batch
+        .map((p) => {
+          const cands = candidatesFor(p.niche, themes).filter((t) => t.toLowerCase() !== p.fromTheme.toLowerCase());
+          return `${p.key} | FROM: ${p.fromTheme} | LABEL: ${p.niche || "?"} | CANDIDATES: ${cands.join(", ") || "-"} | ${p.title}`;
+        })
+        .join("\n");
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const response = await client.complete({
