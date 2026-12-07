@@ -188,17 +188,19 @@ async function loadStoreSbDefaults(storeName: string): Promise<StoreSbDefaults> 
 }
 
 /** Lên camp từ search term: BẢNG MÃ đang chọn trước, SKU không có thì lấy từ bảng còn lại (FBA ↔ FBM). */
-export async function listLaunchSkus(primary: "FBA" | "FBM"): Promise<NewCampSkuInfo[]> {
-  const [main, other] = await Promise.all([listNewCampSkus(primary), listNewCampSkus(primary === "FBA" ? "FBM" : "FBA")]);
+export async function listLaunchSkus(primary: "FBA" | "FBM", onlySkus?: string[]): Promise<NewCampSkuInfo[]> {
+  const [main, other] = await Promise.all([listNewCampSkus(primary, onlySkus), listNewCampSkus(primary === "FBA" ? "FBM" : "FBA", onlySkus)]);
   const seen = new Set(main.map((x) => x.sku.toUpperCase()));
   return [...main, ...other.filter((x) => !seen.has(x.sku.toUpperCase()))];
 }
 
-export function listNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampSkuInfo[]> {
+/** onlySkus: chỉ lấy các SKU này (panel Lên camp chỉ cần vài SKU, không tải cả nghìn dòng). */
+export function listNewCampSkus(loaiHinh: "FBA" | "FBM", onlySkus?: string[]): Promise<NewCampSkuInfo[]> {
+  if (onlySkus) return onlySkus.length ? loadNewCampSkus(loaiHinh, onlySkus) : Promise.resolve([]);
   return cachedFor(`skus:${loaiHinh}`, () => loadNewCampSkus(loaiHinh));
 }
 
-async function loadNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampSkuInfo[]> {
+async function loadNewCampSkus(loaiHinh: "FBA" | "FBM", onlySkus?: string[]): Promise<NewCampSkuInfo[]> {
   const sql = await getDatabaseClient();
   const storeEntities = await getStoreBrandEntities();
   const table = loaiHinh === "FBM" ? sql("accounting_sku_master_fbm") : sql("accounting_sku_master");
@@ -224,6 +226,7 @@ async function loadNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampSkuInfo[
     FROM ${table} m
     LEFT JOIN stores s ON s.id = m.store_id
     WHERE m.deleted_at IS NULL AND BTRIM(COALESCE(m.sku, '')) <> ''
+      ${onlySkus ? sql`AND UPPER(BTRIM(m.sku)) = ANY(${onlySkus})` : sql``}
     ORDER BY
       UPPER(BTRIM(m.sku)),
       (LOWER(BTRIM(COALESCE(m.status, ''))) IN ('off', 'hủy', 'huỷ', 'cũ')) ASC,

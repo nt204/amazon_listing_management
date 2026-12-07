@@ -240,7 +240,7 @@ export function PpcSearchTermLaunchPanel({
   const [expandedSkus, setExpandedSkus] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<"export" | "upload" | null>(null);
   const uploadJobs = useLaunchUploadJobs(notify);
-  const [sbInfos, setSbInfos] = useState<{ type: LaunchFulfillment; store: string; map: Map<string, NewCampSkuInfo>; storeDefaults: StoreSbDefaults | null } | null>(null);
+  const [sbInfos, setSbInfos] = useState<{ type: LaunchFulfillment; store: string; map: Map<string, NewCampSkuInfo>; requested: Set<string>; storeDefaults: StoreSbDefaults | null } | null>(null);
   const [sbOverrides, setSbOverrides] = useState<SbOverrides>({});
 
   const updateSettings = (patch: Partial<LaunchSettings>) => {
@@ -334,27 +334,38 @@ export function PpcSearchTermLaunchPanel({
   const updateRunSetting = (v: LaunchRunType, patch: Partial<RunSetting>) =>
     updateSettings({ runSettings: { ...settings.runSettings, [v]: { ...runSetting(v), ...patch } } });
 
+  // Chỉ tải thông tin SB của các SKU đang có trong panel (không tải cả Bảng mã); SKU mới (đổi tên SKU) thì tải thêm
+  const neededSkus = useMemo(
+    () => [...new Set(items.map((it) => it.sku.trim().toUpperCase()).filter((x) => x && x !== UNKNOWN_SKU.toUpperCase()))].sort(),
+    [items],
+  );
+  const neededKey = neededSkus.join(",");
   useEffect(() => {
-    if (!open || (sbInfos?.type === settings.fulfillment && sbInfos.store === storeName)) return;
+    if (!open) return;
     const type = settings.fulfillment;
     const store = storeName;
+    const same = sbInfos?.type === type && sbInfos.store === store;
+    const missing = same ? neededSkus.filter((x) => !sbInfos!.requested.has(x)) : neededSkus;
+    if (same && missing.length === 0) return;
     let cancelled = false;
-    fetch(`/api/ppc/new-camp/skus?type=${type}&merge=1&store=${encodeURIComponent(store)}`, { cache: "no-store" })
+    fetch(`/api/ppc/new-camp/skus?type=${type}&merge=1&store=${encodeURIComponent(store)}&skus=${encodeURIComponent(missing.join(","))}`, { cache: "no-store" })
       .then((res) => res.json())
       .then((json) => {
         if (cancelled || !json.success) return;
-        setSbInfos({
-          type,
-          store,
-          map: new Map((json.data as NewCampSkuInfo[]).map((x) => [x.sku.toUpperCase(), x])),
-          storeDefaults: (json.storeDefaults as StoreSbDefaults | null) ?? null,
+        setSbInfos((prev) => {
+          const keep = prev?.type === type && prev.store === store ? prev : null;
+          const map = new Map(keep?.map ?? []);
+          for (const x of json.data as NewCampSkuInfo[]) map.set(x.sku.toUpperCase(), x);
+          const requested = new Set([...(keep?.requested ?? []), ...missing]);
+          return { type, store, map, requested, storeDefaults: (json.storeDefaults as StoreSbDefaults | null) ?? keep?.storeDefaults ?? null };
         });
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [open, settings.fulfillment, storeName, sbInfos?.type, sbInfos?.store]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, settings.fulfillment, storeName, neededKey, sbInfos?.type, sbInfos?.store]);
 
   const sbRuns = { sb01: settings.runTypes.includes("SB01"), sb05: settings.runTypes.includes("SB05") };
   // SKU không có trong BẢNG MÃ đang chọn vẫn dùng Entity / Logo / Brand Name của store (chung FBA và FBM)
@@ -364,7 +375,7 @@ export function PpcSearchTermLaunchPanel({
     const raw = sbInfos.map.get(sku.toUpperCase());
     return sbInfos.storeDefaults ? withStoreSbDefaults(raw, sku, sbInfos.storeDefaults) : raw;
   };
-  const sbReady = isSb && sbInfos?.type === settings.fulfillment;
+  const sbReady = isSb && sbInfos?.type === settings.fulfillment && neededSkus.every((x) => sbInfos.requested.has(x));
   // Trường BẢNG MÃ còn trống (hiện ô nhập); còn thiếu = chưa điền bổ sung
   const sbBlankFields = (sku: string): SbField[] => (sbReady ? missingSbFields(sbInfoOf(sku), undefined, sbRuns) : []);
   const sbBlankOptional = (sku: string): SbField[] => (sbReady ? missingSbFields(sbInfoOf(sku), undefined, sbRuns, "optional") : []);
@@ -429,7 +440,7 @@ export function PpcSearchTermLaunchPanel({
   }
 
   const sbMissingSkus = isSb ? [...campaignsBySku.keys()].filter((sku) => sbMissing(sku).length > 0) : [];
-  const sbLoading = isSb && sbInfos?.type !== settings.fulfillment;
+  const sbLoading = isSb && !(sbInfos?.type === settings.fulfillment && neededSkus.every((x) => sbInfos.requested.has(x)));
 
   const campNamesLower = plan.campaigns.map((c) => c.name.toLowerCase());
   const dupCampaign = plan.campaigns.find((c, i) => campNamesLower.indexOf(c.name.toLowerCase()) !== i);
