@@ -106,10 +106,28 @@ export async function saveStoreBrand(storeName: string, patch: { brandEntityId?:
   `;
   await sql`DELETE FROM ppc_store_brand_entities WHERE store_name = ${store} AND brand_entity_id IS NULL AND brand_logo_asset_id IS NULL`;
   brandCache = null;
+  ttlCache.clear();
+}
+
+/** Cache ngắn (60s) + gộp các lần gọi đồng thời: các truy vấn Bảng mã bên dưới quét cả bảng, mở panel Lên camp gọi nhiều lần. */
+const ttlCache = new Map<string, { at: number; value: Promise<unknown> }>();
+function cachedFor<T>(key: string, load: () => Promise<T>): Promise<T> {
+  const hit = ttlCache.get(key);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value as Promise<T>;
+  const value = load();
+  ttlCache.set(key, { at: Date.now(), value });
+  value.catch(() => {
+    if (ttlCache.get(key)?.value === value) ttlCache.delete(key);
+  });
+  return value;
 }
 
 /** Mỗi store dùng 1 logo: logo đã lưu theo store, chưa có thì lấy logo nhiều SKU dùng nhất (BẢNG MÃ FBA + FBM). */
-async function getStoreLogos(): Promise<Map<string, string>> {
+function getStoreLogos(): Promise<Map<string, string>> {
+  return cachedFor("storeLogos", loadStoreLogos);
+}
+
+async function loadStoreLogos(): Promise<Map<string, string>> {
   const sql = await getDatabaseClient();
   const saved = (await getStoreBrandConfig()).logos;
   const rows = await sql<{ store_name: string | null; logo: string; n: number }[]>`
@@ -136,7 +154,11 @@ async function getStoreLogos(): Promise<Map<string, string>> {
  * Thông số SB theo store, dùng chung FBA và FBM: Entity / Logo đã lưu theo store (chưa lưu thì lấy giá trị nhiều SKU
  * dùng nhất), Brand Name nhiều SKU dùng nhất — gom cả BẢNG MÃ FBA lẫn FBM.
  */
-export async function getStoreSbDefaults(storeName: string): Promise<StoreSbDefaults> {
+export function getStoreSbDefaults(storeName: string): Promise<StoreSbDefaults> {
+  return cachedFor(`sbDefaults:${storeName}`, () => loadStoreSbDefaults(storeName));
+}
+
+async function loadStoreSbDefaults(storeName: string): Promise<StoreSbDefaults> {
   // Sale KW truyền tên store PPC (HSOSTORE) — Entity / Logo / Brand lưu theo tên Bảng mã (WARMSTOREY)
   const store = storeKey(storeName ? accountingNameOfPpcStore(storeName) : storeName);
   const empty = { brandEntityId: "", brandLogoAssetId: "", brand: "" };
@@ -172,10 +194,15 @@ export async function listLaunchSkus(primary: "FBA" | "FBM"): Promise<NewCampSku
   return [...main, ...other.filter((x) => !seen.has(x.sku.toUpperCase()))];
 }
 
-export async function listNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampSkuInfo[]> {
+export function listNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampSkuInfo[]> {
+  return cachedFor(`skus:${loaiHinh}`, () => loadNewCampSkus(loaiHinh));
+}
+
+async function loadNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampSkuInfo[]> {
   const sql = await getDatabaseClient();
   const storeEntities = await getStoreBrandEntities();
   const table = loaiHinh === "FBM" ? sql("accounting_sku_master_fbm") : sql("accounting_sku_master");
+  const storeLogoPromise = getStoreLogos(); // chạy song song với truy vấn SKU
   const rows = await sql<SkuRow[]>`
     SELECT DISTINCT ON (UPPER(BTRIM(m.sku)))
       BTRIM(m.sku) AS sku,
@@ -210,7 +237,7 @@ export async function listNewCampSkus(loaiHinh: "FBA" | "FBM"): Promise<NewCampS
       ) DESC,
       m.updated_at DESC NULLS LAST
   `;
-  const storeLogo = await getStoreLogos();
+  const storeLogo = await storeLogoPromise;
   return rows
     .map((r) => ({
       sku: r.sku,
