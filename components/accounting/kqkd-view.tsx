@@ -2224,12 +2224,6 @@ export function KqkdView() {
     return cellMetric(t.cell, mt, null);
   };
 
-  const years = useMemo(() => {
-    const list = [];
-    for (let y = currentYear; y >= 2024; y--) list.push(y);
-    return list;
-  }, [currentYear]);
-
   const selectCls = "h-8 cursor-pointer rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-800 focus:outline-hidden";
   // Bộ lọc đang bật thì tô xanh để nhìn là biết đang lọc gì
   const filterCls = (value: string) =>
@@ -2263,28 +2257,19 @@ export function KqkdView() {
             size="sm"
           />
 
-          <select id="kqkd-year-select" aria-label="Năm listing" value={year} onChange={(e) => {
-              setYear(Number(e.target.value));
-              setFFrom("");
-              setFTo("");
-            }} className={selectCls}>
-            {years.map((y) => (
-              <option key={y} value={y}>
-                Listing {y}
-              </option>
-            ))}
-          </select>
-
-          {/* Chọn tháng / khoảng tháng listing — cùng bộ chọn với SKU Monthly (lưới 12 tháng, Apply) */}
-          <div className="flex items-center gap-1" title="Lọc theo khoảng tháng listing">
+          {/* Năm + tháng listing trong một bộ chọn (như SKU Monthly): mũi tên đổi năm, "Cả năm" hoặc bấm tháng đầu → tháng cuối, Apply */}
+          <div className="flex items-center gap-1" title="Năm + tháng listing">
             <MonthRangePicker
               value={
                 fFrom
                   ? { year: Number(fFrom.slice(0, 4)), from: monthNum(fFrom), to: fTo && fTo !== fFrom ? monthNum(fTo) : null }
                   : { year, from: "all", to: null }
               }
+              allowAllYear
+              minYear={2024}
               onChange={(v) => {
                 if (v.from === "all") {
+                  if (v.year !== year) setYear(v.year);
                   setFFrom("");
                   setFTo("");
                   return;

@@ -23,6 +23,10 @@ const endKey = (v: MonthRangeValue) =>
 interface MonthRangePickerProps {
   value: MonthRangeValue;
   onChange: (value: MonthRangeValue) => void;
+  /** Hiện nút "Cả năm" ở chân hộp (chọn from = "all" cho năm đang xem) */
+  allowAllYear?: boolean;
+  /** Năm nhỏ nhất cho phép xem */
+  minYear?: number;
 }
 
 const monthLabel = (v: MonthRangeValue) => {
@@ -38,7 +42,7 @@ function lastSelectableMonth(year: number) {
   return year < now.getFullYear() ? 12 : year === now.getFullYear() ? now.getMonth() + 1 : 0;
 }
 
-export function MonthRangePicker({ value, onChange }: MonthRangePickerProps) {
+export function MonthRangePicker({ value, onChange, allowAllYear = false, minYear }: MonthRangePickerProps) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<MonthRangeValue>(value);
   // Năm đang hiện trên lưới (đổi bằng mũi tên, không làm mất tháng đã chọn)
@@ -111,8 +115,9 @@ export function MonthRangePicker({ value, onChange }: MonthRangePickerProps) {
             <button
               type="button"
               aria-label="Năm trước"
+              disabled={minYear != null && viewYear <= minYear}
               onClick={() => setViewYear(viewYear - 1)}
-              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+              className="p-1.5 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent"
             >
               <CaretLeftIcon size={18} weight="bold" />
             </button>
@@ -155,6 +160,20 @@ export function MonthRangePicker({ value, onChange }: MonthRangePickerProps) {
           </div>
 
           <div className="flex items-center justify-end gap-2 border-t border-slate-100 mt-5 pt-4">
+            {allowAllYear && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDraft({ year: viewYear, from: "all", to: null });
+                  setPicking(false);
+                }}
+                className={`mr-auto px-4 py-2 rounded-lg border text-sm font-bold transition cursor-pointer ${
+                  draft.from === "all" ? "border-[#007185] bg-[#e6f2f4] text-[#00505e]" : "border-slate-300 text-slate-700 hover:bg-slate-50"
+                }`}
+              >
+                Cả năm {viewYear}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setOpen(false)}
