@@ -41,6 +41,22 @@ function parseArray(content: string): unknown[] {
   }
 }
 
+/**
+ * Luật cứng chặn AI loại oan: nhãn ngách AI đã gán cho ASIN chứa trọn các từ chủ đề của keyword
+ * ("teacher" trong "teacher ornament", "it guy" cho "it ornament") thì chắc chắn đúng chủ đề.
+ */
+export function nicheMatchesTheme(niche: string | null | undefined, seedKeyword: string, productType = "ornament"): boolean {
+  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean);
+  const type = new Set(words(productType));
+  const theme = words(seedKeyword).filter((w) => !type.has(w));
+  const have = words(niche ?? "");
+  if (!theme.length || !have.length) return false;
+  for (let i = 0; i + theme.length <= have.length; i++) {
+    if (theme.every((w, k) => have[i + k] === w)) return true;
+  }
+  return false;
+}
+
 /** Trả asin → true/false. ASIN AI không trả lời (lỗi, thiếu) không có trong map = chưa kết luận. */
 export async function judgeRelevance(
   seedKeyword: string,
@@ -69,7 +85,10 @@ export async function judgeRelevance(
         for (const raw of parseArray(response.content)) {
           const item = raw as Record<string, unknown>;
           const asin = String(item.asin ?? "").toUpperCase();
-          if (typeof item.relevant === "boolean" && batch.some((p) => p.asin === asin)) result.set(asin, item.relevant);
+          const source = batch.find((p) => p.asin === asin);
+          if (typeof item.relevant === "boolean" && source) {
+            result.set(asin, item.relevant || nicheMatchesTheme(source.niche, seedKeyword));
+          }
         }
         if (batch.every((p) => result.has(p.asin))) return;
       } catch (error) {

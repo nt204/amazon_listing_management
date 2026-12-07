@@ -10,8 +10,9 @@
 //   --copy   ASIN lạc đề mà ngách riêng của nó có lượt "<ngách> ornament" mà chưa có ASIN đó → chép sang lượt đó
 // Không dùng getDatabaseClient (tránh ensureSchema) — nối thẳng vào NICHE_BACKFILL_DB (vd qua ssh tunnel tới DB production).
 import postgres from "postgres";
+import { runWithConcurrency } from "../lib/run-with-concurrency";
 import { summarizeRun } from "../lib/niche-research/aggregate";
-import { judgeRelevance } from "../lib/niche-research/relevance";
+import { judgeRelevance, nicheMatchesTheme } from "../lib/niche-research/relevance";
 import type { NicheResearchRow } from "../lib/niche-research/types";
 
 const arg = (name: string) => process.argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`))?.split("=")[1] ?? (process.argv.includes(`--${name}`) ? "1" : undefined);
@@ -19,6 +20,8 @@ const APPLY = !!arg("apply");
 const FORCE = !!arg("force");
 const COPY = !!arg("copy");
 const UNDO = !!arg("undo");
+const RECOMPUTE = !!arg("recompute");
+const GUARD = !!arg("guard");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
 
@@ -55,6 +58,30 @@ async function undo() {
 }
 
 async function main() {
+  if (GUARD) {
+    // Bỏ cờ lạc đề oan: nhãn ngách chứa trọn chủ đề của keyword (nicheMatchesTheme)
+    const flagged = await sql<{ run_id: string; seed_keyword: string; asin: string; niche: string | null }[]>`
+      SELECT i.run_id, r.seed_keyword, i.asin, i.niche FROM niche_research_items i JOIN niche_research_runs r ON r.id = i.run_id
+      WHERE (i.data->>'offTopic')::boolean`;
+    const fix = flagged.filter((f) => nicheMatchesTheme(f.niche, f.seed_keyword));
+    const runs = new Set<string>();
+    for (const f of fix) {
+      if (APPLY) await sql`UPDATE niche_research_items SET data = jsonb_set(data, '{offTopic}', ${sql.json(false)}::jsonb) WHERE run_id = ${f.run_id} AND asin = ${f.asin}`;
+      runs.add(f.run_id);
+    }
+    if (APPLY) for (const id of runs) await recompute(id);
+    console.log(`Luật nhãn ngách: ${fix.length}/${flagged.length} dòng lạc đề được giữ lại, ${runs.size} lượt${APPLY ? " (đã ghi)" : " (chạy thử)"}.`);
+    await sql.end();
+    return;
+  }
+  if (RECOMPUTE) {
+    // Sau khi script bị ngắt giữa chừng: tính lại summary/asin_count cho mọi lượt đã bị đụng tới
+    const ids = await sql<{ run_id: string }[]>`SELECT run_id FROM niche_relevance_backup_runs`;
+    for (const { run_id } of ids) await recompute(run_id);
+    console.log(`Đã tính lại ${ids.length} lượt.`);
+    await sql.end();
+    return;
+  }
   if (UNDO) {
     await undo();
     await sql.end();
@@ -69,11 +96,11 @@ async function main() {
   let done = 0, judged = 0, off = 0, flaggedRuns = 0;
   const offByNiche = new Map<string, Array<{ asin: string; data: NicheResearchRow }>>();
 
-  for (const run of runs) {
-    if (done >= LIMIT) break;
+  await runWithConcurrency(runs, 4, async (run) => {
+    if (done >= LIMIT) return;
     const items = await sql<Item[]>`SELECT asin, niche, data FROM niche_research_items WHERE run_id = ${run.id}`;
     const todo = items.filter((i) => FORCE || i.data.offTopic === undefined);
-    if (!todo.length) continue;
+    if (!todo.length) return;
     done += 1;
     const verdicts = await judgeRelevance(
       run.seed_keyword,
@@ -89,7 +116,7 @@ async function main() {
       const n = i.niche ?? "";
       if (n) offByNiche.set(n, [...(offByNiche.get(n) ?? []), { asin: i.asin, data: i.data }]);
     }
-    if (!APPLY || !changes.length) continue;
+    if (!APPLY || !changes.length) return;
     await sql.begin(async (tx) => {
       await tx`INSERT INTO niche_relevance_backup_runs (run_id, asin_count, summary)
                SELECT id, asin_count, summary FROM niche_research_runs WHERE id = ${run.id} ON CONFLICT DO NOTHING`;
@@ -100,7 +127,7 @@ async function main() {
       }
     });
     await recompute(run.id);
-  }
+    });
   console.log(`\nĐã kiểm tra ${judged} ASIN trong ${done} lượt: ${off} lạc đề; ${flaggedRuns} lượt có ≥40% lạc đề.`);
 
   if (COPY) {
