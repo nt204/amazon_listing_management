@@ -320,6 +320,8 @@ export interface MarketOverviewRow {
   lastRunAt: string | null;
   lastStatus: string | null;
   summary: import("./aggregate").RunSummary | null;
+  /** Tóm tắt (rút gọn) của lượt quét xong ngay trước lượt gần nhất — để tính xu hướng ngách. */
+  previous: { runAt: string | null; podSales: number | null; totalSales: number | null } | null;
 }
 
 /** Tổng quan thị trường: mỗi keyword theo dõi một dòng + tóm tắt lượt chạy gần nhất đã xong. */
@@ -339,17 +341,26 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       run_id: string | null;
       run_finished_at: Date | null;
       summary: import("./aggregate").RunSummary | null;
+      prev_finished_at: Date | null;
+      prev_summary: import("./aggregate").RunSummary | null;
     }>
   >`
     SELECT w.id, w.keyword, w.niche, w.niche_group, w.product_type, w.active,
            w.last_run_id, w.last_run_at, w.last_status,
-           r.id AS run_id, r.finished_at AS run_finished_at, r.summary
+           r.id AS run_id, r.finished_at AS run_finished_at, r.summary,
+           p.finished_at AS prev_finished_at, p.summary AS prev_summary
     FROM niche_watch_items w
     LEFT JOIN LATERAL (
       SELECT id, finished_at, summary FROM niche_research_runs
       WHERE team_id = w.team_id AND watch_item_id = w.id AND status = 'completed'
       ORDER BY created_at DESC LIMIT 1
     ) r ON TRUE
+    LEFT JOIN LATERAL (
+      SELECT finished_at, summary FROM niche_research_runs
+      WHERE team_id = w.team_id AND watch_item_id = w.id AND status = 'completed' AND id IS DISTINCT FROM r.id
+        AND created_at < (SELECT created_at FROM niche_research_runs WHERE id = r.id)
+      ORDER BY created_at DESC LIMIT 1
+    ) p ON TRUE
     WHERE w.team_id = ${teamId}
     ORDER BY w.keyword
   `;
@@ -364,6 +375,14 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
     lastRunAt: r.run_finished_at?.toISOString() ?? null,
     lastStatus: r.last_status,
     summary: r.summary,
+    // Tóm tắt cũ cộng sales theo ASIN con (chưa gộp ASIN cha) → không so được, bỏ qua
+    previous: r.prev_summary?.salesBasis === "parent"
+      ? {
+          runAt: r.prev_finished_at?.toISOString() ?? null,
+          podSales: r.prev_summary.podSales ?? null,
+          totalSales: r.prev_summary.totalSales ?? null,
+        }
+      : null,
   }));
 }
 

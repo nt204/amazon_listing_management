@@ -15,6 +15,7 @@ import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { ScrollableResultsTable } from "./scrollable-results-table";
+import { evaluateNiche, LEVEL_LABEL, trendPct, type Level } from "@/lib/niche-research/niche-score";
 
 const fmt = (n: number | null | undefined) =>
   n == null ? "–" : n.toLocaleString("en-US");
@@ -33,7 +34,10 @@ type SortKey =
   | "top10MedianReviews"
   | "top3SharePct"
   | "avgReviews"
-  | "fbaPct";
+  | "fbaPct"
+  | "offTopicPct"
+  | "trendPct"
+  | "verdictScore";
 
 /**
  * Các cột bảng Thị trường (theo thứ tự hiển thị). `sort` = cột số sắp xếp được; `def` = hiện mặc định.
@@ -48,6 +52,7 @@ const COLUMNS: Array<{
   sort?: boolean;
   def: boolean;
 }> = [
+  { id: "verdictScore", label: "Đánh giá", sub: "tạm tính", sort: true, def: true },
   { id: "lastRunAt", label: "Ngày quét", sort: true, def: false },
   {
     id: "podCount",
@@ -63,6 +68,7 @@ const COLUMNS: Array<{
     sort: true,
     def: true,
   },
+  { id: "trendPct", label: "Xu hướng", sub: "so lần trước", right: true, sort: true, def: true },
   { id: "winners", label: "Bán tốt", right: true, sort: true, def: true },
   { id: "newWinners", label: "Mới nổi", right: true, sort: true, def: true },
   {
@@ -80,6 +86,7 @@ const COLUMNS: Array<{
     def: true,
   },
   { id: "fbaPct", label: "% FBA", right: true, sort: true, def: true },
+  { id: "offTopicPct", label: "% lạc đề", right: true, sort: true, def: true },
   { id: "materials", label: "Chất liệu", def: true },
   { id: "top", label: "Top ASIN", def: true },
   {
@@ -118,7 +125,7 @@ const COLUMNS: Array<{
 const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.def).map((c) => c.id);
 
 // --- Cột đang hiện: nhớ trong localStorage (tiện riêng mỗi người; lỗi/không có thì dùng mặc định) ---
-const COLUMNS_KEY = "niche-research:market-columns:v1";
+const COLUMNS_KEY = "niche-research:market-columns:v2";
 const COLUMNS_EVENT = "niche-research-market-columns";
 function readColumns(): string {
   try {
@@ -233,6 +240,12 @@ function ColumnsMenu({
 
 /** Giải thích từng thông số (dấu "?" cạnh tên cột và trong bộ lọc). */
 const HELP: Record<string, string> = {
+  verdictScore:
+    "Đánh giá nhanh Tốt / Trung bình / Kém từ nhu cầu, độ tập trung của top 3, review top 10, ASIN mới nổi, xu hướng và % lạc đề. Ngưỡng là giả thuyết ban đầu, chưa kiểm chứng với SKU đã WIN/Hủy. Rê chuột vào nhãn để xem từng tiêu chí.",
+  trendPct:
+    "% đổi của Bán/tháng POD so với lần quét xong ngay trước. Trống = chưa có lần quét trước để so.",
+  offTopicPct:
+    "Phần trăm ASIN quét được nhưng lạc đề keyword (không tính vào ngách). Cao nghĩa là keyword này kéo về nhiều sản phẩm không liên quan, số liệu ngách kém tin cậy. Trống = lượt quét cũ chưa ghi.",
   keyword:
     "Ngách = keyword máy đem đi search Amazon (ngách trong từ điển ghép với phôi). Bấm để xem toàn bộ sản phẩm.",
   lastRunAt:
@@ -268,7 +281,7 @@ function newWinnersHelp(def: Def) {
 }
 
 /** Cột số lọc được theo khoảng từ–đến (như bộ lọc Black Box). */
-type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt">;
+type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt" | "trendPct" | "verdictScore">;
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 const RANGE_FIELDS: Array<{ key: RangeKey; label: string; unit?: string }> = [
   { key: "podCount", label: "ASIN POD" },
@@ -433,9 +446,15 @@ function inRanges(row: MarketOverviewRow, ranges: Ranges): boolean {
   return true;
 }
 
+function rowTrend(row: MarketOverviewRow): number | null {
+  return trendPct(row.summary?.podSales, row.previous?.podSales);
+}
+
 function value(row: MarketOverviewRow, key: SortKey): number | string | null {
   if (key === "keyword") return row.keyword;
   if (key === "lastRunAt") return row.lastRunAt;
+  if (key === "trendPct") return rowTrend(row);
+  if (key === "verdictScore") return evaluateNiche(row.summary, rowTrend(row))?.score ?? null;
   return row.summary?.[key] ?? null;
 }
 
@@ -448,6 +467,42 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
             timeZone: "Asia/Ho_Chi_Minh",
           })
         : "chờ chạy";
+    case "verdictScore": {
+      const verdict = evaluateNiche(s, rowTrend(r));
+      if (!verdict) return <span className="text-slate-400" title="Chưa đủ số liệu để đánh giá">–</span>;
+      const style: Record<Level, string> = {
+        good: "bg-emerald-100 text-emerald-800",
+        ok: "bg-amber-100 text-amber-800",
+        bad: "bg-rose-100 text-rose-800",
+      };
+      const mark: Record<Level, string> = { good: "●", ok: "◐", bad: "○" };
+      const tip = verdict.criteria
+        .map((c) => `${mark[c.level]} ${c.label}: ${c.display} (${LEVEL_LABEL[c.level]}) — ${c.rule}`)
+        .join("\n");
+      return (
+        <span title={tip} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${style[verdict.level]}`}>
+          <span aria-hidden="true">{mark[verdict.level]}</span>
+          {LEVEL_LABEL[verdict.level]}
+        </span>
+      );
+    }
+    case "trendPct": {
+      const t = rowTrend(r);
+      if (t == null) return <span className="text-slate-400" title="Chưa có lần quét trước để so">–</span>;
+      const cls = t >= 10 ? "text-emerald-700" : t <= -10 ? "text-rose-700" : "text-slate-700";
+      return (
+        <span className={`font-semibold ${cls}`}>
+          {t > 0 ? "▲ +" : t < 0 ? "▼ " : ""}
+          {t}%
+        </span>
+      );
+    }
+    case "offTopicPct":
+      return s?.offTopicPct != null ? (
+        <span className={s.offTopicPct > 40 ? "font-semibold text-rose-700" : ""}>{s.offTopicPct}%</span>
+      ) : (
+        "–"
+      );
     case "medianPrice":
       return s?.medianPrice != null ? `$${s.medianPrice}` : "–";
     case "fbaPct":

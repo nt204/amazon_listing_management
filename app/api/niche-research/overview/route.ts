@@ -18,7 +18,7 @@ export async function GET(request: Request) {
     // Chưa có tóm tắt, hoặc tóm tắt bản cũ: chưa có points (ngưỡng Bán tốt / Mới nổi tự đặt) hoặc còn cộng sales
     // theo từng ASIN con (chưa gộp ASIN cha — salesBasis)
     const missing = rows
-      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined || r.summary.salesBasis !== "parent"))
+      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined || r.summary.offTopicPct === undefined || r.summary.salesBasis !== "parent"))
       .slice(0, BACKFILL_PER_REQUEST);
     if (missing.length) {
       const sql = await getDatabaseClient();

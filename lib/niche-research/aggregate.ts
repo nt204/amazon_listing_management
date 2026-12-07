@@ -268,6 +268,8 @@ export interface RunSummary {
   avgReviews?: number | null;
   /** Phần sales của 3 ASIN đầu trên tổng — cao = thị trường tập trung vào vài ASIN. */
   top3SharePct: number | null;
+  /** % ASIN lạc đề keyword trong số ASIN quét được (bản tóm tắt cũ chưa có — API tính bù). */
+  offTopicPct?: number | null;
   /** Chất liệu chính, vd "wooden 40, acrylic 22". */
   materials: string;
   top: Array<{ asin: string; sales: number | null; price: number | null; reviews: number | null; image: string; title: string }>;
@@ -312,6 +314,7 @@ export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
       bySales.slice(0, 10).map((r) => r.metrics?.reviews).filter((n): n is number => n != null),
     ),
     top3SharePct: totalSales > 0 ? Math.round((100 * top3) / totalSales) : null,
+    offTopicPct: allRows.length ? Math.round((100 * (allRows.length - rows.length)) / allRows.length) : null,
     avgReviews: (() => {
       const reviews = rows.map((r) => r.metrics?.reviews).filter((n): n is number => n != null);
       return reviews.length ? Math.round(reviews.reduce((a, b) => a + b, 0) / reviews.length) : null;
