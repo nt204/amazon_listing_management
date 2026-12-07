@@ -1308,7 +1308,7 @@ function KqkdPeople({
       cur.skus.push(s);
       cur.n += 1;
       cur[kind] += 1;
-      if (s.eval_month && s.eval_month <= currentMonth) {
+      if (s.eval_month && s.eval_month < currentMonth) {
         cur.due += 1;
         if (kind === "win") cur.winDue += 1;
       }
@@ -1372,7 +1372,7 @@ function KqkdPeople({
       cur.skus.push(s);
       cur.n += 1;
       cur[kind] += 1;
-      if (s.eval_month && s.eval_month <= currentMonth) {
+      if (s.eval_month && s.eval_month < currentMonth) {
         cur.due += 1;
         if (kind === "win") cur.winDue += 1;
       }
@@ -2008,7 +2008,8 @@ export function KqkdView() {
         const done = rows.filter((r) => r.win != null);
         return {
           month,
-          due: month <= currentMonth,
+          // Đến hạn = tháng đánh giá đã qua, hoặc tháng đang chạy mà team đã điền kết quả
+          due: month < currentMonth || done.length > 0,
           rows,
           n: rows.reduce((a, r) => a + r.n, 0),
           suggest: rows.reduce((a, r) => a + r.suggest, 0),
@@ -2046,7 +2047,7 @@ export function KqkdView() {
   const evalWinSkus = useMemo(() => {
     const out = new Set<string>();
     for (const s of evalPool) {
-      if (!s.eval_month || !s.eval_month.startsWith(String(year)) || s.eval_month > currentMonth) continue;
+      if (!s.eval_month || !s.eval_month.startsWith(String(year)) || s.eval_month >= currentMonth) continue;
       if (statusKind(s.status) === "win") out.add(s.sku);
     }
     return out;

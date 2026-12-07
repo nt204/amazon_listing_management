@@ -424,7 +424,8 @@ const DECIDED_STATUSES = new Set([WIN_STATUS, "hủy"]);
 function withAutoWin(skus: Pick<KqkdSku, "eval_month" | "product_type" | "status">[], manual: KqkdWinResult[], currentPeriod: string): KqkdWinResult[] {
   const out = new Map<string, KqkdWinResult>();
   for (const s of skus) {
-    if (!s.eval_month || s.eval_month > currentPeriod) continue;
+    // Chỉ tự điền tháng đánh giá đã kết thúc: tháng đang chạy team chưa đánh giá (như sheet để trống)
+    if (!s.eval_month || s.eval_month >= currentPeriod) continue;
     const phoi = s.product_type || "(trống)";
     const key = `${s.eval_month}|${phoi}`;
     const cur = out.get(key) || { eval_month: s.eval_month, product_type: phoi, win_count: 0, updated_by: "auto:bang-ma", updated_at: new Date().toISOString() };
