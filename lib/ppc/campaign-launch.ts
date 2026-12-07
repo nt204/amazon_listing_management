@@ -162,7 +162,16 @@ export function isTermUsableForRunType(term: string, runType: LaunchRunType): bo
   const target = launchRunType(runType).target;
   if (target === "none") return true;
   if (isAutoTargetExpression(term)) return false;
-  return target === "asin" ? isProductTerm(term) : !isProductTerm(term);
+  if (target === "asin") return isProductTerm(term);
+  return !isProductTerm(term) && isKeywordWithinAmazonLimit(term);
+}
+
+/** Amazon từ chối cả file bulk nếu có keyword quá 10 từ ("Number of keyword parts is over limit of 10") hoặc quá 80 ký tự. */
+export const MAX_KEYWORD_WORDS = 10;
+export const MAX_KEYWORD_CHARS = 80;
+export function isKeywordWithinAmazonLimit(term: string): boolean {
+  const t = term.trim();
+  return t.length <= MAX_KEYWORD_CHARS && t.split(/\s+/).filter(Boolean).length <= MAX_KEYWORD_WORDS;
 }
 
 export function productTargetExpression(term: string): string {

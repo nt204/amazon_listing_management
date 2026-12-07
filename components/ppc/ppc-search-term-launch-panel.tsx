@@ -13,6 +13,9 @@ import {
   DEFAULT_RUN_BID_PCT,
   countLaunchTargets,
   isTermUsableForRunType,
+  isKeywordWithinAmazonLimit,
+  MAX_KEYWORD_WORDS,
+  MAX_KEYWORD_CHARS,
   kwPlusVariant,
   launchRunType,
   type LaunchBiddingStrategy,
@@ -378,6 +381,7 @@ export function PpcSearchTermLaunchPanel({
   const enabledMatchTypes = LAUNCH_MATCH_TYPES.filter((m) => launchRuns.some((r) => r.matchTypes.includes(m.key)));
   const usable = (it: LaunchItem) => selectedRuns.some((t) => isTermUsableForRunType(it.term, t.value));
   const usableItems = items.filter(usable);
+  const tooLongCount = items.filter((it) => !it.isAsin && !isKeywordWithinAmazonLimit(it.term)).length;
   const missingSkuCount = usableItems.filter((it) => !it.sku.trim() || it.sku === UNKNOWN_SKU).length;
 
   const groups = useMemo(() => {
@@ -595,8 +599,8 @@ export function PpcSearchTermLaunchPanel({
 
   const storeJobs = uploadJobs.filter((j) => j.storeName === storeName);
   const inputCls = "rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-sm text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100";
-  const labelCls = "mb-1 block text-xs font-medium text-slate-500";
-  const sectionTitleCls = "text-xs font-bold uppercase tracking-wide text-slate-400";
+  const labelCls = "mb-1 block text-xs font-bold text-slate-700";
+  const sectionTitleCls = "text-xs font-bold uppercase tracking-wide text-indigo-500";
   const datalistId = "ppc-st-launch-skus";
 
   return (
@@ -771,13 +775,13 @@ export function PpcSearchTermLaunchPanel({
                 {selectedRuns.length > 0 && (
                   <div className="mt-3 overflow-hidden rounded-xl border border-slate-200">
                     <table className="w-full text-sm">
-                      <thead className="bg-slate-50 text-xs text-slate-500">
+                      <thead className="bg-slate-50 text-xs text-slate-700">
                         <tr>
-                          <th className="px-3 py-1.5 text-left font-medium">Dạng chạy</th>
-                          <th className="px-2 py-1.5 text-left font-medium">Match type</th>
-                          <th className="px-2 py-1.5 text-left font-medium">Budget ($)</th>
-                          <th className="px-2 py-1.5 text-left font-medium" title="% so với bid ở cột Bid bên dưới (CPC hoặc bid đã nhập)">Bid (% bid gốc)</th>
-                          <th className="px-2 py-1.5 text-right font-medium">Camp</th>
+                          <th className="px-3 py-1.5 text-left font-bold">Dạng chạy</th>
+                          <th className="px-2 py-1.5 text-left font-bold">Match type</th>
+                          <th className="px-2 py-1.5 text-left font-bold">Budget ($)</th>
+                          <th className="px-2 py-1.5 text-left font-bold" title="% so với bid ở cột Bid bên dưới (CPC hoặc bid đã nhập)">Bid (% bid gốc)</th>
+                          <th className="px-2 py-1.5 text-right font-bold">Camp</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1151,8 +1155,8 @@ export function PpcSearchTermLaunchPanel({
                           <thead>
                             <tr>
                               <td className="py-1.5 pl-3.5 pr-2 text-left text-xs text-slate-400">Search term</td>
-                              <td className="px-2 py-1.5 text-right text-xs font-semibold text-slate-600">Đơn</td>
-                              <td className="px-2 py-1.5 text-right text-xs font-semibold text-slate-600">CPC</td>
+                              <td className="px-2 py-1.5 text-right text-xs font-bold text-slate-700">Đơn</td>
+                              <td className="px-2 py-1.5 text-right text-xs font-bold text-slate-700">CPC</td>
                               <td className="px-1 py-1.5 text-right text-xs font-semibold text-slate-600">Bid</td>
                               <td />
                             </tr>
@@ -1160,15 +1164,23 @@ export function PpcSearchTermLaunchPanel({
                           <tbody className="divide-y divide-slate-100">
                             {skuItems.map((it) => (
                               <Fragment key={it.id}>
-                              <tr className={usable(it) ? "" : "opacity-40"}>
+                              <tr className={!it.isAsin && !isKeywordWithinAmazonLimit(it.term) ? "bg-amber-50" : usable(it) ? "" : "opacity-40"}>
                                 <td className="py-2 pl-3.5 pr-2 text-slate-800">
                                   <div className="break-words">
-                                    {it.term}
+                                    <span className={!it.isAsin && !isKeywordWithinAmazonLimit(it.term) ? "text-slate-400 line-through decoration-amber-500" : ""}>{it.term}</span>
                                     {it.isAsin && (
                                       <span className="ml-2 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">ASIN</span>
                                     )}
-                                    {!usable(it) && (
+                                    {!usable(it) && (it.isAsin || isKeywordWithinAmazonLimit(it.term)) && (
                                       <span className="ml-2 whitespace-nowrap rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-500">bỏ qua</span>
+                                    )}
+                                    {!it.isAsin && !isKeywordWithinAmazonLimit(it.term) && (
+                                      <span
+                                        title="Amazon từ chối keyword quá 10 từ hoặc 80 ký tự, nên term này không đưa vào camp keyword."
+                                        className="ml-2 whitespace-nowrap rounded bg-amber-400 px-2 py-0.5 text-[11px] font-bold text-amber-950"
+                                      >
+                                        ⚠ {it.term.trim().split(/\s+/).length > MAX_KEYWORD_WORDS ? `quá ${MAX_KEYWORD_WORDS} từ` : `quá ${MAX_KEYWORD_CHARS} ký tự`}
+                                      </span>
                                     )}
                                   </div>
                                   {unknown && usable(it) && (
@@ -1206,7 +1218,7 @@ export function PpcSearchTermLaunchPanel({
                                   </button>
                                 </td>
                               </tr>
-                              {launchOptions.kwPlus && usable(it) && kwPlusVariant(it.term) && (
+                              {launchOptions.kwPlus && usable(it) && isKeywordWithinAmazonLimit(it.term) && kwPlusVariant(it.term) && (
                                 <tr className="bg-indigo-50/40">
                                   <td className="py-2 pl-3.5 pr-2 text-slate-800">
                                     <div className="break-words">
@@ -1234,16 +1246,19 @@ export function PpcSearchTermLaunchPanel({
             <div className="space-y-3 border-t border-slate-200 px-6 py-4">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <span className="text-slate-600">
-                  <span className="font-bold text-slate-900">{usableItems.length}</span> term ·{" "}
+                  <span className="font-bold text-indigo-700">{usableItems.length}</span> term ·{" "}
                   {launchOptions.kwPlus && (
                     <>
-                      <span className="font-bold text-slate-900">{countLaunchTargets(plan)}</span> keyword ·{" "}
+                      <span className="font-bold text-sky-700">{countLaunchTargets(plan)}</span> keyword ·{" "}
                     </>
                   )}
-                  <span className="font-bold text-slate-900">{campaignsBySku.size}</span> SKU ·{" "}
-                  <span className="font-bold text-slate-900">{plan.campaigns.length}</span> campaign
+                  <span className="font-bold text-emerald-700">{campaignsBySku.size}</span> SKU ·{" "}
+                  <span className="font-bold text-violet-700">{plan.campaigns.length}</span> campaign
                 </span>
-                {(blocker || uploadBlocker) && <span className="font-semibold text-amber-700">{blocker || uploadBlocker}</span>}
+                {(blocker || uploadBlocker) && <span className="rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">{blocker || uploadBlocker}</span>}
+                {tooLongCount > 0 && (
+                  <span className="rounded-md bg-amber-100 px-2 py-0.5 font-semibold text-amber-800">⚠ {tooLongCount} term quá dài bị bỏ</span>
+                )}
               </div>
               <div className="flex gap-2.5">
                 <button
