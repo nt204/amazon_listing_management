@@ -25,10 +25,7 @@ Return false ONLY when it clearly does not, for example:
   pop star/music design is true; keyword "it" meaning the IT/tech profession → a teacher, wedding or dog design is false);
 - Amazon dropped a stop-word and returned generic results unrelated to the theme;
 - the product is a different theme that only shares a brand name, a word or a general category.
-A related, adjacent or same-family theme stays true: microphone / music note / choir for "singer"; whiskey, bourbon, cocktail
-for "moonshine"; hockey / ice hockey / field hockey for "floorball"; a candle design for "candle maker". Synonyms, plurals and
-spelling variants of the keyword ("glow sticks" for "glowstick") are true. Judge by the title and the NICHE label; when in doubt
-between a near theme and an unrelated one, prefer true.
+A related or adjacent theme (microphone, music note, choir for "singer") stays true. Judge by the title and the NICHE label.
 Answer ONLY a JSON array: [{"asin":"...","relevant":true}]`;
 }
 

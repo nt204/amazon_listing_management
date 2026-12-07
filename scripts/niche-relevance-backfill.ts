@@ -12,6 +12,7 @@
 import postgres from "postgres";
 import { runWithConcurrency } from "../lib/run-with-concurrency";
 import { summarizeRun } from "../lib/niche-research/aggregate";
+import { reassignToNiches } from "../lib/niche-research/reassign";
 import { judgeRelevance, nicheMatchesTheme } from "../lib/niche-research/relevance";
 import type { NicheResearchRow } from "../lib/niche-research/types";
 
@@ -22,6 +23,7 @@ const COPY = !!arg("copy");
 const UNDO = !!arg("undo");
 const RECOMPUTE = !!arg("recompute");
 const GUARD = !!arg("guard");
+const ASSIGN = !!arg("assign");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
 
@@ -39,6 +41,9 @@ async function ensureBackupTables() {
     run_id UUID PRIMARY KEY, asin_count INTEGER, summary JSONB, backed_up_at TIMESTAMPTZ NOT NULL DEFAULT NOW())`;
   await sql`CREATE TABLE IF NOT EXISTS niche_relevance_copied (
     run_id UUID NOT NULL, asin TEXT NOT NULL, PRIMARY KEY (run_id, asin))`;
+  await sql`CREATE TABLE IF NOT EXISTS niche_relevance_assigned (
+    run_id UUID NOT NULL, asin TEXT NOT NULL, target_run UUID, target_theme TEXT, assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (run_id, asin))`;
 }
 
 async function recompute(runId: string) {
@@ -54,10 +59,77 @@ async function undo() {
   const copied = await sql`DELETE FROM niche_research_items i USING niche_relevance_copied c WHERE i.run_id = c.run_id AND i.asin = c.asin`;
   const runs = await sql`UPDATE niche_research_runs r SET asin_count = b.asin_count, summary = b.summary FROM niche_relevance_backup_runs b WHERE r.id = b.run_id`;
   await sql`DELETE FROM niche_relevance_copied`;
+  await sql`DELETE FROM niche_relevance_assigned`;
   console.log(`Hoàn tác: ${items.count} dòng, ${runs.count} lượt, xoá ${copied.count} dòng đã chép.`);
 }
 
+/** ASIN lạc đề → AI chọn ngách đúng trong các ngách đang có → chép sang lượt mới nhất của ngách đó. */
+async function assign() {
+  await ensureBackupTables();
+  const latest = await sql<{ id: string; seed_keyword: string }[]>`
+    SELECT DISTINCT ON (lower(seed_keyword)) id, seed_keyword FROM niche_research_runs
+    WHERE status = 'completed' AND seed_keyword ~* ' ornament$' ORDER BY lower(seed_keyword), created_at DESC`;
+  const runOfTheme = new Map(latest.map((r) => [r.seed_keyword.replace(/ ornament$/i, ""), r.id]));
+  const themes = [...runOfTheme.keys()];
+  const flagged = await sql<{ run_id: string; seed_keyword: string; asin: string; niche: string | null; data: NicheResearchRow }[]>`
+    SELECT i.run_id, r.seed_keyword, i.asin, i.niche, i.data FROM niche_research_items i JOIN niche_research_runs r ON r.id = i.run_id
+    WHERE (i.data->>'offTopic')::boolean
+      AND NOT EXISTS (SELECT 1 FROM niche_relevance_assigned a WHERE a.run_id = i.run_id AND a.asin = i.asin)
+    ORDER BY i.run_id`;
+  const todo = flagged.slice(0, Number.isFinite(LIMIT) ? LIMIT : undefined);
+  console.log(`${themes.length} ngách đích, ${flagged.length} ASIN lạc đề chưa xếp lại; xử lý ${todo.length} ${APPLY ? "(GHI)" : "(chạy thử)"}`);
+  let moved = 0, none = 0, already = 0;
+  const sample: string[] = [];
+  const CHUNK = 400;
+  for (let c = 0; c < todo.length; c += CHUNK) {
+    const chunk = todo.slice(c, c + CHUNK);
+    const picks = await reassignToNiches(
+      themes,
+      chunk.map((f) => ({
+        key: `${f.run_id}|${f.asin}`,
+        title: f.data.metrics?.title || f.data.hit.title,
+        niche: f.niche,
+        fromTheme: f.seed_keyword.replace(/ ornament$/i, ""),
+      })),
+    );
+    const touched = new Set<string>();
+    for (const f of chunk) {
+      const key = `${f.run_id}|${f.asin}`;
+      if (!picks.has(key)) continue; // AI lỗi → lần sau thử lại
+      const theme = picks.get(key) ?? null;
+      const target = theme ? runOfTheme.get(theme)! : null;
+      if (sample.length < 60) sample.push(`${f.seed_keyword.replace(/ ornament$/i, "")} → ${theme ?? "(không có)"}  [${f.niche}] ${(f.data.metrics?.title || f.data.hit.title).slice(0, 60)}`);
+      if (!target) none++;
+      if (APPLY) {
+        if (target) {
+          const { offTopic: _x, ...rest } = f.data;
+          void _x;
+          const copy = { ...rest, offTopic: false, reassignedFrom: f.seed_keyword };
+          const res = await sql`INSERT INTO niche_research_items (run_id, asin, niche, business_model, monthly_sales, data)
+            SELECT ${target}, asin, niche, business_model, monthly_sales, ${sql.json(JSON.parse(JSON.stringify(copy)))}
+            FROM niche_research_items WHERE run_id = ${f.run_id} AND asin = ${f.asin}
+            ON CONFLICT DO NOTHING RETURNING asin`;
+          if (res.length) {
+            moved++;
+            touched.add(target);
+            await sql`INSERT INTO niche_relevance_copied (run_id, asin) VALUES (${target}, ${f.asin}) ON CONFLICT DO NOTHING`;
+          } else already++;
+        }
+        await sql`INSERT INTO niche_relevance_assigned (run_id, asin, target_run, target_theme) VALUES (${f.run_id}, ${f.asin}, ${target}, ${theme}) ON CONFLICT DO NOTHING`;
+      } else if (target) moved++;
+    }
+    for (const id of touched) await recompute(id);
+    console.log(`… ${Math.min(c + CHUNK, todo.length)}/${todo.length}: chuyển ${moved}, đã có sẵn ở ngách đích ${already}, không có ngách hợp ${none}`);
+  }
+  console.log("\nMẫu:\n" + sample.join("\n"));
+}
+
 async function main() {
+  if (ASSIGN) {
+    await assign();
+    await sql.end();
+    return;
+  }
   if (GUARD) {
     // Bỏ cờ lạc đề oan: nhãn ngách chứa trọn chủ đề của keyword (nicheMatchesTheme)
     const flagged = await sql<{ run_id: string; seed_keyword: string; asin: string; niche: string | null }[]>`
