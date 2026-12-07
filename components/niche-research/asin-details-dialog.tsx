@@ -5,6 +5,7 @@ import { ArrowClockwiseIcon, ArrowSquareOutIcon, ClockCounterClockwiseIcon, XIco
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import { businessModelLabel } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { AsinHistoryChart } from "./asin-history-chart";
 import { decodeEntities, PRODUCT_COLUMNS, renderProductCell, type ProductColumnId } from "./product-columns";
 
 // Các nhóm thông tin phụ, đọc theo hàng "nhãn — giá trị". Số bán hàng chính nằm ở dải KPI phía trên.
@@ -396,6 +397,9 @@ export function AsinDetailsDialog({
               );
             })}
           </div>
+
+          {/* Biểu đồ lịch sử số liệu (từ các lần quét / crawl lại đã lưu) */}
+          <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
 
           {/* Keyword */}
           <section className="rounded-lg border border-[#DBEAFE] bg-white">
