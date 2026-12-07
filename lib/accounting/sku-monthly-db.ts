@@ -273,13 +273,14 @@ export async function listSkuMonthly(
     const profit = Number(r.profit || 0);
     const revenue_ads = Number(r.revenue_ads || 0);
 
-    const tacos = revenue > 0 ? ads_fee / revenue : null;
-    const acos = revenue_ads > 0 ? ads_fee / revenue_ads : null;
+    // Bảng tháng lưu chi phí dạng số âm → lấy trị tuyệt đối để TACOS/ACOS/Basecost-per-item là số dương
+    const tacos = revenue > 0 ? Math.abs(ads_fee) / revenue : null;
+    const acos = revenue_ads > 0 ? Math.abs(ads_fee) / revenue_ads : null;
     const margin = revenue > 0 ? profit / revenue : null;
     const cost = revenue - profit;
     const roi = cost !== 0 ? profit / cost : null;
     const profit_per_item = quantity > 0 ? profit / quantity : null;
-    const basecost_per_item = quantity > 0 ? basecost / quantity : null;
+    const basecost_per_item = quantity > 0 ? Math.abs(basecost) / quantity : null;
 
     return {
       id: r.id || `${storeId}_${year}_${monthNum}_${r.sku}`,
@@ -390,8 +391,8 @@ export async function listSkuMonthly(
         // Bảng tổng tháng không lưu tồn (luôn 0) → cộng tồn từng SKU như cột Available now đang hiện
         total_available_now: items.reduce((sum, i) => sum + i.available_now, 0),
         total_revenue_ads: Number(storedSummary.total_revenue_ads || 0),
-        tacos: storedSummary.tacos !== null ? Number(storedSummary.tacos) : null,
-        acos: storedSummary.acos !== null ? Number(storedSummary.acos) : null,
+        tacos: storedSummary.tacos !== null ? Math.abs(Number(storedSummary.tacos)) : null,
+        acos: storedSummary.acos !== null ? Math.abs(Number(storedSummary.acos)) : null,
         margin: storedSummary.margin !== null ? Number(storedSummary.margin) : null,
         roi: storedSummary.roi !== null ? Number(storedSummary.roi) : null,
         active_sku_count: Number(storedSummary.active_sku_count || 0),
@@ -487,8 +488,8 @@ function calculateSummaryFromItems(
   }
 
   const net_profit = total_sku_profit;
-  const tacos = total_revenue > 0 ? total_ads_fee / total_revenue : null;
-  const acos = total_revenue_ads > 0 ? total_ads_fee / total_revenue_ads : null;
+  const tacos = total_revenue > 0 ? Math.abs(total_ads_fee) / total_revenue : null;
+  const acos = total_revenue_ads > 0 ? Math.abs(total_ads_fee) / total_revenue_ads : null;
   const margin = total_revenue > 0 ? net_profit / total_revenue : null;
   const cost = total_revenue - net_profit;
   const roi = cost !== 0 ? net_profit / cost : null;
