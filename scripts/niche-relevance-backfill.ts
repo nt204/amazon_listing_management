@@ -24,10 +24,11 @@ const UNDO = !!arg("undo");
 const RECOMPUTE = !!arg("recompute");
 const GUARD = !!arg("guard");
 const ASSIGN = !!arg("assign");
+const RESET_ASSIGN = !!arg("reset-assign");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
 
-const url = process.env.NICHE_BACKFILL_DB;
+const url = process.env.NICHE_BACKFILL_DB || process.env.DATABASE_URL;
 if (!url) throw new Error("Thiếu NICHE_BACKFILL_DB");
 const sql = postgres(url, { max: 2, connect_timeout: 15 });
 
@@ -125,6 +126,18 @@ async function assign() {
 }
 
 async function main() {
+  if (RESET_ASSIGN) {
+    // Gỡ kết quả chuyển ngách cũ để chạy lại --assign bằng prompt mới: xoá dòng đã chép, xoá quyết định, tính lại lượt đích
+    await ensureBackupTables();
+    const targets = await sql<{ run_id: string }[]>`SELECT DISTINCT run_id FROM niche_relevance_copied`;
+    const del = await sql`DELETE FROM niche_research_items i USING niche_relevance_copied c WHERE i.run_id = c.run_id AND i.asin = c.asin`;
+    await sql`DELETE FROM niche_relevance_copied`;
+    await sql`DELETE FROM niche_relevance_assigned`;
+    for (const { run_id } of targets) await recompute(run_id);
+    console.log(`Gỡ ${del.count} dòng đã chép, tính lại ${targets.length} lượt.`);
+    await sql.end();
+    return;
+  }
   if (ASSIGN) {
     await assign();
     await sql.end();
