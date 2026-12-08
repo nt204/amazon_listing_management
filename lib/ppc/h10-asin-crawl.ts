@@ -7,7 +7,7 @@ import "server-only";
 import { hostname } from "node:os";
 import { ApiError } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
-import { mineHelium10Keywords } from "@/lib/helium10-playwright";
+import { mineHelium10Keywords, refreshHelium10Session } from "@/lib/helium10-playwright";
 import { helium10StopReason, saveAsinCheckpoint, upsertRankings, upsertVolumes } from "@/lib/ppc/search-volume";
 
 type Marketplace = "US" | "UK" | "DE" | "JP" | "CA";
@@ -21,6 +21,29 @@ const MAX_ATTEMPTS = 2;
 /** Mỗi người tối đa bấy nhiêu ASIN đang chờ, tránh bấm hàng loạt đốt lượt H10. */
 const MAX_ACTIVE_PER_ACTOR = 20;
 const IDLE_POLL_MS = 5_000;
+/** Gọi H10 giữ phiên crawl lẻ sống (cookie "Remember Me" gia hạn 30 ngày mỗi lần dùng) dù không ai crawl. */
+const KEEPALIVE_MS = 3 * 3_600_000;
+let lastKeepAliveAt = 0;
+let lastKeepAliveOk = true;
+
+/** Lưu cookie mới H10 trả về cho phiên crawl lẻ. Không bao giờ ném lỗi. */
+async function keepH10SessionAlive(reason: string) {
+  lastKeepAliveAt = Date.now();
+  try {
+    const result = await refreshHelium10Session("single");
+    if (result.ok) {
+      if (!lastKeepAliveOk) console.info("[H10 crawl] phiên crawl lẻ hoạt động lại.");
+      if (reason === "định kỳ") {
+        console.info(`[H10 crawl] gia hạn phiên (${reason}), _identity hết hạn ${result.identityExpiresAt ?? "?"}`);
+      }
+    } else if (lastKeepAliveOk || reason === "định kỳ") {
+      console.warn(`[H10 crawl] phiên crawl lẻ không dùng được (${reason}): ${result.error}. Cần đăng nhập lại: npm run h10:login trên Mac.`);
+    }
+    lastKeepAliveOk = result.ok;
+  } catch (error) {
+    console.warn("[H10 crawl] gia hạn phiên lỗi:", error instanceof Error ? error.message : String(error));
+  }
+}
 
 export type H10CrawlJob = {
   id: string;
@@ -247,8 +270,10 @@ export function startH10AsinCrawlWorker() {
         const claimed = await claimNext();
         if (claimed) {
           await runClaimed(claimed);
+          await keepH10SessionAlive("sau lượt crawl");
           continue;
         }
+        if (Date.now() - lastKeepAliveAt >= KEEPALIVE_MS) await keepH10SessionAlive("định kỳ");
       } catch (error) {
         // Bảng chưa có (chưa migrate) / mất kết nối DB → nghỉ rồi thử lại
         console.warn("[H10 crawl] vòng lặp lỗi:", error instanceof Error ? error.message : String(error));

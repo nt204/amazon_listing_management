@@ -262,6 +262,105 @@ async function getHelium10SingleConfig(): Promise<Helium10Config> {
   );
 }
 
+/** Đúng chuỗi UA lúc đăng nhập (scripts/open-h10-interactive-login-window.ts): gọi bằng UA khác thì H10 xoá phiên. */
+const HELIUM10_SESSION_UA =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+
+/** Ghép Set-Cookie H10 trả về vào danh sách cookie đang lưu (theo tên + domain). */
+export function mergeHelium10SetCookies(cookies: Cookie[], setCookies: string[], host = "members.helium10.com"): Cookie[] {
+  const merged = cookies.map((c) => ({ ...c }));
+  for (const line of setCookies) {
+    const [pair, ...attrs] = line.split(";").map((part) => part.trim());
+    const eq = pair.indexOf("=");
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq);
+    const value = pair.slice(eq + 1);
+    const attr = new Map(
+      attrs.map((a) => {
+        const i = a.indexOf("=");
+        return [(i < 0 ? a : a.slice(0, i)).toLowerCase(), i < 0 ? "" : a.slice(i + 1)] as const;
+      }),
+    );
+    const domain = attr.get("domain") || host;
+    let expires = -1;
+    if (attr.has("max-age")) expires = Math.floor(Date.now() / 1000) + Number(attr.get("max-age"));
+    else if (attr.get("expires")) expires = Math.floor(Date.parse(attr.get("expires")!) / 1000);
+    const bare = (d: string) => d.replace(/^\./, "");
+    const idx = merged.findIndex((c) => c.name === name && bare(c.domain) === bare(domain));
+    const next: Cookie = {
+      name,
+      value,
+      domain: idx >= 0 ? merged[idx].domain : domain,
+      path: attr.get("path") || (idx >= 0 ? merged[idx].path : "/"),
+      expires: Number.isFinite(expires) ? expires : -1,
+      httpOnly: attr.has("httponly"),
+      secure: attr.has("secure"),
+      sameSite: idx >= 0 ? merged[idx].sameSite : "Lax",
+    };
+    if (idx >= 0) merged[idx] = next;
+    else merged.push(next);
+  }
+  return merged;
+}
+
+/**
+ * Giữ phiên H10 sống: gọi site/token (không tốn lượt Cerebro) bằng cookie đang lưu, H10 trả cookie mới
+ * (_identity "Remember Me" được gia hạn thêm 30 ngày mỗi lần dùng) → lưu lại vào app setting + file.
+ * 401/403 → phiên đã bị H10 đăng xuất: KHÔNG ghi đè cookie, trả về ok=false để báo đăng nhập lại.
+ */
+export async function refreshHelium10Session(account: Helium10Account = "single"): Promise<{
+  ok: boolean;
+  status: number | null;
+  identityExpiresAt?: string;
+  error?: string;
+}> {
+  const config = await getHelium10PlaywrightConfig(account);
+  const cookies = parseHelium10Cookies(config.cookies);
+  if (!cookies.length) return { ok: false, status: null, error: "Chưa có cookie" };
+  let res: Response;
+  try {
+    res = await fetch("https://members.helium10.com/api/v1/site/token", {
+      headers: {
+        Cookie: buildHelium10CookieHeader(cookies),
+        "User-Agent": HELIUM10_SESSION_UA,
+        Accept: "application/json, text/plain, */*",
+        "X-Requested-With": "XMLHttpRequest",
+      },
+      signal: AbortSignal.timeout(12000),
+    });
+  } catch (error) {
+    return { ok: false, status: null, error: error instanceof Error ? error.message : String(error) };
+  }
+  if (!res.ok) return { ok: false, status: res.status, error: `site/token ${res.status}` };
+
+  const setCookies = res.headers.getSetCookie();
+  const merged = mergeHelium10SetCookies(cookies, setCookies);
+  const identity = merged.find((c) => c.name === "_identity");
+  const identityExpiresAt = identity && identity.expires > 0 ? new Date(identity.expires * 1000).toISOString() : undefined;
+  if (!setCookies.length) return { ok: true, status: res.status, identityExpiresAt };
+
+  const raw = JSON.stringify(merged, null, 2);
+  const now = new Date().toISOString();
+  const storage = ACCOUNT_STORAGE[account];
+  try {
+    await setAppSetting(storage.settingKey, {
+      ...config,
+      cookies: raw,
+      updatedAt: now,
+      lastTestedAt: now,
+      status: "configured",
+    } as unknown as Record<string, unknown>);
+  } catch {}
+  try {
+    const { writeFileSync, mkdirSync, existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const dir = join(process.cwd(), "config");
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, storage.file), raw, "utf8");
+  } catch {}
+  return { ok: true, status: res.status, identityExpiresAt };
+}
+
 /**
  * Validates Helium 10 cookies against live authenticated APIs.
  */
