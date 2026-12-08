@@ -325,28 +325,43 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
   );
 }
 
-/** Helium 10 bù số liệu bán ban đêm cho ASIN lúc quét không có số liệu (lib/niche-research/h10-backfill.ts). */
+/** Helium 10 bù số liệu bán cho ASIN lúc quét không có số liệu (lib/niche-research/h10-backfill.ts). */
 function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Backfill"]> }) {
   const c = data.counts;
-  const waiting = (c.queued ?? 0) + (c.running ?? 0);
+  const stats: Array<[string, number, string?]> = [
+    ["Chờ tra", (c.queued ?? 0) + (c.running ?? 0)],
+    ["Tra 24h qua", data.checkedLast24h],
+    ["Đã thêm vào ngách", c.promoted ?? 0, "text-emerald-700"],
+    ["Không có số liệu", c.no_sales ?? 0],
+    ["Bị loại", c.excluded ?? 0],
+  ];
+  if (c.pending_ai) stats.push(["Chờ AI", c.pending_ai]);
+  const pace = `Đêm ${data.window}: ${data.nightIntervalSec}s/ASIN · Ngày: ${
+    data.dayIntervalSec ? `${data.dayIntervalSec}s/ASIN` : "nghỉ"
+  }`;
   return (
     <section aria-label="Helium 10 bù số liệu" className={`px-4 py-3 ${cardCls}`}>
-      <p className="font-semibold text-slate-900">
-        Helium 10 bù số liệu bán{" "}
-        <span className="font-normal text-slate-500">
-          · ASIN chưa có số liệu nhưng có dấu hiệu bán được, tra nối đuôi máy quét: {data.nightIntervalSec} giây/ASIN lúc{" "}
-          {data.window} giờ VN,{" "}
-          {data.dayIntervalSec ? `${data.dayIntervalSec} giây/ASIN ban ngày` : "ban ngày nghỉ"}
-          {data.enabled ? "" : " · đang tắt trên máy này"}
-        </span>
-      </p>
-      <p className="mt-1 text-[13px] text-slate-700">
-        {num(waiting)} chờ tra · 24 giờ qua tra {num(data.checkedLast24h)}, thêm {num(data.promotedLast24h)} ASIN vào ngách ·
-        tổng đã thêm {num(c.promoted ?? 0)}, không có số liệu {num(c.no_sales ?? 0)}, bị loại {num(c.excluded ?? 0)}
-        {c.pending_ai ? ` · ${num(c.pending_ai)} chờ AI phân loại` : ""}
-      </p>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <p
+          className="font-semibold text-slate-900"
+          title="ASIN lúc quét không có số liệu bán nhưng có dấu hiệu bán được (thứ hạng cao, có đánh giá…). Helium 10 tra lại; đạt điều kiện thì thêm vào ngách."
+        >
+          Helium 10 bù số liệu bán
+        </p>
+        <p className="text-[12px] text-slate-500">
+          {data.enabled ? pace : "Đang tắt trên máy này"}
+        </p>
+      </div>
+      <dl className="mt-1.5 flex flex-wrap gap-x-6 gap-y-1 text-[13px]">
+        {stats.map(([label, value, cls]) => (
+          <div key={label} className="flex items-baseline gap-1.5">
+            <dt className="text-slate-500">{label}</dt>
+            <dd className={`font-semibold tabular-nums text-slate-900 ${cls ?? ""}`}>{num(value)}</dd>
+          </div>
+        ))}
+      </dl>
       {data.pausedUntil && (
-        <p className="mt-1 text-[13px] font-semibold text-amber-800">
+        <p className="mt-1.5 text-[13px] font-semibold text-amber-800">
           Đang nghỉ tới {fullTime(data.pausedUntil)}: {data.pauseReason}
         </p>
       )}
