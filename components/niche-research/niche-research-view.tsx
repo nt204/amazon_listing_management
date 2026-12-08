@@ -1,9 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftIcon, CircleNotchIcon, FunnelIcon, ListBulletsIcon } from "@phosphor-icons/react";
+import {
+  ArrowLeftIcon,
+  ChartLineUpIcon,
+  CircleNotchIcon,
+  EqualsIcon,
+  FunnelIcon,
+  ListBulletsIcon,
+  SquaresFourIcon,
+  StorefrontIcon,
+  TagIcon,
+  TruckIcon,
+} from "@phosphor-icons/react";
 import {
   businessModelLabel,
+  onePerParent,
   rowProductType,
   summarizeBlanks,
   summarizeKeywords,
@@ -34,6 +46,7 @@ import {
   type ProductColumnId,
 } from "./product-columns";
 import { ScrollableResultsTable } from "./scrollable-results-table";
+import { StatCard } from "./stat-card";
 import { ScanManager } from "./scan-manager";
 import { ActiveFilterChips, BlankTable, blankLabel, KeywordTable } from "./summary-tabs";
 
@@ -520,16 +533,31 @@ export function NicheResearchView({
     [modelFiltered, runProductType],
   );
 
+  // Chỉ số tổng quan của lượt: sales tính mỗi ASIN cha một lần (SellerSprite trả sales cấp cha,
+  // ASIN con cùng cha mang cùng số → cộng theo con sẽ cộng lặp). Theo bộ lọc FBA / FBM đang chọn.
   const stats = useMemo(() => {
     const count = (label: string) => labeled.filter((x) => x.model === label).length;
+    const rows = modelFiltered.map((x) => x.row);
+    const parents = onePerParent(rows);
+    const prices = rows.map((r) => r.metrics?.price).filter((v): v is number => v != null && v > 0);
+    const sortedPrices = [...prices].sort((a, b) => a - b);
+    const mid = sortedPrices.length >> 1;
     return {
       total: labeled.length,
+      pod: labeled.filter((x) => x.model.startsWith("POD")).length,
       podFba: count("POD-FBA"),
       podFbm: count("POD-FBM"),
-      sales: modelFiltered.reduce((sum, x) => sum + (x.row.metrics?.monthlySales ?? 0), 0),
-      niches: nicheSummaries.length,
+      sales: parents.reduce((sum, r) => sum + (r.metrics?.monthlySales ?? 0), 0),
+      avgPrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
+      medianPrice: sortedPrices.length
+        ? sortedPrices.length % 2
+          ? sortedPrices[mid]
+          : (sortedPrices[mid - 1] + sortedPrices[mid]) / 2
+        : null,
+      priceMin: sortedPrices[0] ?? null,
+      priceMax: sortedPrices[sortedPrices.length - 1] ?? null,
     };
-  }, [labeled, modelFiltered, nicheSummaries]);
+  }, [labeled, modelFiltered]);
 
   const rangeCount = RANGE_FIELDS.filter(({ key }) => toNum(ranges[key]?.min) != null || toNum(ranges[key]?.max) != null).length;
   const advancedFilterCount = [modelFilter !== "all", nicheFilter, materialFilter].filter(Boolean).length + rangeCount;
@@ -765,40 +793,83 @@ export function NicheResearchView({
             </div>
           )}
           {selectedDone && (
-            <div id="niche-run-summary" className="flex flex-wrap items-stretch divide-x divide-slate-200 border-t border-slate-200">
-              {[
-                { label: "Tổng ASIN", value: stats.total, filter: "all" as ModelFilter },
-                { label: "FBA", value: stats.podFba, filter: "POD-FBA" as ModelFilter },
-                { label: "FBM", value: stats.podFbm, filter: "POD-FBM" as ModelFilter },
-                { label: "Ngách", value: stats.niches },
-                { label: "Sales/tháng", value: stats.sales, primary: true },
-              ].map(({ label, value, filter, primary }) => {
-                const content = (
+            <div
+              id="niche-run-summary"
+              className="grid grid-cols-2 gap-3 border-t border-slate-200 bg-slate-50/60 p-4 md:grid-cols-3 xl:grid-cols-6"
+            >
+              {(() => {
+                const money = (v: number | null) => (items && v != null ? `$${v.toFixed(2)}` : "–");
+                const num = (v: number | null) => fmt(items ? v : null);
+                const pctOf = (n: number) => (stats.total ? `${Math.round((100 * n) / stats.total)}% tổng ASIN` : undefined);
+                const filterBy = (filter: ModelFilter) => () => {
+                  setModelFilter(modelFilter === filter ? "all" : filter);
+                  setTab("products");
+                };
+                const scope = modelFilter === "all" ? "" : ` · đang lọc ${modelFilter}`;
+                return (
                   <>
-                    <span className="block text-[12px]/[16px] font-medium text-slate-500">{label}</span>
-                    <span className={`block text-[18px]/[24px] font-bold tabular-nums ${primary ? "text-[#2563EB]" : "text-[#0F172A]"}`}>
-                      {fmt(items ? value : null)}
-                    </span>
+                    <StatCard
+                      tone="blue"
+                      icon={<SquaresFourIcon weight="bold" />}
+                      label="Tổng ASIN"
+                      value={num(stats.total)}
+                      hint={`${fmt(stats.pod)} ASIN POD`}
+                      active={false}
+                      onClick={() => {
+                        setModelFilter("all");
+                        setTab("products");
+                      }}
+                      title="Xem tất cả mô hình"
+                    />
+                    <StatCard
+                      tone="sky"
+                      icon={<TruckIcon weight="bold" />}
+                      label="POD · FBA"
+                      value={num(stats.podFba)}
+                      hint={pctOf(stats.podFba)}
+                      active={modelFilter === "POD-FBA"}
+                      onClick={filterBy("POD-FBA")}
+                      title="Bấm để chỉ xem ASIN POD giao FBA (bấm lại để bỏ)"
+                    />
+                    <StatCard
+                      tone="orange"
+                      icon={<StorefrontIcon weight="bold" />}
+                      label="POD · FBM"
+                      value={num(stats.podFbm)}
+                      hint={pctOf(stats.podFbm)}
+                      active={modelFilter === "POD-FBM"}
+                      onClick={filterBy("POD-FBM")}
+                      title="Bấm để chỉ xem ASIN POD tự giao FBM (bấm lại để bỏ)"
+                    />
+                    <StatCard
+                      tone="blue"
+                      icon={<ChartLineUpIcon weight="bold" />}
+                      label="Sales/tháng"
+                      value={num(stats.sales)}
+                      hint={`mỗi ASIN cha tính 1 lần${scope}`}
+                      title="Tổng sales/tháng ước tính. SellerSprite trả sales theo ASIN cha nên mỗi ASIN cha chỉ cộng một lần."
+                    />
+                    <StatCard
+                      tone="emerald"
+                      icon={<TagIcon weight="bold" />}
+                      label="Giá trung bình"
+                      value={money(stats.avgPrice)}
+                      hint={
+                        stats.priceMin != null && stats.priceMax != null
+                          ? `từ $${stats.priceMin.toFixed(2)} đến $${stats.priceMax.toFixed(2)}`
+                          : undefined
+                      }
+                    />
+                    <StatCard
+                      tone="amber"
+                      icon={<EqualsIcon weight="bold" />}
+                      label="Giá trung vị"
+                      value={money(stats.medianPrice)}
+                      hint="mức giữa của các ASIN"
+                    />
                   </>
                 );
-                if (!filter) return <div key={label} className="min-w-[110px] flex-1 px-4 py-2">{content}</div>;
-                const active = filter !== "all" && modelFilter === filter;
-                return (
-                  <button
-                    key={label}
-                    type="button"
-                    aria-pressed={active}
-                    title={filter === "all" ? "Xem tất cả mô hình" : `Chỉ xem ${label}`}
-                    onClick={() => {
-                      setModelFilter(active ? "all" : filter);
-                      setTab("products");
-                    }}
-                    className={`min-w-[110px] flex-1 px-4 py-2 text-left transition-colors duration-150 ${active ? "bg-[#DBEAFE]" : "hover:bg-[#F1F5F9]"}`}
-                  >
-                    {content}
-                  </button>
-                );
-              })}
+              })()}
             </div>
           )}
         </section>

@@ -6,8 +6,8 @@ import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 
 // Biểu đồ lịch sử số liệu của một ASIN trong popup Chi tiết ASIN (bố cục học theo biểu đồ Helium 10:
 // 3-4 tab số liệu, các khoảng thời gian, đường trung bình, đường xu hướng, khung giá trị khi rê chuột).
-// Số liệu là của hệ thống: mỗi chấm là MỘT lần quét hoặc crawl lại đã lưu (thường hằng tuần), không phải số từng ngày,
-// nên vẽ đường gấp khúc có chấm tại điểm thật chứ không làm mượt.
+// Số liệu là của hệ thống: mỗi chấm là bản ghi MỚI NHẤT của một ngày (giờ VN) — một ngày có thể quét / crawl lại
+// nhiều lần, chỉ lấy lần cuối. Vẽ đường gấp khúc có chấm tại điểm thật chứ không làm mượt.
 
 type MetricId = "sales" | "bsr" | "reviews" | "price";
 
@@ -58,7 +58,7 @@ const RANGES: Array<{ id: string; label: string; days: number | null }> = [
   { id: "all", label: "Tất cả", days: null },
 ];
 
-const MIN_POINTS = 3;
+const MIN_POINTS = 2;
 const MIN_POINTS_FOR_AVERAGE = 5;
 const AVERAGE_WINDOW = 3;
 const DAY_MS = 86_400_000;
@@ -66,11 +66,15 @@ const DAY_MS = 86_400_000;
 interface Point {
   t: number;
   value: number;
+  /** Số lần ghi trong ngày của điểm này (chỉ hiện bản mới nhất). */
+  count: number;
   average?: number;
   trend?: number;
 }
 
 const dateOnly = (t: number) => new Date(t).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
+/** Khoá ngày theo giờ VN (yyyy-mm-dd) để gom các lần ghi cùng ngày. */
+const dayKey = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 const dateTime = (t: number) =>
   new Date(t).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 
@@ -113,15 +117,19 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
 
   const points = useMemo(() => {
     const since = range.days == null ? -Infinity : now - range.days * DAY_MS;
-    const raw: Point[] = [];
+    // Mỗi ngày (giờ VN) giữ bản ghi mới nhất có số liệu này
+    const byDay = new Map<string, Point>();
     for (const record of records) {
       const value = metric.pick(record);
       const t = new Date(record.capturedAt).getTime();
       if (value == null || value < 0 || !Number.isFinite(t) || t < since) continue;
-      raw.push({ t, value });
+      const key = dayKey(t);
+      const cur = byDay.get(key);
+      if (!cur) byDay.set(key, { t, value, count: 1 });
+      else byDay.set(key, t > cur.t ? { t, value, count: cur.count + 1 } : { ...cur, count: cur.count + 1 });
     }
-    raw.sort((a, b) => a.t - b.t);
-    return withTrend(withAverage(raw));
+    const daily = Array.from(byDay.values()).sort((a, b) => a.t - b.t);
+    return withTrend(withAverage(daily));
   }, [records, metric, range, now]);
 
   const hasAverage = points.some((p) => p.average != null);
@@ -130,7 +138,7 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   return (
     <section className="rounded-lg border border-[#DBEAFE] bg-white">
       <h3 className="rounded-t-lg bg-[#DBEAFE] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">
-        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2563EB]">{records.length ? `${records.length} lần ghi` : ""}</span>
+        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2563EB]">{records.length ? `${records.length} lần ghi · ${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày` : ""}</span>
       </h3>
       <div className="px-4 pb-4 pt-3">
         <div role="group" aria-label="Chọn số liệu" className="mx-auto flex max-w-xl rounded-full bg-slate-200 p-1">
@@ -168,13 +176,13 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
           <p className="py-10 text-center text-slate-500">Đang tải lịch sử…</p>
         ) : points.length < MIN_POINTS ? (
           <p className="py-10 text-center text-slate-500">
-            Chưa đủ dữ liệu: cần ít nhất {MIN_POINTS} lần quét có {metric.tab} trong khoảng này (hiện có {points.length}).
+            Chưa đủ dữ liệu: cần ít nhất {MIN_POINTS} ngày có {metric.tab} trong khoảng này (hiện có {points.length}).
             <br />
             <span className="text-[13px]">Bấm ↻ ở thanh trên để crawl lại, hoặc chọn khoảng &ldquo;Tất cả&rdquo;.</span>
           </p>
         ) : (
           <>
-            <div role="img" aria-label={`Biểu đồ ${metric.label} theo thời gian, ${points.length} điểm`} className="mt-2 h-[260px] w-full">
+            <div role="img" aria-label={`Biểu đồ ${metric.label} theo ngày, ${points.length} ngày`} className="mt-2 h-[260px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={points} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid vertical={false} stroke="#E2E8F0" />
@@ -205,6 +213,9 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                       return (
                         <div className="rounded-md border border-slate-300 bg-white px-3 py-2 text-[13px]/[18px] shadow-md">
                           <p className="font-semibold tabular-nums">{dateTime(p.t)}</p>
+                          {p.count > 1 && (
+                            <p className="text-[12px] text-slate-500">Bản mới nhất trong {p.count} lần ghi của ngày</p>
+                          )}
                           <p className="tabular-nums">
                             <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#2563EB]" />
                             {metric.tab}: <b>{metric.format(p.value)}</b>
@@ -212,7 +223,7 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                           {p.average != null && (
                             <p className="tabular-nums">
                               <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#16A34A]" />
-                              Trung bình {AVERAGE_WINDOW} lần: <b>{metric.format(p.average)}</b>
+                              Trung bình {AVERAGE_WINDOW} ngày ghi: <b>{metric.format(p.average)}</b>
                             </p>
                           )}
                         </div>
@@ -229,29 +240,8 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                 </ComposedChart>
               </ResponsiveContainer>
             </div>
-            <ul className="mt-1 flex flex-wrap justify-center gap-x-5 gap-y-1 text-[12px] text-slate-600">
-              <li className="flex items-center gap-1.5">
-                <span aria-hidden="true" className="inline-block h-0.5 w-4 bg-[#2563EB]" />
-                {metric.tab}
-              </li>
-              {hasTrend && (
-                <li className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className="inline-block w-4 border-t-2 border-dashed border-slate-400" />
-                  Xu hướng
-                </li>
-              )}
-              {hasAverage && (
-                <li className="flex items-center gap-1.5">
-                  <span aria-hidden="true" className="inline-block h-0.5 w-4 bg-[#16A34A]" />
-                  Trung bình {AVERAGE_WINDOW} lần gần nhất
-                </li>
-              )}
-            </ul>
           </>
         )}
-        <p className="mt-2 text-center text-[12px] text-slate-500">
-          Mỗi chấm là một lần quét hoặc crawl lại đã lưu, không phải số từng ngày. Sales là ước tính của SellerSprite / Helium 10.
-        </p>
       </div>
     </section>
   );

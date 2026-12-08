@@ -322,6 +322,41 @@ export interface MarketOverviewRow {
   summary: import("./aggregate").RunSummary | null;
   /** Tóm tắt (rút gọn) của lượt quét xong ngay trước lượt gần nhất — để tính xu hướng ngách. */
   previous: { runAt: string | null; podSales: number | null; totalSales: number | null } | null;
+  /**
+   * ASIN POD (không lạc đề) của lượt gần nhất, mã hoá thành số (cùng ASIN = cùng số trong một lần trả về) —
+   * để màn Thị trường đếm ASIN không trùng giữa các ngách đang lọc. Chỉ API tổng quan gắn vào.
+   */
+  podAsinIds?: number[];
+}
+
+/**
+ * ASIN POD không lạc đề của từng lượt quét, mã hoá thành số nguyên dùng chung cho cả lần gọi
+ * (một ASIN nằm ở nhiều ngách mang cùng một số). Trả Map runId → danh sách số.
+ */
+export async function listPodAsinIds(runIds: string[]): Promise<Map<string, number[]>> {
+  const result = new Map<string, number[]>();
+  if (!runIds.length) return result;
+  const sql = await getDatabaseClient();
+  const rows = await sql<Array<{ run_id: string; asins: string[] }>>`
+    SELECT run_id, array_agg(UPPER(asin)) AS asins
+    FROM niche_research_items
+    WHERE run_id = ANY(${runIds}::uuid[])
+      AND business_model LIKE 'POD%'
+      AND COALESCE(data->>'offTopic', 'false') <> 'true'
+    GROUP BY run_id
+  `;
+  const ids = new Map<string, number>();
+  for (const row of rows) {
+    result.set(
+      row.run_id,
+      row.asins.map((asin) => {
+        let id = ids.get(asin);
+        if (id == null) ids.set(asin, (id = ids.size));
+        return id;
+      }),
+    );
+  }
+  return result;
 }
 
 /** Tổng quan thị trường: mỗi keyword theo dõi một dòng + tóm tắt lượt chạy gần nhất đã xong. */

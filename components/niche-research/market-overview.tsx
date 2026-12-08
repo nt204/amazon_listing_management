@@ -15,11 +15,21 @@ import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { ScrollableResultsTable } from "./scrollable-results-table";
+import { StatCard } from "./stat-card";
+import { EqualsIcon, PackageIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
+import { PaginationBar } from "@/components/accounting/pagination-bar";
 import { evaluateNiche, LEVEL_LABEL, trendPct, type Level } from "@/lib/niche-research/niche-score";
 
 const fmt = (n: number | null | undefined) =>
   n == null ? "–" : n.toLocaleString("en-US");
-const PAGE = 100;
+const DEFAULT_PAGE_SIZE = 50;
+
+function median(values: number[]): number | null {
+  if (!values.length) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 
 type SortKey =
   | "keyword"
@@ -574,7 +584,8 @@ export function MarketOverview({
   const [visibleColumns, setVisibleColumns] = useMarketColumns();
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
   const [asc, setAsc] = useState(false);
-  const [limit, setLimit] = useState(PAGE);
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const sectionRef = useRef<HTMLElement>(null);
   // Bộ lọc đang áp dụng (ranges, def) và bản nháp đang gõ trong bảng lọc — chỉ áp khi bấm "Áp dụng"
   const [ranges, setRanges] = useState<Ranges>({});
   // Định nghĩa tự đặt: "Bán tốt" = ASIN bán trong khoảng; "Mới nổi" = lên kệ ≤ N ngày và bán ≥ M/tháng
@@ -584,7 +595,8 @@ export function MarketOverview({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const defChanged = JSON.stringify(def) !== JSON.stringify(DEFAULT_DEF);
   const activeRanges = countRanges(ranges);
-  const filterCount = activeRanges + (defChanged ? 1 : 0);
+  const filterCount =
+    activeRanges + (defChanged ? 1 : 0);
   const draftDirty =
     JSON.stringify(draftRanges) !== JSON.stringify(ranges) ||
     JSON.stringify(draftDef) !== JSON.stringify(def);
@@ -650,17 +662,40 @@ export function MarketOverview({
     [rows],
   );
 
-  const shown = useMemo(() => {
+  // Ngách khớp mọi bộ lọc — cũng là tập để tính thống kê tổng quan
+  const baseRows = useMemo(() => {
     const q = query.trim().toLowerCase();
-    const list = derivedRows.filter(
+    return derivedRows.filter(
       (r) =>
         (!productType || (r.productType || FREE_KEYWORD) === productType) &&
         (!group || r.nicheGroup === group) &&
-        (!q || r.keyword.includes(q)) &&
+        (!q ||
+          r.keyword.toLowerCase().includes(q) ||
+          (r.niche ?? "").toLowerCase().includes(q)) &&
         (!onlyCrawled || r.summary) &&
         inRanges(r, ranges),
     );
-    return list.sort((a, b) => {
+  }, [derivedRows, productType, group, query, onlyCrawled, ranges]);
+
+  const stats = useMemo(() => {
+    const prices: number[] = [];
+    // ASIN không trùng: một ASIN nằm ở nhiều ngách chỉ đếm một lần (mã số từ API, cùng ASIN = cùng số)
+    const unique = new Set<number>();
+    for (const r of baseRows) {
+      if (r.summary?.medianPrice != null) prices.push(r.summary.medianPrice);
+      for (const id of r.podAsinIds ?? []) unique.add(id);
+    }
+    return {
+      asins: unique.size,
+      avgPrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
+      medianPrice: median(prices),
+      priceMin: prices.length ? Math.min(...prices) : null,
+      priceMax: prices.length ? Math.max(...prices) : null,
+    };
+  }, [baseRows]);
+
+  const shown = useMemo(() => {
+    return [...baseRows].sort((a, b) => {
       const va = value(a, sortKey);
       const vb = value(b, sortKey);
       if (va == null && vb == null) return 0;
@@ -672,16 +707,25 @@ export function MarketOverview({
           : va - (vb as number);
       return asc ? cmp : -cmp;
     });
-  }, [
-    derivedRows,
+  }, [baseRows, sortKey, asc]);
+
+  // Phân trang: đổi lọc / sắp xếp / tab thì quay về trang 1
+  const pageKey = JSON.stringify([
     productType,
     group,
     query,
     onlyCrawled,
     ranges,
+    def,
     sortKey,
     asc,
+    pageSize,
   ]);
+  const [pageState, setPageState] = useState({ key: pageKey, page: 1 });
+  const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
+  const page = Math.min(pageState.key === pageKey ? pageState.page : 1, totalPages);
+  const setPage = (p: number) => setPageState({ key: pageKey, page: p });
+  const pageRows = shown.slice((page - 1) * pageSize, page * pageSize);
 
   // Tab phôi: mỗi phôi một tab, kèm số ngách (ornament trước, keyword tự do cuối)
   const productTabs = useMemo(() => {
@@ -713,7 +757,7 @@ export function MarketOverview({
   }
 
   return (
-    <section className="rounded-2xl border border-slate-200 bg-white shadow-xs">
+    <section ref={sectionRef} className="scroll-mt-4 rounded-2xl border border-slate-200 bg-white shadow-xs">
       <ProductTabs
         tabs={productTabs}
         value={productType}
@@ -779,6 +823,39 @@ export function MarketOverview({
             ` · ${crawled.toLocaleString("en-US")}/${rows.length.toLocaleString("en-US")} đã quét`}
         </span>
       </div>
+
+      {rows && baseRows.length > 0 && (
+        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">
+          <StatCard tone="blue" icon={<SquaresFourIcon weight="bold" />} label="Số ngách" value={fmt(baseRows.length)} hint="khớp bộ lọc đang chọn" />
+          <StatCard
+            tone="violet"
+            icon={<PackageIcon weight="bold" />}
+            label="ASIN POD"
+            value={fmt(stats.asins)}
+            title="Một ASIN xuất hiện ở nhiều ngách chỉ đếm một lần. Lấy từ lượt quét gần nhất của mỗi ngách, bỏ ASIN lạc đề."
+          />
+          <StatCard
+            tone="emerald"
+            icon={<TagIcon weight="bold" />}
+            label="Giá trung bình"
+            value={stats.avgPrice != null ? `$${stats.avgPrice.toFixed(2)}` : "–"}
+            hint={
+              stats.priceMin != null && stats.priceMax != null
+                ? `từ $${stats.priceMin.toFixed(2)} đến $${stats.priceMax.toFixed(2)}`
+                : undefined
+            }
+            title="Trung bình cột Giá phổ biến của các ngách đang hiện."
+          />
+          <StatCard
+            tone="amber"
+            icon={<EqualsIcon weight="bold" />}
+            label="Giá trung vị"
+            value={stats.medianPrice != null ? `$${stats.medianPrice.toFixed(2)}` : "–"}
+            hint="mức giữa của các ngách"
+            title="Xếp Giá phổ biến của các ngách từ thấp đến cao, lấy mức ở giữa."
+          />
+        </div>
+      )}
 
       {filtersOpen && (
         <form
@@ -942,7 +1019,7 @@ export function MarketOverview({
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 text-slate-950">
-            {shown.slice(0, limit).map((r) => {
+            {pageRows.map((r) => {
               const open = () => r.lastRunId && onOpenRun(r.lastRunId);
               return (
                 <Fragment key={r.watchItemId}>
@@ -1005,16 +1082,19 @@ export function MarketOverview({
             : "Không có ngách khớp bộ lọc."}
         </p>
       )}
-      {shown.length > limit && (
-        <div className="border-t border-slate-100 px-4 py-3 text-center">
-          <button
-            type="button"
-            onClick={() => setLimit((l) => l + PAGE)}
-            className="min-h-[40px] rounded-lg px-3 font-semibold text-[#1D4ED8] ring-1 ring-slate-200 hover:bg-[#EFF6FF]"
-          >
-            Xem thêm {Math.min(PAGE, shown.length - limit)} ngách
-          </button>
-        </div>
+      {shown.length > 0 && (
+        <PaginationBar
+          page={page}
+          totalPages={totalPages}
+          totalItems={shown.length}
+          limit={pageSize}
+          onPageChange={(p) => {
+            setPage(p);
+            sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+          }}
+          onLimitChange={setPageSize}
+          label="ngách"
+        />
       )}
     </section>
   );

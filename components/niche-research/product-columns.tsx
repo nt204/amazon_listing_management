@@ -118,13 +118,17 @@ export type ProductColumnId = (typeof PRODUCT_COLUMNS)[number]["id"];
 const ALL_IDS = PRODUCT_COLUMNS.map((c) => c.id) as ProductColumnId[];
 /** Mặc định: đúng các cột của sheet nghiên cứu team đang làm tay. */
 // Bỏ "Ngày làm dữ liệu": cả lượt quét chung một ngày, đã ghi trên đầu trang (vẫn bật lại được trong "Cột").
-const SHEET_IDS: ProductColumnId[] = ["material", "sales", "niche", "topKw", "seller", "competitors", "note", "shots"];
+// Có "Tháng listing" + "Giá", bỏ "Note" khỏi mặc định: R&D cần thấy ngay listing nào mới lên kệ và giá bán
+// (yêu cầu 08/12/2026). Note vẫn bật lại được trong "Cột".
+const SHEET_IDS: ProductColumnId[] = ["material", "sales", "price", "listing", "niche", "topKw", "seller", "competitors", "shots"];
 
 // --- Lưu lựa chọn cột trong localStorage (tiện riêng từng người; lỗi/không có thì dùng mặc định) ---
 // v2: đổi mặc định sang bộ cột theo sheet team (bỏ lựa chọn cũ của bản "hiện tất cả")
 // v3: thêm cột "Ảnh chụp" — ai đã chọn cột ở v2 thì giữ lựa chọn cũ + bật thêm cột này
 // v4: tắt cột "Ngày làm dữ liệu" — giữ lựa chọn cũ của v3/v2, chỉ bỏ cột này
-const STORAGE_KEY = "niche-research:product-columns:v4";
+// v5: bật cột "Tháng listing" + "Giá", tắt "Note" — giữ phần còn lại của lựa chọn cũ (v4 trở về trước)
+const STORAGE_KEY = "niche-research:product-columns:v5";
+const V4_KEY = "niche-research:product-columns:v4";
 const V3_KEY = "niche-research:product-columns:v3";
 const PREVIOUS_KEY = "niche-research:product-columns:v2";
 const CHANGE_EVENT = "niche-research-columns-change";
@@ -133,6 +137,27 @@ function readStored(): string {
   try {
     const current = window.localStorage.getItem(STORAGE_KEY);
     if (current != null) return current;
+  } catch {
+    return "";
+  }
+  const older = readBeforeV5();
+  if (!older) return older;
+  try {
+    const ids = JSON.parse(older) as string[];
+    if (!Array.isArray(ids)) return "";
+    const next = ids.filter((id) => id !== "note");
+    for (const id of ["price", "listing"]) if (!next.includes(id)) next.push(id);
+    return JSON.stringify(next);
+  } catch {
+    return "";
+  }
+}
+
+/** Lựa chọn cột của các bản trước v5 (đã chuyển đổi tới mức v4); "" = chưa từng chọn → dùng mặc định. */
+function readBeforeV5(): string {
+  try {
+    const v4 = window.localStorage.getItem(V4_KEY);
+    if (v4 != null) return v4;
     const v3 = window.localStorage.getItem(V3_KEY);
     const previous = v3 ?? window.localStorage.getItem(PREVIOUS_KEY);
     if (!previous) return "";
