@@ -5,6 +5,7 @@ import { getDatabaseClient } from "../db";
 import { businessModelLabel, summarizeRun } from "./aggregate";
 import { trackAiUsage, type AiUsage } from "./ai-usage";
 import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
+import { queueH10Backfill } from "./h10-backfill";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
 import { recordWatchRun } from "./watch-store";
@@ -182,11 +183,19 @@ export async function startNicheRun(input: {
         productType: input.options.productType,
         onProgress,
       };
-      const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch(pipelineOptions));
+      const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch(pipelineOptions));
       onProgress("Lưu kết quả…");
       const summary = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, pipelineOptions.filters!)}`;
       onProgress(summary);
       await completeRun(runId, rows, summary, log, input.watchItemId, usageOrNull());
+      if (backfill.length) {
+        await queueH10Backfill({
+          teamId: input.teamId,
+          keyword: input.seedKeyword,
+          productType: input.options.productType ?? null,
+          candidates: backfill,
+        }).catch(() => {});
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       log.push(`Lỗi: ${message}`);
@@ -285,8 +294,11 @@ export async function claimRemoteRun(input: {
 /** Lượt đang chạy của máy quét từ xa (để nhận kết quả / báo lỗi đúng lượt, kèm keyword theo dõi). */
 export async function getRemoteRun(runId: string) {
   const sql = await getDatabaseClient();
-  const rows = await sql<{ id: string; status: string; watch_item_id: string | null }[]>`
-    SELECT id, status, watch_item_id FROM niche_research_runs WHERE id = ${runId} AND created_by = 'watch-worker'
+  const rows = await sql<
+    { id: string; status: string; watch_item_id: string | null; team_id: string; seed_keyword: string; options: NicheRunOptions | null }[]
+  >`
+    SELECT id, status, watch_item_id, team_id, seed_keyword, options
+    FROM niche_research_runs WHERE id = ${runId} AND created_by = 'watch-worker'
   `;
   return rows[0] ?? null;
 }

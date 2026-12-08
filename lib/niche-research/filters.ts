@@ -29,7 +29,7 @@ export const EXCLUDE_REASON_LABEL: Record<ExcludeReason, string> = {
   no_design: "không có quote/text/art",
 };
 
-function rowPrice(row: NicheResearchRow): number | null {
+export function rowPrice(row: NicheResearchRow): number | null {
   if (row.metrics?.price != null) return row.metrics.price;
   const parsed = Number(row.hit.priceText.replace(/[^0-9.]/g, ""));
   return row.hit.priceText && Number.isFinite(parsed) && parsed > 0 ? parsed : null;

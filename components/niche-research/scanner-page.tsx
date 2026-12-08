@@ -211,6 +211,8 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
         </section>
       )}
 
+      {status?.h10Backfill && <H10BackfillBar data={status.h10Backfill} />}
+
       {/* Nguồn dữ liệu */}
       <section aria-label="Nguồn dữ liệu" className={`overflow-clip ${cardCls}`}>
         <div className={blueHeadCls}>
@@ -320,5 +322,32 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
       </section>
       </div>
     </div>
+  );
+}
+
+/** Helium 10 bù số liệu bán ban đêm cho ASIN lúc quét không có số liệu (lib/niche-research/h10-backfill.ts). */
+function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Backfill"]> }) {
+  const c = data.counts;
+  const waiting = (c.queued ?? 0) + (c.running ?? 0);
+  return (
+    <section aria-label="Helium 10 bù số liệu" className={`px-4 py-3 ${cardCls}`}>
+      <p className="font-semibold text-slate-900">
+        Helium 10 bù số liệu bán{" "}
+        <span className="font-normal text-slate-500">
+          · ASIN chưa có số liệu nhưng có dấu hiệu bán được, tra chậm {data.window} giờ VN
+          {data.enabled ? "" : " · đang tắt trên máy này"}
+        </span>
+      </p>
+      <p className="mt-1 text-[13px] text-slate-700">
+        {num(waiting)} chờ tra · 24 giờ qua tra {num(data.checkedLast24h)}, thêm {num(data.promotedLast24h)} ASIN vào ngách ·
+        tổng đã thêm {num(c.promoted ?? 0)}, không có số liệu {num(c.no_sales ?? 0)}, bị loại {num(c.excluded ?? 0)}
+        {c.pending_ai ? ` · ${num(c.pending_ai)} chờ AI phân loại` : ""}
+      </p>
+      {data.pausedUntil && (
+        <p className="mt-1 text-[13px] font-semibold text-amber-800">
+          Đang nghỉ tới {fullTime(data.pausedUntil)}: {data.pauseReason}
+        </p>
+      )}
+    </section>
   );
 }

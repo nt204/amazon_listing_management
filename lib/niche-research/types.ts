@@ -14,6 +14,10 @@ export interface SearchHit {
   page: number;
   /** Vị trí trong trang (1-based), tính cả sponsored. */
   position: number;
+  /** Số đánh giá trên ô search ("10 ratings"); không có / lượt cũ = null. */
+  ratingCount?: number | null;
+  /** Số sao trên ô search (4.6). */
+  rating?: number | null;
 }
 
 /** Số liệu SellerSprite cho một ASIN tại thời điểm crawl. */

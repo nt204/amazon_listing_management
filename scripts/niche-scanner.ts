@@ -142,6 +142,7 @@ interface Shot {
 interface JobResult {
   ok: boolean;
   rows?: unknown[];
+  backfill?: unknown[];
   /** Ảnh ô search của các ASIN được giữ lại. */
   cards?: Shot[];
   progress?: string;
@@ -200,7 +201,7 @@ async function runChild(jobFile: string, resultFile: string) {
       },
     });
     const cards = new Map<string, Buffer>();
-    const { rows, totalFound, excluded } = await trackAiUsage(aiUsage, () => runNicheResearch({
+    const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,
       maxPages: job.options.maxPages,
       sorts: job.options.sorts as never,
@@ -219,7 +220,7 @@ async function runChild(jobFile: string, resultFile: string) {
       const jpeg = cards.get(row.hit.asin);
       return jpeg ? [{ asin: row.hit.asin, data: jpeg.toString("base64") }] : [];
     });
-    write({ ok: true, rows, cards: keptCards, progress, log: logs });
+    write({ ok: true, rows, backfill, cards: keptCards, progress, log: logs });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     onProgress(`Lỗi: ${message}`);
@@ -503,6 +504,7 @@ async function main() {
         action: "complete",
         runId: claim.runId,
         rows: result.rows,
+        backfill: result.backfill ?? [],
         progress: result.progress,
         log: result.log,
         aiUsage: result.aiUsage,

@@ -1,0 +1,492 @@
+// Helium 10 bù số liệu bán ban đêm cho ASIN "tiềm năng" mà lúc quét bị bỏ vì không có số liệu bán
+// (SellerSprite trống, không có nhãn "bought"). Máy quét chọn ứng viên (h10-backfill-score.ts) và gửi kèm kết quả
+// ngách → hàng chờ niche_h10_backfill. Worker trong app (instrumentation.ts) tra H10 từng ASIN một, chậm, chỉ trong
+// khung đêm (mặc định 22h–7h giờ VN) để không đụng lúc team dùng H10 và không bị 429 khoá tài khoản (04/12/2026
+// máy quét tra dồn 40 ASIN/ngách → 429 ở 148/175 ngách). Có số liệu đạt ngưỡng → AI phân loại + kiểm tra chủ đề
+// như lúc quét → thêm vào lượt mới nhất của keyword (salesSource "helium10").
+//
+// Env: NICHE_H10_BACKFILL_ENABLED (mặc định bật trên Linux/production, tắt trên Mac dev — Mac đọc chung cookie H10),
+//      NICHE_H10_BACKFILL_HOURS ("22-7"), NICHE_H10_BACKFILL_INTERVAL_SEC (20).
+import "server-only";
+
+import { hostname } from "node:os";
+import { getDatabaseClient } from "../db";
+import { fetchHelium10AsinMetrics, type Helium10LiveAsinData } from "../helium10-direct";
+import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
+import { businessModelLabel, summarizeRun } from "./aggregate";
+import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
+import type { H10BackfillCandidate } from "./h10-backfill-score";
+import { classifyRows, emptyMetrics } from "./pipeline";
+import { judgeRelevance } from "./relevance";
+import type { NicheResearchRow, SearchHit } from "./types";
+import { WATCH_RUN_OPTIONS } from "./watch";
+
+const LEASE_KEY = "niche_h10_backfill_lease";
+const STATE_KEY = "niche_h10_backfill_state";
+/** Giữ khoá quá chừng này không gia hạn (tiến trình chết) → tiến trình khác được nhận. */
+const LEASE_SECONDS = 120;
+const MAX_ATTEMPTS = 3;
+/** Gặp 429 thì nghỉ chừng này; 3 lần liền thì nghỉ tới đêm sau. */
+const RATE_LIMIT_PAUSE_MINUTES = 60;
+const RATE_LIMIT_STOP_AFTER = 3;
+/** Đủ chừng này ASIN có số liệu thì gửi AI một lô (đỡ tốn lượt gọi). */
+const AI_BATCH = 20;
+/** Hàng chờ: ASIN không thấy lại quá 30 ngày thì bỏ; đã tra (không có số liệu / bị loại) tra lại sau 30 ngày. */
+const QUEUE_TTL_DAYS = 30;
+const RECHECK_DAYS = 30;
+const CHECKED_TTL_DAYS = 90;
+
+export type H10BackfillStatus = "queued" | "running" | "pending_ai" | "no_sales" | "excluded" | "promoted" | "failed";
+
+interface BackfillState {
+  pausedUntil?: string;
+  pauseReason?: string;
+  lastCheckAt?: string;
+  lastCleanupDay?: string;
+  rateLimitsInRow?: number;
+}
+
+function enabled() {
+  const flag = process.env.NICHE_H10_BACKFILL_ENABLED?.trim().toLowerCase();
+  if (flag) return flag === "true" || flag === "1";
+  // Mac dev đọc chung cookie H10 của production (app_settings) — không tự tra kẻo tranh lượt với server
+  return process.platform !== "darwin";
+}
+
+function windowHours(): [number, number] {
+  const m = (process.env.NICHE_H10_BACKFILL_HOURS ?? "22-7").match(/^(\d{1,2})-(\d{1,2})$/);
+  return m ? [Number(m[1]) % 24, Number(m[2]) % 24] : [22, 7];
+}
+
+function intervalMs() {
+  return Math.max(5, Number(process.env.NICHE_H10_BACKFILL_INTERVAL_SEC) || 20) * 1000;
+}
+
+function vnHour(date = new Date()) {
+  return Number(new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Ho_Chi_Minh", hour: "numeric", hourCycle: "h23" }).format(date));
+}
+
+function vnDay(date = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(date);
+}
+
+/** Giờ VN có nằm trong khung [start, end) không (khung qua nửa đêm khi start > end; start = end = cả ngày). */
+export function inWindow(hour: number, [start, end]: [number, number]) {
+  if (start === end) return true;
+  return start < end ? hour >= start && hour < end : hour >= start || hour < end;
+}
+
+/** Thời điểm khung đêm sau bắt đầu (để nghỉ khi H10 chặn / hết phiên). */
+function nextWindowStart(now = new Date()) {
+  const [start] = windowHours();
+  const hoursAhead = ((start - vnHour(now) + 24) % 24) || 24;
+  const at = new Date(now.getTime() + hoursAhead * 3_600_000);
+  at.setUTCMinutes(0, 0, 0);
+  return at;
+}
+
+async function readState(): Promise<BackfillState> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ value: BackfillState }[]>`SELECT value FROM app_settings WHERE key = ${STATE_KEY}`;
+  return row?.value ?? {};
+}
+
+async function patchState(patch: BackfillState) {
+  const sql = await getDatabaseClient();
+  await sql`
+    INSERT INTO app_settings (key, value, updated_at) VALUES (${STATE_KEY}, ${sql.json(JSON.parse(JSON.stringify(patch)))}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = app_settings.value || EXCLUDED.value, updated_at = NOW()
+  `;
+}
+
+/** Nhận / gia hạn khoá: pm2 có thể chạy nhiều tiến trình app — chỉ một tiến trình gọi H10. */
+async function takeLease(holder: string): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    INSERT INTO app_settings (key, value, updated_at) VALUES (${LEASE_KEY}, ${sql.json({ holder })}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+    WHERE app_settings.value->>'holder' = ${holder}
+       OR app_settings.updated_at < NOW() - make_interval(secs => ${LEASE_SECONDS})
+    RETURNING key
+  `;
+  return rows.length > 0;
+}
+
+/** Máy quét / lượt chạy trên server gửi ứng viên của một ngách vào hàng chờ. */
+export async function queueH10Backfill(input: {
+  teamId: string;
+  keyword: string;
+  productType?: string | null;
+  candidates: H10BackfillCandidate[];
+}): Promise<number> {
+  const records = input.candidates
+    .filter((c) => /^[A-Z0-9]{10}$/.test(c.asin) && Number.isFinite(c.score) && c.hit && typeof c.hit === "object")
+    .slice(0, 100)
+    .map((c) => ({ asin: c.asin, score: c.score, hit: { ...c.hit, seenAt: Array.isArray(c.seenAt) ? c.seenAt.slice(0, 20) : [] } }));
+  if (!records.length) return 0;
+  const sql = await getDatabaseClient();
+  // Thấy lại: cộng seen_count; điểm cao hơn (và chưa tra) thì đổi sang keyword mới; đã tra mà không có số liệu /
+  // bị loại từ 30 ngày trước thì xếp hàng tra lại (ASIN có thể đã bắt đầu bán)
+  await sql`
+    INSERT INTO niche_h10_backfill (asin, team_id, keyword, product_type, score, hit)
+    SELECT x.asin, ${input.teamId}, ${input.keyword}, ${input.productType ?? null}, x.score, x.hit
+    FROM jsonb_to_recordset(${sql.json(records)}) AS x(asin text, score real, hit jsonb)
+    ON CONFLICT (asin) DO UPDATE SET
+      seen_count = niche_h10_backfill.seen_count + 1,
+      last_seen_at = NOW(),
+      keyword = CASE WHEN niche_h10_backfill.status = 'queued' AND EXCLUDED.score > niche_h10_backfill.score
+                     THEN EXCLUDED.keyword ELSE niche_h10_backfill.keyword END,
+      product_type = CASE WHEN niche_h10_backfill.status = 'queued' AND EXCLUDED.score > niche_h10_backfill.score
+                     THEN EXCLUDED.product_type ELSE niche_h10_backfill.product_type END,
+      team_id = CASE WHEN niche_h10_backfill.status = 'queued' AND EXCLUDED.score > niche_h10_backfill.score
+                     THEN EXCLUDED.team_id ELSE niche_h10_backfill.team_id END,
+      hit = CASE WHEN niche_h10_backfill.status = 'queued' AND EXCLUDED.score > niche_h10_backfill.score
+                     THEN EXCLUDED.hit ELSE niche_h10_backfill.hit END,
+      score = GREATEST(niche_h10_backfill.score, EXCLUDED.score),
+      status = CASE WHEN niche_h10_backfill.status IN ('no_sales', 'excluded', 'failed')
+                         AND niche_h10_backfill.checked_at < NOW() - make_interval(days => ${RECHECK_DAYS})
+                    THEN 'queued' ELSE niche_h10_backfill.status END,
+      attempts = CASE WHEN niche_h10_backfill.status IN ('no_sales', 'excluded', 'failed')
+                         AND niche_h10_backfill.checked_at < NOW() - make_interval(days => ${RECHECK_DAYS})
+                    THEN 0 ELSE niche_h10_backfill.attempts END
+  `;
+  return records.length;
+}
+
+interface QueueRow {
+  asin: string;
+  team_id: string;
+  keyword: string;
+  product_type: string | null;
+  hit: SearchHit & { seenAt?: string[] };
+  attempts: number;
+  h10_data: Helium10LiveAsinData | null;
+  checked_at: Date | null;
+}
+
+async function claimNext(): Promise<QueueRow | null> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<QueueRow[]>`
+    UPDATE niche_h10_backfill SET status = 'running', attempts = attempts + 1
+    WHERE asin = (
+      SELECT asin FROM niche_h10_backfill WHERE status = 'queued'
+      ORDER BY (score + LEAST(seen_count - 1, 4) * 5) DESC LIMIT 1
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING asin, team_id, keyword, product_type, hit, attempts, h10_data, checked_at
+  `;
+  return row ?? null;
+}
+
+async function setStatus(asin: string, status: H10BackfillStatus, extra: { note?: string; data?: Helium10LiveAsinData | null; undoAttempt?: boolean } = {}) {
+  const sql = await getDatabaseClient();
+  const checked = status !== "queued";
+  await sql`
+    UPDATE niche_h10_backfill SET
+      status = ${status},
+      note = ${extra.note ?? null},
+      attempts = attempts - ${extra.undoAttempt ? 1 : 0},
+      h10_data = COALESCE(${extra.data ? sql.json(JSON.parse(JSON.stringify(extra.data))) : null}, h10_data),
+      h10_sales = COALESCE(${extra.data?.sales ?? null}, h10_sales),
+      h10_bsr = COALESCE(${extra.data?.bsr ?? null}, h10_bsr),
+      checked_at = CASE WHEN ${checked} THEN NOW() ELSE checked_at END
+    WHERE asin = ${asin}
+  `;
+}
+
+type CheckOutcome = "ok" | "rate_limited" | "unavailable" | "idle";
+
+/** Tra H10 cho 1 ASIN trong hàng chờ. */
+export async function checkOne(): Promise<CheckOutcome> {
+  const config = await getHelium10Config();
+  const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
+  if (!cookie) {
+    await patchState({ pausedUntil: nextWindowStart().toISOString(), pauseReason: "Server chưa có cookie Helium 10" });
+    return "unavailable";
+  }
+  const row = await claimNext();
+  if (!row) return "idle";
+  const result = await fetchHelium10AsinMetrics(row.asin, cookie);
+  await patchState({ lastCheckAt: new Date().toISOString() });
+
+  if (result.status === "rate_limited") {
+    await setStatus(row.asin, "queued", { undoAttempt: true });
+    return "rate_limited";
+  }
+  if (result.status === "unauthorized") {
+    await setStatus(row.asin, "queued", { undoAttempt: true });
+    await patchState({
+      pausedUntil: nextWindowStart().toISOString(),
+      pauseReason: `Phiên Helium 10 hết hạn (${(result.error ?? "").slice(0, 120)}) — cập nhật cookie H10 trên web`,
+    });
+    console.warn("[H10 bù số liệu] phiên H10 hết hạn — nghỉ tới đêm sau");
+    return "unavailable";
+  }
+  if (result.status === "error" || !result.data) {
+    const failed = row.attempts >= MAX_ATTEMPTS;
+    await setStatus(row.asin, failed ? "failed" : "queued", { note: (result.error ?? "lỗi không rõ").slice(0, 300) });
+    return "ok";
+  }
+  const sales = result.data.sales;
+  await setStatus(row.asin, sales != null && sales > 0 ? "pending_ai" : "no_sales", { data: result.data });
+  return "ok";
+}
+
+interface PendingRow extends QueueRow {
+  h10_data: Helium10LiveAsinData;
+}
+
+interface TargetRun {
+  id: string;
+  options: { filters?: ResearchFilters; productType?: string } | null;
+}
+
+/** Lượt xong mới nhất của keyword (kết quả bù hiện ở đó). */
+async function latestRun(teamId: string, keyword: string): Promise<TargetRun | null> {
+  const sql = await getDatabaseClient();
+  const [run] = await sql<TargetRun[]>`
+    SELECT id, options FROM niche_research_runs
+    WHERE team_id = ${teamId} AND seed_keyword = ${keyword} AND status = 'completed'
+    ORDER BY finished_at DESC NULLS LAST LIMIT 1
+  `;
+  return run ?? null;
+}
+
+/** Dựng lại dòng kết quả như lúc quét, với số liệu bán của H10. */
+function toRow(item: PendingRow): NicheResearchRow {
+  const { seenAt = [], ...hit } = item.hit;
+  const row: NicheResearchRow = { hit, seenAt, metrics: null, classification: null, keywords: [] };
+  const h10 = item.h10_data;
+  const fetchedAt = (item.checked_at ?? new Date()).toISOString();
+  row.h10 = { monthlySales: h10.sales ?? null, bsr: h10.bsr ?? null, fetchedAt };
+  row.metrics = {
+    ...emptyMetrics(row, h10.title, h10.brand),
+    price: h10.price ?? null,
+    monthlySales: h10.sales ?? null,
+    bsr: h10.bsr ?? null,
+    salesSource: "helium10",
+  };
+  return row;
+}
+
+/** AI phân loại các ASIN H10 đã có số liệu, đạt điều kiện thì thêm vào lượt mới nhất của keyword. */
+export async function promotePending(limit = 40): Promise<{ promoted: number; excluded: number }> {
+  const sql = await getDatabaseClient();
+  const pending = await sql<PendingRow[]>`
+    SELECT asin, team_id, keyword, product_type, hit, attempts, h10_data, checked_at
+    FROM niche_h10_backfill WHERE status = 'pending_ai' ORDER BY checked_at LIMIT ${limit}
+  `;
+  const groups = new Map<string, PendingRow[]>();
+  for (const item of pending) {
+    const key = `${item.team_id}\u0000${item.keyword}`;
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  let promoted = 0;
+  let excluded = 0;
+  const log = (message: string) => console.info(`[H10 bù số liệu] ${message}`);
+
+  for (const items of groups.values()) {
+    const { team_id: teamId, keyword } = items[0];
+    const run = await latestRun(teamId, keyword);
+    if (!run) {
+      for (const item of items) await setStatus(item.asin, "excluded", { note: "Keyword không còn lượt quét nào" });
+      excluded += items.length;
+      continue;
+    }
+    const productType = run.options?.productType ?? items[0].product_type ?? undefined;
+    // Cùng điều kiện máy quét dùng: POD có design, doanh thu từ $5/tháng, không lọc giá
+    const filters: ResearchFilters = {
+      ...(run.options?.filters ?? WATCH_RUN_OPTIONS.filters),
+      podOnly: true,
+      requireDesign: true,
+      minPrice: 0,
+      minRevenue: Math.max(5, run.options?.filters?.minRevenue ?? 5),
+    };
+    const rows = items.map(toRow);
+    const passPrice: NicheResearchRow[] = [];
+    for (const row of rows) {
+      const reason = priceExcludeReason(row, filters);
+      if (reason) {
+        await setStatus(row.hit.asin, "excluded", { note: EXCLUDE_REASON_LABEL[reason] });
+        excluded += 1;
+      } else passPrice.push(row);
+    }
+    if (!passPrice.length) continue;
+
+    // AI lỗi → để nguyên pending_ai, lần sau thử lại
+    try {
+      await classifyRows(passPrice, { productType, onProgress: () => {} });
+    } catch (error) {
+      log(`AI phân loại lỗi, để lần sau: ${error instanceof Error ? error.message : String(error)}`);
+      return { promoted, excluded };
+    }
+    const keep: NicheResearchRow[] = [];
+    for (const row of passPrice) {
+      const reason = classificationExcludeReason(row, filters);
+      if (reason) {
+        await setStatus(row.hit.asin, "excluded", { note: EXCLUDE_REASON_LABEL[reason] });
+        excluded += 1;
+      } else keep.push(row);
+    }
+    if (!keep.length) continue;
+    try {
+      const verdicts = await judgeRelevance(
+        keyword,
+        keep.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title, niche: r.classification?.niche })),
+        {},
+      );
+      for (const row of keep) {
+        const relevant = verdicts.get(row.hit.asin);
+        if (relevant != null) row.offTopic = !relevant;
+      }
+    } catch {
+      // Kiểm tra chủ đề lỗi → coi là đúng chủ đề, như lúc quét
+    }
+
+    const records = keep.map((row) => ({
+      run_id: run.id,
+      asin: row.hit.asin,
+      niche: row.classification?.niche ?? null,
+      business_model: businessModelLabel(row),
+      monthly_sales: row.metrics?.monthlySales != null ? Math.round(row.metrics.monthlySales) : null,
+      data: JSON.parse(JSON.stringify(row)),
+    }));
+    // ASIN đã có trong lượt (vd lần quét sau SellerSprite đã có số liệu) thì giữ bản của lượt
+    await sql`INSERT INTO niche_research_items ${sql(records)} ON CONFLICT (run_id, asin) DO NOTHING`;
+    await refreshRunSummary(run.id);
+    for (const row of keep) {
+      await sql`
+        UPDATE niche_h10_backfill SET status = ${row.offTopic ? "excluded" : "promoted"}, promoted_run_id = ${run.id},
+          note = ${row.offTopic ? "Lạc đề keyword (lưu trong lượt nhưng không tính vào ngách)" : null}
+        WHERE asin = ${row.hit.asin}
+      `;
+    }
+    promoted += keep.filter((r) => !r.offTopic).length;
+    excluded += keep.filter((r) => r.offTopic).length;
+    log(`"${keyword}": thêm ${keep.length} ASIN (H10) vào lượt ${run.id.slice(0, 8)}`);
+  }
+  return { promoted, excluded };
+}
+
+/** Tính lại số ASIN + tóm tắt của lượt sau khi thêm dòng. */
+async function refreshRunSummary(runId: string) {
+  const sql = await getDatabaseClient();
+  const rows = (await sql<{ data: NicheResearchRow }[]>`SELECT data FROM niche_research_items WHERE run_id = ${runId}`).map((r) => r.data);
+  await sql`
+    UPDATE niche_research_runs
+    SET asin_count = ${rows.filter((r) => !r.offTopic).length},
+        summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}
+    WHERE id = ${runId}
+  `;
+}
+
+/** Dọn hàng chờ: không thấy lại 30 ngày; đã tra xong quá 90 ngày; dòng "running" bị bỏ dở (tiến trình chết). */
+async function cleanup() {
+  const sql = await getDatabaseClient();
+  await sql`UPDATE niche_h10_backfill SET status = 'queued' WHERE status = 'running'`;
+  await sql`
+    DELETE FROM niche_h10_backfill
+    WHERE (status = 'queued' AND last_seen_at < NOW() - make_interval(days => ${QUEUE_TTL_DAYS}))
+       OR (status IN ('no_sales', 'excluded', 'failed') AND checked_at < NOW() - make_interval(days => ${CHECKED_TTL_DAYS}))
+  `;
+}
+
+export interface H10BackfillOverview {
+  enabled: boolean;
+  window: string;
+  counts: Partial<Record<H10BackfillStatus, number>>;
+  checkedLast24h: number;
+  promotedLast24h: number;
+  pausedUntil: string | null;
+  pauseReason: string | null;
+  lastCheckAt: string | null;
+}
+
+/** Tình trạng hàng chờ cho trang máy quét. */
+export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
+  const sql = await getDatabaseClient();
+  const [counts, recent, state] = await Promise.all([
+    sql<{ status: H10BackfillStatus; n: number }[]>`SELECT status, COUNT(*)::int AS n FROM niche_h10_backfill GROUP BY status`,
+    sql<{ checked: number; promoted: number }[]>`
+      SELECT COUNT(*)::int AS checked, COUNT(*) FILTER (WHERE status = 'promoted')::int AS promoted
+      FROM niche_h10_backfill WHERE checked_at > NOW() - INTERVAL '24 hours'
+    `,
+    readState(),
+  ]);
+  const [start, end] = windowHours();
+  const pausedUntil = state.pausedUntil && Date.parse(state.pausedUntil) > Date.now() ? state.pausedUntil : null;
+  return {
+    enabled: enabled(),
+    window: `${start}h–${end}h`,
+    counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
+    checkedLast24h: recent[0]?.checked ?? 0,
+    promotedLast24h: recent[0]?.promoted ?? 0,
+    pausedUntil,
+    pauseReason: pausedUntil ? state.pauseReason ?? null : null,
+    lastCheckAt: state.lastCheckAt ?? null,
+  };
+}
+
+const globalForWorker = globalThis as typeof globalThis & { nicheH10BackfillWorker?: { started: boolean } };
+const sleep = (ms: number) =>
+  new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    timer.unref?.();
+  });
+
+export function startNicheH10BackfillWorker() {
+  const state = (globalForWorker.nicheH10BackfillWorker ??= { started: false });
+  if (state.started || !enabled()) return;
+  state.started = true;
+  const holder = `${hostname()}:${process.pid}`;
+  console.info(`[H10 bù số liệu] worker khởi động trên ${holder}, khung ${windowHours().join("h–")}h giờ VN`);
+
+  const loop = async () => {
+    for (;;) {
+      // Ngoài khung đêm vẫn hỏi mỗi phút (giữ khoá + chạy bước AI cho ASIN đã có số liệu)
+      let wait = 60_000;
+      try {
+        if (!(await takeLease(holder))) {
+          await sleep(60_000);
+          continue;
+        }
+        const current = await readState();
+        const today = vnDay();
+        if (current.lastCleanupDay !== today) {
+          await cleanup();
+          await patchState({ lastCleanupDay: today });
+        }
+        // Bước AI không đụng H10 → chạy cả ngoài khung đêm
+        await promotePending();
+        const paused = current.pausedUntil && Date.parse(current.pausedUntil) > Date.now();
+        if (!paused && inWindow(vnHour(), windowHours())) {
+          const outcome = await checkOne();
+          if (outcome === "rate_limited") {
+            const inRow = (current.rateLimitsInRow ?? 0) + 1;
+            const stop = inRow >= RATE_LIMIT_STOP_AFTER;
+            await patchState({
+              rateLimitsInRow: stop ? 0 : inRow,
+              pausedUntil: (stop ? nextWindowStart() : new Date(Date.now() + RATE_LIMIT_PAUSE_MINUTES * 60_000)).toISOString(),
+              pauseReason: stop
+                ? `Helium 10 báo quá tải ${RATE_LIMIT_STOP_AFTER} lần liền — nghỉ tới đêm sau`
+                : `Helium 10 báo quá tải (429) — nghỉ ${RATE_LIMIT_PAUSE_MINUTES} phút`,
+            });
+            console.warn(`[H10 bù số liệu] H10 trả 429 (lần ${inRow} liền)${stop ? " — nghỉ tới đêm sau" : ""}`);
+          } else if (outcome === "ok") {
+            if (current.rateLimitsInRow) await patchState({ rateLimitsInRow: 0 });
+            const sql = await getDatabaseClient();
+            const [{ n }] = await sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM niche_h10_backfill WHERE status = 'pending_ai'`;
+            if (n >= AI_BATCH) await promotePending();
+          }
+          wait = outcome === "ok" ? intervalMs() : outcome === "idle" ? 10 * 60_000 : 5 * 60_000;
+        }
+      } catch (error) {
+        // Bảng chưa có (chưa migrate) / mất kết nối DB → nghỉ rồi thử lại
+        console.warn("[H10 bù số liệu] vòng lặp lỗi:", error instanceof Error ? error.message : String(error));
+      }
+      await sleep(wait);
+    }
+  };
+  const startup = setTimeout(() => void loop(), 15_000);
+  startup.unref?.();
+}

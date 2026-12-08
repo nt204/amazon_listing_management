@@ -22,5 +22,7 @@ export async function register() {
     startKqkdPrewarm();
     const { startH10AsinCrawlWorker } = await import("@/lib/ppc/h10-asin-crawl");
     startH10AsinCrawlWorker();
+    const { startNicheH10BackfillWorker } = await import("@/lib/niche-research/h10-backfill");
+    startNicheH10BackfillWorker();
   }
 }

@@ -248,7 +248,17 @@ async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">
           el.classList.contains("AdHolder") ||
           Boolean(el.querySelector(".puis-sponsored-label-text")) ||
           /^\s*Sponsored\b/.test(el.textContent || "");
-        return { asin, title, priceText, image, boughtText, sponsored, position: index + 1 };
+        // aria-label của ô: "4.0 out of 5 stars, rating details" và "1,234 ratings" (đo 08/12/2026)
+        let rating: number | null = null;
+        let ratingCount: number | null = null;
+        for (const labelled of Array.from(el.querySelectorAll("[aria-label]"))) {
+          const label = labelled.getAttribute("aria-label") || "";
+          const stars = label.match(/^([\d.]+) out of 5 stars/);
+          if (stars && rating == null) rating = Number(stars[1]);
+          const count = label.match(/^([\d.,]+)\s*([kK])?\s+ratings?$/);
+          if (count && ratingCount == null) ratingCount = Math.round(Number(count[1].replace(/,/g, "")) * (count[2] ? 1000 : 1));
+        }
+        return { asin, title, priceText, image, boughtText, sponsored, position: index + 1, rating, ratingCount };
       })
       .filter((hit): hit is NonNullable<typeof hit> => hit !== null),
   );

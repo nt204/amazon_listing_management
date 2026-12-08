@@ -2,6 +2,7 @@
 
 // Phần dùng chung của các trang quản lý máy quét ngách (Danh sách ngách, Lượt quét, Máy quét, Cài đặt).
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { H10BackfillOverview } from "@/lib/niche-research/h10-backfill";
 import { ArrowClockwiseIcon, CaretDownIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import type { ScanStatus } from "@/lib/niche-research/watch-store";
 import { CONNECTION_LABEL, scannerConnection } from "@/lib/niche-research/scanner-connection";
@@ -72,7 +73,7 @@ export function useAutoReload(intervalMs = 30_000) {
   return [key, () => setKey((k) => k + 1)] as const;
 }
 
-export type ScanStatusWithPause = ScanStatus & { scannerPaused?: boolean };
+export type ScanStatusWithPause = ScanStatus & { scannerPaused?: boolean; h10Backfill?: H10BackfillOverview | null };
 
 /** Trạng thái máy quét: kết nối (Connected / Connecting / Disconnected) hoặc Paused, kèm việc đang làm. */
 export function machineState(status: ScanStatusWithPause | null, loadedAt: number | null) {

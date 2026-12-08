@@ -25,6 +25,8 @@ import {
   type ClassificationCacheEntry,
 } from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
+import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
+import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { aiCostTodayUsd, countWatchRunsToday, listDueWatchItems, prioritizeWatchItems } from "@/lib/niche-research/watch-store";
 import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
@@ -61,6 +63,7 @@ interface WorkerBody {
   productType?: unknown;
   entries?: unknown;
   query?: unknown;
+  backfill?: unknown;
 }
 
 const ASIN_RE = /^[A-Z0-9]{10}$/;
@@ -264,6 +267,15 @@ export async function POST(request: Request) {
       const rows = validRows(body.rows);
       const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
       await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
+      // ASIN chưa có số liệu bán nhưng đáng tra H10 ban đêm (máy quét bản cũ không gửi)
+      if (Array.isArray(body.backfill) && body.backfill.length) {
+        await queueH10Backfill({
+          teamId: run.team_id,
+          keyword: run.seed_keyword,
+          productType: run.options?.productType ?? null,
+          candidates: body.backfill as H10BackfillCandidate[],
+        }).catch((e) => console.warn("[niche-scanner] Không xếp hàng H10 bù được:", e instanceof Error ? e.message : e));
+      }
       await recordScannerHeartbeat(host, `Xong 1 ngách (${rows.length} ASIN)`);
       return Response.json({ ok: true });
     }
