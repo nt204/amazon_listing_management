@@ -3,6 +3,7 @@
 // Cột "Tồn" + "Giá trị tồn" real time (FBA + AWD) dùng chung cho tab Manual Bid, SKU, Đề xuất & Auto bid.
 // Nguồn: /api/ppc/live-stock (accounting_live_inventory, crawler kế toán nạp lúc 16h10 mỗi ngày).
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
+import { Package } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 
 export type SkuStock = { fba: number; awd: number; inbound?: number; total: number; unitCost: number | null; value: number | null };
@@ -54,6 +55,33 @@ export function useLiveStock(storeName: string | null | undefined): LiveStockDat
     };
   }, [storeName]);
   return state && state.store === storeName ? state.data : null;
+}
+
+/** Quá chừng này chưa nạp tồn mới (crawler kế toán chạy 16h10 mỗi ngày) → tô vàng. */
+const STOCK_STALE_MS = 30 * 3_600_000;
+
+/** Ô "Tồn · 07/12 16:15" ở góc phải trên các tab PPC: lần nạp tồn FBA / AWD mới nhất của store đang chọn. */
+export function PpcStockUpdatedNote({ storeName }: { storeName: string | null | undefined }) {
+  const live = useLiveStock(storeName);
+  // Mốc "bây giờ" lấy 1 lần lúc gắn (không gọi Date.now() mỗi lần render)
+  const [now] = useState(() => Date.now());
+  const meta = live?.meta;
+  const latest = [meta?.fbaAt, meta?.awdAt]
+    .filter((v): v is string => Boolean(v))
+    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+  if (!latest) return null;
+  const stale = now > 0 && now - new Date(latest).getTime() > STOCK_STALE_MS;
+  return (
+    <span
+      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold whitespace-nowrap ${
+        stale ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-white text-slate-500"
+      }`}
+      title={`${stockMetaTitle(meta)}${stale ? "\nĐã hơn 30 giờ chưa nạp tồn mới — kiểm tra crawler kế toán." : ""}`}
+    >
+      <Package size={12} weight="bold" />
+      Tồn · {fmtStockTime(latest)}
+    </span>
+  );
 }
 
 const POPUP_WIDTH = 192;
