@@ -142,6 +142,14 @@ interface Store {
   team?: string;
 }
 
+// Bộ lọc Trạng thái của tab Kế toán tổng hợp — giá trị đúng như cột Trạng thái Bảng mã
+const SKU_STATUS_FILTERS = [
+  { label: "Tất cả", value: "", active: "bg-slate-800 text-white" },
+  { label: "Win", value: "Phát triển", active: "bg-emerald-600 text-white" },
+  { label: "Test", value: "Test", active: "bg-sky-600 text-white" },
+  { label: "Huỷ", value: "Hủy", active: "bg-rose-600 text-white" },
+];
+
 const SKU_WIN_COLUMNS_STORAGE_KEY = "accounting_sku_win_columns_global";
 const SKU_WIN_FROZEN_STORAGE_KEY = "accounting_sku_win_frozen_through";
 
@@ -305,6 +313,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   // Search
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
+  // Kế toán tổng hợp: lọc theo Trạng thái Bảng mã ("" = tất cả)
+  const [statusFilter, setStatusFilter] = useState("");
 
   // Sorting
   const [sortField, setSortField] = useState<string>("profit");
@@ -519,6 +529,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
 
       if (fbm) params.set("channel", "fbm");
       if (all) params.set("scope", "all");
+      if (all && statusFilter) params.set("status", statusFilter);
       const res = await fetch(`/api/accounting/financials/sku-win?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
@@ -540,6 +551,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     startDate,
     endDate,
     debouncedSearch,
+    statusFilter,
   ]);
 
   useEffect(() => {
@@ -855,6 +867,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     if (debouncedSearch) params.set("search", debouncedSearch);
     if (fbm) params.set("channel", "fbm");
     if (all) params.set("scope", "all");
+    if (all && statusFilter) params.set("status", statusFilter);
     return `/api/accounting/financials/sku-win/export?${params.toString()}`;
   }, [fbm, all,
     selectedStoreId,
@@ -863,6 +876,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     startDate,
     endDate,
     debouncedSearch,
+    statusFilter,
   ]);
 
   return (
@@ -928,6 +942,29 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
               </button>
             )}
           </div>
+
+          {/* Kế toán tổng hợp: lọc trạng thái Bảng mã (Win = Phát triển) */}
+          {all && (
+            <div role="group" aria-label="Lọc trạng thái" className="flex h-9 items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs">
+              {SKU_STATUS_FILTERS.map((f) => (
+                <button
+                  key={f.label}
+                  type="button"
+                  aria-pressed={statusFilter === f.value}
+                  onClick={() => {
+                    setStatusFilter(f.value);
+                    setPage(1);
+                  }}
+                  title={f.value ? `Chỉ SKU trạng thái "${f.value}" trong Bảng mã` : "Mọi SKU của store"}
+                  className={`h-full rounded-md px-2.5 text-xs font-bold transition-colors cursor-pointer ${
+                    statusFilter === f.value ? f.active : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Right Toolbar Actions */}
