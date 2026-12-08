@@ -48,7 +48,7 @@ import {
   resolveSkuForSearchTerm,
 } from "@/lib/ppc/sku-extractor";
 import { PpcSkuEconomicsTable } from "./ppc-sku-economics-table";
-import { StockCells, stockKey, stockMetaTitle, useLiveStock } from "./ppc-live-stock";
+import { PpcStockUpdatedNote, StockCells, stockKey, stockMetaTitle, useLiveStock } from "./ppc-live-stock";
 import { PpcSkuMappingPanel } from "./ppc-sku-mapping-panel";
 import { PpcSkuRecommendationGroupView } from "./ppc-sku-recommendation-group";
 import { PpcActionQueueDrawer } from "./ppc-action-queue-drawer";
@@ -3120,6 +3120,8 @@ export function PpcDashboard({
           <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0 ml-auto lg:ml-0">
             {/* Thời điểm Helium 10 mới nhất: hiện ở mọi tab PPC */}
             <PpcH10UpdatedNote />
+            {/* Lần nạp tồn FBA / AWD mới nhất của store đang chọn */}
+            <PpcStockUpdatedNote storeName={selectedStore} />
             {/* Chọn Kỳ Thời Gian: Segmented Pill */}
             <div data-tour="ppc-days" className="flex items-center bg-slate-100 rounded-lg p-0.5 text-xs font-semibold">
               {[7, 14, 30, 60].map((d) => (
