@@ -758,8 +758,15 @@ async function main() {
       const downloadedFiles: string[] = [];
 
       console.log(`[AdsPower] Khởi động profile ${store.profile_id}...`);
-      const cdpUrl = await startAdsPowerProfile(store.profile_id);
-      const browser = await chromium.connectOverCDP(cdpUrl);
+      let browser: Awaited<ReturnType<typeof chromium.connectOverCDP>>;
+      try {
+        const cdpUrl = await startAdsPowerProfile(store.profile_id);
+        browser = await chromium.connectOverCDP(cdpUrl);
+      } catch (openErr) {
+        // Mở lỗi vẫn phải đóng profile để nhả khoá AdsPower cho crawler khác (adspower_profile_lock.ts)
+        await stopAdsPowerProfile(store.profile_id).catch(() => {});
+        throw openErr;
+      }
       try {
         const context = browser.contexts()[0];
         const page = context.pages()[0] || (await context.newPage());

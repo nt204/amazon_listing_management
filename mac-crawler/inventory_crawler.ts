@@ -4,6 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { sendTelegramMessage } from "./telegram";
+import { acquireProfileLock, releaseProfileLock } from "./adspower_profile_lock";
 import { ensureAmazonSession } from "./amazon_auth";
 
 // ============================================================================
@@ -236,6 +237,8 @@ export function getPreviousMonthEnd(refDate = new Date()): { isoDate: string; us
 
 // AdsPower profile control
 export async function startAdsPowerProfile(profileId: string): Promise<string> {
+  // Chờ crawler khác đóng trình duyệt của store này (xem adspower_profile_lock.ts); nhả trong stopAdsPowerProfile
+  await acquireProfileLock(profileId, "crawler tồn FBA");
   if (DEFAULT_CDP_PORT > 0) {
     return `http://127.0.0.1:${DEFAULT_CDP_PORT}`;
   }
@@ -270,6 +273,14 @@ export async function startAdsPowerProfile(profileId: string): Promise<string> {
 }
 
 export async function stopAdsPowerProfile(profileId: string): Promise<void> {
+  try {
+    await closeAdsPowerProfile(profileId);
+  } finally {
+    releaseProfileLock(profileId);
+  }
+}
+
+async function closeAdsPowerProfile(profileId: string): Promise<void> {
   try {
     console.log(`[AdsPower] Đang đóng profile ${profileId}...`);
     await fetch(`${ADSPOWER_API_URL}/api/v1/browser/stop?user_id=${profileId}`);
@@ -634,74 +645,109 @@ export async function runInventoryLedgerCrawler(): Promise<void> {
       return;
     }
 
-    for (const store of stores) {
-      console.log(`\n------------------------------------------------------------`);
-      console.log(`🏪 Bắt đầu xử lý Store: ${store.store_name} (Profile: ${store.profile_id})`);
-      console.log(`------------------------------------------------------------`);
+    // --only-missing: bỏ qua store đã có file của ngày này (dùng cho tải bù / chạy lại ngày 5–6 sau lần chốt cuối tháng)
+    const onlyMissing = process.argv.includes("--only-missing");
+    const hasFile = (storeName: string) => {
+      const file = path.join(ACCOUNTING_DOWNLOAD_DIR, targetSaturday.isoDate, storeName, `09_InventoryLedger_${targetSaturday.isoDate}.csv`);
+      return fs.existsSync(file) && fs.statSync(file).size > 0;
+    };
+    let pending = onlyMissing ? stores.filter((s) => !hasFile(s.store_name)) : stores;
+    if (onlyMissing) {
+      const done = stores.filter((s) => hasFile(s.store_name)).map((s) => s.store_name);
+      console.log(`[--only-missing] Đã có file ngày ${targetSaturday.isoDate}: ${done.join(", ") || "(chưa store nào)"} → bỏ qua.`);
+      console.log(`[--only-missing] Cần tải: ${pending.map((s) => s.store_name).join(", ") || "(không còn store nào)"}`);
+    }
 
-      let browserContext: BrowserContext | null = null;
-      try {
-        const cdpUrl = await startAdsPowerProfile(store.profile_id);
-        const browser = await chromium.connectOverCDP(cdpUrl);
-        const contexts = browser.contexts();
-        browserContext = contexts[0] || (await browser.newContext());
-        const page = browserContext.pages()[0] || (await browserContext.newPage());
-
-        const storeDownloadDir = path.join(ACCOUNTING_DOWNLOAD_DIR, targetSaturday.isoDate, store.store_name);
-        // File rỗng / sai ngày thì yêu cầu lại báo cáo (tối đa 3 lần, cách nhau 2 phút); vẫn hỏng thì báo lỗi, không nạp
-        const MAX_ATTEMPTS = 3;
-        let downloadedFilePath = "";
-        for (let attempt = 1; ; attempt++) {
-          try {
-            downloadedFilePath = await downloadInventoryLedgerReport(
-              page,
-              storeDownloadDir,
-              targetSaturday.isoDate,
-              targetSaturday.usDate,
-              store.store_name
-            );
-            break;
-          } catch (err: any) {
-            if (attempt >= MAX_ATTEMPTS) throw err;
-            console.warn(`  ⚠️ [Inventory Ledger] Lần ${attempt}/${MAX_ATTEMPTS} hỏng: ${err?.message || err} → thử lại sau 2 phút`);
-            await page.waitForTimeout(120000);
-          }
-        }
-
-        // 1. Upload lên Cloudflare R2
-        await uploadFileToR2(downloadedFilePath, store.store_name, targetSaturday.isoDate);
-
-        // 2. Tự động gửi file lên Web App API để đọc các cột và nạp vào database
-        console.log(`  [Database] Đang nạp dữ liệu tồn kho vào Database qua Web App API...`);
-        const ingestResult = await parseAndIngestInventoryLedgerFile(
-          downloadedFilePath,
-          store,
-          targetSaturday.isoDate
-        );
-
-        console.log(
-          `  [Database] ✅ Nạp thành công: ${ingestResult.insertedCount} dòng, cập nhật ${ingestResult.updatedSkuMasterCount} SKU, tổng tồn kho ${ingestResult.totalTonKho.toLocaleString("en-US")} units!`
-        );
-
-        await sendTelegramMessage(
-          `📦 <b>[INVENTORY LEDGER] TỒN KHO THỨ 7 (${targetSaturday.isoDate})</b>\n` +
-          `🏪 Store: <b>${store.store_name}</b>\n` +
-          `📊 Tổng tồn kho: <b>${ingestResult.totalTonKho.toLocaleString("en-US")} units</b>\n` +
-          `🏷️ SKU cập nhật trong Bảng Mã: <b>${ingestResult.updatedSkuMasterCount}</b>\n` +
-          `📁 File: <code>${path.basename(downloadedFilePath)}</code>`
-        );
-      } catch (err: any) {
-        console.error(`  ❌ [LỖI] Store ${store.store_name} gặp lỗi khi tải Inventory Ledger:`, err?.message || err);
-        const errMsg = String(err?.message || err).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-        await sendTelegramMessage(
-          `⚠️ <b>[INVENTORY LEDGER LỖI]</b> Store <b>${store.store_name}</b> không tải được báo cáo tồn kho:\n<code>${errMsg.slice(0, 500)}</code>`
-        );
-      } finally {
-        if (browserContext) {
-          try { await browserContext.close(); } catch {}
-        }
-        await stopAdsPowerProfile(store.profile_id);
+    // Store lỗi (trình duyệt bị đóng, AdsPower từ chối...) được thử lại cả lượt sau 3 phút, tối đa 3 lượt
+    const MAX_ROUNDS = 3;
+    const failed = new Set<string>();
+    for (let round = 1; round <= MAX_ROUNDS && pending.length > 0; round++) {
+      if (round > 1) {
+        console.log(`\n[Thử lại] Lượt ${round}/${MAX_ROUNDS} sau 3 phút cho: ${pending.map((s) => s.store_name).join(", ")}`);
+        await new Promise((r) => setTimeout(r, 180_000));
       }
+      failed.clear();
+      for (const store of pending) {
+        console.log(`\n------------------------------------------------------------`);
+        console.log(`🏪 Bắt đầu xử lý Store: ${store.store_name} (Profile: ${store.profile_id})`);
+        console.log(`------------------------------------------------------------`);
+
+        let browserContext: BrowserContext | null = null;
+        try {
+          const cdpUrl = await startAdsPowerProfile(store.profile_id);
+          const browser = await chromium.connectOverCDP(cdpUrl);
+          const contexts = browser.contexts();
+          browserContext = contexts[0] || (await browser.newContext());
+          const page = browserContext.pages()[0] || (await browserContext.newPage());
+
+          const storeDownloadDir = path.join(ACCOUNTING_DOWNLOAD_DIR, targetSaturday.isoDate, store.store_name);
+          // File rỗng / sai ngày thì yêu cầu lại báo cáo (tối đa 3 lần, cách nhau 2 phút); vẫn hỏng thì báo lỗi, không nạp
+          const MAX_ATTEMPTS = 3;
+          let downloadedFilePath = "";
+          for (let attempt = 1; ; attempt++) {
+            try {
+              downloadedFilePath = await downloadInventoryLedgerReport(
+                page,
+                storeDownloadDir,
+                targetSaturday.isoDate,
+                targetSaturday.usDate,
+                store.store_name
+              );
+              break;
+            } catch (err: any) {
+              if (attempt >= MAX_ATTEMPTS) throw err;
+              console.warn(`  ⚠️ [Inventory Ledger] Lần ${attempt}/${MAX_ATTEMPTS} hỏng: ${err?.message || err} → thử lại sau 2 phút`);
+              await page.waitForTimeout(120000);
+            }
+          }
+
+          // 1. Upload lên Cloudflare R2
+          await uploadFileToR2(downloadedFilePath, store.store_name, targetSaturday.isoDate);
+
+          // 2. Tự động gửi file lên Web App API để đọc các cột và nạp vào database
+          console.log(`  [Database] Đang nạp dữ liệu tồn kho vào Database qua Web App API...`);
+          const ingestResult = await parseAndIngestInventoryLedgerFile(
+            downloadedFilePath,
+            store,
+            targetSaturday.isoDate
+          );
+
+          console.log(
+            `  [Database] ✅ Nạp thành công: ${ingestResult.insertedCount} dòng, cập nhật ${ingestResult.updatedSkuMasterCount} SKU, tổng tồn kho ${ingestResult.totalTonKho.toLocaleString("en-US")} units!`
+          );
+
+          await sendTelegramMessage(
+            `📦 <b>[INVENTORY LEDGER] TỒN KHO THỨ 7 (${targetSaturday.isoDate})</b>\n` +
+            `🏪 Store: <b>${store.store_name}</b>\n` +
+            `📊 Tổng tồn kho: <b>${ingestResult.totalTonKho.toLocaleString("en-US")} units</b>\n` +
+            `🏷️ SKU cập nhật trong Bảng Mã: <b>${ingestResult.updatedSkuMasterCount}</b>\n` +
+            `📁 File: <code>${path.basename(downloadedFilePath)}</code>`
+          );
+        } catch (err: any) {
+          console.error(`  ❌ [LỖI] Store ${store.store_name} gặp lỗi khi tải Inventory Ledger:`, err?.message || err);
+          failed.add(store.store_name);
+          const errMsg = String(err?.message || err).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          await sendTelegramMessage(
+            `⚠️ <b>[INVENTORY LEDGER LỖI]</b> Store <b>${store.store_name}</b> không tải được báo cáo tồn kho:\n<code>${errMsg.slice(0, 500)}</code>`
+          );
+        } finally {
+          if (browserContext) {
+            try { await browserContext.close(); } catch {}
+          }
+          await stopAdsPowerProfile(store.profile_id);
+        }
+      }
+      pending = pending.filter((s) => failed.has(s.store_name));
+    }
+
+    if (failed.size > 0) {
+      const names = [...failed].join(", ");
+      console.error(`\n❌ CÒN STORE LỖI SAU ${MAX_ROUNDS} LƯỢT (ngày ${targetSaturday.isoDate}): ${names}`);
+      await sendTelegramMessage(
+        `🚨 <b>[INVENTORY LEDGER] THIẾU FILE ${targetSaturday.isoDate}</b>\nSau ${MAX_ROUNDS} lượt vẫn lỗi: <b>${names}</b>\nChạy lại: <code>--date=${targetSaturday.isoDate} --only-missing</code>`
+      );
+      process.exitCode = 1;
+      return;
     }
 
     console.log(`\n======================================================================`);

@@ -21,6 +21,15 @@ ITEMS=(
   "mac-crawler/accounting_crawler.ts:accounting_crawler.ts"
   # Tồn FBA (Inventory Ledger): thứ 2 hằng tuần + ngày 4 chốt cuối tháng; file rỗng/sai ngày thì thử lại, không nạp
   "mac-crawler/inventory_crawler.ts:inventory_crawler.ts"
+  # Tồn AWD (AWD Inventory Ledger): thứ 4 hằng tuần + ngày 4 chốt cuối tháng, ngày 5–6 tải bù store còn thiếu
+  "mac-crawler/awd_inventory_crawler.ts:awd_inventory_crawler.ts"
+  "mac-crawler/run_inventory_weekly.sh:run_inventory_weekly.sh"
+  "mac-crawler/run_awd_weekly.sh:run_awd_weekly.sh"
+  # Đổi lịch phải nạp lại trên Mac mini: bash install_inventory_service.sh && bash install_awd_service.sh
+  "mac-crawler/install_inventory_service.sh:install_inventory_service.sh"
+  "mac-crawler/install_awd_service.sh:install_awd_service.sh"
+  # Khoá theo trình duyệt store: crawler tồn FBA/AWD/kế toán/tháng chờ nhau, không đá trình duyệt nhau (04/12/2026)
+  "mac-crawler/adspower_profile_lock.ts:adspower_profile_lock.ts"
   # Cuối pipeline kế toán ngày: gọi /api/accounting/financials/report-daily/after-crawl gửi Báo cáo KPI ngày
   "mac-crawler/run_accounting_daily.sh:run_accounting_daily.sh"
   # Crawler lệch kho (thứ 2, 2h): phân loại lô + tính chi tiết theo SKU cho lô 1 SKU

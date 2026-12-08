@@ -65,22 +65,42 @@ echo "[Environment] TSX: $TSX_BIN"
 #    - Lịch launchd: ngày {MONTH_END_RUN_DAY:-4} hằng tháng → chốt tồn NGÀY CUỐI THÁNG TRƯỚC (30/31/28/29; tới ngày 4 Amazon
 #      chắc chắn đã có báo cáo — chạy ngày 1 thì bên Mỹ vẫn đang là ngày cuối tháng, file tải về rỗng).
 #      Ngày chạy tuần (thứ 1 theo `date +%u`) → tồn thứ 7 tuần trước. Trùng cả hai thì chạy cả hai.
+#    - Hai crawler tồn (FBA/AWD) và crawler kế toán chờ nhau theo từng trình duyệt store (adspower_profile_lock.ts):
+#      04/12/2026 FBA + AWD cùng chạy 4h00 mùng 4, đá trình duyệt nhau → mất file tồn 30/11.
+#    - Ngày 4: chốt tồn cuối tháng cho mọi store; ngày 5–6: chạy lại riêng store còn thiếu file (--only-missing).
+#    - Còn store lỗi thì script thoát mã lỗi (không báo "hoàn tất thành công").
+RC=0
 if [ "$#" -gt 0 ]; then
-  "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts" "$@"
+  "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts" "$@" || RC=$?
 else
   MONTH_END_RUN_DAY="${MONTH_END_RUN_DAY:-4}"
+  MONTH_END_RETRY_DAYS="${MONTH_END_RETRY_DAYS:-2}"
   WEEKLY_RUN_WEEKDAY="${WEEKLY_RUN_WEEKDAY:-1}"
+  TODAY="$((10#$(date +%d)))"
   RAN=0
-  if [ "$((10#$(date +%d)))" -eq "$MONTH_END_RUN_DAY" ]; then
+  if [ "$TODAY" -ge "$MONTH_END_RUN_DAY" ] && [ "$TODAY" -le "$((MONTH_END_RUN_DAY + MONTH_END_RETRY_DAYS))" ]; then
     MONTH_END="$(date -v1d -v-1d +%Y-%m-%d)"
-    echo "[Lịch] Ngày $MONTH_END_RUN_DAY → chốt tồn cuối tháng $MONTH_END"
-    "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts" "--date=$MONTH_END"
+    if [ "$TODAY" -eq "$MONTH_END_RUN_DAY" ]; then
+      echo "[Lịch] Ngày $TODAY → chốt tồn cuối tháng $MONTH_END"
+      "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts" "--date=$MONTH_END" || RC=$?
+    else
+      echo "[Lịch] Ngày $TODAY → tải bù tồn cuối tháng $MONTH_END cho store còn thiếu"
+      "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts" "--date=$MONTH_END" --only-missing || RC=$?
+    fi
     RAN=1
   fi
   if [ "$(date +%u)" = "$WEEKLY_RUN_WEEKDAY" ] || [ "$RAN" -eq 0 ]; then
     echo "[Lịch] Chạy tồn tuần (thứ 7 tuần trước)"
-    "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts"
+    "$TSX_BIN" "$SCRIPT_DIR/inventory_crawler.ts" || RC=$?
   fi
+fi
+
+if [ "$RC" -ne 0 ]; then
+  echo ""
+  echo "######################################################################"
+  echo "### ❌ CÒN STORE LỖI (mã $RC) — xem log ở trên / Telegram. Kết thúc lúc: $(date)"
+  echo "######################################################################"
+  exit "$RC"
 fi
 
 echo ""

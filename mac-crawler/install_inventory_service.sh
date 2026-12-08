@@ -38,7 +38,8 @@ cat <<EOF > "$TARGET_PLIST"
     </array>
 
     <!-- Chạy tự động lúc 04:00 sáng Thứ Hai hàng tuần (Weekday 1: Thứ 2 trong launchd)
-         và 04:00 sáng mùng 4 hằng tháng (chốt tồn kho ngày cuối tháng trước) -->
+         và 04:00 sáng mùng 4 hằng tháng (chốt tồn kho ngày cuối tháng trước);
+         mùng 5, 6: tải bù riêng store còn thiếu file cuối tháng (run_inventory_weekly.sh tự chọn --only-missing) -->
     <key>StartCalendarInterval</key>
     <array>
         <dict>
@@ -52,6 +53,22 @@ cat <<EOF > "$TARGET_PLIST"
         <dict>
             <key>Day</key>
             <integer>4</integer>
+            <key>Hour</key>
+            <integer>4</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Day</key>
+            <integer>5</integer>
+            <key>Hour</key>
+            <integer>4</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Day</key>
+            <integer>6</integer>
             <key>Hour</key>
             <integer>4</integer>
             <key>Minute</key>

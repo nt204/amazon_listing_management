@@ -5,6 +5,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { sendTelegramMessage } from "./telegram";
+import { acquireProfileLock, releaseProfileLock } from "./adspower_profile_lock";
 
 // ============================================================================
 // CONFIGURATION & PATH RESOLUTION
@@ -222,6 +223,8 @@ export function getStoreList(): StoreTarget[] {
 // ADSPOWER PROFILE CONTROL (AUTO START & STOP TO SAVE MEMORY)
 // ============================================================================
 export async function startAdsPowerProfile(profileId: string): Promise<string> {
+  // Chờ crawler khác đóng trình duyệt của store này (xem adspower_profile_lock.ts); nhả trong stopAdsPowerProfile
+  await acquireProfileLock(profileId, "crawler kế toán");
   if (DEFAULT_CDP_PORT > 0) {
     return `http://127.0.0.1:${DEFAULT_CDP_PORT}`;
   }
@@ -277,6 +280,14 @@ export async function startAdsPowerProfile(profileId: string): Promise<string> {
 }
 
 export async function stopAdsPowerProfile(profileId: string): Promise<void> {
+  try {
+    await closeAdsPowerProfile(profileId);
+  } finally {
+    releaseProfileLock(profileId);
+  }
+}
+
+async function closeAdsPowerProfile(profileId: string): Promise<void> {
   try {
     console.log(`[AdsPower] Đang đóng profile ${profileId} để giải phóng RAM cho Mac mini...`);
     await fetch(`${ADSPOWER_API_URL}/api/v1/browser/stop?user_id=${profileId}`);
