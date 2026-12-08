@@ -37,6 +37,7 @@ import {
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
+import { STOCK_TINT, STOCK_TINT_ALT, STOCK_TINT_TOTAL } from "./sku-table-colors";
 import {
   ColumnManagerModal,
   ColumnHeaderCell,
@@ -1124,6 +1125,8 @@ export function SkuTestView() {
                       const profitColor = isProfitCol ? profitBg(stats.totalProfit) : undefined;
                       const bgStyle = profitColor
                         ? { backgroundColor: profitColor }
+                        : col.id === "available_now"
+                        ? { backgroundColor: STOCK_TINT_TOTAL }
                         : f.isFrozen
                         ? { backgroundColor: "#FFE699" }
                         : {};
@@ -1330,6 +1333,8 @@ export function SkuTestView() {
                           const profitColor = isProfitCol ? profitBg(item.profit) : undefined;
                           const bgStyle = profitColor
                             ? { backgroundColor: profitColor }
+                            : col.id === "available_now"
+                            ? { backgroundColor: isEven ? STOCK_TINT : STOCK_TINT_ALT }
                             : f.isFrozen
                             ? { backgroundColor: isEven ? "#ffffff" : "#f8fafc" }
                             : {};
