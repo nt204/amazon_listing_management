@@ -331,12 +331,19 @@ export async function downloadAwdInventoryReport(page: Page, downloadDir: string
   await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
   if (isSignInUrl(page.url())) throw new Error("Seller Central chưa đăng nhập.");
 
-  const menuBtn = page.locator("text=AWD Reports").first();
+  // Nút mở menu báo cáo: giao diện cũ "AWD Reports"; giao diện mới (BOZSPACER từ 04/12/2026) là kat-dropdown-button
+  // #downloadDropdown nhãn "Reports" (mục "View inventory report", cùng data-action DOWNLOAD_INVENTORY_DATA, cùng file).
+  // Trước đây chỉ tìm "AWD Reports" → không thấy thì coi như store không dùng AWD, bỏ qua im lặng → tồn AWD đứng ở 02/12.
+  const menuBtn = page
+    .locator("text=AWD Reports")
+    .or(page.locator('#downloadDropdown button[part="dropdown-button-toggle-button"]'))
+    .or(page.locator('kat-dropdown-button[single-target-label="Reports"] button[aria-haspopup="true"]'))
+    .first();
   const waitMenu = (timeout: number) => menuBtn.waitFor({ state: "visible", timeout }).then(() => true).catch(() => false);
   let ready = await waitMenu(60000);
   if (!ready) {
     // Trang mở ở tab "Manage Amazon inventory" → chuyển sang tab AWD
-    const awdTab = page.locator("text=Manage AWD inventory").first();
+    const awdTab = page.locator("text=Manage AWD inventory").or(page.locator("text=Manage storage inventory")).first();
     if (await awdTab.count()) {
       await awdTab.click({ timeout: 10000 }).catch(() => {});
       ready = await waitMenu(45000);
@@ -344,14 +351,18 @@ export async function downloadAwdInventoryReport(page: Page, downloadDir: string
   }
   if (!ready) {
     if (isSignInUrl(page.url())) throw new Error("Seller Central chưa đăng nhập.");
-    console.log(`  [Tồn AWD real time] Không thấy nút "AWD Reports" → store không dùng AWD, bỏ qua.`);
+    // Trang AWD có hàng (tab "All SKUs in storage") mà không thấy nút tải → Amazon lại đổi giao diện: báo lỗi, không bỏ qua
+    if (await page.locator("text=All SKUs in storage").first().count()) {
+      throw new Error('Store có kho AWD nhưng không thấy nút "AWD Reports"/"Reports" — Amazon đổi giao diện, cần sửa crawler.');
+    }
+    console.log(`  [Tồn AWD real time] Không thấy nút "AWD Reports"/"Reports" → store không dùng AWD, bỏ qua.`);
     return null;
   }
 
   await menuBtn.click({ timeout: 15000 });
   await page.waitForTimeout(jitter(1000));
   let item = page.locator('button[data-action="DOWNLOAD_INVENTORY_DATA"]').first();
-  if (!(await item.count())) item = page.locator("text=AWD inventory report").first();
+  if (!(await item.count())) item = page.locator("text=AWD inventory report").or(page.locator("text=View inventory report")).first();
   const [download] = await Promise.all([
     page.waitForEvent("download", { timeout: 120000 }),
     item.click({ timeout: 15000 }),
