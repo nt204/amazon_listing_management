@@ -11,6 +11,10 @@ const NO_VALUE_FILTER = new Set(["stt", "mockup", "trend"]);
 
 // Ô Profit nền xanh khi ≥ 0, đỏ khi < 0 — cùng màu ô Profit ở bảng FBA theo ngày
 const PROFIT_GREEN = "#83C75D";
+// Cột Tồn kho tô nền xanh dương pastel để tách khỏi các cột tiền (nhạt hơn hẳn cột Profit)
+const STOCK_TINT = "#E6F2FF";
+const STOCK_TINT_ALT = "#DCECFE";
+const STOCK_TINT_TOTAL = "#C9E0FB";
 const PROFIT_RED = "#FF0000";
 const profitBg = (v: number | null | undefined) =>
   v == null || Number.isNaN(v) ? undefined : v < 0 ? PROFIT_RED : PROFIT_GREEN;
@@ -1175,6 +1179,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       const profitColor = isProfitCol ? profitBg(stats.totalProfit) : undefined;
                       const bgStyle = profitColor
                         ? { backgroundColor: profitColor }
+                        : col.id === "available_now"
+                        ? { backgroundColor: STOCK_TINT_TOTAL }
                         : f.isFrozen
                         ? { backgroundColor: "#FFE699" }
                         : {};
@@ -1381,6 +1387,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           const profitColor = isProfitCol ? profitBg(item.profit) : undefined;
                           const bgStyle = profitColor
                             ? { backgroundColor: profitColor }
+                            : col.id === "available_now"
+                            ? { backgroundColor: isEven ? STOCK_TINT : STOCK_TINT_ALT }
                             : f.isFrozen
                             ? { backgroundColor: isEven ? "#ffffff" : "#f8fafc" }
                             : {};
