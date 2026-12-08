@@ -142,6 +142,11 @@ interface Store {
   team?: string;
 }
 
+// Kế toán tổng hợp: cột Available now (tồn ngày) gọi là "Tồn kho"
+const SKU_ALL_COLUMNS: ColumnConfig[] = DEFAULT_SKU_WIN_COLUMNS.map((c) =>
+  c.id === "available_now" ? { ...c, label: "Tồn kho", defaultLabel: "Tồn kho" } : { ...c }
+);
+
 const SKU_WIN_COLUMNS_STORAGE_KEY = "accounting_sku_win_columns_global";
 const SKU_WIN_FROZEN_STORAGE_KEY = "accounting_sku_win_frozen_through";
 
@@ -281,7 +286,11 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   const rangeKey = fbm ? "fbm_sku" : all ? "sku_all" : "sku_win";
   const columnsStorageKey = fbm ? "accounting_fbm_sku_fixed_columns_global" : all ? "accounting_sku_all_columns_global" : SKU_WIN_COLUMNS_STORAGE_KEY;
   const frozenStorageKey = fbm ? "accounting_fbm_sku_fixed_frozen_through" : all ? "accounting_sku_all_frozen_through" : SKU_WIN_FROZEN_STORAGE_KEY;
-  const defaultColumns = fbm ? DEFAULT_FBM_SKU_FIXED_COLUMNS : DEFAULT_SKU_WIN_COLUMNS;
+  const defaultColumns = fbm
+    ? DEFAULT_FBM_SKU_FIXED_COLUMNS
+    : all
+    ? SKU_ALL_COLUMNS
+    : DEFAULT_SKU_WIN_COLUMNS;
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(() => {
     if (typeof window !== "undefined") {
@@ -374,6 +383,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
             let userLabel = (user.label || def.label).replace(/\s*\(\$\)/g, "").trim();
             if (def.id === "revenue" && (userLabel.toLowerCase() === "revenue" || !userLabel)) userLabel = "Revenue";
             if (def.id === "quantity" && (userLabel.toLowerCase() === "quantity" || !userLabel)) userLabel = "Quantity";
+            // Tên cũ "Available now" (trước khi đổi thành "Tồn kho") → theo tên mặc định của tab
+            if (def.id === "available_now" && userLabel.toLowerCase() === "available now") userLabel = def.label;
             return { ...def, label: userLabel, visible: user.visible, width: (resetWidths ? undefined : user.width) || def.width };
           });
           if (resetWidths) {

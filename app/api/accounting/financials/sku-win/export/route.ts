@@ -162,7 +162,7 @@ export async function GET(request: Request) {
       "Tacos (So sánh)",
       "Profit (So sánh)",
       "Tăng trưởng so với kỳ trước",
-      "Available now",
+      all ? "Tồn kho" : "Available now",
     ];
 
     const r3 = ws.getRow(3);
