@@ -362,6 +362,8 @@ export function SkuTestView() {
             let userLabel = (user.label || def.label).replace(/\s*\(\$\)/g, "").trim();
             if (def.id === "revenue" && (userLabel.toLowerCase() === "revenue" || !userLabel)) userLabel = "Revenue";
             if (def.id === "quantity" && (userLabel.toLowerCase() === "quantity" || !userLabel)) userLabel = "Quantity";
+            // Tên cũ "Available now" đã lưu → tên mới "Tồn kho"
+            if (def.id === "available_now" && userLabel.toLowerCase() === "available now") userLabel = def.label;
             return { ...def, label: userLabel, visible: user.visible, width: (resetWidths ? undefined : user.width) || def.width };
           });
           if (resetWidths) {
