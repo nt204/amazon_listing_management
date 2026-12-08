@@ -144,10 +144,10 @@ interface Store {
 
 // Bộ lọc Trạng thái của tab Kế toán tổng hợp — giá trị đúng như cột Trạng thái Bảng mã
 const SKU_STATUS_FILTERS = [
-  { label: "Tất cả", value: "", active: "bg-slate-800 text-white" },
-  { label: "Win", value: "Phát triển", active: "bg-emerald-600 text-white" },
-  { label: "Test", value: "Test", active: "bg-sky-600 text-white" },
-  { label: "Huỷ", value: "Hủy", active: "bg-rose-600 text-white" },
+  { label: "Tất cả", value: "", dot: "bg-slate-400" },
+  { label: "Win", value: "Phát triển", dot: "bg-emerald-500" },
+  { label: "Test", value: "Test", dot: "bg-sky-500" },
+  { label: "Huỷ", value: "Hủy", dot: "bg-rose-500" },
 ];
 
 const SKU_WIN_COLUMNS_STORAGE_KEY = "accounting_sku_win_columns_global";
@@ -943,27 +943,36 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
             )}
           </div>
 
-          {/* Kế toán tổng hợp: lọc trạng thái Bảng mã (Win = Phát triển) */}
+          {/* Kế toán tổng hợp: lọc trạng thái Bảng mã (Win = Phát triển) — ô chọn dạng dropdown */}
           {all && (
-            <div role="group" aria-label="Lọc trạng thái" className="flex h-9 items-center rounded-lg border border-slate-300 bg-white p-0.5 shadow-2xs">
-              {SKU_STATUS_FILTERS.map((f) => (
-                <button
-                  key={f.label}
-                  type="button"
-                  aria-pressed={statusFilter === f.value}
-                  onClick={() => {
-                    setStatusFilter(f.value);
-                    setPage(1);
-                  }}
-                  title={f.value ? `Chỉ SKU trạng thái "${f.value}" trong Bảng mã` : "Mọi SKU của store"}
-                  className={`h-full rounded-md px-2.5 text-xs font-bold transition-colors cursor-pointer ${
-                    statusFilter === f.value ? f.active : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  {f.label}
-                </button>
-              ))}
-            </div>
+            <label
+              title={statusFilter ? `Chỉ SKU trạng thái "${statusFilter}" trong Bảng mã` : "Mọi SKU của store"}
+              className={`relative flex h-9 items-center gap-2 rounded-lg border bg-white pl-2.5 pr-7 shadow-2xs transition ${
+                statusFilter ? "border-slate-400" : "border-slate-300"
+              } focus-within:border-amber-500`}
+            >
+              <span
+                aria-hidden="true"
+                className={`size-2.5 shrink-0 rounded-full ${SKU_STATUS_FILTERS.find((f) => f.value === statusFilter)?.dot ?? "bg-slate-400"}`}
+              />
+              <span className="text-xs font-semibold text-slate-500">Trạng thái</span>
+              <select
+                aria-label="Lọc trạng thái"
+                value={statusFilter}
+                onChange={(e) => {
+                  setStatusFilter(e.target.value);
+                  setPage(1);
+                }}
+                className="h-full cursor-pointer appearance-none bg-transparent text-xs font-bold text-slate-800 outline-hidden sm:text-sm"
+              >
+                {SKU_STATUS_FILTERS.map((f) => (
+                  <option key={f.label} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <CaretDownIcon aria-hidden="true" size={12} weight="bold" className="pointer-events-none absolute right-2.5 text-slate-500" />
+            </label>
           )}
         </div>
 
