@@ -3735,6 +3735,13 @@ export async function syncCheckShipmentsToInbound(
         AND TRIM(shipment_id) != ''
       ORDER BY LOWER(TRIM(shipment_id)), updated_at DESC
     ),
+    -- Số cái mỗi thùng AWD thật của từng SKU (cột Package Quantity của AWD Inventory Ledger, ảnh chụp mới nhất)
+    awd_pkg AS (
+      SELECT DISTINCT ON (UPPER(TRIM(sku))) UPPER(TRIM(sku)) AS sku_key, package_quantity::int AS pkg_qty
+      FROM accounting_awd_inventory_ledger
+      WHERE store_id = ${storeId} AND COALESCE(package_quantity, 0) > 0
+      ORDER BY UPPER(TRIM(sku)), snapshot_date DESC
+    ),
     crawler AS (
       SELECT LOWER(TRIM(shipment_id)) AS sid, UPPER(TRIM(sku)) AS sku_key,
              MAX(amazon_received) AS d_expected, MAX(so_luong_amazon_nhan) AS d_located,
@@ -3755,6 +3762,7 @@ export async function syncCheckShipmentsToInbound(
         -- Chỉ lô đã Closed mới đối soát số nhận / Discrepancy; Receiving là Amazon còn đang nhận → chưa check
         (LOWER(TRIM(COALESCE(c.status, ''))) = 'closed') AS c_received,
         cr.d_expected, cr.d_located, cr.d_updated,
+        ap.pkg_qty,
         ROW_NUMBER() OVER (
           PARTITION BY LOWER(TRIM(s.shipment_id))
           ORDER BY
@@ -3765,6 +3773,7 @@ export async function syncCheckShipmentsToInbound(
       FROM accounting_inbound_shipments s
       JOIN check_data c ON LOWER(TRIM(s.shipment_id)) = c.sid
       LEFT JOIN crawler cr ON cr.sid = LOWER(TRIM(s.shipment_id)) AND cr.sku_key = UPPER(TRIM(s.sku))
+      LEFT JOIN awd_pkg ap ON ap.sku_key = UPPER(TRIM(s.sku))
       WHERE s.store_id = ${storeId}
         AND s.deleted_at IS NULL
         ${idFilter}
@@ -3790,8 +3799,17 @@ export async function syncCheckShipmentsToInbound(
     ),
     computed AS (
       SELECT r.*, l.lot_qty,
-        -- Số cái Amazon nhận của lô AWD = thùng nhận × (số đi của lô ÷ thùng gửi)
-        ROUND(l.units_located::numeric * l.lot_qty / NULLIF(l.units_expected, 0))::int AS awd_lot_recv,
+        -- Số cái Amazon nhận của lô AWD (file 08 đếm theo thùng):
+        -- - Lô 1 SKU có cỡ thùng thật (AWD Ledger) → thùng nhận × số cái/thùng.
+        -- - Không biết cỡ thùng mà nhận NHIỀU thùng hơn khai → không tự tăng quá số đi (để team kiểm tra).
+        -- - Còn lại → thùng nhận × (số đi của lô ÷ thùng khai).
+        -- Trước đây luôn dùng cách cuối: lô STAR-XQJWQ6W6H3K3S (GOD120326CS) khai 1 thùng, thật gửi 2 thùng × 150
+        -- → ra 600 thay vì 300, Base Cost tháng 10 bị chia đôi (1,26 → 0,725).
+        CASE
+          WHEN l.n_sku = 1 AND COALESCE(r.pkg_qty, 0) > 0 THEN l.units_located * r.pkg_qty
+          WHEN l.units_located > l.units_expected THEN l.lot_qty
+          ELSE ROUND(l.units_located::numeric * l.lot_qty / NULLIF(l.units_expected, 0))::int
+        END AS awd_lot_recv,
         CASE
           -- Lô AWD (STAR-…): file 08 của Amazon đếm theo THÙNG. Chỉ lô đã Closed mà số thùng nhận khác số thùng gửi
           -- mới đối soát (đổi thùng ra cái theo số đi trên sheet); còn lại coi như nhận đủ như trước.
