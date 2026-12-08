@@ -1,5 +1,6 @@
 // Nút "Crawl H10" theo 1 ASIN (màn có cột SV / Org / SP): xếp hàng → worker chạy trong app, mỗi lúc 1 ASIN
-// (cả hệ thống dùng chung 1 phiên Helium 10, không chạy khi đang có lượt đồng bộ Search Volume hàng loạt)
+// bằng tài khoản Helium 10 riêng cho crawl lẻ (phiên "single", xem lib/helium10-playwright.ts) — không dùng chung
+// tài khoản với đồng bộ Search Volume / rank hàng loạt, nên không phải chờ lượt hàng loạt chạy xong
 // → ghi keyword_search_volumes + ppc_asin_keyword_rankings → người bấm thấy thông báo ở góc phải (H10CrawlToaster).
 import "server-only";
 
@@ -156,9 +157,6 @@ async function claimNext(): Promise<Claimed | null> {
       SELECT asin, marketplace FROM h10_asin_crawl_jobs WHERE status = 'queued' ORDER BY created_at LIMIT 1
     `;
     if (!next) return null;
-    // Đồng bộ Search Volume hàng loạt đang dùng phiên H10 → chờ lượt đó xong
-    const [bulk] = await tx`SELECT 1 FROM ppc_search_volume_sync_runs WHERE status = 'running' LIMIT 1`;
-    if (bulk) return null;
     await tx`
       UPDATE h10_asin_crawl_jobs
       SET status = 'running', started_at = NOW(), heartbeat_at = NOW(), attempts = attempts + 1
@@ -179,6 +177,7 @@ async function runClaimed({ asin, marketplace }: Claimed) {
   heartbeat.unref?.();
   try {
     const result = await mineHelium10Keywords({
+      account: "single",
       asins: [asin],
       marketplace,
       limit: 30000,

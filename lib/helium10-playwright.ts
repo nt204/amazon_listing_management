@@ -14,7 +14,21 @@ export interface Helium10Config {
   accountId?: string;
 }
 
+/**
+ * Mỗi việc dùng một tài khoản Helium 10 riêng:
+ * - "bulk": đồng bộ Search Volume / rank hàng loạt trên server (app setting `helium10_config`).
+ * - "single": nút "Crawl H10" theo 1 ASIN (app setting `helium10_single_config`). Không lấy phiên "bulk" thay.
+ */
+export type Helium10Account = "bulk" | "single";
+
+const ACCOUNT_STORAGE: Record<Helium10Account, { settingKey: string; file: string; env: string }> = {
+  bulk: { settingKey: "helium10_config", file: "helium10-cookies.json", env: "HELIUM10_COOKIES" },
+  single: { settingKey: "helium10_single_config", file: "helium10-single-cookies.json", env: "HELIUM10_SINGLE_COOKIES" },
+};
+
 export interface Helium10MiningOptions {
+  /** Phiên Helium 10 dùng cho lượt này (mặc định "bulk"). */
+  account?: Helium10Account;
   asin?: string;
   asins?: string[];
   keyword?: string;
@@ -170,7 +184,11 @@ export function buildHelium10CookieHeader(cookies: Cookie[]): string {
   return cookies.map((c) => `${c.name}=${c.value}`).join("; ");
 }
 
-export async function getHelium10PlaywrightConfig(): Promise<Helium10Config> {
+export async function getHelium10PlaywrightConfig(account: Helium10Account = "bulk"): Promise<Helium10Config> {
+  return account === "single" ? getHelium10SingleConfig() : getHelium10BulkConfig();
+}
+
+async function getHelium10BulkConfig(): Promise<Helium10Config> {
   // 1. Check PostgreSQL app_settings
   try {
     const setting = await getAppSetting<Helium10Config>("helium10_config");
@@ -211,6 +229,37 @@ export async function getHelium10PlaywrightConfig(): Promise<Helium10Config> {
   return {
     status: "not_configured",
   };
+}
+
+/**
+ * Phiên crawl lẻ: lấy bản mới nhất giữa app setting và file config/helium10-single-cookies.json
+ * (đăng nhập chạy trên Mac rồi chép file lên server, nên file trên server có thể mới hơn setting trong DB server).
+ */
+async function getHelium10SingleConfig(): Promise<Helium10Config> {
+  const { settingKey, file, env } = ACCOUNT_STORAGE.single;
+  const candidates: Helium10Config[] = [];
+  try {
+    const setting = await getAppSetting<Helium10Config>(settingKey);
+    if (setting?.cookies?.trim()) candidates.push(setting);
+  } catch {}
+  try {
+    const { readFileSync, existsSync, statSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const path = join(process.cwd(), "config", file);
+    if (existsSync(path)) {
+      const raw = readFileSync(path, "utf8").trim();
+      if (raw) {
+        candidates.push({ cookies: raw, updatedAt: statSync(path).mtime.toISOString(), status: "configured" });
+      }
+    }
+  } catch {}
+  const envCookie = process.env[env]?.trim();
+  if (envCookie) candidates.push({ cookies: envCookie, updatedAt: new Date(0).toISOString(), status: "configured" });
+
+  if (!candidates.length) return { status: "not_configured" };
+  return candidates.reduce((best, c) =>
+    Date.parse(c.updatedAt || "") > Date.parse(best.updatedAt || "") ? c : best,
+  );
 }
 
 /**
@@ -292,7 +341,11 @@ export async function validateHelium10Session(rawCookiesInput?: string): Promise
   }
 }
 
-export async function saveHelium10PlaywrightCookies(rawCookies: string): Promise<Helium10Config> {
+export async function saveHelium10PlaywrightCookies(
+  rawCookies: string,
+  account: Helium10Account = "bulk",
+): Promise<Helium10Config> {
+  const storage = ACCOUNT_STORAGE[account];
   const parsed = parseHelium10Cookies(rawCookies);
   if (parsed.length === 0) {
     throw new Error(
@@ -315,18 +368,18 @@ export async function saveHelium10PlaywrightCookies(rawCookies: string): Promise
   };
 
   try {
-    await setAppSetting("helium10_config", config as unknown as Record<string, unknown>);
+    await setAppSetting(storage.settingKey, config as unknown as Record<string, unknown>);
   } catch (err) {
     console.warn("Could not save to PostgreSQL app_settings:", err);
   }
 
-  // Also write to config/helium10-cookies.json for filesystem persistence fallback
+  // Also write to config/<file>.json for filesystem persistence fallback
   try {
     const { writeFileSync, mkdirSync, existsSync } = await import("node:fs");
     const { join } = await import("node:path");
     const dir = join(process.cwd(), "config");
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-    writeFileSync(join(dir, "helium10-cookies.json"), rawCookies.trim(), "utf8");
+    writeFileSync(join(dir, storage.file), rawCookies.trim(), "utf8");
   } catch {}
 
   return config;
@@ -801,10 +854,12 @@ export async function mineHelium10Keywords(
     throw new Error("Vui lòng cung cấp ASIN hoặc Seed Keyword để đào từ khóa Helium 10.");
   }
 
-  const config = await getHelium10PlaywrightConfig();
+  const config = await getHelium10PlaywrightConfig(options.account);
   if (!config.cookies) {
     throw new Error(
-      "Chưa cấu hình Cookie Helium 10. Vui lòng bấm 'Cấu hình Cookie H10' ở góc trên để dán Cookie đăng nhập Helium 10."
+      options.account === "single"
+        ? "Chưa có phiên Helium 10 cho Crawl H10 lẻ. Chạy đăng nhập tài khoản crawl lẻ trên Mac (npm run h10:login)."
+        : "Chưa cấu hình Cookie Helium 10. Vui lòng bấm 'Cấu hình Cookie H10' ở góc trên để dán Cookie đăng nhập Helium 10."
     );
   }
 

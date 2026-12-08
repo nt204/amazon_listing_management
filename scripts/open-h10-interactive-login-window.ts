@@ -1,8 +1,9 @@
 import { chromium } from "playwright-core";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import crypto from "node:crypto";
-import { saveHelium10PlaywrightCookies } from "../lib/helium10-playwright";
+import { saveHelium10PlaywrightCookies, type Helium10Account } from "../lib/helium10-playwright";
 
 function base32Decode(str: string): Buffer {
   const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -19,7 +20,7 @@ function base32Decode(str: string): Buffer {
   return Buffer.from(bytes);
 }
 
-export function getHelium10TOTP(secret: string = "UOOUD6QB6DZ46NIM"): string {
+export function getHelium10TOTP(secret: string): string {
   const key = base32Decode(secret);
   const epoch = Math.floor(Date.now() / 1000);
   const timeStep = 30;
@@ -36,36 +37,49 @@ export function getHelium10TOTP(secret: string = "UOOUD6QB6DZ46NIM"): string {
   return (code % 1000000).toString().padStart(6, "0");
 }
 
-export async function openH10InteractiveLoginWindow(credentials = {
-  email: "haonguyen36928@gmail.com",
-  password: "Nce147@@2026",
-  totpSecret: "UOOUD6QB6DZ46NIM",
-}) {
+/**
+ * Thông tin đăng nhập lấy từ .env (không ghi trong code):
+ * - crawl lẻ ("single"): HELIUM10_SINGLE_EMAIL / HELIUM10_SINGLE_PASSWORD / HELIUM10_SINGLE_TOTP_SECRET
+ * - hàng loạt ("bulk"):  HELIUM10_EMAIL / HELIUM10_PASSWORD / HELIUM10_TOTP_SECRET
+ */
+export function getHelium10LoginCredentials(account: Helium10Account) {
+  const prefix = account === "single" ? "HELIUM10_SINGLE_" : "HELIUM10_";
+  const email = process.env[`${prefix}EMAIL`]?.trim();
+  const password = process.env[`${prefix}PASSWORD`];
+  const totpSecret = process.env[`${prefix}TOTP_SECRET`]?.trim();
+  if (!email || !password || !totpSecret) {
+    throw new Error(`Thiếu ${prefix}EMAIL / ${prefix}PASSWORD / ${prefix}TOTP_SECRET trong .env.`);
+  }
+  return { email, password, totpSecret };
+}
+
+export async function openH10InteractiveLoginWindow(
+  account: Helium10Account = "single",
+  credentials = getHelium10LoginCredentials(account),
+) {
+  const cookieFile = account === "single" ? "helium10-single-cookies.json" : "helium10-cookies.json";
   const macChromePath = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
   const executablePath =
     process.env.PLAYWRIGHT_CHROMIUM_PATH || (existsSync(macChromePath) ? macChromePath : undefined);
 
   console.log("\n=======================================================");
-  console.log("🌐 MỞ CỬA SỔ CHROME TỰ ĐỘNG ĐĂNG NHẬP HELIUM 10");
+  console.log(`🌐 MỞ CỬA SỔ CHROME TỰ ĐỘNG ĐĂNG NHẬP HELIUM 10 (${account === "single" ? "tài khoản crawl lẻ" : "tài khoản hàng loạt"}: ${credentials.email})`);
   console.log("=======================================================\n");
 
-  const browser = await chromium.launch({
-    headless: false, // Visible window so user can solve captcha if prompted
+  // Hồ sơ Chrome cố định cho từng tài khoản: giữ lịch sử/cookie Google giữa các lần → reCAPTCHA thường chỉ cần tích ô.
+  // UA giữ đúng chuỗi server dùng khi gọi API H10 (phiên H10 có thể gắn với UA).
+  const profileDir =
+    process.env.H10_LOGIN_PROFILE_DIR || join(homedir(), ".h10-login-profiles", account);
+  const context = await chromium.launchPersistentContext(profileDir, {
+    headless: false,
     executablePath,
-    args: [
-      "--no-sandbox",
-      "--disable-setuid-sandbox",
-      "--disable-blink-features=AutomationControlled",
-    ],
-  });
-
-  const context = await browser.newContext({
     viewport: { width: 1366, height: 850 },
     userAgent:
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36",
+    args: ["--disable-blink-features=AutomationControlled"],
   });
 
-  const page = await context.newPage();
+  const page = context.pages()[0] ?? (await context.newPage());
   console.log("👉 Đang mở trang đăng nhập Helium 10...");
   await page.goto("https://members.helium10.com/user/signin?re=L2NlcmVicm8=", {
     waitUntil: "domcontentloaded",
@@ -78,7 +92,10 @@ export async function openH10InteractiveLoginWindow(credentials = {
       await emailInput.fill(credentials.email);
       await page.locator("#loginform-password").fill(credentials.password);
       console.log("✓ Đã tự động điền Email và Password.");
-      console.log("👉 Vui lòng click chuột vào ô 'I'm not a robot' và bấm nút LOG IN.");
+      // Trang dùng reCAPTCHA ẩn (chỉ có logo góc phải, không có ô tích) → bấm LOG IN luôn
+      await page.waitForTimeout(1500 + Math.random() * 1000);
+      await page.locator('button[type="submit"], #login-form button.btn-secondary').first().click().catch(() => undefined);
+      console.log("✓ Đã bấm LOG IN. Nếu reCAPTCHA bắt chọn hình thì làm tiếp trên cửa sổ Chrome.");
     }
   } catch (err) {
     console.log("Không thể tự động điền form:", err);
@@ -88,7 +105,7 @@ export async function openH10InteractiveLoginWindow(credentials = {
   console.log("👉 Nếu có reCAPTCHA hình ảnh, bạn chỉ cần bấm xác minh trên màn hình Chrome.");
 
   let loggedIn = false;
-  const maxWaitSeconds = 120;
+  const maxWaitSeconds = Number(process.env.H10_LOGIN_WAIT_SECONDS) || 120;
 
   for (let i = 1; i <= maxWaitSeconds; i++) {
     await page.waitForTimeout(1000);
@@ -97,7 +114,9 @@ export async function openH10InteractiveLoginWindow(credentials = {
     // 1. Check for 2FA / OTP field
     try {
       const otpSelector =
-        'input[name="code"], input[name="otp"], input[name="token"], input[name="two_factor_code"], input[autocomplete="one-time-code"], input.otp-input, input[id*="otp" i], input[placeholder*="code" i]';
+        'input[name="code"], input[name="otp"], input[name="token"], input[name="two_factor_code"], input[autocomplete="one-time-code"], input.otp-input, input[id*="otp" i], input[placeholder*="code" i], ' +
+        // Trang "Code verification" của H10 (form Yii: name kiểu XxxForm[code])
+        'input[name*="code" i]:not([type="hidden"]), input[id*="code" i]:not([type="hidden"])';
       const otpInput = page.locator(otpSelector).first();
       if (await otpInput.isVisible({ timeout: 300 }).catch(() => false)) {
         const val = await otpInput.inputValue().catch(() => "");
@@ -152,7 +171,10 @@ export async function openH10InteractiveLoginWindow(credentials = {
   }
 
   if (!loggedIn) {
-    throw new Error("Hết thời gian chờ đăng nhập Helium 10.");
+    const shot = join(process.cwd(), "output", `h10-login-timeout-${account}.png`);
+    await page.screenshot({ path: shot }).catch(() => undefined);
+    await context.close().catch(() => undefined);
+    throw new Error(`Hết thời gian chờ đăng nhập Helium 10 (ảnh màn hình: ${shot}).`);
   }
 
   await page.waitForTimeout(3000);
@@ -162,31 +184,15 @@ export async function openH10InteractiveLoginWindow(credentials = {
 
   if (cookies.length > 0) {
     const rawJson = JSON.stringify(cookies, null, 2);
-    await saveHelium10PlaywrightCookies(rawJson);
+    await saveHelium10PlaywrightCookies(rawJson, account);
+    console.log(`🔥 Đã lưu phiên vào DB (local) và config/${cookieFile}.`);
 
-    // Also update .env file
-    const envPath = join(process.cwd(), ".env");
-    if (existsSync(envPath)) {
-      let envContent = readFileSync(envPath, "utf-8");
-      if (envContent.includes("HELIUM10_COOKIES=")) {
-        envContent = envContent.replace(
-          /HELIUM10_COOKIES=.*/g,
-          `HELIUM10_COOKIES='${rawJson.replace(/'/g, "\\'")}'`
-        );
-      } else {
-        envContent += `\nHELIUM10_COOKIES='${rawJson.replace(/'/g, "\\'")}'\n`;
-      }
-      writeFileSync(envPath, envContent, "utf-8");
-    }
-
-    console.log("🔥 ĐÃ LƯU COOKIE HELIUM 10 THÀNH CÔNG VÀO DATABASE VÀ FILE .env!");
-    
-    // Tự động đẩy file cookie mới lên Server Ubuntu
+    // Server đọc file config/<cookieFile> (phiên crawl lẻ: lấy bản mới nhất giữa file và DB server)
     try {
       const { execSync } = await import("node:child_process");
-      console.log("🚀 Đang tự động đồng bộ Cookie mới lên Server (167.233.26.87)...");
-      execSync("scp config/helium10-cookies.json root@167.233.26.87:/var/www/amazon-listing/config/");
-      console.log("✅ Đã cập nhật Cookie mới lên Server thành công!");
+      console.log("🚀 Đang chép phiên mới lên server (167.233.26.87)...");
+      execSync(`scp config/${cookieFile} root@167.233.26.87:/var/www/amazon-listing/config/`);
+      console.log("✅ Đã cập nhật phiên mới lên server.");
     } catch (pushErr) {
       console.warn("⚠️ Không thể tự động đẩy lên server:", pushErr);
     }
@@ -197,12 +203,11 @@ export async function openH10InteractiveLoginWindow(credentials = {
   }
 
   await context.close();
-  await browser.close();
   return cookies;
 }
 
 if (process.argv[1]?.endsWith("open-h10-interactive-login-window.ts")) {
-  openH10InteractiveLoginWindow()
+  openH10InteractiveLoginWindow(process.argv.includes("--bulk") ? "bulk" : "single")
     .then(() => process.exit(0))
     .catch((err) => {
       console.error("Lỗi:", err);
