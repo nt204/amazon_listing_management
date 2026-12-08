@@ -305,7 +305,6 @@ export const DEFAULT_SKU_WIN_COLUMNS: ColumnConfig[] = [
   { id: "asin", label: "ASIN", defaultLabel: "ASIN", visible: true, align: "center", width: 115 },
   { id: "revenue", label: "Revenue", defaultLabel: "Revenue", visible: true, align: "right", width: 100 },
   { id: "quantity", label: "Quantity", defaultLabel: "Quantity", visible: true, align: "right", width: 80 },
-  { id: "available_now", label: "Tồn kho", defaultLabel: "Tồn kho", visible: true, align: "right", width: 90 },
   { id: "ads_fee", label: "Ads Fee", defaultLabel: "Ads Fee", visible: true, align: "right", width: 90 },
   { id: "basecost", label: "Basecost", defaultLabel: "Basecost", visible: true, align: "right", width: 90 },
   { id: "amazon_fee", label: "Amazon Fee", defaultLabel: "Amazon Fee", visible: true, align: "right", width: 95 },
@@ -313,6 +312,8 @@ export const DEFAULT_SKU_WIN_COLUMNS: ColumnConfig[] = [
   { id: "promotion", label: "Promotion", defaultLabel: "Promotion", visible: true, align: "right", width: 90 },
   { id: "return_cost", label: "Return", defaultLabel: "Return", visible: true, align: "right", width: 85 },
   { id: "profit", label: "Profit", defaultLabel: "Profit", visible: true, align: "right", width: 95 },
+  // Tồn kho đứng ngay sau Profit (yêu cầu 08/12/2026)
+  { id: "available_now", label: "Tồn kho", defaultLabel: "Tồn kho", visible: true, align: "right", width: 90 },
   { id: "profit_per_item", label: "Profit/item", defaultLabel: "Profit/item", visible: true, align: "right", width: 80 },
   { id: "basecost_per_item", label: "Basecost/item", defaultLabel: "Basecost/item", visible: false, align: "right", width: 90 },
   { id: "tacos", label: "TACOS (%)", defaultLabel: "TACOS (%)", visible: false, align: "right", width: 70 },
