@@ -70,16 +70,26 @@ export function PpcStockUpdatedNote({ storeName }: { storeName: string | null | 
     .filter((v): v is string => Boolean(v))
     .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
   if (!latest) return null;
-  const stale = now > 0 && now - new Date(latest).getTime() > STOCK_STALE_MS;
+  const isOld = (at: string | null | undefined) => Boolean(at) && now > 0 && now - new Date(at as string).getTime() > STOCK_STALE_MS;
+  // Xét riêng từng kho: FBA nạp đều mà AWD đứng (BOZSPACER từ 04/12/2026 — Amazon đổi nút "AWD Reports" → "Reports")
+  // thì mốc mới nhất vẫn là FBA, trước đây ô này không báo gì trong khi cột AWD đang là số cũ.
+  const awdOld = isOld(meta?.awdAt);
+  const stale = isOld(latest) || awdOld;
+  const staleNote = awdOld
+    ? `\nTồn AWD đã hơn 30 giờ chưa nạp mới (lần cuối ${fmtStockTime(meta?.awdAt ?? null)}) — cột Tồn đang cộng số AWD cũ, kiểm tra crawler kế toán.`
+    : stale
+      ? "\nĐã hơn 30 giờ chưa nạp tồn mới — kiểm tra crawler kế toán."
+      : "";
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold whitespace-nowrap ${
         stale ? "border-amber-200 bg-amber-50 text-amber-800" : "border-slate-200 bg-white text-slate-500"
       }`}
-      title={`${stockMetaTitle(meta)}${stale ? "\nĐã hơn 30 giờ chưa nạp tồn mới — kiểm tra crawler kế toán." : ""}`}
+      title={`${stockMetaTitle(meta)}${staleNote}`}
     >
       <Package size={12} weight="bold" />
       Tồn · {fmtStockTime(latest)}
+      {awdOld && <span>· AWD {fmtStockTime(meta?.awdAt ?? null)} ⚠</span>}
     </span>
   );
 }

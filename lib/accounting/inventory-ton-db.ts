@@ -59,6 +59,8 @@ export interface InventoryTonResult {
   requestedDate: string | null;
   hasFbaStock: boolean;
   hasAwdStock: boolean;
+  /** Ngày ảnh chụp AWD thật sự dùng cho cột AWD (có thể cũ hơn stockDate khi crawler AWD không tải được) — YYYY-MM-DD */
+  awdDate: string | null;
   /** Tháng cuối đã chốt hàng ra kho từ file thô (pipeline tháng, 4h30 ngày 2) — "YYYY-MM"; Lượng bán tính đến hết tháng này */
   salesClosedThrough: string | null;
 }
@@ -247,6 +249,7 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
     requestedDate: onDate && dateCap === onDate ? onDate : null,
     hasFbaStock,
     hasAwdStock,
+    awdDate: hasAwdStock ? awdDate : null,
     salesClosedThrough: closed,
     rows: rows.map((r) => {
       const f = num(r.f);

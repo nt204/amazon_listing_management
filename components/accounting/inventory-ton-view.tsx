@@ -25,6 +25,15 @@ interface Props {
 type Fmt = "text" | "int" | "dec" | "money";
 type Key = keyof InventoryTonRow;
 
+/** Số ngày ảnh AWD cũ hơn ảnh FBA (0 = cùng ngày / không có AWD). Crawler AWD hỏng thì cột AWD lặng lẽ lấy ảnh cũ
+ *  (BOZSPACER 04/12/2026: Amazon đổi nút "AWD Reports" → "Reports", app hiện AWD của 02/12) → phải báo trên màn hình. */
+function awdLagDays(stockDate?: string | null, awdDate?: string | null): number {
+  if (!stockDate || !awdDate || awdDate >= stockDate) return 0;
+  return Math.round((Date.parse(stockDate) - Date.parse(awdDate)) / 86_400_000);
+}
+
+const fmtDay = (iso: string) => iso.split("-").reverse().join("/");
+
 interface Col {
   key: Key;
   label: string;
@@ -237,6 +246,15 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
         </select>
         {/* Ngày xem tồn Amazon: mặc định mới nhất */}
         <div className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-slate-600">
+          {awdLagDays(query.data?.stockDate, query.data?.awdDate) > 1 && query.data?.awdDate && (
+            <span
+              role="status"
+              className="mr-1 rounded-md border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] font-bold text-amber-800"
+              title={`Cột AWD đang dùng số ngày ${fmtDay(query.data.awdDate)}, cũ hơn FBA (${fmtDay(query.data.stockDate)}) ${awdLagDays(query.data.stockDate, query.data.awdDate)} ngày vì chưa tải được báo cáo AWD mới. Total (AMAZON) có thể sai: hàng đã chuyển AWD → FBA sau ngày ${fmtDay(query.data.awdDate)} bị đếm cả hai cột, số "đang về AWD" cũ vẫn còn.`}
+            >
+              ⚠ AWD: số ngày {fmtDay(query.data.awdDate)}, chưa cập nhật
+            </span>
+          )}
           <span>Tồn ngày</span>
           <input
             type="date"
@@ -398,6 +416,13 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
               }
               return `Tồn Amazon cuối ngày ${day}`;
             })()}
+            {query.data.hasFbaStock && query.data.awdDate && query.data.awdDate !== query.data.stockDate && (
+              <span className={awdLagDays(query.data.stockDate, query.data.awdDate) > 1 ? "font-semibold text-amber-700" : undefined}>
+                {` · AWD ngày ${fmtDay(query.data.awdDate)}`}
+                {awdLagDays(query.data.stockDate, query.data.awdDate) > 1 &&
+                  ` (cũ ${awdLagDays(query.data.stockDate, query.data.awdDate)} ngày — Total (AMAZON) có thể sai)`}
+              </span>
+            )}
           </time>
         )}
       </div>
