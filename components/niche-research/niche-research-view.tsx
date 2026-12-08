@@ -47,6 +47,7 @@ import {
 } from "./product-columns";
 import { ScrollableResultsTable } from "./scrollable-results-table";
 import { StatCard } from "./stat-card";
+import { ProductGrid, QUICK_SORTS, useProductView } from "./product-grid";
 import { ScanManager } from "./scan-manager";
 import { ActiveFilterChips, BlankTable, blankLabel, KeywordTable } from "./summary-tabs";
 
@@ -62,6 +63,8 @@ const SHORT_COLUMN_LABELS: Partial<Record<ProductColumnId, string>> = {
   date: "Ngày quét",
   material: "Phôi",
   sales: "Sales/tháng",
+  listing: "Lên kệ",
+  rating: "Rating · review",
   topKw: "Top keyword",
   seller: "Seller",
   competitors: "Đối thủ",
@@ -69,7 +72,44 @@ const SHORT_COLUMN_LABELS: Partial<Record<ProductColumnId, string>> = {
 };
 
 
-const PAGE_SIZES = [25, 50, 100] as const;
+/**
+ * Độ rộng cố định từng cột bảng ASIN (px). Bảng dùng table-layout: fixed — để trình duyệt tự co giãn theo nội dung thì
+ * mỗi lần sắp xếp / sang trang các cột đổi độ rộng và bảng "nhảy" (đo 08/12/2026: lệch tới 36px). Cột Sản phẩm lấy phần còn lại.
+ */
+const ASIN_COL_WIDTH: Partial<Record<ProductColumnId, number>> = {
+  sales: 150,
+  price: 90,
+  listing: 100,
+  rating: 130,
+  revenue: 130,
+  growth: 120,
+  bsr: 170,
+  reviewsDelta: 120,
+  material: 190,
+  design: 110,
+  model: 130,
+  niche: 200,
+  nicheGroup: 150,
+  competitors: 320,
+  topKw: 140,
+  adKw: 170,
+  kwCount: 100,
+  brand: 150,
+  fulfillment: 100,
+  sellerCountry: 110,
+  age: 110,
+  variations: 90,
+  badges: 150,
+  seenAt: 160,
+  sponsored: 110,
+  note: 230,
+  date: 110,
+};
+const ASIN_COL_DEFAULT = 140;
+const PRODUCT_COL_MIN = 360;
+
+// Bội của 2–6 cột để lưới không hụt hàng cuối
+const PAGE_SIZES = [24, 48, 96] as const;
 type PageSize = (typeof PAGE_SIZES)[number];
 
 type RangeKey = "sales" | "price" | "rating" | "reviews" | "age";
@@ -201,10 +241,12 @@ export function NicheResearchView({
   const [search, setSearch] = useState("");
   // Bấm tiêu đề cột để sắp xếp; bấm lại đảo chiều
   const [sort, setSort] = useState<{ id: ProductColumnId; asc: boolean }>({ id: "sales", asc: false });
-  const [pageSize, setPageSize] = useState<PageSize>(25);
+  const [pageSize, setPageSize] = useState<PageSize>(24);
   const [pageState, setPageState] = useState({ key: "", page: 0 });
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [visibleColumns, setVisibleColumns] = useVisibleColumns();
+  // Lưới (thẻ ảnh lớn, mặc định) / Bảng — nhớ theo trình duyệt
+  const [productView, setProductView] = useProductView();
   const shownColumns = PRODUCT_COLUMNS.filter((col) => visibleColumns.includes(col.id));
   // Cột "lead" (Ngày làm dữ liệu) đứng trước cột ASIN như sheet team
   const leadColumns = shownColumns.filter((col) => "lead" in col && col.lead);
@@ -212,14 +254,25 @@ export function NicheResearchView({
   // Ảnh chụp hiện ngay trong ô Sản phẩm (bấm để xem nhanh); Phôi + Ngách gộp thành một ô khi cùng bật
   const showShots = visibleColumns.includes("shots");
   const mergeBlankNiche = visibleColumns.includes("material") && visibleColumns.includes("niche");
+  // Ô "Mẫu": phôi · chủ đề · design trong một ô khi cả ba cùng bật
+  const mergeDesign = mergeBlankNiche && visibleColumns.includes("design");
   // Seller nằm dưới ASIN trong ô Sản phẩm; nút keyword đứng trên ô ghi chú (một vùng "ghi chép")
   const showSellerInline = visibleColumns.includes("seller");
   const mergeKwNote = visibleColumns.includes("topKw") && visibleColumns.includes("note");
+  const colWidth = (id: ProductColumnId) =>
+    id === "material" && mergeDesign
+      ? 260
+      : id === "material" && mergeBlankNiche
+        ? 230
+        : id === "note" && mergeKwNote
+          ? 250
+          : ASIN_COL_WIDTH[id] ?? ASIN_COL_DEFAULT;
   const tableColumns = restColumns.filter(
     (col) =>
       col.id !== "shots" &&
       col.id !== "seller" &&
       !(mergeBlankNiche && col.id === "niche") &&
+      !(mergeDesign && col.id === "design") &&
       !(mergeKwNote && col.id === "topKw"),
   );
   // Note theo ASIN (dùng chung cả team), tải riêng sau khi có kết quả lượt
@@ -931,6 +984,26 @@ export function NicheResearchView({
                   </button>
                 )}
                 <div className="ml-auto flex flex-wrap items-center gap-2">
+                  {tab === "products" && (
+                    <div role="group" aria-label="Kiểu hiển thị" className="flex rounded-lg bg-[#F1F5F9] p-0.5">
+                      {([
+                        { id: "grid", label: "Lưới" },
+                        { id: "table", label: "Bảng" },
+                      ] as const).map(({ id, label }) => (
+                        <button
+                          key={id}
+                          type="button"
+                          aria-pressed={productView === id}
+                          onClick={() => setProductView(id)}
+                          className={`min-h-[32px] rounded-md px-3 text-[13px] font-semibold transition-colors duration-150 ${
+                            productView === id ? "bg-white text-[#1D4ED8] shadow-sm" : "text-slate-600 hover:text-[#0F172A]"
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   {tab === "products" && productRange && (
                     <span aria-live="polite" className="mr-1 whitespace-nowrap font-medium tabular-nums text-slate-600">
                       {productRange}
@@ -956,7 +1029,7 @@ export function NicheResearchView({
                       )}
                     </button>
                   )}
-                  {tab === "products" && <ColumnPicker visible={visibleColumns} onChange={setVisibleColumns} />}
+                  {tab === "products" && productView === "table" && <ColumnPicker visible={visibleColumns} onChange={setVisibleColumns} />}
                   <a
                     href={`/api/niche-research/export?runId=${selectedRun.id}`}
                     aria-label="Tải Excel"
@@ -966,6 +1039,28 @@ export function NicheResearchView({
                   </a>
                 </div>
               </div>
+              {tab === "products" && (
+                <div className="flex flex-wrap items-center gap-1.5 border-t border-slate-100 px-3 py-1.5 text-[13px]">
+                  <span className="mr-1 font-semibold text-slate-500">Sắp xếp</span>
+                  {QUICK_SORTS.map((q) => {
+                    const active = sort.id === q.id && sort.asc === q.asc;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        aria-pressed={active}
+                        title={q.hint}
+                        onClick={() => setSort({ id: q.id, asc: q.asc })}
+                        className={`min-h-[30px] rounded-md border px-2.5 font-semibold transition-colors duration-150 ${
+                          active ? "border-[#2563EB] bg-[#2563EB] text-white" : "border-slate-200 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                        }`}
+                      >
+                        {q.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
               {tab === "products" && (
                 <div id="niche-product-filters" hidden={!filtersOpen}>
                   {/* Lưới bộ lọc: nhãn ở trên, ô nhập ở dưới (như form). Khoảng dữ liệu của lượt ghi nhỏ cạnh nhãn. */}
@@ -1077,9 +1172,29 @@ export function NicheResearchView({
                     }),
                   ]}
                 />
+                {productView === "grid" ? (
+                  <ProductGrid
+                    rows={pageRows.map((x) => x.row)}
+                    scannedAt={selectedRun.startedAt ?? selectedRun.createdAt}
+                    onOpen={openAsinDetails}
+                  />
+                ) : (
                 <ScrollableResultsTable label="Bảng sản phẩm" resetVerticalOn={`${filterKey}:${page}`} fitViewport={84}>
                   {/* Mỗi dòng là một phiếu nghiên cứu: mockup lớn · sản phẩm · sales · phôi/ngách · đối thủ · keyword · ghi chú */}
-                  <table className="w-full text-[14px]/[20px] text-[#0F172A] [--comp-thumb:64px] 2xl:[--comp-thumb:76px]">
+                  <table
+                    className="w-full table-fixed text-[14px]/[20px] text-[#0F172A] [--comp-thumb:64px] 2xl:[--comp-thumb:76px]"
+                    style={{ minWidth: 40 + PRODUCT_COL_MIN + [...leadColumns, ...tableColumns].reduce((sum, col) => sum + colWidth(col.id), 0) }}
+                  >
+                    <colgroup>
+                      <col style={{ width: 40 }} />
+                      {leadColumns.map((col) => (
+                        <col key={col.id} style={{ width: colWidth(col.id) }} />
+                      ))}
+                      <col style={{ minWidth: PRODUCT_COL_MIN }} />
+                      {tableColumns.map((col) => (
+                        <col key={col.id} style={{ width: colWidth(col.id) }} />
+                      ))}
+                    </colgroup>
                     <thead className="bg-[#2563EB] text-left text-[13px]/[18px] font-semibold text-white">
                       <tr>
                         <th className="w-10 py-3 pl-3 pr-1 text-right font-semibold text-[#DBEAFE]">#</th>
@@ -1092,7 +1207,9 @@ export function NicheResearchView({
                         {tableColumns.map((col) => {
                           const label =
                             col.id === "material" && mergeBlankNiche
-                              ? "Phôi · Ngách"
+                              ? mergeDesign
+                                ? "Mẫu (phôi · chủ đề · design)"
+                                : "Phôi · Chủ đề"
                               : col.id === "note" && mergeKwNote
                                 ? "Keyword · Ghi chú"
                                 : SHORT_COLUMN_LABELS[col.id] ?? col.label;
@@ -1205,7 +1322,7 @@ export function NicheResearchView({
                                 className={`px-3 py-3 ${"right" in col && col.right ? "text-right tabular-nums" : ""}`}
                               >
                                 {col.id === "material" && mergeBlankNiche ? (
-                                  renderBlankNiche(row, cellContext)
+                                  renderBlankNiche(row, { ...cellContext, showDesign: mergeDesign })
                                 ) : col.id === "note" && mergeKwNote ? (
                                   <div className="space-y-2">
                                     {renderProductCell("topKw", row, cellContext)}
@@ -1222,6 +1339,7 @@ export function NicheResearchView({
                     </tbody>
                   </table>
                 </ScrollableResultsTable>
+                )}
                 {pageRows.length === 0 && (
                   <p className="border-t border-slate-100 py-8 text-center text-[14px]/[20px] text-slate-600">
                     Không có sản phẩm nào khớp bộ lọc.
@@ -1363,6 +1481,18 @@ export function NicheResearchView({
           );
         }}
         onClose={() => setAsinDetails(null)}
+        {...(() => {
+          // Lướt ‹ › theo đúng danh sách đang lọc / sắp xếp của bảng ASIN
+          const list = filtered.map((x) => x.row);
+          const index = asinDetails ? list.findIndex((r) => r.hit.asin === asinDetails.hit.asin) : -1;
+          if (index < 0) return {};
+          return {
+            position: index + 1,
+            total: list.length,
+            onPrev: index > 0 ? () => setAsinDetails(list[index - 1]) : undefined,
+            onNext: index < list.length - 1 ? () => setAsinDetails(list[index + 1]) : undefined,
+          };
+        })()}
         onImage={openProductImage}
       />
       <dialog

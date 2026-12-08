@@ -182,7 +182,7 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
           </p>
         ) : (
           <>
-            <div role="img" aria-label={`Biểu đồ ${metric.label} theo ngày, ${points.length} ngày`} className="mt-2 h-[260px] w-full">
+            <div role="img" aria-label={`Biểu đồ ${metric.label} theo ngày, ${points.length} ngày`} className="mt-2 h-[200px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={points} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid vertical={false} stroke="#E2E8F0" />

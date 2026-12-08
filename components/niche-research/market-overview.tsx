@@ -18,7 +18,17 @@ import { ScrollableResultsTable } from "./scrollable-results-table";
 import { StatCard } from "./stat-card";
 import { EqualsIcon, PackageIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import { PaginationBar } from "@/components/accounting/pagination-bar";
-import { evaluateNiche, LEVEL_LABEL, trendPct, type Level } from "@/lib/niche-research/niche-score";
+import {
+  evaluateNiche,
+  LEVEL_LABEL,
+  SCORE_RULES,
+  SIZE_LARGE_MIN,
+  SIZE_MID_MIN,
+  sizeTierOf,
+  trendPct,
+  type Level,
+  type SizeTier,
+} from "@/lib/niche-research/niche-score";
 
 const fmt = (n: number | null | undefined) =>
   n == null ? "–" : n.toLocaleString("en-US");
@@ -62,43 +72,25 @@ const COLUMNS: Array<{
   sort?: boolean;
   def: boolean;
 }> = [
+  // Quy mô
+  { id: "podSales", label: "Bán/tháng", sub: "POD · quy mô ngách", right: true, sort: true, def: true },
+  // Cạnh tranh
+  { id: "podCount", label: "ASIN POD", sub: "số đối thủ", right: true, sort: true, def: true },
+  { id: "avgReviews", label: "Review TB", sub: "đối thủ mạnh cỡ nào", right: true, sort: true, def: true },
+  // Cơ hội
+  { id: "newWinners", label: "Mới nổi", sub: "người mới vẫn bán được", right: true, sort: true, def: true },
+  { id: "medianPrice", label: "Giá phổ biến", right: true, sort: true, def: true },
+  // Mẫu bán chạy để xem design
+  { id: "top", label: "Top bán chạy", sub: "bấm ảnh mở Amazon", def: true },
+  // Kết luận nhanh
   { id: "verdictScore", label: "Đánh giá", sub: "tạm tính", sort: true, def: true },
+  // Ẩn mặc định — bật lại ở "Cột"
+  { id: "trendPct", label: "Xu hướng", sub: "so lần trước", right: true, sort: true, def: false },
+  { id: "winners", label: "Bán tốt", sub: "số ASIN", right: true, sort: true, def: false },
+  { id: "fbaPct", label: "% FBA", right: true, sort: true, def: false },
+  { id: "offTopicPct", label: "% bị loại", sub: "không thuộc ngách", right: true, sort: true, def: false },
+  { id: "materials", label: "Chất liệu", def: false },
   { id: "lastRunAt", label: "Ngày quét", sort: true, def: false },
-  {
-    id: "podCount",
-    label: "ASIN",
-    right: true,
-    sort: true,
-    def: true,
-  },
-  {
-    id: "podSales",
-    label: "Bán/tháng",
-    right: true,
-    sort: true,
-    def: true,
-  },
-  { id: "trendPct", label: "Xu hướng", sub: "so lần trước", right: true, sort: true, def: true },
-  { id: "winners", label: "Bán tốt", right: true, sort: true, def: true },
-  { id: "newWinners", label: "Mới nổi", right: true, sort: true, def: true },
-  {
-    id: "medianPrice",
-    label: "Giá phổ biến",
-    right: true,
-    sort: true,
-    def: true,
-  },
-  {
-    id: "avgReviews",
-    label: "TB review",
-    right: true,
-    sort: true,
-    def: true,
-  },
-  { id: "fbaPct", label: "% FBA", right: true, sort: true, def: true },
-  { id: "offTopicPct", label: "% lạc đề", right: true, sort: true, def: true },
-  { id: "materials", label: "Chất liệu", def: true },
-  { id: "top", label: "Top ASIN", def: true },
   {
     id: "asinCount",
     label: "Tổng ASIN",
@@ -134,8 +126,42 @@ const COLUMNS: Array<{
 ];
 const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.def).map((c) => c.id);
 
+/**
+ * Độ rộng cố định từng cột (px). Bảng dùng table-layout: fixed — nếu để trình duyệt tự co giãn theo nội dung thì mỗi
+ * lần sắp xếp (dòng khác hiện ra, mũi tên ▼ chuyển cột) mọi cột đổi độ rộng và bảng "nhảy".
+ */
+const COLUMN_WIDTH: Record<ColumnId, number> = {
+  podSales: 140,
+  podCount: 110,
+  avgReviews: 150,
+  newWinners: 170,
+  medianPrice: 120,
+  top: 200,
+  verdictScore: 130,
+  trendPct: 120,
+  winners: 100,
+  fbaPct: 90,
+  offTopicPct: 140,
+  materials: 220,
+  lastRunAt: 110,
+  asinCount: 110,
+  totalSales: 140,
+  top10MedianReviews: 130,
+  top3SharePct: 110,
+};
+const NICHE_COL_MIN = 240;
+
+/** Mũi tên sắp xếp luôn chiếm chỗ (ẩn khi không phải cột đang sắp xếp) để tiêu đề không đổi độ rộng. */
+function SortArrow({ active, asc }: { active: boolean; asc: boolean }) {
+  return (
+    <span aria-hidden="true" className={`ml-1 inline-block w-3 text-center ${active ? "" : "invisible"}`}>
+      {active && asc ? "▲" : "▼"}
+    </span>
+  );
+}
+
 // --- Cột đang hiện: nhớ trong localStorage (tiện riêng mỗi người; lỗi/không có thì dùng mặc định) ---
-const COLUMNS_KEY = "niche-research:market-columns:v2";
+const COLUMNS_KEY = "niche-research:market-columns:v3";
 const COLUMNS_EVENT = "niche-research-market-columns";
 function readColumns(): string {
   try {
@@ -251,11 +277,11 @@ function ColumnsMenu({
 /** Giải thích từng thông số (dấu "?" cạnh tên cột và trong bộ lọc). */
 const HELP: Record<string, string> = {
   verdictScore:
-    "Đánh giá nhanh Tốt / Trung bình / Kém từ nhu cầu, độ tập trung của top 3, review top 10, ASIN mới nổi, xu hướng và % lạc đề. Ngưỡng là giả thuyết ban đầu, chưa kiểm chứng với SKU đã WIN/Hủy. Rê chuột vào nhãn để xem từng tiêu chí.",
+    "Độ DỄ VÀO ngách: Tốt / Trung bình / Kém, chấm từ top 3 chiếm doanh số, review top 10, tỉ lệ ASIN mới nổi và xu hướng (xem cách chấm ở nút ? góc trên). Quy mô ngách xem ở nhãn Lớn / Vừa / Nhỏ cạnh Bán/tháng. Rê chuột vào nhãn để xem từng tiêu chí.",
   trendPct:
     "% đổi của Bán/tháng POD so với lần quét xong ngay trước. Trống = chưa có lần quét trước để so.",
   offTopicPct:
-    "Phần trăm ASIN quét được nhưng lạc đề keyword (không tính vào ngách). Cao nghĩa là keyword này kéo về nhiều sản phẩm không liên quan, số liệu ngách kém tin cậy. Trống = lượt quét cũ chưa ghi.",
+    "Phần trăm ASIN search ra theo keyword nhưng AI thấy không thuộc ngách nên đã loại — các số trên dòng (ASIN, Bán/tháng, giá…) KHÔNG tính phần này. ASIN bị loại được chuyển sang ngách đúng của nó, nhưng vẫn đếm ở đây để biết keyword kéo về bao nhiêu hàng không liên quan: cao = keyword dễ ra hàng lạc chủ đề. Trống = lượt quét cũ chưa ghi.",
   keyword:
     "Ngách = keyword máy đem đi search Amazon (ngách trong từ điển ghép với phôi). Bấm để xem toàn bộ sản phẩm.",
   lastRunAt:
@@ -263,11 +289,11 @@ const HELP: Record<string, string> = {
   asinCount:
     "Số sản phẩm khác nhau trong 2 trang đầu kết quả search Amazon của ngách (tính cả quảng cáo).",
   podCount:
-    "Số ASIN là hàng POD: in/khắc lên phôi trơn, không phải brand lớn hay hàng đúc. Đây là đối thủ giống mình.",
+    "Số ASIN là hàng POD (in/khắc lên phôi trơn, không phải brand lớn hay hàng đúc) trong 2 trang search đầu — đối thủ trực tiếp của mình.",
   totalSales:
     "Tổng lượt bán/tháng ước tính (SellerSprite) của mọi ASIN trong ngách. ASIN nhiều biến thể có thể bị tính theo cả listing cha nên số hơi cao.",
   podSales:
-    "Tổng sales/tháng của riêng các ASIN POD — phần thị trường mình có thể chen vào.",
+    "Tổng sales/tháng ước tính của các ASIN POD (mỗi ASIN cha tính 1 lần) — độ lớn phần thị trường mình có thể chen vào. Nhãn Lớn / Vừa / Nhỏ chia theo con số này.",
   avgReviews:
     "Số review trung bình của các ASIN trong ngách (2 trang search đầu). Thấp = đối thủ còn non, dễ vào; cao = ngách đã chín.",
   medianPrice:
@@ -280,7 +306,7 @@ const HELP: Record<string, string> = {
     "Tỉ lệ ASIN giao hàng bằng FBA (kho Amazon) trong số ASIN biết hình thức giao hàng.",
   materials:
     "3 chất liệu phôi phổ biến nhất trong ngách (AI đọc tiêu đề và ảnh), kèm số ASIN.",
-  top: "3 ASIN bán chạy nhất của ngách; số dưới ảnh là sales/tháng. Bấm ảnh để mở trên Amazon.",
+  top: "3 ASIN bán chạy nhất của ngách để xem nhanh kiểu design đang bán; số dưới ảnh là sales/tháng. Bấm ảnh để mở trên Amazon.",
 };
 
 function winnersHelp(def: Def) {
@@ -342,23 +368,49 @@ function countRanges(ranges: Ranges) {
 /** Dấu "?" ở góc trên bên phải trang: bấm để xem giải thích mọi thông số của bảng. */
 export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
   const [open, setOpen] = useState(false);
-  const items: Array<[string, string]> = [
+  // Đọc từ trái sang phải theo đúng thứ tự cột: quy mô → cạnh tranh → cơ hội → giá → mẫu → kết luận
+  const shown: Array<[string, string]> = [
     ["Ngách", HELP.keyword],
-    ["ASIN (POD)", HELP.podCount],
-    ["Bán/tháng (POD)", HELP.podSales],
-    ["Bán tốt", winnersHelp(def)],
+    ["Bán/tháng", HELP.podSales],
+    ["ASIN POD", HELP.podCount],
+    ["Review TB", HELP.avgReviews],
     ["Mới nổi", newWinnersHelp(def)],
     ["Giá phổ biến", HELP.medianPrice],
-    ["TB review", HELP.avgReviews],
+    ["Top bán chạy", HELP.top],
+    ["Đánh giá", "Độ dễ vào ngách — cách chấm ở mục bên dưới."],
+  ];
+  const extra: Array<[string, string]> = [
+    ["Xu hướng", HELP.trendPct],
+    ["Bán tốt", winnersHelp(def)],
     ["% FBA", HELP.fbaPct],
+    ["% bị loại", HELP.offTopicPct],
     ["Chất liệu", HELP.materials],
-    ["Top ASIN", HELP.top],
     ["Ngày quét", HELP.lastRunAt],
     ["Tổng ASIN", HELP.asinCount],
     ["Tổng bán/tháng", HELP.totalSales],
     ["Review top 10", HELP.top10MedianReviews],
     ["Top 3", HELP.top3SharePct],
   ];
+  const scoring: Array<[string, string]> = [
+    ["Top 3 ASIN chiếm doanh số", `${SCORE_RULES.top3.rule}. Thấp = doanh số chia đều, người mới dễ có phần.`],
+    ["Review của top 10 (trung vị)", `${SCORE_RULES.reviews.rule}. Thấp = top chưa quá mạnh.`],
+    ["Tỉ lệ ASIN mới nổi", `${SCORE_RULES.fresh.rule} (số mới nổi / số ASIN của ngách). Cao = người mới vẫn bán được.`],
+    ["Xu hướng", `${SCORE_RULES.trend.rule}. Chỉ tính khi đã có lần quét trước.`],
+  ];
+  const levelRule = `Mỗi tiêu chí Tốt = 2 điểm, Trung bình = 1, Kém = 0; lấy trung bình các tiêu chí có số liệu (cần ít nhất 2): từ 1,4 là Tốt, từ 0,8 là Trung bình, dưới 0,8 là Kém. Ngách Nhỏ (bán dưới ${n0(SIZE_MID_MIN)}/tháng) tối đa Trung bình. Ngưỡng chia theo phân bố thật (Tốt ≈ 1/3 ngách dễ vào nhất), chưa đối chiếu với SKU đã WIN / Hủy.`;
+  const section = (title: string, items: Array<[string, string]>) => (
+    <>
+      <h4 className="mt-3 mb-1.5 text-[13px] font-bold uppercase text-slate-500">{title}</h4>
+      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
+        {items.map(([term, text]) => (
+          <Fragment key={term}>
+            <dt className="font-semibold text-slate-800">{term}</dt>
+            <dd className="text-slate-600">{text}</dd>
+          </Fragment>
+        ))}
+      </dl>
+    </>
+  );
   return (
     <div className="relative">
       <button
@@ -379,7 +431,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
         <div className="absolute right-0 top-12 z-30 w-[min(720px,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-4 text-[14px] shadow-xl">
           <div className="mb-2 flex items-center justify-between">
             <h3 className="font-bold text-slate-900">
-              Các thông số trong bảng
+              Cách đọc bảng ngách
             </h3>
             <button
               type="button"
@@ -390,14 +442,16 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
               ✕
             </button>
           </div>
-          <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
-            {items.map(([term, text]) => (
-              <Fragment key={term}>
-                <dt className="font-semibold text-slate-800">{term}</dt>
-                <dd className="text-slate-600">{text}</dd>
-              </Fragment>
-            ))}
-          </dl>
+          <div className="max-h-[70vh] overflow-y-auto pr-1">
+            {section("Cột đang hiện (trái → phải)", shown)}
+            <h4 className="mt-3 mb-1.5 text-[13px] font-bold uppercase text-slate-500">Quy mô ngách</h4>
+            <p className="text-slate-600">
+              {SIZE_TIERS.map((t) => `${t.label} ${t.hint}`).join(" · ")} (Bán/tháng POD). Chia theo phân bố production: mỗi nhóm khoảng 1/3 số ngách.
+            </p>
+            {section("Đánh giá — cách chấm độ dễ vào ngách", scoring)}
+            <p className="mt-1.5 text-slate-600">{levelRule}</p>
+            {section("Cột bật thêm ở nút Cột", extra)}
+          </div>
         </div>
       )}
     </div>
@@ -456,6 +510,18 @@ function inRanges(row: MarketOverviewRow, ranges: Ranges): boolean {
   return true;
 }
 
+/** Nhãn quy mô ngách (ngưỡng ở lib/niche-research/niche-score.ts, theo phân bố production). */
+const n0 = (v: number) => v.toLocaleString("en-US");
+const SIZE_TIERS: Array<{ id: SizeTier; label: string; hint: string; cls: string }> = [
+  { id: "large", label: "Lớn", hint: `≥ ${n0(SIZE_LARGE_MIN)}/tháng`, cls: "bg-[#DBEAFE] text-[#1E40AF]" },
+  { id: "mid", label: "Vừa", hint: `${n0(SIZE_MID_MIN)} – ${n0(SIZE_LARGE_MIN)}/tháng`, cls: "bg-slate-100 text-slate-700" },
+  { id: "small", label: "Nhỏ", hint: `< ${n0(SIZE_MID_MIN)}/tháng`, cls: "bg-amber-50 text-amber-800" },
+];
+function sizeTier(row: MarketOverviewRow): SizeTier | null {
+  return sizeTierOf(row.summary?.podSales);
+}
+const OFF_TOPIC_WARN = 40;
+
 function rowTrend(row: MarketOverviewRow): number | null {
   return trendPct(row.summary?.podSales, row.previous?.podSales);
 }
@@ -488,6 +554,7 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
       const mark: Record<Level, string> = { good: "●", ok: "◐", bad: "○" };
       const tip = verdict.criteria
         .map((c) => `${mark[c.level]} ${c.label}: ${c.display} (${LEVEL_LABEL[c.level]}) — ${c.rule}`)
+        .concat(verdict.note ? [`⚠ ${verdict.note}`] : [])
         .join("\n");
       return (
         <span title={tip} className={`inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[13px] font-semibold ${style[verdict.level]}`}>
@@ -585,6 +652,7 @@ export function MarketOverview({
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
   const [asc, setAsc] = useState(false);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const [sizeFilter, setSizeFilter] = useState<SizeTier | "">("");
   const sectionRef = useRef<HTMLElement>(null);
   // Bộ lọc đang áp dụng (ranges, def) và bản nháp đang gõ trong bảng lọc — chỉ áp khi bấm "Áp dụng"
   const [ranges, setRanges] = useState<Ranges>({});
@@ -596,7 +664,7 @@ export function MarketOverview({
   const defChanged = JSON.stringify(def) !== JSON.stringify(DEFAULT_DEF);
   const activeRanges = countRanges(ranges);
   const filterCount =
-    activeRanges + (defChanged ? 1 : 0);
+    activeRanges + (defChanged ? 1 : 0) + (sizeFilter ? 1 : 0);
   const draftDirty =
     JSON.stringify(draftRanges) !== JSON.stringify(ranges) ||
     JSON.stringify(draftDef) !== JSON.stringify(def);
@@ -619,6 +687,7 @@ export function MarketOverview({
     setFiltersOpen(false);
   }
   function clearFilters() {
+    setSizeFilter("");
     setRanges({});
     setDef(DEFAULT_DEF);
     onDefChange?.(DEFAULT_DEF);
@@ -677,11 +746,25 @@ export function MarketOverview({
     );
   }, [derivedRows, productType, group, query, onlyCrawled, ranges]);
 
+  // Số ngách mỗi quy mô (trên mọi bộ lọc khác) — để nút lọc quy mô hiện số
+  const tierCounts = useMemo(() => {
+    const counts: Record<SizeTier, number> = { large: 0, mid: 0, small: 0 };
+    for (const r of baseRows) {
+      const t = sizeTier(r);
+      if (t) counts[t] += 1;
+    }
+    return counts;
+  }, [baseRows]);
+  const sizedRows = useMemo(
+    () => (sizeFilter ? baseRows.filter((r) => sizeTier(r) === sizeFilter) : baseRows),
+    [baseRows, sizeFilter],
+  );
+
   const stats = useMemo(() => {
     const prices: number[] = [];
     // ASIN không trùng: một ASIN nằm ở nhiều ngách chỉ đếm một lần (mã số từ API, cùng ASIN = cùng số)
     const unique = new Set<number>();
-    for (const r of baseRows) {
+    for (const r of sizedRows) {
       if (r.summary?.medianPrice != null) prices.push(r.summary.medianPrice);
       for (const id of r.podAsinIds ?? []) unique.add(id);
     }
@@ -692,10 +775,10 @@ export function MarketOverview({
       priceMin: prices.length ? Math.min(...prices) : null,
       priceMax: prices.length ? Math.max(...prices) : null,
     };
-  }, [baseRows]);
+  }, [sizedRows]);
 
   const shown = useMemo(() => {
-    return [...baseRows].sort((a, b) => {
+    return [...sizedRows].sort((a, b) => {
       const va = value(a, sortKey);
       const vb = value(b, sortKey);
       if (va == null && vb == null) return 0;
@@ -707,7 +790,7 @@ export function MarketOverview({
           : va - (vb as number);
       return asc ? cmp : -cmp;
     });
-  }, [baseRows, sortKey, asc]);
+  }, [sizedRows, sortKey, asc]);
 
   // Phân trang: đổi lọc / sắp xếp / tab thì quay về trang 1
   const pageKey = JSON.stringify([
@@ -717,6 +800,7 @@ export function MarketOverview({
     onlyCrawled,
     ranges,
     def,
+    sizeFilter,
     sortKey,
     asc,
     pageSize,
@@ -783,6 +867,23 @@ export function MarketOverview({
             </option>
           ))}
         </select>
+        <div role="group" aria-label="Lọc theo quy mô ngách" className="flex rounded-lg border border-slate-300 bg-white p-0.5">
+          {[{ id: "" as const, label: "Mọi quy mô", hint: "", count: null as number | null }, ...SIZE_TIERS.map((t) => ({ ...t, count: tierCounts[t.id] }))].map((t) => (
+            <button
+              key={t.id || "all"}
+              type="button"
+              aria-pressed={sizeFilter === t.id}
+              title={t.hint ? `Ngách ${t.label.toLowerCase()}: ${t.hint}` : "Mọi quy mô"}
+              onClick={() => setSizeFilter(t.id)}
+              className={`min-h-[34px] rounded-md px-2.5 font-semibold ${
+                sizeFilter === t.id ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-slate-950"
+              }`}
+            >
+              {t.label}
+              {t.count != null && <span className={`ml-1 tabular-nums ${sizeFilter === t.id ? "text-blue-100" : "text-slate-400"}`}>{fmt(t.count)}</span>}
+            </button>
+          ))}
+        </div>
         <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
           <input
             type="checkbox"
@@ -824,15 +925,15 @@ export function MarketOverview({
         </span>
       </div>
 
-      {rows && baseRows.length > 0 && (
+      {rows && sizedRows.length > 0 && (
         <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard tone="blue" icon={<SquaresFourIcon weight="bold" />} label="Số ngách" value={fmt(baseRows.length)} hint="khớp bộ lọc đang chọn" />
+          <StatCard tone="blue" icon={<SquaresFourIcon weight="bold" />} label="Số ngách" value={fmt(sizedRows.length)} hint="khớp bộ lọc đang chọn" />
           <StatCard
             tone="violet"
             icon={<PackageIcon weight="bold" />}
             label="ASIN POD"
             value={fmt(stats.asins)}
-            title="Một ASIN xuất hiện ở nhiều ngách chỉ đếm một lần. Lấy từ lượt quét gần nhất của mỗi ngách, bỏ ASIN lạc đề."
+            title="Một ASIN xuất hiện ở nhiều ngách chỉ đếm một lần. Lấy từ lượt quét gần nhất của mỗi ngách, bỏ ASIN bị loại (không thuộc ngách)."
           />
           <StatCard
             tone="emerald"
@@ -980,7 +1081,16 @@ export function MarketOverview({
       )}
 
       <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
-        <table className="w-full min-w-[900px] text-[14px]/[20px]">
+        <table
+          className="w-full table-fixed text-[14px]/[20px]"
+          style={{ minWidth: NICHE_COL_MIN + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0) }}
+        >
+          <colgroup>
+            <col style={{ minWidth: NICHE_COL_MIN }} />
+            {shownColumns.map((c) => (
+              <col key={c.id} style={{ width: COLUMN_WIDTH[c.id] }} />
+            ))}
+          </colgroup>
           <thead className="bg-[#2563EB] text-left align-top font-bold text-white">
             <tr>
               <th className="px-4 py-3">
@@ -989,13 +1099,14 @@ export function MarketOverview({
                   onClick={() => sortBy("keyword")}
                   className="hover:text-[#DBEAFE]"
                 >
-                  Ngách{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
+                  Ngách
+                  <SortArrow active={sortKey === "keyword"} asc={asc} />
                 </button>
               </th>
               {shownColumns.map((c) => (
                 <th
                   key={c.id}
-                  className={`whitespace-nowrap px-2.5 py-3 ${c.right ? "text-right" : ""}`}
+                  className={`px-2.5 py-3 ${c.right ? "text-right" : ""}`}
                 >
                   {c.sort ? (
                     <button
@@ -1004,13 +1115,13 @@ export function MarketOverview({
                       className="whitespace-nowrap hover:text-[#DBEAFE]"
                     >
                       {c.label}
-                      {sortKey === c.id ? (asc ? " ▲" : " ▼") : ""}
+                      <SortArrow active={sortKey === c.id} asc={asc} />
                     </button>
                   ) : (
                     c.label
                   )}
                   {c.sub && (
-                    <div className="whitespace-nowrap text-[11px] font-medium text-slate-300">
+                    <div className={`text-[11px] font-medium text-slate-300 ${c.sort && c.right ? "pr-4" : ""}`}>
                       {c.sub}
                     </div>
                   )}
@@ -1051,6 +1162,14 @@ export function MarketOverview({
                           {r.niche ?? r.keyword}
                         </span>
                       )}
+                      {r.nicheGroup && (
+                        <div className="text-[12px] font-medium uppercase text-slate-400">{r.nicheGroup}</div>
+                      )}
+                      {r.summary?.offTopicPct != null && r.summary.offTopicPct > OFF_TOPIC_WARN && (
+                        <div className="text-[12px] font-semibold text-rose-700" title={HELP.offTopicPct}>
+                          {r.summary.offTopicPct}% ASIN bị loại — xem lại trước khi tin số
+                        </div>
+                      )}
                       {/* Tab "Tất cả phôi": cùng ngách có thể có nhiều phôi → ghi phôi để phân biệt */}
                       {productType === "" && r.niche && (
                         <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[12px] font-semibold text-slate-600">
@@ -1063,7 +1182,7 @@ export function MarketOverview({
                         key={c.id}
                         className={`px-2.5 py-3 ${c.right ? "text-right tabular-nums" : ""} ${
                           c.id === "podSales" ? "font-bold" : ""
-                        } ${c.id === "materials" ? "max-w-[180px]" : ""}`}
+                        }`}
                       >
                         {renderCell(c.id, r)}
                       </td>

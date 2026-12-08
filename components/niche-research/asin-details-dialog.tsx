@@ -1,37 +1,59 @@
 "use client";
 
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, XIcon } from "@phosphor-icons/react";
+import {
+  ArrowClockwiseIcon,
+  ArrowSquareOutIcon,
+  CaretLeftIcon,
+  CaretRightIcon,
+  CopyIcon,
+  DownloadSimpleIcon,
+  LinkIcon,
+  XIcon,
+} from "@phosphor-icons/react";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
-import { businessModelLabel } from "@/lib/niche-research/aggregate";
-import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
-import { decodeEntities, PRODUCT_COLUMNS, renderProductCell, type ProductColumnId } from "./product-columns";
+import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, listingMonth, MATERIAL_LABELS } from "./product-columns";
 
-// Các nhóm thông tin phụ, đọc theo hàng "nhãn — giá trị". Số bán hàng chính nằm ở dải KPI phía trên.
-const SECTIONS: Array<{ title: string; ids: ProductColumnId[] }> = [
-  { title: "Phân loại", ids: ["material", "design", "niche"] },
-  { title: "Listing", ids: ["listing", "age", "variations", "badges"] },
-  { title: "Seller", ids: ["seller", "fulfillment", "sellerCountry"] },
-  { title: "Tìm kiếm", ids: ["seenAt", "sponsored", "reviewsDelta"] },
-];
-const LABEL: Partial<Record<ProductColumnId, string>> = {
-  material: "Phôi",
-  listing: "Tháng listing",
-  age: "Lên kệ",
-  seller: "Store",
-  fulfillment: "Giao hàng",
-  sellerCountry: "Quốc gia",
-  seenAt: "Vị trí",
-  sponsored: "Quảng cáo",
-  reviewsDelta: "Review mới/tháng",
+// Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
+// ảnh lớn + nút lấy ảnh bên trái · bên phải: tên + mã, dải 6 số chính, thông tin phụ 2 cột (gộp các ý cùng nhóm).
+// Bên dưới: biểu đồ lịch sử và keyword.
+
+/** Ảnh Amazon cỡ gốc: bỏ hậu tố cỡ ("._AC_UL320_.") trong URL. */
+function fullSizeImage(url: string): string {
+  return url.replace(/\._[^/]*?_\.(jpg|jpeg|png|webp)$/i, ".$1");
+}
+
+async function imageBlob(url: string): Promise<Blob> {
+  const res = await fetch(url, { mode: "cors" });
+  if (!res.ok) throw new Error(`Lỗi tải ảnh ${res.status}`);
+  return res.blob();
+}
+
+/** Clipboard chỉ nhận ảnh PNG → vẽ lại lên canvas. */
+async function toPng(blob: Blob): Promise<Blob> {
+  if (blob.type === "image/png") return blob;
+  const bitmap = await createImageBitmap(blob);
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+  canvas.getContext("2d")?.drawImage(bitmap, 0, 0);
+  return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Không đổi được ảnh"))), "image/png"));
+}
+/** Mốc "mới lên kệ" — cùng ngưỡng với chỉ số Mới nổi của ngách. */
+const NEW_LISTING_DAYS = 120;
+/** Màu badge theo nhãn Amazon (Amazon's Choice nền đen, Best Seller cam), còn lại xám. */
+const BADGE_STYLE: Record<string, string> = {
+  AC: "bg-slate-900 text-white",
+  BS: "bg-orange-500 text-white",
+  NR: "bg-emerald-50 text-emerald-700",
 };
 const num = new Intl.NumberFormat("en-US");
 const fmt = (n: number | null | undefined) => (n == null || n < 0 ? "–" : num.format(Math.round(n)));
 type KwSortKey = "keyword" | "organicRank" | "adRank" | "searchVolume" | "cpc";
 // Rank: nhỏ là tốt nên bấm lần đầu xếp tăng dần; số lượng/giá: lớn trước
 const KW_DEFAULT_ASC: Record<KwSortKey, boolean> = { keyword: true, organicRank: true, adRank: true, searchVolume: false, cpc: false };
-const isEmpty = (node: ReactNode) => node == null || node === "" || node === "–";
 const when = (iso: string) =>
   new Date(iso).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 
@@ -56,6 +78,10 @@ export function AsinDetailsDialog({
   onClose,
   onImage,
   onRowUpdated,
+  position,
+  total,
+  onPrev,
+  onNext,
 }: {
   dialogRef: RefObject<HTMLDialogElement | null>;
   row: NicheResearchRow | null;
@@ -65,12 +91,19 @@ export function AsinDetailsDialog({
   onClose: () => void;
   onImage: (row: NicheResearchRow) => void;
   onRowUpdated?: (row: NicheResearchRow) => void;
+  /** Vị trí ASIN trong danh sách đang lọc (1-based) + tổng — để lướt ‹ › không phải đóng popup. */
+  position?: number;
+  total?: number;
+  onPrev?: () => void;
+  onNext?: () => void;
 }) {
   const asin = currentRow?.hit.asin;
   // Lịch sử bản ghi của ASIN (bản quét các lượt + các lần crawl lại): chỉ dùng để vẽ biểu đồ và tính mức tăng giảm
   const [history, setHistory] = useState<{ asin: string; records: AsinRecord[] } | null>(null);
   // Các trạng thái gắn với ASIN: mở ASIN khác thì tự về mặc định (không cần reset trong effect)
   const [refreshState, setRefresh] = useState<{ asin: string; state: "running" | "done" | "error"; message?: string } | null>(null);
+  const [flash, setFlash] = useState<{ asin: string; text: string; error?: boolean } | null>(null);
+  const notice = flash && flash.asin === asin ? flash : null;
   const records = history && history.asin === asin ? history.records : [];
   const refresh = refreshState && refreshState.asin === asin ? refreshState : null;
 
@@ -85,6 +118,26 @@ export function AsinDetailsDialog({
       cancelled = true;
     };
   }, [asin]);
+
+  // Phím ← → lướt ASIN trước / sau (bỏ qua khi đang gõ trong ô nhập)
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (!dialog.open) return;
+      const target = event.target as HTMLElement | null;
+      if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+      if (event.key === "ArrowLeft" && onPrev) {
+        event.preventDefault();
+        onPrev();
+      } else if (event.key === "ArrowRight" && onNext) {
+        event.preventDefault();
+        onNext();
+      }
+    };
+    dialog.addEventListener("keydown", onKey);
+    return () => dialog.removeEventListener("keydown", onKey);
+  }, [dialogRef, onPrev, onNext]);
 
   // Bản ghi ứng với dòng hiện tại trong lượt: bản crawl lại mới nhất, hoặc bản quét của lượt
   const currentIndex = currentRow
@@ -119,7 +172,48 @@ export function AsinDetailsDialog({
 
   const m = row?.metrics;
   const title = row ? decodeEntities(m?.title || row.hit.title || row.hit.asin) : "";
-  const image = row?.hit.image || m?.image;
+  const rawImage = m?.image || row?.hit.image || "";
+  const image = rawImage ? fullSizeImage(rawImage) : "";
+  const amazonUrl = asin ? `https://www.amazon.com/dp/${asin}` : "";
+
+  function say(text: string, error = false) {
+    if (asin) setFlash({ asin, text, error });
+  }
+  async function copyText(text: string, done: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      say(done);
+    } catch {
+      say("Trình duyệt chặn sao chép.", true);
+    }
+  }
+  async function downloadImage() {
+    if (!image || !asin) return;
+    try {
+      const blob = await imageBlob(image);
+      const href = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = href;
+      a.download = `${asin}.${(blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg")}`;
+      a.click();
+      URL.revokeObjectURL(href);
+      say("Đã tải ảnh.");
+    } catch {
+      // Amazon chặn tải thẳng → mở ảnh tab mới để lưu tay
+      window.open(image, "_blank", "noopener");
+      say("Không tải thẳng được — đã mở ảnh ở tab mới, bấm chuột phải để lưu.", true);
+    }
+  }
+  async function copyImage() {
+    if (!image) return;
+    try {
+      const png = await toPng(await imageBlob(image));
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+      say("Đã sao chép ảnh — dán thẳng vào chat / Canva.");
+    } catch {
+      await copyText(image, "Không sao chép được ảnh — đã sao chép link ảnh.");
+    }
+  }
   const [kwSort, setKwSort] = useState<{ key: KwSortKey; asc: boolean }>({ key: "organicRank", asc: true });
   const keywords = [...(row?.keywords ?? [])].sort((a, b) => {
     if (kwSort.key === "keyword") return (kwSort.asc ? 1 : -1) * a.keyword.localeCompare(b.keyword);
@@ -147,7 +241,72 @@ export function AsinDetailsDialog({
     );
   };
   const hasAdRank = keywords.some((k) => "adRank" in k);
-  const cellContext = { scannedAt, model: row ? businessModelLabel(row) : "" };
+
+  const c = row?.classification;
+  const brand = m?.brand || "";
+  const store = m?.sellerName || "";
+  const storeUrl = sellerStoreUrl(m?.sellerId ?? "");
+  const info: Array<[string, ReactNode]> = row
+    ? ([
+        ["Phôi", [MATERIAL_LABELS[c?.material ?? "unknown"], c?.form ? FORM_LABELS[c.form] : ""].filter(Boolean).join(" · ")],
+        ["Chủ đề", c?.niche ? <><b>{c.niche}</b>{c.nicheGroup ? <span className="text-slate-500"> · {c.nicheGroup}</span> : null}</> : ""],
+        [
+          "Design",
+          DESIGN_LABELS[c?.designType ?? "unknown"] ? (
+            <span className="inline-block rounded bg-violet-50 px-1.5 font-semibold text-violet-700">{DESIGN_LABELS[c?.designType ?? "unknown"]}</span>
+          ) : "",
+        ],
+        [
+          "Lên kệ",
+          m?.availableDays != null ? (
+            <>
+              {listingMonth(m.availableDays, scannedAt)} · {fmt(m.availableDays)} ngày
+              {m.availableDays <= NEW_LISTING_DAYS && (
+                <span title={`Lên kệ chưa quá ${NEW_LISTING_DAYS} ngày`} className="ml-1.5 inline-block rounded bg-emerald-50 px-1.5 text-[12px] font-semibold text-emerald-700">
+                  Mới lên kệ
+                </span>
+              )}
+            </>
+          ) : "",
+        ],
+        [
+          "Biến thể",
+          (m?.variations ?? 0) > 1
+            ? `${fmt(m?.variations)}${m?.parentAsin && m.parentAsin !== asin ? ` · cha ${m.parentAsin}` : ""}`
+            : "",
+        ],
+        [
+          "Seller",
+          store || m?.fulfillment ? (
+            <>
+              {storeUrl && store ? (
+                <a href={storeUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#1D4ED8] hover:underline">{store}</a>
+              ) : (
+                <b>{store || "–"}</b>
+              )}
+              <span className="text-slate-500">
+                {[normalizeFulfillment(m?.fulfillment ?? ""), m?.sellerCountry].filter(Boolean).map((x) => ` · ${x}`).join("")}
+              </span>
+            </>
+          ) : "",
+        ],
+        [
+          "Badge",
+          m?.badges?.length ? (
+            <span className="flex flex-wrap gap-1">
+              {m.badges.map((b) => (
+                <span key={b} className={`rounded px-1.5 text-[12px]/[20px] font-semibold ${BADGE_STYLE[b] ?? "bg-slate-100 text-slate-700"}`}>
+                  {BADGE_LABELS[b] ?? b}
+                </span>
+              ))}
+            </span>
+          ) : "",
+        ],
+        ["Search", [row.seenAt.join(", "), row.hit.sponsored ? "có chạy QC" : ""].filter(Boolean).join(" · ")],
+        ["Review mới", m?.reviewsDelta != null ? `+${fmt(m.reviewsDelta)}/tháng` : ""],
+        ["Cập nhật", `${row.refreshedAt ? "Crawl lại" : "Quét"} lúc ${when(row.refreshedAt ?? scannedAt)}`],
+      ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
+    : [];
 
   const kpis: Array<{ label: string; hint?: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; primary?: boolean }> = row
     ? [
@@ -160,7 +319,7 @@ export function AsinDetailsDialog({
         },
         { label: "Doanh thu", value: m?.monthlyRevenue != null ? `$${fmt(m.monthlyRevenue)}` : "–", delta: <Delta now={m?.monthlyRevenue} before={previous?.monthlyRevenue} /> },
         {
-          label: "Sales Growth (MoM)",
+          label: "Growth MoM",
           hint: "SellerSprite Sales Growth: sales tháng này so với tháng trước",
           value:
             m?.salesGrowth != null ? (
@@ -199,21 +358,38 @@ export function AsinDetailsDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget) dialogRef.current?.close();
       }}
-      className="m-auto max-h-[92dvh] w-[min(94vw,960px)] max-w-none overflow-y-auto overscroll-contain rounded-xl bg-[#F1F5F9] text-[#0F172A] shadow-xl backdrop:bg-slate-950/60"
+      className="m-auto max-h-[92dvh] w-[min(96vw,1120px)] max-w-none overflow-y-auto overscroll-contain rounded-xl bg-[#F1F5F9] text-[#0F172A] shadow-xl backdrop:bg-slate-950/60"
     >
       <header className="sticky top-0 z-10 flex h-14 items-center gap-3 bg-[#2563EB] px-4 text-white sm:px-5">
-        <h2 id="niche-asin-details-title" className="text-[15px]/[22px] font-semibold tabular-nums">
-          {asin}
+        <h2 id="niche-asin-details-title" className="text-[13px]/[18px] font-semibold uppercase tracking-wide">
+          Chi tiết ASIN
         </h2>
-        {asin && (
-          <a
-            href={`https://www.amazon.com/dp/${asin}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-2 text-[13px] font-medium text-[#DBEAFE] transition-colors duration-150 hover:bg-white/15 hover:text-white"
-          >
-            Amazon <ArrowSquareOutIcon aria-hidden="true" size={14} />
-          </a>
+        {total != null && total > 1 && (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={onPrev}
+              disabled={!onPrev}
+              aria-label="ASIN trước (phím ←)"
+              title="ASIN trước (phím ←)"
+              className="flex size-8 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-40"
+            >
+              <CaretLeftIcon aria-hidden="true" size={16} weight="bold" />
+            </button>
+            <span className="min-w-[56px] text-center text-[13px] font-semibold tabular-nums">
+              {position} / {total}
+            </span>
+            <button
+              type="button"
+              onClick={onNext}
+              disabled={!onNext}
+              aria-label="ASIN sau (phím →)"
+              title="ASIN sau (phím →)"
+              className="flex size-8 items-center justify-center rounded-md hover:bg-white/15 disabled:opacity-40"
+            >
+              <CaretRightIcon aria-hidden="true" size={16} weight="bold" />
+            </button>
+          </div>
         )}
         <div className="relative ml-auto flex items-center gap-1">
           {runId && (
@@ -261,70 +437,117 @@ export function AsinDetailsDialog({
 
       {row && (
         <div className="space-y-3 p-3 text-[14px]/[20px] sm:p-4">
-          {/* Sản phẩm + KPI */}
-          <section className="rounded-lg border border-slate-200 bg-white">
-            <div className="flex items-start gap-4 p-4">
+          {/* Ảnh lớn + nút lấy ảnh (trái) · tên, mã, số bán và thông tin (phải) */}
+          <section className="grid gap-4 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-[260px_1fr]">
+            <div className="space-y-2">
               {image ? (
                 <button
                   type="button"
                   aria-label={`Phóng to ảnh ${asin}`}
                   aria-haspopup="dialog"
                   onClick={() => onImage(row)}
-                  className="size-28 shrink-0 cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB] sm:size-36"
+                  className="relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB]"
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={image} alt="" className="size-full object-contain" />
+                  <img
+                    src={image}
+                    alt=""
+                    onError={(e) => {
+                      if (rawImage && e.currentTarget.src !== rawImage) e.currentTarget.src = rawImage;
+                    }}
+                    className="size-full object-contain"
+                  />
+                  {m?.price != null && (
+                    <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[14px] font-bold tabular-nums text-white">
+                      ${m.price.toFixed(2)}
+                    </span>
+                  )}
                 </button>
               ) : (
-                <div className="size-28 shrink-0 rounded-lg bg-slate-100 sm:size-36" />
+                <div className="aspect-square w-full rounded-lg bg-slate-100" />
               )}
-              <div className="min-w-0 flex-1">
-                <p className="break-words text-[16px]/[24px] font-semibold">{title}</p>
-                {(m?.brand || m?.sellerName) && (
-                  <p className="mt-1 text-slate-600">{[m?.brand, m?.sellerName !== m?.brand ? m?.sellerName : ""].filter(Boolean).join(" · ")}</p>
-                )}
-                <p className="mt-2 text-[13px] text-slate-500">
-                  Số liệu {row.refreshedAt ? "crawl lại" : "quét"} lúc <span className="tabular-nums">{when(row.refreshedAt ?? scannedAt)}</span>
-                </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={downloadImage}
+                  disabled={!image}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-40"
+                >
+                  <DownloadSimpleIcon aria-hidden="true" size={16} /> Tải ảnh
+                </button>
+                <button
+                  type="button"
+                  onClick={copyImage}
+                  disabled={!image}
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-40"
+                >
+                  <CopyIcon aria-hidden="true" size={16} /> Sao chép ảnh
+                </button>
               </div>
+              {notice && (
+                <p role="status" className={`text-[13px] ${notice.error ? "text-amber-700" : "text-emerald-700"}`}>
+                  {notice.text}
+                </p>
+              )}
             </div>
-            <dl className="grid grid-cols-2 border-t border-slate-200 sm:grid-cols-3 lg:grid-cols-6">
-              {kpis.map(({ label, hint, value, sub, delta, primary }) => (
-                <div key={label} className="min-w-0 border-b border-r border-slate-100 px-4 py-3 last:border-r-0 lg:border-b-0">
-                  <dt title={hint} className="text-[12px]/[16px] font-medium text-slate-500">{label}</dt>
-                  <dd className={`mt-0.5 font-bold tabular-nums ${primary ? "text-[22px]/[28px] text-[#2563EB]" : "text-[17px]/[24px]"}`}>{value}</dd>
-                  {sub && <dd className="truncate text-[12px]/[16px] text-slate-500">{sub}</dd>}
-                  {delta && <dd>{delta}</dd>}
+
+            <div className="min-w-0 space-y-3">
+              <div>
+                <p className="line-clamp-2 break-words text-[17px]/[24px] font-bold" title={title}>{title}</p>
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[13px]">
+                  <span className="mr-1 font-mono font-semibold text-slate-700">{asin}</span>
+                  <button
+                    type="button"
+                    onClick={() => asin && copyText(asin, "Đã sao chép ASIN.")}
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                  >
+                    <CopyIcon aria-hidden="true" size={14} /> ASIN
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => copyText(amazonUrl, "Đã sao chép link Amazon.")}
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                  >
+                    <LinkIcon aria-hidden="true" size={14} /> Link
+                  </button>
+                  <a
+                    href={amazonUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                  >
+                    <ArrowSquareOutIcon aria-hidden="true" size={14} /> Amazon
+                  </a>
+                  {brand && <span className="ml-1 text-slate-600">· {brand}</span>}
                 </div>
-              ))}
-            </dl>
+              </div>
+
+              {/* 6 số chính trên một dải */}
+              <dl className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] xl:grid-cols-6">
+                {kpis.map(({ label, hint, value, sub, delta, primary }) => (
+                  <div key={label} className="min-w-0 border-b border-r border-slate-100 px-3 py-2 xl:border-b-0 [&:nth-child(3n)]:border-r-0 xl:[&:nth-child(3n)]:border-r xl:last:border-r-0">
+                    <dt title={hint} className="truncate text-[11px]/[16px] font-semibold uppercase text-slate-500">{label}</dt>
+                    <dd className={`truncate font-bold tabular-nums ${primary ? "text-[20px]/[26px] text-[#2563EB]" : "text-[16px]/[24px]"}`}>{value}</dd>
+                    {sub && <dd className="truncate text-[12px]/[16px] text-slate-500" title={typeof sub === "string" ? sub : undefined}>{sub}</dd>}
+                    {delta && <dd>{delta}</dd>}
+                  </div>
+                ))}
+              </dl>
+
+              {/* Thông tin phụ: 2 cột, mỗi dòng gộp các ý cùng nhóm, dòng trống tự ẩn */}
+              <dl className="grid gap-x-6 gap-y-2 text-[14px]/[20px] sm:grid-cols-2">
+                {info.map(([label, value]) => (
+                  <div key={label} className="grid min-w-0 grid-cols-[92px_1fr] gap-2">
+                    <dt className="pt-px text-[12px]/[20px] font-semibold uppercase text-slate-500">{label}</dt>
+                    <dd className="min-w-0 break-words">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
           </section>
 
           {/* Biểu đồ lịch sử số liệu ngay dưới thẻ chỉ số để thấy xu hướng không cần cuộn (từ các lần quét / crawl lại đã lưu) */}
           <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
-
-          {/* Thông tin phụ: hàng nhãn — giá trị, ẩn ô trống */}
-          <div className="grid gap-3 md:grid-cols-2">
-            {SECTIONS.map(({ title: heading, ids }) => {
-              const rows = ids
-                .map((id) => ({ id, value: renderProductCell(id, row, cellContext) }))
-                .filter(({ value }) => !isEmpty(value));
-              if (!rows.length) return null;
-              return (
-                <section key={heading} className="rounded-lg border border-[#DBEAFE] bg-white">
-                  <h3 className="rounded-t-lg bg-[#DBEAFE] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">{heading}</h3>
-                  <dl className="divide-y divide-slate-100">
-                    {rows.map(({ id, value }) => (
-                      <div key={id} className="grid grid-cols-[120px_1fr] gap-3 px-4 py-2">
-                        <dt className="text-slate-500">{LABEL[id] ?? PRODUCT_COLUMNS.find((c) => c.id === id)?.label}</dt>
-                        <dd className="min-w-0 break-words font-medium [&_.whitespace-nowrap]:whitespace-normal [&_span]:min-w-0">{value}</dd>
-                      </div>
-                    ))}
-                  </dl>
-                </section>
-              );
-            })}
-          </div>
 
           {/* Keyword */}
           <section className="rounded-lg border border-[#DBEAFE] bg-white">

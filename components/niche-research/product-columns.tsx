@@ -25,10 +25,10 @@ export const MATERIAL_LABELS: Record<string, string> = {
   other: "Other",
   unknown: "Unknown",
 };
-const DESIGN_LABELS: Record<string, string> = { quote: "Quote", text: "Text", art: "Art", none: "Không design", unknown: "" };
-const FORM_LABELS: Record<string, string> = { flat_2d: "2D phẳng", layered_2d: "2D nhiều lớp", "3d": "3D", unknown: "" };
+export const DESIGN_LABELS: Record<string, string> = { quote: "Quote", text: "Text", art: "Art", none: "Không design", unknown: "" };
+export const FORM_LABELS: Record<string, string> = { flat_2d: "2D phẳng", layered_2d: "2D nhiều lớp", "3d": "3D", unknown: "" };
 /** Mã badge SellerSprite trả về. */
-const BADGE_LABELS: Record<string, string> = {
+export const BADGE_LABELS: Record<string, string> = {
   AC: "Amazon's Choice",
   BS: "Best Seller",
   NR: "New Release",
@@ -65,7 +65,7 @@ const LISTING_MONTH_FORMAT = new Intl.DateTimeFormat("en-GB", {
   timeZone: "Asia/Ho_Chi_Minh",
 });
 
-function listingMonth(availableDays: number | null | undefined, scannedAt: string) {
+export function listingMonth(availableDays: number | null | undefined, scannedAt: string) {
   if (availableDays == null || !Number.isFinite(availableDays) || availableDays < 0) return "–";
   const listedAt = new Date(Date.parse(scannedAt) - availableDays * 86_400_000);
   return Number.isNaN(listedAt.getTime()) ? "–" : LISTING_MONTH_FORMAT.format(listedAt);
@@ -79,11 +79,12 @@ export const PRODUCT_COLUMNS = [
   { id: "shots", label: "Ảnh chụp", group: "Chung" },
   // Bán hàng
   { id: "sales", label: "Sales hiện tại", group: "Bán hàng", right: true },
+  { id: "price", label: "Giá", group: "Bán hàng", right: true },
+  { id: "listing", label: "Tháng listing", group: "Listing", right: true },
+  { id: "rating", label: "Rating", group: "Bán hàng", right: true },
   { id: "revenue", label: "Doanh thu/tháng", group: "Bán hàng", right: true },
   { id: "growth", label: "Sales Growth (MoM)", group: "Bán hàng", right: true },
-  { id: "price", label: "Giá", group: "Bán hàng", right: true },
   { id: "bsr", label: "BSR", group: "Bán hàng", right: true },
-  { id: "rating", label: "Rating", group: "Bán hàng", right: true },
   { id: "reviewsDelta", label: "Review mới/tháng", group: "Bán hàng", right: true },
   // Phân loại & đối thủ
   { id: "material", label: "Phôi (loại · chất liệu)", group: "Phân loại" },
@@ -102,7 +103,6 @@ export const PRODUCT_COLUMNS = [
   { id: "fulfillment", label: "FBA/FBM", group: "Seller" },
   { id: "sellerCountry", label: "Nước seller", group: "Seller" },
   // Listing & search
-  { id: "listing", label: "Tháng listing", group: "Listing", right: true },
   { id: "age", label: "Số ngày lên kệ", group: "Listing", right: true },
   { id: "variations", label: "Biến thể", group: "Listing", right: true },
   { id: "badges", label: "Badge", group: "Listing" },
@@ -118,15 +118,15 @@ export type ProductColumnId = (typeof PRODUCT_COLUMNS)[number]["id"];
 const ALL_IDS = PRODUCT_COLUMNS.map((c) => c.id) as ProductColumnId[];
 /** Mặc định: đúng các cột của sheet nghiên cứu team đang làm tay. */
 // Bỏ "Ngày làm dữ liệu": cả lượt quét chung một ngày, đã ghi trên đầu trang (vẫn bật lại được trong "Cột").
-// Có "Tháng listing" + "Giá", bỏ "Note" khỏi mặc định: R&D cần thấy ngay listing nào mới lên kệ và giá bán
-// (yêu cầu 08/12/2026). Note vẫn bật lại được trong "Cột".
-const SHEET_IDS: ProductColumnId[] = ["material", "sales", "price", "listing", "niche", "topKw", "seller", "competitors", "shots"];
+// 08/12/2026 (R&D thấy bảng lộn xộn): mặc định đọc theo thứ tự Sản phẩm → Sales → Giá → Lên kệ → Rating → Mẫu
+// (phôi · chủ đề · design gộp một ô). Bỏ khỏi mặc định: Note, Đối thủ, Top keyword — vẫn bật lại được trong "Cột".
+const SHEET_IDS: ProductColumnId[] = ["sales", "price", "listing", "rating", "material", "niche", "design", "seller", "shots"];
 
 // --- Lưu lựa chọn cột trong localStorage (tiện riêng từng người; lỗi/không có thì dùng mặc định) ---
 // v2: đổi mặc định sang bộ cột theo sheet team (bỏ lựa chọn cũ của bản "hiện tất cả")
 // v3: thêm cột "Ảnh chụp" — ai đã chọn cột ở v2 thì giữ lựa chọn cũ + bật thêm cột này
 // v4: tắt cột "Ngày làm dữ liệu" — giữ lựa chọn cũ của v3/v2, chỉ bỏ cột này
-// v5: bật cột "Tháng listing" + "Giá", tắt "Note" — giữ phần còn lại của lựa chọn cũ (v4 trở về trước)
+// v5: bật Giá / Tháng listing / Rating / Design, tắt Note / Đối thủ / Top keyword — giữ phần còn lại của lựa chọn cũ
 const STORAGE_KEY = "niche-research:product-columns:v5";
 const V4_KEY = "niche-research:product-columns:v4";
 const V3_KEY = "niche-research:product-columns:v3";
@@ -145,8 +145,8 @@ function readStored(): string {
   try {
     const ids = JSON.parse(older) as string[];
     if (!Array.isArray(ids)) return "";
-    const next = ids.filter((id) => id !== "note");
-    for (const id of ["price", "listing"]) if (!next.includes(id)) next.push(id);
+    const next = ids.filter((id) => id !== "note" && id !== "competitors" && id !== "topKw");
+    for (const id of ["price", "listing", "rating", "design"]) if (!next.includes(id)) next.push(id);
     return JSON.stringify(next);
   } catch {
     return "";
@@ -294,7 +294,7 @@ export function renderSellerInline(row: NicheResearchRow): ReactNode {
 /** Ô gộp "Phôi · Ngách" của bảng ASIN: 2 dòng nhãn – giá trị, phần phụ (phôi, dạng, nhóm ngách) nhạt hơn. */
 export function renderBlankNiche(
   row: NicheResearchRow,
-  ctx: { productType?: string; onNiche?: (niche: string) => void },
+  ctx: { productType?: string; onNiche?: (niche: string) => void; showDesign?: boolean },
 ): ReactNode {
   const c = row.classification;
   const productType = c?.productType && c.productType !== ctx.productType ? c.productType : "";
@@ -316,6 +316,11 @@ export function renderBlankNiche(
         )}
         {nicheMeta && <span className="text-[13px] text-slate-600"> · {nicheMeta}</span>}
       </div>
+      {ctx.showDesign && DESIGN_LABELS[c?.designType ?? "unknown"] && (
+        <span className="inline-block rounded bg-violet-50 px-1.5 text-[12px] font-semibold text-violet-700">
+          Design: {DESIGN_LABELS[c?.designType ?? "unknown"]}
+        </span>
+      )}
     </div>
   );
 }
