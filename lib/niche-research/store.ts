@@ -267,11 +267,36 @@ export async function withRemoteClaimLock<T>(fn: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/**
+ * Lượt "đang chạy" của chính luồng đang xin việc là lượt mồ côi: mỗi luồng chỉ chạy 1 lượt mỗi lúc, và chỉ xin việc
+ * khi đã xong lượt trước — còn lượt cũ nghĩa là tiến trình luồng đã chết giữa chừng (khởi động lại, mất điện…).
+ * Báo lỗi ngay (quét lại sau ~10 phút) thay vì giữ chỗ chạy song song tới 90 phút (08/12/2026: 2 lượt mồ côi chặn
+ * 2/4 luồng ~1,5 giờ). Lượt tạo trước khi có `scannerHost` không bị đụng.
+ */
+export async function failOrphanedRemoteRuns(scannerHost: string): Promise<string[]> {
+  const sql = await getDatabaseClient();
+  const orphans = await sql<{ id: string; seed_keyword: string; watch_item_id: string | null; log: string[] }[]>`
+    SELECT id, seed_keyword, watch_item_id, log FROM niche_research_runs
+    WHERE status = 'running' AND created_by = 'watch-worker' AND options->>'scannerHost' = ${scannerHost}
+  `;
+  for (const run of orphans) {
+    await failRun(
+      run.id,
+      "Luồng máy quét khởi động lại giữa chừng (timeout) — quét lại sau ít phút.",
+      run.log ?? [],
+      run.watch_item_id,
+    );
+  }
+  return orphans.map((r) => r.seed_keyword);
+}
+
 export async function claimRemoteRun(input: {
   teamId: string;
   watchItemId: string;
   keyword: string;
   options: NicheRunOptions;
+  /** Luồng máy quét nhận lượt ("nceminipc/us2") — để nhận ra lượt mồ côi của luồng. */
+  scannerHost?: string;
 }): Promise<{ runId: string } | { busy: string }> {
   await markStaleRuns(input.teamId);
   const sql = await getDatabaseClient();
@@ -284,7 +309,8 @@ export async function claimRemoteRun(input: {
   const [created] = await sql<{ id: string }[]>`
     INSERT INTO niche_research_runs
       (team_id, seed_keyword, options, status, progress, created_by, watch_item_id, started_at)
-    VALUES (${input.teamId}, ${input.keyword}, ${sql.json(JSON.parse(JSON.stringify(input.options)))}, 'running',
+    VALUES (${input.teamId}, ${input.keyword},
+            ${sql.json(JSON.parse(JSON.stringify({ ...input.options, scannerHost: input.scannerHost })))}, 'running',
             'Máy quét từ xa đang chạy…', 'watch-worker', ${input.watchItemId}, NOW())
     RETURNING id
   `;

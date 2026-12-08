@@ -17,7 +17,14 @@ import { addFlCrawlHits, claimFlCrawlJob, getFlCrawlJob } from "@/lib/ppc/fl-cra
 import type { SearchHit } from "@/lib/niche-research/types";
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
-import { claimRemoteRun, completeRun, failRun, getRemoteRun, withRemoteClaimLock } from "@/lib/niche-research/store";
+import {
+  claimRemoteRun,
+  completeRun,
+  failOrphanedRemoteRuns,
+  failRun,
+  getRemoteRun,
+  withRemoteClaimLock,
+} from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
 import {
   CLASSIFICATION_CACHE_BATCH,
@@ -127,10 +134,19 @@ export async function POST(request: Request) {
       }
       // Nhiều luồng quét (mỗi luồng 1 IP) cùng xin việc → chọn ngách + tạo lượt trong 1 khoá, không giao trùng ngách
       const picked = await withRemoteClaimLock(async () => {
+        // Luồng này xin việc nghĩa là lượt trước của nó đã kết thúc — còn "đang chạy" thì là mồ côi, nhả chỗ ngay
+        const orphans = await failOrphanedRemoteRuns(host);
+        if (orphans.length) console.warn(`[niche-scanner] ${host}: nhả ${orphans.length} lượt mồ côi (${orphans.join(", ")})`);
         const [item] = await listDueWatchItems(1);
         if (!item) return null;
         const options = { ...runOptionsFromSettings(settings), productType: item.productType ?? undefined };
-        const claimed = await claimRemoteRun({ teamId: item.teamId, watchItemId: item.id, keyword: item.keyword, options });
+        const claimed = await claimRemoteRun({
+          teamId: item.teamId,
+          watchItemId: item.id,
+          keyword: item.keyword,
+          options,
+          scannerHost: host,
+        });
         return { item, options, claimed };
       });
       if (!picked) {
