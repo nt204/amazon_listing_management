@@ -32,24 +32,73 @@ const POINTS: Record<Level, number> = { good: 2, ok: 1, bad: 0 };
 const MIN_CRITERIA = 2;
 
 /**
- * Quy mô ngách theo Bán/tháng POD. Phân bố production 08/12/2026 (ornament): 1/3 ngách dưới ~600, 1/3 trên ~16.600,
- * trung vị ~4.850 → Lớn ≥ 15.000, Nhỏ < 1.000.
+ * Ngưỡng chấm điểm — người dùng chỉnh được ở Bộ lọc → "Cách chấm Đánh giá" (nhớ theo trình duyệt).
+ * Mặc định 08/12/2026 theo phân bố production (1.315 ngách ornament):
+ *  - Quy mô: 1/3 ngách dưới ~600, 1/3 trên ~16.600 bán/tháng POD → Lớn ≥ 15.000, Nhỏ < 1.000.
+ *  - Tiêu chí: Tốt ≈ 1/3 ngách dễ vào nhất, Kém ≈ 1/3 khó nhất.
  */
-export type SizeTier = "large" | "mid" | "small";
-export const SIZE_LARGE_MIN = 15_000;
-export const SIZE_MID_MIN = 1_000;
-export function sizeTierOf(podSales: number | null | undefined): SizeTier | null {
-  if (podSales == null) return null;
-  return podSales >= SIZE_LARGE_MIN ? "large" : podSales >= SIZE_MID_MIN ? "mid" : "small";
+export interface ScoreRules {
+  /** Top 3 ASIN chiếm % doanh số — thấp là tốt. */
+  top3: { good: number; ok: number };
+  /** Review trung vị của top 10 — thấp là tốt. */
+  reviews: { good: number; ok: number };
+  /** % ASIN mới nổi — cao là tốt. */
+  fresh: { good: number; ok: number };
+  /** Xu hướng % so lần quét trước — cao là tốt. */
+  trend: { good: number; ok: number };
+  /** Bán/tháng POD: Lớn ≥ sizeLarge, Nhỏ < sizeMid. */
+  sizeLarge: number;
+  sizeMid: number;
+  /** Ngách Nhỏ thì tối đa Trung bình. */
+  capSmall: boolean;
+}
+export const DEFAULT_SCORE_RULES: ScoreRules = {
+  top3: { good: 45, ok: 80 },
+  reviews: { good: 25, ok: 90 },
+  fresh: { good: 25, ok: 8 },
+  trend: { good: 10, ok: -10 },
+  sizeLarge: 15_000,
+  sizeMid: 1_000,
+  capSmall: true,
+};
+
+/** Đọc cấu hình đã lưu (thiếu / sai trường nào thì lấy mặc định trường đó). */
+export function normalizeScoreRules(raw: unknown): ScoreRules {
+  const d = DEFAULT_SCORE_RULES;
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ScoreRules, unknown>>;
+  const n = (v: unknown, fallback: number) => (typeof v === "number" && Number.isFinite(v) ? v : fallback);
+  const pair = (v: unknown, fallback: { good: number; ok: number }) => {
+    const o = (v && typeof v === "object" ? v : {}) as { good?: unknown; ok?: unknown };
+    return { good: n(o.good, fallback.good), ok: n(o.ok, fallback.ok) };
+  };
+  return {
+    top3: pair(r.top3, d.top3),
+    reviews: pair(r.reviews, d.reviews),
+    fresh: pair(r.fresh, d.fresh),
+    trend: pair(r.trend, d.trend),
+    sizeLarge: n(r.sizeLarge, d.sizeLarge),
+    sizeMid: n(r.sizeMid, d.sizeMid),
+    capSmall: typeof r.capSmall === "boolean" ? r.capSmall : d.capSmall,
+  };
 }
 
-/** Ngưỡng từng tiêu chí — dùng chung cho cách chấm và bảng giải thích (dấu "?"). */
-export const SCORE_RULES = {
-  top3: { good: 45, ok: 80, rule: "Tốt ≤ 45%, Trung bình ≤ 80%, trên 80% là Kém" },
-  reviews: { good: 25, ok: 90, rule: "Tốt ≤ 25, Trung bình ≤ 90, trên 90 là Kém" },
-  fresh: { good: 25, ok: 8, rule: "Tốt ≥ 25%, Trung bình ≥ 8%, dưới 8% là Kém" },
-  trend: { good: 10, ok: -10, rule: "Tốt ≥ +10%, Trung bình ≥ −10%, giảm hơn 10% là Kém" },
-} as const;
+const nf = (v: number) => v.toLocaleString("en-US");
+const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${Math.abs(v)}` : "0");
+/** Câu mô tả ngưỡng từng tiêu chí (hiện khi rê chuột vào nhãn và trong nút "?"). */
+export function ruleText(rules: ScoreRules): Record<"top3" | "reviews" | "fresh" | "trend", string> {
+  return {
+    top3: `Tốt ≤ ${rules.top3.good}%, Trung bình ≤ ${rules.top3.ok}%, trên ${rules.top3.ok}% là Kém`,
+    reviews: `Tốt ≤ ${nf(rules.reviews.good)}, Trung bình ≤ ${nf(rules.reviews.ok)}, trên ${nf(rules.reviews.ok)} là Kém`,
+    fresh: `Tốt ≥ ${rules.fresh.good}%, Trung bình ≥ ${rules.fresh.ok}%, dưới ${rules.fresh.ok}% là Kém`,
+    trend: `Tốt ≥ ${signed(rules.trend.good)}%, Trung bình ≥ ${signed(rules.trend.ok)}%, thấp hơn là Kém`,
+  };
+}
+
+export type SizeTier = "large" | "mid" | "small";
+export function sizeTierOf(podSales: number | null | undefined, rules: ScoreRules = DEFAULT_SCORE_RULES): SizeTier | null {
+  if (podSales == null) return null;
+  return podSales >= rules.sizeLarge ? "large" : podSales >= rules.sizeMid ? "mid" : "small";
+}
 
 /** % đổi Bán/tháng POD so với lần quét trước; null nếu chưa có lần trước hoặc lần trước bằng 0. */
 export function trendPct(current: number | null | undefined, previous: number | null | undefined): number | null {
@@ -69,8 +118,13 @@ export function freshPct(summary: RunSummary): number | null {
   return Math.round((100 * summary.newWinners) / total);
 }
 
-export function evaluateNiche(summary: RunSummary | null, trend: number | null): NicheVerdict | null {
+export function evaluateNiche(
+  summary: RunSummary | null,
+  trend: number | null,
+  rules: ScoreRules = DEFAULT_SCORE_RULES,
+): NicheVerdict | null {
   if (!summary) return null;
+  const text = ruleText(rules);
   const criteria: Criterion[] = [];
   const add = (id: string, label: string, value: number | null | undefined, display: string, rule: string, level: Level | null) => {
     if (value == null || level == null) return;
@@ -78,28 +132,28 @@ export function evaluateNiche(summary: RunSummary | null, trend: number | null):
   };
 
   const top3 = summary.top3SharePct;
-  add("top3", "Top 3 ASIN chiếm doanh số", top3, `${top3}%`, SCORE_RULES.top3.rule,
-    top3 == null ? null : band(top3, SCORE_RULES.top3.good, SCORE_RULES.top3.ok, false));
+  add("top3", "Top 3 ASIN chiếm doanh số", top3, `${top3}%`, text.top3,
+    top3 == null ? null : band(top3, rules.top3.good, rules.top3.ok, false));
 
   const reviews = summary.top10MedianReviews;
-  add("reviews", "Review của top 10 (trung vị)", reviews, reviews?.toLocaleString("en-US") ?? "", SCORE_RULES.reviews.rule,
-    reviews == null ? null : band(reviews, SCORE_RULES.reviews.good, SCORE_RULES.reviews.ok, false));
+  add("reviews", "Review của top 10 (trung vị)", reviews, reviews?.toLocaleString("en-US") ?? "", text.reviews,
+    reviews == null ? null : band(reviews, rules.reviews.good, rules.reviews.ok, false));
 
   const fresh = freshPct(summary);
-  add("fresh", "Tỉ lệ ASIN mới nổi", fresh, `${fresh}% (${summary.newWinners} ASIN)`, SCORE_RULES.fresh.rule,
-    fresh == null ? null : band(fresh, SCORE_RULES.fresh.good, SCORE_RULES.fresh.ok, true));
+  add("fresh", "Tỉ lệ ASIN mới nổi", fresh, `${fresh}% (${summary.newWinners} ASIN)`, text.fresh,
+    fresh == null ? null : band(fresh, rules.fresh.good, rules.fresh.ok, true));
 
-  add("trend", "Xu hướng so với lần quét trước", trend, trend == null ? "" : `${trend > 0 ? "+" : ""}${trend}%`, SCORE_RULES.trend.rule,
-    trend == null ? null : band(trend, SCORE_RULES.trend.good, SCORE_RULES.trend.ok, true));
+  add("trend", "Xu hướng so với lần quét trước", trend, trend == null ? "" : `${trend > 0 ? "+" : ""}${trend}%`, text.trend,
+    trend == null ? null : band(trend, rules.trend.good, rules.trend.ok, true));
 
   if (criteria.length < MIN_CRITERIA) return null;
   const score = criteria.reduce((sum, c) => sum + POINTS[c.level], 0) / criteria.length;
   let level: Level = score >= 1.4 ? "good" : score >= 0.8 ? "ok" : "bad";
   // Ngách nhỏ thì dễ vào cũng không đáng làm → tối đa Trung bình
   let note: string | undefined;
-  if (level === "good" && sizeTierOf(summary.podSales) === "small") {
+  if (rules.capSmall && level === "good" && sizeTierOf(summary.podSales, rules) === "small") {
     level = "ok";
-    note = `Ngách nhỏ (bán dưới ${SIZE_MID_MIN.toLocaleString("en-US")}/tháng) nên tối đa Trung bình`;
+    note = `Ngách nhỏ (bán dưới ${nf(rules.sizeMid)}/tháng) nên tối đa Trung bình`;
   }
   return { level, score: Number(score.toFixed(2)), criteria, note };
 }

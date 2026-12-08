@@ -19,12 +19,12 @@ import { StatCard } from "./stat-card";
 import { EqualsIcon, PackageIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import { PaginationBar } from "@/components/accounting/pagination-bar";
 import {
+  DEFAULT_SCORE_RULES,
   evaluateNiche,
   LEVEL_LABEL,
-  SCORE_RULES,
-  SIZE_LARGE_MIN,
-  SIZE_MID_MIN,
+  normalizeScoreRules,
   sizeTierOf,
+  type ScoreRules,
   trendPct,
   type Level,
   type SizeTier,
@@ -72,6 +72,8 @@ const COLUMNS: Array<{
   sort?: boolean;
   def: boolean;
 }> = [
+  // Kết luận nhanh — ngay cạnh tên ngách
+  { id: "verdictScore", label: "Đánh giá", sub: "độ dễ vào", sort: true, def: true },
   // Quy mô
   { id: "podSales", label: "Bán/tháng", sub: "POD · quy mô ngách", right: true, sort: true, def: true },
   // Cạnh tranh
@@ -82,8 +84,6 @@ const COLUMNS: Array<{
   { id: "medianPrice", label: "Giá phổ biến", right: true, sort: true, def: true },
   // Mẫu bán chạy để xem design
   { id: "top", label: "Top bán chạy", sub: "bấm ảnh mở Amazon", def: true },
-  // Kết luận nhanh
-  { id: "verdictScore", label: "Đánh giá", sub: "tạm tính", sort: true, def: true },
   // Ẩn mặc định — bật lại ở "Cột"
   { id: "trendPct", label: "Xu hướng", sub: "so lần trước", right: true, sort: true, def: false },
   { id: "winners", label: "Bán tốt", sub: "số ASIN", right: true, sort: true, def: false },
@@ -149,7 +149,8 @@ const COLUMN_WIDTH: Record<ColumnId, number> = {
   top10MedianReviews: 130,
   top3SharePct: 110,
 };
-const NICHE_COL_MIN = 240;
+/** Cột Ngách cố định (tên ngách ngắn — để rộng thì tên và số cách xa nhau); cột Top bán chạy lấy phần còn lại. */
+const NICHE_COL_WIDTH = 240;
 
 /** Mũi tên sắp xếp luôn chiếm chỗ (ẩn khi không phải cột đang sắp xếp) để tiêu đề không đổi độ rộng. */
 function SortArrow({ active, asc }: { active: boolean; asc: boolean }) {
@@ -199,6 +200,81 @@ function useMarketColumns(): [ColumnId[], (ids: ColumnId[]) => void] {
     window.dispatchEvent(new Event(COLUMNS_EVENT));
   };
   return [visible, set];
+}
+
+/** Bản nháp ô nhập của "Cách chấm Đánh giá": giữ chữ đang gõ, đổi sang số khi Áp dụng (ô trống / sai → giữ số cũ). */
+type RulesDraft = {
+  top3: { good: string; ok: string };
+  reviews: { good: string; ok: string };
+  fresh: { good: string; ok: string };
+  trend: { good: string; ok: string };
+  sizeLarge: string;
+  sizeMid: string;
+  capSmall: boolean;
+};
+function toDraft(r: ScoreRules): RulesDraft {
+  const pair = (x: { good: number; ok: number }) => ({ good: String(x.good), ok: String(x.ok) });
+  return {
+    top3: pair(r.top3),
+    reviews: pair(r.reviews),
+    fresh: pair(r.fresh),
+    trend: pair(r.trend),
+    sizeLarge: String(r.sizeLarge),
+    sizeMid: String(r.sizeMid),
+    capSmall: r.capSmall,
+  };
+}
+function fromDraft(d: RulesDraft, base: ScoreRules): ScoreRules {
+  const num = (v: string, fallback: number) => (v.trim() !== "" && Number.isFinite(Number(v)) ? Number(v) : fallback);
+  const pair = (x: { good: string; ok: string }, b: { good: number; ok: number }) => ({ good: num(x.good, b.good), ok: num(x.ok, b.ok) });
+  return {
+    top3: pair(d.top3, base.top3),
+    reviews: pair(d.reviews, base.reviews),
+    fresh: pair(d.fresh, base.fresh),
+    trend: pair(d.trend, base.trend),
+    sizeLarge: num(d.sizeLarge, base.sizeLarge),
+    sizeMid: num(d.sizeMid, base.sizeMid),
+    capSmall: d.capSmall,
+  };
+}
+
+// --- Cấu hình chấm Đánh giá: nhớ trong localStorage (riêng mỗi người); nút "?" và bảng đọc cùng một nguồn ---
+const RULES_KEY = "niche-research:score-rules:v1";
+const RULES_EVENT = "niche-research-score-rules";
+function readRules(): string {
+  try {
+    return window.localStorage.getItem(RULES_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+function subscribeRules(cb: () => void) {
+  window.addEventListener("storage", cb);
+  window.addEventListener(RULES_EVENT, cb);
+  return () => {
+    window.removeEventListener("storage", cb);
+    window.removeEventListener(RULES_EVENT, cb);
+  };
+}
+function useScoreRules(): [ScoreRules, (rules: ScoreRules) => void] {
+  const stored = useSyncExternalStore(subscribeRules, readRules, () => "");
+  const rules = useMemo(() => {
+    try {
+      return stored ? normalizeScoreRules(JSON.parse(stored)) : DEFAULT_SCORE_RULES;
+    } catch {
+      return DEFAULT_SCORE_RULES;
+    }
+  }, [stored]);
+  const set = (next: ScoreRules) => {
+    try {
+      if (JSON.stringify(next) === JSON.stringify(DEFAULT_SCORE_RULES)) window.localStorage.removeItem(RULES_KEY);
+      else window.localStorage.setItem(RULES_KEY, JSON.stringify(next));
+    } catch {
+      // trình duyệt chặn lưu → bỏ qua
+    }
+    window.dispatchEvent(new Event(RULES_EVENT));
+  };
+  return [rules, set];
 }
 
 function ColumnsMenu({
@@ -365,19 +441,28 @@ function countRanges(ranges: Ranges) {
   ).length;
 }
 
-/** Dấu "?" ở góc trên bên phải trang: bấm để xem giải thích mọi thông số của bảng. */
+/** Dấu "?" ở góc trên bên phải trang: bấm để xem cách đọc bảng ngách (cột, quy mô, cách chấm Đánh giá). */
 export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
   const [open, setOpen] = useState(false);
-  // Đọc từ trái sang phải theo đúng thứ tự cột: quy mô → cạnh tranh → cơ hội → giá → mẫu → kết luận
-  const shown: Array<[string, string]> = [
-    ["Ngách", HELP.keyword],
-    ["Bán/tháng", HELP.podSales],
-    ["ASIN POD", HELP.podCount],
-    ["Review TB", HELP.avgReviews],
-    ["Mới nổi", newWinnersHelp(def)],
-    ["Giá phổ biến", HELP.medianPrice],
-    ["Top bán chạy", HELP.top],
-    ["Đánh giá", "Độ dễ vào ngách — cách chấm ở mục bên dưới."],
+  const [rules] = useScoreRules();
+  const SIZE_TIERS = sizeTiersFor(rules);
+  const pct = (v: number) => `${v}%`;
+  const signedPct = (v: number) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${Math.abs(v)}%`;
+  // Cột đang hiện, đúng thứ tự trái → phải; màu chấm = nhóm câu hỏi
+  const columns: Array<{ name: string; group: string; dot: string; text: string }> = [
+    { name: "Đánh giá", group: "Kết luận", dot: "bg-emerald-500", text: "Độ dễ vào ngách — cách chấm ở bảng bên dưới." },
+    { name: "Bán/tháng", group: "Quy mô", dot: "bg-[#2563EB]", text: "Tổng sales/tháng của ASIN POD (mỗi ASIN cha tính 1 lần). Chia ngách Lớn / Vừa / Nhỏ." },
+    { name: "ASIN POD", group: "Cạnh tranh", dot: "bg-rose-500", text: "Số đối thủ POD trực tiếp trong 2 trang search đầu." },
+    { name: "Review TB", group: "Cạnh tranh", dot: "bg-rose-500", text: "Review trung bình của ASIN trong ngách. Thấp = đối thủ còn non." },
+    { name: "Mới nổi", group: "Cơ hội", dot: "bg-amber-500", text: newWinnersHelp(def) },
+    { name: "Giá phổ biến", group: "Giá", dot: "bg-slate-400", text: "Giá ở giữa khi xếp giá mọi ASIN từ thấp đến cao." },
+    { name: "Top bán chạy", group: "Mẫu", dot: "bg-violet-500", text: "3 ASIN bán chạy nhất để xem nhanh design; bấm ảnh mở Amazon." },
+  ];
+  const criteria: Array<{ name: string; hint: string; good: string; ok: string; bad: string }> = [
+    { name: "Top 3 chiếm doanh số", hint: "thấp = sales chia đều", good: `≤ ${pct(rules.top3.good)}`, ok: `≤ ${pct(rules.top3.ok)}`, bad: `> ${pct(rules.top3.ok)}` },
+    { name: "Review top 10 (trung vị)", hint: "thấp = top chưa mạnh", good: `≤ ${n0(rules.reviews.good)}`, ok: `≤ ${n0(rules.reviews.ok)}`, bad: `> ${n0(rules.reviews.ok)}` },
+    { name: "Tỉ lệ ASIN mới nổi", hint: "cao = người mới bán được", good: `≥ ${pct(rules.fresh.good)}`, ok: `≥ ${pct(rules.fresh.ok)}`, bad: `< ${pct(rules.fresh.ok)}` },
+    { name: "Xu hướng", hint: "khi đã quét ≥ 2 lần", good: `≥ ${signedPct(rules.trend.good)}`, ok: `≥ ${signedPct(rules.trend.ok)}`, bad: `< ${signedPct(rules.trend.ok)}` },
   ];
   const extra: Array<[string, string]> = [
     ["Xu hướng", HELP.trendPct],
@@ -391,25 +476,11 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
     ["Review top 10", HELP.top10MedianReviews],
     ["Top 3", HELP.top3SharePct],
   ];
-  const scoring: Array<[string, string]> = [
-    ["Top 3 ASIN chiếm doanh số", `${SCORE_RULES.top3.rule}. Thấp = doanh số chia đều, người mới dễ có phần.`],
-    ["Review của top 10 (trung vị)", `${SCORE_RULES.reviews.rule}. Thấp = top chưa quá mạnh.`],
-    ["Tỉ lệ ASIN mới nổi", `${SCORE_RULES.fresh.rule} (số mới nổi / số ASIN của ngách). Cao = người mới vẫn bán được.`],
-    ["Xu hướng", `${SCORE_RULES.trend.rule}. Chỉ tính khi đã có lần quét trước.`],
-  ];
-  const levelRule = `Mỗi tiêu chí Tốt = 2 điểm, Trung bình = 1, Kém = 0; lấy trung bình các tiêu chí có số liệu (cần ít nhất 2): từ 1,4 là Tốt, từ 0,8 là Trung bình, dưới 0,8 là Kém. Ngách Nhỏ (bán dưới ${n0(SIZE_MID_MIN)}/tháng) tối đa Trung bình. Ngưỡng chia theo phân bố thật (Tốt ≈ 1/3 ngách dễ vào nhất), chưa đối chiếu với SKU đã WIN / Hủy.`;
-  const section = (title: string, items: Array<[string, string]>) => (
-    <>
-      <h4 className="mt-3 mb-1.5 text-[13px] font-bold uppercase text-slate-500">{title}</h4>
-      <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1.5">
-        {items.map(([term, text]) => (
-          <Fragment key={term}>
-            <dt className="font-semibold text-slate-800">{term}</dt>
-            <dd className="text-slate-600">{text}</dd>
-          </Fragment>
-        ))}
-      </dl>
-    </>
+  const sectionTitle = (n: number, title: string) => (
+    <h4 className="mb-2 flex items-center gap-2 text-[13px] font-bold text-slate-800">
+      <span className="flex size-5 items-center justify-center rounded-full bg-[#2563EB] text-[11px] text-white">{n}</span>
+      {title}
+    </h4>
   );
   return (
     <div className="relative">
@@ -428,29 +499,96 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
         ?
       </button>
       {open && (
-        <div className="absolute right-0 top-12 z-30 w-[min(720px,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-4 text-[14px] shadow-xl">
-          <div className="mb-2 flex items-center justify-between">
-            <h3 className="font-bold text-slate-900">
-              Cách đọc bảng ngách
-            </h3>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="text-slate-500 hover:text-slate-900"
-              aria-label="Đóng"
-            >
+        <div className="absolute right-0 top-12 z-30 w-[min(760px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white text-[14px]/[20px] shadow-xl">
+          <div className="flex items-center justify-between bg-[#2563EB] px-4 py-3 text-white">
+            <h3 className="font-bold">Cách đọc bảng ngách</h3>
+            <button type="button" onClick={() => setOpen(false)} className="rounded-md px-1.5 hover:bg-white/15" aria-label="Đóng">
               ✕
             </button>
           </div>
-          <div className="max-h-[70vh] overflow-y-auto pr-1">
-            {section("Cột đang hiện (trái → phải)", shown)}
-            <h4 className="mt-3 mb-1.5 text-[13px] font-bold uppercase text-slate-500">Quy mô ngách</h4>
-            <p className="text-slate-600">
-              {SIZE_TIERS.map((t) => `${t.label} ${t.hint}`).join(" · ")} (Bán/tháng POD). Chia theo phân bố production: mỗi nhóm khoảng 1/3 số ngách.
-            </p>
-            {section("Đánh giá — cách chấm độ dễ vào ngách", scoring)}
-            <p className="mt-1.5 text-slate-600">{levelRule}</p>
-            {section("Cột bật thêm ở nút Cột", extra)}
+          <div className="max-h-[70vh] space-y-4 overflow-y-auto bg-slate-50/60 p-4">
+            {/* 1. Các cột */}
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              {sectionTitle(1, "Các cột — đọc từ trái sang phải")}
+              <ul className="divide-y divide-slate-100">
+                {columns.map((c) => (
+                  <li key={c.name} className="grid grid-cols-[132px_88px_1fr] items-start gap-2 py-1.5">
+                    <span className="flex items-center gap-2 font-semibold text-slate-900">
+                      <span aria-hidden="true" className={`size-2 shrink-0 rounded-full ${c.dot}`} />
+                      {c.name}
+                    </span>
+                    <span className="text-[12px]/[20px] font-medium text-slate-400">{c.group}</span>
+                    <span className="text-slate-600">{c.text}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            {/* 2. Quy mô */}
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              {sectionTitle(2, "Quy mô ngách (Bán/tháng POD)")}
+              <div className="flex flex-wrap gap-2">
+                {SIZE_TIERS.map((t) => (
+                  <span key={t.id} className={`rounded-lg px-3 py-1.5 font-semibold ${t.cls}`}>
+                    {t.label} <span className="font-medium opacity-80">{t.hint}</span>
+                  </span>
+                ))}
+              </div>
+            </section>
+
+            {/* 3. Cách chấm Đánh giá */}
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              {sectionTitle(3, "Đánh giá = độ dễ vào ngách")}
+              <table className="w-full overflow-hidden rounded-lg text-[13px]">
+                <thead>
+                  <tr className="text-left text-[12px] font-semibold">
+                    <th className="pb-1.5 text-slate-500">Tiêu chí</th>
+                    <th className="pb-1.5 text-center text-emerald-700">● Tốt · 2đ</th>
+                    <th className="pb-1.5 text-center text-amber-700">◐ Trung bình · 1đ</th>
+                    <th className="pb-1.5 text-center text-rose-700">○ Kém · 0đ</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {criteria.map((c) => (
+                    <tr key={c.name} className="border-t border-slate-100">
+                      <td className="py-1.5 pr-2">
+                        <div className="font-semibold text-slate-900">{c.name}</div>
+                        <div className="text-[12px] text-slate-400">{c.hint}</div>
+                      </td>
+                      <td className="px-1 py-1.5"><div className="rounded-md bg-emerald-50 py-1 text-center font-semibold tabular-nums text-emerald-800">{c.good}</div></td>
+                      <td className="px-1 py-1.5"><div className="rounded-md bg-amber-50 py-1 text-center font-semibold tabular-nums text-amber-800">{c.ok}</div></td>
+                      <td className="px-1 py-1.5"><div className="rounded-md bg-rose-50 py-1 text-center font-semibold tabular-nums text-rose-800">{c.bad}</div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <div className="mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-3 text-[13px] text-slate-700">
+                <p className="font-semibold text-[#1E40AF]">Cách ra nhãn</p>
+                <p className="mt-1">Lấy điểm trung bình các tiêu chí có số liệu (cần ít nhất 2):</p>
+                <div className="mt-1.5 flex flex-wrap gap-1.5">
+                  <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 font-semibold text-emerald-800">● Tốt từ 1,4</span>
+                  <span className="rounded-full bg-amber-100 px-2.5 py-0.5 font-semibold text-amber-800">◐ Trung bình từ 0,8</span>
+                  <span className="rounded-full bg-rose-100 px-2.5 py-0.5 font-semibold text-rose-800">○ Kém dưới 0,8</span>
+                </div>
+                {rules.capSmall && <p className="mt-1.5">Ngách Nhỏ (dưới {n0(rules.sizeMid)}/tháng) tối đa Trung bình.</p>}
+                <p className="mt-1.5 text-[12px] text-slate-500">
+                  Ngưỡng mặc định chia theo phân bố thật, chưa đối chiếu với SKU đã WIN / Hủy. Chỉnh ở Bộ lọc → Cách chấm Đánh giá.
+                </p>
+              </div>
+            </section>
+
+            {/* 4. Cột bật thêm */}
+            <details className="rounded-xl border border-slate-200 bg-white p-3">
+              <summary className="cursor-pointer text-[13px] font-bold text-slate-800">Các cột bật thêm ở nút Cột ({extra.length})</summary>
+              <dl className="mt-2 grid grid-cols-[120px_1fr] gap-x-3 gap-y-1.5">
+                {extra.map(([term, desc]) => (
+                  <Fragment key={term}>
+                    <dt className="font-semibold text-slate-800">{term}</dt>
+                    <dd className="text-slate-600">{desc}</dd>
+                  </Fragment>
+                ))}
+              </dl>
+            </details>
           </div>
         </div>
       )}
@@ -512,13 +650,12 @@ function inRanges(row: MarketOverviewRow, ranges: Ranges): boolean {
 
 /** Nhãn quy mô ngách (ngưỡng ở lib/niche-research/niche-score.ts, theo phân bố production). */
 const n0 = (v: number) => v.toLocaleString("en-US");
-const SIZE_TIERS: Array<{ id: SizeTier; label: string; hint: string; cls: string }> = [
-  { id: "large", label: "Lớn", hint: `≥ ${n0(SIZE_LARGE_MIN)}/tháng`, cls: "bg-[#DBEAFE] text-[#1E40AF]" },
-  { id: "mid", label: "Vừa", hint: `${n0(SIZE_MID_MIN)} – ${n0(SIZE_LARGE_MIN)}/tháng`, cls: "bg-slate-100 text-slate-700" },
-  { id: "small", label: "Nhỏ", hint: `< ${n0(SIZE_MID_MIN)}/tháng`, cls: "bg-amber-50 text-amber-800" },
-];
-function sizeTier(row: MarketOverviewRow): SizeTier | null {
-  return sizeTierOf(row.summary?.podSales);
+function sizeTiersFor(rules: ScoreRules): Array<{ id: SizeTier; label: string; hint: string; cls: string }> {
+  return [
+    { id: "large", label: "Lớn", hint: `≥ ${n0(rules.sizeLarge)}/tháng`, cls: "bg-[#DBEAFE] text-[#1E40AF]" },
+    { id: "mid", label: "Vừa", hint: `${n0(rules.sizeMid)} – ${n0(rules.sizeLarge)}/tháng`, cls: "bg-slate-100 text-slate-700" },
+    { id: "small", label: "Nhỏ", hint: `< ${n0(rules.sizeMid)}/tháng`, cls: "bg-amber-50 text-amber-800" },
+  ];
 }
 const OFF_TOPIC_WARN = 40;
 
@@ -526,15 +663,15 @@ function rowTrend(row: MarketOverviewRow): number | null {
   return trendPct(row.summary?.podSales, row.previous?.podSales);
 }
 
-function value(row: MarketOverviewRow, key: SortKey): number | string | null {
+function value(row: MarketOverviewRow, key: SortKey, rules: ScoreRules): number | string | null {
   if (key === "keyword") return row.keyword;
   if (key === "lastRunAt") return row.lastRunAt;
   if (key === "trendPct") return rowTrend(row);
-  if (key === "verdictScore") return evaluateNiche(row.summary, rowTrend(row))?.score ?? null;
+  if (key === "verdictScore") return evaluateNiche(row.summary, rowTrend(row), rules)?.score ?? null;
   return row.summary?.[key] ?? null;
 }
 
-function renderCell(id: ColumnId, r: MarketOverviewRow) {
+function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
   const s = r.summary;
   switch (id) {
     case "lastRunAt":
@@ -544,7 +681,7 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
           })
         : "chờ chạy";
     case "verdictScore": {
-      const verdict = evaluateNiche(s, rowTrend(r));
+      const verdict = evaluateNiche(s, rowTrend(r), rules);
       if (!verdict) return <span className="text-slate-400" title="Chưa đủ số liệu để đánh giá">–</span>;
       const style: Record<Level, string> = {
         good: "bg-emerald-100 text-emerald-800",
@@ -598,7 +735,7 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               title={`${t.title}\n${t.asin} · ${fmt(t.sales)}/tháng · ${fmt(t.reviews)} review`}
-              className="block w-14 text-center text-[11px] text-slate-950 hover:text-[#1D4ED8]"
+              className="block w-[52px] text-center text-[11px]/[14px] text-slate-600 hover:text-[#1D4ED8]"
             >
               {t.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -606,10 +743,10 @@ function renderCell(id: ColumnId, r: MarketOverviewRow) {
                   src={t.image}
                   alt=""
                   loading="lazy"
-                  className="mx-auto size-12 rounded border border-slate-200 object-contain"
+                  className="mx-auto size-11 rounded border border-slate-200 object-contain"
                 />
               ) : (
-                <div className="mx-auto size-12 rounded bg-slate-100" />
+                <div className="mx-auto size-11 rounded bg-slate-100" />
               )}
               {fmt(t.sales)}
             </a>
@@ -652,7 +789,8 @@ export function MarketOverview({
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
   const [asc, setAsc] = useState(false);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  const [sizeFilter, setSizeFilter] = useState<SizeTier | "">("");
+  // Quy mô, hoặc "potential" = ngách Lớn/Vừa được Đánh giá Tốt (nhóm R&D nên xem trước)
+  const [sizeFilter, setSizeFilter] = useState<SizeTier | "" | "potential">("");
   const sectionRef = useRef<HTMLElement>(null);
   // Bộ lọc đang áp dụng (ranges, def) và bản nháp đang gõ trong bảng lọc — chỉ áp khi bấm "Áp dụng"
   const [ranges, setRanges] = useState<Ranges>({});
@@ -660,12 +798,18 @@ export function MarketOverview({
   const [def, setDef] = useState(DEFAULT_DEF);
   const [draftRanges, setDraftRanges] = useState<Ranges>({});
   const [draftDef, setDraftDef] = useState(DEFAULT_DEF);
+  // Cấu hình chấm Đánh giá (lưu theo trình duyệt) + bản nháp trong bảng lọc
+  const [rules, setRules] = useScoreRules();
+  const [draftRules, setDraftRules] = useState<RulesDraft>(() => toDraft(DEFAULT_SCORE_RULES));
+  const SIZE_TIERS = sizeTiersFor(rules);
+  const rulesChanged = JSON.stringify(rules) !== JSON.stringify(DEFAULT_SCORE_RULES);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const defChanged = JSON.stringify(def) !== JSON.stringify(DEFAULT_DEF);
   const activeRanges = countRanges(ranges);
   const filterCount =
-    activeRanges + (defChanged ? 1 : 0) + (sizeFilter ? 1 : 0);
+    activeRanges + (defChanged ? 1 : 0);
   const draftDirty =
+    JSON.stringify(fromDraft(draftRules, rules)) !== JSON.stringify(rules) ||
     JSON.stringify(draftRanges) !== JSON.stringify(ranges) ||
     JSON.stringify(draftDef) !== JSON.stringify(def);
   const setDraftRange = (key: RangeKey, side: "min" | "max", v: string) =>
@@ -675,12 +819,14 @@ export function MarketOverview({
     }));
   function toggleFilters() {
     if (!filtersOpen) {
+      setDraftRules(toDraft(rules));
       setDraftRanges(ranges);
       setDraftDef(def);
     }
     setFiltersOpen((v) => !v);
   }
   function applyFilters() {
+    setRules(fromDraft(draftRules, rules));
     setRanges(draftRanges);
     setDef(draftDef);
     onDefChange?.(draftDef);
@@ -750,14 +896,27 @@ export function MarketOverview({
   const tierCounts = useMemo(() => {
     const counts: Record<SizeTier, number> = { large: 0, mid: 0, small: 0 };
     for (const r of baseRows) {
-      const t = sizeTier(r);
+      const t = sizeTierOf(r.summary?.podSales, rules);
       if (t) counts[t] += 1;
     }
     return counts;
-  }, [baseRows]);
+  }, [baseRows, rules]);
+  const potentialRows = useMemo(
+    () =>
+      baseRows.filter((r) => {
+        const t = sizeTierOf(r.summary?.podSales, rules);
+        return (t === "large" || t === "mid") && evaluateNiche(r.summary, rowTrend(r), rules)?.level === "good";
+      }),
+    [baseRows, rules],
+  );
   const sizedRows = useMemo(
-    () => (sizeFilter ? baseRows.filter((r) => sizeTier(r) === sizeFilter) : baseRows),
-    [baseRows, sizeFilter],
+    () =>
+      sizeFilter === "potential"
+        ? potentialRows
+        : sizeFilter
+          ? baseRows.filter((r) => sizeTierOf(r.summary?.podSales, rules) === sizeFilter)
+          : baseRows,
+    [baseRows, potentialRows, sizeFilter, rules],
   );
 
   const stats = useMemo(() => {
@@ -779,8 +938,8 @@ export function MarketOverview({
 
   const shown = useMemo(() => {
     return [...sizedRows].sort((a, b) => {
-      const va = value(a, sortKey);
-      const vb = value(b, sortKey);
+      const va = value(a, sortKey, rules);
+      const vb = value(b, sortKey, rules);
       if (va == null && vb == null) return 0;
       if (va == null) return 1;
       if (vb == null) return -1;
@@ -790,7 +949,7 @@ export function MarketOverview({
           : va - (vb as number);
       return asc ? cmp : -cmp;
     });
-  }, [sizedRows, sortKey, asc]);
+  }, [sizedRows, sortKey, asc, rules]);
 
   // Phân trang: đổi lọc / sắp xếp / tab thì quay về trang 1
   const pageKey = JSON.stringify([
@@ -884,6 +1043,19 @@ export function MarketOverview({
             </button>
           ))}
         </div>
+        <button
+          type="button"
+          aria-pressed={sizeFilter === "potential"}
+          onClick={() => setSizeFilter(sizeFilter === "potential" ? "" : "potential")}
+          title="Ngách Lớn hoặc Vừa và được Đánh giá Tốt (dễ vào) — nhóm nên xem trước"
+          className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
+            sizeFilter === "potential"
+              ? "border-emerald-600 bg-emerald-600 text-white"
+              : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+          }`}
+        >
+          ★ Tiềm năng <span className={`tabular-nums ${sizeFilter === "potential" ? "text-emerald-100" : "text-emerald-600"}`}>{fmt(potentialRows.length)}</span>
+        </button>
         <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
           <input
             type="checkbox"
@@ -906,7 +1078,7 @@ export function MarketOverview({
           Bộ lọc{filterCount ? ` (${filterCount})` : ""}
         </button>
         <ColumnsMenu visible={visibleColumns} onChange={setVisibleColumns} />
-        {filterCount > 0 && (
+        {(filterCount > 0 || sizeFilter) && (
           <button
             type="button"
             onClick={clearFilters}
@@ -1004,6 +1176,65 @@ export function MarketOverview({
               </div>
             </section>
 
+            {/* Cách chấm Đánh giá: ngưỡng Tốt / Trung bình từng tiêu chí + quy mô ngách */}
+            <section className="rounded-xl border border-slate-200 bg-white p-3">
+              <h3 className="mb-2 font-bold text-slate-800">
+                Cách chấm Đánh giá
+                {rulesChanged && <span className="ml-2 text-[12px] font-semibold text-amber-700">đã chỉnh</span>}
+              </h3>
+              <div className="grid grid-cols-[max-content_max-content_max-content] items-center gap-x-3 gap-y-1.5">
+                <span />
+                <span className="text-center text-[12px] font-semibold text-emerald-700">Tốt</span>
+                <span className="text-center text-[12px] font-semibold text-amber-700">Trung bình</span>
+                {(
+                  [
+                    { key: "top3", title: "Top 3 chiếm", hint: "% doanh số, ≤", unit: "%" },
+                    { key: "reviews", title: "Review top 10", hint: "trung vị, ≤", unit: "" },
+                    { key: "fresh", title: "Mới nổi", hint: "% ASIN, ≥", unit: "%" },
+                    { key: "trend", title: "Xu hướng", hint: "% so lần trước, ≥", unit: "%" },
+                  ] as const
+                ).map((f) => (
+                  <Fragment key={f.key}>
+                    <FieldLabel title={f.title} hint={f.hint} />
+                    {(["good", "ok"] as const).map((side) => (
+                      <RangeInput
+                        key={side}
+                        value={draftRules[f.key][side]}
+                        label={`${f.title} ${side === "good" ? "Tốt" : "Trung bình"}`}
+                        placeholder={f.unit}
+                        onChange={(v) =>
+                          setDraftRules((cur) => ({ ...cur, [f.key]: { ...cur[f.key], [side]: v } }))
+                        }
+                      />
+                    ))}
+                  </Fragment>
+                ))}
+                <FieldLabel title="Quy mô" hint="Lớn ≥ / Nhỏ <" />
+                <RangeInput
+                  value={draftRules.sizeLarge}
+                  label="Ngách lớn từ (bán/tháng POD)"
+                  placeholder="Lớn"
+                  onChange={(v) => setDraftRules((cur) => ({ ...cur, sizeLarge: v }))}
+                />
+                <RangeInput
+                  value={draftRules.sizeMid}
+                  label="Ngách nhỏ dưới (bán/tháng POD)"
+                  placeholder="Nhỏ"
+                  onChange={(v) => setDraftRules((cur) => ({ ...cur, sizeMid: v }))}
+                />
+              </div>
+              <label className="mt-2 flex cursor-pointer items-center gap-2 text-slate-700">
+                <input
+                  type="checkbox"
+                  className="size-[15px] accent-[#2563EB]"
+                  checked={draftRules.capSmall}
+                  onChange={(e) => setDraftRules((cur) => ({ ...cur, capSmall: e.target.checked }))}
+                />
+                Ngách Nhỏ tối đa Trung bình
+              </label>
+              <p className="mt-1 text-[12px] text-slate-500">Lưu theo trình duyệt của bạn.</p>
+            </section>
+
             {/* Lọc ngách: chỉ giữ ngách có chỉ số trong khoảng */}
             <section className="rounded-xl border border-slate-200 bg-white p-3">
               <h3 className="mb-2 font-bold text-slate-800">
@@ -1052,6 +1283,7 @@ export function MarketOverview({
               onClick={() => {
                 setDraftRanges({});
                 setDraftDef(DEFAULT_DEF);
+                setDraftRules(toDraft(DEFAULT_SCORE_RULES));
               }}
               className="min-h-[38px] rounded-lg px-3 font-semibold text-slate-600 hover:bg-slate-100"
             >
@@ -1083,17 +1315,17 @@ export function MarketOverview({
       <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
         <table
           className="w-full table-fixed text-[14px]/[20px]"
-          style={{ minWidth: NICHE_COL_MIN + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0) }}
+          style={{ minWidth: NICHE_COL_WIDTH + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0) }}
         >
           <colgroup>
-            <col style={{ minWidth: NICHE_COL_MIN }} />
+            <col style={{ width: NICHE_COL_WIDTH }} />
             {shownColumns.map((c) => (
-              <col key={c.id} style={{ width: COLUMN_WIDTH[c.id] }} />
+              <col key={c.id} style={c.id === "top" || c.id === "materials" ? { width: COLUMN_WIDTH[c.id] } : undefined} />
             ))}
           </colgroup>
-          <thead className="bg-[#2563EB] text-left align-top font-bold text-white">
+          <thead className="bg-[#2563EB] text-left align-middle text-[13px] font-semibold text-white">
             <tr>
-              <th className="px-4 py-3">
+              <th className="px-4 py-2.5" title={HELP.keyword}>
                 <button
                   type="button"
                   onClick={() => sortBy("keyword")}
@@ -1106,7 +1338,8 @@ export function MarketOverview({
               {shownColumns.map((c) => (
                 <th
                   key={c.id}
-                  className={`px-2.5 py-3 ${c.right ? "text-right" : ""}`}
+                  title={[c.sub, HELP[c.id]].filter(Boolean).join(" — ")}
+                  className={`whitespace-nowrap px-2.5 py-2.5 ${c.right ? "text-right" : ""}`}
                 >
                   {c.sort ? (
                     <button
@@ -1119,11 +1352,6 @@ export function MarketOverview({
                     </button>
                   ) : (
                     c.label
-                  )}
-                  {c.sub && (
-                    <div className={`text-[11px] font-medium text-slate-300 ${c.sort && c.right ? "pr-4" : ""}`}>
-                      {c.sub}
-                    </div>
                   )}
                 </th>
               ))}
@@ -1141,9 +1369,9 @@ export function MarketOverview({
                         ? "Bấm để mở chi tiết ngách"
                         : "Ngách chưa được quét"
                     }
-                    className={`align-top ${r.lastRunId ? "cursor-pointer" : ""} even:bg-slate-50/60 hover:bg-[#EFF6FF]`}
+                    className={`align-middle ${r.lastRunId ? "cursor-pointer" : ""} even:bg-slate-50/60 hover:bg-[#EFF6FF]`}
                   >
-                    <td className="px-4 py-3">
+                    <td className="px-4 py-2">
                       {r.lastRunId ? (
                         <button
                           type="button"
@@ -1180,11 +1408,11 @@ export function MarketOverview({
                     {shownColumns.map((c) => (
                       <td
                         key={c.id}
-                        className={`px-2.5 py-3 ${c.right ? "text-right tabular-nums" : ""} ${
+                        className={`px-2.5 py-2 ${c.right ? "text-right tabular-nums" : ""} ${
                           c.id === "podSales" ? "font-bold" : ""
                         }`}
                       >
-                        {renderCell(c.id, r)}
+                        {renderCell(c.id, r, rules)}
                       </td>
                     ))}
                   </tr>

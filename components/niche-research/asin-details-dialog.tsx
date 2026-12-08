@@ -249,7 +249,7 @@ export function AsinDetailsDialog({
   const info: Array<[string, ReactNode]> = row
     ? ([
         ["Phôi", [MATERIAL_LABELS[c?.material ?? "unknown"], c?.form ? FORM_LABELS[c.form] : ""].filter(Boolean).join(" · ")],
-        ["Chủ đề", c?.niche ? <><b>{c.niche}</b>{c.nicheGroup ? <span className="text-slate-500"> · {c.nicheGroup}</span> : null}</> : ""],
+        ["Chủ đề", c?.niche ? <><b>{c.niche}</b>{c.nicheGroup ? <span className="text-slate-600"> · {c.nicheGroup}</span> : null}</> : ""],
         [
           "Design",
           DESIGN_LABELS[c?.designType ?? "unknown"] ? (
@@ -284,7 +284,7 @@ export function AsinDetailsDialog({
               ) : (
                 <b>{store || "–"}</b>
               )}
-              <span className="text-slate-500">
+              <span className="text-slate-600">
                 {[normalizeFulfillment(m?.fulfillment ?? ""), m?.sellerCountry].filter(Boolean).map((x) => ` · ${x}`).join("")}
               </span>
             </>
@@ -526,9 +526,9 @@ export function AsinDetailsDialog({
               <dl className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] xl:grid-cols-6">
                 {kpis.map(({ label, hint, value, sub, delta, primary }) => (
                   <div key={label} className="min-w-0 border-b border-r border-slate-100 px-3 py-2 xl:border-b-0 [&:nth-child(3n)]:border-r-0 xl:[&:nth-child(3n)]:border-r xl:last:border-r-0">
-                    <dt title={hint} className="truncate text-[11px]/[16px] font-semibold uppercase text-slate-500">{label}</dt>
+                    <dt title={hint} className="truncate text-[11px]/[16px] font-semibold uppercase text-slate-600">{label}</dt>
                     <dd className={`truncate font-bold tabular-nums ${primary ? "text-[20px]/[26px] text-[#2563EB]" : "text-[16px]/[24px]"}`}>{value}</dd>
-                    {sub && <dd className="truncate text-[12px]/[16px] text-slate-500" title={typeof sub === "string" ? sub : undefined}>{sub}</dd>}
+                    {sub && <dd className="truncate text-[12px]/[16px] text-slate-600" title={typeof sub === "string" ? sub : undefined}>{sub}</dd>}
                     {delta && <dd>{delta}</dd>}
                   </div>
                 ))}
@@ -538,8 +538,8 @@ export function AsinDetailsDialog({
               <dl className="grid gap-x-6 gap-y-2 text-[14px]/[20px] sm:grid-cols-2">
                 {info.map(([label, value]) => (
                   <div key={label} className="grid min-w-0 grid-cols-[92px_1fr] gap-2">
-                    <dt className="pt-px text-[12px]/[20px] font-semibold uppercase text-slate-500">{label}</dt>
-                    <dd className="min-w-0 break-words">{value}</dd>
+                    <dt className="pt-px text-[12px]/[20px] font-semibold uppercase text-slate-600">{label}</dt>
+                    <dd className="min-w-0 break-words font-medium text-slate-900">{value}</dd>
                   </div>
                 ))}
               </dl>
