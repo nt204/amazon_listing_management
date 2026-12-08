@@ -1,12 +1,14 @@
 // Helium 10 bù số liệu bán ban đêm cho ASIN "tiềm năng" mà lúc quét bị bỏ vì không có số liệu bán
 // (SellerSprite trống, không có nhãn "bought"). Máy quét chọn ứng viên (h10-backfill-score.ts) và gửi kèm kết quả
-// ngách → hàng chờ niche_h10_backfill. Worker trong app (instrumentation.ts) tra H10 từng ASIN một, chậm, chỉ trong
-// khung đêm (mặc định 22h–7h giờ VN) để không đụng lúc team dùng H10 và không bị 429 khoá tài khoản (04/12/2026
+// ngách → hàng chờ niche_h10_backfill. Worker trong app (instrumentation.ts) tra H10 từng ASIN một, nối đuôi máy quét
+// cả ngày: đêm (mặc định 22h–7h giờ VN) 20 giây/ASIN, ban ngày chậm hơn (60 giây) vì team còn dùng H10 — chậm để không
+// bị 429 khoá tài khoản (04/12/2026
 // máy quét tra dồn 40 ASIN/ngách → 429 ở 148/175 ngách). Có số liệu đạt ngưỡng → AI phân loại + kiểm tra chủ đề
 // như lúc quét → thêm vào lượt mới nhất của keyword (salesSource "helium10").
 //
 // Env: NICHE_H10_BACKFILL_ENABLED (mặc định bật trên Linux/production, tắt trên Mac dev — Mac đọc chung cookie H10),
-//      NICHE_H10_BACKFILL_HOURS ("22-7"), NICHE_H10_BACKFILL_INTERVAL_SEC (20).
+//      NICHE_H10_BACKFILL_HOURS (khung đêm, "22-7"), NICHE_H10_BACKFILL_INTERVAL_SEC (đêm, 20),
+//      NICHE_H10_BACKFILL_DAY_INTERVAL_SEC (ban ngày, 60; 0 = chỉ chạy đêm).
 import "server-only";
 
 import { hostname } from "node:os";
@@ -56,6 +58,13 @@ function enabled() {
 function windowHours(): [number, number] {
   const m = (process.env.NICHE_H10_BACKFILL_HOURS ?? "22-7").match(/^(\d{1,2})-(\d{1,2})$/);
   return m ? [Number(m[1]) % 24, Number(m[2]) % 24] : [22, 7];
+}
+
+/** Nhịp ban ngày (ngoài khung đêm); null = ban ngày không tra. */
+function dayIntervalMs(): number | null {
+  const raw = process.env.NICHE_H10_BACKFILL_DAY_INTERVAL_SEC?.trim();
+  const sec = raw ? Number(raw) : 60;
+  return Number.isFinite(sec) && sec > 0 ? Math.max(5, sec) * 1000 : null;
 }
 
 function intervalMs() {
@@ -394,6 +403,9 @@ async function cleanup() {
 export interface H10BackfillOverview {
   enabled: boolean;
   window: string;
+  /** Nhịp tra (giây/ASIN) ban đêm / ban ngày; ban ngày null = không tra. */
+  nightIntervalSec: number;
+  dayIntervalSec: number | null;
   counts: Partial<Record<H10BackfillStatus, number>>;
   checkedLast24h: number;
   promotedLast24h: number;
@@ -418,6 +430,8 @@ export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
   return {
     enabled: enabled(),
     window: `${start}h–${end}h`,
+    nightIntervalSec: intervalMs() / 1000,
+    dayIntervalSec: dayIntervalMs() != null ? dayIntervalMs()! / 1000 : null,
     counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
     checkedLast24h: recent[0]?.checked ?? 0,
     promotedLast24h: recent[0]?.promoted ?? 0,
@@ -443,7 +457,7 @@ export function startNicheH10BackfillWorker() {
 
   const loop = async () => {
     for (;;) {
-      // Ngoài khung đêm vẫn hỏi mỗi phút (giữ khoá + chạy bước AI cho ASIN đã có số liệu)
+      // Không có gì để tra / đang nghỉ thì hỏi lại mỗi phút (giữ khoá + chạy bước AI cho ASIN đã có số liệu)
       let wait = 60_000;
       try {
         if (!(await takeLease(holder))) {
@@ -456,10 +470,11 @@ export function startNicheH10BackfillWorker() {
           await cleanup();
           await patchState({ lastCleanupDay: today });
         }
-        // Bước AI không đụng H10 → chạy cả ngoài khung đêm
+        // Bước AI không đụng H10 → chạy cả khi H10 đang nghỉ
         await promotePending();
         const paused = current.pausedUntil && Date.parse(current.pausedUntil) > Date.now();
-        if (!paused && inWindow(vnHour(), windowHours())) {
+        const pace = inWindow(vnHour(), windowHours()) ? intervalMs() : dayIntervalMs();
+        if (!paused && pace) {
           const outcome = await checkOne();
           if (outcome === "rate_limited") {
             const inRow = (current.rateLimitsInRow ?? 0) + 1;
@@ -478,7 +493,7 @@ export function startNicheH10BackfillWorker() {
             const [{ n }] = await sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM niche_h10_backfill WHERE status = 'pending_ai'`;
             if (n >= AI_BATCH) await promotePending();
           }
-          wait = outcome === "ok" ? intervalMs() : outcome === "idle" ? 10 * 60_000 : 5 * 60_000;
+          wait = outcome === "ok" ? pace : outcome === "idle" ? 10 * 60_000 : 5 * 60_000;
         }
       } catch (error) {
         // Bảng chưa có (chưa migrate) / mất kết nối DB → nghỉ rồi thử lại

@@ -334,7 +334,9 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
       <p className="font-semibold text-slate-900">
         Helium 10 bù số liệu bán{" "}
         <span className="font-normal text-slate-500">
-          · ASIN chưa có số liệu nhưng có dấu hiệu bán được, tra chậm {data.window} giờ VN
+          · ASIN chưa có số liệu nhưng có dấu hiệu bán được, tra nối đuôi máy quét: {data.nightIntervalSec} giây/ASIN lúc{" "}
+          {data.window} giờ VN,{" "}
+          {data.dayIntervalSec ? `${data.dayIntervalSec} giây/ASIN ban ngày` : "ban ngày nghỉ"}
           {data.enabled ? "" : " · đang tắt trên máy này"}
         </span>
       </p>
