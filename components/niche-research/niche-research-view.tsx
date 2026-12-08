@@ -7,7 +7,7 @@ import {
   CircleNotchIcon,
   EqualsIcon,
   FunnelIcon,
-  ListBulletsIcon,
+  PlusIcon,
   SquaresFourIcon,
   StorefrontIcon,
   TagIcon,
@@ -440,7 +440,12 @@ export function NicheResearchView({
   // Đổi bộ lọc / lượt → về trang 1
   const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, ranges, search, sort, pageSize]);
   const page = pageState.key === filterKey ? pageState.page : 0;
-  const setPage = (next: number) => setPageState({ key: filterKey, page: next });
+  // Đổi trang → cuộn lên đầu phần kết quả (Lưới lẫn Bảng), để khỏi đứng ở cuối trang mới
+  const resultsRef = useRef<HTMLElement>(null);
+  const setPage = (next: number) => {
+    setPageState({ key: filterKey, page: next });
+    resultsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
 
   /** Mở một lượt (vd từ danh sách theo dõi); lượt cũ ngoài danh sách đang tải thì tải riêng. */
   async function openRun(runId: string) {
@@ -707,7 +712,7 @@ export function NicheResearchView({
             </button>
             <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
               <span className="font-normal text-slate-400">Khám phá ngách / </span>
-              Danh sách ngách
+              Thêm &amp; quản lý ngách
             </h1>
           </div>
         ) : (
@@ -719,10 +724,11 @@ export function NicheResearchView({
             <button
               type="button"
               onClick={() => onTabChange?.("list")}
-              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 text-[14px]/[20px] font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#1D4ED8]"
+              title="Thêm ngách mới để máy quét · xem, sửa danh sách ngách đang theo dõi"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#1D4ED8]"
             >
-              <ListBulletsIcon size={18} weight="bold" />
-              Danh sách ngách
+              <PlusIcon size={17} weight="bold" />
+              Thêm ngách quét
             </button>
             <MetricsHelp def={helpDef} />
           </>
@@ -929,7 +935,7 @@ export function NicheResearchView({
       )}
 
       {isDetail && selectedRun?.status === "completed" && (
-        <section className="min-w-0" aria-label="Kết quả nghiên cứu">
+        <section ref={resultsRef} className="min-w-0 scroll-mt-4" aria-label="Kết quả nghiên cứu">
           <div className="overflow-clip rounded-lg border border-slate-200 bg-white">
             {/* Một thanh duy nhất: tab · tìm · sắp xếp · lọc · (khoảng kết quả) · cột · Excel */}
             <div className="sticky -top-3 z-30 border-b border-slate-200 bg-white sm:-top-4 md:-top-6">
@@ -1347,6 +1353,17 @@ export function NicheResearchView({
                 )}
                 {filtered.length > 0 && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-3 py-2 text-[13px]/[18px] text-slate-700">
+                    <label className="flex items-center gap-2 font-medium">
+                      Dòng/trang
+                      <select
+                        aria-label="Dòng mỗi trang"
+                        value={pageSize}
+                        onChange={(e) => setPageSize(Number(e.target.value) as PageSize)}
+                        className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                      >
+                        {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
+                      </select>
+                    </label>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
@@ -1380,17 +1397,6 @@ export function NicheResearchView({
                         Sau
                       </button>
                     </div>
-                    <label className="flex items-center gap-2 font-medium">
-                      Dòng/trang
-                      <select
-                        aria-label="Dòng mỗi trang"
-                        value={pageSize}
-                        onChange={(e) => setPageSize(Number(e.target.value) as PageSize)}
-                        className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
-                      >
-                        {PAGE_SIZES.map((size) => <option key={size} value={size}>{size}</option>)}
-                      </select>
-                    </label>
                   </div>
                 )}
               </>

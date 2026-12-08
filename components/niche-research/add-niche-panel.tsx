@@ -3,7 +3,7 @@
 // Khung "Thêm ngách" của Danh sách ngách: ghép nhiều ngách × nhiều phôi thành keyword (xem trước trước khi thêm),
 // nhập keyword tự do, hoặc nạp cả từ điển. Ngách có thể là cả một nhóm của từ điển (vd ANIMALS/PETS).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { PlusIcon, XIcon } from "@phosphor-icons/react";
+import { BookOpenTextIcon, IntersectIcon, PlusIcon, TextAaIcon, XIcon } from "@phosphor-icons/react";
 import {
   WATCH_FREQUENCY_LABEL,
   buildWatchKeyword,
@@ -472,25 +472,36 @@ export function AddNichePanel({
   const scanLabel = count === 1 ? "Thêm & quét ngay" : "Thêm & ưu tiên quét";
 
   return (
-    <section aria-label="Thêm ngách" className="rounded-lg border border-slate-200 bg-white">
-      <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-2.5">
-        <h2 className="text-[15px] font-bold text-slate-900">Thêm ngách</h2>
-        <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold" role="tablist">
+    <section aria-label="Thêm ngách" className="overflow-hidden rounded-xl border border-[#BFDBFE] bg-white shadow-xs">
+      <div className="flex flex-wrap items-center gap-3 border-b border-[#DBEAFE] bg-gradient-to-r from-[#EFF6FF] to-white px-4 py-3">
+        <div className="flex items-center gap-2.5">
+          <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-lg bg-[#2563EB] text-white shadow-xs">
+            <PlusIcon size={18} weight="bold" />
+          </span>
+          <div className="leading-tight">
+            <h2 className="text-[15px] font-bold text-slate-900">Thêm ngách</h2>
+            <p className="text-[12px] text-slate-500">Thêm keyword để máy quét theo dõi</p>
+          </div>
+        </div>
+        <div className="flex rounded-lg bg-white p-0.5 text-[13px] font-semibold ring-1 ring-[#DBEAFE]" role="tablist">
           {(
             [
-              ["combo", "Ghép ngách × phôi"],
-              ["keywords", "Keyword tự do"],
-              ["seed", "Nạp từ điển"],
+              ["combo", "Ghép ngách × phôi", IntersectIcon],
+              ["keywords", "Keyword tự do", TextAaIcon],
+              ["seed", "Nạp từ điển", BookOpenTextIcon],
             ] as const
-          ).map(([key, label]) => (
+          ).map(([key, label, Icon]) => (
             <button
               key={key}
               type="button"
               role="tab"
               aria-selected={mode === key}
               onClick={() => setMode(key)}
-              className={`rounded-md px-3 py-1.5 ${mode === key ? "bg-white text-[#1D4ED8] shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
+              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors duration-150 ${
+                mode === key ? "bg-[#2563EB] text-white shadow-xs" : "text-slate-600 hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+              }`}
             >
+              <Icon aria-hidden="true" size={15} weight={mode === key ? "bold" : "regular"} />
               {label}
             </button>
           ))}
@@ -564,16 +575,22 @@ export function AddNichePanel({
           )}
 
           {/* Xem trước + nút thêm */}
-          <div className="flex flex-wrap items-start gap-3 rounded-lg bg-[#F8FAFC] px-3 py-2.5 ring-1 ring-slate-200">
+          <div
+            className={`flex flex-wrap items-start gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150 ${
+              count === 0 ? "border border-dashed border-slate-300 bg-slate-50/60" : "bg-emerald-50/70 ring-1 ring-emerald-200"
+            }`}
+          >
             <div className="min-w-0 flex-1">
               {count === 0 ? (
                 <p className="py-1.5 text-[13px] text-slate-500">
-                  Chưa có keyword nào.
+                  Chưa có keyword nào — {mode === "combo" ? "nhập ngách và phôi ở trên để xem trước keyword sẽ thêm." : "dán keyword ở trên, mỗi dòng một keyword."}
                 </p>
               ) : (
                 <>
-                  <p className="text-[13px] text-slate-600">
-                    Sẽ thêm <b className="text-slate-900">{num(count)}</b> keyword
+                  <p className="text-[13px] text-slate-700">
+                    Sẽ thêm{" "}
+                    <b className="rounded bg-emerald-600 px-1.5 py-0.5 text-[12px] font-bold tabular-nums text-white">{num(count)}</b>{" "}
+                    keyword
                     {newCount < count && (
                       <span className="text-amber-700"> · {num(count - newCount)} đã có trong danh sách</span>
                     )}

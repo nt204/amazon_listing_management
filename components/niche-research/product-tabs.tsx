@@ -1,7 +1,7 @@
 "use client";
 
 // Thanh tab phôi của bảng Thị trường: hiện đủ mọi phôi trên một hàng; nhiều phôi thì cuộn ngang
-// (lăn chuột hoặc kéo), "Tất cả phôi" cố định bên phải. Tab đang chọn tự cuộn vào khung nhìn.
+// (lăn chuột hoặc kéo). Tab đang chọn tự cuộn vào khung nhìn. (Bỏ tab "Tất cả phôi" 08/12/2026.)
 import { useEffect, useRef } from "react";
 
 /** Giá trị đặc biệt: "" = tất cả phôi; FREE_KEYWORD = keyword tự gõ (không ghép phôi). */
@@ -22,7 +22,6 @@ export function ProductTabs({
   onChange: (value: string) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
-  const allCount = tabs.reduce((sum, [, n]) => sum + n, 0);
 
   // Tab đang chọn nằm ngoài khung (khi có nhiều phôi) → cuộn tới
   useEffect(() => {
@@ -43,7 +42,7 @@ export function ProductTabs({
           const el = scroller.current;
           if (el && el.scrollWidth > el.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)) el.scrollLeft += e.deltaY;
         }}
-        className="thin-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto"
+        className="thin-scrollbar flex min-w-0 flex-1 gap-1 overflow-x-auto overflow-y-hidden"
       >
         {tabs.map(([key, count]) => (
           <button
@@ -58,15 +57,6 @@ export function ProductTabs({
           </button>
         ))}
       </div>
-      <button
-        type="button"
-        aria-current={value === "" ? "true" : undefined}
-        onClick={() => onChange("")}
-        className={`${tabClass(value === "")} ml-2 border-l border-l-slate-100 pl-4`}
-      >
-        Tất cả phôi
-        <span className="ml-1.5 font-normal text-slate-400">{allCount.toLocaleString("en-US")}</span>
-      </button>
     </nav>
   );
 }

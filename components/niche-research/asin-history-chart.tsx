@@ -22,7 +22,7 @@ const METRICS: Array<{
 }> = [
   {
     id: "sales",
-    tab: "Sales",
+    tab: "Sales/tháng",
     label: "Sales/tháng (ước tính)",
     pick: (r) => r.row.metrics?.monthlySales,
     format: (v) => Math.round(v).toLocaleString("en-US"),
@@ -119,7 +119,12 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
     const since = range.days == null ? -Infinity : now - range.days * DAY_MS;
     // Mỗi ngày (giờ VN) giữ bản ghi mới nhất có số liệu này
     const byDay = new Map<string, Point>();
+    // Sales theo nhãn Amazon ("200+ bought") chỉ là mức sàn — trộn với số SellerSprite / Helium 10 thì đường tụt giả.
+    // ASIN đã có số từ nguồn thật thì bỏ các lần ghi chỉ có số theo nhãn.
+    const isBadge = (r: AsinRecord) => r.row.metrics?.salesSource === "amazon_badge";
+    const skipBadge = metric.id === "sales" && records.some((r) => !isBadge(r) && r.row.metrics?.monthlySales != null);
     for (const record of records) {
+      if (skipBadge && isBadge(record)) continue;
       const value = metric.pick(record);
       const t = new Date(record.capturedAt).getTime();
       if (value == null || value < 0 || !Number.isFinite(t) || t < since) continue;

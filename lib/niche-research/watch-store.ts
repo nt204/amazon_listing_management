@@ -322,11 +322,19 @@ export interface MarketOverviewRow {
   summary: import("./aggregate").RunSummary | null;
   /** Tóm tắt (rút gọn) của lượt quét xong ngay trước lượt gần nhất — để tính xu hướng ngách. */
   previous: { runAt: string | null; podSales: number | null; totalSales: number | null } | null;
-  /**
-   * ASIN POD (không lạc đề) của lượt gần nhất, mã hoá thành số (cùng ASIN = cùng số trong một lần trả về) —
-   * để màn Thị trường đếm ASIN không trùng giữa các ngách đang lọc. Chỉ API tổng quan gắn vào.
-   */
-  podAsinIds?: number[];
+}
+
+/** Id lượt quét xong gần nhất của mỗi ngách theo dõi (cùng cách chọn với listMarketOverview). */
+export async function latestCompletedRunIds(teamId: string): Promise<string[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<Array<{ id: string }>>`
+    SELECT DISTINCT ON (r.watch_item_id) r.id
+    FROM niche_research_runs r
+    JOIN niche_watch_items w ON w.id = r.watch_item_id AND w.team_id = ${teamId}
+    WHERE r.team_id = ${teamId} AND r.status = 'completed'
+    ORDER BY r.watch_item_id, r.created_at DESC
+  `;
+  return rows.map((r) => r.id);
 }
 
 /**

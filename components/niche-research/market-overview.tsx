@@ -14,10 +14,8 @@ import { ProductTypeInput } from "./product-type-input";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
-import { ScrollableResultsTable } from "./scrollable-results-table";
 import { StatCard } from "./stat-card";
-import { EqualsIcon, PackageIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
-import { PaginationBar } from "@/components/accounting/pagination-bar";
+import { ColumnsIcon, EqualsIcon, FunnelIcon, PackageIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import {
   DEFAULT_SCORE_RULES,
   evaluateNiche,
@@ -277,6 +275,16 @@ function useScoreRules(): [ScoreRules, (rules: ScoreRules) => void] {
   return [rules, set];
 }
 
+/** Nhóm cột trong bảng chọn cột (giống bảng chọn cột ở trang chi tiết ngách). */
+const COLUMN_GROUPS: Array<{ title: string; ids: ColumnId[] }> = [
+  { title: "Kết luận", ids: ["verdictScore"] },
+  { title: "Quy mô", ids: ["podSales", "totalSales"] },
+  { title: "Cạnh tranh", ids: ["podCount", "asinCount", "avgReviews", "top10MedianReviews", "top3SharePct", "fbaPct"] },
+  { title: "Cơ hội", ids: ["newWinners", "winners", "trendPct"] },
+  { title: "Giá & mẫu", ids: ["medianPrice", "top", "materials"] },
+  { title: "Khác", ids: ["offTopicPct", "lastRunAt"] },
+];
+
 function ColumnsMenu({
   visible,
   onChange,
@@ -289,11 +297,15 @@ function ColumnsMenu({
   useEffect(() => {
     if (!open) return;
     const close = (e: MouseEvent) => {
-      if (box.current && !box.current.contains(e.target as Node))
-        setOpen(false);
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
     };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
     document.addEventListener("mousedown", close);
-    return () => document.removeEventListener("mousedown", close);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", esc);
+    };
   }, [open]);
   const toggle = (id: ColumnId) =>
     onChange(
@@ -301,50 +313,86 @@ function ColumnsMenu({
         c.id === id ? !visible.includes(id) : visible.includes(c.id),
       ).map((c) => c.id),
     );
+  const label = (id: ColumnId) => COLUMNS.find((c) => c.id === id)?.label ?? id;
   return (
     <div ref={box} className="relative">
       <button
         type="button"
         aria-expanded={open}
+        aria-haspopup="true"
+        aria-label={`Cột hiển thị (${visible.length}/${COLUMNS.length})`}
+        title={`Cột hiển thị (${visible.length}/${COLUMNS.length})`}
         onClick={() => setOpen((v) => !v)}
-        className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
+        className={`flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
           open
-            ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]"
-            : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
+            ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]"
+            : "border-slate-300 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
         }`}
       >
-        Cột ({visible.length}/{COLUMNS.length})
+        <ColumnsIcon aria-hidden="true" size={19} />
       </button>
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1 w-64 rounded-xl border border-slate-200 bg-white p-2 shadow-lg">
-          <ul className="max-h-80 overflow-y-auto">
-            {COLUMNS.map((c) => (
-              <li key={c.id}>
-                <label className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 hover:bg-slate-50">
-                  <input
-                    type="checkbox"
-                    className="size-[15px] accent-[#2563EB]"
-                    checked={visible.includes(c.id)}
-                    onChange={() => toggle(c.id)}
-                  />
-                  <span className="font-semibold text-slate-800">
-                    {c.label}
-                  </span>
-                  {c.sub && (
-                    <span className="text-[12px] text-slate-400">{c.sub}</span>
-                  )}
-                </label>
-              </li>
-            ))}
-          </ul>
+      <div
+        role="dialog"
+        aria-labelledby="market-column-picker-title"
+        className="absolute right-0 top-full z-40 mt-2 max-h-[75dvh] w-[min(92vw,600px)] overflow-y-auto rounded-2xl border border-slate-200 bg-white text-slate-900 shadow-xl"
+      >
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-2 border-b border-slate-200 bg-white px-4 py-3">
+          <h2 id="market-column-picker-title" className="text-[16px]/[24px] font-bold">
+            Cột hiển thị <span className="text-[13px] font-medium text-slate-400">{visible.length}/{COLUMNS.length}</span>
+          </h2>
           <button
             type="button"
-            onClick={() => onChange(DEFAULT_COLUMNS)}
-            className="mt-1 w-full rounded-md px-2 py-1.5 text-left text-[13px] font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+            onClick={() => setOpen(false)}
+            className="min-h-[36px] rounded-lg bg-blue-700 px-4 font-bold text-white hover:bg-blue-800"
           >
-            Về mặc định
+            Xong
           </button>
         </div>
+        <div className="p-4">
+          <div className="mb-4 flex flex-wrap items-center gap-2 border-b border-slate-100 pb-3 text-[14px] font-semibold">
+            <button
+              type="button"
+              onClick={() => onChange(COLUMNS.map((c) => c.id))}
+              className="min-h-[36px] rounded-md bg-blue-50 px-2 text-blue-800 hover:bg-blue-100"
+            >
+              Hiện tất cả
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange(DEFAULT_COLUMNS)}
+              className="min-h-[36px] rounded-md bg-blue-50 px-2 text-blue-800 hover:bg-blue-100"
+            >
+              Mặc định
+            </button>
+            <button
+              type="button"
+              onClick={() => onChange([])}
+              className="min-h-[36px] rounded-md px-2 text-slate-700 hover:bg-slate-100"
+            >
+              Bỏ chọn hết
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+            {COLUMN_GROUPS.map((g) => (
+              <fieldset key={g.title}>
+                <legend className="mb-1 text-[14px] font-bold text-slate-900">{g.title}</legend>
+                {g.ids.map((id) => (
+                  <label key={id} className="flex min-h-[34px] cursor-pointer items-center gap-2 text-[14px] text-slate-700">
+                    <input
+                      type="checkbox"
+                      className="size-[15px] accent-blue-600"
+                      checked={visible.includes(id)}
+                      onChange={() => toggle(id)}
+                    />
+                    {label(id)}
+                  </label>
+                ))}
+              </fieldset>
+            ))}
+          </div>
+        </div>
+      </div>
       )}
     </div>
   );
@@ -395,18 +443,40 @@ function newWinnersHelp(def: Def) {
 /** Cột số lọc được theo khoảng từ–đến (như bộ lọc Black Box). */
 type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt" | "trendPct" | "verdictScore">;
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
-const RANGE_FIELDS: Array<{ key: RangeKey; label: string; unit?: string }> = [
-  { key: "podCount", label: "ASIN POD" },
-  { key: "podSales", label: "Bán/tháng POD" },
-  { key: "winners", label: "Số ASIN bán tốt" },
-  { key: "newWinners", label: "Số ASIN mới nổi" },
-  { key: "medianPrice", label: "Giá phổ biến", unit: "$" },
-  { key: "avgReviews", label: "TB review" },
-  { key: "fbaPct", label: "% FBA", unit: "%" },
-  { key: "asinCount", label: "Tổng ASIN" },
-  { key: "totalSales", label: "Tổng bán/tháng" },
-  { key: "top10MedianReviews", label: "Review top 10" },
-  { key: "top3SharePct", label: "Top 3", unit: "% doanh số" },
+
+/** Ô lọc chia nhóm theo câu hỏi: ngách lớn không → đối thủ mạnh không → còn cơ hội không → giá. */
+const FILTER_GROUPS: Array<{ title: string; fields: Array<{ key: RangeKey; label: string; unit?: string }> }> = [
+  {
+    title: "Quy mô",
+    fields: [
+      { key: "podSales", label: "Bán/tháng POD" },
+      { key: "totalSales", label: "Tổng bán/tháng (cả hãng)" },
+    ],
+  },
+  {
+    title: "Cạnh tranh",
+    fields: [
+      { key: "podCount", label: "ASIN POD" },
+      { key: "asinCount", label: "Tổng ASIN (cả hãng)" },
+      { key: "avgReviews", label: "Review TB" },
+      { key: "top10MedianReviews", label: "Review top 10 (trung vị)" },
+      { key: "top3SharePct", label: "Top 3 chiếm", unit: "% doanh số" },
+    ],
+  },
+  {
+    title: "Cơ hội",
+    fields: [
+      { key: "newWinners", label: "Số ASIN mới nổi" },
+      { key: "winners", label: "Số ASIN bán tốt" },
+    ],
+  },
+  {
+    title: "Giá & giao hàng",
+    fields: [
+      { key: "medianPrice", label: "Giá phổ biến", unit: "$" },
+      { key: "fbaPct", label: "% FBA", unit: "%" },
+    ],
+  },
 ];
 
 /** Định nghĩa mặc định khớp cách tính lúc quét (Bán tốt ≥ 100/tháng; Mới nổi ≤ 120 ngày & ≥ 50/tháng). */
@@ -610,11 +680,17 @@ function RangeInput({
   label,
   placeholder,
   onChange,
+  full = false,
+  highlight = true,
 }: {
   value: string;
   label: string;
   placeholder: string;
   onChange: (v: string) => void;
+  /** Giãn hết bề ngang ô chứa (bảng lọc); mặc định rộng cố định. */
+  full?: boolean;
+  /** Tô xanh khi có giá trị (ô lọc). Ô cấu hình luôn có số → tắt để không xanh cả bảng. */
+  highlight?: boolean;
 }) {
   return (
     <input
@@ -624,10 +700,12 @@ function RangeInput({
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-8 w-24 shrink-0 rounded-md border px-2 text-right tabular-nums placeholder:text-slate-300 focus-visible:outline-2 focus-visible:outline-[#2563EB] ${
-        value
-          ? "border-[#93C5FD] bg-[#EFF6FF] font-semibold"
-          : "border-slate-200 bg-white"
+      className={`h-9 rounded-lg border px-2.5 text-right tabular-nums placeholder:text-slate-400 transition-colors focus-visible:border-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/20 ${
+        full ? "w-full min-w-0" : "w-24 shrink-0"
+      } ${
+        highlight && value
+          ? "border-[#93C5FD] bg-[#EFF6FF] font-semibold text-[#1E3A8A]"
+          : "border-slate-300 bg-white text-slate-900 hover:border-slate-400"
       }`}
     />
   );
@@ -779,19 +857,26 @@ export function MarketOverview({
   refreshKey?: unknown;
 }) {
   const [rows, setRows] = useState<MarketOverviewRow[] | null>(null);
+  // ASIN POD theo lượt quét (mã số) — tải riêng sau bảng vì truy vấn chậm; null = đang tải
+  const [podByRun, setPodByRun] = useState<Record<string, number[]> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState("");
   const [productType, setProductType] = useState("ornament");
   const [query, setQuery] = useState("");
-  const [onlyCrawled, setOnlyCrawled] = useState(true);
+  // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
+  const onlyCrawled = true;
   const [sortKey, setSortKey] = useState<SortKey>("podSales");
   const [visibleColumns, setVisibleColumns] = useMarketColumns();
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
+  const tableMinWidth = NICHE_COL_WIDTH + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0);
   const [asc, setAsc] = useState(false);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  // Quy mô, hoặc "potential" = ngách Lớn/Vừa được Đánh giá Tốt (nhóm R&D nên xem trước)
-  const [sizeFilter, setSizeFilter] = useState<SizeTier | "" | "potential">("");
+  // Lọc nhanh theo quy mô ngách ("" = mọi quy mô)
+  const [sizeFilter, setSizeFilter] = useState<SizeTier | "">("");
   const sectionRef = useRef<HTMLElement>(null);
+  // Tiêu đề bảng (dính theo trang) và thân bảng (cuộn ngang) — đồng bộ cuộn ngang
+  const headScrollRef = useRef<HTMLDivElement>(null);
+  const bodyScrollRef = useRef<HTMLDivElement>(null);
   // Bộ lọc đang áp dụng (ranges, def) và bản nháp đang gõ trong bảng lọc — chỉ áp khi bấm "Áp dụng"
   const [ranges, setRanges] = useState<Ranges>({});
   // Định nghĩa tự đặt: "Bán tốt" = ASIN bán trong khoảng; "Mới nổi" = lên kệ ≤ N ngày và bán ≥ M/tháng
@@ -804,6 +889,8 @@ export function MarketOverview({
   const SIZE_TIERS = sizeTiersFor(rules);
   const rulesChanged = JSON.stringify(rules) !== JSON.stringify(DEFAULT_SCORE_RULES);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  // Bảng lọc chia 2 tab: lọc ngách (dùng thường xuyên) / cách đếm & chấm điểm (ít khi chỉnh)
+  const [panelTab, setPanelTab] = useState<"filter" | "settings">("filter");
   const defChanged = JSON.stringify(def) !== JSON.stringify(DEFAULT_DEF);
   const activeRanges = countRanges(ranges);
   const filterCount =
@@ -825,12 +912,13 @@ export function MarketOverview({
     }
     setFiltersOpen((v) => !v);
   }
-  function applyFilters() {
+  /** Áp dụng bộ lọc. Nhấn Enter trong ô → áp dụng nhưng giữ bảng lọc mở; bấm "Áp dụng" → áp dụng rồi đóng. */
+  function applyFilters(close = true) {
     setRules(fromDraft(draftRules, rules));
     setRanges(draftRanges);
     setDef(draftDef);
     onDefChange?.(draftDef);
-    setFiltersOpen(false);
+    if (close) setFiltersOpen(false);
   }
   function clearFilters() {
     setSizeFilter("");
@@ -846,6 +934,11 @@ export function MarketOverview({
     fetchOverview()
       .then((list) => !cancelled && setRows(list))
       .catch((e) => !cancelled && setError(e.message));
+    // Không chặn bảng: số ASIN POD không trùng điền vào card khi có
+    fetch("/api/niche-research/overview/pod-asins", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { byRun: {} }))
+      .then((body: { byRun?: Record<string, number[]> }) => !cancelled && setPodByRun(body.byRun ?? {}))
+      .catch(() => !cancelled && setPodByRun({}));
     return () => {
       cancelled = true;
     };
@@ -901,22 +994,9 @@ export function MarketOverview({
     }
     return counts;
   }, [baseRows, rules]);
-  const potentialRows = useMemo(
-    () =>
-      baseRows.filter((r) => {
-        const t = sizeTierOf(r.summary?.podSales, rules);
-        return (t === "large" || t === "mid") && evaluateNiche(r.summary, rowTrend(r), rules)?.level === "good";
-      }),
-    [baseRows, rules],
-  );
   const sizedRows = useMemo(
-    () =>
-      sizeFilter === "potential"
-        ? potentialRows
-        : sizeFilter
-          ? baseRows.filter((r) => sizeTierOf(r.summary?.podSales, rules) === sizeFilter)
-          : baseRows,
-    [baseRows, potentialRows, sizeFilter, rules],
+    () => (sizeFilter ? baseRows.filter((r) => sizeTierOf(r.summary?.podSales, rules) === sizeFilter) : baseRows),
+    [baseRows, sizeFilter, rules],
   );
 
   const stats = useMemo(() => {
@@ -925,16 +1005,16 @@ export function MarketOverview({
     const unique = new Set<number>();
     for (const r of sizedRows) {
       if (r.summary?.medianPrice != null) prices.push(r.summary.medianPrice);
-      for (const id of r.podAsinIds ?? []) unique.add(id);
+      for (const id of (r.lastRunId && podByRun?.[r.lastRunId]) || []) unique.add(id);
     }
     return {
-      asins: unique.size,
+      asins: podByRun ? unique.size : null,
       avgPrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
       medianPrice: median(prices),
       priceMin: prices.length ? Math.min(...prices) : null,
       priceMax: prices.length ? Math.max(...prices) : null,
     };
-  }, [sizedRows]);
+  }, [sizedRows, podByRun]);
 
   const shown = useMemo(() => {
     return [...sizedRows].sort((a, b) => {
@@ -968,6 +1048,11 @@ export function MarketOverview({
   const totalPages = Math.max(1, Math.ceil(shown.length / pageSize));
   const page = Math.min(pageState.key === pageKey ? pageState.page : 1, totalPages);
   const setPage = (p: number) => setPageState({ key: pageKey, page: p });
+  // Đổi trang → cuộn lên đầu bảng ngách
+  const goToPage = (p: number) => {
+    setPage(p);
+    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
   const pageRows = shown.slice((page - 1) * pageSize, page * pageSize);
 
   // Tab phôi: mỗi phôi một tab, kèm số ngách (ornament trước, keyword tự do cuối)
@@ -1043,41 +1128,6 @@ export function MarketOverview({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          aria-pressed={sizeFilter === "potential"}
-          onClick={() => setSizeFilter(sizeFilter === "potential" ? "" : "potential")}
-          title="Ngách Lớn hoặc Vừa và được Đánh giá Tốt (dễ vào) — nhóm nên xem trước"
-          className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
-            sizeFilter === "potential"
-              ? "border-emerald-600 bg-emerald-600 text-white"
-              : "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
-          }`}
-        >
-          ★ Tiềm năng <span className={`tabular-nums ${sizeFilter === "potential" ? "text-emerald-100" : "text-emerald-600"}`}>{fmt(potentialRows.length)}</span>
-        </button>
-        <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
-          <input
-            type="checkbox"
-            className="size-[16px] accent-[#2563EB]"
-            checked={onlyCrawled}
-            onChange={(e) => setOnlyCrawled(e.target.checked)}
-          />
-          Chỉ ngách đã có dữ liệu
-        </label>
-        <button
-          type="button"
-          aria-expanded={filtersOpen}
-          onClick={toggleFilters}
-          className={`min-h-[40px] rounded-lg border px-3 font-semibold ${
-            filtersOpen || filterCount
-              ? "border-[#BFDBFE] bg-[#EFF6FF] text-[#1E40AF]"
-              : "border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
-          }`}
-        >
-          Bộ lọc{filterCount ? ` (${filterCount})` : ""}
-        </button>
-        <ColumnsMenu visible={visibleColumns} onChange={setVisibleColumns} />
         {(filterCount > 0 || sizeFilter) && (
           <button
             type="button"
@@ -1095,6 +1145,27 @@ export function MarketOverview({
           {rows &&
             ` · ${crawled.toLocaleString("en-US")}/${rows.length.toLocaleString("en-US")} đã quét`}
         </span>
+        <ColumnsMenu visible={visibleColumns} onChange={setVisibleColumns} />
+        {/* Bộ lọc: icon phễu ở góc phải (số tròn = số bộ lọc đang bật) */}
+        <button
+          type="button"
+          aria-expanded={filtersOpen}
+          aria-label={filterCount ? `Bộ lọc (${filterCount} đang bật)` : "Bộ lọc"}
+          title="Bộ lọc"
+          onClick={toggleFilters}
+          className={`relative flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
+            filtersOpen || filterCount
+              ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]"
+              : "border-slate-300 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+          }`}
+        >
+          <FunnelIcon aria-hidden="true" size={19} weight={filterCount ? "fill" : "regular"} />
+          {filterCount > 0 && (
+            <span className="absolute -right-1.5 -top-1.5 flex size-[18px] items-center justify-center rounded-full bg-[#2563EB] text-[11px] font-bold tabular-nums text-white">
+              {filterCount}
+            </span>
+          )}
+        </button>
       </div>
 
       {rows && sizedRows.length > 0 && (
@@ -1104,7 +1175,7 @@ export function MarketOverview({
             tone="violet"
             icon={<PackageIcon weight="bold" />}
             label="ASIN POD"
-            value={fmt(stats.asins)}
+            value={stats.asins == null ? "…" : fmt(stats.asins)}
             title="Một ASIN xuất hiện ở nhiều ngách chỉ đếm một lần. Lấy từ lượt quét gần nhất của mỗi ngách, bỏ ASIN bị loại (không thuộc ngách)."
           />
           <StatCard
@@ -1133,19 +1204,85 @@ export function MarketOverview({
       {filtersOpen && (
         <form
           onSubmit={(e) => {
+            // Enter trong ô nhập: áp dụng ngay, giữ bảng lọc mở để chỉnh tiếp
             e.preventDefault();
-            applyFilters();
+            applyFilters(false);
           }}
-          className="border-y border-slate-100 bg-slate-50/70 px-4 py-3 text-[14px]"
+          className="border-y border-slate-200 bg-white text-[14px]"
         >
-          <div className="flex flex-wrap items-start gap-3">
+          {/* Tab trong bảng lọc */}
+          <div role="tablist" aria-label="Bảng lọc" className="flex items-center gap-5 border-b border-slate-100 px-4">
+            {([
+              { id: "filter", label: "Lọc ngách", badge: countRanges(draftRanges) || null },
+              { id: "settings", label: "Cách đếm & chấm điểm", badge: null },
+            ] as const).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={panelTab === t.id}
+                onClick={() => setPanelTab(t.id)}
+                className={`-mb-px flex items-center gap-1.5 border-b-2 py-2.5 text-[13px] font-semibold transition-colors ${
+                  panelTab === t.id ? "border-[#2563EB] text-[#1D4ED8]" : "border-transparent text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                {t.label}
+                {t.badge != null && (
+                  <span className="rounded-full bg-[#2563EB] px-1.5 text-[11px] font-bold text-white tabular-nums">{t.badge}</span>
+                )}
+                {t.id === "settings" && (defChanged || rulesChanged) && (
+                  <span title="Đã chỉnh khác mặc định" className="size-1.5 rounded-full bg-amber-500" />
+                )}
+              </button>
+            ))}
+          </div>
+
+          <div className="px-4 py-4">
+            {panelTab === "filter" ? (
+              <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-4">
+                {FILTER_GROUPS.map((g) => (
+                  <section key={g.title} className="min-w-0">
+                    <h4 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-slate-500">{g.title}</h4>
+                    <div className="space-y-3">
+                      {g.fields.map((f) => (
+                        <div key={f.key}>
+                          <div className="mb-1 text-[13px] font-medium text-slate-700">
+                            {f.label}
+                            {f.unit && <span className="font-normal text-slate-400"> ({f.unit})</span>}
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <RangeInput
+                              full
+                              value={draftRanges[f.key]?.min ?? ""}
+                              label={`${f.label} từ`}
+                              placeholder="Từ"
+                              onChange={(v) => setDraftRange(f.key, "min", v)}
+                            />
+                            <span className="text-slate-300">–</span>
+                            <RangeInput
+                              full
+                              value={draftRanges[f.key]?.max ?? ""}
+                              label={`${f.label} đến`}
+                              placeholder="Đến"
+                              onChange={(v) => setDraftRange(f.key, "max", v)}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                ))}
+              </div>
+            ) : (
+              <div className="grid items-start gap-4 lg:grid-cols-2">
             {/* Cách đếm: đổi ở đây thì cột Bán tốt / Mới nổi đếm lại cho từng ngách */}
-            <section className="rounded-xl border border-slate-200 bg-white p-3">
+            <section className="min-w-0 rounded-xl border border-slate-200 bg-white p-4">
               <h3 className="mb-2 font-bold text-slate-800">Cách đếm</h3>
               <div className="grid grid-cols-[max-content_max-content] items-center gap-x-4 gap-y-1.5">
                 <FieldLabel title="Bán chạy" hint="sales/tháng của SP" />
                 <span className="flex items-center gap-1.5">
                   <RangeInput
+                  highlight={false}
                     value={draftDef.winMin}
                     label="Bán tốt từ"
                     placeholder="từ"
@@ -1153,6 +1290,7 @@ export function MarketOverview({
                   />
                   <span className="text-slate-400">–</span>
                   <RangeInput
+                  highlight={false}
                     value={draftDef.winMax}
                     label="Bán tốt đến"
                     placeholder="∞"
@@ -1161,6 +1299,7 @@ export function MarketOverview({
                 </span>
                 <FieldLabel title="SP mới" hint="lên kệ tối đa (ngày)" />
                 <RangeInput
+                  highlight={false}
                   value={draftDef.newDays}
                   label="Mới nổi số ngày lên kệ tối đa"
                   placeholder="ngày"
@@ -1168,6 +1307,7 @@ export function MarketOverview({
                 />
                 <FieldLabel title="" hint="và sales tối thiểu/tháng" />
                 <RangeInput
+                  highlight={false}
                   value={draftDef.newMinSales}
                   label="Mới nổi sales tối thiểu"
                   placeholder="sales"
@@ -1177,7 +1317,7 @@ export function MarketOverview({
             </section>
 
             {/* Cách chấm Đánh giá: ngưỡng Tốt / Trung bình từng tiêu chí + quy mô ngách */}
-            <section className="rounded-xl border border-slate-200 bg-white p-3">
+            <section className="min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white p-4">
               <h3 className="mb-2 font-bold text-slate-800">
                 Cách chấm Đánh giá
                 {rulesChanged && <span className="ml-2 text-[12px] font-semibold text-amber-700">đã chỉnh</span>}
@@ -1198,6 +1338,7 @@ export function MarketOverview({
                     <FieldLabel title={f.title} hint={f.hint} />
                     {(["good", "ok"] as const).map((side) => (
                       <RangeInput
+                        highlight={false}
                         key={side}
                         value={draftRules[f.key][side]}
                         label={`${f.title} ${side === "good" ? "Tốt" : "Trung bình"}`}
@@ -1211,12 +1352,14 @@ export function MarketOverview({
                 ))}
                 <FieldLabel title="Quy mô" hint="Lớn ≥ / Nhỏ <" />
                 <RangeInput
+                  highlight={false}
                   value={draftRules.sizeLarge}
                   label="Ngách lớn từ (bán/tháng POD)"
                   placeholder="Lớn"
                   onChange={(v) => setDraftRules((cur) => ({ ...cur, sizeLarge: v }))}
                 />
                 <RangeInput
+                  highlight={false}
                   value={draftRules.sizeMid}
                   label="Ngách nhỏ dưới (bán/tháng POD)"
                   placeholder="Nhỏ"
@@ -1235,73 +1378,43 @@ export function MarketOverview({
               <p className="mt-1 text-[12px] text-slate-500">Lưu theo trình duyệt của bạn.</p>
             </section>
 
-            {/* Lọc ngách: chỉ giữ ngách có chỉ số trong khoảng */}
-            <section className="rounded-xl border border-slate-200 bg-white p-3">
-              <h3 className="mb-2 font-bold text-slate-800">
-                Lọc ngách theo chỉ số
-              </h3>
-              <div className="grid grid-cols-1 gap-x-8 gap-y-1.5 sm:grid-cols-[repeat(2,max-content)]">
-                {RANGE_FIELDS.map((f) => (
-                  <div
-                    key={f.key}
-                    className="grid grid-cols-[9.5rem_max-content] items-center gap-x-3"
-                  >
-                    <span className="flex min-w-0 items-center text-slate-600">
-                      <span className="truncate">
-                        {f.label}
-                        {f.unit ? ` (${f.unit})` : ""}
-                      </span>
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <RangeInput
-                        value={draftRanges[f.key]?.min ?? ""}
-                        label={`${f.label} từ`}
-                        placeholder="từ"
-                        onChange={(v) => setDraftRange(f.key, "min", v)}
-                      />
-                      <span className="text-slate-400">–</span>
-                      <RangeInput
-                        value={draftRanges[f.key]?.max ?? ""}
-                        label={`${f.label} đến`}
-                        placeholder="đến"
-                        onChange={(v) => setDraftRange(f.key, "max", v)}
-                      />
-                    </span>
-                  </div>
-                ))}
               </div>
-            </section>
-          </div>
-          <div className="mt-3 flex items-center justify-end gap-2">
-            {draftDirty && (
-              <span className="mr-auto text-[13px] text-amber-700">
-                Có thay đổi chưa áp dụng
-              </span>
             )}
+          </div>
+
+          <div className="flex items-center gap-2 border-t border-slate-100 px-4 py-3">
             <button
               type="button"
               onClick={() => {
-                setDraftRanges({});
-                setDraftDef(DEFAULT_DEF);
-                setDraftRules(toDraft(DEFAULT_SCORE_RULES));
+                if (panelTab === "filter") setDraftRanges({});
+                else {
+                  setDraftDef(DEFAULT_DEF);
+                  setDraftRules(toDraft(DEFAULT_SCORE_RULES));
+                }
               }}
-              className="min-h-[38px] rounded-lg px-3 font-semibold text-slate-600 hover:bg-slate-100"
+              className="min-h-[36px] rounded-lg px-2.5 font-semibold text-slate-600 hover:bg-slate-100"
             >
-              Đặt lại
+              {panelTab === "filter" ? "Xoá các ô lọc" : "Về mặc định"}
             </button>
-            <button
-              type="button"
-              onClick={() => setFiltersOpen(false)}
-              className="min-h-[38px] rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              Huỷ
-            </button>
-            <button
-              type="submit"
-              className="min-h-[38px] rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8]"
-            >
-              Áp dụng
-            </button>
+            {draftDirty && <span className="text-[13px] text-amber-700">Có thay đổi chưa áp dụng</span>}
+            <div className="ml-auto flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setFiltersOpen(false)}
+                className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Huỷ
+              </button>
+              {/* Nút ẩn để Enter trong ô nhập vẫn gửi form (giữ bảng lọc mở) */}
+              <button type="submit" hidden aria-hidden="true" tabIndex={-1} />
+              <button
+                type="button"
+                onClick={() => applyFilters(true)}
+                className="min-h-[36px] rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8]"
+              >
+                Áp dụng
+              </button>
+            </div>
           </div>
         </form>
       )}
@@ -1312,11 +1425,17 @@ export function MarketOverview({
         </p>
       )}
 
-      <ScrollableResultsTable label="Bảng tổng quan thị trường" fullHeight>
-        <table
-          className="w-full table-fixed text-[14px]/[20px]"
-          style={{ minWidth: NICHE_COL_WIDTH + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0) }}
-        >
+      {/*
+        Tiêu đề bảng dính theo TRANG: cuộn trang tới khi tiêu đề chạm mép trên thì khoá lại.
+        Khung cuộn ngang của bảng không cho <thead> dính theo trang, nên tiêu đề là một bảng riêng (cùng colgroup,
+        table-layout fixed → cột thẳng hàng) đặt sticky ngoài khung, trượt ngang theo bảng (scrollLeft đồng bộ).
+      */}
+      <div
+        ref={headScrollRef}
+        aria-hidden="false"
+        className="sticky -top-3 z-20 overflow-hidden sm:-top-4 md:-top-6"
+      >
+        <table className="w-full table-fixed text-[14px]/[20px]" style={{ minWidth: tableMinWidth }}>
           <colgroup>
             <col style={{ width: NICHE_COL_WIDTH }} />
             {shownColumns.map((c) => (
@@ -1357,6 +1476,25 @@ export function MarketOverview({
               ))}
             </tr>
           </thead>
+        </table>
+      </div>
+      <div
+        ref={bodyScrollRef}
+        role="region"
+        aria-label="Bảng tổng quan thị trường"
+        tabIndex={0}
+        onScroll={(e) => {
+          if (headScrollRef.current) headScrollRef.current.scrollLeft = e.currentTarget.scrollLeft;
+        }}
+        className="overflow-x-auto [scrollbar-width:auto] [&::-webkit-scrollbar]:h-[12px] [&::-webkit-scrollbar-thumb]:rounded-full [&::-webkit-scrollbar-thumb]:border-2 [&::-webkit-scrollbar-thumb]:border-solid [&::-webkit-scrollbar-thumb]:border-[#F1F5F9] [&::-webkit-scrollbar-thumb]:bg-[#94A3B8] [&::-webkit-scrollbar-track]:bg-[#F1F5F9]"
+      >
+        <table className="w-full table-fixed text-[14px]/[20px]" style={{ minWidth: tableMinWidth }}>
+          <colgroup>
+            <col style={{ width: NICHE_COL_WIDTH }} />
+            {shownColumns.map((c) => (
+              <col key={c.id} style={c.id === "top" || c.id === "materials" ? { width: COLUMN_WIDTH[c.id] } : undefined} />
+            ))}
+          </colgroup>
           <tbody className="divide-y divide-slate-100 text-slate-950">
             {pageRows.map((r) => {
               const open = () => r.lastRunId && onOpenRun(r.lastRunId);
@@ -1398,12 +1536,6 @@ export function MarketOverview({
                           {r.summary.offTopicPct}% ASIN bị loại — xem lại trước khi tin số
                         </div>
                       )}
-                      {/* Tab "Tất cả phôi": cùng ngách có thể có nhiều phôi → ghi phôi để phân biệt */}
-                      {productType === "" && r.niche && (
-                        <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-[12px] font-semibold text-slate-600">
-                          {r.productType ?? "tự do"}
-                        </span>
-                      )}
                     </td>
                     {shownColumns.map((c) => (
                       <td
@@ -1421,27 +1553,91 @@ export function MarketOverview({
             })}
           </tbody>
         </table>
-      </ScrollableResultsTable>
+      </div>
       {shown.length === 0 && rows && (
         <p className="border-t border-slate-100 py-8 text-center text-[14px] text-slate-600">
           {rows.length === 0
-            ? 'Chưa có ngách nào. Vào tab "Danh sách ngách" để thêm hoặc nạp ngách từ từ điển.'
+            ? 'Chưa có ngách nào. Bấm "Thêm ngách quét" ở góc trên phải để thêm hoặc nạp ngách từ từ điển.'
             : "Không có ngách khớp bộ lọc."}
         </p>
       )}
       {shown.length > 0 && (
-        <PaginationBar
-          page={page}
-          totalPages={totalPages}
-          totalItems={shown.length}
-          limit={pageSize}
-          onPageChange={(p) => {
-            setPage(p);
-            sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-          }}
-          onLimitChange={setPageSize}
-          label="ngách"
-        />
+        // Cùng kiểu thanh phân trang của trang chi tiết ngách: số dòng bên trái, chuyển trang bên phải
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 text-[14px]/[20px] text-slate-700">
+          <div className="flex flex-wrap items-center gap-3">
+            <span>
+              Hiển thị{" "}
+              <b className="tabular-nums text-slate-950">
+                {fmt((page - 1) * pageSize + 1)}–{fmt(Math.min(page * pageSize, shown.length))}
+              </b>{" "}
+              / <b className="tabular-nums text-slate-950">{fmt(shown.length)}</b> ngách
+            </span>
+            <label className="flex items-center gap-2 border-l border-slate-200 pl-3 font-medium">
+              Dòng/trang
+              <select
+                aria-label="Dòng mỗi trang"
+                value={pageSize}
+                onChange={(e) => setPageSize(Number(e.target.value))}
+                className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+              >
+                {[25, 50, 100, 200].map((n) => (
+                  <option key={n} value={n}>{n}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(
+              [
+                { label: "« Đầu", to: 1, disabled: page <= 1, title: "Trang đầu" },
+                { label: "‹ Trước", to: page - 1, disabled: page <= 1, title: "Trang trước" },
+              ] as const
+            ).map((b) => (
+              <button
+                key={b.label}
+                type="button"
+                title={b.title}
+                disabled={b.disabled}
+                onClick={() => goToPage(b.to)}
+                className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+              >
+                {b.label}
+              </button>
+            ))}
+            <label className="flex items-center gap-1.5 font-medium">
+              Trang
+              <select
+                aria-label="Trang"
+                value={page}
+                disabled={totalPages === 1}
+                onChange={(e) => goToPage(Number(e.target.value))}
+                className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+              >
+                {Array.from({ length: totalPages }, (_, i) => (
+                  <option key={i + 1} value={i + 1}>{i + 1}</option>
+                ))}
+              </select>
+              <span aria-hidden="true">/ {totalPages}</span>
+            </label>
+            {(
+              [
+                { label: "Sau ›", to: page + 1, disabled: page >= totalPages, title: "Trang sau" },
+                { label: "Cuối »", to: totalPages, disabled: page >= totalPages, title: "Trang cuối" },
+              ] as const
+            ).map((b) => (
+              <button
+                key={b.label}
+                type="button"
+                title={b.title}
+                disabled={b.disabled}
+                onClick={() => goToPage(b.to)}
+                className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+              >
+                {b.label}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
     </section>
   );

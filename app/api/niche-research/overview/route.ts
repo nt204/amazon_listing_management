@@ -4,7 +4,7 @@ import { dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { summarizeRun } from "@/lib/niche-research/aggregate";
 import { getNicheRunItems } from "@/lib/niche-research/store";
-import { listMarketOverview, listPodAsinIds } from "@/lib/niche-research/watch-store";
+import { listMarketOverview } from "@/lib/niche-research/watch-store";
 
 export const runtime = "nodejs";
 
@@ -28,9 +28,7 @@ export async function GET(request: Request) {
       }
       rows = await listMarketOverview(scope.teamId);
     }
-    // ASIN POD từng ngách (mã số) để màn Thị trường đếm ASIN không trùng giữa các ngách
-    const podAsins = await listPodAsinIds(rows.flatMap((r) => (r.lastRunId && r.summary ? [r.lastRunId] : [])));
-    rows = rows.map((r) => (r.lastRunId && podAsins.has(r.lastRunId) ? { ...r, podAsinIds: podAsins.get(r.lastRunId) } : r));
+    // ASIN POD từng ngách (đếm không trùng) tải riêng ở /overview/pod-asins — truy vấn ~2 giây, không chặn bảng
     return Response.json({ rows });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được tổng quan thị trường.", 500);
