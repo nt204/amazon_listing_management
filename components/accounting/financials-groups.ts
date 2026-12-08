@@ -17,27 +17,20 @@ export type FinancialsGroup = "day" | "week" | "month";
 export const FINANCIALS_GROUPS: FinancialsGroup[] = ["day", "week", "month"];
 
 export const GROUP_TABS: Record<FinancialsGroup, FinancialsSubTab[]> = {
-  // 08/12/2026: bỏ tab Lọc SKU Win / Lọc SKU Test — SKU tổng hợp có lọc Trạng thái Win / Test / Huỷ thay thế
-  day: ["fba", "sku_all", "fbm", "fbm_fixed"],
+  // SKU Win / SKU Test đứng sau SKU tổng hợp (bỏ 08/12/2026 rồi thêm lại cùng ngày theo yêu cầu)
+  day: ["fba", "sku_all", "sku_win", "sku_test", "fbm", "fbm_fixed"],
   week: ["weekly"],
   month: ["sku_monthly", "sku_monthly_fbm"],
 };
 
 const SUB_TABS = Object.values(GROUP_TABS).flat();
 
-/** Tab đã bỏ → tab thay thế (link cũ ?subtab=sku_win, tab đang nhớ trong phiên). */
-const LEGACY_TABS: Record<string, FinancialsSubTab> = { sku_win: "sku_all", sku_test: "sku_all" };
-export function normalizeSubTab(value: string | null | undefined): string | null | undefined {
-  return value != null && value in LEGACY_TABS ? LEGACY_TABS[value] : value;
-}
-
 export function isSubTab(value: string | null | undefined): value is FinancialsSubTab {
   return SUB_TABS.includes(value as FinancialsSubTab);
 }
 
 /** subtab trên URL / sidebar: "day" | "week" | "month", hoặc key tab cũ (vd "sku_monthly") → kỳ chứa tab đó */
-export function financialsGroupOf(rawSubTab: string | null | undefined): FinancialsGroup {
-  const subTab = normalizeSubTab(rawSubTab);
+export function financialsGroupOf(subTab: string | null | undefined): FinancialsGroup {
   if (FINANCIALS_GROUPS.includes(subTab as FinancialsGroup)) return subTab as FinancialsGroup;
   if (isSubTab(subTab)) return FINANCIALS_GROUPS.find((g) => GROUP_TABS[g].includes(subTab)) ?? "day";
   return "day";
