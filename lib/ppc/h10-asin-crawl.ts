@@ -147,6 +147,27 @@ export async function listMyAsinCrawls(input: { teamId: string; actorId: string 
   return rows.map(toJob);
 }
 
+/** Lần gần nhất có số liệu H10 (SV / rank) cho ASIN này — từ crawl lẻ hay đồng bộ hàng loạt đều tính. */
+export async function getAsinLastCrawl(input: { asin: string; marketplace?: string }) {
+  const asin = normalizeAsin(input.asin);
+  if (!asin) throw new ApiError("ASIN không hợp lệ.", 400);
+  const marketplace = (input.marketplace || "US").toUpperCase();
+  const sql = await getDatabaseClient();
+  const [row] = await sql<Array<{ last_at: Date | null; keyword_count: number }>>`
+    WITH r AS (SELECT fetched_at FROM ppc_asin_keyword_rankings WHERE marketplace = ${marketplace} AND asin = ${asin})
+    SELECT MAX(fetched_at) AS last_at,
+      -- keyword của lần crawl gần nhất (keyword cũ không còn trong kết quả mới vẫn nằm trong bảng)
+      COUNT(*) FILTER (WHERE fetched_at >= (SELECT MAX(fetched_at) FROM r) - INTERVAL '1 hour')::integer AS keyword_count
+    FROM r
+  `;
+  return {
+    asin,
+    marketplace,
+    lastCrawledAt: row?.last_at ? new Date(row.last_at).toISOString() : null,
+    keywordCount: row?.keyword_count ?? 0,
+  };
+}
+
 export async function markAsinCrawlsNotified(input: { teamId: string; actorId: string; ids: string[] }) {
   const ids = input.ids.filter((id) => /^[0-9a-f-]{36}$/i.test(id)).slice(0, 100);
   if (!ids.length) return;

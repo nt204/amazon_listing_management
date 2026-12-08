@@ -19,6 +19,33 @@ const RESULT_TOAST_MS = 30_000;
 const QUEUED_TOAST_MS = 8_000;
 const ACTIVE_POLL_MS = 4_000;
 
+const fmtTime = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh",
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+/** "08/12 10:26" theo giờ Việt Nam */
+function timeLabel(iso: string) {
+  const parts = fmtTime.formatToParts(new Date(iso));
+  const v = (t: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === t)?.value || "";
+  return `${v("day")}/${v("month")} ${v("hour")}:${v("minute")}`;
+}
+
+function agoLabel(iso: string, now: number) {
+  const mins = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60000));
+  if (mins < 1) return "vừa xong";
+  if (mins < 60) return `${mins} phút trước`;
+  const hours = Math.round(mins / 60);
+  if (hours < 24) return `${hours} giờ trước`;
+  return `${Math.round(hours / 24)} ngày trước`;
+}
+
+type LastCrawl = { asin: string; lastCrawledAt: string | null; keywordCount: number; checkedAt: number };
+
 function queueText(job: H10CrawlJob) {
   if (job.status === "running") return "Đang crawl…";
   if (job.position && job.position > 0) return `Xếp hàng, còn ${job.position} ASIN trước`;
@@ -57,6 +84,27 @@ export function H10CrawlButton({
   const valid = /^[A-Z0-9]{10}$/.test(normalized);
   const busy = submitting || Boolean(job);
 
+  // Lần gần nhất có số liệu H10 cho ASIN này; tải lại khi crawl xong
+  const [lastCrawl, setLastCrawl] = useState<LastCrawl | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  useEffect(() => {
+    if (!valid) return;
+    let cancelled = false;
+    fetch(`/api/h10-crawl?asin=${normalized}&marketplace=${encodeURIComponent(marketplace)}`, { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.success) {
+          setLastCrawl({ asin: normalized, lastCrawledAt: data.lastCrawledAt, keywordCount: data.keywordCount, checkedAt: Date.now() });
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [normalized, marketplace, valid, reloadKey]);
+  useH10CrawlDone(normalized, () => setReloadKey((k) => k + 1));
+  const last = lastCrawl?.asin === normalized ? lastCrawl : null;
+
   const crawl = async () => {
     if (!valid || busy) return;
     setSubmitting(true);
@@ -86,7 +134,22 @@ export function H10CrawlButton({
         ? `${queueText(job)} — xong sẽ báo ở góc phải dưới`
         : `Crawl Helium 10 (Cerebro) cho ASIN ${normalized}: cập nhật SV, rank tự nhiên, rank QC mới nhất`;
 
+  const stale = Boolean(last?.lastCrawledAt) && last!.checkedAt - new Date(last!.lastCrawledAt!).getTime() > 7 * 24 * 3600 * 1000;
+
   return (
+    <span className="inline-flex shrink-0 items-center gap-2">
+      {valid && last ? (
+        <span
+          className={`whitespace-nowrap text-[11px] font-semibold ${stale ? "text-amber-700" : "text-slate-500"}`}
+          title={
+            last.lastCrawledAt
+              ? `Số liệu H10 (SV, rank tự nhiên, rank QC) của ${normalized} lấy lúc ${timeLabel(last.lastCrawledAt)} — ${agoLabel(last.lastCrawledAt, last.checkedAt)} · ${last.keywordCount.toLocaleString("en-US")} keyword`
+              : `ASIN ${normalized} chưa có số liệu H10`
+          }
+        >
+          {last.lastCrawledAt ? `H10: ${timeLabel(last.lastCrawledAt)}` : "Chưa crawl H10"}
+        </span>
+      ) : null}
     <button
       type="button"
       onClick={crawl}
@@ -110,6 +173,7 @@ export function H10CrawlButton({
       )}
       {busy ? (job ? (job.status === "running" ? "Đang crawl H10" : "Chờ crawl H10") : "Đang gửi…") : "Crawl H10"}
     </button>
+    </span>
   );
 }
 
@@ -177,7 +241,7 @@ export function H10CrawlToaster() {
             {
               id: `r-${job.id}`,
               tone: "success",
-              title: `Đã crawl H10 xong · ${job.asin}`,
+              title: `Đã crawl H10 xong · ${job.asin}${job.finishedAt ? ` · ${timeLabel(job.finishedAt)}` : ""}`,
               body: `${(job.keywordCount ?? 0).toLocaleString("en-US")} keyword — SV, rank tự nhiên, rank QC đã cập nhật${
                 job.reused ? " (dùng lượt Cerebro trong 24 giờ qua, không tốn lượt H10)" : ""
               }.`,
@@ -185,7 +249,15 @@ export function H10CrawlToaster() {
             RESULT_TOAST_MS,
           );
         } else {
-          push({ id: `r-${job.id}`, tone: "error", title: `Crawl H10 lỗi · ${job.asin}`, body: job.error || "Không rõ lỗi." }, RESULT_TOAST_MS);
+          push(
+            {
+              id: `r-${job.id}`,
+              tone: "error",
+              title: `Crawl H10 lỗi · ${job.asin}${job.finishedAt ? ` · ${timeLabel(job.finishedAt)}` : ""}`,
+              body: job.error || "Không rõ lỗi.",
+            },
+            RESULT_TOAST_MS,
+          );
         }
         window.dispatchEvent(
           new CustomEvent<H10CrawlDoneDetail>(EV_DONE, {
