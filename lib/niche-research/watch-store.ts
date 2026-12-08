@@ -459,6 +459,11 @@ export interface ScanStatus {
   recentFailures: Array<{ keyword: string; at: string | null; error: string | null }>;
   /** Chi phí AI (USD, ước tính theo bảng giá) của các lượt có ghi token — tổng tất cả / hôm nay (giờ VN). */
   aiCost: { todayUsd: number; totalUsd: number; runs: number; avgUsd: number };
+  /**
+   * Tốc độ quét: số ngách xong trong 60 phút / 24 giờ qua, thời gian TB một ngách (giây) và số luồng máy quét
+   * đã trả kết quả trong 60 phút qua.
+   */
+  speed: { lastHour: number; last24h: number; avgSeconds: number | null; lanes: number };
 }
 
 /** Trạng thái máy quét cho màn "Quản lý quét". */
@@ -497,6 +502,15 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     if (row.today) aiCost.todayUsd += cost;
   }
   aiCost.avgUsd = aiCost.runs ? aiCost.totalUsd / aiCost.runs : 0;
+  const [speed] = await sql<{ last_hour: number; last_24h: number; avg_seconds: number | null; lanes: number }[]>`
+    SELECT count(*) FILTER (WHERE finished_at > NOW() - INTERVAL '1 hour')::int AS last_hour,
+           count(*)::int AS last_24h,
+           avg(EXTRACT(EPOCH FROM finished_at - started_at)) FILTER (WHERE finished_at > NOW() - INTERVAL '3 hours')::float AS avg_seconds,
+           count(DISTINCT options->>'scannerHost') FILTER (WHERE finished_at > NOW() - INTERVAL '1 hour')::int AS lanes
+    FROM niche_research_runs
+    WHERE team_id = ${teamId} AND watch_item_id IS NOT NULL AND status = 'completed'
+      AND finished_at > NOW() - INTERVAL '24 hours'
+  `;
   const failures = await sql<{ seed_keyword: string; finished_at: Date | null; error: string | null }[]>`
     SELECT r.seed_keyword, r.finished_at, r.error FROM niche_watch_items w
     JOIN niche_research_runs r ON r.id = w.last_run_id
@@ -517,6 +531,12 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     lastFinishedAt: last?.finished_at?.toISOString() ?? null,
     scanner: await getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null),
     aiCost,
+    speed: {
+      lastHour: speed?.last_hour ?? 0,
+      last24h: speed?.last_24h ?? 0,
+      avgSeconds: speed?.avg_seconds != null ? Math.round(speed.avg_seconds) : null,
+      lanes: speed?.lanes ?? 0,
+    },
     recentFailures: failures.map((f) => ({
       keyword: f.seed_keyword,
       at: f.finished_at?.toISOString() ?? null,

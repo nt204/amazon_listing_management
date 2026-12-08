@@ -159,7 +159,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
       {status && (
         <section
           aria-label="Số liệu máy quét"
-          className={`grid grid-cols-2 divide-slate-100 sm:grid-cols-3 xl:grid-cols-6 xl:divide-x ${cardCls}`}
+          className={`grid grid-cols-2 divide-slate-100 sm:grid-cols-3 xl:grid-cols-7 xl:divide-x ${cardCls}`}
         >
           <Tile label="Hôm nay">
             <p className={tileValue}>
@@ -175,6 +175,26 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
             </p>
             <Meter value={status.crawled} max={status.active} />
             {eta && <p className="mt-1 text-[12px] font-semibold text-[#1D4ED8]">{eta}</p>}
+          </Tile>
+          <Tile
+            label="Tốc độ"
+            title="Số ngách quét xong trong 60 phút qua; thời gian TB một ngách tính trên 3 giờ qua."
+          >
+            {status.speed ? (
+              <>
+                <p className={tileValue}>
+                  {num(status.speed.lastHour)}
+                  <span className="text-[15px] font-semibold text-slate-400"> ngách/giờ</span>
+                </p>
+                <p className="text-[12px] text-slate-500">
+                  {status.speed.avgSeconds != null ? `TB ${duration(status.speed.avgSeconds)}/ngách · ` : ""}
+                  24h: {num(status.speed.last24h)}
+                  {status.speed.lanes > 1 ? ` · ${status.speed.lanes} luồng` : ""}
+                </p>
+              </>
+            ) : (
+              <p className="mt-0.5 text-[16px]/[28px] font-semibold text-slate-400">–</p>
+            )}
           </Tile>
           <Tile label="Đang quét" title={status.running?.progress}>
             {status.running ? (
@@ -367,4 +387,11 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
       )}
     </section>
   );
+}
+
+/** 255 → "4 phút 15s". */
+function duration(seconds: number) {
+  const m = Math.floor(seconds / 60);
+  const sec = Math.round(seconds % 60);
+  return m ? `${m} phút${sec ? ` ${sec}s` : ""}` : `${sec}s`;
 }
