@@ -292,8 +292,17 @@ export async function stopAdsPowerProfile(profileId: string): Promise<void> {
 }
 
 // Kiểm tra xem trình duyệt có đang bị kẹt ở màn hình đăng nhập không
+// /ap/mfa: phiên Seller Central hết hạn thì Amazon đòi nhập OTP (Two-Step Verification) — 08/12/2026 FASTPEACE,
+// BOZSPACER kẹt ở trang này cả lượt vì không được coi là trang đăng nhập (ensureAmazonSession tự nhập được OTP).
 function isSignInUrl(url: string): boolean {
-  return url.includes("/signin") || url.includes("/ap/signin") || url.includes("/auth/signin");
+  return (
+    url.includes("/signin") ||
+    url.includes("/ap/signin") ||
+    url.includes("/auth/signin") ||
+    url.includes("/ap/mfa") ||
+    url.includes("/ap/cvf") ||
+    url.includes("/auth-mfa")
+  );
 }
 
 // ============================================================================
@@ -1569,7 +1578,8 @@ export async function crawlAccountingForStore(
           return await task.download();
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
-          const sessionExpired = isSignInUrl(page.url()) || /chưa đăng nhập|sign-in|signin/i.test(message);
+          // "cần đăng nhập Seller Central" (thiếu anti-csrftoken-a2z) cũng là phiên hết hạn
+          const sessionExpired = isSignInUrl(page.url()) || /đăng nhập|anti-csrftoken|sign-in|signin|\/ap\/mfa/i.test(message);
           if (!sessionExpired) throw error;
 
           await ensureAmazonSession(page, store.store_name);

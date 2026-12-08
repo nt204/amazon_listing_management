@@ -57,6 +57,7 @@ export async function ensureAmazonSession(page: Page, storeName: string): Promis
     currentUrl.includes("/signin") ||
     currentUrl.includes("/ap/signin") ||
     currentUrl.includes("/auth-mfa") ||
+    currentUrl.includes("/ap/mfa") ||
     currentUrl.includes("/auth/signin") ||
     currentUrl.includes("openid.return_to");
 
