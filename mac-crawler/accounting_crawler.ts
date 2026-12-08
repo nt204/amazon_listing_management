@@ -1669,6 +1669,13 @@ export async function crawlAccountingForStore(
         console.warn(`  ⚠️ [Tồn AWD real time] Lần ${attempt}/3 lỗi: ${err?.message}`);
         if (isSignInUrl(page.url())) await ensureAmazonSession(page, store.store_name).catch(() => {});
         if (attempt < 3) await page.waitForTimeout(jitter(5000));
+        else {
+          // Hỏng hẳn thì báo: cột AWD trên app sẽ đứng ở ảnh cũ (04–08/12/2026 BOZSPACER lỗi mà không ai biết)
+          const msg = String(err?.message || err).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+          await sendTelegramMessage(
+            `⚠️ <b>[TỒN AWD HẰNG NGÀY LỖI]</b> Store <b>${store.store_name}</b> không tải được AWD inventory report — cột AWD trên app đang là số cũ:\n<code>${msg.slice(0, 400)}</code>`
+          ).catch(() => {});
+        }
       }
     }
 
