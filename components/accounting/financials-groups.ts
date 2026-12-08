@@ -4,6 +4,7 @@
 export type FinancialsSubTab =
   | "sku_win"
   | "sku_test"
+  | "sku_all"
   | "sku_monthly"
   | "weekly"
   | "fba"
@@ -16,7 +17,7 @@ export type FinancialsGroup = "day" | "week" | "month";
 export const FINANCIALS_GROUPS: FinancialsGroup[] = ["day", "week", "month"];
 
 export const GROUP_TABS: Record<FinancialsGroup, FinancialsSubTab[]> = {
-  day: ["fba", "sku_win", "sku_test", "fbm", "fbm_fixed"],
+  day: ["fba", "sku_win", "sku_test", "sku_all", "fbm", "fbm_fixed"],
   week: ["weekly"],
   month: ["sku_monthly", "sku_monthly_fbm"],
 };

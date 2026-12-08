@@ -98,6 +98,9 @@ export interface ListSkuWinOptions {
   sortDirection?: "asc" | "desc";
   /** false: bỏ qua Lượng bán tổng (all_time_quantity = 0) — quét mọi đơn của store, Dashboard không dùng. */
   includeAllTime?: boolean;
+  /** "daily": Available now = tồn ngày (ảnh chụp FBA từng ngày mới nhất ≤ ngày cuối, accounting_live_inventory_daily);
+   *  mặc định = tồn tuần (sm.ton_kho_fba từ Inventory Ledger). */
+  stockSource?: "weekly" | "daily";
 }
 
 export async function listSkuWin(
@@ -119,6 +122,7 @@ export async function listSkuWin(
   const sortDirection = options.sortDirection || "desc";
   const page = Math.max(1, options.page || 1);
   const limit = options.limit && options.limit > 0 ? options.limit : 50;
+  const dailyStock = options.stockSource === "daily";
 
   // Lọc theo trạng thái Bảng mã: SKU Win mặc định 'Phát triển', SKU Test mặc định 'Test'
   const statusCondition = status
@@ -257,7 +261,18 @@ export async function listSkuWin(
       FROM accounting_inbound_shipments
       WHERE store_id = ${storeId}
       GROUP BY sku
-    )
+    )${dailyStock ? sql`,
+    stock_daily AS (
+      SELECT UPPER(TRIM(sku)) AS k, SUM(available)::numeric AS qty
+      FROM accounting_live_inventory_daily
+      WHERE store_id = ${storeId} AND source = 'FBA'
+        AND snapshot_date = (
+          SELECT MAX(snapshot_date) FROM accounting_live_inventory_daily
+          WHERE store_id = ${storeId} AND source = 'FBA'
+            ${endDate ? sql`AND snapshot_date <= ${endDate}::date` : sql``}
+        )
+      GROUP BY 1
+    )` : sql``}
     ${hasCompareFilter ? sql`,
     orders_compare AS (
       SELECT 
@@ -343,7 +358,7 @@ export async function listSkuWin(
       COALESCE(ato.all_time_qty, 0)::numeric as all_time_quantity,
       COALESCE(a.total_ad_sales, 0)::numeric as revenue_ads,
       COALESCE(ib.shipped_qty, 0)::numeric as shipped_qty,
-      COALESCE(sm.ton_kho_fba, 0)::numeric as available_now
+      ${dailyStock ? sql`COALESCE(sd.qty, 0)` : sql`COALESCE(sm.ton_kho_fba, 0)`}::numeric as available_now
       ${hasCompareFilter ? sql`,
       COALESCE(oc.compare_rev, 0)::numeric as compare_revenue,
       COALESCE(oc.compare_order_count, 0)::numeric as compare_order_count,
@@ -360,6 +375,7 @@ export async function listSkuWin(
     LEFT JOIN ads_filtered a ON a.sku = sm.sku
     LEFT JOIN returns_filtered r ON r.sku = sm.sku
     LEFT JOIN inbound_filtered ib ON ib.sku = sm.sku
+    ${dailyStock ? sql`LEFT JOIN stock_daily sd ON sd.k = UPPER(TRIM(sm.sku))` : sql``}
     ${hasCompareFilter ? sql`
     LEFT JOIN orders_compare oc ON oc.sku = sm.sku
     LEFT JOIN ads_compare ac ON ac.sku = sm.sku

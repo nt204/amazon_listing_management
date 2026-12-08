@@ -1,5 +1,5 @@
 export const ACCOUNTING_FRESHNESS_VIEWS = [
-  "dashboard", "daily", "weekly", "monthly", "sku-results", "testing", "kpi", "sku", "inbound",
+  "dashboard", "daily", "weekly", "monthly", "sku-results", "sku-all", "testing", "kpi", "sku", "inbound",
   "shipments", "base-cost", "stock", "orders", "ads", "returns", "fees", "stores", "payout", "files", "access",
 ] as const;
 

@@ -28,7 +28,10 @@ export async function GET(request: Request) {
 
     // channel=fbm: tab FBM cố định (sheet "LỌC SKU CỐ ĐỊNH" của file FBM, mọi SKU trong BẢNG MÃ FBM)
     const list = searchParams.get("channel") === "fbm" ? listFbmSkuFixed : listSkuWin;
+    // scope=all: tab Kế toán tổng hợp — mọi SKU của store (không lọc trạng thái), Available now = tồn ngày
+    const all = searchParams.get("scope") === "all";
     const result = await list(storeId, {
+      ...(all ? { defaultStatus: "all", stockSource: "daily" as const } : {}),
       startDate,
       endDate,
       compareStartDate,

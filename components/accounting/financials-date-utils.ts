@@ -38,7 +38,7 @@ export function getThisMonthDateRange(maxDateStr?: string): DateRange {
  * Khi người dùng chuyển tab hoặc ấn ra ấn về, luôn reset về This Month theo yêu cầu.
  */
 export function getSavedStoreDateRange(
-  ...args: [viewKey?: "sku_win" | "sku_test" | "fba_daily" | "fbm_daily" | "fbm_sku", storeId?: string, maxDateStr?: string]
+  ...args: [viewKey?: "sku_win" | "sku_test" | "sku_all" | "fba_daily" | "fbm_daily" | "fbm_sku", storeId?: string, maxDateStr?: string]
 ): DateRange {
   const maxDateStr = args[2];
   // Dọn dẹp các key acc_range_* cũ trong localStorage (nếu có) để tránh tồn đọng khoảng ngày cũ
@@ -64,7 +64,7 @@ export function getSavedStoreDateRange(
  * Không lưu khoảng ngày vào localStorage để đảm bảo khi ấn ra ấn về luôn trở về "This Month".
  */
 export function saveStoreDateRange(
-  ...args: [viewKey?: "sku_win" | "sku_test" | "fba_daily" | "fbm_daily" | "fbm_sku", storeId?: string, range?: DateRange]
+  ...args: [viewKey?: "sku_win" | "sku_test" | "sku_all" | "fba_daily" | "fbm_daily" | "fbm_sku", storeId?: string, range?: DateRange]
 ): void {
   void args;
   // No-op: Không lưu trữ khoảng ngày qua các phiên điều hướng

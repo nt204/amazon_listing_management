@@ -31,8 +31,11 @@ export async function GET(request: Request) {
 
     // channel=fbm: LỌC SKU CỐ ĐỊNH của file FBM (mọi SKU trong BẢNG MÃ FBM)
     const fbm = searchParams.get("channel") === "fbm";
-    const sheetTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : "LỌC SKU WIN";
+    // scope=all: Kế toán tổng hợp — mọi SKU của store, Available now = tồn ngày
+    const all = !fbm && searchParams.get("scope") === "all";
+    const sheetTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : all ? "KẾ TOÁN TỔNG HỢP" : "LỌC SKU WIN";
     const result = await (fbm ? listFbmSkuFixed : listSkuWin)(storeId, {
+      ...(all ? { defaultStatus: "all", stockSource: "daily" as const } : {}),
       startDate,
       endDate,
       compareStartDate,
@@ -308,7 +311,7 @@ export async function GET(request: Request) {
     ];
 
     const buffer = await workbook.xlsx.writeBuffer();
-    const filename = `${fbm ? "LOC_SKU_CO_DINH_FBM" : "LOC_SKU_WIN"}_${storeName.replace(/\s+/g, "_")}_${new Date().toISOString().split("T")[0]}.xlsx`;
+    const filename = `${fbm ? "LOC_SKU_CO_DINH_FBM" : all ? "KE_TOAN_TONG_HOP" : "LOC_SKU_WIN"}_${storeName.replace(/\s+/g, "_")}_${new Date().toISOString().split("T")[0]}.xlsx`;
 
     return new Response(buffer, {
       headers: {

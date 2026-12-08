@@ -8,6 +8,7 @@ import {
   FlaskIcon,
   ListChecksIcon,
   PackageIcon,
+  TableIcon,
   TruckIcon,
   type Icon,
 } from "@phosphor-icons/react";
@@ -68,6 +69,8 @@ const FBA_TAB_ITEMS: TabItem[] = [
   { key: "sku_monthly", label: "Báo Cáo Tháng", badge: "SKU Monthly", icon: CalendarBlankIcon },
   { key: "sku_win", label: "Lọc SKU Win", icon: PackageIcon },
   { key: "sku_test", label: "Lọc SKU Test", icon: FlaskIcon },
+  // Mọi SKU của store, cùng cột/công thức với Lọc SKU Win/Test; Available now = tồn ngày
+  { key: "sku_all", label: "Kế toán tổng hợp", icon: TableIcon },
 ];
 
 const FBM_TAB_ITEMS: TabItem[] = [
@@ -247,6 +250,7 @@ export function FinancialsWorkspace({ subTab }: { subTab?: string }) {
           {visibleTab === "sku_monthly" && <SkuMonthlyView key="sku_monthly" />}
           {visibleTab === "sku_win" && <SkuWinView key="sku_win" />}
           {visibleTab === "sku_test" && <SkuTestView />}
+          {visibleTab === "sku_all" && <SkuWinView key="sku_all" variant="all" />}
                     {visibleTab === "fbm" && <FbaDailyView key="fbm" channel="fbm" />}
           {visibleTab === "sku_monthly_fbm" && <SkuMonthlyView key="sku_monthly_fbm" channel="fbm" />}
           {visibleTab === "fbm_fixed" && <SkuWinView key="fbm_fixed" variant="fbm_fixed" />}

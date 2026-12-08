@@ -273,12 +273,14 @@ function PaginationBar({
  * variant="fbm_fixed": tab FBM cố định = sheet "LỌC SKU CỐ ĐỊNH" của file FBM —
  * mọi SKU trong BẢNG MÃ FBM (không lọc trạng thái), chỉ hiện các store có team FBM.
  */
-export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" } = {}) {
+export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" | "all" } = {}) {
   const fbm = variant === "fbm_fixed";
-  const viewTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : "LỌC SKU WIN";
-  const rangeKey = fbm ? "fbm_sku" : "sku_win";
-  const columnsStorageKey = fbm ? "accounting_fbm_sku_fixed_columns_global" : SKU_WIN_COLUMNS_STORAGE_KEY;
-  const frozenStorageKey = fbm ? "accounting_fbm_sku_fixed_frozen_through" : SKU_WIN_FROZEN_STORAGE_KEY;
+  // variant="all": tab Kế toán tổng hợp — mọi SKU FBA của store (không lọc trạng thái), Available now = tồn ngày
+  const all = variant === "all";
+  const viewTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : all ? "KẾ TOÁN TỔNG HỢP" : "LỌC SKU WIN";
+  const rangeKey = fbm ? "fbm_sku" : all ? "sku_all" : "sku_win";
+  const columnsStorageKey = fbm ? "accounting_fbm_sku_fixed_columns_global" : all ? "accounting_sku_all_columns_global" : SKU_WIN_COLUMNS_STORAGE_KEY;
+  const frozenStorageKey = fbm ? "accounting_fbm_sku_fixed_frozen_through" : all ? "accounting_sku_all_frozen_through" : SKU_WIN_FROZEN_STORAGE_KEY;
   const defaultColumns = fbm ? DEFAULT_FBM_SKU_FIXED_COLUMNS : DEFAULT_SKU_WIN_COLUMNS;
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(() => {
@@ -514,6 +516,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
       if (debouncedSearch) params.set("search", debouncedSearch);
 
       if (fbm) params.set("channel", "fbm");
+      if (all) params.set("scope", "all");
       const res = await fetch(`/api/accounting/financials/sku-win?${params.toString()}`);
       if (res.ok) {
         const data = await res.json();
@@ -526,7 +529,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     } finally {
       setLoading(false);
     }
-  }, [fbm,
+  }, [fbm, all,
     selectedStoreId,
     page,
     limit,
@@ -849,8 +852,9 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     if (endDate) params.set("end_date", endDate);
     if (debouncedSearch) params.set("search", debouncedSearch);
     if (fbm) params.set("channel", "fbm");
+    if (all) params.set("scope", "all");
     return `/api/accounting/financials/sku-win/export?${params.toString()}`;
-  }, [fbm,
+  }, [fbm, all,
     selectedStoreId,
     sortField,
     sortDirection,
@@ -861,7 +865,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
 
   return (
     <div className="w-full space-y-2 font-sans">
-      <AccountingFreshness view="sku-results" storeIds={[selectedStoreId]} channel={fbm ? "FBM" : "FBA"} enabled={Boolean(selectedStoreId) && !loadingStores} showStock={items.length > 0 && visibleColumns.some((c) => c.id === "available_now")} />
+      <AccountingFreshness view={all ? "sku-all" : "sku-results"} storeIds={[selectedStoreId]} channel={fbm ? "FBM" : "FBA"} enabled={Boolean(selectedStoreId) && !loadingStores} showStock={items.length > 0 && visibleColumns.some((c) => c.id === "available_now")} />
       {/* Toast Alert */}
       {toast && (
         <div
@@ -878,7 +882,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
         <div className="flex items-center gap-2.5 flex-wrap">
           {/* Store Selector */}
           <StoreSelect
-            id={fbm ? "fbm-sku-store-select" : "skuwin-store-select"}
+            id={fbm ? "fbm-sku-store-select" : all ? "skuall-store-select" : "skuwin-store-select"}
             stores={stores}
             value={selectedStoreId}
             onChange={handleStoreSelect}

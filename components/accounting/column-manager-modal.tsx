@@ -530,12 +530,12 @@ export function ColumnHeaderCell({
         onColumnClick(col.id, event);
       }}
       title={isMovable ? "Kéo thả tiêu đề cột này để đổi vị trí trực tiếp trên bảng" : undefined}
-      className={`relative group/th select-none transition-all border-b-2 border-amber-600 ${
+      className={`relative group/th select-none border-b-2 border-amber-600 ${
         isBoundary
           ? "border-r-2 !border-r-amber-700 shadow-[2px_0_4px_rgba(0,0,0,0.08)]"
           : "border-r border-amber-600/70"
       } ${
-        isMovable ? "cursor-grab active:cursor-grabbing hover:brightness-105" : onColumnClick ? "cursor-pointer hover:brightness-105" : ""
+        isMovable ? "cursor-grab active:cursor-grabbing" : onColumnClick ? "cursor-pointer" : ""
       } ${
         isDragging
           ? "opacity-30 bg-amber-700/80 !border-dashed !border-amber-900"
@@ -544,15 +544,20 @@ export function ColumnHeaderCell({
           : ""
       } ${className}`}
     >
-      <div className="flex items-center justify-between gap-1 w-full">
-        {isMovable && (
-          <span
-            className="hidden group-hover/th:inline-block text-slate-900/70 mr-0.5 text-[11px] font-mono shrink-0 select-none cursor-grab"
-            title="Kéo cột"
-          >
-            ⠿
-          </span>
-        )}
+      {/* Sáng nhẹ khi rê chuột: lớp phủ riêng, không dùng filter/transition trên ô sticky (gây nháy) */}
+      {(isMovable || onColumnClick) && (
+        <span aria-hidden className="pointer-events-none absolute inset-0 bg-white/0 group-hover/th:bg-white/15" />
+      )}
+      {/* Tay kéo nằm đè lên mép trái, không chiếm chỗ: hiện ra không làm xô chữ trong ô */}
+      {isMovable && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute left-0.5 top-1/2 -translate-y-1/2 text-slate-900/60 text-[11px] font-mono leading-none opacity-0 group-hover/th:opacity-100"
+        >
+          ⠿
+        </span>
+      )}
+      <div className="relative flex items-center justify-between gap-1 w-full">
         {isFrozen && (
           <span title="Cột này đang được khóa cố định" className="inline-flex items-center">
             <LockIcon

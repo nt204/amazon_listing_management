@@ -32,6 +32,7 @@ const sources: Record<AccountingFreshnessView, { FBA?: Source[]; FBM?: Source[] 
   weekly: { FBA: [...dailyFba, { table: "accounting_weekly_prepaid_stock" }], FBM: dailyFbm },
   monthly: { FBA: [monthly], FBM: [monthlyFbm] },
   "sku-results": { FBA: [...dailyFba, sku, baseCost], FBM: [...dailyFbm, skuFbm] },
+  "sku-all": { FBA: [...dailyFba, sku, baseCost] },
   testing: { FBA: [...dailyFba, sku, { table: "accounting_kqkd_win_results" }, { table: "accounting_kqkd_store_test_targets" }] },
   kpi: { FBA: [monthly, orders, sku, { table: "accounting_kpi_targets" }, { table: "accounting_kpi_sku_history", stamp: "imported_at" }] },
   sku: { FBA: [sku], FBM: [skuFbm] },
@@ -102,6 +103,14 @@ function stockStamps(sql: Sql, view: AccountingFreshnessView, stores: string[], 
       return { day: none, week: mostRecent(sql, [ledger("accounting_inventory_ledger"), ledger("accounting_awd_inventory_ledger")]), month: none };
     case "sku-results":
       return { day: none, week: master("ton_kho_fba_updated_at"), month: none };
+    case "sku-all": // Kế toán tổng hợp: Available now = ảnh chụp tồn FBA từng ngày
+      return {
+        day: latest(sql, { table: "accounting_live_inventory_daily", stamp: "imported_at" }, stores, "FBA", {
+          filter: sql`AND source = 'FBA' ${before}`, order: sql`snapshot_date DESC,`,
+        }),
+        week: none,
+        month: none,
+      };
     case "sku":
     case "testing":
       return { day: none, week: master("ton_kho_updated_at"), month: none };
