@@ -5,9 +5,7 @@ import dynamic from "next/dynamic";
 import {
   CalendarBlankIcon,
   CalendarDotsIcon,
-  FlaskIcon,
   ListChecksIcon,
-  PackageIcon,
   TableIcon,
   TruckIcon,
   type Icon,
@@ -18,6 +16,7 @@ import {
   GROUP_TABS,
   financialsGroupOf,
   isSubTab,
+  normalizeSubTab,
   type FinancialsGroup,
   type FinancialsSubTab,
 } from "./financials-groups";
@@ -38,10 +37,6 @@ const SkuWinView = dynamic(
   { loading: TabLoading }
 );
 
-const SkuTestView = dynamic(
-  () => import("./sku-test-view").then((m) => m.SkuTestView),
-  { loading: TabLoading }
-);
 
 const FbaDailyView = dynamic(
   () => import("./fba-daily-view").then((m) => m.FbaDailyView),
@@ -67,10 +62,8 @@ const FBA_TAB_ITEMS: TabItem[] = [
   // Báo cáo tuần tổng hợp mọi store — file "BÁO CÁO TUẦN TỔNG HỢP"
   { key: "weekly", label: "Báo Cáo Tuần", badge: "Tổng hợp", icon: CalendarDotsIcon },
   { key: "sku_monthly", label: "Báo Cáo Tháng", badge: "SKU Monthly", icon: CalendarBlankIcon },
-  { key: "sku_win", label: "Lọc SKU Win", icon: PackageIcon },
-  { key: "sku_test", label: "Lọc SKU Test", icon: FlaskIcon },
-  // Mọi SKU của store, cùng cột/công thức với Lọc SKU Win/Test; Available now = tồn ngày
-  { key: "sku_all", label: "Kế toán tổng hợp", icon: TableIcon },
+  // Mọi SKU của store (thay 2 tab Lọc SKU Win / Test đã bỏ 08/12/2026 — lọc Trạng thái ngay trong tab); Available now = tồn ngày
+  { key: "sku_all", label: "SKU tổng hợp", icon: TableIcon },
 ];
 
 const FBM_TAB_ITEMS: TabItem[] = [
@@ -93,11 +86,12 @@ export function FinancialsWorkspace({ subTab }: { subTab?: string }) {
     const out: Partial<Record<FinancialsGroup, FinancialsSubTab>> = {};
     if (typeof window !== "undefined") {
       for (const g of FINANCIALS_GROUPS) {
-        const saved = window.sessionStorage.getItem(tabStorageKey(g));
+        const saved = normalizeSubTab(window.sessionStorage.getItem(tabStorageKey(g)));
         if (isSubTab(saved) && GROUP_TABS[g].includes(saved)) out[g] = saved;
       }
     }
-    if (isSubTab(subTab)) out[financialsGroupOf(subTab)] = subTab;
+    const urlTab = normalizeSubTab(subTab);
+    if (isSubTab(urlTab)) out[financialsGroupOf(urlTab)] = urlTab;
     return out;
   });
   const activeTab: FinancialsSubTab = tabByGroup[group] ?? GROUP_TABS[group][0];
@@ -248,8 +242,6 @@ export function FinancialsWorkspace({ subTab }: { subTab?: string }) {
           {visibleTab === "fba" && <FbaDailyView key="fba" />}
           {visibleTab === "weekly" && <WeeklyReportView key="weekly" />}
           {visibleTab === "sku_monthly" && <SkuMonthlyView key="sku_monthly" />}
-          {visibleTab === "sku_win" && <SkuWinView key="sku_win" />}
-          {visibleTab === "sku_test" && <SkuTestView />}
           {visibleTab === "sku_all" && <SkuWinView key="sku_all" variant="all" />}
                     {visibleTab === "fbm" && <FbaDailyView key="fbm" channel="fbm" />}
           {visibleTab === "sku_monthly_fbm" && <SkuMonthlyView key="sku_monthly_fbm" channel="fbm" />}

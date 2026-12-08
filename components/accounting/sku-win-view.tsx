@@ -142,7 +142,7 @@ interface Store {
   team?: string;
 }
 
-// Bộ lọc Trạng thái của tab Kế toán tổng hợp — giá trị đúng như cột Trạng thái Bảng mã
+// Bộ lọc Trạng thái của tab SKU tổng hợp — giá trị đúng như cột Trạng thái Bảng mã
 const SKU_STATUS_FILTERS = [
   { label: "Tất cả", value: "", dot: "bg-slate-400" },
   { label: "Win", value: "Phát triển", dot: "bg-emerald-500" },
@@ -283,9 +283,9 @@ function PaginationBar({
  */
 export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" | "all" } = {}) {
   const fbm = variant === "fbm_fixed";
-  // variant="all": tab Kế toán tổng hợp — mọi SKU FBA của store (không lọc trạng thái), Available now = tồn ngày
+  // variant="all": tab SKU tổng hợp — mọi SKU FBA của store (không lọc trạng thái), Available now = tồn ngày
   const all = variant === "all";
-  const viewTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : all ? "KẾ TOÁN TỔNG HỢP" : "LỌC SKU WIN";
+  const viewTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : all ? "SKU TỔNG HỢP" : "LỌC SKU WIN";
   const rangeKey = fbm ? "fbm_sku" : all ? "sku_all" : "sku_win";
   const columnsStorageKey = fbm ? "accounting_fbm_sku_fixed_columns_global" : all ? "accounting_sku_all_columns_global" : SKU_WIN_COLUMNS_STORAGE_KEY;
   const frozenStorageKey = fbm ? "accounting_fbm_sku_fixed_frozen_through" : all ? "accounting_sku_all_frozen_through" : SKU_WIN_FROZEN_STORAGE_KEY;
@@ -313,7 +313,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   // Search
   const [search, setSearch] = useState("");
   const debouncedSearch = useDebounce(search, 300);
-  // Kế toán tổng hợp: lọc theo Trạng thái Bảng mã ("" = tất cả)
+  // SKU tổng hợp: lọc theo Trạng thái Bảng mã ("" = tất cả)
   const [statusFilter, setStatusFilter] = useState("");
 
   // Sorting
@@ -943,7 +943,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
             )}
           </div>
 
-          {/* Kế toán tổng hợp: lọc trạng thái Bảng mã (Win = Phát triển) — ô chọn dạng dropdown */}
+          {/* SKU tổng hợp: lọc trạng thái Bảng mã (Win = Phát triển) — ô chọn dạng dropdown */}
           {all && (
             <label
               title={statusFilter ? `Chỉ SKU trạng thái "${statusFilter}" trong Bảng mã` : "Mọi SKU của store"}

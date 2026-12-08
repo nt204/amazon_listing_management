@@ -103,7 +103,7 @@ function stockStamps(sql: Sql, view: AccountingFreshnessView, stores: string[], 
       return { day: none, week: mostRecent(sql, [ledger("accounting_inventory_ledger"), ledger("accounting_awd_inventory_ledger")]), month: none };
     case "sku-results":
       return { day: none, week: master("ton_kho_fba_updated_at"), month: none };
-    case "sku-all": // Kế toán tổng hợp: Available now = ảnh chụp tồn FBA từng ngày
+    case "sku-all": // SKU tổng hợp: Available now = ảnh chụp tồn FBA từng ngày
       return {
         day: latest(sql, { table: "accounting_live_inventory_daily", stamp: "imported_at" }, stores, "FBA", {
           filter: sql`AND source = 'FBA' ${before}`, order: sql`snapshot_date DESC,`,
