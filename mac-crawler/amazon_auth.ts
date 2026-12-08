@@ -50,8 +50,53 @@ async function ensureSellerCentralEnglish(page: Page, storeName: string): Promis
   await page.waitForTimeout(2000);
 }
 
+/**
+ * Trang "Chọn một tài khoản" / "Select an account" (/account-switcher): Seller Central quên thị trường đang chọn —
+ * đã đăng nhập nhưng mọi trang báo cáo đều chuyển về đây (08/12/2026 FASTPEACE: 6 thị trường, không có token CSRF →
+ * crawler thử lại vô ích). Chọn thị trường Mỹ rồi bấm xác nhận. Trả về true nếu đã chọn.
+ */
+export async function ensureSellerCentralAccount(page: Page, storeName: string): Promise<boolean> {
+  if (!page.url().includes("/account-switcher")) return false;
+  const US_RE = /^(United States|Hoa Kỳ|Estados Unidos|USA|US)$/i;
+  const marketplaceButtons = () => page.$$("button.full-page-account-switcher-account-details");
+  const findUs = async () => {
+    for (const btn of await marketplaceButtons()) {
+      const text = ((await btn.innerText().catch(() => "")) || "").replace(/\s+/g, " ").trim();
+      if (US_RE.test(text)) return btn;
+    }
+    return null;
+  };
+  let us = await findUs();
+  if (!us) {
+    // Một số tài khoản phải bấm tên tài khoản trước mới hiện danh sách thị trường
+    const [account] = await marketplaceButtons();
+    if (account) {
+      await account.click().catch(() => {});
+      await page.waitForTimeout(1500);
+      us = await findUs();
+    }
+  }
+  if (!us) {
+    console.warn(`[${storeName}] ⚠️ Trang chọn tài khoản Seller Central không có thị trường Mỹ (United States / Hoa Kỳ).`);
+    return false;
+  }
+  console.log(`[${storeName}] 🏬 Seller Central đang hỏi chọn tài khoản — chọn thị trường Mỹ...`);
+  await us.click();
+  await page.waitForTimeout(1000);
+  const confirm = await page.$("kat-button.full-page-account-switcher-button, button.full-page-account-switcher-button");
+  if (confirm) {
+    await Promise.all([page.waitForNavigation({ timeout: 25000 }).catch(() => null), confirm.click()]);
+  }
+  await page.waitForTimeout(3000);
+  const ok = !page.url().includes("/account-switcher");
+  console.log(`[${storeName}] ${ok ? "✅ Đã chọn thị trường Mỹ" : "⚠️ Vẫn ở trang chọn tài khoản"}: ${page.url()}`);
+  return ok;
+}
+
 export async function ensureAmazonSession(page: Page, storeName: string): Promise<void> {
+  await ensureSellerCentralAccount(page, storeName);
   await ensureSellerCentralEnglish(page, storeName);
+  await ensureSellerCentralAccount(page, storeName);
   const currentUrl = page.url();
   const isSignInUrl =
     currentUrl.includes("/signin") ||
@@ -167,7 +212,8 @@ export async function ensureAmazonSession(page: Page, storeName: string): Promis
     }
   }
 
-  // 4. Kiểm tra nút chọn tài khoản / merchant picker nếu có
+  // 4. Trang chọn tài khoản kiểu mới (chọn thị trường Mỹ), rồi nút chọn tài khoản kiểu cũ nếu có
+  await ensureSellerCentralAccount(page, storeName);
   const selectAccountBtn = await page.$(
     "button[name='selectAccount'], button:has-text('Select Account'), button:has-text('Select account'), input[value='Select Account']",
   ).catch(() => null);

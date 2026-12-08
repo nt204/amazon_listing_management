@@ -1579,7 +1579,9 @@ export async function crawlAccountingForStore(
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
           // "cần đăng nhập Seller Central" (thiếu anti-csrftoken-a2z) cũng là phiên hết hạn
-          const sessionExpired = isSignInUrl(page.url()) || /đăng nhập|anti-csrftoken|sign-in|signin|\/ap\/mfa/i.test(message);
+          const sessionExpired =
+            isSignInUrl(page.url()) || page.url().includes("/account-switcher") ||
+            /đăng nhập|anti-csrftoken|sign-in|signin|\/ap\/mfa/i.test(message);
           if (!sessionExpired) throw error;
 
           await ensureAmazonSession(page, store.store_name);
