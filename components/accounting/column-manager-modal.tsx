@@ -312,8 +312,8 @@ export const DEFAULT_SKU_WIN_COLUMNS: ColumnConfig[] = [
   { id: "promotion", label: "Promotion", defaultLabel: "Promotion", visible: true, align: "right", width: 90 },
   { id: "return_cost", label: "Return", defaultLabel: "Return", visible: true, align: "right", width: 85 },
   { id: "profit", label: "Profit", defaultLabel: "Profit", visible: true, align: "right", width: 95 },
-  // Tồn kho đứng ngay sau Profit (yêu cầu 08/12/2026)
-  { id: "available_now", label: "Tồn kho", defaultLabel: "Tồn kho", visible: true, align: "right", width: 90 },
+  // Available now (tồn FBA) đứng ngay sau Profit (yêu cầu 08/12/2026; tên "Available now" cho cả 3 tab SKU tổng hợp / Win / Test)
+  { id: "available_now", label: "Available now", defaultLabel: "Available now", visible: true, align: "right", width: 100 },
   { id: "profit_per_item", label: "Profit/item", defaultLabel: "Profit/item", visible: true, align: "right", width: 80 },
   { id: "basecost_per_item", label: "Basecost/item", defaultLabel: "Basecost/item", visible: false, align: "right", width: 90 },
   { id: "tacos", label: "TACOS (%)", defaultLabel: "TACOS (%)", visible: false, align: "right", width: 70 },
