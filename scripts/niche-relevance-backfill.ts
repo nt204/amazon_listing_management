@@ -10,6 +10,8 @@
 //   --split  chỉ lượt mới nhất của các keyword có nhãn ngách bị chấm lệch (cùng nhãn: ASIN giữ, ASIN loại) — chấm lại cả lượt
 //            theo nhóm (ngầm --force), mọi loại sản phẩm chứ không riêng ornament
 //   --latest lượt mới nhất của MỌI keyword (mọi loại sản phẩm) — chấm lại cả lượt theo prompt hiện tại (ngầm --force)
+//   --skip=N bỏ N lượt đầu (chạy tiếp sau khi bị dừng)
+//   --concurrency=N số lượt chấm cùng lúc (mặc định 4)
 //   --copy   ASIN lạc đề mà ngách riêng của nó có lượt "<ngách> ornament" mà chưa có ASIN đó → chép sang lượt đó
 // Không dùng getDatabaseClient (tránh ensureSchema) — nối thẳng vào NICHE_BACKFILL_DB (vd qua ssh tunnel tới DB production).
 import postgres from "postgres";
@@ -35,7 +37,12 @@ const LIMIT = Number(arg("limit")) || Infinity;
 
 const url = process.env.NICHE_BACKFILL_DB || process.env.DATABASE_URL;
 if (!url) throw new Error("Thiếu NICHE_BACKFILL_DB");
-const sql = postgres(url, { max: (Number(arg("concurrency")) || 4) + 2, connect_timeout: 15 });
+const sql = postgres(url, {
+  max: (Number(arg("concurrency")) || 4) + 2,
+  connect_timeout: 15,
+  // Chạy trên production giờ làm việc: không truy vấn nào được giữ quá 30 giây
+  connection: { statement_timeout: 30_000 },
+});
 
 type Item = { asin: string; niche: string | null; data: NicheResearchRow };
 
@@ -199,7 +206,10 @@ async function main() {
         SELECT id, seed_keyword FROM niche_research_runs
         WHERE status = 'completed' AND seed_keyword ~* 'ornament$' ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
         ORDER BY created_at DESC`;
-  console.log(`${runs.length} lượt ${APPLY ? "(GHI)" : "(chạy thử)"}`);
+  // --skip=N: bỏ N lượt đầu (đã chấm ở lần chạy trước bị dừng; thứ tự lượt cố định theo team + keyword)
+  const SKIP = Number(arg("skip")) || 0;
+  if (SKIP) runs.splice(0, SKIP);
+  console.log(`${runs.length} lượt ${APPLY ? "(GHI)" : "(chạy thử)"}${SKIP ? ` (bỏ ${SKIP} lượt đầu)` : ""}`);
   let done = 0, judged = 0, off = 0, flaggedRuns = 0;
   const offByNiche = new Map<string, Array<{ asin: string; data: NicheResearchRow }>>();
 
