@@ -21,7 +21,7 @@ import {
   ChartPieSliceIcon,
   CoinsIcon,
   CurrencyDollarIcon,
-  CaretRightIcon,
+  CaretLeftIcon,
   CheckIcon,
   MegaphoneIcon,
   PercentIcon,
@@ -2542,7 +2542,7 @@ export function AccountingDashboardView() {
                         </span>
                       )}
                     </span>
-                    <CaretRightIcon
+                    <CaretLeftIcon
                       size={12}
                       weight="bold"
                       className="shrink-0 text-slate-400 transition-colors group-hover/store:text-indigo-600"
@@ -2551,11 +2551,11 @@ export function AccountingDashboardView() {
 
                   {/* Flyout Submenu cho Cấp Store */}
                   <div
-                    className={`absolute left-[calc(100%-4px)] top-0 z-50 w-64 pl-2 ${
+                    className={`absolute right-[calc(100%-4px)] top-0 z-50 w-64 pr-2 ${
                       activeFlyout === "store" ? "block" : "hidden group-hover/store:block"
                     }`}
                   >
-                    <div data-tour="acc-dash-store-flyout" className="max-h-[380px] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
+                    <div data-tour="acc-dash-store-flyout" className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
                       <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Stores ({stores.length})
                       </div>
@@ -2593,7 +2593,7 @@ export function AccountingDashboardView() {
                                     {storeTeams.length} teams
                                   </span>
                                 </span>
-                                <CaretRightIcon
+                                <CaretLeftIcon
                                   size={12}
                                   weight="bold"
                                   className="shrink-0 text-slate-400 transition-colors group-hover/sub:text-indigo-600"
@@ -2601,7 +2601,7 @@ export function AccountingDashboardView() {
                               </div>
 
                               {/* Submenu cho store có nhiều team */}
-                              <div className="absolute left-[calc(100%-4px)] top-0 z-50 hidden w-52 pl-2 group-hover/sub:block group-focus-within/sub:block">
+                              <div className="absolute right-[calc(100%-4px)] top-0 z-50 hidden w-52 pr-2 group-hover/sub:block group-focus-within/sub:block">
                                 <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
                                   <button
                                     type="button"
@@ -2709,7 +2709,7 @@ export function AccountingDashboardView() {
                         </span>
                       )}
                     </span>
-                    <CaretRightIcon
+                    <CaretLeftIcon
                       size={12}
                       weight="bold"
                       className="shrink-0 text-slate-400 transition-colors group-hover/team:text-indigo-600"
@@ -2718,7 +2718,7 @@ export function AccountingDashboardView() {
 
                   {/* Flyout Submenu cho Cấp Team */}
                   <div
-                    className={`absolute left-[calc(100%-4px)] top-0 z-50 w-56 pl-2 ${
+                    className={`absolute right-[calc(100%-4px)] top-0 z-50 w-56 pr-2 ${
                       activeFlyout === "team" ? "block" : "hidden group-hover/team:block"
                     }`}
                   >
