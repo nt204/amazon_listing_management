@@ -1,5 +1,6 @@
 // scripts/sync-asin-rankings.ts
 // Đồng bộ SP Rank + Org Rank (Helium 10 Cerebro) cho các ASIN của LIMIMA, MALFIRST, FASTPEACE
+// (--stores=... nhận cả tên store PPC lẫn tên kế toán, vd HSOSTORE hay WARMSTOREY đều là một store)
 // Ưu tiên ASIN có campaign Active và spend PPC >= $5 trước
 //
 // Dùng:
@@ -8,6 +9,7 @@
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --active-only
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --min-spend=5
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts --force
+//   ... --dry-run   (chỉ đếm ASIN cần quét theo store, không gọi Helium 10)
 
 import { getDatabaseClient } from "../lib/db";
 import { mineHelium10Keywords } from "../lib/helium10-playwright";
@@ -16,6 +18,7 @@ import {
   upsertRankings,
   saveAsinCheckpoint,
 } from "../lib/ppc/search-volume";
+import { PPC_TO_ACCOUNTING_STORE_NAME_MAP, accountingNameOfPpcStore } from "../lib/ppc/store-aliases";
 
 const log = (msg: string) => console.log(`[${new Date().toISOString()}] ${msg}`);
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -24,6 +27,7 @@ async function main() {
   const args = process.argv.slice(2);
   const force = args.includes("--force");
   const activeOnly = args.includes("--active-only");
+  const dryRun = args.includes("--dry-run");
   const minSpendArg = args.find((a) => a.startsWith("--min-spend="));
   const minSpendThreshold = minSpendArg ? parseFloat(minSpendArg.replace("--min-spend=", "")) : null;
   
@@ -37,6 +41,11 @@ async function main() {
       targetStores = [singleStore];
     }
   }
+
+  // Store PPC và store kế toán có thể khác tên (HSOSTORE = WARMSTOREY): quy hết về tên PPC, bỏ trùng
+  const ACCOUNTING_TO_PPC = new Map(Object.entries(PPC_TO_ACCOUNTING_STORE_NAME_MAP).map(([ppc, acc]) => [acc, ppc]));
+  targetStores = Array.from(new Set(targetStores.map((s) => ACCOUNTING_TO_PPC.get(s) || s)));
+  const accountingStores = targetStores.map(accountingNameOfPpcStore);
 
   log(`=== ĐỒNG BỘ HELIUM 10 RANK (ƯU TIÊN CAMP ACTIVE & SPEND >= $5) ===`);
   log(`Stores: ${targetStores.join(", ")} | Force: ${force} | ActiveOnly: ${activeOnly}${minSpendThreshold != null ? ` | MinSpend: $${minSpendThreshold}` : ""}`);
@@ -110,10 +119,10 @@ async function main() {
       sku: string;
     }>
   >`
-    SELECT DISTINCT s.name AS store_name, upper(trim(m.asin)) AS asin, m.sku
+    SELECT DISTINCT upper(s.name) AS store_name, upper(trim(m.asin)) AS asin, m.sku
     FROM accounting_sku_master m
     JOIN stores s ON s.id = m.store_id
-    WHERE s.name IN ${sql(targetStores)}
+    WHERE upper(s.name) IN ${sql(accountingStores)}
       AND m.deleted_at IS NULL
       AND m.asin IS NOT NULL AND m.asin ~* '^[A-Z0-9]{10}$'
   `;
@@ -130,10 +139,11 @@ async function main() {
     });
   }
   for (const r of masterAsinRows) {
-    const key = `${r.store_name}:${r.asin}`;
+    const ppcStoreName = ACCOUNTING_TO_PPC.get(r.store_name) || r.store_name;
+    const key = `${ppcStoreName}:${r.asin}`;
     if (!asinMap.has(key)) {
       asinMap.set(key, {
-        store_name: r.store_name,
+        store_name: ppcStoreName,
         asin: r.asin,
         sku: r.sku || "",
         spend: 0,
@@ -206,6 +216,18 @@ async function main() {
 
   if (toScan.length === 0) {
     log("Tất cả ASIN đã có dữ liệu Rank mới trong 7 ngày qua! (Dùng --force nếu muốn quét lại toàn bộ)");
+    return;
+  }
+
+  if (dryRun) {
+    const byStore = new Map<string, { total: number; spend5: number }>();
+    for (const a of toScan) {
+      const e = byStore.get(a.store_name) || { total: 0, spend5: 0 };
+      e.total++;
+      if (a.spend >= 5) e.spend5++;
+      byStore.set(a.store_name, e);
+    }
+    for (const [store, e] of byStore) log(`[dry-run] ${store}: cần quét ${e.total} ASIN (spend >= $5: ${e.spend5})`);
     return;
   }
 
