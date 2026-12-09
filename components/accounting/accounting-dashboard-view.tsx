@@ -451,7 +451,7 @@ function KpiCard({
         <div className="flex items-center justify-between gap-1.5">
           <span className="flex min-w-0 items-center gap-1">
             <span
-              title={kpi.label}
+              title={popover ? undefined : kpi.label}
               className="truncate text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500 @min-[180px]:text-[11.5px] max-sm:overflow-visible max-sm:whitespace-normal"
             >
               {kpi.label}
@@ -475,7 +475,7 @@ function KpiCard({
           </span>
         </div>
         <div
-          title={formatted}
+          title={popover ? undefined : formatted}
           className={`mt-1.5 truncate font-bold leading-tight tracking-tight tabular-nums max-sm:overflow-visible max-sm:break-words max-sm:whitespace-normal ${sizeClasses} ${
             kpi.negativeRed && kpi.value < 0 ? "text-rose-600" : "text-slate-900"
           }`}
@@ -492,7 +492,7 @@ function KpiCard({
       {popover && (
         <div
           role="tooltip"
-          className="pointer-events-none invisible absolute left-0 top-full z-40 mt-1.5 w-full min-w-[220px] translate-y-1 rounded-xl border border-slate-200 bg-white p-3 opacity-0 shadow-lg transition-[opacity,transform,visibility] duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100"
+          className="pointer-events-none invisible absolute left-0 top-full z-40 mt-1.5 w-full min-w-[220px] translate-y-1 rounded-xl border border-slate-200 bg-white p-3 opacity-0 shadow-lg transition-[opacity,transform,visibility] delay-0 duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-hover:delay-[400ms]"
         >
           {popover}
         </div>
