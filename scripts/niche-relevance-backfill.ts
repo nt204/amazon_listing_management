@@ -7,6 +7,8 @@
 //        [--force] [--copy] [--undo]
 //   (không --apply = chạy thử, chỉ in thống kê, không ghi gì)
 //   --force  kiểm tra lại cả dòng đã có offTopic
+//   --split  chỉ lượt mới nhất của các keyword có nhãn ngách bị chấm lệch (cùng nhãn: ASIN giữ, ASIN loại) — chấm lại cả lượt
+//            theo nhóm (ngầm --force), mọi loại sản phẩm chứ không riêng ornament
 //   --copy   ASIN lạc đề mà ngách riêng của nó có lượt "<ngách> ornament" mà chưa có ASIN đó → chép sang lượt đó
 // Không dùng getDatabaseClient (tránh ensureSchema) — nối thẳng vào NICHE_BACKFILL_DB (vd qua ssh tunnel tới DB production).
 import postgres from "postgres";
@@ -24,6 +26,7 @@ const UNDO = !!arg("undo");
 const RECOMPUTE = !!arg("recompute");
 const GUARD = !!arg("guard");
 const ASSIGN = !!arg("assign");
+const SPLIT = !!arg("split");
 const RESET_ASSIGN = !!arg("reset-assign");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
@@ -173,10 +176,22 @@ async function main() {
     return;
   }
   if (APPLY) await ensureBackupTables();
-  const runs = await sql<{ id: string; seed_keyword: string }[]>`
-    SELECT id, seed_keyword FROM niche_research_runs
-    WHERE status = 'completed' AND seed_keyword ~* 'ornament$' ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
-    ORDER BY created_at DESC`;
+  const runs = SPLIT
+    ? await sql<{ id: string; seed_keyword: string }[]>`
+        WITH latest AS (
+          SELECT DISTINCT ON (team_id, seed_keyword) id, seed_keyword FROM niche_research_runs
+          WHERE status = 'completed' ORDER BY team_id, seed_keyword, finished_at DESC NULLS LAST
+        )
+        SELECT l.id, l.seed_keyword FROM latest l
+        WHERE EXISTS (
+          SELECT 1 FROM niche_research_items i WHERE i.run_id = l.id AND i.niche IS NOT NULL AND i.data ? 'offTopic'
+          GROUP BY lower(trim(i.niche)) HAVING count(DISTINCT (i.data->>'offTopic')) > 1
+        )
+        ${ONLY_RUN ? sql`AND l.id = ${ONLY_RUN}` : sql``}`
+    : await sql<{ id: string; seed_keyword: string }[]>`
+        SELECT id, seed_keyword FROM niche_research_runs
+        WHERE status = 'completed' AND seed_keyword ~* 'ornament$' ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
+        ORDER BY created_at DESC`;
   console.log(`${runs.length} lượt ${APPLY ? "(GHI)" : "(chạy thử)"}`);
   let done = 0, judged = 0, off = 0, flaggedRuns = 0;
   const offByNiche = new Map<string, Array<{ asin: string; data: NicheResearchRow }>>();
@@ -184,12 +199,12 @@ async function main() {
   await runWithConcurrency(runs, 4, async (run) => {
     if (done >= LIMIT) return;
     const items = await sql<Item[]>`SELECT asin, niche, data FROM niche_research_items WHERE run_id = ${run.id}`;
-    const todo = items.filter((i) => FORCE || i.data.offTopic === undefined);
+    const todo = items.filter((i) => FORCE || SPLIT || i.data.offTopic === undefined);
     if (!todo.length) return;
     done += 1;
     const verdicts = await judgeRelevance(
       run.seed_keyword,
-      todo.map((i) => ({ asin: i.asin, title: i.data.metrics?.title || i.data.hit.title, niche: i.niche })),
+      todo.map((i) => ({ asin: i.asin, title: i.data.metrics?.title || i.data.hit.title, niche: i.niche, sales: i.data.metrics?.monthlySales })),
     );
     const changes = todo.filter((i) => verdicts.has(i.asin) && i.data.offTopic !== !verdicts.get(i.asin));
     const offHere = todo.filter((i) => verdicts.get(i.asin) === false);

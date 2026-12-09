@@ -9,22 +9,57 @@ import { titleKey } from "./classification-cache";
 import { createClient } from "./classify";
 import type { NicheResearchRow } from "./types";
 
-const BATCH_SIZE = 40;
+// Chấm theo NHÓM nhãn ngách (cả nhóm một kết luận) thay vì từng lô ASIN: trước đây mỗi lô 40 ASIN AI chấm riêng nên cùng
+// một nhãn ngách trong cùng keyword lô này giữ lô kia loại (634 keyword bị lệch, 12/2026). Gom nhóm vừa nhất quán vừa rẻ ~4 lần.
+const GROUPS_PER_CALL = 60;
 const CONCURRENCY = 3;
+const SAMPLE_TITLES = 3;
 
 /**
- * Kết quả kiểm tra chủ đề đã có (lượt quét trước của cùng keyword): ASIN → lạc đề hay không + tiêu đề lúc đó.
- * Quét lại không hỏi AI lần nữa cho ASIN đã có, trừ khi tiêu đề đổi (người bán có thể đổi hẳn sản phẩm).
+ * Kết quả kiểm tra chủ đề đã có (lượt quét trước của cùng keyword): ASIN → lạc đề hay không + tiêu đề + nhãn ngách lúc đó.
+ * Quét lại không hỏi AI lần nữa cho nhóm (nhãn ngách) đã có kết luận thống nhất; ASIN không có nhãn thì dùng lại theo từng
+ * ASIN khi tiêu đề còn khớp (người bán có thể đổi hẳn sản phẩm).
  */
-export type KnownRelevance = Record<string, { offTopic: boolean; title: string }>;
+export type KnownRelevance = Record<string, { offTopic: boolean; title: string; niche?: string | null }>;
 
-/** Gán kết quả cũ cho dòng còn khớp tiêu đề (sửa thẳng row.offTopic); trả về các dòng còn phải hỏi AI. */
+/** Khoá nhóm: nhãn ngách chữ thường, bỏ khoảng trắng thừa. Không có nhãn → null (chấm riêng từng ASIN). */
+export function relevanceGroupKey(niche: string | null | undefined): string | null {
+  const key = (niche ?? "").toLowerCase().replace(/\s+/g, " ").trim();
+  return key || null;
+}
+
+/** Nhóm → lạc đề hay không, chỉ lấy nhóm mà mọi ASIN đã biết cùng một kết luận (nhóm bị chấm lệch thì hỏi AI lại). */
+export function knownGroupVerdicts(known: KnownRelevance | undefined): Map<string, boolean> {
+  const seen = new Map<string, Set<boolean>>();
+  for (const entry of Object.values(known ?? {})) {
+    const key = relevanceGroupKey(entry.niche);
+    if (!key || typeof entry.offTopic !== "boolean") continue;
+    if (!seen.has(key)) seen.set(key, new Set());
+    seen.get(key)!.add(entry.offTopic);
+  }
+  const out = new Map<string, boolean>();
+  for (const [key, values] of seen) if (values.size === 1) out.set(key, [...values][0]);
+  return out;
+}
+
+/**
+ * Gán kết quả cũ (sửa thẳng row.offTopic); trả về các dòng còn phải hỏi AI.
+ * Dòng có nhãn ngách: dùng kết luận thống nhất của nhóm đó. Dòng không nhãn: dùng lại theo ASIN khi tiêu đề còn khớp.
+ */
 export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownRelevance | undefined): NicheResearchRow[] {
   if (!known) return rows;
+  const groups = knownGroupVerdicts(known);
   return rows.filter((row) => {
+    const key = relevanceGroupKey(row.classification?.niche);
+    if (key) {
+      const offTopic = groups.get(key);
+      if (offTopic === undefined) return true;
+      row.offTopic = offTopic;
+      return false;
+    }
     const prev = known[row.hit.asin];
-    const key = titleKey(row.metrics?.title || row.hit.title);
-    if (prev && typeof prev.offTopic === "boolean" && key && titleKey(prev.title) === key) {
+    const tKey = titleKey(row.metrics?.title || row.hit.title);
+    if (prev && typeof prev.offTopic === "boolean" && tKey && titleKey(prev.title) === tKey) {
       row.offTopic = prev.offTopic;
       return false;
     }
@@ -36,19 +71,36 @@ export interface RelevanceItem {
   asin: string;
   title: string;
   niche?: string | null;
+  /** Doanh số tháng — để chọn tiêu đề mẫu tiêu biểu cho nhóm */
+  sales?: number | null;
 }
 
+/** Mức "vừa": loại chủ đề khác hẳn (nghĩa khác, chủ đề anh em khác loại), giữ cách thể hiện khác của cùng chủ đề. */
 function systemPrompt(seedKeyword: string) {
   return `A seller searched Amazon for "${seedKeyword}" to research a niche: they want products whose design theme is the
 subject/theme named by the keyword (the keyword is "<theme> <product type>").
-For each product decide "relevant": true when the product's design theme matches what the seller meant by the keyword.
-Return false ONLY when it clearly does not, for example:
-- the search matched another meaning of the word (keyword "singer" → Singer sewing machines are false, a singer/microphone/
-  pop star/music design is true; keyword "it" meaning the IT/tech profession → a teacher, wedding or dog design is false);
-- Amazon dropped a stop-word and returned generic results unrelated to the theme;
-- the product is a different theme that only shares a brand name, a word or a general category.
-A related or adjacent theme (microphone, music note, choir for "singer") stays true. Judge by the title and the NICHE label.
-Answer ONLY a JSON array: [{"asin":"...","relevant":true}]`;
+The products found are grouped by their design theme (NICHE label) with a few sample titles. For EACH group decide
+"relevant". Apply the same rule to every group so similar groups get the same answer.
+
+relevant = true when the group's design is about the keyword's subject:
+- the same subject in any style, wording, pose or personalization;
+- the subject together with other things (a golden retriever in a Santa hat, "golden retriever & cat");
+- something that clearly stands for the subject: microphone, music notes or choir for "singer"; books or reading for
+  "bookworm"; the country's flag, map or landmarks for a country;
+- a broader theme whose sample titles still show the subject ("dog mom" ornaments that are golden retrievers).
+
+relevant = false when the group is clearly about something else:
+- another meaning of the word (keyword "singer" → Singer sewing machines; keyword "it" meaning the IT/tech profession →
+  a teacher, wedding or dog design);
+- generic results with no link to the subject (Amazon dropped a word of the keyword);
+- a different specific subject of the same kind: another dog breed, another country or city, another sports team,
+  another character, another holiday, another profession, another animal;
+- it only shares a brand name, a word or a general category; a different phrase or idiom that contains one of the
+  keyword's words is a different subject (keyword "dumpster diving" → "dumpster fire" is false; "left wing" politics →
+  angel wings is false).
+
+When a group is truly unclear, answer true.
+Answer ONLY a JSON array: [{"group":"G1","relevant":true}]`;
 }
 
 function parseArray(content: string): unknown[] {
@@ -81,40 +133,79 @@ export function nicheMatchesTheme(niche: string | null | undefined, seedKeyword:
   return have.join("") === theme.join("");
 }
 
-/** Trả asin → true/false. ASIN AI không trả lời (lỗi, thiếu) không có trong map = chưa kết luận. */
+interface RelevanceGroup {
+  label: string | null;
+  members: RelevanceItem[];
+}
+
+/** Gom ASIN theo nhãn ngách; ASIN không có nhãn thành nhóm riêng một mình. */
+export function groupRelevanceItems(items: RelevanceItem[]): RelevanceGroup[] {
+  const byKey = new Map<string, RelevanceGroup>();
+  const out: RelevanceGroup[] = [];
+  for (const item of items) {
+    const key = relevanceGroupKey(item.niche);
+    if (!key) {
+      out.push({ label: null, members: [item] });
+      continue;
+    }
+    let group = byKey.get(key);
+    if (!group) {
+      group = { label: key, members: [] };
+      byKey.set(key, group);
+      out.push(group);
+    }
+    group.members.push(item);
+  }
+  return out;
+}
+
+function groupLine(group: RelevanceGroup, index: number) {
+  const samples = [...group.members]
+    .sort((a, b) => (b.sales ?? 0) - (a.sales ?? 0))
+    .slice(0, SAMPLE_TITLES)
+    .map((m) => m.title.replace(/\s+/g, " ").slice(0, 100));
+  return `G${index + 1} | NICHE: ${group.label ?? "?"} | ${group.members.length} products | e.g. ${samples.join(" ;; ")}`;
+}
+
+/**
+ * Trả asin → true (đúng chủ đề) / false (lạc đề). Cả nhóm nhãn ngách nhận chung một kết luận.
+ * Nhóm AI không trả lời (lỗi, thiếu) không có trong map = chưa kết luận.
+ */
 export async function judgeRelevance(
   seedKeyword: string,
   items: RelevanceItem[],
   options: { client?: ModelClient; onProgress?: (message: string) => void } = {},
 ): Promise<Map<string, boolean>> {
   const log = options.onProgress ?? (() => {});
+  const result = new Map<string, boolean>();
+  if (!items.length) return result;
   const client = options.client ?? createClient(log);
   const prompt = systemPrompt(seedKeyword);
-  const result = new Map<string, boolean>();
-  const batches: RelevanceItem[][] = [];
-  for (let i = 0; i < items.length; i += BATCH_SIZE) batches.push(items.slice(i, i + BATCH_SIZE));
+  const groups = groupRelevanceItems(items);
+  const chunks: RelevanceGroup[][] = [];
+  for (let i = 0; i < groups.length; i += GROUPS_PER_CALL) chunks.push(groups.slice(i, i + GROUPS_PER_CALL));
 
-  await runWithConcurrency(batches, CONCURRENCY, async (batch) => {
-    const content = "PRODUCTS:\n" + batch.map((p) => `${p.asin} | NICHE: ${p.niche || "?"} | ${p.title}`).join("\n");
-    for (let attempt = 0; attempt < 2; attempt++) {
+  await runWithConcurrency(chunks, CONCURRENCY, async (chunk) => {
+    const done = new Set<number>();
+    for (let attempt = 0; attempt < 2 && done.size < chunk.length; attempt++) {
       try {
         const response = await client.complete({
           messages: [
             { role: "system", content: prompt },
-            { role: "user", content },
+            { role: "user", content: "GROUPS:\n" + chunk.map(groupLine).join("\n") },
           ],
           temperature: 0,
         });
         recordAiUsage(response.model, response.promptTokens, response.completionTokens);
         for (const raw of parseArray(response.content)) {
           const item = raw as Record<string, unknown>;
-          const asin = String(item.asin ?? "").toUpperCase();
-          const source = batch.find((p) => p.asin === asin);
-          if (typeof item.relevant === "boolean" && source) {
-            result.set(asin, item.relevant || nicheMatchesTheme(source.niche, seedKeyword));
-          }
+          const index = Number(String(item.group ?? "").replace(/^G/i, "")) - 1;
+          const group = chunk[index];
+          if (typeof item.relevant !== "boolean" || !group || done.has(index)) continue;
+          const relevant = item.relevant || nicheMatchesTheme(group.label, seedKeyword);
+          for (const member of group.members) result.set(member.asin, relevant);
+          done.add(index);
         }
-        if (batch.every((p) => result.has(p.asin))) return;
       } catch (error) {
         log(`Kiểm tra chủ đề lỗi: ${error instanceof Error ? error.message : String(error)}`);
       }

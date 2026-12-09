@@ -126,8 +126,8 @@ export async function getNicheRunItems(runId: string, options: { includeOffTopic
  */
 export async function getKnownRelevance(teamId: string, keyword: string): Promise<KnownRelevance> {
   const sql = await getDatabaseClient();
-  const rows = await sql<{ asin: string; off_topic: boolean | null; title: string | null }[]>`
-    SELECT i.asin, (i.data->>'offTopic')::boolean AS off_topic,
+  const rows = await sql<{ asin: string; off_topic: boolean | null; title: string | null; niche: string | null }[]>`
+    SELECT i.asin, (i.data->>'offTopic')::boolean AS off_topic, i.niche,
            COALESCE(NULLIF(i.data->'metrics'->>'title', ''), i.data->'hit'->>'title') AS title
     FROM niche_research_items i
     WHERE i.run_id = (
@@ -138,7 +138,7 @@ export async function getKnownRelevance(teamId: string, keyword: string): Promis
   `;
   const known: KnownRelevance = {};
   // offTopic NULL = lúc đó AI kiểm tra chủ đề lỗi → chưa có kết quả, để AI hỏi lại
-  for (const r of rows) if (r.off_topic != null && r.title) known[r.asin] = { offTopic: r.off_topic, title: r.title };
+  for (const r of rows) if (r.off_topic != null && r.title) known[r.asin] = { offTopic: r.off_topic, title: r.title, niche: r.niche };
   return known;
 }
 

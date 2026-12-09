@@ -22,7 +22,7 @@ import { businessModelLabel, summarizeRun } from "./aggregate";
 import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
 import type { H10BackfillCandidate } from "./h10-backfill-score";
 import { classifyRows, emptyMetrics } from "./pipeline";
-import { judgeRelevance } from "./relevance";
+import { applyKnownRelevance, judgeRelevance, type KnownRelevance } from "./relevance";
 import type { NicheResearchRow, SearchHit } from "./types";
 import { WATCH_RUN_OPTIONS } from "./watch";
 
@@ -410,12 +410,24 @@ export async function promotePending(limit = 40): Promise<{ promoted: number; ex
     }
     if (!keep.length) continue;
     try {
+      // Nhóm nhãn ngách lượt đã chấm thì theo đúng kết luận đó (cùng nhãn, cùng keyword → cùng kết quả); chỉ hỏi AI nhóm mới
+      const existing = await sql<{ asin: string; niche: string | null; off_topic: boolean | null }[]>`
+        SELECT asin, niche, (data->>'offTopic')::boolean AS off_topic FROM niche_research_items WHERE run_id = ${run.id}
+      `;
+      const known: KnownRelevance = {};
+      for (const r of existing) if (r.off_topic != null && r.niche) known[r.asin] = { offTopic: r.off_topic, title: "", niche: r.niche };
+      const pendingRows = applyKnownRelevance(keep, known);
       const verdicts = await judgeRelevance(
         keyword,
-        keep.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title, niche: r.classification?.niche })),
+        pendingRows.map((r) => ({
+          asin: r.hit.asin,
+          title: r.metrics?.title || r.hit.title,
+          niche: r.classification?.niche,
+          sales: r.metrics?.monthlySales,
+        })),
         {},
       );
-      for (const row of keep) {
+      for (const row of pendingRows) {
         const relevant = verdicts.get(row.hit.asin);
         if (relevant != null) row.offTopic = !relevant;
       }

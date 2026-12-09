@@ -506,6 +506,50 @@ test("applyKnownRelevance: dùng lại kết quả chủ đề cũ khi tiêu đ�
   assert.equal(applyKnownRelevance(rows, undefined).length, 4);
 });
 
+test("applyKnownRelevance: dòng có nhãn ngách theo kết luận thống nhất của nhóm, nhóm bị chấm lệch thì hỏi AI lại", async () => {
+  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
+  const mk = (asin: string, niche: string | null) =>
+    ({ hit: { asin, title: asin }, seenAt: [], metrics: null, classification: niche ? { niche } : null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
+  const rows = [mk("B1", "Labrador"), mk("B2", "golden  retriever"), mk("B3", "Pug"), mk("B4", "Corgi")];
+  const pending = applyKnownRelevance(rows, {
+    X1: { offTopic: true, title: "", niche: "labrador" },
+    X2: { offTopic: true, title: "", niche: "Labrador " },
+    X3: { offTopic: false, title: "", niche: "Golden Retriever" },
+    X4: { offTopic: true, title: "", niche: "pug" },
+    X5: { offTopic: false, title: "", niche: "Pug" },
+  });
+  assert.deepEqual(pending.map((r) => r.hit.asin), ["B3", "B4"]);
+  assert.equal(rows[0].offTopic, true);
+  assert.equal(rows[1].offTopic, false);
+});
+
+test("judgeRelevance: chấm theo nhóm nhãn ngách — cả nhóm cùng một kết luận, luật nhãn chứa chủ đề vẫn giữ", async () => {
+  const { judgeRelevance } = await import("@/lib/niche-research/relevance");
+  const prompts: string[] = [];
+  const client = {
+    complete: async (req: { messages: { role: string; content: string }[] }) => {
+      const user = req.messages[1].content;
+      prompts.push(user);
+      const answer = [...user.matchAll(/^(G\d+) \| NICHE: ([^|]+)\|/gm)].map(([, g, niche]) => ({
+        group: g,
+        relevant: !/labrador|golden retriever puppy/i.test(niche),
+      }));
+      return { content: JSON.stringify(answer), model: "test", promptTokens: 1, completionTokens: 1 };
+    },
+  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
+  const result = await judgeRelevance("golden retriever ornament", [
+    { asin: "A1", title: "Golden retriever santa", niche: "Golden Retriever", sales: 10 },
+    { asin: "A2", title: "Lab ornament", niche: "Labrador" },
+    { asin: "A3", title: "Lab black", niche: "labrador" },
+    { asin: "A4", title: "Golden puppy", niche: "Golden Retriever Puppy" },
+    { asin: "A5", title: "No label item", niche: null },
+    { asin: "A6", title: "Golden 2", niche: "golden retriever" },
+  ], { client });
+  assert.equal(prompts.length, 1);
+  assert.match(prompts[0], /G1 \| NICHE: golden retriever \| 2 products/);
+  assert.deepEqual(Object.fromEntries(result), { A1: true, A6: true, A2: false, A3: false, A4: true, A5: true });
+});
+
 test("SellerSprite chặn: nhận đúng lỗi chặn, thời gian nghỉ tăng dần tối đa 4 giờ", async () => {
   const { isSellerSpriteBlockError, blockHours } = await import("@/lib/niche-research/sellersprite-block");
   assert.equal(isSellerSpriteBlockError("SellerSprite đang chặn (lấy được 0/250 ASIN) — không lưu lượt thiếu số liệu"), true);

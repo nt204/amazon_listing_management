@@ -264,7 +264,12 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
       const verdicts = pending.length
         ? await judgeRelevance(
             options.seedKeyword,
-            pending.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title, niche: r.classification?.niche })),
+            pending.map((r) => ({
+              asin: r.hit.asin,
+              title: r.metrics?.title || r.hit.title,
+              niche: r.classification?.niche,
+              sales: r.metrics?.monthlySales,
+            })),
             { onProgress: log },
           )
         : new Map<string, boolean>();
