@@ -3,6 +3,7 @@ import "server-only";
 
 import { getAppSetting, getDatabaseClient } from "../db";
 import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
+import type { SearchHit } from "./types";
 import {
   buildWatchKeyword,
   dueIntervalHours,
@@ -475,6 +476,66 @@ export interface ScanStatus {
   speed: { lastHour: number; last24h: number; avgSeconds: number | null; lanes: number };
   /** Số ASIN POD (FBA + FBM) duy nhất trong kho — một ASIN có ở nhiều ngách / nhiều lượt quét chỉ tính một lần. */
   podAsins: number;
+}
+
+/** Kết quả search Amazon giữ lại cho lần quét lại quá giờ này thì bỏ (thứ hạng/sản phẩm đã đổi) — crawl lại. */
+export const RESUME_HITS_MAX_HOURS = 48;
+const RESUME_HITS_MAX = 3000;
+const ASIN_PATTERN = /^[A-Z0-9]{10}$/;
+
+/** Lọc kết quả search máy quét gửi lên (dữ liệu từ ngoài): chỉ giữ dòng đúng dạng, tối đa 3.000 dòng. */
+export function sanitizeResumeHits(raw: unknown): SearchHit[] {
+  if (!Array.isArray(raw)) return [];
+  const out: SearchHit[] = [];
+  for (const item of raw.slice(0, RESUME_HITS_MAX)) {
+    const h = item as Record<string, unknown>;
+    if (!h || typeof h.asin !== "string" || !ASIN_PATTERN.test(h.asin)) continue;
+    const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+    const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? v : null);
+    out.push({
+      asin: h.asin,
+      title: str(h.title, 400),
+      image: str(h.image, 400),
+      priceText: str(h.priceText, 40),
+      boughtText: str(h.boughtText, 80),
+      sponsored: h.sponsored === true,
+      sort: str(h.sort, 30),
+      page: num(h.page) ?? 1,
+      position: num(h.position) ?? 0,
+      ratingCount: num(h.ratingCount),
+      rating: num(h.rating),
+    });
+  }
+  return out;
+}
+
+/** Giữ kết quả search của lượt lỗi trên ngách (ghi đè bản cũ). */
+export async function saveResumeHits(watchItemId: string, hits: SearchHit[]) {
+  if (!hits.length) return;
+  const sql = await getDatabaseClient();
+  await sql`
+    INSERT INTO niche_watch_resume_hits (watch_item_id, hits, saved_at)
+    VALUES (${watchItemId}, ${sql.json(JSON.parse(JSON.stringify(hits)))}, NOW())
+    ON CONFLICT (watch_item_id) DO UPDATE SET hits = EXCLUDED.hits, saved_at = EXCLUDED.saved_at
+  `;
+  // Dọn bản quá hạn của ngách khác (không còn dùng)
+  await sql`DELETE FROM niche_watch_resume_hits WHERE saved_at < NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})`;
+}
+
+/** Kết quả search còn dùng được của ngách (chưa quá 48 giờ), không có thì null. */
+export async function getResumeHits(watchItemId: string): Promise<{ hits: SearchHit[]; at: string } | null> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ hits: SearchHit[]; saved_at: Date }[]>`
+    SELECT hits, saved_at FROM niche_watch_resume_hits
+    WHERE watch_item_id = ${watchItemId} AND saved_at > NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})
+  `;
+  if (!row?.hits?.length) return null;
+  return { hits: row.hits, at: row.saved_at.toISOString() };
+}
+
+export async function clearResumeHits(watchItemId: string) {
+  const sql = await getDatabaseClient();
+  await sql`DELETE FROM niche_watch_resume_hits WHERE watch_item_id = ${watchItemId}`;
 }
 
 /** Số lượt máy quét từ xa (mọi luồng) bắt đầu trong 60 phút qua — để giới hạn ngách/giờ (SellerSprite dùng chung). */

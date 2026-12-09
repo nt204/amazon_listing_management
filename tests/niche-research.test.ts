@@ -55,6 +55,36 @@ test("SellerSprite lỗi mạng ở một lô (sau khi thử lại) → báo l�
   assert.equal(isSellerSpriteBlockError(error.message), false);
 });
 
+test("runNicheResearch: có kết quả search giữ lại thì không crawl Amazon; SellerSprite chặn thì lỗi kèm kết quả search", async (t) => {
+  useTestSellerSpriteToken(t);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ code: "ERR_ROBOT_CHECK", message: "Too many requests" }));
+  const { runNicheResearch } = await import("@/lib/niche-research/pipeline");
+  const hits: SearchHit[] = [
+    { asin: "B000000001", title: "Dog ornament", image: "", priceText: "$9.99", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1 },
+  ];
+  const logs: string[] = [];
+  const error = await runNicheResearch({ seedKeyword: "dog ornament", resumeHits: hits, keywordTop: 0, skipH10: true, onProgress: (m) => logs.push(m) })
+    .then(() => null, (e: Error & { searchHits?: SearchHit[] }) => e);
+  assert.ok(error);
+  assert.match(error.message, /SellerSprite đang chặn/);
+  assert.deepEqual(error.searchHits, hits);
+  assert.match(logs[0], /không crawl lại Amazon/);
+});
+
+test("sanitizeResumeHits: chỉ giữ dòng đúng dạng ASIN, cắt chuỗi dài", async () => {
+  const { sanitizeResumeHits } = await import("@/lib/niche-research/watch-store");
+  const out = sanitizeResumeHits([
+    { asin: "B000000001", title: "x".repeat(1000), page: 2, position: 3, sponsored: true, sort: "newest" },
+    { asin: "bad" },
+    null,
+    "B000000002",
+  ]);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].title.length, 400);
+  assert.equal(out[0].page, 2);
+  assert.equal(sanitizeResumeHits("nope").length, 0);
+});
+
 test("keyword quota stops ranking further ASINs and keeps the ranks already returned", async (t) => {
   useTestSellerSpriteToken(t);
   const fetch = t.mock.method(globalThis, "fetch", async (input: string) => {

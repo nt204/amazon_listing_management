@@ -132,7 +132,10 @@ interface Job {
     productType?: string;
   };
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword (server gửi kèm) — ASIN đã có không hỏi AI lại. */
-  knownRelevance?: Record<string, { offTopic: boolean; title: string }>;
+  knownRelevance?: Record<string, { offTopic: boolean; title: string; niche?: string | null }>;
+  /** Kết quả search Amazon lần trước (lượt lỗi sau khi crawl xong) — có thì không crawl lại Amazon. */
+  resumeHits?: unknown[];
+  resumeHitsAt?: string;
 }
 
 interface Shot {
@@ -154,6 +157,10 @@ interface JobResult {
   /** Các nguồn dự phòng chưa đủ dữ liệu bán; báo lỗi ngách nhưng tiếp tục hàng chờ. */
   salesUnavailable?: boolean;
   log: string[];
+  /** Lỗi sau khi đã crawl xong Amazon: kết quả search để server giữ, lần sau chạy tiếp không crawl lại. */
+  searchHits?: unknown[];
+  /** Lượt này có crawl Amazon không (không → không cần giãn cách IP trước ngách sau). */
+  crawled?: boolean;
   /** Token AI đã dùng trong lượt (theo model) — server tính ra tiền. */
   aiUsage?: Record<string, { calls: number; promptTokens: number; completionTokens: number }>;
 }
@@ -214,6 +221,7 @@ async function runChild(jobFile: string, resultFile: string) {
       filters: scanFilters(job),
       productType: job.options.productType,
       knownRelevance: job.knownRelevance,
+      resumeHits: job.resumeHits as never,
       onProgress,
       onCard: (asin, jpeg) => cards.set(asin, jpeg),
     }));
@@ -223,14 +231,23 @@ async function runChild(jobFile: string, resultFile: string) {
       const jpeg = cards.get(row.hit.asin);
       return jpeg ? [{ asin: row.hit.asin, data: jpeg.toString("base64") }] : [];
     });
-    write({ ok: true, rows, backfill, cards: keptCards, progress, log: logs });
+    write({ ok: true, rows, backfill, cards: keptCards, progress, log: logs, crawled: !job.resumeHits?.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     onProgress(`Lỗi: ${message}`);
     const kind = (error as { kind?: string }).kind;
     // AI phân loại lỗi (thường do hết tiền CheapKeyAI) cũng dừng cả đêm — chạy tiếp chỉ tốn lượt SellerSprite
     const stop = kind === "auth" || kind === "quota" || /captcha|bị chặn|503|AI phân loại lỗi/i.test(message);
-    write({ ok: false, error: message, stop, salesUnavailable: kind === "quota_for_sales", log: logs });
+    const searchHits = (error as { searchHits?: unknown[] }).searchHits;
+    write({
+      ok: false,
+      error: message,
+      stop,
+      salesUnavailable: kind === "quota_for_sales",
+      log: logs,
+      searchHits,
+      crawled: !job.resumeHits?.length,
+    });
   }
 }
 
@@ -270,7 +287,7 @@ async function runShotsChild(jobFile: string, resultFile: string) {
 
 /** Chạy 1 ngách trong tiến trình con riêng (nhóm tiến trình riêng để kết thúc được cả Chrome khi quá giờ). */
 function runJobInChild(job: Job, workDir: string): Promise<JobResult> {
-  return runInChild<JobResult>("child", job.runId, job, workDir, (error) => ({ ok: false, error, log: [] }));
+  return runInChild<JobResult>("child", job.runId, job, workDir, (error) => ({ ok: false, error, log: [], crawled: !job.resumeHits?.length }));
 }
 
 function runShotsInChild(asins: string[], workDir: string): Promise<ShotsResult> {
@@ -487,15 +504,22 @@ async function main() {
       continue;
     }
 
-    log(`▶ ${claim.keyword} (hôm nay đã quét ${claim.doneToday})`);
+    log(
+      `▶ ${claim.keyword} (hôm nay đã quét ${claim.doneToday})` +
+        (claim.resumeHits?.length ? ` — chạy tiếp từ kết quả search Amazon đã quét (${claim.resumeHits.length} lượt hiển thị)` : ""),
+    );
     const started = Date.now();
     let result = await runJobInChild(claim, workDir);
+    let crawledAmazon = !!result.crawled;
     // Lỗi mạng tạm thời (Amazon tải chậm, mất kết nối) → thử lại ngay 1 lần sau 30 giây, không bỏ ngách tới đêm sau
     if (!result.ok && !result.stop && NETWORK_ERROR_RE.test(result.error ?? "")) {
       log(`  lỗi mạng tạm thời (${(result.error ?? "").split("\n")[0].slice(0, 120)}) — thử lại 1 lần sau 30 giây`);
       await sleep(30_000);
       const firstUsage = result.aiUsage ?? {};
-      result = await runJobInChild(claim, workDir);
+      // Đã crawl xong Amazon rồi mới lỗi → lần thử lại dùng luôn kết quả search đó
+      const retryJob = result.searchHits?.length ? { ...claim, resumeHits: result.searchHits } : claim;
+      result = await runJobInChild(retryJob, workDir);
+      crawledAmazon ||= !!result.crawled;
       // Cộng token AI của lần chạy hỏng vào lần thử lại (tiền vẫn đã tốn)
       for (const [model, u] of Object.entries(firstUsage)) {
         const entry = ((result.aiUsage ??= {})[model] ??= { calls: 0, promptTokens: 0, completionTokens: 0 });
@@ -522,7 +546,14 @@ async function main() {
       failedInRow = 0;
       networkFailsInRow = 0;
     } else {
-      await callServer({ action: "fail", runId: claim.runId, error: result.error, log: result.log, aiUsage: result.aiUsage }).catch((e) =>
+      await callServer({
+        action: "fail",
+        runId: claim.runId,
+        error: result.error,
+        log: result.log,
+        aiUsage: result.aiUsage,
+        searchHits: result.searchHits,
+      }).catch((e) =>
         log(`  không báo lỗi được về server: ${e instanceof Error ? e.message : e}`),
       );
       const networkError = !result.stop && NETWORK_ERROR_RE.test(result.error ?? "");
@@ -554,7 +585,8 @@ async function main() {
       }
     }
     done += 1;
-    const target = NICHE_INTERVAL_MS + (Math.random() * 2 - 1) * NICHE_INTERVAL_JITTER_MS;
+    // Lượt không crawl Amazon (chạy tiếp từ kết quả search đã giữ) thì không cần giãn cách IP
+    const target = crawledAmazon ? NICHE_INTERVAL_MS + (Math.random() * 2 - 1) * NICHE_INTERVAL_JITTER_MS : 0;
     await sleep(Math.max(PAUSE_BETWEEN_MS, started + target - Date.now()));
   }
   if (!shotsOnly && done > 0) log(`Kết thúc quét ngách: đã xử lý ${done} ngách.`);

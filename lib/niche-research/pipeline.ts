@@ -34,6 +34,11 @@ export interface NicheResearchOptions {
   skipClassify?: boolean;
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword — ASIN đã có (tiêu đề không đổi) không hỏi AI lại. */
   knownRelevance?: KnownRelevance;
+  /**
+   * Kết quả search Amazon của lần quét trước bị SellerSprite làm hỏng (server giữ lại): có thì bỏ bước crawl Amazon,
+   * chạy tiếp từ bước SellerSprite — không tốn thời gian/IP quét lại Amazon.
+   */
+  resumeHits?: SearchHit[];
   /** Không tra Helium 10 bù cho ASIN SellerSprite thiếu số liệu bán. */
   skipH10?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
@@ -151,14 +156,36 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   const log = options.onProgress ?? (() => {});
   const filters = options.filters ?? DEFAULT_FILTERS;
 
-  log(`1/4 Crawl search Amazon: "${options.seedKeyword}"`);
-  const hits = await crawlAmazonSearch(options.seedKeyword, {
-    maxPages: options.maxPages ?? 10,
-    sorts: options.sorts,
-    pagesBySort: options.pagesBySort,
-    onProgress: log,
-    onCard: options.onCard,
-  });
+  let hits: SearchHit[];
+  if (options.resumeHits?.length) {
+    hits = options.resumeHits;
+    log(`1/4 Dùng lại kết quả search Amazon lần trước (${hits.length} lượt hiển thị) — không crawl lại Amazon`);
+  } else {
+    log(`1/4 Crawl search Amazon: "${options.seedKeyword}"`);
+    hits = await crawlAmazonSearch(options.seedKeyword, {
+      maxPages: options.maxPages ?? 10,
+      sorts: options.sorts,
+      pagesBySort: options.pagesBySort,
+      onProgress: log,
+      onCard: options.onCard,
+    });
+  }
+  try {
+    return await researchFromHits(options, hits, log, filters);
+  } catch (error) {
+    // Lỗi sau khi đã crawl xong (SellerSprite chặn/lỗi mạng, AI lỗi…) → trả kèm kết quả search để server giữ; lần sau
+    // chạy tiếp từ bước SellerSprite, không crawl lại Amazon
+    if (error && typeof error === "object") (error as { searchHits?: SearchHit[] }).searchHits = hits;
+    throw error;
+  }
+}
+
+async function researchFromHits(
+  options: NicheResearchOptions,
+  hits: SearchHit[],
+  log: (message: string) => void,
+  filters: ResearchFilters,
+): Promise<NicheResearchResult> {
   const merged = mergeHits(hits);
   log(`→ ${hits.length} lượt hiển thị, ${merged.size} ASIN khác nhau`);
 

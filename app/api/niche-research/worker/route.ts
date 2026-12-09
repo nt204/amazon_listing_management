@@ -38,7 +38,11 @@ import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-sco
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import {
   aiCostTodayUsd,
+  clearResumeHits,
   countRemoteRunsLastHour,
+  getResumeHits,
+  sanitizeResumeHits,
+  saveResumeHits,
   countWatchRunsToday,
   listDueWatchItems,
   prioritizeWatchItems,
@@ -72,6 +76,8 @@ interface WorkerBody {
   rows?: unknown;
   progress?: unknown;
   log?: unknown;
+  /** Kết quả search Amazon của lượt lỗi sau khi crawl xong (để lần sau chạy tiếp). */
+  searchHits?: unknown;
   error?: unknown;
   expiredToken?: unknown;
   items?: unknown;
@@ -187,7 +193,18 @@ export async function POST(request: Request) {
       await recordScannerHeartbeat(host, `Đang quét "${item.keyword}"`);
       // Kết quả kiểm tra chủ đề của lượt trước — máy quét không hỏi AI lại cho ASIN đã có (lỗi thì gửi rỗng)
       const knownRelevance = await getKnownRelevance(item.teamId, item.keyword).catch(() => ({}));
-      return Response.json({ status: "job", runId: claimed.runId, keyword: item.keyword, options, knownRelevance, doneToday });
+      // Lần trước lỗi sau khi đã crawl xong Amazon → gửi lại kết quả search, máy quét chạy tiếp từ bước SellerSprite
+      const resume = await getResumeHits(item.id).catch(() => null);
+      return Response.json({
+        status: "job",
+        runId: claimed.runId,
+        keyword: item.keyword,
+        options,
+        knownRelevance,
+        resumeHits: resume?.hits,
+        resumeHitsAt: resume?.at,
+        doneToday,
+      });
     }
 
     if (body.action === "h10-metrics") {
@@ -310,6 +327,7 @@ export async function POST(request: Request) {
       const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
       await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
       await clearSellerSpriteBlockStreak().catch(() => {});
+      if (run.watch_item_id) await clearResumeHits(run.watch_item_id).catch(() => {});
       // ASIN chưa có số liệu bán nhưng đáng tra H10 ban đêm (máy quét bản cũ không gửi)
       if (Array.isArray(body.backfill) && body.backfill.length) {
         await queueH10Backfill({
@@ -329,6 +347,13 @@ export async function POST(request: Request) {
       const ssBlock = isSellerSpriteBlockError(message) ? await noteSellerSpriteBlocked(message) : null;
       const retryAt = ssBlock ? new Date(Date.parse(ssBlock.until) + 60_000) : undefined;
       await failRun(run.id, message, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage), retryAt);
+      // Lỗi sau khi đã crawl xong Amazon → giữ kết quả search, lần quét lại không crawl lại Amazon
+      const searchHits = sanitizeResumeHits(body.searchHits);
+      if (run.watch_item_id && searchHits.length) {
+        await saveResumeHits(run.watch_item_id, searchHits).catch((e) =>
+          console.warn("[niche-scanner] Không giữ được kết quả search:", e instanceof Error ? e.message : e),
+        );
+      }
       await recordScannerHeartbeat(host, `Lỗi: ${message}`);
       return Response.json({ ok: true });
     }
