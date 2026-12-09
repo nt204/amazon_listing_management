@@ -4,7 +4,7 @@
 // Cột "Sản phẩm" (ảnh + ASIN + tiêu đề) luôn hiện nên không nằm trong danh sách này.
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { CaretLeftIcon, CaretRightIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
@@ -882,7 +882,8 @@ export function ImageViewer({
   onClose,
 }: {
   title: string;
-  items: Array<{ src: string; alt: string; caption: string }>;
+  /** download = tên file → hiện nút "Tải về" (ảnh cùng tên miền với app). */
+  items: Array<{ src: string; alt: string; caption: string; download?: string }>;
   index: number;
   onIndex: (i: number) => void;
   onClose: () => void;
@@ -919,6 +920,15 @@ export function ImageViewer({
       <div className="flex w-full max-w-[92vw] items-center justify-between gap-3 text-xs font-semibold text-slate-200" onClick={(e) => e.stopPropagation()}>
         <span>{item.caption}</span>
         <span className="flex shrink-0 items-center gap-3">
+          {item.download && (
+            <a
+              href={item.src}
+              download={item.download}
+              className="inline-flex items-center gap-1 rounded-md bg-white px-2.5 py-1 font-semibold text-slate-900 hover:bg-slate-100"
+            >
+              <DownloadSimpleIcon size={14} /> Tải về
+            </a>
+          )}
           <a href={item.src} target="_blank" rel="noreferrer" className="underline hover:text-white">
             Mở tab mới
           </a>
