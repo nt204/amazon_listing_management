@@ -36,7 +36,8 @@ const MAX_ATTEMPTS = 3;
 const RATE_LIMIT_PAUSE_MINUTES = 60;
 const RATE_LIMIT_STOP_AFTER = 3;
 /** Đủ chừng này ASIN có số liệu thì gửi AI một lô (đỡ tốn lượt gọi). */
-const AI_BATCH = 20;
+/** Một lần chạy nền xử lý tối đa bấy nhiêu đợt (mỗi đợt ≤ 40 ASIN) rồi nhả để vòng sau gọi lại. */
+const PROMOTE_ROUNDS = 10;
 /** AI đọc trước: mỗi vòng lặp đọc tối đa chừng này ASIN chưa đọc (ưu tiên điểm cao). */
 const PRESCREEN_BATCH = 40;
 /** Bộ lọc AI giống lúc thêm vào kho: POD có design. */
@@ -578,6 +579,22 @@ export function startNicheH10BackfillWorker() {
   console.info(`[H10 bù số liệu] worker khởi động trên ${holder}, khung ${windowHours().join("h–")}h giờ VN`);
 
   let prescreening = false;
+  let promoting = false;
+  // Một lượt AI tại một thời điểm (tránh hai lượt cùng nhận một ASIN pending_ai); làm liền tới khi hết việc
+  const promoteInBackground = () => {
+    if (promoting) return;
+    promoting = true;
+    void (async () => {
+      for (let round = 0; round < PROMOTE_ROUNDS; round++) {
+        const { promoted, excluded } = await promotePending();
+        if (promoted + excluded === 0) break;
+      }
+    })()
+      .catch((error) => console.warn("[H10 bù số liệu] AI phân loại lỗi:", error instanceof Error ? error.message : String(error)))
+      .finally(() => {
+        promoting = false;
+      });
+  };
   const loop = async () => {
     for (;;) {
       // Không có gì để tra / đang nghỉ thì hỏi lại mỗi phút (giữ khoá + chạy bước AI cho ASIN đã có số liệu)
@@ -593,8 +610,9 @@ export function startNicheH10BackfillWorker() {
           await cleanup();
           await patchState({ lastCleanupDay: today });
         }
-        // Bước AI không đụng H10 → chạy cả khi H10 đang nghỉ
-        await promotePending();
+        // Bước AI không đụng H10 → chạy cả khi H10 đang nghỉ; chạy song song, không chờ — AI chậm (model chính
+        // quá giờ rồi mới sang dự phòng, có lúc 3–4 phút/lần) từng làm mỗi vòng chỉ tra được 1 lô H10
+        promoteInBackground();
         // AI đọc trước (~1 giây/ASIN) chạy song song, không chờ — để không kéo chậm nhịp tra H10
         if (!prescreening) {
           prescreening = true;
@@ -621,9 +639,7 @@ export function startNicheH10BackfillWorker() {
             console.warn(`[H10 bù số liệu] H10 trả 429 (lần ${inRow} liền)${stop ? " — nghỉ tới đêm sau" : ""}`);
           } else if (outcome === "ok") {
             if (current.rateLimitsInRow) await patchState({ rateLimitsInRow: 0 });
-            const sql = await getDatabaseClient();
-            const [{ n }] = await sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM niche_h10_backfill WHERE status = 'pending_ai'`;
-            if (n >= AI_BATCH) await promotePending();
+            promoteInBackground();
           }
           wait = outcome === "ok" ? pace : outcome === "idle" ? 10 * 60_000 : 5 * 60_000;
         }
