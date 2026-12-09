@@ -464,6 +464,12 @@ async function refreshRunSummary(runId: string) {
 async function cleanup() {
   const sql = await getDatabaseClient();
   await sql`UPDATE niche_h10_backfill SET status = 'queued' WHERE status = 'running'`;
+  // ASIN vào hàng chờ vì lúc quét SellerSprite bị chặn; quét lại đã có số liệu bán → không tốn lượt H10 nữa
+  await sql`
+    UPDATE niche_h10_backfill b SET status = 'excluded', note = 'Đã có số liệu SellerSprite (quét lại)', checked_at = NOW()
+    WHERE b.status = 'queued'
+      AND EXISTS (SELECT 1 FROM niche_research_items i WHERE i.asin = b.asin AND i.monthly_sales > 0)
+  `;
   await sql`
     DELETE FROM niche_h10_backfill
     WHERE (status = 'queued' AND last_seen_at < NOW() - make_interval(days => ${QUEUE_TTL_DAYS}))

@@ -65,6 +65,7 @@ const hourText = (h: number) => `${String(h).padStart(2, "0")}:00`;
 const HELP_RUN = [
   ["Máy quét chạy", "Tắt thì máy quét không nhận ngách mới; lượt đang chạy vẫn chạy cho xong. Giống nút Tạm dừng ở tab Theo dõi."],
   ["Hạn mức mỗi ngày", "Số ngách tối đa được quét trong một ngày (giờ Việt Nam). Đủ hạn mức thì máy nghỉ tới hôm sau."],
+  ["Tối đa mỗi giờ", "Tổng số ngách mọi luồng được nhận trong 60 phút. Các luồng dùng chung một tài khoản SellerSprite — quét dồn quá nhiều thì SellerSprite chặn vài giờ. Khi SellerSprite chặn, máy tự nghỉ (1 giờ, chặn tiếp thì lâu hơn) rồi quét lại các ngách bị chặn. 0 = không giới hạn."],
   ["Khung giờ nhận ngách", "Máy chỉ nhận ngách mới trong khoảng giờ này (giờ Việt Nam). Giờ bắt đầu trùng giờ kết thúc nghĩa là cả ngày. Có thể qua nửa đêm, vd 22:00 → 06:00."],
   ["Ngân sách AI mỗi ngày", "Chi phí AI phân loại sản phẩm tối đa trong một ngày. Hết ngân sách thì dừng tới hôm sau. 0 = không giới hạn."],
 ] as const;
@@ -199,7 +200,7 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
             summary={
               form.paused
                 ? "Đang tạm dừng"
-                : `${form.dailyLimit} ngách/ngày · ${form.startHour === form.endHour ? "cả ngày" : `${hourText(form.startHour)}–${hourText(form.endHour)}`}`
+                : `${form.dailyLimit} ngách/ngày${form.hourlyLimit ? ` · tối đa ${form.hourlyLimit}/giờ` : ""} · ${form.startHour === form.endHour ? "cả ngày" : `${hourText(form.startHour)}–${hourText(form.endHour)}`}`
             }
           >
             <Row label="Máy quét chạy">
@@ -207,6 +208,16 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
             </Row>
             <Row label="Hạn mức mỗi ngày">
               <NumberInput label="Hạn mức mỗi ngày" value={form.dailyLimit} min={0} max={2000} onChange={(v) => set("dailyLimit", v)} suffix="ngách" />
+            </Row>
+            <Row label="Tối đa mỗi giờ (mọi luồng)">
+              <NumberInput
+                label="Tối đa mỗi giờ"
+                value={form.hourlyLimit}
+                min={0}
+                max={500}
+                onChange={(v) => set("hourlyLimit", v)}
+                suffix="ngách · 0 = không giới hạn"
+              />
             </Row>
             <Row label="Khung giờ nhận ngách">
               <select aria-label="Từ giờ" value={form.startHour} onChange={(e) => set("startHour", Number(e.target.value))} className={selectCls}>

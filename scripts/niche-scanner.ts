@@ -457,7 +457,7 @@ async function main() {
     }
 
     const claim = await callServer<
-      | { status: "done"; reason: string; doneToday: number }
+      | { status: "done"; reason: string; doneToday: number; until?: string }
       | { status: "busy"; keyword: string }
       | ({ status: "job"; doneToday: number } & Job)
     >({ action: "claim" });
@@ -472,7 +472,11 @@ async function main() {
               ? "Ngoài khung giờ quét (trang Cấu hình)."
               : claim.reason === "ai_budget"
                 ? "Hết ngân sách AI hôm nay (trang Cấu hình)."
-                : "Không còn ngách tới hạn.";
+                : claim.reason === "sellersprite_blocked"
+                  ? `SellerSprite đang chặn — server cho nghỉ tới ${claim.until ? new Date(claim.until).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" }) : "?"}.`
+                  : claim.reason === "hourly_limit"
+                    ? "Đủ số ngách/giờ (trang Cấu hình) — chờ."
+                    : "Không còn ngách tới hạn.";
       if (done > 0) log(message);
       else hourlyLog(message);
       break;

@@ -36,8 +36,20 @@ import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from 
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { aiCostTodayUsd, countWatchRunsToday, listDueWatchItems, prioritizeWatchItems } from "@/lib/niche-research/watch-store";
+import {
+  aiCostTodayUsd,
+  countRemoteRunsLastHour,
+  countWatchRunsToday,
+  listDueWatchItems,
+  prioritizeWatchItems,
+} from "@/lib/niche-research/watch-store";
 import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
+import {
+  activeSellerSpriteBlock,
+  clearSellerSpriteBlockStreak,
+  isSellerSpriteBlockError,
+  noteSellerSpriteBlocked,
+} from "@/lib/niche-research/sellersprite-block";
 import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
 import {
   countPageShotsTonight,
@@ -128,6 +140,17 @@ export async function POST(request: Request) {
       if (doneToday >= settings.dailyLimit) {
         await recordScannerHeartbeat(host, `Đủ hạn mức ${settings.dailyLimit} ngách hôm nay`);
         return Response.json({ status: "done", reason: "daily_limit", doneToday });
+      }
+      // SellerSprite đang chặn → mọi luồng nghỉ tới hạn (quét lúc này chỉ ra lượt thiếu số liệu bán)
+      const ssBlock = await activeSellerSpriteBlock();
+      if (ssBlock) {
+        const until = new Date(ssBlock.until).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
+        await recordScannerHeartbeat(host, `SellerSprite đang chặn — nghỉ tới ${until} (lần ${ssBlock.streak} liên tiếp)`);
+        return Response.json({ status: "done", reason: "sellersprite_blocked", until: ssBlock.until, doneToday });
+      }
+      if (settings.hourlyLimit > 0 && (await countRemoteRunsLastHour()) >= settings.hourlyLimit) {
+        await recordScannerHeartbeat(host, `Đủ ${settings.hourlyLimit} ngách trong 60 phút qua — chờ`);
+        return Response.json({ status: "done", reason: "hourly_limit", doneToday });
       }
       if (settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd) {
         await recordScannerHeartbeat(host, `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`);
@@ -286,6 +309,7 @@ export async function POST(request: Request) {
       const rows = validRows(body.rows);
       const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
       await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
+      await clearSellerSpriteBlockStreak().catch(() => {});
       // ASIN chưa có số liệu bán nhưng đáng tra H10 ban đêm (máy quét bản cũ không gửi)
       if (Array.isArray(body.backfill) && body.backfill.length) {
         await queueH10Backfill({
@@ -301,7 +325,10 @@ export async function POST(request: Request) {
 
     if (body.action === "fail") {
       const message = typeof body.error === "string" && body.error ? body.error : "Máy quét báo lỗi không rõ.";
-      await failRun(run.id, message, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
+      // SellerSprite chặn → mọi luồng nghỉ; ngách này quét lại ngay khi hết nghỉ (không đợi ~20 giờ như lỗi thường)
+      const ssBlock = isSellerSpriteBlockError(message) ? await noteSellerSpriteBlocked(message) : null;
+      const retryAt = ssBlock ? new Date(Date.parse(ssBlock.until) + 60_000) : undefined;
+      await failRun(run.id, message, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage), retryAt);
       await recordScannerHeartbeat(host, `Lỗi: ${message}`);
       return Response.json({ ok: true });
     }

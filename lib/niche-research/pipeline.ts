@@ -169,6 +169,15 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     log(message);
   });
   log(`→ có số liệu ${metrics.size}/${merged.size} ASIN`);
+  // SellerSprite chặn giữa chừng (robot check / hết lượt) thì các lô sau đều trống → lượt thiếu số liệu bán. Báo lỗi
+  // để KHÔNG lưu lượt thiếu đè lên lượt tốt trước đó; server cho mọi luồng nghỉ rồi quét lại ngách này (09/12/2026:
+  // 474 lượt bị chặn ngay lô đầu, chỉ còn ASIN có nhãn "bought" — trung bình 13 ASIN thay vì 30)
+  if (sellerSpriteLimited) {
+    throw new SellerSpriteFailure(
+      `SellerSprite đang chặn (lấy được ${metrics.size}/${merged.size} ASIN) — không lưu lượt thiếu số liệu, ngách sẽ quét lại khi hết chặn.`,
+      "quota",
+    );
+  }
 
   const allRows: NicheResearchRow[] = Array.from(merged.values()).map(({ hit, seenAt }) => ({
     hit,

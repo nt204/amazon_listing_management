@@ -258,6 +258,8 @@ export async function failRun(
   log: string[],
   watchItemId?: string | null,
   aiUsage?: AiUsage | null,
+  /** Quét lại ngách lúc này (vd hết giờ nghỉ SellerSprite); không truyền thì lỗi mạng ~10 phút, lỗi khác ~20 giờ. */
+  retryAtOverride?: Date,
 ) {
   const sql = await getDatabaseClient();
   await sql`
@@ -266,7 +268,8 @@ export async function failRun(
     WHERE id = ${runId}
   `.catch(() => {});
   // Lỗi mạng (không phải bị chặn) → quét lại sau vài phút
-  const retryAt = NETWORK_ERROR_RE.test(message) ? new Date(Date.now() + NETWORK_RETRY_MINUTES * 60_000) : null;
+  const retryAt =
+    retryAtOverride ?? (NETWORK_ERROR_RE.test(message) ? new Date(Date.now() + NETWORK_RETRY_MINUTES * 60_000) : null);
   if (watchItemId) await recordWatchRun(watchItemId, runId, "failed", retryAt).catch(() => {});
 }
 

@@ -14,6 +14,11 @@ export interface ScannerSettings {
   resumedAt: string;
   /** Số ngách tối đa mỗi ngày (giờ VN). */
   dailyLimit: number;
+  /**
+   * Số ngách tối đa mỗi giờ, cộng mọi luồng (0 = không giới hạn). Các luồng dùng chung 1 tài khoản SellerSprite: 08–09/12/2026
+   * chạy 4 luồng (40–50 ngách/giờ) thì SellerSprite chặn "too many requests" từng đợt 2–6 giờ.
+   */
+  hourlyLimit: number;
   /** Khung giờ nhận ngách mới (giờ VN, 0–23). startHour = endHour → cả ngày. Qua nửa đêm được (vd 22 → 7). */
   startHour: number;
   endHour: number;
@@ -33,6 +38,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   paused: false,
   resumedAt: "",
   dailyLimit: WATCH_DAILY_LIMIT,
+  hourlyLimit: 30,
   startHour: 0,
   endHour: 0,
   aiDailyBudgetUsd: 0,
@@ -61,6 +67,7 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
     paused: bool(v.paused, base.paused),
     resumedAt: typeof v.resumedAt === "string" && !Number.isNaN(Date.parse(v.resumedAt)) ? v.resumedAt : base.resumedAt,
     dailyLimit: clampInt(v.dailyLimit, 0, 2000, base.dailyLimit),
+    hourlyLimit: clampInt(v.hourlyLimit, 0, 500, base.hourlyLimit),
     startHour: clampInt(v.startHour, 0, 23, base.startHour),
     endHour: clampInt(v.endHour, 0, 23, base.endHour),
     aiDailyBudgetUsd: clampNum(v.aiDailyBudgetUsd, 0, 1000, base.aiDailyBudgetUsd),

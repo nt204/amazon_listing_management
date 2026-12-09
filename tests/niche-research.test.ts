@@ -505,3 +505,19 @@ test("applyKnownRelevance: dùng lại kết quả chủ đề cũ khi tiêu đ�
   assert.equal(rows[3].offTopic, undefined);
   assert.equal(applyKnownRelevance(rows, undefined).length, 4);
 });
+
+test("SellerSprite chặn: nhận đúng lỗi chặn, thời gian nghỉ tăng dần tối đa 4 giờ", async () => {
+  const { isSellerSpriteBlockError, blockHours } = await import("@/lib/niche-research/sellersprite-block");
+  assert.equal(isSellerSpriteBlockError("SellerSprite đang chặn (lấy được 0/250 ASIN) — không lưu lượt thiếu số liệu"), true);
+  assert.equal(isSellerSpriteBlockError("SellerSprite báo hết lượt / bị giới hạn: ERR_ROBOT_CHECK Sorry, too many requests."), true);
+  assert.equal(isSellerSpriteBlockError("page.goto: Timeout 60000ms exceeded."), false);
+  assert.equal(isSellerSpriteBlockError("SellerSprite từ chối token: ERR_TOKEN_EXPIRED"), false);
+  assert.deepEqual([1, 2, 3, 4, 5, 9].map(blockHours), [1, 2, 3, 4, 4, 4]);
+});
+
+test("Cài đặt máy quét: giới hạn ngách/giờ mặc định 30, chặn trong 0–500", async () => {
+  const { normalizeScannerSettings } = await import("@/lib/niche-research/scanner-settings");
+  assert.equal(normalizeScannerSettings({}).hourlyLimit, 30);
+  assert.equal(normalizeScannerSettings({ hourlyLimit: 0 }).hourlyLimit, 0);
+  assert.equal(normalizeScannerSettings({ hourlyLimit: 9999 }).hourlyLimit, 500);
+});

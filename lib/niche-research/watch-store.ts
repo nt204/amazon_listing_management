@@ -477,6 +477,16 @@ export interface ScanStatus {
   podAsins: number;
 }
 
+/** Số lượt máy quét từ xa (mọi luồng) bắt đầu trong 60 phút qua — để giới hạn ngách/giờ (SellerSprite dùng chung). */
+export async function countRemoteRunsLastHour(): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM niche_research_runs
+    WHERE created_at > NOW() - INTERVAL '60 minutes' AND watch_item_id IS NOT NULL AND options ? 'scannerHost'
+  `;
+  return row?.n ?? 0;
+}
+
 /** Trạng thái máy quét cho màn "Quản lý quét". */
 export async function getScanStatus(teamId: string, dailyLimit: number): Promise<ScanStatus> {
   const sql = await getDatabaseClient();
