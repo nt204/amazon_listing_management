@@ -829,7 +829,7 @@ const SNAPSHOT_LABEL: Record<AsinSnapshot["kind"], string> = { page: "Trang SP",
 const snapshotUrl = (id: string, thumb = false) => `/api/niche-research/snapshots/${id}${thumb ? "?size=thumb" : ""}`;
 
 /** Ảnh máy quét tự chụp: trang sản phẩm (đầu trang) + ô kết quả search. Bấm để phóng to. */
-function SnapshotStrip({ asin, snapshots }: { asin: string; snapshots: AsinSnapshot[] }) {
+export function SnapshotStrip({ asin, snapshots }: { asin: string; snapshots: AsinSnapshot[] }) {
   const [open, setOpen] = useState<number | null>(null);
   return (
     <div className="flex items-start gap-1.5">
@@ -889,15 +889,24 @@ function ImageViewer({
 }) {
   const count = items.length;
   useEffect(() => {
+    // Bắt phím trước mọi thứ khác (capture) và chặn lại: mở từ popup Chi tiết ASIN thì Esc chỉ đóng ảnh (không đóng
+    // popup), ← → chỉ đổi ảnh (không lướt sang ASIN khác)
     function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape" && e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+      e.preventDefault();
+      e.stopPropagation();
       if (e.key === "Escape") onClose();
       else if (e.key === "ArrowRight") onIndex((index + 1) % count);
-      else if (e.key === "ArrowLeft") onIndex((index - 1 + count) % count);
+      else onIndex((index - 1 + count) % count);
     }
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [index, count, onIndex, onClose]);
 
+  // Đang mở <dialog> (popup Chi tiết ASIN) thì gắn vào trong nó: <dialog> nằm lớp trên cùng của trình duyệt,
+  // gắn vào body sẽ bị che phía sau
+  const openDialogs = document.querySelectorAll("dialog[open]");
+  const container = openDialogs.length ? openDialogs[openDialogs.length - 1] : document.body;
   const item = items[index];
   return createPortal(
     <div
@@ -943,6 +952,6 @@ function ImageViewer({
         )}
       </div>
     </div>,
-    document.body,
+    container,
   );
 }

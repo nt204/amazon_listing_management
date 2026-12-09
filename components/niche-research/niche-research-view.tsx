@@ -1479,6 +1479,7 @@ export function NicheResearchView({
         row={asinDetails}
         runId={selectedDone ? selectedId ?? undefined : undefined}
         scannedAt={selectedRun?.startedAt ?? selectedRun?.createdAt ?? ""}
+        snapshots={asinDetails ? snapshotsByAsin[asinDetails.hit.asin] ?? [] : []}
         onRowUpdated={(updated) => {
           // Crawl lại xong: thay dòng của ASIN trong bảng đang xem (sales, keyword… là số mới nhất)
           setAsinDetails(updated);

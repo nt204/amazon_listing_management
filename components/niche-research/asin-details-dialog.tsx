@@ -12,9 +12,10 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
+import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
-import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, listingMonth, MATERIAL_LABELS } from "./product-columns";
+import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, listingMonth, MATERIAL_LABELS, SnapshotStrip } from "./product-columns";
 
 // Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
 // ảnh lớn + nút lấy ảnh bên trái · bên phải: tên + mã, dải 6 số chính, thông tin phụ 2 cột (gộp các ý cùng nhóm).
@@ -82,6 +83,7 @@ export function AsinDetailsDialog({
   total,
   onPrev,
   onNext,
+  snapshots,
 }: {
   dialogRef: RefObject<HTMLDialogElement | null>;
   row: NicheResearchRow | null;
@@ -96,6 +98,8 @@ export function AsinDetailsDialog({
   total?: number;
   onPrev?: () => void;
   onNext?: () => void;
+  /** Ảnh máy quét tự chụp ô kết quả search của ASIN trên Amazon (minh chứng design, "X+ bought", giá, review). */
+  snapshots?: AsinSnapshot[];
 }) {
   const asin = currentRow?.hit.asin;
   // Lịch sử bản ghi của ASIN (bản quét các lượt + các lần crawl lại): chỉ dùng để vẽ biểu đồ và tính mức tăng giảm
@@ -305,6 +309,17 @@ export function AsinDetailsDialog({
         ["Search", [row.seenAt.join(", "), row.hit.sponsored ? "có chạy QC" : ""].filter(Boolean).join(" · ")],
         ["Review mới", m?.reviewsDelta != null ? `+${fmt(m.reviewsDelta)}/tháng` : ""],
         ["Cập nhật", `${row.refreshedAt ? "Crawl lại" : "Quét"} lúc ${when(row.refreshedAt ?? scannedAt)}`],
+        [
+          "Ảnh chụp",
+          asin && snapshots?.length ? (
+            <span className="flex items-center gap-2">
+              <SnapshotStrip asin={asin} snapshots={snapshots} />
+              <span className="text-[13px] font-normal text-slate-500">
+                chụp {new Date(snapshots[0].capturedAt).toLocaleDateString("vi-VN")}
+              </span>
+            </span>
+          ) : "",
+        ],
       ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
