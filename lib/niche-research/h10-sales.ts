@@ -31,7 +31,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // (03/12/2026: mỗi ngách mất thêm ~2,5 phút chờ-thử-lại vô ích khi H10 đang chặn).
 const BLOCKED_COOLDOWN_MS = 30 * 60_000;
 /** Xray hết hạn mức tài khoản: bỏ H10 lâu hơn (hạn mức không hồi trong vài phút). */
-const QUOTA_COOLDOWN_MS = 2 * 60 * 60_000;
+const QUOTA_COOLDOWN_MS = 60 * 60_000;
 let blockedUntil = 0;
 let blockedReason = "";
 

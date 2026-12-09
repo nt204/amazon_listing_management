@@ -40,7 +40,7 @@ const PROMOTE_ROUNDS = 10;
 /** Bước thêm ASIN: số keyword chấm lạc đề + ghi lượt cùng lúc. */
 const PROMOTE_GROUP_CONCURRENCY = 6;
 /** Xray hết hạn mức: chừng này giờ sau mới thử Xray lại; trong lúc đó tra Sales Estimator (Black Box) từng ASIN. */
-const XRAY_QUOTA_RETRY_HOURS = 2;
+const XRAY_QUOTA_RETRY_HOURS = 1;
 /** Sales Estimator: 2 request/ASIN, dễ 429 → mỗi lô ít ASIN, nghỉ giữa các ASIN. */
 const ESTIMATOR_BATCH = 10;
 const ESTIMATOR_GAP_MS = 3_000;
