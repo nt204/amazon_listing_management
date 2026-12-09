@@ -612,3 +612,13 @@ test("Cài đặt máy quét: giới hạn ngách/giờ mặc định 30, chặn
   assert.equal(normalizeScannerSettings({ hourlyLimit: 0 }).hourlyLimit, 0);
   assert.equal(normalizeScannerSettings({ hourlyLimit: 9999 }).hourlyLimit, 500);
 });
+
+test("labelIsTheme: nhãn chứa chủ đề chỉ ép giữ khi phần thừa là từ chung chung", async () => {
+  const { labelIsTheme } = await import("@/lib/niche-research/relevance");
+  assert.equal(labelIsTheme("german shepherd", "german ornament", "ornament gift"), false);
+  assert.equal(labelIsTheme("jordan basketball", "jordan ornament", "ornament gift"), false);
+  assert.equal(labelIsTheme("it guy", "it ornament", "ornament gift"), true);
+  assert.equal(labelIsTheme("nurse life", "nurse gifts", "ornament gift"), true);
+  assert.equal(labelIsTheme("golden retriever puppy", "golden retriever ornament", "ornament gift"), true);
+  assert.equal(labelIsTheme("glow sticks", "glowstick ornament", "ornament gift"), true);
+});

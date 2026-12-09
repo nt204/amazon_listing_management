@@ -75,19 +75,32 @@ export interface RelevanceItem {
   sales?: number | null;
 }
 
-/** Mức "vừa": loại chủ đề khác hẳn (nghĩa khác, chủ đề anh em khác loại), giữ cách thể hiện khác của cùng chủ đề. */
+/**
+ * Mức "vừa", chặt phần giữ: chỉ giữ nhóm thấy rõ liên quan tới chủ đề (09/12/2026 kiểm tra 300 ASIN đang giữ: ~4–5%
+ * không liên quan — phần lớn do từ khoá nhiều nghĩa "german" → German Shepherd, "jordan" → bóng rổ, và "không rõ thì giữ").
+ */
 function systemPrompt(seedKeyword: string) {
   return `A seller searched Amazon for "${seedKeyword}" to research a niche: they want products whose design theme is the
 subject/theme named by the keyword (the keyword is "<theme> <product type>").
 The products found are grouped by their design theme (NICHE label) with a few sample titles. For EACH group decide
 "relevant". Apply the same rule to every group so similar groups get the same answer.
 
+First fix ONE meaning of the theme: the most common meaning for gift and home-decor products of that name (keyword
+"turkey ornament" → the bird; "german" → Germany / German heritage, not German Shepherd dogs; "general" → the army rank;
+"picker" → a person who picks, e.g. vintage pickers or cotton pickers, not guitar picks). Judge every group against that
+one meaning only.
+
 relevant = true when the group's design is about the keyword's subject:
 - the same subject in any style, wording, pose or personalization;
 - the subject together with other things (a golden retriever in a Santa hat, "golden retriever & cat");
 - something that clearly stands for the subject: microphone, music notes or choir for "singer"; books or reading for
   "bookworm"; the country's flag, map or landmarks for a country;
-- a broader theme whose sample titles still show the subject ("dog mom" ornaments that are golden retrievers).
+- a broader theme whose sample titles still show the subject ("dog mom" ornaments that are golden retrievers);
+- a subject so closely tied to the theme that its buyers clearly want it: the profession's main role or tools
+  (paralegal → lawyer, cosmetologist → hair stylist, machinist → machining/engineering tools); a state's or country's
+  famous landmarks and symbols (Wyoming → Yellowstone, Arizona → saguaro cactus); the main symbol of a holiday, faith or
+  place (church → nativity); the same activity under another name or its main form (frisbee → disc golf, horse riding →
+  horses and equestrian); the event the theme is about (US history → America's 250th anniversary).
 
 relevant = false when the group is clearly about something else:
 - another meaning of the word (keyword "singer" → Singer sewing machines; keyword "it" meaning the IT/tech profession →
@@ -97,9 +110,13 @@ relevant = false when the group is clearly about something else:
   another character, another holiday, another profession, another animal;
 - it only shares a brand name, a word or a general category; a different phrase or idiom that contains one of the
   keyword's words is a different subject (keyword "dumpster diving" → "dumpster fire" is false; "left wing" politics →
-  angel wings is false).
+  angel wings is false; "german" → German Shepherd is false);
+- it only shares a material, tool, setting or audience with the subject but is about something else (keyword
+  "glassblowing" → stained-glass hummingbirds is false; "physical education" → generic teacher-appreciation designs is
+  false; "chili pepper" → chef hats is false).
 
-When a group is truly unclear, answer true.
+Only answer true when the sample titles show a clear link to the keyword's subject; when the link is unclear, answer
+false.
 Answer ONLY a JSON array: [{"group":"G1","relevant":true}]`;
 }
 
@@ -131,6 +148,31 @@ export function nicheMatchesTheme(niche: string | null | undefined, seedKeyword:
   }
   // Viết liền / tách rời: "glowstick" ~ "glow sticks"
   return have.join("") === theme.join("");
+}
+
+/** Từ chung chung được phép đi kèm chủ đề trong nhãn mà vẫn là đúng chủ đề ("it guy", "nurse life", "dog mom"). */
+const GENERIC_LABEL_WORDS = new Set(
+  (
+    "lover lovers fan fans guy guys girl girls gal lady ladies man men woman women boy boys kid kids mom mama dad papa " +
+    "grandma grandpa nana family life pride squad club team crew humor funny cute themed theme gift gifts present " +
+    "christmas xmas holiday ornament ornaments day lovers' love appreciation retired retirement student students " +
+    "personalized custom vintage retro puppy puppies kitten kittens baby and the of a"
+  ).split(" "),
+);
+
+/**
+ * Luật cứng chặn AI loại oan, chặt hơn nicheMatchesTheme: nhãn chứa trọn chủ đề VÀ phần thừa chỉ là từ chung chung.
+ * "german shepherd" cho "german ornament" KHÔNG tính (shepherd là chủ đề khác); "it guy" cho "it ornament" có tính.
+ */
+export function labelIsTheme(label: string | null | undefined, seedKeyword: string, productType = "ornament"): boolean {
+  if (!nicheMatchesTheme(label, seedKeyword, productType)) return false;
+  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+  const theme = new Set(words(seedKeyword));
+  const type = new Set(words(productType));
+  // Viết liền / tách rời ("glow sticks" ~ "glowstick") là cùng chủ đề
+  if (words(label ?? "").join("") === words(seedKeyword).filter((w) => !type.has(w)).join("")) return true;
+  const extra = words(label ?? "").filter((w) => !theme.has(w));
+  return extra.every((w) => GENERIC_LABEL_WORDS.has(w) || GENERIC_LABEL_WORDS.has(`${w}s`));
 }
 
 interface RelevanceGroup {
@@ -202,7 +244,7 @@ export async function judgeRelevance(
           const index = Number(String(item.group ?? "").replace(/^G/i, "")) - 1;
           const group = chunk[index];
           if (typeof item.relevant !== "boolean" || !group || done.has(index)) continue;
-          const relevant = item.relevant || nicheMatchesTheme(group.label, seedKeyword);
+          const relevant = item.relevant || labelIsTheme(group.label, seedKeyword, "ornament gift");
           for (const member of group.members) result.set(member.asin, relevant);
           done.add(index);
         }

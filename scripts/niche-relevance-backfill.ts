@@ -9,6 +9,7 @@
 //   --force  kiểm tra lại cả dòng đã có offTopic
 //   --split  chỉ lượt mới nhất của các keyword có nhãn ngách bị chấm lệch (cùng nhãn: ASIN giữ, ASIN loại) — chấm lại cả lượt
 //            theo nhóm (ngầm --force), mọi loại sản phẩm chứ không riêng ornament
+//   --latest lượt mới nhất của MỌI keyword (mọi loại sản phẩm) — chấm lại cả lượt theo prompt hiện tại (ngầm --force)
 //   --copy   ASIN lạc đề mà ngách riêng của nó có lượt "<ngách> ornament" mà chưa có ASIN đó → chép sang lượt đó
 // Không dùng getDatabaseClient (tránh ensureSchema) — nối thẳng vào NICHE_BACKFILL_DB (vd qua ssh tunnel tới DB production).
 import postgres from "postgres";
@@ -27,6 +28,7 @@ const RECOMPUTE = !!arg("recompute");
 const GUARD = !!arg("guard");
 const ASSIGN = !!arg("assign");
 const SPLIT = !!arg("split");
+const LATEST = !!arg("latest");
 const RESET_ASSIGN = !!arg("reset-assign");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
@@ -176,7 +178,12 @@ async function main() {
     return;
   }
   if (APPLY) await ensureBackupTables();
-  const runs = SPLIT
+  const runs = LATEST
+    ? await sql<{ id: string; seed_keyword: string }[]>`
+        SELECT DISTINCT ON (team_id, seed_keyword) id, seed_keyword FROM niche_research_runs
+        WHERE status = 'completed' ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
+        ORDER BY team_id, seed_keyword, finished_at DESC NULLS LAST`
+    : SPLIT
     ? await sql<{ id: string; seed_keyword: string }[]>`
         WITH latest AS (
           SELECT DISTINCT ON (team_id, seed_keyword) id, seed_keyword FROM niche_research_runs
@@ -199,7 +206,7 @@ async function main() {
   await runWithConcurrency(runs, 4, async (run) => {
     if (done >= LIMIT) return;
     const items = await sql<Item[]>`SELECT asin, niche, data FROM niche_research_items WHERE run_id = ${run.id}`;
-    const todo = items.filter((i) => FORCE || SPLIT || i.data.offTopic === undefined);
+    const todo = items.filter((i) => FORCE || SPLIT || LATEST || i.data.offTopic === undefined);
     if (!todo.length) return;
     done += 1;
     const verdicts = await judgeRelevance(
