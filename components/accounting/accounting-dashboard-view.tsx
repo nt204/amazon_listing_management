@@ -444,7 +444,7 @@ function KpiCard({
       data-tour={dataTour}
       onMouseEnter={onHover}
       className={`@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 hover:shadow-md @min-[190px]:p-3.5 ${
-        popover ? "relative hover:z-30" : ""
+        popover ? "relative hover:z-10" : ""
       }`}
     >
       <div className="min-w-0">
