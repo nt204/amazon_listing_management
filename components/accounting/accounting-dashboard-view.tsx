@@ -389,6 +389,8 @@ interface KpiDef {
   negativeRed?: boolean;
   /** Mã chỉ số trong danh mục của AI đối soát (lib/metrics/accounting/definitions.ts). */
   metricId?: string;
+  /** Lấy số của thẻ từ 1 phản hồi dashboard (popover Today / This month / This year). null = không có số. */
+  pick: (d: AccountingDashboardData) => number | null;
 }
 
 // Mỗi chỉ số 1 màu nhấn nhẹ: chỉ tô ô icon, thẻ giữ nền trắng cho dễ đọc số.
@@ -2066,6 +2068,7 @@ export function AccountingDashboardView() {
         accent: "emerald",
         icon: CurrencyDollarIcon,
         value: c.revenue,
+        pick: (d) => d.current.revenue,
         format: money,
         ratio: changeRatio(c.revenue, p?.revenue),
       },
@@ -2076,6 +2079,7 @@ export function AccountingDashboardView() {
         accent: "indigo",
         icon: ShoppingBagIcon,
         value: c.orders,
+        pick: (d) => d.current.orders,
         format: (v: number) => int.format(Math.round(v)),
         ratio: changeRatio(c.orders, p?.orders),
       },
@@ -2086,6 +2090,7 @@ export function AccountingDashboardView() {
         accent: "emerald",
         icon: CoinsIcon,
         value: c.profit,
+        pick: (d) => d.current.profit,
         format: money,
         ratio: changeRatio(c.profit, p?.profit),
         negativeRed: true,
@@ -2097,6 +2102,7 @@ export function AccountingDashboardView() {
         accent: "rose",
         icon: PercentIcon,
         value: c.margin,
+        pick: (d) => d.current.margin,
         format: (v: number) => pct(v),
         ratio: ppDelta(c.margin, p?.margin, p?.revenue),
         negativeRed: true,
@@ -2108,6 +2114,7 @@ export function AccountingDashboardView() {
         accent: "sky",
         icon: MegaphoneIcon,
         value: c.adsFee,
+        pick: (d) => d.current.adsFee,
         format: money,
         ratio: changeRatio(c.adsFee, p?.adsFee),
       },
@@ -2118,6 +2125,7 @@ export function AccountingDashboardView() {
         accent: "amber",
         icon: ChartPieSliceIcon,
         value: c.tacos,
+        pick: (d) => d.current.tacos,
         format: (v: number) => pct(v),
         ratio: ppDelta(c.tacos, p?.tacos, p?.revenue),
       },
@@ -2128,6 +2136,7 @@ export function AccountingDashboardView() {
         accent: "cyan",
         icon: TargetIcon,
         value: c.acos,
+        pick: (d) => d.current.acos,
         format: (v: number) => pct(v),
         ratio: ppDelta(c.acos, p?.acos, p?.revenueAds),
       },
@@ -2141,6 +2150,7 @@ export function AccountingDashboardView() {
         accent: "teal",
         icon: BankIcon,
         value: data.payout.current,
+        pick: (d) => d.payout?.current ?? null,
         format: money,
         ratio: changeRatio(data.payout.current, data.payout.previous ?? undefined),
       });
@@ -2226,9 +2236,9 @@ export function AccountingDashboardView() {
       : dateRange;
   const dataClamped = Boolean(data?.period.endDate && dateRange.endDate && data.period.endDate < dateRange.endDate);
 
-  // Rê chuột vào thẻ Profit: Profit hôm nay / tháng này / năm nay (neo theo ngày có dữ liệu mới nhất), cùng store / team.
+  // Rê chuột vào thẻ KPI: số hôm nay / tháng này / năm nay (neo theo ngày có dữ liệu mới nhất), cùng store / team.
   // Dùng chung cache phản hồi với các preset đã tải sẵn; thiếu thì tải khi rê chuột.
-  const profitPeriods = useMemo(() => {
+  const kpiPeriods = useMemo(() => {
     const anchor = pickerMaxDate;
     const mode = dashboardCompareMode(compareBase);
     return [
@@ -2240,11 +2250,11 @@ export function AccountingDashboardView() {
       return range ? [{ ...p, range, key: `${range.startDate}|${range.endDate}|${selectionKey}|${mode}`, mode }] : [];
     });
   }, [pickerMaxDate, compareBase, selectionKey]);
-  const profitPeriodsLoading = useRef(new Set<string>());
-  const loadProfitPeriods = useCallback(() => {
-    for (const p of profitPeriods) {
-      if (responses[p.key] || profitPeriodsLoading.current.has(p.key)) continue;
-      profitPeriodsLoading.current.add(p.key);
+  const periodsLoading = useRef(new Set<string>());
+  const loadPeriods = useCallback(() => {
+    for (const p of kpiPeriods) {
+      if (responses[p.key] || periodsLoading.current.has(p.key)) continue;
+      periodsLoading.current.add(p.key);
       const params = new URLSearchParams({ start_date: p.range.startDate, end_date: p.range.endDate, compare: p.mode });
       if (validSelectedIds.length) params.set("store_ids", validSelectedIds.join(","));
       if (selectedTeam) params.set("team", selectedTeam);
@@ -2254,23 +2264,28 @@ export function AccountingDashboardView() {
           if (payload) setResponses((prev) => (prev[p.key] ? prev : { ...prev, [p.key]: payload }));
         })
         .catch(() => undefined)
-        .finally(() => profitPeriodsLoading.current.delete(p.key));
+        .finally(() => periodsLoading.current.delete(p.key));
     }
-  }, [profitPeriods, responses, validSelectedIds, selectedTeam]);
-  const profitPopover = (
+  }, [kpiPeriods, responses, validSelectedIds, selectedTeam]);
+  const periodPopover = (kpi: KpiDef) => (
     <div className="space-y-1.5">
-      <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">Profit</div>
-      {profitPeriods.map((p) => {
-        const v = responses[p.key]?.current.profit;
+      <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">{kpi.label}</div>
+      {kpiPeriods.map((p) => {
+        const res = responses[p.key];
+        const v = res ? kpi.pick(res) : undefined;
         return (
           <div key={p.id} className="flex items-baseline justify-between gap-3 text-[13px]">
             <span className="text-slate-600">
               {p.label} <span className="text-[11px] text-slate-400">{p.sub}</span>
             </span>
-            {v == null ? (
+            {v === undefined ? (
               <span className="h-3.5 w-14 animate-pulse rounded bg-slate-100" />
+            ) : v === null ? (
+              <span className="text-slate-400">—</span>
             ) : (
-              <span className={`font-semibold tabular-nums ${v < 0 ? "text-rose-600" : "text-emerald-600"}`}>{money(v)}</span>
+              <span className={`font-semibold tabular-nums ${kpi.negativeRed && v < 0 ? "text-rose-600" : "text-slate-900"}`}>
+                {kpi.format(v)}
+              </span>
             )}
           </div>
         );
@@ -2814,8 +2829,8 @@ export function AccountingDashboardView() {
                       ? "acc-dash-kpi-payout"
                       : undefined
                   }
-                  popover={kpi.id === "profit" ? profitPopover : undefined}
-                  onHover={kpi.id === "profit" ? loadProfitPeriods : undefined}
+                  popover={periodPopover(kpi)}
+                  onHover={loadPeriods}
                   showDelta={Boolean(data.previous) && !compareEmpty}
                   compareLabel={compareBase ? compareLabel(compareBase) : ""}
                   onAsk={AI_RECONCILIATION_ENABLED && kpi.metricId ? () => askAgentAboutKpi(kpi) : undefined}
