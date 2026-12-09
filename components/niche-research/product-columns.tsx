@@ -874,7 +874,7 @@ export function SnapshotStrip({ asin, snapshots }: { asin: string; snapshots: As
 }
 
 /** Xem ảnh cỡ lớn (Esc đóng, ← → chuyển ảnh). */
-function ImageViewer({
+export function ImageViewer({
   title,
   items,
   index,

@@ -5,9 +5,11 @@ import {
   ArrowClockwiseIcon,
   ArrowSquareOutIcon,
   CaretLeftIcon,
+  CameraIcon,
   CaretRightIcon,
   CopyIcon,
   DownloadSimpleIcon,
+  ImageIcon,
   LinkIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -15,7 +17,7 @@ import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
-import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, listingMonth, MATERIAL_LABELS, SnapshotStrip } from "./product-columns";
+import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, listingMonth, MATERIAL_LABELS } from "./product-columns";
 
 // Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
 // ảnh lớn + nút lấy ảnh bên trái · bên phải: tên + mã, dải 6 số chính, thông tin phụ 2 cột (gộp các ý cùng nhóm).
@@ -177,7 +179,16 @@ export function AsinDetailsDialog({
   const m = row?.metrics;
   const title = row ? decodeEntities(m?.title || row.hit.title || row.hit.asin) : "";
   const rawImage = m?.image || row?.hit.image || "";
-  const image = rawImage ? fullSizeImage(rawImage) : "";
+  const productImage = rawImage ? fullSizeImage(rawImage) : "";
+  // Mặt ảnh đang hiện: ảnh sản phẩm hoặc ảnh máy quét chụp ô search trên Amazon. Tải / sao chép lấy đúng mặt đang hiện.
+  // Gắn theo ASIN: lướt sang ASIN khác thì tự về ảnh sản phẩm
+  const [face, setFace] = useState<{ asin: string; shot: boolean } | null>(null);
+  const [shotZoom, setShotZoom] = useState(false);
+  const shot = snapshots?.[0] ?? null;
+  const showShot = Boolean(shot && face && face.asin === asin && face.shot);
+  const shotUrl = shot ? `/api/niche-research/snapshots/${shot.id}` : "";
+  const shotDate = shot ? new Date(shot.capturedAt).toLocaleDateString("vi-VN") : "";
+  const image = showShot ? shotUrl : productImage;
   const amazonUrl = asin ? `https://www.amazon.com/dp/${asin}` : "";
 
   function say(text: string, error = false) {
@@ -198,7 +209,7 @@ export function AsinDetailsDialog({
       const href = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = href;
-      a.download = `${asin}.${(blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg")}`;
+      a.download = `${asin}${showShot ? "-amazon" : ""}.${(blob.type.split("/")[1] || "jpg").replace("jpeg", "jpg")}`;
       a.click();
       URL.revokeObjectURL(href);
       say("Đã tải ảnh.");
@@ -215,7 +226,7 @@ export function AsinDetailsDialog({
       await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
       say("Đã sao chép ảnh — dán thẳng vào chat / Canva.");
     } catch {
-      await copyText(image, "Không sao chép được ảnh — đã sao chép link ảnh.");
+      await copyText(showShot ? new URL(image, window.location.href).href : image, "Không sao chép được ảnh — đã sao chép link ảnh.");
     }
   }
   const [kwSort, setKwSort] = useState<{ key: KwSortKey; asc: boolean }>({ key: "organicRank", asc: true });
@@ -309,17 +320,6 @@ export function AsinDetailsDialog({
         ["Search", [row.seenAt.join(", "), row.hit.sponsored ? "có chạy QC" : ""].filter(Boolean).join(" · ")],
         ["Review mới", m?.reviewsDelta != null ? `+${fmt(m.reviewsDelta)}/tháng` : ""],
         ["Cập nhật", `${row.refreshedAt ? "Crawl lại" : "Quét"} lúc ${when(row.refreshedAt ?? scannedAt)}`],
-        [
-          "Ảnh chụp",
-          asin && snapshots?.length ? (
-            <span className="flex items-center gap-2">
-              <SnapshotStrip asin={asin} snapshots={snapshots} />
-              <span className="text-[13px] font-normal text-slate-500">
-                chụp {new Date(snapshots[0].capturedAt).toLocaleDateString("vi-VN")}
-              </span>
-            </span>
-          ) : "",
-        ],
       ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
@@ -455,31 +455,60 @@ export function AsinDetailsDialog({
           {/* Ảnh lớn + nút lấy ảnh (trái) · tên, mã, số bán và thông tin (phải) */}
           <section className="grid gap-4 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-[260px_1fr]">
             <div className="space-y-2">
-              {image ? (
-                <button
-                  type="button"
-                  aria-label={`Phóng to ảnh ${asin}`}
-                  aria-haspopup="dialog"
-                  onClick={() => onImage(row)}
-                  className="relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB]"
-                >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={image}
-                    alt=""
-                    onError={(e) => {
-                      if (rawImage && e.currentTarget.src !== rawImage) e.currentTarget.src = rawImage;
-                    }}
-                    className="size-full object-contain"
-                  />
-                  {m?.price != null && (
-                    <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[14px] font-bold tabular-nums text-white">
-                      ${m.price.toFixed(2)}
-                    </span>
-                  )}
-                </button>
-              ) : (
-                <div className="aspect-square w-full rounded-lg bg-slate-100" />
+              <div className="relative">
+                {image ? (
+                  <button
+                    type="button"
+                    aria-label={`Phóng to ${showShot ? "ảnh chụp Amazon" : "ảnh"} ${asin}`}
+                    aria-haspopup="dialog"
+                    onClick={() => (showShot ? setShotZoom(true) : onImage(row))}
+                    className={`relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 transition-colors duration-150 hover:border-[#2563EB] ${showShot ? "bg-slate-100" : "bg-white"}`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      key={image}
+                      src={image}
+                      alt={showShot ? `Ảnh chụp ô kết quả search Amazon của ${asin}` : ""}
+                      onError={(e) => {
+                        if (!showShot && rawImage && e.currentTarget.src !== rawImage) e.currentTarget.src = rawImage;
+                      }}
+                      className="size-full object-contain"
+                    />
+                    {showShot ? (
+                      <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[13px] font-semibold text-white">
+                        Amazon · chụp {shotDate}
+                      </span>
+                    ) : (
+                      m?.price != null && (
+                        <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[14px] font-bold tabular-nums text-white">
+                          ${m.price.toFixed(2)}
+                        </span>
+                      )
+                    )}
+                  </button>
+                ) : (
+                  <div className="aspect-square w-full rounded-lg bg-slate-100" />
+                )}
+                {shot && asin && (
+                  <button
+                    type="button"
+                    onClick={() => setFace({ asin, shot: !showShot })}
+                    title={showShot ? "Xem ảnh sản phẩm" : `Xem ảnh máy quét chụp trên Amazon (${shotDate})`}
+                    className="absolute right-2 top-2 inline-flex min-h-[30px] items-center gap-1 rounded-md border border-slate-300 bg-white/95 px-2 text-[12.5px] font-semibold text-slate-700 shadow-sm hover:border-[#2563EB] hover:text-[#2563EB]"
+                  >
+                    {showShot ? <ImageIcon aria-hidden="true" size={15} /> : <CameraIcon aria-hidden="true" size={15} />}
+                    {showShot ? "Ảnh SP" : "Ảnh Amazon"}
+                  </button>
+                )}
+              </div>
+              {showShot && shotZoom && shot && asin && (
+                <ImageViewer
+                  title={`Ảnh chụp của ${asin}`}
+                  items={[{ src: shotUrl, alt: `Ảnh chụp Amazon của ${asin}`, caption: `${asin} · Ô kết quả search · chụp ${new Date(shot.capturedAt).toLocaleString("vi-VN")}` }]}
+                  index={0}
+                  onIndex={() => {}}
+                  onClose={() => setShotZoom(false)}
+                />
               )}
               <div className="grid grid-cols-2 gap-2">
                 <button
