@@ -21,7 +21,7 @@ import {
   ChartPieSliceIcon,
   CoinsIcon,
   CurrencyDollarIcon,
-  CaretLeftIcon,
+  CaretRightIcon,
   CheckIcon,
   MegaphoneIcon,
   PercentIcon,
@@ -2542,7 +2542,7 @@ export function AccountingDashboardView() {
                         </span>
                       )}
                     </span>
-                    <CaretLeftIcon
+                    <CaretRightIcon
                       size={12}
                       weight="bold"
                       className="shrink-0 text-slate-400 transition-colors group-hover/store:text-indigo-600"
@@ -2551,11 +2551,11 @@ export function AccountingDashboardView() {
 
                   {/* Flyout Submenu cho Cấp Store */}
                   <div
-                    className={`absolute right-[calc(100%-4px)] top-0 z-50 w-64 pr-2 ${
+                    className={`absolute left-[calc(100%-4px)] top-0 z-50 w-64 pl-2 ${
                       activeFlyout === "store" ? "block" : "hidden group-hover/store:block"
                     }`}
                   >
-                    <div data-tour="acc-dash-store-flyout" className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
+                    <div data-tour="acc-dash-store-flyout" className="max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
                       <div className="px-2 py-1 text-[10px] font-bold uppercase tracking-wider text-slate-400">
                         Stores ({stores.length})
                       </div>
@@ -2564,95 +2564,29 @@ export function AccountingDashboardView() {
                         const isMultiTeam = storeTeams.length > 1;
                         const isStoreActive = validSelectedIds.length === 1 && validSelectedIds[0] === s.id;
 
+                        // Store nhiều team (vd. FBA 2 / FBM): dòng store = cả store, ngay dưới là từng team, không cần menu cấp 3
                         if (isMultiTeam) {
                           return (
-                            <div key={s.id} className="group/sub relative">
-                              <div
-                                role="button"
-                                tabIndex={0}
-                                onClick={() => handleSelectStore(s.id, null)}
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter" || e.key === " ") {
-                                    e.preventDefault();
-                                    handleSelectStore(s.id, null);
-                                  }
-                                }}
-                                className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13px] font-medium transition-colors ${
-                                  isStoreActive
-                                    ? "bg-indigo-50 font-semibold text-indigo-700"
-                                    : "text-slate-700 hover:bg-slate-50"
-                                }`}
-                              >
-                                <span className="flex min-w-0 flex-1 items-center gap-2">
-                                  <span
-                                    className="h-2 w-2 shrink-0 rounded-full"
-                                    style={{ backgroundColor: colorOf(s.id) }}
-                                  />
-                                  <span className="truncate">{s.name}</span>
-                                  <span className="ml-auto shrink-0 rounded bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-600">
-                                    {storeTeams.length} teams
+                            <Fragment key={s.id}>
+                              <MenuItem active={isStoreActive && !selectedTeam} onClick={() => handleSelectStore(s.id, null)}>
+                                <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(s.id) }} />
+                                <span className="truncate">{s.name}</span>
+                                <span className="ml-auto shrink-0 text-[10px] font-medium text-slate-400">Tất cả</span>
+                              </MenuItem>
+                              {storeTeams.map((t) => (
+                                <MenuItem
+                                  key={`${s.id}:${t}`}
+                                  active={isStoreActive && selectedTeam === t}
+                                  onClick={() => handleSelectStore(s.id, t)}
+                                >
+                                  <span className="ml-1 h-3.5 w-px shrink-0 bg-slate-200" />
+                                  <span className="truncate pl-2 text-[12px] text-slate-600">{s.name}</span>
+                                  <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                    {t}
                                   </span>
-                                </span>
-                                <CaretLeftIcon
-                                  size={12}
-                                  weight="bold"
-                                  className="shrink-0 text-slate-400 transition-colors group-hover/sub:text-indigo-600"
-                                />
-                              </div>
-
-                              {/* Submenu cho store có nhiều team */}
-                              <div className="absolute right-[calc(100%-4px)] top-0 z-50 hidden w-52 pr-2 group-hover/sub:block group-focus-within/sub:block">
-                                <div className="rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl ring-1 ring-black/5 animate-in fade-in duration-150">
-                                  <button
-                                    type="button"
-                                    onClick={(e) => {
-                                      e.stopPropagation();
-                                      handleSelectStore(s.id, null);
-                                    }}
-                                    className={`flex w-full cursor-pointer items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium transition-colors ${
-                                      isStoreActive && !selectedTeam
-                                        ? "bg-indigo-50 font-semibold text-indigo-700"
-                                        : "text-slate-700 hover:bg-slate-50"
-                                    }`}
-                                  >
-                                    <span className="flex min-w-0 items-center gap-2">
-                                      <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(s.id) }} />
-                                      <span className="truncate font-semibold">{s.name} (Tất cả)</span>
-                                    </span>
-                                    {isStoreActive && !selectedTeam && (
-                                      <CheckIcon size={12} weight="bold" className="shrink-0 text-indigo-600" />
-                                    )}
-                                  </button>
-                                  <div className="my-1 h-px bg-slate-100" />
-                                  {storeTeams.map((t) => {
-                                    const isThisTeamActive = isStoreActive && selectedTeam === t;
-                                    return (
-                                      <button
-                                        key={t}
-                                        type="button"
-                                        onClick={(e) => {
-                                          e.stopPropagation();
-                                          handleSelectStore(s.id, t);
-                                        }}
-                                        className={`flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] font-medium transition-colors ${
-                                          isThisTeamActive
-                                            ? "bg-indigo-50 font-semibold text-indigo-700"
-                                            : "text-slate-700 hover:bg-slate-50"
-                                        }`}
-                                      >
-                                        <span className="flex min-w-0 items-center gap-1.5 truncate">
-                                          <UsersThreeIcon size={13} weight="bold" className="shrink-0 text-indigo-500" />
-                                          <span>Team {t}</span>
-                                        </span>
-                                        {isThisTeamActive && (
-                                          <CheckIcon size={12} weight="bold" className="shrink-0 text-indigo-600" />
-                                        )}
-                                      </button>
-                                    );
-                                  })}
-                                </div>
-                              </div>
-                            </div>
+                                </MenuItem>
+                              ))}
+                            </Fragment>
                           );
                         }
 
@@ -2709,7 +2643,7 @@ export function AccountingDashboardView() {
                         </span>
                       )}
                     </span>
-                    <CaretLeftIcon
+                    <CaretRightIcon
                       size={12}
                       weight="bold"
                       className="shrink-0 text-slate-400 transition-colors group-hover/team:text-indigo-600"
@@ -2718,7 +2652,7 @@ export function AccountingDashboardView() {
 
                   {/* Flyout Submenu cho Cấp Team */}
                   <div
-                    className={`absolute right-[calc(100%-4px)] top-0 z-50 w-56 pr-2 ${
+                    className={`absolute left-[calc(100%-4px)] top-0 z-50 w-56 pl-2 ${
                       activeFlyout === "team" ? "block" : "hidden group-hover/team:block"
                     }`}
                   >
