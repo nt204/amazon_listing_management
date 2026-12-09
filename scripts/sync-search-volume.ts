@@ -1,13 +1,14 @@
 // scripts/sync-search-volume.ts
-// Đồng bộ Search Volume + Rank (Helium 10 Cerebro/Magnet) cho TẤT CẢ store PPC — chạy bằng cron trên VPS mỗi tháng
-// (scripts/ppc-search-volume-monthly.sh). Tiến trình riêng, không chạy trong web app.
+// Đồng bộ Search Volume + Rank (Helium 10 Cerebro/Magnet) theo cấu hình ở Admin → H10 (store, ngưỡng spend 30 ngày,
+// chu kỳ kéo lại rank) — chạy bằng cron trên VPS mỗi tháng (scripts/ppc-search-volume-monthly.sh). Tiến trình riêng,
+// không chạy trong web app.
 //
-// - ASIN của mọi store cùng marketplace gộp 1 hàng đợi, xếp theo spend 60 ngày (xem loadAsinQueue).
+// - ASIN của các store cùng marketplace gộp 1 hàng đợi, xếp theo spend 30 ngày (xem loadAsinQueue).
 // - Cookie Helium 10 lấy từ DB (app_settings, cập nhật ở Admin → Helium 10). Hết hạn thì ghi 1 run "failed"
 //   vào lịch sử đồng bộ để thấy trên giao diện; không gửi thông báo ra ngoài.
 // - Đang có lượt khác chạy / hết hạn mức tháng → bỏ qua, checkpoint giữ nguyên cho lần sau.
 //
-// Dùng: npm run ppc:sync-search-volume            (mọi store)
+// Dùng: npm run ppc:sync-search-volume            (theo cấu hình đã lưu)
 //       npm run ppc:sync-search-volume -- LIMIMA  (1 store)
 import { getDatabaseClient } from "../lib/db";
 import { startSearchVolumeSync, getSearchVolumeStatus } from "../lib/ppc/search-volume";

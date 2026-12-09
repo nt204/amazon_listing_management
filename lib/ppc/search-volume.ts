@@ -3,9 +3,19 @@
 // - Cerebro theo nhóm ASIN đang chạy ads → mỗi lượt trả hàng trăm keyword kèm volume (nguồn chính)
 // - Magnet theo từng keyword để lấp các keyword tốn spend nhất còn thiếu
 // Volume được cache trong keyword_search_volumes, làm mới theo tháng lịch: dữ liệu lấy trước ngày 1 của tháng này
-// coi như cũ → lượt chạy đầu tháng quét lại toàn bộ (khớp chu kỳ hạn mức Cerebro/Magnet, cũng tính theo tháng lịch).
+// coi như cũ (khớp chu kỳ hạn mức Cerebro/Magnet, cũng tính theo tháng lịch).
+// ASIN nào cần quét (store, ngưỡng spend 30 ngày, bao lâu kéo lại rank) theo cấu hình ở Admin → H10
+// (lib/ppc/h10-rank-crawl-config.ts).
 import { ApiError } from "@/lib/api-guard";
-import { getDatabaseClient } from "@/lib/db";
+import { getAppSetting, getDatabaseClient, setAppSetting } from "@/lib/db";
+import {
+  DEFAULT_H10_RANK_CRAWL_CONFIG,
+  H10_RANK_CRAWL_CONFIG_KEY,
+  describeH10RankCrawlScope,
+  normalizeH10RankCrawlConfig,
+  type H10RankCrawlConfig,
+} from "@/lib/ppc/h10-rank-crawl-config";
+import { PPC_TO_ACCOUNTING_STORE_NAME_MAP } from "@/lib/ppc/store-aliases";
 import {
   getHelium10PlaywrightConfig,
   mineHelium10Keywords,
@@ -223,6 +233,8 @@ export type SearchVolumeSyncRun = {
   missing_before: number;
   missing_after: number;
   message: string | null;
+  /** Phạm vi lượt chạy (store · ngưỡng spend · chu kỳ), null với lượt cũ trước khi có cấu hình. */
+  scope_label: string | null;
   started_at: string;
   heartbeat_at: string | null;
   finished_at: string | null;
@@ -244,6 +256,8 @@ export type SearchVolumeAsinCoverage = {
 };
 
 export type SearchVolumeStatus = {
+  /** Cấu hình đang áp dụng cho phạm vi đang xem (Admin → H10) và mô tả ngắn của nó. */
+  scope: { config: H10RankCrawlConfig; label: string };
   latestRun: SearchVolumeSyncRun | null;
   recentRuns: SearchVolumeSyncRun[];
   coverage: SearchVolumeCoverage;
@@ -266,24 +280,72 @@ async function monthlyUsage(sql: Sql) {
   return { cerebro: row?.cerebro || 0, magnet: row?.magnet || 0 };
 }
 
-const STORE_ALIASES: Record<string, string> = {
-  warmstorey: "hsostore",
-};
+// Tên kế toán → tên store PPC (WARMSTOREY → HSOSTORE): gõ tên nào cũng ra cùng một store
+const STORE_ALIASES: Record<string, string> = Object.fromEntries(
+  Object.entries(PPC_TO_ACCOUNTING_STORE_NAME_MAP).map(([ppc, accounting]) => [accounting.toLowerCase(), ppc.toLowerCase()]),
+);
 
-async function resolveStores(sql: Sql, teamId: string, storeName: string) {
-  const normalizedName = STORE_ALIASES[storeName.toLowerCase()] || storeName;
-  const stores = await sql<Array<{ id: string; name: string; marketplace: string }>>`
+type PpcStoreRow = { id: string; name: string; marketplace: string };
+
+export async function getH10RankCrawlConfig(): Promise<H10RankCrawlConfig> {
+  return normalizeH10RankCrawlConfig(await getAppSetting(H10_RANK_CRAWL_CONFIG_KEY) ?? DEFAULT_H10_RANK_CRAWL_CONFIG);
+}
+
+export async function saveH10RankCrawlConfig(teamId: string, raw: unknown): Promise<H10RankCrawlConfig> {
+  const config = normalizeH10RankCrawlConfig(raw);
+  config.stores = config.stores.map((name) => (STORE_ALIASES[name.toLowerCase()] || name).toUpperCase());
+  config.stores = Array.from(new Set(config.stores)).sort();
+  if (config.stores.length) {
+    const sql = await getDatabaseClient();
+    await resolveStoresByNames(sql, teamId, config.stores);
+  }
+  await setAppSetting(H10_RANK_CRAWL_CONFIG_KEY, config);
+  return config;
+}
+
+async function resolveStoresByNames(sql: Sql, teamId: string, names: string[]) {
+  const wanted = names.map((name) => (STORE_ALIASES[name.toLowerCase()] || name).toUpperCase());
+  const stores = await sql<PpcStoreRow[]>`
     SELECT id, name, marketplace FROM ppc_stores
     WHERE team_id = ${teamId}
-      ${normalizedName !== "ALL" ? sql`AND lower(name) = lower(${normalizedName})` : sql``}
+      ${wanted.length ? sql`AND upper(name) IN ${sql(wanted)}` : sql``}
+    ORDER BY name
   `;
-  if (stores.length === 0) throw new ApiError(`Không tìm thấy store PPC "${storeName}".`, 404);
+  const found = new Set(stores.map((store) => store.name.toUpperCase()));
+  const missingStores = wanted.filter((name) => !found.has(name));
+  if (missingStores.length) throw new ApiError(`Không tìm thấy store PPC: ${missingStores.join(", ")}.`, 404);
+  if (stores.length === 0) throw new ApiError("Chưa có store PPC nào.", 404);
   return stores;
 }
 
-/** store_id của run: 1 store cụ thể, hoặc null khi quét ALL. */
-const runScopeStoreId = (storeName: string, stores: Array<{ id: string }>) =>
-  storeName.toUpperCase() === "ALL" ? null : stores[0].id;
+/**
+ * Phạm vi một lượt: storeName cụ thể (nút ở trang PPC, script truyền 1 store) = cấu hình đã lưu nhưng chỉ store đó;
+ * không truyền / "ALL" = đúng cấu hình đã lưu ở Admin → H10.
+ */
+async function resolveCrawlScope(sql: Sql, teamId: string, storeName?: string) {
+  const saved = await getH10RankCrawlConfig();
+  const single = storeName && storeName.toUpperCase() !== "ALL";
+  const config: H10RankCrawlConfig = single
+    ? { ...saved, stores: [(STORE_ALIASES[storeName.toLowerCase()] || storeName).toUpperCase()] }
+    : saved;
+  const stores = await resolveStoresByNames(sql, teamId, config.stores);
+  return {
+    config,
+    label: describeH10RankCrawlScope(config),
+    stores,
+    // store_id của run: 1 store thì ghi id để lịch sử lọc được, nhiều store / tất cả thì null
+    storeId: stores.length === 1 && config.stores.length === 1 ? stores[0].id : null,
+    freshSince: freshSinceOf(config),
+  };
+}
+type CrawlScope = Awaited<ReturnType<typeof resolveCrawlScope>>;
+
+/** ASIN đã quét thành công sau mốc này thì coi như còn mới (không quét lại). */
+function freshSinceOf(config: H10RankCrawlConfig) {
+  if (config.refreshDays) return new Date(Date.now() - config.refreshDays * 86_400_000);
+  const now = new Date();
+  return new Date(now.getFullYear(), now.getMonth(), 1);
+}
 
 /** Gom store theo marketplace: ASIN / keyword phải tra đúng chợ của store (ALL có thể lẫn US, UK, DE...). */
 function groupStoresByMarketplace(stores: Array<{ id: string; marketplace: string }>) {
@@ -348,46 +410,86 @@ async function findFreshKeywords(sql: Sql, keywords: string[], marketplace: stri
   return new Set(keywords.filter((keyword) => freshLoose.has(looseKeyword(keyword))));
 }
 
-type AsinQueueRow = { asin: string; attempts: number; done: boolean; failed: boolean };
+type AsinQueueRow = { asin: string; attempts: number; done: boolean; failed: boolean; spend: number; active: boolean };
 
 /**
- * MỌI ASIN đang bật ads (không paused/archived, có trong báo cáo LOOKBACK_DAYS ngày), tiêu tiền hay không,
- * gộp mọi store cùng marketplace. Thứ tự:
- *  1. ASIN có spend trong LOOKBACK_DAYS ngày, spend cao trước (không phụ thuộc store).
- *  2. ASIN không tiêu tiền: ASIN lâu chưa quét nhất (hoặc chưa quét bao giờ) trước → khi hạn mức tháng không đủ
- *     cho tất cả, phần bị thiếu luân phiên giữa các tháng thay vì luôn là cùng những ASIN đó.
- * done = đã quét thành công trong tháng này, hoặc đã thử đủ MAX_ASIN_ATTEMPTS lần mà vẫn lỗi (bỏ qua tới tháng sau).
+ * ASIN cần có rank theo cấu hình, lấy từ snapshot 30D đang dùng của từng store (quảng cáo SP, cấp PRODUCT),
+ * gộp mọi store cùng marketplace:
+ *  - spend 30 ngày >= config.minSpend; config.activeOnly thì chỉ ASIN có quảng cáo đang bật.
+ *  - Thứ tự: ASIN có spend trước (ads đang bật trước, rồi spend cao trước); ASIN không tiêu tiền: lâu chưa quét nhất trước
+ *    → khi hết lượt H10, phần bị thiếu luân phiên giữa các lượt thay vì luôn là cùng những ASIN đó.
+ * done = đã quét thành công sau freshSince, hoặc đã thử đủ MAX_ASIN_ATTEMPTS lần mà vẫn lỗi (bỏ qua tới chu kỳ sau).
  */
-async function loadAsinQueue(sql: Sql, storeIds: string[], marketplace: string) {
-  return sql<AsinQueueRow[]>`
-    WITH active AS (
-      SELECT upper(p.asin) AS asin, SUM(p.spend) AS spend, MAX(p.report_end_date) AS last_date
-      FROM ppc_performance_facts p
-      WHERE p.store_id IN ${sql(storeIds)}
-        AND p.grain = 'PRODUCT'
-        AND p.asin ~* '^[A-Z0-9]{10}$'
-        AND p.report_end_date >= CURRENT_DATE - ${LOOKBACK_DAYS}::integer
-        AND lower(COALESCE(p.state, 'enabled')) NOT IN ('paused', 'archived')
-        AND lower(COALESCE(p.campaign_state, 'enabled')) NOT IN ('paused', 'archived')
-        AND lower(COALESCE(p.ad_group_state, 'enabled')) NOT IN ('paused', 'archived')
-      GROUP BY upper(p.asin)
-    ), checkpoint AS (
-      SELECT a.asin, a.spend, a.last_date, q.status, q.queried_at,
-        COALESCE(q.queried_at >= date_trunc('month', NOW()), false) AS fresh,
-        COALESCE(q.attempts, 0) AS attempts
-      FROM active a
-      LEFT JOIN keyword_search_volume_asin_queries q ON q.marketplace = ${marketplace} AND q.asin = a.asin
-    )
-    SELECT asin,
-      (CASE WHEN fresh THEN attempts ELSE 0 END)::integer AS attempts,
-      (fresh AND (status = 'ok' OR attempts >= ${MAX_ASIN_ATTEMPTS})) AS done,
-      (fresh AND status = 'failed' AND attempts >= ${MAX_ASIN_ATTEMPTS}) AS failed
-    FROM checkpoint
-    ORDER BY (COALESCE(spend, 0) > 0) DESC,
-      CASE WHEN COALESCE(spend, 0) > 0 THEN spend END DESC NULLS LAST,
-      queried_at ASC NULLS FIRST,
-      last_date DESC NULLS LAST
+async function loadAsinQueue(sql: Sql, storeIds: string[], marketplace: string, config: H10RankCrawlConfig, freshSince: Date) {
+  const snapshots = await sql<Array<{ store_id: string; report_start_date: string; report_end_date: string }>>`
+    SELECT store_id, report_start_date::text, report_end_date::text FROM ppc_active_snapshots
+    WHERE coverage_days = 30 AND store_id IN ${sql(storeIds)}
   `;
+  const byAsin = new Map<string, { spend: number; active: boolean }>();
+  // Từng store một: khớp đúng index phạm vi (store, kỳ báo cáo, snapshot) của bảng facts, không quét rộng
+  for (const snap of snapshots) {
+    const rows = await sql<Array<{ asin: string; spend: string; active: boolean }>>`
+      SELECT upper(f.asin) AS asin, COALESCE(SUM(f.spend), 0)::numeric AS spend,
+        bool_or(
+          lower(COALESCE(f.state, 'enabled')) NOT IN ('paused', 'archived')
+          AND lower(COALESCE(f.campaign_state, 'enabled')) NOT IN ('paused', 'archived')
+          AND lower(COALESCE(f.ad_group_state, 'enabled')) NOT IN ('paused', 'archived')
+        ) AS active
+      FROM ppc_performance_facts f
+      WHERE f.store_id = ${snap.store_id}
+        AND f.report_start_date = ${snap.report_start_date}
+        AND f.report_end_date = ${snap.report_end_date}
+        AND f.snapshot_date = ${snap.report_end_date}
+        AND f.ad_type = 'SP'
+        AND f.grain = 'PRODUCT'
+        AND f.asin ~* '^[A-Z0-9]{10}$'
+      GROUP BY upper(f.asin)
+    `;
+    for (const row of rows) {
+      const prev = byAsin.get(row.asin);
+      byAsin.set(row.asin, {
+        spend: (prev?.spend ?? 0) + Number(row.spend || 0),
+        active: Boolean(prev?.active || row.active),
+      });
+    }
+  }
+
+  const candidates = Array.from(byAsin, ([asin, info]) => ({ asin, ...info }))
+    .filter((row) => row.spend >= config.minSpend && (!config.activeOnly || row.active));
+
+  const checkpoints = new Map<string, { status: string; queried_at: Date; attempts: number }>();
+  const asins = candidates.map((row) => row.asin);
+  for (let i = 0; i < asins.length; i += 5000) {
+    const rows = await sql<Array<{ asin: string; status: string; queried_at: Date; attempts: number }>>`
+      SELECT asin, status, queried_at, attempts FROM keyword_search_volume_asin_queries
+      WHERE marketplace = ${marketplace} AND asin IN ${sql(asins.slice(i, i + 5000))}
+    `;
+    for (const row of rows) checkpoints.set(row.asin, row);
+  }
+
+  const queue = candidates.map((row) => {
+    const q = checkpoints.get(row.asin);
+    const fresh = !!q && new Date(q.queried_at) >= freshSince;
+    const attempts = fresh ? q!.attempts || 0 : 0;
+    return {
+      asin: row.asin,
+      spend: row.spend,
+      active: row.active,
+      attempts,
+      done: fresh && (q!.status === "ok" || attempts >= MAX_ASIN_ATTEMPTS),
+      failed: fresh && q!.status === "failed" && attempts >= MAX_ASIN_ATTEMPTS,
+      queriedAt: q ? new Date(q.queried_at).getTime() : 0,
+    };
+  });
+  queue.sort((a, b) => {
+    if ((a.spend > 0) !== (b.spend > 0)) return a.spend > 0 ? -1 : 1;
+    if (a.active !== b.active) return a.active ? -1 : 1;
+    if (a.spend > 0) return b.spend - a.spend;
+    return a.queriedAt - b.queriedAt;
+  });
+  return queue.map((row): AsinQueueRow => ({
+    asin: row.asin, attempts: row.attempts, done: row.done, failed: row.failed, spend: row.spend, active: row.active,
+  }));
 }
 
 /** Mỗi lượt 1 ASIN (giữ thứ tự spend của hàng đợi); ASIN chưa thử trước, ASIN từng lỗi thử lại sau. */
@@ -407,6 +509,8 @@ export async function saveAsinCheckpoint(
   marketplace: string,
   asins: string[],
   result: { ok: true; keywordCount: number } | { ok: false; error: string },
+  /** Mốc chu kỳ của lượt chạy (lần thử trước mốc này không tính vào số lần lỗi). Mặc định: đầu tháng. */
+  freshSince?: Date,
 ) {
   const rows = asins.map((asin) => ({
     marketplace,
@@ -425,7 +529,7 @@ export async function saveAsinCheckpoint(
       last_error = EXCLUDED.last_error,
       attempts = CASE
         WHEN EXCLUDED.status = 'ok' THEN 0
-        WHEN keyword_search_volume_asin_queries.queried_at < date_trunc('month', NOW()) THEN 1
+        WHEN keyword_search_volume_asin_queries.queried_at < COALESCE(${freshSince ?? null}::timestamptz, date_trunc('month', NOW())) THEN 1
         ELSE keyword_search_volume_asin_queries.attempts + 1
       END
   `;
@@ -628,13 +732,13 @@ export type SearchVolumeSyncOptions = { mode?: "full" | "magnet"; magnetLimit?: 
 
 export async function startSearchVolumeSync(input: {
   teamId: string;
-  storeName: string;
+  /** Bỏ trống / "ALL" = theo cấu hình ở Admin → H10; tên store = cấu hình đó nhưng chỉ 1 store. */
+  storeName?: string;
   actorId?: string;
 } & SearchVolumeSyncOptions) {
   const mode = input.mode || "full";
   const sql = await getDatabaseClient();
-  const stores = await resolveStores(sql, input.teamId, input.storeName);
-  const scopeStoreId = runScopeStoreId(input.storeName, stores);
+  const scope = await resolveCrawlScope(sql, input.teamId, input.storeName);
 
   await markStaleRuns(sql);
   const [running] = await sql`SELECT id FROM ppc_search_volume_sync_runs WHERE status = 'running' LIMIT 1`;
@@ -661,14 +765,14 @@ export async function startSearchVolumeSync(input: {
   // Lượt trước cùng phạm vi chưa xong → ghi lại để lịch sử thấy đây là lượt chạy tiếp
   const [previous] = await sql<Array<{ id: string; status: string }>>`
     SELECT id, status FROM ppc_search_volume_sync_runs
-    WHERE team_id = ${input.teamId} AND store_id IS NOT DISTINCT FROM ${scopeStoreId}
+    WHERE team_id = ${input.teamId} AND scope_label IS NOT DISTINCT FROM ${scope.label}
     ORDER BY started_at DESC LIMIT 1
   `;
 
   const [run] = await sql<Array<{ id: string }>>`
-    INSERT INTO ppc_search_volume_sync_runs (team_id, store_id, created_by, message, heartbeat_at, resumed_from)
+    INSERT INTO ppc_search_volume_sync_runs (team_id, store_id, scope_label, created_by, message, heartbeat_at, resumed_from)
     VALUES (
-      ${input.teamId}, ${scopeStoreId}, ${input.actorId || null}, 'Đang gom keyword và ASIN cần quét...', NOW(),
+      ${input.teamId}, ${scope.storeId}, ${scope.label}, ${input.actorId || null}, 'Đang gom keyword và ASIN cần quét...', NOW(),
       ${previous && previous.status !== "completed" ? previous.id : null}
     )
     RETURNING id
@@ -676,7 +780,7 @@ export async function startSearchVolumeSync(input: {
 
   const execute = async () => {
     try {
-      await runSearchVolumeSync(sql, run.id, stores, usage, { mode, magnetLimit: input.magnetLimit });
+      await runSearchVolumeSync(sql, run.id, scope, usage, { mode, magnetLimit: input.magnetLimit });
     } catch (error) {
       console.error("[Search Volume] Sync failed:", error);
       await sql`
@@ -714,10 +818,11 @@ export async function stopSearchVolumeSync(input: { teamId: string; runId?: stri
 async function runSearchVolumeSync(
   sql: Sql,
   runId: string,
-  stores: Array<{ id: string; name: string; marketplace: string }>,
+  scope: CrawlScope,
   usage: { cerebro: number; magnet: number },
   options: SearchVolumeSyncOptions = {},
 ) {
+  const { stores, config, freshSince } = scope;
   const magnetOnly = options.mode === "magnet";
   // Mỗi marketplace quét riêng (ASIN / keyword tra đúng chợ); store cùng marketplace gộp chung 1 hàng đợi theo spend.
   // Keyword được khóa "marketplace|keyword" vì cùng một keyword ở 2 chợ là 2 volume khác nhau.
@@ -746,7 +851,7 @@ async function runSearchVolumeSync(
       }
     }
     if (magnetOnly) continue;
-    const queue = await loadAsinQueue(sql, storeIds, marketplace);
+    const queue = await loadAsinQueue(sql, storeIds, marketplace, config, freshSince);
     for (const batch of buildAsinBatches(queue)) batches.push({ ...batch, marketplace });
     asinsTotal += queue.length;
     asinsDone += queue.filter((row) => row.done).length;
@@ -791,15 +896,13 @@ async function runSearchVolumeSync(
     return rows.length > 0;
   };
 
-  if (!(await tick(`Cần quét ${asinsTotal - asinsDone}/${asinsTotal} ASIN, ${missingBefore.toLocaleString()}/${keywordsTotal.toLocaleString()} keyword chưa có volume...`))) return;
+  if (!(await tick(`[${scope.label}] Cần quét ${asinsTotal - asinsDone}/${asinsTotal} ASIN, ${missingBefore.toLocaleString()}/${keywordsTotal.toLocaleString()} keyword chưa có volume...`))) return;
 
   // 1. Cerebro: quét hết ASIN đang chạy ads (kể cả khi keyword đã đủ volume, để có Organic/Sponsored Rank)
   // cerebroExhausted = Cerebro hết lượt trong tháng → tháng này không quét thêm được, Magnet vẫn nên lấp phần thiếu.
   let cerebroExhausted = false;
   let consecutiveFailures = 0;
-  // Lượt Cerebro đã tạo trong tháng (job trước bị ngắt, người dùng tự tìm trên H10) → đọc lại, không tốn lượt
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+  // Lượt Cerebro đã tạo trong chu kỳ này (job trước bị ngắt, người dùng tự tìm trên H10) → đọc lại, không tốn lượt
   for (const [index, batch] of batches.entries()) {
     if (cerebroBudgetReached(usage.cerebro + cerebroCalls)) {
       stopReason = `Hết hạn mức Cerebro tháng (${CEREBRO_MONTHLY_BUDGET} lượt), sẽ chạy tiếp từ checkpoint.`;
@@ -819,14 +922,14 @@ async function runSearchVolumeSync(
         marketplace,
         limit: CEREBRO_ROWS_PER_CALL,
         directApiOnly: true,
-        reuseSearchSince: monthStart,
+        reuseSearchSince: freshSince,
       }));
       if (!result.reusedSearch) cerebroCalls++;
       const { saved, withVolume } = await upsertVolumes(sql, marketplace, "helium10_cerebro", result.keywords);
       await upsertRankings(sql, marketplace, batch.asins, result.keywords, spendLooseByMarket.get(marketplace));
       keywordsUpserted += saved.length;
       for (const keyword of withVolume) markCovered(marketplace, keyword);
-      await saveAsinCheckpoint(sql, marketplace, batch.asins, { ok: true, keywordCount: saved.length });
+      await saveAsinCheckpoint(sql, marketplace, batch.asins, { ok: true, keywordCount: saved.length }, freshSince);
       asinsQueried += batch.asins.length;
       asinsDone += batch.asins.length;
       consecutiveFailures = 0;
@@ -840,7 +943,7 @@ async function runSearchVolumeSync(
       }
       cerebroCalls++;
       errors.push(`Cerebro ${batch.asins[0]}: ${errMsg}`);
-      await saveAsinCheckpoint(sql, marketplace, batch.asins, { ok: false, error: errMsg });
+      await saveAsinCheckpoint(sql, marketplace, batch.asins, { ok: false, error: errMsg }, freshSince);
       if (batch.attempts + 1 >= MAX_ASIN_ATTEMPTS) asinsDone += batch.asins.length;
       if (++consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
         stopReason = `${MAX_CONSECUTIVE_FAILURES} lượt Cerebro lỗi liên tiếp (${errMsg.slice(0, 120)}). Đã dừng để giữ quota.`;
@@ -903,13 +1006,14 @@ async function runSearchVolumeSync(
 }
 
 /** Số liệu thật tính từ DB (keyword đã lấy trong tháng + checkpoint ASIN + ASIN có rank), cộng dồn qua các marketplace. */
-async function computeCoverage(sql: Sql, stores: Array<{ id: string; marketplace: string }>) {
+async function computeCoverage(sql: Sql, scope: CrawlScope) {
+  const { stores } = scope;
   const coverage = { keywords: 0, withVolume: 0, missing: 0 };
   const asins = { total: 0, done: 0, pending: 0, failed: 0, withRank: 0 };
   for (const [marketplace, storeIds] of groupStoresByMarketplace(stores)) {
     const keywords = Array.from((await collectKeywordSpend(sql, storeIds)).keys());
     const fresh = await findFreshKeywords(sql, keywords, marketplace);
-    const queue = await loadAsinQueue(sql, storeIds, marketplace);
+    const queue = await loadAsinQueue(sql, storeIds, marketplace, scope.config, scope.freshSince);
 
     const asinList = queue.map((row) => row.asin);
     for (let i = 0; i < asinList.length; i += 5000) {
@@ -932,22 +1036,21 @@ async function computeCoverage(sql: Sql, stores: Array<{ id: string; marketplace
   return { coverage: coverage as SearchVolumeCoverage, asins: asins as SearchVolumeAsinCoverage };
 }
 
-export async function getSearchVolumeStatus(teamId: string, storeName: string): Promise<SearchVolumeStatus> {
+export async function getSearchVolumeStatus(teamId: string, storeName?: string): Promise<SearchVolumeStatus> {
   const sql = await getDatabaseClient();
-  const stores = await resolveStores(sql, teamId, storeName);
-  const scopeStoreId = runScopeStoreId(storeName, stores);
+  const scope = await resolveCrawlScope(sql, teamId, storeName);
 
   await markStaleRuns(sql);
   const runs = await sql<SearchVolumeSyncRun[]>`
     SELECT r.id, r.team_id, r.store_id, s.name AS store_name, r.status, r.cerebro_calls, r.magnet_calls,
       r.asins_queried, r.asins_total, r.asins_done, r.keywords_upserted, r.keywords_total,
-      r.missing_before, r.missing_after, r.message,
+      r.missing_before, r.missing_after, r.message, r.scope_label,
       r.started_at::text, r.heartbeat_at::text, r.finished_at::text
     FROM ppc_search_volume_sync_runs r
     LEFT JOIN ppc_stores s ON s.id = r.store_id
     WHERE r.team_id = ${teamId}
     ORDER BY (r.status = 'running') DESC, r.started_at DESC
-    LIMIT 6
+    LIMIT 10
   `;
   const latestRun = runs[0] ?? null;
 
@@ -957,7 +1060,7 @@ export async function getSearchVolumeStatus(teamId: string, storeName: string): 
   // Tối ưu hóa siêu tốc: Tận dụng ngay số liệu ASIN & Keyword từ run gần nhất đã lưu trong DB
   // Tránh việc mỗi lần mở trang hoặc đổi tab lại quét gom 126,000 từ khóa từ bảng raw facts mất 15-20s.
   const runWithStats = runs.find(
-    (r) => r.store_id === scopeStoreId && r.keywords_total !== null && r.asins_total !== null,
+    (r) => r.scope_label === scope.label && r.keywords_total !== null && r.asins_total !== null,
   );
 
   if (runWithStats) {
@@ -983,9 +1086,9 @@ export async function getSearchVolumeStatus(teamId: string, storeName: string): 
     try {
       const { getCachedOrFetch } = await import("@/lib/redis");
       // Khóa theo lượt chạy gần nhất → có lượt mới kết thúc là tính lại ngay
-      const cacheKey = `ppc:sv-coverage:v4:${teamId}:${storeName}:${latestRun?.id ?? "none"}:${latestRun?.finished_at ?? ""}`;
+      const cacheKey = `ppc:sv-coverage:v5:${teamId}:${scope.label}:${latestRun?.id ?? "none"}:${latestRun?.finished_at ?? ""}`;
       ({ coverage, asins } = await getCachedOrFetch(cacheKey, 600, () =>
-        computeCoverage(sql, stores),
+        computeCoverage(sql, scope),
       ));
     } catch (error) {
       console.error("[Search Volume] Coverage failed:", error);
@@ -994,6 +1097,7 @@ export async function getSearchVolumeStatus(teamId: string, storeName: string): 
 
   const usage = await monthlyUsage(sql);
   return {
+    scope: { config: scope.config, label: scope.label },
     latestRun,
     recentRuns: runs,
     coverage,

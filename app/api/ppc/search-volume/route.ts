@@ -8,7 +8,8 @@ export const runtime = "nodejs";
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorize(request, "read", "ppc"));
-    const storeName = new URL(request.url).searchParams.get("storeName") || "ALL";
+    // Không truyền storeName / "ALL" = phạm vi theo cấu hình ở Admin → H10
+    const storeName = new URL(request.url).searchParams.get("storeName") || undefined;
     const data = await getSearchVolumeStatus(scope.teamId, storeName);
     return Response.json({ success: true, data });
   } catch (error) {
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
   try {
     const scope = dataScope(await authorize(request, "write", "ppc"));
     const body = await request.json().catch(() => ({}));
-    const storeName = String(body?.storeName || "ALL");
+    const storeName = body?.storeName ? String(body.storeName) : undefined;
 
     const { runId, execute } = await startSearchVolumeSync({
       teamId: scope.teamId,

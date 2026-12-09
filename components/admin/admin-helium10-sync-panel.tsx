@@ -7,7 +7,6 @@ import {
   CircleNotch,
   ClockCounterClockwise,
   Gear,
-  CalendarCheck,
   Hourglass,
   Lightning,
   MagnifyingGlass,
@@ -23,6 +22,36 @@ import {
 import { useRef } from "react";
 import { Helium10SettingsModal } from "@/components/helium10-settings-modal";
 import type { SearchVolumeStatus as SearchVolumeStatusResponse } from "@/lib/ppc/search-volume";
+import {
+  DEFAULT_H10_RANK_CRAWL_CONFIG,
+  describeH10RankCrawlScope,
+  normalizeH10RankCrawlConfig,
+  type H10RankCrawlConfig,
+} from "@/lib/ppc/h10-rank-crawl-config";
+
+type CookieInfo = { status: string; updatedAt?: string | null; hasCookies: boolean; plan?: string | null };
+
+const REFRESH_OPTIONS: Array<{ value: number | null; label: string }> = [
+  { value: 3, label: "3 ngày" },
+  { value: 7, label: "7 ngày" },
+  { value: 14, label: "14 ngày" },
+  { value: 30, label: "30 ngày" },
+  { value: null, label: "Mỗi tháng (ngày 1)" },
+];
+
+const sameConfig = (a: H10RankCrawlConfig | null, b: H10RankCrawlConfig) =>
+  !!a && JSON.stringify(normalizeH10RankCrawlConfig(a)) === JSON.stringify(normalizeH10RankCrawlConfig(b));
+
+/** Thời gian còn lại ước theo tốc độ thật của lượt đang chạy (ASIN đã quét / thời gian đã chạy). */
+const formatEta = (remaining: number, queried: number, startedAt: string, nowMs: number) => {
+  const elapsedSec = (nowMs - new Date(startedAt).getTime()) / 1000;
+  if (queried < 3 || elapsedSec <= 0 || remaining <= 0) return null;
+  const sec = Math.round((remaining * elapsedSec) / queried);
+  const h = Math.floor(sec / 3600);
+  const m = Math.round((sec % 3600) / 60);
+  const finish = new Date(nowMs + sec * 1000).toLocaleString("vi-VN", { hour: "2-digit", minute: "2-digit", day: "2-digit", month: "2-digit" });
+  return `${h > 0 ? `${h} giờ ` : ""}${m} phút (xong khoảng ${finish})`;
+};
 
 interface StoreItem {
   id: string;
@@ -99,7 +128,10 @@ const formatElapsed = (fromIso: string, toMs: number) => {
 
 export function AdminHelium10SyncPanel() {
   const [stores, setStores] = useState<StoreItem[]>([]);
-  const [selectedStore, setSelectedStore] = useState<string>("ALL");
+  const [savedConfig, setSavedConfig] = useState<H10RankCrawlConfig | null>(null);
+  const [draft, setDraft] = useState<H10RankCrawlConfig>(DEFAULT_H10_RANK_CRAWL_CONFIG);
+  const [savingConfig, setSavingConfig] = useState(false);
+  const [cookieInfo, setCookieInfo] = useState<CookieInfo | null>(null);
   const [status, setStatus] = useState<SearchVolumeStatusResponse | null>(null);
   const [loadingStatus, setLoadingStatus] = useState(false);
   const [triggering, setTriggering] = useState(false);
@@ -109,6 +141,65 @@ export function AdminHelium10SyncPanel() {
   const [uploadingExcel, setUploadingExcel] = useState(false);
   const [activeTab, setActiveTab] = useState<"overview" | "history">("overview");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Load stores list
+  const loadStores = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/ppc-store-access");
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data.stores)) {
+          setStores(data.stores);
+        }
+      }
+    } catch {}
+  }, []);
+
+  // Load sync status
+  const loadStatus = useCallback(async () => {
+    setLoadingStatus(true);
+    try {
+      const res = await fetch("/api/ppc/search-volume", { cache: "no-store" });
+      if (res.ok) {
+        const json = await res.json();
+        if (json.success && json.data) {
+          setStatus(json.data);
+        }
+      }
+    } catch {
+    } finally {
+      setLoadingStatus(false);
+    }
+  }, []);
+
+  const loadConfig = useCallback(async () => {
+    try {
+      const res = await fetch("/api/ppc/search-volume/config", { cache: "no-store" });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setSavedConfig(json.data);
+        setDraft(json.data);
+      }
+    } catch {}
+  }, []);
+
+  const loadCookieInfo = useCallback(async () => {
+    try {
+      const res = await fetch("/api/settings/helium10", { cache: "no-store" });
+      if (res.ok) setCookieInfo(await res.json());
+    } catch {}
+  }, []);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- tải dữ liệu lúc mở tab
+    loadStores();
+  }, [loadStores]);
+
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- tải dữ liệu lúc mở tab
+    void loadConfig();
+    void loadCookieInfo();
+  }, [loadConfig, loadCookieInfo]);
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -131,7 +222,7 @@ export function AdminHelium10SyncPanel() {
         throw new Error(data.error || "Không thể nạp file Excel Search Volume.");
       }
       setNotice(data.message || "Đã nạp file Search Volume thành công!");
-      await loadStatus(selectedStore);
+      await loadStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi khi tải file Excel lên.");
     } finally {
@@ -140,60 +231,61 @@ export function AdminHelium10SyncPanel() {
     }
   };
 
-  // Load stores list
-  const loadStores = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/ppc-store-access");
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.stores)) {
-          setStores(data.stores);
-        }
-      }
-    } catch {}
-  }, []);
+  const configDirty = !sameConfig(savedConfig, draft);
 
-  // Load sync status
-  const loadStatus = useCallback(async (storeName: string) => {
-    setLoadingStatus(true);
+  const saveConfig = async (): Promise<boolean> => {
+    setSavingConfig(true);
+    setError(null);
     try {
-      const res = await fetch(`/api/ppc/search-volume?storeName=${encodeURIComponent(storeName)}`);
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setStatus(json.data);
-        }
-      }
-    } catch {
+      const res = await fetch("/api/ppc/search-volume/config", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) throw new Error(json.error || "Không lưu được cấu hình.");
+      setSavedConfig(json.data);
+      setDraft(json.data);
+      await loadStatus();
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không lưu được cấu hình.");
+      return false;
     } finally {
-      setLoadingStatus(false);
+      setSavingConfig(false);
     }
-  }, []);
+  };
 
-  useEffect(() => {
-    loadStores();
-  }, [loadStores]);
+  const toggleStore = (name: string) => {
+    const upper = name.toUpperCase();
+    setDraft((prev) => ({
+      ...prev,
+      stores: prev.stores.includes(upper) ? prev.stores.filter((s) => s !== upper) : [...prev.stores, upper].sort(),
+    }));
+  };
 
   const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
-    loadStatus(selectedStore);
-  }, [selectedStore, loadStatus]);
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- tải dữ liệu lúc mở tab
+    loadStatus();
+  }, [loadStatus]);
 
   // Job ghi tiến độ mỗi lượt Helium 10 (5–20s/lượt) nên hỏi lại 15s/lần là đủ
   useEffect(() => {
     if (status?.latestRun?.status === "running") {
       const interval = setInterval(() => {
-        loadStatus(selectedStore);
+        loadStatus();
       }, 15_000);
       return () => clearInterval(interval);
     }
-  }, [status?.latestRun?.status, selectedStore, loadStatus]);
+  }, [status?.latestRun?.status, loadStatus]);
 
   const handleStartCrawl = async () => {
-    if (!window.confirm(`Xác nhận bắt đầu quét Search Volume, Organic Rank & Sponsored Rank từ Helium 10 cho ${selectedStore}?`)) {
+    if (!window.confirm(`Chạy crawl Search Volume, Organic Rank & Sponsored Rank từ Helium 10?\n\nPhạm vi: ${describeH10RankCrawlScope(draft)}${configDirty ? "\n(Cấu hình mới sẽ được lưu trước khi chạy)" : ""}`)) {
       return;
     }
+    if (configDirty && !(await saveConfig())) return;
     setTriggering(true);
     setError(null);
     setNotice(null);
@@ -201,14 +293,14 @@ export function AdminHelium10SyncPanel() {
       const res = await fetch("/api/ppc/search-volume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ storeName: selectedStore }),
+        body: JSON.stringify({}),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Không thể bắt đầu crawl.");
       }
-      setNotice(`Đang chạy crawl ngầm cho ${selectedStore}! Hệ thống sẽ tự động cập nhật kết quả.`);
-      await loadStatus(selectedStore);
+      setNotice("Đang chạy crawl ngầm trên server. Tiến độ tự cập nhật mỗi 15 giây, đóng trang vẫn chạy tiếp.");
+      await loadStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi khi khởi chạy crawl.");
     } finally {
@@ -217,7 +309,7 @@ export function AdminHelium10SyncPanel() {
   };
 
   const handleStopCrawl = async () => {
-    if (!window.confirm("Bạn có chắc chắn muốn dừng tiến trình quét Search Volume hiện tại? Dữ liệu đã cào được sẽ vẫn được bảo lưu.")) {
+    if (!window.confirm("Tạm dừng lượt crawl đang chạy? Dữ liệu đã kéo được giữ nguyên, bấm Chạy tiếp để quét phần còn lại.")) {
       return;
     }
     setStopping(true);
@@ -231,8 +323,8 @@ export function AdminHelium10SyncPanel() {
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Không thể dừng tiến trình.");
       }
-      setNotice("Đã gửi lệnh dừng quét. Hệ thống sẽ kết thúc lượt hiện tại và ngắt an toàn.");
-      await loadStatus(selectedStore);
+      setNotice("Đã tạm dừng. ASIN đang tra dở sẽ xong rồi mới ngắt; bấm Chạy tiếp để quét phần còn lại.");
+      await loadStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi khi dừng tiến trình.");
     } finally {
@@ -306,7 +398,7 @@ export function AdminHelium10SyncPanel() {
           </button>
           <button
             type="button"
-            onClick={() => loadStatus(selectedStore)}
+            onClick={() => loadStatus()}
             disabled={loadingStatus}
             title="Làm mới trạng thái"
             className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
@@ -391,7 +483,7 @@ export function AdminHelium10SyncPanel() {
                   {runProblem.finished_at && (
                     <span className="font-medium opacity-75">
                       {" "}· {new Date(runProblem.finished_at).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
-                      {" "}· {runProblem.store_name || "ALL"}
+                      {" "}· {runProblem.scope_label || runProblem.store_name || "Tất cả store"}
                     </span>
                   )}
                 </div>
@@ -447,7 +539,7 @@ export function AdminHelium10SyncPanel() {
                 ) : (
                   <Stop size={14} weight="fill" />
                 )}
-                <span>{stopping ? "Đang dừng..." : "Dừng Quét"}</span>
+                <span>{stopping ? "Đang dừng..." : "Tạm dừng"}</span>
               </button>
             </div>
 
@@ -476,6 +568,13 @@ export function AdminHelium10SyncPanel() {
                       style={{ width: `${percent ?? 100}%`, opacity: percent === null ? 0.35 : 1 }}
                     />
                   </div>
+                  {(() => {
+                    const eta = total !== null && done !== null && latestRun?.started_at
+                      ? formatEta(total - done, latestRun.asins_queried ?? 0, latestRun.started_at, nowMs)
+                      : null;
+                    return eta ? <p className="text-[13px] font-semibold text-sky-800">Còn khoảng {eta}</p> : null;
+                  })()}
+                  {latestRun?.scope_label && <p className="text-[13px] font-medium text-sky-700">Phạm vi: {latestRun.scope_label}</p>}
                 </div>
               );
             })()}
@@ -516,83 +615,172 @@ export function AdminHelium10SyncPanel() {
         {/* NỘI DUNG TAB 1: ĐIỀU KHIỂN & TIẾN ĐỘ */}
         {activeTab === "overview" && (
           <div className="grid gap-3 md:grid-cols-3">
-            {/* Chọn store & chạy */}
-            <div className="flex flex-col gap-3 rounded-2xl border border-sky-200 bg-sky-50/50 p-4">
-              <label className="flex items-center gap-2 text-[15px] font-bold text-sky-900">
-                <Storefront size={18} weight="duotone" className="text-sky-600" /> Store quét
-              </label>
-              <select
-                value={selectedStore}
-                onChange={(e) => setSelectedStore(e.target.value)}
-                disabled={isRunning}
-                className="w-full rounded-xl border border-sky-200 bg-white px-3 py-2 text-[15px] font-bold text-slate-800 focus:border-sky-500 focus:outline-hidden"
-              >
-                <option value="ALL">Tất cả store</option>
-                {stores.map((s) => (
-                  <option key={s.id} value={s.name}>
-                    {s.name} ({s.marketplace || "US"})
-                  </option>
-                ))}
-              </select>
-              <div className="mt-auto">
+            {/* Cấu hình crawl: store, ngưỡng spend, chu kỳ, cookie H10 + chạy / tạm dừng */}
+            <div className="flex flex-col gap-4 rounded-2xl border border-sky-200 bg-sky-50/50 p-4 md:col-span-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-[15px] font-bold text-sky-900">
+                  <SlidersHorizontal size={18} weight="duotone" className="text-sky-600" /> Cấu hình crawl
+                </span>
+                {configDirty && <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">Chưa lưu</span>}
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-sm font-semibold text-slate-700">
+                  <span className="flex items-center gap-1.5"><Storefront size={15} className="text-sky-600" /> Store</span>
+                  <button
+                    type="button"
+                    disabled={isRunning}
+                    onClick={() => setDraft((prev) => ({ ...prev, stores: [] }))}
+                    className="text-xs font-bold text-sky-700 hover:underline disabled:opacity-50 cursor-pointer"
+                  >
+                    Chọn tất cả store
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {stores.map((st) => {
+                    const checked = draft.stores.length === 0 || draft.stores.includes(st.name.toUpperCase());
+                    return (
+                      <label
+                        key={st.id}
+                        className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-sm font-bold transition ${
+                          checked ? "border-sky-400 bg-white text-sky-900" : "border-slate-200 bg-slate-50 text-slate-400"
+                        } ${isRunning ? "opacity-60" : "cursor-pointer hover:border-sky-300"}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className="accent-sky-600"
+                          checked={checked}
+                          disabled={isRunning}
+                          onChange={() => {
+                            // Đang "tất cả" mà bỏ 1 store → chuyển sang danh sách cụ thể (mọi store trừ store đó)
+                            if (draft.stores.length === 0) {
+                              setDraft((prev) => ({
+                                ...prev,
+                                stores: stores.map((x) => x.name.toUpperCase()).filter((n) => n !== st.name.toUpperCase()).sort(),
+                              }));
+                            } else toggleStore(st.name);
+                          }}
+                        />
+                        {st.name}
+                      </label>
+                    );
+                  })}
+                </div>
+                <p className="mt-1 text-xs text-slate-500">HSOSTORE là WARMSTOREY bên kế toán.</p>
+              </div>
+
+              <div className="grid gap-3 sm:grid-cols-3">
+                <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+                  Spend 30 ngày tối thiểu ($)
+                  <input
+                    type="number"
+                    min={0}
+                    step={1}
+                    disabled={isRunning}
+                    value={draft.minSpend}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, minSpend: Math.max(0, Number(e.target.value) || 0) }))}
+                    className="rounded-xl border border-sky-200 bg-white px-3 py-2 font-mono text-[15px] font-bold text-slate-800 focus:border-sky-500 focus:outline-hidden"
+                  />
+                  <span className="text-xs font-normal text-slate-500">0 = mọi ASIN có trong báo cáo</span>
+                </label>
+                <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+                  Kéo lại rank sau
+                  <select
+                    disabled={isRunning}
+                    value={draft.refreshDays ?? ""}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, refreshDays: e.target.value ? Number(e.target.value) : null }))}
+                    className="rounded-xl border border-sky-200 bg-white px-3 py-2 text-[15px] font-bold text-slate-800 focus:border-sky-500 focus:outline-hidden"
+                  >
+                    {REFRESH_OPTIONS.map((opt) => (
+                      <option key={opt.label} value={opt.value ?? ""}>{opt.label}</option>
+                    ))}
+                  </select>
+                  <span className="text-xs font-normal text-slate-500">ASIN có rank mới hơn thì bỏ qua</span>
+                </label>
+                <label className="flex flex-col gap-1 text-sm font-semibold text-slate-700">
+                  ASIN
+                  <select
+                    disabled={isRunning}
+                    value={draft.activeOnly ? "active" : "all"}
+                    onChange={(e) => setDraft((prev) => ({ ...prev, activeOnly: e.target.value === "active" }))}
+                    className="rounded-xl border border-sky-200 bg-white px-3 py-2 text-[15px] font-bold text-slate-800 focus:border-sky-500 focus:outline-hidden"
+                  >
+                    <option value="active">Chỉ ads đang bật</option>
+                    <option value="all">Cả ads tạm dừng</option>
+                  </select>
+                  <span className="text-xs font-normal text-slate-500">Ads đang bật luôn được quét trước</span>
+                </label>
+              </div>
+
+              {/* Cookie Helium 10 dùng cho crawl hàng loạt */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+                <div className="text-sm">
+                  <span className="font-semibold text-slate-700">Cookie Helium 10: </span>
+                  {!cookieInfo ? (
+                    <span className="text-slate-400">đang kiểm tra...</span>
+                  ) : !cookieInfo.hasCookies ? (
+                    <span className="font-bold text-rose-600">chưa có</span>
+                  ) : (
+                    <span className={`font-bold ${cookieInfo.status === "expired" || cookieInfo.status === "invalid" ? "text-rose-600" : "text-emerald-700"}`}>
+                      {cookieInfo.status === "expired" ? "hết hạn" : cookieInfo.status === "invalid" ? "không hợp lệ" : "đã cài"}
+                      {cookieInfo.plan ? ` · ${cookieInfo.plan}` : ""}
+                      {cookieInfo.updatedAt ? (
+                        <span className="font-medium text-slate-500">
+                          {" "}· cập nhật {new Date(cookieInfo.updatedAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short" })}
+                        </span>
+                      ) : null}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowCookieModal(true)}
+                  className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  <UploadSimple size={14} weight="bold" /> Nhập file cookie JSON
+                </button>
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={saveConfig}
+                  disabled={!configDirty || savingConfig || isRunning}
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-white px-4 py-2.5 text-[15px] font-bold text-sky-800 hover:bg-sky-50 disabled:opacity-50 cursor-pointer"
+                >
+                  {savingConfig ? <CircleNotch size={15} className="animate-spin" /> : <CheckCircle size={15} weight="bold" />}
+                  Lưu cấu hình
+                </button>
                 {isRunning ? (
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      disabled
-                      className="flex-1 flex items-center justify-center gap-1.5 rounded-xl border border-sky-300 bg-sky-100 px-3 py-2.5 text-[15px] font-bold text-sky-800 cursor-not-allowed"
-                    >
-                      <CircleNotch size={16} className="animate-spin text-sky-600" />
-                      <span>Đang crawl...</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleStopCrawl}
-                      disabled={stopping}
-                      className="flex items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-xs transition hover:bg-rose-700 cursor-pointer disabled:opacity-50"
-                      title="Dừng tiến trình quét ngay lập tức"
-                    >
-                      {stopping ? <CircleNotch size={15} className="animate-spin" /> : <Stop size={15} weight="fill" />}
-                      <span>Dừng</span>
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={handleStopCrawl}
+                    disabled={stopping}
+                    className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-xs transition hover:bg-rose-700 cursor-pointer disabled:opacity-50"
+                  >
+                    {stopping ? <CircleNotch size={15} className="animate-spin" /> : <Stop size={15} weight="fill" />}
+                    <span>Tạm dừng</span>
+                  </button>
                 ) : (
                   <button
                     type="button"
                     onClick={handleStartCrawl}
-                    disabled={triggering}
-                    className="w-full flex items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                    disabled={triggering || savingConfig}
+                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
                   >
                     <Play size={15} weight="fill" />
-                    <span>{canResume ? `Chạy tiếp (còn ${formatCount(asins?.pending)} ASIN)` : "Chạy crawl ngay"}</span>
+                    <span>
+                      {configDirty ? "Lưu & chạy" : canResume ? `Chạy tiếp (còn ${formatCount(asins?.pending)} ASIN)` : "Chạy crawl ngay"}
+                    </span>
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Lịch tự động */}
-            <div className="flex flex-col gap-2 rounded-2xl border border-violet-200 bg-violet-50/50 p-4">
-              <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-[15px] font-bold text-violet-900">
-                  <CalendarCheck size={18} weight="duotone" className="text-violet-600" /> Lịch tự động
-                </span>
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500 px-2.5 py-0.5 text-xs font-bold text-white">
-                  <CheckCircle size={12} weight="fill" /> Bật
-                </span>
-              </div>
-              <p className="text-2xl font-black text-violet-950">03:00</p>
-              <p className="text-[15px] font-semibold text-violet-800">Ngày 3 hằng tháng</p>
-              <span
-                className="mt-auto w-fit rounded-md border border-violet-200 bg-white px-2 py-0.5 font-mono text-sm text-violet-700"
-                title="Biểu thức cron"
-              >
-                0 3 3 * *
-              </span>
-            </div>
-
             {/* Trạng thái thêm (không lặp 4 ô trên) */}
             <div className="flex flex-col gap-2 rounded-2xl border border-slate-200 bg-white p-4">
-              <span className="text-[15px] font-bold text-slate-800">Trạng thái · {selectedStore === "ALL" ? "Tất cả store" : selectedStore}</span>
+              <span className="text-[15px] font-bold text-slate-800">Trạng thái</span>
+              {status?.scope?.label && <span className="-mt-1 text-[13px] font-medium text-slate-500">{status.scope.label}</span>}
               <dl className="space-y-2 text-[15px]">
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-500">ASIN có Rank</dt>
@@ -601,6 +789,10 @@ export function AdminHelium10SyncPanel() {
                 <div className="flex items-center justify-between">
                   <dt className="text-slate-500">ASIN lỗi bỏ qua</dt>
                   <dd className={`font-mono font-bold ${asins?.failed ? "text-rose-600" : "text-slate-400"}`}>{formatCount(asins?.failed)}</dd>
+                </div>
+                <div className="flex items-center justify-between">
+                  <dt className="text-slate-500" title="Cron 0 3 3 * *, chạy theo cấu hình đã lưu">Lịch tự động</dt>
+                  <dd className="font-semibold text-violet-700">03:00 ngày 3 hằng tháng</dd>
                 </div>
                 <div className="flex items-center justify-between border-t border-slate-100 pt-2">
                   <dt className="text-slate-500">Lượt gần nhất</dt>
@@ -674,7 +866,9 @@ export function AdminHelium10SyncPanel() {
                             <div className="text-xs text-slate-400">{new Date(run.started_at).toLocaleDateString("vi-VN")}</div>
                           </td>
                           <td className="px-3 py-2.5 font-bold text-slate-800 whitespace-nowrap">
-                            {run.store_name || "🌟 ALL Stores"}
+                            <div className="max-w-[220px] whitespace-normal text-[13px]" title={run.scope_label || undefined}>
+                              {run.scope_label || run.store_name || "Tất cả store"}
+                            </div>
                           </td>
                           <td className="px-3 py-2.5 whitespace-nowrap">
                             {isRunRunning && (
@@ -732,7 +926,8 @@ export function AdminHelium10SyncPanel() {
         onClose={() => setShowCookieModal(false)}
         onSaved={() => {
           setNotice("Đã cập nhật Cookie Helium 10 thành công!");
-          loadStatus(selectedStore);
+          loadCookieInfo();
+          loadStatus();
         }}
       />
     </section>
