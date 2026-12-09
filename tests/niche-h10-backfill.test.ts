@@ -6,7 +6,7 @@ import {
   titleMatchesTopic,
   topicWords,
 } from "@/lib/niche-research/h10-backfill-score";
-import { inWindow } from "@/lib/niche-research/h10-backfill";
+import { inWindow, prescreenHint } from "@/lib/niche-research/h10-backfill";
 import type { AsinMetrics, NicheResearchRow, SearchHit } from "@/lib/niche-research/types";
 
 function row(asin: string, seenAt: string[], hit: Partial<SearchHit> = {}, metrics: Partial<AsinMetrics> | null = null): NicheResearchRow {
@@ -83,4 +83,18 @@ test("night window wraps around midnight", () => {
   assert.equal(inWindow(12, [22, 7]), false);
   assert.ok(inWindow(12, [9, 17]));
   assert.ok(inWindow(5, [0, 0]));
+});
+
+test("AI đọc trước: POD có design thì tra trước, hàng xưởng / không design thì xuống cuối hàng", () => {
+  const classified = (production: string, designType: string, personalized = false) => {
+    const r = row("B0PRESCRN1", []);
+    r.classification = { asin: r.hit.asin, niche: "Tai Chi", production, designType, personalized, material: "ceramic" } as NicheResearchRow["classification"];
+    return r;
+  };
+  assert.deepEqual(prescreenHint(classified("pod", "quote")), { hint: "likely", note: null });
+  assert.equal(prescreenHint(classified("manufactured", "quote")).hint, "unlikely");
+  assert.equal(prescreenHint(classified("pod", "none")).hint, "unlikely");
+  // Chưa rõ cách sản xuất nhưng có in tên khách → coi là POD
+  assert.equal(prescreenHint(classified("unknown", "text", true)).hint, "likely");
+  assert.equal(prescreenHint(classified("unknown", "text")).hint, "unlikely");
 });

@@ -6,6 +6,7 @@ import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
 import {
   buildWatchKeyword,
   dueIntervalHours,
+  weeklyDueCutoff,
   FAILED_RETRY_HOURS,
   normalizeWatchKeyword,
   type TaxonomyEntry,
@@ -219,7 +220,7 @@ export async function listDueWatchItems(limit: number, teamId?: string): Promise
       priority_at IS NOT NULL
       OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
-      OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
+      OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()})
       -- Lần gần nhất lỗi (Amazon chặn, quá giờ…) → thử lại sau ~20 giờ (cả ngách "một lần"), không đợi tới tuần sau
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
       -- Lỗi do mạng → quét lại sau ~10 phút
@@ -243,7 +244,7 @@ export async function countDueWatchItems(teamId: string): Promise<number> {
       priority_at IS NOT NULL
       OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
-      OR (frequency = 'weekly' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("weekly")}))
+      OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()})
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
       -- Lỗi do mạng → quét lại sau ~10 phút
       OR (retry_at IS NOT NULL AND retry_at <= NOW())
@@ -472,6 +473,8 @@ export interface ScanStatus {
    * đã trả kết quả trong 60 phút qua.
    */
   speed: { lastHour: number; last24h: number; avgSeconds: number | null; lanes: number };
+  /** Số ASIN POD (FBA + FBM) duy nhất trong kho — một ASIN có ở nhiều ngách / nhiều lượt quét chỉ tính một lần. */
+  podAsins: number;
 }
 
 /** Trạng thái máy quét cho màn "Quản lý quét". */
@@ -519,6 +522,12 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     WHERE team_id = ${teamId} AND watch_item_id IS NOT NULL AND status = 'completed'
       AND finished_at > NOW() - INTERVAL '24 hours'
   `;
+  // ~0,4 s trên prod (≈110k dòng); trang chỉ gọi khi mở / bấm tải lại
+  const [pod] = await sql<{ n: number }[]>`
+    SELECT count(DISTINCT i.asin)::int AS n FROM niche_research_items i
+    JOIN niche_research_runs r ON r.id = i.run_id
+    WHERE r.team_id = ${teamId} AND i.business_model LIKE 'POD%'
+  `;
   const failures = await sql<{ seed_keyword: string; finished_at: Date | null; error: string | null }[]>`
     SELECT r.seed_keyword, r.finished_at, r.error FROM niche_watch_items w
     JOIN niche_research_runs r ON r.id = w.last_run_id
@@ -545,6 +554,7 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
       avgSeconds: speed?.avg_seconds != null ? Math.round(speed.avg_seconds) : null,
       lanes: speed?.lanes ?? 0,
     },
+    podAsins: pod?.n ?? 0,
     recentFailures: failures.map((f) => ({
       keyword: f.seed_keyword,
       at: f.finished_at?.toISOString() ?? null,

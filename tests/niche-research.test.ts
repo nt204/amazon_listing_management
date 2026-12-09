@@ -256,7 +256,7 @@ test("buildWatchKeyword ghép ngách + phôi, không lặp tên phôi", async ()
   assert.equal(normalizeWatchKeyword("  Funny   Fishing MUG "), "funny fishing mug");
 });
 
-test("isWatchDue: chưa chạy thì tới hạn, hằng ngày ~20 giờ, hằng tuần ~7 ngày, tạm dừng thì không", async () => {
+test("isWatchDue: chưa chạy thì tới hạn, hằng ngày ~20 giờ, hằng tuần từ 00:00 thứ 7 (giờ VN), tạm dừng thì không", async () => {
   const { isWatchDue } = await import("@/lib/niche-research/watch");
   const now = new Date("2026-12-02T00:00:00Z");
   const hoursAgo = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
@@ -264,8 +264,13 @@ test("isWatchDue: chưa chạy thì tới hạn, hằng ngày ~20 giờ, hằng 
   assert.equal(isWatchDue({ active: false, frequency: "daily", lastRunAt: null }, now), false);
   assert.equal(isWatchDue({ active: true, frequency: "daily", lastRunAt: hoursAgo(10) }, now), false);
   assert.equal(isWatchDue({ active: true, frequency: "daily", lastRunAt: hoursAgo(22) }, now), true);
-  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: hoursAgo(5 * 24) }, now), false);
-  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: hoursAgo(7 * 24) }, now), true);
+  // now = thứ 4 02/12 07:00 VN; mốc tuần này = 00:00 thứ 7 28/11 VN (= 27/11 17:00 UTC)
+  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: "2026-11-27T18:00:00Z" }, now), false);
+  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: "2026-11-27T16:00:00Z" }, now), true);
+  // Quét thứ 3 thì thứ 4–6 chưa tới hạn, 00:00 thứ 7 thì tới hạn
+  const tue = "2026-12-01T03:00:00Z";
+  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: tue }, new Date("2026-12-04T16:59:00Z")), false);
+  assert.equal(isWatchDue({ active: true, frequency: "weekly", lastRunAt: tue }, new Date("2026-12-04T17:00:00Z")), true);
   // Một lần: chưa chạy thì tới hạn, chạy xong thì thôi, lỗi thì quét lại sau ~20 giờ
   assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: null }, now), true);
   assert.equal(isWatchDue({ active: true, frequency: "once", lastRunAt: hoursAgo(30 * 24), lastStatus: "completed" }, now), false);

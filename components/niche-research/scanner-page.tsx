@@ -159,7 +159,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
       {status && (
         <section
           aria-label="Số liệu máy quét"
-          className={`grid grid-cols-2 divide-slate-100 sm:grid-cols-3 xl:grid-cols-7 xl:divide-x ${cardCls}`}
+          className={`grid grid-cols-2 divide-slate-100 sm:grid-cols-4 xl:grid-cols-8 xl:divide-x ${cardCls}`}
         >
           <Tile label="Hôm nay">
             <p className={tileValue}>
@@ -175,6 +175,12 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
             </p>
             <Meter value={status.crawled} max={status.active} />
             {eta && <p className="mt-1 text-[12px] font-semibold text-[#1D4ED8]">{eta}</p>}
+          </Tile>
+          <Tile
+            label="ASIN POD"
+            title="Số ASIN POD (FBA + FBM) trong kho, đếm không trùng: một ASIN có ở nhiều ngách hay nhiều lượt quét chỉ tính một lần."
+          >
+            <p className={tileValue}>{num(status.podAsins ?? 0)}</p>
           </Tile>
           <Tile
             label="Tốc độ"
@@ -380,6 +386,16 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
           </div>
         ))}
       </dl>
+      {data.prescreen && (data.counts.queued ?? 0) > 0 && (
+        <p
+          className="mt-1 text-[12px] text-slate-500"
+          title="AI đọc trước ASIN đang chờ: khả năng POD thì Helium 10 tra trước, khó là POD thì tra sau cùng (không bỏ hẳn)."
+        >
+          AI đọc trước hàng chờ: <span className="font-semibold text-emerald-700">{num(data.prescreen.likely)}</span> khả
+          năng POD (tra trước) · {num(data.prescreen.unlikely)} khó là POD (tra sau cùng) · {num(data.prescreen.unread)}{" "}
+          chưa đọc
+        </p>
+      )}
       {data.pausedUntil && (
         <p className="mt-1.5 text-[13px] font-semibold text-amber-800">
           Đang nghỉ tới {fullTime(data.pausedUntil)}: {data.pauseReason}

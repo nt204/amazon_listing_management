@@ -5,6 +5,9 @@
 // bị 429 khoá tài khoản (04/12/2026
 // máy quét tra dồn 40 ASIN/ngách → 429 ở 148/175 ngách). Có số liệu đạt ngưỡng → AI phân loại + kiểm tra chủ đề
 // như lúc quét → thêm vào lượt mới nhất của keyword (salesSource "helium10").
+// AI đọc TRƯỚC (prescreenQueued, từ 09/12/2026): ASIN trong hàng chờ được AI phân loại sẵn (tiêu đề, ảnh khi chưa rõ);
+// qua bộ lọc POD + design thì H10 tra trước, không qua thì xuống cuối hàng (không loại hẳn). Phân loại lưu cache nên
+// bước AI sau khi có số liệu dùng lại, không gọi AI lần hai. Máy quét (luồng cũ) vẫn để AI đọc sau SellerSprite.
 //
 // Env: NICHE_H10_BACKFILL_ENABLED (mặc định bật trên Linux/production, tắt trên Mac dev — Mac đọc chung cookie H10),
 //      NICHE_H10_BACKFILL_HOURS (khung đêm, "22-7"), NICHE_H10_BACKFILL_INTERVAL_SEC (đêm, 20),
@@ -33,12 +36,24 @@ const RATE_LIMIT_PAUSE_MINUTES = 60;
 const RATE_LIMIT_STOP_AFTER = 3;
 /** Đủ chừng này ASIN có số liệu thì gửi AI một lô (đỡ tốn lượt gọi). */
 const AI_BATCH = 20;
+/** AI đọc trước: mỗi vòng lặp đọc tối đa chừng này ASIN chưa đọc (ưu tiên điểm cao). */
+const PRESCREEN_BATCH = 40;
+/** Bộ lọc AI giống lúc thêm vào kho: POD có design. */
+const PRESCREEN_FILTERS: ResearchFilters = { ...WATCH_RUN_OPTIONS.filters, podOnly: true, requireDesign: true, minPrice: 0 };
 /** Hàng chờ: ASIN không thấy lại quá 30 ngày thì bỏ; đã tra (không có số liệu / bị loại) tra lại sau 30 ngày. */
 const QUEUE_TTL_DAYS = 30;
 const RECHECK_DAYS = 30;
 const CHECKED_TTL_DAYS = 90;
 
 export type H10BackfillStatus = "queued" | "running" | "pending_ai" | "no_sales" | "excluded" | "promoted" | "failed";
+/**
+ * Kết quả AI đọc trước: likely = qua bộ lọc POD + design (tra H10 trước), unlikely = không qua (xuống cuối hàng),
+ * unknown = AI không trả kết quả cho ASIN này (đứng giữa như chưa đọc, nhưng không đọc lại mãi).
+ */
+export type H10PrescreenHint = "likely" | "unlikely" | "unknown";
+
+/** Thứ tự lấy ASIN: AI cho là POD → chưa đọc → AI cho là không phải POD; trong mỗi nhóm điểm cao trước. */
+const QUEUE_ORDER = "(CASE ai_hint WHEN 'likely' THEN 0 WHEN 'unlikely' THEN 2 ELSE 1 END), (score + LEAST(seen_count - 1, 4) * 5) DESC";
 
 interface BackfillState {
   pausedUntil?: string;
@@ -179,7 +194,7 @@ async function claimNext(): Promise<QueueRow | null> {
     UPDATE niche_h10_backfill SET status = 'running', attempts = attempts + 1
     WHERE asin = (
       SELECT asin FROM niche_h10_backfill WHERE status = 'queued'
-      ORDER BY (score + LEAST(seen_count - 1, 4) * 5) DESC LIMIT 1
+      ORDER BY ${sql.unsafe(QUEUE_ORDER)} LIMIT 1
       FOR UPDATE SKIP LOCKED
     )
     RETURNING asin, team_id, keyword, product_type, hit, attempts, h10_data, checked_at
@@ -201,6 +216,62 @@ async function setStatus(asin: string, status: H10BackfillStatus, extra: { note?
       checked_at = CASE WHEN ${checked} THEN NOW() ELSE checked_at END
     WHERE asin = ${asin}
   `;
+}
+
+/** Dòng tạm từ kết quả search (chưa có số liệu bán) để AI phân loại trước. */
+function hitRow(hit: QueueRow["hit"]): NicheResearchRow {
+  const { seenAt = [], ...rest } = hit;
+  const row: NicheResearchRow = { hit: rest, seenAt, metrics: null, classification: null, keywords: [] };
+  row.metrics = emptyMetrics(row);
+  return row;
+}
+
+/** Từ phân loại AI → nhóm ưu tiên trong hàng chờ (cùng điều kiện POD + design như lúc thêm vào kho). */
+export function prescreenHint(row: NicheResearchRow): { hint: H10PrescreenHint; note: string | null } {
+  const reason = classificationExcludeReason(row, PRESCREEN_FILTERS);
+  return reason ? { hint: "unlikely", note: EXCLUDE_REASON_LABEL[reason] } : { hint: "likely", note: null };
+}
+
+/**
+ * AI đọc trước một lô ASIN chưa đọc trong hàng chờ (không đụng H10). Lỗi AI thì để nguyên (NULL), vòng sau thử lại.
+ * Trả về số ASIN đã đọc.
+ */
+export async function prescreenQueued(limit = PRESCREEN_BATCH): Promise<number> {
+  const sql = await getDatabaseClient();
+  type Item = Pick<QueueRow, "asin" | "product_type" | "hit">;
+  const items: Item[] = await sql<Item[]>`
+    SELECT asin, product_type, hit FROM niche_h10_backfill
+    WHERE status = 'queued' AND ai_hint IS NULL
+    ORDER BY (score + LEAST(seen_count - 1, 4) * 5) DESC LIMIT ${limit}
+  `;
+  if (!items.length) return 0;
+  const groups = new Map<string, Item[]>();
+  for (const item of items) {
+    const key = item.product_type ?? "";
+    groups.set(key, [...(groups.get(key) ?? []), item]);
+  }
+  let done = 0;
+  for (const [productType, group] of groups) {
+    const rows = group.map((item) => hitRow(item.hit));
+    try {
+      await classifyRows(rows, { productType: productType || undefined, onProgress: () => {} });
+    } catch (error) {
+      console.warn(`[H10 bù số liệu] AI đọc trước lỗi, để vòng sau: ${error instanceof Error ? error.message : String(error)}`);
+      return done;
+    }
+    const updates = rows.map((row) =>
+      row.classification
+        ? { asin: row.hit.asin, ...prescreenHint(row) }
+        : { asin: row.hit.asin, hint: "unknown" as const, note: "AI không trả kết quả" },
+    );
+    await sql`
+      UPDATE niche_h10_backfill b SET ai_hint = x.hint, ai_hint_note = x.note
+      FROM jsonb_to_recordset(${sql.json(updates)}) AS x(asin text, hint text, note text)
+      WHERE b.asin = x.asin AND b.status = 'queued'
+    `;
+    done += updates.length;
+  }
+  return done;
 }
 
 type CheckOutcome = "ok" | "rate_limited" | "unavailable" | "idle";
@@ -407,6 +478,8 @@ export interface H10BackfillOverview {
   nightIntervalSec: number;
   dayIntervalSec: number | null;
   counts: Partial<Record<H10BackfillStatus, number>>;
+  /** ASIN đang chờ tra theo kết quả AI đọc trước (unread = chưa đọc / AI không trả kết quả). */
+  prescreen: { likely: number; unlikely: number; unread: number };
   checkedLast24h: number;
   promotedLast24h: number;
   pausedUntil: string | null;
@@ -417,8 +490,14 @@ export interface H10BackfillOverview {
 /** Tình trạng hàng chờ cho trang máy quét. */
 export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
   const sql = await getDatabaseClient();
-  const [counts, recent, state] = await Promise.all([
+  const [counts, hints, recent, state] = await Promise.all([
     sql<{ status: H10BackfillStatus; n: number }[]>`SELECT status, COUNT(*)::int AS n FROM niche_h10_backfill GROUP BY status`,
+    sql<{ likely: number; unlikely: number; unread: number }[]>`
+      SELECT COUNT(*) FILTER (WHERE ai_hint = 'likely')::int AS likely,
+             COUNT(*) FILTER (WHERE ai_hint = 'unlikely')::int AS unlikely,
+             COUNT(*) FILTER (WHERE ai_hint IS NULL OR ai_hint = 'unknown')::int AS unread
+      FROM niche_h10_backfill WHERE status = 'queued'
+    `,
     sql<{ checked: number; promoted: number }[]>`
       SELECT COUNT(*)::int AS checked, COUNT(*) FILTER (WHERE status = 'promoted')::int AS promoted
       FROM niche_h10_backfill WHERE checked_at > NOW() - INTERVAL '24 hours'
@@ -433,6 +512,7 @@ export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
     nightIntervalSec: intervalMs() / 1000,
     dayIntervalSec: dayIntervalMs() != null ? dayIntervalMs()! / 1000 : null,
     counts: Object.fromEntries(counts.map((c) => [c.status, c.n])),
+    prescreen: hints[0] ?? { likely: 0, unlikely: 0, unread: 0 },
     checkedLast24h: recent[0]?.checked ?? 0,
     promotedLast24h: recent[0]?.promoted ?? 0,
     pausedUntil,
@@ -455,6 +535,7 @@ export function startNicheH10BackfillWorker() {
   const holder = `${hostname()}:${process.pid}`;
   console.info(`[H10 bù số liệu] worker khởi động trên ${holder}, khung ${windowHours().join("h–")}h giờ VN`);
 
+  let prescreening = false;
   const loop = async () => {
     for (;;) {
       // Không có gì để tra / đang nghỉ thì hỏi lại mỗi phút (giữ khoá + chạy bước AI cho ASIN đã có số liệu)
@@ -472,6 +553,15 @@ export function startNicheH10BackfillWorker() {
         }
         // Bước AI không đụng H10 → chạy cả khi H10 đang nghỉ
         await promotePending();
+        // AI đọc trước (~1 giây/ASIN) chạy song song, không chờ — để không kéo chậm nhịp tra H10
+        if (!prescreening) {
+          prescreening = true;
+          void prescreenQueued()
+            .catch((error) => console.warn("[H10 bù số liệu] AI đọc trước lỗi:", error instanceof Error ? error.message : String(error)))
+            .finally(() => {
+              prescreening = false;
+            });
+        }
         const paused = current.pausedUntil && Date.parse(current.pausedUntil) > Date.now();
         const pace = inWindow(vnHour(), windowHours()) ? intervalMs() : dayIntervalMs();
         if (!paused && pace) {

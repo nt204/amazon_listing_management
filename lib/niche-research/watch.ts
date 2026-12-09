@@ -97,11 +97,23 @@ export function buildWatchKeyword(niche: string, productType: string): string {
   return `${n} ${p}`;
 }
 
-const DUE_HOURS: Record<Exclude<WatchFrequency, "once">, number> = {
+const DUE_HOURS: Record<"daily", number> = {
   // Chừa vài giờ để lượt hôm qua chạy muộn hôm nay vẫn tới hạn
   daily: 20,
-  weekly: 6 * 24 + 20,
 };
+
+const VN_OFFSET_MS = 7 * 3_600_000;
+
+/**
+ * Mốc quét lại "Hằng tuần": 00:00 thứ 7 gần nhất (giờ VN, tính cả hôm nay nếu hôm nay là thứ 7). Ngách hằng tuần quét
+ * trước mốc này thì tới hạn — cả kho cùng bắt đầu quét lại từ sáng thứ 7, không tới hạn rải rác theo ngày quét lần trước.
+ */
+export function weeklyDueCutoff(now: Date = new Date()): Date {
+  const vn = new Date(now.getTime() + VN_OFFSET_MS); // đọc các trường UTC = giờ VN
+  const daysSinceSaturday = (vn.getUTCDay() + 1) % 7; // thứ 7 = 6 → 0
+  const cutoffVn = Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() - daysSinceSaturday);
+  return new Date(cutoffVn - VN_OFFSET_MS);
+}
 
 /** Lượt lỗi (Amazon chậm/chặn…) được quét lại sau chừng này giờ — kể cả ngách "một lần". */
 export const FAILED_RETRY_HOURS = 20;
@@ -123,9 +135,10 @@ export function isWatchDue(
   const hours = (now.getTime() - new Date(item.lastRunAt).getTime()) / 3_600_000;
   if (item.lastStatus === "failed" && hours >= FAILED_RETRY_HOURS) return true;
   if (item.frequency === "once") return false;
+  if (item.frequency === "weekly") return new Date(item.lastRunAt).getTime() < weeklyDueCutoff(now).getTime();
   return hours >= DUE_HOURS[item.frequency];
 }
 
-export function dueIntervalHours(frequency: Exclude<WatchFrequency, "once">): number {
+export function dueIntervalHours(frequency: "daily"): number {
   return DUE_HOURS[frequency];
 }
