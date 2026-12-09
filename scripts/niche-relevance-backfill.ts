@@ -35,7 +35,7 @@ const LIMIT = Number(arg("limit")) || Infinity;
 
 const url = process.env.NICHE_BACKFILL_DB || process.env.DATABASE_URL;
 if (!url) throw new Error("Thiếu NICHE_BACKFILL_DB");
-const sql = postgres(url, { max: 2, connect_timeout: 15 });
+const sql = postgres(url, { max: (Number(arg("concurrency")) || 4) + 2, connect_timeout: 15 });
 
 type Item = { asin: string; niche: string | null; data: NicheResearchRow };
 
@@ -203,7 +203,7 @@ async function main() {
   let done = 0, judged = 0, off = 0, flaggedRuns = 0;
   const offByNiche = new Map<string, Array<{ asin: string; data: NicheResearchRow }>>();
 
-  await runWithConcurrency(runs, 4, async (run) => {
+  await runWithConcurrency(runs, Number(arg("concurrency")) || 4, async (run) => {
     if (done >= LIMIT) return;
     const items = await sql<Item[]>`SELECT asin, niche, data FROM niche_research_items WHERE run_id = ${run.id}`;
     const todo = items.filter((i) => FORCE || SPLIT || LATEST || i.data.offTopic === undefined);
@@ -224,14 +224,18 @@ async function main() {
       if (n) offByNiche.set(n, [...(offByNiche.get(n) ?? []), { asin: i.asin, data: i.data }]);
     }
     if (!APPLY || !changes.length) return;
+    // Ghi cả lượt bằng vài lệnh (trước: 2 lệnh/ASIN qua ssh tunnel → ~1 lượt/30 giây)
+    const backup = changes.map((i) => ({ asin: i.asin, data: JSON.parse(JSON.stringify(i.data)) }));
+    const updates = changes.map((i) => ({ asin: i.asin, off: !verdicts.get(i.asin) }));
     await sql.begin(async (tx) => {
       await tx`INSERT INTO niche_relevance_backup_runs (run_id, asin_count, summary)
                SELECT id, asin_count, summary FROM niche_research_runs WHERE id = ${run.id} ON CONFLICT DO NOTHING`;
-      for (const i of changes) {
-        const relevant = verdicts.get(i.asin)!;
-        await tx`INSERT INTO niche_relevance_backup (run_id, asin, data_before) VALUES (${run.id}, ${i.asin}, ${tx.json(JSON.parse(JSON.stringify(i.data)))}) ON CONFLICT DO NOTHING`;
-        await tx`UPDATE niche_research_items SET data = jsonb_set(data, '{offTopic}', ${tx.json(!relevant)}::jsonb) WHERE run_id = ${run.id} AND asin = ${i.asin}`;
-      }
+      await tx`INSERT INTO niche_relevance_backup (run_id, asin, data_before)
+               SELECT ${run.id}, x.asin, x.data FROM jsonb_to_recordset(${tx.json(backup)}) AS x(asin text, data jsonb)
+               ON CONFLICT DO NOTHING`;
+      await tx`UPDATE niche_research_items i SET data = jsonb_set(i.data, '{offTopic}', to_jsonb(x.off))
+               FROM jsonb_to_recordset(${tx.json(updates)}) AS x(asin text, off boolean)
+               WHERE i.run_id = ${run.id} AND i.asin = x.asin`;
     });
     await recompute(run.id);
     });
