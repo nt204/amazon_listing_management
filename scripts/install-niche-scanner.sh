@@ -66,7 +66,11 @@ chmod +x "$DIST/run.sh"
 
 echo "== 2/5 Chép code lên $REMOTE:~/$REMOTE_DIR (sẽ hỏi mật khẩu SSH nếu chưa có khoá)"
 remote "mkdir -p ~/$REMOTE_DIR/logs"
-scp "${SSH_OPTS[@]}" -q "$DIST/niche-scanner.mjs" "$DIST/package.json" "$DIST/run.sh" "$REMOTE:$REMOTE_DIR/"
+# Chép vào file tạm rồi đổi tên (mv cùng ổ = thay tức thì): luồng đang chạy nạp lại niche-scanner.mjs cho mỗi ngách,
+# chép đè trực tiếp thì tiến trình con có thể đọc file chép dở → SyntaxError, ngách bị tính lỗi (09/12/2026)
+scp "${SSH_OPTS[@]}" -q "$DIST/niche-scanner.mjs" "$REMOTE:$REMOTE_DIR/niche-scanner.mjs.new"
+scp "${SSH_OPTS[@]}" -q "$DIST/package.json" "$DIST/run.sh" "$REMOTE:$REMOTE_DIR/"
+remote "cd ~/$REMOTE_DIR && mv -f niche-scanner.mjs.new niche-scanner.mjs"
 
 echo "== 3/5 Cài playwright-core $PW_VERSION (không tải trình duyệt — dùng Chromium Playwright có sẵn trên máy)"
 remote "cd ~/$REMOTE_DIR && PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm install --omit=dev --no-audit --no-fund --loglevel=error"
