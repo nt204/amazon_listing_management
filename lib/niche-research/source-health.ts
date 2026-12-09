@@ -1,21 +1,29 @@
-// Tình trạng các nguồn dữ liệu của máy quét ngách (trang "Máy quét"): đọc log các lượt 24 giờ qua + cấu hình đã lưu.
+// Tiến trình từng phần của máy quét ngách (ô "Tiến trình" trang Quản lý quét): mỗi ô cho biết phần đó LÚC NÀY có chạy
+// không — số việc trong 60 phút qua + lần chạy được gần nhất — để nhìn là biết phần nào đang đứng (09/12/2026: bản cũ
+// cộng dồn 24 giờ nên "SellerSprite 21%" còn đỏ cả ngày sau khi đã hết chặn).
 // Không gọi SellerSprite / Helium 10 trực tiếp (gọi thử từ máy khác có thể làm hỏng token đang dùng).
 import "server-only";
 
 import { getAppSetting, getDatabaseClient } from "../db";
 import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
-import { CONNECTION_LABEL, scannerConnection } from "./scanner-connection";
+import { getH10BackfillOverview } from "./h10-backfill";
+import { getScannerHeartbeats } from "./scanner-auth";
+import { scannerConnection } from "./scanner-connection";
+import { getScannerSettings } from "./scanner-settings";
+import { activeSellerSpriteBlock } from "./sellersprite-block";
+import { CRAWL_AHEAD_MAX, countRemoteRunsLastHour, countResumeHitsStock, getQueueBuckets } from "./watch-store";
 
 export type HealthLevel = "ok" | "warn" | "error" | "idle";
 
 export interface SourceHealth {
-  key: "amazon" | "sellersprite" | "helium10" | "ai" | "scanner";
+  key: "scanner" | "amazon" | "sellersprite" | "helium10" | "ai" | "queue";
   name: string;
   level: HealthLevel;
-  /** Một dòng tóm tắt, vd "Có số liệu 96% ASIN". */
+  /** Một dòng chính, vd "12 ngách xong · 2 lỗi". */
   summary: string;
-  /** Chi tiết phụ (lỗi gần nhất, lúc lưu cấu hình…). */
-  detail: string | null;
+  /** Các dòng phụ (từng luồng, lỗi gần nhất, lần chạy được gần nhất…). */
+  lines: string[];
+  /** Lần chạy được gần nhất (ISO) — UI hiện "x phút trước". */
   at: string | null;
 }
 
@@ -28,33 +36,97 @@ interface RunRow {
 }
 
 const pct = (a: number, b: number) => (b ? Math.round((100 * a) / b) : 0);
+const shorten = (text: string, max = 140) => {
+  const one = text.split("\n")[0].replace(/\s+/g, " ").trim();
+  return one.length > max ? `${one.slice(0, max)}…` : one;
+};
+const vnTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
+const num = (n: number) => n.toLocaleString("vi-VN");
 
-/** Lỗi dạng "... (message) ..." → lấy message cho gọn. */
-const shorten = (text: string, max = 160) => (text.length > max ? `${text.slice(0, max)}…` : text);
+/** Lỗi do trang Amazon (quá giờ, captcha, chặn) — không lẫn lỗi SellerSprite/AI. */
+const AMAZON_ERROR_RE = /page\.goto|amazon|captcha|net::ERR|Timeout \d+ms|navigat|bị chặn/i;
+const SS_ERROR_RE = /sellersprite/i;
+/** Lỗi AI: chỉ khớp tên rõ ràng (bản cũ /AI/i khớp cả "waiting" trong log Playwright → đếm nhầm lỗi Amazon thành lỗi AI). */
+const AI_ERROR_RE = /AI phân loại lỗi|CheapKey|\bCodex\b|\bGemini\b|\bOpenAI\b/;
+const AI_LOG_ERROR_RE = /(Codex lỗi|API lỗi|Codex hết hạn mức|AI phân loại lỗi)/;
 
 export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
   const sql = await getDatabaseClient();
-  const runs = await sql<RunRow[]>`
-    SELECT status, error, log, finished_at, ai_usage FROM niche_research_runs
-    WHERE team_id = ${teamId} AND created_at > NOW() - INTERVAL '24 hours' AND status IN ('completed', 'failed')
-    ORDER BY created_at DESC LIMIT 1000
-  `;
+  const [runs, lastOk, settings, heartbeats, ssBlock, ssLastHour, stock, crawledLastHour, h10, h10LastHour, queue, legacyBeat] =
+    await Promise.all([
+      sql<RunRow[]>`
+        SELECT status, error, log, finished_at, ai_usage FROM niche_research_runs
+        WHERE team_id = ${teamId} AND created_at > NOW() - INTERVAL '60 minutes' AND status IN ('completed', 'failed')
+          AND options ? 'scannerHost'
+        ORDER BY created_at DESC
+      `,
+      sql<{ at: Date | null }[]>`
+        SELECT MAX(finished_at) AS at FROM niche_research_runs
+        WHERE team_id = ${teamId} AND status = 'completed' AND options ? 'scannerHost'
+      `,
+      getScannerSettings(),
+      getScannerHeartbeats(),
+      activeSellerSpriteBlock(),
+      countRemoteRunsLastHour(),
+      countResumeHitsStock(),
+      sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM niche_watch_resume_hits WHERE saved_at > NOW() - INTERVAL '60 minutes'`,
+      getH10BackfillOverview().catch(() => null),
+      sql<{ checked: number; promoted: number }[]>`
+        SELECT COUNT(*)::int AS checked, COUNT(*) FILTER (WHERE status = 'promoted')::int AS promoted
+        FROM niche_h10_backfill WHERE checked_at > NOW() - INTERVAL '60 minutes'
+      `,
+      getQueueBuckets(teamId),
+      getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null),
+    ]);
   const completed = runs.filter((r) => r.status === "completed");
   const failed = runs.filter((r) => r.status === "failed");
-  const lastAt = runs[0]?.finished_at?.toISOString() ?? null;
+  const lastOkAt = lastOk[0]?.at?.toISOString() ?? null;
+  const sinceOk = lastOkAt ? ` · xong gần nhất lúc ${vnTime(lastOkAt)}` : "";
 
-  // --- Amazon (crawl trang search) ---
-  const amazonErrors = failed.filter((r) => /amazon|captcha|search|chặn|blocked|timeout|quá giờ/i.test(r.error ?? ""));
+  // --- Máy quét: từng luồng ---
+  const beats = heartbeats.length ? heartbeats : legacyBeat ? [legacyBeat] : [];
+  const lanes = beats.map((b) => ({ ...b, conn: scannerConnection(b.at) }));
+  const alive = lanes.filter((l) => l.conn !== "disconnected");
+  const scanner: SourceHealth = {
+    key: "scanner",
+    name: "Máy quét",
+    level: settings.paused ? "idle" : !lanes.length ? "idle" : alive.length === lanes.length ? "ok" : alive.length ? "warn" : "error",
+    summary: settings.paused
+      ? "Đang tạm dừng (trang Cấu hình)"
+      : !lanes.length
+        ? "Chưa có luồng nào báo về"
+        : `${alive.length}/${lanes.length} luồng đang chạy`,
+    lines: lanes.map(
+      (l) => `${l.host.replace(/^[^/]*\/?/, "") || "main"}: ${l.conn === "disconnected" ? `im từ ${vnTime(l.at)} — ` : ""}${shorten(l.note, 90)}`,
+    ),
+    at: lanes.map((l) => l.at).sort().at(-1) ?? null,
+  };
+
+  // --- Amazon (trang search) ---
+  const amazonErrors = failed.filter((r) => AMAZON_ERROR_RE.test(r.error ?? "") && !SS_ERROR_RE.test(r.error ?? ""));
+  const amazonTried = completed.length + amazonErrors.length + crawledLastHour[0].n;
   const amazon: SourceHealth = {
     key: "amazon",
     name: "Amazon (trang search)",
-    level: runs.length === 0 ? "idle" : amazonErrors.length === 0 ? "ok" : amazonErrors.length * 4 > runs.length ? "error" : "warn",
-    summary: runs.length === 0 ? "Chưa có lượt nào 24 giờ qua" : `${completed.length}/${runs.length} lượt xong`,
-    detail: amazonErrors[0]?.error ? shorten(amazonErrors[0].error) : null,
-    at: lastAt,
+    level: !amazonTried
+      ? "idle"
+      : amazonErrors.length && !completed.length && !crawledLastHour[0].n
+        ? "error"
+        : amazonErrors.length * 4 > amazonTried
+          ? "warn"
+          : "ok",
+    summary: !amazonTried
+      ? "Chưa quét ngách nào 60 phút qua"
+      : `${completed.length + crawledLastHour[0].n} ngách quét xong · ${amazonErrors.length} lỗi`,
+    lines: [
+      ...(crawledLastHour[0].n || stock ? [`Quét trước chờ SellerSprite: ${num(stock)}/${CRAWL_AHEAD_MAX} ngách`] : []),
+      ...(amazonErrors[0]?.error ? [`Lỗi gần nhất: ${shorten(amazonErrors[0].error, 90)}`] : []),
+    ],
+    at: lastOkAt,
   };
 
-  // --- SellerSprite: tỉ lệ ASIN có số liệu ("→ có số liệu 95/96 ASIN") ---
+  // --- SellerSprite ---
   let ssHave = 0;
   let ssTotal = 0;
   for (const run of completed) {
@@ -66,114 +138,111 @@ export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
       }
     }
   }
-  const ssErrors = failed.filter((r) => /sellersprite|token/i.test(r.error ?? ""));
-  const ssConfig = await getAppSetting<{ status?: string; updatedAt?: string }>("sellersprite_config").catch(() => null);
-  const ssCoverage = pct(ssHave, ssTotal);
+  const ssErrors = failed.filter((r) => SS_ERROR_RE.test(r.error ?? ""));
+  const hourFull = settings.hourlyLimit > 0 && ssLastHour >= settings.hourlyLimit;
   const sellersprite: SourceHealth = {
     key: "sellersprite",
     name: "SellerSprite",
-    level:
-      ssErrors.length > 0 && ssTotal === 0
-        ? "error"
-        : ssTotal === 0
-          ? "idle"
-          : ssCoverage >= 85 && ssErrors.length === 0
-            ? "ok"
-            : ssCoverage >= 50
-              ? "warn"
-              : "error",
-    summary: ssTotal ? `Có số liệu ${ssCoverage}% ASIN` : ssErrors.length ? `${ssErrors.length} lượt lỗi` : "Chưa có số liệu 24 giờ qua",
-    detail: ssErrors[0]?.error
-      ? shorten(ssErrors[0].error)
-      : ssConfig?.updatedAt
-        ? `Token làm mới lúc ${new Date(ssConfig.updatedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
-        : null,
-    at: ssConfig?.updatedAt ?? null,
+    level: ssBlock ? "error" : ssErrors.length && !completed.length ? "error" : ssErrors.length || hourFull ? "warn" : ssTotal ? "ok" : "idle",
+    summary: ssBlock
+      ? `Đang chặn — nghỉ tới ${vnTime(ssBlock.until)} (lần ${ssBlock.streak})`
+      : `Đã tra ${ssLastHour}${settings.hourlyLimit ? `/${settings.hourlyLimit}` : ""} ngách trong 60 phút${hourFull ? " — đủ, chờ" : ""}`,
+    lines: [
+      ...(ssTotal ? [`Có số liệu ${pct(ssHave, ssTotal)}% ASIN (${num(ssHave)}/${num(ssTotal)})`] : []),
+      ...(ssErrors.length ? [`${ssErrors.length} lượt lỗi: ${shorten(ssErrors[0].error ?? "", 80)}`] : []),
+      ...(ssBlock ? [`Lỗi: ${shorten(ssBlock.lastError, 90)}`] : []),
+    ],
+    at: lastOkAt,
   };
 
-  // --- Helium 10: bù sales cho ASIN SellerSprite thiếu ---
-  let h10Asked = 0;
-  let h10Filled = 0;
-  let h10Unavailable = 0;
-  let h10LastError: string | null = null;
-  for (const run of runs) {
-    for (const line of run.log ?? []) {
-      const filled = /Helium 10 bù được (\d+)\/(\d+) ASIN/.exec(line);
-      if (filled) {
-        h10Filled += Number(filled[1]);
-        h10Asked += Number(filled[2]);
-      }
-      const down = /Helium 10 không dùng được \((.*)\)/.exec(line);
-      if (down) {
-        h10Unavailable += 1;
-        h10LastError ??= down[1];
-      }
-    }
-  }
-  const h10Config = await getAppSetting<{ status?: string; updatedAt?: string; cookies?: string }>("helium10_config").catch(
-    () => null,
-  );
-  const h10HasCookie = Boolean(h10Config?.cookies) || Boolean(process.env.HELIUM10_COOKIES?.trim());
+  // --- Helium 10 bù số (hàng chờ trên server) ---
+  const queued = h10?.counts.queued ?? 0;
+  const h10Stale = h10?.lastCheckAt ? Date.now() - Date.parse(h10.lastCheckAt) > 15 * 60_000 : true;
+  const vnHour = Number(new Date().toLocaleString("en-US", { timeZone: "Asia/Ho_Chi_Minh", hour: "numeric", hour12: false })) % 24;
+  const [startH, endH] = (h10?.window ?? "22h–7h").split("–").map((v) => parseInt(v, 10));
+  const inNight = startH > endH ? vnHour >= startH || vnHour < endH : vnHour >= startH && vnHour < endH;
+  const shouldRun = !!h10?.enabled && (inNight || h10.dayIntervalSec != null) && queued > 0;
   const helium10: SourceHealth = {
     key: "helium10",
-    name: "Helium 10",
-    level: !h10HasCookie
-      ? "error"
-      : h10Unavailable === 0
-        ? h10Asked
-          ? "ok"
-          : "idle"
-        : h10Asked === 0
-          ? "error"
-          : "warn",
-    summary: !h10HasCookie
-      ? "Server chưa có cookie"
-      : h10Unavailable
-        ? `Không dùng được ${h10Unavailable} lần`
-        : h10Asked
-          ? `Bù được ${h10Filled}/${h10Asked} ASIN`
-          : "Chưa cần bù 24 giờ qua",
-    detail: h10LastError
-      ? shorten(h10LastError)
-      : h10Config?.updatedAt
-        ? `Cookie lưu lúc ${new Date(h10Config.updatedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}`
-        : null,
-    at: h10Config?.updatedAt ?? null,
+    name: "Helium 10 bù số",
+    level: !h10 || !h10.enabled ? "idle" : h10.pausedUntil ? "warn" : shouldRun && h10Stale ? "error" : h10LastHour[0].checked ? "ok" : "idle",
+    summary: !h10
+      ? "Không đọc được hàng chờ"
+      : !h10.enabled
+        ? "Đang tắt"
+        : `Đã tra ${num(h10LastHour[0].checked)} ASIN trong 60 phút · còn ${num(queued)}`,
+    lines: !h10
+      ? []
+      : [
+          h10.pausedUntil
+            ? `Tạm nghỉ tới ${vnTime(h10.pausedUntil)}${h10.pauseReason ? `: ${shorten(h10.pauseReason, 70)}` : ""}`
+            : inNight
+              ? `Ban đêm (${h10.window}): ${h10.nightIntervalSec}s/lô`
+              : h10.dayIntervalSec != null
+                ? `Ban ngày: ${h10.dayIntervalSec}s/lô`
+                : `Ban ngày không tra — chạy ${h10.window}`,
+          `Thêm vào ngách ${num(h10LastHour[0].promoted)} ASIN trong 60 phút`,
+          ...(shouldRun && h10Stale ? [`Không thấy tra từ ${h10.lastCheckAt ? vnTime(h10.lastCheckAt) : "?"} — kiểm tra worker`] : []),
+        ],
+    at: h10?.lastCheckAt ?? null,
   };
 
-  // --- AI (Codex / Gemini API) ---
+  // --- AI ---
   let aiErrors = 0;
   let aiLastError: string | null = null;
   for (const run of runs) {
     for (const line of run.log ?? []) {
-      if (/(Codex lỗi|API lỗi|Codex hết hạn mức)/.test(line)) {
+      if (AI_LOG_ERROR_RE.test(line)) {
         aiErrors += 1;
         aiLastError ??= line.replace(/^\[[^\]]*\]\s*/, "");
       }
     }
   }
-  const aiFailedRuns = failed.filter((r) => /AI|gemini|codex|openai/i.test(r.error ?? ""));
+  const aiFailedRuns = failed.filter((r) => AI_ERROR_RE.test(r.error ?? ""));
   const cost = runs.reduce((sum, r) => sum + aiUsageCostUsd(r.ai_usage), 0);
   const ai: SourceHealth = {
     key: "ai",
     name: "AI phân loại",
-    level: runs.length === 0 ? "idle" : aiFailedRuns.length ? "error" : aiErrors ? "warn" : "ok",
-    summary: runs.length === 0 ? "Chưa có lượt nào" : aiErrors ? `${aiErrors} lần lỗi, đã chuyển dự phòng` : `Ổn · $${cost.toFixed(2)} trong 24 giờ`,
-    detail: aiFailedRuns[0]?.error ? shorten(aiFailedRuns[0].error) : aiLastError ? shorten(aiLastError) : null,
-    at: lastAt,
+    level: !runs.length ? "idle" : aiFailedRuns.length ? "error" : aiErrors ? "warn" : "ok",
+    summary: !runs.length
+      ? "Chưa có lượt nào 60 phút qua"
+      : aiFailedRuns.length
+        ? `${aiFailedRuns.length} lượt lỗi AI`
+        : aiErrors
+          ? `${aiErrors} lần lỗi, đã chuyển dự phòng`
+          : `Ổn · $${cost.toFixed(3)} trong 60 phút`,
+    lines: [
+      ...(aiFailedRuns[0]?.error ? [shorten(aiFailedRuns[0].error, 90)] : aiLastError ? [shorten(aiLastError, 90)] : []),
+    ],
+    at: lastOkAt,
   };
 
-  // --- Máy quét từ xa ---
-  const beat = await getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null);
-  const conn = scannerConnection(beat?.at);
-  const scanner: SourceHealth = {
-    key: "scanner",
-    name: "Máy quét",
-    level: !beat ? "idle" : conn === "connected" ? "ok" : conn === "connecting" ? "warn" : "error",
-    summary: !beat ? "Chưa có máy quét báo về" : `${CONNECTION_LABEL[conn]} · ${beat.host}`,
-    detail: beat?.note ?? null,
-    at: beat?.at ?? null,
+  // --- Hàng đợi: còn bao nhiêu cho lần 1 chuẩn + tốc độ ---
+  const firstPass = queue.crawled + queue.failedDue + queue.failedWaiting + queue.requeued + queue.neverRun;
+  const rate = completed.length; // ngách xong / giờ (60 phút qua)
+  const etaHours = rate ? firstPass / rate : null;
+  const byType = Object.entries(queue.firstPassByType)
+    .sort((a, b) => b[1] - a[1])
+    .map(([type, n]) => `${type} ${num(n)}`)
+    .join(" · ");
+  const queueHealth: SourceHealth = {
+    key: "queue",
+    name: "Hàng đợi",
+    level: !firstPass && !queue.weekly ? "ok" : rate ? "ok" : settings.paused ? "idle" : "warn",
+    summary: firstPass ? `Còn ${num(firstPass)} ngách cần lần 1 chuẩn` : `Lần 1 xong · ${num(queue.weekly)} ngách chờ quét tuần`,
+    lines: [
+      ...(byType ? [byType] : []),
+      `Thiếu số ${num(queue.requeued)} · chưa quét ${num(queue.neverRun)} · lỗi ${num(queue.failedDue + queue.failedWaiting)}` +
+        (queue.crawled ? ` · đã quét trước ${num(queue.crawled)}` : ""),
+      ...(firstPass && queue.weekly ? [`Sau đó quét tuần ${num(queue.weekly)} ngách`] : []),
+      rate
+        ? `Tốc độ ${rate} ngách/giờ${etaHours != null && firstPass ? ` → xong lần 1 khoảng ${etaHours < 1 ? "dưới 1 giờ" : `${Math.round(etaHours)} giờ`}` : ""}`
+        : "Chưa có ngách nào xong 60 phút qua",
+    ],
+    at: null,
   };
 
-  return [scanner, amazon, sellersprite, helium10, ai];
+  return [scanner, amazon, sellersprite, helium10, ai, queueHealth].map((h) =>
+    h.key === "scanner" || h.key === "queue" || h.key === "helium10" ? h : { ...h, summary: h.summary + (h.level === "error" ? sinceOk : "") },
+  );
 }

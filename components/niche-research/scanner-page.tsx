@@ -41,7 +41,7 @@ const LEVEL = {
   ok: { dot: "bg-emerald-500", label: "Ổn", text: "text-emerald-700", ring: "border-slate-200" },
   warn: { dot: "bg-amber-500", label: "Cần xem", text: "text-amber-700", ring: "border-amber-200" },
   error: { dot: "bg-rose-500", label: "Lỗi", text: "text-rose-700", ring: "border-rose-200" },
-  idle: { dot: "bg-slate-300", label: "Chưa có", text: "text-slate-500", ring: "border-slate-200" },
+  idle: { dot: "bg-slate-300", label: "Không chạy", text: "text-slate-500", ring: "border-slate-200" },
 } as const;
 
 /** Vì sao ngách đang trong hàng đợi. */
@@ -239,13 +239,13 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
 
       {status?.h10Backfill && <H10BackfillBar data={status.h10Backfill} />}
 
-      {/* Nguồn dữ liệu */}
-      <section aria-label="Nguồn dữ liệu" className={`overflow-clip ${cardCls}`}>
+      {/* Tiến trình từng phần: phần nào đang không chạy */}
+      <section aria-label="Tiến trình" className={`overflow-clip ${cardCls}`}>
         <div className={blueHeadCls}>
-          <h2 className="text-[15px] font-bold">Nguồn dữ liệu</h2>
-          <span className="text-[13px] text-white/80">24 giờ qua</span>
+          <h2 className="text-[15px] font-bold">Tiến trình</h2>
+          <span className="text-[13px] text-white/80">60 phút qua</span>
         </div>
-        <div className="grid gap-3 bg-[#F8FAFC] p-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid gap-3 bg-[#F8FAFC] p-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6">
           {(info?.health ?? []).map((h) => {
             const level = LEVEL[h.level];
             return (
@@ -258,11 +258,12 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
                   </span>
                 </div>
                 <p className="mt-1 font-semibold text-slate-800">{h.summary}</p>
-                {h.detail && (
-                  <p className="mt-0.5 line-clamp-2 text-[12px]/[16px] text-slate-500" title={h.detail}>
-                    {h.detail}
+                {h.lines.map((line) => (
+                  <p key={line} className="mt-0.5 truncate text-[12px]/[16px] text-slate-500" title={line}>
+                    {line}
                   </p>
-                )}
+                ))}
+                {h.at && <p className="mt-1 text-[11px]/[14px] text-slate-400">Chạy được gần nhất: {ago(h.at, now)}</p>}
               </div>
             );
           })}

@@ -562,6 +562,61 @@ export async function countRemoteRunsLastHour(): Promise<number> {
   return row?.n ?? 0;
 }
 
+/** Hàng đợi máy quét chia theo lý do (đúng thứ tự listDueWatchItems) — cho ô "Hàng đợi" màn Quản lý quét. */
+export interface QueueBuckets {
+  /** Đã quét trước Amazon, chờ SellerSprite + AI. */
+  crawled: number;
+  /** Lượt gần nhất lỗi, đã tới giờ thử lại. */
+  failedDue: number;
+  /** Lượt gần nhất lỗi, chưa tới giờ thử lại. */
+  failedWaiting: number;
+  /** Đã có lượt nhưng được đưa lại hàng đợi (thiếu số / bộ lọc đổi). */
+  requeued: number;
+  /** Chưa quét lần nào. */
+  neverRun: number;
+  /** Hằng tuần tới hạn. */
+  weekly: number;
+  /** Theo phôi: ngách cần lần 1 chuẩn (thiếu số + chưa quét + lỗi). */
+  firstPassByType: Record<string, number>;
+}
+
+export async function getQueueBuckets(teamId: string): Promise<QueueBuckets> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ bucket: string; product_type: string | null; n: number }[]>`
+    WITH due AS (
+      SELECT w.*, EXISTS (
+        SELECT 1 FROM niche_watch_resume_hits h
+        WHERE h.watch_item_id = w.id AND h.saved_at > NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})
+      ) AS has_hits
+      FROM niche_watch_items w
+      WHERE w.team_id = ${teamId} AND w.active
+    )
+    SELECT CASE
+        WHEN has_hits THEN 'crawled'
+        WHEN last_status = 'failed' AND NOT (
+          (last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS})) OR (retry_at IS NOT NULL AND retry_at <= NOW())
+        ) THEN 'failedWaiting'
+        WHEN last_status = 'failed' THEN 'failedDue'
+        WHEN last_run_at IS NULL AND last_run_id IS NOT NULL THEN 'requeued'
+        WHEN last_run_at IS NULL THEN 'neverRun'
+        WHEN frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()} THEN 'weekly'
+        WHEN frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}) THEN 'weekly'
+        ELSE 'notDue'
+      END AS bucket, product_type, COUNT(*)::int AS n
+    FROM due GROUP BY 1, 2
+  `;
+  const out: QueueBuckets = { crawled: 0, failedDue: 0, failedWaiting: 0, requeued: 0, neverRun: 0, weekly: 0, firstPassByType: {} };
+  for (const r of rows) {
+    if (r.bucket === "notDue") continue;
+    out[r.bucket as Exclude<keyof QueueBuckets, "firstPassByType">] += r.n;
+    if (r.bucket !== "weekly") {
+      const type = r.product_type || "ornament";
+      out.firstPassByType[type] = (out.firstPassByType[type] ?? 0) + r.n;
+    }
+  }
+  return out;
+}
+
 /** Quét trước Amazon tối đa bấy nhiêu ngách chờ SellerSprite (~5 giờ xử lý ở 30 ngách/giờ; kết quả giữ 48 giờ). */
 export const CRAWL_AHEAD_MAX = 150;
 
