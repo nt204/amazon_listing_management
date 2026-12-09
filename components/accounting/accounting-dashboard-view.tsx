@@ -2571,7 +2571,7 @@ export function AccountingDashboardView() {
                               <MenuItem active={isStoreActive && !selectedTeam} onClick={() => handleSelectStore(s.id, null)}>
                                 <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(s.id) }} />
                                 <span className="truncate">{s.name}</span>
-                                <span className="ml-auto shrink-0 text-[10px] font-medium text-slate-400">Tất cả</span>
+                                <span className="ml-auto shrink-0 text-[10px] font-semibold text-slate-500">Tất cả</span>
                               </MenuItem>
                               {storeTeams.map((t) => (
                                 <MenuItem
@@ -2580,7 +2580,7 @@ export function AccountingDashboardView() {
                                   onClick={() => handleSelectStore(s.id, t)}
                                 >
                                   <span className="ml-[3px] h-4 w-0.5 shrink-0 rounded-full bg-slate-400" />
-                                  <span className="truncate pl-2 text-[12px] text-slate-600">{s.name}</span>
+                                  <span className="truncate pl-2">{s.name}</span>
                                   <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
                                     {t}
                                   </span>
