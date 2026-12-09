@@ -229,15 +229,18 @@ function Card({
   className = "",
   delay = 0,
   "data-tour": dataTour,
+  onMouseEnter,
 }: {
   children: React.ReactNode;
   className?: string;
   delay?: number;
   "data-tour"?: string;
+  onMouseEnter?: () => void;
 }) {
   return (
     <div
       data-tour={dataTour}
+      onMouseEnter={onMouseEnter}
       className={`acc-rise rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}
       style={{ animationDelay: `${delay}ms` }}
     >
@@ -407,6 +410,8 @@ function KpiCard({
   compareLabel,
   onAsk,
   dataTour,
+  popover,
+  onHover,
 }: {
   kpi: KpiDef;
   delay: number;
@@ -415,6 +420,10 @@ function KpiCard({
   /** Bấm "?" để hỏi AI đối soát về con số này. */
   onAsk?: () => void;
   dataTour?: string;
+  /** Khung hiện khi rê chuột vào thẻ (vd. Profit hôm nay / tháng này / năm nay). */
+  popover?: React.ReactNode;
+  /** Rê chuột vào thẻ lần đầu → tải số cho popover. */
+  onHover?: () => void;
 }) {
   const KpiIcon = kpi.icon;
   const formatted = kpi.format(kpi.value);
@@ -431,7 +440,10 @@ function KpiCard({
     <Card
       delay={delay}
       data-tour={dataTour}
-      className="@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 hover:shadow-md @min-[190px]:p-3.5"
+      onMouseEnter={onHover}
+      className={`@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 hover:shadow-md @min-[190px]:p-3.5 ${
+        popover ? "relative hover:z-30" : ""
+      }`}
     >
       <div className="min-w-0">
         <div className="flex items-center justify-between gap-1.5">
@@ -475,6 +487,14 @@ function KpiCard({
           </div>
         )}
       </div>
+      {popover && (
+        <div
+          role="tooltip"
+          className="pointer-events-none invisible absolute left-0 top-full z-40 mt-1.5 w-full min-w-[220px] translate-y-1 rounded-xl border border-slate-200 bg-white p-3 opacity-0 shadow-lg transition-[opacity,transform,visibility] duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100"
+        >
+          {popover}
+        </div>
+      )}
     </Card>
   );
 }
@@ -2206,6 +2226,58 @@ export function AccountingDashboardView() {
       : dateRange;
   const dataClamped = Boolean(data?.period.endDate && dateRange.endDate && data.period.endDate < dateRange.endDate);
 
+  // Rê chuột vào thẻ Profit: Profit hôm nay / tháng này / năm nay (neo theo ngày có dữ liệu mới nhất), cùng store / team.
+  // Dùng chung cache phản hồi với các preset đã tải sẵn; thiếu thì tải khi rê chuột.
+  const profitPeriods = useMemo(() => {
+    const anchor = pickerMaxDate;
+    const mode = dashboardCompareMode(compareBase);
+    return [
+      { id: "today", label: "Today", sub: shortDate(anchor) },
+      { id: "this_month", label: "This month", sub: `T${Number(anchor.slice(5, 7))}/${anchor.slice(0, 4)}` },
+      { id: "this_year", label: "This year", sub: anchor.slice(0, 4) },
+    ].flatMap((p) => {
+      const range = dashboardPresetRange(p.id, anchor);
+      return range ? [{ ...p, range, key: `${range.startDate}|${range.endDate}|${selectionKey}|${mode}`, mode }] : [];
+    });
+  }, [pickerMaxDate, compareBase, selectionKey]);
+  const profitPeriodsLoading = useRef(new Set<string>());
+  const loadProfitPeriods = useCallback(() => {
+    for (const p of profitPeriods) {
+      if (responses[p.key] || profitPeriodsLoading.current.has(p.key)) continue;
+      profitPeriodsLoading.current.add(p.key);
+      const params = new URLSearchParams({ start_date: p.range.startDate, end_date: p.range.endDate, compare: p.mode });
+      if (validSelectedIds.length) params.set("store_ids", validSelectedIds.join(","));
+      if (selectedTeam) params.set("team", selectedTeam);
+      fetch(`/api/accounting/dashboard?${params.toString()}`, { cache: "no-store" })
+        .then((res) => (res.ok ? (res.json() as Promise<AccountingDashboardData>) : null))
+        .then((payload) => {
+          if (payload) setResponses((prev) => (prev[p.key] ? prev : { ...prev, [p.key]: payload }));
+        })
+        .catch(() => undefined)
+        .finally(() => profitPeriodsLoading.current.delete(p.key));
+    }
+  }, [profitPeriods, responses, validSelectedIds, selectedTeam]);
+  const profitPopover = (
+    <div className="space-y-1.5">
+      <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">Profit</div>
+      {profitPeriods.map((p) => {
+        const v = responses[p.key]?.current.profit;
+        return (
+          <div key={p.id} className="flex items-baseline justify-between gap-3 text-[13px]">
+            <span className="text-slate-600">
+              {p.label} <span className="text-[11px] text-slate-400">{p.sub}</span>
+            </span>
+            {v == null ? (
+              <span className="h-3.5 w-14 animate-pulse rounded bg-slate-100" />
+            ) : (
+              <span className={`font-semibold tabular-nums ${v < 0 ? "text-rose-600" : "text-emerald-600"}`}>{money(v)}</span>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+
   // AI đối soát kế toán: panel ghim bên phải (Dashboard vẫn xem / bấm được). Bấm "?" trên thẻ KPI → hỏi về số đó
   // trong cuộc chat đang mở; câu tự gõ gửi kèm store / team / kỳ đang xem.
   const [agentOpen, setAgentOpen] = useState(false);
@@ -2742,6 +2814,8 @@ export function AccountingDashboardView() {
                       ? "acc-dash-kpi-payout"
                       : undefined
                   }
+                  popover={kpi.id === "profit" ? profitPopover : undefined}
+                  onHover={kpi.id === "profit" ? loadProfitPeriods : undefined}
                   showDelta={Boolean(data.previous) && !compareEmpty}
                   compareLabel={compareBase ? compareLabel(compareBase) : ""}
                   onAsk={AI_RECONCILIATION_ENABLED && kpi.metricId ? () => askAgentAboutKpi(kpi) : undefined}
