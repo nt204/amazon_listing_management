@@ -362,8 +362,9 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
     ["Bị loại", c.excluded ?? 0],
   ];
   if (c.pending_ai) stats.push(["Chờ AI", c.pending_ai]);
-  const pace = `Đêm ${data.window}: ${data.nightIntervalSec}s/ASIN · Ngày: ${
-    data.dayIntervalSec ? `${data.dayIntervalSec}s/ASIN` : "nghỉ"
+  // Mỗi lượt tra một lô 50 ASIN bằng Helium 10 Xray
+  const pace = `Đêm ${data.window}: ${data.nightIntervalSec}s/lô 50 ASIN · Ngày: ${
+    data.dayIntervalSec ? `${data.dayIntervalSec}s/lô` : "nghỉ"
   }`;
   return (
     <section aria-label="Helium 10 bù số liệu" className={`px-4 py-3 ${cardCls}`}>

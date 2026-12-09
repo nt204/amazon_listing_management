@@ -1,22 +1,23 @@
 // Helium 10 bù số liệu bán ban đêm cho ASIN "tiềm năng" mà lúc quét bị bỏ vì không có số liệu bán
 // (SellerSprite trống, không có nhãn "bought"). Máy quét chọn ứng viên (h10-backfill-score.ts) và gửi kèm kết quả
-// ngách → hàng chờ niche_h10_backfill. Worker trong app (instrumentation.ts) tra H10 từng ASIN một, nối đuôi máy quét
-// cả ngày: đêm (mặc định 22h–7h giờ VN) 20 giây/ASIN, ban ngày chậm hơn (60 giây) vì team còn dùng H10 — chậm để không
-// bị 429 khoá tài khoản (04/12/2026
-// máy quét tra dồn 40 ASIN/ngách → 429 ở 148/175 ngách). Có số liệu đạt ngưỡng → AI phân loại + kiểm tra chủ đề
+// ngách → hàng chờ niche_h10_backfill. Worker trong app (instrumentation.ts) tra H10 nối đuôi máy quét cả ngày, mỗi
+// lượt một lô 50 ASIN bằng Helium 10 Xray (lib/helium10-xray.ts, từ 09/12/2026; trước đó Sales Estimator từng ASIN):
+// đêm (mặc định 22h–7h giờ VN) 20 giây/lô, ban ngày chậm hơn (60 giây/lô) vì team còn dùng H10; gặp 429 thì nghỉ như
+// cũ (04/12/2026 Sales Estimator dồn 40 ASIN/ngách → 429 ở 148/175 ngách). Có số liệu đạt ngưỡng → AI phân loại + kiểm tra chủ đề
 // như lúc quét → thêm vào lượt mới nhất của keyword (salesSource "helium10").
 // AI đọc TRƯỚC (prescreenQueued, từ 09/12/2026): ASIN trong hàng chờ được AI phân loại sẵn (tiêu đề, ảnh khi chưa rõ);
 // qua bộ lọc POD + design thì H10 tra trước, không qua thì xuống cuối hàng (không loại hẳn). Phân loại lưu cache nên
 // bước AI sau khi có số liệu dùng lại, không gọi AI lần hai. Máy quét (luồng cũ) vẫn để AI đọc sau SellerSprite.
 //
 // Env: NICHE_H10_BACKFILL_ENABLED (mặc định bật trên Linux/production, tắt trên Mac dev — Mac đọc chung cookie H10),
-//      NICHE_H10_BACKFILL_HOURS (khung đêm, "22-7"), NICHE_H10_BACKFILL_INTERVAL_SEC (đêm, 20),
-//      NICHE_H10_BACKFILL_DAY_INTERVAL_SEC (ban ngày, 60; 0 = chỉ chạy đêm).
+//      NICHE_H10_BACKFILL_HOURS (khung đêm, "22-7"), NICHE_H10_BACKFILL_INTERVAL_SEC (đêm, 20 giây/lô),
+//      NICHE_H10_BACKFILL_DAY_INTERVAL_SEC (ban ngày, 60 giây/lô; 0 = chỉ chạy đêm).
 import "server-only";
 
 import { hostname } from "node:os";
 import { getDatabaseClient } from "../db";
-import { fetchHelium10AsinMetrics, type Helium10LiveAsinData } from "../helium10-direct";
+import type { Helium10LiveAsinData } from "../helium10-direct";
+import { fetchXraySales, XRAY_ASINS_PER_REQUEST, XrayError } from "../helium10-xray";
 import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 import { businessModelLabel, summarizeRun } from "./aggregate";
 import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
@@ -188,18 +189,18 @@ interface QueueRow {
   checked_at: Date | null;
 }
 
-async function claimNext(): Promise<QueueRow | null> {
+/** Nhận tối đa `limit` ASIN đầu hàng chờ (đánh dấu running, +1 lần thử). */
+async function claimBatch(limit: number): Promise<QueueRow[]> {
   const sql = await getDatabaseClient();
-  const [row] = await sql<QueueRow[]>`
+  return sql<QueueRow[]>`
     UPDATE niche_h10_backfill SET status = 'running', attempts = attempts + 1
-    WHERE asin = (
+    WHERE asin IN (
       SELECT asin FROM niche_h10_backfill WHERE status = 'queued'
-      ORDER BY ${sql.unsafe(QUEUE_ORDER)} LIMIT 1
+      ORDER BY ${sql.unsafe(QUEUE_ORDER)} LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     )
     RETURNING asin, team_id, keyword, product_type, hit, attempts, h10_data, checked_at
   `;
-  return row ?? null;
 }
 
 async function setStatus(asin: string, status: H10BackfillStatus, extra: { note?: string; data?: Helium10LiveAsinData | null; undoAttempt?: boolean } = {}) {
@@ -276,39 +277,62 @@ export async function prescreenQueued(limit = PRESCREEN_BATCH): Promise<number> 
 
 type CheckOutcome = "ok" | "rate_limited" | "unavailable" | "idle";
 
-/** Tra H10 cho 1 ASIN trong hàng chờ. */
-export async function checkOne(): Promise<CheckOutcome> {
+/** Tra H10 Xray cho một lô (tối đa 50 ASIN) đầu hàng chờ. */
+export async function checkBatch(): Promise<CheckOutcome> {
   const config = await getHelium10Config();
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
   if (!cookie) {
     await patchState({ pausedUntil: nextWindowStart().toISOString(), pauseReason: "Server chưa có cookie Helium 10" });
     return "unavailable";
   }
-  const row = await claimNext();
-  if (!row) return "idle";
-  const result = await fetchHelium10AsinMetrics(row.asin, cookie);
-  await patchState({ lastCheckAt: new Date().toISOString() });
-
-  if (result.status === "rate_limited") {
-    await setStatus(row.asin, "queued", { undoAttempt: true });
-    return "rate_limited";
-  }
-  if (result.status === "unauthorized") {
-    await setStatus(row.asin, "queued", { undoAttempt: true });
-    await patchState({
-      pausedUntil: nextWindowStart().toISOString(),
-      pauseReason: `Phiên Helium 10 hết hạn (${(result.error ?? "").slice(0, 120)}) — cập nhật cookie H10 trên web`,
-    });
-    console.warn("[H10 bù số liệu] phiên H10 hết hạn — nghỉ tới đêm sau");
-    return "unavailable";
-  }
-  if (result.status === "error" || !result.data) {
-    const failed = row.attempts >= MAX_ATTEMPTS;
-    await setStatus(row.asin, failed ? "failed" : "queued", { note: (result.error ?? "lỗi không rõ").slice(0, 300) });
+  const rows = await claimBatch(XRAY_ASINS_PER_REQUEST);
+  if (!rows.length) return "idle";
+  const requeue = async () => {
+    for (const row of rows) await setStatus(row.asin, "queued", { undoAttempt: true });
+  };
+  let found: Awaited<ReturnType<typeof fetchXraySales>>;
+  try {
+    found = await fetchXraySales(rows.map((row) => row.asin), cookie);
+  } catch (error) {
+    const kind = error instanceof XrayError ? error.kind : "error";
+    const message = error instanceof Error ? error.message : String(error);
+    await patchState({ lastCheckAt: new Date().toISOString() });
+    if (kind === "rate_limited") {
+      await requeue();
+      return "rate_limited";
+    }
+    if (kind === "unauthorized") {
+      await requeue();
+      await patchState({
+        pausedUntil: nextWindowStart().toISOString(),
+        pauseReason: `Phiên Helium 10 hết hạn (${message.slice(0, 120)}) — cập nhật cookie H10 trên web`,
+      });
+      console.warn("[H10 bù số liệu] phiên H10 hết hạn — nghỉ tới đêm sau");
+      return "unavailable";
+    }
+    // Lỗi cả lô (H10 trả lạ / quá thời gian): mỗi ASIN tính 1 lần thử, quá MAX_ATTEMPTS thì bỏ
+    for (const row of rows) {
+      await setStatus(row.asin, row.attempts >= MAX_ATTEMPTS ? "failed" : "queued", { note: message.slice(0, 300) });
+    }
     return "ok";
   }
-  const sales = result.data.sales;
-  await setStatus(row.asin, sales != null && sales > 0 ? "pending_ai" : "no_sales", { data: result.data });
+  await patchState({ lastCheckAt: new Date().toISOString() });
+  for (const row of rows) {
+    const x = found.get(row.asin);
+    if (!x) {
+      // H10 không có số liệu cho ASIN này ("No data available") — như Sales Estimator trả trống
+      await setStatus(row.asin, "no_sales", { note: "Helium 10 Xray không có số liệu" });
+      continue;
+    }
+    const data: Helium10LiveAsinData = {
+      asin: row.asin,
+      sales: x.sales ?? undefined,
+      bsr: x.bsr ?? undefined,
+      title: x.title ?? undefined,
+      price: x.price ?? undefined,
+    };
+    await setStatus(row.asin, x.sales != null && x.sales > 0 ? "pending_ai" : "no_sales", { data });
+  }
   return "ok";
 }
 
@@ -583,7 +607,7 @@ export function startNicheH10BackfillWorker() {
         const paused = current.pausedUntil && Date.parse(current.pausedUntil) > Date.now();
         const pace = inWindow(vnHour(), windowHours()) ? intervalMs() : dayIntervalMs();
         if (!paused && pace) {
-          const outcome = await checkOne();
+          const outcome = await checkBatch();
           if (outcome === "rate_limited") {
             const inRow = (current.rateLimitsInRow ?? 0) + 1;
             const stop = inRow >= RATE_LIMIT_STOP_AFTER;

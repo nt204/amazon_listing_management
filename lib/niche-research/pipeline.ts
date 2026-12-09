@@ -188,8 +188,8 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   }));
 
   // Helium 10 bù sales cho ASIN SellerSprite không có số liệu bán (ưu tiên vị trí cao trên search).
-  // NICHE_RESEARCH_SKIP_H10=1 tắt hẳn (04/12/2026 tắt trên máy quét: H10 trả 429 ngay cả khi chỉ tra 40 ASIN/ngách,
-  // gọi tiếp chỉ làm tài khoản H10 của team bị khoá lâu hơn)
+  // NICHE_RESEARCH_SKIP_H10=1 tắt hẳn (04/12/2026 tắt trên máy quét: Sales Estimator cũ trả 429 ngay cả khi chỉ tra
+  // 40 ASIN/ngách). Từ 09/12/2026 tra bằng Xray theo lô 50 ASIN (h10-sales.ts) — bật lại bằng cách bỏ biến này.
   if (!options.skipH10 && process.env.NICHE_RESEARCH_SKIP_H10 !== "1") {
     const missing = allRows
       .filter((r) => r.metrics?.monthlySales == null)
