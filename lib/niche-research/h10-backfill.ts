@@ -33,7 +33,7 @@ const STATE_KEY = "niche_h10_backfill_state";
 const LEASE_SECONDS = 120;
 const MAX_ATTEMPTS = 3;
 /** Gặp 429 thì nghỉ chừng này; 3 lần liền thì nghỉ tới đêm sau. */
-const RATE_LIMIT_PAUSE_MINUTES = 60;
+const RATE_LIMIT_PAUSE_MINUTES = 30;
 const RATE_LIMIT_STOP_AFTER = 3;
 /** Một lần chạy nền xử lý tối đa bấy nhiêu đợt (mỗi đợt ≤ 200 ASIN) rồi nhả để vòng sau gọi lại. */
 const PROMOTE_ROUNDS = 10;
