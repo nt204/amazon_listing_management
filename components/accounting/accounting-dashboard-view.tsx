@@ -1175,6 +1175,11 @@ const CHANNEL_BADGE: Record<StoreChannel, string> = {
   FBM: "bg-violet-50 text-violet-600",
 };
 
+/** Màu nhãn team trong menu chọn store: team FBM tím, các team FBA xanh (cùng màu ChannelBadge). */
+function teamTagClass(team: string): string {
+  return CHANNEL_BADGE[/^fbm$/i.test(team.trim()) ? "FBM" : "FBA"];
+}
+
 function ChannelBadge({ channel, label = channel }: { channel: StoreChannel; label?: string }) {
   return (
     <span className={`shrink-0 whitespace-nowrap rounded px-1.5 py-px text-[10px] font-bold ${CHANNEL_BADGE[channel]}`}>
@@ -2581,7 +2586,7 @@ export function AccountingDashboardView() {
                                 >
                                   <span className="ml-[3px] h-4 w-0.5 shrink-0 rounded-full bg-slate-400" />
                                   <span className="truncate pl-2">{s.name}</span>
-                                  <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                                  <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${teamTagClass(t)}`}>
                                     {t}
                                   </span>
                                 </MenuItem>
@@ -2599,7 +2604,7 @@ export function AccountingDashboardView() {
                             <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: colorOf(s.id) }} />
                             <span className="truncate">{s.name}</span>
                             {s.team && (
-                              <span className="ml-auto shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-medium text-slate-500">
+                              <span className={`ml-auto shrink-0 rounded px-1.5 py-0.5 text-[10px] font-bold ${teamTagClass(s.team)}`}>
                                 {s.team}
                               </span>
                             )}
