@@ -38,7 +38,7 @@ const RATE_LIMIT_STOP_AFTER = 3;
 /** Một lần chạy nền xử lý tối đa bấy nhiêu đợt (mỗi đợt ≤ 200 ASIN) rồi nhả để vòng sau gọi lại. */
 const PROMOTE_ROUNDS = 10;
 /** Bước thêm ASIN: số keyword chấm lạc đề + ghi lượt cùng lúc. */
-const PROMOTE_GROUP_CONCURRENCY = 6;
+const PROMOTE_GROUP_CONCURRENCY = 3;
 /** Xray hết hạn mức: chừng này giờ sau mới thử Xray lại; trong lúc đó tra Sales Estimator (Black Box) từng ASIN. */
 const XRAY_QUOTA_RETRY_HOURS = 1;
 /** Sales Estimator: 2 request/ASIN, dễ 429 → mỗi lô ít ASIN, nghỉ giữa các ASIN. */
@@ -425,8 +425,26 @@ function toRow(item: PendingRow): NicheResearchRow {
   return row;
 }
 
-/** AI phân loại các ASIN H10 đã có số liệu, đạt điều kiện thì thêm vào lượt mới nhất của keyword. */
-export async function promotePending(limit = 200): Promise<{ promoted: number; excluded: number }> {
+/** Một quyết định của bước thêm ASIN (để chạy thử xem trước, không ghi DB). */
+export interface PromoteDecision {
+  asin: string;
+  keyword: string;
+  outcome: "promoted" | "off_topic" | "excluded";
+  reason?: string;
+  niche?: string | null;
+  title?: string;
+  sales?: number | null;
+}
+
+/**
+ * AI phân loại các ASIN H10 đã có số liệu, đạt điều kiện thì thêm vào lượt mới nhất của keyword.
+ * `dryRun`: chạy đủ các bước AI nhưng không ghi gì vào lượt / hàng chờ — trả danh sách quyết định để xem trước.
+ */
+export async function promotePending(
+  limit = 200,
+  options: { dryRun?: boolean; onDecision?: (decision: PromoteDecision) => void } = {},
+): Promise<{ promoted: number; excluded: number }> {
+  const { dryRun = false } = options;
   const sql = await getDatabaseClient();
   const pending = await sql<PendingRow[]>`
     SELECT asin, team_id, keyword, product_type, hit, attempts, h10_data, checked_at
@@ -440,6 +458,11 @@ export async function promotePending(limit = 200): Promise<{ promoted: number; e
   let promoted = 0;
   let excluded = 0;
   const log = (message: string) => console.info(`[H10 bù số liệu] ${message}`);
+  const exclude = async (row: NicheResearchRow, keyword: string, note: string) => {
+    excluded += 1;
+    options.onDecision?.({ asin: row.hit.asin, keyword, outcome: "excluded", reason: note, title: row.metrics?.title || row.hit.title });
+    if (!dryRun) await setStatus(row.hit.asin, "excluded", { note });
+  };
 
   // 1. Mỗi keyword: lượt đích + lọc giá (chỉ DB, không gọi AI)
   interface Prepared {
@@ -454,8 +477,7 @@ export async function promotePending(limit = 200): Promise<{ promoted: number; e
     const { team_id: teamId, keyword } = items[0];
     const run = await latestRun(teamId, keyword);
     if (!run) {
-      for (const item of items) await setStatus(item.asin, "excluded", { note: "Keyword không còn lượt quét nào" });
-      excluded += items.length;
+      for (const item of items) await exclude(toRow(item), keyword, "Keyword không còn lượt quét nào");
       continue;
     }
     const productType = run.options?.productType ?? items[0].product_type ?? undefined;
@@ -470,10 +492,8 @@ export async function promotePending(limit = 200): Promise<{ promoted: number; e
     const passPrice: NicheResearchRow[] = [];
     for (const row of items.map(toRow)) {
       const reason = priceExcludeReason(row, filters);
-      if (reason) {
-        await setStatus(row.hit.asin, "excluded", { note: EXCLUDE_REASON_LABEL[reason] });
-        excluded += 1;
-      } else passPrice.push(row);
+      if (reason) await exclude(row, keyword, EXCLUDE_REASON_LABEL[reason]);
+      else passPrice.push(row);
     }
     if (passPrice.length) prepared.push({ keyword, run, productType, filters, passPrice });
   }
@@ -494,24 +514,23 @@ export async function promotePending(limit = 200): Promise<{ promoted: number; e
 
   // 3. Mỗi keyword: lọc theo phân loại, chấm lạc đề, ghi vào lượt — vài keyword cùng lúc
   const promoteGroup = async ({ keyword, run, filters, passPrice }: Prepared) => {
-      const keep: NicheResearchRow[] = [];
-      for (const row of passPrice) {
-        const reason = classificationExcludeReason(row, filters);
-        if (reason) {
-          await setStatus(row.hit.asin, "excluded", { note: EXCLUDE_REASON_LABEL[reason] });
-          excluded += 1;
-        } else keep.push(row);
-      }
-      if (!keep.length) return;
-      try {
-        // Nhóm nhãn ngách lượt đã chấm thì theo đúng kết luận đó (cùng nhãn, cùng keyword → cùng kết quả); chỉ hỏi AI nhóm mới
-        const existing = await sql<{ asin: string; niche: string | null; off_topic: boolean | null }[]>`
-          SELECT asin, niche, (data->>'offTopic')::boolean AS off_topic FROM niche_research_items WHERE run_id = ${run.id}
-        `;
-        const known: KnownRelevance = {};
-        for (const r of existing) if (r.off_topic != null && r.niche) known[r.asin] = { offTopic: r.off_topic, title: "", niche: r.niche };
-        const pendingRows = applyKnownRelevance(keep, known);
-        const verdicts = !pendingRows.length ? new Map<string, boolean>() : await judgeRelevance(
+    const keep: NicheResearchRow[] = [];
+    for (const row of passPrice) {
+      const reason = classificationExcludeReason(row, filters);
+      if (reason) await exclude(row, keyword, EXCLUDE_REASON_LABEL[reason]);
+      else keep.push(row);
+    }
+    if (!keep.length) return;
+    try {
+      // Nhóm nhãn ngách lượt đã chấm thì theo đúng kết luận đó (cùng nhãn, cùng keyword → cùng kết quả); chỉ hỏi AI nhóm mới
+      const existing = await sql<{ asin: string; niche: string | null; off_topic: boolean | null }[]>`
+        SELECT asin, niche, (data->>'offTopic')::boolean AS off_topic FROM niche_research_items WHERE run_id = ${run.id}
+      `;
+      const known: KnownRelevance = {};
+      for (const r of existing) if (r.off_topic != null && r.niche) known[r.asin] = { offTopic: r.off_topic, title: "", niche: r.niche };
+      const pendingRows = applyKnownRelevance(keep, known);
+      if (pendingRows.length) {
+        const verdicts = await judgeRelevance(
           keyword,
           pendingRows.map((r) => ({
             asin: r.hit.asin,
@@ -525,31 +544,44 @@ export async function promotePending(limit = 200): Promise<{ promoted: number; e
           const relevant = verdicts.get(row.hit.asin);
           if (relevant != null) row.offTopic = !relevant;
         }
-      } catch {
-        // Kiểm tra chủ đề lỗi → coi là đúng chủ đề, như lúc quét
       }
+    } catch {
+      // Kiểm tra chủ đề lỗi → coi là đúng chủ đề, như lúc quét
+    }
 
-      const records = keep.map((row) => ({
-        run_id: run.id,
+    for (const row of keep) {
+      options.onDecision?.({
         asin: row.hit.asin,
+        keyword,
+        outcome: row.offTopic ? "off_topic" : "promoted",
         niche: row.classification?.niche ?? null,
-        business_model: businessModelLabel(row),
-        monthly_sales: row.metrics?.monthlySales != null ? Math.round(row.metrics.monthlySales) : null,
-        data: JSON.parse(JSON.stringify(row)),
-      }));
-      // ASIN đã có trong lượt (vd lần quét sau SellerSprite đã có số liệu) thì giữ bản của lượt
-      await sql`INSERT INTO niche_research_items ${sql(records)} ON CONFLICT (run_id, asin) DO NOTHING`;
-      await refreshRunSummary(run.id);
-      for (const row of keep) {
-        await sql`
-          UPDATE niche_h10_backfill SET status = ${row.offTopic ? "excluded" : "promoted"}, promoted_run_id = ${run.id},
-            note = ${row.offTopic ? "Lạc đề keyword (lưu trong lượt nhưng không tính vào ngách)" : null}
-          WHERE asin = ${row.hit.asin}
-        `;
-      }
-      promoted += keep.filter((r) => !r.offTopic).length;
-      excluded += keep.filter((r) => r.offTopic).length;
-      log(`"${keyword}": thêm ${keep.length} ASIN (H10) vào lượt ${run.id.slice(0, 8)}`);
+        title: row.metrics?.title || row.hit.title,
+        sales: row.metrics?.monthlySales ?? null,
+      });
+    }
+    promoted += keep.filter((r) => !r.offTopic).length;
+    excluded += keep.filter((r) => r.offTopic).length;
+    if (dryRun) return;
+
+    const records = keep.map((row) => ({
+      run_id: run.id,
+      asin: row.hit.asin,
+      niche: row.classification?.niche ?? null,
+      business_model: businessModelLabel(row),
+      monthly_sales: row.metrics?.monthlySales != null ? Math.round(row.metrics.monthlySales) : null,
+      data: JSON.parse(JSON.stringify(row)),
+    }));
+    // ASIN đã có trong lượt (vd lần quét sau SellerSprite đã có số liệu) thì giữ bản của lượt
+    await sql`INSERT INTO niche_research_items ${sql(records)} ON CONFLICT (run_id, asin) DO NOTHING`;
+    await refreshRunSummary(run.id);
+    for (const row of keep) {
+      await sql`
+        UPDATE niche_h10_backfill SET status = ${row.offTopic ? "excluded" : "promoted"}, promoted_run_id = ${run.id},
+          note = ${row.offTopic ? "Lạc đề keyword (lưu trong lượt nhưng không tính vào ngách)" : null}
+        WHERE asin = ${row.hit.asin}
+      `;
+    }
+    log(`"${keyword}": thêm ${keep.length} ASIN (H10) vào lượt ${run.id.slice(0, 8)}`);
   };
   let next = 0;
   await Promise.all(
