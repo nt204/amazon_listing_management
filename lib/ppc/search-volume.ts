@@ -705,7 +705,7 @@ export function helium10StopReason(error: unknown) {
   if (isQuotaExhaustedError(error)) {
     return "Tài khoản Helium 10 đã hết lượt Cerebro/Magnet (Not enough uses — lượt dùng chung với người dùng H10 khác và đặt lại theo chu kỳ thanh toán). Checkpoint giữ nguyên, chạy tiếp khi H10 có lượt mới.";
   }
-  if (isAuthError(error)) return `Cookie/phiên Helium 10 không hợp lệ (${errMsg}). Cập nhật Cookie H10 rồi bấm Chạy tiếp.`;
+  if (isAuthError(error)) return `Cookie/phiên Helium 10 không hợp lệ (${errMsg}). Nhập file cookie JSON mới ở Cài đặt → Crawl H10 rồi bấm Chạy tiếp.`;
   if (isConnectionError(error)) {
     return `Mất kết nối Helium 10 (${errMsg}), đã thử lại ${CONNECTION_RETRY_DELAYS_MS.length} lần. Checkpoint giữ nguyên, bấm Chạy tiếp khi kết nối ổn định.`;
   }
@@ -759,7 +759,7 @@ export async function startSearchVolumeSync(input: {
     ? await validateHelium10Session(h10Config.cookies)
     : { valid: false, error: "Chưa cấu hình Cookie Helium 10" };
   if (!session.valid) {
-    throw new ApiError(`Không kết nối được Helium 10: ${session.error || "phiên đăng nhập không hợp lệ"}. Kiểm tra Cookie H10 rồi thử lại.`, 424);
+    throw new ApiError(`Không kết nối được Helium 10: ${session.error || "phiên đăng nhập không hợp lệ"}. Nhập file cookie JSON mới ở Cài đặt → Crawl H10 rồi thử lại.`, 424);
   }
 
   // Lượt trước cùng phạm vi chưa xong → ghi lại để lịch sử thấy đây là lượt chạy tiếp

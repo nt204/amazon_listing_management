@@ -6,7 +6,6 @@ import {
   CheckCircle,
   CircleNotch,
   ClockCounterClockwise,
-  Gear,
   Hourglass,
   Lightning,
   MagnifyingGlass,
@@ -116,7 +115,7 @@ function StatCard({
 function shortRunMessage(message: string | null | undefined) {
   if (!message) return "Không có thông tin lỗi.";
   if (/not enough uses|hết lượt/i.test(message)) return "Helium 10 đã hết lượt Cerebro/Magnet — tiến độ được giữ, chạy tiếp khi H10 có lượt mới.";
-  if (/cookie|đăng nhập|login|401|403/i.test(message)) return "Cookie Helium 10 hết hạn — cập nhật lại ở nút Cookie H10.";
+  if (/cookie|đăng nhập|login|401|403/i.test(message)) return "Cookie Helium 10 hết hạn — bấm “Nhập file cookie JSON” trong khung Cấu hình crawl.";
   return message.length > 160 ? `${message.slice(0, 157)}…` : message;
 }
 
@@ -388,13 +387,6 @@ export function AdminHelium10SyncPanel() {
               <UploadSimple size={14} weight="bold" className="text-emerald-700" />
             )}
             <span>{uploadingExcel ? "Đang nạp..." : "Nạp Excel SV"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowCookieModal(true)}
-            className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-700 hover:bg-slate-50 shadow-2xs transition cursor-pointer"
-          >
-            <Gear size={14} weight="bold" /> Cookie H10
           </button>
           <button
             type="button"
