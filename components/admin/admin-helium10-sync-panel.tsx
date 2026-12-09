@@ -7,7 +7,6 @@ import {
   CircleNotch,
   ClockCounterClockwise,
   Hourglass,
-  Lightning,
   MagnifyingGlass,
   Play,
   Storefront,
@@ -354,52 +353,6 @@ export function AdminHelium10SyncPanel() {
 
   return (
     <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs">
-      {/* Header gọn gàng */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-3 sm:px-5">
-        <div className="flex items-center gap-2.5">
-          <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-500 text-white shadow-sm">
-            <Lightning size={20} weight="fill" />
-          </div>
-          <div>
-            <h2 className="text-lg font-extrabold text-slate-900">Helium 10 Auto Crawl</h2>
-            <p className="text-sm text-slate-500 font-medium">Search Volume & thứ hạng cho keyword PPC</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.xls,.csv"
-            className="hidden"
-            onChange={handleFileChange}
-          />
-          <button
-            type="button"
-            disabled={uploadingExcel}
-            onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 shadow-2xs transition cursor-pointer disabled:opacity-50"
-            title="Nạp trực tiếp file Excel xuất từ Helium 10 Cerebro/Magnet hoặc DataDive"
-          >
-            {uploadingExcel ? (
-              <CircleNotch size={14} className="animate-spin text-emerald-700" />
-            ) : (
-              <UploadSimple size={14} weight="bold" className="text-emerald-700" />
-            )}
-            <span>{uploadingExcel ? "Đang nạp..." : "Nạp Excel SV"}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => loadStatus()}
-            disabled={loadingStatus}
-            title="Làm mới trạng thái"
-            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
-          >
-            <ArrowsClockwise size={14} className={loadingStatus ? "animate-spin" : ""} />
-          </button>
-        </div>
-      </div>
-
       {/* Tab Navigation: Điều khiển & Lịch sử */}
       <div className="flex items-center gap-2 border-b border-slate-200 bg-slate-50/70 px-4 py-2 sm:px-5">
         <button
@@ -435,6 +388,39 @@ export function AdminHelium10SyncPanel() {
             </span>
           )}
         </button>
+
+        <div className="ml-auto flex items-center gap-2">
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.xls,.csv"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          <button
+            type="button"
+            disabled={uploadingExcel}
+            onClick={() => fileInputRef.current?.click()}
+            className="flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-sm font-bold text-emerald-800 hover:bg-emerald-100 shadow-2xs transition cursor-pointer disabled:opacity-50"
+            title="Nạp trực tiếp file Excel xuất từ Helium 10 Cerebro/Magnet hoặc DataDive"
+          >
+            {uploadingExcel ? (
+              <CircleNotch size={14} className="animate-spin text-emerald-700" />
+            ) : (
+              <UploadSimple size={14} weight="bold" className="text-emerald-700" />
+            )}
+            <span>{uploadingExcel ? "Đang nạp..." : "Nạp Excel SV"}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => loadStatus()}
+            disabled={loadingStatus}
+            title="Làm mới trạng thái"
+            className="rounded-lg border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50 disabled:opacity-60 cursor-pointer"
+          >
+            <ArrowsClockwise size={14} className={loadingStatus ? "animate-spin" : ""} />
+          </button>
+        </div>
       </div>
 
       {/* 4 ô số liệu chính (luôn hiện, bất kể tab) */}
@@ -658,7 +644,6 @@ export function AdminHelium10SyncPanel() {
                     );
                   })}
                 </div>
-                <p className="mt-1 text-xs text-slate-500">HSOSTORE là WARMSTOREY bên kế toán.</p>
               </div>
 
               <div className="grid gap-3 sm:grid-cols-3">

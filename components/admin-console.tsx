@@ -424,7 +424,7 @@ export function AdminConsole({
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">{currentTab?.label}</h1>
-            <p className="mt-1 text-[15px] text-slate-500">{currentTab?.desc}</p>
+            {currentTab?.desc ? <p className="mt-1 text-[15px] text-slate-500">{currentTab.desc}</p> : null}
           </div>
           {schedules ? <SystemSchedulesDialog schedules={schedules} /> : null}
         </div>
