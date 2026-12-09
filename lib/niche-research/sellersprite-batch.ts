@@ -158,6 +158,12 @@ export async function lookupAsinMetrics(
       if (kind !== "other") {
         throw new SellerSpriteFailure(`SellerSprite ${kind === "auth" ? "từ chối token" : "báo hết lượt / bị giới hạn"}: ${payload.code} ${payload.message ?? ""}`, kind);
       }
+      // Lỗi khác (mạng, phản hồi hỏng) vẫn còn sau 2 lần thử lại → một lô 20 ASIN không có số. Ngách cần số chính xác nên
+      // báo lỗi cả lượt (không lưu lượt thiếu đè lượt tốt); lỗi mạng thì server cho quét lại sau 10 phút
+      throw new SellerSpriteFailure(
+        `SellerSprite lỗi ở lô ${i / BATCH_SIZE + 1}/${batches} (${payload.code} ${payload.message ?? ""}) — không lưu lượt thiếu số liệu`,
+        kind,
+      );
     } else {
       for (const item of payload.data?.items ?? []) {
         const metrics = toMetrics(item);
@@ -167,7 +173,7 @@ export async function lookupAsinMetrics(
     onProgress(`SellerSprite: ${Math.min(i + BATCH_SIZE, unique.length)}/${unique.length} ASIN`);
     await sleep(800);
   }
-  // Quá nửa số lô lỗi → số liệu ngách không đáng tin, báo lỗi lượt thay vì lưu dữ liệu thiếu
+  // (Giữ phòng hờ: lỗi lô giờ đã báo lỗi ngay ở trên)
   if (batches > 0 && failed * 2 > batches) {
     throw new SellerSpriteFailure(
       `SellerSprite lỗi ${failed}/${batches} lô (lần cuối: ${lastFailure.code ?? ""} ${lastFailure.message ?? ""})`,
@@ -185,6 +191,7 @@ const KEYWORD_MIN_SEARCH_VOLUME = 20;
 export async function lookupKeywordRanks(
   asins: string[],
   onProgress: (message: string) => void = () => {},
+  onQuotaExceeded?: (asin: string) => void,
 ): Promise<Map<string, KeywordRank[]>> {
   const result = new Map<string, KeywordRank[]>();
   let emptyInRow = 0;
@@ -230,6 +237,7 @@ export async function lookupKeywordRanks(
       );
       if (quotaExceeded) {
         onProgress(`Keyword: SellerSprite hết lượt / bị giới hạn ở ${asin} → bỏ qua phần rank còn lại`);
+        onQuotaExceeded?.(asin);
         break;
       }
     } catch (error) {

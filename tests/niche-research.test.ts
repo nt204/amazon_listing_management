@@ -38,6 +38,23 @@ test("quota in ASIN metrics preserves previous batches for the niche scanner", a
   await assert.rejects(() => lookupAsinMetrics(asins.slice(20)), { kind: "quota" });
 });
 
+test("SellerSprite lỗi mạng ở một lô (sau khi thử lại) → báo lỗi cả lượt, không trả số liệu thiếu", async (t) => {
+  useTestSellerSpriteToken(t);
+  const asins = Array.from({ length: 60 }, (_, index) => "B" + String(index).padStart(9, "0"));
+  t.mock.method(globalThis, "fetch", async (input: URL) => {
+    const batch = input.searchParams.get("asins")?.split(",") ?? [];
+    if (batch.includes(asins[20])) throw new TypeError("fetch failed");
+    return Response.json({ code: "OK", data: { items: batch.map((asin) => ({ asin, units: 5 })) } });
+  });
+  const { NETWORK_ERROR_RE } = await import("@/lib/niche-research/watch");
+  const { isSellerSpriteBlockError } = await import("@/lib/niche-research/sellersprite-block");
+  const error = await lookupAsinMetrics(asins).then(() => null, (e: Error) => e);
+  assert.ok(error);
+  assert.match(error.message, /lô 2\/3/);
+  assert.equal(NETWORK_ERROR_RE.test(error.message), true);
+  assert.equal(isSellerSpriteBlockError(error.message), false);
+});
+
 test("keyword quota stops ranking further ASINs and keeps the ranks already returned", async (t) => {
   useTestSellerSpriteToken(t);
   const fetch = t.mock.method(globalThis, "fetch", async (input: string) => {

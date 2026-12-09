@@ -316,7 +316,15 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     }
     if (fallbackAsins.length) {
       if (useCerebro) log(`SellerSprite cho ${fallbackAsins.length} ASIN Cerebro chưa có`);
-      const ss = await lookupKeywordRanks(fallbackAsins, log);
+      let rankBlockedAt: string | null = null;
+      const ss = await lookupKeywordRanks(fallbackAsins, log, (asin) => { rankBlockedAt = asin; });
+      // Bị chặn giữa phần keyword rank → lượt thiếu rank. Báo lỗi như chặn ở bước số liệu: mọi luồng nghỉ, quét lại sau
+      if (rankBlockedAt) {
+        throw new SellerSpriteFailure(
+          `SellerSprite đang chặn (keyword rank dừng ở ${rankBlockedAt}, có ${ss.size}/${fallbackAsins.length} ASIN) — không lưu lượt thiếu số liệu, ngách sẽ quét lại khi hết chặn.`,
+          "quota",
+        );
+      }
       for (const [asin, list] of ss) ranks.set(asin, list.map((k) => ({ ...k, source: "sellersprite" as const })));
     }
     for (const row of rows) row.keywords = ranks.get(row.hit.asin) ?? [];
