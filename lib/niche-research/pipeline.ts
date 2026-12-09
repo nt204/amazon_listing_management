@@ -19,7 +19,7 @@ import {
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { pickBackfillCandidates, type H10BackfillCandidate } from "./h10-backfill-score";
-import { judgeRelevance, OFF_TOPIC_WARN_PCT } from "./relevance";
+import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
 import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
@@ -32,6 +32,8 @@ export interface NicheResearchOptions {
   keywordTop?: number;
   /** Bỏ qua bước AI phân loại (vd để chạy thử nhanh) — khi đó không lọc POD/design được. */
   skipClassify?: boolean;
+  /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword — ASIN đã có (tiêu đề không đổi) không hỏi AI lại. */
+  knownRelevance?: KnownRelevance;
   /** Không tra Helium 10 bù cho ASIN SellerSprite thiếu số liệu bán. */
   skipH10?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
@@ -248,12 +250,16 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
   // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
   if (!options.skipClassify && rows.length) {
     try {
-      const verdicts = await judgeRelevance(
-        options.seedKeyword,
-        rows.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title, niche: r.classification?.niche })),
-        { onProgress: log },
-      );
-      for (const row of rows) {
+      const pending = applyKnownRelevance(rows, options.knownRelevance);
+      if (pending.length < rows.length) log(`→ Chủ đề: dùng lại kết quả lượt trước cho ${rows.length - pending.length} ASIN`);
+      const verdicts = pending.length
+        ? await judgeRelevance(
+            options.seedKeyword,
+            pending.map((r) => ({ asin: r.hit.asin, title: r.metrics?.title || r.hit.title, niche: r.classification?.niche })),
+            { onProgress: log },
+          )
+        : new Map<string, boolean>();
+      for (const row of pending) {
         const relevant = verdicts.get(row.hit.asin);
         if (relevant != null) row.offTopic = !relevant;
       }

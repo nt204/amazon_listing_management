@@ -131,6 +131,8 @@ interface Job {
     filters: { minPrice: number; podOnly: boolean; requireDesign: boolean; minRevenue?: number };
     productType?: string;
   };
+  /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword (server gửi kèm) — ASIN đã có không hỏi AI lại. */
+  knownRelevance?: Record<string, { offTopic: boolean; title: string }>;
 }
 
 interface Shot {
@@ -211,6 +213,7 @@ async function runChild(jobFile: string, resultFile: string) {
       // giá — kể cả khi server gửi tuỳ chọn cũ
       filters: scanFilters(job),
       productType: job.options.productType,
+      knownRelevance: job.knownRelevance,
       onProgress,
       onCard: (asin, jpeg) => cards.set(asin, jpeg),
     }));

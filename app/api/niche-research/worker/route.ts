@@ -22,6 +22,7 @@ import {
   completeRun,
   failOrphanedRemoteRuns,
   failRun,
+  getKnownRelevance,
   getRemoteRun,
   withRemoteClaimLock,
 } from "@/lib/niche-research/store";
@@ -161,7 +162,9 @@ export async function POST(request: Request) {
       // Đã nhận thì bỏ mốc "đưa lên đầu" (lượt hỏng giữa chừng không bị lấy lại mãi)
       if (item.priorityAt) await prioritizeWatchItems(item.teamId, [item.id], false).catch(() => {});
       await recordScannerHeartbeat(host, `Đang quét "${item.keyword}"`);
-      return Response.json({ status: "job", runId: claimed.runId, keyword: item.keyword, options, doneToday });
+      // Kết quả kiểm tra chủ đề của lượt trước — máy quét không hỏi AI lại cho ASIN đã có (lỗi thì gửi rỗng)
+      const knownRelevance = await getKnownRelevance(item.teamId, item.keyword).catch(() => ({}));
+      return Response.json({ status: "job", runId: claimed.runId, keyword: item.keyword, options, knownRelevance, doneToday });
     }
 
     if (body.action === "h10-metrics") {

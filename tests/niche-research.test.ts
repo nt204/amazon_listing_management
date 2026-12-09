@@ -488,3 +488,20 @@ test("lỗi mạng (quét lại sau vài phút) khác lỗi bị chặn (nghỉ 
     "AI phân loại lỗi: chỉ phân loại được 3/40 ASIN (kiểm tra số dư CheapKeyAI).",
   ]) assert.equal(NETWORK_ERROR_RE.test(other), false, other);
 });
+
+test("applyKnownRelevance: dùng lại kết quả chủ đề cũ khi tiêu đề không đổi, còn lại hỏi AI", async () => {
+  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
+  const mk = (asin: string, title: string) =>
+    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
+  const rows = [mk("B000000001", "Singer Microphone Ornament"), mk("B000000002", "Singer Sewing Machine"), mk("B000000003", "New Item"), mk("B000000004", "Changed Title Now")];
+  const pending = applyKnownRelevance(rows, {
+    B000000001: { offTopic: false, title: "Singer Microphone Ornament!" },
+    B000000002: { offTopic: true, title: "singer sewing machine" },
+    B000000004: { offTopic: false, title: "Old Title" },
+  });
+  assert.deepEqual(pending.map((r) => r.hit.asin), ["B000000003", "B000000004"]);
+  assert.equal(rows[0].offTopic, false);
+  assert.equal(rows[1].offTopic, true);
+  assert.equal(rows[3].offTopic, undefined);
+  assert.equal(applyKnownRelevance(rows, undefined).length, 4);
+});

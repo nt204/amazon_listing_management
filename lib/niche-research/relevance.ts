@@ -5,10 +5,32 @@
 import type { ModelClient } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
+import { titleKey } from "./classification-cache";
 import { createClient } from "./classify";
+import type { NicheResearchRow } from "./types";
 
 const BATCH_SIZE = 40;
 const CONCURRENCY = 3;
+
+/**
+ * Kết quả kiểm tra chủ đề đã có (lượt quét trước của cùng keyword): ASIN → lạc đề hay không + tiêu đề lúc đó.
+ * Quét lại không hỏi AI lần nữa cho ASIN đã có, trừ khi tiêu đề đổi (người bán có thể đổi hẳn sản phẩm).
+ */
+export type KnownRelevance = Record<string, { offTopic: boolean; title: string }>;
+
+/** Gán kết quả cũ cho dòng còn khớp tiêu đề (sửa thẳng row.offTopic); trả về các dòng còn phải hỏi AI. */
+export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownRelevance | undefined): NicheResearchRow[] {
+  if (!known) return rows;
+  return rows.filter((row) => {
+    const prev = known[row.hit.asin];
+    const key = titleKey(row.metrics?.title || row.hit.title);
+    if (prev && typeof prev.offTopic === "boolean" && key && titleKey(prev.title) === key) {
+      row.offTopic = prev.offTopic;
+      return false;
+    }
+    return true;
+  });
+}
 
 export interface RelevanceItem {
   asin: string;

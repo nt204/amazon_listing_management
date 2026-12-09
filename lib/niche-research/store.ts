@@ -11,6 +11,7 @@ import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
 import { recordWatchRun } from "./watch-store";
 import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
+import type { KnownRelevance } from "./relevance";
 
 export type NicheRunStatus = "queued" | "running" | "completed" | "failed";
 
@@ -119,6 +120,28 @@ export async function getNicheRunItems(runId: string, options: { includeOffTopic
   return options.includeOffTopic ? all : all.filter((r) => !r.offTopic);
 }
 
+/**
+ * Kết quả kiểm tra chủ đề của lượt xong gần nhất cùng keyword (mỗi ASIN giữ lại có cờ offTopic) — quét lại dùng lại,
+ * không hỏi AI lần hai. Chỉ đọc 3 trường nhỏ trong data của một lượt (vài chục dòng).
+ */
+export async function getKnownRelevance(teamId: string, keyword: string): Promise<KnownRelevance> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ asin: string; off_topic: boolean | null; title: string | null }[]>`
+    SELECT i.asin, (i.data->>'offTopic')::boolean AS off_topic,
+           COALESCE(NULLIF(i.data->'metrics'->>'title', ''), i.data->'hit'->>'title') AS title
+    FROM niche_research_items i
+    WHERE i.run_id = (
+      SELECT id FROM niche_research_runs
+      WHERE team_id = ${teamId} AND seed_keyword = ${keyword} AND status = 'completed'
+      ORDER BY finished_at DESC NULLS LAST LIMIT 1
+    )
+  `;
+  const known: KnownRelevance = {};
+  // offTopic NULL = lúc đó AI kiểm tra chủ đề lỗi → chưa có kết quả, để AI hỏi lại
+  for (const r of rows) if (r.off_topic != null && r.title) known[r.asin] = { offTopic: r.off_topic, title: r.title };
+  return known;
+}
+
 export async function deleteNicheRun(teamId: string, runId: string) {
   const sql = await getDatabaseClient();
   await sql`
@@ -181,6 +204,7 @@ export async function startNicheRun(input: {
         keywordTop: input.options.keywordTop,
         filters: input.options.filters ?? DEFAULT_FILTERS,
         productType: input.options.productType,
+        knownRelevance: await getKnownRelevance(input.teamId, input.seedKeyword).catch(() => undefined),
         onProgress,
       };
       const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch(pipelineOptions));
