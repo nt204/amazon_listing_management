@@ -42,6 +42,12 @@ const skuInputSchema = z.object({
   brand_logo_asset_id: z.string().trim().nullable().optional(),
   landing_page_url: z.string().trim().nullable().optional(),
   custom_fields: z.record(z.string(), z.any()).nullable().optional(),
+  // Chỉ Bảng Mã FBM (Total = basecost + shipping_fee + add_shipping_fee)
+  sup: z.string().trim().nullable().optional(),
+  size: z.string().trim().nullable().optional(),
+  basecost: z.number().nullable().optional(),
+  shipping_fee: z.number().nullable().optional(),
+  add_shipping_fee: z.number().nullable().optional(),
   channel: z.enum(["fba", "fbm"]).optional(),
 });
 

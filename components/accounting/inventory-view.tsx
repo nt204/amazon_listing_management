@@ -1427,6 +1427,12 @@ const emptySkuForm = {
   creative_headline: "",
   brand_logo_asset_id: "",
   landing_page_url: "",
+  // Chỉ Bảng Mã FBM: Total (giá vốn) = Basecost + Shipping fee + Add shipping fee
+  sup: "",
+  size: "",
+  basecost: "",
+  shipping_fee: "",
+  add_shipping_fee: "",
 };
 
 const emptyShipmentForm = {
@@ -3437,6 +3443,11 @@ function InventoryViewInner() {
       creative_headline: item.creative_headline || "",
       brand_logo_asset_id: item.brand_logo_asset_id || "",
       landing_page_url: item.landing_page_url || "",
+      sup: item.sup || "",
+      size: item.size || "",
+      basecost: item.basecost != null ? String(item.basecost) : "",
+      shipping_fee: item.shipping_fee != null ? String(item.shipping_fee) : "",
+      add_shipping_fee: item.add_shipping_fee != null ? String(item.add_shipping_fee) : "",
     });
     setShowSkuModal(true);
   };
@@ -3576,6 +3587,15 @@ function InventoryViewInner() {
         creative_headline: skuFormData.creative_headline.trim() || null,
         brand_logo_asset_id: skuFormData.brand_logo_asset_id.trim() || null,
         landing_page_url: skuFormData.landing_page_url.trim() || null,
+        ...(skuChannel === "fbm"
+          ? {
+              sup: skuFormData.sup.trim() || null,
+              size: skuFormData.size.trim() || null,
+              basecost: skuFormData.basecost ? parseFloat(skuFormData.basecost) : null,
+              shipping_fee: skuFormData.shipping_fee ? parseFloat(skuFormData.shipping_fee) : null,
+              add_shipping_fee: skuFormData.add_shipping_fee ? parseFloat(skuFormData.add_shipping_fee) : null,
+            }
+          : {}),
       };
 
       const res = await fetch("/api/accounting/inventory/sku-master", {
@@ -6691,6 +6711,7 @@ function InventoryViewInner() {
                 <div>
                   <h3 className="text-base font-extrabold text-slate-900">
                     {skuFormData.id ? `Sửa Thông Tin Phôi: ${skuFormData.sku}` : "Thêm Phôi / SKU Mới Cho Nhân Viên"}
+                    {skuChannel === "fbm" && <span className="ml-1.5 rounded bg-violet-50 px-1.5 py-0.5 align-middle text-[10px] font-bold text-violet-600">Bảng Mã FBM</span>}
                   </h3>
                   <p className="text-xs text-slate-500">
                     Store: <strong className="text-indigo-700">{selectedStore?.name}</strong>
@@ -6781,7 +6802,8 @@ function InventoryViewInner() {
                   />
                 </div>
 
-                {/* FNSKU */}
+                {/* FNSKU (chỉ FBA) */}
+                {skuChannel !== "fbm" && (
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">FNSKU</label>
                   <input
@@ -6792,8 +6814,10 @@ function InventoryViewInner() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
+                )}
 
-                {/* Amazon Fee */}
+                {/* Amazon Fee (chỉ FBA) */}
+                {skuChannel !== "fbm" && (
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Amazon Fee ($)</label>
                   <input
@@ -6805,6 +6829,7 @@ function InventoryViewInner() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
+                )}
 
                 {/* Referral Fee Pct */}
                 <div className="space-y-1">
@@ -6818,6 +6843,61 @@ function InventoryViewInner() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
+
+                {/* Bảng Mã FBM: các cột cấu thành giá vốn (Total) của đơn FBM khi chưa có PW */}
+                {skuChannel === "fbm" && (
+                  <>
+                    {([
+                      ["basecost", "Basecost ($)", "VD: 6.50"],
+                      ["shipping_fee", "Shipping fee ($)", "VD: 4.20"],
+                      ["add_shipping_fee", "Add shipping fee ($)", "VD: 0"],
+                    ] as const).map(([field, label, placeholder]) => (
+                      <div key={field} className="space-y-1">
+                        <label className="font-bold text-slate-700">{label}</label>
+                        <input
+                          type="number"
+                          step="0.01"
+                          placeholder={placeholder}
+                          value={skuFormData[field]}
+                          onChange={(e) => setSkuFormData({ ...skuFormData, [field]: e.target.value })}
+                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                        />
+                      </div>
+                    ))}
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700" title="Total = Basecost + Shipping fee + Add shipping fee">Total ($) — giá vốn</label>
+                      <div className="flex h-[34px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold tabular-nums text-slate-800">
+                        {skuFormData.basecost || skuFormData.shipping_fee || skuFormData.add_shipping_fee
+                          ? `$${(
+                              (parseFloat(skuFormData.basecost) || 0) +
+                              (parseFloat(skuFormData.shipping_fee) || 0) +
+                              (parseFloat(skuFormData.add_shipping_fee) || 0)
+                            ).toFixed(2)}`
+                          : <span className="font-normal text-slate-400">Điền Basecost / Shipping để có giá vốn</span>}
+                      </div>
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">Sup</label>
+                      <input
+                        type="text"
+                        placeholder="VD: PW"
+                        value={skuFormData.sup}
+                        onChange={(e) => setSkuFormData({ ...skuFormData, sup: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <label className="font-bold text-slate-700">Size</label>
+                      <input
+                        type="text"
+                        placeholder="VD: 11oz"
+                        value={skuFormData.size}
+                        onChange={(e) => setSkuFormData({ ...skuFormData, size: e.target.value })}
+                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                      />
+                    </div>
+                  </>
+                )}
 
                 {/* PIC MKT */}
                 <div className="space-y-1">
@@ -6907,7 +6987,8 @@ function InventoryViewInner() {
                   />
                 </div>
 
-                {/* Basecost TB */}
+                {/* Basecost TB (chỉ FBA) */}
+                {skuChannel !== "fbm" && (
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Basecost trung bình ($)</label>
                   <input
@@ -6919,6 +7000,7 @@ function InventoryViewInner() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
+                )}
 
                 {/* Landing page url */}
                 <div className="space-y-1 md:col-span-2">
@@ -6980,6 +7062,7 @@ function InventoryViewInner() {
                   />
                 </div>
 
+                {skuChannel !== "fbm" && (
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Amazon FBA Fee thay đổi ($)</label>
                   <input
@@ -6991,6 +7074,7 @@ function InventoryViewInner() {
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
+                )}
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Brand Entity ID</label>
