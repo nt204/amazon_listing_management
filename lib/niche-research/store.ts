@@ -23,6 +23,8 @@ export interface NicheRunOptions {
   filters?: ResearchFilters;
   /** Phôi (ornament, mug…) để AI phân loại đúng loại sản phẩm; trống = ornament. */
   productType?: string;
+  /** Lượt máy quét chỉ quét trước Amazon, lưu kết quả search chờ SellerSprite (xoá khi xong). */
+  crawlOnly?: boolean;
 }
 
 export interface NicheRun {
@@ -302,11 +304,16 @@ export async function withRemoteClaimLock<T>(fn: () => Promise<T>): Promise<T> {
  */
 export async function failOrphanedRemoteRuns(scannerHost: string): Promise<string[]> {
   const sql = await getDatabaseClient();
-  const orphans = await sql<{ id: string; seed_keyword: string; watch_item_id: string | null; log: string[] }[]>`
-    SELECT id, seed_keyword, watch_item_id, log FROM niche_research_runs
+  const orphans = await sql<{ id: string; seed_keyword: string; watch_item_id: string | null; log: string[]; crawl_only: boolean }[]>`
+    SELECT id, seed_keyword, watch_item_id, log, (options ? 'crawlOnly') AS crawl_only FROM niche_research_runs
     WHERE status = 'running' AND created_by = 'watch-worker' AND options->>'scannerHost' = ${scannerHost}
   `;
   for (const run of orphans) {
+    // Lượt chỉ quét trước Amazon: không phải lượt thật của ngách → xoá, ngách vẫn tới hạn như cũ
+    if (run.crawl_only) {
+      await deleteCrawlOnlyRun(run.id);
+      continue;
+    }
     await failRun(
       run.id,
       "Luồng máy quét khởi động lại giữa chừng (timeout) — quét lại sau ít phút.",
@@ -342,6 +349,15 @@ export async function claimRemoteRun(input: {
     RETURNING id
   `;
   return { runId: created.id };
+}
+
+/**
+ * Lượt "chỉ quét trước Amazon" (SellerSprite đang chặn / đủ giới hạn giờ): chỉ để giữ chỗ khi đang quét (không giao
+ * trùng ngách, tính vào số luồng chạy song song). Xong hay lỗi đều xoá — không vào lịch sử, không đổi trạng thái ngách.
+ */
+export async function deleteCrawlOnlyRun(runId: string) {
+  const sql = await getDatabaseClient();
+  await sql`DELETE FROM niche_research_runs WHERE id = ${runId} AND created_by = 'watch-worker' AND options ? 'crawlOnly'`;
 }
 
 /** Lượt đang chạy của máy quét từ xa (để nhận kết quả / báo lỗi đúng lượt, kèm keyword theo dõi). */

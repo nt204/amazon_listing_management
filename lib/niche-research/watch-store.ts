@@ -206,12 +206,25 @@ export async function recordWatchRun(watchItemId: string, runId: string, status:
   `;
 }
 
-/** Keyword tới hạn chạy lại (mọi team): chưa chạy lần nào trước, rồi hằng ngày, rồi lâu chưa chạy nhất. */
-export async function listDueWatchItems(limit: number, teamId?: string): Promise<Array<WatchItem & { teamId: string }>> {
+/**
+ * Keyword tới hạn chạy lại (mọi team): chưa chạy lần nào trước, rồi hằng ngày, rồi lâu chưa chạy nhất.
+ * hits: "with" = chỉ ngách đã có sẵn kết quả search Amazon (quét trước, chờ SellerSprite); "without" = chỉ ngách chưa có
+ * (để quét trước Amazon); bỏ trống = mọi ngách, ngách có sẵn kết quả search lên trước (xử lý nhanh, không cần Amazon).
+ */
+export async function listDueWatchItems(
+  limit: number,
+  teamId?: string,
+  hits?: "with" | "without",
+): Promise<Array<WatchItem & { teamId: string }>> {
   const sql = await getDatabaseClient();
+  const hasHits = sql`EXISTS (
+    SELECT 1 FROM niche_watch_resume_hits h
+    WHERE h.watch_item_id = niche_watch_items.id AND h.saved_at > NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})
+  )`;
   const rows = await sql<WatchRow[]>`
     SELECT * FROM niche_watch_items
     WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null})
+      ${hits === "with" ? sql`AND ${hasHits}` : hits === "without" ? sql`AND NOT ${hasHits}` : sql``}
       -- Ngách đang được luồng quét khác chạy thì bỏ qua (nhiều luồng chạy song song)
       AND NOT EXISTS (
         SELECT 1 FROM niche_research_runs r
@@ -229,7 +242,7 @@ export async function listDueWatchItems(limit: number, teamId?: string): Promise
     )
     -- Ngách được "đưa lên đầu" trước (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu
     -- nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
-    ORDER BY priority_at NULLS LAST, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
+    ORDER BY priority_at NULLS LAST, ${hasHits} DESC, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
       last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
     LIMIT ${limit}
   `;
@@ -436,7 +449,7 @@ export async function countWatchRunsToday(): Promise<number> {
   const sql = await getDatabaseClient();
   const [row] = await sql<{ n: number }[]>`
     SELECT count(*)::int AS n FROM niche_research_runs
-    WHERE created_by = 'watch-worker'
+    WHERE created_by = 'watch-worker' AND NOT (COALESCE(options, '{}'::jsonb) ? 'crawlOnly')
       AND created_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
   `;
   return row?.n ?? 0;
@@ -544,6 +557,20 @@ export async function countRemoteRunsLastHour(): Promise<number> {
   const [row] = await sql<{ n: number }[]>`
     SELECT count(*)::int AS n FROM niche_research_runs
     WHERE created_at > NOW() - INTERVAL '60 minutes' AND watch_item_id IS NOT NULL AND options ? 'scannerHost'
+      AND NOT (options ? 'crawlOnly')
+  `;
+  return row?.n ?? 0;
+}
+
+/** Quét trước Amazon tối đa bấy nhiêu ngách chờ SellerSprite (~5 giờ xử lý ở 30 ngách/giờ; kết quả giữ 48 giờ). */
+export const CRAWL_AHEAD_MAX = 150;
+
+/** Số ngách đang có sẵn kết quả search Amazon (chờ SellerSprite + AI). */
+export async function countResumeHitsStock(): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ n: number }[]>`
+    SELECT count(*)::int AS n FROM niche_watch_resume_hits
+    WHERE saved_at > NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})
   `;
   return row?.n ?? 0;
 }

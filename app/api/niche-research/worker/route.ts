@@ -19,6 +19,7 @@ import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeScanner, recordScannerHeartbeat } from "@/lib/niche-research/scanner-auth";
 import {
   claimRemoteRun,
+  deleteCrawlOnlyRun,
   completeRun,
   failOrphanedRemoteRuns,
   failRun,
@@ -40,6 +41,8 @@ import {
   aiCostTodayUsd,
   clearResumeHits,
   countRemoteRunsLastHour,
+  countResumeHitsStock,
+  CRAWL_AHEAD_MAX,
   getResumeHits,
   sanitizeResumeHits,
   saveResumeHits,
@@ -147,29 +150,39 @@ export async function POST(request: Request) {
         await recordScannerHeartbeat(host, `Đủ hạn mức ${settings.dailyLimit} ngách hôm nay`);
         return Response.json({ status: "done", reason: "daily_limit", doneToday });
       }
-      // SellerSprite đang chặn → mọi luồng nghỉ tới hạn (quét lúc này chỉ ra lượt thiếu số liệu bán)
+      // SellerSprite tra được không (không bị chặn, chưa đủ giới hạn giờ, còn ngân sách AI)? Không được thì luồng KHÔNG
+      // nghỉ: quét trước Amazon cho ngách chưa có kết quả search, lưu lại chờ SellerSprite ("lưu hết ASIN về đã, xử lý sau")
       const ssBlock = await activeSellerSpriteBlock();
-      if (ssBlock) {
-        const until = new Date(ssBlock.until).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" });
-        await recordScannerHeartbeat(host, `SellerSprite đang chặn — nghỉ tới ${until} (lần ${ssBlock.streak} liên tiếp)`);
-        return Response.json({ status: "done", reason: "sellersprite_blocked", until: ssBlock.until, doneToday });
-      }
-      if (settings.hourlyLimit > 0 && (await countRemoteRunsLastHour()) >= settings.hourlyLimit) {
-        await recordScannerHeartbeat(host, `Đủ ${settings.hourlyLimit} ngách trong 60 phút qua — chờ`);
-        return Response.json({ status: "done", reason: "hourly_limit", doneToday });
-      }
-      if (settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd) {
-        await recordScannerHeartbeat(host, `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`);
-        return Response.json({ status: "done", reason: "ai_budget", doneToday });
+      const hourFull = settings.hourlyLimit > 0 && (await countRemoteRunsLastHour()) >= settings.hourlyLimit;
+      const aiOver = settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd;
+      const processReady = !ssBlock && !hourFull && !aiOver;
+      const waitReason = ssBlock
+        ? { reason: "sellersprite_blocked", until: ssBlock.until }
+        : hourFull
+          ? { reason: "hourly_limit" }
+          : { reason: "ai_budget" };
+      const waitNote = ssBlock
+        ? `SellerSprite đang chặn — nghỉ tới ${new Date(ssBlock.until).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" })} (lần ${ssBlock.streak} liên tiếp)`
+        : hourFull
+          ? `Đủ ${settings.hourlyLimit} ngách trong 60 phút qua`
+          : `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`;
+      if (!processReady && (await countResumeHitsStock()) >= CRAWL_AHEAD_MAX) {
+        await recordScannerHeartbeat(host, `${waitNote} — đã quét trước đủ ${CRAWL_AHEAD_MAX} ngách, chờ`);
+        return Response.json({ status: "done", ...waitReason, doneToday });
       }
       // Nhiều luồng quét (mỗi luồng 1 IP) cùng xin việc → chọn ngách + tạo lượt trong 1 khoá, không giao trùng ngách
       const picked = await withRemoteClaimLock(async () => {
         // Luồng này xin việc nghĩa là lượt trước của nó đã kết thúc — còn "đang chạy" thì là mồ côi, nhả chỗ ngay
         const orphans = await failOrphanedRemoteRuns(host);
         if (orphans.length) console.warn(`[niche-scanner] ${host}: nhả ${orphans.length} lượt mồ côi (${orphans.join(", ")})`);
-        const [item] = await listDueWatchItems(1);
+        // Tra được SellerSprite: ngách đã quét trước Amazon lên trước. Không: chỉ ngách chưa có kết quả search
+        const [item] = await listDueWatchItems(1, undefined, processReady ? undefined : "without");
         if (!item) return null;
-        const options = { ...runOptionsFromSettings(settings), productType: item.productType ?? undefined };
+        const options = {
+          ...runOptionsFromSettings(settings),
+          productType: item.productType ?? undefined,
+          ...(processReady ? {} : { crawlOnly: true }),
+        };
         const claimed = await claimRemoteRun({
           teamId: item.teamId,
           watchItemId: item.id,
@@ -180,13 +193,17 @@ export async function POST(request: Request) {
         return { item, options, claimed };
       });
       if (!picked) {
-        await recordScannerHeartbeat(host, "Không còn ngách tới hạn");
-        return Response.json({ status: "done", reason: "nothing_due", doneToday });
+        await recordScannerHeartbeat(host, processReady ? "Không còn ngách tới hạn" : `${waitNote} — không còn ngách để quét trước`);
+        return Response.json(processReady ? { status: "done", reason: "nothing_due", doneToday } : { status: "done", ...waitReason, doneToday });
       }
       const { item, options, claimed } = picked;
       if ("busy" in claimed) {
         await recordScannerHeartbeat(host, `Chờ lượt "${claimed.busy}" chạy xong`);
         return Response.json({ status: "busy", keyword: claimed.busy });
+      }
+      if (options.crawlOnly) {
+        await recordScannerHeartbeat(host, `${waitNote} — quét trước Amazon "${item.keyword}"`);
+        return Response.json({ status: "job", crawlOnly: true, runId: claimed.runId, keyword: item.keyword, options, doneToday });
       }
       // Đã nhận thì bỏ mốc "đưa lên đầu" (lượt hỏng giữa chừng không bị lấy lại mãi)
       if (item.priorityAt) await prioritizeWatchItems(item.teamId, [item.id], false).catch(() => {});
@@ -322,6 +339,15 @@ export async function POST(request: Request) {
     const run = body.runId ? await getRemoteRun(String(body.runId)) : null;
     if (!run) throw new ApiError("Không tìm thấy lượt của máy quét.", 404);
 
+    // Lượt chỉ quét trước Amazon xong: lưu kết quả search chờ SellerSprite, bỏ lượt giữ chỗ
+    if (body.action === "crawled") {
+      const searchHits = sanitizeResumeHits(body.searchHits);
+      if (run.watch_item_id && searchHits.length) await saveResumeHits(run.watch_item_id, searchHits);
+      await deleteCrawlOnlyRun(run.id);
+      await recordScannerHeartbeat(host, `Quét trước "${run.seed_keyword}": lưu ${searchHits.length} lượt hiển thị`);
+      return Response.json({ ok: true, saved: searchHits.length });
+    }
+
     if (body.action === "complete") {
       const rows = validRows(body.rows);
       const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
@@ -343,6 +369,12 @@ export async function POST(request: Request) {
 
     if (body.action === "fail") {
       const message = typeof body.error === "string" && body.error ? body.error : "Máy quét báo lỗi không rõ.";
+      // Lượt chỉ quét trước Amazon lỗi (Amazon chậm/chặn): bỏ lượt giữ chỗ, ngách vẫn tới hạn như cũ
+      if (run.options?.crawlOnly) {
+        await deleteCrawlOnlyRun(run.id);
+        await recordScannerHeartbeat(host, `Quét trước lỗi: ${message}`);
+        return Response.json({ ok: true });
+      }
       // SellerSprite chặn → mọi luồng nghỉ; ngách này quét lại ngay khi hết nghỉ (không đợi ~20 giờ như lỗi thường)
       const ssBlock = isSellerSpriteBlockError(message) ? await noteSellerSpriteBlocked(message) : null;
       const retryAt = ssBlock ? new Date(Date.parse(ssBlock.until) + 60_000) : undefined;

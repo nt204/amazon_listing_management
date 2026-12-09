@@ -26,7 +26,7 @@
 //        node niche-scanner.mjs --with-shots    (quét ngách xong thì chụp thêm trang sản phẩm)
 //        node niche-scanner.mjs --shots-only --max-shots=5   (thử chụp 5 trang sản phẩm)
 import { spawn } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
 import { NETWORK_ERROR_RE } from "../lib/niche-research/watch";
@@ -136,6 +136,8 @@ interface Job {
   /** Kết quả search Amazon lần trước (lượt lỗi sau khi crawl xong) — có thì không crawl lại Amazon. */
   resumeHits?: unknown[];
   resumeHitsAt?: string;
+  /** SellerSprite đang chặn / đủ giới hạn giờ: chỉ quét trước Amazon, gửi kết quả search về server (xử lý sau). */
+  crawlOnly?: boolean;
 }
 
 interface Shot {
@@ -174,6 +176,39 @@ const scanFilters = (job: Job) => ({
   minRevenue: Math.max(MIN_REVENUE, job.options.filters.minRevenue || 0),
 });
 
+// Ảnh ô search của lượt "quét trước Amazon" giữ trên máy quét (ASIN nào được giữ chỉ biết khi xử lý xong), lượt xử lý
+// sau đó (có thể ở luồng khác) lấy ra gửi kèm. Thư mục chung mọi luồng, cạnh script; quá 48 giờ thì xoá.
+const CARD_CACHE_DIR = path.join(path.dirname(process.argv[1] ?? "."), "card-cache");
+const CARD_CACHE_MAX_MS = 48 * 3_600_000;
+
+function cacheCard(asin: string, jpeg: Buffer) {
+  try {
+    mkdirSync(CARD_CACHE_DIR, { recursive: true });
+    writeFileSync(path.join(CARD_CACHE_DIR, `${asin}.jpg`), jpeg);
+  } catch {
+    // thiếu ảnh không làm hỏng lượt
+  }
+}
+
+function cachedCard(asin: string): Buffer | null {
+  try {
+    return readFileSync(path.join(CARD_CACHE_DIR, `${asin}.jpg`));
+  } catch {
+    return null;
+  }
+}
+
+function pruneCardCache() {
+  try {
+    for (const name of readdirSync(CARD_CACHE_DIR)) {
+      const file = path.join(CARD_CACHE_DIR, name);
+      if (Date.now() - statSync(file).mtimeMs > CARD_CACHE_MAX_MS) rmSync(file, { force: true });
+    }
+  } catch {
+    // chưa có thư mục
+  }
+}
+
 async function runChild(jobFile: string, resultFile: string) {
   const job = JSON.parse(readFileSync(jobFile, "utf8")) as Job;
   const logs: string[] = [];
@@ -188,6 +223,23 @@ async function runChild(jobFile: string, resultFile: string) {
   setProcessAiUsage(aiUsage);
   const write = (result: JobResult) => writeFileSync(resultFile, JSON.stringify({ ...result, aiUsage }));
   try {
+    if (job.crawlOnly) {
+      // Chỉ quét Amazon (không SellerSprite, không AI): lưu kết quả search + ảnh ô, xử lý khi SellerSprite tra được
+      const { crawlAmazonSearch } = await import("../lib/niche-research/amazon-search");
+      pruneCardCache();
+      onProgress(`Quét trước Amazon (chờ SellerSprite): "${job.keyword}"`);
+      const hits = await crawlAmazonSearch(job.keyword, {
+        maxPages: job.options.maxPages,
+        sorts: job.options.sorts as never,
+        pagesBySort: job.options.pagesBySort as never,
+        onProgress,
+        onCard: (asin, jpeg) => cacheCard(asin, jpeg),
+      });
+      const progress = `Quét trước: ${hits.length} lượt hiển thị, ${new Set(hits.map((h) => h.asin)).size} ASIN`;
+      onProgress(progress);
+      write({ ok: true, searchHits: hits, progress, log: logs, crawled: true });
+      return;
+    }
     const { runNicheResearch } = await import("../lib/niche-research/pipeline");
     const { describeExcluded } = await import("../lib/niche-research/filters");
     const { setSellerSpriteTokenSource } = await import("../lib/niche-research/sellersprite-batch");
@@ -228,7 +280,8 @@ async function runChild(jobFile: string, resultFile: string) {
     const progress = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, scanFilters(job))}`;
     onProgress(progress);
     const keptCards = rows.flatMap((row) => {
-      const jpeg = cards.get(row.hit.asin);
+      // Lượt chạy tiếp từ kết quả quét trước: ảnh ô nằm trong thư mục giữ ảnh của máy quét
+      const jpeg = cards.get(row.hit.asin) ?? cachedCard(row.hit.asin);
       return jpeg ? [{ asin: row.hit.asin, data: jpeg.toString("base64") }] : [];
     });
     write({ ok: true, rows, backfill, cards: keptCards, progress, log: logs, crawled: !job.resumeHits?.length });
@@ -236,14 +289,15 @@ async function runChild(jobFile: string, resultFile: string) {
     const message = error instanceof Error ? error.message : String(error);
     onProgress(`Lỗi: ${message}`);
     const kind = (error as { kind?: string }).kind;
-    // AI phân loại lỗi (thường do hết tiền CheapKeyAI) cũng dừng cả đêm — chạy tiếp chỉ tốn lượt SellerSprite
-    const stop = kind === "auth" || kind === "quota" || /captcha|bị chặn|503|AI phân loại lỗi/i.test(message);
+    // AI phân loại lỗi (thường do hết tiền CheapKeyAI) cũng dừng cả đêm — chạy tiếp chỉ tốn lượt SellerSprite.
+    // SellerSprite chặn (quota) KHÔNG dừng luồng: server cho nghỉ SellerSprite và giao việc quét trước Amazon
+    const stop = kind === "auth" || (kind !== "quota" && /captcha|bị chặn|503|AI phân loại lỗi/i.test(message));
     const searchHits = (error as { searchHits?: unknown[] }).searchHits;
     write({
       ok: false,
       error: message,
       stop,
-      salesUnavailable: kind === "quota_for_sales",
+      salesUnavailable: kind === "quota_for_sales" || kind === "quota",
       log: logs,
       searchHits,
       crawled: !job.resumeHits?.length,
@@ -505,8 +559,10 @@ async function main() {
     }
 
     log(
-      `▶ ${claim.keyword} (hôm nay đã quét ${claim.doneToday})` +
-        (claim.resumeHits?.length ? ` — chạy tiếp từ kết quả search Amazon đã quét (${claim.resumeHits.length} lượt hiển thị)` : ""),
+      claim.crawlOnly
+        ? `▶ quét trước Amazon: ${claim.keyword} (SellerSprite chưa tra được — lưu kết quả, xử lý sau)`
+        : `▶ ${claim.keyword} (hôm nay đã quét ${claim.doneToday})` +
+            (claim.resumeHits?.length ? ` — chạy tiếp từ kết quả search Amazon đã quét (${claim.resumeHits.length} lượt hiển thị)` : ""),
     );
     const started = Date.now();
     let result = await runJobInChild(claim, workDir);
@@ -530,7 +586,12 @@ async function main() {
     }
     const secs = Math.round((Date.now() - started) / 1000);
 
-    if (result.ok) {
+    if (result.ok && claim.crawlOnly) {
+      const saved = await callServer<{ saved: number }>({ action: "crawled", runId: claim.runId, searchHits: result.searchHits ?? [] });
+      log(`  quét trước xong sau ${secs}s — ${result.progress} (server lưu ${saved.saved})`);
+      failedInRow = 0;
+      networkFailsInRow = 0;
+    } else if (result.ok) {
       await callServer({
         action: "complete",
         runId: claim.runId,
