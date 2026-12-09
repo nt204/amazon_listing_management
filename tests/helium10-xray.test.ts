@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseXray } from "../lib/helium10-xray";
+import { parseXray, xrayQuotaError } from "../lib/helium10-xray";
 
 // Mẫu rút gọn từ phản hồi thật của h10api.pacvue.com/rta/black-box/sales (09/12/2026)
 test("Xray: dùng số con (childSales), lưu kèm số cha và BSR trên trang", () => {
@@ -44,4 +44,11 @@ test("Xray: ASIN có biến thể mà thiếu childSales thì không đoán số
 test("Xray: H10 không có số liệu → null", () => {
   assert.equal(parseXray("B0AAAAAAAA", { error: "No data available. Please, try again later.", productData: [], category: [] }), null);
   assert.equal(parseXray("B0AAAAAAAA", undefined), null);
+});
+
+test("Xray: hết hạn mức tài khoản → lỗi quota (không tính là lỗi ASIN)", () => {
+  const error = xrayQuotaError({ status: "limit", total: 5000, left: 0 });
+  assert.equal(error?.kind, "quota");
+  assert.match(error?.message ?? "", /hết hạn mức/);
+  assert.equal(xrayQuotaError({ status: "success" }), null);
 });

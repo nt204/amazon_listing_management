@@ -33,7 +33,8 @@ export interface XrayAsinSales {
   category: string | null;
 }
 
-export type XrayFailure = "unauthorized" | "rate_limited" | "error";
+/** quota = tài khoản hết hạn mức Xray ({"status":"limit","left":0}) — khác quá tải tạm thời. */
+export type XrayFailure = "unauthorized" | "rate_limited" | "quota" | "error";
 
 export class XrayError extends Error {
   constructor(message: string, readonly kind: XrayFailure) {
@@ -83,6 +84,12 @@ async function openSession(cookie: string): Promise<Session> {
   return session;
 }
 
+/** Phản hồi {"status":"limit","total":5000,"left":0} = tài khoản hết hạn mức Xray (không phải lỗi của ASIN). */
+export function xrayQuotaError(body: { status?: unknown; total?: unknown; left?: unknown }): XrayError | null {
+  if (body.status !== "limit") return null;
+  return new XrayError(`Helium 10 Xray hết hạn mức (đã dùng ${body.total ?? "?"} lượt, còn ${body.left ?? 0})`, "quota");
+}
+
 /** Số liệu Xray của tối đa XRAY_ASINS_PER_REQUEST ASIN (thị trường US). ASIN H10 không có số liệu thì không có trong kết quả. */
 export async function fetchXraySales(asins: string[], cookie: string): Promise<Map<string, XrayAsinSales>> {
   if (asins.length === 0) return new Map();
@@ -103,7 +110,9 @@ export async function fetchXraySales(asins: string[], cookie: string): Promise<M
       continue;
     }
     if (!res.ok) throw failureOf(res.status, text);
-    const body = JSON.parse(text) as { status?: string; data?: Record<string, { data?: XrayRaw }> };
+    const body = JSON.parse(text) as { status?: string; left?: number; total?: number; data?: Record<string, { data?: XrayRaw }> };
+    const quota = xrayQuotaError(body);
+    if (quota) throw quota;
     if (body.status !== "success" || !body.data) throw new XrayError(`Helium 10 Xray trả dữ liệu lạ: ${text.slice(0, 160)}`, "error");
     const out = new Map<string, XrayAsinSales>();
     for (const [asin, entry] of Object.entries(body.data)) {

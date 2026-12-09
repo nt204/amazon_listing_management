@@ -30,6 +30,8 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 // H10 chặn thường kéo dài hàng chục phút: lần đầu bỏ cuộc thì server nhớ 30 phút, các ngách sau bỏ qua H10 ngay
 // (03/12/2026: mỗi ngách mất thêm ~2,5 phút chờ-thử-lại vô ích khi H10 đang chặn).
 const BLOCKED_COOLDOWN_MS = 30 * 60_000;
+/** Xray hết hạn mức tài khoản: bỏ H10 lâu hơn (hạn mức không hồi trong vài phút). */
+const QUOTA_COOLDOWN_MS = 2 * 60 * 60_000;
 let blockedUntil = 0;
 let blockedReason = "";
 
@@ -64,6 +66,12 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
           }
           await sleep(RATE_LIMIT_PAUSE_MS);
           continue;
+        }
+        if (kind === "quota") {
+          blockedUntil = Date.now() + QUOTA_COOLDOWN_MS;
+          blockedReason = message;
+          if (Object.keys(result).length === 0) throw new H10UnavailableError(message);
+          return result;
         }
         if (kind === "unauthorized") {
           if (Object.keys(result).length === 0) throw new H10UnavailableError(message);
