@@ -223,7 +223,7 @@ const TOURS: GuideTour[] = [
       {
         target: "rec-col-stock",
         title: "Tồn / Giá trị tồn",
-        body: "Tồn FBA + AWD (available + inbound + reserved), cập nhật mỗi ngày khoảng 16h10. Giá trị tồn = Tồn × giá vốn TB năm. Store chưa nối kế toán thì để trống.",
+        body: "Tồn = FBA available (hàng sẵn bán ở kho FBA; hàng đang đến, reserved, AWD không cộng vào — rê chuột để xem), cập nhật mỗi ngày khoảng 16h10. Giá trị tồn = Tồn × giá vốn TB năm. Store chưa nối kế toán thì để trống.",
         side: "bottom",
       },
       {

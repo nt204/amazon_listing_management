@@ -203,10 +203,13 @@ export async function replaceLiveInventory(
 }
 
 export interface LiveStock {
-  fba: number;
+  /** FBA available (sẵn bán) — chính là cột Tồn của PPC */
+  available: number;
+  /** FBA inbound / reserved, AWD (available + inbound + reserved): chỉ để tham khảo, KHÔNG cộng vào total */
+  fbaInbound: number;
+  fbaReserved: number;
   awd: number;
-  /** Hàng đang đến (inbound FBA + AWD) — đã nằm trong fba / awd */
-  inbound: number;
+  /** = available */
   total: number;
   /** null = SKU chưa có giá vốn trong Bảng mã */
   unitCost: number | null;
@@ -222,16 +225,19 @@ export interface LiveStockSnapshot {
   awdLabel: string | null;
 }
 
-/** Tồn real time (FBA + AWD) và giá trị tồn từng SKU của 1 store kế toán. */
+/** Tồn real time từng SKU của 1 store kế toán (cột Tồn / Giá trị tồn bên PPC).
+ *  Tồn = FBA available (báo cáo MANAGE_INVENTORY_HEALTH) — như cột Available now của SKU tổng hợp / Win / Test.
+ *  Inbound, reserved, AWD trả kèm để xem chi tiết, không cộng vào Tồn. */
 export async function queryLiveStock(accountingStoreId: string): Promise<LiveStockSnapshot> {
   const sql = await getDatabaseClient();
   const [qty, meta] = await Promise.all([
-    sql<{ k: string; fba: number; awd: number; inbound: number; unit_cost: number | null }[]>`
+    sql<{ k: string; available: number; fba_inbound: number; fba_reserved: number; awd: number; unit_cost: number | null }[]>`
       WITH q AS (
         SELECT UPPER(TRIM(sku)) AS k,
-          COALESCE(SUM(total) FILTER (WHERE source = 'FBA'), 0)::int AS fba,
-          COALESCE(SUM(total) FILTER (WHERE source = 'AWD'), 0)::int AS awd,
-          COALESCE(SUM(inbound), 0)::int AS inbound
+          COALESCE(SUM(available) FILTER (WHERE source = 'FBA'), 0)::int AS available,
+          COALESCE(SUM(inbound) FILTER (WHERE source = 'FBA'), 0)::int AS fba_inbound,
+          COALESCE(SUM(reserved) FILTER (WHERE source = 'FBA'), 0)::int AS fba_reserved,
+          COALESCE(SUM(total) FILTER (WHERE source = 'AWD'), 0)::int AS awd
         FROM accounting_live_inventory
         WHERE store_id = ${accountingStoreId}
         GROUP BY 1
@@ -244,7 +250,7 @@ export async function queryLiveStock(accountingStoreId: string): Promise<LiveSto
           AND UPPER(TRIM(asm.sku)) IN (SELECT k FROM q)
         ORDER BY UPPER(TRIM(asm.sku)), asm.updated_at DESC NULLS LAST
       )
-      SELECT q.k, q.fba, q.awd, q.inbound, cost.unit_cost FROM q LEFT JOIN cost ON cost.k = q.k
+      SELECT q.k, q.available, q.fba_inbound, q.fba_reserved, q.awd, cost.unit_cost FROM q LEFT JOIN cost ON cost.k = q.k
     `,
     sql<{ source: LiveInventorySource; at: Date; label: string | null }[]>`
       SELECT DISTINCT ON (source) source, imported_at AS at, report_label AS label
@@ -255,12 +261,13 @@ export async function queryLiveStock(accountingStoreId: string): Promise<LiveSto
   ]);
   const bySku = new Map<string, LiveStock>();
   for (const r of qty) {
-    const total = Math.max(0, Number(r.fba) + Number(r.awd));
+    const total = Math.max(0, Number(r.available));
     const unitCost = r.unit_cost == null ? null : Number(r.unit_cost);
     bySku.set(r.k, {
-      fba: Number(r.fba),
+      available: Number(r.available),
+      fbaInbound: Number(r.fba_inbound),
+      fbaReserved: Number(r.fba_reserved),
       awd: Number(r.awd),
-      inbound: Number(r.inbound),
       total,
       unitCost,
       value: unitCost == null ? null : Math.round(total * unitCost * 100) / 100,

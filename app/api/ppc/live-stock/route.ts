@@ -1,5 +1,5 @@
 // app/api/ppc/live-stock/route.ts
-// Tồn real time (FBA + AWD) + giá trị tồn từng SKU của 1 store PPC — cột "Tồn" / "Giá trị tồn" ở tab SKU, Đề xuất & Auto bid.
+// Tồn real time (= FBA available; kèm inbound / reserved / AWD để xem) + giá trị tồn từng SKU của 1 store PPC — cột "Tồn" / "Giá trị tồn" ở tab SKU, Đề xuất & Auto bid.
 // Dữ liệu: accounting_live_inventory (crawler kế toán 16h10), map store PPC → store kế toán.
 import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";

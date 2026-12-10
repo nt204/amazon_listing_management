@@ -1,12 +1,21 @@
 "use client";
 
-// Cột "Tồn" + "Giá trị tồn" real time (FBA + AWD) dùng chung cho tab Manual Bid, SKU, Đề xuất & Auto bid.
+// Cột "Tồn" + "Giá trị tồn" real time (Tồn = FBA available) dùng chung cho tab Manual Bid, SKU, Đề xuất & Auto bid.
 // Nguồn: /api/ppc/live-stock (accounting_live_inventory, crawler kế toán nạp lúc 16h10 mỗi ngày).
 import { useEffect, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { Package } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
 
-export type SkuStock = { fba: number; awd: number; inbound?: number; total: number; unitCost: number | null; value: number | null };
+/** total = FBA available (cột Tồn); fbaInbound / fbaReserved / awd chỉ hiện trong popup, không cộng vào Tồn */
+export type SkuStock = {
+  available: number;
+  fbaInbound: number;
+  fbaReserved: number;
+  awd: number;
+  total: number;
+  unitCost: number | null;
+  value: number | null;
+};
 export type StockMeta = { fbaAt: string | null; awdAt: string | null; fbaLabel: string | null; awdLabel: string | null };
 export type LiveStockData = { meta: StockMeta | null; bySku: Map<string, SkuStock> };
 
@@ -23,7 +32,7 @@ function fmtStockTime(iso: string | null): string {
 }
 
 export function stockMetaTitle(meta: StockMeta | null | undefined): string {
-  const base = "Tồn real time = kho FBA (available + inbound + reserved) + kho AWD (available + inbound + reserved).\nGiá trị tồn = Tồn × Giá TB năm (như Bảng mã).";
+  const base = "Tồn = FBA available (báo cáo FBA Inventory — Manage Inventory Health), như cột Available now bên Kế toán.\nKhông cộng hàng đang đến, reserved, AWD (rê chuột vào ô Tồn để xem).\nGiá trị tồn = Tồn × Giá TB năm (như Bảng mã).";
   if (!meta) return `${base}\nChưa có dữ liệu tồn — crawler kế toán nạp lúc 16h10 mỗi ngày.`;
   return `${base}\nNạp FBA: ${fmtStockTime(meta.fbaAt)}${meta.fbaLabel ? ` (file ${meta.fbaLabel})` : ""}\nNạp AWD: ${fmtStockTime(meta.awdAt)}${meta.awdLabel ? ` (file ${meta.awdLabel})` : ""}`;
 }
@@ -66,20 +75,11 @@ export function PpcStockUpdatedNote({ storeName }: { storeName: string | null | 
   // Mốc "bây giờ" lấy 1 lần lúc gắn (không gọi Date.now() mỗi lần render)
   const [now] = useState(() => Date.now());
   const meta = live?.meta;
-  const latest = [meta?.fbaAt, meta?.awdAt]
-    .filter((v): v is string => Boolean(v))
-    .sort((a, b) => new Date(b).getTime() - new Date(a).getTime())[0];
+  // Cột Tồn chỉ lấy FBA available → mốc cần theo dõi là lần nạp FBA (AWD không còn ảnh hưởng số Tồn)
+  const latest = meta?.fbaAt ?? null;
   if (!latest) return null;
-  const isOld = (at: string | null | undefined) => Boolean(at) && now > 0 && now - new Date(at as string).getTime() > STOCK_STALE_MS;
-  // Xét riêng từng kho: FBA nạp đều mà AWD đứng (BOZSPACER từ 04/12/2026 — Amazon đổi nút "AWD Reports" → "Reports")
-  // thì mốc mới nhất vẫn là FBA, trước đây ô này không báo gì trong khi cột AWD đang là số cũ.
-  const awdOld = isOld(meta?.awdAt);
-  const stale = isOld(latest) || awdOld;
-  const staleNote = awdOld
-    ? `\nTồn AWD đã hơn 30 giờ chưa nạp mới (lần cuối ${fmtStockTime(meta?.awdAt ?? null)}) — cột Tồn đang cộng số AWD cũ, kiểm tra crawler kế toán.`
-    : stale
-      ? "\nĐã hơn 30 giờ chưa nạp tồn mới — kiểm tra crawler kế toán."
-      : "";
+  const stale = now > 0 && now - new Date(latest).getTime() > STOCK_STALE_MS;
+  const staleNote = stale ? "\nĐã hơn 30 giờ chưa nạp tồn FBA mới — kiểm tra crawler kế toán." : "";
   return (
     <span
       className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold whitespace-nowrap ${
@@ -89,7 +89,6 @@ export function PpcStockUpdatedNote({ storeName }: { storeName: string | null | 
     >
       <Package size={12} weight="bold" />
       Tồn · {fmtStockTime(latest)}
-      {awdOld && <span>· AWD {fmtStockTime(meta?.awdAt ?? null)} ⚠</span>}
     </span>
   );
 }
@@ -115,7 +114,7 @@ export function StockCells({ info, cellClassName = "px-3 py-1.5" }: { info: SkuS
   if (!info) {
     return (
       <>
-        <td className={`${cellClassName} text-right text-slate-300`} title="Không có trong file tồn FBA / AWD">—</td>
+        <td className={`${cellClassName} text-right text-slate-300`} title="Không có trong file tồn FBA">—</td>
         <td className={`${cellClassName} text-right text-slate-300`}>—</td>
       </>
     );
@@ -144,14 +143,18 @@ export function StockCells({ info, cellClassName = "px-3 py-1.5" }: { info: SkuS
         style={style}
         className="pointer-events-none z-[1000] space-y-1 rounded-lg border border-slate-200 bg-white p-2.5 text-left text-[12px] font-normal normal-case tracking-normal shadow-xl"
       >
-        {line("FBA", info.fba)}
-        {line("AWD", info.awd)}
-        {(info.inbound ?? 0) > 0 && line("Hàng đang đến", info.inbound ?? 0, "text-sky-700")}
-        <div className="flex justify-between gap-4 border-t border-slate-100 pt-1">
-          <span className="font-semibold text-slate-700">Tổng</span>
+        <div className="flex justify-between gap-4">
+          <span className="font-semibold text-slate-700">Tồn (FBA available)</span>
           <span className="font-bold tabular-nums text-slate-900">{int(info.total)}</span>
         </div>
-        {(info.inbound ?? 0) > 0 && <div className="text-[10.5px] leading-snug text-slate-400">Hàng đang đến đã tính trong FBA / AWD.</div>}
+        {(info.fbaInbound > 0 || info.fbaReserved > 0 || info.awd > 0) && (
+          <div className="space-y-1 border-t border-slate-100 pt-1">
+            <div className="text-[10.5px] leading-snug text-slate-400">Không cộng vào Tồn:</div>
+            {info.fbaInbound > 0 && line("FBA đang đến", info.fbaInbound, "text-sky-700")}
+            {info.fbaReserved > 0 && line("FBA reserved", info.fbaReserved, "text-slate-500")}
+            {info.awd > 0 && line("AWD", info.awd, "text-slate-500")}
+          </div>
+        )}
         <div className="text-[10.5px] leading-snug text-slate-400">{costNote}</div>
       </div>,
       document.body,

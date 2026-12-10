@@ -347,7 +347,7 @@ export function PpcSkuRecommendationGroupView({
   const [metricRanges, setMetricRanges] = useState<MetricRanges>({});
   const parsedRanges = useMemo(() => parseMetricRanges(metricRanges), [metricRanges]);
   const [sortField, setSortField] = useState<SortField>("totalRecommendations");
-  // Tồn real time FBA + AWD (cột Tồn / Giá trị tồn)
+  // Tồn real time = FBA available (cột Tồn / Giá trị tồn)
   const liveStock = useLiveStock(selectedStore);
   const [sortOrder, setSortOrder] = useState<SortOrder>("desc");
   const [page, setPage] = useState(1);

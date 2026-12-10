@@ -23,7 +23,7 @@ export const PPC_MANUAL_BID_KNOWLEDGE = `
   • Mockup: Rê chuột vào ảnh thumbnail để phóng to xem nhanh thiết kế.
   • Mã SKU & Trạng thái: Cạnh mã SKU có badge trạng thái và số hành động đang chờ trong Action Queue (nếu có).
   • Các chỉ số: Impression, Click, Order, Spend, Sales, ACOS (bọc pill màu theo nấc).
-  • Tồn kho & Giá trị tồn: Tồn real-time FBA + AWD (available + inbound + reserved) từ crawler kế toán; Giá trị tồn = Tồn × Giá vốn TB năm.
+  • Tồn kho & Giá trị tồn: Tồn = FBA available (hàng sẵn bán ở kho FBA, không cộng hàng đang đến / reserved / AWD) từ crawler kế toán; Giá trị tồn = Tồn × Giá vốn TB năm.
   • Cột 7 ngày (Sparkline): Biểu đồ mini xu hướng Spend và Sales trong tuần, bấm vào để mở phân tích chi tiết.
 
 # C. CHI TIẾT TARGET CỦA SKU & DẠNG CHẠY

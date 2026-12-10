@@ -55,7 +55,7 @@ export const PPC_AUTOBID_KNOWLEDGE = `
 - SKU không có quảng cáo SP trong kỳ thì không xuất hiện trong bảng.
 
 # G. CỘT BẢNG
-- Spend, Sales, ACoS (đỏ > BE ACoS, xanh ≤ BE ACoS), BE ACoS, Tồn (FBA + AWD: available + inbound + reserved, cập nhật ~16h10 hằng ngày), Giá trị tồn (Tồn × giá vốn TB năm; store chưa nối kế toán thì trống), Đề xuất (tổng), Tăng / Giảm / Pause (bấm số để mở SKU lọc sẵn loại đó), Chi tiết, Trend (7D) (7 ngày gần nhất, bấm mở biểu đồ). Bấm tiêu đề cột để sắp xếp.
+- Spend, Sales, ACoS (đỏ > BE ACoS, xanh ≤ BE ACoS), BE ACoS, Tồn (FBA available — hàng sẵn bán ở kho FBA, không cộng hàng đang đến / reserved / AWD; rê chuột xem các phần đó; cập nhật ~16h10 hằng ngày), Giá trị tồn (Tồn × giá vốn TB năm; store chưa nối kế toán thì trống), Đề xuất (tổng), Tăng / Giảm / Pause (bấm số để mở SKU lọc sẵn loại đó), Chi tiết, Trend (7D) (7 ngày gần nhất, bấm mở biểu đồ). Bấm tiêu đề cột để sắp xếp.
 - "Helium · dd/MM HH:mm" trên đầu trang = lần cập nhật Search Volume / thứ hạng từ Helium 10 (vàng khi cũ hơn 7 ngày). KHÔNG phải giờ cập nhật Spend/Sales.
 
 # H. CHI TIẾT SKU

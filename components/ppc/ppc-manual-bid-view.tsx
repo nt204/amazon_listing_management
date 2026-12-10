@@ -61,7 +61,7 @@ type Row = ManualBidRow & { tier: ManualBidTier; acos: number | null };
 
 type SkuMetrics = { targets: number; impressions: number; clicks: number; spend: number; sales: number; orders: number };
 type SkuChannel = "FBA" | "FBM" | "";
-/** Tồn real time (crawler kế toán 16h10): mỗi kho = available + inbound + reserved; total = FBA + AWD. */
+/** Tồn real time (crawler kế toán 16h10): total = FBA available; inbound / reserved / AWD chỉ để xem. */
 type SkuSummaryItem = { sku: string; skuStatus?: string | null; channel?: SkuChannel; all: SkuMetrics; active: SkuMetrics; stock?: SkuStock | null };
 type ChannelPage = "FBA" | "FBM" | "OTHER";
 type ChannelCounts = Record<ChannelPage, { all: number; active: number }>;
@@ -79,7 +79,7 @@ type SkuRow = SkuMetrics & {
   picMkt: string;
   mockupUrl: string | null;
   breakEvenAcos: number;
-  /** Tồn FBA + AWD (0 khi chưa có dữ liệu — xem stockInfo) */
+  /** Tồn = FBA available (0 khi chưa có dữ liệu — xem stockInfo) */
   stock: number;
   /** Giá trị tồn = Tồn × Giá TB năm; 0 khi chưa có giá vốn */
   stockValue: number;
