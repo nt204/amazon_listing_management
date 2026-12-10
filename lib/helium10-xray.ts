@@ -94,7 +94,26 @@ export function xrayQuotaError(body: { status?: unknown; total?: unknown; left?:
 
 /** Số liệu Xray của tối đa XRAY_ASINS_PER_REQUEST ASIN (thị trường US). ASIN H10 không có số liệu thì không có trong kết quả. */
 export async function fetchXraySales(asins: string[], cookie: string): Promise<Map<string, XrayAsinSales>> {
-  if (asins.length === 0) return new Map();
+  const { data } = await fetchXrayRaw(asins, cookie);
+  const out = new Map<string, XrayAsinSales>();
+  for (const [asin, entry] of Object.entries(data)) {
+    const parsed = parseXray(asin, entry?.data);
+    if (parsed) out.set(asin, parsed);
+  }
+  return out;
+}
+
+export interface XrayRawResult {
+  /** Nguyên văn phản hồi theo ASIN ({ data: {...} } hoặc { data: { error } }). */
+  data: Record<string, { data?: XrayRaw } | undefined>;
+  /** Hạn mức Xray còn lại / tổng (khi H10 trả kèm). */
+  left: number | null;
+  total: number | null;
+}
+
+/** Gọi Xray, trả nguyên văn phản hồi (để lưu bộ nhớ — mỗi lượt đã tốn hạn mức thì giữ đủ dữ liệu). */
+export async function fetchXrayRaw(asins: string[], cookie: string): Promise<XrayRawResult> {
+  if (asins.length === 0) return { data: {}, left: null, total: null };
   if (asins.length > XRAY_ASINS_PER_REQUEST) throw new Error(`Tối đa ${XRAY_ASINS_PER_REQUEST} ASIN mỗi lần gọi Xray.`);
   for (let attempt = 0; ; attempt++) {
     const current = await openSession(cookie);
@@ -116,16 +135,11 @@ export async function fetchXraySales(asins: string[], cookie: string): Promise<M
     const quota = xrayQuotaError(body);
     if (quota) throw quota;
     if (body.status !== "success" || !body.data) throw new XrayError(`Helium 10 Xray trả dữ liệu lạ: ${text.slice(0, 160)}`, "error");
-    const out = new Map<string, XrayAsinSales>();
-    for (const [asin, entry] of Object.entries(body.data)) {
-      const parsed = parseXray(asin, entry?.data);
-      if (parsed) out.set(asin, parsed);
-    }
-    return out;
+    return { data: body.data, left: num(body.left), total: num(body.total) };
   }
 }
 
-interface XrayRaw {
+export interface XrayRaw {
   error?: unknown;
   productData?: { title?: string; bsr?: number; price?: number; parentAsin?: string; numberOfVariations?: number } | unknown[];
   salesHistory?: { last30DaysSales?: number };

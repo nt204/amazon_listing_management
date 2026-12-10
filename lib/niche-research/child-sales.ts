@@ -303,11 +303,12 @@ export async function childSalesStatus() {
  */
 export async function lookupChildSalesNow(asin: string, tier: 1 | 2, groupSales: number): Promise<ChildRecord | null> {
   const { getHelium10Config, buildHelium10CookieHeader, parseHelium10Cookies } = await import("../helium10-service");
-  const { fetchXraySales } = await import("../helium10-xray");
+  const { getXraySales } = await import("../helium10-xray-cache");
   const config = await getHelium10Config();
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
   if (!cookie) throw new Error("Server chưa có cookie Helium 10");
-  const found = await fetchXraySales([asin], cookie);
+  // Bấm crawl lại: chỉ dùng số tra trong ngày, cũ hơn thì tra mới
+  const found = await getXraySales([asin], cookie, { maxAgeDays: 1 });
   const sql = await getDatabaseClient();
   await sql`
     INSERT INTO niche_asin_child_sales (asin, tier, group_sales, status, attempts)

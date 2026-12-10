@@ -22,6 +22,7 @@ test("Xray: dùng số con (childSales), lưu kèm số cha và BSR trên trang"
     parentAsin: "B0F4QK4HY9",
     variations: 33,
     category: "Home & Kitchen",
+    childHistory: null,
   });
 });
 

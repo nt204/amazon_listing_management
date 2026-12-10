@@ -4,7 +4,7 @@
 // Từ 09/12/2026 tra bằng Xray theo lô (lib/helium10-xray.ts, 50 ASIN/request ~5 giây) thay cho Sales Estimator từng
 // ASIN (2 request/ASIN, 40 ASIN/ngách đã bị 429 ở 148/175 ngách ngày 04/12). Số "con" của Xray khớp Sales Estimator.
 // Cookie H10 chỉ nằm trên server: máy quét gọi qua /api/niche-research/worker (action "h10-metrics").
-import { fetchXraySales, XRAY_ASINS_PER_REQUEST, XrayError } from "../helium10-xray";
+import { XRAY_ASINS_PER_REQUEST, XrayError, type XrayAsinSales } from "../helium10-xray";
 import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 
 export interface H10Sales {
@@ -45,20 +45,27 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
   const config = await getHelium10Config();
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
   if (!cookie) throw new H10UnavailableError("Server chưa có cookie Helium 10.");
+  // Bộ nhớ Xray (chỉ trên server — máy quét gọi qua route nên không nạp module DB)
+  const { getXraySales } = await import("../helium10-xray-cache");
+  const result: Record<string, H10Sales> = {};
+  const take = (found: Map<string, XrayAsinSales>) => {
+    for (const [asin, x] of found) {
+      result[asin] = { sales: x.sales, bsr: x.bsr, brand: null, title: x.title, variations: x.variations, parentAsin: x.parentAsin, parentSales: x.parentSales };
+    }
+  };
   if (Date.now() < blockedUntil) {
+    // H10 đang hết lượt / chặn: vẫn trả phần đã có trong bộ nhớ (không tốn lượt)
+    take(await getXraySales(asins, cookie, { cacheOnly: true }));
+    if (Object.keys(result).length) return result;
     const minutes = Math.ceil((blockedUntil - Date.now()) / 60_000);
     throw new H10UnavailableError(`${blockedReason} — tạm bỏ qua H10 thêm ${minutes} phút`);
   }
-  const result: Record<string, H10Sales> = {};
   let rateLimitHits = 0;
   for (let i = 0; i < asins.length; i += XRAY_ASINS_PER_REQUEST) {
     const batch = asins.slice(i, i + XRAY_ASINS_PER_REQUEST);
     for (let attempt = 0; ; attempt++) {
       try {
-        const found = await fetchXraySales(batch, cookie);
-        for (const [asin, x] of found) {
-          result[asin] = { sales: x.sales, bsr: x.bsr, brand: null, title: x.title, variations: x.variations, parentAsin: x.parentAsin, parentSales: x.parentSales };
-        }
+        take(await getXraySales(batch, cookie));
         break;
       } catch (error) {
         const kind = error instanceof XrayError ? error.kind : "error";

@@ -18,7 +18,8 @@ import { hostname } from "node:os";
 import { getDatabaseClient } from "../db";
 import type { Helium10LiveAsinData } from "../helium10-direct";
 import { childSalesStatus, claimChildBatch, failChildBatch, releaseChildBatch, saveChildResults } from "./child-sales";
-import { fetchXraySales, XRAY_ASINS_PER_REQUEST, XrayError } from "../helium10-xray";
+import { XRAY_ASINS_PER_REQUEST, XrayError, type XrayAsinSales } from "../helium10-xray";
+import { getXraySales } from "../helium10-xray-cache";
 import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 import { businessModelLabel, summarizeRun } from "./aggregate";
 import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
@@ -307,9 +308,9 @@ export async function checkBatch(): Promise<CheckOutcome> {
     if (childRows.length) await releaseChildBatch(childRows);
     for (const row of rows) await setStatus(row.asin, "queued", { undoAttempt: true });
   };
-  let found: Awaited<ReturnType<typeof fetchXraySales>>;
+  let found: Map<string, XrayAsinSales>;
   try {
-    found = await fetchXraySales((childRows.length ? childRows : rows).map((row) => row.asin), cookie);
+    found = await getXraySales((childRows.length ? childRows : rows).map((row) => row.asin), cookie);
   } catch (error) {
     const kind = error instanceof XrayError ? error.kind : "error";
     const message = error instanceof Error ? error.message : String(error);
