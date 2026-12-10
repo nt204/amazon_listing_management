@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { createPortal } from "react-dom";
 import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
-import { asinRevenue, asinSales, parentSales, salesBasis, type SalesBasis } from "@/lib/niche-research/sales-basis";
+import { asinGrowth, asinRevenue, asinSales, isMultiVariant, parentSales, salesBasis, type SalesBasis } from "@/lib/niche-research/sales-basis";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
   normalizeFulfillment,
@@ -307,6 +307,18 @@ export function salesDisplay(row: NicheResearchRow): { basis: SalesBasis; value:
   }
 }
 
+/** Amazon gộp rating / review / BSR cho mọi biến thể cùng ASIN cha — số đúng như Amazon hiện nhưng không riêng ASIN. */
+export const GROUP_ONLY_HELP =
+  "Số của CẢ NHÓM biến thể (ASIN cha): Amazon gộp rating / review / BSR cho mọi biến thể, không có số riêng từng ASIN. Growth MoM của SellerSprite cũng tính trên cả nhóm nên ẩn.";
+
+export function GroupTag() {
+  return (
+    <span title={GROUP_ONLY_HELP} className="mt-0.5 inline-block whitespace-nowrap rounded bg-slate-100 px-1.5 text-[11px]/[18px] font-semibold text-slate-600 ring-1 ring-slate-200">
+      cả nhóm
+    </span>
+  );
+}
+
 const SALES_HELP = [
   "Sales/tháng của RIÊNG ASIN này.",
   "• Nhãn xanh lá = số riêng ASIN (SellerSprite khi chỉ 1 biến thể, Helium 10, hoặc tra bù)",
@@ -399,7 +411,7 @@ const SORT_VALUE: Partial<Record<ProductColumnId, (row: NicheResearchRow) => num
   // Chỉ số riêng ASIN (chuẩn / tối thiểu); ASIN mới có số cả nhóm biến thể → cuối danh sách
   sales: (r) => asinSales(r),
   revenue: (r) => asinRevenue(r),
-  growth: (r) => r.metrics?.salesGrowth,
+  growth: (r) => asinGrowth(r),
   price: (r) => r.metrics?.price,
   bsr: (r) => r.metrics?.bsr,
   rating: (r) => r.metrics?.rating,
@@ -498,8 +510,16 @@ export function renderProductCell(
         "–"
       );
     }
-    case "growth":
-      return m?.salesGrowth != null ? `${m.salesGrowth > 0 ? "+" : ""}${fmt(Math.round(m.salesGrowth))}%` : "–";
+    case "growth": {
+      // SellerSprite tính growth trên số cả nhóm biến thể → ASIN nhiều biến thể không hiện
+      const growth = asinGrowth(row);
+      if (growth != null) return `${growth > 0 ? "+" : ""}${fmt(Math.round(growth))}%`;
+      return isMultiVariant(row) && m?.salesGrowth != null ? (
+        <span className="text-slate-400" title={GROUP_ONLY_HELP}>–</span>
+      ) : (
+        "–"
+      );
+    }
     case "price":
       return m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–";
     case "bsr":
@@ -507,6 +527,7 @@ export function renderProductCell(
         <>
           {m?.bsr != null ? `#${fmt(m.bsr)}` : "–"}
           {m?.bsrCategory && <div className="whitespace-nowrap text-slate-600">{m.bsrCategory}</div>}
+          {m?.bsr != null && isMultiVariant(row) && <GroupTag />}
         </>
       );
     case "rating":
@@ -521,10 +542,18 @@ export function renderProductCell(
             "–"
           )}
           <div className="whitespace-nowrap text-[14px]/[20px] text-slate-700">{fmt(m?.reviews)} review</div>
+          {(m?.rating != null || m?.reviews != null) && isMultiVariant(row) && <GroupTag />}
         </>
       );
     case "reviewsDelta":
-      return m?.reviewsDelta != null ? `+${fmt(m.reviewsDelta)}` : "–";
+      return m?.reviewsDelta != null ? (
+        <>
+          +{fmt(m.reviewsDelta)}
+          {isMultiVariant(row) && <GroupTag />}
+        </>
+      ) : (
+        "–"
+      );
     case "listing":
       return listingMonth(m?.availableDays, ctx.scannedAt);
     case "age":

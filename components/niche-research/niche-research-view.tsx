@@ -123,7 +123,8 @@ const RANGE_FIELDS: Array<{ key: RangeKey; label: string; step?: string }> = [
 ];
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 function rangeValue(key: RangeKey, m: NicheResearchRow["metrics"]): number | null | undefined {
-  if (key === "sales") return m?.monthlySales;
+  // Sales: chỉ số riêng ASIN (chuẩn / tối thiểu) — số cả nhóm biến thể không lọc theo được
+  if (key === "sales") return asinSales({ metrics: m });
   if (key === "price") return m?.price;
   if (key === "rating") return m?.rating;
   if (key === "reviews") return m?.reviews;

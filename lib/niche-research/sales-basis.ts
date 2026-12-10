@@ -63,3 +63,11 @@ export const SALES_BASIS_LABEL: Record<SalesBasis, string> = {
   under_100: "Dưới 100 (theo số cả nhóm)",
   none: "Không có số",
 };
+
+/** ASIN thuộc nhóm nhiều biến thể — rating/review/BSR (Amazon gộp) và growth SellerSprite là số cả nhóm. */
+export const isMultiVariant = (row: Pick<NicheResearchRow, "metrics">) => (row.metrics?.variations ?? 0) > 1;
+
+/** Sales Growth MoM của riêng ASIN: SellerSprite tính trên số cả nhóm → ASIN nhiều biến thể không có (null). */
+export function asinGrowth(row: Pick<NicheResearchRow, "metrics">): number | null {
+  return isMultiVariant(row) ? null : (row.metrics?.salesGrowth ?? null);
+}

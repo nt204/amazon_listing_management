@@ -16,8 +16,8 @@ import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
-import { asinRevenue } from "@/lib/niche-research/sales-basis";
-import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
+import { asinGrowth, asinRevenue, isMultiVariant } from "@/lib/niche-research/sales-basis";
+import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, GROUP_ONLY_HELP, GroupTag, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
 
 // Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
 // ảnh lớn + nút lấy ảnh bên trái · bên phải: tên + mã, dải 6 số chính, thông tin phụ 2 cột (gộp các ý cùng nhóm).
@@ -179,6 +179,8 @@ export function AsinDetailsDialog({
   const m = row?.metrics;
   const salesView = row ? salesDisplay(row) : null;
   const revenue = row ? asinRevenue(row) : null;
+  const growth = row ? asinGrowth(row) : null;
+  const multiVariant = row ? isMultiVariant(row) : false;
   const title = row ? decodeEntities(m?.title || row.hit.title || row.hit.asin) : "";
   const rawImage = m?.image || row?.hit.image || "";
   const image = rawImage ? fullSizeImage(rawImage) : "";
@@ -314,7 +316,16 @@ export function AsinDetailsDialog({
           ) : "",
         ],
         ["Search", [row.seenAt.join(", "), row.hit.sponsored ? "có chạy QC" : ""].filter(Boolean).join(" · ")],
-        ["Review mới", m?.reviewsDelta != null ? `+${fmt(m.reviewsDelta)}/tháng` : ""],
+        [
+          "Review mới",
+          m?.reviewsDelta != null ? (
+            <>
+              +{fmt(m.reviewsDelta)}/tháng {multiVariant && <GroupTag />}
+            </>
+          ) : (
+            ""
+          ),
+        ],
         ["Cập nhật", `${row.refreshedAt ? "Crawl lại" : "Quét"} lúc ${when(row.refreshedAt ?? scannedAt)}`],
       ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
@@ -335,19 +346,36 @@ export function AsinDetailsDialog({
         },
         {
           label: "Growth MoM",
-          hint: "SellerSprite Sales Growth: sales tháng này so với tháng trước",
+          hint: multiVariant
+            ? "SellerSprite chỉ có tăng trưởng của cả nhóm biến thể — không có số riêng ASIN nên không hiện."
+            : "SellerSprite Sales Growth: sales tháng này so với tháng trước",
           value:
-            m?.salesGrowth != null ? (
-              <span className={m.salesGrowth >= 0 ? "text-emerald-700" : "text-rose-600"}>
-                {m.salesGrowth > 0 ? "+" : ""}
-                {fmt(m.salesGrowth)}%
+            growth != null ? (
+              <span className={growth >= 0 ? "text-emerald-700" : "text-rose-600"}>
+                {growth > 0 ? "+" : ""}
+                {fmt(growth)}%
               </span>
             ) : (
               "–"
             ),
+          sub: growth == null && multiVariant && m?.salesGrowth != null ? "chưa có số riêng" : undefined,
         },
         { label: "Giá", value: m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–", delta: <Delta now={m?.price} before={previous?.price} /> },
-        { label: "BSR", value: m?.bsr != null ? `#${fmt(m.bsr)}` : "–", sub: m?.bsrCategory, delta: <Delta now={m?.bsr} before={previous?.bsr} lowerIsBetter /> },
+        {
+          label: "BSR",
+          hint: multiVariant ? GROUP_ONLY_HELP : undefined,
+          value: m?.bsr != null ? `#${fmt(m.bsr)}` : "–",
+          sub:
+            m?.bsr != null && multiVariant ? (
+              <>
+                {m.bsrCategory && <span className="block truncate">{m.bsrCategory}</span>}
+                <GroupTag />
+              </>
+            ) : (
+              m?.bsrCategory
+            ),
+          delta: <Delta now={m?.bsr} before={previous?.bsr} lowerIsBetter />,
+        },
         {
           label: "Rating",
           value:
@@ -359,7 +387,14 @@ export function AsinDetailsDialog({
             ) : (
               "–"
             ),
-          sub: m?.reviews != null ? `${fmt(m.reviews)} review` : undefined,
+          hint: multiVariant ? GROUP_ONLY_HELP : undefined,
+          sub:
+            m?.reviews != null ? (
+              <>
+                <span className="block truncate">{fmt(m.reviews)} review</span>
+                {multiVariant && <GroupTag />}
+              </>
+            ) : undefined,
           delta: <Delta now={m?.rating} before={previous?.rating} absolute />,
         },
       ]
