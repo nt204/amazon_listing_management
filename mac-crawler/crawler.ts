@@ -6,6 +6,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import ExcelJS from "exceljs";
+import { acquireProfileLock, releaseProfileLock } from "./adspower_profile_lock";
 import {
   type ReportTaskType,
   type ReportTaskState,
@@ -364,7 +365,21 @@ async function publishCompleteBatch(
 // ============================================================================
 // ADSPOWER PROFILE CONTROLLER (AUTO START & STOP TO SAVE RAM)
 // ============================================================================
-export async function startAdsPowerProfile(profileId: string): Promise<string> {
+/**
+ * Mở profile AdsPower, giữ khoá profile (adspower_profile_lock.ts) tới khi stopAdsPowerProfile. Crawl PPC và Bulk Upload
+ * dùng hàm này; trước 10/12/2026 không khoá nên Bulk Upload đóng mất trình duyệt crawler kế toán đang tải (LIMIMA).
+ */
+export async function startAdsPowerProfile(profileId: string, who = "crawler PPC / Bulk Upload"): Promise<string> {
+  await acquireProfileLock(profileId, who);
+  try {
+    return await openAdsPowerProfile(profileId);
+  } catch (error) {
+    releaseProfileLock(profileId);
+    throw error;
+  }
+}
+
+async function openAdsPowerProfile(profileId: string): Promise<string> {
   if (DEFAULT_CDP_PORT > 0) {
     return `http://127.0.0.1:${DEFAULT_CDP_PORT}`;
   }
@@ -467,14 +482,17 @@ async function ensureAdsPowerApiReady(): Promise<void> {
 }
 
 async function startAdsPowerProfileWithRetry(profileId: string): Promise<string> {
+  // Chờ tới lượt trước khi mở (ngoài try: hết hạn chờ thì không được đóng trình duyệt bên đang giữ);
+  // giữa các lần thử chỉ đóng trình duyệt, không nhả khoá
+  await acquireProfileLock(profileId, "crawler PPC");
   try {
     await ensureAdsPowerApiReady();
     return await retryWithBackoff(
       `Mở AdsPower profile ${profileId}`,
       envInt("ADSPOWER_MAX_ATTEMPTS", 3, 1, 5),
       async (attempt) => {
-        if (attempt > 1) await stopAdsPowerProfile(profileId);
-        return startAdsPowerProfile(profileId);
+        if (attempt > 1) await closeAdsPowerProfile(profileId);
+        return openAdsPowerProfile(profileId);
       },
     );
   } catch (error) {
@@ -483,7 +501,16 @@ async function startAdsPowerProfileWithRetry(profileId: string): Promise<string>
   }
 }
 
+/** Đóng profile và nhả khoá profile. */
 export async function stopAdsPowerProfile(profileId: string): Promise<void> {
+  try {
+    await closeAdsPowerProfile(profileId);
+  } finally {
+    releaseProfileLock(profileId);
+  }
+}
+
+async function closeAdsPowerProfile(profileId: string): Promise<void> {
   try {
     console.log(`[AdsPower] Đang đóng profile ${profileId} để giải phóng RAM cho Mac mini...`);
     await fetch(`${ADSPOWER_API_URL}/api/v1/browser/stop?user_id=${profileId}`);

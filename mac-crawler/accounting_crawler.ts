@@ -1423,6 +1423,21 @@ export async function crawlAccountingForStore(
     let page = context.pages()[0];
     if (!page) page = await context.newPage();
 
+    // Trình duyệt bị tiến trình khác đóng giữa chừng (10/12/2026: Bulk Upload LIMIMA đóng profile lúc crawler
+    // đang tải All Orders → mọi lần thử sau đều "browser has been closed") → mở lại profile thay vì thử vô ích.
+    const browserGone = (message: string) =>
+      page.isClosed() || !browser?.isConnected?.() ||
+      /Target page, context or browser has been closed|browser has (been )?(closed|disconnected)/i.test(message);
+    const reopenBrowser = async () => {
+      console.warn(`  [AdsPower] Trình duyệt ${store.store_name} đã bị đóng giữa chừng → mở lại profile ${store.profile_id}...`);
+      await browser?.close().catch(() => {});
+      cdpEndpoint = await startAdsPowerProfile(store.profile_id);
+      browser = await chromium.connectOverCDP(cdpEndpoint);
+      const freshContext = browser.contexts()[0];
+      if (!freshContext) throw new Error("Không tìm thấy browser context sau khi mở lại profile.");
+      page = freshContext.pages()[0] || (await freshContext.newPage());
+    };
+
     const finalErrors = new Map<AccountingFileKey, string>();
     const supplementalErrors: string[] = [];
     const noDataTasks = new Set<AccountingFileKey>();
@@ -1600,6 +1615,11 @@ export async function crawlAccountingForStore(
           return await task.download();
         } catch (error) {
           const message = error instanceof Error ? error.message : String(error);
+          if (browserGone(message)) {
+            await reopenBrowser();
+            console.log(`  [${task.label}] Thử lại ngay trên trình duyệt vừa mở lại...`);
+            return task.download();
+          }
           // "cần đăng nhập Seller Central" (thiếu anti-csrftoken-a2z) cũng là phiên hết hạn
           const sessionExpired =
             isSignInUrl(page.url()) || page.url().includes("/account-switcher") ||
@@ -1667,7 +1687,8 @@ export async function crawlAccountingForStore(
         break;
       } catch (err: any) {
         console.warn(`  ⚠️ [Tồn AWD real time] Lần ${attempt}/3 lỗi: ${err?.message}`);
-        if (isSignInUrl(page.url())) await ensureAmazonSession(page, store.store_name).catch(() => {});
+        if (browserGone(String(err?.message || ""))) await reopenBrowser().catch(() => {});
+        else if (isSignInUrl(page.url())) await ensureAmazonSession(page, store.store_name).catch(() => {});
         if (attempt < 3) await page.waitForTimeout(jitter(5000));
         else {
           // Hỏng hẳn thì báo: cột AWD trên app sẽ đứng ở ảnh cũ (04–08/12/2026 BOZSPACER lỗi mà không ai biết)

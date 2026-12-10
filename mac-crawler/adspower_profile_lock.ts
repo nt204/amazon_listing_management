@@ -82,3 +82,17 @@ export function releaseProfileLock(profileId: string): void {
     try { fs.unlinkSync(file); } catch {}
   }
 }
+
+/** Nhả mọi khoá profile tiến trình này còn giữ — lưới an toàn cho worker chạy lâu dài sau mỗi job. */
+export function releaseAllProfileLocksOfThisProcess(): void {
+  let files: string[] = [];
+  try { files = fs.readdirSync(LOCK_DIR).filter((f) => f.endsWith(".lock")); } catch { return; }
+  for (const f of files) {
+    const file = path.join(LOCK_DIR, f);
+    const holder = readHolder(file);
+    if (holder && holder.pid === process.pid) {
+      console.warn(`[AdsPower lock] Nhả khoá sót ${f} sau job`);
+      try { fs.unlinkSync(file); } catch {}
+    }
+  }
+}

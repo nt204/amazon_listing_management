@@ -10,6 +10,7 @@ import {
   createDefaultTasksForStore,
 } from "./checkpoint";
 import { executeRemoteBulkUpload, type RemoteBulkUploadJob } from "./bulk_uploader";
+import { releaseAllProfileLocksOfThisProcess } from "./adspower_profile_lock";
 import {
   isTelegramConfigured,
   notifyCrawlerStart,
@@ -257,6 +258,7 @@ async function processBulkUploadJob(job: RemoteBulkUploadJob) {
   } finally {
     active = false;
     clearInterval(heartbeat);
+    releaseAllProfileLocksOfThisProcess();
     releaseLock();
   }
 }
@@ -586,6 +588,7 @@ async function processJob(job: {
     isJobActive = false;
     if (heartbeatTimer) clearTimeout(heartbeatTimer);
     clearTimeout(jobDeadlineTimer);
+    releaseAllProfileLocksOfThisProcess();
     releaseLock?.();
   }
 }

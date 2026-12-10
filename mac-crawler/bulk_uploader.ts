@@ -305,10 +305,18 @@ const closedAfterSubmitMessage = (_storeName: string, _fileName: string) =>
   "Đã gửi file nhưng trình duyệt bị đóng trước khi có kết quả — kiểm tra Amazon Ads (Bulk operations) trước khi upload lại.";
 
 async function uploadThroughAdsPower(filePath: string, store: StoreTarget, fileName: string): Promise<AmazonBulkResult> {
-  const endpoint = await startAdsPowerProfile(store.profile_id);
-  const browser = await chromium.connectOverCDP(endpoint);
+  // Chờ crawler khác (kế toán, tồn kho…) xong store này rồi mới mở; worker chạy lâu dài nên lỗi nào cũng phải nhả khoá
+  const endpoint = await startAdsPowerProfile(store.profile_id, "Bulk Upload");
+  const browser = await chromium.connectOverCDP(endpoint).catch(async (error) => {
+    await stopAdsPowerProfile(store.profile_id);
+    throw error;
+  });
   const context = browser.contexts()[0];
-  if (!context) throw new Error("Không tìm thấy browser context của AdsPower.");
+  if (!context) {
+    await browser.close().catch(() => {});
+    await stopAdsPowerProfile(store.profile_id);
+    throw new Error("Không tìm thấy browser context của AdsPower.");
+  }
   const page = await context.newPage();
   let submitted = false;
   try {
