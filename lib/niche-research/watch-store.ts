@@ -569,7 +569,7 @@ export async function countRemoteRunsLastHour(): Promise<number> {
 
 /** Hàng đợi máy quét chia theo lý do (đúng thứ tự listDueWatchItems) — cho ô "Hàng đợi" màn Quản lý quét. */
 export interface QueueBuckets {
-  /** Đã quét trước Amazon, chờ SellerSprite + AI. */
+  /** Lần 1 chưa chuẩn (chưa quét / thiếu số / lỗi) mà đã quét trước Amazon, chờ SellerSprite + AI. */
   crawled: number;
   /** Lượt gần nhất lỗi, đã tới giờ thử lại. */
   failedDue: number;
@@ -579,7 +579,7 @@ export interface QueueBuckets {
   requeued: number;
   /** Chưa quét lần nào. */
   neverRun: number;
-  /** Hằng tuần tới hạn. */
+  /** Hằng tuần tới hạn (gồm cả ngách quét lại đã quét trước Amazon, chờ SellerSprite). */
   weekly: number;
   /** Theo phôi: ngách cần lần 1 chuẩn (thiếu số + chưa quét + lỗi). */
   firstPassByType: Record<string, number>;
@@ -597,6 +597,8 @@ export async function getQueueBuckets(teamId: string): Promise<QueueBuckets> {
       WHERE w.team_id = ${teamId} AND w.active
     )
     SELECT CASE
+        -- Đã quét trước Amazon cho lượt quét lại hằng tuần (lần 1 đã xong, đủ số) → không tính vào "lần 1"
+        WHEN has_hits AND last_run_at IS NOT NULL AND last_status = 'completed' THEN 'weekly'
         WHEN has_hits THEN 'crawled'
         WHEN last_status = 'failed' AND NOT (
           (last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS})) OR (retry_at IS NOT NULL AND retry_at <= NOW())
