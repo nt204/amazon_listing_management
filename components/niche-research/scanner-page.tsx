@@ -400,7 +400,7 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
       {data.childSales && (
         <p
           className="mt-1.5 text-[13px] text-slate-700"
-          title="SellerSprite / Sales Estimator chỉ có sales của cả nhóm biến thể. Helium 10 Xray tra số của RIÊNG từng ASIN có số cả nhóm ≥ 100 (lần quét mới nhất trước). Xray hết lượt thì chờ, không lấy số cả nhóm thay; phần bù ở trên vẫn chạy."
+          title="SellerSprite / Sales Estimator chỉ có sales của cả nhóm biến thể. Helium 10 Xray tra số của RIÊNG từng ASIN — chỉ ASIN listing ≤ 1 năm và cả nhóm bán ≥ 50/tháng (lần quét mới nhất trước); ASIN khác vẫn tra tay được bằng nút ↻. Xray hết lượt thì chờ, không lấy số cả nhóm thay; phần bù ở trên vẫn chạy."
         >
           <span className="font-semibold text-slate-900">Sales riêng ASIN (Xray):</span> chờ tra{" "}
           <span className="font-semibold tabular-nums">{num(data.childSales.queued)}</span>
@@ -409,6 +409,7 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
           )}{" "}
           · đã có số riêng <span className="font-semibold tabular-nums text-emerald-700">{num(data.childSales.done)}</span> · Xray
           không có số con {num(data.childSales.noChild)} · tra 24h qua {num(data.childSales.checkedLast24h)}
+          {data.childSales.skipped > 0 && <> · bỏ qua (listing &gt; 1 năm / cả nhóm &lt; 50) {num(data.childSales.skipped)}</>}
         </p>
       )}
       {data.xrayPausedUntil && !data.pausedUntil && (

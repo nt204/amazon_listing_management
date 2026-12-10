@@ -628,3 +628,18 @@ test("labelIsTheme: nhãn chứa chủ đề chỉ ép giữ khi phần thừa l
   assert.equal(labelIsTheme("golden retriever puppy", "golden retriever ornament", "ornament gift"), true);
   assert.equal(labelIsTheme("glow sticks", "glowstick ornament", "ornament gift"), true);
 });
+
+test("hàng chờ Xray: chỉ ASIN listing ≤ 1 năm và cả nhóm biến thể ≥ 50/tháng; tra tay (childSalesTier) không xét tuổi", async () => {
+  const { childSalesTier, xrayQueueTier } = await import("@/lib/niche-research/child-sales");
+  const row = (metrics: Record<string, unknown>, offTopic = false) =>
+    ({ hit: { asin: "B000000001" }, seenAt: [], offTopic, metrics: { variations: 5, monthlySales: 500, availableDays: 100, ...metrics }, classification: null, keywords: [] }) as never;
+  assert.equal(xrayQueueTier(row({})), 1);
+  assert.equal(xrayQueueTier(row({ monthlySales: 60 })), 1); // cả nhóm 50–99 giờ cũng tra
+  assert.equal(xrayQueueTier(row({ monthlySales: 49 })), null);
+  assert.equal(xrayQueueTier(row({ availableDays: 400 })), null); // listing > 1 năm
+  assert.equal(xrayQueueTier(row({ availableDays: null })), null); // không rõ ngày lên kệ
+  assert.equal(xrayQueueTier(row({ variations: 1 })), null); // 1 biến thể: số SellerSprite đã là số riêng
+  assert.equal(xrayQueueTier(row({}, true)), null); // lạc đề
+  assert.equal(childSalesTier(row({ availableDays: 400 })), 1); // nút ↻ vẫn tra được ASIN cũ
+  assert.equal(xrayQueueTier(row({ salesSource: "amazon_badge", monthlySales: 100 })), 2);
+});
