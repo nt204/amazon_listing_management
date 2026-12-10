@@ -1,9 +1,9 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { asinGrowth, isMultiVariant } from "@/lib/niche-research/sales-basis";
+import { shownGrowth } from "@/lib/niche-research/sales-basis";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { decodeEntities, DESIGN_LABELS, GROUP_ONLY_HELP, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
+import { decodeEntities, DESIGN_LABELS, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
 
 // Chế độ "Lưới" của bảng ASIN trong một ngách: mỗi ASIN một thẻ ảnh lớn để R&D lướt design nhanh (học theo các tool
 // nghiên cứu design kiểu Merch). Bấm thẻ mở popup Chi tiết ASIN (lướt tiếp bằng ‹ › / phím ← →).
@@ -73,9 +73,8 @@ export function ProductGrid({
         const isNew = m?.availableDays != null && m.availableDays <= NEW_LISTING_DAYS;
         const design = DESIGN_LABELS[c?.designType ?? "unknown"];
         const material = MATERIAL_LABELS[c?.material ?? "unknown"];
-        const growth = asinGrowth(row);
+        const { value: growth, group: growthGroup } = shownGrowth(row);
         const sales = salesDisplay(row);
-        const pending = sales.basis === "parent_only" || sales.basis === "under_100";
         return (
           <li key={row.hit.asin}>
             <button
@@ -110,16 +109,17 @@ export function ProductGrid({
               </div>
               <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span
-                    title={sales.note ? `Sales/tháng của riêng ASIN — ${sales.note}${sales.parentNote ? ` (${sales.parentNote})` : ""}` : undefined}
-                    className={`text-[16px]/[22px] font-bold tabular-nums ${pending ? "text-slate-400" : "text-[#1D4ED8]"}`}
-                  >
+                  <span className="text-[16px]/[22px] font-bold tabular-nums text-[#1D4ED8]">
                     {sales.value}
-                    {!pending && sales.basis !== "none" && <span className="ml-0.5 text-[11px] font-medium text-slate-500">/tháng</span>}
+                    {sales.group ? (
+                      <span title={GROUP_HELP} className="ml-1 text-[11px] font-medium text-slate-500">cả nhóm</span>
+                    ) : (
+                      sales.value !== "–" && <span className="ml-0.5 text-[11px] font-medium text-slate-500">/tháng</span>
+                    )}
                   </span>
                   {growth != null && (
                     <span
-                      title="Sales Growth: tháng này so tháng trước"
+                      title={growthGroup ? `Growth ${GROUP_HELP.toLowerCase()}` : "Sales Growth: tháng này so tháng trước"}
                       className={`shrink-0 rounded px-1 text-[12px] font-semibold tabular-nums ${growth >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
                     >
                       {growth > 0 ? "+" : ""}
@@ -131,11 +131,6 @@ export function ProductGrid({
                 {m?.rating != null && (
                   <p className="tabular-nums text-slate-600">
                     <span aria-hidden="true" className="text-amber-400">★</span> {m.rating.toFixed(1)} · {fmt(m.reviews)} review
-                    {isMultiVariant(row) && (
-                      <span title={GROUP_ONLY_HELP} className="ml-1 text-[11px] text-slate-500">
-                        (cả nhóm)
-                      </span>
-                    )}
                   </p>
                 )}
                 <p className="flex flex-wrap gap-1">

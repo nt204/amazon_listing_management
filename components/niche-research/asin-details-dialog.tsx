@@ -16,8 +16,8 @@ import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
-import { asinGrowth, asinRevenue, isMultiVariant } from "@/lib/niche-research/sales-basis";
-import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, GROUP_ONLY_HELP, GroupTag, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
+import { shownGrowth, shownRevenue } from "@/lib/niche-research/sales-basis";
+import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
 
 // Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
 // ảnh lớn + nút lấy ảnh bên trái · bên phải: tên + mã, dải 6 số chính, thông tin phụ 2 cột (gộp các ý cùng nhóm).
@@ -178,9 +178,9 @@ export function AsinDetailsDialog({
 
   const m = row?.metrics;
   const salesView = row ? salesDisplay(row) : null;
-  const revenue = row ? asinRevenue(row) : null;
-  const growth = row ? asinGrowth(row) : null;
-  const multiVariant = row ? isMultiVariant(row) : false;
+  const revenue = row ? shownRevenue(row) : null;
+  const growthView = row ? shownGrowth(row) : null;
+  const growth = growthView?.value ?? null;
   const title = row ? decodeEntities(m?.title || row.hit.title || row.hit.asin) : "";
   const rawImage = m?.image || row?.hit.image || "";
   const image = rawImage ? fullSizeImage(rawImage) : "";
@@ -320,7 +320,7 @@ export function AsinDetailsDialog({
           "Review mới",
           m?.reviewsDelta != null ? (
             <>
-              +{fmt(m.reviewsDelta)}/tháng {multiVariant && <GroupTag />}
+              +{fmt(m.reviewsDelta)}/tháng
             </>
           ) : (
             ""
@@ -330,25 +330,24 @@ export function AsinDetailsDialog({
       ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
+  const groupNote = <span title={GROUP_HELP}>cả nhóm</span>;
   const kpis: Array<{ label: string; hint?: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; primary?: boolean }> = row && salesView
     ? [
         {
           label: "Sales/tháng",
-          // Chỉ số của chính ASIN này (10/12/2026: không kèm số cả nhóm, nhãn nguồn hay "X+ bought")
-          hint: "Sales/tháng của chính ASIN này. Chưa có số riêng (SellerSprite chỉ có số cả nhóm biến thể) thì hiện \"Chờ tra\"; ≥ = số tối thiểu theo nhãn Amazon.",
-          value: <span className={salesView.basis === "parent_only" || salesView.basis === "under_100" ? "text-slate-400" : undefined}>{salesView.value}</span>,
+          // Số riêng của ASIN; chỉ khi chưa có mới dùng số cả nhóm (gắn "cả nhóm")
+          value: salesView.value,
+          sub: salesView.group ? groupNote : undefined,
           primary: true,
         },
         {
           label: "Doanh thu",
-          hint: "Doanh thu/tháng của chính ASIN này (sales riêng × giá).",
-          value: revenue != null ? `$${fmt(revenue)}` : salesView.basis === "parent_only" || salesView.basis === "under_100" ? <span className="text-slate-400">Chờ tra</span> : "–",
+          value: revenue?.value != null ? `$${fmt(revenue.value)}` : "–",
+          sub: revenue?.group ? groupNote : undefined,
         },
         {
           label: "Growth MoM",
-          hint: multiVariant
-            ? "SellerSprite chỉ có tăng trưởng của cả nhóm biến thể — không có số riêng ASIN nên không hiện."
-            : "SellerSprite Sales Growth: sales tháng này so với tháng trước",
+          hint: "Sales tháng này so với tháng trước",
           value:
             growth != null ? (
               <span className={growth >= 0 ? "text-emerald-700" : "text-rose-600"}>
@@ -358,22 +357,13 @@ export function AsinDetailsDialog({
             ) : (
               "–"
             ),
-          sub: growth == null && multiVariant && m?.salesGrowth != null ? "chưa có số riêng" : undefined,
+          sub: growthView?.group ? groupNote : undefined,
         },
         { label: "Giá", value: m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–", delta: <Delta now={m?.price} before={previous?.price} /> },
         {
           label: "BSR",
-          hint: multiVariant ? GROUP_ONLY_HELP : undefined,
           value: m?.bsr != null ? `#${fmt(m.bsr)}` : "–",
-          sub:
-            m?.bsr != null && multiVariant ? (
-              <>
-                {m.bsrCategory && <span className="block truncate">{m.bsrCategory}</span>}
-                <GroupTag />
-              </>
-            ) : (
-              m?.bsrCategory
-            ),
+          sub: m?.bsrCategory,
           delta: <Delta now={m?.bsr} before={previous?.bsr} lowerIsBetter />,
         },
         {
@@ -387,14 +377,7 @@ export function AsinDetailsDialog({
             ) : (
               "–"
             ),
-          hint: multiVariant ? GROUP_ONLY_HELP : undefined,
-          sub:
-            m?.reviews != null ? (
-              <>
-                <span className="block truncate">{fmt(m.reviews)} review</span>
-                {multiVariant && <GroupTag />}
-              </>
-            ) : undefined,
+          sub: m?.reviews != null ? `${fmt(m.reviews)} review` : undefined,
           delta: <Delta now={m?.rating} before={previous?.rating} absolute />,
         },
       ]

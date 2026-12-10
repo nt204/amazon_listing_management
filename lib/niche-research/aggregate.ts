@@ -1,4 +1,5 @@
 // Hàm thuần dùng chung cho Excel và giao diện web: nhãn mô hình bán (POD-FBA…) và tổng hợp theo ngách.
+import { asinSales, parentSales } from "./sales-basis";
 import { detectBusinessModel, normalizeFulfillment, searchVolumeTrend, type NicheResearchRow } from "./types";
 
 /** "POD-FBA", "POD-FBM", "Hãng/xưởng-FBA"… — dùng để lọc nhanh theo mô hình bán. */
@@ -12,26 +13,52 @@ export function businessModelLabel(row: NicheResearchRow): string {
 export const isPodRow = (row: NicheResearchRow) => businessModelLabel(row).startsWith("POD");
 
 /**
- * SellerSprite (và H10) trả sales/tháng ở cấp ASIN CHA: mọi ASIN con cùng cha mang cùng một số (đối chiếu nhãn
- * "bought in past month" của Amazon 03/12/2026: ASIN nhiều biến thể gấp ~6,7 lần nhãn, ASIN đơn ~1,1 lần).
- * Cộng tổng theo từng ASIN con sẽ cộng lặp → mọi tổng / đếm theo sales đi qua đây: mỗi ASIN cha tính một lần
- * (lấy ASIN con có sales cao nhất làm đại diện).
+ * SellerSprite (và H10 Sales Estimator) trả sales/tháng ở cấp ASIN CHA: mọi ASIN con cùng cha mang cùng một số (đối
+ * chiếu nhãn "bought in past month" của Amazon 03/12/2026: ASIN nhiều biến thể gấp ~6,7 lần nhãn, ASIN đơn ~1,1 lần).
+ * Mọi tổng / đếm theo sales đi qua salesUnits() để không cộng lặp số cả nhóm.
  */
 export const parentKey = (row: NicheResearchRow) => (row.metrics?.parentAsin || row.hit.asin).toUpperCase();
 
-export function onePerParent(rows: NicheResearchRow[]): NicheResearchRow[] {
-  const best = new Map<string, NicheResearchRow>();
-  for (const row of rows) {
-    const key = parentKey(row);
-    const current = best.get(key);
-    if (!current || (row.metrics?.monthlySales ?? -1) > (current.metrics?.monthlySales ?? -1)) best.set(key, row);
-  }
-  return Array.from(best.values());
+/** Một đơn vị để cộng / đếm / xếp hạng sales: một ASIN có số riêng, hoặc phần cả nhóm biến thể chưa có số riêng. */
+export interface SalesUnit {
+  row: NicheResearchRow;
+  sales: number;
 }
 
-const sumSales = (rows: NicheResearchRow[]) =>
-  onePerParent(rows).reduce((sum, r) => sum + (r.metrics?.monthlySales ?? 0), 0);
-const isNewWinner = (r: NicheResearchRow) => (r.metrics?.availableDays ?? 9999) <= 120 && (r.metrics?.monthlySales ?? 0) >= 50;
+/**
+ * Gom dòng thành đơn vị sales (10/12/2026): ASIN có số RIÊNG (SellerSprite 1 biến thể, Xray số con, nhãn Amazon) là
+ * một đơn vị; ASIN chỉ có số CẢ NHÓM thì mỗi nhóm cha một đơn vị. Nhóm có cả hai: phần cả nhóm = số cả nhóm trừ các
+ * con đã có số riêng (không cộng lặp, không hụt).
+ */
+export function salesUnits(rows: NicheResearchRow[]): SalesUnit[] {
+  const groups = new Map<string, NicheResearchRow[]>();
+  for (const row of rows) {
+    if (row.metrics?.monthlySales == null) continue;
+    const key = parentKey(row);
+    groups.set(key, [...(groups.get(key) ?? []), row]);
+  }
+  const units: SalesUnit[] = [];
+  for (const members of groups.values()) {
+    const own = members.filter((r) => asinSales(r) != null);
+    const groupOnly = members.filter((r) => asinSales(r) == null);
+    let ownSum = 0;
+    for (const r of own) {
+      units.push({ row: r, sales: asinSales(r)! });
+      ownSum += asinSales(r)!;
+    }
+    if (!groupOnly.length) continue;
+    // Đại diện: ASIN đứng cao nhất trên search trong các con chưa có số riêng
+    const rep = groupOnly.reduce((best, r) => (r.hit.page * 1000 + r.hit.position < best.hit.page * 1000 + best.hit.position ? r : best));
+    const group = Math.max(...groupOnly.map((r) => parentSales(r) ?? r.metrics?.monthlySales ?? 0));
+    units.push({ row: rep, sales: Math.max(0, own.length ? group - ownSum : group) });
+  }
+  return units;
+}
+
+const sumUnits = (units: SalesUnit[]) => units.reduce((sum, u) => sum + u.sales, 0);
+const sumSales = (rows: NicheResearchRow[]) => sumUnits(salesUnits(rows));
+const isNewWinner = (u: SalesUnit) => (u.row.metrics?.availableDays ?? 9999) <= 120 && u.sales >= 50;
+const topUnit = (units: SalesUnit[]) => units.reduce<SalesUnit | null>((best, u) => (!best || u.sales > best.sales ? u : best), null);
 
 function countBy<T>(items: T[], key: (item: T) => string) {
   const counts = new Map<string, number>();
@@ -71,22 +98,20 @@ export function summarizeNiches(rows: NicheResearchRow[]): NicheSummary[] {
   }
   return Array.from(byNiche.entries())
     .map(([niche, items]) => {
-      const parents = onePerParent(items);
+      const units = salesUnits(items);
       const prices = items.map((r) => r.metrics?.price).filter((p): p is number => p != null);
       const withFulfillment = items.filter((r) => normalizeFulfillment(r.metrics?.fulfillment ?? ""));
-      const top = parents.reduce((best, r) =>
-        (r.metrics?.monthlySales ?? -1) > (best.metrics?.monthlySales ?? -1) ? r : best,
-      );
-      const total = sumSales(items);
+      const top = topUnit(units);
+      const total = sumUnits(units);
       const labels = items.map(businessModelLabel);
       return {
         niche,
         group: items[0].classification?.nicheGroup ?? "",
         count: items.length,
         sales: total,
-        avgSales: Math.round(total / parents.length),
-        winners: parents.filter((r) => (r.metrics?.monthlySales ?? 0) >= 100).length,
-        newWinners: parents.filter(isNewWinner).length,
+        avgSales: units.length ? Math.round(total / units.length) : 0,
+        winners: units.filter((u) => u.sales >= 100).length,
+        newWinners: units.filter(isNewWinner).length,
         avgPrice: prices.length ? Number((prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(2)) : null,
         fbaPct: withFulfillment.length
           ? Math.round(
@@ -99,8 +124,8 @@ export function summarizeNiches(rows: NicheResearchRow[]): NicheSummary[] {
         podSales: sumSales(items.filter(isPodRow)),
         materials: countBy(items, (r) => r.classification?.material ?? "unknown"),
         forms: countBy(items, (r) => r.classification?.form ?? "unknown"),
-        topAsin: top.hit.asin,
-        topSales: top.metrics?.monthlySales ?? null,
+        topAsin: top?.row.hit.asin ?? items[0].hit.asin,
+        topSales: top?.sales ?? null,
       };
     })
     .sort((a, b) => b.sales - a.sales);
@@ -210,26 +235,25 @@ export function summarizeBlanks(rows: NicheResearchRow[], fallbackType = "orname
   return Array.from(groups.entries())
     .map(([key, items]) => {
       const [productType, material] = key.split("|");
-      const parents = onePerParent(items);
-      const total = sumSales(items);
+      const units = salesUnits(items);
+      const total = sumUnits(units);
       const prices = items.map((r) => r.metrics?.price).filter((p): p is number => p != null);
       const labels = items.map(businessModelLabel);
-      const top = parents.reduce((best, r) =>
-        (r.metrics?.monthlySales ?? -1) > (best.metrics?.monthlySales ?? -1) ? r : best,
-      );
+      const topU = topUnit(units);
+      const top = topU?.row ?? items[0];
       const nicheSales = new Map<string, number>();
-      for (const r of parents) {
-        const niche = r.classification?.niche ?? "?";
-        nicheSales.set(niche, (nicheSales.get(niche) ?? 0) + (r.metrics?.monthlySales ?? 0));
+      for (const u of units) {
+        const niche = u.row.classification?.niche ?? "?";
+        nicheSales.set(niche, (nicheSales.get(niche) ?? 0) + u.sales);
       }
       return {
         productType,
         material,
         count: items.length,
         sales: total,
-        avgSales: Math.round(total / parents.length),
-        winners: parents.filter((r) => (r.metrics?.monthlySales ?? 0) >= 100).length,
-        newWinners: parents.filter(isNewWinner).length,
+        avgSales: units.length ? Math.round(total / units.length) : 0,
+        winners: units.filter((u) => u.sales >= 100).length,
+        newWinners: units.filter(isNewWinner).length,
         avgPrice: prices.length ? Number((prices.reduce((a, b) => a + b, 0) / prices.length).toFixed(2)) : null,
         podFba: labels.filter((l) => l === "POD-FBA").length,
         podFbm: labels.filter((l) => l === "POD-FBM").length,
@@ -241,7 +265,7 @@ export function summarizeBlanks(rows: NicheResearchRow[], fallbackType = "orname
         topImage: top.hit.image || top.metrics?.image || undefined,
         topTitle: top.metrics?.title || top.hit.title || undefined,
         topAsin: top.hit.asin,
-        topSales: top.metrics?.monthlySales ?? null,
+        topSales: topU?.sales ?? null,
       };
     })
     .sort((a, b) => b.sales - a.sales);
@@ -251,9 +275,9 @@ export function summarizeBlanks(rows: NicheResearchRow[], fallbackType = "orname
 export interface RunSummary {
   asinCount: number;
   podCount: number;
-  /** "parent" = mọi tổng / đếm theo sales tính mỗi ASIN cha một lần. Tóm tắt cũ không có → API tính lại. */
+  /** "parent" = mọi tổng / đếm theo sales không cộng lặp số cả nhóm (salesUnits). Tóm tắt cũ không có → API tính lại. */
   salesBasis?: "parent";
-  /** Tổng sales/tháng (SellerSprite) của mọi ASIN / của ASIN POD — mỗi ASIN cha tính một lần. */
+  /** Tổng sales/tháng của mọi ASIN / của ASIN POD — số riêng ASIN nếu có, không thì số cả nhóm tính một lần. */
   totalSales: number;
   podSales: number;
   /** ASIN bán ≥ 100/tháng. */
@@ -289,20 +313,20 @@ function median(values: number[]): number | null {
 
 export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
   const rows = allRows.filter((r) => !r.offTopic); // ASIN lạc đề keyword không tính vào ngách
-  const parents = onePerParent(rows);
-  const bySales = [...parents].sort((a, b) => (b.metrics?.monthlySales ?? -1) - (a.metrics?.monthlySales ?? -1));
-  const totalSales = sumSales(rows);
+  const units = salesUnits(rows);
+  const bySales = [...units].sort((a, b) => b.sales - a.sales);
+  const totalSales = sumUnits(units);
   const pod = rows.filter(isPodRow);
   const withFulfillment = rows.filter((r) => normalizeFulfillment(r.metrics?.fulfillment ?? ""));
-  const top3 = bySales.slice(0, 3).reduce((sum, r) => sum + (r.metrics?.monthlySales ?? 0), 0);
+  const top3 = bySales.slice(0, 3).reduce((sum, u) => sum + u.sales, 0);
   return {
     salesBasis: "parent",
     asinCount: rows.length,
     podCount: pod.length,
     totalSales,
     podSales: sumSales(pod),
-    winners: parents.filter((r) => (r.metrics?.monthlySales ?? 0) >= 100).length,
-    newWinners: parents.filter(isNewWinner).length,
+    winners: units.filter((u) => u.sales >= 100).length,
+    newWinners: units.filter(isNewWinner).length,
     medianPrice: median(rows.map((r) => r.metrics?.price).filter((p): p is number => p != null)),
     fbaPct: withFulfillment.length
       ? Math.round(
@@ -311,7 +335,7 @@ export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
         )
       : null,
     top10MedianReviews: median(
-      bySales.slice(0, 10).map((r) => r.metrics?.reviews).filter((n): n is number => n != null),
+      bySales.slice(0, 10).map((u) => u.row.metrics?.reviews).filter((n): n is number => n != null),
     ),
     top3SharePct: totalSales > 0 ? Math.round((100 * top3) / totalSales) : null,
     offTopicPct: allRows.length ? Math.round((100 * (allRows.length - rows.length)) / allRows.length) : null,
@@ -323,10 +347,10 @@ export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
       .split(", ")
       .slice(0, 3)
       .join(", "),
-    points: parents.map((r) => [r.metrics?.monthlySales ?? null, r.metrics?.availableDays ?? null]),
-    top: bySales.slice(0, 3).map((r) => ({
+    points: units.map((u) => [u.sales, u.row.metrics?.availableDays ?? null]),
+    top: bySales.slice(0, 3).map(({ row: r, sales }) => ({
       asin: r.hit.asin,
-      sales: r.metrics?.monthlySales ?? null,
+      sales,
       price: r.metrics?.price ?? null,
       reviews: r.metrics?.reviews ?? null,
       image: r.hit.image || r.metrics?.image || "",

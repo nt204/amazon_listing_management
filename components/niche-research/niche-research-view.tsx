@@ -18,11 +18,12 @@ import {
   rowProductType,
   summarizeBlanks,
   summarizeKeywords,
+  salesUnits,
   summarizeNiches,
   type NicheSummary,
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { asinSales } from "@/lib/niche-research/sales-basis";
+import { shownSales } from "@/lib/niche-research/sales-basis";
 import { excludeReason } from "@/lib/niche-research/filters";
 import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
@@ -123,7 +124,7 @@ const RANGE_FIELDS: Array<{ key: RangeKey; label: string; step?: string }> = [
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 function rangeValue(key: RangeKey, m: NicheResearchRow["metrics"]): number | null | undefined {
   // Sales: chỉ số riêng ASIN (chuẩn / tối thiểu) — số cả nhóm biến thể không lọc theo được
-  if (key === "sales") return asinSales({ metrics: m });
+  if (key === "sales") return shownSales({ metrics: m }).value;
   if (key === "price") return m?.price;
   if (key === "rating") return m?.rating;
   if (key === "reviews") return m?.reviews;
@@ -605,8 +606,8 @@ export function NicheResearchView({
       pod: labeled.filter((x) => x.model.startsWith("POD")).length,
       podFba: count("POD-FBA"),
       podFbm: count("POD-FBM"),
-      // Chỉ cộng số riêng ASIN (chuẩn + tối thiểu theo nhãn Amazon) — số cả nhóm biến thể không cộng
-      sales: rows.reduce((sum, r) => sum + (asinSales(r) ?? 0), 0),
+      // Số riêng ASIN; ASIN chưa có số riêng thì tính số cả nhóm một lần mỗi nhóm
+      sales: salesUnits(rows).reduce((sum, u) => sum + u.sales, 0),
 
       avgPrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
       medianPrice: sortedPrices.length
@@ -907,8 +908,8 @@ export function NicheResearchView({
                       icon={<ChartLineUpIcon weight="bold" />}
                       label="Sales/tháng"
                       value={num(stats.sales)}
-                      hint={`chỉ ASIN có số riêng${scope}`}
-                      title="Tổng sales/tháng của các ASIN đã có số riêng (kể cả số tối thiểu theo nhãn Amazon). ASIN mới có số cả nhóm biến thể (chờ tra số riêng) chưa được cộng."
+                      hint={`tổng ASIN${scope}`}
+                      title="Cộng số riêng từng ASIN; ASIN chưa có số riêng thì lấy số cả nhóm biến thể (mỗi nhóm một lần)"
                     />
                     <StatCard
                       tone="emerald"

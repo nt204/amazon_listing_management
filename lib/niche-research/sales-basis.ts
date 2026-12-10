@@ -72,3 +72,29 @@ export function asinGrowth(row: Pick<NicheResearchRow, "metrics">): number | nul
   if (row.metrics?.asinSalesGrowth != null) return row.metrics.asinSalesGrowth;
   return isMultiVariant(row) ? null : (row.metrics?.salesGrowth ?? null);
 }
+
+/**
+ * Số hiển thị/tính toán của ASIN (10/12/2026): số RIÊNG ASIN nếu có, nguồn không có số riêng thì mới lấy số CẢ NHÓM.
+ * group = đang là số cả nhóm biến thể; floor = số tối thiểu theo nhãn Amazon.
+ */
+export function shownSales(row: Pick<NicheResearchRow, "metrics">): { value: number | null; group: boolean; floor: boolean } {
+  const basis = salesBasis(row);
+  const value = row.metrics?.monthlySales ?? null;
+  return { value, group: basis === "parent_only" || basis === "under_100", floor: basis === "floor" };
+}
+
+/** Doanh thu: riêng ASIN nếu có, không thì doanh thu cả nhóm (SellerSprite). */
+export function shownRevenue(row: Pick<NicheResearchRow, "metrics">): { value: number | null; group: boolean } {
+  const own = asinRevenue(row);
+  if (own != null) return { value: own, group: false };
+  const m = row.metrics;
+  return { value: m?.monthlyRevenue != null ? Math.round(m.monthlyRevenue) : null, group: m?.monthlyRevenue != null };
+}
+
+/** Growth MoM: riêng ASIN nếu có, không thì tăng trưởng cả nhóm (SellerSprite). */
+export function shownGrowth(row: Pick<NicheResearchRow, "metrics">): { value: number | null; group: boolean } {
+  const own = asinGrowth(row);
+  if (own != null) return { value: own, group: false };
+  const g = row.metrics?.salesGrowth ?? null;
+  return { value: g, group: g != null && isMultiVariant(row) };
+}
