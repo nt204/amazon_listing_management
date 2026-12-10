@@ -31,11 +31,12 @@ export async function GET(request: Request) {
 
     // channel=fbm: LỌC SKU CỐ ĐỊNH của file FBM (mọi SKU trong BẢNG MÃ FBM)
     const fbm = searchParams.get("channel") === "fbm";
-    // scope=all: SKU tổng hợp — mọi SKU của store, Available now = tồn ngày
+    // scope=all: SKU tổng hợp — mọi SKU của store. Available now (tổng hợp / Win) = tồn ngày FBA available
     const all = !fbm && searchParams.get("scope") === "all";
     const sheetTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : all ? "SKU TỔNG HỢP" : "LỌC SKU WIN";
     const result = await (fbm ? listFbmSkuFixed : listSkuWin)(storeId, {
-      ...(all ? { defaultStatus: "all", stockSource: "daily" as const } : {}),
+      ...(all ? { defaultStatus: "all" } : {}),
+      ...(fbm ? {} : { stockSource: "daily" as const }),
       startDate,
       endDate,
       compareStartDate,

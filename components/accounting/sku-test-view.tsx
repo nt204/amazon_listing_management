@@ -844,7 +844,7 @@ export function SkuTestView() {
 
   return (
     <div className="w-full space-y-2 font-sans">
-      <AccountingFreshness view="sku-results" storeIds={[selectedStoreId]} channel="FBA" enabled={Boolean(selectedStoreId) && !loadingStores} showStock={items.length > 0 && visibleColumns.some((c) => c.id === "available_now")} />
+      <AccountingFreshness view="sku-all" storeIds={[selectedStoreId]} channel="FBA" enabled={Boolean(selectedStoreId) && !loadingStores} showStock={items.length > 0 && visibleColumns.some((c) => c.id === "available_now")} />
       {/* Toast Alert */}
       {toast && (
         <div

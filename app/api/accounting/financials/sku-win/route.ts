@@ -27,11 +27,14 @@ export async function GET(request: Request) {
     const limit = parseInt(searchParams.get("limit") || "50", 10);
 
     // channel=fbm: tab FBM cố định (sheet "LỌC SKU CỐ ĐỊNH" của file FBM, mọi SKU trong BẢNG MÃ FBM)
-    const list = searchParams.get("channel") === "fbm" ? listFbmSkuFixed : listSkuWin;
-    // scope=all: tab SKU tổng hợp — mọi SKU của store (không lọc trạng thái), Available now = tồn ngày
-    const all = searchParams.get("scope") === "all";
+    const fbm = searchParams.get("channel") === "fbm";
+    const list = fbm ? listFbmSkuFixed : listSkuWin;
+    // scope=all: tab SKU tổng hợp — mọi SKU của store (không lọc trạng thái).
+    // Available now (SKU tổng hợp / Win / Test) = tồn ngày: FBA available, báo cáo MANAGE_INVENTORY_HEALTH (crawler 16h10).
+    const all = !fbm && searchParams.get("scope") === "all";
     const result = await list(storeId, {
-      ...(all ? { defaultStatus: "all", stockSource: "daily" as const } : {}),
+      ...(all ? { defaultStatus: "all" } : {}),
+      ...(fbm ? {} : { stockSource: "daily" as const }),
       startDate,
       endDate,
       compareStartDate,

@@ -98,8 +98,9 @@ export interface ListSkuWinOptions {
   sortDirection?: "asc" | "desc";
   /** false: bỏ qua Lượng bán tổng (all_time_quantity = 0) — quét mọi đơn của store, Dashboard không dùng. */
   includeAllTime?: boolean;
-  /** "daily": Available now = tồn ngày (ảnh chụp FBA từng ngày mới nhất ≤ ngày cuối, accounting_live_inventory_daily);
-   *  mặc định = tồn tuần (sm.ton_kho_fba từ Inventory Ledger). */
+  /** "daily": Available now = tồn ngày — cột available của báo cáo FBA Inventory (MANAGE_INVENTORY_HEALTH, crawler 16h10),
+   *  ảnh chụp mới nhất ≤ ngày cuối (accounting_live_inventory_daily); tab SKU tổng hợp / Win / Test dùng cái này.
+   *  Mặc định = tồn tuần (sm.ton_kho_fba từ Inventory Ledger). */
   stockSource?: "weekly" | "daily";
 }
 
@@ -651,6 +652,8 @@ export async function listSkuTest(
   return listSkuWin(storeId, {
     ...options,
     defaultStatus: options.defaultStatus || "Test",
+    // Available now = tồn ngày (FBA available, MANAGE_INVENTORY_HEALTH) như tab SKU tổng hợp / Win
+    stockSource: options.stockSource ?? "daily",
   });
 }
 

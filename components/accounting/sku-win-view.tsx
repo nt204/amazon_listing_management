@@ -883,7 +883,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
 
   return (
     <div className="w-full space-y-2 font-sans">
-      <AccountingFreshness view={all ? "sku-all" : "sku-results"} storeIds={[selectedStoreId]} channel={fbm ? "FBM" : "FBA"} enabled={Boolean(selectedStoreId) && !loadingStores} showStock={items.length > 0 && visibleColumns.some((c) => c.id === "available_now")} />
+      <AccountingFreshness view={fbm ? "sku-results" : "sku-all"} storeIds={[selectedStoreId]} channel={fbm ? "FBM" : "FBA"} enabled={Boolean(selectedStoreId) && !loadingStores} showStock={items.length > 0 && visibleColumns.some((c) => c.id === "available_now")} />
       {/* Toast Alert */}
       {toast && (
         <div
