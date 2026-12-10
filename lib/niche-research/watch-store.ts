@@ -6,6 +6,8 @@ import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
 import type { SearchHit } from "./types";
 import {
   buildWatchKeyword,
+  DEAD_NICHE_EMPTY_RUNS,
+  DEAD_NICHE_RESCAN_DAYS,
   dueIntervalHours,
   weeklyDueCutoff,
   FAILED_RETRY_HOURS,
@@ -197,11 +199,30 @@ export async function unfollowWatchItem(teamId: string, id: string, actorId: str
 }
 
 /** Ghi kết quả lượt chạy gần nhất lên keyword theo dõi. */
-export async function recordWatchRun(watchItemId: string, runId: string, status: string, retryAt: Date | null = null) {
+/**
+ * Ngách hằng tuần chưa "chết": ngách 0 ASIN DEAD_NICHE_EMPTY_RUNS lượt liền chỉ tới hạn lại sau DEAD_NICHE_RESCAN_DAYS
+ * ngày (đỡ tốn SellerSprite + AI). Dùng trong điều kiện tới hạn hằng tuần.
+ */
+function notDead(sql: Awaited<ReturnType<typeof getDatabaseClient>>) {
+  return sql`(empty_streak < ${DEAD_NICHE_EMPTY_RUNS} OR last_run_at < NOW() - make_interval(days => ${DEAD_NICHE_RESCAN_DAYS}))`;
+}
+
+/**
+ * Ghi lượt chạy gần nhất của ngách. asinCount (lượt xong): số ASIN đúng chủ đề — 0 thì cộng empty_streak, có thì về 0.
+ */
+export async function recordWatchRun(
+  watchItemId: string,
+  runId: string,
+  status: string,
+  retryAt: Date | null = null,
+  asinCount: number | null = null,
+) {
   const sql = await getDatabaseClient();
   await sql`
     UPDATE niche_watch_items SET last_run_id = ${runId}, last_run_at = NOW(), last_status = ${status}, priority_at = NULL,
-      retry_at = ${retryAt}
+      retry_at = ${retryAt},
+      empty_streak = CASE WHEN ${asinCount}::int IS NULL THEN empty_streak
+                          WHEN ${asinCount}::int = 0 THEN empty_streak + 1 ELSE 0 END
     WHERE id = ${watchItemId}
   `;
 }
@@ -234,7 +255,7 @@ export async function listDueWatchItems(
       priority_at IS NOT NULL
       OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
-      OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()})
+      OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()} AND ${notDead(sql)})
       -- Lần gần nhất lỗi (Amazon chặn, quá giờ…) → thử lại sau ~20 giờ (cả ngách "một lần"), không đợi tới tuần sau
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
       -- Lỗi do mạng → quét lại sau ~10 phút
@@ -260,7 +281,7 @@ export async function countDueWatchItems(teamId: string): Promise<number> {
       priority_at IS NOT NULL
       OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
-      OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()})
+      OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()} AND ${notDead(sql)})
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
       -- Lỗi do mạng → quét lại sau ~10 phút
       OR (retry_at IS NOT NULL AND retry_at <= NOW())
@@ -606,7 +627,7 @@ export async function getQueueBuckets(teamId: string): Promise<QueueBuckets> {
         WHEN last_status = 'failed' THEN 'failedDue'
         WHEN last_run_at IS NULL AND last_run_id IS NOT NULL THEN 'requeued'
         WHEN last_run_at IS NULL THEN 'neverRun'
-        WHEN frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()} THEN 'weekly'
+        WHEN frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()} AND ${notDead(sql)} THEN 'weekly'
         WHEN frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}) THEN 'weekly'
         ELSE 'notDue'
       END AS bucket, product_type, COUNT(*)::int AS n

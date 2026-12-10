@@ -143,6 +143,35 @@ export async function classifyRows(
   );
 }
 
+/** Ngưỡng nghi số SellerSprite sai (đo 10/12/2026: sales ≥ 300 mà BSR > 200k — 63% cao gấp ≥ 3 lần nhãn Amazon). */
+export const IMPLAUSIBLE_SALES_MIN = 300;
+export const IMPLAUSIBLE_SALES_BSR = 200_000;
+export const IMPLAUSIBLE_SALES_BADGE_RATIO = 3;
+
+/**
+ * Số SellerSprite cao bất thường so với BSR (sales ≥ 300 mà BSR > 200k, vd 7,503/tháng ở BSR 268k) và gấp ≥ 3 lần nhãn
+ * "X+ bought in past month" của Amazon → tin nhãn Amazon (số thật, làm tròn xuống). Không có nhãn thì giữ nguyên (không
+ * đủ căn cứ). Sửa tại chỗ, trả về số dòng đã đổi.
+ */
+export function distrustImplausibleSales(rows: NicheResearchRow[]): number {
+  let changed = 0;
+  for (const row of rows) {
+    const m = row.metrics;
+    if (!m || m.salesSource || m.monthlySales == null || m.bsr == null) continue;
+    if (m.monthlySales < IMPLAUSIBLE_SALES_MIN || m.bsr <= IMPLAUSIBLE_SALES_BSR) continue;
+    const bought = parseBoughtPastMonth(row.hit.boughtText ?? "");
+    if (bought == null || m.monthlySales < bought * IMPLAUSIBLE_SALES_BADGE_RATIO) continue;
+    row.metrics = {
+      ...m,
+      monthlySales: bought,
+      monthlyRevenue: m.price != null ? Math.round(bought * m.price) : null,
+      salesSource: "amazon_badge",
+    };
+    changed += 1;
+  }
+  return changed;
+}
+
 export interface NicheResearchResult {
   rows: NicheResearchRow[];
   /** Tổng ASIN khác nhau thấy trên search, trước khi lọc. */
@@ -213,6 +242,8 @@ async function researchFromHits(
     classification: null,
     keywords: [],
   }));
+  const distrusted = distrustImplausibleSales(allRows);
+  if (distrusted) log(`→ ${distrusted} ASIN: số SellerSprite quá cao so với BSR và nhãn Amazon → dùng nhãn "bought" của Amazon`);
 
   // Helium 10 bù sales cho ASIN SellerSprite không có số liệu bán (ưu tiên vị trí cao trên search).
   // NICHE_RESEARCH_SKIP_H10=1 tắt hẳn (04/12/2026 tắt trên máy quét: Sales Estimator cũ trả 429 ngay cả khi chỉ tra

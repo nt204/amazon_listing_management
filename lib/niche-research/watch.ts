@@ -115,6 +115,14 @@ export function weeklyDueCutoff(now: Date = new Date()): Date {
   return new Date(cutoffVn - VN_OFFSET_MS);
 }
 
+/**
+ * Ngách "chết": chừng này lượt xong liền nhau 0 ASIN (đúng chủ đề) → quét lại thưa hơn (DEAD_NICHE_RESCAN_DAYS) thay vì
+ * hằng tuần. Lượt sau có ASIN thì tự về nhịp cũ (niche_watch_items.empty_streak, migration 217). 10/12/2026: 314 ngách
+ * lượt gần nhất 0 ASIN, 33 ngách 0 ASIN hai lần liền.
+ */
+export const DEAD_NICHE_EMPTY_RUNS = 2;
+export const DEAD_NICHE_RESCAN_DAYS = 30;
+
 /** Lượt lỗi (Amazon chậm/chặn…) được quét lại sau chừng này giờ — kể cả ngách "một lần". */
 export const FAILED_RETRY_HOURS = 20;
 

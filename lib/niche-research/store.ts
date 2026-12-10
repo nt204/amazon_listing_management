@@ -261,7 +261,7 @@ export async function completeRun(
     WHERE id = ${runId}
   `;
   if (watchItemId) {
-    await recordWatchRun(watchItemId, runId, "completed").catch(() => {});
+    await recordWatchRun(watchItemId, runId, "completed", null, rows.filter((r) => !r.offTopic).length).catch(() => {});
     // Lượt "chờ SellerSprite" của ngách đã được lượt đầy đủ này thay
     await clearCrawledRuns(watchItemId).catch(() => {});
   }

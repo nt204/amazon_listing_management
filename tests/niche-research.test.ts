@@ -644,3 +644,18 @@ test("hàng chờ Xray: chỉ ASIN listing ≤ 1 năm và số cả nhóm / số
   assert.equal(childSalesTier(row({ availableDays: 400, monthlySales: 20 })), 1); // nút ↻ vẫn tra được
   assert.equal(xrayQueueTier(row({ salesSource: "amazon_badge", monthlySales: 100 })), 2);
 });
+
+test("số SellerSprite quá cao so với BSR + nhãn Amazon → dùng nhãn; không nhãn / BSR tốt thì giữ nguyên", async () => {
+  const { distrustImplausibleSales } = await import("@/lib/niche-research/pipeline");
+  const row = (metrics: Record<string, unknown>, boughtText = "50+ bought in past month") =>
+    ({ hit: { asin: "B000000001", boughtText }, seenAt: [], metrics: { monthlySales: 7503, bsr: 268065, price: 20, ...metrics }, classification: null, keywords: [] }) as never as import("@/lib/niche-research/types").NicheResearchRow;
+  const bad = row({});
+  assert.equal(distrustImplausibleSales([bad]), 1);
+  assert.equal(bad.metrics?.monthlySales, 50);
+  assert.equal(bad.metrics?.salesSource, "amazon_badge");
+  assert.equal(bad.metrics?.monthlyRevenue, 1000);
+  assert.equal(distrustImplausibleSales([row({}, "")]), 0); // không có nhãn → không đủ căn cứ
+  assert.equal(distrustImplausibleSales([row({ bsr: 5000 })]), 0); // BSR tốt
+  assert.equal(distrustImplausibleSales([row({ monthlySales: 120 }, "50+ bought in past month")]), 0); // < 300
+  assert.equal(distrustImplausibleSales([row({ monthlySales: 1100 }, "900+ bought in past month")]), 0); // < 3 lần nhãn
+});
