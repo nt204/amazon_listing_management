@@ -1,14 +1,14 @@
 // SellerSprite đang chặn máy quét ("ERR_ROBOT_CHECK too many requests", hết lượt…) — ghi nhận chung cho mọi luồng.
 // 08–09/12/2026: chặn theo đợt 2–6 giờ, mỗi luồng tự nghỉ 1 giờ rồi quay lại gọi tiếp → lượt nào cũng bị chặn ngay lô đầu,
 // lưu thành lượt thiếu số liệu đè lên lượt tốt. Giờ: một lượt bị chặn → server ngừng giao ngách cho MỌI luồng tới hạn
-// (1 giờ, chặn tiếp thì 2, 3, tối đa 4 giờ); ngách bị chặn quét lại ngay khi hết hạn. Lượt xong bình thường → xoá chuỗi.
+// (1 giờ, chặn tiếp thì tối đa 2 giờ — 10/12/2026 giảm từ 4); ngách bị chặn quét lại ngay khi hết hạn. Lượt xong bình thường → xoá chuỗi.
 import "server-only";
 
 import { getAppSetting, setAppSetting } from "../db";
 
 const KEY = "niche_sellersprite_block";
 const STEP_HOURS = 1;
-const MAX_HOURS = 4;
+const MAX_HOURS = 2;
 
 export interface SellerSpriteBlock {
   /** Chưa tới lúc này thì không giao ngách (ISO). */
@@ -35,7 +35,7 @@ export async function activeSellerSpriteBlock(now = Date.now()): Promise<SellerS
   return block && Date.parse(block.until) > now ? block : null;
 }
 
-/** Thời gian nghỉ theo số lần bị chặn liên tiếp: 1, 2, 3, 4, 4… giờ. */
+/** Thời gian nghỉ theo số lần bị chặn liên tiếp: 1, 2, 2… giờ. */
 export function blockHours(streak: number): number {
   return Math.min(MAX_HOURS, Math.max(1, streak) * STEP_HOURS);
 }

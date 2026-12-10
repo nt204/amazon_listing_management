@@ -603,7 +603,7 @@ test("SellerSprite chặn: nhận đúng lỗi chặn, thời gian nghỉ tăng 
   assert.equal(isSellerSpriteBlockError("SellerSprite báo hết lượt / bị giới hạn: ERR_ROBOT_CHECK Sorry, too many requests."), true);
   assert.equal(isSellerSpriteBlockError("page.goto: Timeout 60000ms exceeded."), false);
   assert.equal(isSellerSpriteBlockError("SellerSprite từ chối token: ERR_TOKEN_EXPIRED"), false);
-  assert.deepEqual([1, 2, 3, 4, 5, 9].map(blockHours), [1, 2, 3, 4, 4, 4]);
+  assert.deepEqual([1, 2, 3, 4, 9].map(blockHours), [1, 2, 2, 2, 2]);
 });
 
 test("Cài đặt máy quét: giới hạn ngách/giờ mặc định 30, chặn trong 0–500", async () => {
