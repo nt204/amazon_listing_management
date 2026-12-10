@@ -85,7 +85,7 @@ test("night window wraps around midnight", () => {
   assert.ok(inWindow(5, [0, 0]));
 });
 
-test("AI đọc trước: POD có design thì tra trước, hàng xưởng / không design thì xuống cuối hàng", () => {
+test("AI đọc trước: POD có design thì tra H10, hàng xưởng / không design thì loại luôn (không tra)", () => {
   const classified = (production: string, designType: string, personalized = false) => {
     const r = row("B0PRESCRN1", []);
     r.classification = { asin: r.hit.asin, niche: "Tai Chi", production, designType, personalized, material: "ceramic" } as NicheResearchRow["classification"];

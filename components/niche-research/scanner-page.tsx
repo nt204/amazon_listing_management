@@ -363,8 +363,8 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
     ["Bị loại", c.excluded ?? 0],
   ];
   if (c.pending_ai) stats.push(["Chờ AI", c.pending_ai]);
-  // Mỗi lượt tra một lô 50 ASIN bằng Helium 10 Xray
-  const pace = `Đêm ${data.window}: ${data.nightIntervalSec}s/lô 50 ASIN · Ngày: ${
+  // Mỗi lượt: một lô Sales Estimator (10 ASIN, hàng bù) hoặc một lô Xray (50 ASIN, sales riêng)
+  const pace = `Đêm ${data.window}: ${data.nightIntervalSec}s/lô · Ngày: ${
     data.dayIntervalSec ? `${data.dayIntervalSec}s/lô` : "nghỉ"
   }`;
   return (
@@ -372,7 +372,7 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <p
           className="font-semibold text-slate-900"
-          title="ASIN lúc quét không có số liệu bán nhưng có dấu hiệu bán được (thứ hạng cao, có đánh giá…). Helium 10 tra lại; đạt điều kiện thì thêm vào ngách."
+          title="ASIN lúc quét không có số liệu bán nhưng có dấu hiệu bán được (thứ hạng cao, có đánh giá…). AI đọc trước, khả năng POD thì Helium 10 Sales Estimator tra lại (không tốn lượt Xray); đạt điều kiện thì thêm vào ngách."
         >
           Helium 10 bù số liệu bán
         </p>
@@ -391,17 +391,16 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
       {data.prescreen && (data.counts.queued ?? 0) > 0 && (
         <p
           className="mt-1 text-[12px] text-slate-500"
-          title="AI đọc trước ASIN đang chờ: khả năng POD thì Helium 10 tra trước, khó là POD thì tra sau cùng (không bỏ hẳn)."
+          title="AI đọc trước ASIN đang chờ: khả năng POD thì Helium 10 tra; khó là POD thì loại luôn, không tốn lượt H10; chưa đọc thì chờ AI đọc xong mới tra."
         >
           AI đọc trước hàng chờ: <span className="font-semibold text-emerald-700">{num(data.prescreen.likely)}</span> khả
-          năng POD (tra trước) · {num(data.prescreen.unlikely)} khó là POD (tra sau cùng) · {num(data.prescreen.unread)}{" "}
-          chưa đọc
+          năng POD (chờ tra) · {num(data.prescreen.unread)} chưa đọc
         </p>
       )}
       {data.childSales && (
         <p
           className="mt-1.5 text-[13px] text-slate-700"
-          title="SellerSprite chỉ có sales của cả nhóm biến thể. Helium 10 Xray tra số của RIÊNG từng ASIN (ưu tiên ASIN có số cả nhóm cao), tra trước phần bù ở trên. Xray hết lượt thì chờ, không lấy số cả nhóm thay."
+          title="SellerSprite / Sales Estimator chỉ có sales của cả nhóm biến thể. Helium 10 Xray tra số của RIÊNG từng ASIN có số cả nhóm ≥ 100 (lần quét mới nhất trước). Xray hết lượt thì chờ, không lấy số cả nhóm thay; phần bù ở trên vẫn chạy."
         >
           <span className="font-semibold text-slate-900">Sales riêng ASIN (Xray):</span> chờ tra{" "}
           <span className="font-semibold tabular-nums">{num(data.childSales.queued)}</span>
@@ -410,6 +409,11 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
           )}{" "}
           · đã có số riêng <span className="font-semibold tabular-nums text-emerald-700">{num(data.childSales.done)}</span> · Xray
           không có số con {num(data.childSales.noChild)} · tra 24h qua {num(data.childSales.checkedLast24h)}
+        </p>
+      )}
+      {data.xrayPausedUntil && !data.pausedUntil && (
+        <p className="mt-1 text-[12px] text-amber-800">
+          Xray chờ tới {fullTime(data.xrayPausedUntil)}: {data.xrayPauseReason}
         </p>
       )}
       {data.pausedUntil && (
