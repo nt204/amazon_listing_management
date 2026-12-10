@@ -152,14 +152,17 @@ export async function enqueueChildSales(rows: NicheResearchRow[]): Promise<numbe
   return records.length;
 }
 
-/** Nhận tối đa `limit` ASIN đầu hàng (tier nhỏ trước, số cả nhóm cao trước). */
+/**
+ * Nhận tối đa `limit` ASIN đầu hàng. Lần quét mới nhất trước (last_seen_at — mọi ASIN của một lần quét ghi cùng một
+ * NOW()), để ngách vừa quét có số riêng ngay; trong cùng lần quét: tier nhỏ trước, số cả nhóm cao trước.
+ */
 export async function claimChildBatch(limit: number): Promise<ChildQueueRow[]> {
   const sql = await getDatabaseClient();
   return sql<ChildQueueRow[]>`
     UPDATE niche_asin_child_sales SET status = 'running', attempts = attempts + 1
     WHERE asin IN (
       SELECT asin FROM niche_asin_child_sales WHERE status = 'queued'
-      ORDER BY tier, group_sales DESC LIMIT ${limit}
+      ORDER BY last_seen_at DESC, tier, group_sales DESC LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     )
     RETURNING asin, attempts
