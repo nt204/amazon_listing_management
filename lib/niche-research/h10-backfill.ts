@@ -286,6 +286,10 @@ export async function prescreenQueued(limit = PRESCREEN_BATCH): Promise<number> 
 
 type CheckOutcome = "ok" | "rate_limited" | "unavailable" | "idle";
 
+/** 1 trong từng này lô Xray dành cho hàng bù ASIN thiếu sales (còn lại: hàng sales riêng ASIN). */
+const BACKFILL_EVERY = 3;
+let batchTurn = 0;
+
 /**
  * Tra H10 Xray cho một lô (tối đa 50 ASIN). Ưu tiên hàng chờ SALES RIÊNG ASIN (child-sales.ts: ASIN nhiều biến thể
  * mới có số cả nhóm) — hết hàng đó mới tới phần bù ASIN thiếu sales của hàng chờ này.
@@ -299,12 +303,18 @@ export async function checkBatch(): Promise<CheckOutcome> {
     return "unavailable";
   }
   const batchSize = Math.max(1, Math.min(XRAY_ASINS_PER_REQUEST, source.budget ?? XRAY_ASINS_PER_REQUEST));
-  const childRows = await claimChildBatch(batchSize).catch((error) => {
-    // Bảng chưa có (chưa migrate) → bỏ qua phần số riêng, chạy phần bù như cũ
-    console.warn("[Sales riêng ASIN] không đọc được hàng chờ:", error instanceof Error ? error.message : String(error));
-    return [];
-  });
-  const rows = childRows.length ? [] : await claimBatch(batchSize);
+  // Cứ BACKFILL_EVERY lô thì 1 lô dành cho hàng bù ASIN thiếu sales (ASIN bị loại khỏi ngách vì SellerSprite không có
+  // số) — 10/12/2026: hàng số riêng 22k ASIN chặn trước nên 512 ASIN thiếu sales cả ngày không được tra
+  const backfillTurn = ++batchTurn % BACKFILL_EVERY === 0;
+  let rows = backfillTurn ? await claimBatch(batchSize) : [];
+  const childRows = rows.length
+    ? []
+    : await claimChildBatch(batchSize).catch((error) => {
+        // Bảng chưa có (chưa migrate) → bỏ qua phần số riêng, chạy phần bù như cũ
+        console.warn("[Sales riêng ASIN] không đọc được hàng chờ:", error instanceof Error ? error.message : String(error));
+        return [];
+      });
+  if (!rows.length && !childRows.length && !backfillTurn) rows = await claimBatch(batchSize);
   if (!childRows.length && !rows.length) return "idle";
   const requeue = async () => {
     if (childRows.length) await releaseChildBatch(childRows);
