@@ -30,6 +30,11 @@ ITEMS=(
   "mac-crawler/install_awd_service.sh:install_awd_service.sh"
   # Khoá theo trình duyệt store: crawler tồn FBA/AWD/kế toán/tháng chờ nhau, không đá trình duyệt nhau (04/12/2026)
   "mac-crawler/adspower_profile_lock.ts:adspower_profile_lock.ts"
+  # Bulk Upload + crawl PPC (remote_worker) cũng giữ khoá profile — 10/12/2026 Bulk Upload đóng mất trình duyệt crawler
+  # kế toán LIMIMA. Đổi các file này phải khởi động lại worker trên Mac mini (launchctl kickstart) khi worker rảnh.
+  "mac-crawler/crawler.ts:crawler.ts"
+  "mac-crawler/bulk_uploader.ts:bulk_uploader.ts"
+  "mac-crawler/remote_worker.ts:remote_worker.ts"
   # Cuối pipeline kế toán ngày: gọi /api/accounting/financials/report-daily/after-crawl gửi Báo cáo KPI ngày
   "mac-crawler/run_accounting_daily.sh:run_accounting_daily.sh"
   # Crawler lệch kho (thứ 2, 2h): phân loại lô + tính chi tiết theo SKU cho lô 1 SKU
