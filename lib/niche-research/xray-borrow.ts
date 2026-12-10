@@ -2,7 +2,7 @@
 // 10/12/2026: tài khoản chính hết 5000/5000; tài khoản crawl lẻ còn ~4.700 → cho Niche dùng tối đa 3.500 ASIN, phần còn
 // lại để PPC. Hạn mức Xray trừ theo TỪNG ASIN (đo 10/12: 1 ASIN −1, 3 ASIN −3), nên đếm số ASIN tra mới (không tính
 // ASIN lấy từ bộ nhớ Xray). Đủ hạn / hết lượt / hết phiên → tự trả về tài khoản chính.
-// Bật / tắt: app_settings "niche_xray_borrow" = { account: "single", limit, used: 0, startedAt } (tắt: active=false).
+// Bật / tắt: app_settings "niche_xray_borrow" = { active: true, account: "single", limit, minLeft, used: 0, startedAt } (tắt: active=false).
 import "server-only";
 
 import { getAppSetting, getDatabaseClient, setAppSetting } from "../db";
@@ -15,6 +15,8 @@ export interface XrayBorrow {
   account: "single";
   /** Số ASIN tối đa Niche được tra bằng tài khoản mượn. */
   limit: number;
+  /** Tài khoản còn ≤ từng này lượt thì thôi mượn (giữ phần cho PPC dù người khác cũng đang dùng tài khoản). */
+  minLeft?: number | null;
   used: number;
   startedAt: string;
   lastLeft?: number | null;
@@ -37,7 +39,8 @@ export interface NicheXraySource {
 /** Cookie Xray cho Niche: đang mượn và còn hạn → phiên crawl lẻ; không thì tài khoản chính. */
 export async function nicheXraySource(): Promise<NicheXraySource> {
   const borrow = await getXrayBorrow();
-  if (borrow?.active && borrow.used < borrow.limit) {
+  const leftOk = borrow?.minLeft == null || borrow.lastLeft == null || borrow.lastLeft > borrow.minLeft;
+  if (borrow?.active && borrow.used < borrow.limit && leftOk) {
     const { getHelium10PlaywrightConfig, buildHelium10CookieHeader, parseHelium10Cookies } = await import("../helium10-playwright");
     const config = await getHelium10PlaywrightConfig(borrow.account);
     const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
@@ -51,16 +54,19 @@ export async function nicheXraySource(): Promise<NicheXraySource> {
 export async function noteXrayBorrowUse(asins: number, left: number | null): Promise<void> {
   if (asins <= 0) return;
   const sql = await getDatabaseClient();
-  const [row] = await sql<{ used: number; limit: number }[]>`
+  const [row] = await sql<{ used: number; limit: number; minLeft: number | null }[]>`
     UPDATE app_settings
     SET value = value || jsonb_build_object(
       'used', COALESCE((value->>'used')::int, 0) + ${asins}::int,
       'lastLeft', ${left}::int
     )
     WHERE key = ${KEY}
-    RETURNING (value->>'used')::int AS used, (value->>'limit')::int AS "limit"
+    RETURNING (value->>'used')::int AS used, (value->>'limit')::int AS "limit", (value->>'minLeft')::int AS "minLeft"
   `;
   if (row && row.used >= row.limit) await stopXrayBorrow(`Đã dùng đủ ${row.limit} ASIN`);
+  else if (row?.minLeft != null && left != null && left <= row.minLeft) {
+    await stopXrayBorrow(`Tài khoản chỉ còn ${left} lượt (giữ ≥ ${row.minLeft} cho PPC)`);
+  }
 }
 
 export async function stopXrayBorrow(reason: string): Promise<void> {
