@@ -1,0 +1,41 @@
+{
+  "_comment": [
+    "File Google Sheet \"TỔNG KẾT CUỐI THÁNG_<STORE> 2026\" của từng store: nguồn đối soát số tháng (SKU monthly / KQKD) với app.",
+    "Bot Google (GOOGLE_SERVICE_ACCOUNT_EMAIL trong .env) đã đọc được cả 5 file (kiểm 10/12/2026). Đọc bằng scripts/google_sheets_client.py.",
+    "Tab SKU-monthly (gid 46671055, giống nhau ở cả 5 file): A1 = tên store; ô C1 / E1 = tháng từ / đến. Tab CHỈ hiện khoảng tháng đang chọn",
+    "  (10/12/2026 đang để 11 → 11), nên đọc thẳng tab chỉ ra số của tháng đó. Cần tháng khác thì tính lại từ các tab thô",
+    "  (Basecost, Ads, Trans Rp, Lưu kho, Placement, Long-Term, Removal RP...) như lib/accounting/kpi-db.ts đang làm.",
+    "  Dòng 2 = dòng tổng (SUM=>), dòng 3 = tiêu đề, từ dòng 4 = từng SKU (cột C = SKU).",
+    "  Cột: E Revenue, F Quantity, G Ads Fee, H Basecost, I Amazon Fee (chưa ghi nhận), J Amazon fee (transparency report), K Thuế, L Return,",
+    "  M Adjustment, N Lưu kho, O Placement, P Long-Term, Q FBA Customer Return Fee, R Liquidations, S Basecost Return/Adjustment, T Removal,",
+    "  U Profit, V Available now, AD VAT/Tax Adjustment, AE AWD/Subscription/Phí chủ store, AF Basecost Adjustment, AG Revenue ads.",
+    "Bảng của app tương ứng: accounting_sku_monthly (từng SKU) + accounting_monthly_store_summary (dòng tổng)."
+  ],
+  "year": 2026,
+  "skuMonthlyTab": { "title": "SKU-monthly", "gid": 46671055, "monthFromCell": "C1", "monthToCell": "E1", "totalRow": 2, "headerRow": 3, "firstDataRow": 4, "skuColumn": "C" },
+  "stores": {
+    "FASTPEACE": {
+      "spreadsheetId": "1IEncBrbVTrpUYBRzjumoWKcEh0HMVbvXmongrhoML20",
+      "title": "TỔNG KẾT CUỐI THÁNG_FASTPEACE 2026",
+      "note": "Có cả FBA và FBM: tab SKU FBM-monthly (gid 409142632)."
+    },
+    "BOZSPACER": {
+      "spreadsheetId": "1lsKnfgQVAd7TOye8Sz96x5S7nt8NsVHKthsJoeRJ1CI",
+      "title": "TỔNG KẾT CUỐI THÁNG_BOZSPACER 2026"
+    },
+    "LIMIMA": {
+      "spreadsheetId": "1DErMaOi-S9EtBHYNyyPYGGxn7_zDFpwXvtMNJV5xiVc",
+      "title": "TỔNG KẾT CUỐI THÁNG_LIMIMA 2026"
+    },
+    "WARMSTOREY": {
+      "spreadsheetId": "1bm3Zy67GBWWMHxiG1OXpc07RetwKEVzAP_aNUwl7pPU",
+      "title": "TỔNG KẾT CUỐI THÁNG_WARMSTOREY 2026",
+      "note": "WARMSTOREY = HSOSTORE bên PPC."
+    },
+    "MALFIRST": {
+      "spreadsheetId": "1LmkxZJmGRBK7EJE1Uc9m5I_S5kk-jRrhtnlZXczD1iE",
+      "title": "TỔNG KẾT CUỐI THÁNG_MALFIRST  2026",
+      "note": "Có tab SKU FBM-monthly (gid 908679430)."
+    }
+  }
+}
