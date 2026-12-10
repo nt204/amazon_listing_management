@@ -55,7 +55,6 @@ type SortKey =
   | "fbaPct"
   | "offTopicPct"
   | "trendPct"
-  | "standardPct"
   | "verdictScore";
 
 /**
@@ -73,8 +72,6 @@ const COLUMNS: Array<{
 }> = [
   // Kết luận nhanh — ngay cạnh tên ngách
   { id: "verdictScore", label: "Đánh giá", sub: "độ dễ vào", sort: true, def: true },
-  // Độ tin của số sales: % ASIN có số sales riêng (không phải số cả nhóm biến thể)
-  { id: "standardPct", label: "Số chuẩn", sub: "% ASIN có sales riêng", right: true, sort: true, def: true },
   // Quy mô
   { id: "podSales", label: "Bán/tháng", sub: "POD · quy mô ngách", right: true, sort: true, def: true },
   // Cạnh tranh
@@ -139,7 +136,6 @@ const COLUMN_WIDTH: Record<ColumnId, number> = {
   medianPrice: 120,
   top: 200,
   verdictScore: 130,
-  standardPct: 150,
   trendPct: 120,
   winners: 100,
   fbaPct: 90,
@@ -164,18 +160,11 @@ function SortArrow({ active, asc }: { active: boolean; asc: boolean }) {
 }
 
 // --- Cột đang hiện: nhớ trong localStorage (tiện riêng mỗi người; lỗi/không có thì dùng mặc định) ---
-const COLUMNS_KEY = "niche-research:market-columns:v4";
-/** Bản v3 (trước cột Số chuẩn 10/12/2026): giữ lựa chọn cũ, tự thêm cột Số chuẩn một lần. */
-const COLUMNS_KEY_V3 = "niche-research:market-columns:v3";
+const COLUMNS_KEY = "niche-research:market-columns:v3";
 const COLUMNS_EVENT = "niche-research-market-columns";
 function readColumns(): string {
   try {
-    const current = window.localStorage.getItem(COLUMNS_KEY);
-    if (current != null) return current;
-    const v3 = window.localStorage.getItem(COLUMNS_KEY_V3);
-    if (!v3) return "";
-    const ids = JSON.parse(v3) as string[];
-    return JSON.stringify(ids.includes("standardPct") ? ids : ["standardPct", ...ids]);
+    return window.localStorage.getItem(COLUMNS_KEY) ?? "";
   } catch {
     return "";
   }
@@ -288,7 +277,7 @@ function useScoreRules(): [ScoreRules, (rules: ScoreRules) => void] {
 
 /** Nhóm cột trong bảng chọn cột (giống bảng chọn cột ở trang chi tiết ngách). */
 const COLUMN_GROUPS: Array<{ title: string; ids: ColumnId[] }> = [
-  { title: "Kết luận", ids: ["verdictScore", "standardPct"] },
+  { title: "Kết luận", ids: ["verdictScore"] },
   { title: "Quy mô", ids: ["podSales", "totalSales"] },
   { title: "Cạnh tranh", ids: ["podCount", "asinCount", "avgReviews", "top10MedianReviews", "top3SharePct", "fbaPct"] },
   { title: "Cơ hội", ids: ["newWinners", "winners", "trendPct"] },
@@ -415,8 +404,6 @@ const HELP: Record<string, string> = {
     "Độ DỄ VÀO ngách: Tốt / Trung bình / Kém, chấm từ top 3 chiếm doanh số, review top 10, tỉ lệ ASIN mới nổi và xu hướng (xem cách chấm ở nút ? góc trên). Quy mô ngách xem ở nhãn Lớn / Vừa / Nhỏ cạnh Bán/tháng. Rê chuột vào nhãn để xem từng tiêu chí.",
   trendPct:
     "% đổi của Bán/tháng POD so với lần quét xong ngay trước. Trống = chưa có lần quét trước để so.",
-  standardPct:
-    "Phần trăm ASIN (đúng ngách) đã có số sales của RIÊNG ASIN. SellerSprite trả sales theo cả nhóm biến thể: ASIN nhiều biến thể chỉ có số cả nhóm, phải chờ tra số riêng (Helium 10) mới tin được. Thấp = Bán/tháng, Bán tốt… của ngách còn dựa nhiều vào số cả nhóm, dễ bị thổi phồng. Dòng dưới: số ASIN còn chờ tra. Trống = lượt quét chưa được đếm lại.",
   offTopicPct:
     "Phần trăm ASIN search ra theo keyword nhưng AI thấy không thuộc ngách nên đã loại — các số trên dòng (ASIN, Bán/tháng, giá…) KHÔNG tính phần này. ASIN bị loại được chuyển sang ngách đúng của nó, nhưng vẫn đếm ở đây để biết keyword kéo về bao nhiêu hàng không liên quan: cao = keyword dễ ra hàng lạc chủ đề. Trống = lượt quét cũ chưa ghi.",
   keyword:
@@ -454,7 +441,7 @@ function newWinnersHelp(def: Def) {
 }
 
 /** Cột số lọc được theo khoảng từ–đến (như bộ lọc Black Box). */
-type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt" | "trendPct" | "verdictScore" | "standardPct">;
+type RangeKey = Exclude<SortKey, "keyword" | "lastRunAt" | "trendPct" | "verdictScore">;
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 
 /** Ô lọc chia nhóm theo câu hỏi: ngách lớn không → đối thủ mạnh không → còn cơ hội không → giá. */
@@ -551,7 +538,6 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
     ["Xu hướng", HELP.trendPct],
     ["Bán tốt", winnersHelp(def)],
     ["% FBA", HELP.fbaPct],
-    ["Số chuẩn", HELP.standardPct],
     ["% bị loại", HELP.offTopicPct],
     ["Chất liệu", HELP.materials],
     ["Ngày quét", HELP.lastRunAt],
@@ -751,13 +737,6 @@ function sizeTiersFor(rules: ScoreRules): Array<{ id: SizeTier; label: string; h
 }
 const OFF_TOPIC_WARN = 40;
 
-/** % ASIN có số sales riêng trên tổng ASIN đúng ngách; tóm tắt chưa đếm → null. */
-function standardPct(row: MarketOverviewRow): number | null {
-  const s = row.summary;
-  if (s?.standardCount == null || !s.asinCount) return null;
-  return Math.round((100 * s.standardCount) / s.asinCount);
-}
-
 function rowTrend(row: MarketOverviewRow): number | null {
   return trendPct(row.summary?.podSales, row.previous?.podSales);
 }
@@ -767,7 +746,6 @@ function value(row: MarketOverviewRow, key: SortKey, rules: ScoreRules): number 
   if (key === "lastRunAt") return row.lastRunAt;
   if (key === "trendPct") return rowTrend(row);
   if (key === "verdictScore") return evaluateNiche(row.summary, rowTrend(row), rules)?.score ?? null;
-  if (key === "standardPct") return standardPct(row);
   return row.summary?.[key] ?? null;
 }
 
@@ -809,23 +787,6 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
           {t > 0 ? "▲ +" : t < 0 ? "▼ " : ""}
           {t}%
         </span>
-      );
-    }
-    case "standardPct": {
-      const pct = standardPct(r);
-      if (pct == null || !s) return "–";
-      const tone = pct >= 70 ? "bg-emerald-500" : pct >= 40 ? "bg-amber-500" : "bg-rose-500";
-      const text = pct >= 70 ? "text-emerald-700" : pct >= 40 ? "text-amber-700" : "text-rose-700";
-      return (
-        <div className="ml-auto w-[112px]" title={`${s.standardCount}/${s.asinCount} ASIN có số riêng · ${s.pendingCount ?? 0} chờ tra số riêng`}>
-          <div className={`text-right font-semibold tabular-nums ${text}`}>{pct}%</div>
-          <div className="mt-0.5 h-1.5 overflow-hidden rounded-full bg-slate-200" aria-hidden="true">
-            <div className={`h-full rounded-full ${tone}`} style={{ width: `${pct}%` }} />
-          </div>
-          {(s.pendingCount ?? 0) > 0 && (
-            <div className="mt-0.5 text-right text-[12px] text-slate-500 tabular-nums">{s.pendingCount} chờ tra</div>
-          )}
-        </div>
       );
     }
     case "offTopicPct":

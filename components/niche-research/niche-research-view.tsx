@@ -8,7 +8,6 @@ import {
   EqualsIcon,
   FunnelIcon,
   PlusIcon,
-  SealCheckIcon,
   SquaresFourIcon,
   StorefrontIcon,
   TagIcon,
@@ -23,7 +22,7 @@ import {
   type NicheSummary,
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { asinSales, salesBasis } from "@/lib/niche-research/sales-basis";
+import { asinSales } from "@/lib/niche-research/sales-basis";
 import { excludeReason } from "@/lib/niche-research/filters";
 import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
@@ -234,8 +233,6 @@ export function NicheResearchView({
   // Bộ lọc kết quả
   const [tab, setTab] = useState<"products" | "niches" | "keywords" | "blanks">("products");
   const [modelFilter, setModelFilter] = useState<ModelFilter>("all");
-  /** standard = chỉ ASIN có số sales riêng chuẩn; pending = ASIN mới có số cả nhóm biến thể (chờ tra). */
-  const [salesFilter, setSalesFilter] = useState<"all" | "standard" | "pending">("all");
   const [nicheFilter, setNicheFilter] = useState("");
   // Lọc từ tab Keyword / Phôi
   const [keywordFilter, setKeywordFilter] = useState("");
@@ -442,7 +439,7 @@ export function NicheResearchView({
   const isDetail = panel === "detail" && Boolean(selectedRun);
 
   // Đổi bộ lọc / lượt → về trang 1
-  const filterKey = JSON.stringify([selectedId, modelFilter, salesFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, ranges, search, sort, pageSize]);
+  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, ranges, search, sort, pageSize]);
   const page = pageState.key === filterKey ? pageState.page : 0;
   // Đổi trang → cuộn lên đầu phần kết quả (Lưới lẫn Bảng), để khỏi đứng ở cuối trang mới
   const resultsRef = useRef<HTMLElement>(null);
@@ -563,11 +560,6 @@ export function NicheResearchView({
       const c = row.classification;
       const m = row.metrics;
       if (nicheFilter && c?.niche !== nicheFilter) return false;
-      if (salesFilter !== "all") {
-        const basis = salesBasis(row);
-        if (salesFilter === "standard" && basis !== "asin") return false;
-        if (salesFilter === "pending" && basis !== "parent_only") return false;
-      }
       if (materialFilter && (c?.material ?? "unknown") !== materialFilter) return false;
       if (productTypeFilter && rowProductType(row, runProductType) !== productTypeFilter) return false;
       if (keywordFilter && !row.keywords.some((k) => k.keyword.toLowerCase() === keywordFilter)) return false;
@@ -591,7 +583,7 @@ export function NicheResearchView({
       return sort.asc ? a.v - b.v : b.v - a.v;
     });
     return keyed.map(({ x }) => x);
-  }, [modelFiltered, nicheFilter, salesFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, ranges, search, sort]);
+  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, ranges, search, sort]);
 
   const nicheSummaries = useMemo(() => summarizeNiches(modelFiltered.map((x) => x.row)), [modelFiltered]);
   const keywordSummaries = useMemo(() => summarizeKeywords(modelFiltered.map((x) => x.row)), [modelFiltered]);
@@ -605,7 +597,6 @@ export function NicheResearchView({
   const stats = useMemo(() => {
     const count = (label: string) => labeled.filter((x) => x.model === label).length;
     const rows = modelFiltered.map((x) => x.row);
-    const bases = rows.map((r) => salesBasis(r));
     const prices = rows.map((r) => r.metrics?.price).filter((v): v is number => v != null && v > 0);
     const sortedPrices = [...prices].sort((a, b) => a - b);
     const mid = sortedPrices.length >> 1;
@@ -616,11 +607,7 @@ export function NicheResearchView({
       podFbm: count("POD-FBM"),
       // Chỉ cộng số riêng ASIN (chuẩn + tối thiểu theo nhãn Amazon) — số cả nhóm biến thể không cộng
       sales: rows.reduce((sum, r) => sum + (asinSales(r) ?? 0), 0),
-      standard: bases.filter((b) => b === "asin").length,
-      floor: bases.filter((b) => b === "floor").length,
-      pending: bases.filter((b) => b === "parent_only").length,
-      under100: bases.filter((b) => b === "under_100").length,
-      measured: rows.length,
+
       avgPrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
       medianPrice: sortedPrices.length
         ? sortedPrices.length % 2
@@ -633,7 +620,7 @@ export function NicheResearchView({
   }, [labeled, modelFiltered]);
 
   const rangeCount = RANGE_FIELDS.filter(({ key }) => toNum(ranges[key]?.min) != null || toNum(ranges[key]?.max) != null).length;
-  const advancedFilterCount = [modelFilter !== "all", salesFilter !== "all", nicheFilter, materialFilter].filter(Boolean).length + rangeCount;
+  const advancedFilterCount = [modelFilter !== "all", nicheFilter, materialFilter].filter(Boolean).length + rangeCount;
   const hasFilters = Boolean(search || advancedFilterCount || keywordFilter || productTypeFilter);
   const pageRows = filtered.slice(page * pageSize, (page + 1) * pageSize);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -644,7 +631,6 @@ export function NicheResearchView({
   function clearFilters() {
     setSearch("");
     setModelFilter("all");
-    setSalesFilter("all");
     setNicheFilter("");
     setMaterialFilter("");
     setKeywordFilter("");
@@ -870,7 +856,7 @@ export function NicheResearchView({
           {selectedDone && (
             <div
               id="niche-run-summary"
-              className="grid grid-cols-2 gap-3 border-t border-slate-200 bg-slate-50/60 p-4 md:grid-cols-4 xl:grid-cols-7"
+              className="grid grid-cols-2 gap-3 border-t border-slate-200 bg-slate-50/60 p-4 md:grid-cols-3 xl:grid-cols-6"
             >
               {(() => {
                 const money = (v: number | null) => (items && v != null ? `$${v.toFixed(2)}` : "–");
@@ -922,26 +908,7 @@ export function NicheResearchView({
                       label="Sales/tháng"
                       value={num(stats.sales)}
                       hint={`chỉ ASIN có số riêng${scope}`}
-                      title="Tổng sales/tháng của các ASIN đã có số riêng (kể cả số tối thiểu theo nhãn Amazon). ASIN mới có số cả nhóm biến thể chưa được cộng — xem thẻ Số liệu chuẩn."
-                    />
-                    <StatCard
-                      tone="emerald"
-                      icon={<SealCheckIcon weight="bold" />}
-                      label="Số liệu chuẩn"
-                      value={items && stats.measured ? `${Math.round((100 * stats.standard) / stats.measured)}%` : "–"}
-                      hint={items ? `${fmt(stats.standard)}/${fmt(stats.measured)} ASIN · ${fmt(stats.pending)} chờ tra` : undefined}
-                      active={salesFilter === "standard"}
-                      onClick={() => {
-                        setSalesFilter(salesFilter === "standard" ? "all" : "standard");
-                        setTab("products");
-                      }}
-                      title={[
-                        "ASIN có số sales của RIÊNG ASIN (không phải số cả nhóm biến thể). Bấm để chỉ xem các ASIN này (bấm lại để bỏ).",
-                        `• Số riêng: ${fmt(stats.standard)}`,
-                        `• Số tối thiểu theo nhãn Amazon: ${fmt(stats.floor)}`,
-                        `• Chờ tra số riêng (cả nhóm ≥ 100): ${fmt(stats.pending)}`,
-                        `• Cả nhóm < 100 (riêng ASIN chắc chắn < 100): ${fmt(stats.under100)}`,
-                      ].join("\n")}
+                      title="Tổng sales/tháng của các ASIN đã có số riêng (kể cả số tối thiểu theo nhãn Amazon). ASIN mới có số cả nhóm biến thể (chờ tra số riêng) chưa được cộng."
                     />
                     <StatCard
                       tone="emerald"
@@ -1116,17 +1083,6 @@ export function NicheResearchView({
                           options: MODEL_FILTERS.map(({ id, label }) => ({ id: id as string, label: id === "all" ? "Tất cả" : label })),
                         },
                         {
-                          label: "Số sales",
-                          value: salesFilter,
-                          active: salesFilter !== "all",
-                          onChange: (v: string) => setSalesFilter(v as typeof salesFilter),
-                          options: [
-                            { id: "all", label: "Tất cả" },
-                            { id: "standard", label: "Có số chuẩn" },
-                            { id: "pending", label: "Chờ tra số riêng" },
-                          ],
-                        },
-                        {
                           label: "Ngách",
                           value: nicheFilter,
                           active: Boolean(nicheFilter),
@@ -1212,9 +1168,6 @@ export function NicheResearchView({
                         ]
                       : []),
                     ...(nicheFilter ? [{ label: `Ngách: ${nicheFilter}`, onClear: () => setNicheFilter("") }] : []),
-                    ...(salesFilter !== "all"
-                      ? [{ label: salesFilter === "standard" ? "Chỉ ASIN có số chuẩn" : "Chỉ ASIN chờ tra số riêng", onClear: () => setSalesFilter("all") }]
-                      : []),
                     ...(modelFilter !== "all"
                       ? [{ label: MODEL_FILTERS.find((f) => f.id === modelFilter)?.label ?? modelFilter, onClear: () => setModelFilter("all") }]
                       : []),
