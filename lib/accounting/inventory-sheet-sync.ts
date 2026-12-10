@@ -133,9 +133,17 @@ function norm(value: unknown): string {
 function text(value: unknown): string | null {
   if (value == null || typeof value === "object") return null;
   const s = String(value).replace(/\r/g, "").trim();
-  if (!s || s === "[object Object]" || s === "#N/A" || s === "#REF!" || s === "#VALUE!" || s === "—" || s === "-") return null;
+  if (!s || s === "[object Object]" || s === "—" || s === "-") return null;
+  // Ô lỗi công thức: "#N/A", "#REF!"… và cả dạng kèm lời giải thích của Google Sheets
+  // ("#N/A (Did not find value 'ODL0406WD06' in XLOOKUP evaluation.)" — từng lọt vào FNSKU WARMSTOREY)
+  if (SHEET_ERROR_RE.test(s)) return null;
   return s;
 }
+
+const SHEET_ERROR_RE = /^#(N\/A|REF!|VALUE!|NAME\?|DIV\/0!|NUM!|NULL!|ERROR!)/i;
+
+/** FNSKU hợp lệ: X0 + 8 ký tự, hoặc ASIN B0… (hàng dán mã nhà sản xuất). Khác dạng (vd sheet điền nhầm SKU) → coi như trống. */
+export const FNSKU_RE = /^(X0|B0)[0-9A-Z]{8}$/i;
 
 /**
  * Bỏ xuống dòng / tab lẫn trong ô SKU (sheet có ô "\nWCPL220955A01") nhưng GIỮ dấu cách ở giữa:
@@ -255,7 +263,11 @@ function parseFbaSkuRows(rows: SheetRows): Row[] {
     const item: Row = { sku, _row: headerIndex + offset + 2 };
     for (const [field, value] of Object.entries(raw)) {
       if (field === "sku" || field === "mockup") continue;
-      if (FBA_TEXT_FIELDS.has(field)) item[field] = text(value);
+      if (field === "fnsku") {
+        // FNSKU sai dạng (sheet điền nhầm mã SKU…) → null: giữ FNSKU đang có, báo cáo tồn Amazon điền bù
+        const v = text(value);
+        item[field] = v && FNSKU_RE.test(v) ? v.toUpperCase() : null;
+      } else if (FBA_TEXT_FIELDS.has(field)) item[field] = text(value);
       else if (FBA_NUMBER_FIELDS.has(field)) item[field] = num(value);
       else if (field === "referral_fee_pct") {
         const pct = num(value);
