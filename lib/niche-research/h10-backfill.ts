@@ -603,9 +603,25 @@ async function refreshRunSummary(runId: string) {
 }
 
 /** Dọn hàng chờ: không thấy lại 30 ngày; đã tra xong quá 90 ngày; dòng "running" bị bỏ dở (tiến trình chết). */
+/**
+ * Lô đang tra dở khi tiến trình chết / deploy (status 'running') → trả về hàng chờ, không tính lần thử đó.
+ * Chỉ gọi khi đang giữ khoá (không tiến trình nào khác đang tra).
+ */
+async function recoverRunning() {
+  const sql = await getDatabaseClient();
+  await sql`UPDATE niche_h10_backfill SET status = 'queued', attempts = GREATEST(attempts - 1, 0) WHERE status = 'running'`;
+  await sql`
+    UPDATE niche_asin_child_sales SET status = 'queued', attempts = GREATEST(attempts - 1, 0) WHERE status = 'running'
+  `.catch(() => undefined); // bảng chưa có (chưa migrate)
+}
+
+/** Cookie H10 vừa đổi (tài khoản / quota mới) → bỏ trạng thái nghỉ để worker tra lại ngay ở vòng sau (≤ 1 phút). */
+export async function resumeH10Backfill() {
+  await patchState({ pausedUntil: new Date().toISOString(), pauseReason: "", rateLimitsInRow: 0 });
+}
+
 async function cleanup() {
   const sql = await getDatabaseClient();
-  await sql`UPDATE niche_h10_backfill SET status = 'queued' WHERE status = 'running'`;
   // ASIN vào hàng chờ vì lúc quét SellerSprite bị chặn; quét lại đã có số liệu bán → không tốn lượt H10 nữa
   await sql`
     UPDATE niche_h10_backfill b SET status = 'excluded', note = 'Đã có số liệu SellerSprite (quét lại)', checked_at = NOW()
@@ -689,6 +705,7 @@ export function startNicheH10BackfillWorker() {
 
   let prescreening = false;
   let promoting = false;
+  let recovered = false;
   // Một lượt AI tại một thời điểm (tránh hai lượt cùng nhận một ASIN pending_ai); làm liền tới khi hết việc
   const promoteInBackground = () => {
     if (promoting) return;
@@ -712,6 +729,10 @@ export function startNicheH10BackfillWorker() {
         if (!(await takeLease(holder))) {
           await sleep(60_000);
           continue;
+        }
+        if (!recovered) {
+          await recoverRunning();
+          recovered = true;
         }
         const current = await readState();
         const today = vnDay();

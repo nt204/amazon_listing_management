@@ -5,6 +5,7 @@ import {
   validateHelium10Session,
 } from "@/lib/helium10-playwright";
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
+import { resumeH10Backfill } from "@/lib/niche-research/h10-backfill";
 
 export const runtime = "nodejs";
 
@@ -83,6 +84,8 @@ export async function POST(request: Request) {
     }
 
     const updatedConfig = await saveHelium10PlaywrightCookies(cookiesToSave);
+    // Cookie mới (vd tài khoản H10 khác còn quota Xray) → worker bù số liệu / sales riêng ASIN tra lại ngay
+    await resumeH10Backfill().catch(() => undefined);
     return NextResponse.json({
       success: true,
       status: updatedConfig.status,
