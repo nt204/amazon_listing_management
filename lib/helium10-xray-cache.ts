@@ -17,6 +17,10 @@ export interface XrayCacheOptions {
   maxAgeDays?: number;
   /** Chỉ đọc bộ nhớ, không gọi Xray (khi H10 đang hết lượt / chặn). */
   cacheOnly?: boolean;
+  /** Tra mới tối đa từng này ASIN (phần thừa coi như chưa tra — không có trong kết quả). */
+  maxFetch?: number;
+  /** Sau mỗi lô tra mới: số ASIN đã tốn lượt + lượt còn lại (đếm hạn mức tài khoản mượn — xray-borrow.ts). */
+  onFetched?: (asins: number, left: number | null) => Promise<void> | void;
 }
 
 type RawEntry = { data?: XrayRaw } | null;
@@ -64,12 +68,13 @@ export async function getXraySales(asins: string[], cookie: string, options: Xra
   const cached = await readCache(unique, options.maxAgeDays ?? XRAY_CACHE_DAYS);
   const out = new Map<string, XrayAsinSales>();
   for (const [asin, parsed] of cached) if (parsed) out.set(asin, parsed);
-  const missing = unique.filter((asin) => !cached.has(asin));
+  const missing = unique.filter((asin) => !cached.has(asin)).slice(0, Math.max(0, options.maxFetch ?? Infinity));
   if (options.cacheOnly || !missing.length) return out;
   for (let i = 0; i < missing.length; i += XRAY_ASINS_PER_REQUEST) {
     const batch = missing.slice(i, i + XRAY_ASINS_PER_REQUEST);
     const result = await fetchXrayRaw(batch, cookie);
     await writeCache(batch, result.data);
+    await options.onFetched?.(batch.length, result.left);
     for (const asin of batch) {
       const parsed = parseXray(asin, result.data[asin]?.data);
       if (parsed) out.set(asin, parsed);

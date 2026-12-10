@@ -5,7 +5,6 @@
 // ASIN (2 request/ASIN, 40 ASIN/ngách đã bị 429 ở 148/175 ngách ngày 04/12). Số "con" của Xray khớp Sales Estimator.
 // Cookie H10 chỉ nằm trên server: máy quét gọi qua /api/niche-research/worker (action "h10-metrics").
 import { XRAY_ASINS_PER_REQUEST, XrayError, type XrayAsinSales } from "../helium10-xray";
-import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 
 export interface H10Sales {
   /** Số bán 30 ngày của RIÊNG ASIN (Xray "child sales"; ASIN 1 biến thể thì là số chung). */
@@ -42,9 +41,12 @@ let blockedReason = "";
 
 /** Tra trực tiếp bằng cookie H10 lưu trên server (web app / route worker). */
 export async function fetchH10SalesDirect(asins: string[]): Promise<Record<string, H10Sales>> {
-  const config = await getHelium10Config();
-  const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
+  // Đang mượn tài khoản crawl lẻ (xray-borrow.ts) thì tra bằng phiên đó, không quá phần hạn mức còn được dùng
+  const xb = await import("./xray-borrow");
+  const xraySource = await xb.nicheXraySource();
+  const cookie = xraySource.cookie;
   if (!cookie) throw new H10UnavailableError("Server chưa có cookie Helium 10.");
+  let budget = xraySource.budget;
   // Bộ nhớ Xray (chỉ trên server — máy quét gọi qua route nên không nạp module DB)
   const { getXraySales } = await import("../helium10-xray-cache");
   const result: Record<string, H10Sales> = {};
@@ -65,11 +67,24 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
     const batch = asins.slice(i, i + XRAY_ASINS_PER_REQUEST);
     for (let attempt = 0; ; attempt++) {
       try {
-        take(await getXraySales(batch, cookie));
+        take(
+          await getXraySales(batch, cookie, {
+            ...(xraySource.borrowed ? { maxFetch: Math.max(0, budget ?? 0) } : {}),
+            onFetched: xraySource.borrowed
+              ? async (n, left) => {
+                  budget = (budget ?? 0) - n;
+                  await xb.noteXrayBorrowUse(n, left);
+                }
+              : undefined,
+          }),
+        );
         break;
       } catch (error) {
         const kind = error instanceof XrayError ? error.kind : "error";
         const message = error instanceof Error ? error.message : String(error);
+        if (xraySource.borrowed && (kind === "quota" || kind === "unauthorized")) {
+          await xb.stopXrayBorrow(`Tài khoản crawl lẻ: ${message.slice(0, 150)}`);
+        }
         if (kind === "rate_limited") {
           // Cả lô nghỉ 15 giây rồi thử lại; bị chặn quá 2 lần thì bỏ H10 (server nhớ 30 phút)
           if (++rateLimitHits > MAX_RATE_LIMIT_HITS) {

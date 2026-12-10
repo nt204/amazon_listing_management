@@ -20,7 +20,7 @@ import type { Helium10LiveAsinData } from "../helium10-direct";
 import { childSalesStatus, claimChildBatch, failChildBatch, releaseChildBatch, saveChildResults } from "./child-sales";
 import { XRAY_ASINS_PER_REQUEST, XrayError, type XrayAsinSales } from "../helium10-xray";
 import { getXraySales } from "../helium10-xray-cache";
-import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
+import { nicheXraySource, noteXrayBorrowUse, stopXrayBorrow } from "./xray-borrow";
 import { businessModelLabel, summarizeRun } from "./aggregate";
 import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
 import type { H10BackfillCandidate } from "./h10-backfill-score";
@@ -291,18 +291,20 @@ type CheckOutcome = "ok" | "rate_limited" | "unavailable" | "idle";
  * mới có số cả nhóm) — hết hàng đó mới tới phần bù ASIN thiếu sales của hàng chờ này.
  */
 export async function checkBatch(): Promise<CheckOutcome> {
-  const config = await getHelium10Config();
-  const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
+  // Đang mượn tài khoản crawl lẻ (xray-borrow.ts) thì dùng phiên đó, nhận lô không quá phần hạn mức còn được dùng
+  const source = await nicheXraySource();
+  const cookie = source.cookie;
   if (!cookie) {
     await patchState({ pausedUntil: nextWindowStart().toISOString(), pauseReason: "Server chưa có cookie Helium 10" });
     return "unavailable";
   }
-  const childRows = await claimChildBatch(XRAY_ASINS_PER_REQUEST).catch((error) => {
+  const batchSize = Math.max(1, Math.min(XRAY_ASINS_PER_REQUEST, source.budget ?? XRAY_ASINS_PER_REQUEST));
+  const childRows = await claimChildBatch(batchSize).catch((error) => {
     // Bảng chưa có (chưa migrate) → bỏ qua phần số riêng, chạy phần bù như cũ
     console.warn("[Sales riêng ASIN] không đọc được hàng chờ:", error instanceof Error ? error.message : String(error));
     return [];
   });
-  const rows = childRows.length ? [] : await claimBatch(XRAY_ASINS_PER_REQUEST);
+  const rows = childRows.length ? [] : await claimBatch(batchSize);
   if (!childRows.length && !rows.length) return "idle";
   const requeue = async () => {
     if (childRows.length) await releaseChildBatch(childRows);
@@ -310,10 +312,18 @@ export async function checkBatch(): Promise<CheckOutcome> {
   };
   let found: Map<string, XrayAsinSales>;
   try {
-    found = await getXraySales((childRows.length ? childRows : rows).map((row) => row.asin), cookie);
+    found = await getXraySales((childRows.length ? childRows : rows).map((row) => row.asin), cookie, {
+      onFetched: source.borrowed ? (n, left) => noteXrayBorrowUse(n, left) : undefined,
+    });
   } catch (error) {
     const kind = error instanceof XrayError ? error.kind : "error";
     const message = error instanceof Error ? error.message : String(error);
+    if (source.borrowed && (kind === "quota" || kind === "unauthorized")) {
+      // Tài khoản mượn hết lượt / hết phiên → trả về tài khoản chính, lô thử lại ngay ở lượt sau
+      await stopXrayBorrow(`Tài khoản crawl lẻ: ${message.slice(0, 150)}`);
+      await requeue();
+      return "ok";
+    }
     await patchState({ lastCheckAt: new Date().toISOString() });
     if (kind === "rate_limited") {
       await requeue();

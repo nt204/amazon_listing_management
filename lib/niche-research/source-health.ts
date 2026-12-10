@@ -12,6 +12,7 @@ import { scannerConnection } from "./scanner-connection";
 import { getScannerSettings } from "./scanner-settings";
 import { activeSellerSpriteBlock } from "./sellersprite-block";
 import { sellerSpriteCallsByHour } from "./sellersprite-pace";
+import { getXrayBorrow } from "./xray-borrow";
 import { countRemoteRunsLastHour, countResumeHitsStock, getQueueBuckets } from "./watch-store";
 
 export type HealthLevel = "ok" | "warn" | "error" | "idle";
@@ -81,6 +82,7 @@ export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
       getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null),
     ]);
   const ssCalls = await sellerSpriteCallsByHour().catch(() => null);
+  const borrow = await getXrayBorrow().catch(() => null);
   const completed = runs.filter((r) => r.status === "completed");
   const failed = runs.filter((r) => r.status === "failed");
   const lastOkAt = lastOk[0]?.at?.toISOString() ?? null;
@@ -191,6 +193,13 @@ export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
                 ? `Ban ngày: ${h10.dayIntervalSec}s/lô`
                 : `Ban ngày không tra — chạy ${h10.window}`,
           `Thêm vào ngách ${num(h10LastHour[0].promoted)} ASIN trong 60 phút`,
+          ...(borrow
+            ? [
+                borrow.active
+                  ? `Đang mượn tài khoản crawl lẻ: đã dùng ${num(borrow.used)}/${num(borrow.limit)} ASIN${borrow.lastLeft != null ? ` (tài khoản còn ${num(borrow.lastLeft)})` : ""}`
+                  : `Đã thôi mượn tài khoản crawl lẻ (${num(borrow.used)}/${num(borrow.limit)} ASIN)${borrow.stopReason ? `: ${shorten(borrow.stopReason, 60)}` : ""}`,
+              ]
+            : []),
           // Đang nghỉ (hết lượt Xray / 429 / hết phiên) thì không tra là đúng — không báo "kiểm tra worker"
           ...(shouldRun && h10Stale && !h10.pausedUntil ? [`Không thấy tra từ ${h10.lastCheckAt ? vnTime(h10.lastCheckAt) : "?"} — kiểm tra worker`] : []),
         ],

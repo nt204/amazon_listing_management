@@ -1,0 +1,71 @@
+// Niche "mượn" tạm tài khoản Helium 10 crawl lẻ (phiên "single" của PPC) để tra Xray khi tài khoản chính hết hạn mức.
+// 10/12/2026: tài khoản chính hết 5000/5000; tài khoản crawl lẻ còn ~4.700 → cho Niche dùng tối đa 3.500 ASIN, phần còn
+// lại để PPC. Hạn mức Xray trừ theo TỪNG ASIN (đo 10/12: 1 ASIN −1, 3 ASIN −3), nên đếm số ASIN tra mới (không tính
+// ASIN lấy từ bộ nhớ Xray). Đủ hạn / hết lượt / hết phiên → tự trả về tài khoản chính.
+// Bật / tắt: app_settings "niche_xray_borrow" = { account: "single", limit, used: 0, startedAt } (tắt: active=false).
+import "server-only";
+
+import { getAppSetting, getDatabaseClient, setAppSetting } from "../db";
+import { buildHelium10CookieHeader as buildMain, getHelium10Config, parseHelium10Cookies as parseMain } from "../helium10-service";
+
+const KEY = "niche_xray_borrow";
+
+export interface XrayBorrow {
+  active: boolean;
+  account: "single";
+  /** Số ASIN tối đa Niche được tra bằng tài khoản mượn. */
+  limit: number;
+  used: number;
+  startedAt: string;
+  lastLeft?: number | null;
+  stoppedAt?: string | null;
+  stopReason?: string | null;
+}
+
+export async function getXrayBorrow(): Promise<XrayBorrow | null> {
+  const value = await getAppSetting<XrayBorrow>(KEY).catch(() => null);
+  return value && typeof value.limit === "number" ? value : null;
+}
+
+export interface NicheXraySource {
+  cookie: string;
+  /** Còn được tra bao nhiêu ASIN mới (null = tài khoản chính, không giới hạn ở đây). */
+  budget: number | null;
+  borrowed: boolean;
+}
+
+/** Cookie Xray cho Niche: đang mượn và còn hạn → phiên crawl lẻ; không thì tài khoản chính. */
+export async function nicheXraySource(): Promise<NicheXraySource> {
+  const borrow = await getXrayBorrow();
+  if (borrow?.active && borrow.used < borrow.limit) {
+    const { getHelium10PlaywrightConfig, buildHelium10CookieHeader, parseHelium10Cookies } = await import("../helium10-playwright");
+    const config = await getHelium10PlaywrightConfig(borrow.account);
+    const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
+    if (cookie) return { cookie, budget: borrow.limit - borrow.used, borrowed: true };
+  }
+  const config = await getHelium10Config();
+  return { cookie: buildMain(parseMain(config.cookies)), budget: null, borrowed: false };
+}
+
+/** Cộng số ASIN vừa tra mới bằng tài khoản mượn (cộng nguyên tử trong DB); đủ hạn thì tự tắt. */
+export async function noteXrayBorrowUse(asins: number, left: number | null): Promise<void> {
+  if (asins <= 0) return;
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ used: number; limit: number }[]>`
+    UPDATE app_settings
+    SET value = value || jsonb_build_object(
+      'used', COALESCE((value->>'used')::int, 0) + ${asins}::int,
+      'lastLeft', ${left}::int
+    )
+    WHERE key = ${KEY}
+    RETURNING (value->>'used')::int AS used, (value->>'limit')::int AS "limit"
+  `;
+  if (row && row.used >= row.limit) await stopXrayBorrow(`Đã dùng đủ ${row.limit} ASIN`);
+}
+
+export async function stopXrayBorrow(reason: string): Promise<void> {
+  const borrow = await getXrayBorrow();
+  if (!borrow?.active) return;
+  await setAppSetting(KEY, { ...borrow, active: false, stoppedAt: new Date().toISOString(), stopReason: reason.slice(0, 200) } as unknown as Record<string, unknown>);
+  console.warn(`[Xray] thôi mượn tài khoản crawl lẻ: ${reason}`);
+}
