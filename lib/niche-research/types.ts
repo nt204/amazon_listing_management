@@ -61,6 +61,8 @@ export interface AsinMetrics {
   parentSales?: number | null;
   /** Lúc tra được số riêng ASIN (ISO). */
   asinSalesAt?: string;
+  /** % tăng trưởng sales 30 ngày của riêng ASIN (từ lịch sử số con Xray); salesGrowth của SellerSprite là của cả nhóm. */
+  asinSalesGrowth?: number | null;
 }
 
 export type OrnamentMaterial =

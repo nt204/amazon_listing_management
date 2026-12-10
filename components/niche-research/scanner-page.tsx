@@ -398,6 +398,20 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
           chưa đọc
         </p>
       )}
+      {data.childSales && (
+        <p
+          className="mt-1.5 text-[13px] text-slate-700"
+          title="SellerSprite chỉ có sales của cả nhóm biến thể. Helium 10 Xray tra số của RIÊNG từng ASIN (ưu tiên ASIN có số cả nhóm cao), tra trước phần bù ở trên. Xray hết lượt thì chờ, không lấy số cả nhóm thay."
+        >
+          <span className="font-semibold text-slate-900">Sales riêng ASIN (Xray):</span> chờ tra{" "}
+          <span className="font-semibold tabular-nums">{num(data.childSales.queued)}</span>
+          {data.childSales.queued > data.childSales.queuedTier1 && (
+            <> ({num(data.childSales.queuedTier1)} nhiều biến thể, còn lại chỉ có nhãn Amazon)</>
+          )}{" "}
+          · đã có số riêng <span className="font-semibold tabular-nums text-emerald-700">{num(data.childSales.done)}</span> · Xray
+          không có số con {num(data.childSales.noChild)} · tra 24h qua {num(data.childSales.checkedLast24h)}
+        </p>
+      )}
       {data.pausedUntil && (
         <p className="mt-1.5 text-[13px] font-semibold text-amber-800">
           Đang nghỉ tới {fullTime(data.pausedUntil)}: {data.pauseReason}

@@ -5,6 +5,7 @@ import { getDatabaseClient } from "../db";
 import { businessModelLabel, summarizeRun } from "./aggregate";
 import { trackAiUsage, type AiUsage } from "./ai-usage";
 import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
+import { applyCachedChildSales, enqueueChildSales } from "./child-sales";
 import { queueH10Backfill } from "./h10-backfill";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
@@ -242,6 +243,13 @@ export async function completeRun(
   aiUsage?: AiUsage | null,
 ) {
   const sql = await getDatabaseClient();
+  // Sales riêng ASIN: số con Xray còn mới thì áp luôn (sửa `rows` tại chỗ), ASIN còn thiếu thì đưa vào hàng chờ sau khi lưu.
+  // Lỗi ở đây (vd bảng chưa migrate) không được làm hỏng việc lưu lượt.
+  const applied = await applyCachedChildSales(rows).catch((error) => {
+    console.warn("[Sales riêng ASIN] không áp được số con:", error instanceof Error ? error.message : String(error));
+    return 0;
+  });
+  if (applied) log.push(`Sales riêng ASIN: dùng lại số con đã tra cho ${applied} ASIN nhiều biến thể`);
   await saveItems(runId, rows);
   await sql`
     UPDATE niche_research_runs
@@ -252,6 +260,9 @@ export async function completeRun(
     WHERE id = ${runId}
   `;
   if (watchItemId) await recordWatchRun(watchItemId, runId, "completed").catch(() => {});
+  await enqueueChildSales(rows).catch((error) => {
+    console.warn("[Sales riêng ASIN] không đưa vào hàng chờ được:", error instanceof Error ? error.message : String(error));
+  });
 }
 
 export async function failRun(

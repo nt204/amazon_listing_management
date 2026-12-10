@@ -69,5 +69,6 @@ export const isMultiVariant = (row: Pick<NicheResearchRow, "metrics">) => (row.m
 
 /** Sales Growth MoM của riêng ASIN: SellerSprite tính trên số cả nhóm → ASIN nhiều biến thể không có (null). */
 export function asinGrowth(row: Pick<NicheResearchRow, "metrics">): number | null {
+  if (row.metrics?.asinSalesGrowth != null) return row.metrics.asinSalesGrowth;
   return isMultiVariant(row) ? null : (row.metrics?.salesGrowth ?? null);
 }

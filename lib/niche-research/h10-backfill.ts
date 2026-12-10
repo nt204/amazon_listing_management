@@ -17,6 +17,7 @@ import "server-only";
 import { hostname } from "node:os";
 import { getDatabaseClient } from "../db";
 import type { Helium10LiveAsinData } from "../helium10-direct";
+import { childSalesStatus, claimChildBatch, failChildBatch, releaseChildBatch, saveChildResults } from "./child-sales";
 import { fetchXraySales, XRAY_ASINS_PER_REQUEST, XrayError } from "../helium10-xray";
 import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 import { businessModelLabel, summarizeRun } from "./aggregate";
@@ -284,7 +285,10 @@ export async function prescreenQueued(limit = PRESCREEN_BATCH): Promise<number> 
 
 type CheckOutcome = "ok" | "rate_limited" | "unavailable" | "idle";
 
-/** Tra H10 Xray cho một lô (tối đa 50 ASIN) đầu hàng chờ. */
+/**
+ * Tra H10 Xray cho một lô (tối đa 50 ASIN). Ưu tiên hàng chờ SALES RIÊNG ASIN (child-sales.ts: ASIN nhiều biến thể
+ * mới có số cả nhóm) — hết hàng đó mới tới phần bù ASIN thiếu sales của hàng chờ này.
+ */
 export async function checkBatch(): Promise<CheckOutcome> {
   const config = await getHelium10Config();
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
@@ -292,14 +296,20 @@ export async function checkBatch(): Promise<CheckOutcome> {
     await patchState({ pausedUntil: nextWindowStart().toISOString(), pauseReason: "Server chưa có cookie Helium 10" });
     return "unavailable";
   }
-  const rows = await claimBatch(XRAY_ASINS_PER_REQUEST);
-  if (!rows.length) return "idle";
+  const childRows = await claimChildBatch(XRAY_ASINS_PER_REQUEST).catch((error) => {
+    // Bảng chưa có (chưa migrate) → bỏ qua phần số riêng, chạy phần bù như cũ
+    console.warn("[Sales riêng ASIN] không đọc được hàng chờ:", error instanceof Error ? error.message : String(error));
+    return [];
+  });
+  const rows = childRows.length ? [] : await claimBatch(XRAY_ASINS_PER_REQUEST);
+  if (!childRows.length && !rows.length) return "idle";
   const requeue = async () => {
+    if (childRows.length) await releaseChildBatch(childRows);
     for (const row of rows) await setStatus(row.asin, "queued", { undoAttempt: true });
   };
   let found: Awaited<ReturnType<typeof fetchXraySales>>;
   try {
-    found = await fetchXraySales(rows.map((row) => row.asin), cookie);
+    found = await fetchXraySales((childRows.length ? childRows : rows).map((row) => row.asin), cookie);
   } catch (error) {
     const kind = error instanceof XrayError ? error.kind : "error";
     const message = error instanceof Error ? error.message : String(error);
@@ -328,12 +338,18 @@ export async function checkBatch(): Promise<CheckOutcome> {
       return "unavailable";
     }
     // Lỗi cả lô (H10 trả lạ / quá thời gian): mỗi ASIN tính 1 lần thử, quá MAX_ATTEMPTS thì bỏ
+    await failChildBatch(childRows, message);
     for (const row of rows) {
       await setStatus(row.asin, row.attempts >= MAX_ATTEMPTS ? "failed" : "queued", { note: message.slice(0, 300) });
     }
     return "ok";
   }
   await patchState({ lastCheckAt: new Date().toISOString() });
+  if (childRows.length) {
+    const result = await saveChildResults(childRows, found);
+    console.log(`[Sales riêng ASIN] Xray ${childRows.length} ASIN → ${result.done} có số con, ${result.noChild} không có; cập nhật ${result.runs} lượt quét`);
+    return "ok";
+  }
   for (const row of rows) {
     const x = found.get(row.asin);
     if (!x) {
@@ -617,12 +633,14 @@ export interface H10BackfillOverview {
   pausedUntil: string | null;
   pauseReason: string | null;
   lastCheckAt: string | null;
+  /** Hàng chờ sales riêng ASIN (child-sales.ts) — worker tra trước phần bù. null = bảng chưa có. */
+  childSales: Awaited<ReturnType<typeof childSalesStatus>> | null;
 }
 
 /** Tình trạng hàng chờ cho trang máy quét. */
 export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
   const sql = await getDatabaseClient();
-  const [counts, hints, recent, state] = await Promise.all([
+  const [counts, hints, recent, state, childSales] = await Promise.all([
     sql<{ status: H10BackfillStatus; n: number }[]>`SELECT status, COUNT(*)::int AS n FROM niche_h10_backfill GROUP BY status`,
     sql<{ likely: number; unlikely: number; unread: number }[]>`
       SELECT COUNT(*) FILTER (WHERE ai_hint = 'likely')::int AS likely,
@@ -635,6 +653,7 @@ export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
       FROM niche_h10_backfill WHERE checked_at > NOW() - INTERVAL '24 hours'
     `,
     readState(),
+    childSalesStatus().catch(() => null),
   ]);
   const [start, end] = windowHours();
   const pausedUntil = state.pausedUntil && Date.parse(state.pausedUntil) > Date.now() ? state.pausedUntil : null;
@@ -650,6 +669,7 @@ export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
     pausedUntil,
     pauseReason: pausedUntil ? state.pauseReason ?? null : null,
     lastCheckAt: state.lastCheckAt ?? null,
+    childSales,
   };
 }
 

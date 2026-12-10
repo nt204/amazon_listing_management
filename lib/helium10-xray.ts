@@ -31,6 +31,8 @@ export interface XrayAsinSales {
   parentAsin: string | null;
   variations: number | null;
   category: string | null;
+  /** Lịch sử bán theo ngày của riêng ASIN (childSales.history, nguyên dạng H10 trả) — để tính tăng trưởng. */
+  childHistory: unknown;
 }
 
 /** quota = tài khoản hết hạn mức Xray ({"status":"limit","left":0}) — khác quá tải tạm thời. */
@@ -127,7 +129,7 @@ interface XrayRaw {
   error?: unknown;
   productData?: { title?: string; bsr?: number; price?: number; parentAsin?: string; numberOfVariations?: number } | unknown[];
   salesHistory?: { last30DaysSales?: number };
-  childSales?: { last30DaysSales?: number };
+  childSales?: { last30DaysSales?: number; history?: unknown };
   bsrHistory?: { history?: Record<string, number | null> };
   category?: { name?: string } | unknown[];
 }
@@ -155,5 +157,6 @@ export function parseXray(asin: string, raw: XrayRaw | undefined): XrayAsinSales
     parentAsin: product?.parentAsin ?? null,
     variations,
     category,
+    childHistory: raw.childSales?.history ?? null,
   };
 }

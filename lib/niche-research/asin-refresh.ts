@@ -5,6 +5,7 @@ import "server-only";
 
 import { getDatabaseClient } from "../db";
 import { businessModelLabel } from "./aggregate";
+import { applyChildMetrics, childSalesTier, lookupChildSalesNow } from "./child-sales";
 import { lookupH10Sales } from "./h10-sales";
 import { lookupAsinMetrics, lookupKeywordRanks } from "./sellersprite-batch";
 import type { NicheResearchRow } from "./types";
@@ -94,6 +95,18 @@ async function doRefresh({ teamId, runId, asin, actorId }: { teamId: string; run
       };
     } else {
       warnings.push("Không có số sales (SellerSprite và Helium 10 đều trống).");
+    }
+  }
+
+  // ASIN nhiều biến thể: SellerSprite chỉ có số cả nhóm → tra Xray ngay số của riêng ASIN này
+  const tier = childSalesTier(row);
+  if (tier != null) {
+    try {
+      const rec = await lookupChildSalesNow(asin, tier, row.metrics?.monthlySales ?? 0);
+      if (rec?.status === "done" && rec.child_sales != null) Object.assign(row, applyChildMetrics(row, rec));
+      else warnings.push("Helium 10 Xray không có số riêng cho ASIN này — Sales/tháng vẫn chờ tra.");
+    } catch (error) {
+      warnings.push(`Chưa lấy được số riêng ASIN (${error instanceof Error ? error.message.slice(0, 120) : String(error)}) — Sales/tháng vẫn chờ tra.`);
     }
   }
 
