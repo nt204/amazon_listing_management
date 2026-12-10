@@ -5,7 +5,7 @@ import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 
 // Biểu đồ lịch sử số liệu của một ASIN trong popup Chi tiết ASIN (bố cục học theo biểu đồ Helium 10:
-// 3-4 tab số liệu, các khoảng thời gian, đường trung bình, đường xu hướng, khung giá trị khi rê chuột).
+// 3-4 tab số liệu, các khoảng thời gian, đường xu hướng, khung giá trị khi rê chuột — không vẽ đường trung bình).
 // Số liệu là của hệ thống: mỗi chấm là bản ghi MỚI NHẤT của một ngày (giờ VN) — một ngày có thể quét / crawl lại
 // nhiều lần, chỉ lấy lần cuối. Vẽ đường gấp khúc có chấm tại điểm thật chứ không làm mượt.
 
@@ -59,8 +59,6 @@ const RANGES: Array<{ id: string; label: string; days: number | null }> = [
 ];
 
 const MIN_POINTS = 2;
-const MIN_POINTS_FOR_AVERAGE = 5;
-const AVERAGE_WINDOW = 3;
 const DAY_MS = 86_400_000;
 
 interface Point {
@@ -68,7 +66,6 @@ interface Point {
   value: number;
   /** Số lần ghi trong ngày của điểm này (chỉ hiện bản mới nhất). */
   count: number;
-  average?: number;
   trend?: number;
 }
 
@@ -95,16 +92,6 @@ function withTrend(points: Point[]): Point[] {
   if (den === 0) return points;
   const slope = num / den;
   return points.map((p, i) => ({ ...p, trend: meanY + slope * (xs[i] - meanX) }));
-}
-
-/** Trung bình trượt AVERAGE_WINDOW điểm gần nhất; chỉ có ý nghĩa khi đủ nhiều điểm. */
-function withAverage(points: Point[]): Point[] {
-  if (points.length < MIN_POINTS_FOR_AVERAGE) return points;
-  return points.map((p, i) => {
-    if (i < AVERAGE_WINDOW - 1) return p;
-    const slice = points.slice(i - AVERAGE_WINDOW + 1, i + 1);
-    return { ...p, average: slice.reduce((a, s) => a + s.value, 0) / slice.length };
-  });
 }
 
 export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; loading: boolean }) {
@@ -134,16 +121,15 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
       else byDay.set(key, t > cur.t ? { t, value, count: cur.count + 1 } : { ...cur, count: cur.count + 1 });
     }
     const daily = Array.from(byDay.values()).sort((a, b) => a.t - b.t);
-    return withTrend(withAverage(daily));
+    return withTrend(daily);
   }, [records, metric, range, now]);
 
-  const hasAverage = points.some((p) => p.average != null);
   const hasTrend = points.some((p) => p.trend != null);
 
   return (
     <section className="rounded-lg border border-[#DBEAFE] bg-white">
       <h3 className="rounded-t-lg bg-[#DBEAFE] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">
-        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2563EB]">{records.length ? `${records.length} lần ghi · ${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày` : ""}</span>
+        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2563EB]">{records.length ? `${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày (mỗi ngày lấy bản ghi mới nhất)` : ""}</span>
       </h3>
       <div className="px-4 pb-4 pt-3">
         <div role="group" aria-label="Chọn số liệu" className="mx-auto flex max-w-xl rounded-full bg-slate-200 p-1">
@@ -225,20 +211,11 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                             <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#2563EB]" />
                             {metric.tab}: <b>{metric.format(p.value)}</b>
                           </p>
-                          {p.average != null && (
-                            <p className="tabular-nums">
-                              <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#16A34A]" />
-                              Trung bình {AVERAGE_WINDOW} ngày ghi: <b>{metric.format(p.average)}</b>
-                            </p>
-                          )}
                         </div>
                       );
                     }}
                   />
                   <Line type="linear" dataKey="value" name={metric.tab} stroke="#2563EB" strokeWidth={2} dot={{ r: 3, fill: "#2563EB" }} activeDot={{ r: 5 }} isAnimationActive={false} />
-                  {hasAverage && (
-                    <Line type="linear" dataKey="average" name="Trung bình" stroke="#16A34A" strokeWidth={2} dot={false} connectNulls isAnimationActive={false} />
-                  )}
                   {hasTrend && (
                     <Line type="linear" dataKey="trend" name="Xu hướng" stroke="#94A3B8" strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
                   )}
