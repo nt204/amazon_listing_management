@@ -10,6 +10,11 @@ export interface Helium10LiveAsinData {
   listPrice?: number;
   price?: number;
   weight?: number;
+  /** "asin" = số con của Xray (riêng ASIN). Sales Estimator không ghi — số của nó là số cả nhóm biến thể. */
+  salesLevel?: "asin";
+  variations?: number;
+  parentAsin?: string;
+  parentSales?: number;
 }
 
 export interface Helium10FetchResult {

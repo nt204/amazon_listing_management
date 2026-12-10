@@ -16,7 +16,7 @@ import "server-only";
 
 import { hostname } from "node:os";
 import { getDatabaseClient } from "../db";
-import { fetchHelium10AsinMetrics, type Helium10LiveAsinData } from "../helium10-direct";
+import type { Helium10LiveAsinData } from "../helium10-direct";
 import { fetchXraySales, XRAY_ASINS_PER_REQUEST, XrayError } from "../helium10-xray";
 import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 import { businessModelLabel, summarizeRun } from "./aggregate";
@@ -39,11 +39,11 @@ const RATE_LIMIT_STOP_AFTER = 3;
 const PROMOTE_ROUNDS = 10;
 /** Bước thêm ASIN: số keyword chấm lạc đề + ghi lượt cùng lúc. */
 const PROMOTE_GROUP_CONCURRENCY = 3;
-/** Xray hết hạn mức: chừng này phút sau mới thử Xray lại; trong lúc đó tra Sales Estimator (Black Box) từng ASIN. */
-const XRAY_QUOTA_RETRY_MINUTES = 30;
-/** Sales Estimator: 2 request/ASIN, dễ 429 → mỗi lô ít ASIN, nghỉ giữa các ASIN. */
-const ESTIMATOR_BATCH = 10;
-const ESTIMATOR_GAP_MS = 3_000;
+/**
+ * Xray hết hạn mức: nghỉ chừng này phút rồi thử lại. KHÔNG chuyển sang Sales Estimator (Black Box) nữa — số của nó là
+ * số CẢ NHÓM biến thể (đo 10/12/2026: 4 ASIN con cùng cha đều ra 2,259), không phải số riêng ASIN.
+ */
+const XRAY_QUOTA_RETRY_MINUTES = 60;
 /** AI đọc trước: mỗi vòng lặp đọc tối đa chừng này ASIN chưa đọc (ưu tiên điểm cao). */
 const PRESCREEN_BATCH = 40;
 /** Bộ lọc AI giống lúc thêm vào kho: POD có design. */
@@ -69,8 +69,6 @@ interface BackfillState {
   lastCheckAt?: string;
   lastCleanupDay?: string;
   rateLimitsInRow?: number;
-  /** Xray hết hạn mức tới lúc này (ISO) — trước đó tra bằng Sales Estimator. */
-  xrayQuotaUntil?: string;
 }
 
 function enabled() {
@@ -294,8 +292,6 @@ export async function checkBatch(): Promise<CheckOutcome> {
     await patchState({ pausedUntil: nextWindowStart().toISOString(), pauseReason: "Server chưa có cookie Helium 10" });
     return "unavailable";
   }
-  const state = await readState();
-  if (state.xrayQuotaUntil && Date.parse(state.xrayQuotaUntil) > Date.now()) return checkBatchWithEstimator(cookie);
   const rows = await claimBatch(XRAY_ASINS_PER_REQUEST);
   if (!rows.length) return "idle";
   const requeue = async () => {
@@ -313,11 +309,14 @@ export async function checkBatch(): Promise<CheckOutcome> {
       return "rate_limited";
     }
     if (kind === "quota") {
-      // Hết hạn mức không phải lỗi của ASIN → trả lô về hàng chờ, chuyển sang Sales Estimator
+      // Hết hạn mức không phải lỗi của ASIN → trả lô về hàng chờ, nghỉ rồi thử Xray lại (không lấy số cả nhóm thay)
       await requeue();
-      await patchState({ xrayQuotaUntil: new Date(Date.now() + XRAY_QUOTA_RETRY_MINUTES * 60_000).toISOString() });
-      console.warn(`[H10 bù số liệu] ${message} — chuyển sang Sales Estimator, ${XRAY_QUOTA_RETRY_MINUTES} phút sau thử Xray lại`);
-      return "ok";
+      await patchState({
+        pausedUntil: new Date(Date.now() + XRAY_QUOTA_RETRY_MINUTES * 60_000).toISOString(),
+        pauseReason: `${message} — chờ Xray có lại lượt (thử lại sau ${XRAY_QUOTA_RETRY_MINUTES} phút)`,
+      });
+      console.warn(`[H10 bù số liệu] ${message} — nghỉ ${XRAY_QUOTA_RETRY_MINUTES} phút rồi thử Xray lại`);
+      return "unavailable";
     }
     if (kind === "unauthorized") {
       await requeue();
@@ -348,43 +347,13 @@ export async function checkBatch(): Promise<CheckOutcome> {
       bsr: x.bsr ?? undefined,
       title: x.title ?? undefined,
       price: x.price ?? undefined,
+      salesLevel: "asin", // x.sales = số con (riêng ASIN); ASIN nhiều biến thể thiếu số con thì x.sales = null
+      variations: x.variations ?? undefined,
+      parentAsin: x.parentAsin ?? undefined,
+      parentSales: x.parentSales ?? undefined,
     };
     await setStatus(row.asin, x.sales != null && x.sales > 0 ? "pending_ai" : "no_sales", { data });
   }
-  return "ok";
-}
-
-/** Xray hết hạn mức: tra từng ASIN bằng Sales Estimator (Black Box) — chậm hơn, có hạn mức riêng. */
-async function checkBatchWithEstimator(cookie: string): Promise<CheckOutcome> {
-  const rows = await claimBatch(ESTIMATOR_BATCH);
-  if (!rows.length) return "idle";
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    if (i > 0) await sleep(ESTIMATOR_GAP_MS);
-    const result = await fetchHelium10AsinMetrics(row.asin, cookie);
-    if (result.status === "rate_limited" || result.status === "unauthorized") {
-      for (const rest of rows.slice(i)) await setStatus(rest.asin, "queued", { undoAttempt: true });
-      await patchState({ lastCheckAt: new Date().toISOString() });
-      if (result.status === "unauthorized") {
-        await patchState({
-          pausedUntil: nextWindowStart().toISOString(),
-          pauseReason: `Phiên Helium 10 hết hạn (${(result.error ?? "").slice(0, 120)}) — cập nhật cookie H10 trên web`,
-        });
-        return "unavailable";
-      }
-      return "rate_limited";
-    }
-    if (result.status === "error" || !result.data) {
-      await setStatus(row.asin, row.attempts >= MAX_ATTEMPTS ? "failed" : "queued", { note: (result.error ?? "Sales Estimator lỗi").slice(0, 300) });
-      continue;
-    }
-    const data: Helium10LiveAsinData = { ...result.data, asin: row.asin };
-    await setStatus(row.asin, data.sales != null && data.sales > 0 ? "pending_ai" : "no_sales", {
-      data,
-      note: data.sales != null && data.sales > 0 ? undefined : "Helium 10 Sales Estimator không có số liệu",
-    });
-  }
-  await patchState({ lastCheckAt: new Date().toISOString() });
   return "ok";
 }
 
@@ -421,6 +390,11 @@ function toRow(item: PendingRow): NicheResearchRow {
     monthlySales: h10.sales ?? null,
     bsr: h10.bsr ?? null,
     salesSource: "helium10",
+    // Chỉ số Xray (ghi salesLevel) là số riêng ASIN; số Sales Estimator cũ trong hàng chờ là số cả nhóm
+    ...(h10.salesLevel === "asin" ? { salesLevel: "asin" as const } : {}),
+    variations: h10.variations ?? null,
+    parentAsin: h10.parentAsin ?? null,
+    parentSales: h10.parentSales ?? null,
   };
   return row;
 }

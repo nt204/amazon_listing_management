@@ -1,7 +1,8 @@
 // Loại số sales/tháng của một ASIN — để giao diện chỉ coi là "số chuẩn" khi số đó là của RIÊNG ASIN.
 // SellerSprite trả sales cấp ASIN cha (gộp mọi biến thể): ASIN nhiều biến thể mang số của cả nhóm, không dùng được để
 // so từng ASIN (10/12/2026 trên production: 33,888 / 49,517 ASIN đúng ngách chỉ có số cấp cha). Số riêng ASIN đến từ
-// SellerSprite khi ASIN chỉ có 1 biến thể, Helium 10 (Xray "child sales" / Sales Estimator) hoặc số con tra bù.
+// SellerSprite khi ASIN chỉ có 1 biến thể, Helium 10 Xray "child sales" (salesLevel "asin") hoặc số con tra bù.
+// Helium 10 Sales Estimator KHÔNG dùng được: trả số cả nhóm (10/12/2026: 4 ASIN con cùng cha đều ra 2,259).
 import type { NicheResearchRow } from "./types";
 
 /**
@@ -19,10 +20,13 @@ export const WINNER_SALES = 100;
 export function salesBasis(row: Pick<NicheResearchRow, "metrics">): SalesBasis {
   const m = row.metrics;
   if (m?.monthlySales == null) return "none";
-  if (m.salesSource === "helium10" || m.salesSource === "asin_child") return "asin";
+  const byGroup: SalesBasis = m.monthlySales < WINNER_SALES ? "under_100" : "parent_only";
+  if (m.salesSource === "asin_child") return "asin";
   if (m.salesSource === "amazon_badge") return "floor";
+  // Helium 10: chỉ số con của Xray là số riêng; số H10 cũ / Sales Estimator là số cả nhóm (không rõ số biến thể)
+  if (m.salesSource === "helium10") return m.salesLevel === "asin" ? "asin" : byGroup;
   if ((m.variations ?? 1) <= 1) return "asin";
-  return m.monthlySales < WINNER_SALES ? "under_100" : "parent_only";
+  return byGroup;
 }
 
 /** Số dùng được cho từng ASIN (chuẩn hoặc tối thiểu); số cả nhóm → null. */

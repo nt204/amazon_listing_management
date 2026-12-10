@@ -82,7 +82,16 @@ async function doRefresh({ teamId, runId, asin, actorId }: { teamId: string; run
     const h10 = (await lookupH10Sales([asin]).catch(() => new Map())).get(asin);
     if (h10?.sales != null) {
       row.h10 = { monthlySales: h10.sales, bsr: h10.bsr, fetchedAt: now };
-      row.metrics = { ...row.metrics, monthlySales: h10.sales, bsr: row.metrics.bsr ?? h10.bsr, salesSource: "helium10" };
+      row.metrics = {
+        ...row.metrics,
+        monthlySales: h10.sales,
+        bsr: row.metrics.bsr ?? h10.bsr,
+        salesSource: "helium10",
+        salesLevel: "asin", // Xray: số con (riêng ASIN)
+        variations: row.metrics.variations ?? h10.variations ?? null,
+        parentAsin: row.metrics.parentAsin || h10.parentAsin || null,
+        parentSales: h10.parentSales ?? null,
+      };
     } else {
       warnings.push("Không có số sales (SellerSprite và Helium 10 đều trống).");
     }

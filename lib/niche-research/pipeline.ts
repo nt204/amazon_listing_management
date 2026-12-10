@@ -237,6 +237,11 @@ async function researchFromHits(
           monthlySales: found.sales,
           bsr: row.metrics?.bsr ?? found.bsr,
           salesSource: "helium10",
+          // Xray trả số con (riêng ASIN) — Sales Estimator (số cả nhóm) không còn dùng ở đây
+          salesLevel: "asin",
+          variations: row.metrics?.variations ?? found.variations ?? null,
+          parentAsin: row.metrics?.parentAsin || found.parentAsin || null,
+          parentSales: found.parentSales ?? null,
         };
       }
       log(`→ Helium 10 bù được ${filled}/${missing.length} ASIN`);

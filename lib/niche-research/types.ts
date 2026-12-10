@@ -51,6 +51,12 @@ export interface AsinMetrics {
    * số cả nhóm cũ giữ ở parentSales). Phân loại: lib/niche-research/sales-basis.ts.
    */
   salesSource?: "helium10" | "amazon_badge" | "asin_child";
+  /**
+   * Mức của số Helium 10 (salesSource "helium10"): "asin" = số con của Xray (riêng ASIN). Không có = số H10 cũ không rõ
+   * mức (trước 09/12/2026 / Sales Estimator) — Sales Estimator trả số CẢ NHÓM biến thể (đo 10/12/2026: 4 ASIN cùng cha
+   * cùng ra 2,259) nên không coi là số chuẩn.
+   */
+  salesLevel?: "asin";
   /** Số cả nhóm biến thể (SellerSprite) — chỉ có sau khi monthlySales được thay bằng số riêng ASIN. */
   parentSales?: number | null;
   /** Lúc tra được số riêng ASIN (ISO). */

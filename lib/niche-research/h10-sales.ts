@@ -8,10 +8,15 @@ import { fetchXraySales, XRAY_ASINS_PER_REQUEST, XrayError } from "../helium10-x
 import { buildHelium10CookieHeader, getHelium10Config, parseHelium10Cookies } from "../helium10-service";
 
 export interface H10Sales {
+  /** Số bán 30 ngày của RIÊNG ASIN (Xray "child sales"; ASIN 1 biến thể thì là số chung). */
   sales: number | null;
   bsr: number | null;
   brand: string | null;
   title: string | null;
+  /** Từ 10/12/2026: số biến thể / ASIN cha / số cả nhóm theo Xray (server cũ không gửi). */
+  variations?: number | null;
+  parentAsin?: string | null;
+  parentSales?: number | null;
 }
 
 /** Cookie hết hạn / bị giới hạn tần suất: bỏ H10 cho lượt này, KHÔNG làm lỗi ngách. */
@@ -51,7 +56,9 @@ export async function fetchH10SalesDirect(asins: string[]): Promise<Record<strin
     for (let attempt = 0; ; attempt++) {
       try {
         const found = await fetchXraySales(batch, cookie);
-        for (const [asin, x] of found) result[asin] = { sales: x.sales, bsr: x.bsr, brand: null, title: x.title };
+        for (const [asin, x] of found) {
+          result[asin] = { sales: x.sales, bsr: x.bsr, brand: null, title: x.title, variations: x.variations, parentAsin: x.parentAsin, parentSales: x.parentSales };
+        }
         break;
       } catch (error) {
         const kind = error instanceof XrayError ? error.kind : "error";
