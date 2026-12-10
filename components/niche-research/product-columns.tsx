@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { createPortal } from "react-dom";
 import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
+import { asinRevenue, asinSales, parentSales, salesBasis, type SalesBasis } from "@/lib/niche-research/sales-basis";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
   normalizeFulfillment,
@@ -271,6 +272,74 @@ export function ColumnPicker({ visible, onChange }: { visible: ProductColumnId[]
 const sub = (text: ReactNode) => <div className="text-[14px]/[20px] text-slate-700">{text}</div>;
 
 /** Seller (link store) + brand trên một dòng, đặt dưới ASIN trong ô Sản phẩm. */
+/** Kiểu nhãn theo loại số sales — dùng chung bảng ASIN và hộp Chi tiết ASIN. */
+export const SALES_BASIS_TONE: Record<SalesBasis, string> = {
+  asin: "bg-emerald-50 text-emerald-700 ring-emerald-200",
+  floor: "bg-sky-50 text-sky-700 ring-sky-200",
+  parent_only: "bg-amber-50 text-amber-800 ring-amber-200",
+  under_100: "bg-slate-100 text-slate-600 ring-slate-200",
+  none: "bg-slate-100 text-slate-500 ring-slate-200",
+};
+
+/** Sales/tháng hiển thị cho ASIN: số chính + nhãn loại số + số cả nhóm (nếu nhiều biến thể). */
+export function salesDisplay(row: NicheResearchRow): { basis: SalesBasis; value: string; note: string; parentNote: string | null } {
+  const m = row.metrics;
+  const basis = salesBasis(row);
+  const parent = parentSales(row);
+  const multi = (m?.variations ?? 0) > 1;
+  const parentNote = parent != null && multi ? `cả nhóm ${fmt(parent)} · ${m!.variations} biến thể` : null;
+  switch (basis) {
+    case "asin":
+      return {
+        basis,
+        value: fmt(m?.monthlySales),
+        note: m?.salesSource === "helium10" ? "riêng ASIN · H10" : m?.salesSource === "asin_child" ? "riêng ASIN · tra bù" : "riêng ASIN",
+        parentNote,
+      };
+    case "floor":
+      return { basis, value: `≥ ${fmt(m?.monthlySales)}`, note: "tối thiểu · nhãn Amazon", parentNote };
+    case "parent_only":
+      return { basis, value: "Chờ tra", note: "chưa có số riêng", parentNote };
+    case "under_100":
+      return { basis, value: "< 100", note: "cả nhóm dưới 100", parentNote };
+    default:
+      return { basis, value: "–", note: "", parentNote: null };
+  }
+}
+
+const SALES_HELP = [
+  "Sales/tháng của RIÊNG ASIN này.",
+  "• Nhãn xanh lá = số riêng ASIN (SellerSprite khi chỉ 1 biến thể, Helium 10, hoặc tra bù)",
+  "• ≥ = số tối thiểu theo nhãn \"bought in past month\" của Amazon",
+  "• Chờ tra = SellerSprite chỉ có số cả nhóm biến thể, đang chờ tra số riêng",
+  "• < 100 = cả nhóm dưới 100 nên riêng ASIN chắc chắn dưới 100",
+].join("\n");
+
+function SalesCell({ row }: { row: NicheResearchRow }) {
+  const { basis, value, note, parentNote } = salesDisplay(row);
+  const pending = basis === "parent_only" || basis === "under_100";
+  return (
+    <span className="block min-w-[104px] text-slate-950" title={SALES_HELP}>
+      <span
+        className={`block tracking-tight tabular-nums ${
+          pending ? "text-[17px]/[28px] font-semibold text-slate-400" : "text-[22px]/[28px] font-bold text-[#0F172A]"
+        }`}
+      >
+        {value}
+      </span>
+      {note && (
+        <span className={`mt-0.5 inline-block whitespace-nowrap rounded px-1.5 text-[11px]/[18px] font-semibold ring-1 ${SALES_BASIS_TONE[basis]}`}>
+          {note}
+        </span>
+      )}
+      {parentNote && <span className="block whitespace-nowrap text-[12px] font-medium text-slate-500">{parentNote}</span>}
+      {row.hit.boughtText && basis !== "floor" && (
+        <span className="block whitespace-nowrap text-[12px] font-medium text-slate-600">{row.hit.boughtText.replace(/ in past month/i, "")}</span>
+      )}
+    </span>
+  );
+}
+
 export function renderSellerInline(row: NicheResearchRow): ReactNode {
   const m = row.metrics;
   if (!m?.sellerName && !m?.brand) return null;
@@ -327,8 +396,9 @@ export function renderBlankNiche(
 
 /** Giá trị để sắp xếp khi bấm tiêu đề cột; null = cột không sắp xếp được / ô trống (luôn xuống cuối). */
 const SORT_VALUE: Partial<Record<ProductColumnId, (row: NicheResearchRow) => number | null | undefined>> = {
-  sales: (r) => r.metrics?.monthlySales,
-  revenue: (r) => r.metrics?.monthlyRevenue,
+  // Chỉ số riêng ASIN (chuẩn / tối thiểu); ASIN mới có số cả nhóm biến thể → cuối danh sách
+  sales: (r) => asinSales(r),
+  revenue: (r) => asinRevenue(r),
   growth: (r) => r.metrics?.salesGrowth,
   price: (r) => r.metrics?.price,
   bsr: (r) => r.metrics?.bsr,
@@ -416,28 +486,18 @@ export function renderProductCell(
         </span>
       );
     case "sales":
-      return (
-        <span
-          className="block min-w-[96px] text-slate-950"
-          title="Số đậm = SellerSprite (cả ASIN cha nếu có nhiều biến thể); thiếu thì Helium 10, rồi đến nhãn Amazon (số tối thiểu) · H10 = Helium 10 · dòng cuối = badge Amazon (riêng ASIN này)"
-        >
-          <span className="block text-[22px]/[28px] font-bold tracking-tight tabular-nums text-[#0F172A]">{fmt(m?.monthlySales)}</span>
-          {m?.salesSource === "amazon_badge" && (
-            <span className="block whitespace-nowrap text-[12px] font-medium text-slate-500">tối thiểu, theo nhãn Amazon</span>
-          )}
-          {(m?.variations ?? 0) > 1 && (
-            <span className="block whitespace-nowrap text-[12px] font-medium text-amber-700">cả ASIN cha · {m!.variations} biến thể</span>
-          )}
-          {row.h10?.monthlySales != null && (
-            <span className="block whitespace-nowrap text-[13px] font-semibold text-sky-700">H10: {fmt(row.h10.monthlySales)}</span>
-          )}
-          {row.hit.boughtText && (
-            <span className="block whitespace-nowrap text-[13px] font-medium text-slate-600">{row.hit.boughtText.replace(/ in past month/i, "")}</span>
-          )}
+      return <SalesCell row={row} />;
+    case "revenue": {
+      const revenue = asinRevenue(row);
+      if (revenue != null) return `$${fmt(revenue)}`;
+      return m?.monthlyRevenue != null && salesBasis(row) !== "none" ? (
+        <span className="whitespace-nowrap text-[13px] text-slate-400" title="Doanh thu của cả nhóm biến thể — chưa có số riêng ASIN">
+          cả nhóm ${fmt(Math.round(m.monthlyRevenue))}
         </span>
+      ) : (
+        "–"
       );
-    case "revenue":
-      return m?.monthlyRevenue != null ? `$${fmt(Math.round(m.monthlyRevenue))}` : "–";
+    }
     case "growth":
       return m?.salesGrowth != null ? `${m.salesGrowth > 0 ? "+" : ""}${fmt(Math.round(m.salesGrowth))}%` : "–";
     case "price":

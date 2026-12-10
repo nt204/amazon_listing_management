@@ -1,4 +1,5 @@
 // Hàm thuần dùng chung cho Excel và giao diện web: nhãn mô hình bán (POD-FBA…) và tổng hợp theo ngách.
+import { salesBasis } from "./sales-basis";
 import { detectBusinessModel, normalizeFulfillment, searchVolumeTrend, type NicheResearchRow } from "./types";
 
 /** "POD-FBA", "POD-FBM", "Hãng/xưởng-FBA"… — dùng để lọc nhanh theo mô hình bán. */
@@ -272,6 +273,12 @@ export interface RunSummary {
   offTopicPct?: number | null;
   /** Chất liệu chính, vd "wooden 40, acrylic 22". */
   materials: string;
+  /**
+   * ASIN (đúng chủ đề) có số sales của RIÊNG ASIN / mới có số cả nhóm biến thể ≥ 100 (chờ tra số riêng).
+   * Tóm tắt cũ chưa có → API tính bù (lib/niche-research/sales-basis.ts).
+   */
+  standardCount?: number;
+  pendingCount?: number;
   top: Array<{ asin: string; sales: number | null; price: number | null; reviews: number | null; image: string; title: string }>;
   /**
    * [sales/tháng, số ngày lên kệ] của mọi ASIN — để màn Thị trường đếm lại "Bán tốt" / "Mới nổi" theo ngưỡng
@@ -319,6 +326,8 @@ export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
       const reviews = rows.map((r) => r.metrics?.reviews).filter((n): n is number => n != null);
       return reviews.length ? Math.round(reviews.reduce((a, b) => a + b, 0) / reviews.length) : null;
     })(),
+    standardCount: rows.filter((r) => salesBasis(r) === "asin").length,
+    pendingCount: rows.filter((r) => salesBasis(r) === "parent_only").length,
     materials: countBy(rows, (r) => r.classification?.material ?? "unknown")
       .split(", ")
       .slice(0, 3)

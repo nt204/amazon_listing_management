@@ -16,7 +16,8 @@ import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
-import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, listingMonth, MATERIAL_LABELS } from "./product-columns";
+import { asinRevenue } from "@/lib/niche-research/sales-basis";
+import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
 
 // Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
 // ảnh lớn + nút lấy ảnh bên trái · bên phải: tên + mã, dải 6 số chính, thông tin phụ 2 cột (gộp các ý cùng nhóm).
@@ -176,6 +177,8 @@ export function AsinDetailsDialog({
   }
 
   const m = row?.metrics;
+  const salesView = row ? salesDisplay(row) : null;
+  const revenue = row ? asinRevenue(row) : null;
   const title = row ? decodeEntities(m?.title || row.hit.title || row.hit.asin) : "";
   const rawImage = m?.image || row?.hit.image || "";
   const image = rawImage ? fullSizeImage(rawImage) : "";
@@ -316,16 +319,20 @@ export function AsinDetailsDialog({
       ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
-  const kpis: Array<{ label: string; hint?: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; primary?: boolean }> = row
+  const kpis: Array<{ label: string; hint?: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; primary?: boolean }> = row && salesView
     ? [
         {
           label: "Sales/tháng",
-          value: fmt(m?.monthlySales),
-          sub: row.hit.boughtText?.replace(/ in past month/i, ""),
-          delta: <Delta now={m?.monthlySales} before={previous?.monthlySales} />,
+          // Chỉ số của chính ASIN này (10/12/2026: không kèm số cả nhóm, nhãn nguồn hay "X+ bought")
+          hint: "Sales/tháng của chính ASIN này. Chưa có số riêng (SellerSprite chỉ có số cả nhóm biến thể) thì hiện \"Chờ tra\"; ≥ = số tối thiểu theo nhãn Amazon.",
+          value: <span className={salesView.basis === "parent_only" || salesView.basis === "under_100" ? "text-slate-400" : undefined}>{salesView.value}</span>,
           primary: true,
         },
-        { label: "Doanh thu", value: m?.monthlyRevenue != null ? `$${fmt(m.monthlyRevenue)}` : "–", delta: <Delta now={m?.monthlyRevenue} before={previous?.monthlyRevenue} /> },
+        {
+          label: "Doanh thu",
+          hint: "Doanh thu/tháng của chính ASIN này (sales riêng × giá).",
+          value: revenue != null ? `$${fmt(revenue)}` : salesView.basis === "parent_only" || salesView.basis === "under_100" ? <span className="text-slate-400">Chờ tra</span> : "–",
+        },
         {
           label: "Growth MoM",
           hint: "SellerSprite Sales Growth: sales tháng này so với tháng trước",

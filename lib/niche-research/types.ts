@@ -45,8 +45,16 @@ export interface AsinMetrics {
   availableDays: number | null;
   badges: string[];
   /** Nguồn sales/BSR: SellerSprite (mặc định, không ghi) hoặc Helium 10 bù khi SellerSprite không có số liệu bán. */
-  /** Nguồn sales khi SellerSprite không có: Helium 10, hoặc nhãn "bought in past month" của Amazon (số tối thiểu). */
-  salesSource?: "helium10" | "amazon_badge";
+  /**
+   * Nguồn sales khi không phải SellerSprite: Helium 10 (bù khi SellerSprite trống), nhãn "bought in past month" của
+   * Amazon (số tối thiểu), hoặc asin_child = số riêng ASIN con tra bù cho ASIN nhiều biến thể (monthlySales là số con,
+   * số cả nhóm cũ giữ ở parentSales). Phân loại: lib/niche-research/sales-basis.ts.
+   */
+  salesSource?: "helium10" | "amazon_badge" | "asin_child";
+  /** Số cả nhóm biến thể (SellerSprite) — chỉ có sau khi monthlySales được thay bằng số riêng ASIN. */
+  parentSales?: number | null;
+  /** Lúc tra được số riêng ASIN (ISO). */
+  asinSalesAt?: string;
 }
 
 export type OrnamentMaterial =
