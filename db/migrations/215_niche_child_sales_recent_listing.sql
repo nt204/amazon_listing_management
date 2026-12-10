@@ -1,9 +1,9 @@
 -- 215_niche_child_sales_recent_listing.sql
--- 10/12/2026: hàng chờ Xray (niche_asin_child_sales) chỉ giữ ASIN listing ≤ 1 năm và cả nhóm biến thể ≥ 50/tháng
+-- 10/12/2026: hàng chờ Xray (niche_asin_child_sales) chỉ giữ ASIN listing ≤ 1 năm và số cả nhóm / số biến thể ≥ 5/tháng
 -- (lib/niche-research/child-sales.ts xrayQueueTier) — ~20k ASIN chờ, 1 tài khoản H10 có 5,000 lượt/kỳ.
 -- Tính lại từ lượt xong mới nhất của mỗi ngách (bỏ dòng lạc đề), cùng cách phân loại số như sales-basis.ts:
 --  - ASIN đang chờ mà không còn đủ điều kiện → 'skipped' (không xoá; quét lại mà đủ điều kiện thì tự xếp lại hàng).
---  - ASIN đủ điều kiện mà chưa có trong hàng (cả nhóm 50–99, trước chỉ nhận ≥ 100) → thêm vào.
+--  - ASIN đủ điều kiện mà chưa có trong hàng (cả nhóm < 100 nhưng TB mỗi biến thể ≥ 5, trước chỉ nhận ≥ 100) → thêm vào.
 -- Tuổi listing = availableDays lúc quét + số ngày từ lúc quét. Bảng items ~110k dòng, chạy vài giây.
 WITH latest AS (
   SELECT DISTINCT ON (watch_item_id) id, finished_at
@@ -23,7 +23,7 @@ rows AS (
   WHERE COALESCE((i.data->>'offTopic')::boolean, FALSE) = FALSE
 ),
 basis AS (
-  SELECT asin, ms, age,
+  SELECT asin, ms, age, ms / GREATEST(COALESCE(vars, 1), 1) AS per_var,
     CASE
       WHEN ms IS NULL THEN 'none'
       WHEN src = 'asin_child' THEN 'asin'
@@ -39,7 +39,7 @@ eligible AS (
   SELECT asin, MIN(CASE WHEN basis = 'floor' THEN 2 ELSE 1 END) AS tier, ROUND(MAX(ms))::int AS group_sales
   FROM basis
   WHERE age <= 365
-    AND ((basis = 'group' AND ms >= 50) OR basis = 'floor')
+    AND ((basis = 'group' AND per_var >= 5) OR basis = 'floor')
     AND asin NOT IN (SELECT asin FROM basis WHERE basis = 'asin')
   GROUP BY asin
 ),

@@ -1,9 +1,10 @@
 // Sales/tháng của RIÊNG từng ASIN cho ASIN nhiều biến thể (bảng niche_asin_child_sales, migration 210).
 // SellerSprite trả sales cấp ASIN cha (gộp mọi biến thể); Helium 10 Sales Estimator cũng vậy (đo 10/12/2026). Số riêng
 // chỉ có từ Helium 10 Xray "child sales" — hạn mức 5,000 lượt/kỳ nên tra có thứ tự:
-//   tier 1 = nhiều biến thể, số cả nhóm ≥ 50 · tier 2 = chỉ có số tối thiểu theo nhãn Amazon.
-// Từ 10/12/2026 hàng chờ Xray CHỈ nhận ASIN listing ≤ 1 năm (availableDays của SellerSprite) và cả nhóm ≥ 50/tháng
-// (xrayQueueTier): ~20k ASIN chờ trong khi 1 tài khoản có 5,000 lượt. ASIN ngoài điều kiện vẫn tra tay được (nút ↻).
+//   tier 1 = nhiều biến thể, trung bình mỗi biến thể ≥ 5/tháng · tier 2 = chỉ có số tối thiểu theo nhãn Amazon.
+// Từ 10/12/2026 hàng chờ Xray CHỈ nhận ASIN listing ≤ 1 năm (availableDays của SellerSprite) và số cả nhóm chia số
+// biến thể ≥ 5/tháng (xrayQueueTier): ~20k ASIN chờ trong khi 1 tài khoản có 5,000 lượt. ASIN ngoài điều kiện vẫn tra
+// tay được (nút ↻).
 // Luồng: lượt quét lưu xong (completeRun) → số con còn mới (≤ REUSE_DAYS) thì áp luôn, chưa có thì đưa vào hàng chờ →
 // worker H10 (h10-backfill.ts, trước phần bù ASIN thiếu sales) tra Xray lô 50 → áp số con vào lượt mới nhất của các
 // keyword có ASIN đó + tính lại tóm tắt ngách. Xray hết lượt thì chờ, KHÔNG lấy số cả nhóm thay.
@@ -21,13 +22,19 @@ export const CHILD_SALES_REUSE_DAYS = 14;
 const NO_CHILD_RECHECK_DAYS = 30;
 const MAX_ATTEMPTS = 3;
 
-/** skipped = không còn đủ điều kiện hàng chờ Xray (listing > 1 năm / không rõ / cả nhóm < 50) — migration 215. */
+/** skipped = không còn đủ điều kiện hàng chờ Xray (listing > 1 năm / không rõ / TB mỗi biến thể < 5) — migration 215. */
 export type ChildSalesStatus = "queued" | "running" | "done" | "no_child" | "failed" | "skipped";
 
 /** Hàng chờ Xray: chỉ ASIN listing trong chừng này ngày… */
 export const XRAY_MAX_LISTING_DAYS = 365;
-/** …và cả nhóm biến thể bán từ chừng này/tháng (dưới mức này coi như cả nhóm bán ít, không tra). */
-export const XRAY_MIN_GROUP_SALES = 50;
+/** …và số cả nhóm chia số biến thể (trung bình mỗi biến thể) từ chừng này/tháng. */
+export const XRAY_MIN_SALES_PER_VARIATION = 5;
+
+/** Trung bình mỗi biến thể bán được (số cả nhóm / số biến thể; không rõ số biến thể → coi như 1). */
+export function salesPerVariation(row: NicheResearchRow): number {
+  const m = row.metrics;
+  return (m?.monthlySales ?? 0) / Math.max(1, m?.variations ?? 1);
+}
 
 interface ChildRecord {
   asin: string;
@@ -46,23 +53,27 @@ export interface ChildQueueRow {
 }
 
 /**
- * ASIN có thể thay bằng số riêng: tier 1 / 2, null = không cần (đã có số riêng / cả nhóm < 50 / lạc đề).
- * Dùng để áp số con đã tra và cho nút ↻ tra tay — không xét tuổi listing (xem xrayQueueTier).
+ * ASIN có thể thay bằng số riêng: tier 1 / 2, null = không cần (đã có số riêng / không có số / lạc đề).
+ * Dùng để áp số con đã tra và cho nút ↻ tra tay — không xét tuổi listing, số bán (xem xrayQueueTier).
  */
 export function childSalesTier(row: NicheResearchRow): 1 | 2 | null {
   if (row.offTopic) return null;
   const basis = salesBasis(row);
-  if (basis === "parent_only") return 1;
-  if (basis === "under_100" && (row.metrics?.monthlySales ?? 0) >= XRAY_MIN_GROUP_SALES) return 1;
+  if (basis === "parent_only" || basis === "under_100") return 1;
   if (basis === "floor") return 2;
   return null;
 }
 
-/** ASIN được đưa vào hàng chờ Xray tự động: như childSalesTier, thêm điều kiện listing ≤ 1 năm (không rõ ngày → không). */
+/**
+ * ASIN được đưa vào hàng chờ Xray tự động: listing ≤ 1 năm (không rõ ngày → không) và số cả nhóm chia số biến thể
+ * ≥ 5/tháng (nhãn Amazon: số tối thiểu của riêng ASIN, đạt sẵn).
+ */
 export function xrayQueueTier(row: NicheResearchRow): 1 | 2 | null {
   const days = row.metrics?.availableDays;
   if (days == null || days > XRAY_MAX_LISTING_DAYS) return null;
-  return childSalesTier(row);
+  const tier = childSalesTier(row);
+  if (tier === 1 && salesPerVariation(row) < XRAY_MIN_SALES_PER_VARIATION) return null;
+  return tier;
 }
 
 /** Thay số cả nhóm bằng số riêng ASIN (giữ số cả nhóm ở parentSales để tham khảo). */
