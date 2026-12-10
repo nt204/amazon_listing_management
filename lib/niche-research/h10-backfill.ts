@@ -95,6 +95,9 @@ interface BackfillState {
   /** Xray hết hạn mức tới lúc này (ISO): hàng sales riêng chờ, Sales Estimator vẫn chạy. */
   xrayPausedUntil?: string;
   xrayPauseReason?: string;
+  /** Sales Estimator hết hạn mức tới lúc này (ISO): hàng bù chờ, Xray vẫn chạy. */
+  estimatorPausedUntil?: string;
+  estimatorPauseReason?: string;
 }
 
 function enabled() {
@@ -416,6 +419,8 @@ async function checkChildBatch(): Promise<CheckOutcome> {
  * NHÓM biến thể (không ghi salesLevel): ASIN được thêm vào ngách mà cả nhóm ≥ 100 thì vào hàng sales riêng (Xray).
  */
 async function checkEstimatorBatch(): Promise<CheckOutcome> {
+  const state = await readState();
+  if (state.estimatorPausedUntil && Date.parse(state.estimatorPausedUntil) > Date.now()) return "idle";
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies((await getHelium10Config()).cookies));
   if (!cookie) {
     await patchState({ pausedUntil: nextWindowStart().toISOString(), pauseReason: "Server chưa có cookie Helium 10" });
@@ -431,6 +436,17 @@ async function checkEstimatorBatch(): Promise<CheckOutcome> {
       for (const rest of rows.slice(i)) await setStatus(rest.asin, "queued", { undoAttempt: true });
       await patchState({ lastCheckAt: new Date().toISOString() });
       return result.status === "unauthorized" ? pauseUnauthorized(result.error ?? "HTTP 401/403") : "rate_limited";
+    }
+    if (result.status === "quota") {
+      // Hết hạn mức không phải lỗi của ASIN → trả lô về hàng chờ, nghỉ rồi thử lại; Xray (nếu còn lượt) vẫn chạy
+      for (const rest of rows.slice(i)) await setStatus(rest.asin, "queued", { undoAttempt: true });
+      await patchState({
+        lastCheckAt: new Date().toISOString(),
+        estimatorPausedUntil: new Date(Date.now() + XRAY_QUOTA_RETRY_MINUTES * 60_000).toISOString(),
+        estimatorPauseReason: `${result.error} — hàng bù chờ (thử lại sau ${XRAY_QUOTA_RETRY_MINUTES} phút)`,
+      });
+      console.warn(`[H10 bù số liệu] ${result.error} — ${XRAY_QUOTA_RETRY_MINUTES} phút sau thử lại`);
+      return "idle";
     }
     if (result.status === "error" || !result.data) {
       await setStatus(row.asin, row.attempts >= MAX_ATTEMPTS ? "failed" : "queued", {
@@ -733,6 +749,9 @@ export interface H10BackfillOverview {
   /** Xray hết lượt: hàng sales riêng chờ tới lúc này (Sales Estimator vẫn chạy hàng bù). */
   xrayPausedUntil: string | null;
   xrayPauseReason: string | null;
+  /** Sales Estimator hết lượt: hàng bù chờ tới lúc này. */
+  estimatorPausedUntil: string | null;
+  estimatorPauseReason: string | null;
   /** Hàng chờ sales riêng ASIN (child-sales.ts) — worker tra trước phần bù. null = bảng chưa có. */
   childSales: Awaited<ReturnType<typeof childSalesStatus>> | null;
 }
@@ -759,6 +778,8 @@ export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
   const [start, end] = windowHours();
   const pausedUntil = state.pausedUntil && Date.parse(state.pausedUntil) > Date.now() ? state.pausedUntil : null;
   const xrayPausedUntil = state.xrayPausedUntil && Date.parse(state.xrayPausedUntil) > Date.now() ? state.xrayPausedUntil : null;
+  const estimatorPausedUntil =
+    state.estimatorPausedUntil && Date.parse(state.estimatorPausedUntil) > Date.now() ? state.estimatorPausedUntil : null;
   return {
     enabled: enabled(),
     window: `${start}h–${end}h`,
@@ -773,6 +794,8 @@ export async function getH10BackfillOverview(): Promise<H10BackfillOverview> {
     lastCheckAt: state.lastCheckAt ?? null,
     xrayPausedUntil,
     xrayPauseReason: xrayPausedUntil ? state.xrayPauseReason ?? null : null,
+    estimatorPausedUntil,
+    estimatorPauseReason: estimatorPausedUntil ? state.estimatorPauseReason ?? null : null,
     childSales,
   };
 }

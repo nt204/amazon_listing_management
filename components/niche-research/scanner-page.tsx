@@ -412,6 +412,11 @@ function H10BackfillBar({ data }: { data: NonNullable<ScanStatusWithPause["h10Ba
           {data.childSales.skipped > 0 && <> · bỏ qua (listing &gt; 1 năm / TB mỗi biến thể &lt; 5) {num(data.childSales.skipped)}</>}
         </p>
       )}
+      {data.estimatorPausedUntil && !data.pausedUntil && (
+        <p className="mt-1 text-[12px] text-amber-800">
+          Sales Estimator chờ tới {fullTime(data.estimatorPausedUntil)}: {data.estimatorPauseReason}
+        </p>
+      )}
       {data.xrayPausedUntil && !data.pausedUntil && (
         <p className="mt-1 text-[12px] text-amber-800">
           Xray chờ tới {fullTime(data.xrayPausedUntil)}: {data.xrayPauseReason}

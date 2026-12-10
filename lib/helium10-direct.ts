@@ -19,7 +19,8 @@ export interface Helium10LiveAsinData {
 
 export interface Helium10FetchResult {
   data: Helium10LiveAsinData | null;
-  status: "ok" | "unauthorized" | "rate_limited" | "error";
+  /** quota = Sales Estimator hết hạn mức ("Limit exceeded", HTTP 400) — KHÔNG phải ASIN không có số liệu. */
+  status: "ok" | "unauthorized" | "rate_limited" | "quota" | "error";
   error?: string;
 }
 
@@ -86,7 +87,16 @@ export async function fetchHelium10AsinMetrics(
       };
     }
 
-    const salesData = salesRes.ok ? await salesRes.json().catch(() => ({})) : {};
+    // Sales Estimator lỗi (10/12/2026: hết hạn mức trả HTTP 400 {"message":"Limit exceeded"}) trước đây bị coi là
+    // "không có số liệu" → ASIN bị đánh no_sales sai. Giờ báo lỗi để nơi gọi trả ASIN về hàng chờ.
+    if (!salesRes.ok) {
+      const body = await salesRes.text().catch(() => "");
+      if (/limit/i.test(body)) {
+        return { data: null, status: "quota", error: `Helium 10 Sales Estimator hết hạn mức (HTTP ${salesRes.status})` };
+      }
+      return { data: null, status: "error", error: `Helium 10 Sales Estimator lỗi HTTP ${salesRes.status}: ${body.slice(0, 120)}` };
+    }
+    const salesData = await salesRes.json().catch(() => ({}));
     const calcData = calcRes.ok ? await calcRes.json().catch(() => ({})) : {};
 
     // Extract main category BSR strictly from Helium 10 calculator response without any estimation
