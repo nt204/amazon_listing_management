@@ -261,6 +261,16 @@ async function runChild(jobFile: string, resultFile: string) {
         await callServer({ action: "classify-cache-save", entries, productType }, 2);
       },
     });
+    // Bộ nhớ SellerSprite theo ASIN nằm trên server: ASIN đã tra vài ngày gần đây thì không gọi SellerSprite lại
+    // (server cũ chưa có action → lỗi → pipeline tra SellerSprite như thường)
+    const { setSellerSpriteCacheStore } = await import("../lib/niche-research/sellersprite-cache");
+    setSellerSpriteCacheStore({
+      get: async (asins, kind, maxAgeDays) =>
+        (await callServer<{ entries: Record<string, unknown> }>({ action: "ss-cache-get", asins, kind, maxAgeDays }, 2)).entries,
+      save: async (entries) => {
+        await callServer({ action: "ss-cache-save", entries }, 2);
+      },
+    });
     const cards = new Map<string, Buffer>();
     const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,

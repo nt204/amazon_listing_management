@@ -29,6 +29,7 @@ import {
   withRemoteClaimLock,
 } from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
+import { dbSellerSpriteCache, SS_CACHE_BATCH, type SellerSpriteCacheEntry } from "@/lib/niche-research/sellersprite-cache";
 import {
   CLASSIFICATION_CACHE_BATCH,
   dbClassificationCache,
@@ -92,6 +93,8 @@ interface WorkerBody {
   asins?: unknown;
   productType?: unknown;
   entries?: unknown;
+  kind?: unknown;
+  maxAgeDays?: unknown;
   query?: unknown;
   backfill?: unknown;
 }
@@ -259,6 +262,29 @@ export async function POST(request: Request) {
             typeof (e as ClassificationCacheEntry).classification === "object",
         );
       await dbClassificationCache.save(entries, productType);
+      return Response.json({ ok: true, saved: entries.length });
+    }
+
+    // Bộ nhớ SellerSprite theo ASIN (máy quét không có DB) — lib/niche-research/sellersprite-cache.ts
+    if (body.action === "ss-cache-get") {
+      const asins = Array.isArray(body.asins) ? body.asins.filter((a): a is string => typeof a === "string" && ASIN_RE.test(a)) : [];
+      if (asins.length > SS_CACHE_BATCH) throw new ApiError(`Tối đa ${SS_CACHE_BATCH} ASIN.`, 400);
+      const kind = body.kind === "keywords" ? "keywords" : "metrics";
+      const maxAge = Math.max(0, Math.min(30, Number(body.maxAgeDays) || 0));
+      return Response.json({ entries: await dbSellerSpriteCache.get(asins, kind, maxAge) });
+    }
+    if (body.action === "ss-cache-save") {
+      const entries = (Array.isArray(body.entries) ? body.entries : [])
+        .slice(0, SS_CACHE_BATCH)
+        .filter(
+          (e): e is SellerSpriteCacheEntry =>
+            !!e &&
+            typeof e === "object" &&
+            typeof (e as SellerSpriteCacheEntry).asin === "string" &&
+            ASIN_RE.test((e as SellerSpriteCacheEntry).asin) &&
+            ((e as SellerSpriteCacheEntry).kind === "metrics" || (e as SellerSpriteCacheEntry).kind === "keywords"),
+        );
+      await dbSellerSpriteCache.save(entries);
       return Response.json({ ok: true, saved: entries.length });
     }
 

@@ -60,12 +60,12 @@ async function doRefresh({ teamId, runId, asin, actorId }: { teamId: string; run
   const old = found[0].data;
   const warnings: string[] = [];
 
-  const metrics = (await lookupAsinMetrics([asin])).get(asin);
+  const metrics = (await lookupAsinMetrics([asin], undefined, undefined, { fresh: true })).get(asin);
   if (!metrics) throw new AsinRefreshError("SellerSprite không trả số liệu cho ASIN này (thử lại sau).", 502);
 
   // Lượt cũ đã có keyword → lấy keyword mới; SellerSprite lỗi keyword thì giữ bộ cũ
   let keywords = old.keywords;
-  const ranks = await lookupKeywordRanks([asin]);
+  const ranks = await lookupKeywordRanks([asin], undefined, undefined, { fresh: true });
   const fresh = ranks.get(asin);
   if (fresh) keywords = fresh.map((k) => ({ ...k, source: "sellersprite" as const }));
   else warnings.push("Không lấy được keyword mới — giữ keyword cũ.");

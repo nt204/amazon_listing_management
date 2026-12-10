@@ -7,6 +7,7 @@ import {
   refreshSellerSpriteExtensionToken,
   reverseSellerSpriteKeywords,
 } from "../sellersprite";
+import { cachedKeywords, readSellerSpriteCache, writeSellerSpriteCache, type SellerSpriteCacheEntry } from "./sellersprite-cache";
 import type { AsinMetrics, KeywordRank } from "./types";
 
 const EXTENSION_PARAMS = {
@@ -119,14 +120,44 @@ async function lookupBatch(asins: string[], token: string) {
   return response.json().catch(() => ({ code: `HTTP_${response.status}`, message: "Phản hồi không phải JSON" }));
 }
 
-/** Tra số liệu cho danh sách ASIN; ASIN SellerSprite không có dữ liệu thì không nằm trong Map. */
+/**
+ * Tra số liệu cho danh sách ASIN; ASIN SellerSprite không có dữ liệu thì không nằm trong Map.
+ * ASIN đã tra trong vài ngày (bộ nhớ sellersprite-cache) thì lấy lại, không gọi SellerSprite; bản ghi mới tra (của mọi
+ * ASIN, kể cả ASIN sẽ bị bộ lọc loại) được lưu nguyên văn. `fresh` = luôn tra mới (bấm crawl lại).
+ */
 export async function lookupAsinMetrics(
   asins: string[],
   onProgress: (message: string) => void = () => {},
   onQuotaExceeded?: (message: string) => void,
+  options: { fresh?: boolean } = {},
 ): Promise<Map<string, AsinMetrics>> {
-  const unique = Array.from(new Set(asins.map((a) => a.toUpperCase())));
+  const all = Array.from(new Set(asins.map((a) => a.toUpperCase())));
   const result = new Map<string, AsinMetrics>();
+  const cached = await readSellerSpriteCache(all, "metrics", onProgress, options.fresh ? 0 : undefined);
+  for (const [asin, raw] of cached) {
+    if (!raw) continue;
+    const metrics = toMetrics(raw);
+    if (metrics.asin) result.set(asin, metrics);
+  }
+  const unique = all.filter((asin) => !cached.has(asin));
+  if (cached.size) onProgress(`SellerSprite: dùng lại bộ nhớ ${cached.size}/${all.length} ASIN, tra mới ${unique.length}`);
+  if (!unique.length) return result;
+  const fresh: SellerSpriteCacheEntry[] = [];
+  try {
+    return await lookupFresh(unique, result, fresh, onProgress, onQuotaExceeded);
+  } finally {
+    // Lưu cả khi bị chặn giữa chừng: các lô đã tra không phải tra lại
+    if (fresh.length) await writeSellerSpriteCache(fresh, onProgress);
+  }
+}
+
+async function lookupFresh(
+  unique: string[],
+  result: Map<string, AsinMetrics>,
+  fresh: SellerSpriteCacheEntry[],
+  onProgress: (message: string) => void,
+  onQuotaExceeded?: (message: string) => void,
+): Promise<Map<string, AsinMetrics>> {
   let token = await tokenSource.get();
   let failed = 0;
   let lastFailure: { code?: unknown; message?: unknown } = {};
@@ -165,10 +196,16 @@ export async function lookupAsinMetrics(
         kind,
       );
     } else {
+      const seen = new Set<string>();
       for (const item of payload.data?.items ?? []) {
         const metrics = toMetrics(item);
-        if (metrics.asin) result.set(metrics.asin, metrics);
+        if (!metrics.asin) continue;
+        result.set(metrics.asin, metrics);
+        seen.add(metrics.asin);
+        fresh.push({ asin: metrics.asin, kind: "metrics", data: item });
       }
+      // ASIN trong lô mà SellerSprite không có bản ghi → nhớ "không có" (lần sau không hỏi lại trong vài ngày)
+      for (const asin of batch) if (!seen.has(asin)) fresh.push({ asin, kind: "metrics", data: null });
     }
     onProgress(`SellerSprite: ${Math.min(i + BATCH_SIZE, unique.length)}/${unique.length} ASIN`);
     await sleep(800);
@@ -187,13 +224,40 @@ export async function lookupAsinMetrics(
 const KEYWORDS_PER_ASIN = 50;
 const KEYWORD_MIN_SEARCH_VOLUME = 20;
 
-/** Keyword ngược cho từng ASIN (mỗi ASIN = 1 lượt gọi SellerSprite, nên chỉ chạy cho ASIN được chọn). */
+/**
+ * Keyword ngược cho từng ASIN (mỗi ASIN = 1 lượt gọi SellerSprite, nên chỉ chạy cho ASIN được chọn). ASIN đã tra trong
+ * vài ngày (bộ nhớ) thì lấy lại, không gọi. `fresh` = luôn tra mới (bấm crawl lại).
+ */
 export async function lookupKeywordRanks(
-  asins: string[],
+  allAsins: string[],
   onProgress: (message: string) => void = () => {},
   onQuotaExceeded?: (asin: string) => void,
+  options: { fresh?: boolean } = {},
 ): Promise<Map<string, KeywordRank[]>> {
   const result = new Map<string, KeywordRank[]>();
+  const cached = await readSellerSpriteCache(allAsins, "keywords", onProgress, options.fresh ? 0 : undefined);
+  for (const [asin, data] of cached) {
+    const keywords = cachedKeywords(data);
+    if (keywords) result.set(asin, keywords);
+  }
+  const asins = allAsins.filter((asin) => !result.has(asin));
+  if (result.size) onProgress(`Keyword: dùng lại bộ nhớ ${result.size}/${allAsins.length} ASIN, tra mới ${asins.length}`);
+  const fresh: SellerSpriteCacheEntry[] = [];
+  try {
+    await lookupKeywordsFresh(asins, result, fresh, onProgress, onQuotaExceeded);
+  } finally {
+    if (fresh.length) await writeSellerSpriteCache(fresh, onProgress);
+  }
+  return result;
+}
+
+async function lookupKeywordsFresh(
+  asins: string[],
+  result: Map<string, KeywordRank[]>,
+  fresh: SellerSpriteCacheEntry[],
+  onProgress: (message: string) => void,
+  onQuotaExceeded?: (asin: string) => void,
+) {
   let emptyInRow = 0;
   for (let i = 0; i < asins.length; i++) {
     const asin = asins[i];
@@ -235,6 +299,8 @@ export async function lookupKeywordRanks(
           cpc: k.cpc,
         })),
       );
+      // Chỉ nhớ khi SellerSprite trả dòng thật (trống có thể là đang bị từ chối)
+      if (rawCount) fresh.push({ asin, kind: "keywords", data: result.get(asin) });
       if (quotaExceeded) {
         onProgress(`Keyword: SellerSprite hết lượt / bị giới hạn ở ${asin} → bỏ qua phần rank còn lại`);
         onQuotaExceeded?.(asin);
@@ -246,5 +312,4 @@ export async function lookupKeywordRanks(
     }
     if ((i + 1) % 10 === 0 || i === asins.length - 1) onProgress(`Keyword: ${i + 1}/${asins.length} ASIN`);
   }
-  return result;
 }

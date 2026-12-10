@@ -5,6 +5,10 @@ import { amazonThumbnail, parseVisionVerdicts, refineWithImages } from "@/lib/ni
 import { applyFilters, DEFAULT_FILTERS, describeExcluded, excludeReason } from "@/lib/niche-research/filters";
 import { mergeHits } from "@/lib/niche-research/pipeline";
 import { lookupAsinMetrics, lookupKeywordRanks, setSellerSpriteTokenSource } from "@/lib/niche-research/sellersprite-batch";
+import { setSellerSpriteCacheStore } from "@/lib/niche-research/sellersprite-cache";
+
+// Test giả phản hồi SellerSprite: không đọc/ghi bộ nhớ SellerSprite trong DB (kết quả test trước không lẫn sang test sau)
+setSellerSpriteCacheStore({ get: async () => ({}), save: async () => {} });
 import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
 import {
   detectBusinessModel,
