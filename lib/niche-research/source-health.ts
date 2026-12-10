@@ -11,7 +11,7 @@ import { getScannerHeartbeats } from "./scanner-auth";
 import { scannerConnection } from "./scanner-connection";
 import { getScannerSettings } from "./scanner-settings";
 import { activeSellerSpriteBlock } from "./sellersprite-block";
-import { CRAWL_AHEAD_MAX, countRemoteRunsLastHour, countResumeHitsStock, getQueueBuckets } from "./watch-store";
+import { crawlAheadMax, countRemoteRunsLastHour, countResumeHitsStock, getQueueBuckets } from "./watch-store";
 
 export type HealthLevel = "ok" | "warn" | "error" | "idle";
 
@@ -120,7 +120,7 @@ export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
       ? "Chưa quét ngách nào 60 phút qua"
       : `${completed.length + crawledLastHour[0].n} ngách quét xong · ${amazonErrors.length} lỗi`,
     lines: [
-      ...(crawledLastHour[0].n || stock ? [`Quét trước chờ SellerSprite: ${num(stock)}/${CRAWL_AHEAD_MAX} ngách`] : []),
+      ...(crawledLastHour[0].n || stock ? [`Quét trước chờ SellerSprite: ${num(stock)}/${num(crawlAheadMax(settings.hourlyLimit))} ngách`] : []),
       ...(amazonErrors[0]?.error ? [`Lỗi gần nhất: ${shorten(amazonErrors[0].error, 90)}`] : []),
     ],
     at: lastOkAt,

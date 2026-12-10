@@ -42,7 +42,7 @@ import {
   clearResumeHits,
   countRemoteRunsLastHour,
   countResumeHitsStock,
-  CRAWL_AHEAD_MAX,
+  crawlAheadMax,
   getResumeHits,
   sanitizeResumeHits,
   saveResumeHits,
@@ -166,8 +166,9 @@ export async function POST(request: Request) {
         : hourFull
           ? `Đủ ${settings.hourlyLimit} ngách trong 60 phút qua`
           : `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`;
-      if (!processReady && (await countResumeHitsStock()) >= CRAWL_AHEAD_MAX) {
-        await recordScannerHeartbeat(host, `${waitNote} — đã quét trước đủ ${CRAWL_AHEAD_MAX} ngách, chờ`);
+      const aheadMax = crawlAheadMax(settings.hourlyLimit);
+      if (!processReady && (await countResumeHitsStock()) >= aheadMax) {
+        await recordScannerHeartbeat(host, `${waitNote} — đã quét trước đủ ${aheadMax} ngách, chờ`);
         return Response.json({ status: "done", ...waitReason, doneToday });
       }
       // Nhiều luồng quét (mỗi luồng 1 IP) cùng xin việc → chọn ngách + tạo lượt trong 1 khoá, không giao trùng ngách

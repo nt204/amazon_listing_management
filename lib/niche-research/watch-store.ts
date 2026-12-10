@@ -617,8 +617,14 @@ export async function getQueueBuckets(teamId: string): Promise<QueueBuckets> {
   return out;
 }
 
-/** Quét trước Amazon tối đa bấy nhiêu ngách chờ SellerSprite (~5 giờ xử lý ở 30 ngách/giờ; kết quả giữ 48 giờ). */
-export const CRAWL_AHEAD_MAX = 150;
+/**
+ * Quét trước Amazon tối đa bấy nhiêu ngách chờ SellerSprite: đủ 24 giờ xử lý theo "ngách/giờ" (kết quả giữ 48 giờ nên
+ * xử lý kịp trước khi quá hạn). Trước cố định 150 → SellerSprite chặn vài giờ là đầy, cả máy quét đứng chờ.
+ * ~26 kB/ngách → 1.000 ngách ~26 MB.
+ */
+export function crawlAheadMax(hourlyLimit: number): number {
+  return Math.max(150, Math.min(2000, (hourlyLimit > 0 ? hourlyLimit : 40) * 24));
+}
 
 /** Số ngách đang có sẵn kết quả search Amazon (chờ SellerSprite + AI). */
 export async function countResumeHitsStock(): Promise<number> {
