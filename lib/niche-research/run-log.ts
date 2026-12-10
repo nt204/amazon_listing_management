@@ -7,7 +7,7 @@ import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
 
 export const RUN_LOG_RANGES = ["today", "24h", "7d", "30d", "all"] as const;
 export type RunLogRange = (typeof RUN_LOG_RANGES)[number];
-export const RUN_LOG_STATUSES = ["all", "completed", "failed", "running"] as const;
+export const RUN_LOG_STATUSES = ["all", "completed", "crawled", "failed", "running"] as const;
 export type RunLogStatus = (typeof RUN_LOG_STATUSES)[number];
 export const RUN_LOG_SOURCES = ["all", "auto", "manual"] as const;
 export type RunLogSource = (typeof RUN_LOG_SOURCES)[number];
@@ -16,7 +16,8 @@ export interface RunLogEntry {
   id: string;
   seedKeyword: string;
   productType: string | null;
-  status: "queued" | "running" | "completed" | "failed";
+  /** crawled = bước Amazon xong, chờ SellerSprite. */
+  status: "queued" | "running" | "completed" | "failed" | "crawled";
   progress: string;
   error: string | null;
   asinCount: number;
@@ -34,6 +35,8 @@ export interface RunLogTotals {
   count: number;
   completed: number;
   failed: number;
+  /** Bước Amazon xong, chờ SellerSprite. */
+  crawled: number;
   running: number;
   asins: number;
   avgDurationSec: number | null;
@@ -95,11 +98,16 @@ export async function listRunLog(
   `;
   let durationSum = 0;
   let durationCount = 0;
-  const totals: RunLogTotals = { count: all.length, completed: 0, failed: 0, running: 0, asins: 0, avgDurationSec: null, aiCostUsd: 0 };
+  const totals: RunLogTotals = { count: all.length, completed: 0, failed: 0, crawled: 0, running: 0, asins: 0, avgDurationSec: null, aiCostUsd: 0 };
   for (const r of all) {
     if (r.status === "completed") totals.completed += 1;
     else if (r.status === "failed") totals.failed += 1;
-    else totals.running += 1;
+    else if (r.status === "crawled") {
+      // Chỉ mới có kết quả search Amazon (chưa lọc) — không cộng vào ASIN thu được / thời gian TB
+      totals.crawled += 1;
+      totals.aiCostUsd += aiUsageCostUsd(r.ai_usage);
+      continue;
+    } else totals.running += 1;
     totals.asins += r.asin_count ?? 0;
     totals.aiCostUsd += aiUsageCostUsd(r.ai_usage);
     if (r.started_at && r.finished_at) {

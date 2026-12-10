@@ -239,6 +239,8 @@ export async function listDueWatchItems(
       OR (last_status = 'failed' AND last_run_at < NOW() - make_interval(hours => ${FAILED_RETRY_HOURS}))
       -- Lỗi do mạng → quét lại sau ~10 phút
       OR (retry_at IS NOT NULL AND retry_at <= NOW())
+      -- Bước Amazon đã xong, chờ SellerSprite → luôn tới hạn (trừ khi vừa lỗi vì lý do khác: theo nhịp thử lại như trên)
+      OR (${hasHits} AND COALESCE(last_status, '') <> 'failed')
     )
     -- Ngách được "đưa lên đầu" trước (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu
     -- nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
@@ -491,8 +493,11 @@ export interface ScanStatus {
   podAsins: number;
 }
 
-/** Kết quả search Amazon giữ lại cho lần quét lại quá giờ này thì bỏ (thứ hạng/sản phẩm đã đổi) — crawl lại. */
-export const RESUME_HITS_MAX_HOURS = 48;
+/**
+ * Kết quả search Amazon chờ SellerSprite giữ tối đa chừng này giờ; quá hạn thì bỏ (thứ hạng/sản phẩm đã đổi) — crawl
+ * lại. 10/12/2026: 48 giờ → 14 ngày — SellerSprite chặn lâu không làm mất phần Amazon đã quét.
+ */
+export const RESUME_HITS_MAX_HOURS = 14 * 24;
 const RESUME_HITS_MAX = 3000;
 const ASIN_PATTERN = /^[A-Z0-9]{10}$/;
 
@@ -618,12 +623,11 @@ export async function getQueueBuckets(teamId: string): Promise<QueueBuckets> {
 }
 
 /**
- * Quét trước Amazon tối đa bấy nhiêu ngách chờ SellerSprite: đủ 24 giờ xử lý theo "ngách/giờ" (kết quả giữ 48 giờ nên
- * xử lý kịp trước khi quá hạn). Trước cố định 150 → SellerSprite chặn vài giờ là đầy, cả máy quét đứng chờ.
- * ~26 kB/ngách → 1.000 ngách ~26 MB.
+ * Quét trước Amazon tối đa bấy nhiêu ngách chờ SellerSprite (~26 kB/ngách → 5.000 ngách ~130 MB). 10/12/2026: bỏ giới
+ * hạn theo ngách/giờ (trước ngách/giờ × 24 = 960) — bước Amazon quét hết ngách tới hạn, không đứng chờ SellerSprite.
  */
-export function crawlAheadMax(hourlyLimit: number): number {
-  return Math.max(150, Math.min(2000, (hourlyLimit > 0 ? hourlyLimit : 40) * 24));
+export function crawlAheadMax(): number {
+  return 5000;
 }
 
 /** Số ngách đang có sẵn kết quả search Amazon (chờ SellerSprite + AI). */

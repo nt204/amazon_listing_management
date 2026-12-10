@@ -21,6 +21,7 @@ import {
   claimRemoteRun,
   deleteCrawlOnlyRun,
   completeRun,
+  markRunCrawled,
   failOrphanedRemoteRuns,
   failRun,
   getKnownRelevance,
@@ -166,7 +167,7 @@ export async function POST(request: Request) {
         : hourFull
           ? `Đủ ${settings.hourlyLimit} ngách trong 60 phút qua`
           : `Đủ ngân sách AI $${settings.aiDailyBudgetUsd} hôm nay`;
-      const aheadMax = crawlAheadMax(settings.hourlyLimit);
+      const aheadMax = crawlAheadMax();
       if (!processReady && (await countResumeHitsStock()) >= aheadMax) {
         await recordScannerHeartbeat(host, `${waitNote} — đã quét trước đủ ${aheadMax} ngách, chờ`);
         return Response.json({ status: "done", ...waitReason, doneToday });
@@ -340,11 +341,21 @@ export async function POST(request: Request) {
     const run = body.runId ? await getRemoteRun(String(body.runId)) : null;
     if (!run) throw new ApiError("Không tìm thấy lượt của máy quét.", 404);
 
-    // Lượt chỉ quét trước Amazon xong: lưu kết quả search chờ SellerSprite, bỏ lượt giữ chỗ
+    // Bước Amazon xong (lượt chỉ quét trước): lưu kết quả search, lượt thành "chờ SellerSprite" trong lịch sử
     if (body.action === "crawled") {
       const searchHits = sanitizeResumeHits(body.searchHits);
-      if (run.watch_item_id && searchHits.length) await saveResumeHits(run.watch_item_id, searchHits);
-      await deleteCrawlOnlyRun(run.id);
+      if (run.watch_item_id && searchHits.length) {
+        await saveResumeHits(run.watch_item_id, searchHits);
+        const asins = new Set(searchHits.map((h) => h.asin)).size;
+        await markRunCrawled(run.id, {
+          asinCount: asins,
+          progress: `Amazon: ${asins} ASIN — chờ SellerSprite`,
+          log: asLog(body.log),
+          watchItemId: run.watch_item_id,
+        });
+      } else {
+        await deleteCrawlOnlyRun(run.id);
+      }
       await recordScannerHeartbeat(host, `Quét trước "${run.seed_keyword}": lưu ${searchHits.length} lượt hiển thị`);
       return Response.json({ ok: true, saved: searchHits.length });
     }
@@ -378,6 +389,26 @@ export async function POST(request: Request) {
       }
       // SellerSprite chặn → mọi luồng nghỉ; ngách này quét lại ngay khi hết nghỉ (không đợi ~20 giờ như lỗi thường)
       const ssBlock = isSellerSpriteBlockError(message) ? await noteSellerSpriteBlocked(message) : null;
+      // Bước Amazon đã xong (máy quét gửi lại kết quả search, hoặc lượt chạy tiếp từ kết quả đã giữ): không phải lỗi —
+      // giữ kết quả search, lượt thành "chờ SellerSprite"; ngách vẫn tới hạn, hết chặn thì chạy tiếp từ bước SellerSprite
+      const blockedHits = ssBlock && run.watch_item_id ? sanitizeResumeHits(body.searchHits) : [];
+      const kept = ssBlock && run.watch_item_id
+        ? blockedHits.length
+          ? (await saveResumeHits(run.watch_item_id, blockedHits), blockedHits)
+          : (await getResumeHits(run.watch_item_id).catch(() => null))?.hits ?? []
+        : [];
+      if (ssBlock && kept.length) {
+        const asins = new Set(kept.map((h) => h.asin)).size;
+        await markRunCrawled(run.id, {
+          asinCount: asins,
+          progress: `Amazon: ${asins} ASIN — chờ SellerSprite (đang chặn)`,
+          log: asLog(body.log),
+          aiUsage: parseAiUsage(body.aiUsage),
+          watchItemId: run.watch_item_id,
+        });
+        await recordScannerHeartbeat(host, `SellerSprite chặn — giữ ${asins} ASIN Amazon của "${run.seed_keyword}", chờ SellerSprite`);
+        return Response.json({ ok: true });
+      }
       const retryAt = ssBlock ? new Date(Date.parse(ssBlock.until) + 60_000) : undefined;
       await failRun(run.id, message, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage), retryAt);
       // Lỗi sau khi đã crawl xong Amazon → giữ kết quả search, lần quét lại không crawl lại Amazon

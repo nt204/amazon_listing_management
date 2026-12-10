@@ -14,7 +14,8 @@ import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
 import type { KnownRelevance } from "./relevance";
 
-export type NicheRunStatus = "queued" | "running" | "completed" | "failed";
+/** crawled = đã quét xong trang search Amazon, chờ SellerSprite (kết quả search nằm ở niche_watch_resume_hits). */
+export type NicheRunStatus = "queued" | "running" | "completed" | "failed" | "crawled";
 
 export interface NicheRunOptions {
   maxPages: number;
@@ -259,7 +260,11 @@ export async function completeRun(
         summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}
     WHERE id = ${runId}
   `;
-  if (watchItemId) await recordWatchRun(watchItemId, runId, "completed").catch(() => {});
+  if (watchItemId) {
+    await recordWatchRun(watchItemId, runId, "completed").catch(() => {});
+    // Lượt "chờ SellerSprite" của ngách đã được lượt đầy đủ này thay
+    await clearCrawledRuns(watchItemId).catch(() => {});
+  }
   await enqueueChildSales(rows).catch((error) => {
     console.warn("[Sales riêng ASIN] không đưa vào hàng chờ được:", error instanceof Error ? error.message : String(error));
   });
@@ -363,8 +368,38 @@ export async function claimRemoteRun(input: {
 }
 
 /**
- * Lượt "chỉ quét trước Amazon" (SellerSprite đang chặn / đủ giới hạn giờ): chỉ để giữ chỗ khi đang quét (không giao
- * trùng ngách, tính vào số luồng chạy song song). Xong hay lỗi đều xoá — không vào lịch sử, không đổi trạng thái ngách.
+ * Bước Amazon xong (quét trước khi SellerSprite chặn / đủ giới hạn giờ, hoặc SellerSprite chặn giữa lượt): lượt thành
+ * "chờ SellerSprite" trong lịch sử. Kết quả search nằm ở niche_watch_resume_hits; ngách vẫn tới hạn như cũ (không
+ * ghi trạng thái ngách) → khi SellerSprite tra được, máy quét lấy ngách có sẵn kết quả search trước, chạy tiếp từ
+ * bước SellerSprite. Mỗi ngách chỉ giữ một lượt "chờ" mới nhất; lượt đầy đủ xong thì xoá (clearCrawledRuns).
+ */
+export async function markRunCrawled(
+  runId: string,
+  input: { asinCount: number; progress: string; log?: string[]; aiUsage?: AiUsage | null; watchItemId?: string | null },
+) {
+  const sql = await getDatabaseClient();
+  await sql`
+    UPDATE niche_research_runs
+    SET status = 'crawled', asin_count = ${input.asinCount}, progress = ${input.progress.slice(0, 300)}, error = NULL,
+        ai_usage = ${input.aiUsage ? sql.json(input.aiUsage) : null},
+        log = ${input.log ? sql.json(input.log.slice(-LOG_LIMIT)) : sql`log`}, finished_at = NOW()
+    WHERE id = ${runId}
+  `;
+  if (input.watchItemId) await clearCrawledRuns(input.watchItemId, runId);
+}
+
+/** Xoá lượt "chờ SellerSprite" của ngách (trừ `keepRunId`). */
+export async function clearCrawledRuns(watchItemId: string, keepRunId?: string) {
+  const sql = await getDatabaseClient();
+  await sql`
+    DELETE FROM niche_research_runs
+    WHERE watch_item_id = ${watchItemId} AND status = 'crawled' AND id IS DISTINCT FROM ${keepRunId ?? null}::uuid
+  `;
+}
+
+/**
+ * Lượt "chỉ quét trước Amazon" đang giữ chỗ mà hỏng (Amazon lỗi / luồng chết giữa chừng): xoá — không vào lịch sử,
+ * không đổi trạng thái ngách.
  */
 export async function deleteCrawlOnlyRun(runId: string) {
   const sql = await getDatabaseClient();

@@ -150,6 +150,7 @@ const STATUS_LABEL: Record<NicheRun["status"], string> = {
   running: "Đang chạy",
   completed: "Xong",
   failed: "Lỗi",
+  crawled: "Chờ SellerSprite",
 };
 
 function matchesModel(label: string, filter: ModelFilter) {

@@ -37,6 +37,7 @@ const RANGES = [
 const STATUSES = [
   ["all", "Mọi trạng thái"],
   ["completed", "Xong"],
+  ["crawled", "Chờ SellerSprite"],
   ["failed", "Lỗi"],
   ["running", "Đang chạy"],
 ] as const;
@@ -48,6 +49,7 @@ const SOURCES = [
 const STATUS_BADGE: Record<RunLogEntry["status"], { label: string; tone: string }> = {
   completed: { label: "Xong", tone: "bg-emerald-50 text-emerald-700" },
   failed: { label: "Lỗi", tone: "bg-rose-50 text-rose-700" },
+  crawled: { label: "Chờ SellerSprite", tone: "bg-amber-50 text-amber-800" },
   running: { label: "Đang chạy", tone: "bg-[#DBEAFE] text-[#1D4ED8]" },
   queued: { label: "Đang chờ", tone: "bg-amber-50 text-amber-800" },
 };
@@ -155,12 +157,15 @@ export function RunLog({
 
       {/* Tổng hợp khoảng đang lọc */}
       {!compact && (
-        <section aria-label="Tổng hợp" className={`grid grid-cols-2 divide-slate-100 sm:grid-cols-3 xl:grid-cols-6 xl:divide-x ${cardCls}`}>
+        <section aria-label="Tổng hợp" className={`grid grid-cols-2 divide-slate-100 sm:grid-cols-4 xl:grid-cols-7 xl:divide-x ${cardCls}`}>
           <Tile label="Lượt">
             <p className={tileValue}>{totals ? num(totals.count) : "–"}</p>
           </Tile>
           <Tile label="Xong">
             <p className={`${tileValue} !text-emerald-700`}>{totals ? num(totals.completed) : "–"}</p>
+          </Tile>
+          <Tile label="Chờ SellerSprite">
+            <p className={`${tileValue} ${totals?.crawled ? "!text-amber-700" : ""}`}>{totals ? num(totals.crawled) : "–"}</p>
           </Tile>
           <Tile label="Lỗi">
             <p className={`${tileValue} ${totals?.failed ? "!text-rose-600" : ""}`}>{totals ? num(totals.failed) : "–"}</p>
@@ -186,6 +191,7 @@ export function RunLog({
                 <b className="text-white">{num(totals.completed)} xong</b>
                 {" · "}
                 <b className={totals.failed ? "rounded bg-rose-500 px-1.5 text-white" : "text-white"}>{num(totals.failed)} lỗi</b>
+                {totals.crawled ? ` · ${num(totals.crawled)} chờ SellerSprite` : ""}
                 {` · ${num(totals.asins)} ASIN · TB ${seconds(totals.avgDurationSec)}/lượt · AI ${usd(totals.aiCostUsd)}`}
               </p>
             )}
