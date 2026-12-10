@@ -7,6 +7,7 @@ import {
   refreshSellerSpriteExtensionToken,
   reverseSellerSpriteKeywords,
 } from "../sellersprite";
+import { paceSellerSprite } from "./sellersprite-pace";
 import { cachedKeywords, readSellerSpriteCache, writeSellerSpriteCache, type SellerSpriteCacheEntry } from "./sellersprite-cache";
 import type { AsinMetrics, KeywordRank } from "./types";
 
@@ -107,6 +108,8 @@ async function lookupBatch(asins: string[], token: string) {
   for (const [key, value] of Object.entries(EXTENSION_PARAMS)) url.searchParams.set(key, value);
   // Quá giờ / mất mạng → trả mã lỗi để lô được thử lại, không làm hỏng cả ngách (03/12/2026 SellerSprite chập chờn:
   // 3 ngách liền hỏng vì 1 lô quá 30 giây, máy quét nghỉ 1 giờ)
+  // Mọi lượt gọi (cả lượt thử lại) đi qua nhịp chung của mọi luồng
+  await paceSellerSprite();
   let response: Response;
   try {
     response = await fetch(url, {
@@ -208,7 +211,6 @@ async function lookupFresh(
       for (const asin of batch) if (!seen.has(asin)) fresh.push({ asin, kind: "metrics", data: null });
     }
     onProgress(`SellerSprite: ${Math.min(i + BATCH_SIZE, unique.length)}/${unique.length} ASIN`);
-    await sleep(800);
   }
   // (Giữ phòng hờ: lỗi lô giờ đã báo lỗi ngay ở trên)
   if (batches > 0 && failed * 2 > batches) {
@@ -268,6 +270,8 @@ async function lookupKeywordsFresh(
       break;
     }
     try {
+      // 1 ASIN = 1 trang = 1 lượt gọi (perAsinLimit 50); trước đây gọi liền không nghỉ → dồn lượt, bị chặn
+      await paceSellerSprite();
       const { keywords, rawCount, quotaExceeded } = await reverseSellerSpriteKeywords([asin], "US", KEYWORDS_PER_ASIN, tokenSource, {
         perAsinLimit: KEYWORDS_PER_ASIN,
         minSearchVolume: KEYWORD_MIN_SEARCH_VOLUME,

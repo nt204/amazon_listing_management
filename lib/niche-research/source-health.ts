@@ -11,6 +11,7 @@ import { getScannerHeartbeats } from "./scanner-auth";
 import { scannerConnection } from "./scanner-connection";
 import { getScannerSettings } from "./scanner-settings";
 import { activeSellerSpriteBlock } from "./sellersprite-block";
+import { sellerSpriteCallsByHour } from "./sellersprite-pace";
 import { countRemoteRunsLastHour, countResumeHitsStock, getQueueBuckets } from "./watch-store";
 
 export type HealthLevel = "ok" | "warn" | "error" | "idle";
@@ -79,6 +80,7 @@ export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
       getQueueBuckets(teamId),
       getAppSetting<{ host: string; at: string; note: string }>("niche_scanner_heartbeat").catch(() => null),
     ]);
+  const ssCalls = await sellerSpriteCallsByHour().catch(() => null);
   const completed = runs.filter((r) => r.status === "completed");
   const failed = runs.filter((r) => r.status === "failed");
   const lastOkAt = lastOk[0]?.at?.toISOString() ?? null;
@@ -149,6 +151,13 @@ export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
       : `Đã tra ${ssLastHour}${settings.hourlyLimit ? `/${settings.hourlyLimit}` : ""} ngách trong 60 phút${hourFull ? " — đủ, chờ" : ""}`,
     lines: [
       ...(ssTotal ? [`Có số liệu ${pct(ssHave, ssTotal)}% ASIN (${num(ssHave)}/${num(ssTotal)})`] : []),
+      ...(ssCalls
+        ? [
+            `Lượt gọi: ${num(ssCalls.thisHour)} giờ này · ${num(ssCalls.lastHour)} giờ trước (nghỉ ${settings.ssIntervalSec}s/lượt, tối đa ~${num(
+              settings.ssIntervalSec > 0 ? Math.floor(3600 / settings.ssIntervalSec) : 0,
+            )}/giờ)`,
+          ]
+        : []),
       ...(ssErrors.length ? [`${ssErrors.length} lượt lỗi: ${shorten(ssErrors[0].error ?? "", 80)}`] : []),
       ...(ssBlock ? [`Lỗi: ${shorten(ssBlock.lastError, 90)}`] : []),
     ],

@@ -3,6 +3,7 @@
 import "server-only";
 
 import { getAppSetting, setAppSetting } from "../db";
+import { SS_DEFAULT_INTERVAL_SEC } from "./sellersprite-pace";
 import { WATCH_DAILY_LIMIT, WATCH_RUN_OPTIONS } from "./watch";
 
 const KEY = "niche_scanner_settings";
@@ -19,6 +20,8 @@ export interface ScannerSettings {
    * chạy 4 luồng (40–50 ngách/giờ) thì SellerSprite chặn "too many requests" từng đợt 2–6 giờ.
    */
   hourlyLimit: number;
+  /** Khoảng nghỉ tối thiểu giữa 2 lượt gọi SellerSprite, cộng mọi luồng (giây; 0 = không nghỉ) — sellersprite-pace.ts. */
+  ssIntervalSec: number;
   /** Khung giờ nhận ngách mới (giờ VN, 0–23). startHour = endHour → cả ngày. Qua nửa đêm được (vd 22 → 7). */
   startHour: number;
   endHour: number;
@@ -39,6 +42,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   resumedAt: "",
   dailyLimit: WATCH_DAILY_LIMIT,
   hourlyLimit: 30,
+  ssIntervalSec: SS_DEFAULT_INTERVAL_SEC,
   startHour: 0,
   endHour: 0,
   aiDailyBudgetUsd: 0,
@@ -68,6 +72,7 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
     resumedAt: typeof v.resumedAt === "string" && !Number.isNaN(Date.parse(v.resumedAt)) ? v.resumedAt : base.resumedAt,
     dailyLimit: clampInt(v.dailyLimit, 0, 2000, base.dailyLimit),
     hourlyLimit: clampInt(v.hourlyLimit, 0, 500, base.hourlyLimit),
+    ssIntervalSec: clampNum(v.ssIntervalSec, 0, 60, base.ssIntervalSec),
     startHour: clampInt(v.startHour, 0, 23, base.startHour),
     endHour: clampInt(v.endHour, 0, 23, base.endHour),
     aiDailyBudgetUsd: clampNum(v.aiDailyBudgetUsd, 0, 1000, base.aiDailyBudgetUsd),

@@ -219,6 +219,16 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
                 suffix="ngách · 0 = không giới hạn"
               />
             </Row>
+            <Row label="Nghỉ giữa 2 lượt gọi SellerSprite">
+              <NumberInput
+                label="Nghỉ giữa 2 lượt gọi SellerSprite"
+                value={form.ssIntervalSec}
+                min={0}
+                max={60}
+                onChange={(v) => set("ssIntervalSec", v)}
+                suffix="giây · cộng mọi luồng — gọi dồn thì SellerSprite chặn"
+              />
+            </Row>
             <Row label="Khung giờ nhận ngách">
               <select aria-label="Từ giờ" value={form.startHour} onChange={(e) => set("startHour", Number(e.target.value))} className={selectCls}>
                 {HOURS.map((h) => (

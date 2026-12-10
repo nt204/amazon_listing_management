@@ -6,9 +6,11 @@ import { applyFilters, DEFAULT_FILTERS, describeExcluded, excludeReason } from "
 import { mergeHits } from "@/lib/niche-research/pipeline";
 import { lookupAsinMetrics, lookupKeywordRanks, setSellerSpriteTokenSource } from "@/lib/niche-research/sellersprite-batch";
 import { setSellerSpriteCacheStore } from "@/lib/niche-research/sellersprite-cache";
+import { setSellerSpritePacer } from "@/lib/niche-research/sellersprite-pace";
 
 // Test giả phản hồi SellerSprite: không đọc/ghi bộ nhớ SellerSprite trong DB (kết quả test trước không lẫn sang test sau)
 setSellerSpriteCacheStore({ get: async () => ({}), save: async () => {} });
+setSellerSpritePacer(async () => 0);
 import { getSellerSpriteExtensionToken, refreshSellerSpriteExtensionToken } from "@/lib/sellersprite";
 import {
   detectBusinessModel,

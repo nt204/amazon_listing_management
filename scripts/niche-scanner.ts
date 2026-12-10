@@ -271,6 +271,9 @@ async function runChild(jobFile: string, resultFile: string) {
         await callServer({ action: "ss-cache-save", entries }, 2);
       },
     });
+    // Nhịp gọi SellerSprite chung mọi luồng (server giữ suất) — gọi dồn thì SellerSprite chặn "too many requests"
+    const { setSellerSpritePacer } = await import("../lib/niche-research/sellersprite-pace");
+    setSellerSpritePacer(async (calls) => (await callServer<{ waitMs: number }>({ action: "ss-pace", calls }, 2)).waitMs);
     const cards = new Map<string, Buffer>();
     const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,

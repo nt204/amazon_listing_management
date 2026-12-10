@@ -13,6 +13,7 @@
 //   shots-captcha → máy quét báo Amazon hiện captcha khi chụp (đêm sau tự giảm một nửa)
 //   shots-skip  → báo ASIN không chụp được (trang không tồn tại / ngừng bán) để bỏ khỏi hàng chờ
 //   fl-claim / fl-page / fl-done → crawl ASIN cho FL Asin (scripts/fl-asin-crawler.ts, lib/ppc/fl-crawl-queue.ts)
+import { dbSellerSpritePacer } from "@/lib/niche-research/sellersprite-pace";
 import { addFlCrawlHits, claimFlCrawlJob, getFlCrawlJob } from "@/lib/ppc/fl-crawl-queue";
 import type { SearchHit } from "@/lib/niche-research/types";
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
@@ -94,6 +95,7 @@ interface WorkerBody {
   productType?: unknown;
   entries?: unknown;
   kind?: unknown;
+  calls?: unknown;
   maxAgeDays?: unknown;
   query?: unknown;
   backfill?: unknown;
@@ -286,6 +288,12 @@ export async function POST(request: Request) {
         );
       await dbSellerSpriteCache.save(entries);
       return Response.json({ ok: true, saved: entries.length });
+    }
+
+    // Nhịp gọi SellerSprite chung mọi luồng: máy quét xin suất trước mỗi lượt gọi — lib/niche-research/sellersprite-pace.ts
+    if (body.action === "ss-pace") {
+      const calls = Math.max(1, Math.min(20, Math.round(Number(body.calls) || 1)));
+      return Response.json({ waitMs: await dbSellerSpritePacer(calls) });
     }
 
     if (body.action === "wake") {
