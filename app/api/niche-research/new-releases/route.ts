@@ -1,9 +1,10 @@
 // Quét Amazon "Hot New Releases" theo danh mục (lib/niche-research/new-releases-store.ts).
 // GET → danh sách danh mục + lượt gần nhất; GET ?node=<id>[&run=<id>] → ASIN POD của lượt hoàn tất gần nhất (hoặc lượt chỉ định).
-// PATCH { node, scanNow?: true, active?: boolean } → đưa lên đầu hàng chờ máy quét / bật–tắt quét hằng tuần.
+// GET ?runs=1 → các lượt gần nhất; GET ?log=<runId> → log một lượt.
+// PATCH { node | nodes[], scanNow?: true, active?: boolean } → đưa lên đầu hàng chờ máy quét / bật–tắt quét hằng tuần.
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
-import { getNrRun, listNrCategories, updateNrCategory } from "@/lib/niche-research/new-releases-store";
+import { getNrRun, getNrRunLog, listNrCategories, listNrRuns, updateNrCategories } from "@/lib/niche-research/new-releases-store";
 
 export const runtime = "nodejs";
 
@@ -14,6 +15,12 @@ export async function GET(request: Request) {
   try {
     await authorizeNicheResearch(request, "read");
     const params = new URL(request.url).searchParams;
+    if (params.get("runs") === "1") return Response.json({ runs: await listNrRuns() });
+    const log = params.get("log");
+    if (log) {
+      if (!UUID_RE.test(log)) throw new ApiError("Mã lượt không hợp lệ.", 400);
+      return Response.json({ log: await getNrRunLog(log) });
+    }
     const node = params.get("node");
     if (node) {
       if (!NODE_RE.test(node)) throw new ApiError("Mã danh mục không hợp lệ.", 400);
@@ -30,15 +37,16 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     await authorizeNicheResearch(request, "write");
-    const body = (await readJsonBody(request, 10_000)) as { node?: unknown; scanNow?: unknown; active?: unknown };
-    const node = typeof body.node === "string" && NODE_RE.test(body.node) ? body.node : null;
-    if (!node) throw new ApiError("Thiếu mã danh mục.", 400);
-    const ok = await updateNrCategory(node, {
+    const body = (await readJsonBody(request, 20_000)) as { node?: unknown; nodes?: unknown; scanNow?: unknown; active?: unknown };
+    const raw = Array.isArray(body.nodes) ? body.nodes : [body.node];
+    const nodes = raw.filter((n): n is string => typeof n === "string" && NODE_RE.test(n)).slice(0, 500);
+    if (!nodes.length) throw new ApiError("Thiếu mã danh mục.", 400);
+    const updated = await updateNrCategories(nodes, {
       scanNow: body.scanNow === true,
       active: typeof body.active === "boolean" ? body.active : undefined,
     });
-    if (!ok) throw new ApiError("Không tìm thấy danh mục.", 404);
-    return Response.json({ ok: true });
+    if (!updated) throw new ApiError("Không tìm thấy danh mục.", 404);
+    return Response.json({ ok: true, updated });
   } catch (error) {
     return routeErrorResponse(error, "Không cập nhật được danh mục.", 500);
   }

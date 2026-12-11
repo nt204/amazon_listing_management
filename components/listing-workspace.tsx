@@ -171,13 +171,13 @@ type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | 
  * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
  * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
  */
-type NicheSection = "explore" | "list" | "newreleases" | "scanner" | "runs" | "settings" | "dictionary";
+type NicheSection = "explore" | "list" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
 const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
   { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
   { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
-  { key: "scanner", label: "Quản lý quét", sections: ["scanner", "runs", "settings", "dictionary"] },
+  { key: "scanner", label: "Quản lý quét", sections: ["scanner", "nrscan", "runs", "settings", "dictionary"] },
 ];
-const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "newreleases", "scanner", "runs", "settings", "dictionary"];
+const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
   value === "manage" ? "list" : NICHE_SECTION_KEYS.includes(value as NicheSection) ? (value as NicheSection) : null;
@@ -2089,7 +2089,7 @@ export function ListingWorkspace({
               {!isExploreSection(nicheSection) && nicheSection !== "newreleases" && (
                 <div hidden={scannerRunOpen} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
                   <NicheScanAdmin
-                    tab={nicheSection === "settings" || nicheSection === "dictionary" ? nicheSection : "scanner"}
+                    tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" ? nicheSection : "scanner"}
                     onTabChange={selectNicheSection}
                     onOpenRun={openNicheRun}
                   />

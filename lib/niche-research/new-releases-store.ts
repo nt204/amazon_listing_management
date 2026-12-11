@@ -34,6 +34,8 @@ export interface NrCategory {
   kept: number | null;
   /** Đang có lượt chạy (máy quét đang quét danh mục này). */
   running: boolean;
+  /** Lần quét hằng tuần kế tiếp (thứ 7 00:00 giờ VN sau lượt gần nhất); null = chưa quét lần nào. */
+  nextDueAt: string | null;
 }
 
 interface CategoryRow {
@@ -76,6 +78,7 @@ function toCategory(r: CategoryRow): NrCategory {
     totalFound: r.total_found,
     kept: r.kept,
     running: r.running,
+    nextDueAt: r.last_run_at ? new Date(weeklyDueCutoff(r.last_run_at).getTime() + 7 * 86_400_000).toISOString() : null,
   };
 }
 
@@ -247,16 +250,76 @@ export async function failNrRun(runId: string, error: string, log: string[], aiU
 }
 
 /** "Quét lại ngay" (lên đầu hàng chờ máy quét) hoặc bật / tắt quét tự động của danh mục. */
-export async function updateNrCategory(nodeId: string, patch: { scanNow?: boolean; active?: boolean }): Promise<boolean> {
+export interface NrRunSummary {
+  id: string;
+  nodeId: string;
+  name: string;
+  status: "running" | "completed" | "failed";
+  scannerHost: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  totalFound: number | null;
+  kept: number | null;
+  progress: string | null;
+  error: string | null;
+}
+
+/** Các lượt quét New Releases gần nhất (mới nhất trước) — cho tab Quản lý quét. */
+export async function listNrRuns(limit = 200): Promise<NrRunSummary[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<
+    {
+      id: string;
+      node_id: string;
+      name: string;
+      status: NrRunSummary["status"];
+      scanner_host: string | null;
+      started_at: Date;
+      finished_at: Date | null;
+      total_found: number | null;
+      kept: number | null;
+      progress: string | null;
+      error: string | null;
+    }[]
+  >`
+    SELECT r.id, r.node_id, c.name, r.status, r.scanner_host, r.started_at, r.finished_at, r.total_found, r.kept, r.progress, r.error
+    FROM nr_runs r JOIN nr_categories c USING (node_id)
+    ORDER BY r.started_at DESC LIMIT ${limit}
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    nodeId: r.node_id,
+    name: r.name,
+    status: r.status,
+    scannerHost: r.scanner_host,
+    startedAt: r.started_at.toISOString(),
+    finishedAt: iso(r.finished_at),
+    totalFound: r.total_found,
+    kept: r.kept,
+    progress: r.progress,
+    error: r.error,
+  }));
+}
+
+/** Log máy quét của một lượt. */
+export async function getNrRunLog(runId: string): Promise<string[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ log: string[] | null }[]>`SELECT log FROM nr_runs WHERE id = ${runId}`;
+  return rows[0]?.log ?? [];
+}
+
+/** Bật/tắt hoặc đưa lên đầu hàng chờ nhiều danh mục một lúc. */
+export async function updateNrCategories(nodeIds: string[], patch: { scanNow?: boolean; active?: boolean }): Promise<number> {
+  if (!nodeIds.length) return 0;
   const sql = await getDatabaseClient();
   const rows = await sql`
     UPDATE nr_categories SET
       priority_at = CASE WHEN ${patch.scanNow ?? false}::boolean THEN NOW() ELSE priority_at END,
       active = COALESCE(${patch.active ?? null}::boolean, active)
-    WHERE node_id = ${nodeId}
+    WHERE node_id = ANY(${nodeIds})
     RETURNING node_id
   `;
-  return rows.length > 0;
+  return rows.length;
 }
 
 /** Tiền AI các lượt New Releases hôm nay (giờ VN) — cộng vào ngân sách AI chung của máy quét. */
