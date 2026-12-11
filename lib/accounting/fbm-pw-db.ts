@@ -12,10 +12,12 @@ export interface FbmPwCostRow {
   total_fee: number;
   source: string;
   file_name: string | null;
-  updated_at: string;
+  updated_at: string | null;
   order_date: string | null;
   skus: string | null;
   quantity: number | null;
+  sup: string | null;
+  cost_status: "imported" | "provisional";
 }
 
 export interface FbmPwMonth {
@@ -25,10 +27,26 @@ export interface FbmPwMonth {
   net_price: number;
 }
 
+export interface FbmPwSup {
+  sup: string | null;
+  rows: number;
+  net_price: number;
+}
+
+export interface FbmPwStatusCounts {
+  all: number;
+  imported: number;
+  provisional: number;
+}
+
 export interface FbmPwFilter {
   search?: string;
   /** 'YYYY-MM' hoặc 'none' (chưa khớp đơn) */
   month?: string;
+  /** Tên Sup hoặc 'none' (chưa có Sup) */
+  sup?: string;
+  /** 'imported' (đã import chuẩn từ file Sup) | 'provisional' (basecost tạm tính) */
+  costStatus?: "imported" | "provisional";
 }
 
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
@@ -37,47 +55,124 @@ type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
   const search = filter.search?.trim() ? `%${filter.search.trim()}%` : null;
   const month = filter.month && /^(\d{4}-\d{2}|none)$/.test(filter.month) ? filter.month : null;
+  const sup = filter.sup?.trim() || null;
+  const costStatus = filter.costStatus === "imported" || filter.costStatus === "provisional" ? filter.costStatus : null;
 
   if (month === "none") {
     return sql`
-      SELECT c.order_id, c.total_fee::float AS total_fee, c.source, c.file_name, to_char(c.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI') AS updated_at,
-        NULL::text AS order_date, NULL::text AS skus, NULL::int AS quantity
+      SELECT
+        c.order_id,
+        c.total_fee::float AS total_fee,
+        c.source,
+        c.file_name,
+        to_char(c.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI') AS updated_at,
+        NULL::text AS order_date,
+        NULL::text AS skus,
+        NULL::int AS quantity,
+        NULL::text AS sup,
+        CASE WHEN COALESCE(c.total_fee, 0) > 0 THEN 'imported' ELSE 'provisional' END AS cost_status
       FROM accounting_fbm_order_costs c
       WHERE NOT EXISTS (
         SELECT 1 FROM accounting_orders ao
         WHERE ao.store_id = ANY(ARRAY(SELECT id FROM stores)) AND ao.amazon_order_id = c.order_id
       )
+      ${sup && sup !== "none" ? sql`AND false` : sql``}
+      ${costStatus === "imported" ? sql`AND COALESCE(c.total_fee, 0) > 0` : costStatus === "provisional" ? sql`AND COALESCE(c.total_fee, 0) = 0` : sql``}
       ${search ? sql`AND (c.order_id ILIKE ${search} OR c.file_name ILIKE ${search})` : sql``}
     `;
   }
   return sql`
-    WITH o AS (
-      SELECT amazon_order_id, MIN(date) AS order_date,
-        string_agg(DISTINCT sku, ', ' ORDER BY sku) AS skus, SUM(quantity)::int AS quantity
-      FROM accounting_orders
-      WHERE store_id = ${storeId}
-        AND amazon_order_id IN (SELECT order_id FROM accounting_fbm_order_costs)
-      GROUP BY amazon_order_id
+    WITH fbm_master AS (
+      SELECT DISTINCT ON (UPPER(TRIM(sku)), UPPER(TRIM(COALESCE(asin, ''))))
+        UPPER(TRIM(sku)) AS sku_key,
+        UPPER(TRIM(COALESCE(asin, ''))) AS asin_key,
+        NULLIF(TRIM(sup), '') AS sup,
+        COALESCE(total_cost, 0)::float AS total_cost,
+        UPPER(TRIM(COALESCE(status, ''))) = 'OFF' AS is_off,
+        row_order,
+        created_at
+      FROM accounting_sku_master_fbm
+      WHERE store_id = ${storeId} AND deleted_at IS NULL AND COALESCE(TRIM(sku), '') <> ''
+      ORDER BY UPPER(TRIM(sku)), UPPER(TRIM(COALESCE(asin, ''))), is_off, row_order NULLS LAST, created_at
+    ),
+    fbm_master_sku AS (
+      SELECT DISTINCT ON (sku_key) *
+      FROM fbm_master
+      ORDER BY sku_key, is_off, row_order NULLS LAST, created_at
+    ),
+    o AS (
+      SELECT
+        ao.amazon_order_id,
+        MIN(ao.date) AS order_date,
+        string_agg(DISTINCT ao.sku, ', ' ORDER BY ao.sku) AS skus,
+        SUM(ao.quantity)::int AS quantity,
+        string_agg(DISTINCT COALESCE(me.sup, ms.sup), ', ' ORDER BY COALESCE(me.sup, ms.sup))
+          FILTER (WHERE COALESCE(me.sup, ms.sup) IS NOT NULL) AS sup,
+        SUM(COALESCE(ao.quantity, 0) * COALESCE(me.total_cost, ms.total_cost, 0))::float AS est_cost
+      FROM accounting_orders ao
+      LEFT JOIN fbm_master me
+        ON me.sku_key = UPPER(TRIM(COALESCE(ao.sku, ''))) AND me.asin_key = UPPER(TRIM(COALESCE(ao.asin, '')))
+      LEFT JOIN fbm_master_sku ms
+        ON ms.sku_key = UPPER(TRIM(COALESCE(ao.sku, '')))
+      WHERE ao.store_id = ${storeId}
+        AND ao.fulfillment_channel = 'Merchant'
+      GROUP BY ao.amazon_order_id
+    ),
+    base AS (
+      SELECT
+        o.amazon_order_id AS order_id,
+        CASE
+          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN c.total_fee::float
+          ELSE COALESCE(o.est_cost, 0)::float
+        END AS total_fee,
+        CASE
+          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN c.source
+          ELSE 'provisional'
+        END AS source,
+        CASE
+          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN c.file_name
+          ELSE NULL
+        END AS file_name,
+        CASE
+          WHEN c.order_id IS NOT NULL THEN to_char(c.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI')
+          ELSE NULL
+        END AS updated_at,
+        o.order_date::text AS order_date,
+        o.skus,
+        o.quantity,
+        o.sup,
+        CASE
+          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN 'imported'
+          ELSE 'provisional'
+        END AS cost_status
+      FROM o
+      LEFT JOIN accounting_fbm_order_costs c ON c.order_id = o.amazon_order_id
     )
-    SELECT c.order_id, c.total_fee::float AS total_fee, c.source, c.file_name, to_char(c.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI') AS updated_at,
-      o.order_date::text AS order_date, o.skus, o.quantity
-    FROM accounting_fbm_order_costs c
-    JOIN o ON o.amazon_order_id = c.order_id
+    SELECT * FROM base
     WHERE true
-      ${month ? sql`AND to_char(o.order_date, 'YYYY-MM') = ${month}` : sql``}
-      ${search ? sql`AND (c.order_id ILIKE ${search} OR c.file_name ILIKE ${search} OR o.skus ILIKE ${search})` : sql``}
+      ${month ? sql`AND to_char(order_date::date, 'YYYY-MM') = ${month}` : sql``}
+      ${sup === "none" ? sql`AND sup IS NULL` : sup ? sql`AND ${sup} = ANY(string_to_array(sup, ', '))` : sql``}
+      ${costStatus ? sql`AND cost_status = ${costStatus}` : sql``}
+      ${search ? sql`AND (order_id ILIKE ${search} OR file_name ILIKE ${search} OR skus ILIKE ${search} OR sup ILIKE ${search})` : sql``}
   `;
 }
 
-const ORDER_BY = (sql: Sql) => sql`ORDER BY f.updated_at DESC, f.order_date DESC NULLS LAST, f.order_id`;
+const ORDER_BY = (sql: Sql) => sql`ORDER BY f.updated_at DESC NULLS LAST, f.order_date DESC NULLS LAST, f.order_id`;
 
 export async function listFbmPwCosts(
   storeId: string,
   filter: FbmPwFilter & { page: number; limit: number },
-): Promise<{ rows: FbmPwCostRow[]; total: number; totalNetPrice: number; months: FbmPwMonth[] }> {
+): Promise<{
+  rows: FbmPwCostRow[];
+  total: number;
+  totalNetPrice: number;
+  months: FbmPwMonth[];
+  sups: FbmPwSup[];
+  statusCounts: FbmPwStatusCounts;
+}> {
   const sql = await getDatabaseClient();
   const offset = (Math.max(1, filter.page) - 1) * filter.limit;
-  const [page, [summary], months, [unmatched]] = await Promise.all([
+  const [page, [summary], months, [unmatched], sups, [statusRow]] = await Promise.all([
     sql<FbmPwCostRow[]>`
       SELECT f.* FROM (${filteredRows(sql, storeId, filter)}) f
       ${ORDER_BY(sql)}
@@ -89,13 +184,27 @@ export async function listFbmPwCosts(
     `,
     sql<FbmPwMonth[]>`
       SELECT to_char(f.order_date::date, 'YYYY-MM') AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search })}) f
+      FROM (${filteredRows(sql, storeId, { search: filter.search, sup: filter.sup, costStatus: filter.costStatus })}) f
       GROUP BY 1
       ORDER BY 1 DESC
     `,
     sql<FbmPwMonth[]>`
       SELECT NULL AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: "none" })}) f
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: "none", sup: filter.sup, costStatus: filter.costStatus })}) f
+    `,
+    sql<FbmPwSup[]>`
+      SELECT sup_name AS sup, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, costStatus: filter.costStatus })}) f
+      LEFT JOIN LATERAL unnest(CASE WHEN f.sup IS NOT NULL THEN string_to_array(f.sup, ', ') ELSE ARRAY[NULL::text] END) AS sup_name ON true
+      GROUP BY 1
+      ORDER BY (sup_name IS NULL), rows DESC, sup_name
+    `,
+    sql<FbmPwStatusCounts[]>`
+      SELECT
+        COUNT(*)::int AS all,
+        COUNT(*) FILTER (WHERE f.cost_status = 'imported')::int AS imported,
+        COUNT(*) FILTER (WHERE f.cost_status = 'provisional')::int AS provisional
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, sup: filter.sup })}) f
     `,
   ]);
   return {
@@ -103,6 +212,8 @@ export async function listFbmPwCosts(
     total: summary?.total ?? 0,
     totalNetPrice: summary?.total_net ?? 0,
     months: unmatched?.rows ? [...months, unmatched] : months,
+    sups,
+    statusCounts: statusRow ?? { all: 0, imported: 0, provisional: 0 },
   };
 }
 

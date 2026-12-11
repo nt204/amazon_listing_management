@@ -22,9 +22,15 @@ export async function GET(request: Request) {
     const storeId = searchParams.get("store_id");
     if (!storeId) return Response.json({ error: "store_id is required" }, { status: 400 });
     await requireStoreAccess(actor, storeId, "FBM");
+    const costStatusParam = searchParams.get("cost_status");
     const filter = {
       search: searchParams.get("search") || undefined,
       month: searchParams.get("month") || undefined,
+      sup: searchParams.get("sup") || undefined,
+      costStatus:
+        costStatusParam === "imported" || costStatusParam === "provisional"
+          ? (costStatusParam as "imported" | "provisional")
+          : undefined,
     };
 
     if (searchParams.get("format") === "xlsx") {
@@ -35,6 +41,8 @@ export async function GET(request: Request) {
       ws.columns = [
         { header: "Order ID", key: "order_id", width: 22 },
         { header: "Total Fee", key: "total_fee", width: 11 },
+        { header: "Loại Basecost", key: "cost_status_label", width: 20 },
+        { header: "Sup", key: "sup", width: 16 },
         { header: "Ngày đặt", key: "order_date", width: 12 },
         { header: "SKU", key: "skus", width: 26 },
         { header: "Số lượng", key: "quantity", width: 10 },
@@ -44,7 +52,19 @@ export async function GET(request: Request) {
       const header = ws.getRow(1);
       header.font = { bold: true };
       header.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF9900" } };
-      ws.addRows(rows.map((r) => ({ ...r, file_name: r.source === "manual" ? "Nhập tay" : r.file_name })));
+      ws.addRows(
+        rows.map((r) => ({
+          ...r,
+          sup: r.sup ?? "",
+          cost_status_label: r.cost_status === "imported" ? "Basecost chuẩn (Sup)" : "Basecost tạm tính",
+          file_name:
+            r.cost_status === "provisional"
+              ? "Tạm tính (Bảng mã)"
+              : r.source === "manual"
+                ? "Nhập tay"
+                : r.file_name,
+        })),
+      );
       ws.getColumn("total_fee").numFmt = "#,##0.00";
       const buffer = await wb.xlsx.writeBuffer();
       const storeName = (store?.name || "STORE").replace(/\s+/g, "_");

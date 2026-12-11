@@ -3,7 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, CalculatorIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import type { FbmPwCostRow, FbmPwMonth } from "@/lib/accounting/fbm-pw-db";
+import type { FbmPwCostRow, FbmPwMonth, FbmPwStatusCounts, FbmPwSup } from "@/lib/accounting/fbm-pw-db";
 import { PaginationBar } from "./pagination-bar";
 
 // BASECOST FBM: Order ID + Total Fee (bảng dùng chung mọi store FBM, nhập file đơn xưởng / dán tay),
@@ -27,6 +27,8 @@ interface FbmPwResponse {
   total: number;
   totalNetPrice: number;
   months: FbmPwMonth[];
+  sups: FbmPwSup[];
+  statusCounts: FbmPwStatusCounts;
 }
 
 const money = (value: number | null | undefined) =>
@@ -45,6 +47,8 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [month, setMonth] = useState("");
+  const [sup, setSup] = useState("");
+  const [costStatus, setCostStatus] = useState<"" | "imported" | "provisional">("");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(100);
 
@@ -54,15 +58,21 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   }, [search]);
 
   // Đổi store / bộ lọc thì quay về trang 1
-  useEffect(() => setPage(1), [storeId, debouncedSearch, month, limit]);
-  useEffect(() => setMonth(""), [storeId]);
+  useEffect(() => setPage(1), [storeId, debouncedSearch, month, sup, costStatus, limit]);
+  useEffect(() => {
+    setMonth("");
+    setSup("");
+    setCostStatus("");
+  }, [storeId]);
 
   const params = new URLSearchParams({ store_id: storeId });
   if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
   if (month) params.set("month", month);
+  if (sup) params.set("sup", sup);
+  if (costStatus) params.set("cost_status", costStatus);
 
   const query = useQuery({
-    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, page, limit],
+    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, sup, costStatus, page, limit],
     queryFn: async () => {
       const res = await fetch(`/api/accounting/inventory/fbm-pw-costs?${params}&page=${page}&limit=${limit}`);
       const data = await res.json();
@@ -86,15 +96,15 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
 
   return (
     <>
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-2">
-        <div className="relative w-52 focus-within:w-64 transition-all duration-200">
-          <MagnifyingGlassIcon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-slate-200 bg-slate-50 px-3 py-2.5">
+        <div className="relative w-64 focus-within:w-72 transition-all duration-200">
+          <MagnifyingGlassIcon size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Tìm Order ID, SKU, tên file..."
+            placeholder="Tìm Order ID, SKU, tên file, Sup..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-7 py-1 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs"
+            className="w-full rounded-lg border border-slate-300 bg-white pl-9 pr-7 py-1.5 text-sm text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs"
           />
           {search && (
             <button
@@ -103,7 +113,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
               className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
               title="Xoá tìm kiếm"
             >
-              <XIcon size={12} weight="bold" />
+              <XIcon size={13} weight="bold" />
             </button>
           )}
         </div>
@@ -111,7 +121,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
         <select
           value={month}
           onChange={(e) => setMonth(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-bold text-slate-800 focus:outline-hidden shadow-2xs cursor-pointer"
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-hidden shadow-2xs cursor-pointer"
           title="Lọc theo tháng đặt hàng (nối từ Orders theo Order ID)"
         >
           <option value="">Tất cả tháng</option>
@@ -122,12 +132,43 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
           ))}
         </select>
 
-        <div className="ml-auto flex items-center gap-2 text-xs font-semibold text-slate-600">
-          {query.isFetching && data && <ArrowClockwiseIcon size={14} className="animate-spin text-indigo-600" />}
-          <span className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5">
+        <select
+          value={sup}
+          onChange={(e) => setSup(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-hidden shadow-2xs cursor-pointer"
+          title="Lọc theo nhà cung cấp (Sup trong Bảng mã FBM)"
+        >
+          <option value="">Tất cả Sup</option>
+          {(data?.sups ?? []).map((s) => (
+            <option key={s.sup ?? "none"} value={s.sup ?? "none"}>
+              {s.sup ?? "Chưa có Sup"} · {s.rows.toLocaleString()} dòng · ${money(s.net_price)}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={costStatus}
+          onChange={(e) => setCostStatus(e.target.value as "" | "imported" | "provisional")}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-hidden shadow-2xs cursor-pointer"
+          title="Lọc đơn đã import basecost chuẩn từ file Sup hoặc đơn đang tính basecost tạm tính"
+        >
+          <option value="">
+            Tất cả loại Basecost ({(data?.statusCounts?.all ?? 0).toLocaleString()})
+          </option>
+          <option value="imported">
+            Basecost chuẩn · File Sup ({(data?.statusCounts?.imported ?? 0).toLocaleString()})
+          </option>
+          <option value="provisional">
+            Basecost tạm tính ({(data?.statusCounts?.provisional ?? 0).toLocaleString()})
+          </option>
+        </select>
+
+        <div className="ml-auto flex items-center gap-2.5 text-sm font-semibold text-slate-600">
+          {query.isFetching && data && <ArrowClockwiseIcon size={16} className="animate-spin text-indigo-600" />}
+          <span className="rounded-full border border-slate-300 bg-white px-3.5 py-1">
             {total.toLocaleString()} dòng
           </span>
-          <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-amber-900">
+          <span className="rounded-full border border-amber-300 bg-amber-50 px-3.5 py-1 text-amber-900">
             Tổng Total Fee: <strong className="font-black">${money(data?.totalNetPrice ?? 0)}</strong>
           </span>
         </div>
@@ -141,6 +182,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                 <th className="w-14 text-center">STT</th>
                 <th>Order ID</th>
                 <th className="text-right">Total Fee</th>
+                <th>Sup</th>
                 <th>Ngày đặt</th>
                 <th>SKU</th>
                 <th className="text-right">Số lượng</th>
@@ -151,22 +193,22 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-20 text-center text-slate-500 font-bold text-base">
+                  <td colSpan={9} className="py-20 text-center text-slate-500 font-bold text-base">
                     <ArrowClockwiseIcon size={28} className="mx-auto mb-2 animate-spin text-indigo-600" />
                     Đang tải Basecost FBM của Store {storeName}...
                   </td>
                 </tr>
               ) : query.isError ? (
                 <tr>
-                  <td colSpan={8} className="py-20 text-center text-rose-600 text-sm font-semibold">
+                  <td colSpan={9} className="py-20 text-center text-rose-600 text-sm font-semibold">
                     {(query.error as Error).message}
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-20 text-center text-slate-500 text-sm">
+                  <td colSpan={9} className="py-20 text-center text-slate-500 text-sm">
                     <CalculatorIcon size={40} className="mx-auto mb-2 text-slate-400" />
-                    {debouncedSearch || month ? (
+                    {debouncedSearch || month || sup || costStatus ? (
                       "Không có dòng nào khớp bộ lọc."
                     ) : (
                       <>
@@ -189,13 +231,33 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                     <td className="text-center font-medium text-slate-500 tabular-nums">{(page - 1) * limit + index + 1}</td>
                     <td className="font-mono text-[12px]">{row.order_id}</td>
                     <td className="text-right font-semibold tabular-nums">{money(row.total_fee)}</td>
+                    <td className="font-medium text-slate-700">
+                      {row.sup ? (
+                        <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">
+                          {row.sup}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="tabular-nums text-slate-600">{row.order_date ?? ""}</td>
                     <td className="font-semibold max-w-[260px] truncate" title={row.skus ?? ""}>{row.skus ?? ""}</td>
                     <td className="text-right tabular-nums">{row.quantity ?? ""}</td>
-                    <td className="max-w-[240px] truncate text-slate-600" title={row.file_name ?? ""}>
-                      {row.source === "manual" ? "Nhập tay" : row.file_name ?? ""}
+                    <td className="max-w-[280px] truncate text-slate-600" title={row.file_name ?? ""}>
+                      {row.cost_status === "provisional" ? (
+                        <span className="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800">
+                          Tạm tính (Bảng mã)
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="inline-flex items-center rounded-md bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                            Chuẩn
+                          </span>
+                          <span className="truncate">{row.source === "manual" ? "Nhập tay" : row.file_name ?? ""}</span>
+                        </span>
+                      )}
                     </td>
-                    <td className="tabular-nums text-slate-500">{row.updated_at}</td>
+                    <td className="tabular-nums text-slate-500">{row.updated_at ?? "—"}</td>
                   </tr>
                 ))
               )}
