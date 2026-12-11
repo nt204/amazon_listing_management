@@ -1005,37 +1005,6 @@ async function runSearchVolumeSync(
   await tick(summary, { status: stopReason ? "interrupted" : "completed" });
 }
 
-/** Số liệu thật tính từ DB (keyword đã lấy trong tháng + checkpoint ASIN + ASIN có rank), cộng dồn qua các marketplace. */
-async function computeCoverage(sql: Sql, scope: CrawlScope) {
-  const { stores } = scope;
-  const coverage = { keywords: 0, withVolume: 0, missing: 0 };
-  const asins = { total: 0, done: 0, pending: 0, failed: 0, withRank: 0 };
-  for (const [marketplace, storeIds] of groupStoresByMarketplace(stores)) {
-    const keywords = Array.from((await collectKeywordSpend(sql, storeIds)).keys());
-    const fresh = await findFreshKeywords(sql, keywords, marketplace);
-    const queue = await loadAsinQueue(sql, storeIds, marketplace, scope.config, scope.freshSince);
-
-    const asinList = queue.map((row) => row.asin);
-    for (let i = 0; i < asinList.length; i += 5000) {
-      const [row] = await sql<Array<{ n: number }>>`
-        SELECT COUNT(DISTINCT asin)::integer AS n FROM ppc_asin_keyword_rankings
-        WHERE marketplace = ${marketplace} AND asin IN ${sql(asinList.slice(i, i + 5000))}
-      `;
-      asins.withRank += row?.n || 0;
-    }
-
-    const done = queue.filter((row) => row.done).length;
-    coverage.keywords += keywords.length;
-    coverage.withVolume += fresh.size;
-    coverage.missing += keywords.length - fresh.size;
-    asins.total += queue.length;
-    asins.done += done;
-    asins.pending += queue.length - done;
-    asins.failed += queue.filter((row) => row.failed).length;
-  }
-  return { coverage: coverage as SearchVolumeCoverage, asins: asins as SearchVolumeAsinCoverage };
-}
-
 export async function getSearchVolumeStatus(teamId: string, storeName?: string): Promise<SearchVolumeStatus> {
   const sql = await getDatabaseClient();
   const scope = await resolveCrawlScope(sql, teamId, storeName);
@@ -1057,11 +1026,25 @@ export async function getSearchVolumeStatus(teamId: string, storeName?: string):
   let coverage: SearchVolumeCoverage = { keywords: null, withVolume: null, missing: null };
   let asins: SearchVolumeAsinCoverage | null = null;
 
-  // Tối ưu hóa siêu tốc: Tận dụng ngay số liệu ASIN & Keyword từ run gần nhất đã lưu trong DB
-  // Tránh việc mỗi lần mở trang hoặc đổi tab lại quét gom 126,000 từ khóa từ bảng raw facts mất 15-20s.
-  const runWithStats = runs.find(
-    (r) => r.scope_label === scope.label && r.keywords_total !== null && r.asins_total !== null,
-  );
+  // Số liệu độ phủ lấy từ lượt quét gần nhất CÙNG phạm vi đã lưu số liệu (tìm riêng, không chỉ trong 10 lượt mới nhất).
+  // Không có thì để trống (UI hiện "–"), KHÔNG tính tại chỗ: tính tại chỗ phải quét ppc_performance_facts ~45 giây
+  // (đọc đĩa ~300 MB/s) làm cả web lag mỗi khi có người mở trang (2026-12-11). Có lại sau lượt quét H10 kế tiếp.
+  const runWithStats =
+    runs.find((r) => r.scope_label === scope.label && r.keywords_total !== null && r.asins_total !== null) ??
+    (
+      await sql<SearchVolumeSyncRun[]>`
+        SELECT r.id, r.team_id, r.store_id, s.name AS store_name, r.status, r.cerebro_calls, r.magnet_calls,
+          r.asins_queried, r.asins_total, r.asins_done, r.keywords_upserted, r.keywords_total,
+          r.missing_before, r.missing_after, r.message, r.scope_label,
+          r.started_at::text, r.heartbeat_at::text, r.finished_at::text
+        FROM ppc_search_volume_sync_runs r
+        LEFT JOIN ppc_stores s ON s.id = r.store_id
+        WHERE r.team_id = ${teamId} AND r.scope_label = ${scope.label}
+          AND r.keywords_total IS NOT NULL AND r.asins_total IS NOT NULL
+        ORDER BY r.started_at DESC
+        LIMIT 1
+      `
+    )[0];
 
   if (runWithStats) {
     const isLatest = latestRun?.id === runWithStats.id;
@@ -1082,17 +1065,6 @@ export async function getSearchVolumeStatus(teamId: string, storeName?: string):
       failed: null,
       withRank: null,
     };
-  } else {
-    try {
-      const { getCachedOrFetch } = await import("@/lib/redis");
-      // Khóa theo lượt chạy gần nhất → có lượt mới kết thúc là tính lại ngay
-      const cacheKey = `ppc:sv-coverage:v5:${teamId}:${scope.label}:${latestRun?.id ?? "none"}:${latestRun?.finished_at ?? ""}`;
-      ({ coverage, asins } = await getCachedOrFetch(cacheKey, 600, () =>
-        computeCoverage(sql, scope),
-      ));
-    } catch (error) {
-      console.error("[Search Volume] Coverage failed:", error);
-    }
   }
 
   const usage = await monthlyUsage(sql);
