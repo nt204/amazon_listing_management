@@ -62,7 +62,7 @@ export const NON_POD_TITLE_RE = new RegExp(
     "wristlet",
     "beaded",
     "gift set",
-    "\\d+ (?:pairs?|pack|pcs|pieces)",
+    "\\d+[- ]?(?:pairs?|packs?|pcs|pieces|sheets|rolls|count|ct)",
     "set of \\d+",
   ]
     .map((p) => `\\b${p}\\b`)
