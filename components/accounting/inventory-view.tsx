@@ -7733,6 +7733,7 @@ function InventoryViewInner() {
                   <FbmCostImport
                     storeId={selectedStoreId}
                     onSaved={() => queryClient.invalidateQueries({ queryKey: ["fbm-pw-costs", selectedStoreId] })}
+                    onClose={() => setShowImportModal(false)}
                   />
                 )
               ) : isFbmSheet ? (
@@ -7867,15 +7868,17 @@ function InventoryViewInner() {
               )}
             </div>
 
-            <div className="flex justify-end pt-2 border-t border-slate-100">
-              <button
-                type="button"
-                onClick={() => setShowImportModal(false)}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition"
-              >
-                Đóng
-              </button>
-            </div>
+            {!isFbmBaseCost && (
+              <div className="flex justify-end pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  onClick={() => setShowImportModal(false)}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition"
+                >
+                  Đóng
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowClockwiseIcon, FileXlsIcon, FloppyDiskIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, FileXlsIcon, FloppyDiskIcon, PlusIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 // Nhập Basecost FBM: file đơn xưởng (Order ID + Total Fee, hoặc export Printway OrderName + NetPrice) hoặc dán tay
 // 2 cột. Dữ liệu dùng chung mọi store FBM, khớp store theo Order ID.
@@ -38,6 +38,7 @@ interface PreviewResponse {
 interface Props {
   storeId: string;
   onSaved: () => void;
+  onClose?: () => void;
 }
 
 const fmt = (n: number) => n.toLocaleString("vi-VN");
@@ -53,7 +54,7 @@ function describe(r: SaveResponse) {
 
 const lines = (text: string) => text.replace(/\r/g, "").split("\n");
 
-export function FbmCostImport({ storeId, onSaved }: Props) {
+export function FbmCostImport({ storeId, onSaved, onClose }: Props) {
   const [busy, setBusy] = useState(false);
   const [log, setLog] = useState<{ ok: boolean; title: string; text: string }[]>([]);
   const [ids, setIds] = useState("");
@@ -71,13 +72,16 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
     return form;
   };
 
-  // Bước 1: chọn một hoặc nhiều file → xem trước từng file (chưa ghi gì)
+  // Bước 1: chọn một hoặc nhiều file → xem trước từng file (chưa ghi gì), cho phép chọn thêm
   const loadPreviews = async (files: File[]) => {
     if (!files.length) return;
     setBusy(true);
     try {
+      const existing = new Set(previews.map((p) => `${p.file.name}:${p.file.size}`));
+      const fresh = files.filter((f) => !existing.has(`${f.name}:${f.size}`));
+      if (!fresh.length) return;
       const results = await Promise.all(
-        files.map(async (file) => {
+        fresh.map(async (file) => {
           try {
             const res = await fetch("/api/accounting/inventory/fbm-pw-costs", { method: "POST", body: fileForm(file, true) });
             const data = (await res.json()) as PreviewResponse;
@@ -88,40 +92,13 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
           }
         }),
       );
-      setPreviews(results);
+      setPreviews((prev) => [...prev, ...results]);
     } finally {
       setBusy(false);
     }
   };
 
   const validPreviews = previews.filter((p) => p.data && !p.error);
-
-  // Bước 2: Lưu tất cả file hợp lệ
-  const saveFiles = async () => {
-    if (!validPreviews.length || busy) return;
-    setBusy(true);
-    let anySaved = false;
-    try {
-      for (const { file } of validPreviews) {
-        try {
-          const res = await fetch("/api/accounting/inventory/fbm-pw-costs", {
-            method: "POST",
-            body: fileForm(file),
-          });
-          const saved = (await res.json()) as SaveResponse;
-          if (!res.ok) throw new Error(saved.error || "Lỗi lưu file.");
-          push({ ok: true, title: `${file.name} (${saved.columns})`, text: describe(saved) });
-          anySaved = true;
-        } catch (err) {
-          push({ ok: false, title: file.name, text: (err as Error).message });
-        }
-      }
-      setPreviews([]);
-      if (anySaved) onSaved();
-    } finally {
-      setBusy(false);
-    }
-  };
 
   // Dán 2 cột (Order ID ⇥ Total Fee) vào ô Order ID thì tự tách sang ô Total Fee
   const pasteIds = (e: React.ClipboardEvent<HTMLTextAreaElement>) => {
@@ -140,23 +117,46 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
       .filter((r) => r.orderId || r.totalFee);
   })();
 
-  const saveManual = async () => {
-    if (!manualRows.length || busy) return;
+  const saveAll = async () => {
+    if (busy || (!validPreviews.length && !manualRows.length)) return;
     setBusy(true);
+    let anySaved = false;
     try {
-      const res = await fetch("/api/accounting/inventory/fbm-pw-costs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ store_id: storeId, rows: manualRows }),
-      });
-      const data = (await res.json()) as SaveResponse;
-      if (!res.ok) throw new Error(data.error || "Lỗi lưu.");
-      push({ ok: true, title: "Nhập tay", text: describe(data) });
-      setIds("");
-      setFees("");
-      onSaved();
-    } catch (err) {
-      push({ ok: false, title: "Nhập tay", text: (err as Error).message });
+      if (validPreviews.length) {
+        for (const { file } of validPreviews) {
+          try {
+            const res = await fetch("/api/accounting/inventory/fbm-pw-costs", {
+              method: "POST",
+              body: fileForm(file),
+            });
+            const saved = (await res.json()) as SaveResponse;
+            if (!res.ok) throw new Error(saved.error || "Lỗi lưu file.");
+            push({ ok: true, title: `${file.name} (${saved.columns})`, text: describe(saved) });
+            anySaved = true;
+          } catch (err) {
+            push({ ok: false, title: file.name, text: (err as Error).message });
+          }
+        }
+        setPreviews([]);
+      }
+      if (manualRows.length) {
+        try {
+          const res = await fetch("/api/accounting/inventory/fbm-pw-costs", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ store_id: storeId, rows: manualRows }),
+          });
+          const data = (await res.json()) as SaveResponse;
+          if (!res.ok) throw new Error(data.error || "Lỗi lưu.");
+          push({ ok: true, title: "Nhập tay", text: describe(data) });
+          setIds("");
+          setFees("");
+          anySaved = true;
+        } catch (err) {
+          push({ ok: false, title: "Nhập tay", text: (err as Error).message });
+        }
+      }
+      if (anySaved) onSaved();
     } finally {
       setBusy(false);
     }
@@ -176,9 +176,9 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
           previews={previews}
           validCount={validPreviews.length}
           busy={busy}
+          onAddFiles={(files) => void loadPreviews(files)}
           onRemove={(index) => setPreviews((prev) => prev.filter((_, i) => i !== index))}
           onCancel={() => setPreviews([])}
-          onSave={saveFiles}
         />
       ) : (
         <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-5 hover:border-indigo-400 hover:bg-indigo-50/20 transition cursor-pointer">
@@ -226,18 +226,9 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
             className={`${textareaClass} text-right`}
           />
         </div>
-        <div className="flex items-center justify-end gap-2">
-          {manualRows.length > 0 && <span className="text-[11px] text-slate-500">{fmt(manualRows.length)} dòng</span>}
-          <button
-            type="button"
-            onClick={saveManual}
-            disabled={busy || !manualRows.length}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer"
-          >
-            <FloppyDiskIcon size={14} weight="bold" />
-            Lưu
-          </button>
-        </div>
+        {manualRows.length > 0 && (
+          <p className="text-right text-[11px] text-slate-500">{fmt(manualRows.length)} dòng nhập tay</p>
+        )}
       </div>
 
       {busy && (
@@ -261,6 +252,39 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
           ))}
         </ul>
       )}
+
+      <div className="flex items-center justify-between gap-2 border-t border-slate-100 pt-3">
+        {onClose ? (
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={busy}
+            className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800 transition disabled:opacity-50 cursor-pointer"
+          >
+            Đóng
+          </button>
+        ) : (
+          <span />
+        )}
+        <button
+          type="button"
+          onClick={() => void saveAll()}
+          disabled={busy || (!validPreviews.length && !manualRows.length)}
+          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer"
+        >
+          <FloppyDiskIcon size={14} weight="bold" />
+          Lưu
+          {validPreviews.length > 0 && manualRows.length > 0
+            ? ` (${validPreviews.length} file + ${fmt(manualRows.length)} dòng)`
+            : validPreviews.length > 1
+              ? ` ${validPreviews.length} file`
+              : validPreviews.length === 1 && validPreviews[0].data?.orders
+                ? ` ${fmt(validPreviews[0].data.orders)} đơn`
+                : manualRows.length > 0
+                  ? ` ${fmt(manualRows.length)} dòng`
+                  : ""}
+        </button>
+      </div>
     </div>
   );
 }
@@ -271,16 +295,16 @@ function MultiFilePreview({
   previews,
   validCount,
   busy,
+  onAddFiles,
   onRemove,
   onCancel,
-  onSave,
 }: {
   previews: Array<{ file: File; data?: PreviewResponse; error?: string }>;
   validCount: number;
   busy: boolean;
+  onAddFiles: (files: File[]) => void;
   onRemove: (index: number) => void;
   onCancel: () => void;
-  onSave: () => void;
 }) {
   const totalOrders = previews.reduce((s, p) => s + (!p.error && p.data?.orders ? p.data.orders : 0), 0);
   return (
@@ -337,11 +361,31 @@ function MultiFilePreview({
         ))}
       </div>
 
-      <div className="flex items-center justify-between gap-2 pt-1">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
         <span className="text-[11px] text-slate-500">
           {validCount}/{previews.length} file hợp lệ{totalOrders ? ` · ${fmt(totalOrders)} đơn` : ""}
         </span>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <label
+            className={`inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition ${
+              busy ? "pointer-events-none opacity-50" : "cursor-pointer"
+            }`}
+          >
+            <PlusIcon size={13} weight="bold" />
+            Thêm file
+            <input
+              type="file"
+              accept=".xlsx,.csv"
+              multiple
+              disabled={busy}
+              onChange={(e) => {
+                const files = e.target.files ? Array.from(e.target.files) : [];
+                if (files.length) onAddFiles(files);
+                e.target.value = "";
+              }}
+              className="hidden"
+            />
+          </label>
           <button
             type="button"
             onClick={onCancel}
@@ -349,15 +393,6 @@ function MultiFilePreview({
             className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
           >
             Huỷ
-          </button>
-          <button
-            type="button"
-            onClick={onSave}
-            disabled={busy || validCount === 0}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer"
-          >
-            <FloppyDiskIcon size={14} weight="bold" />
-            Lưu {validCount > 1 ? `${validCount} file` : totalOrders ? `${fmt(totalOrders)} đơn` : ""}
           </button>
         </div>
       </div>
