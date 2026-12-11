@@ -24,10 +24,11 @@ export interface ResearchFilters {
 
 /**
  * Tên sản phẩm có dấu hiệu hàng xưởng dù "có in hình" — AI hay nhận nhầm là POD (11/12/2026: New Releases Men/Novelty
- * ra áo sơ mi in tràn Arvilhill, tất 3D, balaclava, quần pyjama…). Bản SQL cùng nghĩa ở migration 222.
+ * ra áo sơ mi in tràn Arvilhill, tất 3D, balaclava, quần pyjama…). Chỉ giữ từ gần như chắc chắn là hàng xưởng: bỏ nhầm POD thật nặng hơn lọt vài ASIN thừa (yêu cầu: thừa tối đa 1–2 ASIN/ngách, không được thiếu).
  */
 export const NON_POD_TITLE_RE = new RegExp(
   [
+    // Mặc / đeo may sẵn — gần như không có POD thật
     "socks?",
     "balaclavas?",
     "ski masks?",
@@ -35,35 +36,21 @@ export const NON_POD_TITLE_RE = new RegExp(
     "pajamas?",
     "pyjamas?",
     "loungewear",
-    "lounge pants",
-    "boxers?",
-    "briefs",
     "underwear",
+    "boxers?",
+    "leggings",
     "button[- ]?(?:down|up)",
     "button shirts?",
     "hawaiian",
-    "knit(?:ted)?",
-    "crochet",
-    "embroider(?:ed|y)",
-    "rhinestones?",
-    "sequins?",
-    "3d (?:print(?:ed)?|graphic|realistic|digital)",
-    "all[- ]over print(?:ed)?",
     "costumes?",
     "cosplay",
-    "leggings",
-    "plaid",
-    "quarter zip",
-    "zipper",
-    "velvet",
-    "fur trim",
-    "hairy",
-    "pullover sweater",
-    "wristlet",
-    "beaded",
-    "gift set",
-    "\\d+[- ]?(?:pairs?|packs?|pcs|pieces|sheets|rolls|count|ct)",
-    "set of \\d+",
+    // In tràn / 3D lên đồ may sẵn
+    "3d (?:print(?:ed)?|graphic|realistic|digital)",
+    "all[- ]over print(?:ed)?",
+    // Bán sỉ theo số lượng lớn (POD thật bán 1–vài món; "2-Pack", "3 Pack" cốc/áo vẫn giữ)
+    "\\d{2,}[- ]?(?:pcs|pieces|sheets|count|ct|pairs?|packs?)",
+    "\\d+[- ]?rolls",
+    "set of \\d{2,}",
   ]
     .map((p) => `\\b${p}\\b`)
     .join("|"),
