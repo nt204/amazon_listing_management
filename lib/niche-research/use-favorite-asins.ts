@@ -74,9 +74,8 @@ export function useFavoriteAsins() {
     }
   }, []);
 
-  const clearFavorites = useCallback(async (asins?: string[]) => {
+  const clearFavorites = useCallback(async () => {
     const prev = cachedSet ?? new Set<string>();
-    const targets = asins?.length ? asins : Array.from(prev);
     cachedSet = new Set();
     setFavSet(new Set());
     window.dispatchEvent(new Event(FAV_EVENT));
@@ -86,19 +85,7 @@ export function useFavoriteAsins() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ clear: true }),
       });
-      if (!res.ok) {
-        // Fallback nếu dev server chưa hot-reload route.ts mới
-        const results = await Promise.all(
-          targets.map((asin) =>
-            fetch(FAV_API, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ asin, favorite: false }),
-            }),
-          ),
-        );
-        if (results.some((r) => !r.ok)) throw new Error(`HTTP ${res.status}`);
-      }
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       window.dispatchEvent(new Event(FAV_SYNCED_EVENT));
     } catch {
       cachedSet = prev;

@@ -74,7 +74,7 @@ export function FavoritesView() {
   const handleClearAll = useCallback(async () => {
     if (!items?.length) return;
     if (!window.confirm(`Xoá tất cả ${num(items.length)} ASIN yêu thích?`)) return;
-    await clearFavorites(items.map((i) => i.asin));
+    await clearFavorites();
   }, [items, clearFavorites]);
 
   const openAsin = useCallback((row: NicheResearchRow) => {
