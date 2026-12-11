@@ -115,10 +115,26 @@ export async function crawlNewReleases(options: NewReleasesCrawlOptions): Promis
     const seen = new Set<string>();
     for (let pageNo = 1; pageNo <= pages; pageNo++) {
       const url = newReleasesUrl(options.slug, options.nodeId, pageNo);
-      await navigate(page, () => page.goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }), `New Releases trang ${pageNo}`, log);
-      await passBotCheck(page, READY, log);
-      if (await page.$(CAPTCHA_FORM)) throw new Error(`Amazon hiện captcha ở New Releases trang ${pageNo} — dừng để tránh bị chặn thêm.`);
-      if (!(await page.$(READY))) {
+      // Amazon hay chen trang "Continue shopping": bấm tiếp xong lại về trang chủ → mở lại link (tối đa 3 lần).
+      // Trang 2 trở đi lỗi mạng thì giữ kết quả các trang trước, không bỏ cả lượt.
+      let ready = false;
+      try {
+        for (let attempt = 1; attempt <= 3 && !ready; attempt++) {
+          if (attempt > 1) {
+            log(`Trang ${pageNo}: chưa thấy danh sách — mở lại link (lần ${attempt})`);
+            await sleep(3_000 + Math.random() * 2_000);
+          }
+          await navigate(page, () => page.goto(url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }), `New Releases trang ${pageNo}`, log);
+          await passBotCheck(page, READY, log);
+          if (await page.$(CAPTCHA_FORM)) throw new Error(`Amazon hiện captcha ở New Releases trang ${pageNo} — dừng để tránh bị chặn thêm.`);
+          ready = !!(await page.$(READY));
+        }
+      } catch (error) {
+        if (pageNo === 1 || /captcha/i.test(String(error))) throw error;
+        log(`Trang ${pageNo}: lỗi (${String(error).split("\n")[0].slice(0, 120)}) — giữ kết quả các trang trước`);
+        break;
+      }
+      if (!ready) {
         // Danh mục không có trang 2 (ít hơn 50 sản phẩm mới) hoặc Amazon đổi giao diện
         log(`Trang ${pageNo}: không thấy danh sách New Releases`);
         if (pageNo === 1) throw new Error(`Không đọc được trang New Releases ${url} (Amazon đổi giao diện hoặc danh mục không còn).`);

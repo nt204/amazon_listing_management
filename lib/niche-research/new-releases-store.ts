@@ -9,8 +9,11 @@ import { newReleasesUrl } from "./new-releases";
 import type { NicheResearchRow } from "./types";
 import { weeklyDueCutoff } from "./watch";
 
-/** Lượt lỗi được quét lại sau chừng này giờ (lỗi mạng / Amazon chậm hay tự hết). */
-export const NR_FAILED_RETRY_HOURS = 2;
+/** Lượt lỗi được quét lại sau chừng này phút (Amazon chen trang xác nhận / mạng chập chờn hay tự hết). */
+export const NR_FAILED_RETRY_MINUTES = 20;
+/** Lỗi liền nhau từ chừng này lần trở lên (danh mục có vấn đề thật) → thưa ra NR_FAILED_SLOW_RETRY_HOURS. */
+const NR_FAILED_SLOW_AFTER = 3;
+const NR_FAILED_SLOW_RETRY_HOURS = 6;
 /** Lượt "đang chạy" quá lâu = máy quét chết giữa chừng → coi là lỗi, nhả danh mục. */
 const NR_ORPHAN_MINUTES = 45;
 
@@ -158,7 +161,7 @@ export interface NrJob {
 /**
  * Danh mục tới hạn tiếp theo → tạo lượt "running" và giao cho máy quét. Gọi trong withRemoteClaimLock (không giao trùng).
  * Tới hạn: bấm "Quét lại ngay" · chưa quét lần nào · lượt gần nhất trước mốc tuần (00:00 thứ 7 giờ VN, như ngách hằng
- * tuần) · lượt gần nhất lỗi quá NR_FAILED_RETRY_HOURS. Thứ tự: bấm quét trước, rồi chưa quét, rồi theo sales POD.
+ * tuần) · lượt gần nhất lỗi quá 20 phút (lỗi liền 3 lần trở lên: 6 giờ). Thứ tự: bấm quét trước, rồi chưa quét, rồi theo sales POD.
  */
 export async function claimDueNrCategory(scannerHost: string): Promise<NrJob | null> {
   const sql = await getDatabaseClient();
@@ -175,7 +178,21 @@ export async function claimDueNrCategory(scannerHost: string): Promise<NrJob | n
       AND (
         c.priority_at IS NOT NULL
         OR c.last_run_at IS NULL
-        OR (c.last_status = 'failed' AND c.last_run_at < NOW() - make_interval(hours => ${NR_FAILED_RETRY_HOURS}))
+        OR (
+          c.last_status = 'failed'
+          AND c.last_run_at < NOW() - CASE
+            WHEN (
+              SELECT count(*) FROM nr_runs f
+              WHERE f.node_id = c.node_id AND f.status = 'failed'
+                AND f.started_at > COALESCE(
+                  (SELECT max(d.finished_at) FROM nr_runs d WHERE d.node_id = c.node_id AND d.status = 'completed'),
+                  '-infinity'::timestamptz
+                )
+            ) >= ${NR_FAILED_SLOW_AFTER}
+            THEN make_interval(hours => ${NR_FAILED_SLOW_RETRY_HOURS})
+            ELSE make_interval(mins => ${NR_FAILED_RETRY_MINUTES})
+          END
+        )
         OR (c.last_status IS DISTINCT FROM 'failed' AND c.last_run_at < ${cutoff})
       )
     ORDER BY c.priority_at DESC NULLS LAST, (c.last_run_at IS NULL) DESC, c.sort_order
