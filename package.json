@@ -37,6 +37,7 @@
     "ppc:harness-eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-harness-eval.ts",
     "niche:crawl": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-research-crawl.ts",
     "niche:watch": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-watch-run.ts",
+    "nr:reclassify": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/nr-reclassify.ts",
     "niche:category-backfill": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-category-backfill.ts",
     "lark:ws-worker": "node --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/lark-ws-worker.ts",
     "lark:alerts-preview": "node --conditions=react-server --env-file-if-exists=.env --env-file-if-exists=.env.local --import tsx scripts/lark-alerts-preview.ts",
