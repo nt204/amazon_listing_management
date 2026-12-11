@@ -24,7 +24,11 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
-    const body = (await readJsonBody(request, 200_000)) as { asin?: unknown; favorite?: unknown; row?: unknown };
+    const body = (await readJsonBody(request, 200_000)) as { asin?: unknown; favorite?: unknown; row?: unknown; clear?: unknown };
+    if (body.clear === true) {
+      const deleted = await clearFavoriteAsins(scope.teamId, scope.actorId);
+      return Response.json({ ok: true, deleted });
+    }
     const asin = typeof body.asin === "string" ? body.asin.trim().toUpperCase() : "";
     if (!ASIN_RE.test(asin)) throw new ApiError("Mã ASIN không hợp lệ.", 400);
     const favorite = body.favorite !== false;

@@ -378,10 +378,10 @@ function GroupRow({ label, rows, tone, colSpan = 6 }: { label: string; rows: Sca
   const waiting = rows.filter((r) => r.stage === "waiting" || r.stage === "crawled").length;
   const asins = rows.reduce((s, r) => s + (r.stage === "done" ? (r.asinCount ?? 0) : 0), 0);
   return (
-    <tr className={tone === "blue" ? "bg-[#EFF6FF]" : "bg-slate-50"}>
-      <td colSpan={colSpan} className="px-4 py-2">
+    <tr className={tone === "blue" ? "bg-[#EFF6FF]" : "border-y border-blue-100 bg-blue-50/80"}>
+      <td colSpan={colSpan} className={`px-4 py-2 ${tone === "slate" ? "border-l-[3px] border-l-[#2563EB] pl-[13px]" : ""}`}>
         <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold tabular-nums">
-          <span className={tone === "blue" ? "text-[#1E40AF]" : "text-slate-800"}>{label}</span>
+          <span className={tone === "blue" ? "text-[#1E40AF]" : "text-[#1E3A8A]"}>{label}</span>
           {running > 0 && <Chip cls="bg-[#DBEAFE] text-[#1D4ED8]" icon={<CpuIcon size={12} weight="bold" />} value={running} title="Đang quét" />}
           {waiting > 0 && <Chip cls="bg-white text-slate-600 ring-1 ring-slate-200" icon={<ClockIcon size={12} weight="bold" />} value={waiting} title="Đang chờ" />}
           {done > 0 && <Chip cls="bg-emerald-100 text-emerald-700" icon={<CheckIcon size={12} weight="bold" />} value={done} title="Xong" />}

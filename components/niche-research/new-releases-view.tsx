@@ -3,8 +3,20 @@
 // Trang "New Releases" (mục con của Nghiên cứu ngách): máy quét lấy top 100 Amazon Hot New Releases của từng danh mục
 // mỗi tuần, chỉ giữ ASIN POD có design quote/text/art (lib/niche-research/new-releases-store.ts). Trái: danh sách danh
 // mục; phải: ASIN POD của lượt gần nhất (lưới ảnh / bảng), đánh dấu ASIN mới vào top so với tuần trước.
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, CircleNotchIcon, HeartIcon, PlusIcon, SparkleIcon } from "@phosphor-icons/react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  ArrowClockwiseIcon,
+  ArrowSquareOutIcon,
+  CaretDownIcon,
+  CaretRightIcon,
+  CheckCircleIcon,
+  CircleNotchIcon,
+  ClockIcon,
+  HeartIcon,
+  PlusIcon,
+  SparkleIcon,
+  SquaresFourIcon,
+} from "@phosphor-icons/react";
 import type { NrCategory, NrRunView } from "@/lib/niche-research/new-releases-store";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
@@ -25,6 +37,7 @@ import {
   Segmented,
   sendJson,
   theadCls,
+  TZ,
   useAutoReload,
   type Notice,
 } from "./scan-ui";
@@ -43,11 +56,11 @@ function categoryStatus(c: NrCategory, now: number): { text: string; tone: strin
 
 const amazonDp = (asin: string) => `https://www.amazon.com/dp/${asin}`;
 
-/** Dòng phụ dưới tên danh mục: department + danh mục cha (phân biệt "Women", "Socks"… ở nhiều nhánh). */
-function categoryContext(c: NrCategory): string {
+/** Dòng phụ dưới tên danh mục con: chỉ hiện danh mục cha trung gian (vì tổng department đã làm tiêu đề nhóm). */
+function subCategoryParent(c: NrCategory): string {
   const parts = c.path.split(" > ");
-  const parent = parts.length > 2 ? parts[parts.length - 2] : "";
-  return parent && parent !== c.department ? `${c.department} › ${parent}` : c.department;
+  const mid = parts.slice(1, -1).join(" › ");
+  return mid;
 }
 
 export function NewReleasesView() {
@@ -60,6 +73,7 @@ export function NewReleasesView() {
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [checkedNodes, setCheckedNodes] = useState<Set<string>>(() => new Set());
+  const [expandedDepts, setExpandedDepts] = useState<Set<string>>(() => new Set());
   const [addOpen, setAddOpen] = useState(false);
   const [addName, setAddName] = useState("");
   const [addUrl, setAddUrl] = useState("");
@@ -69,10 +83,13 @@ export function NewReleasesView() {
   const [view, setView] = useProductView();
   const [reloadKey, reload] = useAutoReload(60_000);
   const [now, setNow] = useState(0);
+  const [selectedDate, setSelectedDate] = useState("");
+  const todayIso = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: TZ }), []);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(API)
+    const qs = selectedDate ? `?date=${selectedDate}` : "";
+    fetch(`${API}${qs}`)
       .then((res) => json<{ categories: NrCategory[] }>(res, "Không tải được danh mục New Releases."))
       .then(({ categories: list }) => {
         if (cancelled) return;
@@ -84,18 +101,19 @@ export function NewReleasesView() {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [reloadKey, selectedDate]);
 
   const current = categories?.find((c) => c.nodeId === selected) ?? null;
   const lastRunId = current?.lastRunId ?? null;
 
-  const runKey = selected ? `${selected}:${lastRunId ?? ""}` : "";
+  const runKey = selected ? `${selected}:${selectedDate}:${lastRunId ?? ""}` : "";
   const runLoading = !!runKey && runKey !== loadedKey;
   useEffect(() => {
     if (!selected) return;
     let cancelled = false;
-    const key = `${selected}:${lastRunId ?? ""}`;
-    fetch(`${API}?node=${selected}`)
+    const key = `${selected}:${selectedDate}:${lastRunId ?? ""}`;
+    const qs = selectedDate ? `&date=${selectedDate}` : "";
+    fetch(`${API}?node=${selected}${qs}`)
       .then((res) => json<{ run: NrRunView | null }>(res, "Không tải được ASIN của danh mục."))
       .then(({ run: data }) => !cancelled && setRun(data))
       .catch((error) => !cancelled && setNotice({ tone: "error", text: error.message }))
@@ -104,12 +122,48 @@ export function NewReleasesView() {
       cancelled = true;
     };
     // lastRunId: lượt mới xong thì tải lại ASIN
-  }, [selected, lastRunId]);
+  }, [selected, selectedDate, lastRunId]);
 
   const filteredCategories = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (categories ?? []).filter((c) => !q || c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q));
   }, [categories, query]);
+
+  const groupedCategories = useMemo(() => {
+    const map = new Map<string, NrCategory[]>();
+    for (const c of filteredCategories) {
+      const dept = c.department || "Tuỳ chỉnh";
+      const list = map.get(dept);
+      if (list) list.push(c);
+      else map.set(dept, [c]);
+    }
+    return Array.from(map.entries()).map(([department, items]) => ({
+      department,
+      items,
+      podTotal: items.reduce((s, c) => s + (c.kept ?? 0), 0),
+    }));
+  }, [filteredCategories]);
+
+  const toggleDeptCollapse = useCallback((dept: string) => {
+    setExpandedDepts((prev) => {
+      const next = new Set(prev);
+      if (next.has(dept)) next.delete(dept);
+      else next.add(dept);
+      return next;
+    });
+  }, []);
+
+  const toggleDeptCheck = useCallback((items: NrCategory[]) => {
+    setCheckedNodes((prev) => {
+      const next = new Set(prev);
+      const allChecked = items.length > 0 && items.every((c) => next.has(c.nodeId));
+      for (const c of items) {
+        if (allChecked) next.delete(c.nodeId);
+        else next.add(c.nodeId);
+      }
+      return next;
+    });
+  }, []);
 
   const summary = useMemo(() => {
     const list = categories ?? [];
@@ -219,13 +273,35 @@ export function NewReleasesView() {
     <div className={pageCls}>
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 sm:pt-3">
         <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">New Releases</h1>
-        <button
-          type="button"
-          onClick={() => setAddOpen((v) => !v)}
-          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2563EB] to-indigo-600 px-3.5 font-semibold text-white shadow-xs hover:from-[#1D4ED8] hover:to-indigo-700"
-        >
-          <PlusIcon size={16} weight="bold" /> Thêm danh mục
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-700 shadow-xs">
+            <span className="text-slate-500">Ngày:</span>
+            <input
+              type="date"
+              aria-label="Chọn ngày xem bản ghi"
+              value={selectedDate}
+              max={todayIso}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="bg-transparent font-semibold text-slate-900 focus:outline-none"
+            />
+            {selectedDate && (
+              <button
+                type="button"
+                onClick={() => setSelectedDate("")}
+                className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-blue-100"
+              >
+                Mới nhất
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setAddOpen((v) => !v)}
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2563EB] to-indigo-600 px-3.5 font-semibold text-white shadow-xs hover:from-[#1D4ED8] hover:to-indigo-700"
+          >
+            <PlusIcon size={16} weight="bold" /> Thêm danh mục
+          </button>
+        </div>
       </div>
 
       {addOpen && (
@@ -274,21 +350,41 @@ export function NewReleasesView() {
       <NoticeBar notice={notice} onClose={() => setNotice(null)} />
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-        <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white px-4 py-3">
-          <p className="text-[12px] font-semibold text-blue-700">Danh mục</p>
-          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-blue-950">{num(summary.total)}</p>
+        <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs">
+          <div>
+            <p className="text-[12px] font-medium text-slate-500">Danh mục</p>
+            <p className="mt-0.5 text-[24px]/[30px] font-bold tracking-tight tabular-nums text-slate-900">{num(summary.total)}</p>
+          </div>
+          <span className="flex size-10 items-center justify-center rounded-xl bg-blue-50 text-blue-600 ring-1 ring-blue-100">
+            <SquaresFourIcon size={20} weight="duotone" aria-hidden="true" />
+          </span>
         </div>
-        <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white px-4 py-3">
-          <p className="text-[12px] font-semibold text-emerald-700">Đã quét</p>
-          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-emerald-950">{num(summary.scanned)}</p>
+        <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs">
+          <div>
+            <p className="text-[12px] font-medium text-slate-500">Đã quét</p>
+            <p className="mt-0.5 text-[24px]/[30px] font-bold tracking-tight tabular-nums text-slate-900">{num(summary.scanned)}</p>
+          </div>
+          <span className="flex size-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-600 ring-1 ring-emerald-100">
+            <CheckCircleIcon size={20} weight="duotone" aria-hidden="true" />
+          </span>
         </div>
-        <div className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white px-4 py-3">
-          <p className="text-[12px] font-semibold text-amber-700">Chờ quét</p>
-          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-amber-950">{num(summary.waiting)}</p>
+        <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs">
+          <div>
+            <p className="text-[12px] font-medium text-slate-500">Chờ quét</p>
+            <p className="mt-0.5 text-[24px]/[30px] font-bold tracking-tight tabular-nums text-slate-900">{num(summary.waiting)}</p>
+          </div>
+          <span className="flex size-10 items-center justify-center rounded-xl bg-amber-50 text-amber-600 ring-1 ring-amber-100">
+            <ClockIcon size={20} weight="duotone" aria-hidden="true" />
+          </span>
         </div>
-        <div className="rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white px-4 py-3">
-          <p className="text-[12px] font-semibold text-violet-700">ASIN POD</p>
-          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-violet-950">{num(summary.pod)}</p>
+        <div className="flex items-center justify-between rounded-xl border border-slate-200/90 bg-white px-4 py-3.5 shadow-2xs">
+          <div>
+            <p className="text-[12px] font-medium text-slate-500">ASIN POD</p>
+            <p className="mt-0.5 text-[24px]/[30px] font-bold tracking-tight tabular-nums text-slate-900">{num(summary.pod)}</p>
+          </div>
+          <span className="flex size-10 items-center justify-center rounded-xl bg-violet-50 text-violet-600 ring-1 ring-violet-100">
+            <SparkleIcon size={20} weight="duotone" aria-hidden="true" />
+          </span>
         </div>
       </div>
 
@@ -331,49 +427,101 @@ export function NewReleasesView() {
             </p>
           ) : (
             <ul className="thin-scrollbar flex-1 overflow-y-auto">
-              {filteredCategories.map((c) => {
-                const status = categoryStatus(c, now);
-                const active = c.nodeId === selected;
-                const checked = checkedNodes.has(c.nodeId);
-                const ctx = categoryContext(c);
+              {groupedCategories.map((group) => {
+                const isSearching = query.trim().length > 0;
+                const open = isSearching || expandedDepts.has(group.department);
+                const allDeptChecked = group.items.length > 0 && group.items.every((c) => checkedNodes.has(c.nodeId));
+                const someDeptChecked = !allDeptChecked && group.items.some((c) => checkedNodes.has(c.nodeId));
                 return (
-                  <li
-                    key={c.nodeId}
-                    className={`flex items-start gap-2 border-b border-slate-100 px-3 py-2.5 transition-colors duration-150 ${
-                      active ? "border-l-4 border-l-[#2563EB] bg-blue-50/90" : "hover:bg-slate-50"
-                    }`}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      onChange={() => toggleNode(c.nodeId)}
-                      aria-label={`Chọn ${c.name}`}
-                      className="mt-1 size-4 shrink-0 cursor-pointer accent-[#2563EB]"
-                    />
-                    <button
-                      type="button"
-                      aria-current={active ? "true" : undefined}
-                      onClick={() => {
-                        setSelected(c.nodeId);
-                      }}
-                      title={c.path}
-                      className="flex min-w-0 flex-1 items-start justify-between gap-2 text-left"
+                  <Fragment key={group.department}>
+                    <li
+                      className={`sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-2.5 transition-colors ${
+                        open
+                          ? "border-blue-100 border-l-[3px] border-l-[#2563EB] bg-blue-50/90 pl-[9px] text-[#1E40AF]"
+                          : "border-slate-100 bg-white text-slate-700 hover:bg-slate-50"
+                      }`}
                     >
-                      <span className="min-w-0">
-                        <span className={`block truncate font-semibold ${active ? "text-[#1D4ED8]" : "text-slate-900"}`}>{c.name}</span>
-                        {ctx && <span className="block truncate text-[11px] text-slate-400">{ctx}</span>}
-                      </span>
-                      <span className="shrink-0 text-right text-[12px]">
-                        {c.kept != null && (
-                          <span className="block font-bold tabular-nums text-slate-900">
-                            {c.kept}
-                            <span className="font-medium text-slate-400"> / {c.totalFound}</span>
-                          </span>
-                        )}
-                        <span className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[11px] font-medium ${status.tone}`}>{status.text}</span>
-                      </span>
-                    </button>
-                  </li>
+                      <input
+                        type="checkbox"
+                        checked={allDeptChecked}
+                        ref={(el) => {
+                          if (el) el.indeterminate = someDeptChecked;
+                        }}
+                        onChange={() => toggleDeptCheck(group.items)}
+                        aria-label={`Chọn tất cả ${group.department}`}
+                        className="size-4 shrink-0 cursor-pointer accent-[#2563EB]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => toggleDeptCollapse(group.department)}
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5 font-semibold">
+                          {open ? (
+                            <CaretDownIcon size={13} weight="bold" className="shrink-0 text-[#2563EB]" />
+                          ) : (
+                            <CaretRightIcon size={13} weight="bold" className="shrink-0 text-slate-400" />
+                          )}
+                          <span className="truncate text-[13px]">{group.department}</span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
+                            open ? "bg-blue-100 text-[#1D4ED8]" : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {group.items.length}
+                        </span>
+                      </button>
+                    </li>
+                    {open &&
+                      group.items.map((c) => {
+                        const status = categoryStatus(c, now);
+                        const active = c.nodeId === selected;
+                        const checked = checkedNodes.has(c.nodeId);
+                        const subParent = subCategoryParent(c);
+                        return (
+                          <li
+                            key={c.nodeId}
+                            className={`flex items-start gap-2 border-b border-slate-100 py-2.5 pl-6 pr-3 transition-colors duration-150 ${
+                              active ? "border-l-4 border-l-[#2563EB] bg-blue-50/90 pl-5" : "hover:bg-slate-50"
+                            }`}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => toggleNode(c.nodeId)}
+                              aria-label={`Chọn ${c.name}`}
+                              className="mt-1 size-4 shrink-0 cursor-pointer accent-[#2563EB]"
+                            />
+                            <button
+                              type="button"
+                              aria-current={active ? "true" : undefined}
+                              onClick={() => setSelected(c.nodeId)}
+                              title={c.path}
+                              className="flex min-w-0 flex-1 items-start justify-between gap-2 text-left"
+                            >
+                              <span className="min-w-0">
+                                <span className={`block truncate font-semibold ${active ? "text-[#1D4ED8]" : "text-slate-900"}`}>
+                                  {c.name}
+                                </span>
+                                {subParent && <span className="block truncate text-[11px] text-slate-400">{subParent}</span>}
+                              </span>
+                              <span className="shrink-0 text-right text-[12px]">
+                                {c.kept != null && (
+                                  <span className="block font-bold tabular-nums text-slate-900">
+                                    {c.kept}
+                                    <span className="font-medium text-slate-400"> / {c.totalFound}</span>
+                                  </span>
+                                )}
+                                <span className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[11px] font-medium ${status.tone}`}>
+                                  {status.text}
+                                </span>
+                              </span>
+                            </button>
+                          </li>
+                        );
+                      })}
+                  </Fragment>
                 );
               })}
               {!filteredCategories.length && <li className="p-4 text-slate-500">Không có danh mục khớp “{query}”.</li>}
@@ -383,18 +531,19 @@ export function NewReleasesView() {
 
         <section className="min-w-0 space-y-3">
           {current && (
-            <div className={`${cardCls} space-y-3 p-4`}>
+            <div className="space-y-3 rounded-xl border border-slate-200/90 bg-white p-4 shadow-2xs">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
-                  <h2 className="text-[18px]/[24px] font-bold text-slate-950">{current.name}</h2>
+                  <h2 className="text-[18px]/[24px] font-bold tracking-tight text-slate-900">{current.name}</h2>
                   <p className="text-[13px] text-slate-500">{current.path}</p>
                 </div>
                 <div className="flex shrink-0 flex-wrap items-center gap-2">
                   {showRun && (
                     <span
                       title={fullTime(showRun.finishedAt)}
-                      className="inline-flex h-9 items-center rounded-lg border border-amber-200 bg-amber-50 px-3 text-[13px] font-semibold tabular-nums text-amber-800"
+                      className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-slate-100 px-3 text-[13px] font-medium tabular-nums text-slate-700"
                     >
+                      <span aria-hidden="true" className="size-1.5 rounded-full bg-emerald-500" />
                       Quét lúc {clock(showRun.finishedAt)}
                     </span>
                   )}
@@ -402,7 +551,7 @@ export function NewReleasesView() {
                     href={current.url}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:border-slate-400"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-50"
                   >
                     <ArrowSquareOutIcon size={16} /> Mở trên Amazon
                   </a>
@@ -410,7 +559,7 @@ export function NewReleasesView() {
                     type="button"
                     onClick={scanNow}
                     disabled={busy || current.running || !!current.priorityAt}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 font-semibold text-white shadow-2xs hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ArrowClockwiseIcon size={16} weight="bold" />
                     {current.running ? "Đang quét" : current.priorityAt ? "Đã xếp hàng" : "Quét lại ngay"}
@@ -419,11 +568,13 @@ export function NewReleasesView() {
               </div>
               {!showRun && !runLoading && (
                 <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-slate-600">
-                  {current.lastStatus === "failed"
-                    ? `Lỗi: ${current.lastError ?? "không rõ"}`
-                    : current.running
-                      ? "Đang quét danh mục này."
-                      : "Chưa có dữ liệu — đang chờ quét."}
+                  {selectedDate
+                    ? `Không có bản ghi quét nào trong ngày ${selectedDate.split("-").reverse().join("/")}.`
+                    : current.lastStatus === "failed"
+                      ? `Lỗi: ${current.lastError ?? "không rõ"}`
+                      : current.running
+                        ? "Đang quét danh mục này."
+                        : "Chưa có dữ liệu — đang chờ quét."}
                 </p>
               )}
             </div>
@@ -431,8 +582,8 @@ export function NewReleasesView() {
 
           {showRun && (
             <div className={`${cardCls} overflow-hidden`}>
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
-                <span className="text-[13px] font-semibold tabular-nums text-slate-600">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/60 px-3 py-2.5">
+                <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] ring-1 ring-blue-100">
                   {num(rows.length)} ASIN POD
                 </span>
                 <Segmented

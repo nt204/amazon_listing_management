@@ -114,13 +114,18 @@ const PRODUCT_COL_MIN = 360;
 const PAGE_SIZES = [24, 48, 96] as const;
 type PageSize = (typeof PAGE_SIZES)[number];
 
-type RangeKey = "sales" | "price" | "rating" | "reviews" | "age";
+type RangeKey = "sales" | "price" | "rating" | "reviews";
 const RANGE_FIELDS: Array<{ key: RangeKey; label: string; step?: string }> = [
   { key: "sales", label: "Sales/tháng" },
   { key: "price", label: "Giá ($)", step: "0.01" },
   { key: "rating", label: "Rating", step: "0.1" },
   { key: "reviews", label: "Review" },
-  { key: "age", label: "Ngày lên kệ" },
+];
+type ListingMonthsFilter = "" | "3" | "6" | "12";
+const LISTING_MONTH_OPTIONS: Array<{ id: Exclude<ListingMonthsFilter, "">; label: string; maxDays: number }> = [
+  { id: "3", label: "< 3 tháng", maxDays: 90 },
+  { id: "6", label: "< 6 tháng", maxDays: 180 },
+  { id: "12", label: "< 12 tháng", maxDays: 365 },
 ];
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 function rangeValue(key: RangeKey, row: NicheResearchRow): number | null | undefined {
@@ -129,9 +134,7 @@ function rangeValue(key: RangeKey, row: NicheResearchRow): number | null | undef
   if (key === "sales") return shownSales({ metrics: m }).value;
   if (key === "price") return m?.price;
   if (key === "rating") return m?.rating;
-  if (key === "reviews") return m?.reviews;
-  // Thiếu ngày SellerSprite → ước tính từ mã ASIN
-  return rowListingDays(row).days;
+  return m?.reviews;
 }
 const toNum = (v: string | undefined) => (v == null || v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
 type ImagePreview = { url: string; fallbackUrl: string; title: string };
@@ -244,7 +247,8 @@ export function NicheResearchView({
   const [productTypeFilter, setProductTypeFilter] = useState("");
   const [materialFilter, setMaterialFilter] = useState("");
   // Mặc định chỉ listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh); bỏ được ở chip lọc
-  const [ranges, setRanges] = useState<Ranges>({ age: { min: "", max: "365" } });
+  const [listingMonthsFilter, setListingMonthsFilter] = useState<ListingMonthsFilter>("12");
+  const [ranges, setRanges] = useState<Ranges>({});
   const [search, setSearch] = useState("");
   // Bấm tiêu đề cột để sắp xếp; bấm lại đảo chiều
   const [sort, setSort] = useState<{ id: ProductColumnId; asc: boolean }>({ id: "sales", asc: false });
@@ -445,7 +449,7 @@ export function NicheResearchView({
   const isDetail = panel === "detail" && Boolean(selectedRun);
 
   // Đổi bộ lọc / lượt → về trang 1
-  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, ranges, search, sort, pageSize]);
+  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, listingMonthsFilter, ranges, search, sort, pageSize]);
   const page = pageState.key === filterKey ? pageState.page : 0;
   // Đổi trang → cuộn lên đầu phần kết quả (Lưới lẫn Bảng), để khỏi đứng ở cuối trang mới
   const resultsRef = useRef<HTMLElement>(null);
@@ -562,6 +566,7 @@ export function NicheResearchView({
     const activeRanges = RANGE_FIELDS.map(({ key }) => ({ key, min: toNum(ranges[key]?.min), max: toNum(ranges[key]?.max) })).filter(
       (r) => r.min != null || r.max != null,
     );
+    const maxListingDays = LISTING_MONTH_OPTIONS.find((o) => o.id === listingMonthsFilter)?.maxDays;
     const list = modelFiltered.filter(({ row }) => {
       const c = row.classification;
       const m = row.metrics;
@@ -569,6 +574,10 @@ export function NicheResearchView({
       if (materialFilter && (c?.material ?? "unknown") !== materialFilter) return false;
       if (productTypeFilter && rowProductType(row, runProductType) !== productTypeFilter) return false;
       if (keywordFilter && !row.keywords.some((k) => k.keyword.toLowerCase() === keywordFilter)) return false;
+      if (maxListingDays != null) {
+        const days = rowListingDays(row).days;
+        if (days == null || days >= maxListingDays) return false;
+      }
       for (const r of activeRanges) {
         const v = rangeValue(r.key, row);
         if (v == null) return false;
@@ -589,7 +598,7 @@ export function NicheResearchView({
       return sort.asc ? a.v - b.v : b.v - a.v;
     });
     return keyed.map(({ x }) => x);
-  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, ranges, search, sort]);
+  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, ranges, search, sort]);
 
   const nicheSummaries = useMemo(() => summarizeNiches(modelFiltered.map((x) => x.row)), [modelFiltered]);
   const keywordSummaries = useMemo(() => summarizeKeywords(modelFiltered.map((x) => x.row)), [modelFiltered]);
@@ -626,7 +635,7 @@ export function NicheResearchView({
   }, [labeled, modelFiltered]);
 
   const rangeCount = RANGE_FIELDS.filter(({ key }) => toNum(ranges[key]?.min) != null || toNum(ranges[key]?.max) != null).length;
-  const advancedFilterCount = [modelFilter !== "all", nicheFilter, materialFilter].filter(Boolean).length + rangeCount;
+  const advancedFilterCount = [modelFilter !== "all", nicheFilter, materialFilter, Boolean(listingMonthsFilter)].filter(Boolean).length + rangeCount;
   const hasFilters = Boolean(search || advancedFilterCount || keywordFilter || productTypeFilter);
   const pageRows = filtered.slice(page * pageSize, (page + 1) * pageSize);
   const pageCount = Math.max(1, Math.ceil(filtered.length / pageSize));
@@ -641,6 +650,7 @@ export function NicheResearchView({
     setMaterialFilter("");
     setKeywordFilter("");
     setProductTypeFilter("");
+    setListingMonthsFilter("");
     setRanges({});
   }
 
@@ -1134,6 +1144,19 @@ export function NicheResearchView({
                         </fieldset>
                       );
                     })}
+                    <label className="flex w-32 min-w-0 flex-col gap-1">
+                      <span className="text-[13px]/[18px] font-semibold text-slate-800">Tháng listing</span>
+                      <select
+                        value={listingMonthsFilter}
+                        onChange={(e) => setListingMonthsFilter(e.target.value as ListingMonthsFilter)}
+                        className={`h-9 w-full min-w-0 cursor-pointer rounded-md border bg-white px-2.5 text-[14px] font-semibold tabular-nums text-[#0F172A] transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[#2563EB] ${listingMonthsFilter ? "border-[#2563EB] bg-[#EFF6FF]" : "border-slate-300 hover:border-slate-400"}`}
+                      >
+                        <option value="">Tất cả</option>
+                        {LISTING_MONTH_OPTIONS.map((o) => (
+                          <option key={o.id} value={o.id}>{o.label}</option>
+                        ))}
+                      </select>
+                    </label>
                   </div>
                 </div>
               )}
@@ -1176,6 +1199,14 @@ export function NicheResearchView({
                     ...(nicheFilter ? [{ label: `Ngách: ${nicheFilter}`, onClear: () => setNicheFilter("") }] : []),
                     ...(modelFilter !== "all"
                       ? [{ label: MODEL_FILTERS.find((f) => f.id === modelFilter)?.label ?? modelFilter, onClear: () => setModelFilter("all") }]
+                      : []),
+                    ...(listingMonthsFilter
+                      ? [
+                          {
+                            label: `Tháng listing ${LISTING_MONTH_OPTIONS.find((o) => o.id === listingMonthsFilter)?.label ?? ""}`,
+                            onClear: () => setListingMonthsFilter(""),
+                          },
+                        ]
                       : []),
                     ...RANGE_FIELDS.flatMap(({ key, label }) => {
                       const min = toNum(ranges[key]?.min);

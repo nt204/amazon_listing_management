@@ -12,6 +12,7 @@ export const runtime = "nodejs";
 
 const NODE_RE = /^\d{1,20}$/;
 const UUID_RE = /^[0-9a-f-]{36}$/i;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export async function GET(request: Request) {
   try {
@@ -23,14 +24,16 @@ export async function GET(request: Request) {
       if (!UUID_RE.test(log)) throw new ApiError("Mã lượt không hợp lệ.", 400);
       return Response.json({ log: await getNrRunLog(log) });
     }
+    const date = params.get("date");
+    if (date && !DATE_RE.test(date)) throw new ApiError("Ngày không hợp lệ (YYYY-MM-DD).", 400);
     const node = params.get("node");
     if (node) {
       if (!NODE_RE.test(node)) throw new ApiError("Mã danh mục không hợp lệ.", 400);
       const run = params.get("run");
       if (run && !UUID_RE.test(run)) throw new ApiError("Mã lượt không hợp lệ.", 400);
-      return Response.json({ run: await getNrRun(node, run ?? undefined) });
+      return Response.json({ run: await getNrRun(node, run ?? undefined, date ?? undefined) });
     }
-    return Response.json({ categories: await listNrCategories() });
+    return Response.json({ categories: await listNrCategories(date ?? undefined) });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được New Releases.", 500);
   }

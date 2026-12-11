@@ -6,8 +6,8 @@ import { ArrowClockwiseIcon, CalculatorIcon, MagnifyingGlassIcon, XIcon } from "
 import type { FbmPwCostRow, FbmPwMonth } from "@/lib/accounting/fbm-pw-db";
 import { PaginationBar } from "./pagination-bar";
 
-// BASECOST THÁNG FBM: dữ liệu thô tab "ĐẦU VÀO FBM PW" của file Kế Toán Tổng Hợp FBM (đồng bộ qua link Google Sheet),
-// thêm Ngày đặt / SKU / Số lượng nối từ Orders theo Order ID để lọc theo tháng.
+// BASECOST FBM: Order ID + Total Fee (bảng dùng chung mọi store FBM, nhập file đơn xưởng / dán tay),
+// chỉ hiện Order ID khớp đơn của store, thêm Ngày đặt / SKU / Số lượng nối từ Orders để lọc theo tháng.
 
 export interface FbmPwCostViewRef {
   reload: () => void;
@@ -33,7 +33,7 @@ const money = (value: number | null | undefined) =>
   value == null ? "—" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 function monthLabel(month: string | null) {
-  if (!month) return "Chưa khớp đơn";
+  if (!month) return "Chưa khớp đơn (mọi store)";
   const [y, m] = month.split("-");
   return `Tháng ${Number(m)}/${y}`;
 }
@@ -91,7 +91,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
           <MagnifyingGlassIcon size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
-            placeholder="Tìm Order ID, PWOrderId, SKU..."
+            placeholder="Tìm Order ID, SKU, tên file..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-7 py-1 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs"
@@ -128,7 +128,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
             {total.toLocaleString()} dòng
           </span>
           <span className="rounded-full border border-amber-300 bg-amber-50 px-2.5 py-0.5 text-amber-900">
-            Tổng NetPrice: <strong className="font-black">${money(data?.totalNetPrice ?? 0)}</strong>
+            Tổng Total Fee: <strong className="font-black">${money(data?.totalNetPrice ?? 0)}</strong>
           </span>
         </div>
       </div>
@@ -140,12 +140,12 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
               <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em] [&>th]:py-2.5 [&>th]:px-3 [&>th]:whitespace-nowrap [&>th]:border-r [&>th]:border-amber-600/30">
                 <th className="w-14 text-center">STT</th>
                 <th>Order ID</th>
-                <th>PWOrderId</th>
-                <th>OrderName</th>
-                <th className="text-right">NetPrice</th>
+                <th className="text-right">Total Fee</th>
                 <th>Ngày đặt</th>
                 <th>SKU</th>
                 <th className="text-right">Số lượng</th>
+                <th>Nguồn</th>
+                <th>Cập nhật</th>
               </tr>
             </thead>
             <tbody>
@@ -170,33 +170,32 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                       "Không có dòng nào khớp bộ lọc."
                     ) : (
                       <>
-                        Chưa có dữ liệu ĐẦU VÀO FBM PW của Store {storeName}.{" "}
-                        {onOpenImport ? (
+                        Chưa có Basecost FBM khớp đơn của Store {storeName}.{" "}
+                        {onOpenImport && (
                           <button type="button" onClick={onOpenImport} className="font-bold text-indigo-700 hover:underline cursor-pointer">
-                            Dán link Kế Toán Tổng Hợp FBM
+                            Nhập file
                           </button>
-                        ) : (
-                          "Dán link Kế Toán Tổng Hợp FBM"
-                        )}{" "}
-                        để nạp dữ liệu.
+                        )}
                       </>
                     )}
                   </td>
                 </tr>
               ) : (
-                rows.map((row) => (
+                rows.map((row, index) => (
                   <tr
-                    key={row.row_no}
+                    key={row.order_id}
                     className="group h-[34px] bg-white even:bg-[#f8fafc] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 [&>td]:py-1.5 [&>td]:px-3 text-[13px] text-slate-800"
                   >
-                    <td className="text-center font-medium text-slate-500 tabular-nums">{row.row_no}</td>
-                    <td className="font-mono text-[12px]">{row.order_id ?? ""}</td>
-                    <td className="font-mono text-[12px]">{row.pw_order_id ?? ""}</td>
-                    <td className="max-w-[320px] truncate" title={row.order_name ?? ""}>{row.order_name ?? ""}</td>
-                    <td className="text-right font-semibold tabular-nums">{row.net_price == null ? "" : money(row.net_price)}</td>
+                    <td className="text-center font-medium text-slate-500 tabular-nums">{(page - 1) * limit + index + 1}</td>
+                    <td className="font-mono text-[12px]">{row.order_id}</td>
+                    <td className="text-right font-semibold tabular-nums">{money(row.total_fee)}</td>
                     <td className="tabular-nums text-slate-600">{row.order_date ?? ""}</td>
                     <td className="font-semibold max-w-[260px] truncate" title={row.skus ?? ""}>{row.skus ?? ""}</td>
                     <td className="text-right tabular-nums">{row.quantity ?? ""}</td>
+                    <td className="max-w-[240px] truncate text-slate-600" title={row.file_name ?? ""}>
+                      {row.source === "manual" ? "Nhập tay" : row.file_name ?? ""}
+                    </td>
+                    <td className="tabular-nums text-slate-500">{row.updated_at}</td>
                   </tr>
                 ))
               )}

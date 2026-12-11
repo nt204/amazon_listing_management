@@ -1,7 +1,7 @@
 """
 SKU FBM-monthly của 1 kỳ từ file thô Amazon (cùng thư mục crawler / R2 với FBA) + DB:
   - SKU: BẢNG MÃ FBM (accounting_sku_master_fbm, Loại FBM) — % Referal, Total cost (basecost khi thiếu Printway)
-  - Basecost đơn: ĐẦU VÀO PRINTWAY (accounting_fbm_pw_costs) — tổng NetPrice của Order ID, ghi vào dòng đầu của đơn
+  - Basecost đơn: Basecost FBM (accounting_fbm_order_costs, dùng chung mọi store) — Total Fee của Order ID, ghi vào dòng đầu của đơn
 dựng lại các dòng Basecost / Trans Rp / Ads giống file TỔNG KẾT rồi tính bằng fbm_monthly_engine.
 
 Tab Basecost (dòng đơn tháng M, theo file 02_AllOrders):
@@ -49,11 +49,10 @@ def load_pw_costs(conn, store_id, order_ids):
         return {}
     cur = conn.cursor()
     cur.execute("""
-        SELECT order_id, SUM(COALESCE(net_price, 0))::float
-        FROM accounting_fbm_pw_costs
-        WHERE store_id = %s AND order_id = ANY(%s)
-        GROUP BY order_id
-    """, (store_id, list(order_ids)))
+        SELECT order_id, total_fee::float
+        FROM accounting_fbm_order_costs
+        WHERE order_id = ANY(%s)
+    """, (list(order_ids),))
     return dict(cur.fetchall())
 
 

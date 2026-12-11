@@ -141,6 +141,7 @@ import { MonthlyBaseCostView, type MonthlyBaseCostViewRef } from "./monthly-base
 import { InventoryTonView, type InventoryTonViewRef } from "./inventory-ton-view";
 import { PaginationBar } from "./pagination-bar";
 import { FbmPwCostView, type FbmPwCostViewRef } from "./fbm-pw-cost-view";
+import { FbmCostImport } from "./fbm-cost-import";
 import { StoreSelect } from "./store-select";
 
 // Debounce hook for instant, throttled searching (300ms)
@@ -2446,8 +2447,6 @@ function InventoryViewInner() {
       ? (skuChannel === "fbm" ? "sku_fbm" : "sku")
       : activeTab === "inbound"
       ? "inbound"
-      : isFbmBaseCost
-      ? "fbm_pw"
       : null;
   const linkTypeOfSheet = (type: SheetType): LinkType =>
     type === "sku_fbm" ? "fbm" : type === "fbm_pw" ? "fbm_accounting" : "inventory";
@@ -2458,8 +2457,8 @@ function InventoryViewInner() {
       link.link_type === linkTypeOfSheet(currentSheetType),
   );
   const [sheetUrl, setSheetUrl] = useState("");
-  // Ô link Google Sheet trong modal Nhập: Bảng Mã FBM hoặc Kế Toán Tổng Hợp FBM (tab Basecost Tháng FBM)
-  const importSheetLinkType: LinkType = isFbmBaseCost ? "fbm_accounting" : "fbm";
+  // Ô link Google Sheet trong modal Nhập (Bảng Mã FBM). Basecost FBM nhập file / dán tay, tạm dừng đồng bộ sheet.
+  const importSheetLinkType: LinkType = "fbm";
 
   const openImportModal = () => {
     setShowImportModal(true);
@@ -3104,7 +3103,7 @@ function InventoryViewInner() {
         setSyncingLatestFiles(false);
         fetchCheckShipments();
       }
-    } else if ((activeTab === "sku" || activeTab === "inbound" || isFbmBaseCost) && currentSheetType && currentSheetLink && selectedStoreId) {
+    } else if ((activeTab === "sku" || activeTab === "inbound") && currentSheetType && currentSheetLink && selectedStoreId) {
       // Tab có link Google Sheet: đồng bộ ngay đúng store + sheet đang mở rồi tải lại bảng
       setSyncingSheet(true);
       let outcome = await requestSheetSync("sync", { store_id: selectedStoreId, sheet_type: currentSheetType, trigger: "reload" });
@@ -4054,7 +4053,7 @@ function InventoryViewInner() {
     if (!selectedStoreId || !url || importing) return;
     setImporting(true);
     setImportResult(null);
-    const part: SheetType = importSheetLinkType === "fbm_accounting" ? "fbm_pw" : "sku_fbm";
+    const part: SheetType = "sku_fbm";
     const outcome = await requestSheetSync("save", { store_id: selectedStoreId, link_type: importSheetLinkType, sheet_url: url });
     const result = outcome.parts[part]?.result;
     setImporting(false);
@@ -5293,7 +5292,7 @@ function InventoryViewInner() {
                   type="button"
                   onClick={openImportModal}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-1.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition shadow-2xs cursor-pointer"
-                  title="Dán link Google Sheet Kế Toán Tổng Hợp FBM (tab ĐẦU VÀO FBM PW)"
+                  title="Nhập file đơn hoặc dán Order ID + Total Fee"
                 >
                   <UploadSimpleIcon size={15} weight="bold" />
                   <span>Nhập Basecost FBM</span>
@@ -5316,11 +5315,7 @@ function InventoryViewInner() {
                   onClick={handleReloadTab}
                   disabled={syncingSheet}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 transition shadow-2xs cursor-pointer disabled:opacity-50"
-                  title={
-                    currentSheetLink
-                      ? `Đồng bộ ngay từ Google Sheet "${currentSheetLink.spreadsheet_title ?? ""}" rồi tải lại bảng`
-                      : "Tải lại bảng dữ liệu"
-                  }
+                  title="Tải lại bảng dữ liệu"
                 >
                   <ArrowClockwiseIcon size={16} weight="bold" className={syncingSheet ? "animate-spin text-indigo-600" : ""} />
                 </button>
@@ -7734,14 +7729,12 @@ function InventoryViewInner() {
 
             <div className="space-y-3">
               {isFbmBaseCost ? (
-                <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 text-xs text-indigo-900">
-                  <p className="font-semibold text-indigo-800">
-                    Dán link Google Sheet KẾ TOÁN TỔNG HỢP FBM của Store {selectedStore?.name}.
-                  </p>
-                  <p className="mt-1 text-[11px] text-indigo-600">
-                    Hệ thống chép nguyên văn tab &quot;ĐẦU VÀO FBM PW&quot; (Order ID, PWOrderId, OrderName, NetPrice) vào Basecost FBM, không ghi gì vào các tab khác.
-                  </p>
-                </div>
+                selectedStoreId && (
+                  <FbmCostImport
+                    storeId={selectedStoreId}
+                    onSaved={() => queryClient.invalidateQueries({ queryKey: ["fbm-pw-costs", selectedStoreId] })}
+                  />
+                )
               ) : isFbmSheet ? (
                 <div className="rounded-xl border border-indigo-100 bg-indigo-50/60 p-3 text-xs text-indigo-900">
                   <p className="font-semibold text-indigo-800">
@@ -7762,7 +7755,7 @@ function InventoryViewInner() {
                 </div>
               )}
 
-              {/* Basecost Tháng FBM chỉ nhập qua link Google Sheet (file kế toán tổng hợp rất nặng) */}
+              {/* Basecost FBM có phần nhập riêng (FbmCostImport) */}
               {!isFbmBaseCost && (
               <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 hover:border-indigo-400 hover:bg-indigo-50/20 transition cursor-pointer">
                 <UploadSimpleIcon size={32} className="text-indigo-600 mb-2" weight="duotone" />
@@ -7783,18 +7776,16 @@ function InventoryViewInner() {
               </label>
               )}
 
-              {(isFbmSheet || isFbmBaseCost) && (
+              {isFbmSheet && (
                 <>
-                  {!isFbmBaseCost && (
                   <div className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-wide text-slate-400">
                     <span className="h-px flex-1 bg-slate-200" />
                     hoặc
                     <span className="h-px flex-1 bg-slate-200" />
                   </div>
-                  )}
                   <div className="space-y-2">
                     <label className="block text-xs font-bold text-slate-700" htmlFor="fbm-sheet-url">
-                      {isFbmBaseCost ? "Link Google Sheet Kế Toán Tổng Hợp FBM" : "Link Google Sheet"}
+                      Link Google Sheet
                     </label>
                     <div className="flex gap-2">
                       <input
@@ -7821,7 +7812,7 @@ function InventoryViewInner() {
                     </div>
                     <p className="text-[11px] text-slate-500">
                       Link được lưu cho store và tự đồng bộ mỗi ngày lúc {formatSyncHours(sheetLinksQuery.data?.schedule.hours)} cùng Bảng Mã FBM. Hệ thống tự tìm tab{" "}
-                      {isFbmBaseCost ? <>&quot;ĐẦU VÀO FBM PW&quot;</> : <>&quot;FBM_&lt;Store&gt;&quot;</>}. Sheet cần chia sẻ quyền <strong>Người xem</strong> cho:
+                      &quot;FBM_&lt;Store&gt;&quot;. Sheet cần chia sẻ quyền <strong>Người xem</strong> cho:
                     </p>
                     {sheetLinksQuery.data?.service_account_email ? (
                       <div className="flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5">

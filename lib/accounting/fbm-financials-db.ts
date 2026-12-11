@@ -8,7 +8,7 @@ import { asinSkuMapSql, portfolioTailSql } from "@/lib/accounting/ads-portfolio-
 
 // Tab FBM / FBM CỐ ĐỊNH của Financials: tái hiện workbook "FBM - <STORE> - KẾ TOÁN TỔNG HỢP".
 // Nguồn: Orders (fulfillment_channel = 'Merchant') = 'Orders -FBM', BẢNG MÃ FBM (accounting_sku_master_fbm),
-// ĐẦU VÀO FBM PW (accounting_fbm_pw_costs), ADS, RETURN. Chi phí trả về dạng số dương (workbook để âm).
+// Basecost FBM theo Order ID (accounting_fbm_order_costs), ADS, RETURN. Chi phí trả về dạng số dương (workbook để âm).
 
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 
@@ -61,13 +61,16 @@ function fbmBaseCtes(sql: Sql, storeId: string, range?: { startDate: string; end
       FROM fbm_master
       ORDER BY sku_key, is_off, row_order NULLS LAST, created_at
     ),
-    -- MATERIALIZED: tính PW 1 lần; thống kê bảng cũ (ước lượng 1 dòng) khiến planner tính lại theo từng dòng đơn
+    -- MATERIALIZED: tính PW 1 lần; thống kê bảng cũ (ước lượng 1 dòng) khiến planner tính lại theo từng dòng đơn.
+    -- Basecost FBM dùng chung mọi store (1 dòng / Order ID): chỉ lấy Order ID thuộc đơn FBM của store.
     fbm_pw AS MATERIALIZED (
-      SELECT order_id, SUM(COALESCE(net_price, 0)) AS pw_cost
-      FROM accounting_fbm_pw_costs
-      WHERE store_id = ${storeId} AND order_id IS NOT NULL
-        ${ranged ? sql`AND order_id IN (SELECT order_key FROM fbm_range_keys)` : sql``}
-      GROUP BY order_id
+      SELECT order_id, total_fee AS pw_cost
+      FROM accounting_fbm_order_costs
+      WHERE order_id IN (
+        ${ranged
+          ? sql`SELECT order_key FROM fbm_range_keys`
+          : sql`SELECT amazon_order_id FROM accounting_orders WHERE store_id = ${storeId} AND fulfillment_channel = 'Merchant'`}
+      )
     ),
     fbm_lines AS (
       SELECT

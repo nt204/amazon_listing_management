@@ -465,10 +465,11 @@ function SheetLinksModalContent({ isOpen, onClose, onSynced }: InventorySheetLin
     return true;
   });
 
-  // Chỉ file thuộc kênh người dùng được phân quyền xem: INVENTORY → FBA, Bảng mã / Kế toán FBM → FBM
+  // Chỉ file thuộc kênh người dùng được phân quyền xem: INVENTORY → FBA, Bảng mã FBM → FBM
+  // (Kế toán tổng hợp FBM tạm dừng: Basecost FBM nhập file / dán tay ở tab Basecost FBM)
   const storeLinkTypes = (store: Store): LinkType[] => [
     ...(storeHasFbaTeam(store.team) && storeCanView(store, "FBA") ? (["inventory"] as const) : []),
-    ...(storeHasTeam(store.team, "FBM") && storeCanView(store, "FBM") ? (["fbm", "fbm_accounting"] as const) : []),
+    ...(storeHasTeam(store.team, "FBM") && storeCanView(store, "FBM") ? (["fbm"] as const) : []),
   ];
   const linkChannel = (linkType: LinkType) => (linkType === "inventory" ? "FBA" : "FBM");
 

@@ -86,6 +86,13 @@ export const LINK_TYPE_LABELS: Record<LinkType, string> = {
   fbm_accounting: "File Kế Toán Tổng Hợp FBM",
 };
 
+/**
+ * Link tạm dừng đồng bộ: Basecost FBM giờ nhập file đơn xưởng / dán tay (accounting_fbm_order_costs, dùng chung
+ * mọi store), không đọc tab ĐẦU VÀO FBM PW nữa. Link đã lưu giữ nguyên nhưng lịch và nút đồng bộ bỏ qua.
+ */
+export const PAUSED_LINK_TYPES: ReadonlySet<LinkType> = new Set<LinkType>(["fbm_accounting"]);
+const PAUSED_MESSAGE = "Basecost FBM tạm dừng đồng bộ Google Sheet — nhập file đơn hoặc dán tay ở tab Basecost FBM.";
+
 export function linkTypeOfPart(part: SheetType): LinkType {
   return part === "sku_fbm" ? "fbm" : part === "fbm_pw" ? "fbm_accounting" : "inventory";
 }
@@ -1099,6 +1106,7 @@ async function runLink(
 
 /** Lưu link (kiểm tra quyền + đủ tab + cột của MỌI phần trước khi lưu) rồi đồng bộ ngay. */
 export async function saveSheetLink(storeId: string, linkType: LinkType, url: string, actor: string) {
+  if (PAUSED_LINK_TYPES.has(linkType)) throw new ApiError(PAUSED_MESSAGE, 400);
   const store = await getStoreById(storeId);
   if (!store) throw new ApiError("Không tìm thấy Store.", 404);
   if ((linkType === "fbm" || linkType === "fbm_accounting") && !storeHasTeam(store.team, "FBM")) {
@@ -1160,6 +1168,7 @@ export async function syncStoreLink(
   actor: string,
   force = false,
 ): Promise<LinkSyncOutcome & { skipped?: boolean }> {
+  if (PAUSED_LINK_TYPES.has(target.linkType)) return { ok: false, skipped: true, parts: {}, error: PAUSED_MESSAGE };
   const link = await getSheetLink(storeId, target.linkType);
   if (!link) return { ok: false, skipped: true, parts: {}, error: "Chưa lưu link Google Sheet cho store này." };
   return runLink(link, target.part ? [target.part] : LINK_PARTS[link.link_type], trigger, actor, {}, force);
@@ -1171,7 +1180,7 @@ export async function syncStoreLink(
  */
 export async function syncAllLinksOfStore(storeId: string, actor: string) {
   const links = (await listSheetLinks())
-    .filter((link) => link.store_id === storeId)
+    .filter((link) => link.store_id === storeId && !PAUSED_LINK_TYPES.has(link.link_type))
     .sort((a, b) => LINK_TYPES.indexOf(a.link_type) - LINK_TYPES.indexOf(b.link_type));
   const failed: { link_type: LinkType; error?: string }[] = [];
   for (const link of links) {
@@ -1185,6 +1194,7 @@ export async function syncAllLinksOfStore(storeId: string, actor: string) {
 export async function syncAllSheetLinks(trigger: SyncTrigger, actor = "system", options: { skipRecentMinutes?: number } = {}) {
   const recentAfter = Date.now() - (options.skipRecentMinutes ?? 0) * 60_000;
   const links = (await listSheetLinks())
+    .filter((link) => !PAUSED_LINK_TYPES.has(link.link_type))
     .filter((link) => !(link.last_status === "success" && link.last_synced_at && Date.parse(link.last_synced_at) > recentAfter))
     // File INVENTORY (bảng mã FBA) trước, Bảng Mã FBM sau, Kế Toán Tổng Hợp FBM cuối
     .sort((a, b) => LINK_TYPES.indexOf(a.link_type) - LINK_TYPES.indexOf(b.link_type));

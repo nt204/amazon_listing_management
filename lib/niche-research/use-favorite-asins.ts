@@ -5,6 +5,7 @@ import type { NicheResearchRow } from "./types";
 
 const FAV_API = "/api/niche-research/favorites";
 const FAV_EVENT = "nce:asin-favorites-changed";
+export const FAV_SYNCED_EVENT = "nce:asin-favorites-synced";
 
 let cachedSet: Set<string> | null = null;
 let inflight: Promise<Set<string>> | null = null;
@@ -63,6 +64,7 @@ export function useFavoriteAsins() {
         body: JSON.stringify({ asin, favorite: nextVal, row: nextVal ? row : undefined }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      window.dispatchEvent(new Event(FAV_SYNCED_EVENT));
     } catch {
       cachedSet = prev;
       setFavSet(new Set(prev));
@@ -72,14 +74,32 @@ export function useFavoriteAsins() {
     }
   }, []);
 
-  const clearFavorites = useCallback(async () => {
+  const clearFavorites = useCallback(async (asins?: string[]) => {
     const prev = cachedSet ?? new Set<string>();
+    const targets = asins?.length ? asins : Array.from(prev);
     cachedSet = new Set();
     setFavSet(new Set());
     window.dispatchEvent(new Event(FAV_EVENT));
     try {
-      const res = await fetch(FAV_API, { method: "DELETE" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const res = await fetch(FAV_API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ clear: true }),
+      });
+      if (!res.ok) {
+        // Fallback nếu dev server chưa hot-reload route.ts mới
+        const results = await Promise.all(
+          targets.map((asin) =>
+            fetch(FAV_API, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ asin, favorite: false }),
+            }),
+          ),
+        );
+        if (results.some((r) => !r.ok)) throw new Error(`HTTP ${res.status}`);
+      }
+      window.dispatchEvent(new Event(FAV_SYNCED_EVENT));
     } catch {
       cachedSet = prev;
       setFavSet(new Set(prev));

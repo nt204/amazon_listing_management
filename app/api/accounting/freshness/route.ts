@@ -11,6 +11,8 @@ type Source = {
   table: string;
   stamp?: string;
   channel?: "fulfillment_channel" | "loai" | "channel";
+  /** Bảng dùng chung mọi store (không có store_id): lấy mốc mới nhất của cả bảng */
+  shared?: boolean;
 };
 
 const orders: Source = { table: "accounting_orders", channel: "fulfillment_channel" };
@@ -38,7 +40,7 @@ const sources: Record<AccountingFreshnessView, { FBA?: Source[]; FBM?: Source[] 
   sku: { FBA: [sku], FBM: [skuFbm] },
   inbound: { FBA: [inbound] },
   shipments: { FBA: [{ table: "accounting_amazon_check_shipments" }] },
-  "base-cost": { FBA: [baseCost], FBM: [{ table: "accounting_fbm_pw_costs", stamp: "synced_at" }] },
+  "base-cost": { FBA: [baseCost], FBM: [{ table: "accounting_fbm_order_costs", shared: true }] },
   stock: { FBA: [sku, inbound, baseCost] },
   orders: { FBA: [orders], FBM: [orders] },
   ads: { FBA: [ads], FBM: [ads] },
@@ -55,6 +57,7 @@ const UUID = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
 function latest(sql: Sql, source: Source, storeIds: string[], channel: "FBA" | "FBM", { filter = sql``, order = sql`` } = {}) {
   const stamp = sql(source.stamp ?? "updated_at");
+  if (source.shared) return sql`(SELECT MAX(${stamp}) FROM ${sql(source.table)})`;
   return sql`(
     SELECT MAX(row_stamp.at)
     FROM unnest(${storeIds}::uuid[]) AS scoped(id)

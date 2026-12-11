@@ -5,14 +5,13 @@ import { CircleNotchIcon, HeartIcon } from "@phosphor-icons/react";
 import type { FavoriteAsinView } from "@/lib/niche-research/favorites";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
-import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
+import { FAV_SYNCED_EVENT, useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { decodeEntities, DESIGN_LABELS, listingMonth, salesDisplay } from "./product-columns";
 import { useProductView } from "./product-grid";
 import { cardCls, json, num, pageCls, PageHeader, SearchBox, Segmented, theadCls, TZ } from "./scan-ui";
 
 const FAV_API = "/api/niche-research/favorites";
-const FAV_EVENT = "nce:asin-favorites-changed";
 const NEW_LISTING_DAYS = 120;
 const fmt = (n: number | null | undefined) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
 
@@ -46,8 +45,8 @@ export function FavoritesView() {
 
   useEffect(() => {
     load();
-    window.addEventListener(FAV_EVENT, load);
-    return () => window.removeEventListener(FAV_EVENT, load);
+    window.addEventListener(FAV_SYNCED_EVENT, load);
+    return () => window.removeEventListener(FAV_SYNCED_EVENT, load);
   }, [load]);
 
   const filtered = useMemo(() => {
@@ -72,10 +71,10 @@ export function FavoritesView() {
       .map(([key, rows]) => ({ key, label: dayLabel(key), rows }));
   }, [filtered]);
 
-  const handleClearAll = useCallback(() => {
+  const handleClearAll = useCallback(async () => {
     if (!items?.length) return;
     if (!window.confirm(`Xoá tất cả ${num(items.length)} ASIN yêu thích?`)) return;
-    void clearFavorites();
+    await clearFavorites(items.map((i) => i.asin));
   }, [items, clearFavorites]);
 
   const openAsin = useCallback((row: NicheResearchRow) => {
@@ -127,7 +126,7 @@ export function FavoritesView() {
           <div className="divide-y divide-slate-200">
             {days.map((day) => (
               <section key={day.key}>
-                <div className="flex items-center gap-2 bg-slate-50 px-4 py-2 text-[13px] font-semibold text-slate-800">
+                <div className="flex items-center gap-2 border-y border-rose-100 border-l-[3px] border-l-rose-500 bg-rose-50/70 px-4 py-2 pl-[13px] text-[13px] font-semibold text-rose-950">
                   <span>{day.label}</span>
                   <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[12px] font-bold tabular-nums text-rose-700">
                     {num(day.rows.length)}
@@ -229,9 +228,9 @@ export function FavoritesView() {
               <tbody className="divide-y divide-slate-100">
                 {days.map((day) => (
                   <Fragment key={day.key}>
-                    <tr className="bg-slate-50">
-                      <td colSpan={9} className="px-4 py-2">
-                        <div className="flex items-center gap-2 text-[13px] font-semibold text-slate-800">
+                    <tr className="border-y border-rose-100 bg-rose-50/70">
+                      <td colSpan={9} className="border-l-[3px] border-l-rose-500 px-4 py-2 pl-[13px]">
+                        <div className="flex items-center gap-2 text-[13px] font-semibold text-rose-950">
                           <span>{day.label}</span>
                           <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[12px] font-bold tabular-nums text-rose-700">
                             {num(day.rows.length)}

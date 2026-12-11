@@ -99,7 +99,7 @@ const defs: MetricDefinition<AccountingMetricRow>[] = [
         "Dòng đầu tiên của mỗi Order ID: tổng NetPrice PW của đơn (file ĐẦU VÀO FBM PW); PW = 0 thì quantity × Total cost trong Bảng mã FBM. Các dòng sau cùng đơn = 0.",
       ],
     },
-    sources: ["accounting_monthly_base_cost", "accounting_sku_master (Bảng mã)", "accounting_fbm_pw_costs"],
+    sources: ["accounting_monthly_base_cost", "accounting_sku_master (Bảng mã)", "accounting_fbm_order_costs"],
     checks: ["missing_basecost", "fbm_sku_not_in_master", "basecost_outlier"],
     traceable: true,
   },

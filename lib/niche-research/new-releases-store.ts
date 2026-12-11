@@ -85,19 +85,37 @@ function toCategory(r: CategoryRow): NrCategory {
   };
 }
 
-export async function listNrCategories(): Promise<NrCategory[]> {
+export async function listNrCategories(date?: string): Promise<NrCategory[]> {
   const sql = await getDatabaseClient();
-  const rows = await sql<CategoryRow[]>`
-    SELECT c.*, done.total_found, done.kept,
-      EXISTS (SELECT 1 FROM nr_runs r WHERE r.node_id = c.node_id AND r.status = 'running') AS running
-    FROM nr_categories c
-    LEFT JOIN LATERAL (
-      SELECT total_found, kept FROM nr_runs r
-      WHERE r.node_id = c.node_id AND r.status = 'completed'
-      ORDER BY r.finished_at DESC LIMIT 1
-    ) done ON TRUE
-    ORDER BY c.sort_order, c.name
-  `;
+  const rows = date
+    ? await sql<CategoryRow[]>`
+        SELECT c.*,
+          done.id AS last_run_id,
+          done.finished_at AS last_run_at,
+          CASE WHEN done.id IS NOT NULL THEN 'completed' ELSE NULL END AS last_status,
+          done.total_found,
+          done.kept,
+          EXISTS (SELECT 1 FROM nr_runs r WHERE r.node_id = c.node_id AND r.status = 'running') AS running
+        FROM nr_categories c
+        LEFT JOIN LATERAL (
+          SELECT id, finished_at, total_found, kept FROM nr_runs r
+          WHERE r.node_id = c.node_id AND r.status = 'completed'
+            AND (r.finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${date}::date
+          ORDER BY r.finished_at DESC LIMIT 1
+        ) done ON TRUE
+        ORDER BY c.sort_order, c.name
+      `
+    : await sql<CategoryRow[]>`
+        SELECT c.*, done.total_found, done.kept,
+          EXISTS (SELECT 1 FROM nr_runs r WHERE r.node_id = c.node_id AND r.status = 'running') AS running
+        FROM nr_categories c
+        LEFT JOIN LATERAL (
+          SELECT total_found, kept FROM nr_runs r
+          WHERE r.node_id = c.node_id AND r.status = 'completed'
+          ORDER BY r.finished_at DESC LIMIT 1
+        ) done ON TRUE
+        ORDER BY c.sort_order, c.name
+      `;
   return rows.map(toCategory);
 }
 
@@ -114,18 +132,40 @@ export interface NrRunView {
   previousRunAt: string | null;
 }
 
-/** ASIN POD của lượt hoàn tất gần nhất (hoặc lượt chỉ định) của một danh mục, xếp theo thứ hạng. */
-export async function getNrRun(nodeId: string, runId?: string): Promise<NrRunView | null> {
+/** ASIN POD của lượt hoàn tất gần nhất (hoặc theo ngày YYYY-MM-DD / runId) của một danh mục, xếp theo thứ hạng. */
+export async function getNrRun(nodeId: string, runId?: string, date?: string): Promise<NrRunView | null> {
   const sql = await getDatabaseClient();
-  const runs = await sql<{ id: string; finished_at: Date; total_found: number; kept: number; excluded: Partial<ExcludedCounts> }[]>`
-    SELECT id, finished_at, total_found, kept, excluded FROM nr_runs
-    WHERE node_id = ${nodeId} AND status = 'completed'
-    ORDER BY finished_at DESC LIMIT 20
-  `;
-  const index = runId ? runs.findIndex((r) => r.id === runId) : 0;
-  const run = runs[index];
+  type RunRow = { id: string; finished_at: Date; total_found: number; kept: number; excluded: Partial<ExcludedCounts> };
+  let run: RunRow | undefined;
+  let prev: RunRow | null = null;
+
+  if (date && !runId) {
+    const [found] = await sql<RunRow[]>`
+      SELECT id, finished_at, total_found, kept, excluded FROM nr_runs
+      WHERE node_id = ${nodeId} AND status = 'completed'
+        AND (finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${date}::date
+      ORDER BY finished_at DESC LIMIT 1
+    `;
+    run = found;
+    if (run) {
+      const [before] = await sql<RunRow[]>`
+        SELECT id, finished_at, total_found, kept, excluded FROM nr_runs
+        WHERE node_id = ${nodeId} AND status = 'completed' AND finished_at < ${run.finished_at}
+        ORDER BY finished_at DESC LIMIT 1
+      `;
+      prev = before ?? null;
+    }
+  } else {
+    const runs = await sql<RunRow[]>`
+      SELECT id, finished_at, total_found, kept, excluded FROM nr_runs
+      WHERE node_id = ${nodeId} AND status = 'completed'
+      ORDER BY finished_at DESC LIMIT 20
+    `;
+    const index = runId ? runs.findIndex((r) => r.id === runId) : 0;
+    run = runs[index];
+    prev = runs[index + 1] ?? null;
+  }
   if (!run) return null;
-  const prev = runs[index + 1] ?? null;
   const items = await sql<{ data: NicheResearchRow }[]>`
     SELECT data FROM nr_items WHERE run_id = ${run.id} ORDER BY rank NULLS LAST, asin
   `;
