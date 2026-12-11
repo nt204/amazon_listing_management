@@ -65,8 +65,8 @@ export async function GET(request: Request) {
   }
 }
 
-/** Đọc file: sheet đầu tiên nhận ra cột mã đơn + phí (không có thì sheet đầu có dữ liệu), theo cột tự chọn nếu có. */
-async function readUpload(file: File, columns?: { order: number; fee: number }) {
+/** Đọc file: sheet đầu tiên nhận ra cột Order ID + Total Fee (không có thì sheet đầu có dữ liệu). */
+async function readUpload(file: File) {
   const wb = new ExcelJS.Workbook();
   const buffer = Buffer.from(await file.arrayBuffer());
   if (/\.csv$/i.test(file.name)) await wb.csv.read(Readable.from(buffer));
@@ -82,17 +82,17 @@ async function readUpload(file: File, columns?: { order: number; fee: number }) 
     sheets.find((s) => s.info.orderCol != null && s.info.feeCol != null) ??
     sheets.find((s) => s.info.headers.some(Boolean));
   if (!sheet) throw new ApiError(`File "${file.name}" không có dữ liệu.`, 400);
-  const parsed: FbmCostParseResult | null = parseFbmCostTable(sheet.table, columns);
+  const parsed: FbmCostParseResult | null = parseFbmCostTable(sheet.table);
   return {
     sheet: sheet.name,
     headers: sheet.info.headers,
-    orderCol: columns?.order ?? sheet.info.orderCol,
-    feeCol: columns?.fee ?? sheet.info.feeCol,
+    orderCol: sheet.info.orderCol,
+    feeCol: sheet.info.feeCol,
     parsed,
   };
 }
 
-const MISSING_COLUMNS = `Chưa nhận ra cột mã đơn / cột phí — chọn ở 2 ô Cột mã đơn, Cột phí. Tên tự nhận: ${ORDER_HEADER_LABELS.slice(0, 4).join(", ")}… / ${FEE_HEADER_LABELS.slice(0, 4).join(", ")}…`;
+const MISSING_COLUMNS = `File không có cột Order ID / Total Fee (nhận cả tên tương tự: ${ORDER_HEADER_LABELS.slice(1, 5).join(", ")}… / ${FEE_HEADER_LABELS.slice(1, 5).join(", ")}…).`;
 
 /**
  * Nhập Basecost FBM (dùng chung mọi store FBM, khớp store theo Order ID):
@@ -124,10 +124,7 @@ export async function POST(request: Request) {
     if (!storeId) return Response.json({ error: "store_id is required" }, { status: 400 });
     if (!(file instanceof File)) return Response.json({ error: "Chưa chọn file." }, { status: 400 });
     await requireStoreAccess(actor, storeId, "FBM", "write");
-    const orderCol = cellText(form.get("order_col"));
-    const feeCol = cellText(form.get("fee_col"));
-    const columns = orderCol !== "" && feeCol !== "" ? { order: Number(orderCol), fee: Number(feeCol) } : undefined;
-    const upload = await readUpload(file, columns);
+    const upload = await readUpload(file);
     const { parsed } = upload;
     const summary = parsed && {
       orders: parsed.rows.length,
@@ -148,7 +145,7 @@ export async function POST(request: Request) {
         feeCol: upload.feeCol,
         sample: parsed?.rows.slice(0, 3) ?? [],
         ...(summary ?? {}),
-        error: parsed ? (parsed.rows.length ? null : "Cột đã chọn không có dòng nào có mã đơn + phí là số.") : MISSING_COLUMNS,
+        error: parsed ? (parsed.rows.length ? null : "Không có dòng nào có Order ID + Total Fee là số.") : MISSING_COLUMNS,
       });
     }
 
