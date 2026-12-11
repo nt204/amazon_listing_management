@@ -9,6 +9,7 @@ import { applyCachedChildSales, enqueueChildSales } from "./child-sales";
 import { queueH10Backfill } from "./h10-backfill";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
+import { finishScanRequest } from "./scan-requests";
 import { recordWatchRun } from "./watch-store";
 import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
@@ -262,6 +263,7 @@ export async function completeRun(
   `;
   if (watchItemId) {
     await recordWatchRun(watchItemId, runId, "completed", null, rows.filter((r) => !r.offTopic).length).catch(() => {});
+    await finishScanRequest(watchItemId, runId, { status: "completed", asinCount: rows.filter((r) => !r.offTopic).length }).catch(() => {});
     // Lượt "chờ SellerSprite" của ngách đã được lượt đầy đủ này thay
     await clearCrawledRuns(watchItemId).catch(() => {});
   }
@@ -288,7 +290,10 @@ export async function failRun(
   // Lỗi mạng (không phải bị chặn) → quét lại sau vài phút
   const retryAt =
     retryAtOverride ?? (NETWORK_ERROR_RE.test(message) ? new Date(Date.now() + NETWORK_RETRY_MINUTES * 60_000) : null);
-  if (watchItemId) await recordWatchRun(watchItemId, runId, "failed", retryAt).catch(() => {});
+  if (watchItemId) {
+    await recordWatchRun(watchItemId, runId, "failed", retryAt).catch(() => {});
+    await finishScanRequest(watchItemId, runId, { status: "failed", error: message, willRetry: retryAt != null }).catch(() => {});
+  }
 }
 
 /**
@@ -373,6 +378,12 @@ export async function claimRemoteRun(input: {
  * ghi trạng thái ngách) → khi SellerSprite tra được, máy quét lấy ngách có sẵn kết quả search trước, chạy tiếp từ
  * bước SellerSprite. Mỗi ngách chỉ giữ một lượt "chờ" mới nhất; lượt đầy đủ xong thì xoá (clearCrawledRuns).
  */
+/** Tiến độ giữa lượt máy quét từ xa (chỉ lượt đang chạy). */
+export async function updateRunProgress(runId: string, progress: string) {
+  const sql = await getDatabaseClient();
+  await sql`UPDATE niche_research_runs SET progress = ${progress.slice(0, 300)} WHERE id = ${runId} AND status = 'running'`;
+}
+
 export async function markRunCrawled(
   runId: string,
   input: { asinCount: number; progress: string; log?: string[]; aiUsage?: AiUsage | null; watchItemId?: string | null },

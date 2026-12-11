@@ -154,8 +154,16 @@ export function AsinDetailsDialog({
           : r.id === `run:${runId}`,
       )
     : -1;
-  const row = currentRow;
-  const previous = currentIndex >= 0 ? records[currentIndex + 1]?.row.metrics : undefined;
+  // Luôn hiện số của lần quét / crawl lại MỚI NHẤT (mọi ngách chứa ASIN — 11/12/2026): mở từ lượt cũ thì lấy số liệu
+  // bản mới nhất, giữ phân loại / keyword / ghi chú của dòng đang xem
+  const latest = records[0];
+  const newer = currentRow && latest && currentIndex !== 0 && Date.parse(latest.capturedAt) > Date.parse(currentRow.refreshedAt ?? scannedAt);
+  const row: NicheResearchRow | null =
+    currentRow && newer ? { ...currentRow, metrics: latest.row.metrics ?? currentRow.metrics, h10: latest.row.h10 ?? currentRow.h10 } : currentRow;
+  const shownAt = newer ? latest.capturedAt : (currentRow?.refreshedAt ?? scannedAt);
+  const shownKind = newer ? (latest.kind === "refresh" ? "Crawl lại" : "Quét") : currentRow?.refreshedAt ? "Crawl lại" : "Quét";
+  const baseIndex = newer ? 0 : currentIndex;
+  const previous = baseIndex >= 0 ? records[baseIndex + 1]?.row.metrics : undefined;
   const refreshing = refresh?.state === "running";
 
   async function crawlAgain() {
@@ -179,7 +187,7 @@ export function AsinDetailsDialog({
 
   const m = row?.metrics;
   // Thiếu ngày SellerSprite → ước tính từ mã ASIN (≈)
-  const age = row ? rowListingDays(row, scannedAt) : { days: null, estimated: false };
+  const age = row ? rowListingDays(row, shownAt) : { days: null, estimated: false };
   const salesView = row ? salesDisplay(row) : null;
   const revenue = row ? shownRevenue(row) : null;
   const growthView = row ? shownGrowth(row) : null;
@@ -277,7 +285,7 @@ export function AsinDetailsDialog({
           age.days != null ? (
             <>
               {age.estimated && <span title="Ước tính từ mã ASIN (SellerSprite không có ngày lên kệ)">≈ </span>}
-              {listingMonth(age.days, scannedAt)} · {fmt(age.days)} ngày
+              {listingMonth(age.days, shownAt)} · {fmt(age.days)} ngày
               {age.days <= NEW_LISTING_DAYS && (
                 <span title={`Lên kệ chưa quá ${NEW_LISTING_DAYS} ngày`} className="ml-1.5 inline-block rounded bg-emerald-50 px-1.5 text-[12px] font-semibold text-emerald-700">
                   Mới lên kệ
@@ -330,7 +338,7 @@ export function AsinDetailsDialog({
             ""
           ),
         ],
-        ["Cập nhật", `${row.refreshedAt ? "Crawl lại" : "Quét"} lúc ${when(row.refreshedAt ?? scannedAt)}`],
+        ["Cập nhật", `${shownKind} lúc ${when(shownAt)}${newer && latest.seedKeyword ? ` · ngách "${latest.seedKeyword}"` : ""}`],
       ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
@@ -470,6 +478,14 @@ export function AsinDetailsDialog({
             </p>
           )}
         </div>
+      )}
+
+      {row && newer && currentRow && (
+        <p role="status" className="mx-3 mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-[13px]/[18px] text-[#1E40AF] sm:mx-4">
+          Đang hiện số mới nhất ({shownKind.toLowerCase()} {when(shownAt)}
+          {latest.seedKeyword ? `, ngách "${latest.seedKeyword}"` : ""}). Lượt bạn mở quét lúc {when(currentRow.refreshedAt ?? scannedAt)}
+          {currentRow.metrics?.monthlySales != null ? ` — khi đó sales ${fmt(currentRow.metrics.monthlySales)}/tháng` : ""}.
+        </p>
       )}
 
       {row && (

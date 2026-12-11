@@ -27,6 +27,7 @@ import {
   failRun,
   getKnownRelevance,
   getRemoteRun,
+  updateRunProgress,
   withRemoteClaimLock,
 } from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
@@ -38,6 +39,7 @@ import {
 } from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
+import { attachScanRequestRun } from "@/lib/niche-research/scan-requests";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import {
@@ -79,6 +81,8 @@ const MAX_ROWS = 2_000;
 interface WorkerBody {
   action?: string;
   runId?: string;
+  /** action "progress": dòng tiến độ mới nhất của lượt. */
+  message?: unknown;
   rows?: unknown;
   progress?: unknown;
   log?: unknown;
@@ -197,6 +201,8 @@ export async function POST(request: Request) {
           options,
           scannerHost: host,
         });
+        // Ngách người dùng yêu cầu quét: gắn lượt vào yêu cầu để hàng chờ hiện "Đang quét"
+        if ("runId" in claimed) await attachScanRequestRun(item.id, claimed.runId).catch(() => {});
         return { item, options, claimed };
       });
       if (!picked) {
@@ -374,6 +380,13 @@ export async function POST(request: Request) {
 
     const run = body.runId ? await getRemoteRun(String(body.runId)) : null;
     if (!run) throw new ApiError("Không tìm thấy lượt của máy quét.", 404);
+
+    // Tiến độ giữa lượt (máy quét gửi bước "1/4 …" → "4/4 …", tối đa ~1 lần/10 giây) — cho hàng chờ quét trên web
+    if (body.action === "progress") {
+      const message = typeof body.message === "string" ? body.message.trim().slice(0, 300) : "";
+      if (message) await updateRunProgress(run.id, message);
+      return Response.json({ ok: true });
+    }
 
     // Bước Amazon xong (lượt chỉ quét trước): lưu kết quả search, lượt thành "chờ SellerSprite" trong lịch sử
     if (body.action === "crawled") {

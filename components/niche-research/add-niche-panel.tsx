@@ -226,7 +226,8 @@ const ADD_HELP = [
   ["Cả nhóm", "Gõ tên nhóm của từ điển (vd animals) rồi chọn “Cả nhóm …” để thêm mọi ngách trong nhóm."],
   ["Phôi để trống", "Keyword chỉ gồm tên ngách, không ghép phôi."],
   ["Keyword đã có", "Tô vàng trong phần xem trước. Thêm lại không tạo trùng; nếu ngách đó đang ẩn thì sẽ hiện lại."],
-  ["Thêm & quét ngay", "Một keyword: quét luôn và mở kết quả. Nhiều keyword: thêm rồi đưa tất cả lên đầu hàng đợi máy quét."],
+  ["Thêm & quét", "Thêm rồi đưa vào Hàng chờ quét ngay bên dưới: ngách người dùng thêm được quét trước mọi ngách quét lại định kỳ, thêm trước quét trước. Hàng chờ hiện vị trí, giờ dự kiến, tiến độ từng bước và báo khi xong."],
+  ["Chỉ thêm", "Chỉ thêm vào danh sách theo dõi, máy quét quét theo lịch thường (không chen hàng)."],
   ["Keyword tự do", "Dán keyword đầy đủ, mỗi dòng một keyword, không ghép phôi."],
   ["Nạp từ điển", "Thêm cả từ điển ngách (trừ các nhóm bỏ chọn) với một phôi."],
 ] as const;
@@ -235,19 +236,17 @@ const ADD_HELP = [
 export function AddNichePanel({
   taxonomy,
   items,
-  busy,
   onAdded,
-  onOpenRun,
   onNotice,
+  onQueued,
 }: {
   taxonomy: TaxonomyEntry[];
   items: WatchItem[];
-  /** Server đang chạy một lượt → không quét ngay được. */
-  busy: boolean;
   /** Đã thêm xong: tải lại bảng. */
   onAdded: () => Promise<WatchItem[]>;
-  onOpenRun: (runId: string) => void;
   onNotice: (tone: "ok" | "error", text: string) => void;
+  /** Vừa đưa ngách vào Hàng chờ quét → tải lại hàng chờ. */
+  onQueued?: () => void;
 }) {
   const [mode, setMode] = useState<"combo" | "keywords" | "seed">("combo");
   const [niches, setNiches] = useState<NicheChip[]>([]);
@@ -444,17 +443,21 @@ export function AddNichePanel({
         );
       }
       const fresh = await onAdded();
-      const added = fresh.filter((i) => wanted.includes(i.keyword));
-      if (scanNow && added.length === 1 && !busy) {
-        const { runId } = await json<{ runId: string }>(await post({ runNow: added[0].id }), "Không quét được.");
-        onOpenRun(runId);
-      } else if (scanNow && added.length > 0) {
-        // Nhiều keyword → đưa lên đầu hàng đợi máy quét
-        await json(
-          await sendJson("/api/niche-research/scanner", { prioritize: added.map((i) => i.id), on: true }),
-          "Đã thêm nhưng không đưa lên đầu hàng đợi được.",
+      // Giữ đúng thứ tự người dùng nhập (thêm trước quét trước)
+      const byKeyword = new Map(fresh.map((i) => [i.keyword, i]));
+      const added = wanted.flatMap((k) => (byKeyword.get(k) ? [byKeyword.get(k)!] : []));
+      if (scanNow && added.length > 0) {
+        // Đưa vào Hàng chờ quét (máy quét lấy ngách người dùng thêm trước, thêm trước quét trước)
+        const { created, already } = await json<{ created: number; already: number }>(
+          await sendJson("/api/niche-research/scan-requests", { ids: added.map((i) => i.id) }),
+          "Đã thêm nhưng không đưa vào hàng chờ quét được.",
         );
-        onNotice("ok", `Đã thêm ${num(added.length)} keyword và đưa lên đầu hàng đợi.`);
+        onQueued?.();
+        onNotice(
+          "ok",
+          `Đã thêm ${num(added.length)} keyword vào hàng chờ quét${already ? ` (${num(already)} keyword đã có trong hàng)` : ""} — theo dõi tiến độ ở Hàng chờ quét bên dưới.`,
+        );
+        void created;
       } else {
         onNotice("ok", `Đã thêm ${num(added.length)} keyword.`);
       }
@@ -469,7 +472,7 @@ export function AddNichePanel({
 
   const count = mode === "combo" ? combos.length : bulkKeywords.length;
   const newCount = mode === "combo" ? comboNew.length : bulkKeywords.filter((k) => !existingKeywords.has(k)).length;
-  const scanLabel = count === 1 ? "Thêm & quét ngay" : "Thêm & ưu tiên quét";
+  const scanLabel = count > 1 ? `Thêm & quét ${num(count)}` : "Thêm & quét";
 
   return (
     <section aria-label="Thêm ngách" className="overflow-hidden rounded-xl border border-[#BFDBFE] bg-white shadow-xs">
@@ -626,14 +629,13 @@ export function AddNichePanel({
                 onClick={() => submit(false)}
                 className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-[#2563EB] hover:text-[#1D4ED8] disabled:opacity-40"
               >
-                <PlusIcon size={15} weight="bold" />
-                {saving ? "Đang thêm…" : count > 1 ? `Thêm ${num(count)}` : "Thêm"}
+                {saving ? "Đang thêm…" : "Chỉ thêm"}
               </button>
               <button
                 type="button"
-                disabled={count === 0 || saving || (count === 1 && busy)}
+                disabled={count === 0 || saving}
                 onClick={() => submit(true)}
-                title={count === 1 && busy ? "Đang có ngách khác chạy" : count > 1 ? "Thêm rồi đưa lên đầu hàng đợi máy quét" : undefined}
+                title="Thêm rồi đưa vào Hàng chờ quét (quét trước ngách định kỳ, thêm trước quét trước)"
                 className="h-10 rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40"
               >
                 {scanLabel}

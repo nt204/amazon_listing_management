@@ -212,9 +212,19 @@ function pruneCardCache() {
 async function runChild(jobFile: string, resultFile: string) {
   const job = JSON.parse(readFileSync(jobFile, "utf8")) as Job;
   const logs: string[] = [];
+  // Báo tiến độ về server cho Hàng chờ quét trên web (11/12/2026): bước mới "1/4 …" → "4/4 …" gửi ngay, dòng khác tối
+  // đa 1 lần/15 giây. Lỗi gửi thì bỏ qua (không ảnh hưởng lượt quét).
+  let lastSent = 0;
+  const sendProgress = (message: string) => {
+    const isStep = /^\d\/4\b/.test(message);
+    if (!job.runId || (!isStep && Date.now() - lastSent < 15_000)) return;
+    lastSent = Date.now();
+    void callServer({ action: "progress", runId: job.runId, message }, 1).catch(() => {});
+  };
   const onProgress = (message: string) => {
     logs.push(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${message}`);
     if (logs.length > 60) logs.splice(0, logs.length - 60);
+    sendProgress(message);
   };
   // Dùng chung cookie phiên Amazon giữa các ngách (mỗi ngách 1 tiến trình con) — xem lib/niche-research/amazon-search.ts
   process.env.NICHE_AMAZON_SESSION_FILE ??= path.join(path.dirname(jobFile), "amazon-session.json");

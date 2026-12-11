@@ -13,6 +13,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { AddNichePanel } from "./add-niche-panel";
+import { ScanQueue } from "./scan-queue";
 import {
   WATCH_FREQUENCY_LABEL,
   normalizeWatchKeyword,
@@ -98,6 +99,8 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [reloadKey, reload] = useAutoReload();
   const [notice, setNotice] = useState<Notice>(null);
+  // Đổi để Hàng chờ quét tải lại ngay (vừa thêm ngách bằng "Thêm & quét")
+  const [queueKey, setQueueKey] = useState(0);
   const ok = (text: string) => setNotice({ tone: "ok", text });
   const fail = (e: unknown) => setNotice({ tone: "error", text: e instanceof Error ? e.message : String(e) });
 
@@ -376,15 +379,17 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
       <AddNichePanel
         taxonomy={taxonomy}
         items={list}
-        busy={busy}
         onAdded={async () => {
           const fresh = await refreshItems();
           reload();
           return fresh;
         }}
-        onOpenRun={onOpenRun}
         onNotice={(tone, text) => setNotice({ tone, text })}
+        onQueued={() => setQueueKey((k) => k + 1)}
       />
+
+      {/* Hàng chờ quét: ngách vừa thêm bằng "Thêm & quét" — vị trí, tiến độ, báo khi xong */}
+      <ScanQueue refreshKey={queueKey} onOpenRun={onOpenRun} onNotice={(tone, text) => setNotice({ tone, text })} />
 
       {/* Danh sách ngách */}
       <section aria-label="Danh sách ngách" className="overflow-clip rounded-lg border border-slate-200 bg-white">

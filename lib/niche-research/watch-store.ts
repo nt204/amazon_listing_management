@@ -242,6 +242,11 @@ export async function listDueWatchItems(
     SELECT 1 FROM niche_watch_resume_hits h
     WHERE h.watch_item_id = niche_watch_items.id AND h.saved_at > NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})
   )`;
+  // Yêu cầu quét đang mở của ngách (người dùng bấm "Thêm & quét", scan-requests.ts): thêm trước quét trước
+  const openRequest = sql`(
+    SELECT MIN(q.created_at) FROM niche_scan_requests q
+    WHERE q.watch_item_id = niche_watch_items.id AND q.status = 'open'
+  )`;
   const rows = await sql<WatchRow[]>`
     SELECT * FROM niche_watch_items
     WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null})
@@ -253,6 +258,8 @@ export async function listDueWatchItems(
       )
       AND (
       priority_at IS NOT NULL
+      -- Người dùng yêu cầu quét (lỗi mạng / SellerSprite chặn thì theo giờ hẹn thử lại)
+      OR (${openRequest} IS NOT NULL AND (retry_at IS NULL OR retry_at <= NOW()))
       OR last_run_at IS NULL
       OR (frequency = 'daily' AND last_run_at < NOW() - make_interval(hours => ${dueIntervalHours("daily")}))
       OR (frequency = 'weekly' AND last_run_at < ${weeklyDueCutoff()} AND ${notDead(sql)})
@@ -263,9 +270,10 @@ export async function listDueWatchItems(
       -- Bước Amazon đã xong, chờ SellerSprite → luôn tới hạn (trừ khi vừa lỗi vì lý do khác: theo nhịp thử lại như trên)
       OR (${hasHits} AND COALESCE(last_status, '') <> 'failed')
     )
-    -- Ngách được "đưa lên đầu" trước (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu
-    -- nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
-    ORDER BY priority_at NULLS LAST, ${hasHits} DESC, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
+    -- Ngách người dùng yêu cầu quét trước (thêm trước quét trước), rồi ngách được "đưa lên đầu" (đưa sau thì đứng sau),
+    -- rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần
+    -- nào, rồi ngách quét lâu nhất
+    ORDER BY ${openRequest} NULLS LAST, priority_at NULLS LAST, ${hasHits} DESC, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
       last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
     LIMIT ${limit}
   `;
