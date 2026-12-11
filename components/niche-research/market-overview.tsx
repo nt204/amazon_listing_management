@@ -867,6 +867,7 @@ export function MarketOverview({
   const onlyCrawled = true;
   // Mặc định chỉ tính listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh được)
   const [freshOnly, setFreshOnly] = useState(true);
+  const [draftFresh, setDraftFresh] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("podSales");
   const [visibleColumns, setVisibleColumns] = useMarketColumns();
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
@@ -895,11 +896,13 @@ export function MarketOverview({
   const [panelTab, setPanelTab] = useState<"filter" | "settings">("filter");
   const defChanged = JSON.stringify(def) !== JSON.stringify(DEFAULT_DEF);
   const activeRanges = countRanges(ranges);
+  // "Mọi listing" khác mặc định → tính là một bộ lọc đang bật
   const filterCount =
-    activeRanges + (defChanged ? 1 : 0);
+    activeRanges + (defChanged ? 1 : 0) + (freshOnly ? 0 : 1);
   const draftDirty =
     JSON.stringify(fromDraft(draftRules, rules)) !== JSON.stringify(rules) ||
     JSON.stringify(draftRanges) !== JSON.stringify(ranges) ||
+    draftFresh !== freshOnly ||
     JSON.stringify(draftDef) !== JSON.stringify(def);
   const setDraftRange = (key: RangeKey, side: "min" | "max", v: string) =>
     setDraftRanges((cur) => ({
@@ -910,6 +913,7 @@ export function MarketOverview({
     if (!filtersOpen) {
       setDraftRules(toDraft(rules));
       setDraftRanges(ranges);
+      setDraftFresh(freshOnly);
       setDraftDef(def);
     }
     setFiltersOpen((v) => !v);
@@ -918,6 +922,7 @@ export function MarketOverview({
   function applyFilters(close = true) {
     setRules(fromDraft(draftRules, rules));
     setRanges(draftRanges);
+    setFreshOnly(draftFresh);
     setDef(draftDef);
     onDefChange?.(draftDef);
     if (close) setFiltersOpen(false);
@@ -925,6 +930,8 @@ export function MarketOverview({
   function clearFilters() {
     setSizeFilter("");
     setRanges({});
+    setFreshOnly(true);
+    setDraftFresh(true);
     setDef(DEFAULT_DEF);
     onDefChange?.(DEFAULT_DEF);
     setDraftRanges({});
@@ -1142,25 +1149,6 @@ export function MarketOverview({
             </button>
           ))}
         </div>
-        <div role="group" aria-label="Tuổi listing tính vào ngách" className="flex rounded-lg border border-slate-300 bg-white p-0.5">
-          {[
-            { on: true, label: "Listing ≤ 1 năm", hint: "Chỉ tính ASIN lên kệ trong 1 năm gần đây (ASIN không rõ ngày lên kệ không tính)" },
-            { on: false, label: "Mọi listing", hint: "Tính cả listing lên kệ lâu năm" },
-          ].map((t) => (
-            <button
-              key={t.label}
-              type="button"
-              aria-pressed={freshOnly === t.on}
-              title={t.hint}
-              onClick={() => setFreshOnly(t.on)}
-              className={`min-h-[34px] rounded-md px-2.5 font-semibold ${
-                freshOnly === t.on ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-slate-950"
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
-        </div>
         {(filterCount > 0 || sizeFilter) && (
           <button
             type="button"
@@ -1246,7 +1234,7 @@ export function MarketOverview({
           {/* Tab trong bảng lọc */}
           <div role="tablist" aria-label="Bảng lọc" className="flex items-center gap-5 border-b border-slate-100 px-4">
             {([
-              { id: "filter", label: "Lọc ngách", badge: countRanges(draftRanges) || null },
+              { id: "filter", label: "Lọc ngách", badge: countRanges(draftRanges) + (draftFresh ? 0 : 1) || null },
               { id: "settings", label: "Cách đếm & chấm điểm", badge: null },
             ] as const).map((t) => (
               <button
@@ -1272,7 +1260,33 @@ export function MarketOverview({
 
           <div className="px-4 py-4">
             {panelTab === "filter" ? (
-              <div className="grid gap-x-8 gap-y-6 sm:grid-cols-2 xl:grid-cols-4">
+              <div className="grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                {/* Tuổi listing tính vào số liệu ngách (mặc định ≤ 1 năm — listing lâu năm team không cạnh tranh) */}
+                <section className="min-w-0">
+                  <h4 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Listing</h4>
+                  <div className="mb-1 text-[13px] font-medium text-slate-700">Tính vào ngách</div>
+                  <div role="radiogroup" aria-label="Tuổi listing tính vào ngách" className="flex rounded-lg border border-slate-300 bg-white p-0.5">
+                    {[
+                      { on: true, label: "≤ 1 năm", hint: "Chỉ tính ASIN lên kệ trong 1 năm gần đây (thiếu ngày thì ước tính từ mã ASIN)" },
+                      { on: false, label: "Mọi listing", hint: "Tính cả listing lên kệ lâu năm" },
+                    ].map((t) => (
+                      <button
+                        key={t.label}
+                        type="button"
+                        role="radio"
+                        aria-checked={draftFresh === t.on}
+                        title={t.hint}
+                        onClick={() => setDraftFresh(t.on)}
+                        className={`min-h-[34px] flex-1 rounded-md px-2.5 font-semibold ${
+                          draftFresh === t.on ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-slate-950"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="mt-1.5 text-[12px] text-slate-500">Bán/tháng, ASIN bán tốt, Mới nổi, top bán chạy và xu hướng tính theo lựa chọn này.</p>
+                </section>
                 {FILTER_GROUPS.map((g) => (
                   <section key={g.title} className="min-w-0">
                     <h4 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-slate-500">{g.title}</h4>
@@ -1419,7 +1433,10 @@ export function MarketOverview({
             <button
               type="button"
               onClick={() => {
-                if (panelTab === "filter") setDraftRanges({});
+                if (panelTab === "filter") {
+                  setDraftRanges({});
+                  setDraftFresh(true);
+                }
                 else {
                   setDraftDef(DEFAULT_DEF);
                   setDraftRules(toDraft(DEFAULT_SCORE_RULES));
