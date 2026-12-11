@@ -40,6 +40,7 @@ import {
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
 import { attachScanRequestRun } from "@/lib/niche-research/scan-requests";
+import { claimDueNrCategory, completeNrRun, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import {
@@ -80,6 +81,11 @@ const MAX_ROWS = 2_000;
 
 interface WorkerBody {
   action?: string;
+  /** action "claim": máy quét biết chạy việc New Releases (bản cũ không gửi → không được giao). */
+  nr?: unknown;
+  /** action "nr-complete": số ASIN trên list + số bị loại theo lý do. */
+  totalFound?: unknown;
+  excluded?: unknown;
   runId?: string;
   /** action "progress": dòng tiến độ mới nhất của lượt. */
   message?: unknown;
@@ -155,6 +161,16 @@ export async function POST(request: Request) {
       if (!withinScanHours(settings)) {
         await recordScannerHeartbeat(host, `Ngoài khung giờ quét ${settings.startHour}h–${settings.endHour}h`);
         return Response.json({ status: "done", reason: "outside_hours", doneToday });
+      }
+      // New Releases (quét hằng tuần theo danh mục) đi TRƯỚC ngách và không tính vào hạn mức ngách/ngày. Cần SellerSprite
+      // tra được + còn ngân sách AI; máy quét bản cũ (không gửi nr) không được giao.
+      if (body.nr === true && !(await activeSellerSpriteBlock())) {
+        const aiOverNr = settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd;
+        const nrJob = aiOverNr ? null : await withRemoteClaimLock(() => claimDueNrCategory(host));
+        if (nrJob) {
+          await recordScannerHeartbeat(host, `Đang quét New Releases "${nrJob.name}"`);
+          return Response.json({ status: "job", kind: "nr", keyword: `New Releases: ${nrJob.name}`, nr: nrJob, doneToday });
+        }
       }
       if (doneToday >= settings.dailyLimit) {
         await recordScannerHeartbeat(host, `Đủ hạn mức ${settings.dailyLimit} ngách hôm nay`);
@@ -375,6 +391,27 @@ export async function POST(request: Request) {
           .filter((i) => typeof i?.asin === "string" && ASIN_RE.test(i.asin))
           .map((i) => ({ asin: i.asin as string, reason: typeof i.reason === "string" ? i.reason : "" })),
       );
+      return Response.json({ ok: true });
+    }
+
+    if (body.action === "nr-complete" || body.action === "nr-fail") {
+      const nrRun = body.runId ? await getNrRunNode(String(body.runId)) : null;
+      if (!nrRun) throw new ApiError("Không tìm thấy lượt New Releases.", 404);
+      if (nrRun.status !== "running") return Response.json({ ok: false, reason: "not_running" });
+      if (body.action === "nr-complete") {
+        const rows = validRows(body.rows);
+        const totalFound = Math.max(rows.length, Math.min(1000, Number(body.totalFound) || 0));
+        const excluded = body.excluded && typeof body.excluded === "object" ? (body.excluded as Record<string, number>) : {};
+        const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
+        await completeNrRun(nrRun.id, { rows, totalFound, excluded, progress, log: asLog(body.log), aiUsage: parseAiUsage(body.aiUsage) });
+        await clearSellerSpriteBlockStreak().catch(() => {});
+        await recordScannerHeartbeat(host, `Xong New Releases (${rows.length}/${totalFound} ASIN POD)`);
+      } else {
+        const message = typeof body.error === "string" && body.error ? body.error : "Máy quét báo lỗi không rõ.";
+        if (isSellerSpriteBlockError(message)) await noteSellerSpriteBlocked(message);
+        await failNrRun(nrRun.id, message, asLog(body.log), parseAiUsage(body.aiUsage));
+        await recordScannerHeartbeat(host, `New Releases lỗi: ${message.slice(0, 120)}`);
+      }
       return Response.json({ ok: true });
     }
 

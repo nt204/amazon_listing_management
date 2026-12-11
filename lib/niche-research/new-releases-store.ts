@@ -1,0 +1,271 @@
+// Đọc / ghi quét Amazon "Hot New Releases" theo danh mục (bảng nr_categories, nr_runs, nr_items — migration 219).
+// Máy quét xin việc qua /api/niche-research/worker (action "claim" kèm nr: true): danh mục tới hạn được giao TRƯỚC ngách.
+import "server-only";
+
+import { getDatabaseClient } from "../db";
+import type { AiUsage } from "./ai-usage";
+import type { ExcludedCounts } from "./filters";
+import { newReleasesUrl } from "./new-releases";
+import type { NicheResearchRow } from "./types";
+import { weeklyDueCutoff } from "./watch";
+
+/** Lượt lỗi được quét lại sau chừng này giờ (lỗi mạng / Amazon chậm hay tự hết). */
+export const NR_FAILED_RETRY_HOURS = 2;
+/** Lượt "đang chạy" quá lâu = máy quét chết giữa chừng → coi là lỗi, nhả danh mục. */
+const NR_ORPHAN_MINUTES = 45;
+
+export interface NrCategory {
+  nodeId: string;
+  name: string;
+  path: string;
+  department: string;
+  slug: string;
+  url: string;
+  sortOrder: number;
+  podSalesHint: number;
+  active: boolean;
+  lastRunId: string | null;
+  lastRunAt: string | null;
+  lastStatus: string | null;
+  lastError: string | null;
+  priorityAt: string | null;
+  /** Lượt hoàn tất gần nhất: số ASIN trên list / số ASIN POD giữ lại. */
+  totalFound: number | null;
+  kept: number | null;
+  /** Đang có lượt chạy (máy quét đang quét danh mục này). */
+  running: boolean;
+}
+
+interface CategoryRow {
+  node_id: string;
+  name: string;
+  path: string;
+  department: string;
+  slug: string;
+  sort_order: number;
+  pod_sales_hint: number;
+  active: boolean;
+  last_run_id: string | null;
+  last_run_at: Date | null;
+  last_status: string | null;
+  last_error: string | null;
+  priority_at: Date | null;
+  total_found: number | null;
+  kept: number | null;
+  running: boolean;
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString() : null);
+
+function toCategory(r: CategoryRow): NrCategory {
+  return {
+    nodeId: r.node_id,
+    name: r.name,
+    path: r.path,
+    department: r.department,
+    slug: r.slug,
+    url: newReleasesUrl(r.slug, r.node_id),
+    sortOrder: r.sort_order,
+    podSalesHint: r.pod_sales_hint,
+    active: r.active,
+    lastRunId: r.last_run_id,
+    lastRunAt: iso(r.last_run_at),
+    lastStatus: r.last_status,
+    lastError: r.last_error,
+    priorityAt: iso(r.priority_at),
+    totalFound: r.total_found,
+    kept: r.kept,
+    running: r.running,
+  };
+}
+
+export async function listNrCategories(): Promise<NrCategory[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<CategoryRow[]>`
+    SELECT c.*, done.total_found, done.kept,
+      EXISTS (SELECT 1 FROM nr_runs r WHERE r.node_id = c.node_id AND r.status = 'running') AS running
+    FROM nr_categories c
+    LEFT JOIN LATERAL (
+      SELECT total_found, kept FROM nr_runs r
+      WHERE r.node_id = c.node_id AND r.status = 'completed'
+      ORDER BY r.finished_at DESC LIMIT 1
+    ) done ON TRUE
+    ORDER BY c.sort_order, c.name
+  `;
+  return rows.map(toCategory);
+}
+
+export interface NrRunView {
+  runId: string;
+  nodeId: string;
+  finishedAt: string;
+  totalFound: number;
+  kept: number;
+  excluded: Partial<ExcludedCounts>;
+  rows: NicheResearchRow[];
+  /** ASIN có trong list lần này mà không có ở lượt hoàn tất trước (mới vào top tuần này). */
+  newAsins: string[];
+  previousRunAt: string | null;
+}
+
+/** ASIN POD của lượt hoàn tất gần nhất (hoặc lượt chỉ định) của một danh mục, xếp theo thứ hạng. */
+export async function getNrRun(nodeId: string, runId?: string): Promise<NrRunView | null> {
+  const sql = await getDatabaseClient();
+  const runs = await sql<{ id: string; finished_at: Date; total_found: number; kept: number; excluded: Partial<ExcludedCounts> }[]>`
+    SELECT id, finished_at, total_found, kept, excluded FROM nr_runs
+    WHERE node_id = ${nodeId} AND status = 'completed'
+    ORDER BY finished_at DESC LIMIT 20
+  `;
+  const index = runId ? runs.findIndex((r) => r.id === runId) : 0;
+  const run = runs[index];
+  if (!run) return null;
+  const prev = runs[index + 1] ?? null;
+  const items = await sql<{ data: NicheResearchRow }[]>`
+    SELECT data FROM nr_items WHERE run_id = ${run.id} ORDER BY rank NULLS LAST, asin
+  `;
+  let newAsins: string[] = [];
+  if (prev) {
+    const before = new Set(
+      (await sql<{ asin: string }[]>`SELECT asin FROM nr_items WHERE run_id = ${prev.id}`).map((r) => r.asin),
+    );
+    newAsins = items.map((i) => i.data.hit.asin).filter((asin) => !before.has(asin));
+  }
+  return {
+    runId: run.id,
+    nodeId,
+    finishedAt: run.finished_at.toISOString(),
+    totalFound: run.total_found,
+    kept: run.kept,
+    excluded: run.excluded ?? {},
+    rows: items.map((i) => i.data),
+    newAsins,
+    previousRunAt: prev ? prev.finished_at.toISOString() : null,
+  };
+}
+
+export interface NrJob {
+  runId: string;
+  nodeId: string;
+  slug: string;
+  name: string;
+  path: string;
+  url: string;
+}
+
+/**
+ * Danh mục tới hạn tiếp theo → tạo lượt "running" và giao cho máy quét. Gọi trong withRemoteClaimLock (không giao trùng).
+ * Tới hạn: bấm "Quét lại ngay" · chưa quét lần nào · lượt gần nhất trước mốc tuần (00:00 thứ 7 giờ VN, như ngách hằng
+ * tuần) · lượt gần nhất lỗi quá NR_FAILED_RETRY_HOURS. Thứ tự: bấm quét trước, rồi chưa quét, rồi theo sales POD.
+ */
+export async function claimDueNrCategory(scannerHost: string): Promise<NrJob | null> {
+  const sql = await getDatabaseClient();
+  // Lượt của chính máy/luồng này còn "running" = mồ côi (luồng chỉ xin việc khi xong lượt trước); lượt quá lâu cũng vậy
+  await sql`
+    UPDATE nr_runs SET status = 'failed', finished_at = NOW(), error = 'Máy quét dừng giữa chừng (lượt mồ côi)'
+    WHERE status = 'running' AND (scanner_host = ${scannerHost} OR started_at < NOW() - make_interval(mins => ${NR_ORPHAN_MINUTES}))
+  `;
+  const cutoff = weeklyDueCutoff();
+  const [category] = await sql<{ node_id: string; slug: string; name: string; path: string }[]>`
+    SELECT c.node_id, c.slug, c.name, c.path FROM nr_categories c
+    WHERE c.active
+      AND NOT EXISTS (SELECT 1 FROM nr_runs r WHERE r.node_id = c.node_id AND r.status = 'running')
+      AND (
+        c.priority_at IS NOT NULL
+        OR c.last_run_at IS NULL
+        OR (c.last_status = 'failed' AND c.last_run_at < NOW() - make_interval(hours => ${NR_FAILED_RETRY_HOURS}))
+        OR (c.last_status IS DISTINCT FROM 'failed' AND c.last_run_at < ${cutoff})
+      )
+    ORDER BY c.priority_at DESC NULLS LAST, (c.last_run_at IS NULL) DESC, c.sort_order
+    LIMIT 1
+  `;
+  if (!category) return null;
+  const [run] = await sql<{ id: string }[]>`
+    INSERT INTO nr_runs (node_id, scanner_host) VALUES (${category.node_id}, ${scannerHost}) RETURNING id
+  `;
+  return {
+    runId: run.id,
+    nodeId: category.node_id,
+    slug: category.slug,
+    name: category.name,
+    path: category.path,
+    url: newReleasesUrl(category.slug, category.node_id),
+  };
+}
+
+export async function getNrRunNode(runId: string): Promise<{ id: string; nodeId: string; status: string } | null> {
+  const sql = await getDatabaseClient();
+  const [run] = await sql<{ id: string; node_id: string; status: string }[]>`
+    SELECT id, node_id, status FROM nr_runs WHERE id = ${runId}
+  `;
+  return run ? { id: run.id, nodeId: run.node_id, status: run.status } : null;
+}
+
+export async function completeNrRun(
+  runId: string,
+  result: { rows: NicheResearchRow[]; totalFound: number; excluded: Partial<ExcludedCounts>; progress: string; log: string[]; aiUsage: AiUsage | null },
+): Promise<void> {
+  const sql = await getDatabaseClient();
+  await sql.begin(async (tx) => {
+    const [run] = await tx<{ node_id: string }[]>`
+      UPDATE nr_runs SET status = 'completed', finished_at = NOW(), total_found = ${result.totalFound},
+        kept = ${result.rows.length}, excluded = ${tx.json(result.excluded as never)}, progress = ${result.progress},
+        log = ${tx.json(result.log)}, ai_usage = ${result.aiUsage ? tx.json(result.aiUsage as never) : null}, error = NULL
+      WHERE id = ${runId} RETURNING node_id
+    `;
+    if (!run) return;
+    const items = result.rows.map((row) => ({
+      run_id: runId,
+      asin: row.hit.asin,
+      rank: Number.isFinite(row.hit.position) ? row.hit.position : null,
+      data: tx.json(JSON.parse(JSON.stringify(row))),
+    }));
+    for (let i = 0; i < items.length; i += 200) {
+      await tx`INSERT INTO nr_items ${tx(items.slice(i, i + 200), "run_id", "asin", "rank", "data")} ON CONFLICT (run_id, asin) DO NOTHING`;
+    }
+    await tx`
+      UPDATE nr_categories SET last_run_id = ${runId}, last_run_at = NOW(), last_status = 'completed', last_error = NULL,
+        priority_at = NULL
+      WHERE node_id = ${run.node_id}
+    `;
+  });
+}
+
+export async function failNrRun(runId: string, error: string, log: string[], aiUsage: AiUsage | null): Promise<void> {
+  const sql = await getDatabaseClient();
+  const message = error.slice(0, 500);
+  const [run] = await sql<{ node_id: string }[]>`
+    UPDATE nr_runs SET status = 'failed', finished_at = NOW(), error = ${message}, log = ${sql.json(log)},
+      ai_usage = ${aiUsage ? sql.json(aiUsage as never) : null}
+    WHERE id = ${runId} RETURNING node_id
+  `;
+  if (!run) return;
+  // Bấm "Quét lại ngay" mà lỗi thì bỏ mốc ưu tiên (không lấy lại mãi), lịch lỗi bình thường sẽ quét lại
+  await sql`
+    UPDATE nr_categories SET last_run_at = NOW(), last_status = 'failed', last_error = ${message}, priority_at = NULL
+    WHERE node_id = ${run.node_id}
+  `;
+}
+
+/** "Quét lại ngay" (lên đầu hàng chờ máy quét) hoặc bật / tắt quét tự động của danh mục. */
+export async function updateNrCategory(nodeId: string, patch: { scanNow?: boolean; active?: boolean }): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    UPDATE nr_categories SET
+      priority_at = CASE WHEN ${patch.scanNow ?? false}::boolean THEN NOW() ELSE priority_at END,
+      active = COALESCE(${patch.active ?? null}::boolean, active)
+    WHERE node_id = ${nodeId}
+    RETURNING node_id
+  `;
+  return rows.length > 0;
+}
+
+/** Tiền AI các lượt New Releases hôm nay (giờ VN) — cộng vào ngân sách AI chung của máy quét. */
+export async function nrAiUsageToday(): Promise<AiUsage[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ ai_usage: AiUsage }[]>`
+    SELECT ai_usage FROM nr_runs
+    WHERE ai_usage IS NOT NULL
+      AND finished_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
+  `.catch(() => []);
+  return rows.map((r) => r.ai_usage);
+}

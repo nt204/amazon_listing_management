@@ -100,6 +100,10 @@ const NicheResearchView = dynamic(
   () => import("@/components/niche-research/niche-research-view").then((module) => module.NicheResearchView),
   { loading: ViewLoading },
 );
+const NewReleasesView = dynamic(
+  () => import("@/components/niche-research/new-releases-view").then((module) => module.NewReleasesView),
+  { loading: ViewLoading },
+);
 const NicheScanAdmin = dynamic(
   () => import("@/components/niche-research/scan-admin").then((module) => module.ScanAdmin),
   { loading: ViewLoading },
@@ -167,12 +171,13 @@ type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | 
  * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
  * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
  */
-type NicheSection = "explore" | "list" | "scanner" | "runs" | "settings" | "dictionary";
+type NicheSection = "explore" | "list" | "newreleases" | "scanner" | "runs" | "settings" | "dictionary";
 const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
   { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
+  { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "runs", "settings", "dictionary"] },
 ];
-const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "scanner", "runs", "settings", "dictionary"];
+const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "newreleases", "scanner", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
   value === "manage" ? "list" : NICHE_SECTION_KEYS.includes(value as NicheSection) ? (value as NicheSection) : null;
@@ -1913,7 +1918,7 @@ export function ListingWorkspace({
                   : viewMode === "sellersprite"
                   ? "Đào Keyword"
                   : viewMode === "niche"
-                    ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : "Quản lý quét"}`
+                    ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : "Quản lý quét"}`
                   : viewMode === "ppc"
                     ? ppcSection === "phoi"
                       ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
@@ -2076,7 +2081,12 @@ export function ListingWorkspace({
                   origin={isExploreSection(nicheSection) ? "explore" : "scanner"}
                 />
               </div>
-              {!isExploreSection(nicheSection) && (
+              {nicheSection === "newreleases" && (
+                <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+                  <NewReleasesView />
+                </div>
+              )}
+              {!isExploreSection(nicheSection) && nicheSection !== "newreleases" && (
                 <div hidden={scannerRunOpen} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
                   <NicheScanAdmin
                     tab={nicheSection === "settings" || nicheSection === "dictionary" ? nicheSection : "scanner"}

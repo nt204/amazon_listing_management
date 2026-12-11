@@ -1,0 +1,15 @@
+// Hàm thuần dùng chung web + máy quét cho quét Amazon "Hot New Releases" (xem amazon-new-releases.ts, new-releases-store.ts).
+
+/** Kiểu "sort" ghi trên SearchHit của ASIN lấy từ New Releases (hit.position = thứ hạng 1–100). */
+export const NEW_RELEASES_SORT = "new_releases";
+
+/** Trang New Releases của danh mục: https://www.amazon.com/gp/new-releases/<slug>/<nodeId>[?pg=2]. */
+export function newReleasesUrl(slug: string, nodeId: string, pageNo = 1): string {
+  return `https://www.amazon.com/gp/new-releases/${slug}/${nodeId}${pageNo > 1 ? `?pg=${pageNo}` : ""}`;
+}
+
+/**
+ * Bộ lọc của lượt New Releases: như ngách (chỉ POD, design quote/text/art) nhưng KHÔNG đòi doanh thu từ $5 — hàng mới
+ * lên kệ hay chưa có số liệu bán trên SellerSprite.
+ */
+export const NR_FILTERS = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 0 } as const;

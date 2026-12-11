@@ -505,7 +505,10 @@ export async function aiCostTodayUsd(): Promise<number> {
     WHERE ai_usage IS NOT NULL
       AND finished_at >= date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh'
   `.catch(() => []);
-  return rows.reduce((sum, r) => sum + aiUsageCostUsd(r.ai_usage), 0);
+  // Lượt quét New Releases (bảng riêng nr_runs) cũng tính vào ngân sách AI chung
+  const { nrAiUsageToday } = await import("./new-releases-store");
+  const nr = await nrAiUsageToday().catch(() => []);
+  return rows.reduce((sum, r) => sum + aiUsageCostUsd(r.ai_usage), 0) + nr.reduce((sum, u) => sum + aiUsageCostUsd(u), 0);
 }
 
 export interface ScanStatus {

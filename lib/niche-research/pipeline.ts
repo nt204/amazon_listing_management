@@ -41,6 +41,8 @@ export interface NicheResearchOptions {
   resumeHits?: SearchHit[];
   /** Không tra Helium 10 bù cho ASIN SellerSprite thiếu số liệu bán. */
   skipH10?: boolean;
+  /** Không kiểm tra "ASIN có đúng chủ đề keyword không" — vd danh sách New Releases (không có keyword). */
+  skipRelevance?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
   filters?: ResearchFilters;
   /** Phôi đang nghiên cứu (ornament, mug, t-shirt…) — AI phân loại theo loại sản phẩm này. Trống = ornament. */
@@ -320,7 +322,7 @@ async function researchFromHits(
 
   // AI kiểm tra ASIN có đúng chủ đề keyword không ("singer ornament" ra máy khâu Singer…). Dòng lạc đề vẫn lưu
   // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
-  if (!options.skipClassify && rows.length) {
+  if (!options.skipClassify && !options.skipRelevance && rows.length) {
     try {
       const pending = applyKnownRelevance(rows, options.knownRelevance);
       if (pending.length < rows.length) log(`→ Chủ đề: dùng lại kết quả lượt trước cho ${rows.length - pending.length} ASIN`);
