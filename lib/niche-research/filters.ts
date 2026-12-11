@@ -109,7 +109,7 @@ export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilte
   }
   const price = rowPrice(row);
   if (filters.minPrice > 0 && price != null && price < filters.minPrice) return "low_price";
-  if (filters.podOnly && filters.strictPod && NON_POD_TITLE_RE.test(row.metrics?.title || row.hit.title || "")) return "not_pod";
+  if (filters.podOnly && filters.strictPod && (NON_POD_TITLE_RE.test(row.metrics?.title ?? "") || NON_POD_TITLE_RE.test(row.hit.title ?? ""))) return "not_pod";
   if (filters.podOnly && row.metrics) {
     // Brand lớn (Hallmark, Old World Christmas…) hoặc Amazon tự bán (AMZ) thì không phải POD — khỏi hỏi AI
     if (isBigBrand(row.metrics.brand ?? "") || normalizeFulfillment(row.metrics.fulfillment ?? "") === "AMZ") return "not_pod";
