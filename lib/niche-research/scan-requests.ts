@@ -120,6 +120,52 @@ export async function countUnseenScanRequests(teamId: string, actorId: string): 
   return row?.n ?? 0;
 }
 
+const larkPrefKey = (teamId: string, actorId: string) => `niche_lark_notify:${teamId}:${actorId}`;
+
+export async function getNicheLarkSetting(teamId: string, actorId: string): Promise<{ linked: boolean; enabled: boolean }> {
+  const sql = await getDatabaseClient();
+  const [[conn], [pref]] = await Promise.all([
+    sql<Array<{ receive_id: string }>>`
+      SELECT receive_id FROM lark_user_connections
+      WHERE team_id = ${teamId} AND actor_id = ${actorId} AND enabled
+      LIMIT 1
+    `.catch(() => []),
+    sql<Array<{ value: { enabled?: boolean } | null }>>`
+      SELECT value FROM app_settings WHERE key = ${larkPrefKey(teamId, actorId)} LIMIT 1
+    `.catch(() => []),
+  ]);
+  return {
+    linked: Boolean(conn?.receive_id),
+    enabled: pref?.value?.enabled !== false,
+  };
+}
+
+export async function setNicheLarkSetting(teamId: string, actorId: string, enabled: boolean): Promise<void> {
+  const sql = await getDatabaseClient();
+  await sql`
+    INSERT INTO app_settings (key, value, updated_at)
+    VALUES (${larkPrefKey(teamId, actorId)}, ${sql.json({ enabled })}, NOW())
+    ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
+  `;
+}
+
+export async function cancelAllWaitingScanRequests(teamId: string, actorId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    UPDATE niche_scan_requests q
+    SET status = 'cancelled', finished_at = NOW()
+    WHERE q.team_id = ${teamId}
+      AND q.requested_by = ${actorId}
+      AND q.status = 'open'
+      AND NOT EXISTS (
+        SELECT 1 FROM niche_research_runs r
+        WHERE r.id = q.run_id AND r.status IN ('running', 'queued', 'crawled')
+      )
+    RETURNING q.id
+  `;
+  return rows.length;
+}
+
 export async function cancelScanRequest(teamId: string, id: string): Promise<boolean> {
   const sql = await getDatabaseClient();
   const rows = await sql<Array<{ batch_id: string | null; watch_item_id: string; created_at: Date }>>`
@@ -301,6 +347,8 @@ export async function notifyBatchIfFinished(batchId: string) {
   `;
   if (!rows.length) return;
   const { team_id: teamId, requested_by: actorId } = claimed[0];
+  const larkSetting = await getNicheLarkSetting(teamId, actorId);
+  if (!larkSetting.enabled) return;
   const done = rows.filter((r) => r.status === "done");
   const failed = rows.filter((r) => r.status === "failed");
   const list = rows

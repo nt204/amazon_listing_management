@@ -27,6 +27,7 @@ import {
   PlusIcon,
   SlidersHorizontalIcon,
   FunnelIcon,
+  XIcon,
 } from "@phosphor-icons/react";
 import type { SkuMonthlyItem, SkuMonthlyStoreSummary } from "@/lib/accounting/sku-monthly-db";
 import {
@@ -212,12 +213,20 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedSkuDetail, setSelectedSkuDetail] = useState<SkuMonthlyItem | null>(null);
-  // Bấm vào SKU = copy SKU (không mở chi tiết); hiện dấu ✓ ngắn bên cạnh SKU vừa copy
+  const [previewImage, setPreviewImage] = useState<{ url: string; sku: string } | null>(null);
+  // Bấm vào SKU hoặc double-click vào ô bất kỳ = copy giá trị; hiện dấu ✓ / toast ngắn
   const [copiedSku, setCopiedSku] = useState<string | null>(null);
+  const [copiedCell, setCopiedCell] = useState<{ key: string; text: string } | null>(null);
   const copySku = (sku: string) => {
     void navigator.clipboard?.writeText(sku).then(() => {
       setCopiedSku(sku);
       window.setTimeout(() => setCopiedSku((cur) => (cur === sku ? null : cur)), 1200);
+    });
+  };
+  const copyCell = (key: string, text: string) => {
+    void navigator.clipboard?.writeText(text).then(() => {
+      setCopiedCell({ key, text });
+      window.setTimeout(() => setCopiedCell((cur) => (cur?.key === key ? null : cur)), 1400);
     });
   };
 
@@ -608,7 +617,7 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
   };
 
   return (
-    <div className="flex flex-col h-full overflow-hidden select-none font-accounting-system">
+    <div className="flex flex-col h-full overflow-hidden font-accounting-system">
       <AccountingFreshness
         view="monthly" storeIds={[selectedStoreId]} channel={isFbm ? "FBM" : "FBA"} enabled={Boolean(selectedStoreId)}
         showStock={!isFbm && items.length > 0 && visibleColumns.some((c) => c.id === "available_now")}
@@ -802,7 +811,7 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
 
               {/* ROW 2: STICKY TOTAL ROW RIGHT BELOW HEADERS */}
               {summary && (
-                <tr className="bg-[#FFE699] text-slate-950 border-b border-amber-300 text-xs select-none shadow-2xs">
+                <tr className="bg-[#FFE699] text-slate-950 border-b border-amber-300 text-xs shadow-2xs">
                   {visibleColumns.map((col) => {
                     const f = getCellFreezeProps(col.id, true);
                     const isProfitCol = col.id === "profit";
@@ -1043,12 +1052,7 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
                   return (
                     <tr
                       key={item.id}
-                      onClick={() => {
-                        // Đang bôi đen chữ để copy thì không mở chi tiết
-                        if (window.getSelection()?.toString()) return;
-                        setSelectedSkuDetail(item);
-                      }}
-                      className={`hover:bg-amber-50/40 transition-colors cursor-pointer group ${
+                      className={`hover:bg-amber-50/40 transition-colors group ${
                         idx % 2 === 0 ? "bg-white" : "bg-[#f8fafc]/50"
                       }`}
                     >
@@ -1061,12 +1065,25 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
                           : f.isFrozen
                           ? { backgroundColor: idx % 2 === 0 ? "#ffffff" : "#f8fafc" }
                           : {};
+                        const cellKey = `${item.id}:${col.id}`;
+                        const isCopied = copiedCell?.key === cellKey;
 
                         return (
                           <td
                             key={col.id}
                             style={{ ...f.style, ...cellBg }}
-                            className={`${resultColor ? "" : profitColClass(col.id, "body")} py-1.5 px-2.5 text-xs border-r border-b border-slate-200 whitespace-nowrap ${
+                            title={col.id === "mockup" ? (item.mockup_url ? "Bấm để phóng to ảnh" : undefined) : col.id === "sku" ? undefined : "Nhấp đúp để copy"}
+                            onDoubleClick={
+                              col.id === "mockup"
+                                ? undefined
+                                : (e) => {
+                                    const text = e.currentTarget.textContent?.trim();
+                                    if (text && text !== "—") copyCell(cellKey, text);
+                                  }
+                            }
+                            className={`${resultColor ? "" : profitColClass(col.id, "body")} py-1.5 px-2.5 text-xs border-r border-b border-slate-200 whitespace-nowrap select-text ${
+                              isCopied ? "ring-2 ring-inset ring-emerald-500" : ""
+                            } ${
                               f.isBoundary
                                 ? "border-r-2 border-r-slate-300 shadow-[3px_0_6px_-2px_rgba(0,0,0,0.08)]"
                                 : ""
@@ -1092,7 +1109,17 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
 
                             {/* Mockup */}
                             {col.id === "mockup" && (
-                              <div className="relative mx-auto h-[44px] w-[44px] rounded bg-slate-100 overflow-hidden border border-slate-200 shrink-0">
+                              <div
+                                role={item.mockup_url ? "button" : undefined}
+                                tabIndex={item.mockup_url ? 0 : undefined}
+                                onClick={() => item.mockup_url && setPreviewImage({ url: item.mockup_url, sku: item.sku })}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter" && item.mockup_url) setPreviewImage({ url: item.mockup_url, sku: item.sku });
+                                }}
+                                className={`relative mx-auto h-[44px] w-[44px] rounded bg-slate-100 overflow-hidden border border-slate-200 shrink-0 ${
+                                  item.mockup_url ? "cursor-zoom-in hover:border-amber-500" : ""
+                                }`}
+                              >
                                 {item.mockup_url ? (
                                   <Image
                                     src={item.mockup_url}
@@ -1747,6 +1774,54 @@ export function SkuMonthlyView({ storeId: propStoreId, channel = "fba" }: SkuMon
         </div>
       )}
 
+      {previewImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Ảnh ${previewImage.sku}`}
+          onClick={() => setPreviewImage(null)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setPreviewImage(null);
+          }}
+          tabIndex={-1}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative flex max-h-[90vh] max-w-[90vw] flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-4 border-b border-slate-200 px-4 py-2.5">
+              <span className="font-mono text-sm font-bold text-slate-900">{previewImage.sku}</span>
+              <button
+                type="button"
+                onClick={() => setPreviewImage(null)}
+                aria-label="Đóng"
+                className="flex size-8 items-center justify-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+              >
+                <XIcon size={16} weight="bold" />
+              </button>
+            </div>
+            <div className="flex items-center justify-center bg-slate-50 p-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={previewImage.url}
+                alt={previewImage.sku}
+                className="max-h-[78vh] max-w-[85vw] rounded object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {copiedCell && (
+        <div
+          role="status"
+          className="fixed bottom-5 right-5 z-50 flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white shadow-lg"
+        >
+          <CheckIcon size={14} weight="bold" className="text-emerald-400" />
+          Đã copy: <span className="font-mono text-emerald-300">{copiedCell.text}</span>
+        </div>
+      )}
     </div>
   );
 }

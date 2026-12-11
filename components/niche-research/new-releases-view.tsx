@@ -3,11 +3,13 @@
 // Trang "New Releases" (mục con của Nghiên cứu ngách): máy quét lấy top 100 Amazon Hot New Releases của từng danh mục
 // mỗi tuần, chỉ giữ ASIN POD có design quote/text/art (lib/niche-research/new-releases-store.ts). Trái: danh sách danh
 // mục; phải: ASIN POD của lượt gần nhất (lưới ảnh / bảng), đánh dấu ASIN mới vào top so với tuần trước.
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowClockwiseIcon,
   ArrowSquareOutIcon,
+  CalendarBlankIcon,
   CaretDownIcon,
+  CaretLeftIcon,
   CaretRightIcon,
   CheckCircleIcon,
   CircleNotchIcon,
@@ -70,6 +72,7 @@ export function NewReleasesView() {
   /** Khoá "danh mục:lượt" của dữ liệu đã tải xong — khác khoá đang chọn = đang tải. */
   const [loadedKey, setLoadedKey] = useState("");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
   const [checkedNodes, setCheckedNodes] = useState<Set<string>>(() => new Set());
@@ -84,16 +87,18 @@ export function NewReleasesView() {
   const [reloadKey, reload] = useAutoReload(60_000);
   const [now, setNow] = useState(0);
   const [selectedDate, setSelectedDate] = useState("");
+  const [availableDates, setAvailableDates] = useState<string[]>([]);
   const todayIso = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: TZ }), []);
 
   useEffect(() => {
     let cancelled = false;
     const qs = selectedDate ? `?date=${selectedDate}` : "";
     fetch(`${API}${qs}`)
-      .then((res) => json<{ categories: NrCategory[] }>(res, "Không tải được danh mục New Releases."))
-      .then(({ categories: list }) => {
+      .then((res) => json<{ categories: NrCategory[]; dates?: string[] }>(res, "Không tải được danh mục New Releases."))
+      .then(({ categories: list, dates }) => {
         if (cancelled) return;
         setCategories(list);
+        if (dates) setAvailableDates(dates);
         setNow(Date.now());
         setSelected((current) => current ?? list.find((c) => c.kept != null)?.nodeId ?? list[0]?.nodeId ?? null);
       })
@@ -125,9 +130,9 @@ export function NewReleasesView() {
   }, [selected, selectedDate, lastRunId]);
 
   const filteredCategories = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return (categories ?? []).filter((c) => !q || c.name.toLowerCase().includes(q) || c.path.toLowerCase().includes(q));
-  }, [categories, query]);
+  }, [categories, deferredQuery]);
 
   const groupedCategories = useMemo(() => {
     const map = new Map<string, NrCategory[]>();
@@ -274,26 +279,12 @@ export function NewReleasesView() {
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 sm:pt-3">
         <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">New Releases</h1>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 text-[13px] font-medium text-slate-700 shadow-xs">
-            <span className="text-slate-500">Ngày:</span>
-            <input
-              type="date"
-              aria-label="Chọn ngày xem bản ghi"
-              value={selectedDate}
-              max={todayIso}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-transparent font-semibold text-slate-900 focus:outline-none"
-            />
-            {selectedDate && (
-              <button
-                type="button"
-                onClick={() => setSelectedDate("")}
-                className="rounded bg-blue-50 px-1.5 py-0.5 text-[11px] font-semibold text-[#1D4ED8] hover:bg-blue-100"
-              >
-                Mới nhất
-              </button>
-            )}
-          </div>
+          <DatePickerPopover
+            value={selectedDate}
+            maxDate={todayIso}
+            availableDates={availableDates}
+            onChange={setSelectedDate}
+          />
           <button
             type="button"
             onClick={() => setAddOpen((v) => !v)}
@@ -437,7 +428,7 @@ export function NewReleasesView() {
                     <li
                       className={`sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-2.5 transition-colors ${
                         open
-                          ? "border-blue-100 border-l-[3px] border-l-[#2563EB] bg-blue-50/90 pl-[9px] text-[#1E40AF]"
+                          ? "border-blue-100 border-l-[3px] border-l-[#2563EB] bg-blue-50 pl-[9px] text-[#1E40AF]"
                           : "border-slate-100 bg-white text-slate-700 hover:bg-slate-50"
                       }`}
                     >
@@ -628,6 +619,187 @@ export function NewReleasesView() {
           };
         })()}
       />
+    </div>
+  );
+}
+
+function DatePickerPopover({
+  value,
+  maxDate,
+  availableDates,
+  onChange,
+}: {
+  value: string;
+  maxDate: string;
+  availableDates: string[];
+  onChange: (next: string) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const availSet = useMemo(() => new Set(availableDates), [availableDates]);
+  const [viewYm, setViewYm] = useState(() => (value || maxDate).slice(0, 7));
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", onDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const [year, month] = viewYm.split("-").map(Number);
+  const firstDay = new Date(Date.UTC(year, month - 1, 1));
+  // Thứ 2 = 0 .. CN = 6
+  const startOffset = (firstDay.getUTCDay() + 6) % 7;
+  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const cells: Array<{ iso: string; day: number; inMonth: boolean }> = [];
+
+  const prevDays = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
+  for (let i = startOffset - 1; i >= 0; i--) {
+    const d = prevDays - i;
+    const pm = month === 1 ? 12 : month - 1;
+    const py = month === 1 ? year - 1 : year;
+    cells.push({ iso: `${py}-${String(pm).padStart(2, "0")}-${String(d).padStart(2, "0")}`, day: d, inMonth: false });
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    cells.push({ iso: `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`, day: d, inMonth: true });
+  }
+  const trailing = (7 - (cells.length % 7)) % 7;
+  for (let d = 1; d <= trailing; d++) {
+    const nm = month === 12 ? 1 : month + 1;
+    const ny = month === 12 ? year + 1 : year;
+    cells.push({ iso: `${ny}-${String(nm).padStart(2, "0")}-${String(d).padStart(2, "0")}`, day: d, inMonth: false });
+  }
+
+  const shiftMonth = (delta: number) => {
+    const d = new Date(Date.UTC(year, month - 1 + delta, 1));
+    setViewYm(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
+  };
+
+  const label = !value
+    ? "Mới nhất"
+    : value === maxDate
+      ? `Hôm nay · ${value.slice(8, 10)}/${value.slice(5, 7)}`
+      : `${value.slice(8, 10)}/${value.slice(5, 7)}/${value.slice(0, 4)}`;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <button
+        type="button"
+        onClick={() => {
+          setViewYm((value || maxDate).slice(0, 7));
+          setOpen((v) => !v);
+        }}
+        className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold shadow-2xs transition-colors ${
+          value
+            ? "border-[#2563EB] bg-blue-50 text-[#1D4ED8]"
+            : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
+        }`}
+      >
+        <CalendarBlankIcon size={16} weight="duotone" className={value ? "text-[#2563EB]" : "text-slate-500"} />
+        <span>{label}</span>
+        <CaretDownIcon size={12} weight="bold" className="opacity-60" />
+      </button>
+
+      {open && (
+        <div className="absolute right-0 top-11 z-40 w-[296px] rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
+          <div className="mb-2 flex items-center justify-between">
+            <button
+              type="button"
+              onClick={() => shiftMonth(-1)}
+              aria-label="Tháng trước"
+              className="flex size-7 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
+            >
+              <CaretLeftIcon size={14} weight="bold" />
+            </button>
+            <span className="text-[13px] font-bold text-slate-900">
+              Tháng {month}/{year}
+            </span>
+            <button
+              type="button"
+              onClick={() => shiftMonth(1)}
+              aria-label="Tháng sau"
+              className="flex size-7 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
+            >
+              <CaretRightIcon size={14} weight="bold" />
+            </button>
+          </div>
+
+          <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400">
+            {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((w) => (
+              <span key={w} className="py-1">
+                {w}
+              </span>
+            ))}
+          </div>
+
+          <div className="grid grid-cols-7 gap-0.5 text-center text-[12px]">
+            {cells.map((cell) => {
+              const disabled = cell.iso > maxDate;
+              const selected = value === cell.iso;
+              const isToday = cell.iso === maxDate;
+              const hasData = availSet.has(cell.iso);
+              return (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  disabled={disabled}
+                  onClick={() => {
+                    onChange(cell.iso);
+                    setOpen(false);
+                  }}
+                  className={`relative flex h-9 flex-col items-center justify-center rounded-lg font-medium tabular-nums transition-colors ${
+                    selected
+                      ? "bg-[#2563EB] font-bold text-white"
+                      : disabled
+                        ? "cursor-not-allowed text-slate-300"
+                        : cell.inMonth
+                          ? "text-slate-800 hover:bg-blue-50 hover:text-[#1D4ED8]"
+                          : "text-slate-400 hover:bg-slate-50"
+                  } ${isToday && !selected ? "ring-1 ring-[#2563EB]/60 font-bold text-[#1D4ED8]" : ""}`}
+                >
+                  <span>{cell.day}</span>
+                  {hasData && (
+                    <span
+                      aria-hidden="true"
+                      className={`mt-0.5 size-1 rounded-full ${selected ? "bg-white" : "bg-emerald-500"}`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-[12px]">
+            <button
+              type="button"
+              onClick={() => {
+                onChange("");
+                setOpen(false);
+              }}
+              className="rounded-md px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              Mới nhất
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onChange(maxDate);
+                setOpen(false);
+              }}
+              className="rounded-md bg-blue-50 px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-100"
+            >
+              Hôm nay
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

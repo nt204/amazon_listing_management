@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowClockwiseIcon, FileXlsIcon, FloppyDiskIcon, UploadSimpleIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, FileXlsIcon, FloppyDiskIcon, UploadSimpleIcon, XIcon } from "@phosphor-icons/react";
 
 // Nhập Basecost FBM: file đơn xưởng (Order ID + Total Fee, hoặc export Printway OrderName + NetPrice) hoặc dán tay
 // 2 cột. Dữ liệu dùng chung mọi store FBM, khớp store theo Order ID.
@@ -61,8 +61,7 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
 
   const push = (entry: { ok: boolean; title: string; text: string }) => setLog((prev) => [entry, ...prev].slice(0, 8));
 
-  const [preview, setPreview] = useState<{ file: File; data: PreviewResponse } | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [previews, setPreviews] = useState<Array<{ file: File; data?: PreviewResponse; error?: string }>>([]);
 
   const fileForm = (file: File, isPreview = false) => {
     const form = new FormData();
@@ -72,40 +71,53 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
     return form;
   };
 
-  // Bước 1: chọn file → xem trước 3 đơn đầu (chưa ghi gì)
-  const loadPreview = async (file: File) => {
+  // Bước 1: chọn một hoặc nhiều file → xem trước từng file (chưa ghi gì)
+  const loadPreviews = async (files: File[]) => {
+    if (!files.length) return;
     setBusy(true);
-    setPreviewError(null);
     try {
-      const res = await fetch("/api/accounting/inventory/fbm-pw-costs", { method: "POST", body: fileForm(file, true) });
-      const data = (await res.json()) as PreviewResponse;
-      if (!res.ok) throw new Error(data.error || "Không đọc được file.");
-      setPreview({ file, data });
-    } catch (err) {
-      setPreview(null);
-      setPreviewError(`${file.name}: ${(err as Error).message}`);
+      const results = await Promise.all(
+        files.map(async (file) => {
+          try {
+            const res = await fetch("/api/accounting/inventory/fbm-pw-costs", { method: "POST", body: fileForm(file, true) });
+            const data = (await res.json()) as PreviewResponse;
+            if (!res.ok) throw new Error(data.error || "Không đọc được file.");
+            return { file, data, error: data.error ?? undefined };
+          } catch (err) {
+            return { file, error: (err as Error).message };
+          }
+        }),
+      );
+      setPreviews(results);
     } finally {
       setBusy(false);
     }
   };
 
-  // Bước 2: Lưu
-  const saveFile = async () => {
-    if (!preview || busy || preview.data.error) return;
+  const validPreviews = previews.filter((p) => p.data && !p.error);
+
+  // Bước 2: Lưu tất cả file hợp lệ
+  const saveFiles = async () => {
+    if (!validPreviews.length || busy) return;
     setBusy(true);
-    const { file } = preview;
+    let anySaved = false;
     try {
-      const res = await fetch("/api/accounting/inventory/fbm-pw-costs", {
-        method: "POST",
-        body: fileForm(file),
-      });
-      const saved = (await res.json()) as SaveResponse;
-      if (!res.ok) throw new Error(saved.error || "Lỗi lưu file.");
-      push({ ok: true, title: `${file.name} (${saved.columns})`, text: describe(saved) });
-      setPreview(null);
-      onSaved();
-    } catch (err) {
-      push({ ok: false, title: file.name, text: (err as Error).message });
+      for (const { file } of validPreviews) {
+        try {
+          const res = await fetch("/api/accounting/inventory/fbm-pw-costs", {
+            method: "POST",
+            body: fileForm(file),
+          });
+          const saved = (await res.json()) as SaveResponse;
+          if (!res.ok) throw new Error(saved.error || "Lỗi lưu file.");
+          push({ ok: true, title: `${file.name} (${saved.columns})`, text: describe(saved) });
+          anySaved = true;
+        } catch (err) {
+          push({ ok: false, title: file.name, text: (err as Error).message });
+        }
+      }
+      setPreviews([]);
+      if (anySaved) onSaved();
     } finally {
       setBusy(false);
     }
@@ -159,33 +171,33 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
         Dùng chung mọi store FBM, tự khớp store theo Order ID. Order ID đã có sẽ lấy Total Fee mới.
       </p>
 
-      {preview ? (
-        <FilePreview
-          preview={preview.data}
+      {previews.length > 0 ? (
+        <MultiFilePreview
+          previews={previews}
+          validCount={validPreviews.length}
           busy={busy}
-          onCancel={() => setPreview(null)}
-          onSave={saveFile}
+          onRemove={(index) => setPreviews((prev) => prev.filter((_, i) => i !== index))}
+          onCancel={() => setPreviews([])}
+          onSave={saveFiles}
         />
       ) : (
         <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-5 hover:border-indigo-400 hover:bg-indigo-50/20 transition cursor-pointer">
           <UploadSimpleIcon size={28} className="text-indigo-600 mb-1.5" weight="duotone" />
-          <span className="text-sm font-bold text-slate-800">Chọn file đơn (.xlsx, .csv)</span>
+          <span className="text-sm font-bold text-slate-800">Chọn một hoặc nhiều file đơn (.xlsx, .csv)</span>
           <span className="text-[11px] text-slate-500 mt-0.5 text-center">Cột Order ID + Total Fee — xem trước rồi bấm Lưu</span>
           <input
             type="file"
             accept=".xlsx,.csv"
+            multiple
             disabled={busy}
             onChange={(e) => {
-              const file = e.target.files?.[0];
-              if (file) void loadPreview(file);
+              const files = e.target.files ? Array.from(e.target.files) : [];
+              if (files.length) void loadPreviews(files);
               e.target.value = "";
             }}
             className="hidden"
           />
         </label>
-      )}
-      {previewError && !preview && (
-        <p className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">{previewError}</p>
       )}
 
       <div className="space-y-1.5">
@@ -255,72 +267,99 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
 
 const money = (n: number) => n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-function FilePreview({
-  preview,
+function MultiFilePreview({
+  previews,
+  validCount,
   busy,
+  onRemove,
   onCancel,
   onSave,
 }: {
-  preview: PreviewResponse;
+  previews: Array<{ file: File; data?: PreviewResponse; error?: string }>;
+  validCount: number;
   busy: boolean;
+  onRemove: (index: number) => void;
   onCancel: () => void;
   onSave: () => void;
 }) {
+  const totalOrders = previews.reduce((s, p) => s + (!p.error && p.data?.orders ? p.data.orders : 0), 0);
   return (
     <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/60 p-3">
-      <div className="flex items-center gap-2 text-xs">
-        <FileXlsIcon size={16} className="shrink-0 text-emerald-700" weight="bold" />
-        <span className="min-w-0 truncate font-bold text-slate-800" title={preview.file}>{preview.file}</span>
-        {preview.sheet && <span className="shrink-0 text-slate-400">· {preview.sheet}</span>}
+      <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
+        {previews.map(({ file, data, error }, idx) => (
+          <div key={`${file.name}-${idx}`} className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5">
+            <div className="flex items-center gap-2 text-xs">
+              <FileXlsIcon size={16} className={`shrink-0 ${error ? "text-rose-500" : "text-emerald-700"}`} weight="bold" />
+              <span className="min-w-0 truncate font-bold text-slate-800" title={file.name}>{file.name}</span>
+              {data?.sheet && <span className="shrink-0 text-slate-400">· {data.sheet}</span>}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onRemove(idx)}
+                aria-label={`Bỏ ${file.name}`}
+                className="ml-auto rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700"
+              >
+                <XIcon size={14} weight="bold" />
+              </button>
+            </div>
+
+            {error || !data ? (
+              <p className="rounded-md border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] text-rose-800">
+                {error || "Không đọc được file."}
+              </p>
+            ) : (
+              <>
+                <table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-[12px]">
+                  <thead className="bg-slate-100 text-[11px] font-bold text-slate-600">
+                    <tr>
+                      <th className="px-2.5 py-1 text-left">Order ID</th>
+                      <th className="px-2.5 py-1 text-right">Total Fee</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.sample.map((r) => (
+                      <tr key={r.orderId}>
+                        <td className="px-2.5 py-1 font-mono">{r.orderId}</td>
+                        <td className="px-2.5 py-1 text-right font-semibold tabular-nums">{money(r.totalFee)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-[11px] text-slate-600">
+                  <strong>{fmt(data.orders ?? 0)}</strong> đơn · tổng <strong>${money(data.total ?? 0)}</strong>
+                  {data.mode === "sum_lines" && " · cộng NetPrice các dòng của đơn"}
+                  {data.duplicates ? ` · bỏ ${fmt(data.duplicates)} dòng trùng` : ""}
+                  {data.skipped ? ` · bỏ ${fmt(data.skipped)} dòng thiếu dữ liệu` : ""}
+                </p>
+              </>
+            )}
+          </div>
+        ))}
       </div>
 
-      {preview.error ? (
-        <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">{preview.error}</p>
-      ) : (
-        <>
-          <table className="w-full overflow-hidden rounded-lg border border-slate-200 bg-white text-[12px]">
-            <thead className="bg-slate-100 text-[11px] font-bold text-slate-600">
-              <tr>
-                <th className="px-2.5 py-1.5 text-left">Order ID</th>
-                <th className="px-2.5 py-1.5 text-right">Total Fee</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {preview.sample.map((r) => (
-                <tr key={r.orderId}>
-                  <td className="px-2.5 py-1.5 font-mono">{r.orderId}</td>
-                  <td className="px-2.5 py-1.5 text-right font-semibold tabular-nums">{money(r.totalFee)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="text-[11px] text-slate-600">
-            <strong>{fmt(preview.orders ?? 0)}</strong> đơn · tổng <strong>${money(preview.total ?? 0)}</strong>
-            {preview.mode === "sum_lines" && " · cộng NetPrice các dòng của đơn"}
-            {preview.duplicates ? ` · bỏ ${fmt(preview.duplicates)} dòng trùng` : ""}
-            {preview.skipped ? ` · bỏ ${fmt(preview.skipped)} dòng thiếu dữ liệu` : ""}
-          </p>
-        </>
-      )}
-
-      <div className="flex justify-end gap-2">
-        <button
-          type="button"
-          onClick={onCancel}
-          disabled={busy}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
-        >
-          Huỷ
-        </button>
-        <button
-          type="button"
-          onClick={onSave}
-          disabled={busy || Boolean(preview.error)}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer"
-        >
-          <FloppyDiskIcon size={14} weight="bold" />
-          Lưu {preview.orders ? `${fmt(preview.orders)} đơn` : ""}
-        </button>
+      <div className="flex items-center justify-between gap-2 pt-1">
+        <span className="text-[11px] text-slate-500">
+          {validCount}/{previews.length} file hợp lệ{totalOrders ? ` · ${fmt(totalOrders)} đơn` : ""}
+        </span>
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onCancel}
+            disabled={busy}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-bold text-slate-700 hover:bg-slate-100 disabled:opacity-50 cursor-pointer"
+          >
+            Huỷ
+          </button>
+          <button
+            type="button"
+            onClick={onSave}
+            disabled={busy || validCount === 0}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 transition disabled:opacity-50 cursor-pointer"
+          >
+            <FloppyDiskIcon size={14} weight="bold" />
+            Lưu {validCount > 1 ? `${validCount} file` : totalOrders ? `${fmt(totalOrders)} đơn` : ""}
+          </button>
+        </div>
       </div>
     </div>
   );

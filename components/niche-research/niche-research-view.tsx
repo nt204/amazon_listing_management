@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftIcon,
   ChartLineUpIcon,
@@ -250,6 +250,7 @@ export function NicheResearchView({
   const [listingMonthsFilter, setListingMonthsFilter] = useState<ListingMonthsFilter>("12");
   const [ranges, setRanges] = useState<Ranges>({});
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
   // Bấm tiêu đề cột để sắp xếp; bấm lại đảo chiều
   const [sort, setSort] = useState<{ id: ProductColumnId; asc: boolean }>({ id: "sales", asc: false });
   const [pageSize, setPageSize] = useState<PageSize>(24);
@@ -562,7 +563,7 @@ export function NicheResearchView({
   );
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = deferredSearch.trim().toLowerCase();
     const activeRanges = RANGE_FIELDS.map(({ key }) => ({ key, min: toNum(ranges[key]?.min), max: toNum(ranges[key]?.max) })).filter(
       (r) => r.min != null || r.max != null,
     );
@@ -598,7 +599,7 @@ export function NicheResearchView({
       return sort.asc ? a.v - b.v : b.v - a.v;
     });
     return keyed.map(({ x }) => x);
-  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, ranges, search, sort]);
+  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, ranges, deferredSearch, sort]);
 
   const nicheSummaries = useMemo(() => summarizeNiches(modelFiltered.map((x) => x.row)), [modelFiltered]);
   const keywordSummaries = useMemo(() => summarizeKeywords(modelFiltered.map((x) => x.row)), [modelFiltered]);

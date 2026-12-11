@@ -4,12 +4,13 @@
 // Nút "Thêm yêu cầu quét" (góc phải) mở hộp nhập một cụm từ hoặc cả danh sách → máy quét crawl, kết quả lưu như mọi
 // lượt quét. Danh sách: phần "Đang chờ & đang quét" (sửa cụm, xếp lại thứ tự, huỷ khi chưa bắt đầu) rồi các yêu cầu đã
 // quét gom theo ngày gửi. Báo: toast khi một cụm vừa xong, số ở menu, Lark khi cả lần gửi xong (scan-requests.ts).
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowClockwiseIcon,
   ArrowDownIcon,
   ArrowLineUpIcon,
   ArrowUpIcon,
+  BellIcon,
   CheckCircleIcon,
   CheckIcon,
   ClockIcon,
@@ -34,7 +35,7 @@ const FAST_MS = 5_000;
 const SLOW_MS = 30_000;
 const API = "/api/niche-research/scan-requests";
 
-type Payload = { requests: ScanRequestView[]; queue: ScanQueueInfo; unseen: number };
+type Payload = { requests: ScanRequestView[]; queue: ScanQueueInfo; unseen: number; lark?: { linked: boolean; enabled: boolean } };
 type Filter = "all" | "done" | "failed";
 
 /** Cùng cách tách với API: mỗi dòng / dấu phẩy / chấm phẩy một cụm, chữ thường, bỏ trùng. */
@@ -84,6 +85,7 @@ export function ScanRequestsPage({
   const [tick, setTick] = useState(0);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<Filter>("all");
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
@@ -142,10 +144,10 @@ export function ScanRequestsPage({
   const mine = useMemo(() => (data?.requests ?? []).filter((r) => r.mine), [data]);
   const anyRunning = mine.some((r) => r.stage === "running");
   useEffect(() => {
-    if (!anyRunning) return;
+    if (!anyRunning || !queueOpen) return;
     const id = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(id);
-  }, [anyRunning]);
+  }, [anyRunning, queueOpen]);
 
   const counts = useMemo(
     () => ({
@@ -157,7 +159,7 @@ export function ScanRequestsPage({
     [mine],
   );
 
-  const q = query.trim().toLowerCase();
+  const q = deferredQuery.trim().toLowerCase();
   const shown = mine.filter(
     (r) =>
       !isOpen(r) &&
@@ -324,6 +326,14 @@ export function ScanRequestsPage({
           now={now}
           busyId={busyId}
           queue={queue}
+          lark={data?.lark}
+          onToggleLark={(enabled) =>
+            void act("lark", async () => json(await sendJson(API, { larkNotify: enabled }), "Không lưu được cài đặt Lark."), enabled ? "Đã bật thông báo Lark khi hoàn tất." : "Đã tắt thông báo Lark.")
+          }
+          onCancelAll={() => {
+            if (!waitingIds.length || !window.confirm(`Huỷ tất cả ${num(waitingIds.length)} yêu cầu đang chờ?`)) return;
+            void act("cancel-all", async () => json(await fetch(`${API}?allWaiting=1`, { method: "DELETE" }), "Không huỷ được."), "Đã huỷ tất cả yêu cầu đang chờ.");
+          }}
           onClose={() => setQueueOpen(false)}
           onMove={(id, move) => void act(id, patch({ id, move }))}
           onEdit={(id, keyword) => void act(id, patch({ id, keyword }), `Đã sửa thành “${keyword.trim().toLowerCase()}”.`)}
@@ -805,6 +815,9 @@ function QueueDialog({
   now,
   busyId,
   queue,
+  lark,
+  onToggleLark,
+  onCancelAll,
   onClose,
   onMove,
   onEdit,
@@ -815,6 +828,9 @@ function QueueDialog({
   now: number;
   busyId: string | null;
   queue: ScanQueueInfo | undefined;
+  lark?: { linked: boolean; enabled: boolean };
+  onToggleLark: (enabled: boolean) => void;
+  onCancelAll: () => void;
   onClose: () => void;
   onMove: (id: string, move: "up" | "down" | "first") => void;
   onEdit: (id: string, keyword: string) => void;
@@ -827,8 +843,8 @@ function QueueDialog({
   }, [onClose]);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[8vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="queue-dialog-title" className="flex max-h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[7vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="queue-dialog-title" className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
         <div className="flex flex-wrap items-center gap-3 bg-[#2563EB] px-4 py-3 text-white">
           <GearIcon size={18} weight="bold" aria-hidden="true" />
           <h2 id="queue-dialog-title" className="text-[15px] font-bold">
@@ -843,19 +859,64 @@ function QueueDialog({
             <XIcon size={16} weight="bold" />
           </button>
         </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <BellIcon size={16} weight="duotone" className="text-[#2563EB]" aria-hidden="true" />
+            {lark?.linked ? (
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-800 select-none">
+                <input
+                  type="checkbox"
+                  checked={lark.enabled}
+                  disabled={busyId === "lark"}
+                  onChange={(e) => onToggleLark(e.target.checked)}
+                  className="size-4 cursor-pointer accent-[#2563EB]"
+                />
+                <span>Nhận thông báo Lark khi tất cả yêu cầu hoàn tất</span>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${lark.enabled ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
+                  {lark.enabled ? "Đang bật" : "Đang tắt"}
+                </span>
+              </label>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-600">Chưa nối tài khoản Lark để nhận thông báo khi hoàn tất.</span>
+                <a
+                  href="/lark/connect"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center rounded-md bg-[#2563EB] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#1D4ED8]"
+                >
+                  Nối Lark ngay
+                </a>
+              </div>
+            )}
+          </div>
+          {waitingIds.length > 0 && (
+            <button
+              type="button"
+              disabled={busyId === "cancel-all"}
+              onClick={onCancelAll}
+              className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+            >
+              <XIcon size={13} weight="bold" />
+              Huỷ tất cả đang chờ ({num(waitingIds.length)})
+            </button>
+          )}
+        </div>
+
         <div className="thin-scrollbar flex-1 overflow-auto">
           {openRows.length === 0 ? (
             <p className="px-4 py-12 text-center text-slate-500">Không có yêu cầu nào đang chờ hoặc đang quét.</p>
           ) : (
-            <table className="w-full min-w-[760px] border-collapse text-left">
+            <table className="w-full border-collapse text-left">
               <thead className={theadCls}>
                 <tr>
-                  <th className="w-12 py-2.5 pl-4 pr-1">#</th>
-                  <th className="px-3 py-2.5">Cụm từ</th>
-                  <th className="w-36 px-3 py-2.5">Trạng thái</th>
-                  <th className="w-[240px] px-3 py-2.5">Tiến độ</th>
-                  <th className="w-20 px-3 py-2.5">Gửi lúc</th>
-                  <th className="w-40 px-3 py-2.5 text-right">Thao tác</th>
+                  <th className="w-10 py-2.5 pl-4 pr-1">#</th>
+                  <th className="px-2.5 py-2.5">Cụm từ</th>
+                  <th className="w-32 px-2.5 py-2.5">Trạng thái</th>
+                  <th className="w-48 px-2.5 py-2.5">Tiến độ</th>
+                  <th className="w-16 px-2.5 py-2.5">Gửi lúc</th>
+                  <th className="w-44 px-3 py-2.5 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">

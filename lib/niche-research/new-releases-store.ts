@@ -7,7 +7,34 @@ import type { AiUsage } from "./ai-usage";
 import type { ExcludedCounts } from "./filters";
 import { newReleasesUrl } from "./new-releases";
 import type { NicheResearchRow } from "./types";
-import { weeklyDueCutoff } from "./watch";
+
+const VN_OFFSET_MS = 7 * 3_600_000;
+const NR_SCHEDULE_DAYS = new Set([3, 6]); // Thứ 4 (3) & Thứ 7 (6)
+const NR_SCHEDULE_HOUR_VN = 2; // 02:00 sáng giờ VN
+
+/** Mốc lịch quét New Releases gần nhất đã qua: 02:00 sáng Thứ 4 hoặc Thứ 7 (giờ VN). */
+export function nrScheduleCutoff(now: Date = new Date()): Date {
+  const vn = new Date(now.getTime() + VN_OFFSET_MS);
+  for (let back = 0; back <= 7; back++) {
+    const candidateVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() - back, NR_SCHEDULE_HOUR_VN, 0, 0, 0));
+    if (!NR_SCHEDULE_DAYS.has(candidateVn.getUTCDay())) continue;
+    const utc = new Date(candidateVn.getTime() - VN_OFFSET_MS);
+    if (utc.getTime() <= now.getTime()) return utc;
+  }
+  return now;
+}
+
+/** Mốc lịch quét New Releases kế tiếp sau một thời điểm cho trước. */
+export function nextNrScheduleAt(after: Date): Date {
+  const vn = new Date(after.getTime() + VN_OFFSET_MS);
+  for (let ahead = 0; ahead <= 7; ahead++) {
+    const candidateVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() + ahead, NR_SCHEDULE_HOUR_VN, 0, 0, 0));
+    if (!NR_SCHEDULE_DAYS.has(candidateVn.getUTCDay())) continue;
+    const utc = new Date(candidateVn.getTime() - VN_OFFSET_MS);
+    if (utc.getTime() > after.getTime()) return utc;
+  }
+  return after;
+}
 
 /** Lượt lỗi được quét lại sau chừng này phút (Amazon chen trang xác nhận / mạng chập chờn hay tự hết). */
 export const NR_FAILED_RETRY_MINUTES = 20;
@@ -81,8 +108,20 @@ function toCategory(r: CategoryRow): NrCategory {
     totalFound: r.total_found,
     kept: r.kept,
     running: r.running,
-    nextDueAt: r.last_run_at ? new Date(weeklyDueCutoff(r.last_run_at).getTime() + 7 * 86_400_000).toISOString() : null,
+    nextDueAt: r.last_run_at ? nextNrScheduleAt(r.last_run_at).toISOString() : null,
   };
+}
+
+export async function listNrAvailableDates(): Promise<string[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<Array<{ d: string }>>`
+    SELECT DISTINCT to_char((finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS d
+    FROM nr_runs
+    WHERE status = 'completed' AND finished_at IS NOT NULL
+    ORDER BY d DESC
+    LIMIT 180
+  `;
+  return rows.map((r) => r.d);
 }
 
 export async function listNrCategories(date?: string): Promise<NrCategory[]> {
@@ -210,7 +249,7 @@ export async function claimDueNrCategory(scannerHost: string): Promise<NrJob | n
     UPDATE nr_runs SET status = 'failed', finished_at = NOW(), error = 'Máy quét dừng giữa chừng (lượt mồ côi)'
     WHERE status = 'running' AND (scanner_host = ${scannerHost} OR started_at < NOW() - make_interval(mins => ${NR_ORPHAN_MINUTES}))
   `;
-  const cutoff = weeklyDueCutoff();
+  const cutoff = nrScheduleCutoff();
   const [category] = await sql<{ node_id: string; slug: string; name: string; path: string }[]>`
     SELECT c.node_id, c.slug, c.name, c.path FROM nr_categories c
     WHERE c.active

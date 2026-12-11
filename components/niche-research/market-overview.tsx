@@ -4,6 +4,7 @@
 // Dùng để nhìn toàn bộ ngách trên một phôi (vd ornament), lọc/sắp xếp, rồi mở lượt chi tiết của ngách đáng xem.
 import {
   Fragment,
+  useDeferredValue,
   useEffect,
   useMemo,
   useRef,
@@ -873,6 +874,7 @@ export function MarketOverview({
   const [group, setGroup] = useState("");
   const [productType, setProductType] = useState("ornament");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
   const onlyCrawled = true;
   // Tuổi listing tính vào số liệu ngách: ≤ 3 / 6 / 12 tháng hoặc mọi listing (mặc định 12 tháng)
@@ -994,7 +996,7 @@ export function MarketOverview({
 
   // Ngách khớp mọi bộ lọc — cũng là tập để tính thống kê tổng quan
   const baseRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return derivedRows.filter(
       (r) =>
         (!productType || (r.productType || FREE_KEYWORD) === productType) &&
@@ -1005,7 +1007,7 @@ export function MarketOverview({
         (!onlyCrawled || r.summary) &&
         inRanges(r, ranges),
     );
-  }, [derivedRows, productType, group, query, onlyCrawled, ranges]);
+  }, [derivedRows, productType, group, deferredQuery, onlyCrawled, ranges]);
 
   const stats = useMemo(() => {
     const prices: number[] = [];

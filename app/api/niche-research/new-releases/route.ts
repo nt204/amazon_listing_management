@@ -6,7 +6,7 @@
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { parseNewReleasesUrl } from "@/lib/niche-research/new-releases";
-import { addNrCategory, getNrRun, getNrRunLog, listNrCategories, listNrRuns, updateNrCategories } from "@/lib/niche-research/new-releases-store";
+import { addNrCategory, getNrRun, getNrRunLog, listNrAvailableDates, listNrCategories, listNrRuns, updateNrCategories } from "@/lib/niche-research/new-releases-store";
 
 export const runtime = "nodejs";
 
@@ -33,7 +33,11 @@ export async function GET(request: Request) {
       if (run && !UUID_RE.test(run)) throw new ApiError("Mã lượt không hợp lệ.", 400);
       return Response.json({ run: await getNrRun(node, run ?? undefined, date ?? undefined) });
     }
-    return Response.json({ categories: await listNrCategories(date ?? undefined) });
+    const [categories, dates] = await Promise.all([
+      listNrCategories(date ?? undefined),
+      listNrAvailableDates(),
+    ]);
+    return Response.json({ categories, dates });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được New Releases.", 500);
   }

@@ -434,7 +434,7 @@ export const DEFAULT_SKU_MONTHLY_COLUMNS: ColumnConfig[] = [
   { id: "basecost_per_item", label: "Basecost/Item", defaultLabel: "Basecost/Item", visible: true, align: "right", width: 105 },
   { id: "vat_tax_adjustment", label: "VAT/Tax Adjustment", defaultLabel: "VAT/Tax Adjustment", visible: true, align: "right", width: 125 },
   { id: "removal_qty_2024", label: "SL đã removal 2024", defaultLabel: "SL đã removal 2024", visible: true, align: "right", width: 115 },
-  { id: "awd_subscription_fees", label: "AWD/Subscription/Amazon Fees/Disposal Fee", defaultLabel: "AWD/Subscription/Amazon Fees/Disposal Fee", visible: true, align: "right", width: 155 },
+  { id: "awd_subscription_fees", label: "AWD/Subscription/Amazon Fees/Disposal Fee/Phí chủ store", defaultLabel: "AWD/Subscription/Amazon Fees/Disposal Fee/Phí chủ store", visible: true, align: "right", width: 175 },
   { id: "basecost_adjustment", label: "Basecost Adjustment", defaultLabel: "Basecost Adjustment", visible: true, align: "right", width: 125 },
   { id: "revenue_ads", label: "Revenue ads", defaultLabel: "Revenue ads", visible: true, align: "right", width: 115 },
   { id: "listing_month", label: "Tháng listing", defaultLabel: "Tháng listing", visible: true, align: "center", width: 100 },

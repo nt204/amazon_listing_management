@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { CircleNotchIcon, HeartIcon } from "@phosphor-icons/react";
 import type { FavoriteAsinView } from "@/lib/niche-research/favorites";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
@@ -28,6 +28,7 @@ export function FavoritesView() {
   const [items, setItems] = useState<FavoriteAsinView[] | null>(null);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [view, setView] = useProductView();
   const [asinDetails, setAsinDetails] = useState<NicheResearchRow | null>(null);
   const asinDialog = useRef<HTMLDialogElement>(null);
@@ -50,7 +51,7 @@ export function FavoritesView() {
   }, [load]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return (items ?? []).filter((item) => {
       if (!q) return true;
       const m = item.row.metrics;
@@ -58,7 +59,7 @@ export function FavoritesView() {
       const niche = (item.row.classification?.niche || "").toLowerCase();
       return item.asin.toLowerCase().includes(q) || title.includes(q) || niche.includes(q);
     });
-  }, [items, query]);
+  }, [items, deferredQuery]);
 
   const days = useMemo(() => {
     const map = new Map<string, FavoriteAsinView[]>();

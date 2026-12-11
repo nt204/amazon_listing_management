@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
+import { asinSales, parentSales } from "@/lib/niche-research/sales-basis";
 
 // Biểu đồ lịch sử số liệu của một ASIN trong popup Chi tiết ASIN (bố cục học theo biểu đồ Helium 10:
 // 3-4 tab số liệu, các khoảng thời gian, đường xu hướng, khung giá trị khi rê chuột — không vẽ đường trung bình).
@@ -99,7 +100,26 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const [rangeId, setRangeId] = useState("all");
   // Mốc "bây giờ" cố định lúc mở popup, để các khoảng 30 / 90 ngày không đổi giữa các lần vẽ lại.
   const [now] = useState(() => Date.now());
-  const metric = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
+  // Ưu tiên số riêng ASIN: có ít nhất 1 bản ghi số riêng thì chỉ vẽ theo số riêng (không gộp với số cả nhóm);
+  // chỉ khi ASIN chưa có số riêng nào mới vẽ theo số cả nhóm.
+  const salesScope = useMemo(() => {
+    let hasAsin = false;
+    let hasParent = false;
+    for (const r of records) {
+      if (asinSales(r.row) != null) hasAsin = true;
+      if (parentSales(r.row) != null) hasParent = true;
+    }
+    if (hasAsin) return "asin" as const;
+    if (hasParent) return "parent" as const;
+    return "any" as const;
+  }, [records]);
+  const metric = useMemo(() => {
+    const base = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
+    if (base.id !== "sales") return base;
+    if (salesScope === "asin") return { ...base, label: "Sales/tháng (riêng ASIN)", pick: (r: AsinRecord) => asinSales(r.row) };
+    if (salesScope === "parent") return { ...base, label: "Sales/tháng (cả nhóm)", pick: (r: AsinRecord) => parentSales(r.row) };
+    return base;
+  }, [metricId, salesScope]);
   const range = RANGES.find((r) => r.id === rangeId) ?? RANGES[3];
 
   const points = useMemo(() => {

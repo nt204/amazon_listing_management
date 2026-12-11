@@ -8,15 +8,18 @@
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import {
+  cancelAllWaitingScanRequests,
   cancelScanRequest,
   countUnseenScanRequests,
   createScanRequests,
   editScanRequest,
+  getNicheLarkSetting,
   listScanRequests,
   markScanRequestsSeen,
   moveScanRequest,
   pinScanRequest,
   ScanRequestError,
+  setNicheLarkSetting,
 } from "@/lib/niche-research/scan-requests";
 import { addWatchItems, listWatchItems } from "@/lib/niche-research/watch-store";
 import { normalizeWatchKeyword } from "@/lib/niche-research/watch";
@@ -36,11 +39,12 @@ export async function GET(request: Request) {
       return Response.json({ unseen: await countUnseenScanRequests(scope.teamId, scope.actorId) });
     }
     const mine = params.get("mine") === "1";
-    const [list, unseen] = await Promise.all([
+    const [list, unseen, lark] = await Promise.all([
       listScanRequests(scope.teamId, { actorId: scope.actorId, mine }),
       countUnseenScanRequests(scope.teamId, scope.actorId),
+      getNicheLarkSetting(scope.teamId, scope.actorId),
     ]);
-    return Response.json({ ...list, unseen });
+    return Response.json({ ...list, unseen, lark });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được hàng chờ quét.", 500);
   }
@@ -65,8 +69,12 @@ export async function POST(request: Request) {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
     const actorRef = { id: scope.actorId, name: actor.displayName || scope.actorId };
-    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown };
+    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown };
 
+    if (typeof body.larkNotify === "boolean") {
+      await setNicheLarkSetting(scope.teamId, scope.actorId, body.larkNotify);
+      return Response.json({ ok: true, larkNotify: body.larkNotify });
+    }
     if (body.seen === true) {
       return Response.json({ seen: await markScanRequestsSeen(scope.teamId, scope.actorId) });
     }
@@ -141,7 +149,12 @@ export async function PATCH(request: Request) {
 export async function DELETE(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "write"));
-    const id = new URL(request.url).searchParams.get("id") ?? "";
+    const params = new URL(request.url).searchParams;
+    if (params.get("allWaiting") === "1") {
+      const cancelled = await cancelAllWaitingScanRequests(scope.teamId, scope.actorId);
+      return Response.json({ ok: true, cancelled });
+    }
+    const id = params.get("id") ?? "";
     if (!UUID_RE.test(id)) throw new ApiError("Thiếu yêu cầu cần huỷ.", 400);
     if (!(await cancelScanRequest(scope.teamId, id))) throw new ApiError("Yêu cầu không còn trong hàng chờ.", 409);
     return Response.json({ ok: true });

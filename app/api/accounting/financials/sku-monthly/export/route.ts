@@ -74,7 +74,7 @@ export async function GET(req: NextRequest) {
       "Basecost/Item",
       "VAT/Tax Adjustment",
       "SL đã removal 2024",
-      "AWD/Subscription/Amazon Fees/Disposal Fee",
+      "AWD/Subscription/Amazon Fees/Disposal Fee/Phí chủ store",
       "Basecost Adjustment",
       "Revenue ads",
       "Tháng listing",

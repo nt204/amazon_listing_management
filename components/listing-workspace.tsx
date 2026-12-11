@@ -182,9 +182,9 @@ type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | 
 type NicheSection = "explore" | "list" | "requests" | "favorites" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
 const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
   { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
+  { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "requests", label: "Ngách của tôi", sections: ["requests"] },
   { key: "favorites", label: "Yêu thích", sections: ["favorites"] },
-  { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "nrscan", "runs", "settings", "dictionary"] },
 ];
 const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "favorites", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
@@ -410,8 +410,8 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${sidebarTab === "trello" && viewMode === "trello"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                ? "text-indigo-700 font-extrabold"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
               {sidebarTab === "trello" && viewMode === "trello" && (
@@ -458,8 +458,8 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${sidebarTab === "mockups" && viewMode === "trello"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                ? "text-indigo-700 font-extrabold"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
               {sidebarTab === "mockups" && viewMode === "trello" && (
@@ -499,8 +499,8 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "sellersprite"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                ? "text-indigo-700 font-extrabold"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
               {viewMode === "sellersprite" && (
@@ -531,105 +531,105 @@ function WorkspaceSidebar({
           {/* Nghiên cứu ngách (Beta): quyền Đào Keyword + email trong danh sách Beta */}
           {(actor?.allowedFeatures?.includes("sellersprite") ?? true) && canUseNicheResearch(actor) && (
             <div className="space-y-1">
-            <motion.button
-              type="button"
-              whileHover={{ x: 2 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ type: "spring", stiffness: 500, damping: 25 }}
-              onClick={() => {
-                // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
-                if (viewMode === "niche") {
-                  toggleGroup("niche");
-                  return;
-                }
-                expandGroup("niche");
-                selectNicheSection("explore");
-                onClose?.();
-              }}
-              className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "niche"
+              <motion.button
+                type="button"
+                whileHover={{ x: 2 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ type: "spring", stiffness: 500, damping: 25 }}
+                onClick={() => {
+                  // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
+                  if (viewMode === "niche") {
+                    toggleGroup("niche");
+                    return;
+                  }
+                  expandGroup("niche");
+                  selectNicheSection("explore");
+                  onClose?.();
+                }}
+                className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "niche"
                   ? "text-indigo-700 font-extrabold"
                   : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-            >
-              {viewMode === "niche" && (
-                <motion.div
-                  layoutId="sidebar-top-active-pill"
-                  className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
-              <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-                <motion.div
-                  whileHover={{ scale: 1.15, rotate: -3 }}
-                  animate={viewMode === "niche" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.25, ease: "easeOut" }}
-                  className="shrink-0"
-                >
-                  <BinocularsIcon
-                    size={17}
-                    className={viewMode === "niche" ? "text-indigo-600" : "text-teal-600"}
-                    weight={viewMode === "niche" ? "fill" : "duotone"}
-                  />
-                </motion.div>
-                <span className="whitespace-nowrap">Nghiên cứu ngách</span>
-              </div>
-              {/* Nhãn Beta nhỏ ở góc trên phải: tên mục dài, đặt cạnh chữ sẽ bị chật */}
-              <span
-                className={`absolute right-1.5 top-1 z-10 text-[8.5px] leading-none font-extrabold px-1 py-[2px] rounded border transition-colors ${viewMode === "niche"
-                    ? "bg-indigo-100/70 text-indigo-700 border-indigo-200"
-                    : "bg-amber-50 text-amber-700 border-amber-200"
                   }`}
               >
-                BETA
-              </span>
-            </motion.button>
-
-            {/* Mục con của Nghiên cứu ngách */}
-            <AnimatePresence initial={false}>
-              {viewMode === "niche" && !collapsedGroups.has("niche") && (
-                <motion.div
-                  key="niche-submenu"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                  className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
+                {viewMode === "niche" && (
+                  <motion.div
+                    layoutId="sidebar-top-active-pill"
+                    className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
+                    transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                  />
+                )}
+                <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+                  <motion.div
+                    whileHover={{ scale: 1.15, rotate: -3 }}
+                    animate={viewMode === "niche" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="shrink-0"
+                  >
+                    <BinocularsIcon
+                      size={17}
+                      className={viewMode === "niche" ? "text-indigo-600" : "text-teal-600"}
+                      weight={viewMode === "niche" ? "fill" : "duotone"}
+                    />
+                  </motion.div>
+                  <span className="whitespace-nowrap">Nghiên cứu ngách</span>
+                </div>
+                {/* Nhãn Beta nhỏ ở góc trên phải: tên mục dài, đặt cạnh chữ sẽ bị chật */}
+                <span
+                  className={`absolute right-1.5 top-1 z-10 text-[8.5px] leading-none font-extrabold px-1 py-[2px] rounded border transition-colors ${viewMode === "niche"
+                    ? "bg-indigo-100/70 text-indigo-700 border-indigo-200"
+                    : "bg-amber-50 text-amber-700 border-amber-200"
+                    }`}
                 >
-                  {NICHE_NAV.map(({ key, label, sections }) => {
-                    const active = sections.includes(nicheSection);
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-                        onClick={() => {
-                          // Bấm lại mục đang mở thì giữ tab hiện tại
-                          if (!active) selectNicheSection(key);
-                          onClose?.();
-                        }}
-                        className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${active
+                  BETA
+                </span>
+              </motion.button>
+
+              {/* Mục con của Nghiên cứu ngách */}
+              <AnimatePresence initial={false}>
+                {viewMode === "niche" && !collapsedGroups.has("niche") && (
+                  <motion.div
+                    key="niche-submenu"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
+                  >
+                    {NICHE_NAV.map(({ key, label, sections }) => {
+                      const active = sections.includes(nicheSection);
+                      return (
+                        <button
+                          key={key}
+                          type="button"
+                          onClick={() => {
+                            // Bấm lại mục đang mở thì giữ tab hiện tại
+                            if (!active) selectNicheSection(key);
+                            onClose?.();
+                          }}
+                          className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${active
                             ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
                             : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                          }`}
-                      >
-                        <span
-                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
                             }`}
-                        />
-                        <span className="truncate">{label}</span>
-                        {key === "requests" && nicheUnseen > 0 && (
+                        >
                           <span
-                            className="ml-auto rounded-full bg-[#2563EB] px-1.5 text-[11px] font-bold tabular-nums text-white"
-                            aria-label={`${nicheUnseen} yêu cầu quét mới xong`}
-                          >
-                            {nicheUnseen > 99 ? "99+" : nicheUnseen}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </motion.div>
-              )}
-            </AnimatePresence>
+                            className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                              }`}
+                          />
+                          <span className="truncate">{label}</span>
+                          {key === "requests" && nicheUnseen > 0 && (
+                            <span
+                              className="ml-auto rounded-full bg-[#2563EB] px-1.5 text-[11px] font-bold tabular-nums text-white"
+                              aria-label={`${nicheUnseen} yêu cầu quét mới xong`}
+                            >
+                              {nicheUnseen > 99 ? "99+" : nicheUnseen}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
           )}
 
@@ -652,8 +652,8 @@ function WorkspaceSidebar({
                   onClose?.();
                 }}
                 className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "ppc"
-                    ? "text-indigo-700 font-extrabold"
-                    : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  ? "text-indigo-700 font-extrabold"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
                 {viewMode === "ppc" && (
@@ -704,631 +704,627 @@ function WorkspaceSidebar({
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
                     className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
                   >
-                  {/* Mục 1: PPC Dashboard */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("dashboard");
-                      selectPpcDashboardTab("overview");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "overview"
+                    {/* Mục 1: PPC Dashboard */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectPpcSection("dashboard");
+                        selectPpcDashboardTab("overview");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "overview"
                         ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
                         : ppcSection === "dashboard"
                           ? "text-indigo-900 font-semibold hover:bg-slate-100"
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        className={`h-2 w-2 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
-                          }`}
+                        }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                            }`}
+                        />
+                        <span className="truncate">PPC Dashboard</span>
+                      </div>
+                      <CaretDownIcon
+                        size={11}
+                        weight="bold"
+                        className="rotate-0 text-indigo-500 shrink-0"
                       />
-                      <span className="truncate">PPC Dashboard</span>
+                    </button>
+
+                    {/* Sub-items under PPC Dashboard - giữ cố định mở luôn */}
+                    <div className="ml-2 pl-2 border-l border-indigo-200/80 space-y-0.5 py-0.5">
+                      {/* Mục: Portfolio */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectPpcDashboardTab("portfolios");
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios"
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-violet-300"
+                            }`}
+                        />
+                        <span className="truncate">Portfolio</span>
+                      </button>
+
+                      {/* Mục: Campaign */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectPpcDashboardTab("campaigns");
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns"
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-blue-300"
+                            }`}
+                        />
+                        <span className="truncate">Campaign</span>
+                      </button>
+
+                      {/* Mục: Target */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectPpcDashboardTab("targets");
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "targets"
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "targets" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-amber-300"
+                            }`}
+                        />
+                        <span className="truncate">Target</span>
+                      </button>
+
+                      {/* Mục: Search Term */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectPpcDashboardTab("search_terms");
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms"
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-emerald-300"
+                            }`}
+                        />
+                        <span className="truncate">Search Term</span>
+                      </button>
+
+                      {/* Mục: SKU */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectPpcDashboardTab("skus");
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "skus"
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "skus" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-pink-300"
+                            }`}
+                        />
+                        <span className="truncate">SKU</span>
+                      </button>
+
+                      {/* Mục: Đối Soát ST */}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          selectPpcDashboardTab("st_campaigns");
+                          onClose?.();
+                        }}
+                        className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns"
+                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                          }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-cyan-300"
+                            }`}
+                        />
+                        <span className="truncate">Đối Soát ST</span>
+                      </button>
                     </div>
-                    <CaretDownIcon
-                      size={11}
-                      weight="bold"
-                      className="rotate-0 text-indigo-500 shrink-0"
-                    />
-                  </button>
 
-                  {/* Sub-items under PPC Dashboard - giữ cố định mở luôn */}
-                  <div className="ml-2 pl-2 border-l border-indigo-200/80 space-y-0.5 py-0.5">
-                    {/* Mục: Portfolio */}
+                    {/* Mục 2: Negative Keyword */}
                     <button
                       type="button"
                       onClick={() => {
-                        selectPpcDashboardTab("portfolios");
+                        selectPpcSection("negative_keyword");
                         onClose?.();
                       }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-violet-300"
-                          }`}
-                      />
-                      <span className="truncate">Portfolio</span>
-                    </button>
-
-                    {/* Mục: Campaign */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectPpcDashboardTab("campaigns");
-                        onClose?.();
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-blue-300"
-                          }`}
-                      />
-                      <span className="truncate">Campaign</span>
-                    </button>
-
-                    {/* Mục: Target */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectPpcDashboardTab("targets");
-                        onClose?.();
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "targets"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "targets" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-amber-300"
-                          }`}
-                      />
-                      <span className="truncate">Target</span>
-                    </button>
-
-                    {/* Mục: Search Term */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectPpcDashboardTab("search_terms");
-                        onClose?.();
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-emerald-300"
-                          }`}
-                      />
-                      <span className="truncate">Search Term</span>
-                    </button>
-
-                    {/* Mục: SKU */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectPpcDashboardTab("skus");
-                        onClose?.();
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "skus"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "skus" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-pink-300"
-                          }`}
-                      />
-                      <span className="truncate">SKU</span>
-                    </button>
-
-                    {/* Mục: Đối Soát ST */}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        selectPpcDashboardTab("st_campaigns");
-                        onClose?.();
-                      }}
-                      className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                          : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                        }`}
-                    >
-                      <span
-                        className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-cyan-300"
-                          }`}
-                      />
-                      <span className="truncate">Đối Soát ST</span>
-                    </button>
-                  </div>
-
-                  {/* Mục 2: Negative Keyword */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("negative_keyword");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "negative_keyword"
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "negative_keyword"
                         ? "bg-rose-50 text-rose-800 font-bold shadow-2xs border border-rose-200/60"
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "negative_keyword" ? "bg-rose-600 ring-2 ring-rose-200" : "bg-rose-300"
                         }`}
-                    />
-                    <span>Negative Keyword</span>
-                  </button>
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "negative_keyword" ? "bg-rose-600 ring-2 ring-rose-200" : "bg-rose-300"
+                          }`}
+                      />
+                      <span>Negative Keyword</span>
+                    </button>
 
-                  {/* Mục 3: Lên Camp Sale KW */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("sale_kw");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "sale_kw"
-                        ? "bg-emerald-50 text-emerald-800 font-bold shadow-2xs border border-emerald-200/60"
-                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "sale_kw" ? "bg-emerald-600 ring-2 ring-emerald-200" : "bg-emerald-300"
-                        }`}
-                    />
-                    <span>Lên Camp Sale KW</span>
-                  </button>
-
-                  {/* Mục 3b: Lên camp SKU mới (tool NCE-Campaign-Auto) */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("new_camp");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "new_camp"
-                        ? "bg-emerald-50 text-emerald-800 font-bold shadow-2xs border border-emerald-200/60"
-                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "new_camp" ? "bg-emerald-600 ring-2 ring-emerald-200" : "bg-teal-300"
-                        }`}
-                    />
-                    <span>Lên Camp SKU Mới</span>
-                  </button>
-
-                  {/* Mục 4: Đề Xuất & Auto Bid */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("auto_bid");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "auto_bid"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "auto_bid" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-indigo-300"
-                        }`}
-                    />
-                    <span>Đề Xuất &amp; Auto Bid</span>
-                  </button>
-
-                  {/* Mục 5: Manual Bid */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("manual_bid");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "manual_bid"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "manual_bid" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-blue-300"
-                        }`}
-                    />
-                    <span>Manual Bid</span>
-                  </button>
-
-                  {/* Phân cách danh mục cấu hình */}
-                  <div className="h-px bg-slate-200/70 my-1 mx-1" />
-
-                  {/* Mục con 1: Quản lý Phôi */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("phoi");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "phoi"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "phoi" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-amber-300"
-                        }`}
-                    />
-                    <span>Quản lý Phôi</span>
-                  </button>
-
-                  {/* Mục con 2: Quản lý Rule */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      selectPpcSection("rules");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "rules"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
-                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
-                      }`}
-                  >
-                    <span
-                      className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "rules" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-purple-300"
-                        }`}
-                    />
-                    <span>Quản lý Rule</span>
-                  </button>
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        )}
-
-        {/* Accounting Group (cùng cấp với PPC Analytics) */}
-        {(actor?.allowedFeatures?.includes("accounting") ?? true) && (
-          <div className="space-y-1">
-            <motion.button
-              type="button"
-              whileHover={{ x: 2 }}
-              whileTap={{ scale: 0.97 }}
-              transition={{ type: "spring", stiffness: 500, damping: 25 }}
-              onClick={() => {
-                // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
-                if (viewMode === "accounting") {
-                  toggleGroup("accounting");
-                  return;
-                }
-                expandGroup("accounting");
-                selectAccountingSection("overview");
-                onClose?.();
-              }}
-              className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "accounting"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-                }`}
-            >
-              {viewMode === "accounting" && (
-                <motion.div
-                  layoutId="sidebar-top-active-pill"
-                  className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
-              <div className="relative z-10 flex items-center gap-2.5">
-                <motion.div
-                  whileHover={{ scale: 1.15, rotate: -3 }}
-                  animate={viewMode === "accounting" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
-                  transition={{ duration: 0.25, ease: "easeOut" }}
-                  className="shrink-0"
-                >
-                  <ReceiptIcon
-                    size={17}
-                    weight={viewMode === "accounting" ? "fill" : "duotone"}
-                    className={viewMode === "accounting" ? "text-indigo-600" : "text-indigo-600"}
-                  />
-                </motion.div>
-                <span>Accounting</span>
-              </div>
-              <motion.div
-                animate={{ rotate: viewMode === "accounting" && !collapsedGroups.has("accounting") ? 0 : -90 }}
-                transition={{ duration: 0.2, ease: "easeOut" }}
-                className="relative z-10 shrink-0"
-              >
-                <CaretDownIcon
-                  size={12}
-                  weight="bold"
-                  className={viewMode === "accounting" ? "text-indigo-600" : "text-slate-400"}
-                />
-              </motion.div>
-            </motion.button>
-
-            {/* Sub-items under Accounting: 6 main groups + System Admin */}
-            <AnimatePresence initial={false}>
-              {viewMode === "accounting" && !collapsedGroups.has("accounting") && (
-                <motion.div
-                  key="accounting-submenu"
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                  className="overflow-hidden space-y-0.5 pt-1"
-                >
-                  {/* 1. Dashboard */}
-                  <SidebarSubItem
-                    active={accountingSection === "overview" || accountingSection === "dashboard"}
-                    onClick={() => {
-                      selectAccountingSection("overview");
-                      onClose?.();
-                    }}
-                    icon={SquaresFourIcon}
-                    iconColor="text-sky-600"
-                    label="Dashboard"
-                  />
-
-                  {/* 3. Inventory */}
-                  <SidebarSubItem
-                    active={accountingSection === "inventory"}
-                    onClick={() => {
-                      selectAccountingSection("inventory");
-                      onClose?.();
-                    }}
-                    icon={PackageIcon}
-                    iconColor="text-amber-600"
-                    label="Inventory"
-                  />
-
-                  {/* 4. Đi hàng (tạm khoá để phát triển, xem lib/fulfill/access.ts) */}
-                  {canAccessFulfill(actor) && (
-                    <SidebarSubItem
-                      active={false}
+                    {/* Mục 3: Lên Camp Sale KW */}
+                    <button
+                      type="button"
                       onClick={() => {
-                        window.location.href = "/fulfill";
+                        selectPpcSection("sale_kw");
                         onClose?.();
                       }}
-                      icon={TruckIcon}
-                      iconColor="text-teal-600"
-                      label="Fulfill"
-                    />
-                  )}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "sale_kw"
+                        ? "bg-emerald-50 text-emerald-800 font-bold shadow-2xs border border-emerald-200/60"
+                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "sale_kw" ? "bg-emerald-600 ring-2 ring-emerald-200" : "bg-emerald-300"
+                          }`}
+                      />
+                      <span>Lên Camp Sale KW</span>
+                    </button>
 
-                  {/* 5. Financials */}
-                  <motion.button
-                    type="button"
-                    whileHover={{ x: 2 }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={{ type: "spring", stiffness: 500, damping: 25 }}
-                    onClick={() => {
-                      selectAccountingSection("financials", "day");
-                      onClose?.();
-                    }}
-                    className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer acc-sidebar-item ${accountingSection === "financials" ||
+                    {/* Mục 3b: Lên camp SKU mới (tool NCE-Campaign-Auto) */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectPpcSection("new_camp");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "new_camp"
+                        ? "bg-emerald-50 text-emerald-800 font-bold shadow-2xs border border-emerald-200/60"
+                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "new_camp" ? "bg-emerald-600 ring-2 ring-emerald-200" : "bg-teal-300"
+                          }`}
+                      />
+                      <span>Lên Camp SKU Mới</span>
+                    </button>
+
+                    {/* Mục 4: Đề Xuất & Auto Bid */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectPpcSection("auto_bid");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "auto_bid"
+                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "auto_bid" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-indigo-300"
+                          }`}
+                      />
+                      <span>Đề Xuất &amp; Auto Bid</span>
+                    </button>
+
+                    {/* Mục 5: Manual Bid */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectPpcSection("manual_bid");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "manual_bid"
+                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "manual_bid" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-blue-300"
+                          }`}
+                      />
+                      <span>Manual Bid</span>
+                    </button>
+
+                    {/* Phân cách danh mục cấu hình */}
+                    <div className="h-px bg-slate-200/70 my-1 mx-1" />
+
+                    {/* Mục con 1: Quản lý Phôi */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectPpcSection("phoi");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "phoi"
+                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "phoi" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-amber-300"
+                          }`}
+                      />
+                      <span>Quản lý Phôi</span>
+                    </button>
+
+                    {/* Mục con 2: Quản lý Rule */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        selectPpcSection("rules");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "rules"
+                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
+                        }`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "rules" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-purple-300"
+                          }`}
+                      />
+                      <span>Quản lý Rule</span>
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
+          {/* Accounting Group (cùng cấp với PPC Analytics) */}
+          {(actor?.allowedFeatures?.includes("accounting") ?? true) && (
+            <div className="space-y-1">
+              <motion.button
+                type="button"
+                whileHover={{ x: 2 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ type: "spring", stiffness: 500, damping: 25 }}
+                onClick={() => {
+                  // Đang ở nhóm này: bấm để thu vào / mở ra. Ở nhóm khác: chuyển sang và mở.
+                  if (viewMode === "accounting") {
+                    toggleGroup("accounting");
+                    return;
+                  }
+                  expandGroup("accounting");
+                  selectAccountingSection("overview");
+                  onClose?.();
+                }}
+                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "accounting"
+                  ? "text-indigo-700 font-extrabold"
+                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+              >
+                {viewMode === "accounting" && (
+                  <motion.div
+                    layoutId="sidebar-top-active-pill"
+                    className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
+                    transition={{ type: "spring", stiffness: 450, damping: 35 }}
+                  />
+                )}
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <motion.div
+                    whileHover={{ scale: 1.15, rotate: -3 }}
+                    animate={viewMode === "accounting" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
+                    transition={{ duration: 0.25, ease: "easeOut" }}
+                    className="shrink-0"
+                  >
+                    <ReceiptIcon
+                      size={17}
+                      weight={viewMode === "accounting" ? "fill" : "duotone"}
+                      className={viewMode === "accounting" ? "text-indigo-600" : "text-indigo-600"}
+                    />
+                  </motion.div>
+                  <span>Accounting</span>
+                </div>
+                <motion.div
+                  animate={{ rotate: viewMode === "accounting" && !collapsedGroups.has("accounting") ? 0 : -90 }}
+                  transition={{ duration: 0.2, ease: "easeOut" }}
+                  className="relative z-10 shrink-0"
+                >
+                  <CaretDownIcon
+                    size={12}
+                    weight="bold"
+                    className={viewMode === "accounting" ? "text-indigo-600" : "text-slate-400"}
+                  />
+                </motion.div>
+              </motion.button>
+
+              {/* Sub-items under Accounting: 6 main groups + System Admin */}
+              <AnimatePresence initial={false}>
+                {viewMode === "accounting" && !collapsedGroups.has("accounting") && (
+                  <motion.div
+                    key="accounting-submenu"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-200 space-y-0.5 pt-1"
+                  >
+                    {/* 1. Dashboard */}
+                    <SidebarSubItem
+                      active={accountingSection === "overview" || accountingSection === "dashboard"}
+                      onClick={() => {
+                        selectAccountingSection("overview");
+                        onClose?.();
+                      }}
+                      icon={SquaresFourIcon}
+                      iconColor="text-sky-600"
+                      label="Dashboard"
+                    />
+
+                    {/* 3. Inventory */}
+                    <SidebarSubItem
+                      active={accountingSection === "inventory"}
+                      onClick={() => {
+                        selectAccountingSection("inventory");
+                        onClose?.();
+                      }}
+                      icon={PackageIcon}
+                      iconColor="text-amber-600"
+                      label="Inventory"
+                    />
+
+                    {/* 4. Đi hàng (tạm khoá để phát triển, xem lib/fulfill/access.ts) */}
+                    {canAccessFulfill(actor) && (
+                      <SidebarSubItem
+                        active={false}
+                        onClick={() => {
+                          window.location.href = "/fulfill";
+                          onClose?.();
+                        }}
+                        icon={TruckIcon}
+                        iconColor="text-teal-600"
+                        label="Fulfill"
+                      />
+                    )}
+
+                    {/* 5. Financials */}
+                    <motion.button
+                      type="button"
+                      whileHover={{ x: 2 }}
+                      whileTap={{ scale: 0.96 }}
+                      transition={{ type: "spring", stiffness: 500, damping: 25 }}
+                      onClick={() => {
+                        selectAccountingSection("financials", "day");
+                        onClose?.();
+                      }}
+                      className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors cursor-pointer acc-sidebar-item ${accountingSection === "financials" ||
                         accountingSection === "revenue" ||
                         accountingSection === "costs" ||
                         accountingSection === "amazon_fees" ||
                         accountingSection === "ads"
                         ? "text-indigo-950 font-bold hover:bg-slate-50"
                         : "text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900"
-                      }`}
-                  >
-                    <motion.div
-                      whileHover={{ scale: 1.15, rotate: -3 }}
-                      transition={{ duration: 0.2, ease: "easeOut" }}
-                      className="shrink-0"
+                        }`}
                     >
-                      <WalletIcon
-                        size={17}
-                        weight={
-                          accountingSection === "financials" ||
-                            accountingSection === "revenue" ||
-                            accountingSection === "costs" ||
-                            accountingSection === "amazon_fees" ||
-                            accountingSection === "ads"
-                            ? "fill"
-                            : "duotone"
-                        }
-                        className={`shrink-0 transition-colors ${accountingSection === "financials" ||
+                      <motion.div
+                        whileHover={{ scale: 1.15, rotate: -3 }}
+                        transition={{ duration: 0.2, ease: "easeOut" }}
+                        className="shrink-0"
+                      >
+                        <WalletIcon
+                          size={17}
+                          weight={
+                            accountingSection === "financials" ||
+                              accountingSection === "revenue" ||
+                              accountingSection === "costs" ||
+                              accountingSection === "amazon_fees" ||
+                              accountingSection === "ads"
+                              ? "fill"
+                              : "duotone"
+                          }
+                          className={`shrink-0 transition-colors ${accountingSection === "financials" ||
                             accountingSection === "revenue" ||
                             accountingSection === "costs" ||
                             accountingSection === "amazon_fees" ||
                             accountingSection === "ads"
                             ? "text-indigo-600"
                             : "text-emerald-600"
-                          }`}
-                      />
-                    </motion.div>
-                    <div className="flex min-w-0 flex-1 flex-col leading-tight">
-                      <span className="text-[13px]">Financials</span>
+                            }`}
+                        />
+                      </motion.div>
+                      <div className="flex min-w-0 flex-1 flex-col leading-tight">
+                        <span className="text-[13px]">Financials</span>
+                      </div>
+                    </motion.button>
+
+                    {/* 5.1–5.3 Financials theo kỳ: Day / Week / Month */}
+                    <div className="ml-3 pl-2 border-l border-indigo-200 space-y-0.5 py-0.5">
+                      {FINANCIALS_SIDEBAR_ITEMS.map(({ group, label, Icon, iconColor }) => {
+                        const active =
+                          (accountingSection === "financials" ||
+                            accountingSection === "revenue" ||
+                            accountingSection === "costs" ||
+                            accountingSection === "amazon_fees" ||
+                            accountingSection === "ads") &&
+                          financialsGroupOf(accountingSubTab) === group;
+                        return (
+                          <SidebarSubItem
+                            key={group}
+                            active={active}
+                            onClick={() => {
+                              selectAccountingSection("financials", group);
+                              onClose?.();
+                            }}
+                            icon={Icon}
+                            iconColor={iconColor}
+                            label={label}
+                          />
+                        );
+                      })}
                     </div>
-                  </motion.button>
 
-                  {/* 5.1–5.3 Financials theo kỳ: Day / Week / Month */}
-                  {FINANCIALS_SIDEBAR_ITEMS.map(({ group, label, Icon, iconColor }) => {
-                    const active =
-                      (accountingSection === "financials" ||
-                        accountingSection === "revenue" ||
-                        accountingSection === "costs" ||
-                        accountingSection === "amazon_fees" ||
-                        accountingSection === "ads") &&
-                      financialsGroupOf(accountingSubTab) === group;
-                    return (
-                      <SidebarSubItem
-                        key={group}
-                        active={active}
-                        onClick={() => {
-                          selectAccountingSection("financials", group);
-                          onClose?.();
-                        }}
-                        icon={Icon}
-                        iconColor={iconColor}
-                        label={label}
-                        indent
-                      />
-                    );
-                  })}
+                    {/* 6. KQKD SKU — báo cáo kết quả kinh doanh SKU Testing (mục riêng) */}
+                    <SidebarSubItem
+                      active={accountingSection === "kqkd"}
+                      onClick={() => {
+                        selectAccountingSection("kqkd");
+                        onClose?.();
+                      }}
+                      icon={ChartLineUpIcon}
+                      iconColor="text-violet-600"
+                      label="SKU Testing"
+                    />
 
-                  {/* 6. KQKD SKU — báo cáo kết quả kinh doanh SKU Testing (mục riêng) */}
-                  <SidebarSubItem
-                    active={accountingSection === "kqkd"}
-                    onClick={() => {
-                      selectAccountingSection("kqkd");
-                      onClose?.();
-                    }}
-                    icon={ChartLineUpIcon}
-                    iconColor="text-violet-600"
-                    label="SKU Testing"
-                  />
+                    {/* 7. KPI kinh doanh — KPI tháng của team (Tổng quan, SKU phát triển, SKU test) */}
+                    <SidebarSubItem
+                      active={accountingSection === "kpi"}
+                      onClick={() => {
+                        selectAccountingSection("kpi");
+                        onClose?.();
+                      }}
+                      icon={TargetIcon}
+                      iconColor="text-rose-600"
+                      label="KPI kinh doanh"
+                    />
 
-                  {/* 7. KPI kinh doanh — KPI tháng của team (Tổng quan, SKU phát triển, SKU test) */}
-                  <SidebarSubItem
-                    active={accountingSection === "kpi"}
-                    onClick={() => {
-                      selectAccountingSection("kpi");
-                      onClose?.();
-                    }}
-                    icon={TargetIcon}
-                    iconColor="text-rose-600"
-                    label="KPI kinh doanh"
-                  />
+                    {/* System Admin (Stores, Import, Payout, Phân quyền) — chỉ Admin / Kế toán */}
+                    {(actor?.role === "admin" || actor?.role === "accountant") && (
+                      <>
+                        {/* Subtle Divider before System Admin */}
+                        <div className="my-1.5 border-t border-slate-100" />
 
-                  {/* System Admin (Stores, Import, Payout, Phân quyền) — chỉ Admin / Kế toán */}
-                  {(actor?.role === "admin" || actor?.role === "accountant") && (
-                    <>
-                      {/* Subtle Divider before System Admin */}
-                      <div className="my-1.5 border-t border-slate-100" />
+                        {/* 7. System Admin */}
+                        <SidebarSubItem
+                          active={accountingSection === "admin" || accountingSection === "files"}
+                          onClick={() => {
+                            selectAccountingSection("admin");
+                            onClose?.();
+                          }}
+                          icon={GearIcon}
+                          iconColor="text-slate-600"
+                          label="System Admin"
+                        />
 
-                      {/* 7. System Admin */}
-                      <SidebarSubItem
-                        active={accountingSection === "admin" || accountingSection === "files"}
-                        onClick={() => {
-                          selectAccountingSection("admin");
-                          onClose?.();
-                        }}
-                        icon={GearIcon}
-                        iconColor="text-slate-600"
-                        label="System Admin"
-                      />
+                        {/* 7.1–7.4 Stores, Import, Payout Amount, Phân quyền (trong System Admin) */}
+                        <div className="ml-3 pl-2 border-l border-indigo-200 space-y-0.5 py-0.5">
+                          <SidebarSubItem
+                            active={accountingSection === "stores"}
+                            onClick={() => {
+                              selectAccountingSection("stores");
+                              onClose?.();
+                            }}
+                            icon={StorefrontIcon}
+                            iconColor="text-teal-600"
+                            label="Stores"
+                          />
 
-                      {/* 7.1 Stores (trong System Admin) */}
-                      <SidebarSubItem
-                        active={accountingSection === "stores"}
-                        onClick={() => {
-                          selectAccountingSection("stores");
-                          onClose?.();
-                        }}
-                        icon={StorefrontIcon}
-                        iconColor="text-teal-600"
-                        label="Stores"
-                        indent
-                      />
+                          <SidebarSubItem
+                            active={accountingSection === "orders" || accountingSection === "import"}
+                            onClick={() => {
+                              selectAccountingSection("orders");
+                              onClose?.();
+                            }}
+                            icon={UploadSimpleIcon}
+                            iconColor="text-blue-600"
+                            label="Import"
+                          />
 
-                      {/* 7.2 Import (trong System Admin) */}
-                      <SidebarSubItem
-                        active={accountingSection === "orders" || accountingSection === "import"}
-                        onClick={() => {
-                          selectAccountingSection("orders");
-                          onClose?.();
-                        }}
-                        icon={UploadSimpleIcon}
-                        iconColor="text-blue-600"
-                        label="Import"
-                        indent
-                      />
+                          <SidebarSubItem
+                            active={
+                              accountingSection === "reports" ||
+                              accountingSection === "pnl" ||
+                              accountingSection === "settlements"
+                            }
+                            onClick={() => {
+                              selectAccountingSection("reports");
+                              onClose?.();
+                            }}
+                            icon={WalletIcon}
+                            iconColor="text-amber-600"
+                            label="Payout Amount"
+                          />
 
-                      {/* 7.3 Payout Amount (trong System Admin) */}
-                      <SidebarSubItem
-                        active={
-                          accountingSection === "reports" ||
-                          accountingSection === "pnl" ||
-                          accountingSection === "settlements"
-                        }
-                        onClick={() => {
-                          selectAccountingSection("reports");
-                          onClose?.();
-                        }}
-                        icon={WalletIcon}
-                        iconColor="text-amber-600"
-                        label="Payout Amount"
-                        indent
-                      />
+                          <SidebarSubItem
+                            active={accountingSection === "access"}
+                            onClick={() => {
+                              selectAccountingSection("access");
+                              onClose?.();
+                            }}
+                            icon={ShieldCheckIcon}
+                            iconColor="text-indigo-600"
+                            label="Phân quyền"
+                          />
+                        </div>
+                      </>
+                    )}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
 
-                      {/* 7.4 Phân quyền kế toán */}
-                      <SidebarSubItem
-                        active={accountingSection === "access"}
-                        onClick={() => {
-                          selectAccountingSection("access");
-                          onClose?.();
-                        }}
-                        icon={ShieldCheckIcon}
-                        iconColor="text-indigo-600"
-                        label="Phân quyền"
-                        indent
-                      />
-                    </>
-                  )}
-                </motion.div>
-              )}
-            </AnimatePresence>
-          </div>
-        )}
-
-        {/* Kanban Feedback Tab */}
-        <motion.button
-          type="button"
-          whileHover={{ x: 2 }}
-          whileTap={{ scale: 0.97 }}
-          transition={{ type: "spring", stiffness: 500, damping: 25 }}
-          onClick={() => {
-            selectView("kanban");
-            onClose?.();
-          }}
-          className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${activeView === "kanban"
+          {/* Kanban Feedback Tab */}
+          <motion.button
+            type="button"
+            whileHover={{ x: 2 }}
+            whileTap={{ scale: 0.97 }}
+            transition={{ type: "spring", stiffness: 500, damping: 25 }}
+            onClick={() => {
+              selectView("kanban");
+              onClose?.();
+            }}
+            className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${activeView === "kanban"
               ? "text-indigo-700 font-extrabold"
               : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-            }`}
-        >
-          {activeView === "kanban" && (
-            <motion.div
-              layoutId="sidebar-top-active-pill"
-              className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-              transition={{ type: "spring", stiffness: 450, damping: 35 }}
-            />
-          )}
-          <div className="relative z-10 flex items-center gap-2.5 min-w-0">
-            <motion.div
-              whileHover={{ scale: 1.15, rotate: -3 }}
-              animate={activeView === "kanban" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
-              transition={{ duration: 0.25, ease: "easeOut" }}
-              className="shrink-0"
-            >
-              <ChatCircleDotsIcon
-                size={17}
-                weight={activeView === "kanban" ? "fill" : "duotone"}
-                className={activeView === "kanban" ? "text-indigo-600" : "text-rose-600"}
+              }`}
+          >
+            {activeView === "kanban" && (
+              <motion.div
+                layoutId="sidebar-top-active-pill"
+                className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
+                transition={{ type: "spring", stiffness: 450, damping: 35 }}
               />
-            </motion.div>
-            <span className="truncate">Kanban góp ý</span>
-          </div>
-          {kanbanPendingCount > 0 && (
-            <span
-              className="relative z-10 ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow-xs leading-none shrink-0 animate-in fade-in zoom-in-75 duration-150"
-              title={`${kanbanPendingCount} góp ý / báo lỗi chưa xử lý`}
-            >
-              {kanbanPendingCount > 99 ? "99+" : kanbanPendingCount}
-            </span>
-          )}
-        </motion.button>
+            )}
+            <div className="relative z-10 flex items-center gap-2.5 min-w-0">
+              <motion.div
+                whileHover={{ scale: 1.15, rotate: -3 }}
+                animate={activeView === "kanban" ? { scale: [1, 1.25, 0.95, 1] } : { scale: 1 }}
+                transition={{ duration: 0.25, ease: "easeOut" }}
+                className="shrink-0"
+              >
+                <ChatCircleDotsIcon
+                  size={17}
+                  weight={activeView === "kanban" ? "fill" : "duotone"}
+                  className={activeView === "kanban" ? "text-indigo-600" : "text-rose-600"}
+                />
+              </motion.div>
+              <span className="truncate">Kanban góp ý</span>
+            </div>
+            {kanbanPendingCount > 0 && (
+              <span
+                className="relative z-10 ml-2 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-black text-white shadow-xs leading-none shrink-0 animate-in fade-in zoom-in-75 duration-150"
+                title={`${kanbanPendingCount} góp ý / báo lỗi chưa xử lý`}
+              >
+                {kanbanPendingCount > 99 ? "99+" : kanbanPendingCount}
+              </span>
+            )}
+          </motion.button>
 
-        {/* Cài đặt của admin (Phân quyền, Crawl H10, Hệ thống) — user thường không thấy, vẫn dùng menu góc như cũ */}
-        {actor?.role === "admin" && (
-          <SidebarAdminSettings activeTab={settingsTab} onSelectTab={selectSettingsTab} onNavigate={onClose} />
-        )}
+          {/* Cài đặt của admin (Phân quyền, Crawl H10, Hệ thống) — user thường không thấy, vẫn dùng menu góc như cũ */}
+          {actor?.role === "admin" && (
+            <SidebarAdminSettings activeTab={settingsTab} onSelectTab={selectSettingsTab} onNavigate={onClose} />
+          )}
         </nav>
       </div>
 
@@ -1337,8 +1333,8 @@ function WorkspaceSidebar({
         {/* Need Help Box */}
         <div
           className={`rounded-2xl p-3 shadow-2xs ${dark
-              ? "border border-white/15 bg-white/10 backdrop-blur-md"
-              : "border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/60"
+            ? "border border-white/15 bg-white/10 backdrop-blur-md"
+            : "border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/60"
             }`}
         >
           <div className="flex items-center gap-2 mb-1.5">
@@ -1358,8 +1354,8 @@ function WorkspaceSidebar({
               onClose?.();
             }}
             className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-extrabold shadow-2xs transition cursor-pointer disabled:opacity-60 ${dark
-                ? "border border-white/20 bg-white/10 text-white hover:bg-white/20"
-                : "border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50/80 hover:border-indigo-300"
+              ? "border border-white/20 bg-white/10 text-white hover:bg-white/20"
+              : "border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50/80 hover:border-indigo-300"
               }`}
           >
             <span>{loadingGuides ? "Đang mở..." : "📖 Xem hướng dẫn"}</span>
@@ -1933,8 +1929,8 @@ export function ListingWorkspace({
               onClose={() => setMobileNavOpen(false)}
               dark={sidebarDark}
               onToggleDark={toggleSidebarDark}
-          settingsTab={activeView === "settings" ? settingsTab : null}
-          selectSettingsTab={selectSettingsTab}
+              settingsTab={activeView === "settings" ? settingsTab : null}
+              selectSettingsTab={selectSettingsTab}
             />
           </aside>
         </div>
@@ -1961,64 +1957,64 @@ export function ListingWorkspace({
                 {viewMode === "settings"
                   ? `Cài đặt - ${ADMIN_TABS.find((item) => item.id === settingsTab)?.label ?? ""}`
                   : viewMode === "sellersprite"
-                  ? "Đào Keyword"
-                  : viewMode === "niche"
-                    ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
-                  : viewMode === "ppc"
-                    ? ppcSection === "phoi"
-                      ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
-                      : ppcSection === "rules"
-                        ? "Amazon PPC - Quản Lý Rule PPC"
-                        : ppcSection === "negative_keyword"
-                          ? "Amazon PPC - Negative Keyword (ST Optimization)"
-                          : ppcSection === "sale_kw"
-                            ? "Amazon PPC - Lên Campaign Sale KW"
-                            : ppcSection === "new_camp"
-                              ? "Amazon PPC - Lên Camp SKU Mới"
-                              : ppcSection === "auto_bid"
-                                ? "Amazon PPC - Đề Xuất & Auto Bid"
-                                : ppcSection === "manual_bid"
-                                  ? "Amazon PPC - Manual Bid"
-                                  : ppcDashboardTab === "portfolios"
-                                    ? "Amazon PPC - Portfolio"
-                                    : ppcDashboardTab === "campaigns"
-                                      ? "Amazon PPC - Quản Lý Campaign"
-                                      : ppcDashboardTab === "targets"
-                                        ? "Amazon PPC - Quản Lý Target & Keyword"
-                                        : ppcDashboardTab === "search_terms"
-                                          ? "Amazon PPC - Báo Cáo Search Terms"
-                                          : ppcDashboardTab === "skus"
-                                            ? "Amazon PPC - Hiệu Suất Theo SKU"
-                                            : ppcDashboardTab === "st_campaigns"
-                                              ? "Amazon PPC - Đối Soát Search Term"
-                                              : "Amazon PPC Dashboard & Analytics"
-                    : viewMode === "accounting"
-                      ? accountingSection === "stores"
-                        ? "Accounting - Quản Lý Store"
-                        : accountingSection === "overview" || accountingSection === "dashboard"
-                          ? "Accounting - Overview & Dashboard"
-                          : accountingSection === "inventory"
-                            ? "Accounting - Quản Lý Inventory"
-                            : accountingSection === "orders" || accountingSection === "import"
-                              ? "Accounting - Quản Lý Import Dữ Liệu"
-                              : accountingSection === "financials" ||
-                                accountingSection === "revenue" ||
-                                accountingSection === "costs" ||
-                                accountingSection === "amazon_fees" ||
-                                accountingSection === "ads"
-                                ? "Accounting - Financials (Tài Chính)"
-                                : accountingSection === "kqkd"
-                                  ? "Accounting - SKU Testing"
-                                  : accountingSection === "kpi"
-                                    ? "Accounting - KPI kinh doanh"
-                                    : accountingSection === "reports" ||
-                                      accountingSection === "pnl" ||
-                                      accountingSection === "settlements"
-                                      ? "Accounting - Payout Amount"
-                                      : "Accounting - System Admin"
-                      : sidebarTab === "mockups"
-                        ? "Auto Mockup Generator"
-                        : "Bảng Trello Kanban & Listing"}
+                    ? "Đào Keyword"
+                    : viewMode === "niche"
+                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
+                      : viewMode === "ppc"
+                        ? ppcSection === "phoi"
+                          ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
+                          : ppcSection === "rules"
+                            ? "Amazon PPC - Quản Lý Rule PPC"
+                            : ppcSection === "negative_keyword"
+                              ? "Amazon PPC - Negative Keyword (ST Optimization)"
+                              : ppcSection === "sale_kw"
+                                ? "Amazon PPC - Lên Campaign Sale KW"
+                                : ppcSection === "new_camp"
+                                  ? "Amazon PPC - Lên Camp SKU Mới"
+                                  : ppcSection === "auto_bid"
+                                    ? "Amazon PPC - Đề Xuất & Auto Bid"
+                                    : ppcSection === "manual_bid"
+                                      ? "Amazon PPC - Manual Bid"
+                                      : ppcDashboardTab === "portfolios"
+                                        ? "Amazon PPC - Portfolio"
+                                        : ppcDashboardTab === "campaigns"
+                                          ? "Amazon PPC - Quản Lý Campaign"
+                                          : ppcDashboardTab === "targets"
+                                            ? "Amazon PPC - Quản Lý Target & Keyword"
+                                            : ppcDashboardTab === "search_terms"
+                                              ? "Amazon PPC - Báo Cáo Search Terms"
+                                              : ppcDashboardTab === "skus"
+                                                ? "Amazon PPC - Hiệu Suất Theo SKU"
+                                                : ppcDashboardTab === "st_campaigns"
+                                                  ? "Amazon PPC - Đối Soát Search Term"
+                                                  : "Amazon PPC Dashboard & Analytics"
+                        : viewMode === "accounting"
+                          ? accountingSection === "stores"
+                            ? "Accounting - Quản Lý Store"
+                            : accountingSection === "overview" || accountingSection === "dashboard"
+                              ? "Accounting - Overview & Dashboard"
+                              : accountingSection === "inventory"
+                                ? "Accounting - Quản Lý Inventory"
+                                : accountingSection === "orders" || accountingSection === "import"
+                                  ? "Accounting - Quản Lý Import Dữ Liệu"
+                                  : accountingSection === "financials" ||
+                                    accountingSection === "revenue" ||
+                                    accountingSection === "costs" ||
+                                    accountingSection === "amazon_fees" ||
+                                    accountingSection === "ads"
+                                    ? "Accounting - Financials (Tài Chính)"
+                                    : accountingSection === "kqkd"
+                                      ? "Accounting - SKU Testing"
+                                      : accountingSection === "kpi"
+                                        ? "Accounting - KPI kinh doanh"
+                                        : accountingSection === "reports" ||
+                                          accountingSection === "pnl" ||
+                                          accountingSection === "settlements"
+                                          ? "Accounting - Payout Amount"
+                                          : "Accounting - System Admin"
+                          : sidebarTab === "mockups"
+                            ? "Auto Mockup Generator"
+                            : "Bảng Trello Kanban & Listing"}
               </h2>
             </div>
 
