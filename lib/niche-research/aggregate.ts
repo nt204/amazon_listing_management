@@ -59,15 +59,18 @@ export function salesUnits(rows: NicheResearchRow[]): SalesUnit[] {
 const sumUnits = (units: SalesUnit[]) => units.reduce((sum, u) => sum + u.sales, 0);
 const sumSales = (rows: NicheResearchRow[]) => sumUnits(salesUnits(rows));
 /**
- * Listing "mới" để đánh giá ngách (11/12/2026): lên kệ ≤ 1 năm. Listing lâu hơn team không cạnh tranh được → chỉ số
- * ngách mặc định chỉ tính listing mới. Thiếu ngày SellerSprite thì ước tính từ mã ASIN; vẫn không rõ thì không tính.
+ * Listing "mới" để đánh giá ngách (11/12/2026): listing lâu năm team không cạnh tranh được → chỉ số ngách tính sẵn theo
+ * các mốc tuổi listing (3 / 6 / 12 tháng), màn Khám phá ngách mặc định 12 tháng. Thiếu ngày SellerSprite thì ước tính
+ * từ mã ASIN; vẫn không rõ thì không tính.
  */
+export const LISTING_AGE_WINDOWS = ["90", "180", "365"] as const;
+export type ListingAgeWindow = (typeof LISTING_AGE_WINDOWS)[number];
 export const FRESH_MAX_DAYS = 365;
 /** Số ngày lên kệ: SellerSprite, không có thì ước tính từ mã ASIN (asin-age.ts). */
 const listingDays = (row: NicheResearchRow) => rowListingDays(row).days;
-export const isFreshRow = (row: NicheResearchRow) => {
+export const isFreshRow = (row: NicheResearchRow, maxDays: number = FRESH_MAX_DAYS) => {
   const days = listingDays(row);
-  return days != null && days <= FRESH_MAX_DAYS;
+  return days != null && days <= maxDays;
 };
 
 const isNewWinner = (u: SalesUnit) => (listingDays(u.row) ?? 9999) <= 120 && u.sales >= 50;
@@ -316,11 +319,11 @@ export interface RunSummary {
    */
   points?: Array<[number | null, number | null]>;
   /**
-   * Cùng các chỉ số nhưng chỉ tính ASIN lên kệ ≤ FRESH_MAX_DAYS ngày (isFreshRow) — màn Tổng quan dùng mặc định.
-   * Tóm tắt cũ chưa có → API / scripts/niche-summary-backfill.ts tính bù.
+   * Cùng các chỉ số nhưng chỉ tính ASIN lên kệ ≤ N ngày (N = 90 / 180 / 365, isFreshRow) — màn Khám phá ngách chọn
+   * trong bảng lọc. Tóm tắt cũ chưa có → API / scripts/niche-summary-backfill.ts tính bù.
    */
-  fresh?: Omit<RunSummary, "fresh">;
-  /** Số ASIN đúng chủ đề không rõ ngày lên kệ, kể cả ước tính từ mã ASIN (không nằm trong fresh). */
+  byAge?: Record<ListingAgeWindow, AgeSummary>;
+  /** Số ASIN đúng chủ đề không rõ ngày lên kệ, kể cả ước tính từ mã ASIN (không nằm trong byAge). */
   unknownAgeCount?: number;
 }
 
@@ -331,16 +334,21 @@ function median(values: number[]): number | null {
   return sorted.length % 2 ? sorted[mid] : Number(((sorted[mid - 1] + sorted[mid]) / 2).toFixed(2));
 }
 
+export type AgeSummary = Omit<RunSummary, "byAge" | "unknownAgeCount">;
+
 export function summarizeRun(allRows: NicheResearchRow[]): RunSummary {
   const onTopic = allRows.filter((r) => !r.offTopic);
+  const byAge = Object.fromEntries(
+    LISTING_AGE_WINDOWS.map((w) => [w, summarizeRows(allRows.filter((r) => isFreshRow(r, Number(w))))]),
+  ) as Record<ListingAgeWindow, AgeSummary>;
   return {
     ...summarizeRows(allRows),
-    fresh: summarizeRows(allRows.filter(isFreshRow)),
+    byAge,
     unknownAgeCount: onTopic.filter((r) => listingDays(r) == null).length,
   };
 }
 
-function summarizeRows(allRows: NicheResearchRow[]): Omit<RunSummary, "fresh"> {
+function summarizeRows(allRows: NicheResearchRow[]): AgeSummary {
   const rows = allRows.filter((r) => !r.offTopic); // ASIN lạc đề keyword không tính vào ngách
   const units = salesUnits(rows);
   const bySales = [...units].sort((a, b) => b.sales - a.sales);

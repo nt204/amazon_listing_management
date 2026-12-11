@@ -1,10 +1,10 @@
-// Tính lại summary (có thêm phần "fresh" = listing ≤ 1 năm, xem lib/niche-research/aggregate.ts) cho lượt quét xong
+// Tính lại summary (có thêm phần "byAge" = listing ≤ 3 / 6 / 12 tháng, xem lib/niche-research/aggregate.ts) cho lượt quét xong
 // mới nhất + lượt ngay trước của mỗi ngách theo dõi — màn Tổng quan và xu hướng dùng hai lượt này.
 // Chỉ đọc/ghi bảng niche_research_runs / niche_research_items (nhỏ), từng lượt một, có nghỉ giữa các lô.
 //
 //   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-summary-backfill.ts \
 //        [--apply] [--all] [--limit=N] [--xray]
-//   (không --apply = chạy thử, chỉ đếm)   --all = tính lại cả lượt đã có fresh
+//   (không --apply = chạy thử, chỉ đếm)   --all = tính lại cả lượt đã có byAge
 //   --xray  đưa lại vào hàng chờ Xray ASIN của lượt mới nhất nay đủ điều kiện (tuổi listing ước tính từ mã ASIN —
 //           lib/niche-research/asin-age.ts; trước đó ASIN thiếu ngày bị 'skipped')
 //
@@ -36,7 +36,7 @@ async function main() {
       FROM niche_research_runs
       WHERE status = 'completed' AND watch_item_id IS NOT NULL
     ) r
-    WHERE n <= 2 AND (${ALL} OR summary IS NULL OR NOT (summary ? 'fresh'))
+    WHERE n <= 2 AND (${ALL} OR summary IS NULL OR NOT (summary ? 'byAge'))
   `;
   if (XRAY) await requeueXray();
   const todo = runs.slice(0, LIMIT);

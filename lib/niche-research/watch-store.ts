@@ -363,8 +363,8 @@ export interface MarketOverviewRow {
     runAt: string | null;
     podSales: number | null;
     totalSales: number | null;
-    /** Cùng số nhưng chỉ listing ≤ 1 năm (null khi tóm tắt lượt trước chưa có phần fresh). */
-    fresh: { podSales: number | null; totalSales: number | null } | null;
+    /** Cùng số theo từng mốc tuổi listing (null khi tóm tắt lượt trước chưa có phần byAge). */
+    byAge: Record<string, { podSales: number | null; totalSales: number | null }> | null;
   } | null;
 }
 
@@ -468,8 +468,10 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
           runAt: r.prev_finished_at?.toISOString() ?? null,
           podSales: r.prev_summary.podSales ?? null,
           totalSales: r.prev_summary.totalSales ?? null,
-          fresh: r.prev_summary.fresh
-            ? { podSales: r.prev_summary.fresh.podSales ?? null, totalSales: r.prev_summary.fresh.totalSales ?? null }
+          byAge: r.prev_summary.byAge
+            ? Object.fromEntries(
+                Object.entries(r.prev_summary.byAge).map(([w, s]) => [w, { podSales: s.podSales ?? null, totalSales: s.totalSales ?? null }]),
+              )
             : null,
         }
       : null,

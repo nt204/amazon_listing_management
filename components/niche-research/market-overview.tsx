@@ -11,6 +11,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { ProductTypeInput } from "./product-type-input";
+import type { ListingAgeWindow } from "@/lib/niche-research/aggregate";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
@@ -479,6 +480,16 @@ const FILTER_GROUPS: Array<{ title: string; fields: Array<{ key: RangeKey; label
   },
 ];
 
+/** Tuổi listing tính vào ngách (tóm tắt tính sẵn theo LISTING_AGE_WINDOWS ở lib/niche-research/aggregate.ts). */
+type AgeChoice = ListingAgeWindow | "all";
+const DEFAULT_AGE: AgeChoice = "365";
+const AGE_CHOICES: Array<{ id: AgeChoice; label: string; hint: string }> = [
+  { id: "90", label: "3 tháng", hint: "Chỉ tính ASIN lên kệ trong 3 tháng gần đây (thiếu ngày thì ước tính từ mã ASIN)" },
+  { id: "180", label: "6 tháng", hint: "Chỉ tính ASIN lên kệ trong 6 tháng gần đây (thiếu ngày thì ước tính từ mã ASIN)" },
+  { id: "365", label: "12 tháng", hint: "Chỉ tính ASIN lên kệ trong 12 tháng gần đây (thiếu ngày thì ước tính từ mã ASIN)" },
+  { id: "all", label: "Mọi listing", hint: "Tính cả listing lên kệ lâu năm" },
+];
+
 /** Định nghĩa mặc định khớp cách tính lúc quét (Bán tốt ≥ 100/tháng; Mới nổi ≤ 120 ngày & ≥ 50/tháng). */
 const DEFAULT_DEF = {
   winMin: "100",
@@ -865,9 +876,9 @@ export function MarketOverview({
   const [query, setQuery] = useState("");
   // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
   const onlyCrawled = true;
-  // Mặc định chỉ tính listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh được)
-  const [freshOnly, setFreshOnly] = useState(true);
-  const [draftFresh, setDraftFresh] = useState(true);
+  // Tuổi listing tính vào số liệu ngách: ≤ 3 / 6 / 12 tháng hoặc mọi listing (mặc định 12 tháng)
+  const [ageWindow, setAgeWindow] = useState<AgeChoice>(DEFAULT_AGE);
+  const [draftAge, setDraftAge] = useState<AgeChoice>(DEFAULT_AGE);
   const [sortKey, setSortKey] = useState<SortKey>("podSales");
   const [visibleColumns, setVisibleColumns] = useMarketColumns();
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
@@ -896,13 +907,13 @@ export function MarketOverview({
   const [panelTab, setPanelTab] = useState<"filter" | "settings">("filter");
   const defChanged = JSON.stringify(def) !== JSON.stringify(DEFAULT_DEF);
   const activeRanges = countRanges(ranges);
-  // "Mọi listing" khác mặc định → tính là một bộ lọc đang bật
+  // Tuổi listing khác mặc định → tính là một bộ lọc đang bật
   const filterCount =
-    activeRanges + (defChanged ? 1 : 0) + (freshOnly ? 0 : 1);
+    activeRanges + (defChanged ? 1 : 0) + (ageWindow === DEFAULT_AGE ? 0 : 1);
   const draftDirty =
     JSON.stringify(fromDraft(draftRules, rules)) !== JSON.stringify(rules) ||
     JSON.stringify(draftRanges) !== JSON.stringify(ranges) ||
-    draftFresh !== freshOnly ||
+    draftAge !== ageWindow ||
     JSON.stringify(draftDef) !== JSON.stringify(def);
   const setDraftRange = (key: RangeKey, side: "min" | "max", v: string) =>
     setDraftRanges((cur) => ({
@@ -913,7 +924,7 @@ export function MarketOverview({
     if (!filtersOpen) {
       setDraftRules(toDraft(rules));
       setDraftRanges(ranges);
-      setDraftFresh(freshOnly);
+      setDraftAge(ageWindow);
       setDraftDef(def);
     }
     setFiltersOpen((v) => !v);
@@ -922,7 +933,7 @@ export function MarketOverview({
   function applyFilters(close = true) {
     setRules(fromDraft(draftRules, rules));
     setRanges(draftRanges);
-    setFreshOnly(draftFresh);
+    setAgeWindow(draftAge);
     setDef(draftDef);
     onDefChange?.(draftDef);
     if (close) setFiltersOpen(false);
@@ -930,8 +941,8 @@ export function MarketOverview({
   function clearFilters() {
     setSizeFilter("");
     setRanges({});
-    setFreshOnly(true);
-    setDraftFresh(true);
+    setAgeWindow(DEFAULT_AGE);
+    setDraftAge(DEFAULT_AGE);
     setDef(DEFAULT_DEF);
     onDefChange?.(DEFAULT_DEF);
     setDraftRanges({});
@@ -957,16 +968,12 @@ export function MarketOverview({
   const derivedRows = useMemo(
     () =>
       (rows ?? []).map((r) => {
-        // Chế độ listing ≤ 1 năm: dùng phần fresh của tóm tắt (lượt cũ chưa tính bù thì vẫn hiện số toàn bộ)
-        const useFresh = freshOnly && r.summary?.fresh;
-        const summary = useFresh
-          ? { ...r.summary!.fresh!, offTopicPct: r.summary!.offTopicPct, unknownAgeCount: r.summary!.unknownAgeCount }
-          : r.summary;
-        const previous = useFresh
-          ? r.previous?.fresh
-            ? { ...r.previous, ...r.previous.fresh }
-            : null
-          : r.previous;
+        // Lọc theo tuổi listing: dùng phần byAge của tóm tắt (lượt cũ chưa tính bù thì vẫn hiện số toàn bộ);
+        // xu hướng so với cùng mốc của lượt trước (lượt trước chưa có → không so)
+        const aged = ageWindow !== "all" ? r.summary?.byAge?.[ageWindow] : undefined;
+        const summary = aged ? { ...aged, offTopicPct: r.summary!.offTopicPct, unknownAgeCount: r.summary!.unknownAgeCount } : r.summary;
+        const prevAged = aged ? r.previous?.byAge?.[ageWindow] : undefined;
+        const previous = aged ? (prevAged && r.previous ? { ...r.previous, ...prevAged } : null) : r.previous;
         const points = summary?.points;
         if (!summary || !points) return { ...r, summary, previous };
         return {
@@ -975,7 +982,7 @@ export function MarketOverview({
           summary: { ...summary, ...countDefined(points, def) },
         };
       }),
-    [rows, def, freshOnly],
+    [rows, def, ageWindow],
   );
 
   const groups = useMemo(
@@ -1057,7 +1064,7 @@ export function MarketOverview({
     group,
     query,
     onlyCrawled,
-    freshOnly,
+    ageWindow,
     ranges,
     def,
     sizeFilter,
@@ -1234,7 +1241,7 @@ export function MarketOverview({
           {/* Tab trong bảng lọc */}
           <div role="tablist" aria-label="Bảng lọc" className="flex items-center gap-5 border-b border-slate-100 px-4">
             {([
-              { id: "filter", label: "Lọc ngách", badge: countRanges(draftRanges) + (draftFresh ? 0 : 1) || null },
+              { id: "filter", label: "Lọc ngách", badge: countRanges(draftRanges) + (draftAge === DEFAULT_AGE ? 0 : 1) || null },
               { id: "settings", label: "Cách đếm & chấm điểm", badge: null },
             ] as const).map((t) => (
               <button
@@ -1261,31 +1268,28 @@ export function MarketOverview({
           <div className="px-4 py-4">
             {panelTab === "filter" ? (
               <div className="grid gap-x-6 gap-y-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
-                {/* Tuổi listing tính vào số liệu ngách (mặc định ≤ 1 năm — listing lâu năm team không cạnh tranh) */}
+                {/* Tuổi listing tính vào số liệu ngách (mặc định ≤ 12 tháng — listing lâu năm team không cạnh tranh) */}
                 <section className="min-w-0">
                   <h4 className="mb-3 text-[12px] font-semibold uppercase tracking-wide text-slate-500">Listing</h4>
-                  <div className="mb-1 text-[13px] font-medium text-slate-700">Tính vào ngách</div>
-                  <div role="radiogroup" aria-label="Tuổi listing tính vào ngách" className="flex rounded-lg border border-slate-300 bg-white p-0.5">
-                    {[
-                      { on: true, label: "≤ 1 năm", hint: "Chỉ tính ASIN lên kệ trong 1 năm gần đây (thiếu ngày thì ước tính từ mã ASIN)" },
-                      { on: false, label: "Mọi listing", hint: "Tính cả listing lên kệ lâu năm" },
-                    ].map((t) => (
+                  <div className="mb-1 text-[13px] font-medium text-slate-700">Lên kệ trong</div>
+                  <div role="radiogroup" aria-label="Tuổi listing tính vào ngách" className="grid grid-cols-2 gap-0.5 rounded-lg border border-slate-300 bg-white p-0.5">
+                    {AGE_CHOICES.map((t) => (
                       <button
-                        key={t.label}
+                        key={t.id}
                         type="button"
                         role="radio"
-                        aria-checked={draftFresh === t.on}
+                        aria-checked={draftAge === t.id}
                         title={t.hint}
-                        onClick={() => setDraftFresh(t.on)}
-                        className={`min-h-[34px] flex-1 rounded-md px-2.5 font-semibold ${
-                          draftFresh === t.on ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-slate-950"
+                        onClick={() => setDraftAge(t.id)}
+                        className={`min-h-[34px] rounded-md px-2 font-semibold ${
+                          draftAge === t.id ? "bg-[#2563EB] text-white" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
                         }`}
                       >
                         {t.label}
                       </button>
                     ))}
                   </div>
-                  <p className="mt-1.5 text-[12px] text-slate-500">Bán/tháng, ASIN bán tốt, Mới nổi, top bán chạy và xu hướng tính theo lựa chọn này.</p>
+                  <p className="mt-1.5 text-[12px] text-slate-500">Bán/tháng, ASIN bán tốt, Mới nổi, top bán chạy và xu hướng chỉ tính ASIN lên kệ trong khoảng này.</p>
                 </section>
                 {FILTER_GROUPS.map((g) => (
                   <section key={g.title} className="min-w-0">
@@ -1435,7 +1439,7 @@ export function MarketOverview({
               onClick={() => {
                 if (panelTab === "filter") {
                   setDraftRanges({});
-                  setDraftFresh(true);
+                  setDraftAge(DEFAULT_AGE);
                 }
                 else {
                   setDraftDef(DEFAULT_DEF);
