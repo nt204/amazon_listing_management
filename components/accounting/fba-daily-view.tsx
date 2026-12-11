@@ -58,7 +58,7 @@ import {
 import { DailySummaryPanel } from "./daily-summary-panel";
 import { StoreSelect } from "./store-select";
 
-const FBA_DAILY_COLUMNS_STORAGE_KEY = "acc_fba_daily_columns_global";
+const FBA_DAILY_COLUMNS_STORAGE_KEY = "acc_fba_daily_columns_global_v2";
 const FBA_DAILY_FROZEN_STORAGE_KEY = "acc_fba_daily_frozen_global";
 
 function formatCurrency(val: number | null | undefined): string {
@@ -188,7 +188,7 @@ export function FbaDailyView({ channel = "fba" }: { channel?: "fba" | "fbm" } = 
   const fbm = channel === "fbm";
   const channelLabel = fbm ? "FBM" : "FBA";
   const rangeKey = fbm ? "fbm_daily" : "fba_daily";
-  const columnsStorageKey = fbm ? "acc_fbm_daily_columns_global" : FBA_DAILY_COLUMNS_STORAGE_KEY;
+  const columnsStorageKey = fbm ? "acc_fbm_daily_columns_global_v2" : FBA_DAILY_COLUMNS_STORAGE_KEY;
   const frozenStorageKey = fbm ? "acc_fbm_daily_frozen_global" : FBA_DAILY_FROZEN_STORAGE_KEY;
   const defaultColumns = fbm ? DEFAULT_FBM_DAILY_COLUMNS : DEFAULT_FBA_DAILY_COLUMNS;
   const foldColumnIds = fbm ? FBM_FOLD_COLUMN_IDS : FOLD_COLUMN_IDS;
