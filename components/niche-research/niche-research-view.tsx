@@ -212,7 +212,7 @@ export function NicheResearchView({
   tab?: ExploreTab;
   onTabChange?: (tab: ExploreTab) => void;
   /** Trang chi tiết đang mở từ đâu — chỉ đổi tiêu đề "Khám phá ngách / …" ↔ "Quản lý quét / …". */
-  origin?: "explore" | "scanner";
+  origin?: "explore" | "scanner" | "requests";
 } = {}) {
   const [runs, setRuns] = useState<NicheRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(true);
@@ -692,7 +692,7 @@ export function NicheResearchView({
               <ArrowLeftIcon size={18} weight="bold" />
             </button>
             <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight sm:text-[27px]/[34px]">
-              <span className="font-normal text-slate-400">{origin === "scanner" ? "Quản lý quét" : "Khám phá ngách"} / </span>
+              <span className="font-normal text-slate-400">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : "Khám phá ngách"} / </span>
               {selectedRun?.seedKeyword}
             </h1>
             {selectedRun && (

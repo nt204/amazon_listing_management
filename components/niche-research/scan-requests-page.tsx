@@ -1,0 +1,982 @@
+"use client";
+
+// Trang "Yêu cầu quét" — chỉ yêu cầu của tài khoản đang đăng nhập (xem chung thì vào Khám phá ngách / Quản lý quét).
+// Nút "Thêm yêu cầu quét" (góc phải) mở hộp nhập một cụm từ hoặc cả danh sách → máy quét crawl, kết quả lưu như mọi
+// lượt quét. Danh sách: phần "Đang chờ & đang quét" (sửa cụm, xếp lại thứ tự, huỷ khi chưa bắt đầu) rồi các yêu cầu đã
+// quét gom theo ngày gửi. Báo: toast khi một cụm vừa xong, số ở menu, Lark khi cả lần gửi xong (scan-requests.ts).
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  ArrowClockwiseIcon,
+  ArrowDownIcon,
+  ArrowLineUpIcon,
+  ArrowUpIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  ClockIcon,
+  CpuIcon,
+  EyeIcon,
+  GearIcon,
+  HourglassMediumIcon,
+  PaperPlaneTiltIcon,
+  PencilSimpleIcon,
+  PlusIcon,
+  ProhibitIcon,
+  PushPinIcon,
+  WarningCircleIcon,
+  XIcon,
+} from "@phosphor-icons/react";
+import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
+import { NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
+
+const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
+const MAX_KEYWORDS = 200;
+const FAST_MS = 5_000;
+const SLOW_MS = 30_000;
+const API = "/api/niche-research/scan-requests";
+
+type Payload = { requests: ScanRequestView[]; queue: ScanQueueInfo; unseen: number };
+type Filter = "all" | "done" | "failed";
+
+/** Cùng cách tách với API: mỗi dòng / dấu phẩy / chấm phẩy một cụm, chữ thường, bỏ trùng. */
+function parseKeywords(text: string) {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of text.split(/[\n,;]/)) {
+    const k = part.toLowerCase().replace(/\s+/g, " ").trim();
+    if (k.length < 3 || k.length > 120 || seen.has(k)) continue;
+    seen.add(k);
+    out.push(k);
+  }
+  return out;
+}
+
+const shortEta = (minutes: number | null) =>
+  minutes == null ? "" : minutes < 60 ? `${minutes}p` : `${Math.floor(minutes / 60)}g${minutes % 60 ? `${minutes % 60}p` : ""}`;
+
+const isOpen = (r: ScanRequestView) => r.stage === "waiting" || r.stage === "running" || r.stage === "crawled";
+const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ });
+function dayLabel(key: string) {
+  const today = dayKey(new Date().toISOString());
+  const yesterday = dayKey(new Date(Date.now() - 86_400_000).toISOString());
+  const [y, m, d] = key.split("-");
+  const date = `${d}/${m}${y !== today.slice(0, 4) ? `/${y}` : ""}`;
+  return key === today ? `Hôm nay · ${date}` : key === yesterday ? `Hôm qua · ${date}` : date;
+}
+
+const iconBtn =
+  "flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-[#DBEAFE] hover:text-[#1D4ED8] disabled:pointer-events-none disabled:opacity-30";
+
+export function ScanRequestsPage({
+  onOpenRun,
+  onUnseenChange,
+}: {
+  onOpenRun: (runId: string) => void;
+  /** Báo số yêu cầu xong mà chưa xem cho menu bên trái. */
+  onUnseenChange?: (n: number) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [queueOpen, setQueueOpen] = useState(false);
+  const [notice, setNotice] = useState<Notice>(null);
+  const [data, setData] = useState<Payload | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loadedAt, setLoadedAt] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [tick, setTick] = useState(0);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
+  const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
+  const lastStage = useRef<Map<string, ScanRequestView["stage"]> | null>(null);
+  const unseenRef = useRef(onUnseenChange);
+  useEffect(() => {
+    unseenRef.current = onUnseenChange;
+  }, [onUnseenChange]);
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = async () => {
+      try {
+        const body = await json<Payload>(await fetch(`${API}?mine=1`, { cache: "no-store" }), "Không tải được yêu cầu quét.");
+        if (cancelled) return;
+        const prev = lastStage.current;
+        const justFinished = prev
+          ? body.requests.filter((r) => (r.stage === "done" || r.stage === "failed") && prev.has(r.id) && prev.get(r.id) !== r.stage)
+          : [];
+        if (justFinished.length) {
+          const done = justFinished.filter((r) => r.stage === "done");
+          const failed = justFinished.filter((r) => r.stage === "failed");
+          const parts = [
+            done.length === 1 ? `✓ ${done[0].keyword} · ${num(done[0].asinCount ?? 0)} ASIN` : done.length ? `✓ ${done.length} cụm xong` : "",
+            failed.length ? `✗ ${failed.map((r) => r.keyword).join(", ")}` : "",
+          ].filter(Boolean);
+          setNotice({ tone: failed.length && !done.length ? "error" : "ok", text: parts.join("  ·  ") });
+        }
+        lastStage.current = new Map(body.requests.map((r) => [r.id, r.stage]));
+        const unseenIds = body.requests.filter((r) => r.unseen).map((r) => r.id);
+        if (unseenIds.length) {
+          setFreshIds((cur) => new Set([...cur, ...unseenIds]));
+          // Đang mở trang = đã xem → bỏ số ở menu
+          void sendJson(API, { seen: true }).catch(() => { });
+        }
+        unseenRef.current?.(0);
+        setData(body);
+        setError(null);
+        setLoadedAt(Date.now());
+        setNow(Date.now());
+        timer = setTimeout(load, body.requests.some(isOpen) ? FAST_MS : SLOW_MS);
+      } catch (e) {
+        if (cancelled) return;
+        setError(e instanceof Error ? e.message : String(e));
+        timer = setTimeout(load, SLOW_MS);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [tick]);
+
+  const mine = useMemo(() => (data?.requests ?? []).filter((r) => r.mine), [data]);
+  const anyRunning = mine.some((r) => r.stage === "running");
+  useEffect(() => {
+    if (!anyRunning) return;
+    const id = setInterval(() => setNow(Date.now()), 1_000);
+    return () => clearInterval(id);
+  }, [anyRunning]);
+
+  const counts = useMemo(
+    () => ({
+      all: mine.filter((r) => r.stage === "done" || r.stage === "failed").length,
+      open: mine.filter(isOpen).length,
+      done: mine.filter((r) => r.stage === "done").length,
+      failed: mine.filter((r) => r.stage === "failed").length,
+    }),
+    [mine],
+  );
+
+  const q = query.trim().toLowerCase();
+  const shown = mine.filter(
+    (r) =>
+      !isOpen(r) &&
+      (!q || r.keyword.includes(q)) &&
+      (filter === "all" ? r.stage === "done" || r.stage === "failed" : r.stage === filter),
+  );
+  // Đang quét trước, rồi theo thứ tự trong hàng chờ (hiện trong modal Tiến độ & hàng chờ)
+  const openRows = mine
+    .filter(isOpen)
+    .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0));
+  const waitingIds = openRows.filter((r) => r.stage === "waiting").map((r) => r.id);
+  // Đã quét: gom theo ngày gửi, ngày mới nhất trước
+  const days = (() => {
+    const map = new Map<string, ScanRequestView[]>();
+    for (const r of shown) {
+      const key = dayKey(r.createdAt);
+      map.set(key, [...(map.get(key) ?? []), r]);
+    }
+    return [...map.entries()]
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, rows]) => ({ key, rows: rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) }));
+  })();
+
+  async function act(id: string, run: () => Promise<unknown>, ok?: string) {
+    setBusyId(id);
+    try {
+      await run();
+      if (ok) setNotice({ tone: "ok", text: ok });
+      setTick((t) => t + 1);
+    } catch (e) {
+      setNotice({ tone: "error", text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+  const patch = (body: Record<string, unknown>) => async () => json(await sendJson(API, body, "PATCH"), "Không cập nhật được.");
+
+  const queue = data?.queue;
+  const FILTERS: ReadonlyArray<readonly [Filter, string, string]> = [
+    ["all", "Tất cả", "bg-[#DBEAFE] text-[#1D4ED8]"],
+    ["done", "Xong", "bg-emerald-100 text-emerald-700"],
+    ["failed", "Lỗi", "bg-rose-100 text-rose-700"],
+  ];
+
+  return (
+    <div className={pageCls}>
+      <PageHeader title="Ngách của tôi" loadedAt={loadedAt} onReload={() => setTick((t) => t + 1)}>
+        <button
+          type="button"
+          onClick={() => setQueueOpen(true)}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-[14px]/[20px] font-semibold text-slate-800 shadow-xs transition-colors hover:border-slate-400 hover:bg-slate-50"
+        >
+          <GearIcon size={17} weight="bold" className="text-slate-600" />
+          <span>Tiến độ &amp; hàng chờ</span>
+          {counts.open > 0 && (
+            <span
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${anyRunning ? "bg-[#2563EB] text-white" : "bg-amber-100 text-amber-800"
+                }`}
+            >
+              {anyRunning && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white" />}
+              {num(counts.open)}
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAdding(true)}
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#1D4ED8]"
+        >
+          <PlusIcon size={17} weight="bold" />
+          Thêm yêu cầu quét
+        </button>
+      </PageHeader>
+      <NoticeBar notice={notice} onClose={() => setNotice(null)} />
+      {error && (
+        <p role="alert" className="rounded-lg bg-rose-50 px-4 py-2 text-[13px] text-rose-700">
+          {error}
+        </p>
+      )}
+
+      <section aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
+        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
+          <SearchBox value={query} onChange={setQuery} placeholder="Tìm cụm từ" className="w-full sm:w-64" />
+          <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
+            {FILTERS.map(([key, label, tone]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 ${filter === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                {label}
+                <span className={`rounded-full px-1.5 text-[12px] tabular-nums ${counts[key] ? tone : "bg-white/70 text-slate-400"}`}>
+                  {num(counts[key])}
+                </span>
+              </button>
+            ))}
+          </div>
+          <QueueStatus queue={queue} />
+        </div>
+
+        <div className="thin-scrollbar overflow-x-auto">
+          <table className="w-full min-w-[980px] border-collapse text-left">
+            <thead className={theadCls}>
+              <tr>
+                <th className="px-4 py-3">Cụm từ</th>
+                <th className="w-28 px-3 py-3 text-right">Bán/tháng</th>
+                <th className="w-24 px-3 py-3 text-right">ASIN POD</th>
+                <th className="w-24 px-3 py-3 text-right">Review TB</th>
+                <th className="w-24 px-3 py-3 text-right">Mới nổi</th>
+                <th className="w-28 px-3 py-3 text-right">Giá phổ biến</th>
+                <th className="w-48 px-3 py-3">Top bán chạy</th>
+                <th className="w-28 px-3 py-3 text-right">Thao tác</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {data && shown.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                    {counts.all === 0 ? (
+                      counts.open > 0 ? (
+                        <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2563EB] hover:underline">
+                          <GearIcon size={15} weight="bold" /> Đang có {num(counts.open)} yêu cầu trong hàng chờ — xem tiến độ
+                        </button>
+                      ) : (
+                        <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2563EB] hover:underline">
+                          <PlusIcon size={15} weight="bold" /> Thêm yêu cầu quét đầu tiên
+                        </button>
+                      )
+                    ) : (
+                      "Không có yêu cầu khớp bộ lọc."
+                    )}
+                  </td>
+                </tr>
+              )}
+
+              {days.map((day) => (
+                <Fragment key={day.key}>
+                  <GroupRow tone="slate" label={dayLabel(day.key)} rows={day.rows} colSpan={8} />
+                  {day.rows.map((r) => (
+                    <ScannedRow
+                      key={r.id}
+                      r={r}
+                      fresh={freshIds.has(r.id)}
+                      busy={busyId === r.id}
+                      onRetry={() =>
+                        act(r.id, async () => json(await sendJson(API, { ids: [r.watchItemId] }), "Không đưa lại vào hàng chờ được."), `↻ ${r.keyword}`)
+                      }
+                      onOpenRun={onOpenRun}
+                    />
+                  ))}
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {queueOpen && (
+        <QueueDialog
+          openRows={openRows}
+          waitingIds={waitingIds}
+          now={now}
+          busyId={busyId}
+          queue={queue}
+          onClose={() => setQueueOpen(false)}
+          onMove={(id, move) => void act(id, patch({ id, move }))}
+          onEdit={(id, keyword) => void act(id, patch({ id, keyword }), `Đã sửa thành “${keyword.trim().toLowerCase()}”.`)}
+          onCancel={(id) => void act(id, async () => json(await fetch(`${API}?id=${id}`, { method: "DELETE" }), "Không huỷ được."))}
+        />
+      )}
+
+      {adding && (
+        <AddRequestDialog
+          queue={queue}
+          onClose={() => setAdding(false)}
+          onSent={(text) => {
+            setAdding(false);
+            setFilter("all");
+            setNotice({ tone: "ok", text });
+            setTick((t) => t + 1);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Luồng máy quét đang chạy + phút / cụm; rê chuột xem cách chia lượt. */
+function QueueStatus({ queue }: { queue: ScanQueueInfo | undefined }) {
+  if (!queue) return null;
+  const warn = queue.paused || queue.lanes === 0;
+  return (
+    <span
+      className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${warn ? "bg-amber-50 text-amber-800" : "bg-[#EFF6FF] text-[#1D4ED8]"
+        }`}
+      title={[
+        queue.note ?? "",
+        `Máy quét chạy ${queue.lanes} luồng song song, mỗi cụm ~${queue.runMinutes} phút.`,
+        "Chia lượt công bằng: mỗi người lần lượt một cụm — gửi nhiều không chặn người gửi ít. Cụm được “Đưa lên đầu” ở hàng chờ chung đi trước.",
+      ]
+        .filter(Boolean)
+        .join("\n")}
+    >
+      <CpuIcon size={14} weight="bold" aria-hidden="true" />
+      {queue.paused ? "Tạm dừng" : `${queue.lanes} luồng`}
+      <span className="opacity-50">·</span>
+      <ClockIcon size={13} weight="bold" aria-hidden="true" />~{queue.runMinutes}p/cụm
+    </span>
+  );
+}
+
+function GroupRow({ label, rows, tone, colSpan = 6 }: { label: string; rows: ScanRequestView[]; tone: "blue" | "slate"; colSpan?: number }) {
+  const done = rows.filter((r) => r.stage === "done").length;
+  const failed = rows.filter((r) => r.stage === "failed").length;
+  const running = rows.filter((r) => r.stage === "running").length;
+  const waiting = rows.filter((r) => r.stage === "waiting" || r.stage === "crawled").length;
+  const asins = rows.reduce((s, r) => s + (r.stage === "done" ? (r.asinCount ?? 0) : 0), 0);
+  return (
+    <tr className={tone === "blue" ? "bg-[#EFF6FF]" : "bg-slate-50"}>
+      <td colSpan={colSpan} className="px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold tabular-nums">
+          <span className={tone === "blue" ? "text-[#1E40AF]" : "text-slate-800"}>{label}</span>
+          {running > 0 && <Chip cls="bg-[#DBEAFE] text-[#1D4ED8]" icon={<CpuIcon size={12} weight="bold" />} value={running} title="Đang quét" />}
+          {waiting > 0 && <Chip cls="bg-white text-slate-600 ring-1 ring-slate-200" icon={<ClockIcon size={12} weight="bold" />} value={waiting} title="Đang chờ" />}
+          {done > 0 && <Chip cls="bg-emerald-100 text-emerald-700" icon={<CheckIcon size={12} weight="bold" />} value={done} title="Xong" />}
+          {failed > 0 && <Chip cls="bg-rose-100 text-rose-700" icon={<XIcon size={12} weight="bold" />} value={failed} title="Lỗi" />}
+          {asins > 0 && <span className="text-[12px] font-medium text-slate-500">{num(asins)} ASIN</span>}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function Chip({ cls, icon, value, title }: { cls: string; icon: ReactNode; value: number; title: string }) {
+  return (
+    <span title={title} aria-label={`${title} ${value}`} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] ${cls}`}>
+      {icon}
+      {num(value)}
+    </span>
+  );
+}
+
+function StagePill({ r, paused }: { r: ScanRequestView; paused: boolean }) {
+  const base = "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums";
+  switch (r.stage) {
+    case "running":
+      return (
+        <span className={`${base} bg-[#2563EB] text-white`}>
+          <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white motion-reduce:animate-none" />
+          Đang quét
+        </span>
+      );
+    case "crawled":
+      return (
+        <span className={`${base} bg-amber-100 text-amber-800`} title="Đã quét Amazon, chờ SellerSprite hết chặn">
+          <HourglassMediumIcon size={13} weight="bold" aria-hidden="true" />
+          Chờ SellerSprite
+        </span>
+      );
+    case "waiting":
+      return (
+        <span className={`${base} ${paused ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-700"}`} title="Vị trí trong hàng chờ chung">
+          <ClockIcon size={13} weight="bold" aria-hidden="true" />
+          Chờ #{r.position ?? "?"}
+          {r.pinned && <PushPinIcon size={12} weight="fill" className="text-[#2563EB]" aria-label="Được đưa lên đầu" />}
+        </span>
+      );
+    case "done":
+      return (
+        <span className={`${base} bg-emerald-100 text-emerald-700`}>
+          <CheckCircleIcon size={13} weight="bold" aria-hidden="true" />
+          Xong
+        </span>
+      );
+    case "failed":
+      return (
+        <span className={`${base} bg-rose-100 text-rose-700`}>
+          <WarningCircleIcon size={13} weight="bold" aria-hidden="true" />
+          Lỗi
+        </span>
+      );
+    default:
+      return (
+        <span className={`${base} bg-slate-100 text-slate-500`}>
+          <ProhibitIcon size={13} weight="bold" aria-hidden="true" />
+          Đã huỷ
+        </span>
+      );
+  }
+}
+
+function Progress({ r, now }: { r: ScanRequestView; now: number }) {
+  if (r.stage === "running" || r.stage === "crawled") {
+    const step = r.stage === "crawled" ? 1 : (r.step ?? 0);
+    const mins = r.startedAt ? Math.max(0, Math.floor((now - Date.parse(r.startedAt)) / 60_000)) : null;
+    return (
+      <div className="flex items-center gap-2" title={r.progress ?? undefined}>
+        <ol className="flex flex-1 gap-1" aria-label={`Bước ${step}/4`}>
+          {STEPS.map((label, i) => (
+            <li
+              key={label}
+              title={`${i + 1}. ${label}`}
+              className={`h-2 flex-1 rounded-full ${i + 1 < step ? "bg-[#2563EB]" : i + 1 === step ? "animate-pulse bg-[#60A5FA] motion-reduce:animate-none" : "bg-slate-200"}`}
+            />
+          ))}
+        </ol>
+        <span className="w-9 text-right text-[12px] font-bold tabular-nums text-[#1D4ED8]">{step}/4</span>
+        {r.lane && (
+          <span title={`Luồng ${r.lane}`} className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 text-[11px] font-bold text-white">
+            <CpuIcon size={11} weight="bold" aria-hidden="true" />
+            {r.lane}
+          </span>
+        )}
+        {mins != null && <span className="text-[12px] tabular-nums text-slate-400">{mins}p</span>}
+      </div>
+    );
+  }
+  if (r.stage === "waiting") {
+    return r.etaMinutes != null ? (
+      <span className="inline-flex items-center gap-1 text-[13px] tabular-nums text-slate-500" title="Ước tính bắt đầu sau">
+        <HourglassMediumIcon size={14} aria-hidden="true" />~{shortEta(r.etaMinutes)}
+        {r.attempts > 0 && <span className="ml-1 rounded bg-amber-100 px-1 text-[11px] font-bold text-amber-800" title={r.error ?? ""}>↻{r.attempts}</span>}
+      </span>
+    ) : (
+      <span className="text-[13px] text-slate-400">–</span>
+    );
+  }
+  if (r.stage === "done") {
+    const n = r.asinCount ?? 0;
+    return (
+      <span className="inline-flex items-baseline gap-1 tabular-nums">
+        <span className={`text-[15px] font-bold ${n ? "text-emerald-700" : "text-slate-400"}`}>{num(n)}</span>
+        <span className="text-[12px] text-slate-500">ASIN</span>
+        <span className="ml-2 text-[12px] text-slate-400">✓ {clock(r.finishedAt)}</span>
+      </span>
+    );
+  }
+  if (r.stage === "failed") {
+    return (
+      <span className="block max-w-[300px] truncate text-[12px] text-rose-700" title={r.error ?? ""}>
+        {r.error ?? "Lỗi"} · {r.attempts}×
+      </span>
+    );
+  }
+  return <span className="text-[13px] text-slate-400">–</span>;
+}
+
+function SummaryCells({ summary: s, asinCount }: { summary: ScanRequestView["summary"]; asinCount: number | null }) {
+  const reviews = s?.avgReviews ?? s?.top10MedianReviews ?? null;
+  return (
+    <>
+      <td className="px-3 py-2.5 text-right align-middle font-bold tabular-nums text-slate-900">
+        {s ? num(Math.round(s.podSales)) : "–"}
+      </td>
+      <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
+        {s ? num(s.podCount) : asinCount != null ? num(asinCount) : "–"}
+      </td>
+      <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
+        {reviews != null ? num(Math.round(reviews)) : "–"}
+      </td>
+      <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
+        {s ? num(s.newWinners) : "–"}
+      </td>
+      <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
+        {s?.medianPrice != null ? `$${s.medianPrice.toFixed(2)}` : "–"}
+      </td>
+      <td className="px-3 py-2 align-middle">
+        {s?.top?.length ? (
+          <div className="flex gap-1.5" onClick={(e) => e.stopPropagation()}>
+            {s.top.slice(0, 3).map((t) => (
+              <a
+                key={t.asin}
+                href={`https://www.amazon.com/dp/${t.asin}`}
+                target="_blank"
+                rel="noreferrer"
+                title={`${t.title || t.asin}\n${t.asin}${t.sales != null ? ` · ${num(t.sales)}/tháng` : ""}${t.reviews != null ? ` · ${num(t.reviews)} review` : ""}`}
+                className="block w-[52px] text-center text-[11px]/[14px] tabular-nums text-slate-600 hover:text-[#1D4ED8]"
+              >
+                {t.image ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={t.image} alt="" loading="lazy" className="mx-auto size-11 rounded border border-slate-200 bg-white object-contain" />
+                ) : (
+                  <div className="mx-auto size-11 rounded bg-slate-100" />
+                )}
+                {t.sales != null ? num(t.sales) : "–"}
+              </a>
+            ))}
+          </div>
+        ) : (
+          <span className="text-[12px] text-slate-400">–</span>
+        )}
+      </td>
+    </>
+  );
+}
+
+function ScannedRow({
+  r,
+  fresh,
+  busy,
+  onRetry,
+  onOpenRun,
+}: {
+  r: ScanRequestView;
+  fresh: boolean;
+  busy: boolean;
+  onRetry: () => void;
+  onOpenRun: (runId: string) => void;
+}) {
+  const canOpen = r.stage === "done" && !!r.runId;
+
+  return (
+    <tr
+      onClick={canOpen ? () => onOpenRun(r.runId!) : undefined}
+      className={`${fresh ? "bg-[#F0F7FF]" : "hover:bg-[#F8FAFC]"} ${canOpen ? "cursor-pointer" : ""} ${busy ? "opacity-60" : ""}`}
+    >
+      <td className="px-4 py-2.5 align-middle">
+        <div className="flex items-center gap-2">
+          {fresh && <span className="size-2 shrink-0 rounded-full bg-[#2563EB]" aria-label="Mới" title="Mới xong" />}
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              {canOpen ? (
+                <button type="button" onClick={() => onOpenRun(r.runId!)} className="text-left font-semibold text-slate-900 hover:text-[#2563EB] hover:underline">
+                  {r.keyword}
+                </button>
+              ) : (
+                <span className="font-semibold text-slate-900">{r.keyword}</span>
+              )}
+              {r.stage === "failed" && (
+                <span className="inline-flex items-center gap-1 rounded-full bg-rose-100 px-2 py-0.5 text-[11px] font-semibold text-rose-700" title={r.error ?? ""}>
+                  <WarningCircleIcon size={12} weight="bold" aria-hidden="true" />
+                  Lỗi
+                </span>
+              )}
+            </div>
+            <span className="block text-[11px] tabular-nums text-slate-400">
+              {clock(r.finishedAt ?? r.createdAt)}
+              {r.stage === "failed" && r.error ? ` · ${r.error}` : ""}
+            </span>
+          </div>
+        </div>
+      </td>
+      <SummaryCells summary={r.summary} asinCount={r.asinCount} />
+      <td className="px-3 py-2 align-middle text-right">
+        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
+          {canOpen && (
+            <button
+              type="button"
+              onClick={() => onOpenRun(r.runId!)}
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-[#2563EB] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+            >
+              <EyeIcon size={14} weight="bold" aria-hidden="true" />
+              Xem
+            </button>
+          )}
+          {r.stage === "failed" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRetry}
+              className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[13px] font-semibold text-slate-700 hover:border-rose-300 hover:text-rose-700 disabled:opacity-40"
+            >
+              <ArrowClockwiseIcon size={14} weight="bold" aria-hidden="true" />
+              Quét lại
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function RequestRow({
+  r,
+  now,
+  fresh,
+  order,
+  busy,
+  paused,
+  canUp,
+  canDown,
+  onMove,
+  onEdit,
+  onCancel,
+  onRetry,
+  onOpenRun,
+}: {
+  r: ScanRequestView;
+  now: number;
+  fresh: boolean;
+  /** Thứ tự trong hàng riêng của tôi (cụm của tôi đi trước / sau); nhãn "Chờ #" là vị trí trong hàng chung. */
+  order: number | null;
+  busy: boolean;
+  paused: boolean;
+  canUp: boolean;
+  canDown: boolean;
+  onMove: (move: "up" | "down" | "first") => void;
+  onEdit: (keyword: string) => void;
+  onCancel: () => void;
+  onRetry: () => void;
+  onOpenRun: (runId: string) => void;
+}) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(r.keyword);
+  const waiting = r.stage === "waiting";
+  const save = () => {
+    setEditing(false);
+    if (draft.trim() && draft.trim().toLowerCase() !== r.keyword) onEdit(draft);
+  };
+
+  const canOpen = r.stage === "done" && !!r.runId && !editing;
+  return (
+    <tr
+      onClick={canOpen ? () => onOpenRun(r.runId!) : undefined}
+      className={`${fresh ? "bg-[#F0F7FF]" : "hover:bg-[#F8FAFC]"} ${canOpen ? "cursor-pointer" : ""} ${busy ? "opacity-60" : ""}`}
+    >
+      <td className="py-2.5 pl-4 pr-1 align-middle text-[13px] font-semibold tabular-nums text-slate-400">
+        {fresh ? <span className="inline-block size-2 rounded-full bg-[#2563EB]" aria-label="Mới" title="Mới xong" /> : order ?? (r.stage === "running" ? <CpuIcon size={15} weight="bold" className="text-[#2563EB]" aria-label="Đang quét" /> : "")}
+      </td>
+      <td className="px-3 py-2 align-middle">
+        {editing ? (
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              save();
+            }}
+            className="flex items-center gap-1"
+          >
+            <input
+              autoFocus
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") {
+                  setDraft(r.keyword);
+                  setEditing(false);
+                }
+              }}
+              aria-label="Sửa cụm từ"
+              className="h-8 w-full max-w-sm rounded-md border border-[#2563EB] px-2 text-[14px] font-semibold text-slate-900 outline-3 outline-[#2563EB]/20"
+            />
+            <button type="submit" aria-label="Lưu" title="Lưu (Enter)" className={iconBtn}>
+              <CheckIcon size={16} weight="bold" />
+            </button>
+            <button
+              type="button"
+              aria-label="Thôi"
+              title="Thôi (Esc)"
+              onClick={() => {
+                setDraft(r.keyword);
+                setEditing(false);
+              }}
+              className={iconBtn}
+            >
+              <XIcon size={15} weight="bold" />
+            </button>
+          </form>
+        ) : r.stage === "done" && r.runId ? (
+          <button type="button" onClick={() => onOpenRun(r.runId!)} className="text-left font-semibold text-slate-900 hover:text-[#2563EB] hover:underline">
+            {r.keyword}
+          </button>
+        ) : (
+          <span className={`font-semibold ${r.stage === "cancelled" ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.keyword}</span>
+        )}
+      </td>
+      <td className="px-3 py-2 align-middle">
+        <StagePill r={r} paused={paused} />
+      </td>
+      <td className="px-3 py-2 align-middle">
+        <Progress r={r} now={now} />
+      </td>
+      <td className="px-3 py-2 align-middle text-[13px] tabular-nums text-slate-500" title={new Date(r.createdAt).toLocaleString("vi-VN", { timeZone: TZ })}>
+        {clock(r.createdAt)}
+      </td>
+      <td className="px-3 py-1.5 align-middle">
+        <div className="flex items-center justify-end gap-0.5">
+          {waiting && !editing && (
+            <>
+              <button type="button" disabled={busy || !canUp} onClick={() => onMove("first")} aria-label="Lên đầu hàng của tôi" title="Lên đầu hàng của tôi" className={iconBtn}>
+                <ArrowLineUpIcon size={16} weight="bold" />
+              </button>
+              <button type="button" disabled={busy || !canUp} onClick={() => onMove("up")} aria-label="Lên một bậc" title="Lên một bậc" className={iconBtn}>
+                <ArrowUpIcon size={16} weight="bold" />
+              </button>
+              <button type="button" disabled={busy || !canDown} onClick={() => onMove("down")} aria-label="Xuống một bậc" title="Xuống một bậc" className={iconBtn}>
+                <ArrowDownIcon size={16} weight="bold" />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setDraft(r.keyword);
+                  setEditing(true);
+                }}
+                aria-label="Sửa cụm từ"
+                title="Sửa cụm từ"
+                className={iconBtn}
+              >
+                <PencilSimpleIcon size={16} weight="bold" />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onCancel}
+                aria-label={`Huỷ ${r.keyword}`}
+                title="Huỷ"
+                className={`${iconBtn} hover:bg-rose-50! hover:text-rose-700!`}
+              >
+                <XIcon size={16} weight="bold" />
+              </button>
+            </>
+          )}
+          {r.stage === "done" && r.runId && (
+            <button
+              type="button"
+              onClick={() => onOpenRun(r.runId!)}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+            >
+              <EyeIcon size={15} weight="bold" aria-hidden="true" />
+              Xem
+            </button>
+          )}
+          {r.stage === "failed" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onRetry}
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 text-[13px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
+            >
+              <ArrowClockwiseIcon size={14} weight="bold" aria-hidden="true" />
+              Quét lại
+            </button>
+          )}
+        </div>
+      </td>
+    </tr>
+  );
+}
+
+function QueueDialog({
+  openRows,
+  waitingIds,
+  now,
+  busyId,
+  queue,
+  onClose,
+  onMove,
+  onEdit,
+  onCancel,
+}: {
+  openRows: ScanRequestView[];
+  waitingIds: string[];
+  now: number;
+  busyId: string | null;
+  queue: ScanQueueInfo | undefined;
+  onClose: () => void;
+  onMove: (id: string, move: "up" | "down" | "first") => void;
+  onEdit: (id: string, keyword: string) => void;
+  onCancel: (id: string) => void;
+}) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[8vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="queue-dialog-title" className="flex max-h-[82vh] w-full max-w-4xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
+        <div className="flex flex-wrap items-center gap-3 bg-[#2563EB] px-4 py-3 text-white">
+          <GearIcon size={18} weight="bold" aria-hidden="true" />
+          <h2 id="queue-dialog-title" className="text-[15px] font-bold">
+            Tiến độ &amp; hàng chờ của tôi ({num(openRows.length)})
+          </h2>
+          {queue && (
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[12px] font-semibold">
+              {queue.paused ? "Tạm dừng" : `${queue.lanes} luồng · ~${queue.runMinutes}p/cụm`}
+            </span>
+          )}
+          <button type="button" onClick={onClose} aria-label="Đóng" className="ml-auto rounded-md p-1 hover:bg-white/15">
+            <XIcon size={16} weight="bold" />
+          </button>
+        </div>
+        <div className="thin-scrollbar flex-1 overflow-auto">
+          {openRows.length === 0 ? (
+            <p className="px-4 py-12 text-center text-slate-500">Không có yêu cầu nào đang chờ hoặc đang quét.</p>
+          ) : (
+            <table className="w-full min-w-[760px] border-collapse text-left">
+              <thead className={theadCls}>
+                <tr>
+                  <th className="w-12 py-2.5 pl-4 pr-1">#</th>
+                  <th className="px-3 py-2.5">Cụm từ</th>
+                  <th className="w-36 px-3 py-2.5">Trạng thái</th>
+                  <th className="w-[240px] px-3 py-2.5">Tiến độ</th>
+                  <th className="w-20 px-3 py-2.5">Gửi lúc</th>
+                  <th className="w-40 px-3 py-2.5 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {openRows.map((r) => {
+                  const wi = waitingIds.indexOf(r.id);
+                  return (
+                    <RequestRow
+                      key={r.id}
+                      r={r}
+                      now={now}
+                      fresh={false}
+                      order={wi >= 0 ? wi + 1 : null}
+                      busy={busyId === r.id}
+                      paused={queue?.paused ?? false}
+                      canUp={wi > 0}
+                      canDown={wi >= 0 && wi < waitingIds.length - 1}
+                      onMove={(move) => onMove(r.id, move)}
+                      onEdit={(keyword) => onEdit(r.id, keyword)}
+                      onCancel={() => onCancel(r.id)}
+                      onRetry={() => { }}
+                      onOpenRun={onClose}
+                    />
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function AddRequestDialog({
+  queue,
+  onClose,
+  onSent,
+}: {
+  queue: ScanQueueInfo | undefined;
+  onClose: () => void;
+  onSent: (text: string) => void;
+}) {
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const keywords = useMemo(() => parseKeywords(text), [text]);
+  const tooMany = keywords.length > MAX_KEYWORDS;
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  async function submit() {
+    if (!keywords.length || tooMany || sending) return;
+    setSending(true);
+    setError(null);
+    try {
+      const res = await json<{ created: number; already: number }>(await sendJson(API, { keywords }), "Không gửi được yêu cầu quét.");
+      onSent(`+${num(res.created)} cụm vào hàng chờ${res.already ? ` · ${num(res.already)} đã có sẵn` : ""} · xong cả lần gửi sẽ nhắn Lark`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      setSending(false);
+    }
+  }
+
+  const minutes = queue && queue.lanes > 0 ? Math.ceil((keywords.length * queue.runMinutes) / queue.lanes) : null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="add-request-title" className="w-full max-w-xl overflow-hidden rounded-xl bg-white shadow-2xl">
+        <div className="flex items-center gap-2 bg-[#2563EB] px-4 py-3 text-white">
+          <PaperPlaneTiltIcon size={18} weight="bold" aria-hidden="true" />
+          <h2 id="add-request-title" className="text-[15px] font-bold">
+            Thêm yêu cầu quét
+          </h2>
+          <button type="button" onClick={onClose} aria-label="Đóng" className="ml-auto rounded-md p-1 hover:bg-white/15">
+            <XIcon size={16} weight="bold" />
+          </button>
+        </div>
+        <div className="p-4">
+          <textarea
+            autoFocus
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
+            }}
+            rows={8}
+            aria-label="Cụm từ cần quét, mỗi dòng một cụm"
+            placeholder={"fishing dad shirt\nnurse christmas ornament\nhummingbird mug"}
+            className="block w-full resize-y rounded-lg border border-slate-300 px-3 py-2 font-mono text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#BFDBFE]"
+          />
+          {keywords.length > 0 && (
+            <div className="mt-2 flex max-h-24 flex-wrap gap-1 overflow-y-auto" aria-label="Cụm sẽ gửi">
+              {keywords.slice(0, 60).map((k) => (
+                <span key={k} className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[12px] font-medium text-[#1E40AF]">
+                  {k}
+                </span>
+              ))}
+              {keywords.length > 60 && <span className="px-1 text-[12px] text-slate-500">+{num(keywords.length - 60)}</span>}
+            </div>
+          )}
+          {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-700">{error}</p>}
+          <div className="mt-3 flex items-center gap-3">
+            <span className={`text-[13px] tabular-nums ${tooMany ? "font-semibold text-rose-700" : "text-slate-500"}`}>
+              {tooMany ? `${num(keywords.length)}/${MAX_KEYWORDS} — quá nhiều` : keywords.length ? `${num(keywords.length)} cụm${minutes ? ` · ~${shortEta(minutes)}` : ""}` : "Mỗi dòng một cụm · ⌘/Ctrl+Enter"}
+            </span>
+            <button
+              type="button"
+              onClick={() => void submit()}
+              disabled={sending || !keywords.length || tooMany}
+              className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 text-[14px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-slate-300"
+            >
+              <PaperPlaneTiltIcon size={16} weight="bold" aria-hidden="true" />
+              {sending ? "Đang gửi…" : `Gửi${keywords.length ? ` (${num(keywords.length)})` : ""}`}
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -4,7 +4,7 @@
 // dự kiến, tiến độ từng bước của lượt đang quét (máy quét báo 1/4 → 4/4) và báo khi xong / lỗi. Tự tải lại mỗi 5 giây
 // khi còn ngách đang chờ / đang quét, 30 giây khi hàng trống.
 import { useEffect, useRef, useState } from "react";
-import { ArrowClockwiseIcon, CheckCircleIcon, ClockIcon, HourglassMediumIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLineUpIcon, CheckCircleIcon, ClockIcon, CpuIcon, HourglassMediumIcon, PushPinIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
 import { clock, elapsed, json, num, sendJson } from "./scan-ui";
 
@@ -15,10 +15,28 @@ const DONE_PREVIEW = 5;
 
 function eta(minutes: number | null) {
   if (minutes == null) return "";
-  if (minutes < 60) return `~${minutes} phút`;
+  if (minutes < 60) return `~${minutes}p`;
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
-  return `~${h} giờ${m ? ` ${m} phút` : ""}`;
+  return `~${h}g${m ? `${m}p` : ""}`;
+}
+
+/** Người gửi: chấm chữ cái đầu + tên ngắn; rê chuột xem giờ gửi. */
+function Who({ name, at }: { name: string; at: string }) {
+  const short = (name || "?").replace(/\s*\(.*\)\s*$/, "").trim() || name || "?";
+  const hue = [...short].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 360, 7);
+  return (
+    <span title={`${name || "?"} · ${clock(at)}`} className="inline-flex items-center gap-1 text-[12px] text-slate-500">
+      <span
+        aria-hidden="true"
+        className="flex size-5 items-center justify-center rounded-full text-[10px] font-bold text-white"
+        style={{ background: `hsl(${hue} 55% 48%)` }}
+      >
+        {short.charAt(0).toUpperCase()}
+      </span>
+      <span className="max-w-[9rem] truncate">{short}</span>
+    </span>
+  );
 }
 
 export function ScanQueue({
@@ -104,6 +122,19 @@ export function ScanQueue({
     }
   }
 
+  /** "Đưa lên đầu" hàng chờ chung (bấm lại để bỏ). */
+  async function pin(r: ScanRequestView) {
+    setBusyId(r.id);
+    try {
+      await json(await sendJson("/api/niche-research/scan-requests", { id: r.id, pin: !r.pinned }, "PATCH"), "Không đổi được ưu tiên.");
+      setTick((t) => t + 1);
+    } catch (e) {
+      onNotice("error", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   async function retry(r: ScanRequestView) {
     setBusyId(r.id);
     try {
@@ -131,10 +162,15 @@ export function ScanQueue({
     <section aria-label="Hàng chờ quét" className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-slate-100 px-4 py-3">
         <h2 className="text-[15px] font-bold text-slate-900">Hàng chờ quét</h2>
-        <span className="text-[13px] text-slate-500">
-          Ngách thêm bằng “Thêm &amp; quét” được quét trước, thêm trước quét trước
-          {queue && queue.lanes > 0 && ` · ${queue.lanes} luồng đang chạy · ~${queue.runMinutes} phút/ngách mỗi luồng`}
-        </span>
+        {queue && (
+          <span
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-[#1D4ED8]"
+            title={"Yêu cầu quét đi trước ngách định kỳ. Chia lượt công bằng: mỗi người lần lượt một cụm. Bấm ⇡ để đưa một cụm lên đầu."}
+          >
+            <CpuIcon size={13} weight="bold" aria-hidden="true" />
+            {queue.lanes} luồng · ~{queue.runMinutes}p/cụm
+          </span>
+        )}
         <span className="ml-auto flex items-center gap-2 text-[13px] tabular-nums text-slate-500">
           {running.length > 0 && <span className="font-semibold text-[#1D4ED8]">{running.length} đang quét</span>}
           {waiting.length > 0 && <span>{num(waiting.length)} đang chờ</span>}
@@ -165,7 +201,13 @@ export function ScanQueue({
                 Đang quét
               </span>
               <span className="font-semibold text-slate-900">{r.keyword}</span>
-              <span className="text-[12px] text-slate-500">thêm bởi {r.requestedByName || "?"} lúc {clock(r.createdAt)}</span>
+              <Who name={r.requestedByName} at={r.createdAt} />
+              {r.lane && (
+                <span title={`Luồng ${r.lane}`} className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 text-[11px] font-bold text-white">
+                  <CpuIcon size={11} weight="bold" aria-hidden="true" />
+                  {r.lane}
+                </span>
+              )}
               <span className="ml-auto text-[12px] tabular-nums text-slate-500">đã chạy {elapsed(r.startedAt, now)}</span>
             </div>
             <ol className="mt-2 grid grid-cols-4 gap-1.5" aria-label="Các bước quét">
@@ -201,18 +243,43 @@ export function ScanQueue({
 
         {waiting.map((r) => (
           <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
-            <span className="inline-flex min-w-[3.25rem] items-center justify-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-slate-700">
-              <ClockIcon size={13} weight="bold" aria-hidden="true" />#{r.position ?? "?"}
+            <span
+              className={`inline-flex min-w-[3.25rem] items-center justify-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums ${
+                r.pinned ? "bg-[#2563EB] text-white" : "bg-slate-100 text-slate-700"
+              }`}
+              title={r.pinned ? "Được đưa lên đầu" : undefined}
+            >
+              {r.pinned ? <PushPinIcon size={13} weight="fill" aria-hidden="true" /> : <ClockIcon size={13} weight="bold" aria-hidden="true" />}#{r.position ?? "?"}
             </span>
             <span className="font-semibold text-slate-900">{r.keyword}</span>
-            <span className="text-[12px] text-slate-500">
-              thêm bởi {r.requestedByName || "?"} lúc {clock(r.createdAt)}
-              {r.attempts > 0 && <span className="text-amber-700"> · đã lỗi {r.attempts} lần, quét lại</span>}
-              {r.error && r.attempts === 0 && <span className="text-amber-700"> · lần trước: {r.error.slice(0, 80)}</span>}
+            <Who name={r.requestedByName} at={r.createdAt} />
+            {r.attempts > 0 && (
+              <span title={r.error ?? ""} className="rounded bg-amber-100 px-1 text-[11px] font-bold text-amber-800">
+                ↻{r.attempts}
+              </span>
+            )}
+            <span className="ml-auto inline-flex items-center gap-1 text-[12px] tabular-nums text-slate-500" title="Ước tính bắt đầu sau">
+              {r.etaMinutes != null ? (
+                <>
+                  <HourglassMediumIcon size={13} aria-hidden="true" />
+                  {eta(r.etaMinutes)}
+                </>
+              ) : queue?.paused ? (
+                <span className="font-semibold text-amber-700">Tạm dừng</span>
+              ) : (
+                ""
+              )}
             </span>
-            <span className="ml-auto text-[12px] tabular-nums text-slate-500">
-              {r.etaMinutes != null ? `bắt đầu sau ${eta(r.etaMinutes)}` : queue?.paused ? "máy quét đang tạm dừng" : ""}
-            </span>
+            <button
+              type="button"
+              onClick={() => void pin(r)}
+              disabled={busyId === r.id}
+              aria-label={r.pinned ? `Bỏ ưu tiên ${r.keyword}` : `Đưa ${r.keyword} lên đầu`}
+              title={r.pinned ? "Bỏ ưu tiên" : "Đưa lên đầu hàng chờ"}
+              className={`rounded-md p-1 disabled:opacity-50 ${r.pinned ? "text-[#2563EB] hover:bg-[#DBEAFE]" : "text-slate-400 hover:bg-[#DBEAFE] hover:text-[#1D4ED8]"}`}
+            >
+              {r.pinned ? <PushPinIcon size={14} weight="fill" /> : <ArrowLineUpIcon size={14} weight="bold" />}
+            </button>
             <button
               type="button"
               onClick={() => void cancel(r.id)}
@@ -240,11 +307,18 @@ export function ScanQueue({
               </span>
             )}
             <span className="font-semibold text-slate-900">{r.keyword}</span>
-            <span className="min-w-0 truncate text-[12px] text-slate-500">
-              {r.stage === "done"
-                ? `${num(r.asinCount ?? 0)} ASIN đúng chủ đề · xong lúc ${clock(r.finishedAt)}`
-                : `${r.error ?? "Lỗi không rõ"} (${r.attempts} lần)`}
-            </span>
+            <Who name={r.requestedByName} at={r.createdAt} />
+            {r.stage === "done" ? (
+              <span className="inline-flex items-baseline gap-1 tabular-nums">
+                <span className="text-[14px] font-bold text-emerald-700">{num(r.asinCount ?? 0)}</span>
+                <span className="text-[12px] text-slate-500">ASIN</span>
+                <span className="ml-1 text-[12px] text-slate-400">✓ {clock(r.finishedAt)}</span>
+              </span>
+            ) : (
+              <span className="min-w-0 truncate text-[12px] text-rose-700" title={r.error ?? ""}>
+                {r.error ?? "Lỗi"} · {r.attempts}×
+              </span>
+            )}
             <span className="ml-auto flex items-center gap-1.5">
               {r.stage === "done" && r.runId && (
                 <button
@@ -252,7 +326,7 @@ export function ScanQueue({
                   onClick={() => onOpenRun(r.runId!)}
                   className="min-h-[30px] rounded-md border border-slate-300 bg-white px-2.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
                 >
-                  Xem kết quả
+                  Xem
                 </button>
               )}
               {r.stage === "failed" && (

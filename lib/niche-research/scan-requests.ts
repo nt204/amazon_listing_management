@@ -4,13 +4,19 @@
 // trong hàng, tiến độ (các bước 1/4 → 4/4 máy quét gửi về) và báo khi xong.
 import "server-only";
 
+import { randomUUID } from "node:crypto";
 import { getDatabaseClient } from "../db";
+import { larkSendingDisabledOnThisMachine, sendLarkTextNotification } from "../lark-notifications";
 import { getScannerSettings } from "./scanner-settings";
+import type { RunSummary } from "./aggregate";
+import { normalizeWatchKeyword } from "./watch";
+import { addWatchItems } from "./watch-store";
 
 /** Lỗi (không phải lỗi mạng / SellerSprite chặn — những lỗi đó tự thử lại) quá số lần này thì yêu cầu thành "Lỗi". */
 export const SCAN_REQUEST_MAX_ATTEMPTS = 3;
-/** Yêu cầu đã xong / lỗi còn hiện trong hàng chờ bấy nhiêu giờ. */
+/** Yêu cầu đã xong / lỗi còn hiện trong hàng chờ chung bấy nhiêu giờ; trang "Yêu cầu của tôi" giữ lâu hơn. */
 const FINISHED_VISIBLE_HOURS = 24;
+const MINE_VISIBLE_DAYS = 30;
 /** Luồng máy quét báo nhịp trong bấy nhiêu phút thì coi là đang chạy. */
 const LANE_ALIVE_MINUTES = 15;
 /** Chưa đo được thời gian quét gần đây thì ước tính mỗi ngách bấy nhiêu phút. */
@@ -20,6 +26,16 @@ export type ScanRequestStatus = "open" | "done" | "failed" | "cancelled";
 
 export interface ScanRequestView {
   id: string;
+  /** Đợt gửi (các cụm từ gửi cùng một lần). */
+  batchId: string;
+  /** Người gửi là tài khoản đang xem. */
+  mine: boolean;
+  /** Xong / lỗi mà người gửi chưa mở trang Yêu cầu quét. */
+  unseen: boolean;
+  /** Có người bấm "Đưa lên đầu" ở hàng chờ chung. */
+  pinned: boolean;
+  /** Luồng máy quét đang chạy yêu cầu ("us2"), khi đang quét. */
+  lane: string | null;
   watchItemId: string;
   keyword: string;
   requestedByName: string;
@@ -38,6 +54,7 @@ export interface ScanRequestView {
   finishedAt: string | null;
   runId: string | null;
   asinCount: number | null;
+  summary: RunSummary | null;
   attempts: number;
   error: string | null;
 }
@@ -53,13 +70,17 @@ export interface ScanQueueInfo {
   note: string | null;
 }
 
-/** Đưa ngách vào hàng chờ quét (ngách đã có yêu cầu mở thì giữ nguyên chỗ cũ). Trả số yêu cầu mới. */
+/**
+ * Đưa ngách vào hàng chờ quét (ngách đã có yêu cầu mở thì giữ nguyên chỗ cũ). Mọi ngách của một lần gửi chung một
+ * đợt (batchId) — cả đợt xong thì báo Lark một lần cho người gửi.
+ */
 export async function createScanRequests(
   teamId: string,
   items: Array<{ id: string; keyword: string }>,
   actor: { id: string; name: string },
-): Promise<number> {
-  if (!items.length) return 0;
+): Promise<{ created: number; batchId: string }> {
+  const batchId = randomUUID();
+  if (!items.length) return { created: 0, batchId };
   const sql = await getDatabaseClient();
   // Ngách đang ẩn thì bật lại (máy quét chỉ lấy ngách đang theo dõi)
   await sql`UPDATE niche_watch_items SET active = TRUE WHERE team_id = ${teamId} AND id = ANY(${items.map((i) => i.id)}::uuid[])`;
@@ -67,20 +88,145 @@ export async function createScanRequests(
   // Từng dòng để created_at (clock_timestamp) tăng dần đúng thứ tự người dùng thêm
   for (const item of items) {
     const rows = await sql`
-      INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name)
-      VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name})
+      INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id)
+      VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name}, ${batchId})
       ON CONFLICT (watch_item_id) WHERE status = 'open' DO NOTHING
       RETURNING id
     `;
     created += rows.length;
   }
-  return created;
+  return { created, batchId };
+}
+
+/** Người gửi mở trang Yêu cầu quét → đánh dấu các yêu cầu đã xong / lỗi là đã xem. */
+export async function markScanRequestsSeen(teamId: string, actorId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    UPDATE niche_scan_requests SET seen_at = NOW()
+    WHERE team_id = ${teamId} AND requested_by = ${actorId} AND status IN ('done', 'failed') AND seen_at IS NULL
+    RETURNING id
+  `;
+  return rows.length;
+}
+
+/** Số yêu cầu đã xong / lỗi của tài khoản mà chưa xem (số "mới" ở menu). */
+export async function countUnseenScanRequests(teamId: string, actorId: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<Array<{ n: number }>>`
+    SELECT count(*)::int AS n FROM niche_scan_requests
+    WHERE team_id = ${teamId} AND requested_by = ${actorId} AND status IN ('done', 'failed') AND seen_at IS NULL
+      AND finished_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})
+  `;
+  return row?.n ?? 0;
 }
 
 export async function cancelScanRequest(teamId: string, id: string): Promise<boolean> {
   const sql = await getDatabaseClient();
-  const rows = await sql`
+  const rows = await sql<Array<{ batch_id: string | null; watch_item_id: string; created_at: Date }>>`
     UPDATE niche_scan_requests SET status = 'cancelled', finished_at = NOW()
+    WHERE team_id = ${teamId} AND id = ${id} AND status = 'open'
+      AND NOT EXISTS (SELECT 1 FROM niche_research_runs r WHERE r.id = niche_scan_requests.run_id AND r.status IN ('queued', 'running'))
+    RETURNING batch_id, watch_item_id, created_at
+  `;
+  if (!rows.length) return false;
+  await retireRequestOnlyItem(rows[0].watch_item_id, rows[0].created_at);
+  if (rows[0].batch_id) await notifyBatchIfFinished(rows[0].batch_id).catch(() => {});
+  return true;
+}
+
+/**
+ * Ngách sinh ra chỉ vì một yêu cầu (quét một lần, chưa quét lần nào, tạo cùng lúc với yêu cầu) mà yêu cầu bị huỷ / sửa
+ * sang cụm khác → ẩn đi, để máy quét không quét "ngách một lần chưa quét" đó theo lịch thường.
+ */
+async function retireRequestOnlyItem(watchItemId: string, requestCreatedAt: Date) {
+  const sql = await getDatabaseClient();
+  await sql`
+    UPDATE niche_watch_items SET active = FALSE
+    WHERE id = ${watchItemId} AND frequency = 'once' AND last_run_id IS NULL
+      AND created_at >= ${requestCreatedAt}::timestamptz - INTERVAL '1 minute'
+      AND NOT EXISTS (SELECT 1 FROM niche_scan_requests q WHERE q.watch_item_id = ${watchItemId} AND q.status = 'open')
+  `.catch(() => {});
+}
+
+/** Yêu cầu còn chờ (chưa luồng nào nhận) của chính người gửi. */
+async function waitingOwnRequest(teamId: string, actorId: string, id: string) {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<Array<{ id: string; watch_item_id: string; keyword: string; created_at: Date; queue_at: Date }>>`
+    SELECT q.id, q.watch_item_id, q.keyword, q.created_at, q.queue_at FROM niche_scan_requests q
+    LEFT JOIN niche_research_runs r ON r.id = q.run_id
+    WHERE q.team_id = ${teamId} AND q.id = ${id} AND q.requested_by = ${actorId} AND q.status = 'open'
+      AND COALESCE(r.status, '') NOT IN ('queued', 'running', 'crawled')
+  `;
+  return row ?? null;
+}
+
+export class ScanRequestError extends Error {}
+
+/** Sửa cụm từ của yêu cầu chưa bắt đầu quét (chỉ người gửi). Giữ nguyên chỗ trong hàng. */
+export async function editScanRequest(
+  teamId: string,
+  actor: { id: string; name: string },
+  id: string,
+  rawKeyword: string,
+): Promise<{ keyword: string }> {
+  const keyword = normalizeWatchKeyword(rawKeyword);
+  if (keyword.length < 3 || keyword.length > 120) throw new ScanRequestError("Cụm từ cần 3–120 ký tự.");
+  const req = await waitingOwnRequest(teamId, actor.id, id);
+  if (!req) throw new ScanRequestError("Chỉ sửa được yêu cầu của bạn khi chưa bắt đầu quét.");
+  if (req.keyword === keyword) return { keyword };
+  await addWatchItems({ teamId, actorId: actor.id, actorName: actor.name, frequency: "once", items: [{ keyword }] });
+  const sql = await getDatabaseClient();
+  const [item] = await sql<Array<{ id: string }>>`SELECT id FROM niche_watch_items WHERE team_id = ${teamId} AND keyword = ${keyword}`;
+  if (!item) throw new ScanRequestError("Không tạo được ngách cho cụm từ mới.");
+  try {
+    await sql`
+      UPDATE niche_scan_requests SET keyword = ${keyword}, watch_item_id = ${item.id}, run_id = NULL, error = NULL, attempts = 0
+      WHERE id = ${id} AND status = 'open'
+    `;
+  } catch (error) {
+    if ((error as { code?: string }).code === "23505") throw new ScanRequestError(`“${keyword}” đã có trong hàng chờ.`);
+    throw error;
+  }
+  await retireRequestOnlyItem(req.watch_item_id, req.created_at);
+  return { keyword };
+}
+
+/**
+ * Xếp lại hàng chờ riêng của người gửi: "up" / "down" đổi chỗ với yêu cầu đang chờ kế bên, "first" lên đầu hàng riêng.
+ * (Thứ tự chung vẫn chia lượt công bằng giữa người gửi — xếp lại chỉ đổi cụm nào của mình đi trước.)
+ */
+export async function moveScanRequest(teamId: string, actorId: string, id: string, dir: "up" | "down" | "first") {
+  const req = await waitingOwnRequest(teamId, actorId, id);
+  if (!req) throw new ScanRequestError("Yêu cầu đã bắt đầu quét hoặc không còn.");
+  const sql = await getDatabaseClient();
+  const mine = await sql<Array<{ id: string; queue_at: Date }>>`
+    SELECT q.id, q.queue_at FROM niche_scan_requests q
+    LEFT JOIN niche_research_runs r ON r.id = q.run_id
+    WHERE q.team_id = ${teamId} AND q.requested_by = ${actorId} AND q.status = 'open'
+      AND COALESCE(r.status, '') NOT IN ('queued', 'running', 'crawled')
+    ORDER BY q.queue_at, q.id
+  `;
+  const i = mine.findIndex((r) => r.id === id);
+  if (dir === "first") {
+    if (i <= 0) return;
+    await sql`UPDATE niche_scan_requests SET queue_at = ${mine[0].queue_at}::timestamptz - INTERVAL '1 millisecond' WHERE id = ${id}`;
+    return;
+  }
+  const j = dir === "up" ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= mine.length) return;
+  const a = mine[i];
+  const b = mine[j];
+  await sql.begin(async (tx) => {
+    await tx`UPDATE niche_scan_requests SET queue_at = ${b.queue_at} WHERE id = ${a.id}`;
+    await tx`UPDATE niche_scan_requests SET queue_at = ${a.queue_at} WHERE id = ${b.id}`;
+  });
+}
+
+/** "Đưa lên đầu" hàng chờ chung (ai trong team cũng bấm được) / bỏ ưu tiên. */
+export async function pinScanRequest(teamId: string, id: string, pin: boolean): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  const rows = await sql`
+    UPDATE niche_scan_requests SET pinned_at = ${pin ? sql`clock_timestamp()` : null}
     WHERE team_id = ${teamId} AND id = ${id} AND status = 'open'
     RETURNING id
   `;
@@ -104,11 +250,13 @@ export async function finishScanRequest(
 ) {
   const sql = await getDatabaseClient();
   if (outcome.status === "completed") {
-    await sql`
+    const done = await sql<Array<{ batch_id: string | null }>>`
       UPDATE niche_scan_requests SET status = 'done', run_id = ${runId}, asin_count = ${outcome.asinCount}, error = NULL,
         finished_at = NOW()
       WHERE watch_item_id = ${watchItemId} AND status = 'open'
+      RETURNING batch_id
     `;
+    for (const r of done) if (r.batch_id) await notifyBatchIfFinished(r.batch_id);
     return;
   }
   const error = outcome.error.slice(0, 500);
@@ -116,12 +264,70 @@ export async function finishScanRequest(
     await sql`UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error} WHERE watch_item_id = ${watchItemId} AND status = 'open'`;
     return;
   }
-  await sql`
+  const failed = await sql<Array<{ batch_id: string | null; status: string }>>`
     UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error}, attempts = attempts + 1,
       status = CASE WHEN attempts + 1 >= ${SCAN_REQUEST_MAX_ATTEMPTS} THEN 'failed' ELSE status END,
       finished_at = CASE WHEN attempts + 1 >= ${SCAN_REQUEST_MAX_ATTEMPTS} THEN NOW() ELSE finished_at END
     WHERE watch_item_id = ${watchItemId} AND status = 'open'
+    RETURNING batch_id, status
   `;
+  for (const r of failed) if (r.batch_id && r.status === "failed") await notifyBatchIfFinished(r.batch_id);
+}
+
+/**
+ * Cả đợt không còn yêu cầu mở (xong / lỗi / huỷ hết) và chưa báo → nhắn Lark riêng cho người gửi (tài khoản Lark đã
+ * nối ở Cài đặt → Thông báo Lark). Máy Mac không gửi Lark (lark-notifications.ts) — chỉ in ra log để xem trước.
+ */
+/** "10:27 ngày 11/12" (giờ VN). */
+function sentAt(d: Date) {
+  const tz = "Asia/Ho_Chi_Minh";
+  const hm = d.toLocaleTimeString("vi-VN", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
+  return `${hm} ngày ${d.toLocaleDateString("vi-VN", { timeZone: tz, day: "2-digit", month: "2-digit" })}`;
+}
+
+export async function notifyBatchIfFinished(batchId: string) {
+  const sql = await getDatabaseClient();
+  // Giành quyền báo (một lần) trong cùng câu lệnh: chỉ khi cả đợt đã kết thúc
+  const claimed = await sql<Array<{ team_id: string; requested_by: string }>>`
+    UPDATE niche_scan_requests SET notified_at = NOW()
+    WHERE batch_id = ${batchId} AND notified_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM niche_scan_requests o WHERE o.batch_id = ${batchId} AND o.status = 'open')
+    RETURNING team_id, requested_by
+  `;
+  if (!claimed.length) return;
+  const rows = await sql<Array<{ keyword: string; status: string; asin_count: number | null; error: string | null; created_at: Date }>>`
+    SELECT keyword, status, asin_count, error, created_at FROM niche_scan_requests
+    WHERE batch_id = ${batchId} AND status <> 'cancelled' ORDER BY created_at
+  `;
+  if (!rows.length) return;
+  const { team_id: teamId, requested_by: actorId } = claimed[0];
+  const done = rows.filter((r) => r.status === "done");
+  const failed = rows.filter((r) => r.status === "failed");
+  const list = rows
+    .slice(0, 15)
+    .map((r) => (r.status === "done" ? `• ${r.keyword}: ${r.asin_count ?? 0} ASIN` : `• ${r.keyword}: lỗi — ${(r.error ?? "").slice(0, 80)}`));
+  const appUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://ncehub.net").replace(/\/$/, "");
+  const text = [
+    `🔎 Yêu cầu quét ngách gửi lúc ${sentAt(rows[0].created_at)} đã xong: ${done.length}/${rows.length} cụm từ có kết quả${failed.length ? `, ${failed.length} lỗi` : ""}.`,
+    ...list,
+    ...(rows.length > 15 ? [`… và ${rows.length - 15} cụm từ nữa`] : []),
+    `Xem kết quả: ${appUrl}/?view=niche&section=requests`,
+  ].join("\n");
+  const [conn] = await sql<Array<{ receive_id: string; receive_id_type: "email" | "open_id" | "user_id" }>>`
+    SELECT receive_id, receive_id_type FROM lark_user_connections
+    WHERE team_id = ${teamId} AND actor_id = ${actorId} AND enabled
+  `.catch(() => []);
+  if (!conn) {
+    console.log(`[Yêu cầu quét] ${actorId} chưa nối Lark — không nhắn được:\n${text}`);
+    return;
+  }
+  if (larkSendingDisabledOnThisMachine()) {
+    console.log(`[Yêu cầu quét] (máy Mac không gửi Lark) sẽ nhắn ${conn.receive_id}:\n${text}`);
+    return;
+  }
+  await sendLarkTextNotification(text, { receiveId: conn.receive_id, receiveIdType: conn.receive_id_type }).catch((error) =>
+    console.warn("[Yêu cầu quét] Không nhắn Lark được:", error instanceof Error ? error.message : error),
+  );
 }
 
 /** "2/4 Tra số liệu SellerSprite" → 2. */
@@ -132,6 +338,11 @@ function stepOf(progress: string | null): number | null {
 
 interface RequestRow {
   id: string;
+  pinned_at: Date | null;
+  run_host: string | null;
+  batch_id: string | null;
+  requested_by: string;
+  seen_at: Date | null;
   watch_item_id: string;
   keyword: string;
   requested_by_name: string;
@@ -147,29 +358,39 @@ interface RequestRow {
   run_started_at: Date | null;
   run_finished_at: Date | null;
   run_asin_count: number | null;
+  run_summary: RunSummary | null;
 }
 
-export async function listScanRequests(teamId: string): Promise<{ requests: ScanRequestView[]; queue: ScanQueueInfo }> {
+/**
+ * Hàng chờ của team (yêu cầu mở + xong / lỗi trong 24 giờ), hoặc `mine`: yêu cầu của một tài khoản trong 30 ngày.
+ */
+export async function listScanRequests(
+  teamId: string,
+  options: { actorId?: string; mine?: boolean } = {},
+): Promise<{ requests: ScanRequestView[]; queue: ScanQueueInfo }> {
   const sql = await getDatabaseClient();
+  const mineOnly = Boolean(options.mine && options.actorId);
   const [rows, waitingOrder, info] = await Promise.all([
     sql<RequestRow[]>`
-      SELECT q.id, q.watch_item_id, q.keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
+      SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
              q.asin_count, q.error, q.finished_at,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
-             r.finished_at AS run_finished_at, r.asin_count AS run_asin_count
+             r.finished_at AS run_finished_at, r.asin_count AS run_asin_count, r.summary AS run_summary
       FROM niche_scan_requests q
       LEFT JOIN niche_research_runs r ON r.id = q.run_id
       WHERE q.team_id = ${teamId}
-        AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))
+        ${mineOnly ? sql`AND q.requested_by = ${options.actorId!} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})` : sql`AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))`}
       ORDER BY (q.status = 'open') DESC, q.created_at
-      LIMIT 300
+      LIMIT 1000
     `,
-    // Thứ tự chờ chung của mọi team (máy quét dùng chung): yêu cầu mở chưa có lượt đang chạy, thêm trước đứng trước
+    // Thứ tự chờ chung của mọi team (máy quét dùng chung) — đúng thứ tự máy quét lấy (view niche_scan_request_queue:
+    // "Đưa lên đầu" trước, rồi chia lượt công bằng giữa người gửi), bỏ yêu cầu đang quét
     sql<Array<{ id: string }>>`
-      SELECT q.id FROM niche_scan_requests q
+      SELECT o.id FROM niche_scan_request_queue o
+      JOIN niche_scan_requests q ON q.id = o.id
       LEFT JOIN niche_research_runs r ON r.id = q.run_id
-      WHERE q.status = 'open' AND COALESCE(r.status, '') NOT IN ('running', 'queued')
-      ORDER BY q.created_at
+      WHERE COALESCE(r.status, '') NOT IN ('running', 'queued')
+      ORDER BY o.ord
     `,
     queueInfo(),
   ]);
@@ -184,6 +405,12 @@ export async function listScanRequests(teamId: string): Promise<{ requests: Scan
     const pos = stage === "waiting" ? (position.get(r.id) ?? null) : null;
     return {
       id: r.id,
+      batchId: r.batch_id ?? r.id,
+      mine: options.actorId != null && r.requested_by === options.actorId,
+      unseen: options.actorId != null && r.requested_by === options.actorId && (r.status === "done" || r.status === "failed") && !r.seen_at,
+      pinned: r.status === "open" && r.pinned_at != null,
+      // "nceminipc/us2" → "us2"
+      lane: running && r.run_host ? (r.run_host.split("/").pop() ?? r.run_host) : null,
       watchItemId: r.watch_item_id,
       keyword: r.keyword,
       requestedByName: r.requested_by_name,
@@ -198,6 +425,7 @@ export async function listScanRequests(teamId: string): Promise<{ requests: Scan
       finishedAt: (r.finished_at ?? null)?.toISOString() ?? null,
       runId: r.run_id,
       asinCount: r.asin_count ?? (r.status === "done" ? r.run_asin_count : null),
+      summary: r.status === "done" ? r.run_summary : null,
       attempts: r.attempts,
       error: r.status === "done" ? null : r.error,
     };

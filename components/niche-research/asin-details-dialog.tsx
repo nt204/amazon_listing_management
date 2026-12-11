@@ -9,9 +9,11 @@ import {
   CaretRightIcon,
   CopyIcon,
   DownloadSimpleIcon,
+  HeartIcon,
   LinkIcon,
   XIcon,
 } from "@phosphor-icons/react";
+import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
@@ -111,6 +113,8 @@ export function AsinDetailsDialog({
   const [refreshState, setRefresh] = useState<{ asin: string; state: "running" | "done" | "error"; message?: string } | null>(null);
   const [flash, setFlash] = useState<{ asin: string; text: string; error?: boolean } | null>(null);
   const notice = flash && flash.asin === asin ? flash : null;
+  const { favSet, busyAsin, toggleFavorite } = useFavoriteAsins();
+  const isFav = !!asin && favSet.has(asin);
   const records = history && history.asin === asin ? history.records : [];
   const refresh = refreshState && refreshState.asin === asin ? refreshState : null;
 
@@ -493,32 +497,49 @@ export function AsinDetailsDialog({
           {/* Ảnh lớn + nút lấy ảnh (trái) · tên, mã, số bán và thông tin (phải) */}
           <section className="grid gap-4 rounded-lg border border-slate-200 bg-white p-4 md:grid-cols-[260px_1fr]">
             <div className="space-y-2">
-              {image ? (
+              <div className="relative">
+                {image ? (
+                  <button
+                    type="button"
+                    aria-label={`Phóng to ảnh ${asin}`}
+                    aria-haspopup="dialog"
+                    onClick={() => onImage(row)}
+                    className="relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB]"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={image}
+                      alt=""
+                      onError={(e) => {
+                        if (rawImage && e.currentTarget.src !== rawImage) e.currentTarget.src = rawImage;
+                      }}
+                      className="size-full object-contain"
+                    />
+                    {m?.price != null && (
+                      <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[14px] font-bold tabular-nums text-white">
+                        ${m.price.toFixed(2)}
+                      </span>
+                    )}
+                  </button>
+                ) : (
+                  <div className="aspect-square w-full rounded-lg bg-slate-100" />
+                )}
                 <button
                   type="button"
-                  aria-label={`Phóng to ảnh ${asin}`}
-                  aria-haspopup="dialog"
-                  onClick={() => onImage(row)}
-                  className="relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB]"
+                  onClick={() => void toggleFavorite(row)}
+                  disabled={busyAsin === asin}
+                  aria-pressed={isFav}
+                  aria-label={isFav ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+                  title={isFav ? "Bỏ yêu thích" : "Lưu vào Yêu thích"}
+                  className={`absolute right-2 top-2 flex size-9 items-center justify-center rounded-full shadow-xs ring-1 transition-colors ${
+                    isFav
+                      ? "bg-rose-500 text-white ring-rose-500 hover:bg-rose-600"
+                      : "bg-white/90 text-slate-500 ring-slate-200 hover:bg-rose-50 hover:text-rose-500"
+                  }`}
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={image}
-                    alt=""
-                    onError={(e) => {
-                      if (rawImage && e.currentTarget.src !== rawImage) e.currentTarget.src = rawImage;
-                    }}
-                    className="size-full object-contain"
-                  />
-                  {m?.price != null && (
-                    <span className="absolute bottom-2 left-2 rounded-md bg-slate-900/85 px-2 py-0.5 text-[14px] font-bold tabular-nums text-white">
-                      ${m.price.toFixed(2)}
-                    </span>
-                  )}
+                  <HeartIcon aria-hidden="true" size={18} weight={isFav ? "fill" : "bold"} />
                 </button>
-              ) : (
-                <div className="aspect-square w-full rounded-lg bg-slate-100" />
-              )}
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"

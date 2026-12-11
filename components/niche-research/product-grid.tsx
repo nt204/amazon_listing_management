@@ -1,8 +1,10 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { HeartIcon } from "@phosphor-icons/react";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth } from "@/lib/niche-research/sales-basis";
+import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { decodeEntities, DESIGN_LABELS, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
 
@@ -64,6 +66,7 @@ export function ProductGrid({
   scannedAt: string;
   onOpen: (asin: string) => void;
 }) {
+  const { favSet, toggleFavorite } = useFavoriteAsins();
   return (
     <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
       {rows.map((row) => {
@@ -77,8 +80,9 @@ export function ProductGrid({
         const material = MATERIAL_LABELS[c?.material ?? "unknown"];
         const { value: growth, group: growthGroup } = shownGrowth(row);
         const sales = salesDisplay(row);
+        const isFav = favSet.has(row.hit.asin);
         return (
-          <li key={row.hit.asin}>
+          <li key={row.hit.asin} className="relative">
             <button
               type="button"
               aria-haspopup="dialog"
@@ -99,7 +103,7 @@ export function ProductGrid({
                   </span>
                 )}
                 {isNew && (
-                  <span className="absolute right-1.5 top-1.5 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  <span className="absolute bottom-1.5 right-1.5 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
                     Mới
                   </span>
                 )}
@@ -149,6 +153,23 @@ export function ProductGrid({
                   )}
                 </p>
               </div>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void toggleFavorite(row);
+              }}
+              aria-pressed={isFav}
+              aria-label={isFav ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+              title={isFav ? "Bỏ yêu thích" : "Lưu vào Yêu thích"}
+              className={`absolute right-1.5 top-1.5 flex size-8 items-center justify-center rounded-full shadow-xs ring-1 transition-colors ${
+                isFav
+                  ? "bg-rose-500 text-white ring-rose-500 hover:bg-rose-600"
+                  : "bg-white/90 text-slate-500 ring-slate-200 hover:bg-rose-50 hover:text-rose-500"
+              }`}
+            >
+              <HeartIcon size={16} weight={isFav ? "fill" : "bold"} />
             </button>
           </li>
         );

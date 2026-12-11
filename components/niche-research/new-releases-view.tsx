@@ -3,12 +3,13 @@
 // Trang "New Releases" (mục con của Nghiên cứu ngách): máy quét lấy top 100 Amazon Hot New Releases của từng danh mục
 // mỗi tuần, chỉ giữ ASIN POD có design quote/text/art (lib/niche-research/new-releases-store.ts). Trái: danh sách danh
 // mục; phải: ASIN POD của lượt gần nhất (lưới ảnh / bảng), đánh dấu ASIN mới vào top so với tuần trước.
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowClockwiseIcon, ArrowSquareOutIcon, CircleNotchIcon, SparkleIcon } from "@phosphor-icons/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowClockwiseIcon, ArrowSquareOutIcon, CircleNotchIcon, HeartIcon, PlusIcon, SparkleIcon } from "@phosphor-icons/react";
 import type { NrCategory, NrRunView } from "@/lib/niche-research/new-releases-store";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
-import { shownSales } from "@/lib/niche-research/sales-basis";
+import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
+import { AsinDetailsDialog } from "./asin-details-dialog";
 import { decodeEntities, DESIGN_LABELS, listingMonth, salesDisplay } from "./product-columns";
 import { useProductView } from "./product-grid";
 import {
@@ -24,8 +25,6 @@ import {
   Segmented,
   sendJson,
   theadCls,
-  Tile,
-  tileValue,
   useAutoReload,
   type Notice,
 } from "./scan-ui";
@@ -34,20 +33,12 @@ const API = "/api/niche-research/new-releases";
 const NEW_LISTING_DAYS = 120;
 const fmt = (n: number | null | undefined) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
 
-type SortKey = "rank" | "sales" | "age";
-const SORTS = [
-  ["rank", "Thứ hạng"],
-  ["sales", "Bán chạy"],
-  ["age", "Mới lên kệ"],
-] as const;
-type ShowKey = "all" | "new";
-
 function categoryStatus(c: NrCategory, now: number): { text: string; tone: string } {
-  if (c.running) return { text: "Đang quét", tone: "text-[#1D4ED8]" };
-  if (c.priorityAt) return { text: "Chờ quét lại", tone: "text-amber-700" };
-  if (!c.lastRunAt) return { text: c.active ? "Chưa quét" : "Đã tắt", tone: "text-slate-500" };
-  if (c.lastStatus === "failed") return { text: `Lỗi ${ago(c.lastRunAt, now)}`, tone: "text-rose-700" };
-  return { text: ago(c.lastRunAt, now), tone: "text-slate-500" };
+  if (c.running) return { text: "Đang quét", tone: "bg-blue-100 text-blue-700" };
+  if (c.priorityAt) return { text: "Chờ quét lại", tone: "bg-amber-100 text-amber-800" };
+  if (!c.lastRunAt) return { text: c.active ? "Chưa quét" : "Đã tắt", tone: "bg-slate-100 text-slate-500" };
+  if (c.lastStatus === "failed") return { text: `Lỗi ${ago(c.lastRunAt, now)}`, tone: "bg-rose-100 text-rose-700" };
+  return { text: ago(c.lastRunAt, now), tone: "bg-emerald-50 text-emerald-700" };
 }
 
 const amazonDp = (asin: string) => `https://www.amazon.com/dp/${asin}`;
@@ -66,10 +57,15 @@ export function NewReleasesView() {
   /** Khoá "danh mục:lượt" của dữ liệu đã tải xong — khác khoá đang chọn = đang tải. */
   const [loadedKey, setLoadedKey] = useState("");
   const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<SortKey>("rank");
-  const [show, setShow] = useState<ShowKey>("all");
   const [notice, setNotice] = useState<Notice>(null);
   const [busy, setBusy] = useState(false);
+  const [checkedNodes, setCheckedNodes] = useState<Set<string>>(() => new Set());
+  const [addOpen, setAddOpen] = useState(false);
+  const [addName, setAddName] = useState("");
+  const [addUrl, setAddUrl] = useState("");
+  const [addBusy, setAddBusy] = useState(false);
+  const [asinDetails, setAsinDetails] = useState<NicheResearchRow | null>(null);
+  const asinDialog = useRef<HTMLDialogElement>(null);
   const [view, setView] = useProductView();
   const [reloadKey, reload] = useAutoReload(60_000);
   const [now, setNow] = useState(0);
@@ -128,62 +124,206 @@ export function NewReleasesView() {
   const newSet = useMemo(() => new Set(run?.newAsins ?? []), [run]);
   const rows = useMemo(() => {
     if (!run || run.nodeId !== selected) return [];
-    const list = run.rows.filter((r) => show === "all" || newSet.has(r.hit.asin));
-    const salesOf = (r: NicheResearchRow) => shownSales(r).value ?? -1;
-    const ageOf = (r: NicheResearchRow) => rowListingDays(r, run.finishedAt).days ?? Number.MAX_SAFE_INTEGER;
-    return [...list].sort((a, b) =>
-      sort === "sales" ? salesOf(b) - salesOf(a) : sort === "age" ? ageOf(a) - ageOf(b) : a.hit.position - b.hit.position,
-    );
-  }, [run, selected, show, sort, newSet]);
+    return [...run.rows].sort((a, b) => a.hit.position - b.hit.position);
+  }, [run, selected]);
 
-  const scanNow = useCallback(async () => {
+  const scanNodes = useCallback(
+    async (nodeIds: string[], opts?: { clearChecked?: boolean; label?: string }) => {
+      if (!nodeIds.length) return;
+      setBusy(true);
+      try {
+        await json(await sendJson(API, { nodes: nodeIds, scanNow: true }, "PATCH"), "Không đưa được danh mục lên đầu hàng chờ.");
+        const text =
+          nodeIds.length === 1 && opts?.label
+            ? `Đã đưa "${opts.label}" lên đầu hàng chờ.`
+            : `Đã đưa ${nodeIds.length} danh mục lên đầu hàng chờ.`;
+        setNotice({ tone: "ok", text });
+        if (opts?.clearChecked) setCheckedNodes(new Set());
+        reload();
+      } catch (error) {
+        setNotice({ tone: "error", text: error instanceof Error ? error.message : String(error) });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [reload],
+  );
+
+  const scanNow = useCallback(() => {
     if (!current) return;
-    setBusy(true);
-    try {
-      await json(await sendJson(API, { node: current.nodeId, scanNow: true }, "PATCH"), "Không đưa được danh mục lên đầu hàng chờ.");
-      setNotice({ tone: "ok", text: `Đã đưa "${current.name}" lên đầu hàng chờ — máy quét lấy ở lượt kế tiếp.` });
-      reload();
-    } catch (error) {
-      setNotice({ tone: "error", text: error instanceof Error ? error.message : String(error) });
-    } finally {
-      setBusy(false);
-    }
-  }, [current, reload]);
+    return scanNodes([current.nodeId], { label: current.name });
+  }, [current, scanNodes]);
+
+  const toggleNode = useCallback((nodeId: string) => {
+    setCheckedNodes((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  }, []);
+
+  const allFilteredChecked =
+    filteredCategories.length > 0 && filteredCategories.every((c) => checkedNodes.has(c.nodeId));
+
+  const toggleAllFiltered = useCallback(() => {
+    setCheckedNodes((prev) => {
+      const next = new Set(prev);
+      if (filteredCategories.length > 0 && filteredCategories.every((c) => next.has(c.nodeId))) {
+        for (const c of filteredCategories) next.delete(c.nodeId);
+      } else {
+        for (const c of filteredCategories) next.add(c.nodeId);
+      }
+      return next;
+    });
+  }, [filteredCategories]);
+
+  const handleAddCategory = useCallback(
+    async (e: React.FormEvent) => {
+      e.preventDefault();
+      if (!addName.trim() || !addUrl.trim()) return;
+      setAddBusy(true);
+      try {
+        const res = await json<{ category: NrCategory; created: boolean }>(
+          await sendJson(API, { name: addName.trim(), url: addUrl.trim(), scanNow: true }, "POST"),
+          "Không thêm được danh mục.",
+        );
+        setSelected(res.category.nodeId);
+        setAddName("");
+        setAddUrl("");
+        setAddOpen(false);
+        setNotice({
+          tone: "ok",
+          text: res.created
+            ? `Đã thêm "${res.category.name}" và đưa vào hàng chờ quét.`
+            : `Danh mục "${res.category.name}" đã có — đã đưa lên đầu hàng chờ quét.`,
+        });
+        reload();
+      } catch (error) {
+        setNotice({ tone: "error", text: error instanceof Error ? error.message : String(error) });
+      } finally {
+        setAddBusy(false);
+      }
+    },
+    [addName, addUrl, reload],
+  );
+
+  const openAsinDetails = useCallback((row: NicheResearchRow) => {
+    setAsinDetails(row);
+    asinDialog.current?.showModal();
+  }, []);
 
   const showRun = run && run.nodeId === selected ? run : null;
-  const podPct = showRun && showRun.totalFound ? Math.round((100 * showRun.kept) / showRun.totalFound) : null;
 
   return (
     <div className={pageCls}>
-      <div className="space-y-1 pt-2.5 sm:pt-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 sm:pt-3">
         <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">New Releases</h1>
-        <p className="text-slate-600">
-          Top 100 Amazon Hot New Releases của từng danh mục, quét lại mỗi tuần (từ sáng thứ 7). Chỉ giữ ASIN POD có design
-          quote / text / art.
-        </p>
+        <button
+          type="button"
+          onClick={() => setAddOpen((v) => !v)}
+          className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2563EB] to-indigo-600 px-3.5 font-semibold text-white shadow-xs hover:from-[#1D4ED8] hover:to-indigo-700"
+        >
+          <PlusIcon size={16} weight="bold" /> Thêm danh mục
+        </button>
       </div>
+
+      {addOpen && (
+        <form onSubmit={handleAddCategory} className={`${cardCls} flex flex-wrap items-end gap-3 p-4`}>
+          <label className="min-w-[200px] flex-1 space-y-1">
+            <span className="block text-[12px] font-semibold text-slate-600">Tên danh mục</span>
+            <input
+              type="text"
+              required
+              value={addName}
+              onChange={(e) => setAddName(e.target.value)}
+              placeholder="vd: Graphic Tees"
+              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+            />
+          </label>
+          <label className="min-w-[280px] flex-[2] space-y-1">
+            <span className="block text-[12px] font-semibold text-slate-600">Link Amazon New Releases</span>
+            <input
+              type="url"
+              required
+              value={addUrl}
+              onChange={(e) => setAddUrl(e.target.value)}
+              placeholder="https://www.amazon.com/gp/new-releases/fashion/9056985011"
+              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+            />
+          </label>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={addBusy || !addName.trim() || !addUrl.trim()}
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              {addBusy ? "Đang thêm…" : "Thêm & quét"}
+            </button>
+            <button
+              type="button"
+              onClick={() => setAddOpen(false)}
+              className="inline-flex h-9 items-center rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Huỷ
+            </button>
+          </div>
+        </form>
+      )}
 
       <NoticeBar notice={notice} onClose={() => setNotice(null)} />
 
-      <div className={`${cardCls} grid grid-cols-2 divide-x divide-slate-200 sm:grid-cols-4`}>
-        <Tile label="Danh mục">
-          <p className={tileValue}>{num(summary.total)}</p>
-        </Tile>
-        <Tile label="Đã quét">
-          <p className={tileValue}>{num(summary.scanned)}</p>
-        </Tile>
-        <Tile label="Chờ quét" title="Danh mục chưa có dữ liệu hoặc vừa bấm Quét lại ngay">
-          <p className={tileValue}>{num(summary.waiting)}</p>
-        </Tile>
-        <Tile label="ASIN POD (lượt gần nhất)">
-          <p className={tileValue}>{num(summary.pod)}</p>
-        </Tile>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50 to-white px-4 py-3">
+          <p className="text-[12px] font-semibold text-blue-700">Danh mục</p>
+          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-blue-950">{num(summary.total)}</p>
+        </div>
+        <div className="rounded-xl border border-emerald-200 bg-gradient-to-br from-emerald-50 to-white px-4 py-3">
+          <p className="text-[12px] font-semibold text-emerald-700">Đã quét</p>
+          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-emerald-950">{num(summary.scanned)}</p>
+        </div>
+        <div className="rounded-xl border border-amber-200 bg-gradient-to-br from-amber-50 to-white px-4 py-3">
+          <p className="text-[12px] font-semibold text-amber-700">Chờ quét</p>
+          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-amber-950">{num(summary.waiting)}</p>
+        </div>
+        <div className="rounded-xl border border-violet-200 bg-gradient-to-br from-violet-50 to-white px-4 py-3">
+          <p className="text-[12px] font-semibold text-violet-700">ASIN POD</p>
+          <p className="mt-0.5 text-[24px]/[30px] font-bold tabular-nums text-violet-950">{num(summary.pod)}</p>
+        </div>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <aside className={`${cardCls} flex max-h-[calc(100vh-220px)] min-h-[320px] flex-col overflow-hidden`}>
-          <div className="border-b border-slate-200 p-3">
+      <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
+        <aside className={`${cardCls} flex max-h-[calc(100vh-80px)] min-h-[320px] flex-col overflow-hidden lg:sticky lg:top-4`}>
+          <div className="space-y-2 border-b border-slate-200 bg-slate-50/80 p-3">
             <SearchBox value={query} onChange={setQuery} placeholder="Tìm danh mục" className="w-full" />
+            {categories && categories.length > 0 && (
+              <div className="flex items-center justify-between gap-2 text-[13px]">
+                <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-700 select-none">
+                  <input
+                    type="checkbox"
+                    checked={allFilteredChecked}
+                    onChange={toggleAllFiltered}
+                    className="size-4 cursor-pointer accent-[#2563EB]"
+                  />
+                  <span>
+                    {checkedNodes.size > 0
+                      ? `Đã chọn ${checkedNodes.size}/${categories.length}`
+                      : `Chọn tất cả (${filteredCategories.length})`}
+                  </span>
+                </label>
+                {checkedNodes.size > 0 && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => scanNodes(Array.from(checkedNodes), { clearChecked: true })}
+                    className="inline-flex h-7 items-center gap-1 rounded-md bg-[#2563EB] px-2.5 text-[12px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                  >
+                    <ArrowClockwiseIcon size={13} weight="bold" />
+                    Quét lại ({checkedNodes.size})
+                  </button>
+                )}
+              </div>
+            )}
           </div>
           {!categories ? (
             <p className="flex items-center gap-2 p-4 text-slate-500">
@@ -194,32 +334,43 @@ export function NewReleasesView() {
               {filteredCategories.map((c) => {
                 const status = categoryStatus(c, now);
                 const active = c.nodeId === selected;
+                const checked = checkedNodes.has(c.nodeId);
+                const ctx = categoryContext(c);
                 return (
-                  <li key={c.nodeId}>
+                  <li
+                    key={c.nodeId}
+                    className={`flex items-start gap-2 border-b border-slate-100 px-3 py-2.5 transition-colors duration-150 ${
+                      active ? "border-l-4 border-l-[#2563EB] bg-blue-50/90" : "hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleNode(c.nodeId)}
+                      aria-label={`Chọn ${c.name}`}
+                      className="mt-1 size-4 shrink-0 cursor-pointer accent-[#2563EB]"
+                    />
                     <button
                       type="button"
                       aria-current={active ? "true" : undefined}
                       onClick={() => {
                         setSelected(c.nodeId);
-                        setShow("all");
                       }}
                       title={c.path}
-                      className={`flex w-full items-start justify-between gap-3 border-b border-slate-100 px-3 py-2.5 text-left transition-colors duration-150 ${
-                        active ? "bg-[#DBEAFE]" : "hover:bg-slate-50"
-                      }`}
+                      className="flex min-w-0 flex-1 items-start justify-between gap-2 text-left"
                     >
                       <span className="min-w-0">
                         <span className={`block truncate font-semibold ${active ? "text-[#1D4ED8]" : "text-slate-900"}`}>{c.name}</span>
-                        <span className="block truncate text-[12px] text-slate-500">{categoryContext(c)}</span>
+                        {ctx && <span className="block truncate text-[11px] text-slate-400">{ctx}</span>}
                       </span>
                       <span className="shrink-0 text-right text-[12px]">
                         {c.kept != null && (
                           <span className="block font-bold tabular-nums text-slate-900">
                             {c.kept}
-                            <span className="font-medium text-slate-500"> / {c.totalFound} POD</span>
+                            <span className="font-medium text-slate-400"> / {c.totalFound}</span>
                           </span>
                         )}
-                        <span className={`block ${status.tone}`}>{status.text}</span>
+                        <span className={`mt-0.5 inline-block rounded-full px-1.5 py-0.5 text-[11px] font-medium ${status.tone}`}>{status.text}</span>
                       </span>
                     </button>
                   </li>
@@ -238,7 +389,15 @@ export function NewReleasesView() {
                   <h2 className="text-[18px]/[24px] font-bold text-slate-950">{current.name}</h2>
                   <p className="text-[13px] text-slate-500">{current.path}</p>
                 </div>
-                <div className="flex shrink-0 flex-wrap gap-2">
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                  {showRun && (
+                    <span
+                      title={fullTime(showRun.finishedAt)}
+                      className="inline-flex h-9 items-center rounded-lg border border-amber-200 bg-amber-50 px-3 text-[13px] font-semibold tabular-nums text-amber-800"
+                    >
+                      Quét lúc {clock(showRun.finishedAt)}
+                    </span>
+                  )}
                   <a
                     href={current.url}
                     target="_blank"
@@ -258,27 +417,14 @@ export function NewReleasesView() {
                   </button>
                 </div>
               </div>
-              {showRun ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                  <Stat label="ASIN POD" value={`${showRun.kept} / ${showRun.totalFound}`} hint="POD có quote/text/art trên top list" />
-                  <Stat label="Tỉ lệ POD" value={podPct == null ? "–" : `${podPct}%`} />
-                  <Stat
-                    label="Mới vào top"
-                    value={showRun.previousRunAt ? num(showRun.newAsins.length) : "–"}
-                    hint={showRun.previousRunAt ? `so với lượt ${clock(showRun.previousRunAt)}` : "cần 2 lượt quét để so"}
-                  />
-                  <Stat label="Quét lúc" value={clock(showRun.finishedAt)} hint={fullTime(showRun.finishedAt)} />
-                </div>
-              ) : (
-                !runLoading && (
-                  <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-slate-600">
-                    {current.lastStatus === "failed"
-                      ? `Lượt gần nhất lỗi: ${current.lastError ?? "không rõ"} — máy quét tự quét lại sau ~2 giờ.`
-                      : current.running
-                        ? "Máy quét đang lấy danh sách New Releases của danh mục này."
-                        : "Chưa có dữ liệu — danh mục đang trong hàng chờ máy quét (New Releases được quét trước ngách)."}
-                  </p>
-                )
+              {!showRun && !runLoading && (
+                <p className="rounded-lg bg-slate-50 px-3 py-2.5 text-slate-600">
+                  {current.lastStatus === "failed"
+                    ? `Lỗi: ${current.lastError ?? "không rõ"}`
+                    : current.running
+                      ? "Đang quét danh mục này."
+                      : "Chưa có dữ liệu — đang chờ quét."}
+                </p>
               )}
             </div>
           )}
@@ -286,18 +432,9 @@ export function NewReleasesView() {
           {showRun && (
             <div className={`${cardCls} overflow-hidden`}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <Segmented
-                    value={show}
-                    onChange={setShow}
-                    options={[
-                      ["all", "Tất cả"],
-                      ["new", "Mới vào top"],
-                    ]}
-                    counts={{ all: showRun.rows.length, new: showRun.newAsins.length }}
-                  />
-                  <Segmented value={sort} onChange={setSort} options={SORTS} />
-                </div>
+                <span className="text-[13px] font-semibold tabular-nums text-slate-600">
+                  {num(rows.length)} ASIN POD
+                </span>
                 <Segmented
                   value={view}
                   onChange={setView}
@@ -312,39 +449,58 @@ export function NewReleasesView() {
                   <CircleNotchIcon size={16} className="animate-spin" /> Đang tải ASIN…
                 </p>
               ) : !rows.length ? (
-                <p className="p-4 text-slate-500">
-                  {show === "new" ? "Không có ASIN POD mới vào top so với lượt trước." : "Lượt này không có ASIN POD nào trên top list."}
-                </p>
+                <p className="p-4 text-slate-500">Lượt này không có ASIN POD nào trên top list.</p>
               ) : view === "grid" ? (
-                <ReleaseGrid rows={rows} scannedAt={showRun.finishedAt} newSet={newSet} />
+                <ReleaseGrid rows={rows} scannedAt={showRun.finishedAt} newSet={newSet} onOpen={openAsinDetails} />
               ) : (
-                <ReleaseTable rows={rows} scannedAt={showRun.finishedAt} newSet={newSet} />
+                <ReleaseTable rows={rows} scannedAt={showRun.finishedAt} newSet={newSet} onOpen={openAsinDetails} />
               )}
             </div>
           )}
         </section>
       </div>
-    </div>
-  );
-}
 
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
-  return (
-    <div className="rounded-lg bg-slate-50 px-3 py-2">
-      <p className="text-[12px] font-semibold text-slate-500">{label}</p>
-      <p className="text-[20px]/[26px] font-bold tabular-nums text-slate-950">{value}</p>
-      {hint && <p className="truncate text-[12px] text-slate-500" title={hint}>{hint}</p>}
+      <AsinDetailsDialog
+        dialogRef={asinDialog}
+        row={asinDetails}
+        scannedAt={showRun?.finishedAt ?? ""}
+        onClose={() => setAsinDetails(null)}
+        onImage={(row) => window.open(amazonDp(row.hit.asin), "_blank", "noopener,noreferrer")}
+        {...(() => {
+          const index = asinDetails ? rows.findIndex((r) => r.hit.asin === asinDetails.hit.asin) : -1;
+          if (index < 0) return {};
+          return {
+            position: index + 1,
+            total: rows.length,
+            onPrev: index > 0 ? () => setAsinDetails(rows[index - 1]) : undefined,
+            onNext: index < rows.length - 1 ? () => setAsinDetails(rows[index + 1]) : undefined,
+          };
+        })()}
+      />
     </div>
   );
 }
 
 function RankBadge({ rank }: { rank: number }) {
   return (
-    <span className="rounded-md bg-[#F97316] px-1.5 py-0.5 text-[12px] font-bold tabular-nums text-white">#{rank}</span>
+    <span className="rounded-md bg-gradient-to-r from-orange-500 to-amber-500 px-1.5 py-0.5 text-[12px] font-bold tabular-nums text-white shadow-xs">
+      #{rank}
+    </span>
   );
 }
 
-function ReleaseGrid({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; scannedAt: string; newSet: Set<string> }) {
+function ReleaseGrid({
+  rows,
+  scannedAt,
+  newSet,
+  onOpen,
+}: {
+  rows: NicheResearchRow[];
+  scannedAt: string;
+  newSet: Set<string>;
+  onOpen: (row: NicheResearchRow) => void;
+}) {
+  const { favSet, toggleFavorite } = useFavoriteAsins();
   return (
     <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
       {rows.map((row) => {
@@ -358,14 +514,14 @@ function ReleaseGrid({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; sc
         const rating = m?.rating ?? row.hit.rating ?? null;
         const reviews = m?.reviews ?? row.hit.ratingCount ?? null;
         const design = DESIGN_LABELS[c?.designType ?? "unknown"];
+        const isFav = favSet.has(row.hit.asin);
         return (
-          <li key={row.hit.asin}>
-            <a
-              href={amazonDp(row.hit.asin)}
-              target="_blank"
-              rel="noreferrer"
+          <li key={row.hit.asin} className="relative">
+            <button
+              type="button"
+              onClick={() => onOpen(row)}
               title={title}
-              className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB]"
+              className="flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2563EB]"
             >
               <div className="relative aspect-square w-full bg-white">
                 {image ? (
@@ -378,7 +534,7 @@ function ReleaseGrid({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; sc
                   <RankBadge rank={row.hit.position} />
                 </span>
                 {newSet.has(row.hit.asin) && (
-                  <span className="absolute right-1.5 top-1.5 inline-flex items-center gap-0.5 rounded-md bg-violet-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
+                  <span className="absolute bottom-1.5 right-1.5 inline-flex items-center gap-0.5 rounded-md bg-violet-600 px-1.5 py-0.5 text-[11px] font-bold text-white">
                     <SparkleIcon size={11} weight="fill" /> Mới vào top
                   </span>
                 )}
@@ -414,7 +570,24 @@ function ReleaseGrid({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; sc
                   )}
                 </p>
               </div>
-            </a>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                void toggleFavorite(row);
+              }}
+              aria-pressed={isFav}
+              aria-label={isFav ? "Bỏ yêu thích" : "Thêm vào yêu thích"}
+              title={isFav ? "Bỏ yêu thích" : "Lưu vào Yêu thích"}
+              className={`absolute right-1.5 top-1.5 flex size-8 items-center justify-center rounded-full shadow-xs ring-1 transition-colors ${
+                isFav
+                  ? "bg-rose-500 text-white ring-rose-500 hover:bg-rose-600"
+                  : "bg-white/90 text-slate-500 ring-slate-200 hover:bg-rose-50 hover:text-rose-500"
+              }`}
+            >
+              <HeartIcon size={16} weight={isFav ? "fill" : "bold"} />
+            </button>
           </li>
         );
       })}
@@ -422,7 +595,17 @@ function ReleaseGrid({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; sc
   );
 }
 
-function ReleaseTable({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; scannedAt: string; newSet: Set<string> }) {
+function ReleaseTable({
+  rows,
+  scannedAt,
+  newSet,
+  onOpen,
+}: {
+  rows: NicheResearchRow[];
+  scannedAt: string;
+  newSet: Set<string>;
+  onOpen: (row: NicheResearchRow) => void;
+}) {
   return (
     <div className="thin-scrollbar overflow-x-auto">
       <table className="w-full min-w-[980px] text-[13px]/[18px]">
@@ -451,7 +634,7 @@ function ReleaseTable({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; s
                   {newSet.has(row.hit.asin) && <span className="mt-1 block text-[11px] font-bold text-violet-700">Mới vào top</span>}
                 </td>
                 <td className="px-3 py-2">
-                  <a href={amazonDp(row.hit.asin)} target="_blank" rel="noreferrer" className="flex gap-2.5 hover:text-[#1D4ED8]">
+                  <button type="button" onClick={() => onOpen(row)} className="flex cursor-pointer gap-2.5 text-left hover:text-[#1D4ED8]">
                     {image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={image} alt="" loading="lazy" className="size-14 shrink-0 rounded border border-slate-200 object-contain" />
@@ -462,7 +645,7 @@ function ReleaseTable({ rows, scannedAt, newSet }: { rows: NicheResearchRow[]; s
                       <span className="line-clamp-2 font-medium text-slate-900">{title}</span>
                       <span className="font-mono text-[12px] text-slate-500">{row.hit.asin}</span>
                     </span>
-                  </a>
+                  </button>
                 </td>
                 <td className="px-3 py-2 tabular-nums">{m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–"}</td>
                 <td className="px-3 py-2 font-bold tabular-nums text-slate-950">{salesDisplay(row).value}</td>

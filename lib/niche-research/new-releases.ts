@@ -8,6 +8,22 @@ export function newReleasesUrl(slug: string, nodeId: string, pageNo = 1): string
   return `https://www.amazon.com/gp/new-releases/${slug}/${nodeId}${pageNo > 1 ? `?pg=${pageNo}` : ""}`;
 }
 
+/** Tách slug và nodeId từ link Amazon Hot New Releases (vd: .../gp/new-releases/home-garden/3735061). */
+export function parseNewReleasesUrl(rawUrl: string): { slug: string; nodeId: string } | null {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
+  } catch {
+    return null;
+  }
+  if (!/(^|\.)amazon\.com$/i.test(parsed.hostname)) return null;
+  const match = parsed.pathname.match(/\/new-releases\/([a-z0-9-]+)\/(\d{1,20})(?:\/|$)/i);
+  if (!match) return null;
+  return { slug: match[1].toLowerCase(), nodeId: match[2] };
+}
+
 /**
  * Bộ lọc của lượt New Releases: như ngách (chỉ POD, design quote/text/art) nhưng KHÔNG đòi doanh thu từ $5 — hàng mới
  * lên kệ hay chưa có số liệu bán trên SellerSprite.

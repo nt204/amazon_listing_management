@@ -242,12 +242,11 @@ export async function listDueWatchItems(
     SELECT 1 FROM niche_watch_resume_hits h
     WHERE h.watch_item_id = niche_watch_items.id AND h.saved_at > NOW() - make_interval(hours => ${RESUME_HITS_MAX_HOURS})
   )`;
-  // Yêu cầu quét đang mở của ngách (người dùng bấm "Thêm & quét", scan-requests.ts): thêm trước quét trước
-  const openRequest = sql`(
-    SELECT MIN(q.created_at) FROM niche_scan_requests q
-    WHERE q.watch_item_id = niche_watch_items.id AND q.status = 'open'
-  )`;
+  // Yêu cầu quét đang mở của ngách (trang Yêu cầu quét / "Thêm & quét", scan-requests.ts): thứ tự trong hàng chờ —
+  // chia lượt công bằng giữa người gửi, "Đưa lên đầu" trước hết (view niche_scan_request_queue, migration 219)
+  const openRequest = sql`(SELECT rq.ord FROM rq WHERE rq.watch_item_id = niche_watch_items.id)`;
   const rows = await sql<WatchRow[]>`
+    WITH rq AS (SELECT watch_item_id, MIN(ord) AS ord FROM niche_scan_request_queue GROUP BY watch_item_id)
     SELECT * FROM niche_watch_items
     WHERE active AND (${teamId ?? null}::text IS NULL OR team_id = ${teamId ?? null})
       ${hits === "with" ? sql`AND ${hasHits}` : hits === "without" ? sql`AND NOT ${hasHits}` : sql``}

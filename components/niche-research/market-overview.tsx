@@ -22,7 +22,6 @@ import {
   evaluateNiche,
   LEVEL_LABEL,
   normalizeScoreRules,
-  sizeTierOf,
   type ScoreRules,
   trendPct,
   type Level,
@@ -885,8 +884,6 @@ export function MarketOverview({
   const tableMinWidth = NICHE_COL_WIDTH + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0);
   const [asc, setAsc] = useState(false);
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
-  // Lọc nhanh theo quy mô ngách ("" = mọi quy mô)
-  const [sizeFilter, setSizeFilter] = useState<SizeTier | "">("");
   const sectionRef = useRef<HTMLElement>(null);
   // Tiêu đề bảng (dính theo trang) và thân bảng (cuộn ngang) — đồng bộ cuộn ngang
   const headScrollRef = useRef<HTMLDivElement>(null);
@@ -900,7 +897,6 @@ export function MarketOverview({
   // Cấu hình chấm Đánh giá (lưu theo trình duyệt) + bản nháp trong bảng lọc
   const [rules, setRules] = useScoreRules();
   const [draftRules, setDraftRules] = useState<RulesDraft>(() => toDraft(DEFAULT_SCORE_RULES));
-  const SIZE_TIERS = sizeTiersFor(rules);
   const rulesChanged = JSON.stringify(rules) !== JSON.stringify(DEFAULT_SCORE_RULES);
   const [filtersOpen, setFiltersOpen] = useState(false);
   // Bảng lọc chia 2 tab: lọc ngách (dùng thường xuyên) / cách đếm & chấm điểm (ít khi chỉnh)
@@ -939,7 +935,6 @@ export function MarketOverview({
     if (close) setFiltersOpen(false);
   }
   function clearFilters() {
-    setSizeFilter("");
     setRanges({});
     setAgeWindow(DEFAULT_AGE);
     setDraftAge(DEFAULT_AGE);
@@ -1012,25 +1007,11 @@ export function MarketOverview({
     );
   }, [derivedRows, productType, group, query, onlyCrawled, ranges]);
 
-  // Số ngách mỗi quy mô (trên mọi bộ lọc khác) — để nút lọc quy mô hiện số
-  const tierCounts = useMemo(() => {
-    const counts: Record<SizeTier, number> = { large: 0, mid: 0, small: 0 };
-    for (const r of baseRows) {
-      const t = sizeTierOf(r.summary?.podSales, rules);
-      if (t) counts[t] += 1;
-    }
-    return counts;
-  }, [baseRows, rules]);
-  const sizedRows = useMemo(
-    () => (sizeFilter ? baseRows.filter((r) => sizeTierOf(r.summary?.podSales, rules) === sizeFilter) : baseRows),
-    [baseRows, sizeFilter, rules],
-  );
-
   const stats = useMemo(() => {
     const prices: number[] = [];
     // ASIN không trùng: một ASIN nằm ở nhiều ngách chỉ đếm một lần (mã số từ API, cùng ASIN = cùng số)
     const unique = new Set<number>();
-    for (const r of sizedRows) {
+    for (const r of baseRows) {
       if (r.summary?.medianPrice != null) prices.push(r.summary.medianPrice);
       for (const id of (r.lastRunId && podByRun?.[r.lastRunId]) || []) unique.add(id);
     }
@@ -1041,10 +1022,10 @@ export function MarketOverview({
       priceMin: prices.length ? Math.min(...prices) : null,
       priceMax: prices.length ? Math.max(...prices) : null,
     };
-  }, [sizedRows, podByRun]);
+  }, [baseRows, podByRun]);
 
   const shown = useMemo(() => {
-    return [...sizedRows].sort((a, b) => {
+    return [...baseRows].sort((a, b) => {
       const va = value(a, sortKey, rules);
       const vb = value(b, sortKey, rules);
       if (va == null && vb == null) return 0;
@@ -1056,7 +1037,7 @@ export function MarketOverview({
           : va - (vb as number);
       return asc ? cmp : -cmp;
     });
-  }, [sizedRows, sortKey, asc, rules]);
+  }, [baseRows, sortKey, asc, rules]);
 
   // Phân trang: đổi lọc / sắp xếp / tab thì quay về trang 1
   const pageKey = JSON.stringify([
@@ -1067,7 +1048,6 @@ export function MarketOverview({
     ageWindow,
     ranges,
     def,
-    sizeFilter,
     sortKey,
     asc,
     pageSize,
@@ -1139,24 +1119,7 @@ export function MarketOverview({
             </option>
           ))}
         </select>
-        <div role="group" aria-label="Lọc theo quy mô ngách" className="flex rounded-lg border border-slate-300 bg-white p-0.5">
-          {[{ id: "" as const, label: "Mọi quy mô", hint: "", count: null as number | null }, ...SIZE_TIERS.map((t) => ({ ...t, count: tierCounts[t.id] }))].map((t) => (
-            <button
-              key={t.id || "all"}
-              type="button"
-              aria-pressed={sizeFilter === t.id}
-              title={t.hint ? `Ngách ${t.label.toLowerCase()}: ${t.hint}` : "Mọi quy mô"}
-              onClick={() => setSizeFilter(t.id)}
-              className={`min-h-[34px] rounded-md px-2.5 font-semibold ${
-                sizeFilter === t.id ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-slate-950"
-              }`}
-            >
-              {t.label}
-              {t.count != null && <span className={`ml-1 tabular-nums ${sizeFilter === t.id ? "text-blue-100" : "text-slate-400"}`}>{fmt(t.count)}</span>}
-            </button>
-          ))}
-        </div>
-        {(filterCount > 0 || sizeFilter) && (
+        {filterCount > 0 && (
           <button
             type="button"
             onClick={clearFilters}
@@ -1196,9 +1159,9 @@ export function MarketOverview({
         </button>
       </div>
 
-      {rows && sizedRows.length > 0 && (
+      {rows && baseRows.length > 0 && (
         <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">
-          <StatCard tone="blue" icon={<SquaresFourIcon weight="bold" />} label="Số ngách" value={fmt(sizedRows.length)} hint="khớp bộ lọc đang chọn" />
+          <StatCard tone="blue" icon={<SquaresFourIcon weight="bold" />} label="Số ngách" value={fmt(baseRows.length)} hint="khớp bộ lọc đang chọn" />
           <StatCard
             tone="violet"
             icon={<PackageIcon weight="bold" />}

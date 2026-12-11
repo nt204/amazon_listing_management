@@ -2,9 +2,11 @@
 // GET → danh sách danh mục + lượt gần nhất; GET ?node=<id>[&run=<id>] → ASIN POD của lượt hoàn tất gần nhất (hoặc lượt chỉ định).
 // GET ?runs=1 → các lượt gần nhất; GET ?log=<runId> → log một lượt.
 // PATCH { node | nodes[], scanNow?: true, active?: boolean } → đưa lên đầu hàng chờ máy quét / bật–tắt quét hằng tuần.
+// POST { name, url, scanNow?: boolean } → thêm danh mục mới từ link Amazon New Releases và đưa lên đầu hàng chờ.
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
-import { getNrRun, getNrRunLog, listNrCategories, listNrRuns, updateNrCategories } from "@/lib/niche-research/new-releases-store";
+import { parseNewReleasesUrl } from "@/lib/niche-research/new-releases";
+import { addNrCategory, getNrRun, getNrRunLog, listNrCategories, listNrRuns, updateNrCategories } from "@/lib/niche-research/new-releases-store";
 
 export const runtime = "nodejs";
 
@@ -49,5 +51,29 @@ export async function PATCH(request: Request) {
     return Response.json({ ok: true, updated });
   } catch (error) {
     return routeErrorResponse(error, "Không cập nhật được danh mục.", 500);
+  }
+}
+
+export async function POST(request: Request) {
+  try {
+    await authorizeNicheResearch(request, "write");
+    const body = (await readJsonBody(request, 20_000)) as { name?: unknown; url?: unknown; scanNow?: unknown };
+    const name = typeof body.name === "string" ? body.name.trim() : "";
+    if (!name) throw new ApiError("Thiếu tên danh mục.", 400);
+    if (name.length > 120) throw new ApiError("Tên danh mục tối đa 120 ký tự.", 400);
+    const rawUrl = typeof body.url === "string" ? body.url.trim() : "";
+    const parsed = parseNewReleasesUrl(rawUrl);
+    if (!parsed) {
+      throw new ApiError("Link không hợp lệ — cần dạng https://www.amazon.com/gp/new-releases/<nhóm>/<mã-danh-mục>.", 400);
+    }
+    const { category, created } = await addNrCategory({
+      name,
+      slug: parsed.slug,
+      nodeId: parsed.nodeId,
+      scanNow: body.scanNow !== false,
+    });
+    return Response.json({ ok: true, category, created }, { status: created ? 201 : 200 });
+  } catch (error) {
+    return routeErrorResponse(error, "Không thêm được danh mục.", 500);
   }
 }

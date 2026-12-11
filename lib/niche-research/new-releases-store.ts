@@ -339,6 +339,38 @@ export async function updateNrCategories(nodeIds: string[], patch: { scanNow?: b
   return rows.length;
 }
 
+/** Thêm danh mục New Releases mới (hoặc bật lại & đưa lên đầu hàng chờ nếu đã có nodeId). */
+export async function addNrCategory(input: {
+  nodeId: string;
+  slug: string;
+  name: string;
+  scanNow?: boolean;
+}): Promise<{ category: NrCategory; created: boolean }> {
+  const sql = await getDatabaseClient();
+  const scanNow = input.scanNow !== false;
+  const name = input.name.trim();
+  const [inserted] = await sql<{ node_id: string; created: boolean }[]>`
+    INSERT INTO nr_categories (node_id, name, path, department, slug, sort_order, active, priority_at)
+    VALUES (
+      ${input.nodeId},
+      ${name},
+      ${name},
+      '',
+      ${input.slug},
+      0,
+      TRUE,
+      ${scanNow ? sql`NOW()` : null}
+    )
+    ON CONFLICT (node_id) DO UPDATE SET
+      active = TRUE,
+      priority_at = CASE WHEN ${scanNow}::boolean THEN NOW() ELSE nr_categories.priority_at END
+    RETURNING node_id, (xmax = 0) AS created
+  `;
+  const list = await listNrCategories();
+  const category = list.find((c) => c.nodeId === inserted.node_id)!;
+  return { category, created: inserted.created };
+}
+
 /** Tiền AI các lượt New Releases hôm nay (giờ VN) — cộng vào ngân sách AI chung của máy quét. */
 export async function nrAiUsageToday(): Promise<AiUsage[]> {
   const sql = await getDatabaseClient();
