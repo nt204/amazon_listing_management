@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { normalizeManualCosts, parseFbmCostTable } from "../lib/accounting/fbm-order-cost-parse";
+import { describeFbmCostTable, normalizeManualCosts, parseFbmCostTable } from "../lib/accounting/fbm-order-cost-parse";
 
 test("file Order_*.xlsx: Order ID trùng chỉ lấy dòng đầu (Total Fee là tổng đơn)", () => {
   const parsed = parseFbmCostTable([
@@ -63,4 +63,21 @@ test("nhận nhiều tên cột: Amazon Order ID / Mã đơn hàng + Total Cost 
   const c = parseFbmCostTable([["PWOrderId", "Customer Order Number", "Shipping Fee", "Total Production Cost"], ["PW1", "111-3", 4, 7]]);
   assert.equal(c?.orderColumn, "Customer Order Number");
   assert.equal(c?.feeColumn, "Total Production Cost");
+});
+
+test("tên cột lạ: không tự nhận, người dùng chọn cột thì đọc được", () => {
+  const table = [["Ma KH", "Tien xuong", "Ghi chu"], ["111-9", "12.3", "x"], ["111-9", "12.3", "y"]];
+  assert.equal(parseFbmCostTable(table), null);
+  assert.deepEqual(describeFbmCostTable(table), { headerRow: 0, headers: ["Ma KH", "Tien xuong", "Ghi chu"], orderCol: null, feeCol: null });
+  const parsed = parseFbmCostTable(table, { order: 0, fee: 1 });
+  assert.deepEqual(parsed?.rows, [{ orderId: "111-9", totalFee: 12.3 }]);
+  assert.equal(parsed?.duplicates, 1);
+  assert.equal(parseFbmCostTable(table, { order: 0, fee: 0 }), null);
+  assert.equal(parseFbmCostTable(table, { order: 0, fee: 9 }), null);
+});
+
+test("có dòng tên bảng phía trên: lấy dòng nhiều cột nhất làm tiêu đề", () => {
+  const table = [["Danh sách quét", "Danh sách quét", "Danh sách quét", "Danh sách quét", "Danh sách quét"], [], ["hang", "danh_muc", "node_id", "sales"], ["1", "Home", "3735061", "644114"]];
+  assert.deepEqual(describeFbmCostTable(table).headers, ["hang", "danh_muc", "node_id", "sales"]);
+  assert.deepEqual(parseFbmCostTable(table, { order: 2, fee: 3 })?.rows, [{ orderId: "3735061", totalFee: 644114 }]);
 });

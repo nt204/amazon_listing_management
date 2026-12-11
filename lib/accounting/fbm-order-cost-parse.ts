@@ -93,9 +93,41 @@ function findHeader(table: unknown[][]) {
   return null;
 }
 
-/** null = bảng không có cột Order ID + phí. */
-export function parseFbmCostTable(table: unknown[][]): FbmCostParseResult | null {
-  const header = findHeader(table);
+/** Dòng tiêu đề + cột tự nhận ra (null nếu không nhận ra) — để người dùng xem / chọn lại cột. */
+export function describeFbmCostTable(table: unknown[][]) {
+  const found = findHeader(table);
+  // Không nhận ra: dòng tiêu đề = dòng nhiều giá trị khác nhau nhất trong 10 dòng đầu (bỏ qua dòng tên bảng / ô gộp phía trên)
+  const filled = (r: unknown[] | undefined) => new Set((r ?? []).map(cellText).filter(Boolean)).size;
+  const row = found?.row ?? table.slice(0, 10).reduce((best, r, i) => (filled(r) > filled(table[best]) ? i : best), 0);
+  return {
+    headerRow: row,
+    headers: (table[row] ?? []).map(cellText),
+    orderCol: found?.order ?? null,
+    feeCol: found?.fee ?? null,
+  };
+}
+
+/**
+ * columns: cột người dùng chọn (chỉ số trong dòng tiêu đề); không truyền thì tự nhận theo tên cột.
+ * null = không nhận ra cột mã đơn / cột phí.
+ */
+export function parseFbmCostTable(table: unknown[][], columns?: { order: number; fee: number }): FbmCostParseResult | null {
+  let header = findHeader(table);
+  if (columns) {
+    const { headerRow } = describeFbmCostTable(table);
+    const labels = (table[headerRow] ?? []).map(cellText);
+    const valid = (i: number) => Number.isInteger(i) && i >= 0 && i < labels.length;
+    if (!valid(columns.order) || !valid(columns.fee) || columns.order === columns.fee) return null;
+    const keys = labels.map(norm);
+    header = {
+      row: headerRow,
+      order: columns.order,
+      fee: columns.fee,
+      feeKey: keys[columns.fee] ?? "",
+      lineKeys: LINE_KEY_HEADERS.map((k) => keys.indexOf(k)).filter((i) => i >= 0),
+      labels,
+    };
+  }
   if (!header) return null;
   const sumLines = LINE_FEE_HEADERS.has(header.feeKey);
   const totals = new Map<string, number>();
