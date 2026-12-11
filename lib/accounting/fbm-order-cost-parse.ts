@@ -29,8 +29,23 @@ const norm = (value: unknown) =>
     .toLowerCase()
     .replace(/[^a-z0-9]/g, "");
 
-const ORDER_HEADERS = ["orderid", "amazonorderid", "orderno", "ordernumber", "madon", "ordername"];
-const FEE_HEADERS = ["totalfee", "netprice", "totalcost", "basecost", "tongphi", "total", "fee"];
+// Tên cột chấp nhận (so sau khi bỏ dấu, khoảng trắng, gạch): khớp đúng tên theo thứ tự ưu tiên trước,
+// không có thì khớp gần đúng (ORDER_FUZZY / FEE_FUZZY).
+export const ORDER_HEADER_LABELS = [
+  "Order ID", "Amazon Order ID", "Order Number", "Order No", "OrderName", "Order", "External Order ID",
+  "Marketplace Order ID", "Reference ID", "Mã đơn", "Mã đơn hàng", "Số đơn",
+];
+export const FEE_HEADER_LABELS = [
+  "Total Fee", "NetPrice", "Total Cost", "Base Cost", "Total Base Cost", "Production Cost", "Fulfillment Cost",
+  "Total Price", "Grand Total", "Total Amount", "Tổng phí", "Tổng tiền", "Chi phí", "Basecost", "Cost", "Fee", "Total",
+];
+const ORDER_HEADERS = ORDER_HEADER_LABELS.map(norm);
+const FEE_HEADERS = FEE_HEADER_LABELS.map(norm);
+// Mã đơn của xưởng (PWOrderId, Order Code…) không phải Order ID Amazon
+const ORDER_FUZZY = (k: string) => /order(id|number|no)|madon/.test(k) && !/^pw|code|item|line/.test(k);
+// Phí từng phần (ship, handle, thuế…) không phải tổng basecost
+const FEE_FUZZY = (k: string) =>
+  /total.*(fee|cost|price|amount)|(fee|cost)total|basecost|tongphi/.test(k) && !/ship|handl|tax|discount|refund|item/.test(k);
 const LINE_FEE_HEADERS = new Set(["netprice"]);
 const LINE_KEY_HEADERS = ["pworderid", "itemsku", "lineitemid", "itemid"];
 
@@ -62,8 +77,8 @@ export function parseFee(value: unknown): number | null {
 function findHeader(table: unknown[][]) {
   for (let r = 0; r < Math.min(10, table.length); r++) {
     const keys = (table[r] ?? []).map(norm);
-    const orderKey = ORDER_HEADERS.find((k) => keys.includes(k));
-    const feeKey = FEE_HEADERS.find((k) => keys.includes(k));
+    const orderKey = ORDER_HEADERS.find((k) => keys.includes(k)) ?? keys.find(ORDER_FUZZY);
+    const feeKey = FEE_HEADERS.find((k) => keys.includes(k)) ?? keys.find(FEE_FUZZY);
     if (orderKey && feeKey) {
       return {
         row: r,

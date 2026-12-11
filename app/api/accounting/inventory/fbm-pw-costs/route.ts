@@ -4,7 +4,14 @@ import { ApiError, authorize, enforceRequestSize, routeErrorResponse } from "@/l
 import { requireStoreAccess } from "@/lib/accounting/access";
 import { getStoreById } from "@/lib/accounting/accounting-db";
 import { exportFbmPwCosts, listFbmPwCosts, saveFbmOrderCosts } from "@/lib/accounting/fbm-pw-db";
-import { cellText, normalizeManualCosts, parseFbmCostTable, type FbmCostParseResult } from "@/lib/accounting/fbm-order-cost-parse";
+import {
+  cellText,
+  FEE_HEADER_LABELS,
+  normalizeManualCosts,
+  ORDER_HEADER_LABELS,
+  parseFbmCostTable,
+  type FbmCostParseResult,
+} from "@/lib/accounting/fbm-order-cost-parse";
 
 /** BASECOST FBM: danh sách Order ID + Total Fee khớp đơn của store (format=xlsx để xuất Excel theo bộ lọc hiện tại). */
 export async function GET(request: Request) {
@@ -70,7 +77,11 @@ async function parseUpload(file: File): Promise<FbmCostParseResult> {
     const parsed = parseFbmCostTable(table);
     if (parsed) return parsed;
   }
-  throw new ApiError(`File "${file.name}" không có cột Order ID và Total Fee / NetPrice.`, 400);
+  throw new ApiError(
+    `File "${file.name}" thiếu cột mã đơn hoặc cột phí. Mã đơn: ${ORDER_HEADER_LABELS.slice(0, 6).join(" / ")}…; ` +
+      `phí: ${FEE_HEADER_LABELS.slice(0, 6).join(" / ")}…`,
+    400,
+  );
 }
 
 /**

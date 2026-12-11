@@ -52,3 +52,15 @@ test("dán tay: Order ID trùng lấy dòng sau, báo dòng thiếu phí", () =>
   assert.deepEqual(rows, [{ orderId: "111-1", totalFee: 6.25 }]);
   assert.deepEqual(invalid, ["111-2"]);
 });
+
+test("nhận nhiều tên cột: Amazon Order ID / Mã đơn hàng + Total Cost / Tổng phí", () => {
+  const a = parseFbmCostTable([["Amazon-Order-ID", "Shipping Fee", "Total Cost"], ["111-1", 3, 12]]);
+  assert.equal(a?.orderColumn, "Amazon-Order-ID");
+  assert.equal(a?.feeColumn, "Total Cost");
+  const b = parseFbmCostTable([["Mã đơn hàng", "Tổng phí"], ["111-2", "9.5"]]);
+  assert.deepEqual(b?.rows, [{ orderId: "111-2", totalFee: 9.5 }]);
+  // gần đúng: "Customer Order Number" + "Total Production Cost"; không lấy PWOrderId / Shipping Fee
+  const c = parseFbmCostTable([["PWOrderId", "Customer Order Number", "Shipping Fee", "Total Production Cost"], ["PW1", "111-3", 4, 7]]);
+  assert.equal(c?.orderColumn, "Customer Order Number");
+  assert.equal(c?.feeColumn, "Total Production Cost");
+});

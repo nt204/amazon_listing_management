@@ -117,7 +117,9 @@ export function FbmCostImport({ storeId, onSaved }: Props) {
       <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-5 hover:border-indigo-400 hover:bg-indigo-50/20 transition cursor-pointer">
         <UploadSimpleIcon size={28} className="text-indigo-600 mb-1.5" weight="duotone" />
         <span className="text-sm font-bold text-slate-800">Chọn file đơn (.xlsx, .csv)</span>
-        <span className="text-[11px] text-slate-500 mt-0.5">Order ID + Total Fee, hoặc OrderName + NetPrice</span>
+        <span className="text-[11px] text-slate-500 mt-0.5 text-center">
+          Cột mã đơn (Order ID / Order Number / OrderName…) + cột phí (Total Fee / NetPrice / Total Cost…)
+        </span>
         <input
           type="file"
           multiple
