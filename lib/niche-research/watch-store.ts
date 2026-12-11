@@ -359,7 +359,13 @@ export interface MarketOverviewRow {
   lastStatus: string | null;
   summary: import("./aggregate").RunSummary | null;
   /** Tóm tắt (rút gọn) của lượt quét xong ngay trước lượt gần nhất — để tính xu hướng ngách. */
-  previous: { runAt: string | null; podSales: number | null; totalSales: number | null } | null;
+  previous: {
+    runAt: string | null;
+    podSales: number | null;
+    totalSales: number | null;
+    /** Cùng số nhưng chỉ listing ≤ 1 năm (null khi tóm tắt lượt trước chưa có phần fresh). */
+    fresh: { podSales: number | null; totalSales: number | null } | null;
+  } | null;
 }
 
 /** Id lượt quét xong gần nhất của mỗi ngách theo dõi (cùng cách chọn với listMarketOverview). */
@@ -462,6 +468,9 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
           runAt: r.prev_finished_at?.toISOString() ?? null,
           podSales: r.prev_summary.podSales ?? null,
           totalSales: r.prev_summary.totalSales ?? null,
+          fresh: r.prev_summary.fresh
+            ? { podSales: r.prev_summary.fresh.podSales ?? null, totalSales: r.prev_summary.fresh.totalSales ?? null }
+            : null,
         }
       : null,
   }));

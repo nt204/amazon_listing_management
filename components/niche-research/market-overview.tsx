@@ -865,6 +865,8 @@ export function MarketOverview({
   const [query, setQuery] = useState("");
   // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
   const onlyCrawled = true;
+  // Mặc định chỉ tính listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh được)
+  const [freshOnly, setFreshOnly] = useState(true);
   const [sortKey, setSortKey] = useState<SortKey>("podSales");
   const [visibleColumns, setVisibleColumns] = useMarketColumns();
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
@@ -948,14 +950,25 @@ export function MarketOverview({
   const derivedRows = useMemo(
     () =>
       (rows ?? []).map((r) => {
-        const points = r.summary?.points;
-        if (!r.summary || !points) return r;
+        // Chế độ listing ≤ 1 năm: dùng phần fresh của tóm tắt (lượt cũ chưa tính bù thì vẫn hiện số toàn bộ)
+        const useFresh = freshOnly && r.summary?.fresh;
+        const summary = useFresh
+          ? { ...r.summary!.fresh!, offTopicPct: r.summary!.offTopicPct, unknownAgeCount: r.summary!.unknownAgeCount }
+          : r.summary;
+        const previous = useFresh
+          ? r.previous?.fresh
+            ? { ...r.previous, ...r.previous.fresh }
+            : null
+          : r.previous;
+        const points = summary?.points;
+        if (!summary || !points) return { ...r, summary, previous };
         return {
           ...r,
-          summary: { ...r.summary, ...countDefined(points, def) },
+          previous,
+          summary: { ...summary, ...countDefined(points, def) },
         };
       }),
-    [rows, def],
+    [rows, def, freshOnly],
   );
 
   const groups = useMemo(
@@ -1037,6 +1050,7 @@ export function MarketOverview({
     group,
     query,
     onlyCrawled,
+    freshOnly,
     ranges,
     def,
     sizeFilter,
@@ -1125,6 +1139,25 @@ export function MarketOverview({
             >
               {t.label}
               {t.count != null && <span className={`ml-1 tabular-nums ${sizeFilter === t.id ? "text-blue-100" : "text-slate-400"}`}>{fmt(t.count)}</span>}
+            </button>
+          ))}
+        </div>
+        <div role="group" aria-label="Tuổi listing tính vào ngách" className="flex rounded-lg border border-slate-300 bg-white p-0.5">
+          {[
+            { on: true, label: "Listing ≤ 1 năm", hint: "Chỉ tính ASIN lên kệ trong 1 năm gần đây (ASIN không rõ ngày lên kệ không tính)" },
+            { on: false, label: "Mọi listing", hint: "Tính cả listing lên kệ lâu năm" },
+          ].map((t) => (
+            <button
+              key={t.label}
+              type="button"
+              aria-pressed={freshOnly === t.on}
+              title={t.hint}
+              onClick={() => setFreshOnly(t.on)}
+              className={`min-h-[34px] rounded-md px-2.5 font-semibold ${
+                freshOnly === t.on ? "bg-[#2563EB] text-white" : "text-slate-600 hover:text-slate-950"
+              }`}
+            >
+              {t.label}
             </button>
           ))}
         </div>

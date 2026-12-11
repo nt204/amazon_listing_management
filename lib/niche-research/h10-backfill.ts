@@ -34,7 +34,8 @@ import {
 import { XRAY_ASINS_PER_REQUEST, XrayError, type XrayAsinSales } from "../helium10-xray";
 import { getXraySales } from "../helium10-xray-cache";
 import { nicheXraySource, noteXrayBorrowUse, stopXrayBorrow } from "./xray-borrow";
-import { businessModelLabel, summarizeRun } from "./aggregate";
+import { businessModelLabel, FRESH_MAX_DAYS, summarizeRun } from "./aggregate";
+import { estimateAvailableDays } from "./asin-age";
 import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
 import type { H10BackfillCandidate } from "./h10-backfill-score";
 import { classifyRows, emptyMetrics } from "./pipeline";
@@ -430,6 +431,12 @@ async function checkEstimatorBatch(): Promise<CheckOutcome> {
   if (!rows.length) return "idle";
   for (let i = 0; i < rows.length; i++) {
     const row = rows[i];
+    // Listing > 1 năm (ước tính từ mã ASIN) → không tốn lượt H10: team không cạnh tranh listing cũ (11/12/2026)
+    const age = estimateAvailableDays(row.asin);
+    if (age != null && age > FRESH_MAX_DAYS) {
+      await setStatus(row.asin, "excluded", { note: `Listing > 1 năm (ước tính từ mã ASIN: ~${age} ngày)` });
+      continue;
+    }
     if (i > 0) await sleep(ESTIMATOR_GAP_MS);
     const result = await fetchHelium10AsinMetrics(row.asin, cookie);
     if (result.status === "rate_limited" || result.status === "unauthorized") {

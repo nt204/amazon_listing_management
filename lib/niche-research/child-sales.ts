@@ -13,6 +13,7 @@ import "server-only";
 import { getDatabaseClient } from "../db";
 import type { XrayAsinSales } from "../helium10-xray";
 import { summarizeRun } from "./aggregate";
+import { rowListingDays } from "./asin-age";
 import { salesBasis, WINNER_SALES } from "./sales-basis";
 import type { NicheResearchRow } from "./types";
 
@@ -65,11 +66,12 @@ export function childSalesTier(row: NicheResearchRow): 1 | 2 | null {
 }
 
 /**
- * ASIN được đưa vào hàng chờ Xray tự động: listing ≤ 1 năm (không rõ ngày → không) và số cả nhóm chia số biến thể
+ * ASIN được đưa vào hàng chờ Xray tự động: listing ≤ 1 năm (thiếu ngày → ước tính từ mã ASIN; vẫn không rõ → không) và số cả nhóm chia số biến thể
  * ≥ 5/tháng (nhãn Amazon: số tối thiểu của riêng ASIN, đạt sẵn).
  */
 export function xrayQueueTier(row: NicheResearchRow): 1 | 2 | null {
-  const days = row.metrics?.availableDays;
+  // Thiếu ngày SellerSprite → ước tính từ mã ASIN (11/12/2026, asin-age.ts)
+  const { days } = rowListingDays(row);
   if (days == null || days > XRAY_MAX_LISTING_DAYS) return null;
   const tier = childSalesTier(row);
   if (tier === 1 && salesPerVariation(row) < XRAY_MIN_SALES_PER_VARIATION) return null;

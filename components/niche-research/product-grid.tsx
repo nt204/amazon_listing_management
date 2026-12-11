@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth } from "@/lib/niche-research/sales-basis";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { decodeEntities, DESIGN_LABELS, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
@@ -70,7 +71,8 @@ export function ProductGrid({
         const c = row.classification;
         const image = m?.image || row.hit.image;
         const title = decodeEntities(m?.title || row.hit.title || row.hit.asin);
-        const isNew = m?.availableDays != null && m.availableDays <= NEW_LISTING_DAYS;
+        const age = rowListingDays(row, scannedAt);
+        const isNew = age.days != null && age.days <= NEW_LISTING_DAYS;
         const design = DESIGN_LABELS[c?.designType ?? "unknown"];
         const material = MATERIAL_LABELS[c?.material ?? "unknown"];
         const { value: growth, group: growthGroup } = shownGrowth(row);
@@ -139,7 +141,12 @@ export function ProductGrid({
                 </p>
                 <p className="mt-auto flex items-center justify-between gap-2 pt-1 text-[12px] text-slate-500">
                   <span className="font-mono">{row.hit.asin}</span>
-                  {m?.availableDays != null && <span title={`${fmt(m.availableDays)} ngày`}>Lên kệ {listingMonth(m.availableDays, scannedAt)}</span>}
+                  {age.days != null && (
+                    <span title={`${fmt(age.days)} ngày${age.estimated ? " — ước tính từ mã ASIN" : ""}`}>
+                      Lên kệ {age.estimated ? "≈ " : ""}
+                      {listingMonth(age.days, scannedAt)}
+                    </span>
+                  )}
                 </p>
               </div>
             </button>

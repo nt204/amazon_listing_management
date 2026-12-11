@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactN
 import { createPortal } from "react-dom";
 import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
+import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth, shownRevenue, shownSales } from "@/lib/niche-research/sales-basis";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
@@ -368,8 +369,11 @@ const SORT_VALUE: Partial<Record<ProductColumnId, (row: NicheResearchRow) => num
   bsr: (r) => r.metrics?.bsr,
   rating: (r) => r.metrics?.rating,
   reviewsDelta: (r) => r.metrics?.reviewsDelta,
-  listing: (r) => (r.metrics?.availableDays != null ? -r.metrics.availableDays : null),
-  age: (r) => r.metrics?.availableDays,
+  listing: (r) => {
+    const { days } = rowListingDays(r);
+    return days != null ? -days : null;
+  },
+  age: (r) => rowListingDays(r).days,
   variations: (r) => r.metrics?.variations,
   topKw: (r) => (r.keywords.length ? r.keywords.length : null),
   kwCount: (r) => (r.keywords.length ? r.keywords.length : null),
@@ -498,10 +502,17 @@ export function renderProductCell(
       );
     case "reviewsDelta":
       return m?.reviewsDelta != null ? `+${fmt(m.reviewsDelta)}` : "–";
-    case "listing":
-      return listingMonth(m?.availableDays, ctx.scannedAt);
-    case "age":
-      return m?.availableDays != null ? `${fmt(m.availableDays)} ngày` : "–";
+    case "listing": {
+      // Thiếu ngày SellerSprite → ước tính từ mã ASIN, đánh dấu "≈"
+      const age = rowListingDays(row, ctx.scannedAt);
+      const text = listingMonth(age.days, ctx.scannedAt);
+      return age.estimated && age.days != null ? <span title="Ước tính từ mã ASIN (SellerSprite không có ngày lên kệ)">≈ {text}</span> : text;
+    }
+    case "age": {
+      const age = rowListingDays(row, ctx.scannedAt);
+      if (age.days == null) return "–";
+      return age.estimated ? <span title="Ước tính từ mã ASIN (SellerSprite không có ngày lên kệ)">≈ {fmt(age.days)} ngày</span> : `${fmt(age.days)} ngày`;
+    }
     case "variations":
       return (
         <>

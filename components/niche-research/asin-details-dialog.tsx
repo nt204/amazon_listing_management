@@ -16,6 +16,7 @@ import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
+import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth, shownRevenue } from "@/lib/niche-research/sales-basis";
 import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
 
@@ -177,6 +178,8 @@ export function AsinDetailsDialog({
   }
 
   const m = row?.metrics;
+  // Thiếu ngày SellerSprite → ước tính từ mã ASIN (≈)
+  const age = row ? rowListingDays(row, scannedAt) : { days: null, estimated: false };
   const salesView = row ? salesDisplay(row) : null;
   const revenue = row ? shownRevenue(row) : null;
   const growthView = row ? shownGrowth(row) : null;
@@ -271,10 +274,11 @@ export function AsinDetailsDialog({
         ],
         [
           "Lên kệ",
-          m?.availableDays != null ? (
+          age.days != null ? (
             <>
-              {listingMonth(m.availableDays, scannedAt)} · {fmt(m.availableDays)} ngày
-              {m.availableDays <= NEW_LISTING_DAYS && (
+              {age.estimated && <span title="Ước tính từ mã ASIN (SellerSprite không có ngày lên kệ)">≈ </span>}
+              {listingMonth(age.days, scannedAt)} · {fmt(age.days)} ngày
+              {age.days <= NEW_LISTING_DAYS && (
                 <span title={`Lên kệ chưa quá ${NEW_LISTING_DAYS} ngày`} className="ml-1.5 inline-block rounded bg-emerald-50 px-1.5 text-[12px] font-semibold text-emerald-700">
                   Mới lên kệ
                 </span>

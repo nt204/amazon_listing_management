@@ -23,6 +23,7 @@ import {
   type NicheSummary,
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownSales } from "@/lib/niche-research/sales-basis";
 import { excludeReason } from "@/lib/niche-research/filters";
 import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
@@ -122,13 +123,15 @@ const RANGE_FIELDS: Array<{ key: RangeKey; label: string; step?: string }> = [
   { key: "age", label: "Ngày lên kệ" },
 ];
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
-function rangeValue(key: RangeKey, m: NicheResearchRow["metrics"]): number | null | undefined {
+function rangeValue(key: RangeKey, row: NicheResearchRow): number | null | undefined {
+  const m = row.metrics;
   // Sales: chỉ số riêng ASIN (chuẩn / tối thiểu) — số cả nhóm biến thể không lọc theo được
   if (key === "sales") return shownSales({ metrics: m }).value;
   if (key === "price") return m?.price;
   if (key === "rating") return m?.rating;
   if (key === "reviews") return m?.reviews;
-  return m?.availableDays;
+  // Thiếu ngày SellerSprite → ước tính từ mã ASIN
+  return rowListingDays(row).days;
 }
 const toNum = (v: string | undefined) => (v == null || v.trim() === "" || Number.isNaN(Number(v)) ? null : Number(v));
 type ImagePreview = { url: string; fallbackUrl: string; title: string };
@@ -240,7 +243,8 @@ export function NicheResearchView({
   const [keywordFilter, setKeywordFilter] = useState("");
   const [productTypeFilter, setProductTypeFilter] = useState("");
   const [materialFilter, setMaterialFilter] = useState("");
-  const [ranges, setRanges] = useState<Ranges>({});
+  // Mặc định chỉ listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh); bỏ được ở chip lọc
+  const [ranges, setRanges] = useState<Ranges>({ age: { min: "", max: "365" } });
   const [search, setSearch] = useState("");
   // Bấm tiêu đề cột để sắp xếp; bấm lại đảo chiều
   const [sort, setSort] = useState<{ id: ProductColumnId; asc: boolean }>({ id: "sales", asc: false });
@@ -566,7 +570,7 @@ export function NicheResearchView({
       if (productTypeFilter && rowProductType(row, runProductType) !== productTypeFilter) return false;
       if (keywordFilter && !row.keywords.some((k) => k.keyword.toLowerCase() === keywordFilter)) return false;
       for (const r of activeRanges) {
-        const v = rangeValue(r.key, m);
+        const v = rangeValue(r.key, row);
         if (v == null) return false;
         if (r.min != null && v < r.min) return false;
         if (r.max != null && v > r.max) return false;
