@@ -18,7 +18,9 @@ set -euo pipefail
 APP_DIR=/var/www/amazon-listing
 LOCK=/run/lock/amazon-listing-deploy.lock
 BUILD_LOG=/tmp/amazon-listing-build.log
-WORKERS="accounting-import-worker lark-agent-worker ppc-ingestion-worker ppc-outcome-worker"
+# ppc-outcome-worker (chấm điểm lần chỉnh bid PPC) TẮT từ 2026-12-11: mỗi lượt đọc bảng facts 22 GB ~10 phút làm cả
+# web lag. Không thêm lại vào đây — pm2 restart sẽ bật lại worker đã stop.
+WORKERS="accounting-import-worker lark-agent-worker ppc-ingestion-worker"
 
 exec 9>"$LOCK"
 if ! flock -n 9; then
