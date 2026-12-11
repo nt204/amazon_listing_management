@@ -26,6 +26,6 @@ export function parseNewReleasesUrl(rawUrl: string): { slug: string; nodeId: str
 
 /**
  * Bộ lọc của lượt New Releases: như ngách (chỉ POD, design quote/text/art) nhưng KHÔNG đòi doanh thu từ $5 — hàng mới
- * lên kệ hay chưa có số liệu bán trên SellerSprite.
+ * lên kệ hay chưa có số liệu bán trên SellerSprite. strictPod: bỏ hàng xưởng trông giống POD (in tràn, tất, đồ len…).
  */
-export const NR_FILTERS = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 0 } as const;
+export const NR_FILTERS = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 0, strictPod: true } as const;

@@ -45,6 +45,10 @@ For each product title return:
   porcelain disc, aluminum/metal sheet, glass ball with printed design), typical of print-on-demand sellers;
   "manufactured" if it is a molded/sculpted resin figurine, mouth-blown or hand-painted glass, licensed character
   merchandise, a multi-piece ball set, or a famous brand collectible; "unknown" if unclear.
+  Clothing/textiles: "pod" ONLY for one design printed on a standard blank (plain t-shirt, hoodie, sweatshirt, tank,
+  onesie, tote, pillow cover, blanket); "manufactured" for all-over/3D realistic prints on cut-and-sew garments
+  (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (socks, sweaters, beanies), embroidery,
+  rhinestones/sequins, masks/balaclavas, costumes and multi-packs.
 - design_type: what is printed/engraved on it. "quote" = a saying, pun or funny phrase (e.g. "Dear Santa, define
   good"); "text" = other words: names, years, "Class of 2026", "Our First Christmas", personalized text;
   "art" = an illustration/graphic/cartoon/character design printed on the blank; "none" = no printed design

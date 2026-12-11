@@ -15,7 +15,60 @@ export interface ResearchFilters {
    * Trống / 0 = không lọc.
    */
   minRevenue?: number;
+  /**
+   * Siết POD theo tên sản phẩm (New Releases — nhiều quần áo): bỏ hàng xưởng trông giống POD như in tràn/3D lên áo may
+   * sẵn, tất, đồ len, thêu, đính đá, mặt nạ, đồ ngủ, set nhiều món (NON_POD_TITLE_RE).
+   */
+  strictPod?: boolean;
 }
+
+/**
+ * Tên sản phẩm có dấu hiệu hàng xưởng dù "có in hình" — AI hay nhận nhầm là POD (11/12/2026: New Releases Men/Novelty
+ * ra áo sơ mi in tràn Arvilhill, tất 3D, balaclava, quần pyjama…). Bản SQL cùng nghĩa ở migration 222.
+ */
+export const NON_POD_TITLE_RE = new RegExp(
+  [
+    "socks?",
+    "balaclavas?",
+    "ski masks?",
+    "face masks?",
+    "pajamas?",
+    "pyjamas?",
+    "loungewear",
+    "lounge pants",
+    "boxers?",
+    "briefs",
+    "underwear",
+    "button[- ]?(?:down|up)",
+    "button shirts?",
+    "hawaiian",
+    "knit(?:ted)?",
+    "crochet",
+    "embroider(?:ed|y)",
+    "rhinestones?",
+    "sequins?",
+    "3d (?:print(?:ed)?|graphic|realistic|digital)",
+    "all[- ]over print(?:ed)?",
+    "costumes?",
+    "cosplay",
+    "leggings",
+    "plaid",
+    "quarter zip",
+    "zipper",
+    "velvet",
+    "fur trim",
+    "hairy",
+    "pullover sweater",
+    "wristlet",
+    "beaded",
+    "gift set",
+    "\\d+ (?:pairs?|pack|pcs|pieces)",
+    "set of \\d+",
+  ]
+    .map((p) => `\\b${p}\\b`)
+    .join("|"),
+  "i",
+);
 
 export const DEFAULT_FILTERS: ResearchFilters = { minPrice: 5, podOnly: true, requireDesign: true };
 
@@ -56,6 +109,7 @@ export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilte
   }
   const price = rowPrice(row);
   if (filters.minPrice > 0 && price != null && price < filters.minPrice) return "low_price";
+  if (filters.podOnly && filters.strictPod && NON_POD_TITLE_RE.test(row.metrics?.title || row.hit.title || "")) return "not_pod";
   if (filters.podOnly && row.metrics) {
     // Brand lớn (Hallmark, Old World Christmas…) hoặc Amazon tự bán (AMZ) thì không phải POD — khỏi hỏi AI
     if (isBigBrand(row.metrics.brand ?? "") || normalizeFulfillment(row.metrics.fulfillment ?? "") === "AMZ") return "not_pod";
