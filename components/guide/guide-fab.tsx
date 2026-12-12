@@ -51,6 +51,7 @@ function topOf(y: number) {
 }
 
 export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const [mounted, setMounted] = useState(false);
   const [pos, setPos] = useState<GuideFabPosition>(DEFAULT_POS);
   /** Đang kéo: vị trí tự do theo con trỏ (px) */
   const [drag, setDrag] = useState<{ x: number; y: number } | null>(null);
@@ -59,6 +60,7 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
   const [, setViewport] = useState(0);
 
   useEffect(() => {
+    setMounted(true);
     let alive = true;
     void loadSaved().then((p) => {
       if (alive && p) setPos(p);
@@ -127,6 +129,8 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
       ? { ...box, left: tucked ? TUCK_VISIBLE - SIZE : MARGIN, top }
       : { ...box, right: tucked ? TUCK_VISIBLE - SIZE : MARGIN, top };
   const label = tucked ? "Kéo ra trợ lý hướng dẫn" : open ? "Đóng trợ lý hướng dẫn" : "Mở trợ lý hướng dẫn";
+
+  if (!mounted) return null;
 
   return (
     <button

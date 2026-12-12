@@ -140,7 +140,7 @@ export function NicheChristmasShell({ children }: { children: ReactNode }) {
         </picture>
         <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
       </div>
-      <div className="relative z-10 px-3 pt-2 sm:px-4 sm:pt-2.5 md:px-6">{children}</div>
+      <div className="relative px-3 pt-2 sm:px-4 sm:pt-2.5 md:px-6">{children}</div>
     </div>
   );
 }
@@ -369,8 +369,8 @@ export function FilterSelect<T extends string>({
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         className={`h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pl-3 pr-8 text-[14px] font-medium shadow-2xs focus-visible:outline-3 focus-visible:outline-[#2D8952]/20 ${active
-            ? "border-[#2D8952] bg-[#ECFDF5] text-[#236E41]"
-            : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+          ? "border-[#2D8952] bg-[#ECFDF5] text-[#236E41]"
+          : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
           }`}
       >
         {options.map(([key, text]) => (
@@ -423,12 +423,12 @@ export function HelpPopover({
         title="Giải thích"
         onClick={() => setOpen((v) => !v)}
         className={`flex size-7 items-center justify-center rounded-full border text-[13px] font-bold transition-colors ${onDark
-            ? open
-              ? "border-white bg-white text-[#236E41]"
-              : "border-white/50 bg-white/10 text-white hover:border-white hover:bg-white/20"
-            : open
-              ? "border-[#6EE7B7] bg-[#D1FAE5] text-[#236E41]"
-              : "border-slate-300 bg-white text-slate-500 hover:border-[#2D8952] hover:text-[#2D8952]"
+          ? open
+            ? "border-white bg-white text-[#236E41]"
+            : "border-white/50 bg-white/10 text-white hover:border-white hover:bg-white/20"
+          : open
+            ? "border-[#6EE7B7] bg-[#D1FAE5] text-[#236E41]"
+            : "border-slate-300 bg-white text-slate-500 hover:border-[#2D8952] hover:text-[#2D8952]"
           }`}
       >
         ?
