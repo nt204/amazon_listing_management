@@ -15,8 +15,13 @@ export interface ModelToolCall {
   function: { name: string; arguments: string };
 }
 
+export type ModelContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
 export type ModelMessage =
-  | { role: "system" | "user"; content: string }
+  | { role: "system"; content: string }
+  | { role: "user"; content: string | ModelContentPart[] }
   | { role: "assistant"; content: string | null; tool_calls?: ModelToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 

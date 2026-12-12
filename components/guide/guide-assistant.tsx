@@ -193,17 +193,16 @@ export function GuideAssistant({ screen, title, tours, context, contextChips, su
           context={{ ...(context ?? {}), screen }}
           contextChips={contextChips}
           suggestions={suggestions}
-          welcome={welcome}
-          banner={toursBar}
+          welcome={tours.length > 0 ? welcome : undefined}
+          banner={tours.length > 0 ? toursBar : undefined}
           bannerWhenEmpty={false}
-          placeholder="Hỏi cách dùng… vd: làm sao giảm bid cho 1 SKU? (Enter để gửi)"
+          placeholder="Hỏi hoặc dán ảnh…"
           formatAnswer={stripTourMarkers}
           renderAnswerExtras={renderAnswerExtras}
-          footnote="Thử nghiệm · Hướng dẫn chỉ làm mẫu, không tự đẩy gì lên Amazon."
           onClose={() => setOpen(false)}
         />
       )}
-      {!running && <GuideFab open={open} onToggle={() => setOpen((v) => !v)} />}
+      {!running && !open && <GuideFab open={false} onToggle={() => setOpen(true)} />}
     </>
   );
 }

@@ -7,6 +7,7 @@ import { PPC_NEW_CAMP_GUIDE_PAGE, PPC_NEW_CAMP_TOURS } from "@/lib/guide/ppc-new
 import { AUTO_MOCKUP_GUIDE_PAGE, AUTO_MOCKUP_TOURS } from "@/lib/guide/auto-mockup-tours";
 import { LISTING_GUIDE_PAGE, LISTING_TOURS } from "@/lib/guide/listing-tours";
 import { ACC_DASHBOARD_GUIDE_PAGE, ACC_DASHBOARD_TOURS } from "@/lib/guide/acc-dashboard-tours";
+import { NICHE_RESEARCH_GUIDE_PAGE, NICHE_RESEARCH_TOURS } from "@/lib/guide/niche-research-tours";
 
 // Danh sách MỌI bộ kịch bản hướng dẫn. Thêm màn mới: tạo lib/guide/<màn>-tours.ts rồi thêm 1 dòng ở đây,
 // để tests/guide-tours-lint.test.ts và scripts/lint-guide-tours.ts kiểm tra luôn bộ đó.
@@ -19,6 +20,7 @@ export const GUIDE_TOUR_SETS: { page: string; file: string; tours: GuideTour[] }
   { page: AUTO_MOCKUP_GUIDE_PAGE, file: "lib/guide/auto-mockup-tours.ts", tours: AUTO_MOCKUP_TOURS },
   { page: LISTING_GUIDE_PAGE, file: "lib/guide/listing-tours.ts", tours: LISTING_TOURS },
   { page: ACC_DASHBOARD_GUIDE_PAGE, file: "lib/guide/acc-dashboard-tours.ts", tours: ACC_DASHBOARD_TOURS },
+  { page: NICHE_RESEARCH_GUIDE_PAGE, file: "lib/guide/niche-research-tours.ts", tours: NICHE_RESEARCH_TOURS },
 ];
 
 /**

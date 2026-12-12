@@ -2,7 +2,7 @@
 // cho tới khi model trả lời. Không đụng DB / HTTP: lưu nhật ký và stream do lớp gọi (API route) lo.
 
 import { z } from "zod";
-import type { ModelClient, ModelMessage, ModelToolCall, ModelToolSpec } from "@/lib/agent-core/model-gateway";
+import type { ModelClient, ModelContentPart, ModelMessage, ModelToolCall, ModelToolSpec } from "@/lib/agent-core/model-gateway";
 import type {
   AgentContext,
   AgentDefinition,
@@ -84,16 +84,24 @@ export async function runAgent<Scope>(options: {
   client: ModelClient;
   history: ChatTurn[];
   message: string;
+  images?: string[];
 }): Promise<AgentRunResult> {
   const { agent, ctx, client } = options;
   const tools = agent.tools.filter((t) => agent.allowedPermissions.includes(t.permission));
   const specs = tools.map((t) => toolSpec(t as AgentTool<unknown>));
   const readOnly = new Set(tools.filter((t) => t.permission === "read").map((t) => t.name));
 
+  const userContent: string | ModelContentPart[] = options.images?.length
+    ? [
+        ...(options.message ? [{ type: "text" as const, text: options.message }] : []),
+        ...options.images.map((url) => ({ type: "image_url" as const, image_url: { url } })),
+      ]
+    : options.message;
+
   const messages: ModelMessage[] = [
     { role: "system", content: await agent.instructions(ctx) },
     ...options.history.map((turn) => ({ role: turn.role, content: turn.content }) as ModelMessage),
-    { role: "user", content: options.message },
+    { role: "user", content: userContent },
   ];
 
   const steps: AgentStepLog[] = [];

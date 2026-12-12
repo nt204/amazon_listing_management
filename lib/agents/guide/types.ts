@@ -15,6 +15,7 @@ export const GUIDE_SCREEN_IDS = [
   "auto-mockup",
   "listing",
   "acc-dashboard",
+  "niche-research",
 ] as const;
 
 export type GuideScreenId = (typeof GUIDE_SCREEN_IDS)[number];

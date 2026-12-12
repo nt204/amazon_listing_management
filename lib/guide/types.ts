@@ -13,7 +13,7 @@ export type GuideAction =
    *   đã bật thì bỏ qua và không hoàn tác — tránh tắt nhầm cái người dùng đã bật sẵn. "off" ngược lại. Dùng được cả trong
    *   cleanup (vd đóng menu thả xuống chỉ khi còn mở: menu tự đóng khi người dùng bấm "Tiếp" ra ngoài).
    */
-  | { type: "click"; target: string; ifPresent?: boolean; undo?: true | string; ensure?: "on" | "off" }
+  | { type: "click"; target: string; ifPresent?: boolean; unlessVisible?: string; undo?: true | string; ensure?: "on" | "off" }
   /**
    * Gõ mẫu vào ô input / textarea (khóa trỏ vào ô hoặc phần tử bọc ô). Engine LUÔN ghi lại chữ cũ và trả lại khi tour
    * kết thúc / bị đóng. Chỉ dùng cho ô tìm kiếm / ô nhập nháp chưa lưu — không dùng cho ô mà gõ xong là lưu ngay.

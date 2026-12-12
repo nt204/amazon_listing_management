@@ -201,6 +201,7 @@ export function runGuideTour(tour: GuideTour, options: RunTourOptions): () => vo
   async function perform(action: GuideAction, animate: boolean) {
     if (action.type === "wait") return sleep(action.ms, signal);
     if (action.type === "type") return typeInto(action.target, action.value, action.ifPresent ?? false, action.append ?? false);
+    if (action.unlessVisible && findVisible(action.unlessVisible)) return;
     const el = action.ifPresent ? findVisible(action.target) : await waitForElement(action.target, signal);
     if (!el) {
       if (action.ifPresent) return;

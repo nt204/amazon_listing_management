@@ -18,6 +18,7 @@ export async function executeAgentTurn(options: {
   agentModule: AgentModule<unknown, unknown>;
   actor: RequestActor;
   message: string;
+  images?: string[];
   sessionId: string;
   context?: unknown;
   channel?: string;
@@ -36,7 +37,9 @@ export async function executeAgentTurn(options: {
   const agentActor: AgentActor = { teamId: actor.teamId, userId: actor.userId, displayName: actor.displayName, role: actor.role };
 
   let context: unknown = undefined;
-  let message = options.message.trim();
+  const rawMessage = options.message.trim();
+  const displayMessage = rawMessage || (options.images?.length ? "[Ảnh đính kèm]" : "");
+  let message = rawMessage || (options.images?.length ? "Hãy xem ảnh đính kèm và giải thích cho mình." : "");
   if (options.context != null && agentModule.contextSchema) {
     context = agentModule.contextSchema.parse(options.context);
     const block = agentModule.formatContext?.(context);
@@ -52,7 +55,7 @@ export async function executeAgentTurn(options: {
     actor: agentActor,
     channel: options.channel ?? "web",
     message,
-    userMessage: options.message.trim(),
+    userMessage: displayMessage,
     context,
   });
   options.emit({ type: "run", runId, contextLabel: context != null ? agentModule.describeContext?.(context) ?? null : null });
@@ -78,6 +81,7 @@ export async function executeAgentTurn(options: {
       history: history.turns,
       // Ghi chú "các lượt trước đã tra gì" chỉ gửi model, không lưu vào agent_runs.input
       message: withHistoryNotes(message, history.notes),
+      images: options.images,
       ctx: { actor: agentActor, scope, runId, signal: options.signal, emit: observeAgentRun(runId, options.emit) },
     });
     result.answer = stripHistoryMarkers(result.answer);

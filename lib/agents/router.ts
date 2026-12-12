@@ -27,6 +27,7 @@ const GUIDE_SCREENS: Array<{ screen: GuideScreenId; pattern: RegExp }> = [
   { screen: "auto-mockup", pattern: /mock ?up/ },
   { screen: "listing", pattern: /listing/ },
   { screen: "acc-dashboard", pattern: /(dashboard|kế toán|import file|base ?cost|bảng mã|giá vốn)/ },
+  { screen: "niche-research", pattern: /(nghiên cứu ngách|khám phá ngách|new releases|ngách của tôi|quản lý quét|asin pod|mới nổi)/ },
 ];
 
 // Câu hỏi giải thích / đối soát một con số → agent kế toán (có danh mục chỉ số + kiểm dữ liệu).

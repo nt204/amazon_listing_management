@@ -15,11 +15,21 @@ type RouteContext = { params: Promise<{ agent: string }> };
 
 const sessionIdSchema = z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/);
 
-const postSchema = z.object({
-  message: z.string().trim().min(1).max(4000),
-  sessionId: sessionIdSchema,
-  context: z.unknown().optional(),
-});
+const imageDataUrlSchema = z
+  .string()
+  .max(4_500_000)
+  .regex(/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i);
+
+const postSchema = z
+  .object({
+    message: z.string().trim().max(4000).default(""),
+    images: z.array(imageDataUrlSchema).max(3).optional(),
+    sessionId: sessionIdSchema,
+    context: z.unknown().optional(),
+  })
+  .refine((v) => v.message.length > 0 || (v.images?.length ?? 0) > 0, {
+    message: "Nhập câu hỏi hoặc đính kèm ảnh.",
+  });
 
 const agentActor = (actor: RequestActor): AgentActor => ({
   teamId: actor.teamId,
@@ -115,7 +125,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     const agentModule = await resolveAgent(params);
     let actor = await authorize(request, "read", agentModule.featureFor ? undefined : agentModule.feature);
     await enforceRateLimit(actor, `agent:${agentModule.definition.name}`, agentModule.rateLimitPerMinute, 60);
-    const input = postSchema.parse(await readJsonBody(request, 60_000));
+    const input = postSchema.parse(await readJsonBody(request, 12_000_000));
     // Quyền theo bối cảnh (vd agent Hướng dẫn: màn PPC cần quyền PPC) — chỉ biết sau khi đọc bối cảnh.
     if (agentModule.featureFor) {
       const context = input.context != null && agentModule.contextSchema ? agentModule.contextSchema.parse(input.context) : null;
@@ -140,6 +150,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             agentModule,
             actor,
             message: input.message,
+            images: input.images,
             sessionId: input.sessionId,
             context: input.context,
             signal: request.signal,

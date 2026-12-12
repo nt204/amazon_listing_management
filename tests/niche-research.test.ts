@@ -166,7 +166,7 @@ test("mergeHits keeps one row per ASIN and records every place it was seen", () 
 test("classifyAsins reuses known niches and rejects unknown enum values", async () => {
   const prompts: string[] = [];
   const client = {
-    async complete(request: { messages: Array<{ role: string; content: string | null }> }) {
+    async complete(request: { messages: Array<{ role: string; content: unknown }> }) {
       prompts.push(String(request.messages[1].content));
       return {
         content:
