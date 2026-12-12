@@ -1764,20 +1764,57 @@ export function RndView() {
       {/* Flow & Help Modal */}
       {showHelpModal && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-xl border border-slate-200 space-y-4 text-[15px]">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-bold text-slate-900">Flow AI R&amp;D nghiên cứu &amp; kiểm chứng</h3>
-              <button type="button" onClick={() => setShowHelpModal(false)}>
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[88vh] overflow-y-auto p-6 shadow-xl border border-slate-200 space-y-5 text-[15px]">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-xl font-bold text-slate-900">Flow AI R&amp;D nghiên cứu &amp; kiểm chứng</h3>
+              <button type="button" onClick={() => setShowHelpModal(false)} className="p-1.5 rounded-lg hover:bg-slate-100">
                 <X className="w-5 h-5 text-slate-500" />
               </button>
             </div>
-            <ol className="list-decimal pl-5 space-y-2.5 text-slate-700 leading-relaxed">
-              <li><strong>1. Lập kế hoạch &amp; Gọi công cụ:</strong> AI đọc mục tiêu, kiểm tra các công cụ khả dụng (Accounting, PPC Search Terms, Niche Research, New Releases, Store Research, Event Calendar).</li>
-              <li><strong>2. Phát hiện đa hướng (H1 / H2 / H3):</strong> Tìm ý tưởng thiết kế mới trên phôi đang bán (H1) và phát hiện phôi mới ngoài danh mục NCE (H2/H3), tự động loại trùng biến thể Parent ASIN.</li>
-              <li><strong>3. Kiểm chứng &amp; Phản biện mâu thuẫn:</strong> Đối chiếu SKU nội bộ tương đồng (tránh tự cạnh tranh), tách từ khóa PPC chung khỏi bằng chứng trực tiếp, chặn sự kiện quá hạn launch.</li>
-              <li><strong>4. Dự báo theo Cohort NCE:</strong> Dùng hiệu suất 90 ngày đầu của các SKU thật tại NCE (gồm cả SKU 0 đơn); nếu thiếu dữ liệu sẽ ghi rõ chưa đủ dữ liệu thay vì bịa số.</li>
-              <li><strong>5. Duyệt &amp; Tự học (D7–D90):</strong> Duyệt làm mẫu hoặc duyệt nghiên cứu NCC, sau đó theo dõi đơn/lãi thực tế để hiệu chỉnh mô hình.</li>
-            </ol>
+
+            <div className="space-y-3">
+              <div className="text-base font-bold text-slate-900">Quy trình 5 bước của AI R&amp;D</div>
+              <ol className="list-decimal pl-5 space-y-2.5 text-slate-700 leading-relaxed">
+                <li>
+                  <strong>Lập kế hoạch &amp; Đọc đa nguồn:</strong> AI nhận mục tiêu (hoặc tự chạy định kỳ), kiểm tra các công cụ khả dụng gồm <em>Accounting &amp; Orders</em>, <em>PPC Search Terms</em>, <em>Niche Research / Xray</em>, <em>Hot New Releases</em>, <em>Store Research</em> và <em>Lịch sự kiện</em>. Công cụ nào chưa kết nối sẽ báo <code>UNAVAILABLE</code>, tuyệt đối không bịa số liệu.
+                </li>
+                <li>
+                  <strong>Phát hiện cơ hội theo 3 Horizon (H1 / H2 / H3):</strong>
+                  <ul className="list-disc pl-5 mt-1 space-y-1 text-sm text-slate-600">
+                    <li><strong>H1 (Ý tưởng sản phẩm):</strong> Mẫu thiết kế / ngách mới trên các phôi NCE đang kinh doanh.</li>
+                    <li><strong>H2 &amp; H3 (Khám phá phôi mới):</strong> Dòng sản phẩm, vật liệu hoặc công nghệ mới ngoài danh mục Accounting để tìm nguồn hàng mới.</li>
+                    <li><strong>Loại trùng Parent ASIN:</strong> Các biến thể dùng chung Parent ASIN chỉ tính doanh số 1 lần để tránh thổi phồng quy mô thị trường.</li>
+                  </ul>
+                </li>
+                <li>
+                  <strong>Kiểm chứng &amp; Phản biện mâu thuẫn:</strong> Tự đối chiếu với các SKU nội bộ tương đồng (cảnh báo nếu có rủi ro tự cạnh tranh doanh số), tách riêng từ khóa PPC chung chung khỏi bằng chứng trực tiếp của phôi đích, và tự động chặn các sự kiện đã qua hạn chót launch (trước ngày lễ 35 ngày).
+                </li>
+                <li>
+                  <strong>Tính tài chính &amp; Dự báo 90 ngày:</strong> Dùng hiệu suất thực tế 90 ngày đầu của các SKU cùng phôi đã từng launch tại NCE (tính cả các SKU 0 đơn). Nếu thiếu dữ liệu trực tiếp hoặc thiếu cohort đủ tin cậy, hệ thống hiển thị <code>—</code> (Chưa đủ dữ liệu) thay vì tự đoán.
+                </li>
+                <li>
+                  <strong>Duyệt triển khai &amp; Tự học (D7–D90):</strong> Quản lý duyệt làm mẫu (H1) hoặc duyệt tìm nhà cung cấp (H2/H3), sau đó theo dõi đơn hàng &amp; lợi nhuận thực tế ở tab <em>Theo dõi mẫu</em> để hiệu chỉnh thuật toán.
+                </li>
+              </ol>
+            </div>
+
+            <div className="space-y-2.5 border-t border-slate-200 pt-4">
+              <div className="text-base font-bold text-slate-900">Ý nghĩa các trạng thái thẻ</div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-sm">
+                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 text-emerald-950">
+                  <strong>Sẵn sàng làm mẫu:</strong> Đủ bằng chứng nhu cầu trực tiếp, lãi phôi dương và qua hết Gate kiểm tra.
+                </div>
+                <div className="p-3 rounded-xl bg-amber-50/70 border border-amber-200 text-amber-950">
+                  <strong>Cần kiểm chứng:</strong> Thiếu dữ liệu thị trường trực tiếp cho phôi đích; bấm <em>Kiểm chứng lại</em> để AI quét bổ sung.
+                </div>
+                <div className="p-3 rounded-xl bg-sky-50/70 border border-sky-200 text-sky-950">
+                  <strong>Sắp tới:</strong> Cơ hội gắn với sự kiện còn xa (&gt;120 ngày), phù hợp chuẩn bị trước.
+                </div>
+                <div className="p-3 rounded-xl bg-rose-50/70 border border-rose-200 text-rose-950">
+                  <strong>Tạm khóa (Blocked):</strong> Đã quá hạn launch mùa vụ hoặc có cảnh báo rủi ro IP / trùng lặp cao.
+                </div>
+              </div>
+            </div>
           </div>
         </div>
       )}
