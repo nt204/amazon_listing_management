@@ -335,6 +335,16 @@ export const DEFAULT_SKU_WIN_COLUMNS: ColumnConfig[] = [
   { id: "custom_price", label: "Giá bảng mã", defaultLabel: "Giá bảng mã", visible: false, align: "right", width: 85 },
 ];
 
+export const DEFAULT_SKU_ALL_COLUMNS: ColumnConfig[] = DEFAULT_SKU_WIN_COLUMNS.flatMap((col) => {
+  if (col.id === "profit") {
+    return [col, { id: "balance", label: "Balance", defaultLabel: "Balance", visible: true, align: "right", width: 100 }];
+  }
+  if (col.id === "available_now") {
+    return [col, { id: "inventory_value", label: "Giá trị tồn", defaultLabel: "Giá trị tồn", visible: true, align: "right", width: 110 }];
+  }
+  return [col];
+});
+
 export const DEFAULT_SKU_TEST_COLUMNS: ColumnConfig[] = [
   ...DEFAULT_SKU_WIN_COLUMNS.map((col) => ({ ...col })),
 ];

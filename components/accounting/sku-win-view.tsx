@@ -43,6 +43,7 @@ import {
   createTextWidthMeasurer,
   type ColumnConfig,
   DEFAULT_SKU_WIN_COLUMNS,
+  DEFAULT_SKU_ALL_COLUMNS,
   DEFAULT_FBM_SKU_FIXED_COLUMNS,
 } from "./column-manager-modal";
 import { storeCanView, storeHasTeam } from "@/lib/accounting/store-teams";
@@ -89,6 +90,7 @@ export interface SkuWinItem {
   promotion: number;
   return_cost: number;
   profit: number;
+  balance?: number;
 
   profit_per_item: number;
   basecost_per_item: number;
@@ -103,6 +105,7 @@ export interface SkuWinItem {
   return_rate: number;
   shipped_qty: number;
   available_now: number;
+  inventory_value?: number | null;
 
   revenue_target: number | null;
   unit_target: number | null;
@@ -122,6 +125,8 @@ export interface SkuWinStats {
   totalRevenue: number;
   totalQuantity: number;
   totalAvailableNow?: number;
+  totalBalance?: number;
+  totalInventoryValue?: number | null;
   totalAdsFee: number;
   totalBasecost: number;
   totalAmazonFee: number;
@@ -291,7 +296,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   const rangeKey = fbm ? "fbm_sku" : all ? "sku_all" : "sku_win";
   const columnsStorageKey = fbm ? "accounting_fbm_sku_fixed_columns_global" : all ? "accounting_sku_all_columns_global" : SKU_WIN_COLUMNS_STORAGE_KEY;
   const frozenStorageKey = fbm ? "accounting_fbm_sku_fixed_frozen_through" : all ? "accounting_sku_all_frozen_through" : SKU_WIN_FROZEN_STORAGE_KEY;
-  const defaultColumns = fbm ? DEFAULT_FBM_SKU_FIXED_COLUMNS : DEFAULT_SKU_WIN_COLUMNS;
+  const defaultColumns = fbm ? DEFAULT_FBM_SKU_FIXED_COLUMNS : all ? DEFAULT_SKU_ALL_COLUMNS : DEFAULT_SKU_WIN_COLUMNS;
   const [stores, setStores] = useState<Store[]>([]);
   const [selectedStoreId, setSelectedStoreId] = useState<string>(() => {
     if (typeof window !== "undefined") {
@@ -333,7 +338,10 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   const [items, setItems] = useState<SkuWinItem[]>([]);
   const [total, setTotal] = useState(0);
   const [stats, setStats] = useState<SkuWinStats | null>(null);
+  const [productTypeOptions, setProductTypeOptions] = useState<{ label: string; count: number }[]>([]);
   const [loading, setLoading] = useState(false);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+  const dataRequestRef = useRef<AbortController | null>(null);
 
   // Column Drag & Drop Reorder
   const [headerDragId, setHeaderDragId] = useState<string | null>(null);
@@ -350,6 +358,17 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   // Column Filters
   // Lọc theo giá trị kiểu Excel (bấm tên cột)
   const [columnFilters, setColumnFilters] = useState<ValueFilters>({});
+  const productTypeFilter = all ? columnFilters.product_type : undefined;
+
+  const applyColumnFilter = (field: string, values: Set<string> | null) => {
+    if (all && field === "product_type") setPage(1);
+    setColumnFilters((prev) => {
+      const next = { ...prev };
+      if (values) next[field] = values;
+      else delete next[field];
+      return next;
+    });
+  };
 
   // Field Editor Modal (Cấu hình riêng 1 cột theo đúng Bảng Mã)
   const [fieldEditor, setFieldEditor] = useState<{
@@ -514,6 +533,9 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   // 2. Fetch Data
   const fetchData = useCallback(async () => {
     if (!selectedStoreId) return;
+    dataRequestRef.current?.abort();
+    const request = new AbortController();
+    dataRequestRef.current = request;
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -532,17 +554,20 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
       if (fbm) params.set("channel", "fbm");
       if (all) params.set("scope", "all");
       if (all && statusFilter) params.set("status", statusFilter);
-      const res = await fetch(`/api/accounting/financials/sku-win?${params.toString()}`);
+      productTypeFilter?.forEach((value) => params.append("product_type_value", value));
+      const res = await fetch(`/api/accounting/financials/sku-win?${params.toString()}`, { signal: request.signal });
       if (res.ok) {
         const data = await res.json();
+        if (request.signal.aborted) return;
         setItems(data.items || []);
         setTotal(data.total || 0);
         setStats(data.stats || null);
+        setProductTypeOptions(data.productTypeOptions || []);
       }
     } catch (err) {
-      console.error("Error fetching SKU Win data:", err);
+      if (!request.signal.aborted) console.error("Error fetching SKU Win data:", err);
     } finally {
-      setLoading(false);
+      if (!request.signal.aborted) setLoading(false);
     }
   }, [fbm, all,
     selectedStoreId,
@@ -554,12 +579,14 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     endDate,
     debouncedSearch,
     statusFilter,
+    productTypeFilter,
   ]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     void fetchData();
-  }, [fetchData]);
+    return () => dataRequestRef.current?.abort();
+  }, [fetchData, refreshVersion]);
 
 
   // Open Target Modal
@@ -600,7 +627,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
       if (res.ok) {
         setTargetModalItem(null);
         notify("Đã lưu mục tiêu thành công!", "success");
-        fetchData();
+        setRefreshVersion((version) => version + 1);
       }
     } catch (err) {
       console.error("Failed to save target:", err);
@@ -850,9 +877,11 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   });
 
   const displayItems = useMemo(() => {
-    if (!Object.keys(columnFilters).length) return items;
-    return items.filter((item) => passesValueFilters(item, columnFilters, skuRowValue));
-  }, [items, columnFilters]);
+    const localFilters = { ...columnFilters };
+    if (all) delete localFilters.product_type;
+    if (!Object.keys(localFilters).length) return items;
+    return items.filter((item) => passesValueFilters(item, localFilters, skuRowValue));
+  }, [all, items, columnFilters]);
 
   const totalPages = Math.max(1, Math.ceil((total || 1) / limit));
 
@@ -870,6 +899,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     if (fbm) params.set("channel", "fbm");
     if (all) params.set("scope", "all");
     if (all && statusFilter) params.set("status", statusFilter);
+    productTypeFilter?.forEach((value) => params.append("product_type_value", value));
     return `/api/accounting/financials/sku-win/export?${params.toString()}`;
   }, [fbm, all,
     selectedStoreId,
@@ -879,6 +909,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     endDate,
     debouncedSearch,
     statusFilter,
+    productTypeFilter,
   ]);
 
   return (
@@ -988,7 +1019,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
           {/* Refresh */}
           <button
             type="button"
-            onClick={fetchData}
+            onClick={() => setRefreshVersion((version) => version + 1)}
             disabled={loading}
             title="Tải lại bảng dữ liệu"
             className="flex items-center gap-1.5 h-9 rounded-lg border border-slate-300 bg-white px-3 text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
@@ -1044,13 +1075,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                 <span className="font-bold text-slate-900">{val}</span>
                 <button
                   type="button"
-                  onClick={() =>
-                    setColumnFilters((prev) => {
-                      const out = { ...prev };
-                      delete out[field];
-                      return out;
-                    })
-                  }
+                  onClick={() => applyColumnFilter(field, null)}
                   className="ml-0.5 text-slate-400 hover:text-rose-600 cursor-pointer"
                 >
                   <XIcon size={11} weight="bold" />
@@ -1060,7 +1085,10 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
           })}
           <button
             type="button"
-            onClick={() => setColumnFilters({})}
+            onClick={() => {
+              if (productTypeFilter) setPage(1);
+              setColumnFilters({});
+            }}
             className="text-[11px] font-bold text-rose-600 hover:text-rose-800 hover:underline cursor-pointer ml-1"
           >
             Xóa tất cả lọc
@@ -1176,7 +1204,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       const profitColor = isProfitCol ? profitBg(stats.totalProfit) : undefined;
                       const bgStyle = profitColor
                         ? { backgroundColor: profitColor }
-                        : col.id === "available_now"
+                        : col.id === "available_now" || col.id === "inventory_value"
                         ? { backgroundColor: STOCK_TINT_TOTAL }
                         : f.isFrozen
                         ? { backgroundColor: "#FFE699" }
@@ -1230,6 +1258,16 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           {col.id === "available_now" && (
                             <span className="font-bold text-slate-950 tabular-nums">
                               {formatInteger(stats.totalAvailableNow ?? 0)}
+                            </span>
+                          )}
+                          {col.id === "inventory_value" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {stats.totalInventoryValue == null ? "—" : formatCurrency(stats.totalInventoryValue)}
+                            </span>
+                          )}
+                          {col.id === "balance" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {formatCurrency(stats.totalBalance)}
                             </span>
                           )}
                           {col.id === "ads_fee" && (
@@ -1327,6 +1365,9 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             col.id !== "asin" &&
                             col.id !== "revenue" &&
                             col.id !== "quantity" &&
+                            col.id !== "available_now" &&
+                            col.id !== "inventory_value" &&
+                            col.id !== "balance" &&
                             col.id !== "ads_fee" &&
                             col.id !== "basecost" &&
                             col.id !== "amazon_fee" &&
@@ -1384,7 +1425,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           const profitColor = isProfitCol ? profitBg(item.profit) : undefined;
                           const bgStyle = profitColor
                             ? { backgroundColor: profitColor }
-                            : col.id === "available_now"
+                            : col.id === "available_now" || col.id === "inventory_value"
                             ? { backgroundColor: isEven ? STOCK_TINT : STOCK_TINT_ALT }
                             : f.isFrozen
                             ? { backgroundColor: isEven ? "#ffffff" : "#f8fafc" }
@@ -1509,6 +1550,14 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                                 <span className={`tabular-nums ${item.available_now > 0 ? "text-slate-900" : "text-slate-400"}`}>
                                   {formatInteger(item.available_now)}
                                 </span>
+                              )}
+                              {col.id === "inventory_value" && (
+                                <span className="tabular-nums text-slate-900">
+                                  {item.inventory_value == null ? "—" : formatCurrency(item.inventory_value)}
+                                </span>
+                              )}
+                              {col.id === "balance" && (
+                                <span className="tabular-nums text-slate-900">{formatCurrency(item.balance)}</span>
                               )}
 
                               {/* Ads Fee */}
@@ -1771,16 +1820,11 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                 <span>Ẩn cột này</span>
               </button>
             </>}
-            options={NO_VALUE_FILTER.has(field) ? undefined : filterOptionsFor(items, field, columnFilters, skuRowValue)}
+            options={all && field === "product_type"
+              ? productTypeOptions
+              : NO_VALUE_FILTER.has(field) ? undefined : filterOptionsFor(items, field, columnFilters, skuRowValue)}
             selected={columnFilters[field]}
-            onApply={(next) =>
-              setColumnFilters((prev) => {
-                const out = { ...prev };
-                if (next) out[field] = next;
-                else delete out[field];
-                return out;
-              })
-            }
+            onApply={(next) => applyColumnFilter(field, next)}
             onClose={() => setColumnContextMenu(null)}
           />
         );

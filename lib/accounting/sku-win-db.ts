@@ -3,6 +3,8 @@ import "server-only";
 import { getDatabaseClient } from "@/lib/db";
 import { monthlyBasecostJoin, returnsEffectiveCte } from "@/lib/accounting/workbook-parity-sql";
 import { asinSkuMapSql } from "@/lib/accounting/ads-portfolio-sku";
+import { cellFilterLabel, filterOptionsFor } from "@/lib/accounting/column-value-filters";
+import { skuStockValueJoins, skuUnitCostSql } from "@/lib/accounting/inventory-db";
 
 export interface SkuWinItem {
   id: string;
@@ -29,6 +31,7 @@ export interface SkuWinItem {
   promotion: number;
   return_cost: number;
   profit: number;
+  balance?: number;
 
   // Unit & Efficiency Metrics
   profit_per_item: number;
@@ -46,6 +49,7 @@ export interface SkuWinItem {
   shipped_qty: number;
   /** Tồn FBA hiện tại (Available now) — cột Tồn FBA của Bảng mã, cập nhật từ Inventory Ledger */
   available_now: number;
+  inventory_value?: number | null;
 
   // Target Goals
   revenue_target: number | null;
@@ -67,6 +71,8 @@ export interface SkuWinStats {
   totalRevenue: number;
   totalQuantity: number;
   totalAvailableNow: number;
+  totalBalance?: number;
+  totalInventoryValue?: number | null;
   totalAdsFee: number;
   totalBasecost: number;
   totalAmazonFee: number;
@@ -87,6 +93,9 @@ export interface ListSkuWinOptions {
   limit?: number;
   search?: string;
   productType?: string;
+  productTypeValues?: string[];
+  includeProductTypeOptions?: boolean;
+  includeSummaryColumns?: boolean;
   status?: string;
   defaultStatus?: string;
   skuType?: "all" | "win" | "loss" | "ordered";
@@ -107,7 +116,7 @@ export interface ListSkuWinOptions {
 export async function listSkuWin(
   storeId: string,
   options: ListSkuWinOptions = {}
-): Promise<{ items: SkuWinItem[]; total: number; stats: SkuWinStats; productTypes: string[]; statuses: string[] }> {
+) {
   const sql = await getDatabaseClient();
 
   const search = options.search?.trim() || "";
@@ -124,17 +133,18 @@ export async function listSkuWin(
   const page = Math.max(1, options.page || 1);
   const limit = options.limit && options.limit > 0 ? options.limit : 50;
   const dailyStock = options.stockSource === "daily";
+  const availableNow = dailyStock ? sql`COALESCE(sd.qty, 0)` : sql`COALESCE(asm.ton_kho_fba, 0)`;
 
   // Lọc theo trạng thái Bảng mã: SKU Win mặc định 'Phát triển', SKU Test mặc định 'Test'
   const statusCondition = status
-    ? (status.toLowerCase() === "all" ? sql`` : sql`AND (sm.status = ${status} OR LOWER(sm.status) = LOWER(${status}))`)
-    : (defaultStatus.toLowerCase() === "all" ? sql`` : sql`AND (sm.status = ${defaultStatus} OR LOWER(sm.status) = LOWER(${defaultStatus}))`);
+    ? (status.toLowerCase() === "all" ? sql`` : sql`AND (asm.status = ${status} OR LOWER(asm.status) = LOWER(${status}))`)
+    : (defaultStatus.toLowerCase() === "all" ? sql`` : sql`AND (asm.status = ${defaultStatus} OR LOWER(asm.status) = LOWER(${defaultStatus}))`);
 
   // 1. Prepare filter options query and main aggregation query concurrently
   const filterOptionsPromise = sql<{ product_type: string; status: string }[]>`
-    SELECT DISTINCT sm.product_type, sm.status
-    FROM accounting_sku_master sm
-    WHERE sm.store_id = ${storeId} AND sm.deleted_at IS NULL
+    SELECT DISTINCT asm.product_type, asm.status
+    FROM accounting_sku_master asm
+    WHERE asm.store_id = ${storeId} AND asm.deleted_at IS NULL
       ${statusCondition}
   `;
 
@@ -330,23 +340,23 @@ export async function listSkuWin(
     )
     ` : sql``}
     SELECT 
-      sm.id,
-      sm.sku,
-      sm.asin,
-      sm.product_type,
-      sm.mockup,
-      sm.mockup_url,
-      sm.brand,
-      sm.status,
-      sm.niche,
-      sm.pic_mkt,
-      COALESCE(sm.amazon_fee, af_out.amazon_fee, 0)::numeric as amazon_fee_unit,
-      COALESCE(sm.referral_fee_pct, af_out.referral_fee_pct, 0)::numeric as referral_fee_pct,
-      NULLIF(sm.custom_fields->>'price', '')::numeric as custom_price,
-      NULLIF(sm.custom_fields->'targets'->>'revenue', '')::numeric as revenue_target,
-      NULLIF(sm.custom_fields->'targets'->>'unit', '')::numeric as unit_target,
-      NULLIF(sm.custom_fields->'targets'->>'spend', '')::numeric as spend_target,
-      NULLIF(sm.custom_fields->'targets'->>'profit', '')::numeric as profit_target,
+      asm.id,
+      asm.sku,
+      asm.asin,
+      asm.product_type,
+      asm.mockup,
+      asm.mockup_url,
+      asm.brand,
+      asm.status,
+      asm.niche,
+      asm.pic_mkt,
+      COALESCE(asm.amazon_fee, af_out.amazon_fee, 0)::numeric as amazon_fee_unit,
+      COALESCE(asm.referral_fee_pct, af_out.referral_fee_pct, 0)::numeric as referral_fee_pct,
+      NULLIF(asm.custom_fields->>'price', '')::numeric as custom_price,
+      NULLIF(asm.custom_fields->'targets'->>'revenue', '')::numeric as revenue_target,
+      NULLIF(asm.custom_fields->'targets'->>'unit', '')::numeric as unit_target,
+      NULLIF(asm.custom_fields->'targets'->>'spend', '')::numeric as spend_target,
+      NULLIF(asm.custom_fields->'targets'->>'profit', '')::numeric as profit_target,
       COALESCE(o.total_rev, 0)::numeric as revenue,
       COALESCE(o.total_order_count, 0)::numeric as order_count,
       COALESCE(o.total_qty, 0)::numeric as quantity,
@@ -358,8 +368,14 @@ export async function listSkuWin(
       COALESCE(r.return_count, 0)::numeric as return_count,
       COALESCE(ato.all_time_qty, 0)::numeric as all_time_quantity,
       COALESCE(a.total_ad_sales, 0)::numeric as revenue_ads,
-      COALESCE(ib.shipped_qty, 0)::numeric as shipped_qty,
-      ${dailyStock ? sql`COALESCE(sd.qty, 0)` : sql`COALESCE(sm.ton_kho_fba, 0)`}::numeric as available_now
+      COALESCE(inbound.shipped_qty, 0)::numeric as shipped_qty,
+      ${availableNow}::numeric as available_now
+      ${options.includeSummaryColumns ? sql`,
+      CASE
+        WHEN ${availableNow} <= 0 THEN 0
+        ELSE ROUND((${availableNow} * ${skuUnitCostSql(sql)})::numeric, 2)
+      END AS inventory_value
+      ` : sql``}
       ${hasCompareFilter ? sql`,
       COALESCE(oc.compare_rev, 0)::numeric as compare_revenue,
       COALESCE(oc.compare_order_count, 0)::numeric as compare_order_count,
@@ -369,22 +385,23 @@ export async function listSkuWin(
       COALESCE(oc.compare_amz_fee, 0)::numeric as compare_amazon_fee,
       COALESCE(oc.compare_promo, 0)::numeric as compare_promotion
       ` : sql``}
-    FROM accounting_sku_master sm
-    LEFT JOIN asin_fees af_out ON af_out.store_id = sm.store_id AND af_out.asin = sm.asin
-    LEFT JOIN orders_filtered o ON o.sku = sm.sku
-    LEFT JOIN all_time_orders ato ON ato.sku = sm.sku
-    LEFT JOIN ads_filtered a ON a.sku = sm.sku
-    LEFT JOIN returns_filtered r ON r.sku = sm.sku
-    LEFT JOIN inbound_filtered ib ON ib.sku = sm.sku
-    ${dailyStock ? sql`LEFT JOIN stock_daily sd ON sd.k = UPPER(TRIM(sm.sku))` : sql``}
+    FROM accounting_sku_master asm
+    LEFT JOIN asin_fees af_out ON af_out.store_id = asm.store_id AND af_out.asin = asm.asin
+    LEFT JOIN orders_filtered o ON o.sku = asm.sku
+    LEFT JOIN all_time_orders ato ON ato.sku = asm.sku
+    LEFT JOIN ads_filtered a ON a.sku = asm.sku
+    LEFT JOIN returns_filtered r ON r.sku = asm.sku
+    LEFT JOIN inbound_filtered inbound ON inbound.sku = asm.sku
+    ${dailyStock ? sql`LEFT JOIN stock_daily sd ON sd.k = UPPER(TRIM(asm.sku))` : sql``}
+    ${options.includeSummaryColumns ? skuStockValueJoins(sql) : sql``}
     ${hasCompareFilter ? sql`
-    LEFT JOIN orders_compare oc ON oc.sku = sm.sku
-    LEFT JOIN ads_compare ac ON ac.sku = sm.sku
+    LEFT JOIN orders_compare oc ON oc.sku = asm.sku
+    LEFT JOIN ads_compare ac ON ac.sku = asm.sku
     ` : sql``}
-    WHERE sm.store_id = ${storeId} AND sm.deleted_at IS NULL
+    WHERE asm.store_id = ${storeId} AND asm.deleted_at IS NULL
     ${statusCondition}
-    ${productType ? sql`AND sm.product_type = ${productType}` : sql``}
-    ${search ? sql`AND (sm.sku ILIKE ${'%' + search + '%'} OR sm.asin ILIKE ${'%' + search + '%'} OR sm.product_type ILIKE ${'%' + search + '%'} OR sm.niche ILIKE ${'%' + search + '%'} OR sm.pic_mkt ILIKE ${'%' + search + '%'})` : sql``}
+    ${productType ? sql`AND asm.product_type = ${productType}` : sql``}
+    ${search ? sql`AND (asm.sku ILIKE ${'%' + search + '%'} OR asm.asin ILIKE ${'%' + search + '%'} OR asm.product_type ILIKE ${'%' + search + '%'} OR asm.niche ILIKE ${'%' + search + '%'} OR asm.pic_mkt ILIKE ${'%' + search + '%'})` : sql``}
   `;
 
   const [filterOptions, rows] = await Promise.all([filterOptionsPromise, rowsPromise]);
@@ -481,6 +498,10 @@ export async function listSkuWin(
       promotion,
       return_cost: returnCost,
       profit,
+      ...(options.includeSummaryColumns ? {
+        balance: profit + basecost,
+        inventory_value: r.inventory_value == null ? null : Number(r.inventory_value),
+      } : {}),
       profit_per_item: profitPerItem,
       basecost_per_item: basecostPerItem,
       tacos,
@@ -516,10 +537,23 @@ export async function listSkuWin(
     filteredItems = filteredItems.filter((item) => item.quantity > 0);
   }
 
+  const productTypeOptions = options.includeProductTypeOptions
+    ? filterOptionsFor(filteredItems, "product_type", {}, (item) => item.product_type)
+    : undefined;
+  if (options.productTypeValues?.length) {
+    const selected = new Set(options.productTypeValues);
+    filteredItems = filteredItems.filter((item) =>
+      selected.has(cellFilterLabel("product_type", item.product_type)),
+    );
+  }
+
   // 5. Calculate overall Stats for all filtered items
   let totalRevenue = 0;
   let totalQuantity = 0;
   let totalAvailableNow = 0;
+  let totalBalance = 0;
+  let totalInventoryValue = 0;
+  let hasInventoryValue = false;
   let totalAdsFee = 0;
   let totalBasecost = 0;
   let totalAmazonFee = 0;
@@ -535,6 +569,11 @@ export async function listSkuWin(
     totalRevenue += item.revenue;
     totalQuantity += item.quantity;
     totalAvailableNow += item.available_now;
+    totalBalance += item.balance ?? 0;
+    if (item.inventory_value != null) {
+      totalInventoryValue += item.inventory_value;
+      hasInventoryValue = true;
+    }
     totalAdsFee += item.ads_fee;
     totalBasecost += item.basecost;
     totalAmazonFee += item.amazon_fee;
@@ -552,6 +591,10 @@ export async function listSkuWin(
     totalRevenue,
     totalQuantity,
     totalAvailableNow,
+    ...(options.includeSummaryColumns ? {
+      totalBalance,
+      totalInventoryValue: hasInventoryValue || !filteredItems.length ? totalInventoryValue : null,
+    } : {}),
     totalAdsFee,
     totalBasecost,
     totalAmazonFee,
@@ -591,6 +634,7 @@ export async function listSkuWin(
     total,
     stats,
     productTypes,
+    productTypeOptions,
     statuses,
   };
 }

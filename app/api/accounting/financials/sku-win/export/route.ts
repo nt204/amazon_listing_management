@@ -35,7 +35,11 @@ export async function GET(request: Request) {
     const all = !fbm && searchParams.get("scope") === "all";
     const sheetTitle = fbm ? "LỌC SKU CỐ ĐỊNH FBM" : all ? "SKU TỔNG HỢP" : "LỌC SKU WIN";
     const result = await (fbm ? listFbmSkuFixed : listSkuWin)(storeId, {
-      ...(all ? { defaultStatus: "all" } : {}),
+      ...(all ? {
+        defaultStatus: "all",
+        productTypeValues: searchParams.getAll("product_type_value"),
+        includeSummaryColumns: true,
+      } : {}),
       ...(fbm ? {} : { stockSource: "daily" as const }),
       startDate,
       endDate,
@@ -59,71 +63,86 @@ export async function GET(request: Request) {
       views: [{ state: "frozen", xSplit: 4, ySplit: 3 }],
     });
 
+    const existingColumns = Array.from({ length: 36 }, (_, index) => index + 1);
+    const balanceColumn = 37;
+    const inventoryValueColumn = 38;
+    const columnOrder = all
+      ? [...existingColumns.slice(0, 13), balanceColumn, 36, inventoryValueColumn, ...existingColumns.slice(13, 35)]
+      : existingColumns;
+    const positionOf = (column: number) => columnOrder.indexOf(column) + 1;
+
     // Row 1: Date Filter Header Controls
     const r1 = ws.getRow(1);
-    r1.getCell(1).value = storeName;
-    r1.getCell(1).font = { bold: true, size: 12, color: { argb: "FF1E293B" } };
-    r1.getCell(2).value = "Từ ngày";
-    r1.getCell(2).font = { bold: true };
-    r1.getCell(3).value = startDate || "Toàn thời gian";
-    r1.getCell(4).value = "Đến ngày";
-    r1.getCell(4).font = { bold: true };
-    r1.getCell(5).value = endDate || "Hiện tại";
+    r1.getCell(positionOf(1)).value = storeName;
+    r1.getCell(positionOf(1)).font = { bold: true, size: 12, color: { argb: "FF1E293B" } };
+    r1.getCell(positionOf(2)).value = "Từ ngày";
+    r1.getCell(positionOf(2)).font = { bold: true };
+    r1.getCell(positionOf(3)).value = startDate || "Toàn thời gian";
+    r1.getCell(positionOf(4)).value = "Đến ngày";
+    r1.getCell(positionOf(4)).font = { bold: true };
+    r1.getCell(positionOf(5)).value = endDate || "Hiện tại";
 
     if (compareStartDate && compareEndDate) {
-      r1.getCell(30).value = "Từ ngày (so sánh)";
-      r1.getCell(30).font = { bold: true };
-      r1.getCell(31).value = compareStartDate;
-      r1.getCell(32).value = "Đến ngày (so sánh)";
-      r1.getCell(32).font = { bold: true };
-      r1.getCell(33).value = compareEndDate;
+      r1.getCell(positionOf(30)).value = "Từ ngày (so sánh)";
+      r1.getCell(positionOf(30)).font = { bold: true };
+      r1.getCell(positionOf(31)).value = compareStartDate;
+      r1.getCell(positionOf(32)).value = "Đến ngày (so sánh)";
+      r1.getCell(positionOf(32)).font = { bold: true };
+      r1.getCell(positionOf(33)).value = compareEndDate;
     }
 
     // Row 2: Totals / SUM Row
     const r2 = ws.getRow(2);
-    r2.getCell(4).value = "SUM =>";
-    r2.getCell(4).font = { bold: true, color: { argb: "FF0F172A" } };
-    r2.getCell(5).value = result.stats.totalRevenue;
-    r2.getCell(5).numFmt = "$#,##0.00";
-    r2.getCell(6).value = result.stats.totalQuantity;
-    r2.getCell(6).numFmt = "#,##0";
-    r2.getCell(7).value = result.stats.totalAdsFee;
-    r2.getCell(7).numFmt = "$#,##0.00";
-    r2.getCell(8).value = result.stats.totalBasecost;
-    r2.getCell(8).numFmt = "$#,##0.00";
-    r2.getCell(9).value = result.stats.totalAmazonFee;
-    r2.getCell(9).numFmt = "$#,##0.00";
-    r2.getCell(10).value = result.stats.totalThue;
-    r2.getCell(10).numFmt = "$#,##0.00";
-    r2.getCell(11).value = result.stats.totalPromotion;
-    r2.getCell(11).numFmt = "$#,##0.00";
-    r2.getCell(12).value = result.stats.totalReturnCost;
-    r2.getCell(12).numFmt = "$#,##0.00";
-    r2.getCell(13).value = result.stats.totalProfit;
-    r2.getCell(13).numFmt = "$#,##0.00";
-    r2.getCell(14).value = result.stats.totalQuantity > 0 ? result.stats.totalProfit / result.stats.totalQuantity : 0;
-    r2.getCell(14).numFmt = "$#,##0.00";
-    r2.getCell(15).value = result.stats.totalQuantity > 0 ? result.stats.totalBasecost / result.stats.totalQuantity : 0;
-    r2.getCell(15).numFmt = "$#,##0.00";
-    r2.getCell(16).value = result.stats.avgTacos;
-    r2.getCell(16).numFmt = "0.00%";
-    r2.getCell(17).value = result.stats.totalRevenueAds > 0 ? result.stats.totalAdsFee / result.stats.totalRevenueAds : 0;
-    r2.getCell(17).numFmt = "0.00%";
-    r2.getCell(18).value = result.stats.avgMargin;
-    r2.getCell(18).numFmt = "0.00%";
-    r2.getCell(19).value = result.stats.avgRoi;
-    r2.getCell(19).numFmt = "0.00%";
-    r2.getCell(24).value = result.stats.totalRevenueAds;
-    r2.getCell(24).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(4)).value = "SUM =>";
+    r2.getCell(positionOf(4)).font = { bold: true, color: { argb: "FF0F172A" } };
+    r2.getCell(positionOf(5)).value = result.stats.totalRevenue;
+    r2.getCell(positionOf(5)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(6)).value = result.stats.totalQuantity;
+    r2.getCell(positionOf(6)).numFmt = "#,##0";
+    r2.getCell(positionOf(7)).value = result.stats.totalAdsFee;
+    r2.getCell(positionOf(7)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(8)).value = result.stats.totalBasecost;
+    r2.getCell(positionOf(8)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(9)).value = result.stats.totalAmazonFee;
+    r2.getCell(positionOf(9)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(10)).value = result.stats.totalThue;
+    r2.getCell(positionOf(10)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(11)).value = result.stats.totalPromotion;
+    r2.getCell(positionOf(11)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(12)).value = result.stats.totalReturnCost;
+    r2.getCell(positionOf(12)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(13)).value = result.stats.totalProfit;
+    r2.getCell(positionOf(13)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(14)).value = result.stats.totalQuantity > 0 ? result.stats.totalProfit / result.stats.totalQuantity : 0;
+    r2.getCell(positionOf(14)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(15)).value = result.stats.totalQuantity > 0 ? result.stats.totalBasecost / result.stats.totalQuantity : 0;
+    r2.getCell(positionOf(15)).numFmt = "$#,##0.00";
+    r2.getCell(positionOf(16)).value = result.stats.avgTacos;
+    r2.getCell(positionOf(16)).numFmt = "0.00%";
+    r2.getCell(positionOf(17)).value = result.stats.totalRevenueAds > 0 ? result.stats.totalAdsFee / result.stats.totalRevenueAds : 0;
+    r2.getCell(positionOf(17)).numFmt = "0.00%";
+    r2.getCell(positionOf(18)).value = result.stats.avgMargin;
+    r2.getCell(positionOf(18)).numFmt = "0.00%";
+    r2.getCell(positionOf(19)).value = result.stats.avgRoi;
+    r2.getCell(positionOf(19)).numFmt = "0.00%";
+    r2.getCell(positionOf(24)).value = result.stats.totalRevenueAds;
+    r2.getCell(positionOf(24)).numFmt = "$#,##0.00";
     if (!fbm) {
-      r2.getCell(36).value = result.stats.totalAvailableNow;
-      r2.getCell(36).numFmt = "#,##0";
+      r2.getCell(positionOf(36)).value = result.stats.totalAvailableNow;
+      r2.getCell(positionOf(36)).numFmt = "#,##0";
     }
 
-    for (let c = 1; c <= 36; c++) {
+    for (let c = 1; c <= columnOrder.length; c++) {
       const cell = r2.getCell(c);
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFF8FAFC" } };
       cell.font = { bold: true };
+    }
+
+    if (all) {
+      r2.getCell(positionOf(balanceColumn)).value = result.stats.totalBalance ?? 0;
+      r2.getCell(positionOf(balanceColumn)).numFmt = "$#,##0.00";
+      r2.getCell(positionOf(inventoryValueColumn)).value = result.stats.totalInventoryValue ?? null;
+      r2.getCell(positionOf(inventoryValueColumn)).numFmt = "$#,##0.00";
     }
 
     // Row 3: Table Headers
@@ -164,12 +183,14 @@ export async function GET(request: Request) {
       "Profit (So sánh)",
       "Tăng trưởng so với kỳ trước",
       "Available now",
+      "Balance",
+      "Giá trị tồn",
     ];
 
     const r3 = ws.getRow(3);
-    headers.forEach((h, idx) => {
+    columnOrder.forEach((column, idx) => {
       const cell = r3.getCell(idx + 1);
-      cell.value = h;
+      cell.value = headers[column - 1];
       cell.font = { bold: true, color: { argb: "FF0F172A" }, size: 10 };
       cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFF9900" } };
       cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
@@ -184,7 +205,7 @@ export async function GET(request: Request) {
 
     // Data rows
     result.items.forEach((item, index) => {
-      const row = ws.addRow([
+      const values = [
         item.product_type || "",
         item.mockup_url || item.mockup || "",
         item.sku,
@@ -221,45 +242,53 @@ export async function GET(request: Request) {
         item.compare_profit ?? "",
         item.growth != null ? item.growth : "",
         fbm ? "" : item.available_now,
-      ]);
+        item.balance ?? null,
+        item.inventory_value ?? null,
+      ];
+      const row = ws.addRow(columnOrder.map((column) => values[column - 1]));
 
       const isEven = index % 2 === 0;
       const bg = isEven ? "FFFFFFFF" : "FFF8FAFC";
 
       // Number formats
-      row.getCell(5).numFmt = "$#,##0.00";
-      row.getCell(6).numFmt = "#,##0";
-      row.getCell(7).numFmt = "$#,##0.00";
-      row.getCell(8).numFmt = "$#,##0.00";
-      row.getCell(9).numFmt = "$#,##0.00";
-      row.getCell(10).numFmt = "$#,##0.00";
-      row.getCell(11).numFmt = "$#,##0.00";
-      row.getCell(12).numFmt = "$#,##0.00";
-      row.getCell(13).numFmt = "$#,##0.00";
-      row.getCell(14).numFmt = "$#,##0.00";
-      row.getCell(15).numFmt = "$#,##0.00";
-      row.getCell(16).numFmt = "0.00%";
-      row.getCell(17).numFmt = "0.00%";
-      row.getCell(18).numFmt = "0.00%";
-      row.getCell(19).numFmt = "0.00%";
-      row.getCell(20).numFmt = "$#,##0.00";
-      row.getCell(21).numFmt = "#,##0";
-      row.getCell(22).numFmt = "$#,##0.00";
-      row.getCell(23).numFmt = "$#,##0.00";
-      row.getCell(24).numFmt = "$#,##0.00";
-      row.getCell(25).numFmt = "#,##0";
-      row.getCell(26).numFmt = "0.00%";
-      row.getCell(27).numFmt = "#,##0";
-      row.getCell(36).numFmt = "#,##0";
+      row.getCell(positionOf(5)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(6)).numFmt = "#,##0";
+      row.getCell(positionOf(7)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(8)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(9)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(10)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(11)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(12)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(13)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(14)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(15)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(16)).numFmt = "0.00%";
+      row.getCell(positionOf(17)).numFmt = "0.00%";
+      row.getCell(positionOf(18)).numFmt = "0.00%";
+      row.getCell(positionOf(19)).numFmt = "0.00%";
+      row.getCell(positionOf(20)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(21)).numFmt = "#,##0";
+      row.getCell(positionOf(22)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(23)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(24)).numFmt = "$#,##0.00";
+      row.getCell(positionOf(25)).numFmt = "#,##0";
+      row.getCell(positionOf(26)).numFmt = "0.00%";
+      row.getCell(positionOf(27)).numFmt = "#,##0";
+      row.getCell(positionOf(36)).numFmt = "#,##0";
+
+      if (all) {
+        row.getCell(positionOf(balanceColumn)).numFmt = "$#,##0.00";
+        row.getCell(positionOf(inventoryValueColumn)).numFmt = "$#,##0.00";
+      }
 
       // Color coding for profit
       if (item.profit > 0) {
-        row.getCell(13).font = { color: { argb: "FF16A34A" }, bold: true };
+        row.getCell(positionOf(13)).font = { color: { argb: "FF16A34A" }, bold: true };
       } else if (item.profit < 0) {
-        row.getCell(13).font = { color: { argb: "FFDC2626" }, bold: true };
+        row.getCell(positionOf(13)).font = { color: { argb: "FFDC2626" }, bold: true };
       }
 
-      for (let c = 1; c <= 36; c++) {
+      for (let c = 1; c <= columnOrder.length; c++) {
         const cell = row.getCell(c);
         if (!cell.fill || !("fgColor" in cell.fill)) {
           cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: bg } };
@@ -272,7 +301,7 @@ export async function GET(request: Request) {
     });
 
     // Column widths
-    ws.columns = [
+    const widths = [
       { width: 18 }, // Product Type
       { width: 14 }, // Image
       { width: 22 }, // SKU
@@ -309,7 +338,10 @@ export async function GET(request: Request) {
       { width: 14 }, // Compare Profit
       { width: 16 }, // Growth
       { width: 13 }, // Available now
+      { width: 15 }, // Balance
+      { width: 15 }, // Giá trị tồn
     ];
+    ws.columns = columnOrder.map((column) => widths[column - 1]);
 
     const buffer = await workbook.xlsx.writeBuffer();
     const filename = `${fbm ? "LOC_SKU_CO_DINH_FBM" : all ? "KE_TOAN_TONG_HOP" : "LOC_SKU_WIN"}_${storeName.replace(/\s+/g, "_")}_${new Date().toISOString().split("T")[0]}.xlsx`;

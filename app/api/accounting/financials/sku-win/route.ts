@@ -33,7 +33,12 @@ export async function GET(request: Request) {
     // Available now (SKU tổng hợp / Win / Test) = tồn ngày: FBA available, báo cáo MANAGE_INVENTORY_HEALTH (crawler 16h10).
     const all = !fbm && searchParams.get("scope") === "all";
     const result = await list(storeId, {
-      ...(all ? { defaultStatus: "all" } : {}),
+      ...(all ? {
+        defaultStatus: "all",
+        productTypeValues: searchParams.getAll("product_type_value"),
+        includeProductTypeOptions: true,
+        includeSummaryColumns: true,
+      } : {}),
       ...(fbm ? {} : { stockSource: "daily" as const }),
       startDate,
       endDate,
