@@ -137,7 +137,7 @@ export function amazonProxy(raw = process.env.NICHE_AMAZON_PROXY?.trim()) {
   };
 }
 
-const CAPTCHA_FORM = "form[action*='validateCaptcha']";
+export const CAPTCHA_FORM = "form[action*='validateCaptcha']";
 const BOT_CHECK_WAIT_MS = 20_000;
 
 /**
@@ -265,13 +265,13 @@ async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">
 }
 
 /** Chờ ô kết quả search hiện ra (tối đa 10 giây) rồi đọc; trang thật sự hết kết quả thì trả mảng rỗng. */
-async function waitForHits(page: Page) {
+export async function waitForHits(page: Page) {
   await page.waitForSelector("div[data-component-type='s-search-result'][data-asin]", { timeout: 10_000 }).catch(() => null);
   return extractHits(page);
 }
 
 /** Chụp ô kết quả (ảnh, tên, sao, "bought in past month", giá) của các ASIN chưa chụp trên trang hiện tại. */
-async function captureCards(page: Page, asins: string[], captured: Set<string>, onCard: (asin: string, jpeg: Buffer) => void) {
+export async function captureCards(page: Page, asins: string[], captured: Set<string>, onCard: (asin: string, jpeg: Buffer) => void) {
   const todo = asins.filter((asin) => !captured.has(asin));
   todo.forEach((asin) => captured.add(asin));
   if (todo.length === 0) return;

@@ -40,6 +40,7 @@ import {
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
 import { attachScanRequestRun } from "@/lib/niche-research/scan-requests";
+import { attachStoreRequestRun, claimNextStoreRequest } from "@/lib/niche-research/store-requests";
 import { claimDueNrCategory, completeNrRun, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
@@ -83,6 +84,9 @@ interface WorkerBody {
   action?: string;
   /** action "claim": máy quét biết chạy việc New Releases (bản cũ không gửi → không được giao). */
   nr?: unknown;
+  /** action "claim": máy quét biết chạy việc quét Store (bản cũ không gửi → không được giao). */
+  store?: unknown;
+  storeName?: unknown;
   /** action "nr-complete": số ASIN trên list + số bị loại theo lý do. */
   totalFound?: unknown;
   excluded?: unknown;
@@ -101,6 +105,8 @@ interface WorkerBody {
   exclude?: unknown;
   withShots?: unknown;
   aiUsage?: unknown;
+  /** action "h10-metrics": dùng tài khoản Xray riêng (cho Store yêu cầu). */
+  dedicated?: unknown;
   asins?: unknown;
   productType?: unknown;
   entries?: unknown;
@@ -202,6 +208,27 @@ export async function POST(request: Request) {
         // Luồng này xin việc nghĩa là lượt trước của nó đã kết thúc — còn "đang chạy" thì là mồ côi, nhả chỗ ngay
         const orphans = await failOrphanedRemoteRuns(host);
         if (orphans.length) console.warn(`[niche-scanner] ${host}: nhả ${orphans.length} lượt mồ côi (${orphans.join(", ")})`);
+        // Yêu cầu quét Store của người dùng (ưu tiên trước ngách định kỳ khi SellerSprite sẵn sàng)
+        if (body.store === true && processReady) {
+          const storeReq = await claimNextStoreRequest();
+          if (storeReq) {
+            const storeOptions = {
+              ...runOptionsFromSettings(settings),
+              keywordTop: 0,
+              store: { sellerId: storeReq.sellerId, mode: storeReq.mode },
+            };
+            const label = storeReq.storeName ? `${storeReq.storeName} (${storeReq.sellerId})` : storeReq.sellerId;
+            const claimed = await claimRemoteRun({
+              teamId: storeReq.teamId,
+              watchItemId: null,
+              keyword: label,
+              options: storeOptions,
+              scannerHost: host,
+            });
+            if ("runId" in claimed) await attachStoreRequestRun(storeReq.id, claimed.runId).catch(() => {});
+            return { storeReq, storeOptions, claimed, label };
+          }
+        }
         // Tra được SellerSprite: ngách đã quét trước Amazon lên trước. Không: chỉ ngách chưa có kết quả search
         const [item] = await listDueWatchItems(1, undefined, processReady ? undefined : "without");
         if (!item) return null;
@@ -224,6 +251,23 @@ export async function POST(request: Request) {
       if (!picked) {
         await recordScannerHeartbeat(host, processReady ? "Không còn ngách tới hạn" : `${waitNote} — không còn ngách để quét trước`);
         return Response.json(processReady ? { status: "done", reason: "nothing_due", doneToday } : { status: "done", ...waitReason, doneToday });
+      }
+      if ("storeReq" in picked && picked.storeReq) {
+        const { storeReq, storeOptions, claimed, label } = picked;
+        if ("busy" in claimed) {
+          await recordScannerHeartbeat(host, `Chờ lượt "${claimed.busy}" chạy xong`);
+          return Response.json({ status: "busy", keyword: claimed.busy });
+        }
+        await recordScannerHeartbeat(host, `Đang quét Store "${label}"`);
+        return Response.json({
+          status: "job",
+          kind: "store",
+          runId: claimed.runId,
+          keyword: label,
+          store: { sellerId: storeReq.sellerId, mode: storeReq.mode },
+          options: storeOptions,
+          doneToday,
+        });
       }
       const { item, options, claimed } = picked;
       if ("busy" in claimed) {
@@ -260,7 +304,7 @@ export async function POST(request: Request) {
         throw new ApiError(`Cần 1–${H10_ASINS_PER_REQUEST} ASIN hợp lệ.`, 400);
       }
       try {
-        return Response.json({ results: await fetchH10SalesDirect(asins) });
+        return Response.json({ results: await fetchH10SalesDirect(asins, { allowDedicated: body.dedicated === true }) });
       } catch (error) {
         if (error instanceof H10UnavailableError) throw new ApiError(`Helium 10 không dùng được: ${error.message}`, 409);
         throw error;
@@ -447,7 +491,8 @@ export async function POST(request: Request) {
     if (body.action === "complete") {
       const rows = validRows(body.rows);
       const progress = typeof body.progress === "string" ? body.progress.slice(0, 300) : `${rows.length} ASIN`;
-      await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage));
+      const storeName = typeof body.storeName === "string" && body.storeName.trim() ? body.storeName.trim().slice(0, 120) : null;
+      await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage), storeName);
       await clearSellerSpriteBlockStreak().catch(() => {});
       if (run.watch_item_id) await clearResumeHits(run.watch_item_id).catch(() => {});
       // ASIN chưa có số liệu bán nhưng đáng tra H10 ban đêm (máy quét bản cũ không gửi)

@@ -135,9 +135,10 @@ interface NrJob {
 interface Job {
   runId: string;
   keyword: string;
-  /** "nr" = quét Amazon Hot New Releases của một danh mục (nr có thông tin danh mục); trống = ngách. */
-  kind?: "nr";
+  /** "nr" = quét Amazon Hot New Releases; "store" = quét Storefront; trống = ngách. */
+  kind?: "nr" | "store";
   nr?: NrJob;
+  store?: { sellerId: string; mode: "quick" | "full" };
   options: {
     maxPages: number;
     sorts: string[];
@@ -183,6 +184,7 @@ interface JobResult {
   crawled?: boolean;
   /** Token AI đã dùng trong lượt (theo model) — server tính ra tiền. */
   aiUsage?: Record<string, { calls: number; promptTokens: number; completionTokens: number }>;
+  storeName?: string | null;
 }
 
 const MIN_REVENUE = 5;
@@ -277,8 +279,8 @@ async function runChild(jobFile: string, resultFile: string) {
     });
     const { setH10SalesSource } = await import("../lib/niche-research/h10-sales");
     type H10Sales = import("../lib/niche-research/h10-sales").H10Sales;
-    // 1 lần thử: H10 hỏng (409) thì pipeline bỏ phần bù H10, không chờ thử lại
-    setH10SalesSource(async (asins) => (await callServer<{ results: Record<string, H10Sales> }>({ action: "h10-metrics", asins }, 1)).results);
+    // 1 lần thử: H10 hỏng (409) thì pipeline bỏ phần bù H10, không chờ thử lại; Store yêu cầu dùng tài khoản Xray riêng
+    setH10SalesSource(async (asins) => (await callServer<{ results: Record<string, H10Sales> }>({ action: "h10-metrics", asins, dedicated: job.kind === "store" }, 1)).results);
     const { setClassificationCacheStore } = await import("../lib/niche-research/classification-cache");
     type CachedClassification = import("../lib/niche-research/classification-cache").CachedClassification;
     // Phân loại AI đã có theo ASIN nằm trên server (máy quét không có DB)
@@ -327,6 +329,48 @@ async function runChild(jobFile: string, resultFile: string) {
       const progress = `Giữ ${rows.length}/${totalFound} ASIN POD — ${describeExcluded(excluded, filters)}`;
       onProgress(progress);
       write({ ok: true, rows, totalFound, excluded: excluded as unknown as Record<string, number>, progress, log: logs, crawled: !job.resumeHits?.length });
+      return;
+    }
+    if (job.kind === "store" && job.store) {
+      const { crawlAmazonStore } = await import("../lib/niche-research/amazon-store");
+      const storeCards = new Map<string, Buffer>();
+      onProgress(`1/4 Quét Store Amazon: ${job.store.sellerId} (${job.store.mode})`);
+      const storeRes = await crawlAmazonStore(job.store.sellerId, {
+        mode: job.store.mode,
+        maxPages: job.options.maxPages,
+        onProgress,
+        onCard: (asin, jpeg) => storeCards.set(asin, jpeg),
+      });
+      const filters = scanFilters(job);
+      const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () =>
+        runNicheResearch({
+          seedKeyword: storeRes.storeName ? `${storeRes.storeName} (${job.store!.sellerId})` : job.store!.sellerId,
+          resumeHits: storeRes.hits,
+          keywordTop: 0,
+          skipH10: false,
+          skipRelevance: true,
+          filters,
+          onProgress,
+        }),
+      );
+      const progress = `Giữ ${rows.length}/${totalFound} ASIN — ${describeExcluded(excluded, filters)}`;
+      onProgress(progress);
+      const keptCards = rows.flatMap((row) => {
+        const jpeg = storeCards.get(row.hit.asin);
+        return jpeg ? [{ asin: row.hit.asin, data: jpeg.toString("base64") }] : [];
+      });
+      write({
+        ok: true,
+        rows,
+        totalFound,
+        excluded: excluded as unknown as Record<string, number>,
+        backfill,
+        cards: keptCards,
+        progress,
+        log: logs,
+        crawled: true,
+        storeName: storeRes.storeName,
+      });
       return;
     }
     const cards = new Map<string, Buffer>();
@@ -600,7 +644,7 @@ async function main() {
       | { status: "busy"; keyword: string }
       | ({ status: "job"; doneToday: number } & Job)
       | { status: "job"; kind: "nr"; keyword: string; nr: NrJob; doneToday: number }
-    >({ action: "claim", nr: true });
+    >({ action: "claim", nr: true, store: true });
 
     if (claim.status === "done") {
       const message =
@@ -697,6 +741,7 @@ async function main() {
         progress: result.progress,
         log: result.log,
         aiUsage: result.aiUsage,
+        storeName: result.storeName,
       });
       log(`  xong sau ${secs}s — ${result.progress}`);
       const cardsSaved = await uploadShots("card", result.cards ?? [], CARD_UPLOAD_BATCH, job.runId);

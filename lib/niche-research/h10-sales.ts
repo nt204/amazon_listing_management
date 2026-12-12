@@ -40,10 +40,13 @@ let blockedUntil = 0;
 let blockedReason = "";
 
 /** Tra trực tiếp bằng cookie H10 lưu trên server (web app / route worker). */
-export async function fetchH10SalesDirect(asins: string[]): Promise<Record<string, H10Sales>> {
-  // Đang mượn tài khoản crawl lẻ (xray-borrow.ts) thì tra bằng phiên đó; không dùng tài khoản Xray riêng của Yêu cầu quét
+export async function fetchH10SalesDirect(
+  asins: string[],
+  options?: { allowDedicated?: boolean },
+): Promise<Record<string, H10Sales>> {
+  // Đang mượn tài khoản crawl lẻ (xray-borrow.ts) thì tra bằng phiên đó; không dùng tài khoản Xray riêng trừ khi allowDedicated
   const xb = await import("./xray-borrow");
-  const xraySource = await xb.nicheXraySource({ allowDedicated: false });
+  const xraySource = await xb.nicheXraySource({ allowDedicated: options?.allowDedicated ?? false });
   const cookie = xraySource.cookie;
   if (!cookie) throw new H10UnavailableError("Server chưa có cookie Helium 10.");
   let budget = xraySource.budget;

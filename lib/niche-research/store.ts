@@ -10,6 +10,7 @@ import { queueH10Backfill } from "./h10-backfill";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
 import { finishScanRequest } from "./scan-requests";
+import { finishStoreRequest } from "./store-requests";
 import { recordWatchRun } from "./watch-store";
 import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
@@ -99,7 +100,7 @@ async function markStaleRuns(teamId: string) {
   await sql`
     UPDATE niche_research_runs
     SET status = 'failed', error = 'Lượt chạy bị gián đoạn (server khởi động lại).', finished_at = NOW()
-    WHERE team_id = ${teamId} AND status IN ('queued', 'running')
+    WHERE team_id = ${teamId} AND NOT (COALESCE(options, '{}'::jsonb) ? 'store') AND status IN ('queued', 'running')
       AND created_at < NOW() - make_interval(mins => ${STALE_RUN_MINUTES})
   `;
 }
@@ -112,7 +113,7 @@ export async function listNicheRuns(teamId: string, limit = 30): Promise<NicheRu
            CASE WHEN status IN ('queued', 'running') THEN log ELSE '[]'::jsonb END AS log,
            asin_count, error, created_by, watch_item_id, created_at, started_at, finished_at
     FROM niche_research_runs
-    WHERE team_id = ${teamId}
+    WHERE team_id = ${teamId} AND NOT (COALESCE(options, '{}'::jsonb) ? 'store')
     ORDER BY created_at DESC
     LIMIT ${limit}
   `;
@@ -149,7 +150,7 @@ export async function getKnownRelevance(teamId: string, keyword: string): Promis
     FROM niche_research_items i
     WHERE i.run_id = (
       SELECT id FROM niche_research_runs
-      WHERE team_id = ${teamId} AND seed_keyword = ${keyword} AND status = 'completed'
+      WHERE team_id = ${teamId} AND NOT (COALESCE(options, '{}'::jsonb) ? 'store') AND seed_keyword = ${keyword} AND status = 'completed'
       ORDER BY finished_at DESC NULLS LAST LIMIT 1
     )
   `;
@@ -163,7 +164,7 @@ export async function deleteNicheRun(teamId: string, runId: string) {
   const sql = await getDatabaseClient();
   await sql`
     DELETE FROM niche_research_runs
-    WHERE team_id = ${teamId} AND id = ${runId} AND status NOT IN ('queued', 'running')
+    WHERE team_id = ${teamId} AND NOT (COALESCE(options, '{}'::jsonb) ? 'store') AND id = ${runId} AND status NOT IN ('queued', 'running')
   `;
 }
 
@@ -255,6 +256,7 @@ export async function completeRun(
   log: string[],
   watchItemId?: string | null,
   aiUsage?: AiUsage | null,
+  storeName?: string | null,
 ) {
   const sql = await getDatabaseClient();
   // Sales riêng ASIN: số con Xray còn mới thì áp luôn (sửa `rows` tại chỗ), ASIN còn thiếu thì đưa vào hàng chờ sau khi lưu.
@@ -282,6 +284,12 @@ export async function completeRun(
     }).catch(() => false);
     // Lượt "chờ SellerSprite" của ngách đã được lượt đầy đủ này thay
     await clearCrawledRuns(watchItemId).catch(() => {});
+  } else {
+    fromRequest = await finishStoreRequest(runId, {
+      status: "completed",
+      asinCount: rows.filter((r) => !r.offTopic).length,
+      storeName,
+    }).catch(() => false);
   }
   await enqueueChildSales(rows, { fromRequest }).catch((error) => {
     console.warn("[Sales riêng ASIN] không đưa vào hàng chờ được:", error instanceof Error ? error.message : String(error));
@@ -309,6 +317,8 @@ export async function failRun(
   if (watchItemId) {
     await recordWatchRun(watchItemId, runId, "failed", retryAt).catch(() => {});
     await finishScanRequest(watchItemId, runId, { status: "failed", error: message, willRetry: retryAt != null }).catch(() => {});
+  } else {
+    await finishStoreRequest(runId, { status: "failed", error: message, willRetry: retryAt != null }).catch(() => {});
   }
 }
 
@@ -363,9 +373,9 @@ export async function failOrphanedRemoteRuns(scannerHost: string): Promise<strin
 
 export async function claimRemoteRun(input: {
   teamId: string;
-  watchItemId: string;
+  watchItemId?: string | null;
   keyword: string;
-  options: NicheRunOptions;
+  options: NicheRunOptions & { store?: { sellerId: string; mode: "quick" | "full" } };
   /** Luồng máy quét nhận lượt ("nceminipc/us2") — để nhận ra lượt mồ côi của luồng. */
   scannerHost?: string;
 }): Promise<{ runId: string } | { busy: string }> {
@@ -382,7 +392,7 @@ export async function claimRemoteRun(input: {
       (team_id, seed_keyword, options, status, progress, created_by, watch_item_id, started_at)
     VALUES (${input.teamId}, ${input.keyword},
             ${sql.json(JSON.parse(JSON.stringify({ ...input.options, scannerHost: input.scannerHost })))}, 'running',
-            'Máy quét từ xa đang chạy…', 'watch-worker', ${input.watchItemId}, NOW())
+            'Máy quét từ xa đang chạy…', 'watch-worker', ${input.watchItemId ?? null}, NOW())
     RETURNING id
   `;
   return { runId: created.id };
