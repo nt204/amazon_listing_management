@@ -780,7 +780,10 @@ export function NicheResearchView({
       <MarketOverview
         refreshKey={runs.filter((r) => r.status === "completed").length}
         onDefChange={setHelpDef}
-        onOpenRun={async (runId) => {
+        onOpenRun={async (runId, fulfillment) => {
+          setModelFilter(
+            fulfillment === "fba" ? "POD-FBA" : fulfillment === "fbm" ? "POD-FBM" : "all",
+          );
           await goToDetail(runId);
         }}
       />

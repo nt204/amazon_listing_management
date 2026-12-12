@@ -20,7 +20,7 @@ import {
   SquaresFourIcon,
 } from "@phosphor-icons/react";
 import type { NrCategory, NrRunView } from "@/lib/niche-research/new-releases-store";
-import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { normalizeFulfillment, type NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import { AsinDetailsDialog } from "./asin-details-dialog";
@@ -84,6 +84,7 @@ export function NewReleasesView() {
   const [asinDetails, setAsinDetails] = useState<NicheResearchRow | null>(null);
   const asinDialog = useRef<HTMLDialogElement>(null);
   const [view, setView] = useProductView();
+  const [fulfillmentFilter, setFulfillmentFilter] = useState<"all" | "FBA" | "FBM">("all");
   const [reloadKey, reload] = useAutoReload(60_000);
   const [now, setNow] = useState(0);
   const [selectedDate, setSelectedDate] = useState("");
@@ -186,6 +187,11 @@ export function NewReleasesView() {
     return [...run.rows].sort((a, b) => a.hit.position - b.hit.position);
   }, [run, selected]);
 
+  const filteredRows = useMemo(() => {
+    if (fulfillmentFilter === "all") return rows;
+    return rows.filter((r) => normalizeFulfillment(r.metrics?.fulfillment ?? "") === fulfillmentFilter);
+  }, [rows, fulfillmentFilter]);
+
   const scanNodes = useCallback(
     async (nodeIds: string[], opts?: { clearChecked?: boolean; label?: string }) => {
       if (!nodeIds.length) return;
@@ -279,6 +285,46 @@ export function NewReleasesView() {
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 sm:pt-3">
         <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">New Releases</h1>
         <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label="Lọc theo FBA hoặc FBM"
+            className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-semibold shadow-2xs"
+          >
+            {(
+              [
+                {
+                  id: "all",
+                  label: "Tất cả",
+                  activeCls: "bg-slate-800 text-white shadow-xs",
+                  idleCls: "text-slate-600 hover:bg-slate-100 hover:text-slate-900",
+                },
+                {
+                  id: "FBA",
+                  label: "FBA",
+                  activeCls: "bg-sky-600 text-white shadow-xs",
+                  idleCls: "text-sky-700 hover:bg-sky-50",
+                },
+                {
+                  id: "FBM",
+                  label: "FBM",
+                  activeCls: "bg-violet-600 text-white shadow-xs",
+                  idleCls: "text-violet-700 hover:bg-violet-50",
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                aria-pressed={fulfillmentFilter === opt.id}
+                onClick={() => setFulfillmentFilter(opt.id)}
+                className={`h-full rounded-md px-3 transition-colors ${
+                  fulfillmentFilter === opt.id ? opt.activeCls : opt.idleCls
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <DatePickerPopover
             value={selectedDate}
             maxDate={todayIso}
@@ -575,7 +621,7 @@ export function NewReleasesView() {
             <div className={`${cardCls} overflow-hidden`}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/60 px-3 py-2.5">
                 <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] ring-1 ring-blue-100">
-                  {num(rows.length)} ASIN POD
+                  {num(filteredRows.length)} ASIN POD
                 </span>
                 <Segmented
                   value={view}
@@ -592,10 +638,12 @@ export function NewReleasesView() {
                 </p>
               ) : !rows.length ? (
                 <p className="p-4 text-slate-500">Lượt này không có ASIN POD nào trên top list.</p>
+              ) : !filteredRows.length ? (
+                <p className="p-4 text-slate-500">Không có ASIN {fulfillmentFilter} nào trong lượt này.</p>
               ) : view === "grid" ? (
-                <ReleaseGrid rows={rows} scannedAt={showRun.finishedAt} newSet={newSet} onOpen={openAsinDetails} />
+                <ReleaseGrid rows={filteredRows} scannedAt={showRun.finishedAt} newSet={newSet} onOpen={openAsinDetails} />
               ) : (
-                <ReleaseTable rows={rows} scannedAt={showRun.finishedAt} newSet={newSet} onOpen={openAsinDetails} />
+                <ReleaseTable rows={filteredRows} scannedAt={showRun.finishedAt} newSet={newSet} onOpen={openAsinDetails} />
               )}
             </div>
           )}
@@ -609,13 +657,13 @@ export function NewReleasesView() {
         onClose={() => setAsinDetails(null)}
         onImage={(row) => window.open(amazonDp(row.hit.asin), "_blank", "noopener,noreferrer")}
         {...(() => {
-          const index = asinDetails ? rows.findIndex((r) => r.hit.asin === asinDetails.hit.asin) : -1;
+          const index = asinDetails ? filteredRows.findIndex((r) => r.hit.asin === asinDetails.hit.asin) : -1;
           if (index < 0) return {};
           return {
             position: index + 1,
-            total: rows.length,
-            onPrev: index > 0 ? () => setAsinDetails(rows[index - 1]) : undefined,
-            onNext: index < rows.length - 1 ? () => setAsinDetails(rows[index + 1]) : undefined,
+            total: filteredRows.length,
+            onPrev: index > 0 ? () => setAsinDetails(filteredRows[index - 1]) : undefined,
+            onNext: index < filteredRows.length - 1 ? () => setAsinDetails(filteredRows[index + 1]) : undefined,
           };
         })()}
       />
@@ -881,7 +929,17 @@ function ReleaseGrid({
                 <p className="flex flex-wrap gap-1">
                   {c?.niche && <span className="rounded bg-slate-100 px-1.5 text-[12px] font-medium text-slate-700">{c.niche}</span>}
                   {design && <span className="rounded bg-violet-50 px-1.5 text-[12px] font-semibold text-violet-700">{design}</span>}
-                  {m?.fulfillment && <span className="rounded bg-sky-50 px-1.5 text-[12px] font-semibold text-sky-700">{m.fulfillment}</span>}
+                  {m?.fulfillment && (
+                    <span
+                      className={`rounded px-1.5 text-[12px] font-semibold ${
+                        normalizeFulfillment(m.fulfillment) === "FBM"
+                          ? "bg-violet-50 text-violet-700"
+                          : "bg-sky-50 text-sky-700"
+                      }`}
+                    >
+                      {m.fulfillment}
+                    </span>
+                  )}
                 </p>
                 <p className="mt-auto flex items-center justify-between gap-2 pt-1 text-[12px] text-slate-500">
                   <span className="font-mono">{row.hit.asin}</span>

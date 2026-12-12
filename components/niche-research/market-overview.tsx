@@ -862,7 +862,7 @@ export function MarketOverview({
   onDefChange,
   refreshKey,
 }: {
-  onOpenRun: (runId: string) => void;
+  onOpenRun: (runId: string, fulfillment?: "" | "fba" | "fbm") => void;
   /** Báo cách đếm Bán tốt / Mới nổi đang áp dụng (cho bảng giải thích ở góc trên trang). */
   onDefChange?: (def: Def) => void;
   refreshKey?: unknown;
@@ -872,6 +872,7 @@ export function MarketOverview({
   const [podByRun, setPodByRun] = useState<Record<string, number[]> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState("");
+  const [fulfillment, setFulfillment] = useState<"" | "fba" | "fbm">("");
   const [productType, setProductType] = useState("ornament");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -1001,13 +1002,16 @@ export function MarketOverview({
       (r) =>
         (!productType || (r.productType || FREE_KEYWORD) === productType) &&
         (!group || r.nicheGroup === group) &&
+        (!fulfillment ||
+          (r.summary?.fbaPct != null &&
+            (fulfillment === "fba" ? r.summary.fbaPct >= 50 : r.summary.fbaPct < 50))) &&
         (!q ||
           r.keyword.toLowerCase().includes(q) ||
           (r.niche ?? "").toLowerCase().includes(q)) &&
         (!onlyCrawled || r.summary) &&
         inRanges(r, ranges),
     );
-  }, [derivedRows, productType, group, deferredQuery, onlyCrawled, ranges]);
+  }, [derivedRows, productType, group, fulfillment, deferredQuery, onlyCrawled, ranges]);
 
   const stats = useMemo(() => {
     const prices: number[] = [];
@@ -1045,6 +1049,7 @@ export function MarketOverview({
   const pageKey = JSON.stringify([
     productType,
     group,
+    fulfillment,
     query,
     onlyCrawled,
     ageWindow,
@@ -1120,6 +1125,22 @@ export function MarketOverview({
               {g}
             </option>
           ))}
+        </select>
+        <select
+          aria-label="Lọc theo hình thức giao hàng FBA/FBM"
+          value={fulfillment}
+          onChange={(e) => setFulfillment(e.target.value as "" | "fba" | "fbm")}
+          className={`min-h-[40px] rounded-lg border px-2.5 font-semibold transition-colors ${
+            fulfillment === "fba"
+              ? "border-sky-400 bg-sky-50 text-sky-800"
+              : fulfillment === "fbm"
+                ? "border-violet-400 bg-violet-50 text-violet-800"
+                : "border-slate-300 bg-white text-slate-900"
+          }`}
+        >
+          <option value="">Mọi FBA/FBM</option>
+          <option value="fba">Chủ yếu FBA</option>
+          <option value="fbm">Chủ yếu FBM</option>
         </select>
         {filterCount > 0 && (
           <button
@@ -1516,7 +1537,7 @@ export function MarketOverview({
           </colgroup>
           <tbody className="divide-y divide-slate-100 text-slate-950">
             {pageRows.map((r) => {
-              const open = () => r.lastRunId && onOpenRun(r.lastRunId);
+              const open = () => r.lastRunId && onOpenRun(r.lastRunId, fulfillment);
               return (
                 <Fragment key={r.watchItemId}>
                   <tr
