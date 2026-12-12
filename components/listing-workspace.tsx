@@ -118,6 +118,10 @@ const FavoritesView = dynamic(
   () => import("@/components/niche-research/favorites-view").then((module) => module.FavoritesView),
   { loading: ViewLoading },
 );
+const RndView = dynamic(
+  () => import("@/components/niche-research/rnd-view").then((module) => module.RndView),
+  { loading: ViewLoading },
+);
 const NicheScanAdmin = dynamic(
   () => import("@/components/niche-research/scan-admin").then((module) => module.ScanAdmin),
   { loading: ViewLoading },
@@ -185,16 +189,17 @@ type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | 
  * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
  * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
  */
-type NicheSection = "explore" | "list" | "requests" | "stores" | "favorites" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
+type NicheSection = "explore" | "list" | "requests" | "stores" | "favorites" | "rnd" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
 const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
   { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
   { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "requests", label: "Ngách của tôi", sections: ["requests"] },
   { key: "stores", label: "Khám phá store", sections: ["stores"] },
   { key: "favorites", label: "Yêu thích", sections: ["favorites"] },
+  { key: "rnd", label: "AI R&D", sections: ["rnd"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "nrscan", "runs", "settings", "dictionary"] },
 ];
-const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "stores", "favorites", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
+const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "stores", "favorites", "rnd", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
   value === "manage" ? "list" : NICHE_SECTION_KEYS.includes(value as NicheSection) ? (value as NicheSection) : null;
@@ -607,6 +612,11 @@ function WorkspaceSidebar({
                               }`}
                           />
                           <span className="truncate">{label}</span>
+                          {key === "rnd" && (
+                            <span className="ml-auto rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-amber-800">
+                              BETA
+                            </span>
+                          )}
                           {key === "requests" && nicheUnseen > 0 && (
                             <span
                               className="ml-auto rounded-full bg-[#2563EB] px-1.5 text-[11px] font-bold tabular-nums text-white"
@@ -1307,37 +1317,53 @@ function WorkspaceSidebar({
       </div>
 
       {/* SIDEBAR BOTTOM WIDGETS */}
-      <div className="space-y-3 pt-3 border-t border-slate-100">
+      <div className="space-y-3 pt-[42px]">
         {/* Need Help Box */}
-        <div
-          className={`rounded-2xl p-3 shadow-2xs ${dark
-            ? "border border-white/15 bg-white/10 backdrop-blur-md"
-            : "border border-indigo-100 bg-gradient-to-br from-indigo-50/80 via-white to-sky-50/60"
-            }`}
-        >
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500 text-white text-[10px] font-bold shadow-xs">
-              ?
+        <div className="relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 pb-[34px] pt-[36px] shadow-2xs">
+          {/* Ông già Noel ló đầu trên viền tuyết */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/support-santa-top.webp"
+            alt=""
+            width={480}
+            height={186}
+            decoding="async"
+            className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain"
+          />
+
+          <div className="relative z-[2]">
+            <div className="flex items-center gap-2 mb-1.5">
+              <div className="flex h-5 w-5 items-center justify-center rounded-full bg-indigo-500 text-white text-[10px] font-bold shadow-xs">
+                ?
+              </div>
+              <h4 className="text-[13px] font-extrabold text-slate-900">Cần hỗ trợ?</h4>
             </div>
-            <h4 className="text-[13px] font-extrabold text-slate-900">Cần hỗ trợ?</h4>
+            <p className="text-[12px] font-medium leading-relaxed text-slate-500 mb-2.5">
+              Xem hướng dẫn hoặc liên hệ team hỗ trợ.
+            </p>
+            <button
+              type="button"
+              disabled={loadingGuides}
+              onClick={() => {
+                void handleOpenGuides();
+                onClose?.();
+              }}
+              className="flex w-full items-center justify-center gap-1.5 rounded-full border border-indigo-200 bg-white/95 px-3 py-1.5 text-[12px] font-extrabold text-indigo-700 shadow-2xs transition cursor-pointer hover:bg-indigo-50/80 hover:border-indigo-300 disabled:opacity-60"
+            >
+              <span>{loadingGuides ? "Đang mở..." : "📖 Xem hướng dẫn"}</span>
+            </button>
           </div>
-          <p className="text-[12px] font-medium leading-relaxed text-slate-500 mb-2.5">
-            Xem hướng dẫn hoặc liên hệ team hỗ trợ.
-          </p>
-          <button
-            type="button"
-            disabled={loadingGuides}
-            onClick={() => {
-              void handleOpenGuides();
-              onClose?.();
-            }}
-            className={`flex w-full items-center justify-center gap-1.5 rounded-xl px-3 py-1.5 text-[12px] font-extrabold shadow-2xs transition cursor-pointer disabled:opacity-60 ${dark
-              ? "border border-white/20 bg-white/10 text-white hover:bg-white/20"
-              : "border border-indigo-200 bg-white text-indigo-700 hover:bg-indigo-50/80 hover:border-indigo-300"
-              }`}
-          >
-            <span>{loadingGuides ? "Đang mở..." : "📖 Xem hướng dẫn"}</span>
-          </button>
+
+          {/* Cây thông tuyết & hộp quà dưới đáy thẻ */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/support-pines-bottom.webp"
+            alt=""
+            width={480}
+            height={90}
+            decoding="async"
+            className="pointer-events-none absolute bottom-0 inset-x-0 z-0 w-full h-auto rounded-b-2xl object-contain"
+          />
         </div>
       </div>
     </div>
@@ -1944,7 +1970,7 @@ export function ListingWorkspace({
                   : viewMode === "sellersprite"
                     ? "Đào Keyword"
                     : viewMode === "niche"
-                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "stores" ? "Khám phá store" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
+                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "stores" ? "Khám phá store" : nicheSection === "favorites" ? "Yêu thích" : nicheSection === "rnd" ? "AI R&D" : "Quản lý quét"}`
                       : viewMode === "ppc"
                         ? ppcSection === "phoi"
                           ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
@@ -2122,12 +2148,17 @@ export function ListingWorkspace({
                   <FavoritesView />
                 </div>
               )}
+              {(nicheSection === "rnd" || visitedNicheSections.rnd) && (
+                <div hidden={scannerRunOpen || nicheSection !== "rnd"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
+                  <RndView />
+                </div>
+              )}
               {(nicheSection === "newreleases" || visitedNicheSections.newreleases) && (
                 <div hidden={scannerRunOpen || nicheSection !== "newreleases"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
                   <NewReleasesView />
                 </div>
               )}
-              {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "stores" && nicheSection !== "favorites") ||
+              {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "stores" && nicheSection !== "favorites" && nicheSection !== "rnd") ||
                 visitedNicheSections.scanner ||
                 visitedNicheSections.settings ||
                 visitedNicheSections.dictionary ||
@@ -2139,7 +2170,8 @@ export function ListingWorkspace({
                       nicheSection === "newreleases" ||
                       nicheSection === "requests" ||
                       nicheSection === "stores" ||
-                      nicheSection === "favorites"
+                      nicheSection === "favorites" ||
+                      nicheSection === "rnd"
                     }
                     className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
                   >
