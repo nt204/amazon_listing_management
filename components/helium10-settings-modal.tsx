@@ -12,17 +12,28 @@ import {
   UploadSimple,
 } from "@phosphor-icons/react";
 
+type H10AccountKey = "bulk" | "single" | "xray";
+
+const H10_ACCOUNTS: Array<{ key: H10AccountKey; label: string; hint: string }> = [
+  { key: "bulk", label: "Chính (Bulk)", hint: "Đồng bộ Search Volume, rank & Sales Estimator" },
+  { key: "single", label: "Crawl lẻ (Single)", hint: "Nút Crawl H10 theo 1 ASIN trên PPC" },
+  { key: "xray", label: "Xray Yêu cầu quét", hint: "Xray sales con cho ASIN đạt chuẩn từ Yêu cầu quét" },
+];
+
 interface Helium10SettingsModalProps {
   isOpen: boolean;
   onClose: () => void;
   onSaved?: () => void;
+  defaultAccount?: H10AccountKey;
 }
 
 export function Helium10SettingsModal({
   isOpen,
   onClose,
   onSaved,
+  defaultAccount = "bulk",
 }: Helium10SettingsModalProps) {
+  const [account, setAccount] = useState<H10AccountKey>(defaultAccount);
   const [cookieInput, setCookieInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -41,14 +52,18 @@ export function Helium10SettingsModal({
 
   useEffect(() => {
     if (!isOpen) return;
-    fetchStatus();
-  }, [isOpen]);
+    setCookieInput("");
+    setSelectedFileName(null);
+    setCookieCountDetected(null);
+    setSuccessMsg(null);
+    fetchStatus(account);
+  }, [isOpen, account]);
 
-  const fetchStatus = async () => {
+  const fetchStatus = async (targetAccount: H10AccountKey = account) => {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch("/api/settings/helium10");
+      const res = await fetch(`/api/settings/helium10?account=${targetAccount}`);
       if (res.ok) {
         const data = await res.json();
         setStatus(data.status || "not_configured");
@@ -68,7 +83,7 @@ export function Helium10SettingsModal({
     setErrorMsg(null);
     setSuccessMsg(null);
     try {
-      const res = await fetch("/api/settings/helium10?action=test");
+      const res = await fetch(`/api/settings/helium10?action=test&account=${account}`);
       const data = await res.json();
       if (data.valid) {
         setStatus("configured");
@@ -131,7 +146,7 @@ export function Helium10SettingsModal({
       const res = await fetch("/api/settings/helium10", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ cookies: cookieInput }),
+        body: JSON.stringify({ cookies: cookieInput, account }),
       });
 
       const data = await res.json();
@@ -175,6 +190,30 @@ export function Helium10SettingsModal({
             <X size={18} />
           </button>
         </div>
+
+        {/* Account Selector */}
+        <div className="mt-4 grid grid-cols-3 gap-1.5 rounded-xl bg-slate-100 p-1">
+          {H10_ACCOUNTS.map((item) => {
+            const active = account === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setAccount(item.key)}
+                className={`rounded-lg px-2.5 py-2 text-xs font-bold transition cursor-pointer ${
+                  active
+                    ? "bg-white text-sky-700 shadow-xs"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-[11px] text-slate-500 font-medium">
+          {H10_ACCOUNTS.find((a) => a.key === account)?.hint}
+        </p>
 
         {/* Status Badge Card */}
         <div className="mt-4 flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200">
