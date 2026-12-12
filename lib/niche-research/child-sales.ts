@@ -154,7 +154,7 @@ export async function applyCachedChildSales(rows: NicheResearchRow[]): Promise<n
  * Đưa ASIN chưa có số riêng vào hàng chờ. ASIN đã có: cập nhật mức ưu tiên; số con / "không có số con" đã cũ thì
  * xếp lại hàng; đang chờ / đang tra thì để nguyên.
  */
-export async function enqueueChildSales(rows: NicheResearchRow[]): Promise<number> {
+export async function enqueueChildSales(rows: NicheResearchRow[], options?: { fromRequest?: boolean }): Promise<number> {
   const best = new Map<string, { tier: number; group: number }>();
   for (const row of rows) {
     const tier = xrayQueueTier(row);
@@ -165,13 +165,20 @@ export async function enqueueChildSales(rows: NicheResearchRow[]): Promise<numbe
   }
   if (!best.size) return 0;
   const sql = await getDatabaseClient();
-  const records = Array.from(best, ([asin, v]) => ({ asin, tier: v.tier, group_sales: v.group }));
+  const requestSeenAt = options?.fromRequest ? new Date() : null;
+  const records = Array.from(best, ([asin, v]) => ({
+    asin,
+    tier: v.tier,
+    group_sales: v.group,
+    request_seen_at: requestSeenAt,
+  }));
   await sql`
     INSERT INTO niche_asin_child_sales ${sql(records)}
     ON CONFLICT (asin) DO UPDATE SET
       tier = LEAST(niche_asin_child_sales.tier, EXCLUDED.tier),
       group_sales = EXCLUDED.group_sales,
       last_seen_at = NOW(),
+      request_seen_at = COALESCE(EXCLUDED.request_seen_at, niche_asin_child_sales.request_seen_at),
       status = CASE
         WHEN niche_asin_child_sales.status = 'done'
           AND niche_asin_child_sales.checked_at < NOW() - make_interval(days => ${CHILD_SALES_REUSE_DAYS}) THEN 'queued'
@@ -186,16 +193,18 @@ export async function enqueueChildSales(rows: NicheResearchRow[]): Promise<numbe
 }
 
 /**
- * Nhận tối đa `limit` ASIN đầu hàng. Lần quét mới nhất trước (last_seen_at — mọi ASIN của một lần quét ghi cùng một
- * NOW()), để ngách vừa quét có số riêng ngay; trong cùng lần quét: tier nhỏ trước, số cả nhóm cao trước.
+ * Nhận tối đa `limit` ASIN đầu hàng. Ưu tiên ASIN từ Yêu cầu quét (`request_seen_at`), rồi lần quét mới nhất
+ * (`last_seen_at`), trong cùng nhóm: tier nhỏ trước, số cả nhóm cao trước.
+ * Khi `requestOnly = true` (dùng tài khoản Xray riêng cho Yêu cầu quét): chỉ lấy ASIN có `request_seen_at`.
  */
-export async function claimChildBatch(limit: number): Promise<ChildQueueRow[]> {
+export async function claimChildBatch(limit: number, options?: { requestOnly?: boolean }): Promise<ChildQueueRow[]> {
   const sql = await getDatabaseClient();
+  const requestFilter = options?.requestOnly ? sql`AND request_seen_at IS NOT NULL` : sql``;
   return sql<ChildQueueRow[]>`
     UPDATE niche_asin_child_sales SET status = 'running', attempts = attempts + 1
     WHERE asin IN (
-      SELECT asin FROM niche_asin_child_sales WHERE status = 'queued'
-      ORDER BY last_seen_at DESC, tier, group_sales DESC LIMIT ${limit}
+      SELECT asin FROM niche_asin_child_sales WHERE status = 'queued' ${requestFilter}
+      ORDER BY request_seen_at DESC NULLS LAST, last_seen_at DESC, tier, group_sales DESC LIMIT ${limit}
       FOR UPDATE SKIP LOCKED
     )
     RETURNING asin, attempts

@@ -31,23 +31,38 @@ export async function getXrayBorrow(): Promise<XrayBorrow | null> {
 
 export interface NicheXraySource {
   cookie: string;
-  /** Còn được tra bao nhiêu ASIN mới (null = tài khoản chính, không giới hạn ở đây). */
+  /** Còn được tra bao nhiêu ASIN mới (null = tài khoản chính/riêng, không giới hạn ở đây). */
   budget: number | null;
   borrowed: boolean;
+  /** Tài khoản H10 riêng cho Xray Yêu cầu quét (`helium10_xray_config`). */
+  dedicated: boolean;
 }
 
-/** Cookie Xray cho Niche: đang mượn và còn hạn → phiên crawl lẻ; không thì tài khoản chính. */
-export async function nicheXraySource(): Promise<NicheXraySource> {
+/**
+ * Cookie Xray cho Niche:
+ * 1. Nếu `allowDedicated` (mặc định true) và có tài khoản Xray riêng (`helium10_xray_config`, chưa hết hạn) → dùng tài khoản riêng.
+ * 2. Đang mượn và còn hạn → phiên crawl lẻ ("single").
+ * 3. Không thì tài khoản chính ("bulk").
+ */
+export async function nicheXraySource(options?: { allowDedicated?: boolean }): Promise<NicheXraySource> {
+  if (options?.allowDedicated !== false) {
+    const { getHelium10PlaywrightConfig, buildHelium10CookieHeader, parseHelium10Cookies } = await import("../helium10-playwright");
+    const xrayConfig = await getHelium10PlaywrightConfig("xray").catch(() => null);
+    if (xrayConfig && xrayConfig.status !== "expired" && xrayConfig.cookies?.trim()) {
+      const cookie = buildHelium10CookieHeader(parseHelium10Cookies(xrayConfig.cookies));
+      if (cookie) return { cookie, budget: null, borrowed: false, dedicated: true };
+    }
+  }
   const borrow = await getXrayBorrow();
   const leftOk = borrow?.minLeft == null || borrow.lastLeft == null || borrow.lastLeft > borrow.minLeft;
   if (borrow?.active && borrow.used < borrow.limit && leftOk) {
     const { getHelium10PlaywrightConfig, buildHelium10CookieHeader, parseHelium10Cookies } = await import("../helium10-playwright");
     const config = await getHelium10PlaywrightConfig(borrow.account);
     const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
-    if (cookie) return { cookie, budget: borrow.limit - borrow.used, borrowed: true };
+    if (cookie) return { cookie, budget: borrow.limit - borrow.used, borrowed: true, dedicated: false };
   }
   const config = await getHelium10Config();
-  return { cookie: buildMain(parseMain(config.cookies)), budget: null, borrowed: false };
+  return { cookie: buildMain(parseMain(config.cookies)), budget: null, borrowed: false, dedicated: false };
 }
 
 /** Cộng số ASIN vừa tra mới bằng tài khoản mượn (cộng nguyên tử trong DB); đủ hạn thì tự tắt. */

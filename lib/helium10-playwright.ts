@@ -18,12 +18,14 @@ export interface Helium10Config {
  * Mỗi việc dùng một tài khoản Helium 10 riêng:
  * - "bulk": đồng bộ Search Volume / rank hàng loạt trên server (app setting `helium10_config`).
  * - "single": nút "Crawl H10" theo 1 ASIN (app setting `helium10_single_config`). Không lấy phiên "bulk" thay.
+ * - "xray": tài khoản riêng cho Xray sales con trong Yêu cầu quét (app setting `helium10_xray_config`).
  */
-export type Helium10Account = "bulk" | "single";
+export type Helium10Account = "bulk" | "single" | "xray";
 
 const ACCOUNT_STORAGE: Record<Helium10Account, { settingKey: string; file: string; env: string }> = {
   bulk: { settingKey: "helium10_config", file: "helium10-cookies.json", env: "HELIUM10_COOKIES" },
   single: { settingKey: "helium10_single_config", file: "helium10-single-cookies.json", env: "HELIUM10_SINGLE_COOKIES" },
+  xray: { settingKey: "helium10_xray_config", file: "helium10-xray-cookies.json", env: "HELIUM10_XRAY_COOKIES" },
 };
 
 export interface Helium10MiningOptions {
@@ -185,7 +187,36 @@ export function buildHelium10CookieHeader(cookies: Cookie[]): string {
 }
 
 export async function getHelium10PlaywrightConfig(account: Helium10Account = "bulk"): Promise<Helium10Config> {
-  return account === "single" ? getHelium10SingleConfig() : getHelium10BulkConfig();
+  if (account === "single") return getHelium10SingleConfig();
+  if (account === "xray") return getHelium10XrayConfig();
+  return getHelium10BulkConfig();
+}
+
+async function getHelium10XrayConfig(): Promise<Helium10Config> {
+  const storage = ACCOUNT_STORAGE.xray;
+  try {
+    const setting = await getAppSetting<Helium10Config>(storage.settingKey);
+    if (setting?.cookies?.trim()) return setting;
+  } catch {}
+
+  const envCookie = process.env[storage.env]?.trim();
+  if (envCookie) {
+    return { cookies: envCookie, updatedAt: new Date().toISOString(), status: "configured" };
+  }
+
+  try {
+    const { readFileSync, existsSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const fallbackFile = join(process.cwd(), "config", storage.file);
+    if (existsSync(fallbackFile)) {
+      const raw = readFileSync(fallbackFile, "utf8");
+      if (raw.trim()) {
+        return { cookies: raw.trim(), updatedAt: new Date().toISOString(), status: "configured" };
+      }
+    }
+  } catch {}
+
+  return { status: "not_configured" };
 }
 
 async function getHelium10BulkConfig(): Promise<Helium10Config> {

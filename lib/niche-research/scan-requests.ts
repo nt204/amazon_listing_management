@@ -293,7 +293,7 @@ export async function finishScanRequest(
   watchItemId: string,
   runId: string,
   outcome: { status: "completed"; asinCount: number } | { status: "failed"; error: string; willRetry: boolean },
-) {
+): Promise<boolean> {
   const sql = await getDatabaseClient();
   if (outcome.status === "completed") {
     const done = await sql<Array<{ batch_id: string | null }>>`
@@ -303,12 +303,12 @@ export async function finishScanRequest(
       RETURNING batch_id
     `;
     for (const r of done) if (r.batch_id) await notifyBatchIfFinished(r.batch_id);
-    return;
+    return done.length > 0;
   }
   const error = outcome.error.slice(0, 500);
   if (outcome.willRetry) {
     await sql`UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error} WHERE watch_item_id = ${watchItemId} AND status = 'open'`;
-    return;
+    return false;
   }
   const failed = await sql<Array<{ batch_id: string | null; status: string }>>`
     UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error}, attempts = attempts + 1,
@@ -318,6 +318,7 @@ export async function finishScanRequest(
     RETURNING batch_id, status
   `;
   for (const r of failed) if (r.batch_id && r.status === "failed") await notifyBatchIfFinished(r.batch_id);
+  return false;
 }
 
 /**

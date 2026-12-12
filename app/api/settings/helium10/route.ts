@@ -3,6 +3,7 @@ import {
   getHelium10PlaywrightConfig,
   saveHelium10PlaywrightCookies,
   validateHelium10Session,
+  type Helium10Account,
 } from "@/lib/helium10-playwright";
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { resumeH10Backfill } from "@/lib/niche-research/h10-backfill";
@@ -15,7 +16,10 @@ export async function GET(request: Request) {
     const { searchParams } = new URL(request.url);
     const action = searchParams.get("action");
 
-    const config = await getHelium10PlaywrightConfig();
+    const accountParam = searchParams.get("account");
+    const account: Helium10Account = accountParam === "single" || accountParam === "xray" ? accountParam : "bulk";
+
+    const config = await getHelium10PlaywrightConfig(account);
 
     if (action === "test") {
       if (!config.cookies?.trim()) {
@@ -53,7 +57,8 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await authorize(request, "write");
-    const body = (await readJsonBody(request)) as { cookies?: string; action?: string };
+    const body = (await readJsonBody(request)) as { cookies?: string; action?: string; account?: string };
+    const account: Helium10Account = body?.account === "single" || body?.account === "xray" ? body.account : "bulk";
 
     let cookiesToSave = body?.cookies;
 
@@ -83,7 +88,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const updatedConfig = await saveHelium10PlaywrightCookies(cookiesToSave);
+    const updatedConfig = await saveHelium10PlaywrightCookies(cookiesToSave, account);
     // Cookie mới (vd tài khoản H10 khác còn quota Xray) → worker bù số liệu / sales riêng ASIN tra lại ngay
     await resumeH10Backfill().catch(() => undefined);
     return NextResponse.json({

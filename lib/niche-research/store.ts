@@ -273,13 +273,17 @@ export async function completeRun(
         summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}
     WHERE id = ${runId}
   `;
+  let fromRequest = false;
   if (watchItemId) {
     await recordWatchRun(watchItemId, runId, "completed", null, rows.filter((r) => !r.offTopic).length).catch(() => {});
-    await finishScanRequest(watchItemId, runId, { status: "completed", asinCount: rows.filter((r) => !r.offTopic).length }).catch(() => {});
+    fromRequest = await finishScanRequest(watchItemId, runId, {
+      status: "completed",
+      asinCount: rows.filter((r) => !r.offTopic).length,
+    }).catch(() => false);
     // Lượt "chờ SellerSprite" của ngách đã được lượt đầy đủ này thay
     await clearCrawledRuns(watchItemId).catch(() => {});
   }
-  await enqueueChildSales(rows).catch((error) => {
+  await enqueueChildSales(rows, { fromRequest }).catch((error) => {
     console.warn("[Sales riêng ASIN] không đưa vào hàng chờ được:", error instanceof Error ? error.message : String(error));
   });
 }

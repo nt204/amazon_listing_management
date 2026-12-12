@@ -360,11 +360,11 @@ async function pauseUnauthorized(message: string): Promise<CheckOutcome> {
 
 /** Xray một lô (tối đa 50 ASIN) của hàng chờ sales riêng ASIN nhiều biến thể. Xray hết lượt → "idle" (nhường lượt). */
 async function checkChildBatch(): Promise<CheckOutcome> {
-  // Đang mượn tài khoản crawl lẻ (xray-borrow.ts) thì dùng phiên đó, nhận lô không quá phần hạn mức còn được dùng
-  const source = await nicheXraySource();
+  // Ưu tiên tài khoản Xray riêng (chỉ tra ASIN từ Yêu cầu quét) → rồi tài khoản crawl lẻ mượn → tài khoản chính
+  const source = await nicheXraySource({ allowDedicated: true });
   if (!source.cookie) return "idle";
   const batchSize = Math.max(1, Math.min(XRAY_ASINS_PER_REQUEST, source.budget ?? XRAY_ASINS_PER_REQUEST));
-  const rows = await claimChildBatch(batchSize).catch((error) => {
+  const rows = await claimChildBatch(batchSize, { requestOnly: source.dedicated }).catch((error) => {
     // Bảng chưa có (chưa migrate) → bỏ qua phần số riêng
     console.warn("[Sales riêng ASIN] không đọc được hàng chờ:", error instanceof Error ? error.message : String(error));
     return [];
@@ -403,6 +403,15 @@ async function checkChildBatch(): Promise<CheckOutcome> {
     }
     if (kind === "unauthorized") {
       await releaseChildBatch(rows);
+      if (source.dedicated) {
+        // Tài khoản Xray riêng hết phiên: chỉ tạm dừng phần Xray để Sales Estimator ("bulk") vẫn chạy bình thường
+        await patchState({
+          xrayPausedUntil: new Date(Date.now() + XRAY_QUOTA_RETRY_MINUTES * 60_000).toISOString(),
+          xrayPauseReason: `Phiên H10 Xray riêng hết hạn (${message.slice(0, 100)}) — cập nhật cookie mới`,
+        });
+        console.warn(`[Sales riêng ASIN] Phiên H10 Xray riêng hết hạn: ${message}`);
+        return "idle";
+      }
       return pauseUnauthorized(message);
     }
     // Lỗi cả lô (H10 trả lạ / quá thời gian): mỗi ASIN tính 1 lần thử, quá MAX_ATTEMPTS thì bỏ
