@@ -92,10 +92,30 @@ const SORT_COLUMNS: Array<{ key: SortKey; label: string; className?: string }> =
   { key: "state", label: "Trạng thái" },
 ];
 
+let cachedTaxonomy: TaxonomyEntry[] | null = null;
+let taxonomyPromise: Promise<TaxonomyEntry[]> | null = null;
+
+function loadTaxonomyOnce(): Promise<TaxonomyEntry[]> {
+  if (cachedTaxonomy) return Promise.resolve(cachedTaxonomy);
+  if (!taxonomyPromise) {
+    taxonomyPromise = fetch("/api/niche-research/watch?taxonomy=1", { cache: "no-store" })
+      .then((r) => json<{ taxonomy: TaxonomyEntry[] }>(r, ""))
+      .then((b) => {
+        cachedTaxonomy = b.taxonomy;
+        return b.taxonomy;
+      })
+      .catch((err) => {
+        taxonomyPromise = null;
+        throw err;
+      });
+  }
+  return taxonomyPromise;
+}
+
 export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId: string) => void; embedded?: boolean }) {
   const [status, setStatus] = useState<ScanStatusWithPause | null>(null);
   const [items, setItems] = useState<WatchItem[] | null>(null);
-  const [taxonomy, setTaxonomy] = useState<TaxonomyEntry[]>([]);
+  const [taxonomy, setTaxonomy] = useState<TaxonomyEntry[]>(() => cachedTaxonomy ?? []);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [reloadKey, reload] = useAutoReload();
   const [notice, setNotice] = useState<Notice>(null);
@@ -154,10 +174,14 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
   }, [reloadKey]);
 
   useEffect(() => {
-    fetch("/api/niche-research/watch?taxonomy=1", { cache: "no-store" })
-      .then((r) => json<{ taxonomy: TaxonomyEntry[] }>(r, ""))
-      .then((b) => setTaxonomy(b.taxonomy))
+    if (cachedTaxonomy) return;
+    let cancelled = false;
+    loadTaxonomyOnce()
+      .then((list) => !cancelled && setTaxonomy(list))
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const list = useMemo(() => items ?? [], [items]);

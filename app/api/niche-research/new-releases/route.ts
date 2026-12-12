@@ -37,7 +37,9 @@ export async function GET(request: Request) {
       listNrCategories(date ?? undefined),
       listNrAvailableDates(),
     ]);
-    return Response.json({ categories, dates });
+    const defaultNodeId = categories.find((c) => c.kept != null)?.nodeId ?? categories[0]?.nodeId ?? null;
+    const defaultRun = defaultNodeId ? await getNrRun(defaultNodeId, undefined, date ?? undefined) : null;
+    return Response.json({ categories, dates, defaultNodeId, defaultRun });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được New Releases.", 500);
   }

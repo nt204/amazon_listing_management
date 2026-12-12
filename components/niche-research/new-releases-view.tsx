@@ -95,13 +95,29 @@ export function NewReleasesView() {
     let cancelled = false;
     const qs = selectedDate ? `?date=${selectedDate}` : "";
     fetch(`${API}${qs}`)
-      .then((res) => json<{ categories: NrCategory[]; dates?: string[] }>(res, "Không tải được danh mục New Releases."))
-      .then(({ categories: list, dates }) => {
+      .then((res) =>
+        json<{
+          categories: NrCategory[];
+          dates?: string[];
+          defaultNodeId?: string | null;
+          defaultRun?: NrRunView | null;
+        }>(res, "Không tải được danh mục New Releases."),
+      )
+      .then(({ categories: list, dates, defaultNodeId, defaultRun }) => {
         if (cancelled) return;
         setCategories(list);
         if (dates) setAvailableDates(dates);
         setNow(Date.now());
-        setSelected((current) => current ?? list.find((c) => c.kept != null)?.nodeId ?? list[0]?.nodeId ?? null);
+        const fallbackId = defaultNodeId ?? list.find((c) => c.kept != null)?.nodeId ?? list[0]?.nodeId ?? null;
+        setSelected((current) => {
+          const next = current ?? fallbackId;
+          if (!current && next && next === defaultNodeId && defaultRun !== undefined) {
+            const cat = list.find((c) => c.nodeId === next);
+            setRun(defaultRun);
+            setLoadedKey(`${next}:${selectedDate}:${cat?.lastRunId ?? ""}`);
+          }
+          return next;
+        });
       })
       .catch((error) => !cancelled && setNotice({ tone: "error", text: error.message }));
     return () => {

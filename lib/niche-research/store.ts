@@ -88,7 +88,13 @@ function toRun(row: RunRow): NicheRun {
   };
 }
 
+const staleCheckedAt = new Map<string, number>();
+const STALE_CHECK_INTERVAL_MS = 60_000;
+
 async function markStaleRuns(teamId: string) {
+  const now = Date.now();
+  if (now - (staleCheckedAt.get(teamId) ?? 0) < STALE_CHECK_INTERVAL_MS) return;
+  staleCheckedAt.set(teamId, now);
   const sql = await getDatabaseClient();
   await sql`
     UPDATE niche_research_runs
@@ -102,7 +108,13 @@ export async function listNicheRuns(teamId: string, limit = 30): Promise<NicheRu
   await markStaleRuns(teamId);
   const sql = await getDatabaseClient();
   const rows = await sql<RunRow[]>`
-    SELECT * FROM niche_research_runs WHERE team_id = ${teamId} ORDER BY created_at DESC LIMIT ${limit}
+    SELECT id, seed_keyword, options, status, progress,
+           CASE WHEN status IN ('queued', 'running') THEN log ELSE '[]'::jsonb END AS log,
+           asin_count, error, created_by, watch_item_id, created_at, started_at, finished_at
+    FROM niche_research_runs
+    WHERE team_id = ${teamId}
+    ORDER BY created_at DESC
+    LIMIT ${limit}
   `;
   return rows.map(toRun);
 }

@@ -372,15 +372,21 @@ function WorkspaceSidebar({
             className="flex cursor-pointer items-center gap-2.5 rounded-xl text-left !outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-indigo-300"
           >
             <div
-              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl p-1 shadow-xs ${dark ? "bg-white" : "bg-slate-50 border border-slate-200/80"
+              className={`flex h-10 shrink-0 items-center justify-center ${dark ? "rounded-xl bg-white/95 px-1.5 py-0.5 shadow-xs" : ""
                 }`}
             >
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/logo.png" alt="NCE HUB Logo" className="h-full w-full object-contain" />
+              <img
+                src="/nce-noel-transparent.webp"
+                alt="NCE HUB Logo"
+                width={1168}
+                height={572}
+                decoding="async"
+                className="h-9 w-auto object-contain"
+              />
             </div>
             <div>
               <h1 className="text-sm font-black tracking-tight text-slate-900 leading-tight">NCE HUB</h1>
-              <p className="text-[11px] font-semibold text-slate-400">Workflow &amp; Trello Automation</p>
             </div>
           </button>
           {isMobile && onClose && (
@@ -1392,6 +1398,7 @@ export function ListingWorkspace({
   const [brands, setBrands] = useState<BrandProfile[]>(initialBrands);
   const [activeView, setActiveView] = useState<WorkspaceView>(initialView);
   const [nicheSection, setNicheSection] = useState<NicheSection>("explore");
+  const [visitedNicheSections, setVisitedNicheSections] = useState<Record<string, true>>({});
   /** Đang xem chi tiết một ngách mở từ Quản lý quét (?section=scanner&run=…) — ở lại Quản lý quét, không sang Khám phá. */
   const [scannerRunOpen, setScannerRunOpen] = useState(false);
   const [nicheUnseen, setNicheUnseen] = useState(0);
@@ -1529,6 +1536,11 @@ export function ListingWorkspace({
     else url.searchParams.set("tab", tab);
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [allowedFeatureSet]);
+
+  useEffect(() => {
+    if (activeView !== "niche") return;
+    setVisitedNicheSections((cur) => (cur[nicheSection] ? cur : { ...cur, [nicheSection]: true }));
+  }, [activeView, nicheSection]);
 
   const selectNicheSection = useCallback((section: NicheSection) => {
     if (!allowedFeatureSet.has("niche")) return;
@@ -2122,30 +2134,43 @@ export function ListingWorkspace({
                   origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : "scanner"}
                 />
               </div>
-              {nicheSection === "requests" && (
-                <div hidden={scannerRunOpen} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+              {(nicheSection === "requests" || visitedNicheSections.requests) && (
+                <div hidden={scannerRunOpen || nicheSection !== "requests"} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
                   <ScanRequestsPage onOpenRun={openNicheRun} onUnseenChange={setNicheUnseen} />
                 </div>
               )}
-              {nicheSection === "favorites" && (
-                <div hidden={scannerRunOpen} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+              {(nicheSection === "favorites" || visitedNicheSections.favorites) && (
+                <div hidden={scannerRunOpen || nicheSection !== "favorites"} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
                   <FavoritesView />
                 </div>
               )}
-              {nicheSection === "newreleases" && (
-                <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+              {(nicheSection === "newreleases" || visitedNicheSections.newreleases) && (
+                <div hidden={scannerRunOpen || nicheSection !== "newreleases"} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
                   <NewReleasesView />
                 </div>
               )}
-              {!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "favorites" && (
-                <div hidden={scannerRunOpen} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
-                  <NicheScanAdmin
-                    tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" ? nicheSection : "scanner"}
-                    onTabChange={selectNicheSection}
-                    onOpenRun={openNicheRun}
-                  />
-                </div>
-              )}
+              {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "favorites") ||
+                visitedNicheSections.scanner ||
+                visitedNicheSections.settings ||
+                visitedNicheSections.dictionary ||
+                visitedNicheSections.nrscan) && (
+                  <div
+                    hidden={
+                      scannerRunOpen ||
+                      isExploreSection(nicheSection) ||
+                      nicheSection === "newreleases" ||
+                      nicheSection === "requests" ||
+                      nicheSection === "favorites"
+                    }
+                    className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar"
+                  >
+                    <NicheScanAdmin
+                      tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" ? nicheSection : "scanner"}
+                      onTabChange={selectNicheSection}
+                      onOpenRun={openNicheRun}
+                    />
+                  </div>
+                )}
             </>
           ) : viewMode === "ppc" ? (
             <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">

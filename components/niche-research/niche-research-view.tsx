@@ -218,7 +218,8 @@ export function NicheResearchView({
   origin?: "explore" | "scanner" | "requests";
 } = {}) {
   const [runs, setRuns] = useState<NicheRun[]>([]);
-  const [runsLoading, setRunsLoading] = useState(true);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const runsFetchedRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kết quả gắn với runId đã tải, để chuyển lượt không hiện nhầm dữ liệu lượt cũ
   const [loaded, setLoaded] = useState<{ runId: string; items: NicheResearchRow[] } | null>(null);
@@ -320,7 +321,12 @@ export function NicheResearchView({
   }, []);
 
   useEffect(() => {
+    const urlRun = runFromUrl();
+    const needsRuns = Boolean(urlRun) || panel === "detail" || exploreTab === "list";
+    if (!needsRuns || runsFetchedRef.current) return;
+    runsFetchedRef.current = true;
     let cancelled = false;
+    setRunsLoading(true);
     fetchRuns()
       .then((list) => {
         if (cancelled) return;
@@ -332,7 +338,6 @@ export function NicheResearchView({
         const firstDone = list.find((r) => r.status === "completed");
         setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
         // Link có ?run=… (chia sẻ / tải lại trang) → mở thẳng trang chi tiết ngách đó
-        const urlRun = runFromUrl();
         if (urlRun) {
           void ensureRun(urlRun, list).then((run) => {
             if (cancelled || !run) return;
@@ -347,7 +352,7 @@ export function NicheResearchView({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [panel, exploreTab]);
 
   // Không tự hỏi lại danh sách lượt theo máy quét: tiến độ quét xem ở Quản lý quét. Trước 04/12/2026 trang này hỏi lại
   // 4 giây/lần khi có lượt đang chạy (máy quét chạy cả ngày → hỏi liên tục, trang chi tiết ngách tự thoát).

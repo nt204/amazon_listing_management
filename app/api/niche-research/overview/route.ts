@@ -10,10 +10,32 @@ export const runtime = "nodejs";
 
 /** Lượt chạy xong trước khi có cột summary → tính bù dần (tối đa vài lượt mỗi lần mở màn). */
 const BACKFILL_PER_REQUEST = 20;
+const CACHE_MS = 5 * 60 * 1000;
+const cache = new Map<string, { key: string; at: number; payload: string }>();
+
+async function overviewFingerprint(teamId: string): Promise<string> {
+  const sql = await getDatabaseClient();
+  const [w] = await sql<Array<{ n: number; a: number; m: string | null }>>`
+    SELECT count(*)::int AS n,
+           count(*) FILTER (WHERE active)::int AS a,
+           max(last_run_id::text) AS m
+    FROM niche_watch_items WHERE team_id = ${teamId}
+  `;
+  const [r] = await sql<Array<{ n: number; f: string | null }>>`
+    SELECT count(*)::int AS n, max(finished_at)::text AS f
+    FROM niche_research_runs WHERE team_id = ${teamId} AND status = 'completed'
+  `;
+  return `${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}`;
+}
 
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
+    const key = await overviewFingerprint(scope.teamId);
+    const hit = cache.get(scope.teamId);
+    if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
+      return new Response(hit.payload, { headers: { "Content-Type": "application/json" } });
+    }
     let rows = await listMarketOverview(scope.teamId);
     // Chưa có tóm tắt, hoặc tóm tắt bản cũ: chưa có points (ngưỡng Bán tốt / Mới nổi tự đặt) hoặc còn cộng sales
     // theo từng ASIN con (chưa gộp ASIN cha — salesBasis), hoặc chưa có phần theo tuổi listing (byAge)
@@ -28,8 +50,10 @@ export async function GET(request: Request) {
       }
       rows = await listMarketOverview(scope.teamId);
     }
+    const payload = JSON.stringify({ rows });
+    cache.set(scope.teamId, { key: await overviewFingerprint(scope.teamId), at: Date.now(), payload });
     // ASIN POD từng ngách (đếm không trùng) tải riêng ở /overview/pod-asins — truy vấn ~2 giây, không chặn bảng
-    return Response.json({ rows });
+    return new Response(payload, { headers: { "Content-Type": "application/json" } });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được tổng quan thị trường.", 500);
   }

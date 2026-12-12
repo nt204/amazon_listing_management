@@ -112,7 +112,13 @@ function toCategory(r: CategoryRow): NrCategory {
   };
 }
 
+let nrDatesCache: { at: number; dates: string[] } | null = null;
+const NR_DATES_CACHE_MS = 5 * 60 * 1000;
+
 export async function listNrAvailableDates(): Promise<string[]> {
+  if (nrDatesCache && Date.now() - nrDatesCache.at < NR_DATES_CACHE_MS) {
+    return nrDatesCache.dates;
+  }
   const sql = await getDatabaseClient();
   const rows = await sql<Array<{ d: string }>>`
     SELECT DISTINCT to_char((finished_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, 'YYYY-MM-DD') AS d
@@ -121,7 +127,9 @@ export async function listNrAvailableDates(): Promise<string[]> {
     ORDER BY d DESC
     LIMIT 180
   `;
-  return rows.map((r) => r.d);
+  const dates = rows.map((r) => r.d);
+  nrDatesCache = { at: Date.now(), dates };
+  return dates;
 }
 
 export async function listNrCategories(date?: string): Promise<NrCategory[]> {
@@ -304,6 +312,7 @@ export async function completeNrRun(
   result: { rows: NicheResearchRow[]; totalFound: number; excluded: Partial<ExcludedCounts>; progress: string; log: string[]; aiUsage: AiUsage | null },
 ): Promise<void> {
   const sql = await getDatabaseClient();
+  nrDatesCache = null;
   await sql.begin(async (tx) => {
     const [run] = await tx<{ node_id: string }[]>`
       UPDATE nr_runs SET status = 'completed', finished_at = NOW(), total_found = ${result.totalFound},
