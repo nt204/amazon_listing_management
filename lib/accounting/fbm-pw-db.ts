@@ -60,9 +60,19 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
 
   if (month === "none") {
     return sql`
+      WITH agg AS (
+        SELECT
+          regexp_replace(c.order_id, '^(RS-)+', '', 'i') AS order_id,
+          SUM(c.total_fee)::float AS total_fee,
+          string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
+          string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
+          MAX(c.updated_at) AS updated_at
+        FROM accounting_fbm_order_costs c
+        GROUP BY 1
+      )
       SELECT
         c.order_id,
-        c.total_fee::float AS total_fee,
+        c.total_fee,
         c.source,
         c.file_name,
         to_char(c.updated_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'YYYY-MM-DD HH24:MI') AS updated_at,
@@ -71,7 +81,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         NULL::int AS quantity,
         NULL::text AS sup,
         CASE WHEN COALESCE(c.total_fee, 0) > 0 THEN 'imported' ELSE 'provisional' END AS cost_status
-      FROM accounting_fbm_order_costs c
+      FROM agg c
       WHERE NOT EXISTS (
         SELECT 1 FROM accounting_orders ao
         WHERE ao.store_id = ANY(ARRAY(SELECT id FROM stores)) AND ao.amazon_order_id = c.order_id
@@ -118,6 +128,18 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         AND ao.fulfillment_channel = 'Merchant'
       GROUP BY ao.amazon_order_id
     ),
+    -- Gộp đơn gửi lại RS-/RS-RS- vào Order ID gốc (1 đơn gửi lại mất thêm 1 lần basecost)
+    fbm_costs AS (
+      SELECT
+        regexp_replace(c.order_id, '^(RS-)+', '', 'i') AS order_id,
+        SUM(c.total_fee)::float AS total_fee,
+        string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
+        string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
+        MAX(c.updated_at) AS updated_at
+      FROM accounting_fbm_order_costs c
+      WHERE regexp_replace(c.order_id, '^(RS-)+', '', 'i') IN (SELECT amazon_order_id FROM o)
+      GROUP BY 1
+    ),
     base AS (
       SELECT
         o.amazon_order_id AS order_id,
@@ -146,7 +168,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
           ELSE 'provisional'
         END AS cost_status
       FROM o
-      LEFT JOIN accounting_fbm_order_costs c ON c.order_id = o.amazon_order_id
+      LEFT JOIN fbm_costs c ON c.order_id = o.amazon_order_id
     )
     SELECT * FROM base
     WHERE true
@@ -259,7 +281,7 @@ export async function saveFbmOrderCosts(
     }
   });
 
-  const ids = rows.map((r) => r.orderId);
+  const ids = [...new Set(rows.map((r) => r.orderId.replace(/^(RS-)+/i, "")))];
   const stores = ids.length
     ? await sql<{ store_id: string; name: string; orders: number }[]>`
         SELECT s.id AS store_id, s.name, COUNT(DISTINCT ao.amazon_order_id)::int AS orders

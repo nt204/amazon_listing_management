@@ -62,15 +62,18 @@ function fbmBaseCtes(sql: Sql, storeId: string, range?: { startDate: string; end
       ORDER BY sku_key, is_off, row_order NULLS LAST, created_at
     ),
     -- MATERIALIZED: tính PW 1 lần; thống kê bảng cũ (ước lượng 1 dòng) khiến planner tính lại theo từng dòng đơn.
-    -- Basecost FBM dùng chung mọi store (1 dòng / Order ID): chỉ lấy Order ID thuộc đơn FBM của store.
+    -- Basecost FBM dùng chung mọi store (1 dòng / Order ID): gộp cả đơn gửi lại RS-/RS-RS- vào Order ID gốc.
     fbm_pw AS MATERIALIZED (
-      SELECT order_id, total_fee AS pw_cost
+      SELECT
+        regexp_replace(order_id, '^(RS-)+', '', 'i') AS order_id,
+        SUM(total_fee) AS pw_cost
       FROM accounting_fbm_order_costs
-      WHERE order_id IN (
+      WHERE regexp_replace(order_id, '^(RS-)+', '', 'i') IN (
         ${ranged
           ? sql`SELECT order_key FROM fbm_range_keys`
           : sql`SELECT amazon_order_id FROM accounting_orders WHERE store_id = ${storeId} AND fulfillment_channel = 'Merchant'`}
       )
+      GROUP BY 1
     ),
     fbm_lines AS (
       SELECT

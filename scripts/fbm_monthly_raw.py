@@ -49,9 +49,10 @@ def load_pw_costs(conn, store_id, order_ids):
         return {}
     cur = conn.cursor()
     cur.execute("""
-        SELECT order_id, total_fee::float
+        SELECT regexp_replace(order_id, '^(RS-)+', '', 'i'), SUM(total_fee)::float
         FROM accounting_fbm_order_costs
-        WHERE order_id = ANY(%s)
+        WHERE regexp_replace(order_id, '^(RS-)+', '', 'i') = ANY(%s)
+        GROUP BY 1
     """, (list(order_ids),))
     return dict(cur.fetchall())
 
