@@ -147,9 +147,9 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const hasTrend = points.some((p) => p.trend != null);
 
   return (
-    <section className="rounded-lg border border-[#DBEAFE] bg-white">
-      <h3 className="rounded-t-lg bg-[#DBEAFE] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">
-        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2563EB]">{records.length ? `${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày (mỗi ngày lấy bản ghi mới nhất)` : ""}</span>
+    <section className="rounded-lg border border-[#D1FAE5] bg-white">
+      <h3 className="rounded-t-lg bg-[#D1FAE5] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">
+        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2D8952]">{records.length ? `${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày (mỗi ngày lấy bản ghi mới nhất)` : ""}</span>
       </h3>
       <div className="px-4 pb-4 pt-3">
         <div role="group" aria-label="Chọn số liệu" className="mx-auto flex max-w-xl rounded-full bg-slate-200 p-1">
@@ -175,7 +175,7 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
               aria-pressed={r.id === rangeId}
               onClick={() => setRangeId(r.id)}
               className={`underline underline-offset-2 transition-colors duration-150 ${
-                r.id === rangeId ? "font-semibold text-[#2563EB]" : "text-slate-600 hover:text-[#0F172A]"
+                r.id === rangeId ? "font-semibold text-[#2D8952]" : "text-slate-600 hover:text-[#0F172A]"
               }`}
             >
               {r.label}
@@ -228,14 +228,14 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                             <p className="text-[12px] text-slate-500">Bản mới nhất trong {p.count} lần ghi của ngày</p>
                           )}
                           <p className="tabular-nums">
-                            <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#2563EB]" />
+                            <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#2D8952]" />
                             {metric.tab}: <b>{metric.format(p.value)}</b>
                           </p>
                         </div>
                       );
                     }}
                   />
-                  <Line type="linear" dataKey="value" name={metric.tab} stroke="#2563EB" strokeWidth={2} dot={{ r: 3, fill: "#2563EB" }} activeDot={{ r: 5 }} isAnimationActive={false} />
+                  <Line type="linear" dataKey="value" name={metric.tab} stroke="#2D8952" strokeWidth={2} dot={{ r: 3, fill: "#2D8952" }} activeDot={{ r: 5 }} isAnimationActive={false} />
                   {hasTrend && (
                     <Line type="linear" dataKey="trend" name="Xu hướng" stroke="#94A3B8" strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
                   )}

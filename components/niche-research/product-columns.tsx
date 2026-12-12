@@ -565,7 +565,7 @@ export function renderProductCell(
           aria-haspopup="dialog"
           aria-label={`Xem ${row.keywords.length} keyword của ${row.hit.asin}`}
           onClick={() => ctx.onShowKeywords!(row)}
-          className="inline-flex min-h-[28px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-md bg-[#DBEAFE] px-2.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] transition-colors duration-150 hover:bg-[#BFDBFE]"
+          className="inline-flex min-h-[28px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-md bg-[#D1FAE5] px-2.5 text-[13px] font-semibold tabular-nums text-[#236E41] transition-colors duration-150 hover:bg-[#BFDBFE]"
         >
           {fmt(row.keywords.length)}
         </button>
@@ -585,7 +585,7 @@ export function renderProductCell(
           aria-haspopup="dialog"
           aria-label={`Xem ${adCount} keyword chạy QC của ${row.hit.asin}`}
           onClick={() => ctx.onShowKeywords!(row, true)}
-          className="inline-flex min-h-[28px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-md bg-[#DBEAFE] px-2.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] transition-colors duration-150 hover:bg-[#BFDBFE]"
+          className="inline-flex min-h-[28px] min-w-[44px] items-center justify-center whitespace-nowrap rounded-md bg-[#D1FAE5] px-2.5 text-[13px] font-semibold tabular-nums text-[#236E41] transition-colors duration-150 hover:bg-[#BFDBFE]"
         >
           {fmt(adCount)}
         </button>

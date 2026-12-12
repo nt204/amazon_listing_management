@@ -311,6 +311,8 @@ export function PpcAmazonDatePicker({
       const isInRange = dayStr > effectiveStart && dayStr < effectiveEnd;
       const isSelected = isStart || isEnd;
       const isDisabled = Boolean((minDate && dayStr < minDate) || (maxDate && dayStr > maxDate));
+      const dayOfWeek = (firstDay + d - 1) % 7;
+      const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
 
       days.push(
         <button
@@ -325,30 +327,53 @@ export function PpcAmazonDatePicker({
             isDisabled
               ? "text-slate-300 cursor-not-allowed bg-transparent"
               : isSelected
-              ? "bg-[#007185] text-white font-black rounded z-10 shadow-xs"
+              ? "text-white font-black z-10"
               : isInRange
-              ? "bg-[#e7f4f5] text-[#004e5a] font-bold"
-              : "text-slate-700 hover:bg-slate-100 rounded"
+              ? "text-[#991b1b] font-bold"
+              : `${isWeekend ? "text-[#b91c1c]" : "text-slate-700"} hover:bg-rose-100/60 rounded-lg`
           }`}
         >
-          {d}
+          {isSelected && (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src="/calendar-christmas/selected-date-santa.webp"
+              alt=""
+              width={107}
+              height={112}
+              decoding="async"
+              className="pointer-events-none absolute -top-2 left-1/2 h-[38px] w-[38px] -translate-x-1/2 object-contain drop-shadow-[0_2px_4px_rgba(185,28,28,0.35)]"
+            />
+          )}
+          {!isSelected && isInRange && (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
+              src="/calendar-christmas/pink-date.webp"
+              alt=""
+              width={112}
+              height={112}
+              decoding="async"
+              className="pointer-events-none absolute inset-0.5 m-auto h-7 w-7 object-contain opacity-90"
+            />
+          )}
+          <span className={`relative z-10 ${isSelected ? "pt-0.5" : ""}`}>{d}</span>
         </button>
       );
     }
 
     return (
       <div className={`w-[240px] ${compactOnMobile ? "max-sm:w-full" : ""} ${className}`}>
-        <div className="text-center font-bold text-xs text-slate-800 mb-2.5">
-          {MONTH_NAMES[monthIndex]} {year}
+        <div className="text-center text-[13px] mb-2">
+          <span className="font-extrabold text-[#b91c1c]">{MONTH_NAMES[monthIndex]}</span>{" "}
+          <span className="font-semibold text-slate-500">{year}</span>
         </div>
-        <div className="grid grid-cols-7 gap-y-1 gap-x-0.5 text-center text-[10px] font-bold text-slate-400 mb-1.5 uppercase">
-          <div>Su</div>
+        <div className="grid grid-cols-7 gap-y-1 gap-x-0.5 rounded-full bg-[#fde8e8]/75 py-1 text-center text-[10px] font-bold text-slate-500 mb-1.5">
+          <div className="text-[#b91c1c]">Su</div>
           <div>Mo</div>
           <div>Tu</div>
           <div>We</div>
           <div>Th</div>
           <div>Fr</div>
-          <div>Sa</div>
+          <div className="text-[#b91c1c]">Sa</div>
         </div>
         <div className="grid grid-cols-7 gap-y-1 gap-x-0.5">{days}</div>
       </div>
@@ -375,7 +400,7 @@ export function PpcAmazonDatePicker({
         className={`flex items-center gap-2 bg-white border border-slate-300 hover:border-slate-400 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-800 transition cursor-pointer shadow-2xs hover:bg-slate-50 ${compactOnMobile ? "max-sm:min-h-[42px] max-sm:w-full max-sm:justify-between" : ""}`}
         title="Chọn khoảng thời gian báo cáo"
       >
-        <CalendarBlank size={15} weight="bold" className="text-indigo-600" />
+        <CalendarBlank size={15} weight="bold" className="text-[#b91c1c]" />
         {label && <span className="text-slate-500 font-semibold">{label}:</span>}
         <span className="font-mono text-slate-900">{displayLabel}</span>
         {(value.startDate || value.endDate) ? (
@@ -397,7 +422,7 @@ export function PpcAmazonDatePicker({
 
       {/* Popover Container (Styled exactly like Amazon Ads Console) */}
       {isOpen && (
-        <div ref={popoverRef} role={compactOnMobile ? "group" : undefined} aria-label={compactOnMobile ? "Chọn khoảng ngày" : undefined} className={`absolute ${align === "left" ? "left-0" : "right-0"} top-full mt-1.5 z-[100] bg-white border border-slate-300 rounded-xl shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in fade-in zoom-in-95 duration-150 max-w-[calc(100vw-2rem)] ${compactOnMobile ? "max-sm:max-h-[min(54dvh,460px)] max-sm:w-[calc(100vw-2rem)] max-sm:overflow-y-auto max-sm:overscroll-contain" : ""}`}>
+        <div ref={popoverRef} role={compactOnMobile ? "group" : undefined} aria-label={compactOnMobile ? "Chọn khoảng ngày" : undefined} className={`absolute ${align === "left" ? "left-0" : "right-0"} top-full mt-1.5 z-[100] bg-white border border-slate-300 rounded-2xl shadow-2xl overflow-hidden flex flex-col md:flex-row animate-in fade-in zoom-in-95 duration-150 max-w-[calc(100vw-2rem)] ${compactOnMobile ? "max-sm:max-h-[min(54dvh,460px)] max-sm:w-[calc(100vw-2rem)] max-sm:overflow-y-auto max-sm:overscroll-contain" : ""}`}>
           {/* Left Sidebar: Presets list */}
           <div className="w-full md:w-44 border-b md:border-b-0 md:border-r border-slate-200 bg-slate-50/70 p-2 flex flex-col justify-between">
             <div className={`space-y-0.5 ${compactOnMobile ? "max-sm:grid max-sm:grid-cols-2 max-sm:gap-1 max-sm:space-y-0" : ""}`}>
@@ -413,7 +438,7 @@ export function PpcAmazonDatePicker({
                     onClick={() => handlePresetClick(p.id)}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center justify-between ${
                       isActive
-                        ? "bg-sky-100 text-[#007185] font-black"
+                        ? "bg-rose-100 text-[#b91c1c] font-black"
                         : "text-slate-700 hover:bg-slate-200/60"
                     }`}
                   >
@@ -429,16 +454,29 @@ export function PpcAmazonDatePicker({
           </div>
 
           {/* Right Panel: Calendar Container */}
-          <div className={`p-4 flex flex-col justify-between bg-white ${compactOnMobile ? "max-sm:p-3" : ""}`}>
+          <div className={`relative flex flex-col justify-between overflow-hidden bg-white px-4 pb-3 pt-[40px] ${compactOnMobile ? "max-sm:px-3 max-sm:pt-[36px]" : ""}`}>
+            {/* Viền tuyết phủ trên cùng */}
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/calendar-christmas/snow-header.webp"
+              alt=""
+              width={960}
+              height={164}
+              decoding="async"
+              className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[40px] w-full object-cover object-top"
+            />
+
             {/* Top Month Navigation */}
-            <div className="flex items-center justify-between mb-2">
+            <div className="relative z-10 flex items-center justify-between mb-2">
               <button
                 type="button"
                 onClick={handlePrevMonth}
-                className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                className="p-0.5 rounded-lg transition-transform hover:scale-105 active:scale-95 cursor-pointer"
                 title="Tháng trước"
+                aria-label="Tháng trước"
               >
-                <CaretLeft size={16} weight="bold" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/calendar-christmas/previous-month.webp" alt="" width={71} height={72} decoding="async" className="h-7 w-7 object-contain" />
               </button>
 
               <div className="text-xs font-semibold text-slate-500">
@@ -454,21 +492,42 @@ export function PpcAmazonDatePicker({
               <button
                 type="button"
                 onClick={handleNextMonth}
-                className="p-1 rounded-md text-slate-500 hover:text-slate-900 hover:bg-slate-100 transition cursor-pointer"
+                className="p-0.5 rounded-lg transition-transform hover:scale-105 active:scale-95 cursor-pointer"
                 title="Tháng sau"
+                aria-label="Tháng sau"
               >
-                <CaretRight size={16} weight="bold" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/calendar-christmas/next-month.webp" alt="" width={71} height={72} decoding="async" className="h-7 w-7 object-contain" />
               </button>
             </div>
 
             {/* Dual Calendars Side-by-Side */}
-            <div className="flex flex-col sm:flex-row gap-6 items-start pb-4 border-b border-slate-100">
+            <div className="relative z-10 flex flex-col sm:flex-row gap-6 items-start pb-10 border-b border-slate-100">
               {renderMonth(leftViewYear, leftViewMonth)}
               {renderMonth(rightViewYear, rightViewMonth, compactOnMobile ? "max-sm:hidden" : "")}
+              {/* Quà & cây thông trang trí ở góc dưới lịch */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/calendar-christmas/christmas-gifts.webp"
+                alt=""
+                width={279}
+                height={160}
+                decoding="async"
+                className="pointer-events-none absolute -bottom-0.5 -left-2 z-0 h-[44px] w-auto object-contain opacity-95"
+              />
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/calendar-christmas/snowy-trees.webp"
+                alt=""
+                width={204}
+                height={160}
+                decoding="async"
+                className="pointer-events-none absolute -bottom-0.5 -right-2 z-0 h-[44px] w-auto object-contain opacity-95"
+              />
             </div>
 
             {/* Bottom Actions Bar */}
-            <div className={`flex items-center justify-between pt-3 gap-3 ${compactOnMobile ? "max-sm:flex-wrap max-sm:gap-2" : ""}`}>
+            <div className={`relative z-10 flex items-center justify-between pt-3 gap-3 ${compactOnMobile ? "max-sm:flex-wrap max-sm:gap-2" : ""}`}>
               <div className="text-xs text-slate-600 font-medium">
                 Đang chọn:{" "}
                 <span className="font-mono font-bold text-slate-900">
@@ -479,14 +538,14 @@ export function PpcAmazonDatePicker({
                 <button
                   type="button"
                   onClick={() => setIsOpen(false)}
-                  className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+                  className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-4 py-1.5 rounded-lg bg-[#007185] hover:bg-[#005a6a] text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                  className="px-4 py-1.5 rounded-lg bg-[#b91c1c] hover:bg-[#991b1b] text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
                 >
                   Apply
                 </button>

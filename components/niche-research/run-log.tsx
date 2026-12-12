@@ -50,7 +50,7 @@ const STATUS_BADGE: Record<RunLogEntry["status"], { label: string; tone: string 
   completed: { label: "Xong", tone: "bg-emerald-50 text-emerald-700" },
   failed: { label: "Lỗi", tone: "bg-rose-50 text-rose-700" },
   crawled: { label: "Chờ SellerSprite", tone: "bg-amber-50 text-amber-800" },
-  running: { label: "Đang chạy", tone: "bg-[#DBEAFE] text-[#1D4ED8]" },
+  running: { label: "Đang chạy", tone: "bg-[#D1FAE5] text-[#236E41]" },
   queued: { label: "Đang chờ", tone: "bg-amber-50 text-amber-800" },
 };
 const PAGE_SIZE = 50;
@@ -212,7 +212,7 @@ export function RunLog({
                   setSource("all");
                   setQuery("");
                 }}
-                className="h-9 rounded-lg px-2.5 text-[13px] font-semibold text-[#2563EB] hover:bg-[#DBEAFE]"
+                className="h-9 rounded-lg px-2.5 text-[13px] font-semibold text-[#2D8952] hover:bg-[#D1FAE5]"
               >
                 Xóa lọc
               </button>
@@ -220,14 +220,14 @@ export function RunLog({
             <span className="ml-auto text-[13px] font-semibold tabular-nums text-slate-500">{num(data?.total ?? 0)} lượt</span>
           </div>
           {selectedIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2">
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#BFDBFE] bg-[#ECFDF5] px-4 py-2">
               <span className="font-bold text-[#1E40AF]">Đã chọn {num(selectedIds.length)}</span>
               <span className="mx-1 h-5 w-px bg-[#BFDBFE]" aria-hidden />
               <button
                 type="button"
                 disabled={working}
                 onClick={() => act(selectedIds, "rescan")}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-[13px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2D8952] px-3 text-[13px] font-semibold text-white hover:bg-[#236E41] disabled:opacity-50"
               >
                 <ArrowLineUpIcon size={14} weight="bold" />
                 Quét lại
@@ -292,14 +292,14 @@ export function RunLog({
                 const badge = STATUS_BADGE[entry.status];
                 const isSelected = selected.has(entry.id);
                 return (
-                  <tr key={entry.id} className={isSelected ? "bg-[#EFF6FF]" : "hover:bg-[#F8FAFC]"}>
+                  <tr key={entry.id} className={isSelected ? "bg-[#ECFDF5]" : "hover:bg-[#F8FAFC]"}>
                     <td className="py-2.5 pl-4 pr-1 align-top">
                       <input
                         type="checkbox"
                         aria-label={`Chọn ${entry.seedKeyword}`}
                         checked={isSelected}
                         onChange={() => toggle(entry.id)}
-                        className="mt-0.5 size-4 cursor-pointer accent-[#2563EB]"
+                        className="mt-0.5 size-4 cursor-pointer accent-[#2D8952]"
                       />
                     </td>
                     <td className="whitespace-nowrap px-3 py-2.5 align-top font-semibold tabular-nums text-slate-900" title={fullTime(entry.createdAt)}>
@@ -310,7 +310,7 @@ export function RunLog({
                         <button
                           type="button"
                           onClick={() => onOpenRun(entry.id)}
-                          className="text-left font-semibold text-slate-900 hover:text-[#2563EB] hover:underline"
+                          className="text-left font-semibold text-slate-900 hover:text-[#2D8952] hover:underline"
                         >
                           {entry.seedKeyword}
                         </button>
@@ -346,7 +346,7 @@ export function RunLog({
                           onClick={() => act([entry.id], "rescan")}
                           title={entry.watchItemId ? "Quét lại (đưa lên đầu hàng đợi)" : "Lượt bấm tay — quét lại ở Khám phá ngách"}
                           aria-label={`Quét lại ${entry.seedKeyword}`}
-                          className="rounded-md p-2 text-slate-500 hover:bg-[#DBEAFE] hover:text-[#1D4ED8] disabled:opacity-30"
+                          className="rounded-md p-2 text-slate-500 hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:opacity-30"
                         >
                           <ArrowLineUpIcon size={16} weight="bold" />
                         </button>

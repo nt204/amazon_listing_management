@@ -164,7 +164,7 @@ export function ScanQueue({
         <h2 className="text-[15px] font-bold text-slate-900">Hàng chờ quét</h2>
         {queue && (
           <span
-            className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-[#1D4ED8]"
+            className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-0.5 text-[12px] font-semibold tabular-nums text-[#236E41]"
             title={"Yêu cầu quét đi trước ngách định kỳ. Chia lượt công bằng: mỗi người lần lượt một cụm. Bấm ⇡ để đưa một cụm lên đầu."}
           >
             <CpuIcon size={13} weight="bold" aria-hidden="true" />
@@ -172,7 +172,7 @@ export function ScanQueue({
           </span>
         )}
         <span className="ml-auto flex items-center gap-2 text-[13px] tabular-nums text-slate-500">
-          {running.length > 0 && <span className="font-semibold text-[#1D4ED8]">{running.length} đang quét</span>}
+          {running.length > 0 && <span className="font-semibold text-[#236E41]">{running.length} đang quét</span>}
           {waiting.length > 0 && <span>{num(waiting.length)} đang chờ</span>}
         </span>
       </div>
@@ -196,8 +196,8 @@ export function ScanQueue({
         {running.map((r) => (
           <li key={r.id} className="px-4 py-3">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#DBEAFE] px-2 py-0.5 text-[12px] font-semibold text-[#1D4ED8]">
-                <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-[#2563EB] motion-reduce:animate-none" />
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[12px] font-semibold text-[#236E41]">
+                <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-[#2D8952] motion-reduce:animate-none" />
                 Đang quét
               </span>
               <span className="font-semibold text-slate-900">{r.keyword}</span>
@@ -217,7 +217,7 @@ export function ScanQueue({
                 return (
                   <li key={label} aria-current={state === "now" ? "step" : undefined}>
                     <div
-                      className={`h-1.5 rounded-full ${state === "done" ? "bg-[#2563EB]" : state === "now" ? "bg-[#93C5FD]" : "bg-slate-200"}`}
+                      className={`h-1.5 rounded-full ${state === "done" ? "bg-[#2D8952]" : state === "now" ? "bg-[#6EE7B7]" : "bg-slate-200"}`}
                     />
                     <p className={`mt-1 truncate text-[12px] ${state === "todo" ? "text-slate-400" : "font-semibold text-slate-700"}`}>
                       {i + 1}. {label}
@@ -245,7 +245,7 @@ export function ScanQueue({
           <li key={r.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5">
             <span
               className={`inline-flex min-w-[3.25rem] items-center justify-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums ${
-                r.pinned ? "bg-[#2563EB] text-white" : "bg-slate-100 text-slate-700"
+                r.pinned ? "bg-[#2D8952] text-white" : "bg-slate-100 text-slate-700"
               }`}
               title={r.pinned ? "Được đưa lên đầu" : undefined}
             >
@@ -276,7 +276,7 @@ export function ScanQueue({
               disabled={busyId === r.id}
               aria-label={r.pinned ? `Bỏ ưu tiên ${r.keyword}` : `Đưa ${r.keyword} lên đầu`}
               title={r.pinned ? "Bỏ ưu tiên" : "Đưa lên đầu hàng chờ"}
-              className={`rounded-md p-1 disabled:opacity-50 ${r.pinned ? "text-[#2563EB] hover:bg-[#DBEAFE]" : "text-slate-400 hover:bg-[#DBEAFE] hover:text-[#1D4ED8]"}`}
+              className={`rounded-md p-1 disabled:opacity-50 ${r.pinned ? "text-[#2D8952] hover:bg-[#D1FAE5]" : "text-slate-400 hover:bg-[#D1FAE5] hover:text-[#236E41]"}`}
             >
               {r.pinned ? <PushPinIcon size={14} weight="fill" /> : <ArrowLineUpIcon size={14} weight="bold" />}
             </button>
@@ -349,7 +349,7 @@ export function ScanQueue({
         <button
           type="button"
           onClick={() => setShowAllDone((v) => !v)}
-          className="w-full border-t border-slate-100 px-4 py-2 text-left text-[13px] font-semibold text-[#1D4ED8] hover:bg-[#F8FAFC]"
+          className="w-full border-t border-slate-100 px-4 py-2 text-left text-[13px] font-semibold text-[#236E41] hover:bg-[#F8FAFC]"
         >
           {showAllDone ? "Thu gọn" : `Xem thêm ${num(finished.length - DONE_PREVIEW)} ngách đã xong / lỗi trong 24 giờ qua`}
         </button>

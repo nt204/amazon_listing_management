@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 // tên + huy hiệu màu kèm icon ở hàng trên, số lớn màu tối, dòng giải thích. Có onClick thì card là nút lọc nhanh.
 
 export const STAT_TONE = {
-  blue: "bg-[#DBEAFE] text-[#1D4ED8]",
+  blue: "bg-[#D1FAE5] text-[#236E41]",
   violet: "bg-violet-100 text-violet-700",
   emerald: "bg-emerald-100 text-emerald-700",
   amber: "bg-amber-100 text-amber-700",
@@ -69,7 +69,7 @@ export function StatCard({
       aria-pressed={active}
       onClick={onClick}
       className={`${base} transition-colors duration-150 ${
-        active ? "border-[#2563EB] ring-1 ring-[#2563EB]" : "border-slate-200 hover:border-[#93C5FD]"
+        active ? "border-[#2D8952] ring-1 ring-[#2D8952]" : "border-slate-200 hover:border-[#6EE7B7]"
       }`}
     >
       {body}

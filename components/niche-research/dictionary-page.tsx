@@ -28,9 +28,9 @@ const split = (raw: string) =>
     .map((s) => s.trim())
     .filter(Boolean);
 const inputCls =
-  "h-9 rounded-lg border border-slate-300 bg-white px-3 text-[14px] text-slate-900 shadow-2xs placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#2563EB] focus-visible:outline-3 focus-visible:outline-[#2563EB]/20";
+  "h-9 rounded-lg border border-slate-300 bg-white px-3 text-[14px] text-slate-900 shadow-2xs placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20";
 const addBtnCls =
-  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 text-[14px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40";
+  "inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-[#2D8952] px-3.5 text-[14px] font-semibold text-white hover:bg-[#236E41] disabled:opacity-40";
 
 function Card({
   title,
@@ -78,7 +78,7 @@ function DeleteButton({ label, disabled, onClick }: { label: string; disabled: b
 const SourceBadge = ({ custom, children }: { custom: boolean; children: React.ReactNode }) => (
   <span
     className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold ${
-      custom ? "bg-[#DBEAFE] text-[#1D4ED8]" : "bg-slate-100 text-slate-500"
+      custom ? "bg-[#D1FAE5] text-[#236E41]" : "bg-slate-100 text-slate-500"
     }`}
   >
     {children}
@@ -280,7 +280,7 @@ export function DictionaryPage() {
             <button
               type="button"
               onClick={() => setNicheLimit((l) => l + PAGE * 5)}
-              className="border-t border-slate-200 py-2.5 text-[13px] font-semibold text-[#2563EB] hover:bg-[#EFF6FF]"
+              className="border-t border-slate-200 py-2.5 text-[13px] font-semibold text-[#2D8952] hover:bg-[#ECFDF5]"
             >
               Xem thêm ({num(nicheRows.length - nicheLimit)})
             </button>
@@ -348,7 +348,7 @@ export function DictionaryPage() {
             <button
               type="button"
               onClick={() => setTypeLimit((l) => l + PAGE * 5)}
-              className="border-t border-slate-200 py-2.5 text-[13px] font-semibold text-[#2563EB] hover:bg-[#EFF6FF]"
+              className="border-t border-slate-200 py-2.5 text-[13px] font-semibold text-[#2D8952] hover:bg-[#ECFDF5]"
             >
               Xem thêm ({num(typeRows.length - typeLimit)})
             </button>

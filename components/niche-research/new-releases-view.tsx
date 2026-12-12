@@ -34,6 +34,7 @@ import {
   json,
   NoticeBar,
   num,
+  NicheChristmasShell,
   pageCls,
   SearchBox,
   Segmented,
@@ -297,11 +298,13 @@ export function NewReleasesView() {
   const showRun = run && run.nodeId === selected ? run : null;
 
   return (
+    <NicheChristmasShell>
     <div className={pageCls}>
-      <div className="flex flex-wrap items-center justify-between gap-3 pt-2.5 sm:pt-3">
-        <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">New Releases</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]">
+        <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">New Releases</h1>
         <div className="flex flex-wrap items-center gap-2">
           <div
+            data-tour="nr-fulfillment-filter"
             role="group"
             aria-label="Lọc theo FBA hoặc FBM"
             className="inline-flex h-9 items-center gap-0.5 rounded-lg border border-slate-200 bg-white p-0.5 text-[13px] font-semibold shadow-2xs"
@@ -341,16 +344,18 @@ export function NewReleasesView() {
               </button>
             ))}
           </div>
-          <DatePickerPopover
-            value={selectedDate}
-            maxDate={todayIso}
-            availableDates={availableDates}
-            onChange={setSelectedDate}
-          />
+          <div data-tour="nr-date-picker">
+            <DatePickerPopover
+              value={selectedDate}
+              maxDate={todayIso}
+              availableDates={availableDates}
+              onChange={setSelectedDate}
+            />
+          </div>
           <button
             type="button"
             onClick={() => setAddOpen((v) => !v)}
-            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2563EB] to-indigo-600 px-3.5 font-semibold text-white shadow-xs hover:from-[#1D4ED8] hover:to-indigo-700"
+            className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-gradient-to-r from-[#2D8952] to-indigo-600 px-3.5 font-semibold text-white shadow-xs hover:from-[#236E41] hover:to-indigo-700"
           >
             <PlusIcon size={16} weight="bold" /> Thêm danh mục
           </button>
@@ -367,7 +372,7 @@ export function NewReleasesView() {
               value={addName}
               onChange={(e) => setAddName(e.target.value)}
               placeholder="vd: Graphic Tees"
-              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-[#2D8952]"
             />
           </label>
           <label className="min-w-[280px] flex-[2] space-y-1">
@@ -378,14 +383,14 @@ export function NewReleasesView() {
               value={addUrl}
               onChange={(e) => setAddUrl(e.target.value)}
               placeholder="https://www.amazon.com/gp/new-releases/fashion/9056985011"
-              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-[#2563EB]"
+              className="h-9 w-full rounded-lg border border-slate-300 px-3 text-[14px] focus-visible:outline-2 focus-visible:outline-[#2D8952]"
             />
           </label>
           <div className="flex gap-2">
             <button
               type="submit"
               disabled={addBusy || !addName.trim() || !addUrl.trim()}
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3.5 font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2D8952] px-3.5 font-semibold text-white hover:bg-[#236E41] disabled:cursor-not-allowed disabled:opacity-50"
             >
               {addBusy ? "Đang thêm…" : "Thêm & quét"}
             </button>
@@ -442,7 +447,7 @@ export function NewReleasesView() {
       </div>
 
       <div className="grid items-start gap-4 lg:grid-cols-[320px_minmax(0,1fr)]">
-        <aside className={`${cardCls} flex max-h-[calc(100vh-80px)] min-h-[320px] flex-col overflow-hidden lg:sticky lg:top-4`}>
+        <aside data-tour="nr-categories" className={`${cardCls} flex max-h-[calc(100vh-80px)] min-h-[320px] flex-col overflow-hidden lg:sticky lg:top-4`}>
           <div className="space-y-2 border-b border-slate-200 bg-slate-50/80 p-3">
             <SearchBox value={query} onChange={setQuery} placeholder="Tìm danh mục" className="w-full" />
             {categories && categories.length > 0 && (
@@ -452,7 +457,7 @@ export function NewReleasesView() {
                     type="checkbox"
                     checked={allFilteredChecked}
                     onChange={toggleAllFiltered}
-                    className="size-4 cursor-pointer accent-[#2563EB]"
+                    className="size-4 cursor-pointer accent-[#2D8952]"
                   />
                   <span>
                     {checkedNodes.size > 0
@@ -465,7 +470,7 @@ export function NewReleasesView() {
                     type="button"
                     disabled={busy}
                     onClick={() => scanNodes(Array.from(checkedNodes), { clearChecked: true })}
-                    className="inline-flex h-7 items-center gap-1 rounded-md bg-[#2563EB] px-2.5 text-[12px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                    className="inline-flex h-7 items-center gap-1 rounded-md bg-[#2D8952] px-2.5 text-[12px] font-semibold text-white hover:bg-[#236E41] disabled:opacity-50"
                   >
                     <ArrowClockwiseIcon size={13} weight="bold" />
                     Quét lại ({checkedNodes.size})
@@ -490,7 +495,7 @@ export function NewReleasesView() {
                     <li
                       className={`sticky top-0 z-10 flex items-center gap-2 border-b px-3 py-2.5 transition-colors ${
                         open
-                          ? "border-blue-100 border-l-[3px] border-l-[#2563EB] bg-blue-50 pl-[9px] text-[#1E40AF]"
+                          ? "border-blue-100 border-l-[3px] border-l-[#2D8952] bg-blue-50 pl-[9px] text-[#1E40AF]"
                           : "border-slate-100 bg-white text-slate-700 hover:bg-slate-50"
                       }`}
                     >
@@ -502,7 +507,7 @@ export function NewReleasesView() {
                         }}
                         onChange={() => toggleDeptCheck(group.items)}
                         aria-label={`Chọn tất cả ${group.department}`}
-                        className="size-4 shrink-0 cursor-pointer accent-[#2563EB]"
+                        className="size-4 shrink-0 cursor-pointer accent-[#2D8952]"
                       />
                       <button
                         type="button"
@@ -511,7 +516,7 @@ export function NewReleasesView() {
                       >
                         <span className="flex min-w-0 items-center gap-1.5 font-semibold">
                           {open ? (
-                            <CaretDownIcon size={13} weight="bold" className="shrink-0 text-[#2563EB]" />
+                            <CaretDownIcon size={13} weight="bold" className="shrink-0 text-[#2D8952]" />
                           ) : (
                             <CaretRightIcon size={13} weight="bold" className="shrink-0 text-slate-400" />
                           )}
@@ -519,7 +524,7 @@ export function NewReleasesView() {
                         </span>
                         <span
                           className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
-                            open ? "bg-blue-100 text-[#1D4ED8]" : "bg-slate-100 text-slate-600"
+                            open ? "bg-blue-100 text-[#236E41]" : "bg-slate-100 text-slate-600"
                           }`}
                         >
                           {group.items.length}
@@ -536,7 +541,7 @@ export function NewReleasesView() {
                           <li
                             key={c.nodeId}
                             className={`flex items-start gap-2 border-b border-slate-100 py-2.5 pl-6 pr-3 transition-colors duration-150 ${
-                              active ? "border-l-4 border-l-[#2563EB] bg-blue-50/90 pl-5" : "hover:bg-slate-50"
+                              active ? "border-l-4 border-l-[#2D8952] bg-blue-50/90 pl-5" : "hover:bg-slate-50"
                             }`}
                           >
                             <input
@@ -544,7 +549,7 @@ export function NewReleasesView() {
                               checked={checked}
                               onChange={() => toggleNode(c.nodeId)}
                               aria-label={`Chọn ${c.name}`}
-                              className="mt-1 size-4 shrink-0 cursor-pointer accent-[#2563EB]"
+                              className="mt-1 size-4 shrink-0 cursor-pointer accent-[#2D8952]"
                             />
                             <button
                               type="button"
@@ -554,7 +559,7 @@ export function NewReleasesView() {
                               className="flex min-w-0 flex-1 items-start justify-between gap-2 text-left"
                             >
                               <span className="min-w-0">
-                                <span className={`block truncate font-semibold ${active ? "text-[#1D4ED8]" : "text-slate-900"}`}>
+                                <span className={`block truncate font-semibold ${active ? "text-[#236E41]" : "text-slate-900"}`}>
                                   {c.name}
                                 </span>
                                 {subParent && <span className="block truncate text-[11px] text-slate-400">{subParent}</span>}
@@ -612,7 +617,7 @@ export function NewReleasesView() {
                     type="button"
                     onClick={scanNow}
                     disabled={busy || current.running || !!current.priorityAt}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 font-semibold text-white shadow-2xs hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg bg-[#2D8952] px-3 font-semibold text-white shadow-2xs hover:bg-[#236E41] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ArrowClockwiseIcon size={16} weight="bold" />
                     {current.running ? "Đang quét" : current.priorityAt ? "Đã xếp hàng" : "Quét lại ngay"}
@@ -636,17 +641,19 @@ export function NewReleasesView() {
           {showRun && (
             <div className={`${cardCls} overflow-hidden`}>
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 bg-slate-50/60 px-3 py-2.5">
-                <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-[#1D4ED8] ring-1 ring-blue-100">
+                <span className="inline-flex items-center rounded-full bg-blue-50 px-2.5 py-0.5 text-[13px] font-semibold tabular-nums text-[#236E41] ring-1 ring-blue-100">
                   {num(filteredRows.length)} ASIN POD
                 </span>
-                <Segmented
-                  value={view}
-                  onChange={setView}
-                  options={[
-                    ["grid", "Lưới"],
-                    ["table", "Bảng"],
-                  ]}
-                />
+                <div data-tour="nr-view-toggle">
+                  <Segmented
+                    value={view}
+                    onChange={setView}
+                    options={[
+                      ["grid", "Lưới"],
+                      ["table", "Bảng"],
+                    ]}
+                  />
+                </div>
               </div>
               {runLoading ? (
                 <p className="flex items-center gap-2 p-4 text-slate-500">
@@ -684,6 +691,7 @@ export function NewReleasesView() {
         })()}
       />
     </div>
+    </NicheChristmasShell>
   );
 }
 
@@ -762,11 +770,11 @@ function DatePickerPopover({
         }}
         className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold shadow-2xs transition-colors ${
           value
-            ? "border-[#2563EB] bg-blue-50 text-[#1D4ED8]"
+            ? "border-[#2D8952] bg-blue-50 text-[#236E41]"
             : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"
         }`}
       >
-        <CalendarBlankIcon size={16} weight="duotone" className={value ? "text-[#2563EB]" : "text-slate-500"} />
+        <CalendarBlankIcon size={16} weight="duotone" className={value ? "text-[#2D8952]" : "text-slate-500"} />
         <span>{label}</span>
         <CaretDownIcon size={12} weight="bold" className="opacity-60" />
       </button>
@@ -820,13 +828,13 @@ function DatePickerPopover({
                   }}
                   className={`relative flex h-9 flex-col items-center justify-center rounded-lg font-medium tabular-nums transition-colors ${
                     selected
-                      ? "bg-[#2563EB] font-bold text-white"
+                      ? "bg-[#2D8952] font-bold text-white"
                       : disabled
                         ? "cursor-not-allowed text-slate-300"
                         : cell.inMonth
-                          ? "text-slate-800 hover:bg-blue-50 hover:text-[#1D4ED8]"
+                          ? "text-slate-800 hover:bg-blue-50 hover:text-[#236E41]"
                           : "text-slate-400 hover:bg-slate-50"
-                  } ${isToday && !selected ? "ring-1 ring-[#2563EB]/60 font-bold text-[#1D4ED8]" : ""}`}
+                  } ${isToday && !selected ? "ring-1 ring-[#2D8952]/60 font-bold text-[#236E41]" : ""}`}
                 >
                   <span>{cell.day}</span>
                   {hasData && (
@@ -857,7 +865,7 @@ function DatePickerPopover({
                 onChange(maxDate);
                 setOpen(false);
               }}
-              className="rounded-md bg-blue-50 px-2.5 py-1 font-semibold text-[#1D4ED8] hover:bg-blue-100"
+              className="rounded-md bg-blue-50 px-2.5 py-1 font-semibold text-[#236E41] hover:bg-blue-100"
             >
               Hôm nay
             </button>
@@ -908,7 +916,7 @@ function ReleaseGrid({
               type="button"
               onClick={() => onOpen(row)}
               title={title}
-              className="flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2563EB]"
+              className="flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2D8952]"
             >
               <div className="relative aspect-square w-full bg-white">
                 {image ? (
@@ -932,7 +940,7 @@ function ReleaseGrid({
                 )}
               </div>
               <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
-                <span className="text-[16px]/[22px] font-bold tabular-nums text-[#1D4ED8]">
+                <span className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">
                   {sales.value}
                   {sales.value !== "–" && <span className="ml-0.5 text-[11px] font-medium text-slate-500">{sales.group ? "cả nhóm" : "/tháng"}</span>}
                 </span>
@@ -1031,7 +1039,7 @@ function ReleaseTable({
                   {newSet.has(row.hit.asin) && <span className="mt-1 block text-[11px] font-bold text-violet-700">Mới vào top</span>}
                 </td>
                 <td className="px-3 py-2">
-                  <button type="button" onClick={() => onOpen(row)} className="flex cursor-pointer gap-2.5 text-left hover:text-[#1D4ED8]">
+                  <button type="button" onClick={() => onOpen(row)} className="flex cursor-pointer gap-2.5 text-left hover:text-[#236E41]">
                     {image ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={image} alt="" loading="lazy" className="size-14 shrink-0 rounded border border-slate-200 object-contain" />

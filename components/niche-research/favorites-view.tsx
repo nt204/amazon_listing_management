@@ -9,7 +9,7 @@ import { FAV_SYNCED_EVENT, useFavoriteAsins } from "@/lib/niche-research/use-fav
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { decodeEntities, DESIGN_LABELS, listingMonth, salesDisplay } from "./product-columns";
 import { useProductView } from "./product-grid";
-import { cardCls, json, num, pageCls, PageHeader, SearchBox, Segmented, theadCls, TZ } from "./scan-ui";
+import { cardCls, json, NicheChristmasShell, num, pageCls, PageHeader, SearchBox, Segmented, theadCls, TZ } from "./scan-ui";
 
 const FAV_API = "/api/niche-research/favorites";
 const NEW_LISTING_DAYS = 120;
@@ -84,6 +84,7 @@ export function FavoritesView() {
   }, []);
 
   return (
+    <NicheChristmasShell>
     <div className={pageCls}>
       <PageHeader title="Yêu thích" loadedAt={loadedAt} onReload={load}>
         {items && (
@@ -151,7 +152,7 @@ export function FavoritesView() {
                           type="button"
                           onClick={() => openAsin(row)}
                           title={title}
-                          className="flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2563EB]"
+                          className="flex h-full w-full cursor-pointer flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2D8952]"
                         >
                           <div className="relative aspect-square w-full bg-white">
                             {image ? (
@@ -167,7 +168,7 @@ export function FavoritesView() {
                             )}
                           </div>
                           <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
-                            <span className="text-[16px]/[22px] font-bold tabular-nums text-[#1D4ED8]">
+                            <span className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">
                               {sales.value}
                               {sales.value !== "–" && (
                                 <span className="ml-0.5 text-[11px] font-medium text-slate-500">{sales.group ? "cả nhóm" : "/tháng"}</span>
@@ -319,5 +320,6 @@ export function FavoritesView() {
         })()}
       />
     </div>
+    </NicheChristmasShell>
   );
 }

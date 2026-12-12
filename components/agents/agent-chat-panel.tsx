@@ -6,9 +6,7 @@ import {
   ChatCircleTextIcon,
   CircleNotchIcon,
   ClockCounterClockwiseIcon,
-  PaperPlaneRightIcon,
   PlusIcon,
-  SparkleIcon,
   StopCircleIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
@@ -33,6 +31,7 @@ type AgentStreamEvent =
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
+  images?: string[];
   isError?: boolean;
   runId?: string;
   feedback?: 1 | -1;
@@ -128,8 +127,42 @@ const newSessionId = () =>
     ? crypto.randomUUID()
     : `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
+const MAX_IMAGES = 3;
+const MAX_IMAGE_DIM = 1600;
+
+function readImageAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error("Không đọc được ảnh."));
+    reader.onload = () => {
+      const raw = String(reader.result || "");
+      const img = new Image();
+      img.onerror = () => resolve(raw);
+      img.onload = () => {
+        const scale = Math.min(1, MAX_IMAGE_DIM / Math.max(img.width || 1, img.height || 1));
+        if (scale === 1 && raw.length <= 1_500_000) {
+          resolve(raw);
+          return;
+        }
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) {
+          resolve(raw);
+          return;
+        }
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL("image/jpeg", 0.85));
+      };
+      img.src = raw;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
 const headerButton =
-  "flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-slate-500 hover:bg-white hover:text-indigo-700 disabled:cursor-default disabled:opacity-40";
+  "flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white/90 hover:bg-white/15 hover:text-white disabled:cursor-default disabled:opacity-40";
 
 export function AgentChatPanel({
   agent,
@@ -145,7 +178,7 @@ export function AgentChatPanel({
   onClose,
   variant = "docked",
   hidden = false,
-  placeholder = "Hỏi về con số… (Enter để gửi)",
+  placeholder = "Hỏi hoặc dán ảnh…",
   welcome,
   formatAnswer = (text: string) => text,
   renderAnswerExtras,
@@ -170,6 +203,8 @@ export function AgentChatPanel({
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [queue, setQueue] = useState<{ question: string; context?: ScreenContext | null }[]>([]);
   const [input, setInput] = useState("");
+  const [images, setImages] = useState<string[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [progress, setProgress] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
@@ -226,12 +261,23 @@ export function AgentChatPanel({
 
   const busy = isLoading || hasPending || historyLoading || !sessionId;
 
-  const send = async (text: string, askContext?: ScreenContext | null) => {
+  const addImageFiles = async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
+    if (!list.length) return;
+    const room = MAX_IMAGES - images.length;
+    if (room <= 0) return;
+    const loaded = await Promise.all(list.slice(0, room).map(readImageAsDataUrl));
+    setImages((cur) => [...cur, ...loaded].slice(0, MAX_IMAGES));
+  };
+
+  const send = async (text: string, askContext?: ScreenContext | null, attachedImages?: string[]) => {
     const content = text.trim();
-    if (!content || busy) return;
+    const imgs = attachedImages ?? images;
+    if ((!content && !imgs.length) || busy) return;
     const ctx = askContext === undefined ? context : askContext;
-    setMessages((m) => [...m, { role: "user", content }]);
+    setMessages((m) => [...m, { role: "user", content: content || "[Ảnh đính kèm]", ...(imgs.length ? { images: imgs } : {}) }]);
     setInput("");
+    if (!attachedImages) setImages([]);
     setIsLoading(true);
     setProgress([]);
     setDraft("");
@@ -242,7 +288,12 @@ export function AgentChatPanel({
       const res = await fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: content, sessionId, ...(ctx ? { context: ctx } : {}) }),
+        body: JSON.stringify({
+          message: content,
+          ...(imgs.length ? { images: imgs } : {}),
+          sessionId,
+          ...(ctx ? { context: ctx } : {}),
+        }),
         signal: controller.signal,
       });
       if (!res.ok) {
@@ -376,22 +427,38 @@ export function AgentChatPanel({
       hidden={hidden}
       className={
         variant === "floating"
-          ? "fixed bottom-20 right-4 z-[60] flex h-[min(640px,calc(100vh-7rem))] w-[min(420px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-150"
-          : "fixed bottom-2 right-2 top-2 z-[60] flex w-[min(480px,calc(100vw-1rem))] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl animate-in fade-in slide-in-from-right-4 duration-150"
+          ? "fixed bottom-4 right-4 z-[60] flex h-[min(660px,calc(100vh-2rem))] w-[min(440px,calc(100vw-2rem))] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl animate-in fade-in slide-in-from-bottom-4 duration-150"
+          : "fixed bottom-2 right-2 top-2 z-[60] flex w-[min(480px,calc(100vw-1rem))] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl animate-in fade-in slide-in-from-right-4 duration-150"
       }
     >
-      <div className="flex items-start justify-between gap-2 border-b border-slate-100 bg-gradient-to-r from-indigo-50 to-violet-50 px-4 py-3">
-        <div className="flex min-w-0 items-start gap-2">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
-            <SparkleIcon size={16} weight="fill" />
-          </div>
+      <div className="relative flex min-h-[108px] items-start justify-between gap-2 overflow-hidden bg-gradient-to-b from-[#b91c1c] from-65% to-white px-4 pb-7 pt-3">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/bot-header-christmas.webp"
+          alt=""
+          width={960}
+          height={320}
+          decoding="async"
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[146px] w-full object-cover object-top"
+        />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-5 bg-gradient-to-b from-transparent to-white" />
+        <div className="relative z-10 flex min-w-0 items-start gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/bot-christmas-icon.webp"
+            alt=""
+            width={192}
+            height={192}
+            decoding="async"
+            className="h-[40px] w-[40px] shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.25)]"
+          />
           <div className="min-w-0">
-            <h3 className="text-sm font-black text-slate-900">{title}</h3>
+            <h3 className="text-sm font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">{title}</h3>
             {contextChips && contextChips.length > 0 && (
               <div className="mt-1 flex flex-wrap items-center gap-1">
-                <span className="text-[10.5px] text-slate-400">Đang xem</span>
+                <span className="text-[10.5px] text-white/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">Đang xem</span>
                 {contextChips.map((chip) => (
-                  <span key={chip} className="rounded-md bg-white/80 px-1.5 py-0.5 text-[10.5px] font-semibold text-indigo-700 ring-1 ring-indigo-100">
+                  <span key={chip} className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-white ring-1 ring-white/30 backdrop-blur-xs">
                     {chip}
                   </span>
                 ))}
@@ -399,7 +466,7 @@ export function AgentChatPanel({
             )}
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="relative z-10 flex shrink-0 items-center gap-1">
           {view === "chat" ? (
             <>
               <button
@@ -429,7 +496,7 @@ export function AgentChatPanel({
               Quay lại
             </button>
           )}
-          <button onClick={onClose} title="Đóng (Esc)" className="cursor-pointer rounded-lg p-1.5 text-slate-400 hover:bg-white hover:text-slate-600">
+          <button onClick={onClose} title="Đóng (Esc)" className="cursor-pointer rounded-lg p-1.5 text-white/90 hover:bg-white/15 hover:text-white">
             <XIcon size={18} />
           </button>
         </div>
@@ -455,9 +522,8 @@ export function AgentChatPanel({
               <li key={item.sessionId} className="group flex items-start gap-1">
                 <button
                   onClick={() => openSession(item.sessionId)}
-                  className={`flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-slate-50 ${
-                    item.sessionId === sessionId ? "bg-indigo-50 ring-1 ring-indigo-100" : ""
-                  }`}
+                  className={`flex min-w-0 flex-1 cursor-pointer items-start gap-2 rounded-xl px-2.5 py-2 text-left hover:bg-slate-50 ${item.sessionId === sessionId ? "bg-indigo-50 ring-1 ring-indigo-100" : ""
+                    }`}
                 >
                   <ChatCircleTextIcon size={15} className="mt-0.5 shrink-0 text-slate-400" />
                   <span className="min-w-0">
@@ -482,7 +548,7 @@ export function AgentChatPanel({
       ) : (
         <>
           {(bannerWhenEmpty || messages.length > 0 || queue.length > 0) && banner}
-          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-3 text-[13px] leading-relaxed text-slate-700">
+          <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto bg-slate-50/50 px-3.5 py-3 text-[13px]/[1.55] text-slate-800">
             {historyLoading && (
               <div className="flex items-center gap-1.5 text-xs text-slate-400">
                 <CircleNotchIcon size={12} className="animate-spin" /> Đang tải hội thoại…
@@ -520,17 +586,30 @@ export function AgentChatPanel({
                       m.role === "user"
                         ? "max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-indigo-600 px-3 py-2 text-white"
                         : m.isError
-                          ? "max-w-[95%] rounded-2xl rounded-bl-md border border-red-200 bg-red-50 px-3 py-2 text-red-700"
-                          : "max-w-[95%] rounded-2xl rounded-bl-md border border-slate-200 bg-slate-50 px-3 py-2"
+                          ? "max-w-[95%] rounded-2xl rounded-bl-md border border-red-200 bg-red-50 px-3.5 py-2.5 text-red-700"
+                          : "max-w-[95%] rounded-2xl rounded-bl-md border border-slate-200/90 bg-white px-3.5 py-2.5 shadow-2xs"
                     }
                   >
-                    {m.role === "assistant" && !m.isError ? <MarkdownLite text={formatAnswer(m.content)} /> : m.content}
+                    {m.role === "assistant" && !m.isError ? (
+                      <MarkdownLite text={formatAnswer(m.content)} />
+                    ) : (
+                      <>
+                        {m.images?.length ? (
+                          <div className="mb-1.5 flex flex-wrap gap-1.5">
+                            {m.images.map((src, i) => (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img key={i} src={src} alt="Ảnh đính kèm" className="max-h-36 rounded-lg border border-white/20 object-contain" />
+                            ))}
+                          </div>
+                        ) : null}
+                        {m.content !== "[Ảnh đính kèm]" || !m.images?.length ? m.content : null}
+                      </>
+                    )}
                   </div>
                 )}
                 {m.role === "assistant" && !m.isError && !m.pending && renderAnswerExtras?.(m.content)}
                 {m.role === "assistant" && m.runId && !m.pending && (
                   <div className="mt-1 flex items-center gap-1 pl-1 text-slate-400">
-                    <span className="text-[10.5px]">Câu trả lời đúng không?</span>
                     <button
                       onClick={() => rate(idx, 1)}
                       title="Đúng / hữu ích"
@@ -549,7 +628,7 @@ export function AgentChatPanel({
                 )}
                 {idx === lastAnswerIndex && !busy && !queue.length && m.followUps && m.followUps.length > 0 && (
                   <div className="mt-2 flex flex-wrap gap-1.5">
-                    {m.followUps.map((q) => (
+                    {m.followUps.slice(0, 2).map((q) => (
                       <button
                         key={q}
                         onClick={() => send(q)}
@@ -598,38 +677,95 @@ export function AgentChatPanel({
             ))}
           </div>
 
-          <div className="border-t border-slate-100 p-3">
-            <div className="flex items-end gap-2">
+          <div className="border-t border-slate-100 p-2.5">
+            {images.length > 0 && (
+              <div className="mb-2 flex flex-wrap gap-2">
+                {images.map((src, i) => (
+                  <div key={i} className="relative">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={src} alt="" className="h-14 w-14 rounded-lg border border-slate-200 object-cover" />
+                    <button
+                      type="button"
+                      onClick={() => setImages((cur) => cur.filter((_, idx) => idx !== i))}
+                      aria-label="Xoá ảnh"
+                      className="absolute -right-1.5 -top-1.5 flex h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-slate-800 text-white hover:bg-rose-600"
+                    >
+                      <XIcon size={10} weight="bold" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+            <div className="flex items-end gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-1.5 transition-colors focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100">
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  if (e.target.files?.length) void addImageFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={busy || images.length >= MAX_IMAGES}
+                title="Thêm ảnh"
+                aria-label="Thêm ảnh"
+                className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <PlusIcon size={16} weight="bold" />
+              </button>
               <textarea
                 value={input}
                 onChange={(e) => setInput(e.target.value)}
+                onPaste={(e) => {
+                  const files = Array.from(e.clipboardData?.items ?? [])
+                    .filter((item) => item.type.startsWith("image/"))
+                    .map((item) => item.getAsFile())
+                    .filter((f): f is File => Boolean(f));
+                  if (files.length) {
+                    e.preventDefault();
+                    void addImageFiles(files);
+                  }
+                }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
                     e.preventDefault();
                     send(input);
                   }
                 }}
-                rows={2}
+                rows={1}
                 maxLength={4000}
                 placeholder={placeholder}
-                className="flex-1 resize-none rounded-xl border border-slate-200 px-3 py-2 text-sm focus:border-indigo-400 focus:outline-none focus:ring-2 focus:ring-indigo-200"
+                className="max-h-28 min-h-[32px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[13px] text-slate-900 placeholder:text-slate-400 focus:outline-none"
               />
               {isLoading ? (
-                <button onClick={stop} title="Dừng" className="cursor-pointer rounded-xl bg-slate-100 p-2.5 text-slate-600 hover:bg-slate-200">
+                <button onClick={stop} title="Dừng" className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl bg-slate-200 text-slate-700 hover:bg-slate-300">
                   <StopCircleIcon size={18} />
                 </button>
               ) : (
                 <button
                   onClick={() => send(input)}
-                  disabled={!input.trim() || busy}
+                  disabled={(!input.trim() && !images.length) || busy}
                   title="Gửi"
-                  className="cursor-pointer rounded-xl bg-indigo-600 p-2.5 text-white hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  aria-label="Gửi"
+                  className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"
                 >
-                  <PaperPlaneRightIcon size={18} weight="fill" />
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src="/bot-send-christmas.webp"
+                    alt=""
+                    width={160}
+                    height={160}
+                    decoding="async"
+                    className="h-full w-full object-contain"
+                  />
                 </button>
               )}
             </div>
-            {footnote && <p className="mt-1.5 text-[10px] text-slate-400">{footnote}</p>}
           </div>
         </>
       )}

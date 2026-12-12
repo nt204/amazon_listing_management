@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CaretLeftIcon, CaretRightIcon, ChatCircleDotsIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
 
 // Nút tròn mở trợ lý hướng dẫn — kéo thả được, kiểu "nút nổi" của điện thoại:
 // - Kéo đi đâu cũng được; thả ra thì dạt vào mép trái / phải gần nhất, giữ độ cao.
@@ -16,7 +16,7 @@ export interface GuideFabPosition {
   tucked: boolean;
 }
 
-const SIZE = 48;
+const SIZE = 60;
 const MARGIN = 16;
 /** Phần còn thò ra khi thu vào mép */
 const TUCK_VISIBLE = 20;
@@ -41,7 +41,7 @@ function save(pos: GuideFabPosition) {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ guideFab: pos }),
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 /** Toạ độ đỉnh nút (px) từ tâm theo tỉ lệ, kẹp trong màn hình */
@@ -120,12 +120,12 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
   const tucked = pos.tucked && !drag;
   const top = drag ? drag.y : topOf(pos.y);
   // Cỡ nút theo px (html font-size 13px nên h-12 / w-12 chỉ ra 39px, lệch phép tính thu vào mép)
-  const box = { width: SIZE, height: SIZE };
+  const box = { width: `${SIZE}px`, height: `${SIZE}px` };
   const style: React.CSSProperties = drag
     ? { ...box, left: drag.x, top, transition: "none" }
     : pos.side === "left"
-    ? { ...box, left: tucked ? TUCK_VISIBLE - SIZE : MARGIN, top }
-    : { ...box, right: tucked ? TUCK_VISIBLE - SIZE : MARGIN, top };
+      ? { ...box, left: tucked ? TUCK_VISIBLE - SIZE : MARGIN, top }
+      : { ...box, right: tucked ? TUCK_VISIBLE - SIZE : MARGIN, top };
   const label = tucked ? "Kéo ra trợ lý hướng dẫn" : open ? "Đóng trợ lý hướng dẫn" : "Mở trợ lý hướng dẫn";
 
   return (
@@ -150,9 +150,11 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
       aria-label={label}
       title={tucked ? "Bấm hoặc kéo ra để hiện trợ lý" : "Trợ lý hướng dẫn sử dụng (thử nghiệm) — kéo để đổi chỗ, kéo sát mép để thu vào"}
       style={style}
-      className={`fixed z-[61] flex touch-none select-none items-center justify-center rounded-full bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 transition-[left,right,top,opacity] duration-200 hover:bg-indigo-700 ${
-        drag ? "cursor-grabbing scale-105" : tucked ? "cursor-pointer opacity-70 hover:opacity-100" : "cursor-grab active:scale-95"
-      }`}
+      className={`fixed z-[61] flex touch-none select-none items-center justify-center transition-[left,right,top,opacity,transform] duration-200 ${open || tucked
+          ? "rounded-full bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 hover:bg-indigo-700"
+          : "bg-transparent hover:scale-105"
+        } ${drag ? "cursor-grabbing scale-105" : tucked ? "cursor-pointer opacity-70 hover:opacity-100" : "cursor-grab active:scale-95"
+        }`}
     >
       {tucked ? (
         // Mẩu thò ra ở mép: mũi tên chỉ vào trong màn hình
@@ -162,13 +164,21 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
       ) : open ? (
         <XIcon size={22} weight="bold" />
       ) : (
-        <ChatCircleDotsIcon size={24} weight="fill" />
+        /* eslint-disable-next-line @next/next/no-img-element */
+        <img
+          src="/bot-christmas-icon.webp"
+          alt=""
+          width={192}
+          height={192}
+          decoding="async"
+          draggable={false}
+          className="pointer-events-none h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(79,70,229,0.35)]"
+        />
       )}
       {!open && !tucked && (
         <span
-          className={`pointer-events-none absolute -top-1.5 rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 shadow ${
-            pos.side === "left" && !drag ? "-right-2" : "-left-2"
-          }`}
+          className={`pointer-events-none absolute -top-1.5 rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 shadow ${pos.side === "left" && !drag ? "-right-2" : "-left-2"
+            }`}
         >
           Beta
         </span>

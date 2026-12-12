@@ -98,7 +98,7 @@ export function KeywordTable({
       </div>
       <ScrollableResultsTable label="Bảng keyword">
         <table className="w-full min-w-[1500px] text-[14px]/[20px]">
-          <thead className="bg-[#2563EB] text-left text-[12px]/[16px] font-medium tracking-[0.01em] text-white">
+          <thead className="bg-[#2D8952] text-left text-[12px]/[16px] font-medium tracking-[0.01em] text-white">
             <tr>
               <th className="px-4 py-2">Keyword</th>
               <th className="px-2.5 py-2 text-right" title="Lượt mua/tháng từ keyword">Keyword Sales</th>
@@ -242,7 +242,7 @@ export function BlankTable({
   return (
     <ScrollableResultsTable label="Bảng phôi" fitViewport={30}>
       <table className="w-full min-w-[1100px] text-[14px]/[20px] text-[#0F172A]">
-        <thead className="bg-[#2563EB] text-left text-[13px]/[18px] font-semibold text-white">
+        <thead className="bg-[#2D8952] text-left text-[13px]/[18px] font-semibold text-white">
           <tr>
             <th className="px-4 py-3">Phôi</th>
             {BLANK_COLUMNS.map(({ key, label, title }) => {
@@ -275,7 +275,7 @@ export function BlankTable({
                     title="Xem các ASIN của phôi này"
                     className="group/blank text-left"
                   >
-                    <span className="block text-[15px]/[20px] font-semibold group-hover/blank:text-[#2563EB] group-hover/blank:underline">
+                    <span className="block text-[15px]/[20px] font-semibold group-hover/blank:text-[#2D8952] group-hover/blank:underline">
                       {MATERIAL_LABELS[b.material] ?? b.material}
                     </span>
                     {mixedTypes && <span className="block text-[13px] text-slate-500">{b.productType}</span>}
@@ -302,12 +302,12 @@ export function BlankTable({
                   >
                     {b.topImage ? (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={b.topImage} alt="" loading="lazy" className="size-14 shrink-0 rounded-md border border-slate-200 bg-white object-contain transition-colors duration-150 group-hover/top:border-[#2563EB]" />
+                      <img src={b.topImage} alt="" loading="lazy" className="size-14 shrink-0 rounded-md border border-slate-200 bg-white object-contain transition-colors duration-150 group-hover/top:border-[#2D8952]" />
                     ) : (
                       <span className="size-14 shrink-0 rounded-md bg-slate-100" />
                     )}
                     <span>
-                      <span className="block text-[13px] font-semibold tabular-nums text-[#2563EB] group-hover/top:underline">{b.topAsin}</span>
+                      <span className="block text-[13px] font-semibold tabular-nums text-[#2D8952] group-hover/top:underline">{b.topAsin}</span>
                       <span className="block font-semibold tabular-nums">{fmt(b.topSales)}</span>
                     </span>
                   </button>
@@ -332,10 +332,10 @@ export function ActiveFilterChips({ chips }: { chips: Array<{ label: string; onC
           type="button"
           onClick={chip.onClear}
           title="Bỏ lọc này"
-          className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-[#DBEAFE] px-2.5 text-[13px] font-semibold text-[#1D4ED8] transition-colors duration-150 hover:bg-[#BFDBFE]"
+          className="inline-flex min-h-[28px] items-center gap-1.5 rounded-md bg-[#D1FAE5] px-2.5 text-[13px] font-semibold text-[#236E41] transition-colors duration-150 hover:bg-[#BFDBFE]"
         >
           {chip.label}
-          <span aria-hidden="true" className="text-[#2563EB]/70">✕</span>
+          <span aria-hidden="true" className="text-[#2D8952]/70">✕</span>
         </button>
       ))}
     </div>

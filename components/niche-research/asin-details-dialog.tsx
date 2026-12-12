@@ -11,6 +11,7 @@ import {
   DownloadSimpleIcon,
   HeartIcon,
   LinkIcon,
+  QuestionIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
@@ -111,6 +112,7 @@ export function AsinDetailsDialog({
   const [history, setHistory] = useState<{ asin: string; records: AsinRecord[] } | null>(null);
   // Các trạng thái gắn với ASIN: mở ASIN khác thì tự về mặc định (không cần reset trong effect)
   const [refreshState, setRefresh] = useState<{ asin: string; state: "running" | "done" | "error"; message?: string } | null>(null);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [flash, setFlash] = useState<{ asin: string; text: string; error?: boolean } | null>(null);
   const notice = flash && flash.asin === asin ? flash : null;
   const { favSet, busyAsin, toggleFavorite } = useFavoriteAsins();
@@ -130,15 +132,16 @@ export function AsinDetailsDialog({
     };
   }, [asin]);
 
-  // Phím ← → lướt ASIN trước / sau (bỏ qua khi đang gõ trong ô nhập)
+  // Phím ← → lướt ASIN trước / sau, Escape đóng hộp thoại (bỏ qua khi đang gõ trong ô nhập)
   useEffect(() => {
-    const dialog = dialogRef.current;
-    if (!dialog) return;
+    if (!asin) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!dialog.open) return;
       const target = event.target as HTMLElement | null;
       if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
-      if (event.key === "ArrowLeft" && onPrev) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        onClose();
+      } else if (event.key === "ArrowLeft" && onPrev) {
         event.preventDefault();
         onPrev();
       } else if (event.key === "ArrowRight" && onNext) {
@@ -146,9 +149,9 @@ export function AsinDetailsDialog({
         onNext();
       }
     };
-    dialog.addEventListener("keydown", onKey);
-    return () => dialog.removeEventListener("keydown", onKey);
-  }, [dialogRef, onPrev, onNext]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [asin, onClose, onPrev, onNext]);
 
   // Bản ghi ứng với dòng hiện tại trong lượt: bản crawl lại mới nhất, hoặc bản quét của lượt
   const currentIndex = currentRow
@@ -309,7 +312,7 @@ export function AsinDetailsDialog({
           store || m?.fulfillment ? (
             <>
               {storeUrl && store ? (
-                <a href={storeUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#1D4ED8] hover:underline">{store}</a>
+                <a href={storeUrl} target="_blank" rel="noreferrer" className="font-semibold text-[#236E41] hover:underline">{store}</a>
               ) : (
                 <b>{store || "–"}</b>
               )}
@@ -399,17 +402,20 @@ export function AsinDetailsDialog({
       ]
     : [];
 
+  if (!row) return null;
+
   return (
-    <dialog
-      ref={dialogRef}
+    <div
+      role="dialog"
+      aria-modal="true"
       aria-labelledby="niche-asin-details-title"
-      onClose={onClose}
       onClick={(event) => {
-        if (event.target === event.currentTarget) dialogRef.current?.close();
+        if (event.target === event.currentTarget) onClose();
       }}
-      className="m-auto max-h-[92dvh] w-[min(96vw,1120px)] max-w-none overflow-y-auto overscroll-contain rounded-xl bg-[#F1F5F9] text-[#0F172A] shadow-xl backdrop:bg-slate-950/60"
+      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4"
     >
-      <header className="sticky top-0 z-10 flex h-14 items-center gap-3 bg-[#2563EB] px-4 text-white sm:px-5">
+      <div className="max-h-[92dvh] w-[min(96vw,1120px)] overflow-y-auto overscroll-contain rounded-xl bg-[#F1F5F9] text-[#0F172A] shadow-xl">
+      <header className="sticky top-0 z-10 flex h-14 items-center gap-3 bg-[#2D8952] px-4 text-white sm:px-5">
         <h2 id="niche-asin-details-title" className="text-[13px]/[18px] font-semibold uppercase tracking-wide">
           Chi tiết ASIN
         </h2>
@@ -453,21 +459,50 @@ export function AsinDetailsDialog({
               <ArrowClockwiseIcon aria-hidden="true" size={18} className={refreshing ? "animate-spin" : ""} />
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setHelpOpen((v) => !v)}
+            aria-expanded={helpOpen}
+            aria-label="Hướng dẫn đọc chỉ số"
+            title="Hướng dẫn đọc chỉ số"
+            className={`flex size-9 items-center justify-center rounded-md transition-colors duration-150 ${helpOpen ? "bg-white/25" : "hover:bg-white/15"}`}
+          >
+            <QuestionIcon aria-hidden="true" size={18} weight={helpOpen ? "fill" : "regular"} />
+          </button>
         </div>
         <button
           type="button"
           aria-label="Đóng"
-          onClick={() => dialogRef.current?.close()}
+          onClick={onClose}
           className="flex size-9 items-center justify-center rounded-md text-white transition-colors duration-150 hover:bg-white/15"
         >
           <XIcon aria-hidden="true" size={18} />
         </button>
       </header>
 
+      {helpOpen && (
+        <div className="border-b border-blue-100 bg-blue-50/70 px-4 py-3 text-[12.5px]/[18px] text-slate-700">
+          <div className="mb-1.5 flex items-center justify-between font-bold text-slate-900">
+            <span>Cách đọc chỉ số Chi tiết ASIN</span>
+            <button type="button" onClick={() => setHelpOpen(false)} className="text-slate-400 hover:text-slate-700">
+              Đóng
+            </button>
+          </div>
+          <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
+            <p><b>Sales/tháng & Doanh thu</b>: ước tính bán/tháng (cả nhóm nếu có biến thể) × giá.</p>
+            <p><b>Growth MoM</b>: % tăng/giảm doanh số so với tháng trước.</p>
+            <p><b>BSR</b>: thứ hạng bán chạy trong ngành — số càng nhỏ bán càng mạnh.</p>
+            <p><b>Lên kệ</b>: tháng lên kệ & số ngày tuổi (<b>Mới lên kệ</b> khi ≤ 120 ngày).</p>
+            <p><b>Search</b>: vị trí lúc quét (vd <code>p2#37</code> = trang 2, hạng 37).</p>
+            <p><b>Org Rank / SP Rank</b>: hạng tự nhiên (SEO) và hạng quảng cáo (Ads) theo từ khoá.</p>
+          </div>
+        </div>
+      )}
+
       {refresh && (
         <div className="space-y-2 px-3 pt-3 text-[13px]/[18px] sm:px-4">
           {refresh?.state === "running" && (
-            <p role="status" className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-[#1E40AF]">
+            <p role="status" className="rounded-lg border border-[#BFDBFE] bg-[#ECFDF5] px-3 py-2 text-[#1E40AF]">
               Đang crawl lại số liệu + keyword từ SellerSprite…
             </p>
           )}
@@ -485,7 +520,7 @@ export function AsinDetailsDialog({
       )}
 
       {row && newer && currentRow && (
-        <p role="status" className="mx-3 mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-3 py-2 text-[13px]/[18px] text-[#1E40AF] sm:mx-4">
+        <p role="status" className="mx-3 mt-3 rounded-lg border border-[#BFDBFE] bg-[#ECFDF5] px-3 py-2 text-[13px]/[18px] text-[#1E40AF] sm:mx-4">
           Đang hiện số mới nhất ({shownKind.toLowerCase()} {when(shownAt)}
           {latest.seedKeyword ? `, ngách "${latest.seedKeyword}"` : ""}). Lượt bạn mở quét lúc {when(currentRow.refreshedAt ?? scannedAt)}
           {currentRow.metrics?.monthlySales != null ? ` — khi đó sales ${fmt(currentRow.metrics.monthlySales)}/tháng` : ""}.
@@ -504,7 +539,7 @@ export function AsinDetailsDialog({
                     aria-label={`Phóng to ảnh ${asin}`}
                     aria-haspopup="dialog"
                     onClick={() => onImage(row)}
-                    className="relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2563EB]"
+                    className="relative block aspect-square w-full cursor-zoom-in overflow-hidden rounded-lg border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2D8952]"
                   >
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
@@ -545,7 +580,7 @@ export function AsinDetailsDialog({
                   type="button"
                   onClick={downloadImage}
                   disabled={!image}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-40"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952] disabled:opacity-40"
                 >
                   <DownloadSimpleIcon aria-hidden="true" size={16} /> Tải ảnh
                 </button>
@@ -553,7 +588,7 @@ export function AsinDetailsDialog({
                   type="button"
                   onClick={copyImage}
                   disabled={!image}
-                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB] disabled:opacity-40"
+                  className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg border border-slate-300 bg-white font-semibold text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952] disabled:opacity-40"
                 >
                   <CopyIcon aria-hidden="true" size={16} /> Sao chép ảnh
                 </button>
@@ -573,14 +608,14 @@ export function AsinDetailsDialog({
                   <button
                     type="button"
                     onClick={() => asin && copyText(asin, "Đã sao chép ASIN.")}
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
                   >
                     <CopyIcon aria-hidden="true" size={14} /> ASIN
                   </button>
                   <button
                     type="button"
                     onClick={() => copyText(amazonUrl, "Đã sao chép link Amazon.")}
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
                   >
                     <LinkIcon aria-hidden="true" size={14} /> Link
                   </button>
@@ -588,7 +623,7 @@ export function AsinDetailsDialog({
                     href={amazonUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                    className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
                   >
                     <ArrowSquareOutIcon aria-hidden="true" size={14} /> Amazon
                   </a>
@@ -597,7 +632,7 @@ export function AsinDetailsDialog({
                       type="button"
                       onClick={() => setShotOpen(asin ?? null)}
                       title={`Ảnh máy quét chụp trên Amazon ngày ${new Date(shot.capturedAt).toLocaleDateString("vi-VN")}`}
-                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+                      className="inline-flex min-h-[28px] items-center gap-1 rounded-md border border-slate-300 px-2 font-medium text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
                     >
                       <CameraIcon aria-hidden="true" size={14} /> Ảnh
                     </button>
@@ -621,11 +656,11 @@ export function AsinDetailsDialog({
               </div>
 
               {/* 6 số chính trên một dải */}
-              <dl className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] xl:grid-cols-6">
+              <dl data-tour="asin-detail-kpis" className="grid grid-cols-3 overflow-hidden rounded-lg border border-slate-200 bg-[#F8FAFC] xl:grid-cols-6">
                 {kpis.map(({ label, hint, value, sub, delta, primary }) => (
                   <div key={label} className="min-w-0 border-b border-r border-slate-100 px-3 py-2 xl:border-b-0 [&:nth-child(3n)]:border-r-0 xl:[&:nth-child(3n)]:border-r xl:last:border-r-0">
                     <dt title={hint} className="truncate text-[11px]/[16px] font-semibold uppercase text-slate-600">{label}</dt>
-                    <dd className={`truncate font-bold tabular-nums ${primary ? "text-[20px]/[26px] text-[#2563EB]" : "text-[16px]/[24px]"}`}>{value}</dd>
+                    <dd className={`truncate font-bold tabular-nums ${primary ? "text-[20px]/[26px] text-[#2D8952]" : "text-[16px]/[24px]"}`}>{value}</dd>
                     {sub && <dd className="truncate text-[12px]/[16px] text-slate-600" title={typeof sub === "string" ? sub : undefined}>{sub}</dd>}
                     {delta && <dd>{delta}</dd>}
                   </div>
@@ -633,7 +668,7 @@ export function AsinDetailsDialog({
               </dl>
 
               {/* Thông tin phụ: 2 cột, mỗi dòng gộp các ý cùng nhóm, dòng trống tự ẩn */}
-              <dl className="grid gap-x-6 gap-y-2 text-[14px]/[20px] sm:grid-cols-2">
+              <dl data-tour="asin-detail-meta" className="grid gap-x-6 gap-y-2 text-[14px]/[20px] sm:grid-cols-2">
                 {info.map(([label, value]) => (
                   <div key={label} className="grid min-w-0 grid-cols-[92px_1fr] gap-2">
                     <dt className="pt-px text-[12px]/[20px] font-semibold uppercase text-slate-600">{label}</dt>
@@ -645,17 +680,19 @@ export function AsinDetailsDialog({
           </section>
 
           {/* Biểu đồ lịch sử số liệu ngay dưới thẻ chỉ số để thấy xu hướng không cần cuộn (từ các lần quét / crawl lại đã lưu) */}
-          <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
+          <div data-tour="asin-detail-history">
+            <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
+          </div>
 
           {/* Keyword */}
-          <section className="rounded-lg border border-[#DBEAFE] bg-white">
-            <h3 className="sticky top-[calc(3.5rem+6px)] z-[6] flex h-9 items-center gap-2 rounded-t-lg bg-[#DBEAFE] px-4 text-[13px]/[18px] font-semibold text-[#1E40AF] shadow-[0_-6px_0_0_#F1F5F9]">
-              Keyword <span className="font-medium tabular-nums text-[#2563EB]">{num.format(keywords.length)}</span>
+          <section data-tour="asin-detail-keywords" className="rounded-lg border border-[#D1FAE5] bg-white">
+            <h3 className="sticky top-[calc(3.5rem+6px)] z-[6] flex h-9 items-center gap-2 rounded-t-lg bg-[#D1FAE5] px-4 text-[13px]/[18px] font-semibold text-[#1E40AF] shadow-[0_-6px_0_0_#F1F5F9]">
+              Keyword <span className="font-medium tabular-nums text-[#2D8952]">{num.format(keywords.length)}</span>
             </h3>
             {keywords.length ? (
               <div role="region" aria-label="Bảng keyword">
                 <table className="w-full text-left">
-                  <thead className="sticky top-[calc(5.75rem+6px)] z-[5] bg-[#2563EB] text-[12px]/[16px] font-medium text-white">
+                  <thead className="sticky top-[calc(5.75rem+6px)] z-[5] bg-[#2D8952] text-[12px]/[16px] font-medium text-white">
                     <tr>
                       {sortHeader("keyword", "Keyword", "px-4 py-2")}
                       {sortHeader("organicRank", "Org Rank", "px-3 py-2 text-right")}
@@ -685,6 +722,7 @@ export function AsinDetailsDialog({
           </section>
         </div>
       )}
-    </dialog>
+      </div>
+    </div>
   );
 }

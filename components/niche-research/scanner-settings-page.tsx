@@ -26,7 +26,7 @@ function Section({
 }) {
   return (
     <section className="rounded-xl border border-slate-200 bg-white shadow-2xs">
-      <header className={`flex items-center gap-3 rounded-t-xl px-4 py-3 text-white bg-[#2563EB]`}>
+      <header className={`flex items-center gap-3 rounded-t-xl px-4 py-3 text-white bg-[#2D8952]`}>
         <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-white/15">
           <IconCmp size={18} weight="bold" />
         </span>
@@ -54,7 +54,7 @@ function Row({ label, children }: { label: string; children: ReactNode }) {
 function Toggle({ checked, onChange, label, on = "Bật", off = "Tắt" }: { checked: boolean; onChange: (v: boolean) => void; label: string; on?: string; off?: string }) {
   return (
     <>
-      <span className={`text-[13px] font-semibold ${checked ? "text-[#1D4ED8]" : "text-slate-400"}`}>{checked ? on : off}</span>
+      <span className={`text-[13px] font-semibold ${checked ? "text-[#236E41]" : "text-slate-400"}`}>{checked ? on : off}</span>
       <Switch checked={checked} onChange={onChange} label={label} />
     </>
   );
@@ -88,7 +88,7 @@ function Switch({ checked, onChange, label }: { checked: boolean; onChange: (val
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative h-[24px] w-[44px] shrink-0 rounded-full transition-colors ${checked ? "bg-[#2563EB]" : "bg-slate-300"}`}
+      className={`relative h-[24px] w-[44px] shrink-0 rounded-full transition-colors ${checked ? "bg-[#2D8952]" : "bg-slate-300"}`}
     >
       <span
         className={`absolute left-[2px] top-[2px] size-[20px] rounded-full bg-white shadow transition-transform ${checked ? "translate-x-[20px]" : "translate-x-0"}`}
@@ -127,7 +127,7 @@ function NumberInput({
         max={max}
         step={step}
         onChange={(e) => onChange(e.target.value === "" ? Number.NaN : Number(e.target.value))}
-        className="h-9 w-24 rounded-lg border border-slate-300 bg-[#F8FAFC] px-2 text-right font-semibold tabular-nums text-slate-900 hover:border-slate-400 focus-visible:border-[#2563EB] focus-visible:bg-white focus-visible:outline-3 focus-visible:outline-[#2563EB]/20"
+        className="h-9 w-24 rounded-lg border border-slate-300 bg-[#F8FAFC] px-2 text-right font-semibold tabular-nums text-slate-900 hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:bg-white focus-visible:outline-3 focus-visible:outline-[#2D8952]/20"
       />
       {suffix && <span className="text-[13px]">{suffix}</span>}
     </label>
@@ -135,7 +135,7 @@ function NumberInput({
 }
 
 const selectCls =
-  "h-9 cursor-pointer rounded-lg border border-slate-300 bg-[#F8FAFC] px-2 font-semibold tabular-nums text-slate-900 hover:border-slate-400 focus-visible:border-[#2563EB] focus-visible:outline-3 focus-visible:outline-[#2563EB]/20";
+  "h-9 cursor-pointer rounded-lg border border-slate-300 bg-[#F8FAFC] px-2 font-semibold tabular-nums text-slate-900 hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20";
 
 export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }) {
   const [saved, setSaved] = useState<ScannerSettings | null>(null);
@@ -318,7 +318,7 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
               type="button"
               disabled={!dirty || saving}
               onClick={save}
-              className="h-10 rounded-lg bg-[#2563EB] px-5 font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40"
+              className="h-10 rounded-lg bg-[#2D8952] px-5 font-semibold text-white hover:bg-[#236E41] disabled:opacity-40"
             >
               {saving ? "Đang lưu…" : "Lưu"}
             </button>

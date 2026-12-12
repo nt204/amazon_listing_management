@@ -19,7 +19,7 @@ import type { AdminTab } from "@/lib/admin/admin-tabs";
 const SUB_ITEM_CLASS =
   "flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-600 transition-all cursor-pointer hover:bg-slate-100 hover:text-slate-900 disabled:opacity-60";
 const SUB_ITEM_ACTIVE_CLASS =
-  "flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition-all cursor-pointer bg-indigo-50 text-indigo-700";
+  "flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition-all cursor-pointer bg-gradient-to-r from-[#b91c1c] to-[#dc2626] text-white shadow-sm shadow-red-600/20";
 
 function PendingBadge({ count }: { count: number }) {
   if (count <= 0) return null;
@@ -72,12 +72,12 @@ export function SidebarAdminSettings({
           }}
           title="Phân quyền cho mọi người"
           className={`relative flex min-w-0 flex-1 items-center justify-between rounded-xl py-2.5 pl-3 pr-9 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${active
-            ? "bg-indigo-50/90 ring-1 ring-indigo-200/80 text-indigo-700 font-extrabold"
-            : open ? "text-indigo-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            ? "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] text-white font-extrabold shadow-sm shadow-red-600/20"
+            : open ? "text-red-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             }`}
         >
           <span className="flex min-w-0 items-center gap-2.5">
-            <GearSixIcon size={17} weight={active || open ? "fill" : "duotone"} className={`shrink-0 ${active || open ? "text-indigo-600" : "text-slate-600"}`} />
+            <GearSixIcon size={17} weight={active || open ? "fill" : "duotone"} className={`shrink-0 ${active ? "text-white" : open ? "text-red-600" : "text-slate-600"}`} />
             <span className="truncate">Cài đặt</span>
           </span>
           {!open ? <PendingBadge count={pendingUserCount} /> : null}
@@ -87,10 +87,10 @@ export function SidebarAdminSettings({
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
           aria-label={open ? "Thu gọn mục cài đặt" : "Mở các mục cài đặt"}
-          className="absolute right-1 grid h-7 w-7 cursor-pointer place-items-center rounded-lg hover:bg-slate-100"
+          className={`absolute right-1 grid h-7 w-7 cursor-pointer place-items-center rounded-lg ${active ? "hover:bg-white/15" : "hover:bg-slate-100"}`}
         >
           <motion.span animate={{ rotate: open ? 0 : -90 }} transition={{ duration: 0.2, ease: "easeOut" }} className="grid">
-            <CaretDownIcon size={12} weight="bold" className={open ? "text-indigo-600" : "text-slate-400"} />
+            <CaretDownIcon size={12} weight="bold" className={active ? "text-white" : open ? "text-red-600" : "text-slate-400"} />
           </motion.span>
         </button>
       </div>

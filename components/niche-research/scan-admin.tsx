@@ -6,7 +6,7 @@ import { ScannerPage } from "./scanner-page";
 import { ScannerSettingsPage } from "./scanner-settings-page";
 import { DictionaryPage } from "./dictionary-page";
 import { NrScanPage } from "./nr-scan-page";
-import { PageTabs, pageCls } from "./scan-ui";
+import { NicheChristmasShell, PageTabs, pageCls } from "./scan-ui";
 
 export type ScanAdminTab = "scanner" | "nrscan" | "settings" | "dictionary";
 
@@ -27,9 +27,12 @@ export function ScanAdmin({
   onOpenRun: (runId: string) => void;
 }) {
   return (
+    <NicheChristmasShell>
     <div className={pageCls}>
-      <div className="space-y-1 pt-2.5 sm:pt-3">
-        <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">Quản lý quét</h1>
+      <div className="px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]">
+        <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">Quản lý quét</h1>
+      </div>
+      <div className="rounded-xl border border-slate-200 bg-white px-4 pt-1 shadow-xs">
         <PageTabs label="Quản lý quét" value={tab} tabs={TABS} onChange={onTabChange} />
       </div>
       {tab === "scanner" ? (
@@ -42,5 +45,6 @@ export function ScanAdmin({
         <ScannerSettingsPage embedded />
       )}
     </div>
+    </NicheChristmasShell>
   );
 }

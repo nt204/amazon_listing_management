@@ -268,8 +268,8 @@ export function PpcFloatingActionQueue({
             else onOpen();
           }
         }}
-        className={`group flex h-12 items-center gap-2 overflow-hidden rounded-full border border-emerald-500/80 bg-emerald-600 px-3 text-white shadow-xl shadow-emerald-950/25 transition-[background-color,box-shadow,transform] duration-200 hover:bg-emerald-700 focus-visible:bg-emerald-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 active:scale-[0.98] active:bg-emerald-800 cursor-grab active:cursor-grabbing motion-reduce:transition-none ${
-          isDragging ? "opacity-90 ring-2 ring-emerald-300 ring-offset-2" : ""
+        className={`group relative flex h-[54px] min-w-[168px] items-center justify-center gap-2 px-4 pt-[7px] text-white transition-transform duration-200 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 active:scale-[0.98] cursor-grab active:cursor-grabbing motion-reduce:transition-none ${
+          isDragging ? "opacity-90" : ""
         }`}
         aria-label={
           position.docked
@@ -283,38 +283,38 @@ export function PpcFloatingActionQueue({
             : `Mở Action Queue${selectedStore && selectedStore !== "ALL" ? ` - Shop: ${selectedStore}` : ""} (Kéo sang phải để ẩn)`
         }
       >
+        {/* Nền nút Action Queue phủ tuyết Giáng Sinh */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/ppc-action-pill-christmas.webp"
+          alt=""
+          width={560}
+          height={150}
+          decoding="async"
+          draggable={false}
+          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-fill drop-shadow-[0_6px_14px_rgba(6,78,59,0.28)]"
+        />
+
         {/* Lightning Icon */}
-        <span className="relative flex w-[19px] shrink-0 items-center justify-center">
+        <span className="relative z-10 flex w-[18px] shrink-0 items-center justify-center">
           <Lightning
-            size={19}
+            size={18}
             weight="fill"
             className="text-white transition-transform duration-200 group-hover:rotate-12"
           />
         </span>
 
-        {/* Revealed action label */}
-        <span
-          className={`flex max-w-0 -translate-x-2 items-center gap-2 overflow-hidden whitespace-nowrap opacity-0 transition-[max-width,opacity,transform] duration-300 ease-out motion-reduce:transition-none ${
-            position.docked
-              ? ""
-              : "group-hover:max-w-32 group-hover:translate-x-0 group-hover:opacity-100 group-focus-visible:max-w-32 group-focus-visible:translate-x-0 group-focus-visible:opacity-100"
-          }`}
-        >
-          <span className="text-sm font-bold tracking-wide">Action Queue</span>
-          <span aria-hidden="true" className="h-5 w-px shrink-0 bg-emerald-300/50" />
-        </span>
-
         {/* Store Name */}
-        <span className="max-w-[100px] truncate whitespace-nowrap text-sm font-semibold tracking-wide text-emerald-50">
+        <span className="relative z-10 max-w-[110px] truncate whitespace-nowrap text-sm font-bold tracking-wide text-white drop-shadow-[0_1px_1px_rgba(0,0,0,0.25)]">
           {storeLabel}
         </span>
 
         {/* Badge Count */}
         <span
-          className={`flex h-7 min-w-7 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-black transition-colors ${
+          className={`relative z-10 flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-black transition-colors ${
             pendingActionCount > 0
               ? "bg-white text-emerald-700 shadow-xs"
-              : "bg-emerald-800/80 text-emerald-200 border border-emerald-600/50"
+              : "bg-emerald-900/65 text-emerald-100 border border-emerald-400/30"
           }`}
         >
           {pendingActionCount}

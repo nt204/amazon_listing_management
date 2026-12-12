@@ -27,7 +27,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
-import { NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
+import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
 const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
 const MAX_KEYWORDS = 200;
@@ -65,7 +65,7 @@ function dayLabel(key: string) {
 }
 
 const iconBtn =
-  "flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-[#DBEAFE] hover:text-[#1D4ED8] disabled:pointer-events-none disabled:opacity-30";
+  "flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:pointer-events-none disabled:opacity-30";
 
 export function ScanRequestsPage({
   onOpenRun,
@@ -199,12 +199,13 @@ export function ScanRequestsPage({
 
   const queue = data?.queue;
   const FILTERS: ReadonlyArray<readonly [Filter, string, string]> = [
-    ["all", "Tất cả", "bg-[#DBEAFE] text-[#1D4ED8]"],
+    ["all", "Tất cả", "bg-[#D1FAE5] text-[#236E41]"],
     ["done", "Xong", "bg-emerald-100 text-emerald-700"],
     ["failed", "Lỗi", "bg-rose-100 text-rose-700"],
   ];
 
   return (
+    <NicheChristmasShell>
     <div className={pageCls}>
       <PageHeader title="Ngách của tôi" loadedAt={loadedAt} onReload={() => setTick((t) => t + 1)}>
         <button
@@ -216,7 +217,7 @@ export function ScanRequestsPage({
           <span>Tiến độ &amp; hàng chờ</span>
           {counts.open > 0 && (
             <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${anyRunning ? "bg-[#2563EB] text-white" : "bg-amber-100 text-amber-800"
+              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${anyRunning ? "bg-[#2D8952] text-white" : "bg-amber-100 text-amber-800"
                 }`}
             >
               {anyRunning && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white" />}
@@ -227,7 +228,7 @@ export function ScanRequestsPage({
         <button
           type="button"
           onClick={() => setAdding(true)}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2563EB] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#1D4ED8]"
+          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2D8952] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#236E41]"
         >
           <PlusIcon size={17} weight="bold" />
           Thêm yêu cầu quét
@@ -282,11 +283,11 @@ export function ScanRequestsPage({
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     {counts.all === 0 ? (
                       counts.open > 0 ? (
-                        <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2563EB] hover:underline">
+                        <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
                           <GearIcon size={15} weight="bold" /> Đang có {num(counts.open)} yêu cầu trong hàng chờ — xem tiến độ
                         </button>
                       ) : (
-                        <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2563EB] hover:underline">
+                        <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
                           <PlusIcon size={15} weight="bold" /> Thêm yêu cầu quét đầu tiên
                         </button>
                       )
@@ -354,6 +355,7 @@ export function ScanRequestsPage({
         />
       )}
     </div>
+    </NicheChristmasShell>
   );
 }
 
@@ -363,7 +365,7 @@ function QueueStatus({ queue }: { queue: ScanQueueInfo | undefined }) {
   const warn = queue.paused || queue.lanes === 0;
   return (
     <span
-      className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${warn ? "bg-amber-50 text-amber-800" : "bg-[#EFF6FF] text-[#1D4ED8]"
+      className={`ml-auto inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[12px] font-semibold tabular-nums ${warn ? "bg-amber-50 text-amber-800" : "bg-[#ECFDF5] text-[#236E41]"
         }`}
       title={[
         queue.note ?? "",
@@ -388,11 +390,11 @@ function GroupRow({ label, rows, tone, colSpan = 6 }: { label: string; rows: Sca
   const waiting = rows.filter((r) => r.stage === "waiting" || r.stage === "crawled").length;
   const asins = rows.reduce((s, r) => s + (r.stage === "done" ? (r.asinCount ?? 0) : 0), 0);
   return (
-    <tr className={tone === "blue" ? "bg-[#EFF6FF]" : "border-y border-blue-100 bg-blue-50/80"}>
-      <td colSpan={colSpan} className={`px-4 py-2 ${tone === "slate" ? "border-l-[3px] border-l-[#2563EB] pl-[13px]" : ""}`}>
+    <tr className={tone === "blue" ? "bg-[#ECFDF5]" : "border-y border-blue-100 bg-blue-50/80"}>
+      <td colSpan={colSpan} className={`px-4 py-2 ${tone === "slate" ? "border-l-[3px] border-l-[#2D8952] pl-[13px]" : ""}`}>
         <div className="flex flex-wrap items-center gap-2 text-[13px] font-semibold tabular-nums">
           <span className={tone === "blue" ? "text-[#1E40AF]" : "text-[#1E3A8A]"}>{label}</span>
-          {running > 0 && <Chip cls="bg-[#DBEAFE] text-[#1D4ED8]" icon={<CpuIcon size={12} weight="bold" />} value={running} title="Đang quét" />}
+          {running > 0 && <Chip cls="bg-[#D1FAE5] text-[#236E41]" icon={<CpuIcon size={12} weight="bold" />} value={running} title="Đang quét" />}
           {waiting > 0 && <Chip cls="bg-white text-slate-600 ring-1 ring-slate-200" icon={<ClockIcon size={12} weight="bold" />} value={waiting} title="Đang chờ" />}
           {done > 0 && <Chip cls="bg-emerald-100 text-emerald-700" icon={<CheckIcon size={12} weight="bold" />} value={done} title="Xong" />}
           {failed > 0 && <Chip cls="bg-rose-100 text-rose-700" icon={<XIcon size={12} weight="bold" />} value={failed} title="Lỗi" />}
@@ -417,7 +419,7 @@ function StagePill({ r, paused }: { r: ScanRequestView; paused: boolean }) {
   switch (r.stage) {
     case "running":
       return (
-        <span className={`${base} bg-[#2563EB] text-white`}>
+        <span className={`${base} bg-[#2D8952] text-white`}>
           <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white motion-reduce:animate-none" />
           Đang quét
         </span>
@@ -434,7 +436,7 @@ function StagePill({ r, paused }: { r: ScanRequestView; paused: boolean }) {
         <span className={`${base} ${paused ? "bg-amber-50 text-amber-800" : "bg-slate-100 text-slate-700"}`} title="Vị trí trong hàng chờ chung">
           <ClockIcon size={13} weight="bold" aria-hidden="true" />
           Chờ #{r.position ?? "?"}
-          {r.pinned && <PushPinIcon size={12} weight="fill" className="text-[#2563EB]" aria-label="Được đưa lên đầu" />}
+          {r.pinned && <PushPinIcon size={12} weight="fill" className="text-[#2D8952]" aria-label="Được đưa lên đầu" />}
         </span>
       );
     case "done":
@@ -472,11 +474,11 @@ function Progress({ r, now }: { r: ScanRequestView; now: number }) {
             <li
               key={label}
               title={`${i + 1}. ${label}`}
-              className={`h-2 flex-1 rounded-full ${i + 1 < step ? "bg-[#2563EB]" : i + 1 === step ? "animate-pulse bg-[#60A5FA] motion-reduce:animate-none" : "bg-slate-200"}`}
+              className={`h-2 flex-1 rounded-full ${i + 1 < step ? "bg-[#2D8952]" : i + 1 === step ? "animate-pulse bg-[#60A5FA] motion-reduce:animate-none" : "bg-slate-200"}`}
             />
           ))}
         </ol>
-        <span className="w-9 text-right text-[12px] font-bold tabular-nums text-[#1D4ED8]">{step}/4</span>
+        <span className="w-9 text-right text-[12px] font-bold tabular-nums text-[#236E41]">{step}/4</span>
         {r.lane && (
           <span title={`Luồng ${r.lane}`} className="inline-flex items-center gap-0.5 rounded bg-slate-800 px-1.5 text-[11px] font-bold text-white">
             <CpuIcon size={11} weight="bold" aria-hidden="true" />
@@ -546,7 +548,7 @@ function SummaryCells({ summary: s, asinCount }: { summary: ScanRequestView["sum
                 target="_blank"
                 rel="noreferrer"
                 title={`${t.title || t.asin}\n${t.asin}${t.sales != null ? ` · ${num(t.sales)}/tháng` : ""}${t.reviews != null ? ` · ${num(t.reviews)} review` : ""}`}
-                className="block w-[52px] text-center text-[11px]/[14px] tabular-nums text-slate-600 hover:text-[#1D4ED8]"
+                className="block w-[52px] text-center text-[11px]/[14px] tabular-nums text-slate-600 hover:text-[#236E41]"
               >
                 {t.image ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -588,11 +590,11 @@ function ScannedRow({
     >
       <td className="px-4 py-2.5 align-middle">
         <div className="flex items-center gap-2">
-          {fresh && <span className="size-2 shrink-0 rounded-full bg-[#2563EB]" aria-label="Mới" title="Mới xong" />}
+          {fresh && <span className="size-2 shrink-0 rounded-full bg-[#2D8952]" aria-label="Mới" title="Mới xong" />}
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               {canOpen ? (
-                <button type="button" onClick={() => onOpenRun(r.runId!)} className="text-left font-semibold text-slate-900 hover:text-[#2563EB] hover:underline">
+                <button type="button" onClick={() => onOpenRun(r.runId!)} className="text-left font-semibold text-slate-900 hover:text-[#2D8952] hover:underline">
                   {r.keyword}
                 </button>
               ) : (
@@ -619,7 +621,7 @@ function ScannedRow({
             <button
               type="button"
               onClick={() => onOpenRun(r.runId!)}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-[#2563EB] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+              className="inline-flex h-8 items-center gap-1 rounded-md bg-[#2D8952] px-2.5 text-[13px] font-semibold text-white hover:bg-[#236E41]"
             >
               <EyeIcon size={14} weight="bold" aria-hidden="true" />
               Xem
@@ -687,7 +689,7 @@ function RequestRow({
       className={`${fresh ? "bg-[#F0F7FF]" : "hover:bg-[#F8FAFC]"} ${canOpen ? "cursor-pointer" : ""} ${busy ? "opacity-60" : ""}`}
     >
       <td className="py-2.5 pl-4 pr-1 align-middle text-[13px] font-semibold tabular-nums text-slate-400">
-        {fresh ? <span className="inline-block size-2 rounded-full bg-[#2563EB]" aria-label="Mới" title="Mới xong" /> : order ?? (r.stage === "running" ? <CpuIcon size={15} weight="bold" className="text-[#2563EB]" aria-label="Đang quét" /> : "")}
+        {fresh ? <span className="inline-block size-2 rounded-full bg-[#2D8952]" aria-label="Mới" title="Mới xong" /> : order ?? (r.stage === "running" ? <CpuIcon size={15} weight="bold" className="text-[#2D8952]" aria-label="Đang quét" /> : "")}
       </td>
       <td className="px-3 py-2 align-middle">
         {editing ? (
@@ -709,7 +711,7 @@ function RequestRow({
                 }
               }}
               aria-label="Sửa cụm từ"
-              className="h-8 w-full max-w-sm rounded-md border border-[#2563EB] px-2 text-[14px] font-semibold text-slate-900 outline-3 outline-[#2563EB]/20"
+              className="h-8 w-full max-w-sm rounded-md border border-[#2D8952] px-2 text-[14px] font-semibold text-slate-900 outline-3 outline-[#2D8952]/20"
             />
             <button type="submit" aria-label="Lưu" title="Lưu (Enter)" className={iconBtn}>
               <CheckIcon size={16} weight="bold" />
@@ -728,7 +730,7 @@ function RequestRow({
             </button>
           </form>
         ) : r.stage === "done" && r.runId ? (
-          <button type="button" onClick={() => onOpenRun(r.runId!)} className="text-left font-semibold text-slate-900 hover:text-[#2563EB] hover:underline">
+          <button type="button" onClick={() => onOpenRun(r.runId!)} className="text-left font-semibold text-slate-900 hover:text-[#2D8952] hover:underline">
             {r.keyword}
           </button>
         ) : (
@@ -786,7 +788,7 @@ function RequestRow({
             <button
               type="button"
               onClick={() => onOpenRun(r.runId!)}
-              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-2.5 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]"
+              className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2D8952] px-2.5 text-[13px] font-semibold text-white hover:bg-[#236E41]"
             >
               <EyeIcon size={15} weight="bold" aria-hidden="true" />
               Xem
@@ -845,7 +847,7 @@ function QueueDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[7vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-labelledby="queue-dialog-title" className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-        <div className="flex flex-wrap items-center gap-3 bg-[#2563EB] px-4 py-3 text-white">
+        <div className="flex flex-wrap items-center gap-3 bg-[#2D8952] px-4 py-3 text-white">
           <GearIcon size={18} weight="bold" aria-hidden="true" />
           <h2 id="queue-dialog-title" className="text-[15px] font-bold">
             Tiến độ &amp; hàng chờ của tôi ({num(openRows.length)})
@@ -862,7 +864,7 @@ function QueueDialog({
 
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px]">
           <div className="flex flex-wrap items-center gap-2.5">
-            <BellIcon size={16} weight="duotone" className="text-[#2563EB]" aria-hidden="true" />
+            <BellIcon size={16} weight="duotone" className="text-[#2D8952]" aria-hidden="true" />
             {lark?.linked ? (
               <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-800 select-none">
                 <input
@@ -870,7 +872,7 @@ function QueueDialog({
                   checked={lark.enabled}
                   disabled={busyId === "lark"}
                   onChange={(e) => onToggleLark(e.target.checked)}
-                  className="size-4 cursor-pointer accent-[#2563EB]"
+                  className="size-4 cursor-pointer accent-[#2D8952]"
                 />
                 <span>Nhận thông báo Lark khi tất cả yêu cầu hoàn tất</span>
                 <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${lark.enabled ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
@@ -884,7 +886,7 @@ function QueueDialog({
                   href="/lark/connect"
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center rounded-md bg-[#2563EB] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#1D4ED8]"
+                  className="inline-flex items-center rounded-md bg-[#2D8952] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#236E41]"
                 >
                   Nối Lark ngay
                 </a>
@@ -989,7 +991,7 @@ function AddRequestDialog({
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div role="dialog" aria-modal="true" aria-labelledby="add-request-title" className="w-full max-w-xl overflow-hidden rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center gap-2 bg-[#2563EB] px-4 py-3 text-white">
+        <div className="flex items-center gap-2 bg-[#2D8952] px-4 py-3 text-white">
           <PaperPlaneTiltIcon size={18} weight="bold" aria-hidden="true" />
           <h2 id="add-request-title" className="text-[15px] font-bold">
             Thêm yêu cầu quét
@@ -1009,12 +1011,12 @@ function AddRequestDialog({
             rows={8}
             aria-label="Cụm từ cần quét, mỗi dòng một cụm"
             placeholder={"fishing dad shirt\nnurse christmas ornament\nhummingbird mug"}
-            className="block w-full resize-y rounded-lg border border-slate-300 px-3 py-2 font-mono text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#2563EB] focus:outline-none focus:ring-2 focus:ring-[#BFDBFE]"
+            className="block w-full resize-y rounded-lg border border-slate-300 px-3 py-2 font-mono text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#2D8952] focus:outline-none focus:ring-2 focus:ring-[#BFDBFE]"
           />
           {keywords.length > 0 && (
             <div className="mt-2 flex max-h-24 flex-wrap gap-1 overflow-y-auto" aria-label="Cụm sẽ gửi">
               {keywords.slice(0, 60).map((k) => (
-                <span key={k} className="rounded-full bg-[#EFF6FF] px-2 py-0.5 text-[12px] font-medium text-[#1E40AF]">
+                <span key={k} className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[12px] font-medium text-[#1E40AF]">
                   {k}
                 </span>
               ))}
@@ -1030,7 +1032,7 @@ function AddRequestDialog({
               type="button"
               onClick={() => void submit()}
               disabled={sending || !keywords.length || tooMany}
-              className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#2563EB] px-4 text-[14px] font-semibold text-white hover:bg-[#1D4ED8] disabled:cursor-not-allowed disabled:bg-slate-300"
+              className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#2D8952] px-4 text-[14px] font-semibold text-white hover:bg-[#236E41] disabled:cursor-not-allowed disabled:bg-slate-300"
             >
               <PaperPlaneTiltIcon size={16} weight="bold" aria-hidden="true" />
               {sending ? "Đang gửi…" : `Gửi${keywords.length ? ` (${num(keywords.length)})` : ""}`}

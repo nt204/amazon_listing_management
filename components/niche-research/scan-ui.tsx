@@ -10,7 +10,7 @@ import { CONNECTION_LABEL, scannerConnection } from "@/lib/niche-research/scanne
 export const TZ = "Asia/Ho_Chi_Minh";
 
 /** Ô tiêu đề thẻ tô xanh đặc (cùng kiểu hàng tiêu đề bảng). */
-export const blueHeadCls = "flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#2563EB] px-4 py-2.5 text-white";
+export const blueHeadCls = "flex flex-wrap items-center gap-x-3 gap-y-1 bg-[#2D8952] px-4 py-2.5 text-white";
 
 export const num = (n: number) => n.toLocaleString("en-US");
 export const usd = (n: number) => `$${n < 10 ? n.toFixed(2) : Math.round(n).toLocaleString("en-US")}`;
@@ -118,6 +118,30 @@ export function MachinePill({ status, loadedAt }: { status: ScanStatusWithPause 
   );
 }
 
+export function NicheChristmasShell({ children }: { children: ReactNode }) {
+  return (
+    <div className="relative">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[186px]"
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src="/niche-christmas-header.webp?v=6"
+          alt=""
+          width={1672}
+          height={185}
+          decoding="async"
+          fetchPriority="high"
+          className="h-full w-full object-cover object-bottom min-[1500px]:object-top"
+        />
+        <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
+      </div>
+      <div className="relative z-10 px-3 pt-2 sm:px-4 sm:pt-2.5 md:px-6">{children}</div>
+    </div>
+  );
+}
+
 export function PageHeader({
   title,
   badge,
@@ -134,18 +158,27 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={`flex flex-wrap items-center justify-between gap-3 ${title ? "border-b border-slate-200 py-2.5 sm:py-3" : ""}`}
+      className={`flex flex-wrap items-center justify-between gap-3 ${
+        title ? "px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]" : ""
+      }`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
-        {title && <h1 className="text-[22px]/[28px] font-bold tracking-tight text-slate-950 sm:text-[27px]/[34px]">{title}</h1>}
+        {title && (
+          <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
+            {title}
+          </h1>
+        )}
         {badge}
       </div>
-      <div className="flex items-center gap-2 text-[13px] text-slate-500">
+      <div className={`flex items-center gap-2 text-[13px] ${title ? "text-white" : "text-slate-500"}`}>
         {children}
         {onReload && (
           <>
             {loadedAt !== undefined && (
-              <span className="tabular-nums" title="Tự cập nhật mỗi 30 giây">
+              <span
+                className={`tabular-nums ${title ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]" : ""}`}
+                title="Tự cập nhật mỗi 30 giây"
+              >
                 Cập nhật {loadedAt ? clock(new Date(loadedAt).toISOString()) : "–"}
               </span>
             )}
@@ -186,7 +219,7 @@ export function PageTabs<T extends string>({
           aria-current={value === key ? "page" : undefined}
           onClick={() => onChange(key)}
           className={`-mb-px border-b-2 px-4 py-2.5 transition-colors ${
-            value === key ? "border-[#2563EB] text-[#1D4ED8]" : "border-transparent text-slate-500 hover:text-slate-900"
+            value === key ? "border-[#2D8952] text-[#236E41]" : "border-transparent text-slate-500 hover:text-slate-900"
           }`}
         >
           {text}
@@ -199,8 +232,8 @@ export function PageTabs<T extends string>({
 export function Meter({ value, max }: { value: number; max: number }) {
   const pct = max ? Math.min(100, (100 * value) / max) : 0;
   return (
-    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#DBEAFE]" aria-hidden="true">
-      <div className="h-full rounded-full bg-[#2563EB]" style={{ width: `${value ? Math.max(pct, 1) : 0}%` }} />
+    <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[#D1FAE5]" aria-hidden="true">
+      <div className="h-full rounded-full bg-[#2D8952]" style={{ width: `${value ? Math.max(pct, 1) : 0}%` }} />
     </div>
   );
 }
@@ -260,7 +293,7 @@ export function Segmented<T extends string>({
           {label}
           {counts?.[key] != null && (
             <span
-              className={`rounded-full px-1.5 text-[12px] tabular-nums ${value === key ? "bg-[#DBEAFE] text-[#1D4ED8]" : "bg-white/70 text-slate-500"}`}
+              className={`rounded-full px-1.5 text-[12px] tabular-nums ${value === key ? "bg-[#D1FAE5] text-[#236E41]" : "bg-white/70 text-slate-500"}`}
             >
               {num(counts[key]!)}
             </span>
@@ -273,7 +306,7 @@ export function Segmented<T extends string>({
 
 export const pageCls = "mx-auto w-full min-w-0 max-w-[1680px] space-y-4 pb-8 text-[14px]/[20px] text-slate-800";
 export const cardCls = "rounded-lg border border-slate-200 bg-white";
-export const theadCls = "bg-[#2563EB] text-left text-[13px]/[18px] font-semibold text-white";
+export const theadCls = "bg-[#2D8952] text-left text-[13px]/[18px] font-semibold text-white";
 
 /** Ô tìm kiếm dùng chung cho các bảng (luôn đứng đầu thanh lọc). */
 export function SearchBox({
@@ -296,7 +329,7 @@ export function SearchBox({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[14px] text-slate-900 shadow-2xs placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#2563EB] focus-visible:outline-3 focus-visible:outline-[#2563EB]/20"
+        className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[14px] text-slate-900 shadow-2xs placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20"
       />
     </label>
   );
@@ -326,9 +359,9 @@ export function FilterSelect<T extends string>({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className={`h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pl-3 pr-8 text-[14px] font-medium shadow-2xs focus-visible:outline-3 focus-visible:outline-[#2563EB]/20 ${
+        className={`h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pl-3 pr-8 text-[14px] font-medium shadow-2xs focus-visible:outline-3 focus-visible:outline-[#2D8952]/20 ${
           active
-            ? "border-[#2563EB] bg-[#EFF6FF] text-[#1D4ED8]"
+            ? "border-[#2D8952] bg-[#ECFDF5] text-[#236E41]"
             : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
         }`}
       >
@@ -341,7 +374,7 @@ export function FilterSelect<T extends string>({
       <CaretDownIcon
         size={14}
         weight="bold"
-        className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 ${active ? "text-[#2563EB]" : "text-slate-400"}`}
+        className={`pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 ${active ? "text-[#2D8952]" : "text-slate-400"}`}
       />
     </label>
   );
@@ -384,11 +417,11 @@ export function HelpPopover({
         className={`flex size-7 items-center justify-center rounded-full border text-[13px] font-bold transition-colors ${
           onDark
             ? open
-              ? "border-white bg-white text-[#1D4ED8]"
+              ? "border-white bg-white text-[#236E41]"
               : "border-white/50 bg-white/10 text-white hover:border-white hover:bg-white/20"
             : open
-              ? "border-[#93C5FD] bg-[#DBEAFE] text-[#1D4ED8]"
-              : "border-slate-300 bg-white text-slate-500 hover:border-[#2563EB] hover:text-[#2563EB]"
+              ? "border-[#6EE7B7] bg-[#D1FAE5] text-[#236E41]"
+              : "border-slate-300 bg-white text-slate-500 hover:border-[#2D8952] hover:text-[#2D8952]"
         }`}
       >
         ?

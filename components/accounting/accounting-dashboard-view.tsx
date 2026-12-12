@@ -2385,39 +2385,57 @@ export function AccountingDashboardView() {
         <div className="acc-progress h-full w-1/3 rounded-full bg-indigo-500" />
       </div>
 
-      <div className="@container mx-auto max-w-[1480px] space-y-4 px-3 pb-8 pt-3 sm:px-6 sm:pt-5">
-        {/* HEADER */}
-        <div className="acc-rise relative z-20 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-[28px]">
-              {/* Bấm tiêu đề → quay về All Stores (bỏ chọn store/team) */}
-              <button
-                type="button"
-                data-tour="acc-dash-title-reset"
-                onClick={handleSelectAll}
-                title="Về All Stores"
-                className="cursor-pointer rounded-md transition-colors hover:text-indigo-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
-              >
-                Dashboard
-              </button>
-            </h1>
-            {data?.period.startDate && (
-              <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-slate-600">
-                <span>
-                  Showing {shortDate(data.period.startDate)} – {longDate(data.period.endDate)}
-                </span>
-                <span
-                  className={`rounded-full px-2 py-0.5 font-medium ring-1 ${
-                    dataClamped ? "bg-amber-50 text-amber-700 ring-amber-200" : "bg-slate-100 text-slate-600 ring-slate-200"
-                  }`}
-                  data-tour="acc-dash-latest-date"
-                  title="Ngày mới nhất đã có đủ đơn hàng và ads"
+      <div className="relative">
+        {/* Banner header Giáng Sinh: trời đỏ phủ sau tiêu đề + bộ lọc, tuyết trắng chuyển mượt xuống nền trang */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[340px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-25% via-white/80 via-40% to-slate-50 sm:h-[400px] lg:h-[440px]"
+        >
+          <img
+            src="/dashboard-christmas-header.webp?v=4"
+            alt=""
+            width={2172}
+            height={724}
+            decoding="async"
+            fetchPriority="high"
+            className="h-full w-full object-cover object-top"
+          />
+          <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-slate-50" />
+        </div>
+
+        <div className="relative z-10 @container mx-auto max-w-[1480px] space-y-4 px-3 pb-8 pt-4 sm:px-6 sm:pt-8">
+          {/* HEADER */}
+          <div className="acc-rise relative z-20 flex flex-wrap items-center justify-between gap-3 pb-2 sm:pb-5">
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] sm:text-[28px]">
+                {/* Bấm tiêu đề → quay về All Stores (bỏ chọn store/team) */}
+                <button
+                  type="button"
+                  data-tour="acc-dash-title-reset"
+                  onClick={handleSelectAll}
+                  title="Về All Stores"
+                  className="cursor-pointer rounded-md transition-colors hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80"
                 >
-                  Cập nhật đến {shortDate(data.latestDate)}
-                </span>
-              </p>
-            )}
-          </div>
+                  Dashboard
+                </button>
+              </h1>
+              {data?.period.startDate && (
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">
+                  <span>
+                    Showing {shortDate(data.period.startDate)} – {longDate(data.period.endDate)}
+                  </span>
+                  <span
+                    className={`rounded-full px-2 py-0.5 font-medium ring-1 ${
+                      dataClamped ? "bg-amber-400/25 text-amber-50 ring-amber-200/50" : "bg-white/20 text-white ring-white/35"
+                    }`}
+                    data-tour="acc-dash-latest-date"
+                    title="Ngày mới nhất đã có đủ đơn hàng và ads"
+                  >
+                    Cập nhật đến {shortDate(data.latestDate)}
+                  </span>
+                </p>
+              )}
+            </div>
           {/* Hẹp: [Stores][↻] rồi khoảng ngày một hàng riêng; rộng: một hàng */}
           <div className="flex w-full flex-wrap items-center gap-2 @min-[640px]:w-auto">
             <DropdownShell
@@ -2848,6 +2866,7 @@ export function AccountingDashboardView() {
             )}
           </div>
         ) : null}
+        </div>
       </div>
 
       <GuideAssistant

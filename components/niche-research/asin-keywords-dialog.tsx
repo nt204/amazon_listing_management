@@ -198,7 +198,7 @@ export function AsinKeywordsDialog({
               setFilters((f) => ({ ...f, adRank: adFilterOn ? { min: "", max: "" } : { min: "1", max: "" } }))
             }
             className={`min-h-[36px] rounded-lg border px-3 text-[14px] font-semibold transition-colors duration-150 ${
-              adFilterOn ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
+              adFilterOn ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]" : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
             }`}
             title="Chỉ hiện keyword ASIN đang chạy quảng cáo (có SP Rank)"
           >
@@ -256,7 +256,7 @@ export function AsinKeywordsDialog({
         )}
         <div className="overflow-auto">
           <table className="w-full min-w-[1100px] text-[14px]/[20px]">
-            <thead className="sticky top-0 z-10 bg-[#2563EB] text-left font-semibold text-white">
+            <thead className="sticky top-0 z-10 bg-[#2D8952] text-left font-semibold text-white">
               <tr>
                 <th className="px-4 py-2.5">Keyword</th>
                 {COLUMNS.map((column) => (

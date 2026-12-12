@@ -326,8 +326,8 @@ function ColumnsMenu({
         onClick={() => setOpen((v) => !v)}
         className={`flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
           open
-            ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]"
-            : "border-slate-300 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+            ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
+            : "border-slate-300 bg-white text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
         }`}
       >
         <ColumnsIcon aria-hidden="true" size={19} />
@@ -532,7 +532,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
   // Cột đang hiện, đúng thứ tự trái → phải; màu chấm = nhóm câu hỏi
   const columns: Array<{ name: string; group: string; dot: string; text: string }> = [
     { name: "Đánh giá", group: "Kết luận", dot: "bg-emerald-500", text: "Độ dễ vào ngách — cách chấm ở bảng bên dưới." },
-    { name: "Bán/tháng", group: "Quy mô", dot: "bg-[#2563EB]", text: "Tổng sales/tháng của ASIN POD (mỗi ASIN cha tính 1 lần). Chia ngách Lớn / Vừa / Nhỏ." },
+    { name: "Bán/tháng", group: "Quy mô", dot: "bg-[#2D8952]", text: "Tổng sales/tháng của ASIN POD (mỗi ASIN cha tính 1 lần). Chia ngách Lớn / Vừa / Nhỏ." },
     { name: "ASIN POD", group: "Cạnh tranh", dot: "bg-rose-500", text: "Số đối thủ POD trực tiếp trong 2 trang search đầu." },
     { name: "Review TB", group: "Cạnh tranh", dot: "bg-rose-500", text: "Review trung bình của ASIN trong ngách. Thấp = đối thủ còn non." },
     { name: "Mới nổi", group: "Cơ hội", dot: "bg-amber-500", text: newWinnersHelp(def) },
@@ -559,7 +559,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
   ];
   const sectionTitle = (n: number, title: string) => (
     <h4 className="mb-2 flex items-center gap-2 text-[13px] font-bold text-slate-800">
-      <span className="flex size-5 items-center justify-center rounded-full bg-[#2563EB] text-[11px] text-white">{n}</span>
+      <span className="flex size-5 items-center justify-center rounded-full bg-[#2D8952] text-[11px] text-white">{n}</span>
       {title}
     </h4>
   );
@@ -573,7 +573,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
         onClick={() => setOpen((v) => !v)}
         className={`flex size-10 shrink-0 items-center justify-center rounded-full border text-[16px] font-bold ${
           open
-            ? "border-[#93C5FD] bg-[#EFF6FF] text-[#1E40AF]"
+            ? "border-[#6EE7B7] bg-[#ECFDF5] text-[#1E40AF]"
             : "border-slate-300 bg-white text-slate-500 hover:text-slate-900"
         }`}
       >
@@ -581,7 +581,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
       </button>
       {open && (
         <div className="absolute right-0 top-12 z-30 w-[min(760px,calc(100vw-2rem))] overflow-hidden rounded-2xl border border-slate-200 bg-white text-[14px]/[20px] shadow-xl">
-          <div className="flex items-center justify-between bg-[#2563EB] px-4 py-3 text-white">
+          <div className="flex items-center justify-between bg-[#2D8952] px-4 py-3 text-white">
             <h3 className="font-bold">Cách đọc bảng ngách</h3>
             <button type="button" onClick={() => setOpen(false)} className="rounded-md px-1.5 hover:bg-white/15" aria-label="Đóng">
               ✕
@@ -643,7 +643,7 @@ export function MetricsHelp({ def = DEFAULT_DEF }: { def?: Def }) {
                   ))}
                 </tbody>
               </table>
-              <div className="mt-3 rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] p-3 text-[13px] text-slate-700">
+              <div className="mt-3 rounded-lg border border-[#BFDBFE] bg-[#ECFDF5] p-3 text-[13px] text-slate-700">
                 <p className="font-semibold text-[#1E40AF]">Cách ra nhãn</p>
                 <p className="mt-1">Lấy điểm trung bình các tiêu chí có số liệu (cần ít nhất 2):</p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
@@ -711,11 +711,11 @@ function RangeInput({
       placeholder={placeholder}
       value={value}
       onChange={(e) => onChange(e.target.value)}
-      className={`h-9 rounded-lg border px-2.5 text-right tabular-nums placeholder:text-slate-400 transition-colors focus-visible:border-[#2563EB] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2563EB]/20 ${
+      className={`h-9 rounded-lg border px-2.5 text-right tabular-nums placeholder:text-slate-400 transition-colors focus-visible:border-[#2D8952] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D8952]/20 ${
         full ? "w-full min-w-0" : "w-24 shrink-0"
       } ${
         highlight && value
-          ? "border-[#93C5FD] bg-[#EFF6FF] font-semibold text-[#1E3A8A]"
+          ? "border-[#6EE7B7] bg-[#ECFDF5] font-semibold text-[#1E3A8A]"
           : "border-slate-300 bg-white text-slate-900 hover:border-slate-400"
       }`}
     />
@@ -741,7 +741,7 @@ function inRanges(row: MarketOverviewRow, ranges: Ranges): boolean {
 const n0 = (v: number) => v.toLocaleString("en-US");
 function sizeTiersFor(rules: ScoreRules): Array<{ id: SizeTier; label: string; hint: string; cls: string }> {
   return [
-    { id: "large", label: "Lớn", hint: `≥ ${n0(rules.sizeLarge)}/tháng`, cls: "bg-[#DBEAFE] text-[#1E40AF]" },
+    { id: "large", label: "Lớn", hint: `≥ ${n0(rules.sizeLarge)}/tháng`, cls: "bg-[#D1FAE5] text-[#1E40AF]" },
     { id: "mid", label: "Vừa", hint: `${n0(rules.sizeMid)} – ${n0(rules.sizeLarge)}/tháng`, cls: "bg-slate-100 text-slate-700" },
     { id: "small", label: "Nhỏ", hint: `< ${n0(rules.sizeMid)}/tháng`, cls: "bg-amber-50 text-amber-800" },
   ];
@@ -824,7 +824,7 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
               rel="noreferrer"
               onClick={(e) => e.stopPropagation()}
               title={`${t.title}\n${t.asin} · ${fmt(t.sales)}/tháng · ${fmt(t.reviews)} review`}
-              className="block w-[52px] text-center text-[11px]/[14px] text-slate-600 hover:text-[#1D4ED8]"
+              className="block w-[52px] text-center text-[11px]/[14px] text-slate-600 hover:text-[#236E41]"
             >
               {t.image ? (
                 // eslint-disable-next-line @next/next/no-img-element
@@ -1107,13 +1107,26 @@ export function MarketOverview({
         onChange={setProductType}
       />
       <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-[14px]">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Tìm ngách"
-          className="min-h-[40px] w-56 rounded-lg border border-slate-300 px-3 focus-visible:outline-2 focus-visible:outline-[#2563EB]"
-        />
+        <div className="relative w-56 overflow-hidden rounded-lg bg-white">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/search-snow-accent.webp"
+            alt=""
+            width={240}
+            height={120}
+            decoding="async"
+            className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65"
+          />
+          <input
+            data-tour="niche-search-input"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder="Tìm ngách"
+            className="relative z-10 min-h-[40px] w-full rounded-lg border border-slate-300 bg-transparent pl-3 pr-14 focus-visible:outline-2 focus-visible:outline-[#2D8952]"
+          />
+        </div>
         <select
+          data-tour="niche-group-select"
           aria-label="Lọc theo nhóm ngách"
           value={group}
           onChange={(e) => setGroup(e.target.value)}
@@ -1127,6 +1140,7 @@ export function MarketOverview({
           ))}
         </select>
         <select
+          data-tour="niche-fulfillment-select"
           aria-label="Lọc theo hình thức giao hàng FBA/FBM"
           value={fulfillment}
           onChange={(e) => setFulfillment(e.target.value as "" | "fba" | "fbm")}
@@ -1146,7 +1160,7 @@ export function MarketOverview({
           <button
             type="button"
             onClick={clearFilters}
-            className="min-h-[40px] rounded-lg px-2 font-semibold text-[#1D4ED8] hover:bg-[#EFF6FF]"
+            className="min-h-[40px] rounded-lg px-2 font-semibold text-[#236E41] hover:bg-[#ECFDF5]"
           >
             Xoá lọc
           </button>
@@ -1163,19 +1177,21 @@ export function MarketOverview({
         {/* Bộ lọc: icon phễu ở góc phải (số tròn = số bộ lọc đang bật) */}
         <button
           type="button"
+          data-tour="niche-filter-btn"
+          data-tour-safe
           aria-expanded={filtersOpen}
           aria-label={filterCount ? `Bộ lọc (${filterCount} đang bật)` : "Bộ lọc"}
           title="Bộ lọc"
           onClick={toggleFilters}
           className={`relative flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors duration-150 ${
             filtersOpen || filterCount
-              ? "border-[#2563EB] bg-[#DBEAFE] text-[#1D4ED8]"
-              : "border-slate-300 bg-white text-slate-700 hover:border-[#2563EB] hover:text-[#2563EB]"
+              ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
+              : "border-slate-300 bg-white text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
           }`}
         >
           <FunnelIcon aria-hidden="true" size={19} weight={filterCount ? "fill" : "regular"} />
           {filterCount > 0 && (
-            <span className="absolute -right-1.5 -top-1.5 flex size-[18px] items-center justify-center rounded-full bg-[#2563EB] text-[11px] font-bold tabular-nums text-white">
+            <span className="absolute -right-1.5 -top-1.5 flex size-[18px] items-center justify-center rounded-full bg-[#2D8952] text-[11px] font-bold tabular-nums text-white">
               {filterCount}
             </span>
           )}
@@ -1183,7 +1199,7 @@ export function MarketOverview({
       </div>
 
       {rows && baseRows.length > 0 && (
-        <div className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div data-tour="niche-kpi-row" className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">
           <StatCard tone="blue" icon={<SquaresFourIcon weight="bold" />} label="Số ngách" value={fmt(baseRows.length)} hint="khớp bộ lọc đang chọn" />
           <StatCard
             tone="violet"
@@ -1217,6 +1233,7 @@ export function MarketOverview({
 
       {filtersOpen && (
         <form
+          data-tour="niche-filter-panel"
           onSubmit={(e) => {
             // Enter trong ô nhập: áp dụng ngay, giữ bảng lọc mở để chỉnh tiếp
             e.preventDefault();
@@ -1237,12 +1254,12 @@ export function MarketOverview({
                 aria-selected={panelTab === t.id}
                 onClick={() => setPanelTab(t.id)}
                 className={`-mb-px flex items-center gap-1.5 border-b-2 py-2.5 text-[13px] font-semibold transition-colors ${
-                  panelTab === t.id ? "border-[#2563EB] text-[#1D4ED8]" : "border-transparent text-slate-500 hover:text-slate-800"
+                  panelTab === t.id ? "border-[#2D8952] text-[#236E41]" : "border-transparent text-slate-500 hover:text-slate-800"
                 }`}
               >
                 {t.label}
                 {t.badge != null && (
-                  <span className="rounded-full bg-[#2563EB] px-1.5 text-[11px] font-bold text-white tabular-nums">{t.badge}</span>
+                  <span className="rounded-full bg-[#2D8952] px-1.5 text-[11px] font-bold text-white tabular-nums">{t.badge}</span>
                 )}
                 {t.id === "settings" && (defChanged || rulesChanged) && (
                   <span title="Đã chỉnh khác mặc định" className="size-1.5 rounded-full bg-amber-500" />
@@ -1268,7 +1285,7 @@ export function MarketOverview({
                         title={t.hint}
                         onClick={() => setDraftAge(t.id)}
                         className={`min-h-[34px] rounded-md px-2 font-semibold ${
-                          draftAge === t.id ? "bg-[#2563EB] text-white" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
+                          draftAge === t.id ? "bg-[#2D8952] text-white" : "text-slate-600 hover:bg-slate-50 hover:text-slate-950"
                         }`}
                       >
                         {t.label}
@@ -1406,7 +1423,7 @@ export function MarketOverview({
               <label className="mt-2 flex cursor-pointer items-center gap-2 text-slate-700">
                 <input
                   type="checkbox"
-                  className="size-[15px] accent-[#2563EB]"
+                  className="size-[15px] accent-[#2D8952]"
                   checked={draftRules.capSmall}
                   onChange={(e) => setDraftRules((cur) => ({ ...cur, capSmall: e.target.checked }))}
                 />
@@ -1450,7 +1467,7 @@ export function MarketOverview({
               <button
                 type="button"
                 onClick={() => applyFilters(true)}
-                className="min-h-[36px] rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8]"
+                className="min-h-[36px] rounded-lg bg-[#2D8952] px-4 font-semibold text-white hover:bg-[#236E41]"
               >
                 Áp dụng
               </button>
@@ -1472,6 +1489,7 @@ export function MarketOverview({
       */}
       <div
         ref={headScrollRef}
+        data-tour="niche-table"
         aria-hidden="false"
         className="sticky -top-3 z-20 overflow-hidden sm:-top-4 md:-top-6"
       >
@@ -1482,13 +1500,13 @@ export function MarketOverview({
               <col key={c.id} style={c.id === "top" || c.id === "materials" ? { width: COLUMN_WIDTH[c.id] } : undefined} />
             ))}
           </colgroup>
-          <thead className="bg-[#2563EB] text-left align-middle text-[13px] font-semibold text-white">
+          <thead className="bg-[#2D8952] text-left align-middle text-[13px] font-semibold text-white">
             <tr>
               <th className="px-4 py-2.5" title={HELP.keyword}>
                 <button
                   type="button"
                   onClick={() => sortBy("keyword")}
-                  className="hover:text-[#DBEAFE]"
+                  className="hover:text-[#D1FAE5]"
                 >
                   Ngách
                   <SortArrow active={sortKey === "keyword"} asc={asc} />
@@ -1497,6 +1515,15 @@ export function MarketOverview({
               {shownColumns.map((c) => (
                 <th
                   key={c.id}
+                  data-tour={
+                    c.id === "verdictScore"
+                      ? "niche-col-verdict"
+                      : c.id === "podSales"
+                        ? "niche-col-sales"
+                        : c.id === "newWinners"
+                          ? "niche-col-new"
+                          : undefined
+                  }
                   title={[c.sub, HELP[c.id]].filter(Boolean).join(" — ")}
                   className={`whitespace-nowrap px-2.5 py-2.5 ${c.right ? "text-right" : ""}`}
                 >
@@ -1504,7 +1531,7 @@ export function MarketOverview({
                     <button
                       type="button"
                       onClick={() => sortBy(c.id as SortKey)}
-                      className="whitespace-nowrap hover:text-[#DBEAFE]"
+                      className="whitespace-nowrap hover:text-[#D1FAE5]"
                     >
                       {c.label}
                       <SortArrow active={sortKey === c.id} asc={asc} />
@@ -1536,18 +1563,19 @@ export function MarketOverview({
             ))}
           </colgroup>
           <tbody className="divide-y divide-slate-100 text-slate-950">
-            {pageRows.map((r) => {
+            {pageRows.map((r, idx) => {
               const open = () => r.lastRunId && onOpenRun(r.lastRunId, fulfillment);
               return (
                 <Fragment key={r.watchItemId}>
                   <tr
+                    data-tour={idx === 0 && r.lastRunId ? "niche-first-row" : undefined}
                     onClick={open}
                     title={
                       r.lastRunId
                         ? "Bấm để mở chi tiết ngách"
                         : "Ngách chưa được quét"
                     }
-                    className={`align-middle ${r.lastRunId ? "cursor-pointer" : ""} even:bg-slate-50/60 hover:bg-[#EFF6FF]`}
+                    className={`align-middle ${r.lastRunId ? "cursor-pointer" : ""} even:bg-slate-50/60 hover:bg-[#ECFDF5]`}
                   >
                     <td className="px-4 py-2">
                       {r.lastRunId ? (
@@ -1559,7 +1587,7 @@ export function MarketOverview({
                             open();
                           }}
                           title={`Keyword quét: "${r.keyword}"`}
-                          className="text-left font-bold text-slate-950 hover:text-[#1D4ED8]"
+                          className="text-left font-bold text-slate-950 hover:text-[#236E41]"
                         >
                           {r.niche ?? r.keyword}
                         </button>
@@ -1762,7 +1790,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
             >
               <input
                 type="checkbox"
-                className="size-[15px] accent-[#2563EB]"
+                className="size-[15px] accent-[#2D8952]"
                 checked={!excluded.includes(g)}
                 onChange={() =>
                   setExcluded((cur) =>
@@ -1780,7 +1808,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
           type="button"
           disabled={saving || !productType.trim() || total === 0}
           onClick={seed}
-          className="min-h-[40px] rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+          className="min-h-[40px] rounded-lg bg-[#2D8952] px-4 font-semibold text-white hover:bg-[#236E41] disabled:opacity-50"
         >
           {saving
             ? "Đang nạp…"

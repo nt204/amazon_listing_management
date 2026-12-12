@@ -46,7 +46,7 @@ const LEVEL = {
 
 /** Vì sao ngách đang trong hàng đợi. */
 function queueReason(item: WatchItem): { label: string; tone: string } {
-  if (item.priorityAt) return { label: "Ưu tiên", tone: "bg-[#DBEAFE] text-[#1D4ED8]" };
+  if (item.priorityAt) return { label: "Ưu tiên", tone: "bg-[#D1FAE5] text-[#236E41]" };
   if (item.lastStatus === "failed") return { label: "Quét lại lỗi", tone: "bg-rose-50 text-rose-700" };
   if (!item.lastRunId) return { label: "Chưa quét", tone: "bg-amber-50 text-amber-800" };
   if (!item.lastRunAt) return { label: "Chờ quét lại", tone: "bg-amber-50 text-amber-800" };
@@ -137,7 +137,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
             onClick={togglePause}
             className={`inline-flex h-9 items-center gap-1.5 rounded-lg px-3 text-[13px] font-semibold disabled:opacity-50 ${
               paused
-                ? "bg-[#2563EB] text-white hover:bg-[#1D4ED8]"
+                ? "bg-[#2D8952] text-white hover:bg-[#236E41]"
                 : "border border-slate-300 bg-white text-slate-700 hover:bg-slate-100"
             }`}
           >
@@ -174,7 +174,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
               <span className="text-[15px] font-semibold text-slate-400"> / {num(status.active)}</span>
             </p>
             <Meter value={status.crawled} max={status.active} />
-            {eta && <p className="mt-1 text-[12px] font-semibold text-[#1D4ED8]">{eta}</p>}
+            {eta && <p className="mt-1 text-[12px] font-semibold text-[#236E41]">{eta}</p>}
           </Tile>
           <Tile
             label="ASIN POD"
@@ -297,7 +297,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
                     <button
                       type="button"
                       onClick={() => onOpenRun(item.lastRunId!)}
-                      className="font-semibold text-slate-900 hover:text-[#2563EB] hover:underline"
+                      className="font-semibold text-slate-900 hover:text-[#2D8952] hover:underline"
                     >
                       {item.keyword}
                     </button>
@@ -330,7 +330,7 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
                     onClick={() => prioritize(item.id, true)}
                     title="Đưa lên đầu"
                     aria-label={`Đưa ${item.keyword} lên đầu`}
-                    className="rounded-md p-2 text-slate-500 hover:bg-[#DBEAFE] hover:text-[#1D4ED8] disabled:opacity-30"
+                    className="rounded-md p-2 text-slate-500 hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:opacity-30"
                   >
                     <ArrowLineUpIcon size={15} weight="bold" />
                   </button>

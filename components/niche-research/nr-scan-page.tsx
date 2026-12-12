@@ -37,7 +37,7 @@ const STATE_LABEL: Record<CatState, string> = {
   off: "Đã tắt",
 };
 const STATE_CLS: Record<CatState, string> = {
-  running: "bg-[#DBEAFE] text-[#1D4ED8]",
+  running: "bg-[#D1FAE5] text-[#236E41]",
   queued: "bg-amber-50 text-amber-700",
   due: "bg-amber-50 text-amber-700",
   failed: "bg-rose-50 text-rose-700",
@@ -82,7 +82,7 @@ function ActiveSwitch({ checked, onChange, label }: { checked: boolean; onChange
       aria-checked={checked}
       aria-label={label}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-[#2563EB]" : "bg-slate-300"}`}
+      className={`relative inline-flex h-5 w-9 shrink-0 rounded-full transition-colors ${checked ? "bg-[#2D8952]" : "bg-slate-300"}`}
     >
       <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${checked ? "translate-x-4" : "translate-x-0.5"}`} />
     </button>
@@ -199,7 +199,7 @@ export function NrScanPage() {
           {sel.length > 0 && (
             <div className="flex items-center gap-2">
               <span className="text-[13px] font-semibold text-slate-600">Đã chọn {sel.length}</span>
-              <button type="button" onClick={() => patch(sel, { scanNow: true }, `Đã đưa ${sel.length} danh mục lên đầu hàng chờ.`)} className="h-8 rounded-lg bg-[#2563EB] px-3 text-[13px] font-semibold text-white hover:bg-[#1D4ED8]">
+              <button type="button" onClick={() => patch(sel, { scanNow: true }, `Đã đưa ${sel.length} danh mục lên đầu hàng chờ.`)} className="h-8 rounded-lg bg-[#2D8952] px-3 text-[13px] font-semibold text-white hover:bg-[#236E41]">
                 Quét ngay
               </button>
               <button type="button" onClick={() => patch(sel, { active: true }, `Đã bật ${sel.length} danh mục.`)} className="h-8 rounded-lg border border-slate-300 px-3 text-[13px] font-semibold hover:bg-slate-50">
@@ -303,7 +303,7 @@ export function NrScanPage() {
                             aria-label={`Quét ngay ${c.name}`}
                             disabled={c.running || !!c.priorityAt}
                             onClick={() => patch([c.nodeId], { scanNow: true }, `Đã đưa ${c.name} lên đầu hàng chờ.`)}
-                            className="rounded p-1.5 text-slate-500 hover:bg-[#EFF6FF] hover:text-[#2563EB] disabled:opacity-30"
+                            className="rounded p-1.5 text-slate-500 hover:bg-[#ECFDF5] hover:text-[#2D8952] disabled:opacity-30"
                           >
                             <ArrowLineUpIcon size={15} weight="bold" />
                           </button>
@@ -313,7 +313,7 @@ export function NrScanPage() {
                             rel="noreferrer"
                             title="Mở trên Amazon"
                             aria-label={`Mở ${c.name} trên Amazon`}
-                            className="rounded p-1.5 text-slate-500 hover:bg-[#EFF6FF] hover:text-[#2563EB]"
+                            className="rounded p-1.5 text-slate-500 hover:bg-[#ECFDF5] hover:text-[#2D8952]"
                           >
                             <ArrowSquareOutIcon size={15} weight="bold" />
                           </a>
@@ -360,7 +360,7 @@ export function NrScanPage() {
                 const open = openLog?.id === r.id;
                 return (
                   <FragmentRow key={r.id}>
-                    <tr onClick={() => toggleLog(r.id)} className={`cursor-pointer ${open ? "bg-[#EFF6FF]" : "hover:bg-slate-50"}`}>
+                    <tr onClick={() => toggleLog(r.id)} className={`cursor-pointer ${open ? "bg-[#ECFDF5]" : "hover:bg-slate-50"}`}>
                       <td className="px-4 py-2 tabular-nums" title={fullTime(r.startedAt)}>
                         {clock(r.startedAt)}
                       </td>

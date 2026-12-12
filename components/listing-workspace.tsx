@@ -1,6 +1,8 @@
 "use client";
 
 import { PpcH10UpdatedNote } from "@/components/ppc/ppc-h10-updated-note";
+import { GuideAssistant } from "@/components/guide/guide-assistant";
+import { NICHE_RESEARCH_TOURS } from "@/lib/guide/niche-research-tours";
 import { canUseNicheResearch } from "@/lib/niche-research/access";
 import {
   EyeIcon,
@@ -104,6 +106,10 @@ const ScanRequestsPage = dynamic(
   () => import("@/components/niche-research/scan-requests-page").then((module) => module.ScanRequestsPage),
   { loading: ViewLoading },
 );
+const StoreRequestsPage = dynamic(
+  () => import("@/components/niche-research/store-requests-page").then((module) => module.StoreRequestsPage),
+  { loading: ViewLoading },
+);
 const NewReleasesView = dynamic(
   () => import("@/components/niche-research/new-releases-view").then((module) => module.NewReleasesView),
   { loading: ViewLoading },
@@ -179,15 +185,16 @@ type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | 
  * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
  * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
  */
-type NicheSection = "explore" | "list" | "requests" | "favorites" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
+type NicheSection = "explore" | "list" | "requests" | "stores" | "favorites" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
 const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
   { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
   { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "requests", label: "Ngách của tôi", sections: ["requests"] },
+  { key: "stores", label: "Store yêu cầu", sections: ["stores"] },
   { key: "favorites", label: "Yêu thích", sections: ["favorites"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "nrscan", "runs", "settings", "dictionary"] },
 ];
-const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "favorites", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
+const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "stores", "favorites", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
   value === "manage" ? "list" : NICHE_SECTION_KEYS.includes(value as NicheSection) ? (value as NicheSection) : null;
@@ -221,6 +228,10 @@ const FINANCIALS_SIDEBAR_ITEMS: { group: FinancialsGroup; label: string; Icon: t
   { group: "month", label: "Month", Icon: CalendarIcon, iconColor: "text-indigo-600" },
 ];
 
+const SIDEBAR_RED_PILL = "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] shadow-sm shadow-red-600/20";
+const SIDEBAR_RED_SUB_ACTIVE = "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] text-white font-bold shadow-sm shadow-red-600/20";
+const SIDEBAR_RED_DOT = "bg-white ring-2 ring-white/40";
+
 interface SidebarSubItemProps {
   active: boolean;
   onClick: () => void;
@@ -245,24 +256,15 @@ function SidebarSubItem({
       whileTap={{ scale: 0.96 }}
       transition={{ type: "spring", stiffness: 500, damping: 25 }}
       onClick={onClick}
-      className={`relative flex w-full items-center gap-2.5 rounded-xl text-left transition-colors cursor-pointer acc-sidebar-item ${indent ? "py-1.5 pl-7 pr-2.5" : "px-2.5 py-2"
+      className={`relative flex w-full items-center gap-2.5 rounded-xl text-left acc-sidebar-item cursor-pointer ${indent ? "py-1.5 pl-7 pr-2.5" : "px-2.5 py-2"
         } ${active
-          ? "text-indigo-950 font-bold"
-          : "text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900"
+          ? `${SIDEBAR_RED_PILL} text-white font-bold`
+          : "text-slate-600 font-medium transition-colors hover:bg-slate-50 hover:text-slate-900"
         }`}
     >
       {active && (
-        <motion.div
-          layoutId="sidebar-accounting-active-pill"
-          className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-          transition={{ type: "spring", stiffness: 450, damping: 35 }}
-        />
-      )}
-      {active && (
-        <motion.span
-          layoutId="sidebar-accounting-active-bar"
-          className={`absolute ${indent ? "left-2.5" : "left-1"} top-2 bottom-2 w-1 rounded-full bg-indigo-600 shadow-xs z-10`}
-          transition={{ type: "spring", stiffness: 450, damping: 35 }}
+        <span
+          className={`absolute ${indent ? "left-2.5" : "left-1"} top-2 bottom-2 w-1 rounded-full bg-white/90 shadow-xs z-10`}
         />
       )}
       <motion.div
@@ -274,7 +276,7 @@ function SidebarSubItem({
         <Icon
           size={indent ? 16 : 17}
           weight={active ? "fill" : "duotone"}
-          className={`shrink-0 transition-colors ${active ? "text-indigo-600" : iconColor}`}
+          className={`shrink-0 transition-colors ${active ? "text-white" : iconColor}`}
         />
       </motion.div>
       <div className="relative z-10 flex min-w-0 flex-1 flex-col leading-tight">
@@ -296,6 +298,7 @@ interface WorkspaceSidebarProps {
   nicheSection: NicheSection;
   /** Số yêu cầu quét của tài khoản đã xong mà chưa xem (chấm số ở mục "Yêu cầu quét"). */
   nicheUnseen: number;
+  storeUnseen: number;
   selectPpcSection: (s: PpcSection) => void;
   selectPpcDashboardTab: (t: PpcDashboardTab) => void;
   ppcSection: PpcSection;
@@ -327,6 +330,7 @@ function WorkspaceSidebar({
   selectNicheSection,
   nicheSection,
   nicheUnseen,
+  storeUnseen,
   selectPpcSection,
   selectPpcDashboardTab,
   ppcSection,
@@ -361,39 +365,41 @@ function WorkspaceSidebar({
       return next;
     });
   return (
-    <div className="flex h-full flex-col justify-between">
-      <div>
+    <div className="relative flex h-full flex-col justify-between">
+      {/* Ảnh nền Giáng Sinh phía sau vùng logo, giữ nguyên bố cục sidebar */}
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/sidebar-header-christmas.webp?v=2"
+        alt=""
+        width={640}
+        height={280}
+        decoding="async"
+        className="pointer-events-none absolute -inset-x-3.5 -top-3.5 z-0 h-[82px] w-[calc(100%+1.75rem)] max-w-none object-cover object-[100%_0%] max-lg:-inset-x-4 max-lg:-top-4 max-lg:w-[calc(100%+2rem)]"
+      />
+      <div className="relative z-10">
         {/* Logo & App Info */}
-        <div className="mb-5 flex items-center justify-between px-1 pt-1">
-          <button
-            type="button"
-            onClick={onToggleDark}
-            title={dark ? "Tắt nền sidebar" : "Bật nền sidebar"}
-            className="flex cursor-pointer items-center gap-2.5 rounded-xl text-left !outline-none transition-opacity hover:opacity-80 focus-visible:ring-2 focus-visible:ring-indigo-300"
-          >
-            <div
-              className={`flex h-10 shrink-0 items-center justify-center ${dark ? "rounded-xl bg-white/95 px-1.5 py-0.5 shadow-xs" : ""
-                }`}
-            >
+        <div className="mb-6 flex items-center justify-between px-1 pt-1.5">
+          <div className="flex items-center gap-2.5 rounded-xl">
+            <div className="flex h-10 shrink-0 items-center justify-center">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/nce-noel-transparent.webp"
+                src="/nce-noel-transparent.webp?v=2"
                 alt="NCE HUB Logo"
-                width={1168}
-                height={572}
+                width={240}
+                height={118}
                 decoding="async"
-                className="h-9 w-auto object-contain"
+                className="h-9 w-auto object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
               />
             </div>
             <div>
-              <h1 className="text-sm font-black tracking-tight text-slate-900 leading-tight">NCE HUB</h1>
+              <h1 className="text-sm font-black tracking-tight text-white leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">NCE HUB</h1>
             </div>
-          </button>
+          </div>
           {isMobile && onClose && (
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 w-8 items-center justify-center rounded-xl border border-slate-200 bg-slate-50 text-slate-600 hover:bg-slate-100 transition cursor-pointer"
+              className="relative z-10 flex h-8 w-8 items-center justify-center rounded-xl border border-white/50 bg-white/90 text-slate-700 hover:bg-white transition cursor-pointer"
               title="Đóng menu"
             >
               <XIcon size={16} weight="bold" />
@@ -415,18 +421,11 @@ function WorkspaceSidebar({
                 markBatchAsRead();
                 onClose?.();
               }}
-              className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${sidebarTab === "trello" && viewMode === "trello"
-                ? "text-indigo-700 font-extrabold"
-                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${sidebarTab === "trello" && viewMode === "trello"
+                ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
-              {sidebarTab === "trello" && viewMode === "trello" && (
-                <motion.div
-                  layoutId="sidebar-top-active-pill"
-                  className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
               <div className="relative z-10 flex items-center gap-2.5 min-w-0">
                 <motion.div
                   whileHover={{ scale: 1.15, rotate: -3 }}
@@ -436,7 +435,7 @@ function WorkspaceSidebar({
                 >
                   <KanbanIcon
                     size={17}
-                    className={sidebarTab === "trello" && viewMode === "trello" ? "text-indigo-600" : "text-blue-600"}
+                    className={sidebarTab === "trello" && viewMode === "trello" ? "text-white" : "text-blue-600"}
                     weight={sidebarTab === "trello" && viewMode === "trello" ? "fill" : "duotone"}
                   />
                 </motion.div>
@@ -463,18 +462,11 @@ function WorkspaceSidebar({
                 selectView("mockups");
                 onClose?.();
               }}
-              className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${sidebarTab === "mockups" && viewMode === "trello"
-                ? "text-indigo-700 font-extrabold"
-                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${sidebarTab === "mockups" && viewMode === "trello"
+                ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
-              {sidebarTab === "mockups" && viewMode === "trello" && (
-                <motion.div
-                  layoutId="sidebar-top-active-pill"
-                  className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
               <div className="relative z-10 flex items-center gap-2.5 min-w-0">
                 <motion.div
                   whileHover={{ scale: 1.15, rotate: -3 }}
@@ -484,7 +476,7 @@ function WorkspaceSidebar({
                 >
                   <ImageSquareIcon
                     size={17}
-                    className={sidebarTab === "mockups" && viewMode === "trello" ? "text-indigo-600" : "text-purple-600"}
+                    className={sidebarTab === "mockups" && viewMode === "trello" ? "text-white" : "text-purple-600"}
                     weight={sidebarTab === "mockups" && viewMode === "trello" ? "fill" : "duotone"}
                   />
                 </motion.div>
@@ -504,18 +496,11 @@ function WorkspaceSidebar({
                 selectView("sellersprite");
                 onClose?.();
               }}
-              className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "sellersprite"
-                ? "text-indigo-700 font-extrabold"
-                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+              className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "sellersprite"
+                ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
-              {viewMode === "sellersprite" && (
-                <motion.div
-                  layoutId="sidebar-top-active-pill"
-                  className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                  transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                />
-              )}
               <div className="relative z-10 flex items-center gap-2.5 min-w-0">
                 <motion.div
                   whileHover={{ scale: 1.15, rotate: -3 }}
@@ -525,7 +510,7 @@ function WorkspaceSidebar({
                 >
                   <LightningIcon
                     size={17}
-                    className={viewMode === "sellersprite" ? "text-indigo-600" : "text-amber-600"}
+                    className={viewMode === "sellersprite" ? "text-white" : "text-amber-600"}
                     weight={viewMode === "sellersprite" ? "fill" : "duotone"}
                   />
                 </motion.div>
@@ -552,18 +537,11 @@ function WorkspaceSidebar({
                   selectNicheSection("explore");
                   onClose?.();
                 }}
-                className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "niche"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "niche"
+                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
-                {viewMode === "niche" && (
-                  <motion.div
-                    layoutId="sidebar-top-active-pill"
-                    className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                    transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                  />
-                )}
                 <div className="relative z-10 flex items-center gap-2.5 min-w-0">
                   <motion.div
                     whileHover={{ scale: 1.15, rotate: -3 }}
@@ -573,7 +551,7 @@ function WorkspaceSidebar({
                   >
                     <BinocularsIcon
                       size={17}
-                      className={viewMode === "niche" ? "text-indigo-600" : "text-teal-600"}
+                      className={viewMode === "niche" ? "text-white" : "text-teal-600"}
                       weight={viewMode === "niche" ? "fill" : "duotone"}
                     />
                   </motion.div>
@@ -582,7 +560,7 @@ function WorkspaceSidebar({
                 {/* Nhãn Beta nhỏ ở góc trên phải: tên mục dài, đặt cạnh chữ sẽ bị chật */}
                 <span
                   className={`absolute right-1.5 top-1 z-10 text-[8.5px] leading-none font-extrabold px-1 py-[2px] rounded border transition-colors ${viewMode === "niche"
-                    ? "bg-indigo-100/70 text-indigo-700 border-indigo-200"
+                    ? "bg-white/20 text-white border-white/35"
                     : "bg-amber-50 text-amber-700 border-amber-200"
                     }`}
                 >
@@ -599,13 +577,20 @@ function WorkspaceSidebar({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-red-200 space-y-0.5 pt-0.5"
                   >
                     {NICHE_NAV.map(({ key, label, sections }) => {
                       const active = sections.includes(nicheSection);
                       return (
                         <button
                           key={key}
+                          data-tour={
+                            key === "explore"
+                              ? "nav-niche-explore"
+                              : key === "newreleases"
+                                ? "nav-niche-newreleases"
+                                : undefined
+                          }
                           type="button"
                           onClick={() => {
                             // Bấm lại mục đang mở thì giữ tab hiện tại
@@ -613,12 +598,12 @@ function WorkspaceSidebar({
                             onClose?.();
                           }}
                           className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${active
-                            ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                            ? SIDEBAR_RED_SUB_ACTIVE
                             : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                             }`}
                         >
                           <span
-                            className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                            className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? SIDEBAR_RED_DOT : "bg-slate-300"
                               }`}
                           />
                           <span className="truncate">{label}</span>
@@ -628,6 +613,14 @@ function WorkspaceSidebar({
                               aria-label={`${nicheUnseen} yêu cầu quét mới xong`}
                             >
                               {nicheUnseen > 99 ? "99+" : nicheUnseen}
+                            </span>
+                          )}
+                          {key === "stores" && storeUnseen > 0 && (
+                            <span
+                              className="ml-auto rounded-full bg-[#2563EB] px-1.5 text-[11px] font-bold tabular-nums text-white"
+                              aria-label={`${storeUnseen} store mới quét xong`}
+                            >
+                              {storeUnseen > 99 ? "99+" : storeUnseen}
                             </span>
                           )}
                         </button>
@@ -657,18 +650,11 @@ function WorkspaceSidebar({
                   selectPpcSection("dashboard");
                   onClose?.();
                 }}
-                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "ppc"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "ppc"
+                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
-                {viewMode === "ppc" && (
-                  <motion.div
-                    layoutId="sidebar-top-active-pill"
-                    className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                    transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                  />
-                )}
                 <div className="relative z-10 flex items-center gap-2.5">
                   <motion.div
                     whileHover={{ scale: 1.15, rotate: -3 }}
@@ -679,7 +665,7 @@ function WorkspaceSidebar({
                     <ChartLineUpIcon
                       size={17}
                       weight={viewMode === "ppc" ? "fill" : "duotone"}
-                      className={viewMode === "ppc" ? "text-indigo-600" : "text-emerald-600"}
+                      className={viewMode === "ppc" ? "text-white" : "text-emerald-600"}
                     />
                   </motion.div>
                   <span className="whitespace-nowrap">PPC Analytics</span>
@@ -693,7 +679,7 @@ function WorkspaceSidebar({
                     <CaretDownIcon
                       size={12}
                       weight="bold"
-                      className={viewMode === "ppc" ? "text-indigo-600" : "text-slate-400"}
+                      className={viewMode === "ppc" ? "text-white" : "text-slate-400"}
                     />
                   </motion.div>
                 </div>
@@ -708,7 +694,7 @@ function WorkspaceSidebar({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-red-200 space-y-0.5 pt-0.5"
                   >
                     {/* Mục 1: PPC Dashboard */}
                     <button
@@ -719,15 +705,15 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "overview"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : ppcSection === "dashboard"
-                          ? "text-indigo-900 font-semibold hover:bg-slate-100"
+                          ? "text-red-700 font-semibold hover:bg-red-50/60"
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-slate-300"
+                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "overview" ? SIDEBAR_RED_DOT : ppcSection === "dashboard" ? "bg-red-600 ring-2 ring-red-200" : "bg-slate-300"
                             }`}
                         />
                         <span className="truncate">PPC Dashboard</span>
@@ -735,12 +721,12 @@ function WorkspaceSidebar({
                       <CaretDownIcon
                         size={11}
                         weight="bold"
-                        className="rotate-0 text-indigo-500 shrink-0"
+                        className={`rotate-0 shrink-0 ${ppcSection === "dashboard" && ppcDashboardTab === "overview" ? "text-white" : "text-red-500"}`}
                       />
                     </button>
 
                     {/* Sub-items under PPC Dashboard - giữ cố định mở luôn */}
-                    <div className="ml-2 pl-2 border-l border-indigo-200/80 space-y-0.5 py-0.5">
+                    <div className="ml-2 pl-2 border-l border-red-200/80 space-y-0.5 py-0.5">
                       {/* Mục: Portfolio */}
                       <button
                         type="button"
@@ -749,12 +735,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          ? SIDEBAR_RED_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-violet-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios" ? SIDEBAR_RED_DOT : "bg-violet-300"
                             }`}
                         />
                         <span className="truncate">Portfolio</span>
@@ -768,12 +754,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          ? SIDEBAR_RED_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-blue-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns" ? SIDEBAR_RED_DOT : "bg-blue-300"
                             }`}
                         />
                         <span className="truncate">Campaign</span>
@@ -787,12 +773,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "targets"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          ? SIDEBAR_RED_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "targets" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-amber-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "targets" ? SIDEBAR_RED_DOT : "bg-amber-300"
                             }`}
                         />
                         <span className="truncate">Target</span>
@@ -806,12 +792,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          ? SIDEBAR_RED_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-emerald-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms" ? SIDEBAR_RED_DOT : "bg-emerald-300"
                             }`}
                         />
                         <span className="truncate">Search Term</span>
@@ -825,12 +811,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "skus"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          ? SIDEBAR_RED_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "skus" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-pink-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "skus" ? SIDEBAR_RED_DOT : "bg-pink-300"
                             }`}
                         />
                         <span className="truncate">SKU</span>
@@ -844,12 +830,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns"
-                          ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                          ? SIDEBAR_RED_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-cyan-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns" ? SIDEBAR_RED_DOT : "bg-cyan-300"
                             }`}
                         />
                         <span className="truncate">Đối Soát ST</span>
@@ -864,12 +850,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "negative_keyword"
-                        ? "bg-rose-50 text-rose-800 font-bold shadow-2xs border border-rose-200/60"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "negative_keyword" ? "bg-rose-600 ring-2 ring-rose-200" : "bg-rose-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "negative_keyword" ? SIDEBAR_RED_DOT : "bg-rose-300"
                           }`}
                       />
                       <span>Negative Keyword</span>
@@ -883,12 +869,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "sale_kw"
-                        ? "bg-emerald-50 text-emerald-800 font-bold shadow-2xs border border-emerald-200/60"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "sale_kw" ? "bg-emerald-600 ring-2 ring-emerald-200" : "bg-emerald-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "sale_kw" ? SIDEBAR_RED_DOT : "bg-emerald-300"
                           }`}
                       />
                       <span>Lên Camp Sale KW</span>
@@ -902,12 +888,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "new_camp"
-                        ? "bg-emerald-50 text-emerald-800 font-bold shadow-2xs border border-emerald-200/60"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "new_camp" ? "bg-emerald-600 ring-2 ring-emerald-200" : "bg-teal-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "new_camp" ? SIDEBAR_RED_DOT : "bg-teal-300"
                           }`}
                       />
                       <span>Lên Camp SKU Mới</span>
@@ -921,12 +907,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "auto_bid"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "auto_bid" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-indigo-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "auto_bid" ? SIDEBAR_RED_DOT : "bg-indigo-300"
                           }`}
                       />
                       <span>Đề Xuất &amp; Auto Bid</span>
@@ -940,12 +926,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "manual_bid"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "manual_bid" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-blue-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "manual_bid" ? SIDEBAR_RED_DOT : "bg-blue-300"
                           }`}
                       />
                       <span>Manual Bid</span>
@@ -962,12 +948,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "phoi"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "phoi" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-amber-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "phoi" ? SIDEBAR_RED_DOT : "bg-amber-300"
                           }`}
                       />
                       <span>Quản lý Phôi</span>
@@ -981,12 +967,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "rules"
-                        ? "bg-indigo-100/80 text-indigo-900 font-bold shadow-2xs"
+                        ? SIDEBAR_RED_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "rules" ? "bg-indigo-600 ring-2 ring-indigo-200" : "bg-purple-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "rules" ? SIDEBAR_RED_DOT : "bg-purple-300"
                           }`}
                       />
                       <span>Quản lý Rule</span>
@@ -1015,18 +1001,11 @@ function WorkspaceSidebar({
                   selectAccountingSection("overview");
                   onClose?.();
                 }}
-                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${viewMode === "accounting"
-                  ? "text-indigo-700 font-extrabold"
-                  : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "accounting"
+                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
-                {viewMode === "accounting" && (
-                  <motion.div
-                    layoutId="sidebar-top-active-pill"
-                    className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                    transition={{ type: "spring", stiffness: 450, damping: 35 }}
-                  />
-                )}
                 <div className="relative z-10 flex items-center gap-2.5">
                   <motion.div
                     whileHover={{ scale: 1.15, rotate: -3 }}
@@ -1037,7 +1016,7 @@ function WorkspaceSidebar({
                     <ReceiptIcon
                       size={17}
                       weight={viewMode === "accounting" ? "fill" : "duotone"}
-                      className={viewMode === "accounting" ? "text-indigo-600" : "text-indigo-600"}
+                      className={viewMode === "accounting" ? "text-white" : "text-indigo-600"}
                     />
                   </motion.div>
                   <span>Accounting</span>
@@ -1050,7 +1029,7 @@ function WorkspaceSidebar({
                   <CaretDownIcon
                     size={12}
                     weight="bold"
-                    className={viewMode === "accounting" ? "text-indigo-600" : "text-slate-400"}
+                    className={viewMode === "accounting" ? "text-white" : "text-slate-400"}
                   />
                 </motion.div>
               </motion.button>
@@ -1119,7 +1098,7 @@ function WorkspaceSidebar({
                         accountingSection === "costs" ||
                         accountingSection === "amazon_fees" ||
                         accountingSection === "ads"
-                        ? "text-indigo-950 font-bold hover:bg-slate-50"
+                        ? "text-red-700 font-bold hover:bg-red-50/60"
                         : "text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900"
                         }`}
                     >
@@ -1144,7 +1123,7 @@ function WorkspaceSidebar({
                             accountingSection === "costs" ||
                             accountingSection === "amazon_fees" ||
                             accountingSection === "ads"
-                            ? "text-indigo-600"
+                            ? "text-red-600"
                             : "text-emerald-600"
                             }`}
                         />
@@ -1155,7 +1134,7 @@ function WorkspaceSidebar({
                     </motion.button>
 
                     {/* 5.1–5.3 Financials theo kỳ: Day / Week / Month */}
-                    <div className="ml-3 pl-2 border-l border-indigo-200 space-y-0.5 py-0.5">
+                    <div className="ml-3 pl-2 border-l border-red-200 space-y-0.5 py-0.5">
                       {FINANCIALS_SIDEBAR_ITEMS.map(({ group, label, Icon, iconColor }) => {
                         const active =
                           (accountingSection === "financials" ||
@@ -1290,18 +1269,11 @@ function WorkspaceSidebar({
               selectView("kanban");
               onClose?.();
             }}
-            className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${activeView === "kanban"
-              ? "text-indigo-700 font-extrabold"
-              : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${activeView === "kanban"
+              ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+              : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
               }`}
           >
-            {activeView === "kanban" && (
-              <motion.div
-                layoutId="sidebar-top-active-pill"
-                className="absolute inset-0 rounded-xl bg-indigo-50/90 ring-1 ring-indigo-200/80 shadow-2xs z-0"
-                transition={{ type: "spring", stiffness: 450, damping: 35 }}
-              />
-            )}
             <div className="relative z-10 flex items-center gap-2.5 min-w-0">
               <motion.div
                 whileHover={{ scale: 1.15, rotate: -3 }}
@@ -1312,7 +1284,7 @@ function WorkspaceSidebar({
                 <ChatCircleDotsIcon
                   size={17}
                   weight={activeView === "kanban" ? "fill" : "duotone"}
-                  className={activeView === "kanban" ? "text-indigo-600" : "text-rose-600"}
+                  className={activeView === "kanban" ? "text-white" : "text-rose-600"}
                 />
               </motion.div>
               <span className="truncate">Kanban góp ý</span>
@@ -1402,6 +1374,7 @@ export function ListingWorkspace({
   /** Đang xem chi tiết một ngách mở từ Quản lý quét (?section=scanner&run=…) — ở lại Quản lý quét, không sang Khám phá. */
   const [scannerRunOpen, setScannerRunOpen] = useState(false);
   const [nicheUnseen, setNicheUnseen] = useState(0);
+  const [storeUnseen, setStoreUnseen] = useState(0);
   const [ppcSection, setPpcSection] = useState<PpcSection>("dashboard");
   const [ppcDashboardTab, setPpcDashboardTab] = useState<PpcDashboardTab>("overview");
   const [ppcNavNonce, setPpcNavNonce] = useState(0);
@@ -1873,8 +1846,7 @@ export function ListingWorkspace({
     <div className="flex h-[100dvh] w-full max-w-full overflow-hidden bg-slate-50 text-slate-800 font-sans">
       {/* LEFT SIDEBAR NAVIGATION (Desktop: lg+) */}
       <aside
-        className={`${sidebarDark ? "nce-sidebar" : "border-slate-200/80 bg-white"
-          } hidden lg:flex w-64 shrink-0 flex-col justify-between border-r p-3.5 shadow-xs select-none overflow-y-auto transition-colors duration-300`}
+        className="border-slate-200/80 bg-white hidden lg:flex w-64 shrink-0 flex-col justify-between border-r p-3.5 shadow-xs select-none overflow-y-auto"
       >
         <WorkspaceSidebar
           actor={actor}
@@ -1887,6 +1859,7 @@ export function ListingWorkspace({
           selectNicheSection={selectNicheSection}
           nicheSection={nicheSection}
           nicheUnseen={nicheUnseen}
+          storeUnseen={storeUnseen}
           selectPpcSection={selectPpcSection}
           selectPpcDashboardTab={selectPpcDashboardTab}
           ppcSection={ppcSection}
@@ -1913,8 +1886,7 @@ export function ListingWorkspace({
             aria-hidden="true"
           />
           <aside
-            className={`${sidebarDark ? "nce-sidebar" : "bg-white"
-              } relative flex w-72 max-w-[85vw] flex-col justify-between p-4 shadow-2xl z-10 overflow-y-auto animate-in slide-in-from-left duration-200 select-none`}
+            className="bg-white relative flex w-72 max-w-[85vw] flex-col justify-between p-4 shadow-2xl z-10 overflow-y-auto animate-in slide-in-from-left duration-200 select-none"
           >
             <WorkspaceSidebar
               actor={actor}
@@ -1927,6 +1899,7 @@ export function ListingWorkspace({
               selectNicheSection={selectNicheSection}
               nicheSection={nicheSection}
               nicheUnseen={nicheUnseen}
+              storeUnseen={storeUnseen}
               selectPpcSection={selectPpcSection}
               selectPpcDashboardTab={selectPpcDashboardTab}
               ppcSection={ppcSection}
@@ -1971,7 +1944,7 @@ export function ListingWorkspace({
                   : viewMode === "sellersprite"
                     ? "Đào Keyword"
                     : viewMode === "niche"
-                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
+                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "stores" ? "Store yêu cầu" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
                       : viewMode === "ppc"
                         ? ppcSection === "phoi"
                           ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
@@ -2126,30 +2099,35 @@ export function ListingWorkspace({
                   Quản lý quét chỉ ẩn đi nên quay lại vẫn giữ nguyên bộ lọc / vị trí */}
               <div
                 hidden={!isExploreSection(nicheSection) && !scannerRunOpen}
-                className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar"
+                className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
               >
                 <NicheResearchView
                   tab={nicheSection === "list" ? "list" : "market"}
                   onTabChange={(tab) => selectNicheSection(tab === "list" ? "list" : "explore")}
-                  origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : "scanner"}
+                  origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : nicheSection === "stores" ? "stores" : "scanner"}
                 />
               </div>
               {(nicheSection === "requests" || visitedNicheSections.requests) && (
-                <div hidden={scannerRunOpen || nicheSection !== "requests"} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+                <div hidden={scannerRunOpen || nicheSection !== "requests"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
                   <ScanRequestsPage onOpenRun={openNicheRun} onUnseenChange={setNicheUnseen} />
                 </div>
               )}
+              {(nicheSection === "stores" || visitedNicheSections.stores) && (
+                <div hidden={scannerRunOpen || nicheSection !== "stores"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
+                  <StoreRequestsPage onOpenRun={openNicheRun} onUnseenChange={setStoreUnseen} />
+                </div>
+              )}
               {(nicheSection === "favorites" || visitedNicheSections.favorites) && (
-                <div hidden={scannerRunOpen || nicheSection !== "favorites"} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+                <div hidden={scannerRunOpen || nicheSection !== "favorites"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
                   <FavoritesView />
                 </div>
               )}
               {(nicheSection === "newreleases" || visitedNicheSections.newreleases) && (
-                <div hidden={scannerRunOpen || nicheSection !== "newreleases"} className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+                <div hidden={scannerRunOpen || nicheSection !== "newreleases"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
                   <NewReleasesView />
                 </div>
               )}
-              {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "favorites") ||
+              {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "stores" && nicheSection !== "favorites") ||
                 visitedNicheSections.scanner ||
                 visitedNicheSections.settings ||
                 visitedNicheSections.dictionary ||
@@ -2160,9 +2138,10 @@ export function ListingWorkspace({
                       isExploreSection(nicheSection) ||
                       nicheSection === "newreleases" ||
                       nicheSection === "requests" ||
+                      nicheSection === "stores" ||
                       nicheSection === "favorites"
                     }
-                    className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar"
+                    className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
                   >
                     <NicheScanAdmin
                       tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" ? nicheSection : "scanner"}
@@ -2171,6 +2150,22 @@ export function ListingWorkspace({
                     />
                   </div>
                 )}
+              <GuideAssistant
+                screen="niche-research"
+                title="Trợ lý Nghiên cứu ngách"
+                tours={NICHE_RESEARCH_TOURS}
+                context={{
+                  page: `Nghiên cứu ngách · ${NICHE_NAV.find((n) => n.sections.includes(nicheSection))?.label ?? "Khám phá ngách"}`,
+                }}
+                contextChips={[NICHE_NAV.find((n) => n.sections.includes(nicheSection))?.label ?? "Khám phá ngách"]}
+                suggestions={[
+                  "Cách đọc các chỉ số trong Chi tiết ASIN?",
+                  "Số Bán/tháng và Mới nổi tính từ đâu?",
+                  "Đánh giá Tốt / Trung bình chấm theo tiêu chí nào?",
+                  "Lên kệ trong 3/6/12 tháng ảnh hưởng tới những số nào?",
+                  "Bộ lọc FBA/FBM ở Khám phá ngách và New Releases khác nhau thế nào?",
+                ]}
+              />
             </>
           ) : viewMode === "ppc" ? (
             <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">

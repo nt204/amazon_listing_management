@@ -82,7 +82,7 @@ function ChipField({
         <span className="flex items-center gap-2 text-[12px] text-slate-400">
           {hint}
           {onClear && (
-            <button type="button" onClick={onClear} className="font-semibold text-[#2563EB] hover:underline">
+            <button type="button" onClick={onClear} className="font-semibold text-[#2D8952] hover:underline">
               Xoá hết
             </button>
           )}
@@ -91,7 +91,7 @@ function ChipField({
       <div
         onClick={() => inputRef.current?.focus()}
         className={`flex min-h-10 cursor-text flex-wrap items-center gap-1.5 rounded-lg border bg-white px-2 py-1.5 ${
-          focused ? "border-[#2563EB] outline-3 outline-[#2563EB]/20" : "border-slate-300 hover:border-slate-400"
+          focused ? "border-[#2D8952] outline-3 outline-[#2D8952]/20" : "border-slate-300 hover:border-slate-400"
         }`}
       >
         {chips}
@@ -184,7 +184,7 @@ function ChipField({
                   onDraft("");
                 }}
                 onMouseEnter={() => setActive(i)}
-                className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[14px] ${i === activeIndex ? "bg-[#EFF6FF]" : ""}`}
+                className={`flex w-full items-center justify-between gap-3 px-3 py-1.5 text-left text-[14px] ${i === activeIndex ? "bg-[#ECFDF5]" : ""}`}
               >
                 <span className="truncate font-semibold text-slate-800">{s.label}</span>
                 {s.hint && <span className="shrink-0 text-[12px] text-slate-400">{s.hint}</span>}
@@ -201,7 +201,7 @@ function Chip({ children, tone = "blue", onRemove }: { children: ReactNode; tone
   return (
     <span
       className={`inline-flex h-7 max-w-full items-center gap-1 rounded-md pl-2 pr-1 text-[13px] font-semibold ${
-        tone === "blue" ? "bg-[#DBEAFE] text-[#1E40AF]" : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
+        tone === "blue" ? "bg-[#D1FAE5] text-[#1E40AF]" : "bg-slate-100 text-slate-700 ring-1 ring-slate-200"
       }`}
     >
       <span className="truncate">{children}</span>
@@ -476,9 +476,9 @@ export function AddNichePanel({
 
   return (
     <section aria-label="Thêm ngách" className="overflow-hidden rounded-xl border border-[#BFDBFE] bg-white shadow-xs">
-      <div className="flex flex-wrap items-center gap-3 border-b border-[#DBEAFE] bg-gradient-to-r from-[#EFF6FF] to-white px-4 py-3">
+      <div className="flex flex-wrap items-center gap-3 border-b border-[#D1FAE5] bg-gradient-to-r from-[#ECFDF5] to-white px-4 py-3">
         <div className="flex items-center gap-2.5">
-          <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-lg bg-[#2563EB] text-white shadow-xs">
+          <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-lg bg-[#2D8952] text-white shadow-xs">
             <PlusIcon size={18} weight="bold" />
           </span>
           <div className="leading-tight">
@@ -486,7 +486,7 @@ export function AddNichePanel({
             <p className="text-[12px] text-slate-500">Thêm keyword để máy quét theo dõi</p>
           </div>
         </div>
-        <div className="flex rounded-lg bg-white p-0.5 text-[13px] font-semibold ring-1 ring-[#DBEAFE]" role="tablist">
+        <div className="flex rounded-lg bg-white p-0.5 text-[13px] font-semibold ring-1 ring-[#D1FAE5]" role="tablist">
           {(
             [
               ["combo", "Ghép ngách × phôi", IntersectIcon],
@@ -501,7 +501,7 @@ export function AddNichePanel({
               aria-selected={mode === key}
               onClick={() => setMode(key)}
               className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition-colors duration-150 ${
-                mode === key ? "bg-[#2563EB] text-white shadow-xs" : "text-slate-600 hover:bg-[#EFF6FF] hover:text-[#1D4ED8]"
+                mode === key ? "bg-[#2D8952] text-white shadow-xs" : "text-slate-600 hover:bg-[#ECFDF5] hover:text-[#236E41]"
               }`}
             >
               <Icon aria-hidden="true" size={15} weight={mode === key ? "bold" : "regular"} />
@@ -570,7 +570,7 @@ export function AddNichePanel({
                   onChange={(e) => setBulkText(e.target.value)}
                   rows={4}
                   placeholder={"fishing ornament\nnurse mug\npug christmas ornament"}
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] hover:border-slate-400 focus-visible:border-[#2563EB] focus-visible:outline-3 focus-visible:outline-[#2563EB]/20"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-[14px] hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20"
                 />
               </label>
               <FrequencyField value={frequency} onChange={setFrequency} />
@@ -627,7 +627,7 @@ export function AddNichePanel({
                 type="button"
                 disabled={count === 0 || saving}
                 onClick={() => submit(false)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-[#2563EB] hover:text-[#1D4ED8] disabled:opacity-40"
+                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-40"
               >
                 {saving ? "Đang thêm…" : "Chỉ thêm"}
               </button>
@@ -636,7 +636,7 @@ export function AddNichePanel({
                 disabled={count === 0 || saving}
                 onClick={() => submit(true)}
                 title="Thêm rồi đưa vào Hàng chờ quét (quét trước ngách định kỳ, thêm trước quét trước)"
-                className="h-10 rounded-lg bg-[#2563EB] px-4 font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-40"
+                className="h-10 rounded-lg bg-[#2D8952] px-4 font-semibold text-white hover:bg-[#236E41] disabled:opacity-40"
               >
                 {scanLabel}
               </button>
@@ -655,7 +655,7 @@ function FrequencyField({ value, onChange }: { value: WatchFrequency; onChange: 
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as WatchFrequency)}
-        className="h-10 cursor-pointer rounded-lg border border-slate-300 bg-white px-2 text-[14px] hover:border-slate-400 focus-visible:border-[#2563EB] focus-visible:outline-3 focus-visible:outline-[#2563EB]/20"
+        className="h-10 cursor-pointer rounded-lg border border-slate-300 bg-white px-2 text-[14px] hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20"
       >
         {FREQUENCIES.map((f) => (
           <option key={f} value={f}>

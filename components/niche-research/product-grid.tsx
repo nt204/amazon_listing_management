@@ -69,7 +69,7 @@ export function ProductGrid({
   const { favSet, toggleFavorite } = useFavoriteAsins();
   return (
     <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
-      {rows.map((row) => {
+      {rows.map((row, index) => {
         const m = row.metrics;
         const c = row.classification;
         const image = m?.image || row.hit.image;
@@ -85,10 +85,11 @@ export function ProductGrid({
           <li key={row.hit.asin} className="relative">
             <button
               type="button"
+              data-tour={index === 0 ? "niche-first-asin" : undefined}
               aria-haspopup="dialog"
               onClick={() => onOpen(row.hit.asin)}
               title={title}
-              className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2563EB]"
+              className="group flex h-full w-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white text-left transition-colors duration-150 hover:border-[#2D8952]"
             >
               <div className="relative aspect-square w-full bg-white">
                 {image ? (
@@ -115,7 +116,7 @@ export function ProductGrid({
               </div>
               <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[16px]/[22px] font-bold tabular-nums text-[#1D4ED8]">
+                  <span className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">
                     {sales.value}
                     {sales.group ? (
                       <span title={GROUP_HELP} className="ml-1 text-[11px] font-medium text-slate-500">cả nhóm</span>

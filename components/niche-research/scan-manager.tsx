@@ -45,7 +45,7 @@ const FREQUENCIES = Object.keys(WATCH_FREQUENCY_LABEL) as WatchFrequency[];
 // ---------- Trạng thái từng ngách ----------
 type ItemState = "running" | "failed" | "paused" | "never" | "requeued" | "done";
 const STATE: Record<ItemState, { label: string; tone: string; order: number }> = {
-  running: { label: "Đang quét", tone: "bg-[#DBEAFE] text-[#1D4ED8]", order: 0 },
+  running: { label: "Đang quét", tone: "bg-[#D1FAE5] text-[#236E41]", order: 0 },
   failed: { label: "Lỗi", tone: "bg-rose-50 text-rose-700", order: 1 },
   requeued: { label: "Chờ quét lại", tone: "bg-amber-50 text-amber-800", order: 2 },
   never: { label: "Chưa quét", tone: "bg-amber-50 text-amber-800", order: 3 },
@@ -435,7 +435,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                       t === "failed" && tabCounts.failed
                         ? "bg-rose-100 text-rose-700"
                         : tab === t
-                          ? "bg-[#DBEAFE] text-[#1D4ED8]"
+                          ? "bg-[#D1FAE5] text-[#236E41]"
                           : "bg-white/70 text-slate-500"
                     }`}
                   >
@@ -467,7 +467,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
               <button
                 type="button"
                 onClick={clearFilters}
-                className="h-9 rounded-lg px-2.5 text-[13px] font-semibold text-[#2563EB] hover:bg-[#DBEAFE]"
+                className="h-9 rounded-lg px-2.5 text-[13px] font-semibold text-[#2D8952] hover:bg-[#D1FAE5]"
               >
                 Xóa lọc
               </button>
@@ -478,7 +478,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                 type="button"
                 disabled={working}
                 onClick={retryAllFailed}
-                className="h-9 rounded-lg bg-[#2563EB] px-3 text-[13px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                className="h-9 rounded-lg bg-[#2D8952] px-3 text-[13px] font-semibold text-white hover:bg-[#236E41] disabled:opacity-50"
               >
                 Quét lại tất cả lỗi
               </button>
@@ -486,7 +486,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
           </div>
 
           {selectedIds.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2 border-t border-[#BFDBFE] bg-[#EFF6FF] px-4 py-2">
+            <div className="flex flex-wrap items-center gap-2 border-t border-[#BFDBFE] bg-[#ECFDF5] px-4 py-2">
               <button
                 type="button"
                 onClick={() => setSelected(new Set())}
@@ -501,7 +501,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                 <button
                   type="button"
                   onClick={() => setSelected(new Set(filtered.map((i) => i.id)))}
-                  className="text-[13px] font-semibold text-[#2563EB] underline-offset-2 hover:underline"
+                  className="text-[13px] font-semibold text-[#2D8952] underline-offset-2 hover:underline"
                 >
                   Chọn cả {num(filtered.length)}
                 </button>
@@ -513,7 +513,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                 type="button"
                 disabled={working || selectedVisible.length === 0}
                 onClick={() => prioritize(selectedVisible, true)}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 text-[13px] font-semibold text-white hover:bg-[#1D4ED8] disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-[#2D8952] px-3 text-[13px] font-semibold text-white hover:bg-[#236E41] disabled:opacity-50"
               >
                 <ArrowLineUpIcon size={14} weight="bold" />
                 Đưa lên đầu
@@ -522,7 +522,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                 type="button"
                 disabled={working || selectedVisible.length === 0}
                 onClick={() => bulk(selectedVisible, "retry")}
-                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-[#2563EB] hover:text-[#1D4ED8] disabled:opacity-50"
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-50"
               >
                 <ArrowClockwiseIcon size={14} weight="bold" />
                 Quét lại
@@ -532,7 +532,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                 value=""
                 disabled={working}
                 onChange={(e) => e.target.value && bulk(selectedIds, "frequency", e.target.value as WatchFrequency)}
-                className="h-8 cursor-pointer rounded-lg border border-[#BFDBFE] bg-white px-2 text-[13px] font-semibold text-slate-800 hover:border-[#2563EB]"
+                className="h-8 cursor-pointer rounded-lg border border-[#BFDBFE] bg-white px-2 text-[13px] font-semibold text-slate-800 hover:border-[#2D8952]"
               >
                 <option value="">Đổi tần suất…</option>
                 {FREQUENCIES.map((f) => (
@@ -551,7 +551,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                   disabled={working}
                   onClick={() => bulk(selectedVisible, "pause")}
                   title="Ngách mờ đi và không được quét cho tới khi hiện lại. Không xoá dữ liệu."
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-[#2563EB] hover:text-[#1D4ED8] disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-50"
                 >
                   <EyeSlashIcon size={14} weight="bold" />
                   Ẩn khỏi lượt quét
@@ -563,7 +563,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                   type="button"
                   disabled={working}
                   onClick={() => bulk(selectedHidden, "resume")}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-[#2563EB] hover:text-[#1D4ED8] disabled:opacity-50"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-[#BFDBFE] bg-white px-3 text-[13px] font-semibold text-slate-800 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-50"
                 >
                   <EyeIcon size={14} weight="bold" />
                   Hiện lại
@@ -620,7 +620,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                               : { key: col.key, asc: col.key !== "lastRunAt" },
                           )
                         }
-                        className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[#DBEAFE]"
+                        className="inline-flex items-center gap-1 whitespace-nowrap hover:text-[#D1FAE5]"
                       >
                         {col.label}
                         <span aria-hidden className={active ? "text-white" : "text-white/40"}>
@@ -641,7 +641,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                 return (
                   <tr
                     key={item.id}
-                    className={`${isSelected ? "bg-[#EFF6FF]" : "hover:bg-[#F8FAFC]"} ${item.active ? "" : "opacity-50 transition-opacity hover:opacity-90"}`}
+                    className={`${isSelected ? "bg-[#ECFDF5]" : "hover:bg-[#F8FAFC]"} ${item.active ? "" : "opacity-50 transition-opacity hover:opacity-90"}`}
                   >
                     <td className="py-2.5 pl-4 pr-1 align-top">
                       <input
@@ -649,7 +649,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                         aria-label={`Chọn ${item.keyword}`}
                         checked={isSelected}
                         onChange={() => toggle(item.id)}
-                        className="mt-0.5 size-4 cursor-pointer accent-[#2563EB]"
+                        className="mt-0.5 size-4 cursor-pointer accent-[#2D8952]"
                       />
                     </td>
                     <td className="max-w-[360px] px-3 py-2.5 align-top">
@@ -657,7 +657,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                         <button
                           type="button"
                           onClick={() => onOpenRun(item.lastRunId!)}
-                          className={`text-left font-semibold hover:text-[#2563EB] hover:underline ${item.active ? "text-slate-900" : ""}`}
+                          className={`text-left font-semibold hover:text-[#2D8952] hover:underline ${item.active ? "text-slate-900" : ""}`}
                         >
                           {item.keyword}
                         </button>
@@ -669,7 +669,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                           type="button"
                           onClick={() => prioritize([item.id], false)}
                           title="Bỏ ưu tiên"
-                          className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#DBEAFE] px-2 py-0.5 align-middle text-[11px] font-bold text-[#1D4ED8] hover:bg-[#BFDBFE]"
+                          className="ml-2 inline-flex items-center gap-1 rounded-full bg-[#D1FAE5] px-2 py-0.5 align-middle text-[11px] font-bold text-[#236E41] hover:bg-[#BFDBFE]"
                         >
                           <ArrowLineUpIcon size={11} weight="bold" />
                           Ưu tiên
@@ -690,7 +690,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                         aria-label={`Tần suất ${item.keyword}`}
                         value={item.frequency}
                         onChange={(e) => changeFrequency(item, e.target.value as WatchFrequency)}
-                        className="h-8 rounded-md border border-transparent bg-transparent px-1.5 text-[13px] hover:border-slate-300 focus-visible:border-[#2563EB]"
+                        className="h-8 rounded-md border border-transparent bg-transparent px-1.5 text-[13px] hover:border-slate-300 focus-visible:border-[#2D8952]"
                       >
                         {FREQUENCIES.map((f) => (
                           <option key={f} value={f}>
@@ -729,7 +729,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                           onClick={() => runNow(item)}
                           title="Quét ngay"
                           aria-label={`Quét ngay ${item.keyword}`}
-                          className="rounded-md p-2 text-slate-500 hover:bg-[#DBEAFE] hover:text-[#1D4ED8] disabled:opacity-30"
+                          className="rounded-md p-2 text-slate-500 hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:opacity-30"
                         >
                           <PlayIcon size={16} weight="fill" />
                         </button>
@@ -739,7 +739,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                           onClick={() => bulk([item.id], item.active ? "pause" : "resume")}
                           title={item.active ? "Ẩn khỏi lượt quét" : "Hiện lại"}
                           aria-label={`${item.active ? "Ẩn" : "Hiện lại"} ${item.keyword}`}
-                          className={`rounded-md p-2 hover:bg-[#DBEAFE] hover:text-[#1D4ED8] ${item.active ? "text-slate-500" : "text-[#2563EB]"}`}
+                          className={`rounded-md p-2 hover:bg-[#D1FAE5] hover:text-[#236E41] ${item.active ? "text-slate-500" : "text-[#2D8952]"}`}
                         >
                           {item.active ? <EyeSlashIcon size={16} weight="bold" /> : <EyeIcon size={16} weight="bold" />}
                         </button>
