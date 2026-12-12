@@ -66,14 +66,25 @@ export function KeywordTable({
   return (
     <>
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 text-[14px]/[20px]">
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          type="search"
-          aria-label="Tìm keyword"
-          placeholder="Tìm keyword"
-          className="min-h-[40px] w-full sm:w-64 rounded-lg border border-slate-300 px-3 focus-visible:outline-2 focus-visible:outline-blue-500"
-        />
+        <div className="relative w-full overflow-hidden rounded-lg bg-white sm:w-64">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/search-snow-accent.webp"
+            alt=""
+            width={238}
+            height={120}
+            decoding="async"
+            className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65"
+          />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            type="search"
+            aria-label="Tìm keyword"
+            placeholder="Tìm keyword"
+            className="relative z-10 min-h-[40px] w-full rounded-lg border border-slate-300 bg-transparent pl-3 pr-14 focus-visible:outline-2 focus-visible:outline-[#2D8952]"
+          />
+        </div>
         <select
           aria-label="Sắp xếp keyword"
           value={sortKey}

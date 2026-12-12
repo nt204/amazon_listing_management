@@ -29,7 +29,7 @@ export function ScanAdmin({
   return (
     <NicheChristmasShell>
     <div className={pageCls}>
-      <div className="px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]">
+      <div className="px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]">
         <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">Quản lý quét</h1>
       </div>
       <div className="rounded-xl border border-slate-200 bg-white px-4 pt-1 shadow-xs">

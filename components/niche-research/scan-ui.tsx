@@ -123,18 +123,21 @@ export function NicheChristmasShell({ children }: { children: ReactNode }) {
     <div className="relative">
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[186px]"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/niche-christmas-header.webp?v=6"
-          alt=""
-          width={1672}
-          height={185}
-          decoding="async"
-          fetchPriority="high"
-          className="h-full w-full object-cover object-bottom min-[1500px]:object-top"
-        />
+        <picture className="block h-full w-full">
+          <source media="(min-width: 1500px)" srcSet="/niche-christmas-header-wide.webp" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/niche-christmas-header.webp?v=6"
+            alt=""
+            width={1672}
+            height={185}
+            decoding="async"
+            fetchPriority="high"
+            className="h-full w-full object-cover object-bottom"
+          />
+        </picture>
         <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
       </div>
       <div className="relative z-10 px-3 pt-2 sm:px-4 sm:pt-2.5 md:px-6">{children}</div>
@@ -158,9 +161,8 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={`flex flex-wrap items-center justify-between gap-3 ${
-        title ? "px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]" : ""
-      }`}
+      className={`flex flex-wrap items-center justify-between gap-3 ${title ? "px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]" : ""
+        }`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {title && (
@@ -218,9 +220,8 @@ export function PageTabs<T extends string>({
           type="button"
           aria-current={value === key ? "page" : undefined}
           onClick={() => onChange(key)}
-          className={`-mb-px border-b-2 px-4 py-2.5 transition-colors ${
-            value === key ? "border-[#2D8952] text-[#236E41]" : "border-transparent text-slate-500 hover:text-slate-900"
-          }`}
+          className={`-mb-px border-b-2 px-4 py-2.5 transition-colors ${value === key ? "border-[#2D8952] text-[#236E41]" : "border-transparent text-slate-500 hover:text-slate-900"
+            }`}
         >
           {text}
         </button>
@@ -256,9 +257,8 @@ export function NoticeBar({ notice, onClose }: { notice: Notice; onClose: () => 
   return (
     <div
       role={notice.tone === "error" ? "alert" : "status"}
-      className={`flex items-center justify-between gap-3 rounded-lg px-4 py-2.5 font-semibold ${
-        notice.tone === "error" ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-800"
-      }`}
+      className={`flex items-center justify-between gap-3 rounded-lg px-4 py-2.5 font-semibold ${notice.tone === "error" ? "bg-rose-50 text-rose-700" : "bg-emerald-50 text-emerald-800"
+        }`}
     >
       {notice.text}
       <button type="button" onClick={onClose} aria-label="Đóng" className="rounded p-1 hover:bg-black/5">
@@ -321,15 +321,24 @@ export function SearchBox({
   className?: string;
 }) {
   return (
-    <label className={`relative block ${className}`}>
+    <label className={`relative block overflow-hidden rounded-lg bg-white ${className}`}>
       <span className="sr-only">{placeholder}</span>
-      <MagnifyingGlassIcon size={16} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/search-snow-accent.webp"
+        alt=""
+        width={238}
+        height={120}
+        decoding="async"
+        className="pointer-events-none absolute bottom-0 right-1 z-0 h-[30px] w-auto object-contain opacity-65"
+      />
+      <MagnifyingGlassIcon size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
       <input
         type="search"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="h-9 w-full rounded-lg border border-slate-300 bg-white pl-9 pr-3 text-[14px] text-slate-900 shadow-2xs placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20"
+        className="relative z-10 h-9 w-full rounded-lg border border-slate-300 bg-transparent pl-9 pr-14 text-[14px] text-slate-900 shadow-2xs placeholder:text-slate-400 hover:border-slate-400 focus-visible:border-[#2D8952] focus-visible:outline-3 focus-visible:outline-[#2D8952]/20"
       />
     </label>
   );
@@ -359,11 +368,10 @@ export function FilterSelect<T extends string>({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
-        className={`h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pl-3 pr-8 text-[14px] font-medium shadow-2xs focus-visible:outline-3 focus-visible:outline-[#2D8952]/20 ${
-          active
+        className={`h-9 w-full cursor-pointer appearance-none truncate rounded-lg border pl-3 pr-8 text-[14px] font-medium shadow-2xs focus-visible:outline-3 focus-visible:outline-[#2D8952]/20 ${active
             ? "border-[#2D8952] bg-[#ECFDF5] text-[#236E41]"
             : "border-slate-300 bg-white text-slate-700 hover:border-slate-400"
-        }`}
+          }`}
       >
         {options.map(([key, text]) => (
           <option key={key} value={key}>
@@ -414,15 +422,14 @@ export function HelpPopover({
         aria-label={`Giải thích: ${title}`}
         title="Giải thích"
         onClick={() => setOpen((v) => !v)}
-        className={`flex size-7 items-center justify-center rounded-full border text-[13px] font-bold transition-colors ${
-          onDark
+        className={`flex size-7 items-center justify-center rounded-full border text-[13px] font-bold transition-colors ${onDark
             ? open
               ? "border-white bg-white text-[#236E41]"
               : "border-white/50 bg-white/10 text-white hover:border-white hover:bg-white/20"
             : open
               ? "border-[#6EE7B7] bg-[#D1FAE5] text-[#236E41]"
               : "border-slate-300 bg-white text-slate-500 hover:border-[#2D8952] hover:text-[#2D8952]"
-        }`}
+          }`}
       >
         ?
       </button>
@@ -430,9 +437,8 @@ export function HelpPopover({
         <div
           role="dialog"
           aria-label={title}
-          className={`absolute top-9 z-40 w-[min(440px,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-4 text-[13px]/[19px] shadow-xl ${
-            align === "right" ? "right-0" : "left-0"
-          }`}
+          className={`absolute top-9 z-40 w-[min(440px,calc(100vw-2rem))] rounded-xl border border-slate-200 bg-white p-4 text-[13px]/[19px] shadow-xl ${align === "right" ? "right-0" : "left-0"
+            }`}
         >
           <div className="mb-2 flex items-center justify-between gap-3">
             <h3 className="text-[14px] font-bold text-slate-900">{title}</h3>

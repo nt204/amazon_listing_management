@@ -696,24 +696,27 @@ export function NicheResearchView({
       {/* Banner header Giáng Sinh: chừa đủ phần trời đỏ phía trên để chữ trắng nằm gọn trên nền đỏ, không đè lên mái nhà */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[186px]"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/niche-christmas-header.webp?v=6"
-          alt=""
-          width={1672}
-          height={185}
-          decoding="async"
-          fetchPriority="high"
-          className="h-full w-full object-cover object-bottom min-[1500px]:object-top"
-        />
+        <picture className="block h-full w-full">
+          <source media="(min-width: 1500px)" srcSet="/niche-christmas-header-wide.webp" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/niche-christmas-header.webp?v=6"
+            alt=""
+            width={1672}
+            height={185}
+            decoding="async"
+            fetchPriority="high"
+            className="h-full w-full object-cover object-bottom"
+          />
+        </picture>
         <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
       </div>
 
       <div ref={rootRef} className="relative z-10 mx-auto w-full min-w-0 max-w-[1680px] space-y-3.5 px-3 pb-8 pt-2 text-[16px]/[24px] text-slate-800 sm:px-4 sm:pt-2.5 md:px-6">
         <header
-          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[92px]"
+          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]"
         >
           {isDetail ? (
             <div className="flex min-w-0 items-center gap-3">
