@@ -713,7 +713,7 @@ export function NicheResearchView({
 
       <div ref={rootRef} className="relative z-10 mx-auto w-full min-w-0 max-w-[1680px] space-y-3.5 px-3 pb-8 pt-2 text-[16px]/[24px] text-slate-800 sm:px-4 sm:pt-2.5 md:px-6">
         <header
-          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]"
+          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[92px]"
         >
           {isDetail ? (
             <div className="flex min-w-0 items-center gap-3">
@@ -728,7 +728,7 @@ export function NicheResearchView({
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
               <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
-                <span className="font-normal text-white">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : "Khám phá ngách"} / </span>
+                <span className="font-normal text-white">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : origin === "stores" ? "Khám phá store" : "Khám phá ngách"} / </span>
                 {selectedRun?.seedKeyword}
               </h1>
               {selectedRun && (
@@ -1006,15 +1006,26 @@ export function NicheResearchView({
                     ))}
                   </div>
                   {tab === "products" && (
-                    <input
-                      data-tour="niche-detail-search"
-                      type="search"
-                      value={search}
-                      onChange={(e) => setSearch(e.target.value)}
-                      aria-label="Tìm ASIN, tiêu đề hoặc thương hiệu"
-                      placeholder="Tìm ASIN, tên…"
-                      className="min-h-[36px] w-full min-w-0 rounded-lg border border-slate-300 bg-white px-3 font-medium focus-visible:outline-2 focus-visible:outline-blue-600 sm:w-64"
-                    />
+                    <div className="relative w-full min-w-0 overflow-hidden rounded-lg bg-white sm:w-64">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src="/search-snow-accent.webp"
+                        alt=""
+                        width={238}
+                        height={120}
+                        decoding="async"
+                        className="pointer-events-none absolute bottom-0 right-1 z-0 h-[30px] w-auto object-contain opacity-65"
+                      />
+                      <input
+                        data-tour="niche-detail-search"
+                        type="search"
+                        value={search}
+                        onChange={(e) => setSearch(e.target.value)}
+                        aria-label="Tìm ASIN, tiêu đề hoặc thương hiệu"
+                        placeholder="Tìm ASIN, tên…"
+                        className="relative z-10 min-h-[36px] w-full min-w-0 rounded-lg border border-slate-300 bg-transparent pl-3 pr-14 font-medium focus-visible:outline-2 focus-visible:outline-[#2D8952]"
+                      />
+                    </div>
                   )}
                   {tab !== "products" && (
                     <select

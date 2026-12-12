@@ -9,7 +9,6 @@ import {
   ArrowSquareOutIcon,
   CalendarBlankIcon,
   CaretDownIcon,
-  CaretLeftIcon,
   CaretRightIcon,
   CheckCircleIcon,
   CircleNotchIcon,
@@ -300,7 +299,7 @@ export function NewReleasesView() {
   return (
     <NicheChristmasShell>
     <div className={pageCls}>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[76px]">
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[92px]">
         <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">New Releases</h1>
         <div className="flex flex-wrap items-center gap-2">
           <div
@@ -695,6 +694,16 @@ export function NewReleasesView() {
   );
 }
 
+function formatIsoVi(iso: string): { date: string; weekday: string } {
+  const [y, m, d] = iso.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  const weekdays = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"];
+  return {
+    date: `${String(d).padStart(2, "0")}/${String(m).padStart(2, "0")}/${y}`,
+    weekday: weekdays[dt.getUTCDay()] ?? "",
+  };
+}
+
 function DatePickerPopover({
   value,
   maxDate,
@@ -708,8 +717,10 @@ function DatePickerPopover({
 }) {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const availSet = useMemo(() => new Set(availableDates), [availableDates]);
-  const [viewYm, setViewYm] = useState(() => (value || maxDate).slice(0, 7));
+  const sortedDates = useMemo(
+    () => [...new Set(availableDates)].sort((a, b) => b.localeCompare(a)),
+    [availableDates],
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -725,35 +736,6 @@ function DatePickerPopover({
     };
   }, [open]);
 
-  const [year, month] = viewYm.split("-").map(Number);
-  const firstDay = new Date(Date.UTC(year, month - 1, 1));
-  // Thứ 2 = 0 .. CN = 6
-  const startOffset = (firstDay.getUTCDay() + 6) % 7;
-  const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const cells: Array<{ iso: string; day: number; inMonth: boolean }> = [];
-
-  const prevDays = new Date(Date.UTC(year, month - 1, 0)).getUTCDate();
-  for (let i = startOffset - 1; i >= 0; i--) {
-    const d = prevDays - i;
-    const pm = month === 1 ? 12 : month - 1;
-    const py = month === 1 ? year - 1 : year;
-    cells.push({ iso: `${py}-${String(pm).padStart(2, "0")}-${String(d).padStart(2, "0")}`, day: d, inMonth: false });
-  }
-  for (let d = 1; d <= daysInMonth; d++) {
-    cells.push({ iso: `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`, day: d, inMonth: true });
-  }
-  const trailing = (7 - (cells.length % 7)) % 7;
-  for (let d = 1; d <= trailing; d++) {
-    const nm = month === 12 ? 1 : month + 1;
-    const ny = month === 12 ? year + 1 : year;
-    cells.push({ iso: `${ny}-${String(nm).padStart(2, "0")}-${String(d).padStart(2, "0")}`, day: d, inMonth: false });
-  }
-
-  const shiftMonth = (delta: number) => {
-    const d = new Date(Date.UTC(year, month - 1 + delta, 1));
-    setViewYm(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`);
-  };
-
   const label = !value
     ? "Mới nhất"
     : value === maxDate
@@ -764,10 +746,7 @@ function DatePickerPopover({
     <div ref={wrapRef} className="relative">
       <button
         type="button"
-        onClick={() => {
-          setViewYm((value || maxDate).slice(0, 7));
-          setOpen((v) => !v);
-        }}
+        onClick={() => setOpen((v) => !v)}
         className={`inline-flex h-9 items-center gap-2 rounded-lg border px-3 text-[13px] font-semibold shadow-2xs transition-colors ${
           value
             ? "border-[#2D8952] bg-blue-50 text-[#236E41]"
@@ -780,95 +759,56 @@ function DatePickerPopover({
       </button>
 
       {open && (
-        <div className="absolute right-0 top-11 z-40 w-[296px] rounded-xl border border-slate-200 bg-white p-3 shadow-xl">
-          <div className="mb-2 flex items-center justify-between">
-            <button
-              type="button"
-              onClick={() => shiftMonth(-1)}
-              aria-label="Tháng trước"
-              className="flex size-7 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
-            >
-              <CaretLeftIcon size={14} weight="bold" />
-            </button>
-            <span className="text-[13px] font-bold text-slate-900">
-              Tháng {month}/{year}
-            </span>
-            <button
-              type="button"
-              onClick={() => shiftMonth(1)}
-              aria-label="Tháng sau"
-              className="flex size-7 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100"
-            >
-              <CaretRightIcon size={14} weight="bold" />
-            </button>
-          </div>
+        <div className="absolute right-0 top-11 z-40 w-[236px] overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-xl">
+          <button
+            type="button"
+            onClick={() => {
+              onChange("");
+              setOpen(false);
+            }}
+            className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] transition-colors ${
+              !value ? "bg-[#2D8952] font-bold text-white" : "font-semibold text-slate-700 hover:bg-slate-100"
+            }`}
+          >
+            <span>Mới nhất</span>
+            <span className={`text-[11px] ${!value ? "text-white/80" : "text-slate-400"}`}>Mặc định</span>
+          </button>
 
-          <div className="mb-1 grid grid-cols-7 text-center text-[11px] font-semibold text-slate-400">
-            {["T2", "T3", "T4", "T5", "T6", "T7", "CN"].map((w) => (
-              <span key={w} className="py-1">
-                {w}
-              </span>
-            ))}
-          </div>
+          <div className="my-1 border-t border-slate-100" />
 
-          <div className="grid grid-cols-7 gap-0.5 text-center text-[12px]">
-            {cells.map((cell) => {
-              const disabled = cell.iso > maxDate;
-              const selected = value === cell.iso;
-              const isToday = cell.iso === maxDate;
-              const hasData = availSet.has(cell.iso);
-              return (
-                <button
-                  key={cell.iso}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => {
-                    onChange(cell.iso);
-                    setOpen(false);
-                  }}
-                  className={`relative flex h-9 flex-col items-center justify-center rounded-lg font-medium tabular-nums transition-colors ${
-                    selected
-                      ? "bg-[#2D8952] font-bold text-white"
-                      : disabled
-                        ? "cursor-not-allowed text-slate-300"
-                        : cell.inMonth
-                          ? "text-slate-800 hover:bg-blue-50 hover:text-[#236E41]"
-                          : "text-slate-400 hover:bg-slate-50"
-                  } ${isToday && !selected ? "ring-1 ring-[#2D8952]/60 font-bold text-[#236E41]" : ""}`}
-                >
-                  <span>{cell.day}</span>
-                  {hasData && (
-                    <span
-                      aria-hidden="true"
-                      className={`mt-0.5 size-1 rounded-full ${selected ? "bg-white" : "bg-emerald-500"}`}
-                    />
-                  )}
-                </button>
-              );
-            })}
-          </div>
-
-          <div className="mt-2.5 flex items-center justify-between border-t border-slate-100 pt-2 text-[12px]">
-            <button
-              type="button"
-              onClick={() => {
-                onChange("");
-                setOpen(false);
-              }}
-              className="rounded-md px-2 py-1 font-semibold text-slate-600 hover:bg-slate-100"
-            >
-              Mới nhất
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onChange(maxDate);
-                setOpen(false);
-              }}
-              className="rounded-md bg-blue-50 px-2.5 py-1 font-semibold text-[#236E41] hover:bg-blue-100"
-            >
-              Hôm nay
-            </button>
+          <div className="thin-scrollbar max-h-64 space-y-0.5 overflow-y-auto">
+            {sortedDates.length === 0 ? (
+              <p className="px-3 py-4 text-center text-[12px] text-slate-400">Chưa có ngày nào có dữ liệu</p>
+            ) : (
+              sortedDates.map((iso) => {
+                const selected = value === iso;
+                const isToday = iso === maxDate;
+                const { date, weekday } = formatIsoVi(iso);
+                return (
+                  <button
+                    key={iso}
+                    type="button"
+                    onClick={() => {
+                      onChange(iso);
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between rounded-lg px-3 py-2 text-left text-[13px] tabular-nums transition-colors ${
+                      selected
+                        ? "bg-[#2D8952] font-bold text-white"
+                        : "text-slate-800 hover:bg-emerald-50 hover:text-[#236E41]"
+                    }`}
+                  >
+                    <span className="flex items-center gap-2">
+                      <span className={`size-1.5 rounded-full ${selected ? "bg-white" : "bg-emerald-500"}`} />
+                      <span>{date}</span>
+                    </span>
+                    <span className={`text-[11px] ${selected ? "text-white/85" : "text-slate-400"}`}>
+                      {isToday ? "Hôm nay" : weekday}
+                    </span>
+                  </button>
+                );
+              })
+            )}
           </div>
         </div>
       )}

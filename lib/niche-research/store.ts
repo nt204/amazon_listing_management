@@ -270,6 +270,7 @@ export async function completeRun(
   await sql`
     UPDATE niche_research_runs
     SET status = 'completed', asin_count = ${rows.filter((r) => !r.offTopic).length}, progress = ${progress},
+        seed_keyword = COALESCE(${storeName ?? null}, seed_keyword),
         ai_usage = ${aiUsage ? sql.json(aiUsage) : null},
         log = ${sql.json(log.slice(-LOG_LIMIT))}, finished_at = NOW(), error = NULL,
         summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(rows))))}
@@ -291,7 +292,10 @@ export async function completeRun(
       storeName,
     }).catch(() => false);
   }
-  await enqueueChildSales(rows, { fromRequest }).catch((error) => {
+  await enqueueChildSales(
+    rows,
+    watchItemId ? { fromRequest } : { fromRequest, maxAsins: 40, minGroupSales: 50 },
+  ).catch((error) => {
     console.warn("[Sales riêng ASIN] không đưa vào hàng chờ được:", error instanceof Error ? error.message : String(error));
   });
 }

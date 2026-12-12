@@ -154,20 +154,30 @@ export async function applyCachedChildSales(rows: NicheResearchRow[]): Promise<n
  * Đưa ASIN chưa có số riêng vào hàng chờ. ASIN đã có: cập nhật mức ưu tiên; số con / "không có số con" đã cũ thì
  * xếp lại hàng; đang chờ / đang tra thì để nguyên.
  */
-export async function enqueueChildSales(rows: NicheResearchRow[], options?: { fromRequest?: boolean }): Promise<number> {
+export async function enqueueChildSales(
+  rows: NicheResearchRow[],
+  options?: { fromRequest?: boolean; maxAsins?: number; minGroupSales?: number },
+): Promise<number> {
+  const minGroupSales = options?.minGroupSales ?? 0;
   const best = new Map<string, { tier: number; group: number }>();
   for (const row of rows) {
     const tier = xrayQueueTier(row);
     if (tier == null) continue;
     const group = Math.round(row.metrics?.monthlySales ?? 0);
+    if (group < minGroupSales) continue;
     const prev = best.get(row.hit.asin);
     if (!prev || tier < prev.tier || (tier === prev.tier && group > prev.group)) best.set(row.hit.asin, { tier, group });
   }
   if (!best.size) return 0;
+  let entries = Array.from(best, ([asin, v]) => ({ asin, ...v }));
+  if (options?.maxAsins && entries.length > options.maxAsins) {
+    entries.sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : b.group - a.group));
+    entries = entries.slice(0, options.maxAsins);
+  }
   const sql = await getDatabaseClient();
   const requestSeenAt = options?.fromRequest ? new Date() : null;
-  const records = Array.from(best, ([asin, v]) => ({
-    asin,
+  const records = entries.map((v) => ({
+    asin: v.asin,
     tier: v.tier,
     group_sales: v.group,
     request_seen_at: requestSeenAt,
@@ -350,8 +360,8 @@ export async function lookupChildSalesNow(asin: string, tier: 1 | 2, groupSales:
   const config = await getHelium10Config();
   const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
   if (!cookie) throw new Error("Server chưa có cookie Helium 10");
-  // Bấm crawl lại: chỉ dùng số tra trong ngày, cũ hơn thì tra mới
-  const found = await getXraySales([asin], cookie, { maxAgeDays: 1 });
+  // Người dùng ấn Xray lẻ từng ASIN: luôn gọi Xray tra mới, không lấy từ cache
+  const found = await getXraySales([asin], cookie, { maxAgeDays: 0 });
   const sql = await getDatabaseClient();
   await sql`
     INSERT INTO niche_asin_child_sales (asin, tier, group_sales, status, attempts)

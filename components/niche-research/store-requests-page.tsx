@@ -1,6 +1,6 @@
 "use client";
 
-// Trang "Store yêu cầu" — quét sản phẩm theo Storefront trên Amazon theo yêu cầu người dùng.
+// Trang "Khám phá store" — quét sản phẩm theo Storefront trên Amazon theo yêu cầu người dùng.
 import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowClockwiseIcon,
@@ -219,7 +219,7 @@ export function StoreRequestsPage({
   return (
     <NicheChristmasShell>
     <div className={pageCls}>
-      <PageHeader title="Store yêu cầu" loadedAt={loadedAt} onReload={() => setTick((t) => t + 1)}>
+      <PageHeader title="Khám phá store" loadedAt={loadedAt} onReload={() => setTick((t) => t + 1)}>
         <button
           type="button"
           onClick={() => setQueueOpen(true)}
@@ -253,7 +253,7 @@ export function StoreRequestsPage({
         </p>
       )}
 
-      <section aria-label="Store yêu cầu" className="overflow-clip rounded-lg border border-slate-200 bg-white">
+      <section aria-label="Khám phá store" className="overflow-clip rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
           <SearchBox value={query} onChange={setQuery} placeholder="Tìm tên Store hoặc Seller ID" className="w-full sm:w-64" />
           <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
@@ -537,117 +537,190 @@ function StoreQueueDialog({
   onClose: () => void;
   onCancel: (id: string) => void;
 }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   return (
-    <div role="dialog" aria-modal="true" aria-label="Tiến độ & hàng chờ Store" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4">
-      <div className="flex max-h-[85vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <StorefrontIcon size={19} weight="bold" className="text-[#2D8952]" />
-            <h2 className="text-[16px] font-bold text-slate-900">Tiến độ &amp; hàng chờ Store</h2>
-          </div>
-          <button type="button" onClick={onClose} aria-label="Đóng" className="rounded-md p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700">
-            <XIcon size={18} weight="bold" />
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[7vh]"
+      onMouseDown={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="store-queue-dialog-title"
+        className="flex max-h-[85vh] w-full max-w-5xl flex-col overflow-hidden rounded-xl bg-white shadow-2xl"
+      >
+        <div className="flex flex-wrap items-center gap-3 bg-[#2D8952] px-4 py-3 text-white">
+          <GearIcon size={18} weight="bold" aria-hidden="true" />
+          <h2 id="store-queue-dialog-title" className="text-[15px] font-bold">
+            Tiến độ &amp; hàng chờ của tôi ({num(openRows.length)})
+          </h2>
+          {queue && (
+            <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[12px] font-semibold">
+              {queue.paused ? "Tạm dừng" : `${queue.lanes} luồng · ~${queue.runMinutes}p/store`}
+            </span>
+          )}
+          <button type="button" onClick={onClose} aria-label="Đóng" className="ml-auto rounded-md p-1 hover:bg-white/15">
+            <XIcon size={16} weight="bold" />
           </button>
         </div>
 
-        <div className="thin-scrollbar flex-1 space-y-4 overflow-y-auto p-5">
-          {queue?.note && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3.5 py-2 text-[13px] text-amber-800">{queue.note}</div>
-          )}
-
-          {lark && (
-            <label className="flex items-center justify-between rounded-lg border border-slate-200 px-3.5 py-2.5 text-[13px]">
-              <span className="flex items-center gap-2 text-slate-700">
-                <BellIcon size={16} weight="bold" className="text-slate-500" />
-                Nhắn Lark khi quét xong
-                {!lark.linked && <span className="text-[12px] text-amber-600">(chưa nối Lark)</span>}
-              </span>
-              <input
-                type="checkbox"
-                checked={lark.enabled}
-                disabled={busyId === "lark"}
-                onChange={(e) => onToggleLark(e.target.checked)}
-                className="size-4 accent-[#2D8952]"
-              />
-            </label>
-          )}
-
-          {openRows.length === 0 ? (
-            <p className="py-8 text-center text-[14px] text-slate-500">Không có store nào đang chờ hoặc đang quét.</p>
-          ) : (
-            <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
-              {openRows.map((r) => {
-                const elapsed = r.startedAt ? Math.max(0, Math.round((now - Date.parse(r.startedAt)) / 1000)) : null;
-                return (
-                  <div key={r.id} className="flex items-center justify-between gap-3 px-4 py-3">
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2">
-                        {r.stage === "running" ? (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-blue-100 px-2 py-0.5 text-[11px] font-bold text-[#236E41]">
-                            <span className="size-1.5 animate-pulse rounded-full bg-[#2D8952]" />
-                            {r.lane ?? "đang quét"}
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-bold text-amber-800">
-                            <HourglassMediumIcon size={12} weight="bold" />
-                            #{r.position ?? "?"}
-                            {r.etaMinutes != null && ` · ~${shortEta(r.etaMinutes)}`}
-                          </span>
-                        )}
-                        <span className="truncate font-semibold text-slate-900">{r.storeName || r.sellerId}</span>
-                        <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[11px] text-slate-600">
-                          {r.mode === "full" ? "Toàn bộ" : "Nhanh"}
-                        </span>
-                      </div>
-                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
-                        {r.stage === "running" ? (
-                          <>
-                            <span>{r.progress || "Đang xử lý…"}</span>
-                            {r.step != null && <span className="text-[#2D8952]">({STEPS[r.step - 1] ?? ""})</span>}
-                            {elapsed != null && (
-                              <span className="inline-flex items-center gap-1 text-slate-400">
-                                <ClockIcon size={12} /> {elapsed}s
-                              </span>
-                            )}
-                          </>
-                        ) : (
-                          <span>Gửi lúc {clock(r.createdAt)}</span>
-                        )}
-                      </div>
-                    </div>
-                    {r.stage === "waiting" && (
-                      <button
-                        type="button"
-                        disabled={busyId === r.id}
-                        onClick={() => onCancel(r.id)}
-                        className="rounded-md border border-slate-200 px-2.5 py-1 text-[12px] font-semibold text-slate-600 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
-                      >
-                        Huỷ
-                      </button>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
-
-        <div className="flex items-center justify-between border-t border-slate-200 bg-slate-50 px-5 py-3">
-          {waitingIds.length > 0 ? (
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px]">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <BellIcon size={16} weight="duotone" className="text-[#2D8952]" aria-hidden="true" />
+            {lark?.linked ? (
+              <label className="inline-flex cursor-pointer items-center gap-2 font-medium text-slate-800 select-none">
+                <input
+                  type="checkbox"
+                  checked={lark.enabled}
+                  disabled={busyId === "lark"}
+                  onChange={(e) => onToggleLark(e.target.checked)}
+                  className="size-4 cursor-pointer accent-[#2D8952]"
+                />
+                <span>Nhận thông báo Lark khi tất cả yêu cầu hoàn tất</span>
+                <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${lark.enabled ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600"}`}>
+                  {lark.enabled ? "Đang bật" : "Đang tắt"}
+                </span>
+              </label>
+            ) : (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-slate-600">Chưa nối tài khoản Lark để nhận thông báo khi hoàn tất.</span>
+                <a
+                  href="/lark/connect"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center rounded-md bg-[#2D8952] px-2.5 py-1 text-[12px] font-semibold text-white hover:bg-[#236E41]"
+                >
+                  Nối Lark ngay
+                </a>
+              </div>
+            )}
+          </div>
+          {waitingIds.length > 0 && (
             <button
               type="button"
               disabled={busyId === "cancel-all"}
               onClick={onCancelAll}
-              className="text-[13px] font-semibold text-rose-600 hover:underline disabled:opacity-40"
+              className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
             >
-              Huỷ tất cả ({num(waitingIds.length)})
+              <XIcon size={13} weight="bold" />
+              Huỷ tất cả đang chờ ({num(waitingIds.length)})
             </button>
-          ) : (
-            <span />
           )}
-          <button type="button" onClick={onClose} className="rounded-lg border border-slate-300 bg-white px-4 py-1.5 text-[13px] font-semibold text-slate-700 hover:bg-slate-50">
-            Đóng
-          </button>
+        </div>
+
+        {queue?.note && (
+          <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-800">{queue.note}</div>
+        )}
+
+        <div className="thin-scrollbar flex-1 overflow-auto">
+          {openRows.length === 0 ? (
+            <p className="px-4 py-12 text-center text-slate-500">Không có store nào đang chờ hoặc đang quét.</p>
+          ) : (
+            <table className="w-full border-collapse text-left">
+              <thead className={theadCls}>
+                <tr>
+                  <th className="w-10 py-2.5 pl-4 pr-1">#</th>
+                  <th className="px-2.5 py-2.5">Store</th>
+                  <th className="w-36 px-2.5 py-2.5">Trạng thái</th>
+                  <th className="w-56 px-2.5 py-2.5">Tiến độ</th>
+                  <th className="w-20 px-2.5 py-2.5">Gửi lúc</th>
+                  <th className="w-24 px-3 py-2.5 text-right">Thao tác</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {openRows.map((r) => {
+                  const wi = waitingIds.indexOf(r.id);
+                  const order = wi >= 0 ? wi + 1 : null;
+                  const elapsed = r.startedAt ? Math.max(0, Math.round((now - Date.parse(r.startedAt)) / 1000)) : null;
+                  const label = r.storeName || (r.sellerId.startsWith("STORE:") ? `Store ${r.sellerId.slice(6, 14)}` : r.sellerId);
+                  return (
+                    <tr key={r.id} className={`hover:bg-[#F8FAFC] ${busyId === r.id ? "opacity-60" : ""}`}>
+                      <td className="py-2.5 pl-4 pr-1 align-middle text-[13px] font-semibold tabular-nums text-slate-400">
+                        {order ?? (r.stage === "running" ? <CpuIcon size={15} weight="bold" className="text-[#2D8952]" aria-label="Đang quét" /> : "")}
+                      </td>
+                      <td className="px-2.5 py-2.5 align-middle">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-900">{label}</span>
+                          <a
+                            href={r.storeUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            title="Mở Store trên Amazon"
+                            className="text-slate-400 hover:text-[#2D8952]"
+                          >
+                            <ArrowSquareOutIcon size={14} weight="bold" />
+                          </a>
+                        </div>
+                      </td>
+                      <td className="px-2.5 py-2.5 align-middle">
+                        {r.stage === "running" ? (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[12px] font-semibold text-[#236E41]">
+                            <span className="size-1.5 animate-pulse rounded-full bg-[#2D8952]" />
+                            {r.lane ? `Đang quét (${r.lane})` : "Đang quét"}
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[12px] font-semibold tabular-nums text-amber-800">
+                            <HourglassMediumIcon size={12} weight="bold" />
+                            {queue?.paused ? "Tạm dừng" : `Chờ #${r.position ?? "?"}`}
+                            {!queue?.paused && r.etaMinutes != null && ` · ~${shortEta(r.etaMinutes)}`}
+                          </span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2.5 align-middle">
+                        {r.stage === "running" ? (
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1">
+                              {STEPS.map((name, idx) => {
+                                const stepNo = idx + 1;
+                                const active = (r.step ?? 1) >= stepNo;
+                                return (
+                                  <span
+                                    key={name}
+                                    title={name}
+                                    className={`h-1.5 flex-1 rounded-full ${active ? "bg-[#2D8952]" : "bg-slate-200"}`}
+                                  />
+                                );
+                              })}
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[12px] text-slate-500">
+                              <span className="truncate">{r.progress || "Đang xử lý…"}</span>
+                              {elapsed != null && (
+                                <span className="inline-flex shrink-0 items-center gap-0.5 tabular-nums text-slate-400">
+                                  <ClockIcon size={12} /> {elapsed}s
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        ) : (
+                          <span className="text-[12px] text-slate-400">Đang đợi luồng máy quét…</span>
+                        )}
+                      </td>
+                      <td className="px-2.5 py-2.5 align-middle text-[13px] tabular-nums text-slate-500">
+                        {clock(r.createdAt)}
+                      </td>
+                      <td className="px-3 py-2 align-middle text-right">
+                        {r.stage === "waiting" && (
+                          <button
+                            type="button"
+                            disabled={busyId === r.id}
+                            onClick={() => onCancel(r.id)}
+                            className="inline-flex h-8 items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 text-[12px] font-semibold text-slate-600 hover:border-rose-300 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
+                          >
+                            <XIcon size={13} weight="bold" /> Huỷ
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          )}
         </div>
       </div>
     </div>

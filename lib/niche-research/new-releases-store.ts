@@ -9,14 +9,15 @@ import { newReleasesUrl } from "./new-releases";
 import type { NicheResearchRow } from "./types";
 
 const VN_OFFSET_MS = 7 * 3_600_000;
-const NR_SCHEDULE_DAYS = new Set([3, 6]); // Thứ 4 (3) & Thứ 7 (6)
-const NR_SCHEDULE_HOUR_VN = 2; // 02:00 sáng giờ VN
+const NR_SCHEDULE_DAYS = new Set([1, 4]); // Thứ 2 (1) & Thứ 5 (4)
+const NR_SCHEDULE_HOUR_VN = 4; // 04:30 sáng giờ VN (khung 4h30–7h30)
+const NR_SCHEDULE_MINUTE_VN = 30;
 
-/** Mốc lịch quét New Releases gần nhất đã qua: 02:00 sáng Thứ 4 hoặc Thứ 7 (giờ VN). */
+/** Mốc lịch quét New Releases gần nhất đã qua: 04:30 sáng Thứ 2 hoặc Thứ 5 (giờ VN). */
 export function nrScheduleCutoff(now: Date = new Date()): Date {
   const vn = new Date(now.getTime() + VN_OFFSET_MS);
   for (let back = 0; back <= 7; back++) {
-    const candidateVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() - back, NR_SCHEDULE_HOUR_VN, 0, 0, 0));
+    const candidateVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() - back, NR_SCHEDULE_HOUR_VN, NR_SCHEDULE_MINUTE_VN, 0, 0));
     if (!NR_SCHEDULE_DAYS.has(candidateVn.getUTCDay())) continue;
     const utc = new Date(candidateVn.getTime() - VN_OFFSET_MS);
     if (utc.getTime() <= now.getTime()) return utc;
@@ -28,7 +29,7 @@ export function nrScheduleCutoff(now: Date = new Date()): Date {
 export function nextNrScheduleAt(after: Date): Date {
   const vn = new Date(after.getTime() + VN_OFFSET_MS);
   for (let ahead = 0; ahead <= 7; ahead++) {
-    const candidateVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() + ahead, NR_SCHEDULE_HOUR_VN, 0, 0, 0));
+    const candidateVn = new Date(Date.UTC(vn.getUTCFullYear(), vn.getUTCMonth(), vn.getUTCDate() + ahead, NR_SCHEDULE_HOUR_VN, NR_SCHEDULE_MINUTE_VN, 0, 0));
     if (!NR_SCHEDULE_DAYS.has(candidateVn.getUTCDay())) continue;
     const utc = new Date(candidateVn.getTime() - VN_OFFSET_MS);
     if (utc.getTime() > after.getTime()) return utc;

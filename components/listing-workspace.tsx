@@ -190,7 +190,7 @@ const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: rea
   { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
   { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "requests", label: "Ngách của tôi", sections: ["requests"] },
-  { key: "stores", label: "Store yêu cầu", sections: ["stores"] },
+  { key: "stores", label: "Khám phá store", sections: ["stores"] },
   { key: "favorites", label: "Yêu thích", sections: ["favorites"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "nrscan", "runs", "settings", "dictionary"] },
 ];
@@ -1944,7 +1944,7 @@ export function ListingWorkspace({
                   : viewMode === "sellersprite"
                     ? "Đào Keyword"
                     : viewMode === "niche"
-                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "stores" ? "Store yêu cầu" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
+                      ? `Nghiên cứu ngách - ${isExploreSection(nicheSection) ? "Khám phá ngách" : nicheSection === "newreleases" ? "New Releases" : nicheSection === "requests" ? "Ngách của tôi" : nicheSection === "stores" ? "Khám phá store" : nicheSection === "favorites" ? "Yêu thích" : "Quản lý quét"}`
                       : viewMode === "ppc"
                         ? ppcSection === "phoi"
                           ? "Amazon PPC - Quản Lý Phôi (Cost Master)"
