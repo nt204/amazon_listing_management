@@ -523,12 +523,25 @@ export function NicheResearchView({
         showMarket();
         return;
       }
-      void ensureRun(run, []).then((found) => {
-        if (!found) return;
-        setRuns((cur) => (cur.some((r) => r.id === found.id) ? cur : [found, ...cur]));
-        setSelectedId(found.id);
-        setPanel("detail");
-      });
+      setError(null);
+      setRunsLoading(true);
+      setPanel("detail");
+      void ensureRun(run, [])
+        .then((found) => {
+          if (!found) {
+            setError("Không tìm thấy lượt nghiên cứu.");
+            return;
+          }
+          setRuns((cur) => (cur.some((r) => r.id === found.id) ? cur : [found, ...cur]));
+          setSelectedId(found.id);
+          setPanel("detail");
+        })
+        .catch((e) => {
+          setError(e instanceof Error ? e.message : "Không tải được lượt nghiên cứu.");
+        })
+        .finally(() => {
+          setRunsLoading(false);
+        });
     };
     // Quản lý quét bấm vào ngách: URL đã có ?run=… (pushState bên workspace), chỉ cần mở trang chi tiết
     window.addEventListener("popstate", onPop);
@@ -763,11 +776,27 @@ export function NicheResearchView({
                 Thêm &amp; quản lý ngách
               </h1>
             </div>
+          ) : origin !== "explore" ? (
+            <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                onClick={backToMarket}
+                aria-label="Quay lại"
+                title="Quay lại"
+                data-tour="niche-detail-back"
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-white/60 bg-white/95 text-slate-700 shadow-xs hover:bg-white"
+              >
+                <ArrowLeftIcon size={18} weight="bold" />
+              </button>
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
+                {origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : "Khám phá store"}
+              </h1>
+            </div>
           ) : (
             <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">Khám phá ngách</h1>
           )}
           <div className="flex items-center gap-2">
-            {!isDetail && exploreTab === "market" && (
+            {!isDetail && origin === "explore" && exploreTab === "market" && (
               <>
                 <button
                   type="button"
@@ -805,7 +834,7 @@ export function NicheResearchView({
           />
         )}
 
-        <div hidden={isDetail || exploreTab !== "market"}>
+        <div hidden={isDetail || origin !== "explore" || exploreTab !== "market"}>
           <MarketOverview
             refreshKey={runs.filter((r) => r.status === "completed").length}
             onDefChange={setHelpDef}
