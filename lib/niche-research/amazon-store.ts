@@ -54,6 +54,10 @@ export function parseStoreInput(raw: string): ParsedStoreInput | null {
   if (SELLER_ID_RE.test(upper)) {
     return { sellerId: upper, storeUrl: `https://www.amazon.com/s?me=${upper}`, kind: "seller" };
   }
+  const storeCode = upper.match(/^STORE:([0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12})$/);
+  if (storeCode) {
+    return { sellerId: upper, storeUrl: `https://www.amazon.com/stores/page/${storeCode[1]}`, kind: "brand_store" };
+  }
   try {
     const withProto = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
     const url = new URL(withProto);

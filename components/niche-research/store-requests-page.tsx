@@ -329,7 +329,7 @@ export function StoreRequestsPage({
                       onRetry={() =>
                         act(
                           r.id,
-                          async () => json(await sendJson(API, { stores: r.sellerId, mode: r.mode }), "Không đưa lại vào hàng chờ được."),
+                          async () => json(await sendJson(API, { stores: r.storeUrl || r.sellerId, mode: r.mode }), "Không đưa lại vào hàng chờ được."),
                           `↻ ${r.storeName || r.sellerId}`,
                         )
                       }
