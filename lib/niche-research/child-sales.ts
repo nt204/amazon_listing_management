@@ -375,3 +375,100 @@ export async function lookupChildSalesNow(asin: string, tier: 1 | 2, groupSales:
   `;
   return rec ?? null;
 }
+
+/**
+ * Tra Xray ngay lập tức theo lô (tối đa 50 ASIN ≈ 1 request ~5 giây) khi hoàn tất Yêu cầu quét / Quét Store,
+ * để kết quả hiển thị ngay số riêng từng con mà không phải chờ worker chạy ngầm.
+ * Lỗi / thiếu cookie → không làm hỏng lượt (vẫn rơi về hàng chờ enqueueChildSales).
+ */
+export async function lookupBatchChildSalesNow(
+  rows: NicheResearchRow[],
+  options: { maxAsins?: number } = {},
+): Promise<{ checked: number; applied: number }> {
+  const maxAsins = options.maxAsins ?? 50;
+  const candidates = new Map<string, { tier: 1 | 2; group: number }>();
+  for (const row of rows) {
+    const tier = xrayQueueTier(row);
+    if (tier == null) continue;
+    const group = Math.round(row.metrics?.monthlySales ?? 0);
+    const prev = candidates.get(row.hit.asin);
+    if (!prev || tier < prev.tier || (tier === prev.tier && group > prev.group)) {
+      candidates.set(row.hit.asin, { tier, group });
+    }
+  }
+  if (!candidates.size) return { checked: 0, applied: 0 };
+
+  const selected = Array.from(candidates, ([asin, v]) => ({ asin, ...v }))
+    .sort((a, b) => (a.tier !== b.tier ? a.tier - b.tier : b.group - a.group))
+    .slice(0, maxAsins);
+
+  const { getHelium10Config, buildHelium10CookieHeader, parseHelium10Cookies } = await import("../helium10-service");
+  const { getXraySales } = await import("../helium10-xray-cache");
+  const config = await getHelium10Config();
+  const cookie = buildHelium10CookieHeader(parseHelium10Cookies(config.cookies));
+  if (!cookie) return { checked: 0, applied: 0 };
+
+  const found = await getXraySales(
+    selected.map((s) => s.asin),
+    cookie,
+    { maxAgeDays: CHILD_SALES_REUSE_DAYS },
+  );
+  if (!found.size) return { checked: selected.length, applied: 0 };
+
+  const sql = await getDatabaseClient();
+  const now = new Date();
+  const appliedByAsin = new Map<string, ChildRecord>();
+
+  for (const s of selected) {
+    const x = found.get(s.asin);
+    if (!x) continue;
+    const history = x.childHistory ?? null;
+    const growth = growthFromHistory(history);
+    const status: ChildSalesStatus = x.sales == null ? "no_child" : "done";
+    const childSales = x.sales == null ? null : Math.round(x.sales);
+    await sql`
+      INSERT INTO niche_asin_child_sales (
+        asin, tier, group_sales, status, attempts, child_sales, parent_sales, parent_asin, variations, child_growth, child_history, checked_at, request_seen_at
+      )
+      VALUES (
+        ${s.asin}, ${s.tier}, ${s.group}, ${status}, 1, ${childSales}, ${x.parentSales ?? null}, ${x.parentAsin ?? null},
+        ${x.variations ?? null}, ${growth}, ${history == null ? null : sql.json(JSON.parse(JSON.stringify(history)))}, ${now}, ${now}
+      )
+      ON CONFLICT (asin) DO UPDATE SET
+        tier = LEAST(niche_asin_child_sales.tier, EXCLUDED.tier),
+        group_sales = EXCLUDED.group_sales,
+        status = EXCLUDED.status,
+        checked_at = EXCLUDED.checked_at,
+        last_seen_at = NOW(),
+        request_seen_at = EXCLUDED.request_seen_at,
+        note = NULL,
+        child_sales = EXCLUDED.child_sales,
+        parent_sales = EXCLUDED.parent_sales,
+        parent_asin = EXCLUDED.parent_asin,
+        variations = EXCLUDED.variations,
+        child_growth = EXCLUDED.child_growth,
+        child_history = EXCLUDED.child_history
+    `;
+    if (status === "done" && childSales != null) {
+      appliedByAsin.set(s.asin, {
+        asin: s.asin,
+        status,
+        child_sales: childSales,
+        parent_sales: x.parentSales ?? null,
+        parent_asin: x.parentAsin ?? null,
+        variations: x.variations ?? null,
+        child_growth: growth,
+        checked_at: now,
+      });
+    }
+  }
+
+  let applied = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const rec = appliedByAsin.get(rows[i].hit.asin);
+    if (!rec || childSalesTier(rows[i]) == null) continue;
+    rows[i] = applyChildMetrics(rows[i], rec);
+    applied += 1;
+  }
+  return { checked: selected.length, applied };
+}

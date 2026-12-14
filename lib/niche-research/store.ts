@@ -5,7 +5,7 @@ import { getDatabaseClient } from "../db";
 import { businessModelLabel, summarizeRun } from "./aggregate";
 import { trackAiUsage, type AiUsage } from "./ai-usage";
 import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
-import { applyCachedChildSales, enqueueChildSales } from "./child-sales";
+import { applyCachedChildSales, enqueueChildSales, lookupBatchChildSalesNow } from "./child-sales";
 import { queueH10Backfill } from "./h10-backfill";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
@@ -266,6 +266,23 @@ export async function completeRun(
     return 0;
   });
   if (applied) log.push(`Sales riêng ASIN: dùng lại số con đã tra cho ${applied} ASIN nhiều biến thể`);
+  // Nếu là Yêu cầu quét hoặc Quét Store: gọi Xray tra ngay tối đa 50 ASIN (~1 request) để có số riêng luôn khi xong
+  const isImmediateRequest = watchItemId
+    ? (
+        await sql<Array<{ id: string }>>`
+          SELECT id FROM niche_scan_requests WHERE watch_item_id = ${watchItemId} AND status = 'open' LIMIT 1
+        `.catch(() => [])
+      ).length > 0
+    : true;
+  if (isImmediateRequest) {
+    const nowRes = await lookupBatchChildSalesNow(rows, { maxAsins: 50 }).catch((error) => {
+      console.warn("[Sales riêng ASIN] Xray ngay lúc xong yêu cầu lỗi:", error instanceof Error ? error.message : String(error));
+      return { checked: 0, applied: 0 };
+    });
+    if (nowRes.applied > 0) {
+      log.push(`Sales riêng ASIN (Yêu cầu): Xray tra ngay ${nowRes.applied}/${nowRes.checked} ASIN`);
+    }
+  }
   await saveItems(runId, rows);
   await sql`
     UPDATE niche_research_runs
