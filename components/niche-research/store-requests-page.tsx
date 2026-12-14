@@ -159,7 +159,17 @@ export function StoreRequestsPage({
   const waitingIds = useMemo(() => openRows.filter((r) => r.stage === "waiting").map((r) => r.id), [openRows]);
   const anyRunning = openRows.some((r) => r.stage === "running");
 
-  const finished = useMemo(() => requests.filter((r) => r.stage === "done" || r.stage === "failed"), [requests]);
+  const finished = useMemo(() => {
+    const sorted = requests
+      .filter((r) => r.stage === "done" || r.stage === "failed")
+      .sort((a, b) => Date.parse(b.finishedAt ?? b.createdAt) - Date.parse(a.finishedAt ?? a.createdAt));
+    const seen = new Set<string>();
+    return sorted.filter((r) => {
+      if (seen.has(r.sellerId)) return false;
+      seen.add(r.sellerId);
+      return true;
+    });
+  }, [requests]);
   const counts = useMemo(
     () => ({
       open: openRows.length,
