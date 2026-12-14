@@ -57,6 +57,8 @@ export interface ScanRequestView {
   summary: RunSummary | null;
   attempts: number;
   error: string | null;
+  /** Có bật "Lấy cả biến thể con" (mở /dp/ bóc thêm child ASIN) khi quét không. */
+  expandVariations?: boolean;
 }
 
 export interface ScanQueueInfo {
@@ -78,9 +80,11 @@ export async function createScanRequests(
   teamId: string,
   items: Array<{ id: string; keyword: string }>,
   actor: { id: string; name: string },
+  options: { expandVariations?: boolean } = {},
 ): Promise<{ created: number; batchId: string }> {
   const batchId = randomUUID();
   if (!items.length) return { created: 0, batchId };
+  const expandVariations = Boolean(options.expandVariations);
   const sql = await getDatabaseClient();
   // Ngách đang ẩn thì bật lại (máy quét chỉ lấy ngách đang theo dõi)
   await sql`UPDATE niche_watch_items SET active = TRUE WHERE team_id = ${teamId} AND id = ANY(${items.map((i) => i.id)}::uuid[])`;
@@ -88,8 +92,8 @@ export async function createScanRequests(
   // Từng dòng để created_at (clock_timestamp) tăng dần đúng thứ tự người dùng thêm
   for (const item of items) {
     const rows = await sql`
-      INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id)
-      VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name}, ${batchId})
+      INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id, expand_variations)
+      VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name}, ${batchId}, ${expandVariations})
       ON CONFLICT (watch_item_id) WHERE status = 'open' DO NOTHING
       RETURNING id
     `;
@@ -285,6 +289,17 @@ export async function attachScanRequestRun(watchItemId: string, runId: string) {
   await sql`UPDATE niche_scan_requests SET run_id = ${runId} WHERE watch_item_id = ${watchItemId} AND status = 'open'`;
 }
 
+/** Kiểm tra yêu cầu quét đang mở của ngách có bật "Lấy cả biến thể con" không. */
+export async function openScanRequestExpandVariations(watchItemId: string): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<Array<{ expand_variations: boolean }>>`
+    SELECT expand_variations FROM niche_scan_requests
+    WHERE watch_item_id = ${watchItemId} AND status = 'open' AND expand_variations = TRUE
+    LIMIT 1
+  `;
+  return rows.length > 0;
+}
+
 /**
  * Lượt của ngách kết thúc → cập nhật yêu cầu mở. Xong → done. Lỗi có hẹn thử lại (mạng, SellerSprite chặn) → vẫn mở;
  * lỗi khác → cộng lần lỗi, đủ SCAN_REQUEST_MAX_ATTEMPTS thì thành failed.
@@ -402,6 +417,7 @@ interface RequestRow {
   asin_count: number | null;
   error: string | null;
   finished_at: Date | null;
+  expand_variations: boolean;
   run_status: string | null;
   run_progress: string | null;
   run_started_at: Date | null;
@@ -422,7 +438,7 @@ export async function listScanRequests(
   const [rows, waitingOrder, info] = await Promise.all([
     sql<RequestRow[]>`
       SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
-             q.asin_count, q.error, q.finished_at,
+             q.asin_count, q.error, q.finished_at, q.expand_variations,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
              r.finished_at AS run_finished_at, r.asin_count AS run_asin_count, r.summary AS run_summary
       FROM niche_scan_requests q
@@ -477,6 +493,7 @@ export async function listScanRequests(
       summary: r.status === "done" ? r.run_summary : null,
       attempts: r.attempts,
       error: r.status === "done" ? null : r.error,
+      expandVariations: Boolean(r.expand_variations),
     };
   });
   return { requests, queue: info };

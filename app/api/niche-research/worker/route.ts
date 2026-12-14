@@ -39,7 +39,7 @@ import {
 } from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
-import { attachScanRequestRun } from "@/lib/niche-research/scan-requests";
+import { attachScanRequestRun, openScanRequestExpandVariations } from "@/lib/niche-research/scan-requests";
 import { attachStoreRequestRun, claimNextStoreRequest } from "@/lib/niche-research/store-requests";
 import { claimDueNrCategory, completeNrRun, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
@@ -232,9 +232,11 @@ export async function POST(request: Request) {
         // Tra được SellerSprite: ngách đã quét trước Amazon lên trước. Không: chỉ ngách chưa có kết quả search
         const [item] = await listDueWatchItems(1, undefined, processReady ? undefined : "without");
         if (!item) return null;
+        const expandVariations = processReady ? await openScanRequestExpandVariations(item.id) : false;
         const options = {
           ...runOptionsFromSettings(settings),
           productType: item.productType ?? undefined,
+          ...(expandVariations ? { expandVariations: true } : {}),
           ...(processReady ? {} : { crawlOnly: true }),
         };
         const claimed = await claimRemoteRun({

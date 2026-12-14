@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import { CaretLeftIcon, CaretRightIcon, DownloadSimpleIcon, ImageSquareIcon, XIcon } from "@phosphor-icons/react";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
-import { shownGrowth, shownRevenue, shownSales } from "@/lib/niche-research/sales-basis";
+import { parentSales, shownGrowth, shownRevenue, shownSales } from "@/lib/niche-research/sales-basis";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import {
   normalizeFulfillment,
@@ -80,7 +80,8 @@ export const PRODUCT_COLUMNS = [
   // Ảnh minh chứng đứng ngay sau cột Sản phẩm (bảng rộng — để cuối thì bị khuất bên phải)
   { id: "shots", label: "Ảnh chụp", group: "Chung" },
   // Bán hàng
-  { id: "sales", label: "Sales hiện tại", group: "Bán hàng", right: true },
+  { id: "sales", label: "Sales ASIN", group: "Bán hàng", right: true },
+  { id: "parentSales", label: "Sales cả nhóm", group: "Bán hàng", right: true },
   { id: "price", label: "Giá", group: "Bán hàng", right: true },
   { id: "listing", label: "Tháng listing", group: "Listing", right: true },
   { id: "rating", label: "Rating", group: "Bán hàng", right: true },
@@ -122,14 +123,16 @@ const ALL_IDS = PRODUCT_COLUMNS.map((c) => c.id) as ProductColumnId[];
 // Bỏ "Ngày làm dữ liệu": cả lượt quét chung một ngày, đã ghi trên đầu trang (vẫn bật lại được trong "Cột").
 // 08/12/2026 (R&D thấy bảng lộn xộn): mặc định đọc theo thứ tự Sản phẩm → Sales → Giá → Lên kệ → Rating → Mẫu
 // (phôi · chủ đề · design gộp một ô). Bỏ khỏi mặc định: Note, Đối thủ, Top keyword — vẫn bật lại được trong "Cột".
-const SHEET_IDS: ProductColumnId[] = ["sales", "price", "listing", "rating", "material", "niche", "design", "seller", "shots"];
+const SHEET_IDS: ProductColumnId[] = ["sales", "parentSales", "price", "listing", "rating", "material", "niche", "design", "seller", "shots"];
 
 // --- Lưu lựa chọn cột trong localStorage (tiện riêng từng người; lỗi/không có thì dùng mặc định) ---
 // v2: đổi mặc định sang bộ cột theo sheet team (bỏ lựa chọn cũ của bản "hiện tất cả")
 // v3: thêm cột "Ảnh chụp" — ai đã chọn cột ở v2 thì giữ lựa chọn cũ + bật thêm cột này
 // v4: tắt cột "Ngày làm dữ liệu" — giữ lựa chọn cũ của v3/v2, chỉ bỏ cột này
 // v5: bật Giá / Tháng listing / Rating / Design, tắt Note / Đối thủ / Top keyword — giữ phần còn lại của lựa chọn cũ
-const STORAGE_KEY = "niche-research:product-columns:v5";
+// v6: tách "Sales cả nhóm" thành cột riêng cạnh "Sales ASIN"
+const STORAGE_KEY = "niche-research:product-columns:v6";
+const V5_KEY = "niche-research:product-columns:v5";
 const V4_KEY = "niche-research:product-columns:v4";
 const V3_KEY = "niche-research:product-columns:v3";
 const PREVIOUS_KEY = "niche-research:product-columns:v2";
@@ -139,6 +142,26 @@ function readStored(): string {
   try {
     const current = window.localStorage.getItem(STORAGE_KEY);
     if (current != null) return current;
+  } catch {
+    return "";
+  }
+  const older = readBeforeV6();
+  if (!older) return older;
+  try {
+    const ids = JSON.parse(older) as string[];
+    if (!Array.isArray(ids)) return "";
+    if (ids.includes("sales") && !ids.includes("parentSales")) ids.push("parentSales");
+    return JSON.stringify(ids);
+  } catch {
+    return "";
+  }
+}
+
+/** Lựa chọn cột của các bản trước v6 (đã chuyển đổi tới mức v5); "" = chưa từng chọn → dùng mặc định. */
+function readBeforeV6(): string {
+  try {
+    const v5 = window.localStorage.getItem(V5_KEY);
+    if (v5 != null) return v5;
   } catch {
     return "";
   }
@@ -285,20 +308,36 @@ export function GroupMark({ show }: { show: boolean }) {
   );
 }
 
-/** Sales/tháng hiển thị: số riêng ASIN, không có thì số cả nhóm; "≥" = số tối thiểu theo nhãn Amazon. */
-export function salesDisplay(row: NicheResearchRow): { value: string; group: boolean } {
+function formatBoughtBadge(boughtText: string | undefined, value: number): string {
+  const match = boughtText?.trim().match(/^([\d.,]+\s*[kK]?\+?)/);
+  if (match?.[1]) {
+    const raw = match[1].replace(/\s+/g, "").toUpperCase();
+    return raw.endsWith("+") ? raw : `${raw}+`;
+  }
+  if (value >= 1000 && value % 1000 === 0) return `${value / 1000}K+`;
+  return `${fmt(value)}+`;
+}
+
+/** Sales/tháng hiển thị của riêng ASIN (H10 Xray / 1 biến thể, chưa có thì theo nhãn bought dạng "9K+"). */
+export function salesDisplay(row: NicheResearchRow): { value: string; unit: string; group: boolean; floor: boolean } {
   const { value, group, floor } = shownSales(row);
-  return { value: value == null ? "–" : `${floor ? "≥ " : ""}${fmt(value)}`, group };
+  if (value == null) return { value: "–", unit: "", group, floor: false };
+  if (floor) return { value: formatBoughtBadge(row.hit.boughtText, value), unit: "bought/tháng", group, floor: true };
+  return { value: fmt(value), unit: "/tháng", group, floor: false };
 }
 
 function SalesCell({ row }: { row: NicheResearchRow }) {
-  const { value, group } = salesDisplay(row);
+  const { value, unit, floor } = salesDisplay(row);
+  const boughtLabel = row.hit.boughtText ? row.hit.boughtText.replace(/ in past month/i, "") : "";
   return (
     <span className="block min-w-[96px] text-slate-950">
       <span className="block text-[22px]/[28px] font-bold tracking-tight tabular-nums text-[#0F172A]">{value}</span>
-      {group && <span title={GROUP_HELP} className="block whitespace-nowrap text-[12px] font-medium text-slate-500">cả nhóm</span>}
-      {row.hit.boughtText && (
-        <span className="block whitespace-nowrap text-[13px] font-medium text-slate-600">{row.hit.boughtText.replace(/ in past month/i, "")}</span>
+      {floor ? (
+        <span title={row.hit.boughtText || "bought in past month"} className="block whitespace-nowrap text-[12px] font-medium text-slate-500">
+          {unit}
+        </span>
+      ) : (
+        boughtLabel && <span className="block whitespace-nowrap text-[13px] font-medium text-slate-600">{boughtLabel}</span>
       )}
     </span>
   );
@@ -361,8 +400,9 @@ export function renderBlankNiche(
 
 /** Giá trị để sắp xếp khi bấm tiêu đề cột; null = cột không sắp xếp được / ô trống (luôn xuống cuối). */
 const SORT_VALUE: Partial<Record<ProductColumnId, (row: NicheResearchRow) => number | null | undefined>> = {
-  // Số riêng ASIN, không có thì số cả nhóm (như số đang hiện)
+  // Số riêng ASIN (H10 Xray / 1 biến thể, hoặc tối thiểu theo nhãn bought)
   sales: (r) => shownSales(r).value,
+  parentSales: (r) => parentSales(r),
   revenue: (r) => shownRevenue(r).value,
   growth: (r) => shownGrowth(r).value,
   price: (r) => r.metrics?.price,
@@ -455,6 +495,16 @@ export function renderProductCell(
       );
     case "sales":
       return <SalesCell row={row} />;
+    case "parentSales": {
+      const p = parentSales(row);
+      return p != null ? (
+        <span className="block min-w-[84px] text-[16px]/[24px] font-semibold tabular-nums text-slate-700" title={GROUP_HELP}>
+          {fmt(p)}
+        </span>
+      ) : (
+        "–"
+      );
+    }
     case "revenue": {
       const revenue = shownRevenue(row);
       return revenue.value != null ? (

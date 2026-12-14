@@ -130,8 +130,8 @@ const LISTING_MONTH_OPTIONS: Array<{ id: Exclude<ListingMonthsFilter, "">; label
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
 function rangeValue(key: RangeKey, row: NicheResearchRow): number | null | undefined {
   const m = row.metrics;
-  // Sales: chỉ số riêng ASIN (chuẩn / tối thiểu) — số cả nhóm biến thể không lọc theo được
-  if (key === "sales") return shownSales({ metrics: m }).value;
+  // Sales: chỉ số riêng ASIN (chuẩn / tối thiểu theo nhãn bought) — số cả nhóm biến thể không lọc theo được
+  if (key === "sales") return shownSales(row).value;
   if (key === "price") return m?.price;
   if (key === "rating") return m?.rating;
   return m?.reviews;

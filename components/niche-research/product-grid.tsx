@@ -116,13 +116,12 @@ export function ProductGrid({
               </div>
               <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
                 <div className="flex items-baseline justify-between gap-2">
-                  <span className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">
+                  <span
+                    title={sales.floor ? row.hit.boughtText || "bought in past month" : undefined}
+                    className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]"
+                  >
                     {sales.value}
-                    {sales.group ? (
-                      <span title={GROUP_HELP} className="ml-1 text-[11px] font-medium text-slate-500">cả nhóm</span>
-                    ) : (
-                      sales.value !== "–" && <span className="ml-0.5 text-[11px] font-medium text-slate-500">/tháng</span>
-                    )}
+                    {sales.unit && <span className="ml-1 text-[11px] font-medium text-slate-500">{sales.unit}</span>}
                   </span>
                   {growth != null && (
                     <span

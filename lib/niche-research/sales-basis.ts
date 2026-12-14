@@ -3,7 +3,7 @@
 // so từng ASIN (10/12/2026 trên production: 33,888 / 49,517 ASIN đúng ngách chỉ có số cấp cha). Số riêng ASIN đến từ
 // SellerSprite khi ASIN chỉ có 1 biến thể, Helium 10 Xray "child sales" (salesLevel "asin") hoặc số con tra bù.
 // Helium 10 Sales Estimator KHÔNG dùng được: trả số cả nhóm (10/12/2026: 4 ASIN con cùng cha đều ra 2,259).
-import type { NicheResearchRow } from "./types";
+import { parseBoughtPastMonth, type NicheResearchRow } from "./types";
 
 /**
  * asin        = số của riêng ASIN (chuẩn)
@@ -74,13 +74,21 @@ export function asinGrowth(row: Pick<NicheResearchRow, "metrics">): number | nul
 }
 
 /**
- * Số hiển thị/tính toán của ASIN (10/12/2026): số RIÊNG ASIN nếu có, nguồn không có số riêng thì mới lấy số CẢ NHÓM.
- * group = đang là số cả nhóm biến thể; floor = số tối thiểu theo nhãn Amazon.
+ * Sales của RIÊNG ASIN để hiển thị/lọc/sắp xếp:
+ * - Có số riêng (H10 Xray / SellerSprite 1 biến thể): dùng số đó (floor = false).
+ * - Chưa có số riêng: lấy số tối thiểu theo nhãn "X+ bought in past month" của Amazon
+ *   (từ salesSource="amazon_badge" hoặc từ hit.boughtText) (floor = true).
+ * - Không có cả hai: null (KHÔNG lấy số cả nhóm thay vào; số cả nhóm xem ở parentSales()).
  */
-export function shownSales(row: Pick<NicheResearchRow, "metrics">): { value: number | null; group: boolean; floor: boolean } {
+export function shownSales(
+  row: Pick<NicheResearchRow, "metrics"> & { hit?: Pick<NicheResearchRow["hit"], "boughtText"> },
+): { value: number | null; group: boolean; floor: boolean } {
   const basis = salesBasis(row);
-  const value = row.metrics?.monthlySales ?? null;
-  return { value, group: basis === "parent_only" || basis === "under_100", floor: basis === "floor" };
+  if (basis === "asin") return { value: row.metrics?.monthlySales ?? null, group: false, floor: false };
+  if (basis === "floor") return { value: row.metrics?.monthlySales ?? null, group: false, floor: true };
+  const bought = parseBoughtPastMonth(row.hit?.boughtText ?? "");
+  if (bought != null) return { value: bought, group: false, floor: true };
+  return { value: null, group: false, floor: false };
 }
 
 /** Doanh thu: riêng ASIN nếu có, không thì doanh thu cả nhóm (SellerSprite). */

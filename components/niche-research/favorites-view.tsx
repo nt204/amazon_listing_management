@@ -5,6 +5,7 @@ import { CircleNotchIcon, HeartIcon } from "@phosphor-icons/react";
 import type { FavoriteAsinView } from "@/lib/niche-research/favorites";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
+import { parentSales } from "@/lib/niche-research/sales-basis";
 import { FAV_SYNCED_EVENT, useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { decodeEntities, DESIGN_LABELS, listingMonth, salesDisplay } from "./product-columns";
@@ -168,10 +169,13 @@ export function FavoritesView() {
                             )}
                           </div>
                           <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
-                            <span className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">
+                            <span
+                              title={sales.floor ? row.hit.boughtText || "bought in past month" : undefined}
+                              className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]"
+                            >
                               {sales.value}
-                              {sales.value !== "–" && (
-                                <span className="ml-0.5 text-[11px] font-medium text-slate-500">{sales.group ? "cả nhóm" : "/tháng"}</span>
+                              {sales.unit && (
+                                <span className="ml-1 text-[11px] font-medium text-slate-500">{sales.unit}</span>
                               )}
                             </span>
                             <p className="line-clamp-2 font-medium text-slate-900">{title}</p>
@@ -220,7 +224,7 @@ export function FavoritesView() {
             <table className="w-full min-w-[920px] border-collapse text-left text-[13px]/[18px]">
               <thead className={theadCls}>
                 <tr>
-                  {["Sản phẩm", "Giá", "Sales/tháng", "BSR", "Rating · review", "Lên kệ", "Ngách · design", "Seller", ""].map((h) => (
+                  {["Sản phẩm", "Giá", "Sales ASIN", "Sales cả nhóm", "BSR", "Rating · review", "Lên kệ", "Ngách · design", "Seller", ""].map((h) => (
                     <th key={h} scope="col" className="px-3 py-2.5 font-semibold">
                       {h}
                     </th>
@@ -231,7 +235,7 @@ export function FavoritesView() {
                 {days.map((day) => (
                   <Fragment key={day.key}>
                     <tr className="border-y border-rose-100 bg-rose-50/70">
-                      <td colSpan={9} className="border-l-[3px] border-l-rose-500 px-4 py-2 pl-[13px]">
+                      <td colSpan={10} className="border-l-[3px] border-l-rose-500 px-4 py-2 pl-[13px]">
                         <div className="flex items-center gap-2 text-[13px] font-semibold text-rose-950">
                           <span>{day.label}</span>
                           <span className="rounded-full bg-rose-50 px-2 py-0.5 text-[12px] font-bold tabular-nums text-rose-700">
@@ -266,6 +270,7 @@ export function FavoritesView() {
                           </td>
                           <td className="px-3 py-2 tabular-nums">{m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–"}</td>
                           <td className="px-3 py-2 font-bold tabular-nums text-slate-950">{salesDisplay(row).value}</td>
+                          <td className="px-3 py-2 tabular-nums text-slate-600">{fmt(parentSales(row))}</td>
                           <td className="px-3 py-2 tabular-nums">{fmt(m?.bsr)}</td>
                           <td className="px-3 py-2 tabular-nums">{rating != null ? `${rating.toFixed(1)} · ${fmt(reviews)}` : "–"}</td>
                           <td className="px-3 py-2 whitespace-nowrap">

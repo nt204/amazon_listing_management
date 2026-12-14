@@ -69,7 +69,7 @@ export async function POST(request: Request) {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
     const actorRef = { id: scope.actorId, name: actor.displayName || scope.actorId };
-    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown };
+    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown; expandVariations?: unknown };
 
     if (typeof body.larkNotify === "boolean") {
       await setNicheLarkSetting(scope.teamId, scope.actorId, body.larkNotify);
@@ -108,7 +108,9 @@ export async function POST(request: Request) {
         return item ? [{ id, keyword: item.keyword }] : [];
       });
     }
-    const { created, batchId } = await createScanRequests(scope.teamId, items, actorRef);
+    const { created, batchId } = await createScanRequests(scope.teamId, items, actorRef, {
+      expandVariations: body.expandVariations === true,
+    });
     return Response.json({ created, already: items.length - created, batchId });
   } catch (error) {
     return routeErrorResponse(error, "Không đưa được vào hàng chờ quét.", 500);

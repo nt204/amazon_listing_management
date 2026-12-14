@@ -146,6 +146,7 @@ interface Job {
     keywordTop: number;
     filters: { minPrice: number; podOnly: boolean; requireDesign: boolean; minRevenue?: number };
     productType?: string;
+    expandVariations?: boolean;
   };
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword (server gửi kèm) — ASIN đã có không hỏi AI lại. */
   knownRelevance?: Record<string, { offTopic: boolean; title: string; niche?: string | null }>;
@@ -375,6 +376,9 @@ async function runChild(jobFile: string, resultFile: string) {
       return;
     }
     const cards = new Map<string, Buffer>();
+    const { crawlVariationsFromDp } = job.options.expandVariations
+      ? await import("../lib/niche-research/amazon-store")
+      : { crawlVariationsFromDp: null };
     const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,
       maxPages: job.options.maxPages,
@@ -387,6 +391,7 @@ async function runChild(jobFile: string, resultFile: string) {
       productType: job.options.productType,
       knownRelevance: job.knownRelevance,
       resumeHits: job.resumeHits as never,
+      ...(crawlVariationsFromDp ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { onProgress }) } : {}),
       onProgress,
       onCard: (asin, jpeg) => cards.set(asin, jpeg),
     }));
