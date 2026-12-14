@@ -116,10 +116,12 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const metric = useMemo(() => {
     const base = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
     if (base.id !== "sales") return base;
-    if (salesScope === "asin") return { ...base, label: "Sales/tháng (riêng ASIN)", pick: (r: AsinRecord) => asinSales(r.row) };
-    if (salesScope === "parent") return { ...base, label: "Sales/tháng (cả nhóm)", pick: (r: AsinRecord) => parentSales(r.row) };
+    if (salesScope === "asin") return { ...base, tab: "Sales/tháng (riêng ASIN)", label: "Sales/tháng (riêng ASIN)", pick: (r: AsinRecord) => asinSales(r.row) };
+    if (salesScope === "parent") return { ...base, tab: "Sales/tháng (cả nhóm)", label: "Sales/tháng (cả nhóm)", pick: (r: AsinRecord) => parentSales(r.row) };
     return base;
   }, [metricId, salesScope]);
+  const salesTabLabel =
+    salesScope === "asin" ? "Sales/tháng (riêng ASIN)" : salesScope === "parent" ? "Sales/tháng (cả nhóm)" : METRICS[0].tab;
   const range = RANGES.find((r) => r.id === rangeId) ?? RANGES[3];
 
   const points = useMemo(() => {
@@ -133,7 +135,16 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
     for (const record of records) {
       if (skipBadge && isBadge(record)) continue;
       const value = metric.pick(record);
-      const t = new Date(record.capturedAt).getTime();
+      // Số con H10 Xray có thể được áp vào bản ghi cũ/lượt quét sau — lấy đúng thời điểm đo Xray nếu có
+      const measuredAt =
+        metric.id === "sales" && salesScope === "asin"
+          ? record.row.metrics?.salesSource === "asin_child"
+            ? record.row.metrics?.asinSalesAt
+            : record.row.metrics?.salesSource === "helium10"
+              ? record.row.h10?.fetchedAt
+              : undefined
+          : undefined;
+      const t = new Date(measuredAt || record.capturedAt).getTime();
       if (value == null || value < 0 || !Number.isFinite(t) || t < since) continue;
       const key = dayKey(t);
       const cur = byDay.get(key);
@@ -163,7 +174,7 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                 m.id === metricId ? "bg-white text-[#0F172A] shadow-sm" : "text-slate-600 hover:text-[#0F172A]"
               }`}
             >
-              {m.tab}
+              {m.id === "sales" ? salesTabLabel : m.tab}
             </button>
           ))}
         </div>
