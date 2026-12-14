@@ -170,7 +170,7 @@ async function resolveSellerFromAsin(page: Page, asin: string, log: (m: string) 
 async function extractBrandStoreHits(page: Page, sortLabel: string): Promise<SearchHit[]> {
   const raw = await page.evaluate(() => {
     const seen = new Set<string>();
-    const cards: Array<{ asin: string; title: string; priceText: string; image: string; position: number }> = [];
+    const cards: Array<{ asin: string; title: string; priceText: string; boughtText: string; image: string; position: number }> = [];
     document.querySelectorAll("a[href*='/dp/']").forEach((a) => {
       const m = (a.getAttribute("href") || "").match(/\/dp\/([A-Z0-9]{10})/);
       if (!m || seen.has(m[1])) return;
@@ -181,11 +181,15 @@ async function extractBrandStoreHits(page: Page, sortLabel: string): Promise<Sea
         .replace(/\s+/g, " ")
         .trim();
       const priceText = (box?.querySelector(".a-price .a-offscreen, [class*='price']")?.textContent || "").trim();
-      cards.push({ asin: m[1], title, priceText, image, position: cards.length + 1 });
+      const boughtText =
+        Array.from(box?.querySelectorAll("span, div") ?? [])
+          .map((el) => el.textContent?.replace(/\s+/g, " ").trim() || "")
+          .find((t) => /^[\d.,]+\s*[kK]?\+?\s*bought in past/i.test(t)) || "";
+      cards.push({ asin: m[1], title, priceText, boughtText, image, position: cards.length + 1 });
     });
     return cards;
   });
-  return raw.map((c) => ({ ...c, boughtText: "", sponsored: false, sort: sortLabel, page: 1 }));
+  return raw.map((c) => ({ ...c, sponsored: false, sort: sortLabel, page: 1 }));
 }
 
 export async function crawlAmazonStore(storeKey: string, options: CrawlAmazonStoreOptions = {}): Promise<CrawlAmazonStoreResult> {
@@ -547,8 +551,18 @@ export async function crawlVariationsFromDp(
           const title = document.querySelector("#productTitle")?.textContent?.replace(/\s+/g, " ").trim() || "";
           const image = document.querySelector("#landingImage, #imgBlkFront")?.getAttribute("src") || "";
           const priceText = document.querySelector(".a-price .a-offscreen")?.textContent?.trim() || "";
-          return { children, title, image, priceText };
+          const boughtText =
+            document.querySelector("#social-proofing-faceout-title-tk_bought")?.textContent?.replace(/\s+/g, " ").trim() ||
+            Array.from(document.querySelectorAll("#centerCol span, #social-proofing-faceout-title-tk_bought span"))
+              .map((el) => el.textContent?.replace(/\s+/g, " ").trim() || "")
+              .find((t) => /^[\d.,]+\s*[kK]?\+?\s*bought in past/i.test(t)) ||
+            "";
+          return { children, title, image, priceText, boughtText };
         });
+
+        if (!seed.hit.boughtText && extracted.boughtText) {
+          seed.hit.boughtText = extracted.boughtText;
+        }
 
         let pos = 0;
         for (const [childAsin, variantLabel] of Object.entries(extracted.children)) {
