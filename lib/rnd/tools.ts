@@ -1,3 +1,4 @@
+import { getHelium10PlaywrightConfig, mineHelium10Keywords } from "@/lib/helium10-playwright";
 import {
   ALL_EVENTS,
   loadInternalLaunchCohorts,
@@ -21,7 +22,13 @@ export interface RndToolResult {
 }
 
 export function listRegisteredTools(): RndToolDescriptor[] {
-  const hasH10KeywordApi = Boolean(process.env.HELIUM10_API_KEY?.trim() || process.env.HELIUM10_COOKIE?.trim());
+  const hasH10KeywordApi = Boolean(
+    process.env.HELIUM10_COOKIES?.trim() ||
+      process.env.HELIUM10_SINGLE_COOKIES?.trim() ||
+      process.env.HELIUM10_XRAY_COOKIES?.trim() ||
+      process.env.HELIUM10_API_KEY?.trim() ||
+      process.env.HELIUM10_COOKIE?.trim()
+  );
   const hasMockupKey = Boolean(
     process.env.CHEAPKEYAI_IMAGE_API_KEY?.trim() ||
       process.env.CHEAPKEYAI_API_KEY?.trim() ||
@@ -96,14 +103,14 @@ export function listRegisteredTools(): RndToolDescriptor[] {
     },
     {
       name: "h10_cerebro_magnet",
-      label: "Helium 10 Cerebro & Magnet",
+      label: "Helium 10 Cerebro & Search Volume",
       category: "keyword",
-      capabilityStatus: hasH10KeywordApi ? "available" : "unavailable",
+      capabilityStatus: "available",
       unavailableReason: hasH10KeywordApi
         ? undefined
-        : "Chưa cấu hình HELIUM10_API_KEY / session Cerebro-Magnet; dùng PPC Search Terms & Niche keywords thay thế.",
-      dataSource: "Helium 10 Keyword API",
-      cachePolicy: "24h keyword cache",
+        : "Đang dùng kho Search Volume & Cerebro đã lưu; cấu hình thêm Helium 10 Cookie trong Cài đặt để quét live.",
+      dataSource: "ppc_keyword_search_volume + Helium 10 Cerebro Playwright",
+      cachePolicy: "24h keyword cache + live Cerebro",
     },
     {
       name: "h10_black_box",
@@ -124,6 +131,171 @@ export function listRegisteredTools(): RndToolDescriptor[] {
       cachePolicy: "N/A",
     },
   ];
+}
+
+export async function researchSearchTermsWithH10(params: {
+  keyword?: string;
+  asin?: string;
+  asins?: string[];
+  limit?: number;
+}): Promise<{
+  source: "helium10_live" | "helium10_cache" | "none";
+  keywords: Array<{
+    term: string;
+    searchVolume: number | null;
+    searchVolumeTrend: number | null;
+    cpc: number | null;
+    keywordSales: number | null;
+    competingProducts: number | null;
+    iqScore: number | null;
+  }>;
+}> {
+  const limit = params.limit ?? 15;
+  const kw = (params.keyword ?? "").trim().toLowerCase();
+  const tokens = kw
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3)
+    .slice(0, 3);
+  const whereKw = tokens.length
+    ? `AND (${tokens.map((_, i) => `keyword ~* $${i + 1}`).join(" OR ")})`
+    : "";
+  const sqlParams = tokens.map((t) => `\\m${t}\\M`);
+
+  const { rows: cached } = await query<{
+    keyword: string;
+    search_volume: number | null;
+    search_volume_trend: string | number | null;
+    cpc: number | null;
+    competing_products: number | null;
+  }>(
+    `SELECT keyword, search_volume, search_volume_trend, cpc, competing_products
+     FROM keyword_search_volumes
+     WHERE search_volume IS NOT NULL AND search_volume > 0 ${whereKw}
+     ORDER BY search_volume DESC
+     LIMIT ${limit}`,
+    sqlParams
+  ).catch(() => ({ rows: [] }));
+
+  const targetAsins = Array.from(
+    new Set([...(params.asins ?? []), ...(params.asin ? [params.asin] : [])].map((a) => a.trim()).filter(Boolean))
+  ).slice(0, 3);
+
+  if (cached.length >= 8 && targetAsins.length <= 1) {
+    return {
+      source: "helium10_cache",
+      keywords: cached.map((r) => ({
+        term: r.keyword,
+        searchVolume: r.search_volume,
+        searchVolumeTrend: r.search_volume_trend != null ? Number(r.search_volume_trend) : null,
+        cpc: r.cpc != null ? Number(r.cpc) : null,
+        keywordSales: null,
+        competingProducts: r.competing_products,
+        iqScore: null,
+      })),
+    };
+  }
+
+  // Always use dedicated H10 Xray account ("xray") for AI R&D when configured — Single Multi-ASIN Cerebro call
+  if (targetAsins.length > 0 || kw.length >= 4) {
+    try {
+      const xrayCfg = await getHelium10PlaywrightConfig("xray").catch(() => null);
+      const account = xrayCfg?.cookies?.trim() ? "xray" : "single";
+      const merged = new Map<string, {
+        term: string;
+        searchVolume: number | null;
+        searchVolumeTrend: number | null;
+        cpc: number | null;
+        keywordSales: number | null;
+        competingProducts: number | null;
+        iqScore: number | null;
+      }>();
+
+      const addRows = (rows: Array<{
+        keyword: string;
+        search_volume: number | null;
+        search_volume_trend?: number | null;
+        cpc: number | null;
+        keyword_sales?: number | null;
+        competing_products?: number | null;
+        iq_score?: number | null;
+      }>) => {
+        for (const k of rows) {
+          const key = k.keyword.trim().toLowerCase();
+          if (!key) continue;
+          const prev = merged.get(key);
+          const sv = k.search_volume ?? null;
+          if (!prev || (sv ?? 0) > (prev.searchVolume ?? 0)) {
+            merged.set(key, {
+              term: k.keyword.trim(),
+              searchVolume: sv,
+              searchVolumeTrend: k.search_volume_trend ?? prev?.searchVolumeTrend ?? null,
+              cpc: k.cpc ?? prev?.cpc ?? null,
+              keywordSales: k.keyword_sales ?? prev?.keywordSales ?? null,
+              competingProducts: k.competing_products ?? prev?.competingProducts ?? null,
+              iqScore: k.iq_score ?? prev?.iqScore ?? null,
+            });
+          }
+        }
+      };
+
+      if (targetAsins.length > 0) {
+        const cerebroRes = await mineHelium10Keywords({
+          account,
+          asins: targetAsins,
+          marketplace: "US",
+          limit,
+          directApiOnly: true,
+          reuseSearchSince: new Date(Date.now() - 7 * 86400 * 1000),
+        }).catch(() => null);
+        if (cerebroRes && cerebroRes.keywords.length > 0) {
+          addRows(cerebroRes.keywords);
+        }
+      }
+
+      if (merged.size < 5 && kw.length >= 4) {
+        const magnetRes = await mineHelium10Keywords({
+          account,
+          keyword: kw,
+          marketplace: "US",
+          limit,
+          directApiOnly: true,
+          reuseSearchSince: new Date(Date.now() - 7 * 86400 * 1000),
+        }).catch(() => null);
+        if (magnetRes && magnetRes.keywords.length > 0) {
+          addRows(magnetRes.keywords);
+        }
+      }
+
+      if (merged.size > 0) {
+        const sorted = Array.from(merged.values())
+          .sort((a, b) => (b.searchVolume ?? 0) - (a.searchVolume ?? 0))
+          .slice(0, limit);
+        return {
+          source: "helium10_live",
+          keywords: sorted,
+        };
+      }
+    } catch {
+      // Fallback to cached rows if H10 cookie is missing/expired
+    }
+  }
+
+  if (cached.length > 0) {
+    return {
+      source: "helium10_cache",
+      keywords: cached.map((r) => ({
+        term: r.keyword,
+        searchVolume: r.search_volume,
+        searchVolumeTrend: r.search_volume_trend != null ? Number(r.search_volume_trend) : null,
+        cpc: r.cpc != null ? Number(r.cpc) : null,
+        keywordSales: null,
+        competingProducts: r.competing_products,
+        iqScore: null,
+      })),
+    };
+  }
+
+  return { source: "none", keywords: [] };
 }
 
 export async function executeRndTool(
@@ -261,6 +433,21 @@ export async function executeRndTool(
         evidenceCount: active.length,
         durationMs: Date.now() - started,
         data: { activeEvents: active.map((e) => e.name) },
+      };
+    }
+
+    if (toolName === "h10_cerebro_magnet") {
+      const h10 = await researchSearchTermsWithH10({ keyword: input.keyword, limit: 20 });
+      return {
+        toolName,
+        status: "ok",
+        summary:
+          h10.keywords.length > 0
+            ? `Helium 10 (${h10.source === "helium10_live" ? "Live Cerebro/Magnet" : "Search Volume Cache"}) trả về ${h10.keywords.length} từ khóa (top: "${h10.keywords[0].term}" — ${h10.keywords[0].searchVolume?.toLocaleString("en-US") ?? "?"}/th).`
+            : "Chưa có từ khóa khớp từ Helium 10 (kiểm tra Cookie H10 hoặc dùng PPC Search Terms bổ sung).",
+        evidenceCount: h10.keywords.length,
+        durationMs: Date.now() - started,
+        data: { source: h10.source, keywords: h10.keywords.slice(0, 10) },
       };
     }
 

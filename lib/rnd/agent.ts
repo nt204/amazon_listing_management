@@ -1,6 +1,7 @@
 import { createModelClient, resolveModelConfig } from "@/lib/agent-core/model-gateway";
 import { loadInternalLaunchCohorts, query } from "./engine";
 import { createOnDemandMission, runRndAnalysis } from "./store";
+import { listStoreProfiles } from "./store-dna";
 import { executeRndTool, listRegisteredTools } from "./tools";
 import type {
   RndAgentMemoryItem,
@@ -9,6 +10,8 @@ import type {
   RndMissionStep,
   RndOpportunity,
   RndPortfolioWeights,
+  RndScope,
+  RndStoreProfile,
 } from "./types";
 
 function parseJson<T>(v: unknown, fallback: T): T {
@@ -25,6 +28,8 @@ function parseJson<T>(v: unknown, fallback: T): T {
 
 export interface StartMissionInput {
   mode: "autonomous" | "mission";
+  scope?: RndScope;
+  storeId?: string | null;
   goalPrompt: string;
   marketplace?: string;
   depth?: "quick" | "standard" | "deep";
@@ -35,7 +40,10 @@ export interface StartMissionInput {
   createdByName?: string;
 }
 
-async function buildResearchPlan(input: StartMissionInput): Promise<{
+async function buildResearchPlan(
+  input: StartMissionInput,
+  storeProfile?: RndStoreProfile | null
+): Promise<{
   objective: string;
   selectedTools: string[];
   hypotheses: string[];
@@ -57,7 +65,7 @@ async function buildResearchPlan(input: StartMissionInput): Promise<{
         {
           role: "user",
           content: `Bạn là Master R&D Planner tại NCE GLOBAL.
-Mục tiêu Mission: "${input.goalPrompt}" (Mode: ${input.mode}, Marketplace: ${input.marketplace ?? "Amazon US"}, Tầm nhìn: ${input.horizonDays ?? 120} ngày).
+Mục tiêu Mission: "${input.goalPrompt}" (Mode: ${input.mode}, Phạm vi: ${storeProfile ? `Store ${storeProfile.storeName} (${storeProfile.strategicDna.positioning})` : "Toàn công ty NCE"}, Marketplace: ${input.marketplace ?? "Amazon US"}, Tầm nhìn: ${input.horizonDays ?? 120} ngày).
 Hãy trả JSON thuần (không markdown) gồm 1 câu objective ngắn (tiếng Việt) và 3 giả thuyết cần kiểm chứng (array string):
 {"objective":"...","hypotheses":["...","...","..."]}`,
         },
@@ -123,6 +131,7 @@ async function recordStep(
 async function upsertAgentMemory(
   teamId: string,
   item: {
+    storeId?: string | null;
     memoryType: RndAgentMemoryItem["memoryType"];
     entityKey: string;
     summary: string;
@@ -132,9 +141,9 @@ async function upsertAgentMemory(
   }
 ) {
   await query(
-    `INSERT INTO rnd_agent_memory (team_id, memory_type, entity_key, summary, evidence_ids, confidence, source)
-     VALUES ($1,$2,$3,$4,$5,$6,$7)
-     ON CONFLICT (team_id, memory_type, entity_key)
+    `INSERT INTO rnd_agent_memory (team_id, store_id, memory_type, entity_key, summary, evidence_ids, confidence, source)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (team_id, COALESCE(store_id::text, 'company'), memory_type, entity_key)
      DO UPDATE SET
        summary = EXCLUDED.summary,
        evidence_ids = EXCLUDED.evidence_ids,
@@ -143,6 +152,7 @@ async function upsertAgentMemory(
        updated_at = now()`,
     [
       teamId,
+      item.storeId ?? null,
       item.memoryType,
       item.entityKey.slice(0, 120),
       item.summary,
@@ -163,19 +173,28 @@ export async function runAutonomousMission(
   const weights: RndPortfolioWeights = input.portfolioWeights ?? { h1: 60, h2: 25, h3: 15 };
   const budget = Math.max(3, Math.min(20, input.budgetToolCalls ?? 12));
   const horizonDays = input.horizonDays ?? 120;
-  const plan = await buildResearchPlan(input);
+  let storeProfile: RndStoreProfile | null = null;
+  if (input.storeId) {
+    const profiles = await listStoreProfiles(teamId, true);
+    storeProfile = profiles.find((p) => p.storeId === input.storeId) ?? null;
+  }
+  const scope: RndScope = storeProfile ? "store" : "company";
+  const plan = await buildResearchPlan(input, storeProfile);
 
   const { rows: mRows } = await query<any>(
     `INSERT INTO rnd_missions (
-       team_id, mode, goal_prompt, marketplace, depth, horizon_days,
+       team_id, scope, store_id, store_name, mode, goal_prompt, marketplace, depth, horizon_days,
        portfolio_weights, allowed_tools, budget_tool_calls, status, research_plan, created_by_name
-     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'running',$10,$11)
+     ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'running',$13,$14)
      RETURNING *`,
     [
       teamId,
+      scope,
+      storeProfile?.storeId ?? null,
+      storeProfile?.storeName ?? null,
       input.mode,
       input.goalPrompt,
-      input.marketplace ?? "Amazon US",
+      storeProfile?.marketplace ?? input.marketplace ?? "Amazon US",
       input.depth ?? "deep",
       horizonDays,
       JSON.stringify(weights),
@@ -242,11 +261,11 @@ export async function runAutonomousMission(
 
     // Phase 3: Discovery, Concept Generation, Validation & Auto-Research
     const tDiscoveryStart = Date.now();
-    const analysis = await runRndAnalysis(teamId, weights);
+    const analysis = await runRndAnalysis(teamId, weights, storeProfile);
     const allOpps = [...analysis.opportunities];
 
     if (input.mode === "mission" && input.goalPrompt.trim().length >= 5) {
-      const missionSpecific = await createOnDemandMission(teamId, input.goalPrompt);
+      const missionSpecific = await createOnDemandMission(teamId, input.goalPrompt, storeProfile);
       allOpps.unshift(missionSpecific.concept);
     }
 
@@ -299,12 +318,13 @@ export async function runAutonomousMission(
     // Update Agent Memory with real findings
     if (contradictionNotes.length > 0) {
       await upsertAgentMemory(teamId, {
+        storeId: storeProfile?.storeId ?? null,
         memoryType: "contradiction_lesson",
         entityKey: `mission_${new Date().toISOString().slice(0, 10)}`,
         summary: contradictionNotes.slice(0, 3).join(" · "),
         evidenceIds: allOpps.slice(0, 3).map((o) => o.id),
         confidence: 0.85,
-        source: "Contradiction Resolver",
+        source: storeProfile ? `Contradiction Resolver (${storeProfile.storeName})` : "Contradiction Resolver",
       });
     }
 
@@ -362,6 +382,9 @@ function mapMissionRow(r: any, steps?: RndMissionStep[]): RndMission {
   return {
     id: r.id,
     teamId: r.team_id,
+    scope: (r.scope as RndScope) ?? (r.store_id ? "store" : "company"),
+    storeId: r.store_id ?? null,
+    storeName: r.store_name ?? null,
     mode: r.mode,
     goalPrompt: r.goal_prompt,
     marketplace: r.marketplace,
@@ -405,10 +428,12 @@ async function listMissionSteps(missionId: string): Promise<RndMissionStep[]> {
   }));
 }
 
-export async function listMissions(teamId: string): Promise<RndMission[]> {
+export async function listMissions(teamId: string, storeId?: string | null): Promise<RndMission[]> {
   const { rows } = await query<any>(
-    `SELECT * FROM rnd_missions WHERE team_id = $1 ORDER BY created_at DESC LIMIT 15`,
-    [teamId]
+    storeId
+      ? `SELECT * FROM rnd_missions WHERE team_id = $1 AND store_id = $2 ORDER BY created_at DESC LIMIT 15`
+      : `SELECT * FROM rnd_missions WHERE team_id = $1 ORDER BY created_at DESC LIMIT 15`,
+    storeId ? [teamId, storeId] : [teamId]
   );
   const out: RndMission[] = [];
   for (const r of rows) {
@@ -418,14 +443,17 @@ export async function listMissions(teamId: string): Promise<RndMission[]> {
   return out;
 }
 
-export async function listAgentMemory(teamId: string): Promise<RndAgentMemoryItem[]> {
+export async function listAgentMemory(teamId: string, storeId?: string | null): Promise<RndAgentMemoryItem[]> {
   const { rows } = await query<any>(
-    `SELECT * FROM rnd_agent_memory WHERE team_id = $1 ORDER BY updated_at DESC LIMIT 30`,
-    [teamId]
+    storeId
+      ? `SELECT * FROM rnd_agent_memory WHERE team_id = $1 AND (store_id = $2 OR store_id IS NULL) ORDER BY updated_at DESC LIMIT 30`
+      : `SELECT * FROM rnd_agent_memory WHERE team_id = $1 ORDER BY updated_at DESC LIMIT 30`,
+    storeId ? [teamId, storeId] : [teamId]
   );
   return rows.map((r) => ({
     id: r.id,
     teamId: r.team_id,
+    storeId: r.store_id ?? null,
     memoryType: r.memory_type,
     entityKey: r.entity_key,
     summary: r.summary,
@@ -436,8 +464,8 @@ export async function listAgentMemory(teamId: string): Promise<RndAgentMemoryIte
   }));
 }
 
-export async function runRndBacktest(teamId: string): Promise<RndBacktestReport> {
-  const cohorts = await loadInternalLaunchCohorts(teamId);
+export async function runRndBacktest(teamId: string, storeId?: string | null): Promise<RndBacktestReport> {
+  const cohorts = await loadInternalLaunchCohorts(teamId, storeId);
   const byProductType = Array.from(cohorts.values())
     .map((c) => ({
       productType: c.productType,

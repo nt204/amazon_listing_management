@@ -15,6 +15,7 @@ import {
   runAutonomousMission,
   runRndBacktest,
 } from "@/lib/rnd/agent";
+import { assignOpportunityToStore, listPortfolioConflicts } from "@/lib/rnd/coordinator";
 import {
   approveResearchForNewProduct,
   approveRndOpportunity,
@@ -31,8 +32,9 @@ import {
   updateRndExperiment,
   verifyConceptById,
 } from "@/lib/rnd/store";
+import { listStoreProfiles, refreshStoreDna, updateStoreStrategicDna } from "@/lib/rnd/store-dna";
 import { listRegisteredTools } from "@/lib/rnd/tools";
-import type { RndExperimentOutcomeStatus, RndPortfolioWeights } from "@/lib/rnd/types";
+import type { RndExperimentOutcomeStatus, RndPortfolioWeights, RndStoreStrategicDna } from "@/lib/rnd/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -42,18 +44,37 @@ const UUID_RE = /^[0-9a-f-]{36}$/i;
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
-    const [opportunities, experiments, learningData, researchJobs, discoveryReport, missions, agentMemory, backtest] =
-      await Promise.all([
-        listRndOpportunities(scope.teamId),
-        listRndExperiments(scope.teamId),
-        getRndLearningStats(scope.teamId),
-        listResearchJobs(scope.teamId),
-        getLatestDiscoveryReport(scope.teamId),
-        listMissions(scope.teamId),
-        listAgentMemory(scope.teamId),
-        runRndBacktest(scope.teamId),
-      ]);
+    const url = new URL(request.url);
+    const rawStoreId = url.searchParams.get("storeId");
+    const storeId = rawStoreId && UUID_RE.test(rawStoreId) ? rawStoreId : null;
+
+    const [
+      opportunities,
+      experiments,
+      learningData,
+      researchJobs,
+      discoveryReport,
+      missions,
+      agentMemory,
+      backtest,
+      storeProfiles,
+      portfolioConflicts,
+    ] = await Promise.all([
+      listRndOpportunities(scope.teamId, { storeId }),
+      listRndExperiments(scope.teamId, storeId),
+      getRndLearningStats(scope.teamId, storeId),
+      listResearchJobs(scope.teamId),
+      getLatestDiscoveryReport(scope.teamId, storeId),
+      listMissions(scope.teamId, storeId),
+      listAgentMemory(scope.teamId, storeId),
+      runRndBacktest(scope.teamId, storeId),
+      listStoreProfiles(scope.teamId, true),
+      listPortfolioConflicts(scope.teamId),
+    ]);
     return Response.json({
+      activeStoreId: storeId,
+      storeProfiles,
+      portfolioConflicts,
       opportunities,
       experiments,
       learning: learningData.learning,
@@ -79,6 +100,8 @@ export async function POST(request: Request) {
 
     if (action === "start-mission") {
       const mode = body.mode === "mission" ? "mission" : "autonomous";
+      const rawStoreId = typeof body.storeId === "string" && UUID_RE.test(body.storeId) ? body.storeId : null;
+      const missionScope = rawStoreId ? "store" : "company";
       const goalPrompt =
         typeof body.goalPrompt === "string" && body.goalPrompt.trim().length >= 3
           ? body.goalPrompt.trim()
@@ -94,6 +117,8 @@ export async function POST(request: Request) {
         : undefined;
       const result = await runAutonomousMission(scope.teamId, {
         mode,
+        scope: missionScope,
+        storeId: rawStoreId,
         goalPrompt,
         horizonDays: typeof body.horizonDays === "number" ? body.horizonDays : 120,
         budgetToolCalls: typeof body.budgetToolCalls === "number" ? body.budgetToolCalls : 12,
@@ -105,15 +130,19 @@ export async function POST(request: Request) {
     }
 
     if (action === "run") {
+      const rawStoreId = typeof body.storeId === "string" && UUID_RE.test(body.storeId) ? body.storeId : null;
+      const storeProfile = rawStoreId
+        ? (await listStoreProfiles(scope.teamId, false)).find((p) => p.storeId === rawStoreId) ?? null
+        : null;
       const pw = body.portfolioWeights as Partial<RndPortfolioWeights> | undefined;
       const weights: RndPortfolioWeights = {
         h1: typeof pw?.h1 === "number" ? pw.h1 : 60,
         h2: typeof pw?.h2 === "number" ? pw.h2 : 25,
         h3: typeof pw?.h3 === "number" ? pw.h3 : 15,
       };
-      const result = await runRndAnalysis(scope.teamId, weights);
+      const result = await runRndAnalysis(scope.teamId, weights, storeProfile);
       const [learningData, researchJobs] = await Promise.all([
-        getRndLearningStats(scope.teamId),
+        getRndLearningStats(scope.teamId, rawStoreId),
         listResearchJobs(scope.teamId),
       ]);
       return Response.json({
@@ -129,6 +158,32 @@ export async function POST(request: Request) {
       });
     }
 
+    if (action === "refresh-store-dna") {
+      const storeId = typeof body.storeId === "string" ? body.storeId : "";
+      if (!UUID_RE.test(storeId)) throw new ApiError("storeId không hợp lệ", 400);
+      const profile = await refreshStoreDna(scope.teamId, storeId);
+      return Response.json({ profile });
+    }
+
+    if (action === "update-store-dna") {
+      const storeId = typeof body.storeId === "string" ? body.storeId : "";
+      if (!UUID_RE.test(storeId)) throw new ApiError("storeId không hợp lệ", 400);
+      const patch = (body.strategicDna ?? {}) as Partial<RndStoreStrategicDna>;
+      const profile = await updateStoreStrategicDna(scope.teamId, storeId, patch);
+      return Response.json({ profile });
+    }
+
+    if (action === "assign-store") {
+      const opportunityId = typeof body.opportunityId === "string" ? body.opportunityId : "";
+      const storeId = typeof body.storeId === "string" ? body.storeId : "";
+      if (!UUID_RE.test(opportunityId) || !UUID_RE.test(storeId)) {
+        throw new ApiError("opportunityId hoặc storeId không hợp lệ", 400);
+      }
+      const strategyAngle = typeof body.strategyAngle === "string" ? body.strategyAngle.trim() : undefined;
+      await assignOpportunityToStore(scope.teamId, opportunityId, storeId, auth.email ?? "Manager", strategyAngle);
+      return Response.json({ ok: true });
+    }
+
     if (action === "generate-image") {
       const id = typeof body.id === "string" ? body.id : "";
       if (!UUID_RE.test(id)) throw new ApiError("id không hợp lệ", 400);
@@ -139,7 +194,11 @@ export async function POST(request: Request) {
     if (action === "mission") {
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (prompt.length < 3) throw new ApiError("Vui lòng nhập yêu cầu nghiên cứu (>= 3 ký tự)", 400);
-      const { concept, job } = await createOnDemandMission(scope.teamId, prompt);
+      const rawStoreId = typeof body.storeId === "string" && UUID_RE.test(body.storeId) ? body.storeId : null;
+      const storeProfile = rawStoreId
+        ? (await listStoreProfiles(scope.teamId, false)).find((p) => p.storeId === rawStoreId) ?? null
+        : null;
+      const { concept, job } = await createOnDemandMission(scope.teamId, prompt, storeProfile);
       return Response.json({ concept, job });
     }
 

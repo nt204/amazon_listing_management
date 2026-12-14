@@ -1,8 +1,11 @@
 import { getDatabaseClient } from "@/lib/db";
+import { evaluateRnd2026Process } from "./process-2026";
 import type {
+  Rnd2026GateReport,
   RndBucket,
   RndCardKind,
   RndCheckState,
+  RndConceptStoreEvaluation,
   RndDecisionStatus,
   RndDiscoverySourceReport,
   RndEvidenceAudit,
@@ -10,12 +13,14 @@ import type {
   RndEventLifecycleStatus,
   RndEventType,
   RndEvidence,
+  RndEvidenceLevel,
   RndFinancials,
   RndForecast,
   RndHorizon,
   RndInternalEvidenceBlock,
   RndLaunchCohort,
   RndMarketEvidenceBlock,
+  RndOpportunity,
   RndOpportunityType,
   RndParentCandidate,
   RndPortfolioWeights,
@@ -25,6 +30,8 @@ import type {
   RndScoreComponent,
   RndSimilarSkuTrend,
   RndSourcingProfile,
+  RndStoreFitComponent,
+  RndStoreProfile,
   RndTaxonomy,
 } from "./types";
 
@@ -143,20 +150,38 @@ export function resolveEventLifecycle(
   launchDeadline: string | null;
   daysUntilLaunchDeadline: number | null;
   lifecycleStatus: RndEventLifecycleStatus | null;
+  fbaEligible: boolean;
+  fbmEligible: boolean;
 } {
   if (!eventDateStr) {
-    return { daysUntil: null, launchDeadline: null, daysUntilLaunchDeadline: null, lifecycleStatus: null };
+    return {
+      daysUntil: null,
+      launchDeadline: null,
+      daysUntilLaunchDeadline: null,
+      lifecycleStatus: null,
+      fbaEligible: true,
+      fbmEligible: true,
+    };
   }
   const todayUtc = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate());
   const parsed = new Date(`${eventDateStr}T00:00:00Z`);
   if (Number.isNaN(parsed.getTime())) {
-    return { daysUntil: null, launchDeadline: null, daysUntilLaunchDeadline: null, lifecycleStatus: null };
+    return {
+      daysUntil: null,
+      launchDeadline: null,
+      daysUntilLaunchDeadline: null,
+      lifecycleStatus: null,
+      fbaEligible: true,
+      fbmEligible: true,
+    };
   }
   const daysUntil = Math.round((parsed.getTime() - todayUtc) / 86400000);
-  // Launch deadline = 35 days before event peak (Design + Listing + FBA/FBM delivery window)
+  // FBA launch deadline = 35 days before event peak; FBM fast-POD = 14 days before peak
   const deadlineMs = parsed.getTime() - 35 * 86400000;
   const launchDeadline = new Date(deadlineMs).toISOString().slice(0, 10);
   const daysUntilLaunchDeadline = Math.round((deadlineMs - todayUtc) / 86400000);
+  const fbaEligible = daysUntil >= 35;
+  const fbmEligible = daysUntil >= 14;
 
   let lifecycleStatus: RndEventLifecycleStatus;
   if (daysUntil < 0) lifecycleStatus = "expired";
@@ -165,7 +190,58 @@ export function resolveEventLifecycle(
   else if (daysUntil <= 180) lifecycleStatus = "early_prep";
   else lifecycleStatus = "future";
 
-  return { daysUntil, launchDeadline, daysUntilLaunchDeadline, lifecycleStatus };
+  return { daysUntil, launchDeadline, daysUntilLaunchDeadline, lifecycleStatus, fbaEligible, fbmEligible };
+}
+
+export function isPersonalizedConceptText(text: string): boolean {
+  return /\b(personaliz\w*|custom\w*|monogram\w*|add\s+name|your\s+name)\b|cá nhân hóa|khắc tên|tên riêng/i.test(text);
+}
+
+export function inferFulfillmentChannel(
+  productType: string,
+  daysUntil: number | null,
+  conceptText = ""
+): { channel: "FBA & FBM" | "FBM Only" | "FBA Only" | "Next Season"; note: string } {
+  const pt = productType.toLowerCase();
+  const isPersonalized = isPersonalizedConceptText(`${productType} ${conceptText}`);
+  const isFbaPreferred =
+    !isPersonalized &&
+    (pt.includes("stone") ||
+      pt.includes("lamp") ||
+      pt.includes("glass") ||
+      pt.includes("crystal") ||
+      pt.includes("utensil") ||
+      pt.includes("set") ||
+      pt.includes("block"));
+
+  if (daysUntil !== null && daysUntil < 14) {
+    return {
+      channel: "Next Season",
+      note: `Còn ${daysUntil} ngày (< 14 ngày) · Quá sát lễ, lưu làm dữ liệu chuẩn bị cho mùa sau.`,
+    };
+  }
+
+  if (isPersonalized) {
+    const timePart = daysUntil !== null ? `Còn ${daysUntil} ngày · ` : "Evergreen · ";
+    return {
+      channel: "FBM Only",
+      note: `${timePart}Sản phẩm Custom/Personalized nên bắt buộc chạy FBM (FBA chỉ nhận hàng làm sẵn không custom).`,
+    };
+  }
+
+  if (daysUntil === null) {
+    return isFbaPreferred
+      ? { channel: "FBA Only", note: "Evergreen · Không Custom, phôi đặc thù/nặng ưu tiên đi kho FBA." }
+      : { channel: "FBA & FBM", note: "Evergreen · Không Custom, có thể đi kho FBA hoặc chạy FBM." };
+  }
+  if (daysUntil >= 35) {
+    return isFbaPreferred
+      ? { channel: "FBA Only", note: `Còn ${daysUntil} ngày (≥ 35 ngày) · Không Custom, kịp chuẩn bị kho FBA.` }
+      : { channel: "FBA & FBM", note: `Còn ${daysUntil} ngày (≥ 35 ngày) · Không Custom, kịp đi kho FBA lẫn FBM.` };
+  }
+  return isFbaPreferred
+    ? { channel: "Next Season", note: `Còn ${daysUntil} ngày (< 35 ngày FBA) · Phôi đặc thù nên lưu làm cho mùa sau.` }
+    : { channel: "FBM Only", note: `Còn ${daysUntil} ngày (14–34 ngày) · Không kịp FBA nhưng vẫn kịp chạy FBM in nhanh.` };
 }
 
 export function classifyEventTaxonomy(
@@ -357,8 +433,14 @@ export interface MarketCluster {
   refAsins: RndRefAsin[];
 }
 
-export async function loadInternalProductStats(teamId: string): Promise<Map<string, InternalProductStat>> {
+export async function loadInternalProductStats(
+  teamId: string,
+  storeId?: string | null
+): Promise<Map<string, InternalProductStat>> {
   void teamId;
+  const storeParams = storeId ? [storeId] : [];
+  const storeWhereMaster = storeId ? "AND m.store_id = $1" : "";
+  const storeWhereMonthly = storeId ? "WHERE store_id = $1" : "";
   const { rows } = await query<{
     product_type: string;
     skus: string;
@@ -374,7 +456,7 @@ export async function loadInternalProductStats(teamId: string): Promise<Map<stri
          COUNT(DISTINCT m.sku)::int AS skus,
          COALESCE(SUM(m.ton_kho), 0)::bigint AS inventory_qty
        FROM accounting_sku_master m
-       WHERE m.deleted_at IS NULL
+       WHERE m.deleted_at IS NULL ${storeWhereMaster}
        GROUP BY 1
      ),
      sales_agg AS (
@@ -386,10 +468,10 @@ export async function loadInternalProductStats(teamId: string): Promise<Map<stri
          COALESCE(SUM(f.return_amount), 0)::numeric AS return_amount
        FROM (
          SELECT store_id, sku, product_type, quantity, revenue, profit, return_amount
-         FROM accounting_sku_monthly
+         FROM accounting_sku_monthly ${storeWhereMonthly}
          UNION ALL
          SELECT store_id, sku, product_type, quantity, revenue, profit, return_amount
-         FROM accounting_fbm_sku_monthly
+         FROM accounting_fbm_sku_monthly ${storeWhereMonthly}
        ) f
        LEFT JOIN accounting_sku_master m ON m.store_id = f.store_id AND m.sku = f.sku AND m.deleted_at IS NULL
        GROUP BY 1
@@ -405,7 +487,7 @@ export async function loadInternalProductStats(teamId: string): Promise<Map<stri
      FROM sales_agg s
      FULL OUTER JOIN sku_agg sa ON sa.product_type = s.product_type
      WHERE COALESCE(s.orders, 0) > 0 OR COALESCE(sa.skus, 0) > 0`,
-    []
+    storeParams
   );
 
   const map = new Map<string, InternalProductStat>();
@@ -436,8 +518,14 @@ export async function loadInternalProductStats(teamId: string): Promise<Map<stri
   return map;
 }
 
-export async function loadInternalNicheStats(teamId: string): Promise<InternalNicheStat[]> {
+export async function loadInternalNicheStats(
+  teamId: string,
+  storeId?: string | null
+): Promise<InternalNicheStat[]> {
   void teamId;
+  const storeParams = storeId ? [storeId] : [];
+  const storeWhereMaster = storeId ? "AND m.store_id = $1" : "";
+  const storeWhereMonthly = storeId ? "WHERE store_id = $1" : "";
   const { rows } = await query<{
     niche: string;
     product_type: string;
@@ -460,18 +548,19 @@ export async function loadInternalNicheStats(teamId: string): Promise<InternalNi
      FROM accounting_sku_master m
      JOIN (
        SELECT store_id, sku, quantity, revenue, profit, return_amount
-       FROM accounting_sku_monthly
+       FROM accounting_sku_monthly ${storeWhereMonthly}
        UNION ALL
        SELECT store_id, sku, quantity, revenue, profit, return_amount
-       FROM accounting_fbm_sku_monthly
+       FROM accounting_fbm_sku_monthly ${storeWhereMonthly}
      ) f ON f.store_id = m.store_id AND f.sku = m.sku
      WHERE m.deleted_at IS NULL
+       ${storeWhereMaster}
        AND NULLIF(TRIM(m.niche), '') IS NOT NULL
      GROUP BY 1, 2
-     HAVING SUM(f.quantity) >= 10
+     HAVING SUM(f.quantity) >= ${storeId ? 3 : 10}
      ORDER BY SUM(f.profit) DESC
      LIMIT 80`,
-    []
+    storeParams
   );
 
   return rows.map((r) => {
@@ -497,8 +586,13 @@ export async function loadInternalNicheStats(teamId: string): Promise<InternalNi
 /**
  * Historical Launch Cohort of NCE SKUs (includes zero-order / failed SKUs to avoid survivorship bias).
  */
-export async function loadInternalLaunchCohorts(teamId: string): Promise<Map<string, RndLaunchCohort>> {
+export async function loadInternalLaunchCohorts(
+  teamId: string,
+  storeId?: string | null
+): Promise<Map<string, RndLaunchCohort>> {
   void teamId;
+  const storeParams = storeId ? [storeId] : [];
+  const storeWhereMonthly = storeId ? "WHERE store_id = $1" : "";
   const { rows } = await query<{
     product_type: string;
     sku: string;
@@ -513,9 +607,9 @@ export async function loadInternalLaunchCohorts(teamId: string): Promise<Map<str
          SUM(f.quantity)::int AS qty,
          SUM(f.profit)::numeric AS profit
        FROM (
-         SELECT store_id, sku, product_type, year, month, quantity, profit FROM accounting_sku_monthly
+         SELECT store_id, sku, product_type, year, month, quantity, profit FROM accounting_sku_monthly ${storeWhereMonthly}
          UNION ALL
-         SELECT store_id, sku, product_type, year, month, quantity, profit FROM accounting_fbm_sku_monthly
+         SELECT store_id, sku, product_type, year, month, quantity, profit FROM accounting_fbm_sku_monthly ${storeWhereMonthly}
        ) f
        LEFT JOIN accounting_sku_master m ON m.store_id = f.store_id AND m.sku = f.sku AND m.deleted_at IS NULL
        GROUP BY 1, 2, 3
@@ -530,7 +624,7 @@ export async function loadInternalLaunchCohorts(teamId: string): Promise<Map<str
          LOWER(COALESCE(NULLIF(TRIM(product_type), ''), 'other')) AS product_type,
          sku
        FROM accounting_sku_master
-       WHERE deleted_at IS NULL
+       WHERE deleted_at IS NULL ${storeId ? "AND store_id = $1" : ""}
      )
      SELECT
        ma.product_type,
@@ -542,7 +636,7 @@ export async function loadInternalLaunchCohorts(teamId: string): Promise<Map<str
      LEFT JOIN sku_months sm ON sm.product_type = ma.product_type AND sm.sku = ma.sku
        AND sm.ym BETWEEN fm.start_ym AND fm.start_ym + 2
      GROUP BY 1, 2`,
-    []
+    storeParams
   );
 
   const byPt = new Map<string, Array<{ units: number; profit: number }>>();
@@ -584,7 +678,8 @@ export async function loadInternalLaunchCohorts(teamId: string): Promise<Map<str
 export async function loadSimilarSkuTrends(
   teamId: string,
   niche: string,
-  targetProductType: string
+  targetProductType: string,
+  storeId?: string | null
 ): Promise<RndSimilarSkuTrend[]> {
   void teamId;
   const pt = normalizeProductType(targetProductType);
@@ -596,11 +691,18 @@ export async function loadSimilarSkuTrends(
   if (!tokens.length) return [];
 
   const ptLike = `%${pt.split(" ")[0]}%`;
-  const nicheConds = tokens.map((_, i) => `LOWER(COALESCE(m.niche, '')) LIKE $${i + 2}`);
+  const offset = storeId ? 2 : 1;
+  const nicheConds = tokens.map((_, i) => `LOWER(COALESCE(m.niche, '')) LIKE $${i + offset + 1}`);
   const nicheParams = tokens.map((t) => `%${t}%`);
+  const params = storeId ? [ptLike, storeId, ...nicheParams] : [ptLike, ...nicheParams];
 
   const { rows } = await query<{
     sku: string;
+    title: string | null;
+    image_url: string | null;
+    asin: string | null;
+    store_name: string | null;
+    launched_at: string | null;
     niche: string;
     product_type: string;
     ym: number;
@@ -609,12 +711,18 @@ export async function loadSimilarSkuTrends(
   }>(
     `SELECT
        m.sku,
+       MAX(NULLIF(TRIM(m.ten_san_pham), '')) AS title,
+       MAX(NULLIF(TRIM(m.hinh_anh), '')) AS image_url,
+       MAX(NULLIF(TRIM(m.asin), '')) AS asin,
+       MAX(s.name) AS store_name,
+       MIN(m.created_at)::text AS launched_at,
        COALESCE(m.niche, '') AS niche,
        COALESCE(m.product_type, '') AS product_type,
        (f.year * 12 + f.month)::int AS ym,
        SUM(f.quantity)::int AS qty,
        SUM(f.profit)::numeric AS profit
      FROM accounting_sku_master m
+     LEFT JOIN stores s ON s.id = m.store_id
      JOIN (
        SELECT store_id, sku, year, month, quantity, profit FROM accounting_sku_monthly
        UNION ALL
@@ -622,18 +730,40 @@ export async function loadSimilarSkuTrends(
      ) f ON f.store_id = m.store_id AND f.sku = m.sku
      WHERE m.deleted_at IS NULL
        AND LOWER(COALESCE(m.product_type, '')) LIKE $1
+       ${storeId ? "AND m.store_id = $2" : ""}
        AND (${nicheConds.join(" OR ")})
-     GROUP BY 1, 2, 3, 4
+     GROUP BY m.sku, COALESCE(m.niche, ''), COALESCE(m.product_type, ''), (f.year * 12 + f.month)
      ORDER BY ym DESC
      LIMIT 300`,
-    [ptLike, ...nicheParams]
+    params
   ).catch(() => ({ rows: [] }));
 
-  const bySku = new Map<string, { niche: string; pt: string; months: Array<{ ym: number; qty: number; profit: number }> }>();
+  const bySku = new Map<
+    string,
+    {
+      title: string | null;
+      imageUrl: string | null;
+      asin: string | null;
+      storeName: string | null;
+      launchedAt: string | null;
+      niche: string;
+      pt: string;
+      months: Array<{ ym: number; qty: number; profit: number }>;
+    }
+  >();
   let maxYm = 0;
   for (const r of rows) {
     if (r.ym > maxYm) maxYm = r.ym;
-    const item = bySku.get(r.sku) ?? { niche: r.niche, pt: normalizeProductType(r.product_type), months: [] };
+    const item = bySku.get(r.sku) ?? {
+      title: r.title,
+      imageUrl: r.image_url,
+      asin: r.asin,
+      storeName: r.store_name,
+      launchedAt: r.launched_at,
+      niche: r.niche,
+      pt: normalizeProductType(r.product_type),
+      months: [],
+    };
     item.months.push({ ym: r.ym, qty: Number(r.qty) || 0, profit: Number(r.profit) || 0 });
     bySku.set(r.sku, item);
   }
@@ -642,13 +772,27 @@ export async function loadSimilarSkuTrends(
   for (const [sku, info] of bySku.entries()) {
     const totalOrders = info.months.reduce((s, m) => s + m.qty, 0);
     const totalProfit = info.months.reduce((s, m) => s + m.profit, 0);
-    const monthsActive = info.months.length;
-    const med = Math.round(median(info.months.map((m) => m.qty)) ?? 0);
+    const observedMonths = info.months.length;
+    const monthsWithSales = info.months.filter((m) => m.qty > 0).length;
+    const minYm = info.months.reduce((mn, m) => Math.min(mn, m.ym), maxYm);
+    const listingAgeMonths = Math.max(1, maxYm - minYm + 1);
+    const activeMonths = observedMonths;
+    const med = Math.round(median(info.months.filter((m) => m.qty > 0).map((m) => m.qty)) ?? 0);
     const recent3m = info.months.filter((m) => m.ym >= maxYm - 2).reduce((s, m) => s + m.qty, 0);
     const prior3m = info.months.filter((m) => m.ym >= maxYm - 5 && m.ym < maxYm - 2).reduce((s, m) => s + m.qty, 0);
     const trendPct = prior3m > 0 ? Math.round(((recent3m - prior3m) / prior3m) * 100) : null;
     const trendDirection: RndSimilarSkuTrend["trendDirection"] =
-      trendPct == null ? "insufficient" : trendPct >= 15 ? "growing" : trendPct <= -15 ? "declining" : "stable";
+      prior3m === 0 && recent3m > 0
+        ? "new_sales"
+        : monthsWithSales <= 2 && listingAgeMonths >= 6
+          ? "sparse"
+          : trendPct == null
+            ? "insufficient"
+            : trendPct >= 15
+              ? "growing"
+              : trendPct <= -15
+                ? "declining"
+                : "stable";
 
     const cannibalizationRisk: RndSimilarSkuTrend["cannibalizationRisk"] =
       trendDirection === "growing" || recent3m >= 150 ? "high" : trendDirection === "stable" && recent3m >= 50 ? "medium" : "low";
@@ -656,16 +800,27 @@ export async function loadSimilarSkuTrends(
       cannibalizationRisk === "high"
         ? `SKU đang bán mạnh (${recent3m} đơn/3 tháng gần nhất) — concept mới phải nhắm sub-niche/đối tượng khác để tránh tự ăn thịt doanh số.`
         : trendDirection === "declining"
-        ? `SKU đang giảm tốc (${trendPct}% so với 3 tháng trước) — phù hợp làm mới thế hệ 2.`
-        : "Rủi ro trùng lặp nội bộ thấp.";
+          ? `SKU đang giảm tốc (${trendPct}% so với 3 tháng trước) — phù hợp làm mới thế hệ 2.`
+          : trendDirection === "new_sales"
+            ? `Mới phát sinh đơn (${recent3m} đơn trong 90 ngày gần nhất; kỳ trước 0 đơn).`
+            : "Rủi ro trùng lặp nội bộ thấp.";
 
     out.push({
       sku,
+      title: info.title,
+      imageUrl: info.imageUrl,
+      asin: info.asin,
+      storeName: info.storeName,
+      launchedAt: info.launchedAt,
       niche: info.niche,
       productType: info.pt,
       totalOrders,
       totalProfit: Math.round(totalProfit),
-      monthsActive,
+      listingAgeMonths,
+      activeMonths,
+      monthsWithSales,
+      observedMonths,
+      monthsActive: monthsWithSales,
       medianMonthlyOrders: med,
       recent3mOrders: recent3m,
       prior3mOrders: prior3m,
@@ -708,7 +863,11 @@ export function classifyPpcEvidence(
   };
 }
 
-export async function loadPpcProvenTerms(teamId: string): Promise<PpcProvenTerm[]> {
+export async function loadPpcProvenTerms(
+  teamId: string,
+  ppcStoreId?: string | null
+): Promise<PpcProvenTerm[]> {
+  const params: unknown[] = ppcStoreId ? [teamId, ppcStoreId] : [teamId];
   const { rows } = await query<{
     customer_search_term: string;
     sku: string | null;
@@ -726,6 +885,7 @@ export async function loadPpcProvenTerms(teamId: string): Promise<PpcProvenTerm[
        SUM(clicks)::int AS clicks
      FROM ppc_sale_kw_summary
      WHERE team_id = $1
+       ${ppcStoreId ? "AND store_id = $2" : ""}
        AND orders >= 2
        AND sales > 0
        AND LENGTH(TRIM(customer_search_term)) >= 6
@@ -733,7 +893,7 @@ export async function loadPpcProvenTerms(teamId: string): Promise<PpcProvenTerm[
      GROUP BY 1
      ORDER BY SUM(orders) DESC, SUM(sales) DESC
      LIMIT 35`,
-    [teamId]
+    params
   ).catch(() => ({ rows: [] }));
 
   return rows.map((r) => {
@@ -749,6 +909,67 @@ export async function loadPpcProvenTerms(teamId: string): Promise<PpcProvenTerm[
       acosPct: sales > 0 ? Number(((spend / sales) * 100).toFixed(1)) : null,
     };
   });
+}
+
+export async function findMatchingPpcTermForConcept(
+  teamId: string,
+  niche: string,
+  targetProductType: string,
+  ppcStoreId?: string | null
+): Promise<PpcProvenTerm | null> {
+  const tokens = `${niche} ${targetProductType}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 4 && !["gift", "gifts", "custom", "personalized", "with", "from"].includes(t))
+    .slice(0, 3);
+  if (!tokens.length) return null;
+
+  const offset = ppcStoreId ? 2 : 1;
+  const conds = tokens.map((_, i) => `LOWER(customer_search_term) LIKE $${i + offset + 1}`);
+  const params: unknown[] = ppcStoreId
+    ? [teamId, ppcStoreId, ...tokens.map((t) => `%${t}%`)]
+    : [teamId, ...tokens.map((t) => `%${t}%`)];
+
+  const { rows } = await query<{
+    customer_search_term: string;
+    sku: string | null;
+    orders: string;
+    sales: string;
+    spend: string;
+    clicks: string;
+  }>(
+    `SELECT
+       TRIM(customer_search_term) AS customer_search_term,
+       MAX(sku) AS sku,
+       SUM(orders)::int AS orders,
+       SUM(sales)::numeric AS sales,
+       SUM(spend)::numeric AS spend,
+       SUM(clicks)::int AS clicks
+     FROM ppc_sale_kw_summary
+     WHERE team_id = $1
+       ${ppcStoreId ? "AND store_id = $2" : ""}
+       AND orders >= 1
+       AND sales > 0
+       AND (${conds.join(" OR ")})
+     GROUP BY 1
+     ORDER BY SUM(orders) DESC, SUM(sales) DESC
+     LIMIT 1`,
+    params
+  ).catch(() => ({ rows: [] }));
+
+  if (!rows.length) return null;
+  const r = rows[0];
+  const sales = Number(r.sales) || 0;
+  const spend = Number(r.spend) || 0;
+  return {
+    term: r.customer_search_term,
+    sku: r.sku,
+    orders: Number(r.orders) || 0,
+    sales,
+    spend,
+    clicks: Number(r.clicks) || 0,
+    acosPct: sales > 0 ? Number(((spend / sales) * 100).toFixed(1)) : null,
+  };
 }
 
 /**
@@ -815,7 +1036,7 @@ export async function loadMarketClusters(teamId: string): Promise<{
     price: number | null;
     created_at: string;
   }>(
-    `SELECT
+    `SELECT DISTINCT ON (i.asin)
        COALESCE(NULLIF(TRIM(i.niche), ''), NULLIF(TRIM(i.data->'classification'->>'niche'), ''), NULLIF(TRIM(r.seed_keyword), ''), 'General POD') AS niche,
        LOWER(COALESCE(NULLIF(TRIM(i.data->'classification'->>'productType'), ''), 'other')) AS product_type,
        i.asin,
@@ -831,8 +1052,7 @@ export async function loadMarketClusters(teamId: string): Promise<{
      JOIN niche_research_runs r ON r.id = i.run_id
      WHERE r.team_id = $1
        AND COALESCE(i.monthly_sales, 0) >= 30
-     ORDER BY i.monthly_sales DESC NULLS LAST
-     LIMIT 600`,
+     ORDER BY i.asin, i.monthly_sales DESC NULLS LAST, r.created_at DESC`,
     [teamId]
   );
 
@@ -864,8 +1084,7 @@ export async function loadMarketClusters(teamId: string): Promise<{
      FROM nr_items i
      JOIN nr_runs r ON r.id = i.run_id
      WHERE r.started_at >= (now() - INTERVAL '14 days')
-     ORDER BY i.asin, r.started_at DESC
-     LIMIT 250`,
+     ORDER BY i.asin, r.started_at DESC`,
     []
   );
 
@@ -960,7 +1179,7 @@ export async function loadMarketClusters(teamId: string): Promise<{
     const { deduped, totalSales, parentAsinsCount, childAsinsCount, dedupNote } = deduplicateByParentAsin(rawList);
     dedupedRemovedCount += Math.max(0, childAsinsCount - parentAsinsCount);
 
-    const refAsins = deduped.slice(0, 4);
+    const refAsins = deduped.slice(0, 10);
     const refAsinsTotalSales = refAsins.reduce((s, a) => s + a.monthlySales, 0);
     const prices = deduped.map((a) => a.price).filter((p): p is number => p !== null && p > 0);
     const salesArr = deduped.map((a) => a.monthlySales).filter((s) => s > 0);
@@ -995,20 +1214,368 @@ export async function loadMarketClusters(teamId: string): Promise<{
   };
 }
 
+function detectOccasionTag(text: string): string | null {
+  if (/\b(christmas|xmas|santa|nativity|tree ornament|holiday ornament)\b/i.test(text)) return "christmas";
+  if (/\b(halloween|spooky|witchy|trick or treat)\b/i.test(text)) return "halloween";
+  if (/\b(thanksgiving|turkey|grateful|harvest|friendsgiving)\b/i.test(text)) return "thanksgiving";
+  if (/\b(valentine|galentine)\b/i.test(text)) return "valentine";
+  if (/\b(easter|bunny)\b/i.test(text)) return "easter";
+  if (/\b(st\.?\s*patrick|shamrock|leprechaun)\b/i.test(text)) return "st_patrick";
+  return null;
+}
+
+export function classifyAsinAgainstConcept(
+  ref: RndRefAsin,
+  concept: { targetProductType: string; occasion?: string | null; title?: string }
+): RndRefAsin {
+  const titleLow = ref.title.toLowerCase();
+  const conceptLow = `${concept.title ?? ""} ${concept.occasion ?? ""}`.toLowerCase();
+
+  // Detect multipack (e.g., 8-pack, 6 pack, set of 12)
+  const packMatch = titleLow.match(/\b(\d+)\s*[-\s]?(pack|pcs|pieces|set)\b|\bset\s+of\s+(\d+)\b/i);
+  const packSize = packMatch ? Number(packMatch[1] || packMatch[3]) : 1;
+
+  // Detect occasion mismatch uniformly across all seasonal events (Halloween vs Christmas, Thanksgiving vs Christmas, etc.)
+  const asinOccasion = detectOccasionTag(titleLow);
+  const conceptOccasion = detectOccasionTag(conceptLow);
+  const occasionMismatch = Boolean(conceptOccasion && asinOccasion && conceptOccasion !== asinOccasion);
+
+  // Detect material mismatch (Wooden vs Ceramic/Glass/Acrylic)
+  const targetLow = concept.targetProductType.toLowerCase();
+  const materialMismatch =
+    (targetLow.includes("wood") && /\b(ceramic|porcelain|stained glass|acrylic|metal)\b/i.test(titleLow)) ||
+    (targetLow.includes("ceramic") && /\b(wooden|wood|acrylic|stained glass)\b/i.test(titleLow)) ||
+    (targetLow.includes("glass") && /\b(wooden|wood|ceramic|acrylic)\b/i.test(titleLow));
+
+  const reasons: string[] = [];
+  let matchKind: RndRefAsin["matchKind"] = "direct";
+  if (occasionMismatch) {
+    matchKind = "indirect_occasion";
+    reasons.push("Khác sự kiện");
+  }
+  if (materialMismatch) {
+    if (matchKind === "direct") matchKind = "indirect_material";
+    reasons.push("Khác vật liệu");
+  }
+  if (packSize > 1) {
+    if (matchKind === "direct") matchKind = "multipack";
+    reasons.push(`${packSize}-Pack (cần chuẩn hóa giá/đơn vị)`);
+  }
+
+  return {
+    ...ref,
+    relevance: occasionMismatch ? "indirect" : ref.relevance,
+    matchKind,
+    packSize: packSize > 1 ? packSize : null,
+    matchNote: reasons.length ? reasons.join(" · ") : "Khớp phôi & ngữ cảnh",
+  };
+}
+
+export function splitDirectAndIndirectMarket(
+  market: RndMarketEvidenceBlock | null,
+  concept: { targetProductType: string; occasion?: string | null; title?: string }
+): { directMarket: RndMarketEvidenceBlock | null; referenceMarket: RndMarketEvidenceBlock | null } {
+  if (!market) return { directMarket: null, referenceMarket: null };
+  const classified = market.refAsins.map((r) => classifyAsinAgainstConcept(r, concept));
+  const directRefs = classified.filter((r) => r.matchKind === "direct" || r.matchKind === "multipack");
+  const indirectRefs = classified.filter((r) => r.matchKind !== "direct");
+
+  // If NONE of the ASINs match the concept's occasion (e.g., all are Christmas for a Thanksgiving concept),
+  // do NOT treat the cluster's sales as directMarket!
+  if (directRefs.length === 0) {
+    return {
+      directMarket: null,
+      referenceMarket: {
+        ...market,
+        relevance: "indirect",
+        refAsins: classified,
+        note: `Thị trường tham chiếu gián tiếp (${classified.length} ASIN) — khác sự kiện/vật liệu so với concept, KHÔNG tính làm nhu cầu trực tiếp.`,
+      },
+    };
+  }
+
+  // If all refs are direct, keep directMarket (still annotate any multipack/material notes)
+  return {
+    directMarket: {
+      ...market,
+      refAsins: directRefs,
+    },
+    referenceMarket:
+      indirectRefs.length > 0
+        ? {
+          ...market,
+          relevance: "indirect",
+          refAsins: indirectRefs,
+          note: `${indirectRefs.length} ASIN tham chiếu gián tiếp (khác sự kiện hoặc vật liệu).`,
+        }
+        : null,
+  };
+}
+
+/**
+ * MW02: Classify each ASIN's physical base, theme, art style & explicit occasion BEFORE clustering.
+ */
+export function classifyAsinAttributes(a: RndRefAsin): {
+  productFamily: string;
+  baseProduct: string;
+  theme: string;
+  artStyle: string;
+  explicitOccasion: string | null;
+} {
+  const low = a.title.toLowerCase();
+  const productFamily = normalizeProductType(a.productType);
+  const baseProduct = low.includes("stained glass") || low.includes("suncatcher")
+    ? "Stained-Glass Acrylic Ornament / Suncatcher"
+    : low.includes("acrylic")
+      ? "Acrylic Ornament"
+      : low.includes("ceramic")
+        ? "Ceramic Ornament"
+        : low.includes("wooden") || low.includes("wood")
+          ? "Wooden Ornament"
+          : low.includes("crystal") || low.includes("glass")
+            ? "Glass Ornament"
+            : productFamily;
+
+  const explicitOccasion = low.includes("christmas") || low.includes("xmas")
+    ? "Christmas"
+    : low.includes("halloween")
+      ? "Halloween"
+      : low.includes("valentine")
+        ? "Valentine's Day"
+        : low.includes("patrick")
+          ? "St. Patrick's Day"
+          : low.includes("easter")
+            ? "Easter"
+            : low.includes("memorial") || low.includes("sympathy")
+              ? "Memorial"
+              : null;
+
+  const theme = low.includes("memorial")
+    ? "Pet Memorial"
+    : low.includes("book") && low.includes("cat")
+      ? "Black Cat & Book Lover"
+      : low.includes("highland cow")
+        ? "Highland Cow"
+        : low.includes("first christmas married") || low.includes("newlywed")
+          ? "First Christmas Married"
+          : low.includes("cat")
+            ? "Cat Lovers"
+            : a.productType || productFamily;
+
+  const artStyle = low.includes("stained glass")
+    ? "Stained Glass / Faux-Tiffany"
+    : low.includes("gothic") || low.includes("witchy")
+      ? "Gothic / Dark Academia"
+      : low.includes("watercolor")
+        ? "Watercolor"
+        : low.includes("2 side") || low.includes("double-sided")
+          ? "2-Side Printed Illustration"
+          : "Standard Illustration";
+
+  return { productFamily, baseProduct, theme, artStyle, explicitOccasion };
+}
+
+/**
+ * MW04, MW05, MW07, MW08: Compute separated Base Market Sales, Direct Niche Sales, Art Wave Sales,
+ * plus strict Occasion & Growth verification flags.
+ */
+export function classifyKeywordTier(
+  term: string,
+  baseProduct: string,
+  theme: string
+): "base" | "niche" | "art" {
+  const low = term.toLowerCase();
+  const baseWords = ["acrylic", "stained glass", "ceramic", "wooden", "wood", "crystal", "glass", "suncatcher", "tumbler", "stone", "mug", "blanket"];
+  const themeWords = theme.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3);
+  const artWords = ["stained glass", "gothic", "crescent", "moon", "bookshelf", "book stack", "watercolor", "floral", "angel", "vintage", "tiffany"];
+
+  const hasBase = baseWords.some((w) => low.includes(w)) || baseProduct.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length >= 4 && low.includes(w));
+  const hasTheme = themeWords.some((w) => low.includes(w));
+  const hasArt = artWords.some((w) => low.includes(w));
+
+  if ((hasBase && hasTheme) || (hasArt && hasTheme)) return "art";
+  if (hasBase && !hasTheme) return "base";
+  return "niche";
+}
+
+export function computeMarketWaveMetrics(params: {
+  allParentAsins: RndRefAsin[];
+  directAsins: RndRefAsin[];
+  relatedAsins: RndRefAsin[];
+  productFamily: string;
+  baseProduct: string;
+  theme: string;
+  artStyle: string;
+  nrHits: number;
+  hasDirectH10Sv?: boolean;
+  waveStream?: "high_demand" | "emerging" | "base_wave" | "art_wave";
+}): NonNullable<RndMarketEvidenceBlock["marketWaveMetrics"]> {
+  // Strict Base Wave matching by material/form — NEVER fall back to broad productFamily
+  const bpLow = params.baseProduct.toLowerCase();
+  const targetMatKey = bpLow.includes("acrylic") || bpLow.includes("stained glass") || bpLow.includes("suncatcher")
+    ? "acrylic"
+    : bpLow.includes("ceramic")
+      ? "ceramic"
+      : bpLow.includes("wood") || bpLow.includes("mdf")
+        ? "wood"
+        : bpLow.includes("crystal") || bpLow.includes("glass")
+          ? "glass"
+          : bpLow.includes("stone")
+            ? "stone"
+            : bpLow.includes("tumbler")
+              ? "tumbler"
+              : normalizeProductType(params.productFamily);
+
+  const baseAsins = params.allParentAsins.filter((a) => {
+    const cls = classifyAsinAttributes(a);
+    const cb = cls.baseProduct.toLowerCase();
+    const titleLow = a.title.toLowerCase();
+    if (targetMatKey === "acrylic") return cb.includes("acrylic") || cb.includes("suncatcher") || titleLow.includes("stained glass");
+    if (targetMatKey === "ceramic") return cb.includes("ceramic");
+    if (targetMatKey === "wood") return cb.includes("wood");
+    if (targetMatKey === "glass") return cb.includes("glass") && !cb.includes("stained glass");
+    return cb.includes(targetMatKey) || cls.productFamily === targetMatKey;
+  });
+  const baseMarketSales = baseAsins.length > 0 ? baseAsins.reduce((s, a) => s + a.monthlySales, 0) : null;
+
+  // Strict Niche Wave matching by theme tokens
+  const themeTokens = params.theme.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 3 && !["gift", "gifts", "decor", "for", "and", "the"].includes(t));
+  const nicheAsins = params.allParentAsins.filter((a) => {
+    const low = a.title.toLowerCase();
+    return themeTokens.length > 0 ? themeTokens.some((t) => low.includes(t)) : true;
+  });
+  const relatedClusterSales = nicheAsins.length > 0 ? nicheAsins.reduce((s, a) => s + a.monthlySales, 0) : null;
+
+  // Direct Intersection: Base Wave ∩ Niche Wave (consistent with directAsins)
+  const directIntersectionAsins = params.directAsins.filter((a) => baseAsins.some((b) => b.asin === a.asin));
+  const effectiveDirectAsins = directIntersectionAsins.length > 0 ? directIntersectionAsins : [];
+  const directNicheSales = effectiveDirectAsins.length > 0
+    ? effectiveDirectAsins.reduce((s, a) => s + a.monthlySales, 0)
+    : null;
+
+  const artTokens = params.artStyle.toLowerCase().split(/[^a-z0-9]+/).filter((t) => t.length >= 4 && !["style", "flat", "illustration", "design"].includes(t));
+  const artAsins = params.allParentAsins.filter((a) => {
+    const low = a.title.toLowerCase();
+    return artTokens.some((t) => low.includes(t));
+  });
+  const artWaveSales = artAsins.length > 0 ? artAsins.reduce((s, a) => s + a.monthlySales, 0) : null;
+
+  // MW07: Only verify occasion if explicitly present in direct/related ASIN titles
+  const occasionCounts = new Map<string, number>();
+  for (const a of [...effectiveDirectAsins, ...nicheAsins]) {
+    const occ = classifyAsinAttributes(a).explicitOccasion;
+    if (occ) occasionCounts.set(occ, (occasionCounts.get(occ) ?? 0) + 1);
+  }
+  const topOcc = Array.from(occasionCounts.entries()).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+
+  // MW08: Low review + high sales is NOT proof of fast growth unless NR rank history exists
+  const growthVerified = params.nrHits > 0;
+  const growthNote = growthVerified
+    ? `Có ${params.nrHits} mẫu trong Hot New Releases (có tín hiệu tăng trưởng thực).`
+    : "Chưa đủ dữ liệu lịch sử BSR/NR để kết luận tốc độ tăng trưởng (review thấp + sales cao chỉ là tín hiệu đáng chú ý).";
+
+  // Wave ID & L1..L4 Maturity Level
+  const rawId = `${targetMatKey}_${params.theme}`.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 28);
+  const waveId = `MW-${rawId}`;
+  let maturityLevel: "L1" | "L2" | "L3" | "L4" = "L1";
+  let maturityLabel = "L1 · Signal (Mới có tín hiệu)";
+  if (effectiveDirectAsins.length >= 2 && params.hasDirectH10Sv) {
+    if (growthVerified || topOcc) {
+      maturityLevel = "L4";
+      maturityLabel = "L4 · R&D Ready (Đủ bằng chứng thị trường đề xuất Phôi + Art)";
+    } else {
+      maturityLevel = "L3";
+      maturityLabel = "L3 · Validated Wave (Đủ đối thủ trực tiếp & H10)";
+    }
+  } else if (baseAsins.length >= 1 && nicheAsins.length >= 1) {
+    maturityLevel = "L2";
+    maturityLabel = "L2 · Candidate Wave (Sóng tiềm năng — Cần kiểm chứng thêm)";
+  }
+
+  const waveStream = params.waveStream ?? (growthVerified ? "emerging" : "high_demand");
+  const marketOppKind: "Art Opportunity" | "Base Opportunity" | "Base + Art Opportunity" =
+    waveStream === "art_wave" || ((baseMarketSales ?? 0) >= 5000 && artAsins.length >= 2)
+      ? "Art Opportunity"
+      : waveStream === "base_wave" || waveStream === "emerging"
+        ? "Base Opportunity"
+        : "Base + Art Opportunity";
+
+  return {
+    waveId,
+    waveStream,
+    marketOppKind,
+    maturityLevel,
+    maturityLabel,
+    baseMarketSales,
+    directNicheSales,
+    artWaveSales,
+    relatedClusterSales,
+    baseWave: { asins: baseAsins.map((a) => a.asin), sales: baseMarketSales },
+    nicheWave: { asins: nicheAsins.map((a) => a.asin), sales: relatedClusterSales },
+    artWave: { asins: artAsins.map((a) => a.asin), sales: artWaveSales },
+    growthVerified,
+    growthNote,
+    occasionVerified: topOcc,
+    levels: {
+      productFamily: params.productFamily,
+      baseProduct: params.baseProduct,
+      theme: params.theme,
+      art: params.artStyle,
+      occasion: topOcc ?? "Chưa xác minh",
+    },
+  };
+}
+
+/**
+ * MW06: Filter H10 keywords strictly for relevance to the proposed concept's theme & base.
+ */
+export function filterRelevantH10Keywords<T extends { term: string; searchVolume: number | null }>(
+  keywords: T[],
+  concept: { title: string; subNiche: string; targetProductType: string }
+): T[] {
+  const stop = new Set([
+    "the", "and", "for", "with", "gift", "gifts", "decor", "ornament", "ornaments",
+    "christmas", "xmas", "personalized", "custom", "2026", "2027", "keepsake", "style",
+    "printed", "side", "tree", "funny", "cute", "unique", "holiday",
+  ]);
+  const coreTokens = `${concept.title} ${concept.subNiche}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !stop.has(t));
+
+  if (coreTokens.length === 0) return keywords;
+
+  const isMemorial = `${concept.title} ${concept.subNiche}`.toLowerCase().includes("memorial");
+  return keywords.filter((k) => {
+    const low = k.term.toLowerCase();
+    if (!isMemorial && (low.includes("memorial") || low.includes("sympathy") || low.includes("passing") || low.includes("bereavement") || low.includes("wind chimes"))) {
+      return false;
+    }
+    return coreTokens.some((t) => low.includes(t));
+  });
+}
+
 export async function queryDirectMarketForConcept(
   teamId: string,
   params: { niche: string; targetProductType: string; keywords?: string[] }
 ): Promise<RndMarketEvidenceBlock | null> {
   const normPt = normalizeProductType(params.targetProductType);
-  const tokens = Array.from(
-    new Set(
-      [params.niche, ...(params.keywords ?? [])]
-        .join(" ")
-        .toLowerCase()
-        .split(/[^a-z0-9]+/)
-        .filter((t) => t.length >= 3 && !["gift", "gifts", "for", "the", "and", "with", "custom", "personalized"].includes(t))
-    )
-  ).slice(0, 4);
+  const stopWords = new Set([
+    "gift", "gifts", "for", "the", "and", "with", "custom", "personalized", "style",
+    "hanging", "decor", "ornament", "ornaments", "acrylic", "wood", "wooden",
+    "ceramic", "glass", "stained", "suncatcher", "window", "puzzle", "jigsaw",
+    "christmas", "xmas", "holiday", "funny", "keepsake", "home", "wall", "table",
+  ]);
+  const nicheTokens = params.niche
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !stopWords.has(t));
+  const extraTokens = (params.keywords ?? [])
+    .join(" ")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3 && !stopWords.has(t));
+  const tokens = Array.from(new Set(nicheTokens.length > 0 ? nicheTokens : extraTokens)).slice(0, 4);
 
   if (!tokens.length) return null;
 
@@ -1045,16 +1612,25 @@ export async function queryDirectMarketForConcept(
      FROM niche_research_items i
      JOIN niche_research_runs r ON r.id = i.run_id
      WHERE r.team_id = $1
-       AND LOWER(COALESCE(i.data->'classification'->>'productType', '')) LIKE $2
-       AND (${kwConditions.join(" AND ")})
-     ORDER BY i.monthly_sales DESC NULLS LAST
-     LIMIT 30`,
+       AND (
+         LOWER(COALESCE(i.data->'classification'->>'productType', '')) LIKE $2
+         OR LOWER(COALESCE(i.data->'metrics'->>'title', i.data->'hit'->>'title', '')) LIKE $2
+       )
+       AND (${kwConditions.join(" OR ")})
+     ORDER BY i.monthly_sales DESC NULLS LAST`,
     [teamId, ptPattern, ...kwParams]
   );
 
-  if (!rows.length) return null;
+  const minHits = tokens.length >= 2 ? 2 : 1;
+  const matchedRows = rows.filter((r) => {
+    const low = r.title.toLowerCase();
+    const hits = tokens.filter((t) => low.includes(t)).length;
+    return hits >= minHits;
+  });
 
-  const rawItems: RndRefAsin[] = rows.map((r) => ({
+  if (!matchedRows.length) return null;
+
+  const rawItems: RndRefAsin[] = matchedRows.map((r) => ({
     asin: r.asin,
     parentAsin: r.parent_asin,
     title: r.title,
@@ -1299,6 +1875,12 @@ export function validateAndScoreConcept(input: {
   cardKind?: RndCardKind;
   ipRiskLevel: "low" | "medium" | "high";
   ipRiskNote: string;
+  hasH10KeywordData?: boolean;
+  h10TopVolume?: number | null;
+  keywordCount?: number;
+  keywordsSv1000Plus?: number;
+  winningAngle?: string;
+  outputQualityScore?: number;
   existingFingerprints?: Set<string>;
   now?: Date;
 }): {
@@ -1319,6 +1901,7 @@ export function validateAndScoreConcept(input: {
   riskChecks: RndRiskChecks;
   sourcingProfile: RndSourcingProfile | null;
   evidenceAudit: RndEvidenceAudit;
+  process2026: Rnd2026GateReport;
   missingData: string[];
   fingerprint: string;
 } {
@@ -1342,8 +1925,8 @@ export function validateAndScoreConcept(input: {
     (input.targetInternal && input.targetInternal.skus >= 5 && input.targetInternal.orders >= 50
       ? "H1"
       : input.targetInternal && input.targetInternal.skus > 0
-      ? "H2"
-      : "H3");
+        ? "H2"
+        : "H3");
   const cardKind: RndCardKind = input.cardKind ?? (horizon === "H1" ? "concept" : "new_product");
 
   // 1. Financials (STRICTLY from targetInternal)
@@ -1421,8 +2004,8 @@ export function validateAndScoreConcept(input: {
         ppcEval.kind === "generic_indirect"
           ? ppcEval.note
           : input.sourceMarket
-          ? `Chưa có ASIN ${targetPt} trực tiếp; mới có tham khảo gián tiếp từ phôi ${sourcePt ?? "gốc"}.`
-          : "Chưa có dữ liệu thị trường trực tiếp cho concept này.",
+            ? `Chưa có ASIN ${targetPt} trực tiếp; mới có tham khảo gián tiếp từ phôi ${sourcePt ?? "gốc"}.`
+            : "Chưa có dữ liệu thị trường trực tiếp cho concept này.",
       source: ppcEval.kind === "generic_indirect" ? "PPC Search Terms (Gián tiếp)" : "Chưa có dữ liệu — Cần research",
     });
   }
@@ -1608,15 +2191,15 @@ export function validateAndScoreConcept(input: {
     cardKind === "new_product"
       ? input.directMarket
         ? clamp(
-            Math.round(
-              Math.log10((input.directMarket.totalMonthlySales ?? 0) + 10) * 16 +
-                Math.min(18, input.directMarket.newWinners * 4.5) +
-                (input.directMarket.nrHits > 0 ? 12 : 4) +
-                ((input.directMarket.medianPrice ?? 20) >= 22 ? 12 : 6)
-            ),
-            40,
-            96
-          )
+          Math.round(
+            Math.log10((input.directMarket.totalMonthlySales ?? 0) + 10) * 16 +
+            Math.min(18, input.directMarket.newWinners * 4.5) +
+            (input.directMarket.nrHits > 0 ? 12 : 4) +
+            ((input.directMarket.medianPrice ?? 20) >= 22 ? 12 : 6)
+          ),
+          40,
+          96
+        )
         : 55
       : opportunityScore;
 
@@ -1626,30 +2209,217 @@ export function validateAndScoreConcept(input: {
         ? 45
         : 20
       : input.targetInternal && input.targetInternal.skus > 0
-      ? 85
-      : 25;
+        ? 85
+        : 25;
 
   const sourcingProfile: RndSourcingProfile | null =
     cardKind === "new_product"
       ? {
-          supplierStatus: "unknown",
-          blankCost: null,
-          customizationTech: `Cần xác minh công nghệ gia công cho phôi "${targetPt}" (laser / UV / thêu / in nhiệt)`,
-          processingCost: null,
-          shippingCost: null,
-          moq: null,
-          leadTimeDays: null,
-          sampleCost: null,
-          complianceRisk: "Cần kiểm tra tiêu chuẩn an toàn & đóng gói trước khi nhập mẫu",
-          notes: "Chưa có báo giá nhà cung cấp. Dùng New Product Financial Simulator để ước tính trước khi duyệt nghiên cứu.",
-        }
+        supplierStatus: "unknown",
+        blankCost: null,
+        customizationTech: `Cần xác minh công nghệ gia công cho phôi "${targetPt}" (laser / UV / thêu / in nhiệt)`,
+        processingCost: null,
+        shippingCost: null,
+        moq: null,
+        leadTimeDays: null,
+        sampleCost: null,
+        complianceRisk: "Cần kiểm tra tiêu chuẩn an toàn & đóng gói trước khi nhập mẫu",
+        notes: "Chưa có báo giá nhà cung cấp. Dùng New Product Financial Simulator để ước tính trước khi duyệt nghiên cứu.",
+      }
       : null;
+
+  const contradictions: string[] = [];
+  if (!input.directMarket && input.sourceMarket) {
+    contradictions.push(
+      `Thị trường tham chiếu (${(input.sourceMarket.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th) là bằng chứng gián tiếp (${input.sourceMarket.note}), KHÔNG phải nhu cầu trực tiếp của "${input.title}".`
+    );
+  }
+  if (!input.hasH10KeywordData) {
+    contradictions.push("Chưa có dữ liệu Search Volume từ Helium 10 Cerebro/Magnet cho bộ từ khóa của concept.");
+  }
+  if (ppcEval.kind === "generic_indirect") {
+    contradictions.push(ppcEval.note);
+  }
+  const highCannibal = (input.similarSkus ?? []).find((s) => s.cannibalizationRisk === "high");
+  if (highCannibal) {
+    contradictions.push(`SKU ${highCannibal.sku} đang bán mạnh (${highCannibal.recent3mOrders} đơn/3 tháng) — cần định vị khác biệt.`);
+  }
+  if ((input.directMarket?.refAsins ?? input.sourceMarket?.refAsins ?? []).some((r) => (r.packSize ?? 1) > 1)) {
+    contradictions.push("Cụm đối thủ có sản phẩm Multi-pack — giá hiển thị cần chuẩn hóa theo đơn vị đơn lẻ.");
+  }
+
+  const hasDirectMarket = Boolean(input.directMarket && (input.directMarket.totalMonthlySales ?? 0) > 0);
+  const hasAnyMarket = hasDirectMarket || Boolean(input.sourceMarket && (input.sourceMarket.totalMonthlySales ?? 0) > 0);
+  const hasStoreAdvantage = Boolean(input.targetNicheInternal && input.targetNicheInternal.orders > 0);
+  const timingOk = lifecycle.lifecycleStatus !== "expired" && lifecycle.lifecycleStatus !== "late_season";
+
+  const verdictHeadline =
+    hasDirectMarket && targetProfitUnit != null && targetProfitUnit > 0 && input.hasH10KeywordData
+      ? "Đủ bằng chứng trực tiếp để cân nhắc triển khai"
+      : hasAnyMarket
+        ? "Chưa đủ bằng chứng trực tiếp"
+        : "Thiếu dữ liệu thị trường & từ khóa";
+
+  const verdictSummary = hasDirectMarket
+    ? `Có ${input.directMarket!.parentAsinsCount} Parent ASIN trực tiếp (${(input.directMarket!.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th) khớp phôi ${targetPt}${input.hasH10KeywordData ? ` và từ khóa H10 (${input.h10TopVolume?.toLocaleString("en-US") ?? "?"}/th)` : ", nhưng chưa có Search Volume H10 đầy đủ"}.`
+    : input.sourceMarket
+      ? `Phát hiện tín hiệu lớn từ thị trường tham chiếu (${(input.sourceMarket.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th), nhưng phần lớn đến từ cụm khác sự kiện/vật liệu/phôi. Chưa có dữ liệu đủ mạnh chứng minh nhu cầu trực tiếp cho "${input.title}".`
+      : `Chưa có dữ liệu đối thủ trực tiếp và từ khóa Helium 10 cho "${input.title}".`;
+
+  const verdict: RndEvidenceAudit["verdict"] = {
+    headline: verdictHeadline,
+    summary: verdictSummary,
+    signals: [
+      {
+        label: "Nhu cầu ngách gốc",
+        status: hasAnyMarket ? "pass" : "missing",
+        value: hasDirectMarket
+          ? `${(input.directMarket!.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th`
+          : input.sourceMarket
+            ? `Có tín hiệu (${(input.sourceMarket.totalMonthlySales ?? 0).toLocaleString("en-US")}/th gián tiếp)`
+            : "Chưa có dữ liệu",
+      },
+      {
+        label: "Nhu cầu đúng concept",
+        status: hasDirectMarket ? "pass" : "missing",
+        value: hasDirectMarket ? `${input.directMarket!.parentAsinsCount} ASIN khớp` : "Chưa chứng minh",
+      },
+      {
+        label: "Keyword H10",
+        status: input.hasH10KeywordData ? "pass" : "missing",
+        value: input.hasH10KeywordData ? `Có (${input.h10TopVolume?.toLocaleString("en-US") ?? "—"} vol)` : "Chưa có Search Volume",
+      },
+      {
+        label: "Lợi thế Store",
+        status: hasStoreAdvantage ? "pass" : input.targetInternal ? "partial" : "missing",
+        value: hasStoreAdvantage
+          ? `${input.targetNicheInternal!.orders} đơn cùng ngách`
+          : input.targetInternal
+            ? `Có ${input.targetInternal.skus} SKU cùng phôi`
+            : "Chưa có dữ liệu",
+      },
+      {
+        label: "Phù hợp mùa vụ",
+        status: !timingOk ? "warn" : input.eventName ? "partial" : "pass",
+        value: !timingOk ? "Quá hạn launch" : input.eventName ? `Còn ${lifecycle.daysUntil ?? "?"} ngày` : "Evergreen",
+      },
+    ],
+  };
+
+  const synthesisChain: RndEvidenceAudit["synthesisChain"] = [
+    {
+      step: "1. Market Signal",
+      status: hasAnyMarket ? "proven" : "unproven",
+      summary: hasDirectMarket
+        ? `${input.directMarket!.parentAsinsCount} Parent ASIN trực tiếp đạt ${(input.directMarket!.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th.`
+        : input.sourceMarket
+          ? `${input.sourceMarket.parentAsinsCount} Parent ASIN tham chiếu đạt ${(input.sourceMarket.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th (gián tiếp).`
+          : "Chưa có cụm ASIN thị trường cho ngách này.",
+      evidenceRef: input.directMarket?.source ?? input.sourceMarket?.source ?? "N/A",
+    },
+    {
+      step: "2. Customer Demand",
+      status: input.hasH10KeywordData ? "proven" : ppcEval.kind === "direct" ? "partial" : "unproven",
+      summary: input.hasH10KeywordData
+        ? `Helium 10 ghi nhận nhu cầu tìm kiếm thực (${input.h10TopVolume?.toLocaleString("en-US") ?? "—"}/th).`
+        : "Chưa có dữ liệu H10 Cerebro/Magnet để tách nhu cầu tìm kiếm theo sự kiện và phôi.",
+      evidenceRef: input.hasH10KeywordData ? "Helium 10" : "Cần Cerebro/Magnet",
+    },
+    {
+      step: "3. Product Opportunity",
+      status: hasDirectMarket ? "proven" : "partial",
+      summary: `Định hình concept "${input.title}" trên phôi ${targetPt}.`,
+      evidenceRef: "Concept Decomposer",
+    },
+    {
+      step: "4. Direct Validation",
+      status: hasDirectMarket ? "proven" : "contradicted",
+      summary: hasDirectMarket
+        ? `Đã xác thực ${input.directMarket!.parentAsinsCount} đối thủ trực tiếp khớp phôi & ngữ cảnh.`
+        : "Chưa tìm được đối thủ trực tiếp khớp đồng thời sự kiện, vật liệu và phôi đích.",
+      evidenceRef: hasDirectMarket ? "Direct Market" : "Thiếu Direct ASIN",
+    },
+    {
+      step: "5. Store Advantage",
+      status: hasStoreAdvantage ? "proven" : input.targetInternal ? "partial" : "unproven",
+      summary: hasStoreAdvantage
+        ? `Nội bộ đã bán ${input.targetNicheInternal!.orders} đơn ($${Math.round(input.targetNicheInternal!.profit)} lãi).`
+        : (input.similarSkus ?? []).length > 0
+          ? `Có ${(input.similarSkus ?? []).length} SKU tham chiếu, nhưng chưa xác minh độ khớp khách hàng & ngách.`
+          : `Chưa có lịch sử bán ngách "${input.niche}" trên phôi ${targetPt}.`,
+      evidenceRef: "Store Accounting",
+    },
+    {
+      step: "6. Financial Viability",
+      status: targetProfitUnit != null && targetProfitUnit > 0 ? "proven" : "unproven",
+      summary:
+        targetProfitUnit != null
+          ? `Lãi đóng góp lịch sử $${targetProfitUnit.toFixed(2)}/đơn (biên ${targetMargin ?? "—"}%).`
+          : `Chưa có dữ liệu lãi/đơn cho phôi ${targetPt}.`,
+      evidenceRef: "Accounting Unit Economics",
+    },
+    {
+      step: "7. Business Decision",
+      status: hasDirectMarket && targetProfitUnit != null && targetProfitUnit > 0 ? "proven" : "partial",
+      summary:
+        hasDirectMarket && targetProfitUnit != null && targetProfitUnit > 0
+          ? "Đủ cơ sở đưa vào đánh giá duyệt làm mẫu."
+          : "Chưa đủ cơ sở đề xuất làm mẫu — cần hoàn thiện các mắt xích còn thiếu.",
+      evidenceRef: "Validation Gate",
+    },
+  ];
+
+  const altTypes = ["wooden ornament", "stained glass suncatcher", "acrylic plaque", "ceramic ornament"].filter(
+    (pt) => normalizeProductType(pt) !== targetPt
+  );
+  const alternativeProducts: RndEvidenceAudit["alternativeProducts"] = [
+    {
+      productType: targetPt,
+      angle: input.eventName ? `${input.eventName} · Seasonal` : "Core Concept",
+      demandSignal: hasDirectMarket
+        ? `${(input.directMarket!.totalMonthlySales ?? 0).toLocaleString("en-US")}/th (trực tiếp)`
+        : "Chưa rõ (mới có gián tiếp)",
+      searchVolume: input.h10TopVolume ?? null,
+      medianPrice: input.directMarket?.medianPrice ?? null,
+      competitionNote: input.directMarket?.avgReviews != null ? `${input.directMarket.avgReviews} rv TB` : "Chưa rõ",
+      storeFitNote: input.targetInternal ? `${input.targetInternal.skus} SKU đang bán` : "Phôi mới",
+      isCurrentChoice: true,
+    },
+    ...altTypes.slice(0, 2).map((altPt) => ({
+      productType: altPt,
+      angle: altPt.includes("suncatcher") ? "Farmhouse · Evergreen hypothesis" : "Alternative Material / Form",
+      demandSignal: "Cần nghiên cứu so sánh",
+      searchVolume: null,
+      medianPrice: null,
+      competitionNote: "Chưa đối chiếu",
+      storeFitNote: "Chưa đối chiếu",
+      isCurrentChoice: false,
+    })),
+  ];
+
+  const missingItems: string[] = [...missingData];
+  if (!input.hasH10KeywordData) missingItems.push("Search Volume & độ cạnh tranh từ khóa trên Helium 10 Cerebro/Magnet.");
+  if (!hasDirectMarket) missingItems.push(`Đối thủ trực tiếp khớp đúng sự kiện/vật liệu cho "${input.title}".`);
+
+  const nextActions: string[] = [];
+  if (!input.hasH10KeywordData) nextActions.push("Chạy Helium 10 Cerebro/Magnet cho các nhóm từ khóa gốc, mùa vụ, cá nhân hóa và phôi đích.");
+  if (!hasDirectMarket) nextActions.push("Chạy Targeted Xray theo từ khóa mục tiêu để xác nhận doanh số thực trên Amazon.");
+  if (alternativeProducts.length > 1) nextActions.push(`So sánh nhu cầu giữa ${targetPt} và ${altTypes[0]} trước khi chốt thiết kế.`);
 
   const evidenceAudit: RndEvidenceAudit = {
     similarSkus: input.similarSkus ?? [],
     ppcEvidenceKind: ppcEval.kind,
     ppcNote: ppcEval.note,
     cohortSummary: input.launchCohort ?? null,
+    verdict,
+    synthesisChain,
+    contradictions,
+    alternativeProducts,
+    researchConclusion: {
+      summary: verdictSummary,
+      missingItems: Array.from(new Set(missingItems)),
+      nextActions,
+    },
     dataProvenance: [
       {
         metric: "Thị trường trực tiếp (Dedup Parent)",
@@ -1692,21 +2462,21 @@ export function validateAndScoreConcept(input: {
 
   const directDemandCheck: { status: RndCheckState; detail: string } = input.directMarket
     ? {
-        status: "pass",
-        detail: `Đã xác thực ${input.directMarket.parentAsinsCount} Parent ASIN phôi ${targetPt} (${(input.directMarket.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th, đã loại trùng biến thể).`,
-      }
+      status: "pass",
+      detail: `Đã xác thực ${input.directMarket.parentAsinsCount} Parent ASIN phôi ${targetPt} (${(input.directMarket.totalMonthlySales ?? 0).toLocaleString("en-US")} sales/th, đã loại trùng biến thể).`,
+    }
     : ppcEval.kind === "direct" && input.ppcTerm
       ? {
-          status: "pass",
-          detail: ppcEval.note,
-        }
+        status: "pass",
+        detail: ppcEval.note,
+      }
       : {
-          status: "unknown",
-          detail:
-            ppcEval.kind === "generic_indirect"
-              ? ppcEval.note
-              : `Chưa có dữ liệu nhu cầu trực tiếp cho phôi ${targetPt}.`,
-        };
+        status: "unknown",
+        detail:
+          ppcEval.kind === "generic_indirect"
+            ? ppcEval.note
+            : `Chưa có dữ liệu nhu cầu trực tiếp cho phôi ${targetPt}.`,
+      };
 
   const unitEconomicsCheck: { status: RndCheckState; detail: string } =
     targetProfitUnit !== null && targetProfitUnit > 0
@@ -1907,6 +2677,32 @@ export function validateAndScoreConcept(input: {
     marketStageReason: stageInfo.reason,
   };
 
+  const process2026 = evaluateRnd2026Process({
+    productType: targetPt,
+    niche: input.niche,
+    horizon,
+    marketPrice: input.directMarket?.medianPrice ?? input.sourceMarket?.medianPrice ?? null,
+    historicalProfitPerUnit: targetProfitUnit,
+    historicalMarginPct: targetMargin,
+    directSalesMonthly: input.directMarket?.totalMonthlySales ?? null,
+    directParentCount: input.directMarket?.parentAsinsCount ?? 0,
+    avgReviews: input.directMarket?.avgReviews ?? input.sourceMarket?.avgReviews ?? null,
+    topKeywordVolume: input.h10TopVolume ?? null,
+    keywordCount: input.keywordCount ?? (input.hasH10KeywordData ? 6 : 3),
+    keywordsSv1000Plus: input.keywordsSv1000Plus ?? ((input.h10TopVolume ?? 0) >= 1000 ? 1 : 0),
+    refAsinCount: input.directMarket?.refAsins.length ?? input.sourceMarket?.refAsins.length ?? 0,
+    winningAngle: input.winningAngle ?? input.title,
+    competitiveAdvantage: input.winningAngle ?? null,
+    hasCustomerReviewInsight: Boolean(input.directMarket && input.directMarket.refAsins.length > 0),
+    ipRiskLevel: input.ipRiskLevel,
+    outputQualityScore: input.outputQualityScore,
+    hasDirectMarket,
+    hasH10KeywordData: Boolean(input.hasH10KeywordData),
+    hasInternalHistory: Boolean(input.targetInternal && input.targetInternal.orders > 0),
+    ppcClicks: input.ppcTerm?.clicks ?? 0,
+    ppcSpend: input.ppcTerm ? input.ppcTerm.orders * 8 : 0,
+  });
+
   return {
     opportunityScore,
     marketOpportunityScore,
@@ -1938,6 +2734,7 @@ export function validateAndScoreConcept(input: {
     },
     sourcingProfile,
     evidenceAudit,
+    process2026,
     missingData,
     fingerprint,
   };
@@ -1945,7 +2742,8 @@ export function validateAndScoreConcept(input: {
 
 export async function generateParentCandidates(
   teamId: string,
-  portfolioWeights: RndPortfolioWeights = { h1: 60, h2: 25, h3: 15 }
+  portfolioWeights: RndPortfolioWeights = { h1: 60, h2: 25, h3: 15 },
+  storeProfile?: RndStoreProfile | null
 ): Promise<{
   candidates: RndParentCandidate[];
   productStats: Map<string, InternalProductStat>;
@@ -1956,12 +2754,14 @@ export async function generateParentCandidates(
   dedupedParentsCount: number;
   sourcesReport: RndDiscoverySourceReport[];
 }> {
+  const storeId = storeProfile?.storeId ?? null;
+  const ppcStoreId = storeProfile?.ppcStoreId ?? null;
   const [productStats, nicheStats, launchCohorts, marketResult, ppcTerms] = await Promise.all([
-    loadInternalProductStats(teamId),
-    loadInternalNicheStats(teamId),
-    loadInternalLaunchCohorts(teamId),
+    loadInternalProductStats(teamId, storeId),
+    loadInternalNicheStats(teamId, storeId),
+    loadInternalLaunchCohorts(teamId, storeId),
     loadMarketClusters(teamId),
-    loadPpcProvenTerms(teamId),
+    loadPpcProvenTerms(teamId, ppcStoreId),
   ]);
 
   const { clusters: marketClusters, rawNicheRowsCount, rawNrRowsCount, dedupedRemovedCount } = marketResult;
@@ -1973,7 +2773,11 @@ export async function generateParentCandidates(
   const nicheCounter = new Map<string, number>();
   const now = new Date();
 
+  const excludedPts = new Set(
+    (storeProfile?.strategicDna.excludedProductTypes ?? []).map((p) => normalizeProductType(p))
+  );
   const canAddCandidate = (niche: string, targetPt: string) => {
+    if (excludedPts.has(normalizeProductType(targetPt))) return false;
     const ptCount = ptCounter.get(targetPt) ?? 0;
     const nCount = nicheCounter.get(niche.toLowerCase()) ?? 0;
     return ptCount < 3 && nCount < 2;
@@ -1984,317 +2788,146 @@ export async function generateParentCandidates(
     nicheCounter.set(c.niche.toLowerCase(), (nicheCounter.get(c.niche.toLowerCase()) ?? 0) + 1);
   };
 
-  // Source 1: Accounting Historical Winners / Revival (diverse product types & niches)
-  let revivalSignals = 0;
-  let revivalRejected = 0;
-  for (const n of nicheStats) {
-    if (n.orders < 80 || (n.marginPct ?? 0) < 18) {
-      revivalRejected += 1;
-      continue;
-    }
-    const { taxonomy, matchedEvent } = classifyEventTaxonomy(n.niche, now);
-    if (taxonomy.eventLifecycleStatus === "expired" || taxonomy.eventLifecycleStatus === "late_season") {
-      revivalRejected += 1;
-      continue;
-    }
-    if (!canAddCandidate(n.niche, n.productType)) continue;
-    const revKey = `revival::${n.niche.toLowerCase()}::${n.productType}`;
-    if (seenKeys.has(revKey)) continue;
-    seenKeys.add(revKey);
-    revivalSignals += 1;
+  // V1 Market-Driven R&D: Skip internal Accounting Revival & PPC — pure external Market Waves
+  const revivalSignals = 0;
+  const revivalRejected = 0;
+  const ppcSignals = 0;
 
-    const pStat = productStats.get(n.productType) ?? null;
-    const lifecycle = matchedEvent ? resolveEventLifecycle(matchedEvent.eventDate, now) : null;
-    trackCandidate({
-      opportunityType: "revival",
-      bucket: "exploit",
-      niche: n.niche,
-      sourceProductType: n.productType,
-      targetProductType: n.productType,
-      eventName: matchedEvent?.name ?? null,
-      eventDate: matchedEvent?.eventDate ?? null,
-      eventId: matchedEvent?.eventId ?? null,
-      eventType: taxonomy.eventType,
-      daysUntilEvent: lifecycle?.daysUntil ?? null,
-      marketTotalSales: null,
-      clusterAsinCount: 0,
-      parentAsinsCount: 0,
-      childAsinsCount: 0,
-      dedupNote: null,
-      refAsinsTotalSales: 0,
-      marketMedianPrice: null,
-      marketMedianSales: null,
-      marketAvgReviews: null,
-      nrHits: 0,
-      newWinners: 0,
-      marketSnapshotAt: null,
-      marketSource: "Accounting Internal",
-      refAsins: [],
-      internalOrders: n.orders,
-      internalRevenue: n.revenue,
-      internalProfit: n.profit,
-      internalMarginPct: n.marginPct,
-      internalAvgProfitPerUnit: pStat?.avgProfitPerUnit ?? n.avgProfitPerUnit,
-      internalSkus: n.skus,
-      internalInventory: pStat?.inventoryQty ?? n.inventoryQty,
-      targetInternalStats: pStat
-        ? {
-          orders: pStat.orders,
-          revenue: pStat.revenue,
-          profit: pStat.profit,
-          marginPct: pStat.marginPct,
-          avgProfitPerUnit: pStat.avgProfitPerUnit,
-          skus: pStat.skus,
-          inventory: pStat.inventoryQty,
-        }
-        : null,
-      sourceInternalStats: null,
-      marketStage: "validated",
-      marketStageReason: `Ngách nội bộ đã chứng minh ${n.orders.toLocaleString("en-US")} đơn, biên ${n.marginPct}%.`,
-      parentScore: 82,
-      confidenceScore: 80,
-      rationale: `Hồi sinh / làm mới thiết kế thế hệ mới cho ngách nội bộ từng thắng (${n.orders.toLocaleString("en-US")} đơn, lãi $${Math.round(n.profit).toLocaleString("en-US")}).`,
-    });
-    if (revivalSignals >= 4) break;
-  }
+  // 4 Parallel Market Wave Streams across 100% of marketClusters (High Demand, Emerging, Base Wave, Art Wave)
+  const validMarketClusters = marketClusters.filter((m) => {
+    const nLow = m.niche.trim().toLowerCase();
+    const pLow = m.productType.trim().toLowerCase();
+    if (!nLow || nLow === "general pod" || nLow === "other" || pLow === "other") return false;
+    return true;
+  });
 
-  // Source 2: PPC Proven Search Terms (from ppc_sale_kw_summary)
-  let ppcSignals = 0;
-  for (const pt of ppcTerms) {
-    const inferredBlank = pt.term.includes("tumbler")
-      ? "bullet tumbler"
-      : pt.term.includes("blanket")
-        ? "blanket"
-        : pt.term.includes("mug")
-          ? "mug"
-          : pt.term.includes("stone")
-            ? "stone"
-            : pt.term.includes("suncatcher")
-              ? "stained glass suncatcher"
-              : "bullet tumbler";
-    const { taxonomy, matchedEvent } = classifyEventTaxonomy(pt.term, now);
-    if (taxonomy.eventLifecycleStatus === "expired" || taxonomy.eventLifecycleStatus === "late_season") continue;
-    if (!canAddCandidate(pt.term, inferredBlank)) continue;
-    const key = `cross_niche::${pt.term.toLowerCase()}::${inferredBlank}`;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    ppcSignals += 1;
+  const streamPickers: Array<{
+    stream: "high_demand" | "emerging" | "base_wave" | "art_wave";
+    limit: number;
+    list: MarketCluster[];
+  }> = [
+    {
+      stream: "high_demand",
+      limit: 4,
+      list: validMarketClusters
+        .filter((m) => m.parentAsinsCount >= 3 && m.totalSales >= 1000)
+        .sort((a, b) => b.totalSales - a.totalSales),
+    },
+    {
+      stream: "emerging",
+      limit: 4,
+      list: validMarketClusters
+        .filter((m) => m.nrHits >= 1 || (m.newWinners >= 1 && (m.avgReviews ?? 999) < 350))
+        .sort((a, b) => (b.totalSales / Math.max(1, b.parentAsinsCount)) - (a.totalSales / Math.max(1, a.parentAsinsCount))),
+    },
+    {
+      stream: "base_wave",
+      limit: 3,
+      list: validMarketClusters
+        .filter((m) => m.totalSales / Math.max(1, m.parentAsinsCount) >= 400)
+        .sort((a, b) => (b.totalSales / Math.max(1, b.parentAsinsCount)) - (a.totalSales / Math.max(1, a.parentAsinsCount))),
+    },
+    {
+      stream: "art_wave",
+      limit: 3,
+      list: validMarketClusters
+        .filter((m) => {
+          const t = m.refAsins.map((r) => r.title.toLowerCase()).join(" ");
+          return ["stained glass", "watercolor", "gothic", "farmhouse", "floral", "engraved", "3d"].some((k) => t.includes(k));
+        })
+        .sort((a, b) => b.totalSales - a.totalSales),
+    },
+  ];
 
-    const pStat = productStats.get(inferredBlank) ?? null;
-    const lifecycle = matchedEvent ? resolveEventLifecycle(matchedEvent.eventDate, now) : null;
-    trackCandidate({
-      opportunityType: "cross_niche",
-      bucket: "exploit",
-      niche: pt.term,
-      sourceProductType: inferredBlank,
-      targetProductType: inferredBlank,
-      eventName: matchedEvent?.name ?? null,
-      eventDate: matchedEvent?.eventDate ?? null,
-      eventId: matchedEvent?.eventId ?? null,
-      eventType: taxonomy.eventType,
-      daysUntilEvent: lifecycle?.daysUntil ?? null,
-      marketTotalSales: null,
-      clusterAsinCount: 0,
-      parentAsinsCount: 0,
-      childAsinsCount: 0,
-      dedupNote: null,
-      refAsinsTotalSales: 0,
-      marketMedianPrice: null,
-      marketMedianSales: null,
-      marketAvgReviews: null,
-      nrHits: 0,
-      newWinners: 0,
-      marketSnapshotAt: null,
-      marketSource: "PPC Proven Search Terms",
-      refAsins: [],
-      internalOrders: pt.orders,
-      internalRevenue: pt.sales,
-      internalProfit: 0,
-      internalMarginPct: pStat?.marginPct ?? null,
-      internalAvgProfitPerUnit: pStat?.avgProfitPerUnit ?? null,
-      internalSkus: pStat?.skus ?? 0,
-      internalInventory: pStat?.inventoryQty ?? null,
-      targetInternalStats: pStat
-        ? {
-          orders: pStat.orders,
-          revenue: pStat.revenue,
-          profit: pStat.profit,
-          marginPct: pStat.marginPct,
-          avgProfitPerUnit: pStat.avgProfitPerUnit,
-          skus: pStat.skus,
-          inventory: pStat.inventoryQty,
-        }
-        : null,
-      sourceInternalStats: null,
-      marketStage: "validated",
-      marketStageReason: `PPC Search Term "${pt.term}" ra ${pt.orders} đơn ($${Math.round(pt.sales)} sales).`,
-      parentScore: 80,
-      confidenceScore: 76,
-      rationale: `Từ khóa quảng cáo "${pt.term}" đã chứng minh khách tìm & mua (${pt.orders} đơn, ACOS ${pt.acosPct ?? "—"}%).`,
-      ppcTerm: pt,
-    });
-    if (ppcSignals >= 3) break;
-  }
-
-  // Source 3 & 4: Market Clusters (Niche Research + New Releases) — deduped & late-season filtered
   let marketSignals = 0;
   let marketRejected = 0;
-  for (const m of marketClusters) {
-    const { taxonomy, matchedEvent } = classifyEventTaxonomy(`${m.niche} ${m.refAsins.map((r) => r.title).join(" ")}`, now);
+  for (const sp of streamPickers) {
+    let streamCount = 0;
+    for (const m of sp.list) {
+      if (streamCount >= sp.limit) break;
+      const { taxonomy, matchedEvent } = classifyEventTaxonomy(`${m.niche} ${m.refAsins.map((r) => r.title).join(" ")}`, now);
+      if (taxonomy.eventLifecycleStatus === "expired") {
+        expiredEventsDetected.push(`${matchedEvent?.name ?? m.niche} (${matchedEvent?.eventDate ?? "expired"})`);
+        marketRejected += 1;
+        continue;
+      }
+      if (taxonomy.eventLifecycleStatus === "late_season" && m.totalSales < 3000) {
+        marketRejected += 1;
+        continue;
+      }
 
-    if (taxonomy.eventLifecycleStatus === "expired" || taxonomy.eventLifecycleStatus === "late_season") {
-      expiredEventsDetected.push(`${matchedEvent?.name ?? m.niche} (${matchedEvent?.eventDate ?? taxonomy.eventLifecycleStatus})`);
-      marketRejected += 1;
-      continue;
+      const pt = m.productType;
+      if (!canAddCandidate(m.niche, pt)) continue;
+
+      const oppType: RndOpportunityType =
+        matchedEvent && taxonomy.eventRelevance === "direct"
+          ? "upcoming_event"
+          : sp.stream === "emerging"
+            ? "emerging_trend"
+            : "evergreen";
+
+      const key = `${oppType}::${m.niche.toLowerCase()}::${pt}`;
+      if (seenKeys.has(key)) continue;
+      seenKeys.add(key);
+      marketSignals += 1;
+      streamCount += 1;
+
+      const stage = classifyMarketStage(m);
+      const lifecycle = matchedEvent ? resolveEventLifecycle(matchedEvent.eventDate, now) : null;
+      const streamTag =
+        sp.stream === "high_demand"
+          ? "High Demand Wave"
+          : sp.stream === "emerging"
+            ? "Emerging Wave"
+            : sp.stream === "base_wave"
+              ? "Base Wave"
+              : "Art Wave";
+
+      trackCandidate({
+        opportunityType: oppType,
+        bucket: sp.stream === "emerging" ? "explore" : "exploit",
+        niche: m.niche,
+        sourceProductType: pt,
+        targetProductType: pt,
+        eventName: matchedEvent?.name ?? null,
+        eventDate: matchedEvent?.eventDate ?? null,
+        eventId: matchedEvent?.eventId ?? null,
+        eventType: taxonomy.eventType,
+        daysUntilEvent: lifecycle?.daysUntil ?? null,
+        marketTotalSales: m.totalSales,
+        clusterAsinCount: m.clusterAsinCount,
+        parentAsinsCount: m.parentAsinsCount,
+        childAsinsCount: m.childAsinsCount,
+        dedupNote: m.dedupNote,
+        refAsinsTotalSales: m.refAsinsTotalSales,
+        marketMedianPrice: m.medianPrice,
+        marketMedianSales: m.medianSales,
+        marketAvgReviews: m.avgReviews,
+        nrHits: m.nrHits,
+        newWinners: m.newWinners,
+        marketSnapshotAt: m.snapshotAt,
+        marketSource: `${m.source} (${streamTag})`,
+        refAsins: m.refAsins,
+        internalOrders: 0,
+        internalRevenue: 0,
+        internalProfit: 0,
+        internalMarginPct: null,
+        internalAvgProfitPerUnit: null,
+        internalSkus: 0,
+        internalInventory: null,
+        targetInternalStats: null,
+        sourceInternalStats: null,
+        marketStage: stage.stage,
+        marketStageReason: stage.reason,
+        parentScore: clamp(Math.round(Math.log10(m.totalSales + 10) * 20 + m.newWinners * 5), 45, 95),
+        confidenceScore: 72,
+        rationale: `[${streamTag}] Cụm ${m.niche} (${pt}) đạt ${m.totalSales.toLocaleString("en-US")}/th trên ${m.parentAsinsCount} Parent ASIN độc lập.`,
+      });
     }
-
-    const pt = m.productType;
-    if (!canAddCandidate(m.niche, pt)) continue;
-
-    const pStat = productStats.get(pt) ?? null;
-    const nStat =
-      nicheStats.find(
-        (n) =>
-          n.productType === pt &&
-          (m.niche.toLowerCase().includes(n.niche.toLowerCase()) || n.niche.toLowerCase().includes(m.niche.toLowerCase()))
-      ) ?? null;
-
-    let oppType: RndOpportunityType = "evergreen";
-    const bucket: RndBucket = nStat ? "exploit" : "explore";
-    if (matchedEvent && taxonomy.eventRelevance === "direct") {
-      oppType = "upcoming_event";
-    } else if (m.nrHits >= 1 || (m.newWinners >= 2 && (m.avgReviews ?? 999) < 120)) {
-      oppType = "emerging_trend";
-    }
-
-    const key = `${oppType}::${m.niche.toLowerCase()}::${pt}`;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    marketSignals += 1;
-
-    const stage = classifyMarketStage(m);
-    const lifecycle = matchedEvent ? resolveEventLifecycle(matchedEvent.eventDate, now) : null;
-
-    trackCandidate({
-      opportunityType: oppType,
-      bucket,
-      niche: m.niche,
-      sourceProductType: pt,
-      targetProductType: pt,
-      eventName: matchedEvent?.name ?? null,
-      eventDate: matchedEvent?.eventDate ?? null,
-      eventId: matchedEvent?.eventId ?? null,
-      eventType: taxonomy.eventType,
-      daysUntilEvent: lifecycle?.daysUntil ?? null,
-      marketTotalSales: m.totalSales,
-      clusterAsinCount: m.clusterAsinCount,
-      parentAsinsCount: m.parentAsinsCount,
-      childAsinsCount: m.childAsinsCount,
-      dedupNote: m.dedupNote,
-      refAsinsTotalSales: m.refAsinsTotalSales,
-      marketMedianPrice: m.medianPrice,
-      marketMedianSales: m.medianSales,
-      marketAvgReviews: m.avgReviews,
-      nrHits: m.nrHits,
-      newWinners: m.newWinners,
-      marketSnapshotAt: m.snapshotAt,
-      marketSource: m.source,
-      refAsins: m.refAsins,
-      internalOrders: nStat?.orders ?? pStat?.orders ?? 0,
-      internalRevenue: nStat?.revenue ?? pStat?.revenue ?? 0,
-      internalProfit: nStat?.profit ?? pStat?.profit ?? 0,
-      internalMarginPct: nStat?.marginPct ?? pStat?.marginPct ?? null,
-      internalAvgProfitPerUnit: pStat?.avgProfitPerUnit ?? null,
-      internalSkus: nStat?.skus ?? pStat?.skus ?? 0,
-      internalInventory: pStat?.inventoryQty ?? null,
-      targetInternalStats: pStat
-        ? {
-          orders: pStat.orders,
-          revenue: pStat.revenue,
-          profit: pStat.profit,
-          marginPct: pStat.marginPct,
-          avgProfitPerUnit: pStat.avgProfitPerUnit,
-          skus: pStat.skus,
-          inventory: pStat.inventoryQty,
-        }
-        : null,
-      sourceInternalStats: null,
-      marketStage: stage.stage,
-      marketStageReason: stage.reason,
-      parentScore: clamp(Math.round(Math.log10(m.totalSales + 10) * 20 + m.newWinners * 5), 45, 95),
-      confidenceScore: 72,
-      rationale: `Cụm ${m.niche} (${pt}) bán ${m.totalSales.toLocaleString("en-US")}/tháng trên ${m.parentAsinsCount} Parent ASIN độc lập.`,
-    });
-
-    if (marketSignals >= 5) break;
   }
 
-  // Source 5: Future Events STILL WITHIN LAUNCH WINDOW (Valentine 2027, St. Patrick's, Easter 2027-03-28, Mother's Day)
-  let eventSignals = 0;
-  for (const ev of ANNUAL_EVENTS) {
-    const lc = resolveEventLifecycle(ev.eventDate, now);
-    if (lc.lifecycleStatus !== "active_window" && lc.lifecycleStatus !== "early_prep") continue;
-    // Pick a proven NCE blank (e.g. stone, bullet tumbler, mug, stained glass suncatcher)
-    const blankOrder = ["stone", "bullet tumbler", "stained glass suncatcher", "mug"];
-    const chosenBlank = blankOrder[eventSignals % blankOrder.length];
-    const pStat = productStats.get(chosenBlank) ?? null;
-    const key = `upcoming_event::${ev.name.toLowerCase()}::${chosenBlank}`;
-    if (seenKeys.has(key)) continue;
-    seenKeys.add(key);
-    eventSignals += 1;
-
-    trackCandidate({
-      opportunityType: "upcoming_event",
-      bucket: "validate",
-      niche: ev.name,
-      sourceProductType: chosenBlank,
-      targetProductType: chosenBlank,
-      eventName: ev.name,
-      eventDate: ev.eventDate,
-      eventId: ev.eventId,
-      eventType: "annual",
-      daysUntilEvent: lc.daysUntil,
-      marketTotalSales: null,
-      clusterAsinCount: 0,
-      parentAsinsCount: 0,
-      childAsinsCount: 0,
-      dedupNote: null,
-      refAsinsTotalSales: 0,
-      marketMedianPrice: null,
-      marketMedianSales: null,
-      marketAvgReviews: null,
-      nrHits: 0,
-      newWinners: 0,
-      marketSnapshotAt: null,
-      marketSource: "Event Calendar (2027)",
-      refAsins: [],
-      internalOrders: pStat?.orders ?? 0,
-      internalRevenue: pStat?.revenue ?? 0,
-      internalProfit: pStat?.profit ?? 0,
-      internalMarginPct: pStat?.marginPct ?? null,
-      internalAvgProfitPerUnit: pStat?.avgProfitPerUnit ?? null,
-      internalSkus: pStat?.skus ?? 0,
-      internalInventory: pStat?.inventoryQty ?? null,
-      targetInternalStats: pStat
-        ? {
-          orders: pStat.orders,
-          revenue: pStat.revenue,
-          profit: pStat.profit,
-          marginPct: pStat.marginPct,
-          avgProfitPerUnit: pStat.avgProfitPerUnit,
-          skus: pStat.skus,
-          inventory: pStat.inventoryQty,
-        }
-        : null,
-      sourceInternalStats: null,
-      marketStage: "unknown",
-      marketStageReason: `Còn ${lc.daysUntil} ngày tới ${ev.name} (hạn launch ${lc.launchDeadline}).`,
-      parentScore: 78,
-      confidenceScore: 60,
-      rationale: `Chuẩn bị sớm cho ${ev.name} (${ev.eventDate}, còn ${lc.daysUntil} ngày) trên phôi ${chosenBlank}.`,
-    });
-    if (eventSignals >= 3) break;
-  }
+  // Skip Source 5 (Calendar-only without Market Wave) & keep 4-Stream Market Waves above
+  const eventSignals = 0;
 
   // Source 6: New Product & Adjacent Horizon Discovery (H2/H3 — NOT limited by accounting_sku_master!)
   const h2h3TargetCount = Math.max(
@@ -2359,14 +2992,14 @@ export async function generateParentCandidates(
       internalInventory: pStat?.inventoryQty ?? null,
       targetInternalStats: pStat
         ? {
-            orders: pStat.orders,
-            revenue: pStat.revenue,
-            profit: pStat.profit,
-            marginPct: pStat.marginPct,
-            avgProfitPerUnit: pStat.avgProfitPerUnit,
-            skus: pStat.skus,
-            inventory: pStat.inventoryQty,
-          }
+          orders: pStat.orders,
+          revenue: pStat.revenue,
+          profit: pStat.profit,
+          marginPct: pStat.marginPct,
+          avgProfitPerUnit: pStat.avgProfitPerUnit,
+          skus: pStat.skus,
+          inventory: pStat.inventoryQty,
+        }
         : null,
       sourceInternalStats: null,
       marketStage: stage.stage,
@@ -2386,18 +3019,11 @@ export async function generateParentCandidates(
       note: `Đã tính Historical Launch Cohorts (gồm cả SKU 0 đơn) cho ${launchCohorts.size} phôi.`,
     },
     {
-      source: "PPC Proven Search Terms (ppc_sale_kw_summary)",
-      rowsScanned: ppcTerms.length,
-      signalsDetected: ppcSignals,
-      rejectedCount: Math.max(0, ppcTerms.length - ppcSignals),
-      note: "Phân tách từ khóa khớp trực tiếp phôi đích vs từ khóa chung gián tiếp.",
-    },
-    {
-      source: "Niche Research + New Releases (Parent ASIN Dedup)",
+      source: "Helium 10 Xray + Niche Research + New Releases (Parent ASIN Dedup)",
       rowsScanned: rawNicheRowsCount + rawNrRowsCount,
       signalsDetected: marketSignals,
       rejectedCount: marketRejected,
-      note: `Đã loại trùng ${dedupedRemovedCount} Child ASIN dùng chung Parent và loại ${marketRejected} cụm quá hạn launch.`,
+      note: `Nguồn bắt sóng chính (thay PPC Search Terms). Đã loại trùng ${dedupedRemovedCount} Child ASIN và ${marketRejected} cụm quá hạn.`,
     },
     {
       source: "Event Calendar (2026–2027)",
@@ -2459,4 +3085,269 @@ export function getEventCalendarEntries(
     });
   }
   return entries.sort((a, b) => a.daysUntil - b.daysUntil);
+}
+
+/**
+ * Multi-Store Evaluation Engine:
+ * Evaluates a Concept against a specific Store's DNA (Observed + Strategic),
+ * 5-level Evidence Hierarchy (L1 Exact Store -> L5 External), and Dual Horizon (company vs store).
+ */
+export function computeStoreFitEvaluation(params: {
+  opportunity: RndOpportunity;
+  storeProfile: RndStoreProfile;
+  storeProductStats: Map<string, InternalProductStat>;
+  groupProductStats: Map<string, InternalProductStat>;
+  storeNicheStats: InternalNicheStat[];
+  storeLaunchCohorts: Map<string, RndLaunchCohort>;
+  groupLaunchCohorts: Map<string, RndLaunchCohort>;
+  storeSimilarSkus: RndSimilarSkuTrend[];
+}): Omit<RndConceptStoreEvaluation, "id" | "routingRank" | "routingStatus" | "routingNote"> {
+  const { opportunity, storeProfile } = params;
+  const targetPt = normalizeProductType(opportunity.targetProductType);
+  const obs = storeProfile.observedDna;
+  const strat = storeProfile.strategicDna;
+
+  const storePtStat = params.storeProductStats.get(targetPt) ?? null;
+  const groupPtStat = params.groupProductStats.get(targetPt) ?? null;
+  const storeNicheMatch =
+    params.storeNicheStats.find(
+      (n) =>
+        n.productType === targetPt &&
+        (opportunity.niche.toLowerCase().includes(n.niche.toLowerCase()) ||
+          n.niche.toLowerCase().includes(opportunity.niche.toLowerCase()))
+    ) ?? null;
+
+  // Dual Horizon: Company Horizon vs Store Horizon
+  const companyHorizon: RndHorizon =
+    opportunity.companyHorizon ??
+    (groupPtStat && groupPtStat.skus >= 5 && groupPtStat.orders >= 50
+      ? "H1"
+      : groupPtStat && groupPtStat.skus > 0
+        ? "H2"
+        : "H3");
+  const storeHorizon: RndHorizon =
+    storePtStat && storePtStat.skus >= 3 && storePtStat.orders >= 30
+      ? "H1"
+      : storePtStat && storePtStat.skus > 0
+        ? "H2"
+        : "H3";
+
+  // 5-Level Evidence Hierarchy
+  const ppcMatch = obs.winningKeywords.find((k) => {
+    const t = k.term.toLowerCase();
+    return t.includes(targetPt.split(" ")[0]) || opportunity.niche.toLowerCase().split(" ").some((w) => w.length >= 4 && t.includes(w));
+  });
+  const evidenceLevel: RndEvidenceLevel =
+    storeNicheMatch && storeNicheMatch.orders >= 10
+      ? "L1_exact_store"
+      : storePtStat && storePtStat.orders >= 10
+        ? "L2_store_cohort"
+        : groupPtStat && groupPtStat.orders >= 50
+          ? "L4_group_benchmark"
+          : "L5_external";
+
+  // Store-specific Financials (prefer Store L1/L2 -> fallback Group L4 with note)
+  const effectivePtStat = storePtStat && storePtStat.orders >= 5 ? storePtStat : groupPtStat;
+  const isGroupBenchmark = !(storePtStat && storePtStat.orders >= 5) && Boolean(groupPtStat);
+  const unitProfit = effectivePtStat?.avgProfitPerUnit ?? opportunity.estimatedProfitPerUnit ?? null;
+  const marginPct = effectivePtStat?.marginPct ?? opportunity.financials.marginPct ?? null;
+  const targetPrice = opportunity.evidence.present.directMarket?.medianPrice ?? opportunity.financials.targetPrice ?? obs.asp ?? null;
+
+  const financials: RndFinancials = {
+    ...opportunity.financials,
+    contributionPerUnit: unitProfit,
+    historicalProfitPerUnit: unitProfit,
+    marginPct,
+    targetPrice,
+    blankInventory: storePtStat?.inventoryQty ?? null,
+    dataSource:
+      storePtStat && storePtStat.orders >= 5
+        ? `${storeProfile.storeName} Accounting (${storePtStat.skus} SKU, ${storePtStat.orders} đơn)`
+        : isGroupBenchmark
+          ? `Group Benchmark NCE (Store ${storeProfile.storeName} chưa bán phôi ${targetPt})`
+          : `Chưa có dữ liệu nội bộ cho ${targetPt}`,
+  };
+
+  // Store-specific Forecast
+  const storeCohort = params.storeLaunchCohorts.get(targetPt) ?? null;
+  const groupCohort = params.groupLaunchCohorts.get(targetPt) ?? null;
+  const forecast = buildLaunchRampForecast({
+    directMarket: opportunity.evidence.present.directMarket,
+    contributionPerUnit: unitProfit,
+    launchCohort: storeCohort ?? groupCohort,
+    lifecycleStatus: opportunity.taxonomy.eventLifecycleStatus,
+    demandPattern: opportunity.taxonomy.demandPattern,
+    daysUntilEvent: opportunity.evidence.future.daysUntilEvent,
+  });
+  const expectedProfit90d = forecast.scenarios?.[1]?.profit90d ?? null;
+
+  // 8-Component Store-Fit Scoring Engine (100 pts total)
+  const fitBreakdown: RndStoreFitComponent[] = [];
+
+  // 1. Phù hợp tệp khách hàng & định vị (20%)
+  let posScore = 10;
+  if (strat.positioning === "Premium" && (targetPrice ?? 0) >= 24) posScore = 19;
+  else if (strat.positioning === "Mass Market" && (targetPrice ?? 99) <= 23) posScore = 18;
+  else if (strat.positioning === "Personalized" || strat.positioning === "Gift") posScore = 17;
+  else if (strat.positioning === "Niche Specialist") posScore = 16;
+  fitBreakdown.push({
+    key: "positioning",
+    label: "Phù hợp tệp khách hàng & định vị",
+    weight: 20,
+    score: posScore,
+    detail: `Định vị ${strat.positioning}${targetPrice ? ` · Giá thị trường ~$${targetPrice}` : ""}`,
+  });
+
+  // 2. Lợi nhuận kỳ vọng tại Store (20%)
+  const profitScore =
+    expectedProfit90d != null
+      ? clamp(Math.round((expectedProfit90d / 1200) * 16 + ((marginPct ?? 0) / 30) * 4), 2, 20)
+      : unitProfit != null && unitProfit > 0
+        ? clamp(Math.round((unitProfit / 8) * 14), 4, 16)
+        : 6;
+  fitBreakdown.push({
+    key: "expected_profit",
+    label: "Lợi nhuận kỳ vọng tại Store",
+    weight: 20,
+    score: profitScore,
+    detail:
+      expectedProfit90d != null
+        ? `Dự báo lãi 90 ngày: $${expectedProfit90d.toLocaleString("en-US")} (${isGroupBenchmark ? "theo Group Benchmark" : "theo Store"})`
+        : "Chưa đủ dữ liệu dự báo lợi nhuận 90 ngày",
+  });
+
+  // 3. Lịch sử thành công ngách tương đồng (15%)
+  const nicheScore = storeNicheMatch
+    ? clamp(Math.round(8 + Math.min(7, storeNicheMatch.orders / 15)), 8, 15)
+    : storePtStat && storePtStat.orders >= 20
+      ? 10
+      : 4;
+  fitBreakdown.push({
+    key: "niche_history",
+    label: "Lịch sử thành công ngách tương đồng",
+    weight: 15,
+    score: nicheScore,
+    detail: storeNicheMatch
+      ? `Store đã bán ${storeNicheMatch.orders} đơn ngách này ($${Math.round(storeNicheMatch.profit)} lãi)`
+      : `Store chưa có lịch sử trực tiếp ở ngách "${opportunity.niche}"`,
+  });
+
+  // 4. PPC & khả năng tiếp cận keyword (15%)
+  const ppcScore = ppcMatch ? clamp(10 + Math.min(5, ppcMatch.orders), 10, 15) : obs.winningKeywords.length > 0 ? 8 : 5;
+  fitBreakdown.push({
+    key: "ppc_access",
+    label: "PPC & khả năng tiếp cận keyword",
+    weight: 15,
+    score: ppcScore,
+    detail: ppcMatch
+      ? `Store đã có PPC win "${ppcMatch.term}" (${ppcMatch.orders} đơn)`
+      : "Chưa có keyword PPC trùng trực tiếp tại Store",
+  });
+
+  // 5. Khả năng cạnh tranh (10%)
+  const avgRev = opportunity.evidence.present.directMarket?.avgReviews ?? null;
+  const maxRev = strat.maxCompetitorReviews ?? (obs.lifecycleStage === "new" ? 150 : 600);
+  const compScore =
+    avgRev == null ? 5 : avgRev <= maxRev ? 10 : avgRev <= maxRev * 2 ? 6 : 2;
+  fitBreakdown.push({
+    key: "competition",
+    label: "Khả năng cạnh tranh",
+    weight: 10,
+    score: compScore,
+    detail:
+      avgRev != null
+        ? `Review TB đối thủ: ${avgRev} (ngưỡng Store: ${maxRev})`
+        : "Chưa có số liệu review đối thủ trực tiếp",
+  });
+
+  // 6. Phù hợp danh mục chiến lược (10%)
+  const isExcluded = strat.excludedProductTypes.some((p) => normalizeProductType(p) === targetPt);
+  const isTargeted = strat.targetProductTypes.some((p) => normalizeProductType(p) === targetPt);
+  const isTargetNiche = strat.targetNiches.some((n) => opportunity.niche.toLowerCase().includes(n.toLowerCase()));
+  const stratScore = isExcluded ? 0 : isTargeted && isTargetNiche ? 10 : isTargeted || isTargetNiche ? 8 : 5;
+  fitBreakdown.push({
+    key: "strategic_fit",
+    label: "Phù hợp danh mục chiến lược",
+    weight: 10,
+    score: stratScore,
+    detail: isExcluded
+      ? `Phôi ${targetPt} nằm trong danh sách hạn chế của Store`
+      : isTargeted
+        ? `Khớp phôi mục tiêu (${targetPt}) trong Strategic DNA`
+        : `Mở rộng ngoài danh mục trọng tâm hiện tại`,
+  });
+
+  // 7. Năng lực vận hành & nguồn lực (5%)
+  const opsScore = storeHorizon === "H1" ? 5 : storeHorizon === "H2" ? 4 : strat.allowNewProducts ? 3 : 1;
+  fitBreakdown.push({
+    key: "operational",
+    label: "Năng lực vận hành & nguồn lực",
+    weight: 5,
+    score: opsScore,
+    detail: `Store Horizon: ${storeHorizon} (Company: ${companyHorizon})`,
+  });
+
+  // 8. Khả năng mở rộng không tự cạnh tranh (5%)
+  const highCannibal = params.storeSimilarSkus.find((s) => s.cannibalizationRisk === "high");
+  const medCannibal = params.storeSimilarSkus.find((s) => s.cannibalizationRisk === "medium");
+  const cannibalizationRisk: "low" | "medium" | "high" = highCannibal ? "high" : medCannibal ? "medium" : "low";
+  const cannibalizationNote = highCannibal
+    ? `Trùng tệp SKU ${highCannibal.sku} đang tăng trưởng tại ${storeProfile.storeName}`
+    : medCannibal
+      ? `Có SKU ${medCannibal.sku} đang bán ổn định cùng ngách tại Store`
+      : "Không trùng SKU đang tăng trưởng tại Store";
+  const nonCannibalScore = highCannibal ? 1 : medCannibal ? 3 : 5;
+  fitBreakdown.push({
+    key: "non_cannibal",
+    label: "Khả năng mở rộng không tự cạnh tranh",
+    weight: 5,
+    score: nonCannibalScore,
+    detail: cannibalizationNote,
+  });
+
+  const storeFitScore = clamp(
+    fitBreakdown.reduce((s, c) => s + c.score, 0),
+    0,
+    100
+  );
+
+  const evidenceConfidenceScore = clamp(
+    Math.round(
+      opportunity.confidenceScore * 0.65 +
+      (evidenceLevel === "L1_exact_store"
+        ? 35
+        : evidenceLevel === "L2_store_cohort"
+          ? 25
+          : evidenceLevel === "L4_group_benchmark"
+            ? 15
+            : 5)
+    ),
+    15,
+    98
+  );
+
+  const operationalReadinessScore =
+    storeHorizon === "H1" ? 88 : storeHorizon === "H2" ? 58 : 24;
+
+  return {
+    teamId: storeProfile.teamId,
+    opportunityId: opportunity.id,
+    storeId: storeProfile.storeId,
+    storeName: storeProfile.storeName,
+    marketOpportunityScore: opportunity.marketOpportunityScore ?? opportunity.opportunityScore,
+    conceptQualityScore: opportunity.opportunityScore ?? 68,
+    storeFitScore,
+    evidenceConfidenceScore,
+    operationalReadinessScore,
+    companyHorizon,
+    storeHorizon,
+    evidenceLevel,
+    expectedProfit90d,
+    estimatedProfitPerUnit: unitProfit,
+    financials,
+    forecast,
+    fitBreakdown,
+    cannibalizationRisk,
+    cannibalizationNote,
+  } as Omit<RndConceptStoreEvaluation, "id" | "routingRank" | "routingStatus" | "routingNote">;
 }
