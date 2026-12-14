@@ -21,36 +21,36 @@ const METRICS: Array<{
   /** BSR: số nhỏ là tốt nên đảo trục để xu hướng tốt đi lên. */
   lowerIsBetter?: boolean;
 }> = [
-  {
-    id: "sales",
-    tab: "Sales/tháng",
-    label: "Sales/tháng (ước tính)",
-    pick: (r) => r.row.metrics?.monthlySales,
-    format: (v) => Math.round(v).toLocaleString("en-US"),
-  },
-  {
-    id: "bsr",
-    tab: "BSR",
-    label: "BSR (rank thấp = tốt)",
-    pick: (r) => r.row.metrics?.bsr,
-    format: (v) => `#${Math.round(v).toLocaleString("en-US")}`,
-    lowerIsBetter: true,
-  },
-  {
-    id: "reviews",
-    tab: "Review",
-    label: "Số review",
-    pick: (r) => r.row.metrics?.reviews,
-    format: (v) => Math.round(v).toLocaleString("en-US"),
-  },
-  {
-    id: "price",
-    tab: "Giá",
-    label: "Giá",
-    pick: (r) => r.row.metrics?.price,
-    format: (v) => `$${v.toFixed(2)}`,
-  },
-];
+    {
+      id: "sales",
+      tab: "Sales/tháng",
+      label: "Sales/tháng (ước tính)",
+      pick: (r) => r.row.metrics?.monthlySales,
+      format: (v) => Math.round(v).toLocaleString("en-US"),
+    },
+    {
+      id: "bsr",
+      tab: "BSR",
+      label: "BSR (rank thấp = tốt)",
+      pick: (r) => r.row.metrics?.bsr,
+      format: (v) => `#${Math.round(v).toLocaleString("en-US")}`,
+      lowerIsBetter: true,
+    },
+    {
+      id: "reviews",
+      tab: "Review",
+      label: "Số review",
+      pick: (r) => r.row.metrics?.reviews,
+      format: (v) => Math.round(v).toLocaleString("en-US"),
+    },
+    {
+      id: "price",
+      tab: "Giá",
+      label: "Giá",
+      pick: (r) => r.row.metrics?.price,
+      format: (v) => `$${v.toFixed(2)}`,
+    },
+  ];
 
 const RANGES: Array<{ id: string; label: string; days: number | null }> = [
   { id: "30", label: "30 ngày", days: 30 },
@@ -100,17 +100,33 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const [rangeId, setRangeId] = useState("all");
   // Mốc "bây giờ" cố định lúc mở popup, để các khoảng 30 / 90 ngày không đổi giữa các lần vẽ lại.
   const [now] = useState(() => Date.now());
-  // Ưu tiên số riêng ASIN: có ít nhất 1 bản ghi số riêng thì chỉ vẽ theo số riêng (không gộp với số cả nhóm);
-  // chỉ khi ASIN chưa có số riêng nào mới vẽ theo số cả nhóm.
+  // Ưu tiên số riêng ASIN khi có đủ ít nhất MIN_POINTS (2 ngày) để vẽ biểu đồ;
+  // nếu số riêng chỉ có 0–1 ngày (vd mới có 1 lần Xray hoặc 1 bản cũ) mà số cả nhóm có >= 2 ngày → vẽ theo số cả nhóm.
   const salesScope = useMemo(() => {
-    let hasAsin = false;
-    let hasParent = false;
+    const isBadge = (r: AsinRecord) => r.row.metrics?.salesSource === "amazon_badge";
+    const skipBadge = records.some((r) => !isBadge(r) && r.row.metrics?.monthlySales != null);
+    const asinDays = new Set<string>();
+    const parentDays = new Set<string>();
     for (const r of records) {
-      if (asinSales(r.row) != null) hasAsin = true;
-      if (parentSales(r.row) != null) hasParent = true;
+      if (asinSales(r.row) != null && !(skipBadge && isBadge(r))) {
+        const measuredAt =
+          r.row.metrics?.salesSource === "asin_child"
+            ? r.row.metrics?.asinSalesAt
+            : r.row.metrics?.salesSource === "helium10"
+              ? r.row.h10?.fetchedAt
+              : undefined;
+        const t = new Date(measuredAt || r.capturedAt).getTime();
+        if (Number.isFinite(t)) asinDays.add(dayKey(t));
+      }
+      if (parentSales(r.row) != null && !(skipBadge && isBadge(r))) {
+        const t = new Date(r.capturedAt).getTime();
+        if (Number.isFinite(t)) parentDays.add(dayKey(t));
+      }
     }
-    if (hasAsin) return "asin" as const;
-    if (hasParent) return "parent" as const;
+    if (asinDays.size >= MIN_POINTS) return "asin" as const;
+    if (parentDays.size >= MIN_POINTS) return "parent" as const;
+    if (asinDays.size > 0) return "asin" as const;
+    if (parentDays.size > 0) return "parent" as const;
     return "any" as const;
   }, [records]);
   const metric = useMemo(() => {
@@ -170,9 +186,8 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
               type="button"
               aria-pressed={m.id === metricId}
               onClick={() => setMetricId(m.id)}
-              className={`min-h-[32px] flex-1 rounded-full px-3 text-[13px] font-medium transition-colors duration-150 ${
-                m.id === metricId ? "bg-white text-[#0F172A] shadow-sm" : "text-slate-600 hover:text-[#0F172A]"
-              }`}
+              className={`min-h-[32px] flex-1 rounded-full px-3 text-[13px] font-medium transition-colors duration-150 ${m.id === metricId ? "bg-white text-[#0F172A] shadow-sm" : "text-slate-600 hover:text-[#0F172A]"
+                }`}
             >
               {m.id === "sales" ? salesTabLabel : m.tab}
             </button>
@@ -185,9 +200,8 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
               type="button"
               aria-pressed={r.id === rangeId}
               onClick={() => setRangeId(r.id)}
-              className={`underline underline-offset-2 transition-colors duration-150 ${
-                r.id === rangeId ? "font-semibold text-[#2D8952]" : "text-slate-600 hover:text-[#0F172A]"
-              }`}
+              className={`underline underline-offset-2 transition-colors duration-150 ${r.id === rangeId ? "font-semibold text-[#2D8952]" : "text-slate-600 hover:text-[#0F172A]"
+                }`}
             >
               {r.label}
             </button>
