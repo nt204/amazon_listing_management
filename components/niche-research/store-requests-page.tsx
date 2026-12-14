@@ -389,7 +389,7 @@ function GroupRow({ label, rows }: { label: string; rows: StoreRequestView[] }) 
   const failed = rows.filter((r) => r.stage === "failed").length;
   const asins = rows.reduce((sum, r) => sum + (r.asinCount ?? 0), 0);
   return (
-    <tr className="bg-slate-50/90 text-[12px] font-bold text-slate-700">
+    <tr className="border-y border-emerald-200/80 bg-emerald-50/80 text-[12px] font-bold text-emerald-900">
       <td colSpan={8} className="px-4 py-2">
         <span className="inline-flex flex-wrap items-center gap-2">
           <span>{label}</span>
