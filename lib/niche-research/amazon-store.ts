@@ -467,32 +467,59 @@ export async function crawlVariationsFromDp(
           const children: Record<string, string> = {};
           const asinRe = /^[A-Z0-9]{10}$/;
 
+          const extractJsonObjectAfterKey = (text: string, key: string): Record<string, unknown> | null => {
+            const idx = text.indexOf(`"${key}"`);
+            if (idx < 0) return null;
+            const colon = text.indexOf(":", idx + key.length + 2);
+            if (colon < 0) return null;
+            const start = text.indexOf("{", colon);
+            if (start < 0) return null;
+            let depth = 0;
+            let inStr = false;
+            let escaped = false;
+            for (let i = start; i < text.length; i++) {
+              const ch = text[i];
+              if (inStr) {
+                if (escaped) escaped = false;
+                else if (ch === "\\") escaped = true;
+                else if (ch === '"') inStr = false;
+                continue;
+              }
+              if (ch === '"') {
+                inStr = true;
+                continue;
+              }
+              if (ch === "{") depth++;
+              else if (ch === "}") {
+                depth--;
+                if (depth === 0) {
+                  try {
+                    return JSON.parse(text.slice(start, i + 1)) as Record<string, unknown>;
+                  } catch {
+                    return null;
+                  }
+                }
+              }
+            }
+            return null;
+          };
+
           // 1) Đọc JSON twister nhúng trong thẻ <script> (chứa đủ toàn bộ child ASIN + nhãn biến thể)
           for (const script of document.querySelectorAll("script")) {
             const text = script.textContent || "";
             if (!text.includes("dimensionValuesDisplayData") && !text.includes("asinVariationValues")) continue;
-            const dimMatch = text.match(/"dimensionValuesDisplayData"\s*:\s*(\{[\s\S]*?\})\s*(?:,|\})/);
-            if (dimMatch) {
-              try {
-                const parsed = JSON.parse(dimMatch[1]) as Record<string, unknown>;
-                for (const [k, v] of Object.entries(parsed)) {
-                  if (!asinRe.test(k)) continue;
-                  const label = Array.isArray(v) ? v.map((x) => String(x)).join(" / ") : "";
-                  children[k] = label;
-                }
-              } catch {
-                // bỏ qua JSON lồng phức tạp, fallback bên dưới
+            const dimObj = extractJsonObjectAfterKey(text, "dimensionValuesDisplayData");
+            if (dimObj) {
+              for (const [k, v] of Object.entries(dimObj)) {
+                if (!asinRe.test(k)) continue;
+                const label = Array.isArray(v) ? v.map((x) => String(x)).join(" / ") : "";
+                children[k] = label;
               }
             }
-            const varMatch = text.match(/"asinVariationValues"\s*:\s*(\{[\s\S]*?\})\s*,\s*"[a-zA-Z]/);
-            if (varMatch) {
-              try {
-                const parsed = JSON.parse(varMatch[1]) as Record<string, unknown>;
-                for (const k of Object.keys(parsed)) {
-                  if (asinRe.test(k) && !(k in children)) children[k] = "";
-                }
-              } catch {
-                // bỏ qua
+            const varObj = extractJsonObjectAfterKey(text, "asinVariationValues");
+            if (varObj) {
+              for (const k of Object.keys(varObj)) {
+                if (asinRe.test(k) && !(k in children)) children[k] = "";
               }
             }
           }
