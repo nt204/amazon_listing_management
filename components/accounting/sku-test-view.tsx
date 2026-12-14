@@ -1499,11 +1499,6 @@ export function SkuTestView() {
                                         : "text-slate-400"
                                     }`}
                                   >
-                                    {isCustom && (
-                                      <span className={`mr-1 text-[10px] ${isAvailCellAlert ? "text-rose-100" : "text-rose-600"}`}>
-                                        ●
-                                      </span>
-                                    )}
                                     {formatInteger(item.available_now)}
                                   </button>
                                 );
