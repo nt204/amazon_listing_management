@@ -4,6 +4,14 @@
 import { AccountingFreshness } from "./accounting-freshness";
 import { profitColClass } from "./profit-column";
 import { ColumnHeaderMenu, filterOptionsFor, passesValueFilters, type ValueFilters } from "./column-header-menu";
+import {
+  AvailableAlertModal,
+  getEffectiveAvailableThreshold,
+  hasCustomAvailableThreshold,
+  isAvailableAlert,
+  useAvailableAlertConfig,
+  type AvailableAlertTarget,
+} from "./available-alert-config";
 
 const skuRowValue = (item: SkuWinItem, colId: string) => (item as unknown as Record<string, unknown>)[colId];
 // Cột không lọc theo giá trị được (ảnh, STT, biểu đồ)
@@ -323,6 +331,8 @@ export function SkuTestView() {
     y: number;
   } | null>(null);
   const columnMenuRef = useRef<HTMLDivElement>(null);
+  const { alertConfig, updateAlertConfig } = useAvailableAlertConfig();
+  const [alertModalTarget, setAlertModalTarget] = useState<AvailableAlertTarget | null>(null);
 
   // Column Filters
   // Lọc theo giá trị kiểu Excel (bấm tên cột)
@@ -1102,6 +1112,11 @@ export function SkuTestView() {
                           {/* Bấm vào tiêu đề → menu sắp xếp / lọc / tuỳ chọn cột */}
                           <span className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate" title={`Bấm để sắp xếp / lọc / tuỳ chọn cột ${displayColLabel}`}>
                             <span className="truncate">{displayColLabel}</span>
+                            {col.id === "available_now" && alertConfig.globalThreshold !== null && (
+                              <span className="shrink-0 rounded bg-rose-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white">
+                                ≤{alertConfig.globalThreshold}
+                              </span>
+                            )}
                             {isSorted && (
                               <span className="shrink-0 text-slate-950">
                                 {sortDirection === "asc" ? <CaretUpIcon size={12} weight="bold" /> : <CaretDownIcon size={12} weight="bold" />}
@@ -1331,8 +1346,13 @@ export function SkuTestView() {
                           const isKeyBoldCol = col.id === "stt" || col.id === "mockup" || col.id === "sku";
                           const isProfitCol = col.id === "profit";
                           const profitColor = isProfitCol ? profitBg(item.profit) : undefined;
+                          const isAvailCellAlert =
+                            col.id === "available_now" &&
+                            isAvailableAlert(alertConfig, selectedStoreId, item.sku, item.available_now);
                           const bgStyle = profitColor
                             ? { backgroundColor: profitColor }
+                            : isAvailCellAlert
+                            ? { backgroundColor: "#ef4444" }
                             : col.id === "available_now"
                             ? { backgroundColor: isEven ? STOCK_TINT : STOCK_TINT_ALT }
                             : f.isFrozen
@@ -1454,11 +1474,40 @@ export function SkuTestView() {
                               )}
 
                               {/* Available now — tồn FBA hiện tại */}
-                              {col.id === "available_now" && (
-                                <span className={`tabular-nums ${item.available_now > 0 ? "text-slate-900" : "text-slate-400"}`}>
-                                  {formatInteger(item.available_now)}
-                                </span>
-                              )}
+                              {col.id === "available_now" && (() => {
+                                const effectiveThreshold = getEffectiveAvailableThreshold(alertConfig, selectedStoreId, item.sku);
+                                const isCustom = hasCustomAvailableThreshold(alertConfig, selectedStoreId, item.sku);
+                                const titleText = effectiveThreshold !== null
+                                  ? `Ngưỡng cảnh báo${isCustom ? " riêng" : ""}: ≤ ${effectiveThreshold} (bấm để chỉnh)`
+                                  : "Bấm để đặt ngưỡng cảnh báo riêng";
+                                return (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setAlertModalTarget({
+                                        mode: "sku",
+                                        sku: item.sku,
+                                        availableNow: item.available_now,
+                                      })
+                                    }
+                                    title={titleText}
+                                    className={`w-full text-right tabular-nums cursor-pointer hover:underline ${
+                                      isAvailCellAlert
+                                        ? "font-bold text-white"
+                                        : item.available_now > 0
+                                        ? "text-slate-900"
+                                        : "text-slate-400"
+                                    }`}
+                                  >
+                                    {isCustom && (
+                                      <span className={`mr-1 text-[10px] ${isAvailCellAlert ? "text-rose-100" : "text-rose-600"}`}>
+                                        ●
+                                      </span>
+                                    )}
+                                    {formatInteger(item.available_now)}
+                                  </button>
+                                );
+                              })()}
 
                               {/* Ads Fee */}
                               {col.id === "ads_fee" && (
@@ -1647,6 +1696,23 @@ export function SkuTestView() {
               setPage(1);
             }}
             actions={<>
+              {field === "available_now" && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAlertModalTarget({ mode: "global" });
+                    setColumnContextMenu(null);
+                  }}
+                  className="flex items-center gap-2 w-full px-2.5 py-1.5 rounded-lg text-left text-xs font-bold text-rose-700 bg-rose-50 hover:bg-rose-100 transition cursor-pointer"
+                >
+                  <WarningCircleIcon size={14} weight="bold" className="text-rose-600 shrink-0" />
+                  <span>
+                    Cấu hình ngưỡng cảnh báo
+                    {alertConfig.globalThreshold !== null ? ` (≤ ${alertConfig.globalThreshold})` : ""}
+                  </span>
+                </button>
+              )}
+
               {/* Thu nhỏ cột này */}
               <button
                 type="button"
@@ -1734,6 +1800,14 @@ export function SkuTestView() {
           />
         );
       })()}
+
+      <AvailableAlertModal
+        target={alertModalTarget}
+        storeId={selectedStoreId}
+        config={alertConfig}
+        onUpdate={updateAlertConfig}
+        onClose={() => setAlertModalTarget(null)}
+      />
 
       {/* 4. TARGET & PRICE EDIT MODAL */}
       {targetModalItem && (
