@@ -1129,7 +1129,7 @@ const STORE_COLUMNS: { key: StoreSortKey; label: string }[] = [
   { key: "basecost", label: "Base cost" },
   { key: "tacos", label: "TACOS" },
   { key: "acos", label: "ACOS" },
-  { key: "stockUnits", label: "Tồn" },
+  { key: "stockUnits", label: "Available now" },
   { key: "stock", label: "Giá trị tồn" },
 ];
 
@@ -1354,8 +1354,8 @@ function StoresPerformance({
   // Tồn lấy theo ảnh chụp Inventory Ledger mới nhất không quá ngày cuối khoảng (crawler chạy theo tuần)
   const stockDates = Array.from(new Set(rows.map((r) => r.stockDate).filter((d): d is string => Boolean(d)))).sort();
   const stockTitle = stockDates.length
-    ? `Tồn FBA + AWD theo ảnh chụp kho Amazon ngày ${stockDates.map((d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`).join(", ")} (mới nhất không quá ngày cuối khoảng đang xem)`
-    : "Chưa có ảnh chụp tồn kho tới ngày cuối khoảng đang xem";
+    ? `Available now (FBA) theo báo cáo tồn ngày ${stockDates.map((d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`).join(", ")} (mới nhất không quá ngày cuối khoảng đang xem)`
+    : "Chưa có dữ liệu Available now tới ngày cuối khoảng đang xem";
 
   // Bấm "Store": về All store (bỏ lọc store / team) và xếp mặc định gom theo team FBA 1 → FBA 2 → … → FBM.
   const toggleSort = (key: StoreSortKey) => {
@@ -1429,7 +1429,7 @@ function StoresPerformance({
                     </span>
                     <span>ACOS {ratioOrDash(c.acos, c.revenueAds)}</span>
                     <span>{int.format(c.quantity)} units</span>
-                    {row.stockUnits != null && <span>Tồn {int.format(row.stockUnits)}</span>}
+                    {row.stockUnits != null && <span>Available {int.format(row.stockUnits)}</span>}
                     {row.stockValue != null && <span>Giá trị tồn {money(row.stockValue)}</span>}
                   </div>
                 </div>

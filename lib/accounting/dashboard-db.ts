@@ -25,7 +25,7 @@ import { listFbmDaily, listFbmSkuFixed } from "@/lib/accounting/fbm-financials-d
 import { listSkuWin } from "@/lib/accounting/sku-win-db";
 import { storeHasFbaTeam, storeHasTeam } from "@/lib/accounting/store-teams";
 import { summarizeDays, type DashboardDay, type DashboardTotals } from "@/lib/accounting/dashboard-totals";
-import { queryStockAt, type StoreStockAt } from "@/lib/accounting/dashboard-stock";
+import { queryAvailableNowAt, type StoreStockAt } from "@/lib/accounting/dashboard-stock";
 
 export type { DashboardDay, DashboardTotals };
 
@@ -912,14 +912,14 @@ async function loadStockValues(
     cache,
     storeIds.map((id) => ({
       id,
-      key: `${DASHBOARD_CACHE_PREFIX}stock-at:${id}:${asOf}:${status || "all"}`,
+      key: `${DASHBOARD_CACHE_PREFIX}avail-at:${id}:${asOf}:${status || "all"}`,
       stamp: recentStamp(cache),
     })),
     async (ids) => {
-      const rows = await Promise.all(ids.map((id) => queryStockAt([id], asOf, status)));
+      const rows = await Promise.all(ids.map((id) => queryAvailableNowAt([id], asOf, status)));
       return new Map(ids.map((id, i) => [id, rows[i].get(id) ?? null]));
     },
-    `stock-at:${asOf}:${status || "all"}`,
+    `avail-at:${asOf}:${status || "all"}`,
   );
   return new Map(storeIds.map((id) => [id, values.get(id) ?? null]));
 }
