@@ -23,9 +23,9 @@ const fullTimestamp = new Intl.DateTimeFormat("vi-VN", {
   timeStyle: "short",
 });
 
-function Timestamp({ label, value }: { label: string; value: string | null | undefined }) {
+function Timestamp({ label, value, tooltip }: { label: string; value: string | null | undefined; tooltip?: string }) {
   return (
-    <span className="whitespace-nowrap">
+    <span className="whitespace-nowrap" title={tooltip}>
       <span>{label} </span>
       {value ? (
         <time dateTime={value} title={`${fullTimestamp.format(new Date(value))} (UTC+7)`} className="font-medium text-slate-700">
@@ -36,7 +36,7 @@ function Timestamp({ label, value }: { label: string; value: string | null | und
   );
 }
 
-const stockLabels = { day: "Tồn ngày", week: "Tồn tuần", month: "Tồn tháng" };
+const stockLabels = { day: "Tồn ngày cập nhật", week: "Tồn tuần cập nhật", month: "Tồn tháng cập nhật" };
 
 export function AccountingFreshness({ view, storeIds, storeName, channel, team, enabled = true, refreshKey, fileUpdatedAt, showStock = true, stockThrough, stockMonths }: {
   view: AccountingFreshnessView;
@@ -105,11 +105,19 @@ export function AccountingFreshness({ view, storeIds, storeName, channel, team, 
       className="flex flex-col items-end gap-x-2 text-[10px] leading-tight text-slate-600 tabular-nums sm:flex-row sm:items-center"
       title={current && !current.data ? "Không đọc được mốc cập nhật" : "Lần cập nhật mới nhất theo store và kênh đang xem (giờ Việt Nam)"}
     >
-      <Timestamp label="Dữ liệu" value={view === "files" ? fileUpdatedAt : current ? current.data?.dataAt ?? null : undefined} />
+      <Timestamp
+        label="Dữ liệu cập nhật"
+        value={view === "files" ? fileUpdatedAt : current ? current.data?.dataAt ?? null : undefined}
+        tooltip="Thời điểm cập nhật dữ liệu bán hàng / tài chính mới nhất (giờ VN)"
+      />
       {stock && (
         <>
           <span aria-hidden className="hidden text-slate-400 sm:inline">·</span>
-          <Timestamp label={stockLabels[stock.period]} value={stock.at} />
+          <Timestamp
+            label={stockLabels[stock.period]}
+            value={stock.at}
+            tooltip="Thời điểm cập nhật báo cáo tồn kho mới nhất (giờ VN)"
+          />
         </>
       )}
     </div>,

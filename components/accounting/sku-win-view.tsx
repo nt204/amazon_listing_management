@@ -1189,7 +1189,14 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           }`}
                         >
                           {/* Bấm vào tiêu đề → menu sắp xếp / lọc / tuỳ chọn cột */}
-                          <span className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate" title={`Bấm để sắp xếp / lọc / tuỳ chọn cột ${displayColLabel}`}>
+                          <span
+                            className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate"
+                            title={
+                              col.id === "available_now"
+                                ? "Available now = FBA available + AWD available (chỉ tính hàng sẵn có, không gồm Inbound/Reserved). Bấm để sắp xếp / lọc / đặt ngưỡng cảnh báo"
+                                : `Bấm để sắp xếp / lọc / tuỳ chọn cột ${displayColLabel}`
+                            }
+                          >
                             <span className="truncate">{displayColLabel}</span>
                             {col.id === "available_now" && alertConfig.globalThreshold !== null && (
                               <span className="shrink-0 rounded bg-rose-600 px-1 py-0.5 text-[10px] font-bold leading-none text-white">
@@ -1570,8 +1577,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                                 const effectiveThreshold = getEffectiveAvailableThreshold(alertConfig, selectedStoreId, item.sku);
                                 const isCustom = hasCustomAvailableThreshold(alertConfig, selectedStoreId, item.sku);
                                 const titleText = effectiveThreshold !== null
-                                  ? `Ngưỡng cảnh báo${isCustom ? " riêng" : ""}: ≤ ${effectiveThreshold} (bấm để chỉnh)`
-                                  : "Bấm để đặt ngưỡng cảnh báo riêng";
+                                  ? `Available now = FBA available + AWD available (không gồm Inbound/Reserved)\nNgưỡng cảnh báo${isCustom ? " riêng" : ""}: ≤ ${effectiveThreshold} (bấm để chỉnh)`
+                                  : "Available now = FBA available + AWD available (không gồm Inbound/Reserved)\nBấm để đặt ngưỡng cảnh báo riêng";
                                 return (
                                   <button
                                     type="button"

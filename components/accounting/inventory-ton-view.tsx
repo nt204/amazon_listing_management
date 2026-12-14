@@ -255,7 +255,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
               ⚠ AWD: số ngày {fmtDay(query.data.awdDate)}, chưa cập nhật
             </span>
           )}
-          <span>Tồn ngày</span>
+          <span>Xem tồn ngày</span>
           <input
             type="date"
             value={stockOn || query.data?.stockDate || ""}

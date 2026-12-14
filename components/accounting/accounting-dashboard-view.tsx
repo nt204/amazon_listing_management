@@ -1199,6 +1199,7 @@ function StoreMetricCells({
   showSpend = false,
   stockValue,
   stockUnits,
+  stockTooltip,
 }: {
   t: DashboardTotals;
   sub?: boolean;
@@ -1210,6 +1211,8 @@ function StoreMetricCells({
   stockValue?: number | null;
   /** Tồn (FBA + AWD) tại ngày cuối kỳ */
   stockUnits?: number | null;
+  /** Tooltip giải thích cho cột Available now & Giá trị tồn */
+  stockTooltip?: string;
 }) {
   const cell = `border-b border-slate-100 px-3 text-right tabular-nums ${sub ? "py-1.5 text-[13px] text-slate-600" : "py-2.5"}`;
   return (
@@ -1230,8 +1233,8 @@ function StoreMetricCells({
       {!hideAcos && <td className={`${cell} pr-4`}>{ratioOrDash(t.acos, t.revenueAds)}</td>}
       {stockValue !== undefined && (
         <>
-          <td className={cell}>{stockUnits == null ? <span className="text-slate-400">—</span> : int.format(stockUnits)}</td>
-          <td className={`${cell} pr-4`}>{stockValue == null ? <span className="text-slate-400">—</span> : money(stockValue)}</td>
+          <td className={cell} title={stockTooltip}>{stockUnits == null ? <span className="text-slate-400">—</span> : int.format(stockUnits)}</td>
+          <td className={`${cell} pr-4`} title={stockTooltip}>{stockValue == null ? <span className="text-slate-400">—</span> : money(stockValue)}</td>
         </>
       )}
     </>
@@ -1354,8 +1357,8 @@ function StoresPerformance({
   // Tồn lấy theo ảnh chụp Inventory Ledger mới nhất không quá ngày cuối khoảng (crawler chạy theo tuần)
   const stockDates = Array.from(new Set(rows.map((r) => r.stockDate).filter((d): d is string => Boolean(d)))).sort();
   const stockTitle = stockDates.length
-    ? `Available now (FBA) theo báo cáo tồn ngày ${stockDates.map((d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`).join(", ")} (mới nhất không quá ngày cuối khoảng đang xem)`
-    : "Chưa có dữ liệu Available now tới ngày cuối khoảng đang xem";
+    ? `Available now = FBA available + AWD available (chỉ tính hàng sẵn có, không gồm Inbound/Reserved) — cập nhật ngày ${stockDates.map((d) => `${Number(d.slice(8))}/${Number(d.slice(5, 7))}`).join(", ")}`
+    : "Available now = FBA available + AWD available (chỉ tính hàng sẵn có, không gồm Inbound/Reserved)";
 
   // Bấm "Store": về All store (bỏ lọc store / team) và xếp mặc định gom theo team FBA 1 → FBA 2 → … → FBM.
   const toggleSort = (key: StoreSortKey) => {
@@ -1520,7 +1523,7 @@ function StoresPerformance({
                       )}
                     </div>
                   </td>
-                  <StoreMetricCells t={c} showSpend stockValue={row.stockValue ?? null} stockUnits={row.stockUnits ?? null} />
+                  <StoreMetricCells t={c} showSpend stockValue={row.stockValue ?? null} stockUnits={row.stockUnits ?? null} stockTooltip={stockTitle} />
                 </tr>
               </tbody>
             );

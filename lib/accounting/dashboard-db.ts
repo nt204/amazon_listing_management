@@ -912,14 +912,14 @@ async function loadStockValues(
     cache,
     storeIds.map((id) => ({
       id,
-      key: `${DASHBOARD_CACHE_PREFIX}avail-at:${id}:${asOf}:${status || "all"}`,
+      key: `${DASHBOARD_CACHE_PREFIX}avail2-at:${id}:${asOf}:${status || "all"}`,
       stamp: recentStamp(cache),
     })),
     async (ids) => {
       const rows = await Promise.all(ids.map((id) => queryAvailableNowAt([id], asOf, status)));
       return new Map(ids.map((id, i) => [id, rows[i].get(id) ?? null]));
     },
-    `avail-at:${asOf}:${status || "all"}`,
+    `avail2-at:${asOf}:${status || "all"}`,
   );
   return new Map(storeIds.map((id) => [id, values.get(id) ?? null]));
 }

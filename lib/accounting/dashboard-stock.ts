@@ -61,24 +61,23 @@ export async function queryStockAt(storeIds: string[], asOf: string, status?: st
 }
 
 /**
- * Available now (FBA available từ accounting_live_inventory_daily) + Giá trị tồn tương ứng tại ngày cuối kỳ đang xem.
- * Cùng công thức với cột Available now & Giá trị tồn ở SKU Tổng hợp / WIN / Test.
+ * Available now (FBA available + AWD available từ accounting_live_inventory_daily) + Giá trị tồn tương ứng tại ngày cuối kỳ đang xem.
+ * Chỉ tính hàng sẵn có (available), không gồm Inbound/Reserved.
  */
 export async function queryAvailableNowAt(storeIds: string[], asOf: string, status?: string): Promise<Map<string, StoreStockAt>> {
   if (!storeIds.length) return new Map();
   const sql = await getDatabaseClient();
   const rows = await sql<{ store_id: string; units: number | null; value: number | null; snapshot_date: string | null }[]>`
-    WITH fba_day AS (
-      SELECT store_id, MAX(snapshot_date) AS d
+    WITH latest_day AS (
+      SELECT store_id, source, MAX(snapshot_date) AS d
       FROM accounting_live_inventory_daily
-      WHERE store_id::text IN ${sql(storeIds)} AND source = 'FBA' AND snapshot_date <= ${asOf}::date
-      GROUP BY store_id
+      WHERE store_id::text IN ${sql(storeIds)} AND source IN ('FBA', 'AWD') AND snapshot_date <= ${asOf}::date
+      GROUP BY store_id, source
     ),
     qty AS (
       SELECT d.store_id, UPPER(TRIM(d.sku)) AS k, SUM(d.available)::numeric AS q
       FROM accounting_live_inventory_daily d
-      JOIN fba_day f ON f.store_id = d.store_id AND f.d = d.snapshot_date
-      WHERE d.source = 'FBA'
+      JOIN latest_day l ON l.store_id = d.store_id AND l.source = d.source AND l.d = d.snapshot_date
       GROUP BY d.store_id, UPPER(TRIM(d.sku))
     ),
     per_sku AS (
@@ -94,7 +93,9 @@ export async function queryAvailableNowAt(storeIds: string[], asOf: string, stat
       SELECT store_id, SUM(q)::float AS units, ROUND(SUM(q * COALESCE(gia_trung_binh_nam, 0))::numeric, 2)::float AS value
       FROM per_sku GROUP BY store_id
     ) s
-    LEFT JOIN fba_day f ON f.store_id::text = s.store_id
+    LEFT JOIN (
+      SELECT store_id, MAX(d) AS d FROM latest_day GROUP BY store_id
+    ) f ON f.store_id::text = s.store_id
   `;
   return new Map(
     rows.map((r) => [r.store_id, { units: Number(r.units) || 0, value: Number(r.value) || 0, snapshotDate: r.snapshot_date }]),

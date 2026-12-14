@@ -273,15 +273,18 @@ export async function listSkuWin(
       WHERE store_id = ${storeId}
       GROUP BY sku
     )${dailyStock ? sql`,
-    stock_daily AS (
-      SELECT UPPER(TRIM(sku)) AS k, SUM(available)::numeric AS qty
+    stock_daily_latest AS (
+      SELECT source, MAX(snapshot_date) AS d
       FROM accounting_live_inventory_daily
-      WHERE store_id = ${storeId} AND source = 'FBA'
-        AND snapshot_date = (
-          SELECT MAX(snapshot_date) FROM accounting_live_inventory_daily
-          WHERE store_id = ${storeId} AND source = 'FBA'
-            ${endDate ? sql`AND snapshot_date <= ${endDate}::date` : sql``}
-        )
+      WHERE store_id = ${storeId} AND source IN ('FBA', 'AWD')
+        ${endDate ? sql`AND snapshot_date <= ${endDate}::date` : sql``}
+      GROUP BY source
+    ),
+    stock_daily AS (
+      SELECT UPPER(TRIM(d.sku)) AS k, SUM(d.available)::numeric AS qty
+      FROM accounting_live_inventory_daily d
+      JOIN stock_daily_latest l ON l.source = d.source AND l.d = d.snapshot_date
+      WHERE d.store_id = ${storeId}
       GROUP BY 1
     )` : sql``}
     ${hasCompareFilter ? sql`,

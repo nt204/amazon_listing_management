@@ -106,14 +106,13 @@ function stockStamps(sql: Sql, view: AccountingFreshnessView, stores: string[], 
     case "sku-results":
       return { day: none, week: master("ton_kho_fba_updated_at"), month: none };
     case "dashboard":
-    case "sku-all": // Dashboard & SKU tổng hợp / Win / Test: Available now = ảnh chụp tồn FBA từng ngày
-      return {
-        day: latest(sql, { table: "accounting_live_inventory_daily", stamp: "imported_at" }, stores, "FBA", {
-          filter: sql`AND source = 'FBA' ${before}`, order: sql`snapshot_date DESC,`,
-        }),
-        week: none,
-        month: none,
-      };
+    case "sku-all": { // Dashboard & SKU tổng hợp / Win / Test: Available now = FBA available + AWD available theo ngày
+      const snapshots = ["FBA", "AWD"].map((warehouse) => latest(
+        sql, { table: "accounting_live_inventory_daily", stamp: "imported_at" }, stores, "FBA",
+        { filter: sql`AND source = ${warehouse} ${before}`, order: sql`snapshot_date DESC,` },
+      ));
+      return { day: mostRecent(sql, snapshots), week: none, month: none };
+    }
     case "sku":
     case "testing":
       return { day: none, week: master("ton_kho_updated_at"), month: none };
