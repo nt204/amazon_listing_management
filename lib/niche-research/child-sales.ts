@@ -18,7 +18,7 @@ import { salesBasis, WINNER_SALES } from "./sales-basis";
 import type { NicheResearchRow } from "./types";
 
 /** Số con tra được trong chừng này ngày thì lượt quét sau dùng lại, không tra lại. */
-export const CHILD_SALES_REUSE_DAYS = 14;
+export const CHILD_SALES_REUSE_DAYS = 7;
 /** Xray không có số con cho ASIN → chừng này ngày sau mới tra lại. */
 const NO_CHILD_RECHECK_DAYS = 30;
 const MAX_ATTEMPTS = 3;

@@ -8,7 +8,7 @@ import { getDatabaseClient, setAppSetting } from "./db";
 import { fetchXrayRaw, parseXray, XRAY_ASINS_PER_REQUEST, type XrayAsinSales, type XrayRaw } from "./helium10-xray";
 
 /** ASIN có số liệu tra trong chừng này ngày thì dùng lại (khớp CHILD_SALES_REUSE_DAYS). */
-export const XRAY_CACHE_DAYS = 14;
+export const XRAY_CACHE_DAYS = 7;
 /** ASIN Xray không có số liệu: chừng này ngày sau mới tra lại (khớp NO_CHILD_RECHECK_DAYS). */
 const XRAY_MISS_CACHE_DAYS = 30;
 
