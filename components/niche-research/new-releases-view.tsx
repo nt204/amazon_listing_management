@@ -25,7 +25,7 @@ import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { parentSales } from "@/lib/niche-research/sales-basis";
 import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import { AsinDetailsDialog } from "./asin-details-dialog";
-import { decodeEntities, DESIGN_LABELS, listingMonth, salesDisplay } from "./product-columns";
+import { decodeEntities, DESIGN_LABELS, GROUP_HELP, listingMonth, salesDisplay } from "./product-columns";
 import { useProductView } from "./product-grid";
 import {
   ago,
@@ -909,6 +909,7 @@ function ReleaseGrid({
         const title = decodeEntities(m?.title || row.hit.title || row.hit.asin);
         const age = rowListingDays(row, scannedAt);
         const sales = salesDisplay(row);
+        const groupSales = parentSales(row);
         const price = m?.price ?? null;
         const rating = m?.rating ?? row.hit.rating ?? null;
         const reviews = m?.reviews ?? row.hit.ratingCount ?? null;
@@ -944,13 +945,22 @@ function ReleaseGrid({
                 )}
               </div>
               <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
-                <span
-                  title={sales.floor ? row.hit.boughtText || "bought in past month" : undefined}
-                  className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]"
-                >
-                  {sales.value}
-                  {sales.unit && <span className="ml-1 text-[11px] font-medium text-slate-500">{sales.unit}</span>}
-                </span>
+                {sales.value !== "–" ? (
+                  <span
+                    title={sales.floor ? row.hit.boughtText || "bought in past month" : undefined}
+                    className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]"
+                  >
+                    {sales.value}
+                    {sales.unit && <span className="ml-1 text-[11px] font-medium text-slate-500">{sales.unit}</span>}
+                  </span>
+                ) : groupSales != null ? (
+                  <span title={GROUP_HELP} className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">
+                    {fmt(groupSales)}
+                    <span className="ml-1 text-[11px] font-medium text-slate-500">cả nhóm</span>
+                  </span>
+                ) : (
+                  <span className="text-[16px]/[22px] font-bold tabular-nums text-[#236E41]">–</span>
+                )}
                 <p className="line-clamp-2 font-medium text-slate-900">{title}</p>
                 {rating != null && (
                   <p className="tabular-nums text-slate-600">
