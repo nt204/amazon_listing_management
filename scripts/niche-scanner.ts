@@ -327,6 +327,16 @@ async function runChild(jobFile: string, resultFile: string) {
         productType: nr.name.toLowerCase(),
         onProgress,
       }));
+      const { salesBasis } = await import("../lib/niche-research/sales-basis");
+      const needBought = rows.filter((r) => !r.hit.boughtText && salesBasis(r) !== "asin").map((r) => r.hit.asin);
+      if (needBought.length > 0) {
+        const { crawlBoughtTextFromDp } = await import("../lib/niche-research/amazon-new-releases");
+        const boughtMap = await crawlBoughtTextFromDp(needBought, { maxAsins: 30, onProgress });
+        for (const row of rows) {
+          const bt = boughtMap.get(row.hit.asin);
+          if (bt) row.hit = { ...row.hit, boughtText: bt };
+        }
+      }
       const progress = `Giữ ${rows.length}/${totalFound} ASIN POD — ${describeExcluded(excluded, filters)}`;
       onProgress(progress);
       write({ ok: true, rows, totalFound, excluded: excluded as unknown as Record<string, number>, progress, log: logs, crawled: !job.resumeHits?.length });

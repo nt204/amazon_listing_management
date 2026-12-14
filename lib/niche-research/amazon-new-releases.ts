@@ -173,3 +173,77 @@ export async function crawlNewReleases(options: NewReleasesCrawlOptions): Promis
     await browser.close().catch(() => {});
   }
 }
+
+/**
+ * Mở /dp/<ASIN> có kiểm soát cho các ASIN New Releases còn thiếu cả Xray lẫn nhãn bought
+ * để lấy "X+ bought in past month" (giới hạn số lượng/lượt và dừng ngay nếu gặp captcha).
+ */
+export async function crawlBoughtTextFromDp(
+  asins: string[],
+  options: { maxAsins?: number; zipCode?: string; headless?: boolean; sessionFile?: string; onProgress?: (message: string) => void } = {},
+): Promise<Map<string, string>> {
+  const maxAsins = options.maxAsins ?? 30;
+  const targets = asins.slice(0, maxAsins);
+  const found = new Map<string, string>();
+  if (!targets.length) return found;
+
+  const log = options.onProgress ?? (() => {});
+  const browser = await launchBrowser(options.headless ?? true);
+  const sessionFile = options.sessionFile ?? process.env.NICHE_AMAZON_SESSION_FILE?.trim() ?? "";
+
+  try {
+    const context = await browser.newContext({
+      ...(sessionFile && existsSync(sessionFile) ? { storageState: sessionFile } : {}),
+      userAgent: USER_AGENT,
+      locale: "en-US",
+      viewport: { width: 1366, height: 900 },
+      extraHTTPHeaders: { "Accept-Language": "en-US,en;q=0.9" },
+    });
+    await context.addCookies([
+      { name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" },
+      { name: "lc-main", value: "en_US", domain: ".amazon.com", path: "/" },
+    ]);
+    const page = await context.newPage();
+    await blockHeavyResources(page, log);
+    await setDeliveryZip(page, options.zipCode ?? "10001", log);
+
+    for (let i = 0; i < targets.length; i++) {
+      const asin = targets[i];
+      try {
+        await navigate(
+          page,
+          () => page.goto(`https://www.amazon.com/dp/${asin}`, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }),
+          `Lấy nhãn bought ${asin} (${i + 1}/${targets.length})`,
+          log,
+        );
+        await passBotCheck(page, "#productTitle", log);
+        if (await page.$(CAPTCHA_FORM)) {
+          log(`Lấy nhãn bought New Releases: gặp captcha ở ${asin} — dừng lấy thêm`);
+          break;
+        }
+        const boughtText = await page.evaluate(() => {
+          return (
+            document.querySelector("#social-proofing-faceout-title-tk_bought")?.textContent?.replace(/\s+/g, " ").trim() ||
+            Array.from(document.querySelectorAll("#centerCol span, #social-proofing-faceout-title-tk_bought span"))
+              .map((el) => el.textContent?.replace(/\s+/g, " ").trim() || "")
+              .find((t) => /^[\d.,]+\s*[kK]?\+?\s*bought in past/i.test(t)) ||
+            ""
+          );
+        });
+        if (boughtText) found.set(asin, boughtText);
+      } catch (error) {
+        log(`Lấy nhãn bought ${asin} lỗi nhẹ, bỏ qua: ${error instanceof Error ? error.message.slice(0, 80) : error}`);
+      }
+      if (i + 1 < targets.length) await sleep(700 + Math.random() * 600);
+    }
+
+    if (sessionFile) {
+      mkdirSync(path.dirname(sessionFile), { recursive: true });
+      await context.storageState({ path: sessionFile }).catch(() => {});
+    }
+    await context.close();
+    return found;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}

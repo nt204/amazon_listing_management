@@ -6,7 +6,8 @@ import { getDatabaseClient } from "../db";
 import type { AiUsage } from "./ai-usage";
 import type { ExcludedCounts } from "./filters";
 import { newReleasesUrl } from "./new-releases";
-import type { NicheResearchRow } from "./types";
+import { salesBasis } from "./sales-basis";
+import type { AsinMetrics, NicheResearchRow } from "./types";
 
 const VN_OFFSET_MS = 7 * 3_600_000;
 const NR_SCHEDULE_DAYS = new Set([1, 4]); // Thứ 2 (1) & Thứ 5 (4)
@@ -224,6 +225,45 @@ export async function getNrRun(nodeId: string, runId?: string, date?: string): P
     );
     newAsins = items.map((i) => i.data.hit.asin).filter((asin) => !before.has(asin));
   }
+  const rows = items.map((i) => i.data);
+  if (rows.length > 0) {
+    // Ghép số Xray / nhãn bought mới nhất đã có trong DB (từ các lượt quét ngách/store) để thẻ ngoài khớp với Popup chi tiết
+    const asins = rows.map((r) => r.hit.asin);
+    const latestRows = await sql<Array<{ asin: string; bought_text: string | null; metrics: AsinMetrics | null }>>`
+      SELECT DISTINCT ON (i.asin)
+        i.asin,
+        NULLIF(i.data->'hit'->>'boughtText', '') AS bought_text,
+        (i.data->'metrics')::jsonb AS metrics
+      FROM niche_research_items i
+      JOIN niche_research_runs r ON r.id = i.run_id
+      WHERE i.asin = ANY(${asins})
+        AND r.status = 'completed'
+      ORDER BY i.asin, r.finished_at DESC NULLS LAST, r.created_at DESC
+    `.catch(() => []);
+    const byAsin = new Map(latestRows.map((l) => [l.asin, l]));
+    for (const row of rows) {
+      const latest = byAsin.get(row.hit.asin);
+      if (!latest) continue;
+      if (!row.hit.boughtText && latest.bought_text) {
+        row.hit = { ...row.hit, boughtText: latest.bought_text };
+      }
+      if (salesBasis(row) !== "asin" && latest.metrics && salesBasis({ metrics: latest.metrics }) === "asin") {
+        const cur = row.metrics;
+        const lm = latest.metrics;
+        row.metrics = cur
+          ? {
+              ...cur,
+              monthlySales: lm.monthlySales,
+              monthlyRevenue: cur.price != null && lm.monthlySales != null ? Math.round(lm.monthlySales * cur.price) : lm.monthlyRevenue,
+              parentSales: lm.parentSales ?? cur.parentSales ?? (salesBasis(row) !== "none" ? cur.monthlySales : null),
+              salesSource: lm.salesSource,
+              salesLevel: lm.salesLevel,
+              asinSalesGrowth: lm.asinSalesGrowth ?? cur.asinSalesGrowth,
+            }
+          : lm;
+      }
+    }
+  }
   return {
     runId: run.id,
     nodeId,
@@ -231,7 +271,7 @@ export async function getNrRun(nodeId: string, runId?: string, date?: string): P
     totalFound: run.total_found,
     kept: run.kept,
     excluded: run.excluded ?? {},
-    rows: items.map((i) => i.data),
+    rows,
     newAsins,
     previousRunAt: prev ? prev.finished_at.toISOString() : null,
   };
