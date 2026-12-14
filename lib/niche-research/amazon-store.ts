@@ -430,7 +430,8 @@ export async function crawlVariationsFromDp(
     onProgress?: (message: string) => void;
   } = {},
 ): Promise<SearchHit[]> {
-  const maxParents = options.maxParents ?? 50;
+  const maxParents = options.maxParents ?? 20;
+  const DP_TIMEOUT_MS = 25_000;
   const targets = parents.slice(0, maxParents);
   if (!targets.length) return [];
 
@@ -459,12 +460,8 @@ export async function crawlVariationsFromDp(
     for (let i = 0; i < targets.length; i++) {
       const seed = targets[i];
       try {
-        await navigate(
-          page,
-          () => page.goto(`https://www.amazon.com/dp/${seed.asin}`, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }),
-          `Bung biến thể ${seed.asin} (${i + 1}/${targets.length})`,
-          log,
-        );
+        await page.goto(`https://www.amazon.com/dp/${seed.asin}`, { waitUntil: "domcontentloaded", timeout: DP_TIMEOUT_MS });
+        log(`Bung biến thể ${seed.asin} (${i + 1}/${targets.length})`);
         await passBotCheck(page, "#productTitle, #twister", log);
         if (await page.$(CAPTCHA_FORM)) {
           log(`Bung biến thể: gặp captcha ở ${seed.asin} — dừng bung thêm`);

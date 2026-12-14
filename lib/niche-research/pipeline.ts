@@ -262,8 +262,16 @@ async function researchFromHits(
       }
     }
     if (parentGroups.size > 0) {
-      log(`Bung biến thể: kiểm tra ${parentGroups.size} nhóm có nhiều variation`);
-      const extraRaw = await options.expandVariations(Array.from(parentGroups.values())).catch((error) => {
+      // Ưu tiên nhóm có sales cao nhất trước để khi giới hạn maxParents vẫn lấy đúng nhóm bán chạy nhất
+      const sortedParents = Array.from(parentGroups.entries())
+        .map(([key, seed]) => ({
+          seed,
+          sales: allRows.find((r) => (r.metrics?.parentAsin || r.hit.asin) === key)?.metrics?.monthlySales ?? 0,
+        }))
+        .sort((a, b) => b.sales - a.sales)
+        .map((x) => x.seed);
+      log(`Bung biến thể: kiểm tra ${sortedParents.length} nhóm có nhiều variation`);
+      const extraRaw = await options.expandVariations(sortedParents).catch((error) => {
         log(`Bung biến thể lỗi, bỏ qua: ${error instanceof Error ? error.message : String(error)}`);
         return [] as SearchHit[];
       });

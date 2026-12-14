@@ -361,7 +361,7 @@ async function runChild(jobFile: string, resultFile: string) {
           skipH10: false,
           skipRelevance: true,
           filters,
-          expandVariations: (parents) => crawlVariationsFromDp(parents, { onProgress }),
+          expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 30, onProgress }),
           onProgress,
         }),
       );
@@ -401,7 +401,7 @@ async function runChild(jobFile: string, resultFile: string) {
       productType: job.options.productType,
       knownRelevance: job.knownRelevance,
       resumeHits: job.resumeHits as never,
-      ...(crawlVariationsFromDp ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { onProgress }) } : {}),
+      ...(crawlVariationsFromDp ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 15, onProgress }) } : {}),
       onProgress,
       onCard: (asin, jpeg) => cards.set(asin, jpeg),
     }));
