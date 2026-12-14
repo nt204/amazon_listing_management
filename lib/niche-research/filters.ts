@@ -15,6 +15,8 @@ export interface ResearchFilters {
    * Trống / 0 = không lọc.
    */
   minRevenue?: number;
+  /** Giữ lại ASIN không có số liệu bán (chỉ áp dụng `minRevenue` cho ASIN đã có số liệu — dùng cho quét Store). */
+  allowNoSales?: boolean;
   /**
    * Siết POD theo tên sản phẩm (New Releases — nhiều quần áo): bỏ hàng xưởng trông giống POD như in tràn/3D lên áo may
    * sẵn, tất, đồ len, thêu, đính đá, mặt nạ, đồ ngủ, set nhiều món (NON_POD_TITLE_RE).
@@ -91,8 +93,11 @@ export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilte
   if (filters.minRevenue && filters.minRevenue > 0) {
     const revenue = rowMonthlyRevenue(row);
     // Đếm riêng "không có số liệu" (SellerSprite, Helium 10, nhãn Amazon đều trống) để biết bị bỏ vì thiếu nguồn
-    if (revenue == null) return "no_sales";
-    if (revenue < filters.minRevenue) return "low_revenue";
+    if (revenue == null) {
+      if (!filters.allowNoSales) return "no_sales";
+    } else if (revenue < filters.minRevenue) {
+      return "low_revenue";
+    }
   }
   const price = rowPrice(row);
   if (filters.minPrice > 0 && price != null && price < filters.minPrice) return "low_price";

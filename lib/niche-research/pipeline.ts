@@ -50,6 +50,11 @@ export interface NicheResearchOptions {
   onProgress?: (message: string) => void;
   /** Chụp ô kết quả search của từng ASIN (máy quét dùng làm minh chứng). */
   onCard?: (asin: string, jpeg: Buffer) => void;
+  /**
+   * Bung thêm child ASIN từ các nhóm có nhiều biến thể (dùng cho quét Store để không bị Amazon gộp variation
+   * làm sót sản phẩm cùng parent). Chạy sau khi SellerSprite trả số `variations`.
+   */
+  expandVariations?: (parents: Array<{ asin: string; parentAsin: string | null; hit: SearchHit }>) => Promise<SearchHit[]>;
 }
 
 /** Gộp các lần thấy cùng ASIN: giữ lần thấy đầu tiên (thứ hạng tốt nhất theo thứ tự sort đã chạy). */
@@ -246,6 +251,54 @@ async function researchFromHits(
   }));
   const distrusted = distrustImplausibleSales(allRows);
   if (distrusted) log(`→ ${distrusted} ASIN: số SellerSprite quá cao so với BSR và nhãn Amazon → dùng nhãn "bought" của Amazon`);
+
+  if (options.expandVariations) {
+    const parentGroups = new Map<string, { asin: string; parentAsin: string | null; hit: SearchHit }>();
+    for (const row of allRows) {
+      if ((row.metrics?.variations ?? 1) <= 1) continue;
+      const key = row.metrics?.parentAsin || row.hit.asin;
+      if (!parentGroups.has(key)) {
+        parentGroups.set(key, { asin: row.hit.asin, parentAsin: row.metrics?.parentAsin ?? null, hit: row.hit });
+      }
+    }
+    if (parentGroups.size > 0) {
+      log(`Bung biến thể: kiểm tra ${parentGroups.size} nhóm có nhiều variation`);
+      const extraRaw = await options.expandVariations(Array.from(parentGroups.values())).catch((error) => {
+        log(`Bung biến thể lỗi, bỏ qua: ${error instanceof Error ? error.message : String(error)}`);
+        return [] as SearchHit[];
+      });
+      const existingAsins = new Set(allRows.map((r) => r.hit.asin));
+      const newHits: SearchHit[] = [];
+      for (const h of extraRaw) {
+        if (existingAsins.has(h.asin)) continue;
+        existingAsins.add(h.asin);
+        newHits.push(h);
+      }
+      if (newHits.length > 0) {
+        log(`→ Tìm thêm ${newHits.length} child ASIN từ variation — tra số liệu SellerSprite`);
+        let extraLimited = false;
+        const extraMetrics = await lookupAsinMetrics(newHits.map((h) => h.asin), log, (message) => {
+          extraLimited = true;
+          log(message);
+        });
+        if (extraLimited) {
+          throw new SellerSpriteFailure(
+            `SellerSprite đang chặn khi tra variation (${extraMetrics.size}/${newHits.length} ASIN) — ngách sẽ quét lại khi hết chặn.`,
+            "quota",
+          );
+        }
+        const extraRows: NicheResearchRow[] = newHits.map((hit) => ({
+          hit,
+          seenAt: [`variation p${hit.page}#${hit.position}`],
+          metrics: extraMetrics.get(hit.asin) ?? null,
+          classification: null,
+          keywords: [],
+        }));
+        distrustImplausibleSales(extraRows);
+        allRows.push(...extraRows);
+      }
+    }
+  }
 
   // Helium 10 bù sales cho ASIN SellerSprite không có số liệu bán (ưu tiên vị trí cao trên search).
   // NICHE_RESEARCH_SKIP_H10=1 tắt hẳn (04/12/2026 tắt trên máy quét: Sales Estimator cũ trả 429 ngay cả khi chỉ tra

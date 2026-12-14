@@ -250,7 +250,32 @@ export async function crawlAmazonStore(storeKey: string, options: CrawlAmazonSto
         return { title: title && !/^Amazon\.com$/i.test(title) ? title : null, navUrls, firstAsin };
       });
       storeName = brandInfo.title;
-      const sampleAsin = options.hintAsin || brandInfo.firstAsin;
+      // Luôn thu thập sản phẩm trên trang chủ Brand Store & các tab (Brand Store hay trưng riêng từng variation
+      // mà trang search /s?me=... gộp mất), sau đó nếu giải mã được Seller ID thì quét thêm /s?me=... rồi gộp trùng.
+      const homeHits = await extractBrandStoreHits(page, "store_home");
+      for (const h of homeHits) uniqueAsins.add(h.asin);
+      hits.push(...homeHits);
+      if (options.onCard && homeHits.length) {
+        await captureCards(page, homeHits.map((h) => h.asin), captured, options.onCard);
+      }
+
+      const tabLimit = mode === "quick" ? 4 : brandInfo.navUrls.length;
+      for (const tab of brandInfo.navUrls.slice(0, tabLimit)) {
+        if (uniqueAsins.size >= maxAsins) break;
+        await navigate(page, () => page.goto(tab.url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }), `Tab ${tab.label}`, log);
+        await passBotCheck(page, "a[href*='/dp/'], [data-asin]", log);
+        await page.waitForTimeout(1200);
+        const tabHits = await extractBrandStoreHits(page, tab.label);
+        for (const h of tabHits) uniqueAsins.add(h.asin);
+        hits.push(...tabHits);
+        if (options.onCard && tabHits.length) {
+          await captureCards(page, tabHits.map((h) => h.asin), captured, options.onCard);
+        }
+        log(`[${tab.label}]: ${tabHits.length} sản phẩm (tổng ${uniqueAsins.size} ASIN)`);
+        await sleep(1200 + Math.random() * 1200);
+      }
+
+      const sampleAsin = options.hintAsin || brandInfo.firstAsin || homeHits[0]?.asin;
       let resolvedSeller: string | null = null;
       if (sampleAsin) {
         resolvedSeller = await resolveSellerFromAsin(page, sampleAsin, log).catch(() => null);
@@ -259,21 +284,6 @@ export async function crawlAmazonStore(storeKey: string, options: CrawlAmazonSto
         log(`Giải mã từ Brand Store "${storeName ?? brandStoreUuid}" → Seller ID ${resolvedSeller}`);
         targetSellerId = resolvedSeller;
       } else {
-        const homeHits = await extractBrandStoreHits(page, "store_home");
-        for (const h of homeHits) uniqueAsins.add(h.asin);
-        hits.push(...homeHits);
-        const tabLimit = mode === "quick" ? 4 : brandInfo.navUrls.length;
-        for (const tab of brandInfo.navUrls.slice(0, tabLimit)) {
-          if (uniqueAsins.size >= maxAsins) break;
-          await navigate(page, () => page.goto(tab.url, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }), `Tab ${tab.label}`, log);
-          await passBotCheck(page, "a[href*='/dp/'], [data-asin]", log);
-          await page.waitForTimeout(1200);
-          const tabHits = await extractBrandStoreHits(page, tab.label);
-          for (const h of tabHits) uniqueAsins.add(h.asin);
-          hits.push(...tabHits);
-          log(`[${tab.label}]: ${tabHits.length} sản phẩm (tổng ${uniqueAsins.size} ASIN)`);
-          await sleep(1200 + Math.random() * 1200);
-        }
         if (sessionFile) {
           mkdirSync(path.dirname(sessionFile), { recursive: true });
           await context.storageState({ path: sessionFile }).catch(() => {});
@@ -387,6 +397,159 @@ export async function crawlAmazonStore(storeKey: string, options: CrawlAmazonSto
       rmSync(sessionFile, { force: true });
     }
     throw error;
+  } finally {
+    await browser.close().catch(() => {});
+  }
+}
+
+export interface VariationParentSeed {
+  asin: string;
+  parentAsin: string | null;
+  hit: SearchHit;
+}
+
+/**
+ * Mở trang /dp/<ASIN> cho các nhóm có nhiều biến thể để lấy toàn bộ child ASIN anh em
+ * (vì trang search /s?me=... bị Amazon gộp chung 1 đại diện cho mỗi parent).
+ */
+export async function crawlVariationsFromDp(
+  parents: VariationParentSeed[],
+  options: {
+    maxParents?: number;
+    zipCode?: string;
+    headless?: boolean;
+    sessionFile?: string;
+    onProgress?: (message: string) => void;
+  } = {},
+): Promise<SearchHit[]> {
+  const maxParents = options.maxParents ?? 50;
+  const targets = parents.slice(0, maxParents);
+  if (!targets.length) return [];
+
+  const log = options.onProgress ?? (() => {});
+  const browser = await launchBrowser(options.headless ?? true);
+  const sessionFile = options.sessionFile ?? process.env.NICHE_AMAZON_SESSION_FILE?.trim() ?? "";
+  const extraHits: SearchHit[] = [];
+  const seen = new Set<string>(targets.map((t) => t.asin));
+
+  try {
+    const context = await browser.newContext({
+      ...(sessionFile && existsSync(sessionFile) ? { storageState: sessionFile } : {}),
+      userAgent: USER_AGENT,
+      locale: "en-US",
+      viewport: { width: 1366, height: 900 },
+      extraHTTPHeaders: { "Accept-Language": "en-US,en;q=0.9" },
+    });
+    await context.addCookies([
+      { name: "i18n-prefs", value: "USD", domain: ".amazon.com", path: "/" },
+      { name: "lc-main", value: "en_US", domain: ".amazon.com", path: "/" },
+    ]);
+    const page = await context.newPage();
+    await blockHeavyResources(page, log);
+    await setDeliveryZip(page, options.zipCode ?? "10001", log);
+
+    for (let i = 0; i < targets.length; i++) {
+      const seed = targets[i];
+      try {
+        await navigate(
+          page,
+          () => page.goto(`https://www.amazon.com/dp/${seed.asin}`, { waitUntil: "domcontentloaded", timeout: PAGE_TIMEOUT_MS }),
+          `Bung biến thể ${seed.asin} (${i + 1}/${targets.length})`,
+          log,
+        );
+        await passBotCheck(page, "#productTitle, #twister", log);
+        if (await page.$(CAPTCHA_FORM)) {
+          log(`Bung biến thể: gặp captcha ở ${seed.asin} — dừng bung thêm`);
+          break;
+        }
+
+        const extracted = await page.evaluate(() => {
+          const children: Record<string, string> = {};
+          const asinRe = /^[A-Z0-9]{10}$/;
+
+          // 1) Đọc JSON twister nhúng trong thẻ <script> (chứa đủ toàn bộ child ASIN + nhãn biến thể)
+          for (const script of document.querySelectorAll("script")) {
+            const text = script.textContent || "";
+            if (!text.includes("dimensionValuesDisplayData") && !text.includes("asinVariationValues")) continue;
+            const dimMatch = text.match(/"dimensionValuesDisplayData"\s*:\s*(\{[\s\S]*?\})\s*(?:,|\})/);
+            if (dimMatch) {
+              try {
+                const parsed = JSON.parse(dimMatch[1]) as Record<string, unknown>;
+                for (const [k, v] of Object.entries(parsed)) {
+                  if (!asinRe.test(k)) continue;
+                  const label = Array.isArray(v) ? v.map((x) => String(x)).join(" / ") : "";
+                  children[k] = label;
+                }
+              } catch {
+                // bỏ qua JSON lồng phức tạp, fallback bên dưới
+              }
+            }
+            const varMatch = text.match(/"asinVariationValues"\s*:\s*(\{[\s\S]*?\})\s*,\s*"[a-zA-Z]/);
+            if (varMatch) {
+              try {
+                const parsed = JSON.parse(varMatch[1]) as Record<string, unknown>;
+                for (const k of Object.keys(parsed)) {
+                  if (asinRe.test(k) && !(k in children)) children[k] = "";
+                }
+              } catch {
+                // bỏ qua
+              }
+            }
+          }
+
+          // 2) Fallback DOM swatches nếu script bị rút gọn
+          for (const el of document.querySelectorAll("[data-defaultasin], #twister li[data-asin], li[data-csa-c-item-id]")) {
+            const candidate = (
+              el.getAttribute("data-defaultasin") ||
+              el.getAttribute("data-asin") ||
+              el.getAttribute("data-csa-c-item-id") ||
+              ""
+            )
+              .trim()
+              .toUpperCase();
+            if (asinRe.test(candidate) && !(candidate in children)) {
+              const alt = el.querySelector("img")?.getAttribute("alt")?.trim() || el.textContent?.replace(/\s+/g, " ").trim() || "";
+              children[candidate] = alt.slice(0, 60);
+            }
+          }
+
+          const title = document.querySelector("#productTitle")?.textContent?.replace(/\s+/g, " ").trim() || "";
+          const image = document.querySelector("#landingImage, #imgBlkFront")?.getAttribute("src") || "";
+          const priceText = document.querySelector(".a-price .a-offscreen")?.textContent?.trim() || "";
+          return { children, title, image, priceText };
+        });
+
+        let pos = 0;
+        for (const [childAsin, variantLabel] of Object.entries(extracted.children)) {
+          if (seen.has(childAsin)) continue;
+          seen.add(childAsin);
+          pos += 1;
+          const baseTitle = extracted.title || seed.hit.title;
+          const title = variantLabel && !baseTitle.includes(variantLabel) ? `${baseTitle} (${variantLabel})` : baseTitle;
+          extraHits.push({
+            asin: childAsin,
+            title,
+            priceText: extracted.priceText || seed.hit.priceText,
+            boughtText: "",
+            image: extracted.image || seed.hit.image,
+            sponsored: false,
+            sort: "variation",
+            page: seed.hit.page,
+            position: pos,
+          });
+        }
+      } catch (error) {
+        log(`Bung biến thể ${seed.asin} lỗi nhẹ, bỏ qua: ${error instanceof Error ? error.message.slice(0, 80) : error}`);
+      }
+      if (i + 1 < targets.length) await sleep(800 + Math.random() * 700);
+    }
+
+    if (sessionFile) {
+      mkdirSync(path.dirname(sessionFile), { recursive: true });
+      await context.storageState({ path: sessionFile }).catch(() => {});
+    }
+    await context.close();
+    return extraHits;
   } finally {
     await browser.close().catch(() => {});
   }

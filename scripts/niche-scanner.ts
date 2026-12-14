@@ -332,7 +332,7 @@ async function runChild(jobFile: string, resultFile: string) {
       return;
     }
     if (job.kind === "store" && job.store) {
-      const { crawlAmazonStore } = await import("../lib/niche-research/amazon-store");
+      const { crawlAmazonStore, crawlVariationsFromDp } = await import("../lib/niche-research/amazon-store");
       const storeCards = new Map<string, Buffer>();
       onProgress(`1/4 Quét Store Amazon: ${job.store.sellerId} (${job.store.mode})`);
       const storeRes = await crawlAmazonStore(job.store.sellerId, {
@@ -341,7 +341,7 @@ async function runChild(jobFile: string, resultFile: string) {
         onProgress,
         onCard: (asin, jpeg) => storeCards.set(asin, jpeg),
       });
-      const filters = scanFilters(job);
+      const filters = { ...scanFilters(job), allowNoSales: true };
       const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () =>
         runNicheResearch({
           seedKeyword: storeRes.storeName ? `${storeRes.storeName} (${job.store!.sellerId})` : job.store!.sellerId,
@@ -350,6 +350,7 @@ async function runChild(jobFile: string, resultFile: string) {
           skipH10: false,
           skipRelevance: true,
           filters,
+          expandVariations: (parents) => crawlVariationsFromDp(parents, { onProgress }),
           onProgress,
         }),
       );
