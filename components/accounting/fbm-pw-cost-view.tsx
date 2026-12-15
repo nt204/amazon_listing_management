@@ -39,8 +39,8 @@ const money = (value: number | null | undefined) =>
 const statusTitle = (row: FbmPwCostRow) =>
   (row.statuses ?? []).map((s) => `${s.order_id}: ${s.status}${s.excluded ? " (không tính basecost)" : ""}`).join("\n");
 
-// Đơn không tính basecost: mọi dòng file đơn xưởng của đơn đều hủy / hoàn 100%
-const notCounted = (row: FbmPwCostRow) => Boolean(row.statuses?.length) && row.statuses!.every((s) => s.excluded);
+// Đơn không tính basecost: có dòng đơn xưởng hủy / hoàn 100% và không còn dòng nào được tính (basecost = 0)
+const notCounted = (row: FbmPwCostRow) => Boolean(row.statuses?.some((s) => s.excluded)) && !row.total_fee;
 
 function monthLabel(month: string | null) {
   if (!month) return "Chưa khớp đơn (mọi store)";

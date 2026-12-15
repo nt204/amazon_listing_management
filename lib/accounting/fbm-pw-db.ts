@@ -63,11 +63,10 @@ export interface FbmPwFilter {
 
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 
-/** Câu SELECT con (fragment, chưa chạy) để nhúng vào truy vấn phân trang / thống kê / xuất file. */
 // Gộp đơn gửi lại RS-/RS-RS- vào Order ID gốc. total_fee chỉ cộng dòng được tính (bỏ đơn xưởng hủy / hoàn 100%);
 // has_excluded: có dòng hủy / hoàn → đơn đã có basecost từ file (kể cả = 0), không tạm tính theo Bảng mã.
 // Nhãn Status để lọc: bỏ đuôi "- $8.6999…" (CANCELED - Cancel-Full - $8.69 → CANCELED - Cancel-Full)
-const STATUS_LABEL = (sql: Sql) => sql`regexp_replace(TRIM(c.factory_status), '\s*-\s*\$[0-9.,]+\s*$', '')`;
+const STATUS_LABEL = (sql: Sql) => sql`regexp_replace(TRIM(c.factory_status), '\\s*-\\s*\\$[0-9.,]+\\s*$', '')`;
 
 const COST_AGG = (sql: Sql) => sql`
   COALESCE(SUM(c.total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(c.factory_status)), 0)::float AS total_fee,
@@ -81,6 +80,7 @@ const COST_AGG = (sql: Sql) => sql`
   MAX(c.updated_at) AS updated_at
 `;
 
+/** Câu SELECT con (fragment, chưa chạy) để nhúng vào truy vấn phân trang / thống kê / xuất file. */
 function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
   const search = filter.search?.trim() ? `%${filter.search.trim()}%` : null;
   const month = filter.month && /^(\d{4}-\d{2}|none)$/.test(filter.month) ? filter.month : null;

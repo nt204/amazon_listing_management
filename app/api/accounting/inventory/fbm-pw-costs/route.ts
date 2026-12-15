@@ -70,11 +70,11 @@ export async function GET(request: Request) {
         })),
       );
       ws.getColumn("total_fee").numFmt = "#,##0.00";
-      // Đơn xưởng hủy / hoàn 100%: chữ đỏ ở cột Status; đơn không tính basecost (mọi dòng hủy / hoàn) tô đỏ cả dòng
+      // Đơn xưởng hủy / hoàn 100%: chữ đỏ ở cột Status; đơn không tính basecost (basecost = 0) tô đỏ cả dòng
       ws.eachRow((row, n) => {
-        const statuses = n > 1 ? rows[n - 2]?.statuses : null;
-        if (!statuses?.some((x) => x.excluded)) return;
-        if (statuses.every((x) => x.excluded)) {
+        const r = n > 1 ? rows[n - 2] : null;
+        if (!r?.statuses?.some((x) => x.excluded)) return;
+        if (!r.total_fee) {
           row.eachCell({ includeEmpty: true }, (cell) => {
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEE2E2" } };
             cell.font = { color: { argb: "FFB91C1C" } };

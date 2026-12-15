@@ -1,5 +1,5 @@
 // Đọc file đơn xưởng FBM thành Basecost theo Order ID (dùng chung mọi store FBM).
-// - File Order_*.xlsx (FlashShip): "Order ID" + "Total Fee" — Total Fee là tổng của đơn: Order ID trùng chỉ lấy 1 dòng (dòng đầu).
+// - File Order_*.xlsx: "Order ID" + "Total Fee" — Total Fee là tổng của đơn: Order ID trùng chỉ lấy 1 dòng (dòng đầu).
 // - File export Printway: "OrderName" (= Amazon Order ID) + "NetPrice" — NetPrice tính theo từng dòng sản phẩm
 //   (dòng đầu gồm phí ship, dòng sau rẻ hơn) nên cộng các dòng của đơn; dòng lặp lại (cùng PWOrderId + ItemSku) bỏ.
 // - File export_order_info.xlsx (Printbelle): "Order_Id" + "Total_price(USD)" theo từng dòng sản phẩm → cộng các dòng

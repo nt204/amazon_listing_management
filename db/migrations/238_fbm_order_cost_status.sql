@@ -1,5 +1,5 @@
 -- 238_fbm_order_cost_status.sql
--- Basecost FBM: lưu cột Status của file đơn xưởng (FlashShip Status, Printway OrderStatus, Printbelle Order_Status,
+-- Basecost FBM: lưu cột Status của file đơn xưởng (Order_*.xlsx Status, Printway OrderStatus, Printbelle Order_Status,
 -- Merchize Fulfillment status). Đơn xưởng đã hủy (CANCELED / canceled / Cancelled…) hoặc hoàn 100%
 -- (REFUNDED - Refund 100%…, Payment status = refunded) vẫn giữ dòng để xem, nhưng không tính basecost.
 -- REQUEST_REFUND (chưa duyệt), hoàn một phần vẫn tính.
