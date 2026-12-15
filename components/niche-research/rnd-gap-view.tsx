@@ -296,16 +296,22 @@ function shortTiming(g: GapIdea) {
   return g.label === "Làm ngay" ? "" : g.timing;
 }
 
-/** Nhãn nhỏ của hàng: hướng · hạn · chưa kiểm Xray (đủ câu ở trang chi tiết). */
-function rowChips(g: GapIdea): string[] {
-  return [
-    g.kind ? `${GAP_KIND_VI[g.kind]}${g.confidence === "proven" ? "" : " · thử nghiệm"}` : "",
-    shortTiming(g) || g.label,
-    noXray(g) ? "Chưa đối chiếu số bán" : "",
-  ].filter(Boolean);
+/** Tag của card — tối đa 2, mỗi tag trả lời một câu: khi nào làm (luôn có, màu theo nhãn) · độ chắc (chỉ khi rủi ro).
+ *  Hướng (Chuyển phôi / Đào sâu / Mới nổi) là cách hệ thống tìm ra ý tưởng → để ở trang chi tiết. */
+function cardTags(g: GapIdea): Array<{ text: string; cls: string; tip: string }> {
+  const tags = [{ text: shortTiming(g) || g.label, cls: LABEL_STYLE[g.label] ?? LABEL_STYLE["Theo dõi"], tip: g.timing }];
+  const risk = g.confidence !== "proven" && g.kind ? "Thử nghiệm" : noXray(g) ? "Chưa kiểm Xray" : "";
+  if (risk) {
+    tags.push({
+      text: risk,
+      cls: "bg-amber-50 text-amber-900 border-amber-300",
+      tip: risk === "Thử nghiệm" ? "Ít mẫu làm căn cứ — rủi ro cao hơn" : "Số dự kiến chưa đối chiếu Xray",
+    });
+  }
+  return tags;
 }
 
-/** Một dòng nói cái mới: AI tóm (headline) → câu Đổi / Art cắt 1 dòng (lượt cũ chưa có headline). */
+/** Dòng phụ: tên art mới ngắn (AI viết); lượt cũ chưa có thì cắt câu Đổi 1 dòng. Câu đầy đủ ở trang chi tiết. */
 const ideaLine = (g: GapIdea) => g.ai?.headline || g.ai?.change || g.ai?.art || "";
 
 /** Nút Làm / Bỏ gọn (chỉ biểu tượng) cho hàng trong danh sách. */
@@ -392,12 +398,12 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
           <span className="text-slate-400 font-normal"> trên </span>
           <span className="text-amber-800">{g.phoiLabel}</span>
         </button>
-        <div className="mt-1 flex flex-wrap gap-1">
-          {rowChips(g).map((c) => (
-            <span key={c} className="px-2 py-0.5 rounded-md bg-slate-100 text-xs text-slate-600 whitespace-nowrap" title={g.timing}>{c}</span>
+        {line && <p className={`mt-0.5 text-[15px] text-slate-700 leading-snug ${g.ai?.headline ? "" : "truncate"}`} title={g.ai?.change || line}>{line}</p>}
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {cardTags(g).map((t) => (
+            <span key={t.text} title={t.tip} className={`px-2 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap ${t.cls}`}>{t.text}</span>
           ))}
         </div>
-        {line && <p className="mt-2 text-[15px] text-slate-700 leading-snug line-clamp-2" title={g.ai?.change || line}>{line}</p>}
         {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
       </div>
 
