@@ -67,7 +67,7 @@ export interface NrCategory {
   kept: number | null;
   /** Đang có lượt chạy (máy quét đang quét danh mục này). */
   running: boolean;
-  /** Lần quét hằng tuần kế tiếp (thứ 7 00:00 giờ VN sau lượt gần nhất); null = chưa quét lần nào. */
+  /** Lần quét kế tiếp (04:30 sáng Thứ 2 hoặc Thứ 5 giờ VN sau lượt gần nhất); null = chưa quét lần nào. */
   nextDueAt: string | null;
 }
 
@@ -289,8 +289,8 @@ export interface NrJob {
 
 /**
  * Danh mục tới hạn tiếp theo → tạo lượt "running" và giao cho máy quét. Gọi trong withRemoteClaimLock (không giao trùng).
- * Tới hạn: bấm "Quét lại ngay" · chưa quét lần nào · lượt gần nhất trước mốc tuần (00:00 thứ 7 giờ VN, như ngách hằng
- * tuần) · lượt gần nhất lỗi quá 20 phút (lỗi liền 3 lần trở lên: 6 giờ). Thứ tự: bấm quét trước, rồi chưa quét, rồi theo sales POD.
+ * Tới hạn: bấm "Quét lại ngay" · chưa quét lần nào · lượt gần nhất trước mốc lịch gần nhất (04:30 sáng
+ * Thứ 2 hoặc Thứ 5 giờ VN) · lượt gần nhất lỗi quá 20 phút (lỗi liền 3 lần trở lên: 6 giờ). Thứ tự: bấm quét trước, rồi chưa quét, rồi theo sales POD.
  */
 export async function claimDueNrCategory(scannerHost: string): Promise<NrJob | null> {
   const sql = await getDatabaseClient();

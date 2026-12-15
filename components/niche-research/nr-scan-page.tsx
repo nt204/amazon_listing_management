@@ -191,7 +191,7 @@ export function NrScanPage() {
       <section className={`${cardCls} overflow-hidden`}>
         <div className={blueHeadCls}>
           <h2 className="font-semibold">Danh mục</h2>
-          <span className="text-[13px] text-white/80">Quét lại mỗi thứ 7</span>
+          <span className="text-[13px] text-white/80">Quét lại Thứ 2 &amp; Thứ 5, 4h30 sáng</span>
         </div>
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-3">
           <SearchBox value={query} onChange={setQuery} placeholder="Tìm danh mục" />
