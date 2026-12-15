@@ -7,6 +7,7 @@ import { createModelClient, resolveModelConfig } from "../agent-core/model-gatew
 import { getDatabaseClient } from "../db";
 import { getXraySales } from "../helium10-xray-cache";
 import { estimateAvailableDays } from "../niche-research/asin-age";
+import { parseBoughtPastMonth } from "../niche-research/types";
 import { amazonThumbnail } from "../niche-research/classify-vision";
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { runWithConcurrency } from "../run-with-concurrency";
@@ -15,10 +16,10 @@ import {
   findIdeas,
   GAP_KIND_VI,
   gapKeywords,
-  momentumOf,
   nicheKey,
   pickComboKeyword,
   pickForVerify,
+  storedEvidence,
   scoutSales,
   scoreCandidate,
   seasonalityOf,
@@ -28,7 +29,6 @@ import {
   type ScoredGap,
   type ScoutAsin,
   type Seasonality,
-  type XrayEvidence,
 } from "./gap-scout";
 
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
@@ -137,13 +137,14 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
   // Số con Xray đã tra (hàng chờ số con của máy quét) — thay số cả nhóm SellerSprite
   const asinList = Array.from(latest.keys());
   const childRows = asinList.length
-    ? await sql<{ asin: string; child_sales: number }[]>`
-        SELECT asin, child_sales FROM niche_asin_child_sales
+    ? await sql<{ asin: string; child_sales: number; checked_at: Date }[]>`
+        SELECT asin, child_sales, checked_at FROM niche_asin_child_sales
         WHERE status = 'done' AND child_sales IS NOT NULL AND asin = ANY(${asinList})
           AND checked_at > NOW() - make_interval(days => ${Math.max(days, 30)}::int)
       `
     : [];
   const child = new Map(childRows.map((r) => [r.asin, Number(r.child_sales)]));
+  const childAt = new Map(childRows.map((r) => [r.asin, r.checked_at.getTime()]));
   const out: ScoutAsin[] = [];
   for (const r of latest.values()) {
     const resolved = scoutSales({
@@ -173,6 +174,9 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
       reviews: num(r.reviews),
       price: num(r.price),
       ageDays: num(r.available_days) ?? estimateAvailableDays(r.asin, r.at.getTime()),
+      boughtFloor: parseBoughtPastMonth(r.bought_text ?? ""),
+      seenAt: r.at.getTime(),
+      xrayAt: resolved.basis === "xray" ? (childAt.get(r.asin) ?? r.at.getTime()) : null,
     });
   }
   return out;
@@ -287,39 +291,6 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
   return baseline.get(productType) ?? null;
 }
 
-async function xrayEvidence(
-  gap: GapCandidate,
-  cookie: string | null,
-  budget: { left: number },
-  perNiche: number,
-): Promise<XrayEvidence | null> {
-  // Mẫu quanh mức giữa (cùng tập tính số dự kiến); lượt cũ không có thì top ngách
-  const top = (gap.xraySample?.length ? gap.xraySample : gap.nicheTop).slice(0, perNiche);
-  if (!top.length) return null;
-  const asins = top.map((a) => a.asin);
-  const cached = await getXraySales(asins, cookie ?? "", { cacheOnly: true });
-  const missing = asins.filter((a) => !cached.has(a));
-  let found = cached;
-  if (cookie && missing.length && budget.left > 0) {
-    found = await getXraySales(asins, cookie, { maxFetch: Math.min(missing.length, budget.left) });
-    budget.left -= Math.min(missing.length, budget.left);
-  }
-  const hits = top.filter((a) => found.get(a.asin)?.sales != null);
-  if (!hits.length) return { checked: 0, verifyRatio: null, xraySales: null, momentum: null };
-  const xraySales = hits.reduce((s, a) => s + (found.get(a.asin)!.sales ?? 0), 0);
-  // Trung vị tỷ lệ từng ASIN: một mẫu số bị thổi không kéo cả hệ số (hệ số nhân vào số mức giữa)
-  const ratios = hits.filter((a) => a.sales > 0).map((a) => (found.get(a.asin)!.sales ?? 0) / a.sales).sort((x, y) => x - y);
-  const mid = Math.floor(ratios.length / 2);
-  const ratio = ratios.length ? (ratios.length % 2 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2) : null;
-  return {
-    checked: hits.length,
-    pairs: hits.map((a) => ({ asin: a.asin, scout: a.sales, xray: found.get(a.asin)!.sales ?? 0, basis: a.salesBasis })),
-    xraySales: Math.round(xraySales),
-    verifyRatio: ratio != null ? Math.round(ratio * 100) / 100 : null,
-    momentum: momentumOf(hits.map((a) => found.get(a.asin)!.childHistory as Record<string, number> | null)),
-  };
-}
-
 // ---------- Tầng 4: AI ----------
 
 function parseIdea(content: string): AiIdea | null {
@@ -422,12 +393,22 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   const comboBudget = { left: cfg.comboMagnetBudget };
   const magnetCache = new Map<string, KeywordEvidence[]>();
   const baseline = new Map<string, Seasonality | null>();
-  const toVerify = pickForVerify(gaps, cfg.verify, cfg.verifyPerNiche);
-  const scored: ScoredGap[] = [];
-  for (const [i, gap] of toVerify.entries()) {
+  const byAsin = new Map(asins.map((a) => [a.asin, a]));
+  const itemsOf = (g: GapCandidate) => (g.baseSales ?? []).map((b) => byAsin.get(b.asin)).filter((a): a is ScoutAsin => a != null);
+  // Số Xray đã lưu (≤ freshDays) của mọi ASIN trong các ý tưởng — một lần, không tốn lượt H10
+  const xrayKnown = new Map<string, { sales: number | null; childHistory?: unknown }>();
+  const allAsins = Array.from(new Set(gaps.flatMap((g) => (g.baseSales ?? []).map((b) => b.asin))));
+  for (let i = 0; i < allAsins.length; i += 5000) {
+    const part = await getXraySales(allAsins.slice(i, i + 5000), "", { cacheOnly: true, maxAgeDays: cfg.xray.freshDays });
+    for (const [asin, v] of part) xrayKnown.set(asin, v);
+  }
+  const stored = (g: GapCandidate) =>
+    storedEvidence(itemsOf(g), xrayKnown, { now: Date.now(), freshDays: cfg.xray.freshDays, maxPairs: cfg.xray.maxPairs });
+
+  // Tầng 2–3 cho MỌI ý tưởng bằng số có sẵn (kho keyword, mùa vụ SellerSprite, Xray / bought ≤ freshDays ngày)
+  const evidenceOf = async (gap: GapCandidate, withH10: boolean): Promise<Evidence> => {
     const kw = gapKeywords(gap);
-    log(`Tầng 2 [${i + 1}/${toVerify.length}] ${GAP_KIND_VI[gap.kind ?? "transfer"]}: ${gap.nicheLabel} → ${gap.phoiLabel}`);
-    const found = await keywordEvidence(sql, [kw.niche, kw.combo], opt.useH10, magnetCache, log, {
+    const found = await keywordEvidence(sql, [kw.niche, kw.combo], withH10, magnetCache, log, {
       niche: gap.nicheLabel,
       productType: gap.productType,
     });
@@ -436,22 +417,59 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     const comboEvidence = async () => {
       const comboNorm = normalizeVolumeKeyword(kw.combo);
       const known = found.exact.get(comboNorm) ?? pickComboKeyword(found.related, gap);
-      if (known || !opt.useH10 || comboBudget.left <= 0) return known;
+      if (known || !withH10 || comboBudget.left <= 0) return known;
       comboBudget.left -= 1;
       const mined = await magnetKeywords(sql, comboNorm, magnetCache, log);
       return mined.find((k) => k.keyword === comboNorm) ?? pickComboKeyword(mined, gap);
     };
-    const evidence: Evidence = {
+    return {
       nicheKeyword: found.exact.get(normalizeVolumeKeyword(kw.niche)) ?? null,
       comboKeyword: await comboEvidence(),
       season: await seasonEvidence(sql, kw.niche, gap.productType, baseline, cfg.season.peakToMean),
-      xray: await xrayEvidence(gap, opt.useH10 ? cookie : null, budget, cfg.xray.perIdea).catch((error) => {
-        log(`  Xray lỗi: ${error instanceof Error ? error.message : String(error)}`);
-        return null;
-      }),
+      xray: stored(gap),
     };
-    scored.push(scoreCandidate(gap, evidence, { config: cfg }));
+  };
+  const scoredBy = new Map<GapCandidate, ScoredGap>();
+  await runWithConcurrency(gaps, 6, async (gap) => {
+    scoredBy.set(gap, scoreCandidate(gap, await evidenceOf(gap, false), { config: cfg }));
+  });
+  const checkedOf = (g: ScoredGap) => g.evidence?.xray;
+  const ok = [...scoredBy.values()].filter((g) => !g.unverified?.includes("Xray"));
+  const boughtOnly = ok.filter((g) => (checkedOf(g)?.bought ?? 0) === (checkedOf(g)?.checked ?? 0)).length;
+  log(
+    `Tầng 2: chấm ${scoredBy.size} ý tưởng bằng số có sẵn (≤ ${cfg.xray.freshDays} ngày) — ${ok.length} đã đối chiếu số bán` +
+      ` (${ok.length - boughtOnly} có Xray, ${boughtOnly} chỉ nhãn bought)`,
+  );
+
+  // H10 chỉ bù chỗ còn thiếu (Xray / lượt tìm), ý tưởng điểm cao trước, chia đều 3 luồng, mỗi chủ đề tối đa verifyPerNiche
+  if (opt.useH10) {
+    const rank = (g: ScoredGap) => g.score;
+    const missing = gaps
+      .filter((g) => {
+        const u = scoredBy.get(g)?.unverified ?? [];
+        return u.includes("Xray") || u.includes("lượt tìm");
+      })
+      .sort((a, b) => rank(scoredBy.get(b)!) - rank(scoredBy.get(a)!));
+    const toVerify = pickForVerify(missing, cfg.verify, cfg.verifyPerNiche);
+    for (const [i, gap] of toVerify.entries()) {
+      log(`Tầng 2 H10 [${i + 1}/${toVerify.length}] ${GAP_KIND_VI[gap.kind ?? "transfer"]}: ${gap.nicheLabel} → ${gap.phoiLabel}`);
+      if (cookie && budget.left > 0) {
+        const sample = (gap.xraySample?.length ? gap.xraySample : gap.nicheTop).slice(0, cfg.xray.perIdea).map((a) => a.asin);
+        const need = sample.filter((a) => !xrayKnown.has(a));
+        if (need.length) {
+          try {
+            const got = await getXraySales(need, cookie, { maxFetch: Math.min(need.length, budget.left) });
+            budget.left -= Math.min(need.length, budget.left);
+            for (const [asin, v] of got) xrayKnown.set(asin, v);
+          } catch (error) {
+            log(`  Xray lỗi: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
+      }
+      scoredBy.set(gap, scoreCandidate(gap, await evidenceOf(gap, true), { config: cfg }));
+    }
   }
+  const scored: ScoredGap[] = gaps.map((g) => scoredBy.get(g)!).filter(Boolean);
   log(`Tầng 2: dùng ${cfg.xray.budget - budget.left} lượt Xray mới, ${magnetCache.size} lượt Magnet`);
 
   const order: Record<string, number> = { "Làm ngay": 0, "Chuẩn bị mùa": 1, "Để dành mùa sau": 2, "Theo dõi": 3 };
@@ -517,7 +535,7 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     config: cfg,
     asinCount: asins.length,
     candidates: gaps.length,
-    verified: scored.length,
+    verified: scored.filter((g) => !g.unverified?.includes("Xray")).length,
     ideas,
     rejected,
   };

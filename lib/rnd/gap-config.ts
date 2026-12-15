@@ -65,6 +65,10 @@ export interface XrayConfig {
   budget: number;
   /** Cần ≥ chừng này mẫu có số Xray mới coi là đã đối chiếu. */
   minChecked: number;
+  /** Số Xray / nhãn "bought in past month" có sẵn chỉ dùng khi ghi nhận trong chừng này ngày. */
+  freshDays: number;
+  /** Tối đa chừng này mẫu đối chiếu mỗi ý tưởng (ưu tiên Xray, rồi bought; gần mức giữa trước). */
+  maxPairs: number;
 }
 
 export interface SeasonConfig {
@@ -122,7 +126,7 @@ const BALANCED: ScoutConfig = {
     deepen: { minSearchVolume: 300, lowSearchFactor: 0.8, momentumWeight: 1, crowdPenalty: false },
     emerging: { minSearchVolume: 100, lowSearchFactor: 0.8, momentumWeight: 0.5, crowdPenalty: false },
   },
-  xray: { perIdea: 5, budget: 500, minChecked: 2 },
+  xray: { perIdea: 5, budget: 500, minChecked: 2, freshDays: 7, maxPairs: 10 },
   season: { leadDays: 35, prepareWindowDays: 120, peakToMean: 2.5, momentumDropPct: -30 },
 };
 

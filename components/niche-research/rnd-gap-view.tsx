@@ -61,9 +61,12 @@ const noXray = (g: GapIdea) => appliedVerify(g) == null;
 /** Ghi chú đối chiếu Xray: số dự kiến sau đối chiếu bằng bao nhiêu % số thô (mức giữa trước đối chiếu). */
 function xrayNote(g: GapIdea) {
   const applied = appliedVerify(g);
-  if (applied == null) return ", chưa kiểm Xray — số chưa xác minh";
-  if (Math.abs(applied - 1) < 0.05) return ", Xray xác nhận";
-  return `, sau đối chiếu Xray = ${Math.round(applied * 100)}% số thô`;
+  if (applied == null) return ", chưa đối chiếu số bán — số chưa xác minh";
+  const x = g.evidence.xray;
+  const bought = x?.bought ?? 0;
+  const src = !bought ? "Xray" : bought >= (x?.checked ?? 0) ? "nhãn bought" : "Xray + nhãn bought";
+  if (Math.abs(applied - 1) < 0.05) return `, ${src} xác nhận`;
+  return `, sau đối chiếu ${src} = ${Math.round(applied * 100)}% số thô`;
 }
 /** Số dự kiến dựa trên gì (theo hướng). */
 function estimateBasis(g: GapIdea) {
@@ -199,7 +202,7 @@ function IdeaPanel({ item, job, onGenerate }: { item: GapListItem; job: ImageJob
         <div className="text-3xl font-bold text-emerald-950 tabular-nums leading-tight" title={`${estimateBasis(g)}${xrayNote(g)}`}>
           {g.estimate != null ? `~${fmt(g.estimate)}` : "—"}
         </div>
-        <div className="text-sm text-emerald-900">đơn/tháng{noXray(g) ? " · chưa kiểm Xray" : ""}</div>
+        <div className="text-sm text-emerald-900">đơn/tháng{noXray(g) ? " · chưa đối chiếu số bán" : ""}</div>
       </div>
     </div>
   );
@@ -298,7 +301,7 @@ function rowChips(g: GapIdea): string[] {
   return [
     g.kind ? `${GAP_KIND_VI[g.kind]}${g.confidence === "proven" ? "" : " · thử nghiệm"}` : "",
     shortTiming(g) || g.label,
-    noXray(g) ? "Chưa kiểm Xray" : "",
+    noXray(g) ? "Chưa đối chiếu số bán" : "",
   ].filter(Boolean);
 }
 

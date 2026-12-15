@@ -37,6 +37,12 @@ export interface ScoutAsin {
   reviews: number | null;
   price: number | null;
   ageDays: number | null;
+  /** Nhãn "X+ bought in past month" lúc quét (số tối thiểu), kể cả khi số bán lấy từ nguồn khác. */
+  boughtFloor?: number | null;
+  /** Lúc quét ASIN này (ms) — để biết nhãn bought còn mới không. */
+  seenAt?: number | null;
+  /** Lúc có số Xray của ASIN (salesBasis = xray), ms. */
+  xrayAt?: number | null;
 }
 
 /**
@@ -578,7 +584,12 @@ export function pickForVerify(gaps: GapCandidate[], total: number, perNiche: num
   // Suất còn lại (chia lẻ / luồng thiếu): lần lượt các luồng còn ý tưởng
   while (count < total && queues.some((q) => q.length)) {
     let progressed = false;
-    for (let i = 0; i < kinds.length && count < total; i++) if (take(i)) (count++, (progressed = true));
+    for (let i = 0; i < kinds.length && count < total; i++) {
+      if (take(i)) {
+        count++;
+        progressed = true;
+      }
+    }
     if (!progressed) break;
   }
   const out: GapCandidate[] = [];
@@ -617,9 +628,56 @@ export interface XrayEvidence {
   momentum: number | null;
   /** Từng mẫu đã đối chiếu: số lúc ghép (scout) vs số Xray, theo nguồn số bán. Lượt trước 16/12 không có. */
   pairs?: XrayPair[];
+  /** Bao nhiêu mẫu đối chiếu bằng nhãn bought (còn lại là Xray). */
+  bought?: number;
 }
 
-export interface XrayPair { asin: string; scout: number; xray: number; basis?: ScoutAsin["salesBasis"] }
+/** source: "xray" = số H10 Xray; "bought" = nhãn Amazon "X+ bought in past month" (số lúc ghép kẹp vào khoảng nhãn). */
+export interface XrayPair { asin: string; scout: number; xray: number; basis?: ScoutAsin["salesBasis"]; source?: "xray" | "bought" }
+
+/** Mức nhãn bought kế tiếp của Amazon (50+, 100+…900+, 1K+…9K+, 10K+…): số thật nằm trong [floor, upper). */
+export function boughtUpper(floor: number): number {
+  const step = floor < 100 ? 50 : floor < 1000 ? 100 : floor < 10000 ? 1000 : 10000;
+  return floor + step;
+}
+
+/**
+ * Đối chiếu bằng số ĐÃ CÓ, không tốn lượt H10: mỗi ASIN của ý tưởng lấy số Xray (bộ nhớ Xray hoặc số con đã tra,
+ * trong freshDays) — không có thì nhãn bought lúc quét (trong freshDays): số lúc ghép kẹp vào khoảng của nhãn.
+ * Lấy tối đa maxPairs mẫu: Xray trước, rồi bought; mẫu gần mức giữa trước.
+ */
+export function storedEvidence(
+  items: ScoutAsin[],
+  xray: Map<string, { sales: number | null; childHistory?: unknown }>,
+  options: { now: number; freshDays: number; maxPairs: number },
+): XrayEvidence | null {
+  const fresh = (t: number | null | undefined) => t != null && options.now - t <= options.freshDays * 86_400_000;
+  const mid = median(items.map((a) => a.sales));
+  const found: Array<XrayPair & { dist: number; history?: unknown }> = [];
+  for (const a of items) {
+    const dist = Math.abs(Math.log((a.sales + 1) / (mid + 1)));
+    const base = { asin: a.asin, scout: a.sales, basis: a.salesBasis, dist };
+    const x = xray.get(a.asin);
+    if (x?.sales != null) found.push({ ...base, xray: x.sales, source: "xray", history: x.childHistory });
+    else if (a.salesBasis === "xray" && fresh(a.xrayAt)) found.push({ ...base, xray: a.sales, source: "xray" });
+    else if (a.boughtFloor && fresh(a.seenAt)) {
+      const upper = boughtUpper(a.boughtFloor) - 1;
+      found.push({ ...base, xray: Math.min(upper, Math.max(a.boughtFloor, a.sales)), source: "bought" });
+    }
+  }
+  if (!found.length) return null;
+  found.sort((p, q) => (p.source === q.source ? p.dist - q.dist : p.source === "xray" ? -1 : 1));
+  const picked = found.slice(0, options.maxPairs);
+  const ratios = picked.filter((p) => p.scout > 0).map((p) => p.xray / p.scout);
+  return {
+    checked: picked.length,
+    bought: picked.filter((p) => p.source === "bought").length,
+    pairs: picked.map(({ asin, scout, xray: v, basis, source }) => ({ asin, scout, xray: v, basis, source })),
+    xraySales: Math.round(picked.reduce((t, p) => t + p.xray, 0)),
+    verifyRatio: ratios.length ? Math.round(median(ratios) * 100) / 100 : null,
+    momentum: momentumOf(picked.map((p) => p.history as Record<string, number> | null)),
+  };
+}
 
 /**
  * Đối chiếu Xray đúng theo dữ liệu: mẫu đã tra Xray dùng số Xray; mẫu chưa tra nhân tỷ lệ (Xray ÷ số lúc ghép,

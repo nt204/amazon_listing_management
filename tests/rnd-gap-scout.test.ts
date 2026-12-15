@@ -14,6 +14,8 @@ import {
   findIdeas,
   pickComboKeyword,
   pickForVerify,
+  storedEvidence,
+  boughtUpper,
   scoutSales,
   dedupeVariations,
   findGaps,
@@ -453,4 +455,28 @@ test("pickForVerify: chia đều 3 luồng, mỗi chủ đề tối đa 2 cặp"
   assert.equal(out.filter((x) => x.kind === "transfer").length, 4);
   assert.equal(out[0].kind, "transfer");
   assert.equal(out[1].kind, "deepen");
+});
+
+test("storedEvidence: Xray trước, nhãn bought (≤7 ngày) kẹp số vào khoảng nhãn, bought cũ bỏ qua", () => {
+  const now = Date.UTC(2026, 11, 15);
+  const day = 86_400_000;
+  const a = (asin: string, sales: number, extra: Record<string, unknown> = {}) =>
+    ({ asin, sales, salesBasis: "rough", ...extra }) as unknown as Parameters<typeof storedEvidence>[0][number];
+  const items = [
+    a("A1", 900),
+    a("A2", 9000, { boughtFloor: 500, seenAt: now - 2 * day }),
+    a("A3", 40, { boughtFloor: 100, seenAt: now - 3 * day }),
+    a("A4", 300, { boughtFloor: 200, seenAt: now - 20 * day }),
+  ];
+  const ev = storedEvidence(items, new Map([["A1", { sales: 450 }]]), { now, freshDays: 7, maxPairs: 10 })!;
+  assert.equal(ev.checked, 3);
+  assert.equal(ev.bought, 2);
+  assert.equal(ev.pairs![0].source, "xray");
+  const byAsin = new Map(ev.pairs!.map((p) => [p.asin, p.xray]));
+  assert.equal(byAsin.get("A2"), 599);
+  assert.equal(byAsin.get("A3"), 100);
+  assert.equal(byAsin.has("A4"), false);
+  assert.equal(boughtUpper(50), 100);
+  assert.equal(boughtUpper(1000), 2000);
+  assert.equal(storedEvidence([a("B", 10)], new Map(), { now, freshDays: 7, maxPairs: 10 }), null);
 });
