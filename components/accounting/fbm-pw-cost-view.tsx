@@ -38,6 +38,9 @@ const money = (value: number | null | undefined) =>
 const statusTitle = (row: FbmPwCostRow) =>
   (row.statuses ?? []).map((s) => `${s.order_id}: ${s.status}${s.excluded ? " (không tính basecost)" : ""}`).join("\n");
 
+// Đơn không tính basecost: mọi dòng file đơn xưởng của đơn đều hủy / hoàn 100%
+const notCounted = (row: FbmPwCostRow) => Boolean(row.statuses?.length) && row.statuses!.every((s) => s.excluded);
+
 function monthLabel(month: string | null) {
   if (!month) return "Chưa khớp đơn (mọi store)";
   const [y, m] = month.split("-");
@@ -231,7 +234,11 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                 rows.map((row, index) => (
                   <tr
                     key={row.order_id}
-                    className="group h-[34px] bg-white even:bg-[#f8fafc] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 [&>td]:py-1.5 [&>td]:px-3 text-[13px] text-slate-800"
+                    className={`group h-[34px] transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 [&>td]:py-1.5 [&>td]:px-3 text-[13px] ${
+                      notCounted(row)
+                        ? "bg-red-50 hover:bg-red-100 text-red-700"
+                        : "bg-white even:bg-[#f8fafc] hover:bg-amber-50/60 text-slate-800"
+                    }`}
                   >
                     <td className="text-center font-medium text-slate-500 tabular-nums">{(page - 1) * limit + index + 1}</td>
                     <td className="font-mono text-[12px]">{row.order_id}</td>

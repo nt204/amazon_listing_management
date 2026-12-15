@@ -69,9 +69,17 @@ export async function GET(request: Request) {
         })),
       );
       ws.getColumn("total_fee").numFmt = "#,##0.00";
-      // Đơn xưởng hủy / hoàn 100% (không tính basecost): chữ đỏ ở cột Status
+      // Đơn xưởng hủy / hoàn 100%: chữ đỏ ở cột Status; đơn không tính basecost (mọi dòng hủy / hoàn) tô đỏ cả dòng
       ws.eachRow((row, n) => {
-        if (n > 1 && rows[n - 2]?.statuses?.some((x) => x.excluded)) row.getCell("status_text").font = { color: { argb: "FFDC2626" }, bold: true };
+        const statuses = n > 1 ? rows[n - 2]?.statuses : null;
+        if (!statuses?.some((x) => x.excluded)) return;
+        if (statuses.every((x) => x.excluded)) {
+          row.eachCell({ includeEmpty: true }, (cell) => {
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEE2E2" } };
+            cell.font = { color: { argb: "FFB91C1C" } };
+          });
+        }
+        row.getCell("status_text").font = { color: { argb: "FFDC2626" }, bold: true };
       });
       const buffer = await wb.xlsx.writeBuffer();
       const storeName = (store?.name || "STORE").replace(/\s+/g, "_");
