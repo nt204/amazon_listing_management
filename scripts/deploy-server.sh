@@ -54,7 +54,8 @@ fi
 npm run db:migrate
 
 echo "🔨 Đang build (log: $BUILD_LOG)..."
-if ! npm run build > "$BUILD_LOG" 2>&1; then
+# Bước type check của next build vượt heap mặc định (~2 GB) từ 15/12/2026 → cho 4 GB (VPS 8 GB, ~5 GB trống).
+if ! NODE_OPTIONS="--max-old-space-size=4096" npm run build > "$BUILD_LOG" 2>&1; then
   tail -40 "$BUILD_LOG"
   echo "❌ Build LỖI — KHÔNG reload. App đang chạy giữ nguyên. Sửa lỗi rồi deploy lại."
   exit 1
