@@ -452,14 +452,17 @@ export function argumentSteps(g: ScoredGap, minSearchVolume = DEFAULT_SCORE_OPTI
       ? { title: "Còn trống?", text: `${inScan}, nhưng Amazon đã có ${fmtNum(comp)} sản phẩm cho "${combo!.keyword}" — nhiều người làm mà chưa ai bán chạy, cần design khác biệt.`, status: "warn" }
       : { title: "Còn trống", text: `${inScan}. Amazon mới có ${fmtNum(comp)} sản phẩm cho "${combo!.keyword}".`, status: "ok" };
 
+  // Nhu cầu = khách tìm theo CHỦ ĐỀ ("gingerbread man ornament"); mẫu mọi chất liệu cùng hiện trong kết quả đó.
+  // Keyword có chất liệu hầu như không ai gõ → không có số không có nghĩa là không có cầu; có số thì là điểm cộng.
   const kw = g.evidence.nicheKeyword;
-  const comboSv = combo
-    ? combo.searchVolume ? `; "${combo.keyword}" ${fmtNum(combo.searchVolume)} lượt` : `; "${combo.keyword}" gần như chưa ai tìm`
-    : "";
+  const material = MATERIAL_VI[g.material] ?? g.material;
+  const comboNote = combo?.searchVolume ? ` Riêng "${combo.keyword}" có ${fmtNum(combo.searchVolume)} lượt.` : "";
   const search: ArgumentStep = kw?.searchVolume != null
     ? {
         title: "Có người tìm",
-        text: `"${kw.keyword}" ${fmtNum(kw.searchVolume)} lượt tìm/tháng${comboSv}`,
+        text: kw.searchVolume >= minSearchVolume
+          ? `Khách tìm "${kw.keyword}" ${fmtNum(kw.searchVolume)} lượt/tháng — mẫu ${material} sẽ hiện trong kết quả tìm này.${comboNote}`
+          : `"${kw.keyword}" chỉ ${fmtNum(kw.searchVolume)} lượt tìm/tháng — ít khách tìm chủ đề này.${comboNote}`,
         status: kw.searchVolume >= minSearchVolume ? "ok" : "warn",
       }
     : combo?.searchVolume
