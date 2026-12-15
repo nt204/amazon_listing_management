@@ -645,6 +645,19 @@ test("hàng chờ Xray: chỉ ASIN listing ≤ 1 năm và số cả nhóm / số
   assert.equal(xrayQueueTier(row({ salesSource: "amazon_badge", monthlySales: 100 })), 2);
 });
 
+test("lịch sử Xray theo ngày: bỏ ngày null, sắp cũ trước, nhận cả dạng mảng", async () => {
+  const { parseChildHistory } = await import("@/lib/niche-research/child-sales");
+  assert.deepEqual(parseChildHistory({ "2026-12-02": 10.51, "2026-11-21": null, "2026-11-22": 7.33, "2026-12-10": null }), [
+    { date: "2026-11-22", value: 7.33 },
+    { date: "2026-12-02", value: 10.51 },
+  ]);
+  assert.deepEqual(parseChildHistory([["2026-12-01", 3], { date: "2026-11-30", value: 2 }]), [
+    { date: "2026-11-30", value: 2 },
+    { date: "2026-12-01", value: 3 },
+  ]);
+  assert.deepEqual(parseChildHistory(null), []);
+});
+
 test("áp số con đã tra: cả dòng lạc đề cũng áp (popup vẫn đúng số riêng), dòng đã có số riêng thì không", async () => {
   const { canApplyChildSales } = await import("@/lib/niche-research/child-sales");
   const row = (metrics: Record<string, unknown>, offTopic = false) =>
