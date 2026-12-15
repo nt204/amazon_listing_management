@@ -8,6 +8,7 @@
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { gapImageJobs, startGapImage } from "@/lib/rnd/gap-image";
+import { isScoutPreset } from "@/lib/rnd/gap-config";
 import { getGapDetail, getGapIdea, getGapRunLog, listLatestGaps, setGapDecision, startGapRun } from "@/lib/rnd/gap-store";
 
 export const runtime = "nodejs";
@@ -45,7 +46,8 @@ export async function POST(request: Request) {
     const body = (await readJsonBody(request)) as Record<string, unknown>;
     if (body.action === "run") {
       if (actor.role !== "admin") throw new ApiError("Chỉ admin được chạy lượt mới (tốn lượt Helium 10).", 403);
-      const id = await startGapRun({ trigger: "manual", createdBy: actor.displayName || actor.userId });
+      const preset = isScoutPreset(body.preset) ? body.preset : "balanced";
+      const id = await startGapRun({ trigger: "manual", createdBy: actor.displayName || actor.userId, options: { preset } });
       if (!id) throw new ApiError("Đang có lượt khác chạy — đợi lượt đó xong.", 409);
       return Response.json({ runId: id });
     }

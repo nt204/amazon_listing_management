@@ -10,6 +10,7 @@ import { estimateAvailableDays } from "../niche-research/asin-age";
 import { amazonThumbnail } from "../niche-research/classify-vision";
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { runWithConcurrency } from "../run-with-concurrency";
+import { PRESET_VI, resolveScoutConfig, type DeepPartial, type ScoutConfig, type ScoutPreset } from "./gap-config";
 import {
   findIdeas,
   GAP_KIND_VI,
@@ -22,7 +23,6 @@ import {
   seasonalityOf,
   type Evidence,
   type GapCandidate,
-  type GapOptions,
   type KeywordEvidence,
   type ScoredGap,
   type ScoutAsin,
@@ -33,24 +33,18 @@ import {
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 
 export interface ScoutRunOptions {
-  /** Lấy ASIN từ các lượt quét xong trong chừng này ngày. */
-  days: number;
-  /** Số cặp đưa sang tra H10 (tầng 2). */
-  verify: number;
-  /** Số gợi ý cuối cho AI viết. */
-  top: number;
-  /** Số ASIN top của ngách tra Xray mỗi cặp; tổng lượt Xray mới tối đa xrayBudget. */
-  xrayPerNiche: number;
-  xrayBudget: number;
+  /** Bộ ngưỡng dựng sẵn (lib/rnd/gap-config.ts), mặc định Cân bằng; config ghi đè từng ngưỡng. */
+  preset?: ScoutPreset;
+  config?: DeepPartial<ScoutConfig>;
   useH10: boolean;
   useAi: boolean;
-  gap?: Partial<GapOptions>;
   log?: (line: string) => void;
+  /** Chạy so sánh nhiều bộ ngưỡng trên CÙNG dữ liệu: ASIN đã tải sẵn + cache bài AI theo cặp. */
+  asins?: ScoutAsin[];
+  aiCache?: Map<string, AiIdea | null>;
 }
 
-export const DEFAULT_SCOUT_OPTIONS: ScoutRunOptions = {
-  days: 60, verify: 100, top: 30, xrayPerNiche: 5, xrayBudget: 500, useH10: true, useAi: true,
-};
+export const DEFAULT_SCOUT_OPTIONS: ScoutRunOptions = { useH10: true, useAi: true };
 
 export interface AiIdea {
   feasible: boolean;
@@ -67,6 +61,8 @@ export interface AiIdea {
 
 export interface ScoutResult {
   generatedAt: string;
+  preset: ScoutPreset;
+  config: ScoutConfig;
   asinCount: number;
   candidates: number;
   verified: number;
@@ -273,16 +269,16 @@ export async function baselineSeries(sql: Sql, productType: string): Promise<Arr
 }
 
 /** Mùa vụ của keyword ngách; thiếu số thì mùa chung của loại sản phẩm. */
-async function seasonEvidence(sql: Sql, keyword: string, productType: string, baseline: Map<string, Seasonality | null>) {
+async function seasonEvidence(sql: Sql, keyword: string, productType: string, baseline: Map<string, Seasonality | null>, threshold: number) {
   const rows = await sql<{ month: Date; volume: number }[]>`
     SELECT month, search_volume AS volume FROM keyword_volume_monthly
     WHERE marketplace = 'US' AND keyword_norm = ${normalizeVolumeKeyword(keyword)} AND source = 'sellersprite'
     ORDER BY month
   `;
-  const own = seasonalityOf(toSeries(rows));
+  const own = seasonalityOf(toSeries(rows), threshold);
   if (own) return { ...own, basis: "niche" as const };
   if (!baseline.has(productType)) {
-    const s = seasonalityOf(await baselineSeries(sql, productType));
+    const s = seasonalityOf(await baselineSeries(sql, productType), threshold);
     baseline.set(productType, s ? { ...s, basis: "baseline" } : null);
   }
   return baseline.get(productType) ?? null;
@@ -314,6 +310,7 @@ async function xrayEvidence(
   const ratio = ratios.length ? (ratios.length % 2 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2) : null;
   return {
     checked: hits.length,
+    pairs: hits.map((a) => ({ asin: a.asin, scout: a.sales, xray: found.get(a.asin)!.sales ?? 0, basis: a.salesBasis })),
     xraySales: Math.round(xraySales),
     verifyRatio: ratio != null ? Math.round(ratio * 100) / 100 : null,
     momentum: momentumOf(hits.map((a) => found.get(a.asin)!.childHistory as Record<string, number> | null)),
@@ -397,10 +394,13 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   const opt = { ...DEFAULT_SCOUT_OPTIONS, ...options };
   const log = opt.log ?? ((line: string) => console.log(line));
   const sql = await getDatabaseClient();
+  const preset = opt.preset ?? "balanced";
+  const cfg = resolveScoutConfig(preset, opt.config);
+  log(`Bộ ngưỡng: ${PRESET_VI[preset]}${opt.config ? " (có ghi đè)" : ""}`);
 
-  const asins = await loadScoutAsins(sql, opt.days);
-  log(`Tầng 1: ${asins.length} ASIN POD có sales (${opt.days} ngày gần nhất)`);
-  const all = findIdeas(asins, opt.gap);
+  const asins = opt.asins ?? (await loadScoutAsins(sql, cfg.days));
+  log(`Tầng 1: ${asins.length} ASIN POD có sales (${cfg.days} ngày gần nhất)`);
+  const all = findIdeas(asins, cfg);
   // Phôi không tương thích / dính bản quyền: không tốn lượt H10, AI; đưa thẳng vào "Bị loại" kèm lý do
   const blocked = all.filter((g) => g.blocked);
   const gaps = all.filter((g) => !g.blocked);
@@ -413,11 +413,11 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     cookie = (await nicheXraySource().catch(() => null))?.cookie ?? null;
     if (!cookie) log("Không có phiên Xray — chỉ dùng số Xray đã lưu");
   }
-  const budget = { left: opt.xrayBudget };
-  const comboBudget = { left: 60 };
+  const budget = { left: cfg.xray.budget };
+  const comboBudget = { left: cfg.comboMagnetBudget };
   const magnetCache = new Map<string, KeywordEvidence[]>();
   const baseline = new Map<string, Seasonality | null>();
-  const toVerify = gaps.slice(0, opt.verify);
+  const toVerify = gaps.slice(0, cfg.verify);
   const scored: ScoredGap[] = [];
   for (const [i, gap] of toVerify.entries()) {
     const kw = gapKeywords(gap);
@@ -439,15 +439,15 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     const evidence: Evidence = {
       nicheKeyword: found.exact.get(normalizeVolumeKeyword(kw.niche)) ?? null,
       comboKeyword: await comboEvidence(),
-      season: await seasonEvidence(sql, kw.niche, gap.productType, baseline),
-      xray: await xrayEvidence(gap, opt.useH10 ? cookie : null, budget, opt.xrayPerNiche).catch((error) => {
+      season: await seasonEvidence(sql, kw.niche, gap.productType, baseline, cfg.season.peakToMean),
+      xray: await xrayEvidence(gap, opt.useH10 ? cookie : null, budget, cfg.xray.perIdea).catch((error) => {
         log(`  Xray lỗi: ${error instanceof Error ? error.message : String(error)}`);
         return null;
       }),
     };
-    scored.push(scoreCandidate(gap, evidence));
+    scored.push(scoreCandidate(gap, evidence, { config: cfg }));
   }
-  log(`Tầng 2: dùng ${opt.xrayBudget - budget.left} lượt Xray mới, ${magnetCache.size} lượt Magnet`);
+  log(`Tầng 2: dùng ${cfg.xray.budget - budget.left} lượt Xray mới, ${magnetCache.size} lượt Magnet`);
 
   const order: Record<string, number> = { "Làm ngay": 0, "Chuẩn bị mùa": 1, "Để dành mùa sau": 2, "Theo dõi": 3 };
   // Cùng nhãn: Có căn cứ trước Thử nghiệm, rồi theo điểm
@@ -459,26 +459,34 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     const client = createModelClient(resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }));
     // AI xem tới top mỗi hướng: cặp bị loại (không làm được) / phôi đã đủ 3 gợi ý thì lấy cặp kế tiếp
     const pool = (["transfer", "deepen", "emerging"] as const).flatMap((k) =>
-      withAi.filter((g) => (g.kind ?? "transfer") === k).slice(0, opt.top),
+      withAi.filter((g) => (g.kind ?? "transfer") === k).slice(0, cfg.top),
     );
     await runWithConcurrency(pool, 4, async (g) => {
+      const key = `${g.niche}|${g.phoi}|${g.kind}`;
+      if (opt.aiCache?.has(key)) {
+        g.ai = opt.aiCache.get(key) ?? null;
+        return;
+      }
       g.ai = await writeIdea(client, g).catch((error) => {
         log(`  AI lỗi ${g.nicheLabel}: ${error instanceof Error ? error.message : String(error)}`);
         return null;
       });
+      if (g.ai) opt.aiCache?.set(key, g.ai);
     });
     log(`Tầng 4: AI đã xem ${pool.length} cặp`);
   }
-  // Mỗi hướng tối đa 1/3 danh sách (để đủ hướng), mỗi phôi tối đa 3 gợi ý (đỡ lặp), rồi xếp chung theo nhãn + điểm;
+  // Mỗi hướng tối đa 1/3 danh sách (để đủ hướng), mỗi phôi / chủ đề tối đa perPhoiFinal / perNicheFinal gợi ý (đỡ lặp);
   // hướng thiếu thì hướng khác bù
   const feasible = withAi.filter((g) => g.ai?.feasible !== false);
-  const perKind = Math.ceil(opt.top / 3);
+  const perKind = Math.ceil(cfg.top / 3);
   const picked = new Set<(typeof feasible)[number]>();
   const perPhoi = new Map<string, number>();
+  const perNiche = new Map<string, number>();
   const pick = (g: (typeof feasible)[number]) => {
-    if (picked.has(g) || (perPhoi.get(g.phoi) ?? 0) >= 3) return;
+    if (picked.has(g) || (perPhoi.get(g.phoi) ?? 0) >= cfg.perPhoiFinal || (perNiche.get(g.niche) ?? 0) >= cfg.perNicheFinal) return;
     picked.add(g);
     perPhoi.set(g.phoi, (perPhoi.get(g.phoi) ?? 0) + 1);
+    perNiche.set(g.niche, (perNiche.get(g.niche) ?? 0) + 1);
   };
   for (const k of ["transfer", "deepen", "emerging"] as const) {
     for (const g of feasible.filter((x) => (x.kind ?? "transfer") === k)) {
@@ -486,18 +494,22 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
       pick(g);
     }
   }
-  for (const g of feasible) if (picked.size < opt.top) pick(g);
-  const ideas = feasible.filter((g) => picked.has(g)).slice(0, opt.top);
+  for (const g of feasible) if (picked.size < cfg.top) pick(g);
+  // Mẫu căn cứ chỉ cần lúc chấm điểm — không lưu vào lượt (lớn)
+  const lean = <T extends ScoredGap>(g: T): T => ({ ...g, baseSales: undefined });
+  const ideas = feasible.filter((g) => picked.has(g)).slice(0, cfg.top).map(lean);
   const noEvidence: Evidence = { nicheKeyword: null, comboKeyword: null, season: null, xray: null };
   const rejected = [
-    ...withAi.filter((g) => g.ai?.feasible === false),
+    ...withAi.filter((g) => g.ai?.feasible === false).map(lean),
     ...blocked.slice(0, 40).map((g) => ({
-      ...scoreCandidate(g, noEvidence),
+      ...lean(scoreCandidate(g, noEvidence, { config: cfg })),
       ai: { feasible: false, rejectReason: g.blocked ?? null, phoi: "", art: "", risk: "", keep: "", change: "", avoid: "" } as AiIdea,
     })),
   ];
   return {
     generatedAt: new Date().toISOString(),
+    preset,
+    config: cfg,
     asinCount: asins.length,
     candidates: gaps.length,
     verified: scored.length,

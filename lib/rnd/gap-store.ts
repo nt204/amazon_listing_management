@@ -8,6 +8,7 @@ import { listSnapshots, type AsinSnapshot } from "../niche-research/snapshot-sto
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { gapKeywords, type ScoredGap } from "./gap-scout";
 import { generateGapImage, listGapImages, type GapImage } from "./gap-image";
+import { isScoutPreset, type ScoutPreset } from "./gap-config";
 import { baselineSeries, runGapScout, type AiIdea, type ScoutRunOptions } from "./gap-scout-run";
 
 export type GapIdea = ScoredGap & { ai: AiIdea | null };
@@ -22,6 +23,8 @@ export interface GapRunSummary {
   finishedAt: string | null;
   error: string | null;
   stats: { asinCount: number; candidates: number; verified: number; ideas: number; rejected: number } | null;
+  /** Bộ ngưỡng đã dùng (lib/rnd/gap-config.ts); lượt trước 16/12/2026 không có. */
+  preset: ScoutPreset | null;
 }
 
 export interface GapListItem {
@@ -39,11 +42,12 @@ const STALE_RUN_MS = 2 * 60 * 60_000;
 
 type RunRow = {
   id: string; status: GapRunSummary["status"]; trigger: string; created_by: string; started_at: Date;
-  finished_at: Date | null; error: string | null; stats: GapRunSummary["stats"];
+  finished_at: Date | null; error: string | null; stats: GapRunSummary["stats"]; options?: { preset?: unknown } | null;
 };
 const toSummary = (r: RunRow): GapRunSummary => ({
   id: r.id, status: r.status, trigger: r.trigger, createdBy: r.created_by, startedAt: r.started_at.toISOString(),
   finishedAt: r.finished_at?.toISOString() ?? null, error: r.error, stats: r.stats,
+  preset: isScoutPreset(r.options?.preset) ? r.options.preset : null,
 });
 
 /** Mở lượt mới nếu không có lượt nào đang chạy; trả null khi đang có lượt khác. */
@@ -86,6 +90,8 @@ async function executeRun(runId: string, options: Partial<ScoutRunOptions>) {
     const stats = {
       asinCount: result.asinCount, candidates: result.candidates, verified: result.verified,
       ideas: result.ideas.length, rejected: result.rejected.length,
+      // Nguyên bộ ngưỡng đã dùng — để truy lại / so sánh các lượt
+      preset: result.preset, config: JSON.parse(JSON.stringify(result.config)),
     };
     await sql.begin(async (tx) => {
       if (rows.length) await tx`INSERT INTO rnd_gap_ideas ${tx(rows)} ON CONFLICT (run_id, niche, phoi) DO NOTHING`;
@@ -138,7 +144,7 @@ export async function listLatestGaps(teamId: string): Promise<{
 }> {
   const sql = await getDatabaseClient();
   const runs = await sql<RunRow[]>`
-    SELECT id, status, trigger, created_by, started_at, finished_at, error, stats
+    SELECT id, status, trigger, created_by, started_at, finished_at, error, stats, options
     FROM rnd_gap_runs ORDER BY started_at DESC LIMIT 10
   `;
   const run = runs.find((r) => r.status === "completed") ?? null;

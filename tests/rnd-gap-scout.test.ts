@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { resolveScoutConfig } from "../lib/rnd/gap-config";
 import { ipRiskOf } from "../lib/rnd/ip-risk";
 import {
   argumentSteps,
   mergeNicheVariants,
   middleSample,
+  wilsonUpper,
+  xrayCorrected,
   findDeepen,
   findEmerging,
   findIdeas,
@@ -241,7 +244,7 @@ test("findDeepen: ô đang thắng (≥3 mẫu bán tốt) → Đào sâu, số 
   const rows: ScoutAsin[] = [];
   for (let i = 0; i < 4; i++) rows.push(asin("nurse", "acrylic", [100, 200, 300, 900][i]));
   rows.push(asin("nurse", "wooden", 400), asin("tiny", "acrylic", 50), asin("tiny", "acrylic", 50), asin("tiny", "acrylic", 50));
-  const ideas = findDeepen(rows, { minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
+  const ideas = findDeepen(rows, { minNicheSales: 1000, minNicheAsins: 1, minCellSales: 500 });
   assert.equal(ideas.length, 1);
   const [d] = ideas;
   assert.equal(d.kind, "deepen");
@@ -256,7 +259,7 @@ test("findDeepen: ô đang thắng (≥3 mẫu bán tốt) → Đào sâu, số 
   assert.deepEqual(argumentSteps(scored).map((s) => s.title), ["Cặp đang thắng", "Mẫu thường bán", "Còn chỗ", "Có người tìm"]);
 });
 
-test("findEmerging: mẫu ≤ 90 ngày bán nhanh chiếm phần lớn số bán của ô → Mới nổi; số ước thô không tính", () => {
+test("findEmerging: mẫu mới bán nhanh → Mới nổi; tỷ lệ trong ô chỉ xét khi cấu hình; số ước thô không tính", () => {
   const rows: ScoutAsin[] = [
     asin("axolotl", "acrylic", 800, { ageDays: 40, salesBasis: "floor" }),
     asin("axolotl", "acrylic", 100, { ageDays: 300 }),
@@ -266,15 +269,19 @@ test("findEmerging: mẫu ≤ 90 ngày bán nhanh chiếm phần lớn số bán
     // chỉ có số ước thô → bỏ
     asin("frog", "acrylic", 900, { ageDays: 20, salesBasis: "rough" }),
   ];
-  const ideas = findEmerging(rows);
+  // Mặc định không bắt buộc mẫu mới chiếm phần lớn số bán → owl (400, 30 ngày) vẫn là Mới nổi
+  assert.deepEqual(findEmerging(rows).map((g) => g.niche).sort(), ["axolotl", "owl"]);
+  const ideas = findEmerging(rows, { minShare: 0.5 });
   assert.deepEqual(ideas.map((g) => g.niche), ["axolotl"]);
   assert.equal(ideas[0].confidence, "test");
   assert.equal(ideas[0].emergingHits, 1);
   // số một mẫu mới = trung vị cả ô (800, 100) chứ không phải số mẫu bán vọt
   assert.equal(ideas[0].newListingSales, 450);
-  // ô mới nổi không lặp lại ở Đào sâu
-  const deepen = findDeepen([...rows, asin("axolotl", "acrylic", 300, { ageDays: 30, salesBasis: "xray" })], { minNicheSales: 100, minNicheAsins: 1, provenPhoiMinSales: 300 });
-  assert.equal(deepen.some((g) => g.niche === "axolotl"), false);
+  // Một ô chỉ thuộc một hướng: ô đủ điều kiện Đào sâu thì không lặp ở Mới nổi
+  const both = findIdeas([...rows, asin("axolotl", "acrylic", 300, { ageDays: 30, salesBasis: "xray" })], {
+    deepen: { minNicheSales: 100, minNicheAsins: 1, minCellSales: 300 },
+  }).filter((g) => g.niche === "axolotl");
+  assert.deepEqual(both.map((g) => g.kind), ["deepen"]);
 });
 
 test("findIdeas: xen kẽ 3 hướng, không trùng ô", () => {
@@ -282,7 +289,10 @@ test("findIdeas: xen kẽ 3 hướng, không trùng ô", () => {
   for (let i = 0; i < 4; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
   rows.push(asin("dragonfly", "acrylic", 3000), asin("dragonfly", "wooden", 2000));
   rows.push(asin("axolotl", "glass", 800, { ageDays: 40, salesBasis: "floor" }));
-  const ideas = findIdeas(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
+  const ideas = findIdeas(rows, {
+    transfer: { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 },
+    deepen: { minNicheSales: 1000, minNicheAsins: 1, minCellSales: 500 },
+  });
   const kinds = new Set(ideas.map((g) => g.kind));
   assert.deepEqual([...kinds].sort(), ["deepen", "emerging", "transfer"]);
   assert.equal(new Set(ideas.map((g) => `${g.niche}|${g.phoi}`)).size, ideas.length);
@@ -292,7 +302,7 @@ test("scoreCandidate: thiếu Xray hoặc lượt tìm thì Có căn cứ hạ v
   const rows: ScoutAsin[] = [];
   for (let i = 0; i < 3; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
   const [gap] = findDeepen([...rows, asin("frog", "acrylic", 900), asin("frog", "acrylic", 800), asin("frog", "acrylic", 700)], {
-    minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500,
+    minNicheSales: 1000, minNicheAsins: 1, minCellSales: 500,
   }).filter((g) => g.niche === "frog");
   assert.equal(gap.confidence, "proven");
   const season = { peakMonth: 3, peakToMean: 1.2, seasonal: false, months: 12 };
@@ -323,15 +333,85 @@ test("findGaps: ô đã có mẫu dưới tên chủ đề gần (gingerbread fa
   assert.equal(taken.length, 0);
 });
 
-test("findGaps: phôi không tương thích (≤5% chủ đề bán tốt trên phôi gốc cũng bán trên phôi đích) bị chặn", () => {
+test("findGaps: chỉ chặn phôi không tương thích khi đủ thống kê (cận trên Wilson)", () => {
+  const build = (themes: number) => {
+    const rows: ScoutAsin[] = [];
+    for (let i = 0; i < themes; i++) rows.push(asin(`theme${i}`, "acrylic", 600), asin(`theme${i}`, "wooden", 600));
+    for (let i = 0; i < 4; i++) rows.push(asin("filler", "glass", 100));
+    return findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 })
+      .filter((g) => g.phoi === "ornament|glass|flat_2d");
+  };
+  // 12 chủ đề, 0 trên glass: chưa đủ dữ liệu → vẫn là ý tưởng (Thử nghiệm), không chặn
+  const few = build(12);
+  assert.ok(few.length > 0 && few.every((g) => !g.blocked && g.confidence === "test"));
+  // 40 chủ đề, 0 trên glass: cận trên < 10% → chặn
+  const many = build(40);
+  assert.ok(many.length > 0 && many.every((g) => g.blocked?.startsWith("Phôi không tương thích")));
+});
+
+test("wilsonUpper: ít mẫu thì cận trên cao (chưa kết luận)", () => {
+  assert.ok(wilsonUpper(0, 11) > 0.2);
+  assert.ok(wilsonUpper(7, 185) < 0.1);
+  assert.ok(wilsonUpper(2, 55) > 0.1);
+});
+
+test("xrayCorrected: mẫu đã tra dùng số Xray, mẫu chưa tra nhân tỷ lệ của cùng nguồn số bán", () => {
+  const base = [
+    { asin: "A", sales: 100, basis: "floor" as const },
+    { asin: "B", sales: 100, basis: "floor" as const },
+    { asin: "C", sales: 1000, basis: "rough" as const },
+    { asin: "D", sales: 800, basis: "rough" as const },
+    { asin: "E", sales: 50, basis: "asin" as const },
+  ];
+  const pairs = [
+    { asin: "A", scout: 100, xray: 300, basis: "floor" as const },
+    { asin: "C", scout: 1000, xray: 100, basis: "rough" as const },
+  ];
+  const r = xrayCorrected(base, pairs);
+  assert.deepEqual(r.ratioByBasis, { floor: 3, rough: 0.1 });
+  // A=300 (Xray), B=100×3, C=100 (Xray), D=800×0.1, E=50 (nguồn chưa có đối chiếu → giữ) → [300,300,100,80,50]
+  assert.equal(r.median, 100);
+  assert.equal(r.coverage, 0.8);
+});
+
+test("scoreCandidate: số dự kiến = trung vị sau đối chiếu Xray; lượt tìm thấp chỉ giảm điểm, không hạ nhãn", () => {
   const rows: ScoutAsin[] = [];
-  // 12 chủ đề bán tốt trên acrylic + wooden, không chủ đề nào trên glass
-  for (let i = 0; i < 12; i++) rows.push(asin(`theme${i}`, "acrylic", 600), asin(`theme${i}`, "wooden", 600));
-  for (let i = 0; i < 4; i++) rows.push(asin("filler", "glass", 100));
-  const gaps = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
-  const glass = gaps.filter((g) => g.phoi === "ornament|glass|flat_2d");
-  assert.ok(glass.length > 0);
-  assert.ok(glass.every((g) => g.blocked?.startsWith("Phôi không tương thích")));
+  for (const s of [100, 200, 300, 400]) rows.push(asin("moth", "acrylic", s, { salesBasis: "floor" }));
+  const [gap] = findDeepen(rows, { minNicheSales: 500, minNicheAsins: 1, minCellSales: 500 });
+  assert.equal(gap.newListingSales, 250);
+  const ev: Evidence = {
+    nicheKeyword: { keyword: "moth ornament", searchVolume: 50, competingProducts: 10, source: "h10" },
+    comboKeyword: null,
+    season: { peakMonth: 3, peakToMean: 1.2, seasonal: false, months: 12 },
+    xray: { checked: 2, verifyRatio: 2, xraySales: 1000, momentum: null, pairs: gap.xraySample!.slice(0, 2).map((a) => ({ asin: a.asin, scout: a.sales, xray: a.sales * 2, basis: a.salesBasis })) },
+  };
+  const s = scoreCandidate(gap, ev);
+  assert.equal(s.estimate, 500);
+  assert.equal(s.verifyApplied, 2);
+  assert.equal(s.label, "Làm ngay", "lượt tìm 50 < 300 không còn hạ nhãn");
+  assert.equal(s.score, Math.round(500 * 0.8), "Đào sâu (Cân bằng): lượt tìm thấp × 0,8");
+  // Chỉ 1 mẫu Xray < minChecked (2) → chưa đối chiếu
+  const one = scoreCandidate(gap, { ...ev, xray: { ...ev.xray!, checked: 1, pairs: ev.xray!.pairs!.slice(0, 1) } });
+  assert.equal(one.verifyApplied, undefined);
+  assert.equal(one.estimate, 250);
+});
+
+test("findDeepen: mặc định tính cả listing cũ; cấu hình maxAgeDays thì giới hạn", () => {
+  const rows = [400, 500, 600].map((s) => asin("owl", "wooden", s, { ageDays: 900 }));
+  assert.equal(findDeepen(rows, { minNicheSales: 500, minNicheAsins: 1 }).length, 1);
+  assert.equal(findDeepen(rows, { minNicheSales: 500, minNicheAsins: 1, maxAgeDays: 365 }).length, 0);
+});
+
+test("resolveScoutConfig: 3 bộ dựng sẵn + ghi đè từng ngưỡng", () => {
+  const wide = resolveScoutConfig("wide");
+  const strict = resolveScoutConfig("strict");
+  assert.ok(wide.transfer.minNicheSales < resolveScoutConfig().transfer.minNicheSales);
+  assert.ok(strict.transfer.minNicheSales > resolveScoutConfig().transfer.minNicheSales);
+  const custom = resolveScoutConfig("balanced", { deepen: { minCellAsins: 7 }, score: { emerging: { lowSearchFactor: 1 } } });
+  assert.equal(custom.deepen.minCellAsins, 7);
+  assert.equal(custom.deepen.minCellSales, resolveScoutConfig().deepen.minCellSales);
+  assert.equal(custom.score.emerging.lowSearchFactor, 1);
+  assert.equal(custom.score.emerging.minSearchVolume, resolveScoutConfig().score.emerging.minSearchVolume);
 });
 
 test("middleSample: lấy mẫu quanh mức giữa, không lấy mẫu bán vọt", () => {
@@ -350,7 +430,7 @@ test("ipRiskOf + findIdeas: chặn đội thể thao / thương hiệu, không c
   const rows: ScoutAsin[] = [];
   for (let i = 0; i < 3; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200));
   rows.push(asin("new york knicks", "acrylic", 900), asin("new york knicks", "acrylic", 800), asin("new york knicks", "acrylic", 700));
-  const knicks = findIdeas(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 }).filter((g) => g.niche === "new york knick");
+  const knicks = findIdeas(rows, { deepen: { minNicheSales: 1000, minNicheAsins: 1, minCellSales: 500 } }).filter((g) => g.niche === "new york knick");
   assert.ok(knicks.length > 0);
   assert.ok(knicks.every((g) => g.blocked?.startsWith("Bản quyền")));
 });

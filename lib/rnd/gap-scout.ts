@@ -6,6 +6,14 @@
 // Tầng 2 (tra H10) và tầng 4 (AI viết gợi ý) ở gap-scout-run.ts. Chạy: scripts/rnd-gap-scout.ts.
 import { salesBasis } from "../niche-research/sales-basis";
 import { normalizeNiche, parseBoughtPastMonth, type NicheResearchRow } from "../niche-research/types";
+import {
+  resolveScoutConfig,
+  type DeepenConfig,
+  type DeepPartial,
+  type EmergingConfig,
+  type ScoutConfig,
+  type TransferConfig,
+} from "./gap-config";
 import { ipRiskOf } from "./ip-risk";
 
 export interface ScoutAsin {
@@ -158,60 +166,15 @@ export interface GapCandidate {
   xraySample?: ScoutAsin[];
   /** Có lý do thì không đem kiểm chứng / AI: phôi không tương thích, dính bản quyền. */
   blocked?: string;
+  /** Các mẫu làm căn cứ số dự kiến (trung vị) — để đối chiếu Xray theo nguồn số bán. Không lưu vào lượt. */
+  baseSales?: BaseSale[];
 }
 
-export interface GapOptions {
-  /** Phôi phải có ít nhất chừng này ASIN trên thị trường mới tính là "phôi bán tốt". */
-  minPhoiAsins: number;
-  minNicheSales: number;
-  /** Ngách phải có ít nhất chừng này mẫu (sau bỏ trùng biến thể) — để "mẫu mới thường bán" (trung vị) đáng tin. */
-  minNicheAsins: number;
-  /** Ngách phải bán tốt trên ít nhất chừng này phôi (tránh ngách chỉ hợp một chất liệu, vd đồ kính). */
-  minProvenPhoi: number;
-  provenPhoiMinSales: number;
-  /** Phôi đích có ≤ chừng này ASIN của ngách thì coi là còn trống. */
-  maxCellAsins: number;
-  maxPerNiche: number;
-  limit: number;
-  /** Chỉ xét listing lên kệ ≤ chừng này ngày (design / phôi / trung vị đều tính trên listing mới). */
-  maxAgeDays: number;
-  /** Đào sâu: ô cần ≥ chừng này mẫu (listing ≤ 1 năm) và tổng ≥ provenPhoiMinSales. */
-  deepenMinAsins: number;
-  /** Mới nổi: mẫu ra ≤ chừng này ngày, bán ≥ emergingMinSales (không tính số ước thô), chiếm ≥ 1/2 số bán của ô. */
-  emergingMaxAgeDays: number;
-  emergingMinSales: number;
-  /** Chuyển phôi "có căn cứ" khi ≥ chừng này chủ đề bán tốt trên cả phôi gốc lẫn phôi đích, tỷ lệ ≥ transferMinRate. */
-  transferMinBoth: number;
-  transferMinRate: number;
-  /** Không tương thích: phôi gốc có ≥ incompatibleMinBase chủ đề bán tốt mà tỷ lệ cũng bán tốt trên phôi đích ≤ incompatibleMaxRate. */
-  incompatibleMinBase: number;
-  incompatibleMaxRate: number;
-}
+export interface BaseSale { asin: string; sales: number; basis?: ScoutAsin["salesBasis"] }
+const toBase = (items: ScoutAsin[]): BaseSale[] => items.map((a) => ({ asin: a.asin, sales: a.sales, basis: a.salesBasis }));
 
-/**
- * Ngưỡng (chỉnh 15/12/2026 trên 24k ASIN; server ~83k). Mọi số tính trên listing ≤ 1 năm (maxAgeDays):
- * - Ngách ≥ 2.000 đơn/tháng (số riêng ASIN, scoutSales) và ≥ 5 mẫu: 5.000 chỉ giữ ~7% ngách, bỏ sót ngách vừa.
- * - Phôi ≥ 50 mẫu: để phôi ngoài ornament (sign, suncatcher, mug…) đủ điều kiện khi quét thêm.
- * - "Đã bán tốt trên một phôi" = ≥ 300 đơn/tháng trên phôi đó, cần ≥ 2 phôi (design chuyển được chất liệu).
- */
-export const DEFAULT_GAP_OPTIONS: GapOptions = {
-  minPhoiAsins: 50,
-  minNicheSales: 2000,
-  minNicheAsins: 5,
-  minProvenPhoi: 2,
-  provenPhoiMinSales: 300,
-  maxCellAsins: 2,
-  maxPerNiche: 2,
-  limit: 400,
-  maxAgeDays: 365,
-  deepenMinAsins: 3,
-  emergingMaxAgeDays: 90,
-  emergingMinSales: 300,
-  transferMinBoth: 3,
-  transferMinRate: 0.2,
-  incompatibleMinBase: 10,
-  incompatibleMaxRate: 0.05,
-};
+/** Bộ ngưỡng mặc định (Cân bằng) — mọi ngưỡng ở lib/rnd/gap-config.ts. */
+const DEF = resolveScoutConfig("balanced");
 
 /** Tiềm năng một mẫu mới (để chọn cặp đi kiểm chứng, cùng thước đo với xếp hạng cuối): trung vị ÷ (1 + số mẫu đã có). */
 export const perListingPotential = (g: GapCandidate) =>
@@ -275,11 +238,14 @@ type NicheAgg = {
 };
 
 /** Gom số liệu dùng chung cho cả 3 hướng: theo phôi, theo chủ đề, theo ô chủ đề × phôi. */
-function aggregate(input: ScoutAsin[], opt: GapOptions) {
+type AggOptions = { maxAgeDays: number | null; provenMinSales: number; minPhoiAsins: number };
+
+function aggregate(input: ScoutAsin[], opt: AggOptions) {
   const everything = dedupeVariations(mergeNicheVariants(input.filter(hasPhoi)));
   // Chỉ listing ≤ 1 năm làm căn cứ (design / phôi đang bán chạy bây giờ). "Còn trống" thì tính cả listing cũ:
   // mẫu cũ đã bán đúng cặp này thì cặp không còn trống.
-  const asins = everything.filter((a) => a.ageDays != null && a.ageDays <= opt.maxAgeDays);
+  const maxAge = opt.maxAgeDays;
+  const asins = maxAge == null ? everything : everything.filter((a) => a.ageDays != null && a.ageDays <= maxAge);
   const occupiedBy = new Map<string, Map<string, { asins: number; sales: number }>>();
   for (const a of everything) {
     const cells = occupiedBy.get(a.niche) ?? new Map<string, { asins: number; sales: number }>();
@@ -342,7 +308,7 @@ function aggregate(input: ScoutAsin[], opt: GapOptions) {
   const strongTotal = strongPhoi.reduce((s, p) => s + p.sales, 0);
   const provenOf = (n: NicheAgg) =>
     Array.from(n.byPhoi.values())
-      .filter((c) => c.sales >= opt.provenPhoiMinSales)
+      .filter((c) => c.sales >= opt.provenMinSales)
       .sort((x, y) => y.sales - x.sales)
       .map(({ key, label, sales, asins }) => ({ key, label, sales, asins }));
   return { asins, occupied, phoi, niches, strongPhoi, strongTotal, provenOf };
@@ -350,7 +316,21 @@ function aggregate(input: ScoutAsin[], opt: GapOptions) {
 
 type Agg = ReturnType<typeof aggregate>;
 
-const isStrongNiche = (n: NicheAgg, opt: GapOptions) => n.sales >= opt.minNicheSales && n.asins.length >= opt.minNicheAsins;
+const isStrongNiche = (n: NicheAgg, opt: { minNicheSales: number; minNicheAsins: number }) =>
+  n.sales >= opt.minNicheSales && n.asins.length >= opt.minNicheAsins;
+
+const transferAgg = (input: ScoutAsin[], opt: TransferConfig) =>
+  aggregate(input, { maxAgeDays: opt.maxAgeDays, provenMinSales: opt.provenPhoiMinSales, minPhoiAsins: opt.minPhoiAsins });
+
+/** Cận trên khoảng tin cậy 95% (Wilson) của tỷ lệ k/n — nhỏ thì chắc chắn tỷ lệ thật thấp. */
+export function wilsonUpper(k: number, n: number, z = 1.96): number {
+  if (n <= 0) return 1;
+  const p = k / n;
+  const d = 1 + (z * z) / n;
+  const c = p + (z * z) / (2 * n);
+  const r = z * Math.sqrt((p * (1 - p)) / n + (z * z) / (4 * n * n));
+  return Math.min(1, (c + r) / d);
+}
 
 function designMixOf(n: NicheAgg) {
   const total = Object.values(n.design).reduce((s, v) => s + v, 0) || 1;
@@ -385,9 +365,8 @@ function baseCandidate(agg: Agg, niche: string, n: NicheAgg, phoiKeyValue: strin
  * Ma trận chuyển phôi học từ dữ liệu: với mỗi phôi gốc A, đếm số chủ đề bán tốt trên A (base) và số chủ đề bán tốt
  * trên cả A lẫn B (both). Design hợp chất liệu nào thì thường bán tốt trên những phôi đó cùng nhau.
  */
-export function transferMatrix(input: ScoutAsin[], options: Partial<GapOptions> = {}) {
-  const opt = { ...DEFAULT_GAP_OPTIONS, ...options };
-  return transferMatrixOf(aggregate(input, opt));
+export function transferMatrix(input: ScoutAsin[], options: Partial<TransferConfig> = {}) {
+  return transferMatrixOf(transferAgg(input, { ...DEF.transfer, ...options }));
 }
 
 function transferMatrixOf(agg: Agg) {
@@ -420,9 +399,9 @@ function transferMatrixOf(agg: Agg) {
 }
 
 /** Chuyển phôi: chủ đề bán tốt × phôi bán tốt, giữ cặp thị trường còn trống. */
-export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}): GapCandidate[] {
-  const opt = { ...DEFAULT_GAP_OPTIONS, ...options };
-  const agg = aggregate(input, opt);
+export function findGaps(input: ScoutAsin[], options: Partial<TransferConfig> = {}, limit = DEF.limit): GapCandidate[] {
+  const opt = { ...DEF.transfer, ...options };
+  const agg = transferAgg(input, opt);
   if (!agg.strongTotal) return [];
   const transferOf = transferMatrixOf(agg);
 
@@ -440,14 +419,14 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
       if (cellAsins > opt.maxCellAsins || proven.some((c) => c.key === p.key) || cell.sales >= opt.provenPhoiMinSales) continue;
       const transfer = transferOf(proven.map((c) => c.key), p.key);
       const base = baseCandidate(agg, niche, n, p.key);
-      // Nhiều chủ đề bán tốt trên phôi gốc mà gần như không chủ đề nào bán tốt trên phôi đích → phôi không hợp, không phải chỗ trống
-      const incompatible = transfer && transfer.base >= opt.incompatibleMinBase && transfer.rate <= opt.incompatibleMaxRate
+      // Phôi không hợp — chỉ kết luận khi đủ thống kê: nhiều chủ đề trên phôi gốc và cận trên tỷ lệ vẫn thấp
+      const incompatible = transfer && transfer.base >= opt.incompatibleMinBase && wilsonUpper(transfer.both, transfer.base) <= opt.incompatibleMaxRate
         ? `Phôi không tương thích: trong ${transfer.base} chủ đề bán tốt trên ${transfer.fromLabel}, chỉ ${transfer.both} chủ đề cũng bán tốt trên ${p.label}`
         : undefined;
       gaps.push({
         ...base,
         kind: "transfer",
-        confidence: transfer && transfer.both >= opt.transferMinBoth && transfer.rate >= opt.transferMinRate ? "proven" : "test",
+        confidence: transfer && transfer.both >= opt.confidentMinBoth && transfer.rate >= opt.confidentMinRate ? "proven" : "test",
         transfer,
         newListingSales: base.nicheMedianSales,
         cellAsins,
@@ -456,6 +435,7 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
         nicheTop,
         phoiTop: p.top.slice(0, 2),
         xraySample: middleSample(n.asins),
+        baseSales: toBase(n.asins),
         blocked: incompatible,
       });
     }
@@ -465,32 +445,34 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
   }
   return out
     .sort((x, y) => perListingPotential(y) - perListingPotential(x) || y.expectedSales - x.expectedSales)
-    .slice(0, opt.limit);
+    .slice(0, limit);
 }
 
-/** Ô có mẫu mới (≤ emergingMaxAgeDays) bán nhanh chiếm phần lớn số bán → Mới nổi. */
-function emergingOf(items: ScoutAsin[], opt: GapOptions) {
+/** Mẫu mới (≤ maxHitAgeDays) bán ≥ minHitSales trên ô; minShare > 0 thì phải chiếm chừng đó số bán của ô. */
+function emergingOf(items: ScoutAsin[], opt: EmergingConfig) {
   const hits = items.filter(
-    (a) => a.ageDays != null && a.ageDays <= opt.emergingMaxAgeDays && a.sales >= opt.emergingMinSales && a.salesBasis !== "rough",
+    (a) => a.ageDays != null && a.ageDays <= opt.maxHitAgeDays && a.sales >= opt.minHitSales && a.salesBasis !== "rough",
   );
+  if (!hits.length) return null;
   const total = items.reduce((s, a) => s + a.sales, 0);
   const hitSales = hits.reduce((s, a) => s + a.sales, 0);
-  return hits.length && total > 0 && hitSales / total >= 0.5 ? hits : null;
+  return total > 0 && hitSales / total >= opt.minShare ? hits : null;
 }
 
 /**
- * Đào sâu (RULE 08 "đào sâu điểm thắng trước"): chủ đề bán chạy, ô chủ đề × phôi đã có ≥ deepenMinAsins mẫu bán tốt
- * → làm thêm art khác trên đúng cặp đó. Số một mẫu mới = trung vị mẫu trên ô (đã phản ánh mức cạnh tranh của ô).
+ * Đào sâu (RULE 08 "đào sâu điểm thắng trước"): ô chủ đề × phôi đã có ≥ minCellAsins mẫu, tổng ≥ minCellSales
+ * → làm thêm art khác trên đúng cặp đó. Mặc định không giới hạn tuổi listing (mẫu cũ vẫn bán = design còn sống).
+ * Số một mẫu mới = trung vị mẫu trên ô (đã phản ánh mức cạnh tranh của ô).
  */
-export function findDeepen(input: ScoutAsin[], options: Partial<GapOptions> = {}): GapCandidate[] {
-  const opt = { ...DEFAULT_GAP_OPTIONS, ...options };
-  const agg = aggregate(input, opt);
+export function findDeepen(input: ScoutAsin[], options: Partial<DeepenConfig> = {}, limit = DEF.limit): GapCandidate[] {
+  const opt = { ...DEF.deepen, ...options };
+  const agg = aggregate(input, { maxAgeDays: opt.maxAgeDays, provenMinSales: opt.minCellSales, minPhoiAsins: 0 });
   const out: GapCandidate[] = [];
   for (const [niche, n] of agg.niches) {
     if (!isStrongNiche(n, opt)) continue;
     const cells: GapCandidate[] = [];
     for (const cell of n.byPhoi.values()) {
-      if (cell.asins < opt.deepenMinAsins || cell.sales < opt.provenPhoiMinSales || emergingOf(cell.items, opt)) continue;
+      if (cell.asins < opt.minCellAsins || cell.sales < opt.minCellSales) continue;
       const base = baseCandidate(agg, niche, n, cell.key);
       cells.push({
         ...base,
@@ -503,30 +485,32 @@ export function findDeepen(input: ScoutAsin[], options: Partial<GapOptions> = {}
         expectedSales: Math.round(cell.sales),
         nicheTop: [...cell.items].sort((x, y) => y.sales - x.sales).slice(0, 5),
         xraySample: middleSample(cell.items),
+        baseSales: toBase(cell.items),
       });
     }
     cells.sort((x, y) => (y.newListingSales ?? 0) - (x.newListingSales ?? 0));
     out.push(...cells.slice(0, opt.maxPerNiche));
   }
-  return out.sort((x, y) => perListingPotential(y) - perListingPotential(x)).slice(0, opt.limit);
+  return out.sort((x, y) => perListingPotential(y) - perListingPotential(x)).slice(0, limit);
 }
 
 /**
- * Mới nổi: mẫu ra ≤ 90 ngày đã bán ≥ emergingMinSales/tháng và chiếm phần lớn số bán của ô chủ đề × phôi
- * (cặp mới, chưa ai làm nhiều). Không cần chủ đề đã lớn — đây là luồng bắt sớm, luôn là "Thử nghiệm".
+ * Mới nổi: ô chủ đề × phôi có mẫu mới ra đã bán nhanh. Không cần chủ đề đã lớn, không bắt buộc mẫu mới chiếm
+ * phần lớn số bán (minShare cấu hình) — luồng bắt sớm, luôn là "Thử nghiệm".
  * Số một mẫu mới = trung vị mọi mẫu trên ô (không lấy số của mẫu bán vọt).
  */
-export function findEmerging(input: ScoutAsin[], options: Partial<GapOptions> = {}): GapCandidate[] {
-  const opt = { ...DEFAULT_GAP_OPTIONS, ...options };
-  const agg = aggregate(input, opt);
+export function findEmerging(input: ScoutAsin[], options: Partial<EmergingConfig> = {}, limit = DEF.limit): GapCandidate[] {
+  const opt = { ...DEF.emerging, ...options };
+  const agg = aggregate(input, { maxAgeDays: null, provenMinSales: DEF.transfer.provenPhoiMinSales, minPhoiAsins: 0 });
   const out: GapCandidate[] = [];
   for (const [niche, n] of agg.niches) {
-    let best: GapCandidate | null = null;
+    const found: GapCandidate[] = [];
     for (const cell of n.byPhoi.values()) {
       const hits = emergingOf(cell.items, opt);
       if (!hits) continue;
       const base = baseCandidate(agg, niche, n, cell.key);
-      const idea: GapCandidate = {
+      const byHit = [...hits].sort((x, y) => y.sales - x.sales);
+      found.push({
         ...base,
         kind: "emerging",
         confidence: "test",
@@ -537,23 +521,30 @@ export function findEmerging(input: ScoutAsin[], options: Partial<GapOptions> = 
         cellAsins: cell.asins,
         cellSales: Math.round(cell.sales),
         expectedSales: Math.round(cell.sales),
-        nicheTop: [...hits].sort((x, y) => y.sales - x.sales).slice(0, 5),
+        nicheTop: byHit.slice(0, 5),
         // Mẫu bán vọt (xác nhận có bán thật) + mẫu quanh mức giữa của ô
-        xraySample: [
-          ...[...hits].sort((x, y) => y.sales - x.sales).slice(0, 2),
-          ...middleSample(cell.items.filter((a) => !hits.includes(a)), 3),
-        ],
-      };
-      if (!best || (idea.newListingSales ?? 0) > (best.newListingSales ?? 0)) best = idea;
+        xraySample: [...byHit.slice(0, 2), ...middleSample(cell.items.filter((a) => !hits.includes(a)), 3)],
+        baseSales: toBase(cell.items),
+      });
     }
-    if (best) out.push(best);
+    found.sort((x, y) => (y.newListingSales ?? 0) - (x.newListingSales ?? 0));
+    out.push(...found.slice(0, opt.maxPerNiche));
   }
-  return out.sort((x, y) => perListingPotential(y) - perListingPotential(x)).slice(0, opt.limit);
+  return out.sort((x, y) => perListingPotential(y) - perListingPotential(x)).slice(0, limit);
 }
 
-/** Cả 3 hướng, xen kẽ (Chuyển phôi, Đào sâu, Mới nổi, …) để lượt kiểm chứng H10 có đủ hướng. */
-export function findIdeas(input: ScoutAsin[], options: Partial<GapOptions> = {}): GapCandidate[] {
-  const lists = [findGaps(input, options), findDeepen(input, options), findEmerging(input, options)];
+/**
+ * Cả 3 hướng theo bộ ngưỡng, xen kẽ (Chuyển phôi, Đào sâu, Mới nổi, …) để lượt kiểm chứng H10 có đủ hướng.
+ * Một cặp chủ đề × phôi chỉ thuộc một hướng: Đào sâu > Mới nổi > Chuyển phôi.
+ */
+export function findIdeas(input: ScoutAsin[], config: ScoutConfig | DeepPartial<ScoutConfig> = {}): GapCandidate[] {
+  const cfg = "transfer" in config && "score" in config && "xray" in config ? (config as ScoutConfig) : resolveScoutConfig("balanced", config);
+  const deepen = findDeepen(input, cfg.deepen, cfg.limit);
+  const seen = new Set(deepen.map((g) => `${g.niche}|${g.phoi}`));
+  const fresh = (list: GapCandidate[]) => list.filter((g) => !seen.has(`${g.niche}|${g.phoi}`) && (seen.add(`${g.niche}|${g.phoi}`), true));
+  const emerging = fresh(findEmerging(input, cfg.emerging, cfg.limit));
+  const transfer = fresh(findGaps(input, cfg.transfer, cfg.limit));
+  const lists = [transfer, deepen, emerging];
   const out: GapCandidate[] = [];
   for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) out.push(l[i]);
   for (const g of out) g.blocked ??= ipRiskOf(g.nicheLabel) ?? undefined;
@@ -589,6 +580,36 @@ export interface XrayEvidence {
   xraySales: number | null;
   /** % đổi số bán 14 ngày gần nhất so với 14 ngày trước (gộp top ASIN). */
   momentum: number | null;
+  /** Từng mẫu đã đối chiếu: số lúc ghép (scout) vs số Xray, theo nguồn số bán. Lượt trước 16/12 không có. */
+  pairs?: XrayPair[];
+}
+
+export interface XrayPair { asin: string; scout: number; xray: number; basis?: ScoutAsin["salesBasis"] }
+
+/**
+ * Đối chiếu Xray đúng theo dữ liệu: mẫu đã tra Xray dùng số Xray; mẫu chưa tra nhân tỷ lệ (Xray ÷ số lúc ghép,
+ * trung vị) của CÙNG nguồn số bán (nhãn bought thường thấp hơn thật, số ước thô thường cao hơn) — nguồn chưa có mẫu
+ * đối chiếu thì giữ số thô. Số dự kiến = trung vị sau đối chiếu, không giới hạn hệ số.
+ */
+export function xrayCorrected(base: BaseSale[], pairs: XrayPair[]) {
+  const byAsin = new Map(pairs.map((p) => [p.asin, p.xray]));
+  const groups = new Map<string, number[]>();
+  for (const p of pairs) {
+    if (p.scout <= 0) continue;
+    const k = p.basis ?? "asin";
+    groups.set(k, [...(groups.get(k) ?? []), p.xray / p.scout]);
+  }
+  const ratioByBasis: Record<string, number> = {};
+  for (const [k, list] of groups) ratioByBasis[k] = Math.round(median(list) * 100) / 100;
+  let covered = 0;
+  const values = base.map((b) => {
+    const x = byAsin.get(b.asin);
+    if (x != null) return covered++, x;
+    const r = ratioByBasis[b.basis ?? "asin"];
+    if (r != null) return covered++, b.sales * r;
+    return b.sales;
+  });
+  return { median: median(values), ratioByBasis, coverage: base.length ? covered / base.length : 0 };
 }
 
 export interface Evidence {
@@ -664,72 +685,73 @@ export function nextPeakStart(peakMonth: number, now: Date): Date {
 
 export interface ScoreOptions {
   now: Date;
-  /** Lên mẫu trước đỉnh mùa chừng này ngày (FBA 35, FBM 14 — engine.ts). */
-  leadDays: number;
-  /** Đỉnh mùa còn xa hơn chừng này ngày thì "Theo dõi" thay vì "Chuẩn bị". */
-  prepareWindowDays: number;
-  /** Search volume keyword ngách dưới mức này → ít người tìm. */
-  minSearchVolume: number;
+  /** Bộ ngưỡng (lib/rnd/gap-config.ts); mặc định Cân bằng. Công thức điểm riêng theo luồng: config.score[kind]. */
+  config: ScoutConfig;
 }
-
-export const DEFAULT_SCORE_OPTIONS: Omit<ScoreOptions, "now"> = { leadDays: 35, prepareWindowDays: 120, minSearchVolume: 300 };
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 /**
- * Tầng 3: điểm = số đơn một mẫu mới (trung vị mẫu ngách × hệ số Xray) × đà × cầu tìm kiếm ÷ (1 + số ASIN đã có trên phôi đích).
- * - Xác minh: số Xray / số lúc ghép của top ASIN ngách (≈ 1 khi đã có số riêng; chỉnh các mẫu còn dùng nhãn bought / ước thô).
- * - Đà 14 ngày chỉ tính cho ngách quanh năm: ngách theo mùa đang lên/xuống theo mùa, không phải theo trend.
- * - Keyword ngách gần như không ai tìm → điểm × 0,3.
+ * Tầng 3, công thức riêng theo luồng (config.score[kind]):
+ *   điểm = số dự kiến một mẫu × cầu tìm kiếm × đà 14 ngày [÷ (1 + số mẫu đã có) nếu crowdPenalty]
+ * - Số dự kiến = trung vị các mẫu căn cứ sau đối chiếu Xray (xrayCorrected); chưa đủ mẫu Xray → số thô, ghi "chưa kiểm".
+ * - Cầu tìm kiếm thấp chỉ nhân lowSearchFactor (không loại, không hạ nhãn).
+ * - Đà chỉ tính cho chủ đề quanh năm (chủ đề theo mùa lên/xuống theo mùa), nhân momentumWeight.
  */
 export function scoreCandidate(gap: GapCandidate, evidence: Evidence, options: Partial<ScoreOptions> = {}): ScoredGap {
-  const opt = { ...DEFAULT_SCORE_OPTIONS, now: new Date(), ...options };
-  // Thiếu số không có nghĩa là số đúng: không kiểm được Xray thì không nhân hệ số, ghi rõ là chưa kiểm
-  const verify = evidence.xray?.verifyRatio != null ? clamp(evidence.xray.verifyRatio, 0.1, 1.5) : null;
+  const now = options.now ?? new Date();
+  const cfg = options.config ?? DEF;
+  const kind = gap.kind ?? "transfer";
+  const flow = cfg.score[kind];
+  const x = evidence.xray;
+  const xrayOk = x != null && x.checked >= cfg.xray.minChecked && (x.pairs?.length || x.verifyRatio != null);
+  const rawBase = gap.newListingSales ?? gap.nicheMedianSales;
+  let estimate = rawBase != null ? Math.round(rawBase) : undefined;
+  let verify: number | null = null;
+  if (xrayOk && x?.pairs?.length && gap.baseSales?.length) {
+    const corrected = xrayCorrected(gap.baseSales, x.pairs);
+    estimate = Math.round(corrected.median);
+    verify = rawBase ? Math.round((corrected.median / rawBase) * 100) / 100 : null;
+  } else if (xrayOk && x?.verifyRatio != null && rawBase != null) {
+    // Lượt cũ (không có từng cặp): nhân hệ số chung
+    verify = x.verifyRatio;
+    estimate = Math.round(rawBase * verify);
+  }
   const unverified = [
     verify == null ? "Xray" : null,
     evidence.nicheKeyword?.searchVolume == null ? "lượt tìm" : null,
     evidence.season == null ? "mùa vụ" : null,
-  ].filter((x): x is string => x != null);
-  const momentum = evidence.xray?.momentum ?? null;
-  const momentumFactor = momentum != null && !evidence.season?.seasonal ? 1 + clamp(momentum / 100, -0.5, 0.5) : 1;
+  ].filter((v): v is string => v != null);
+  const momentum = x?.momentum ?? null;
+  const momentumFactor = momentum != null && !evidence.season?.seasonal ? 1 + clamp(momentum / 100, -0.5, 0.5) * flow.momentumWeight : 1;
   const svKnown = evidence.nicheKeyword?.searchVolume;
-  const demandFactor = svKnown != null && svKnown < opt.minSearchVolume ? 0.3 : 1;
-  const baseSales = gap.newListingSales ?? gap.nicheMedianSales;
-  const estimate = baseSales != null ? Math.round(baseSales * (verify ?? 1)) : undefined;
+  const demandFactor = svKnown != null && svKnown < flow.minSearchVolume ? flow.lowSearchFactor : 1;
   const capacity = Math.round(gap.expectedSales * (verify ?? 1));
-  // Xếp theo số đơn MỘT mẫu mới có thể bán (số hiển thị trên thẻ); lượt cũ thiếu trung vị → sức chứa / 20.
-  // Chuyển phôi chia thêm cho số mẫu đã có trên ô; Đào sâu / Mới nổi lấy trung vị trên chính ô (đã tính cạnh tranh).
   const perListing = estimate ?? capacity / 20;
-  const crowd = !gap.kind || gap.kind === "transfer" ? 1 + gap.cellAsins : 1;
+  const crowd = flow.crowdPenalty ? 1 + gap.cellAsins : 1;
   const score = Math.round((perListing * momentumFactor * demandFactor) / crowd);
 
   let label: GapLabel = "Làm ngay";
   let timing = evidence.season ? "Bán quanh năm — làm được ngay" : "Chưa có số mùa vụ — coi như quanh năm, kiểm tra lại";
-  const sv = evidence.nicheKeyword?.searchVolume;
   const season = evidence.season;
   if (season?.seasonal) {
     const basisNote = season.basis === "baseline" ? ` (mùa chung của ${gap.productType})` : "";
-    const peak = nextPeakStart(season.peakMonth, opt.now);
-    const deadline = new Date(peak.getTime() - opt.leadDays * 86_400_000);
-    const daysLeft = Math.round((deadline.getTime() - opt.now.getTime()) / 86_400_000);
+    const peak = nextPeakStart(season.peakMonth, now);
+    const deadline = new Date(peak.getTime() - cfg.season.leadDays * 86_400_000);
+    const daysLeft = Math.round((deadline.getTime() - now.getTime()) / 86_400_000);
     if (daysLeft < 0) {
       label = "Để dành mùa sau";
       timing = `Đỉnh mùa tháng ${season.peakMonth}${basisNote} đã sát — không kịp lên mẫu năm nay`;
-    } else if (daysLeft <= opt.prepareWindowDays) {
+    } else if (daysLeft <= cfg.season.prepareWindowDays) {
       label = "Chuẩn bị mùa";
       timing = `Đỉnh mùa tháng ${season.peakMonth}${basisNote} — lên mẫu trước ${fmtDate(deadline)}`;
     } else {
       label = "Để dành mùa sau";
-      timing = `Đỉnh mùa tháng ${season.peakMonth}${basisNote} — bắt đầu chuẩn bị từ ${fmtDate(new Date(deadline.getTime() - opt.prepareWindowDays * 86_400_000))}, lên mẫu trước ${fmtDate(deadline)}`;
+      timing = `Đỉnh mùa tháng ${season.peakMonth}${basisNote} — bắt đầu chuẩn bị từ ${fmtDate(new Date(deadline.getTime() - cfg.season.prepareWindowDays * 86_400_000))}, lên mẫu trước ${fmtDate(deadline)}`;
     }
-  } else if (momentum != null && momentum <= -30) {
+  } else if (momentum != null && momentum <= cfg.season.momentumDropPct) {
     label = "Theo dõi";
     timing = `Top ASIN ngách đang giảm ${momentum}% trong 14 ngày`;
-  }
-  if (sv != null && sv < opt.minSearchVolume) {
-    label = "Theo dõi";
-    timing = `Ít người tìm ("${evidence.nicheKeyword!.keyword}" ${fmtNum(sv)} lượt/tháng)`;
   }
   // "Làm ngay" chỉ khi đã kiểm đủ Xray + lượt tìm + mùa vụ
   if (label === "Làm ngay" && unverified.length) {
@@ -770,7 +792,7 @@ export interface ArgumentStep {
  * - Đào sâu: cặp đang thắng → mẫu thường bán → mức cạnh tranh → có người tìm.
  * - Mới nổi: mẫu mới bán nhanh → cặp còn mới → mức cạnh tranh → có người tìm.
  */
-export function argumentSteps(g: ScoredGap, minSearchVolume = DEFAULT_SCORE_OPTIONS.minSearchVolume): ArgumentStep[] {
+export function argumentSteps(g: ScoredGap, minSearchVolume = DEF.score[g.kind ?? "transfer"].minSearchVolume): ArgumentStep[] {
   const kind = g.kind ?? "transfer";
   const search = searchStep(g, minSearchVolume);
   const combo = g.evidence.comboKeyword;

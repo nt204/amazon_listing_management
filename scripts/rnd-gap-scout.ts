@@ -1,18 +1,18 @@
 // Tìm cặp trống phôi × design (lib/rnd/gap-scout*.ts) rồi xuất trang HTML + JSON để team xem.
 //
 //   node --conditions=react-server --env-file=.env --import tsx scripts/rnd-gap-scout.ts \
-//     [--days=60] [--verify=50] [--top=20] [--xray-budget=250] [--no-h10] [--no-ai] [--out=output/rnd-gap-scout]
+//     [--preset=wide|balanced|strict] [--no-h10] [--no-ai] [--out=output/rnd-gap-scout]
 //     [--from=<file.json>]   (chỉ dựng lại trang HTML từ kết quả đã có)
 //
-// --no-h10: không gọi Magnet / Xray mới (chỉ dùng số đã lưu). Xray mới tối đa --xray-budget ASIN.
+// --no-h10: không gọi Magnet / Xray mới (chỉ dùng số đã lưu). Ngưỡng: lib/rnd/gap-config.ts.
 // DB production: đọc toàn bộ niche_research_items 60 ngày → chỉ chạy ngoài giờ làm việc (sau 22h VN), AGENTS.md.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { isScoutPreset, type ScoutPreset } from "../lib/rnd/gap-config";
 import { runGapScout, type ScoutResult } from "../lib/rnd/gap-scout-run";
 
 const arg = (name: string) => process.argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`))?.split("=")[1] ?? (process.argv.includes(`--${name}`) ? "1" : undefined);
-const numArg = (name: string, fallback: number) => (arg(name) ? Number(arg(name)) : fallback);
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
@@ -119,10 +119,7 @@ details{margin-top:24px;color:var(--mute)}
 async function main() {
   const from = arg("from");
   const result: ScoutResult = from ? JSON.parse(readFileSync(from, "utf8")) : await runGapScout({
-    days: numArg("days", 60),
-    verify: numArg("verify", 50),
-    top: numArg("top", 20),
-    xrayBudget: numArg("xray-budget", 250),
+    preset: isScoutPreset(arg("preset")) ? (arg("preset") as ScoutPreset) : "balanced",
     useH10: !arg("no-h10"),
     useAi: !arg("no-ai"),
   });

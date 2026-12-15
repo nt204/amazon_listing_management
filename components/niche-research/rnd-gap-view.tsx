@@ -17,6 +17,7 @@ import {
   XCircle,
 } from "@phosphor-icons/react";
 import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { PRESET_VI, type ScoutPreset } from "@/lib/rnd/gap-config";
 import { argumentSteps, GAP_KIND_VI } from "@/lib/rnd/gap-scout";
 import type { GapDecision, GapDetail, GapIdea, GapListItem, GapRunSummary } from "@/lib/rnd/gap-store";
 
@@ -55,14 +56,12 @@ const appliedVerify = (g: GapIdea): number | null => {
 };
 /** Chưa kiểm Xray → số dự kiến chưa xác minh. */
 const noXray = (g: GapIdea) => appliedVerify(g) == null;
-/** Ghi chú chỉnh theo Xray — chỉ khi hệ số lệch rõ (≥ 10%); ghi đúng hệ số đã áp dụng. */
+/** Ghi chú đối chiếu Xray: số dự kiến sau đối chiếu bằng bao nhiêu % số thô (mức giữa trước đối chiếu). */
 function xrayNote(g: GapIdea) {
-  const r = g.evidence.xray?.verifyRatio;
   const applied = appliedVerify(g);
   if (applied == null) return ", chưa kiểm Xray — số chưa xác minh";
-  if (r == null || Math.abs(applied - 1) < 0.1) return "";
-  const clamped = Math.abs(applied - r) >= 0.01 ? ` (Xray = ${Math.round(r * 100)}%, giới hạn ở ${Math.round(applied * 100)}%)` : "";
-  return `, đã nhân hệ số Xray ${Math.round(applied * 100)}%${clamped}`;
+  if (Math.abs(applied - 1) < 0.05) return ", Xray xác nhận";
+  return `, sau đối chiếu Xray = ${Math.round(applied * 100)}% số thô`;
 }
 /** Số dự kiến dựa trên gì (theo hướng). */
 function estimateBasis(g: GapIdea) {
@@ -476,7 +475,9 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
     ["Sales ngách (riêng ASIN, listing ≤1 năm)", `${fmt(idea.nicheSales)}/tháng · ${fmt(idea.nicheAsins)} mẫu`],
     ["Nguồn số bán (top mẫu)", basisSummary(idea.nicheTop)],
     ["Xray mẫu mức giữa (số riêng ASIN)", e.xray?.xraySales != null ? `${fmt(e.xray.xraySales)}/tháng · ${e.xray.checked} ASIN` : "Chưa tra"],
-    ["Hệ số Xray (Xray ÷ số lúc ghép)", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}% → đã nhân ${Math.round((appliedVerify(idea) ?? 1) * 100)}%` : "Chưa kiểm — số dự kiến là số thô"],
+    ["Đối chiếu Xray", appliedVerify(idea) != null
+      ? `Xray ÷ số lúc ghép: ${e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}% (mức giữa từng mẫu)` : "—"} → số dự kiến = ${Math.round((appliedVerify(idea) ?? 1) * 100)}% số thô`
+      : "Chưa kiểm — số dự kiến là số thô"],
     ["Đà 14 ngày", e.xray?.momentum != null ? `${e.xray.momentum >= 0 ? "+" : ""}${e.xray.momentum}%${e.season?.seasonal ? " (theo mùa, không tính điểm)" : ""}` : "—"],
     ["Mùa vụ", e.season ? `${e.season.seasonal ? "Theo mùa" : "Quanh năm"} · đỉnh tháng ${e.season.peakMonth} · đỉnh/TB ${e.season.peakToMean}×${e.season.basis === "baseline" ? ` (mùa chung ${idea.productType})` : ""}` : "Chưa có số"],
     ["Sức chứa phôi đích (cả thị trường)", `${fmt(idea.capacity ?? idea.expectedSales)} đơn/tháng — nếu design bán trên phôi này như mức chung của phôi`],
@@ -701,10 +702,11 @@ export function RndGapView() {
     }
   };
 
+  const [preset, setPreset] = useState<ScoutPreset>("balanced");
   const runNow = async () => {
     setStarting(true);
     try {
-      const res = await fetch("/api/rnd/gaps", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "run" }) });
+      const res = await fetch("/api/rnd/gaps", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "run", preset }) });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Không chạy được");
       await load();
@@ -740,7 +742,7 @@ export function RndGapView() {
         <div className="flex-1 min-w-[240px]">
           <div className="text-sm text-slate-600">
             {run
-              ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)} · ${fmt(run.stats?.asinCount)} ASIN · ${fmt(run.stats?.candidates)} ý tưởng · ${fmt(run.stats?.verified)} kiểm chứng H10`
+              ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)}${run.preset ? ` · ngưỡng ${PRESET_VI[run.preset]}` : ""} · ${fmt(run.stats?.asinCount)} ASIN · ${fmt(run.stats?.candidates)} ý tưởng · ${fmt(run.stats?.verified)} kiểm chứng H10`
               : "Chưa có lượt nào."}
           </div>
           {data?.running && (
@@ -759,6 +761,19 @@ export function RndGapView() {
           <button type="button" onClick={() => void showLog(run.id)} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
             Nhật ký
           </button>
+        )}
+        {data?.canRun && (
+          <select
+            value={preset}
+            onChange={(e) => setPreset(e.target.value as ScoutPreset)}
+            disabled={starting || Boolean(data.running)}
+            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700"
+            title="Bộ ngưỡng cho lượt chạy mới"
+          >
+            {(Object.keys(PRESET_VI) as ScoutPreset[]).map((p) => (
+              <option key={p} value={p}>{PRESET_VI[p]}</option>
+            ))}
+          </select>
         )}
         {data?.canRun && (
           <button
