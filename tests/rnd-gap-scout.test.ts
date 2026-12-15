@@ -480,3 +480,10 @@ test("storedEvidence: Xray trước, nhãn bought (≤7 ngày) kẹp số vào k
   assert.equal(boughtUpper(1000), 2000);
   assert.equal(storedEvidence([a("B", 10)], new Map(), { now, freshDays: 7, maxPairs: 10 }), null);
 });
+
+test("findDeepen: cần ≥2 mẫu bán ≥50 đơn/tháng trên phôi (một mẫu gánh cả ô thì không tính)", () => {
+  const one = [asin("owl", "acrylic", 900), asin("owl", "acrylic", 20), asin("owl", "acrylic", 10)];
+  assert.equal(findDeepen(one, { minNicheSales: 500, minNicheAsins: 1, minCellSales: 500 }).length, 0);
+  const two = [asin("owl", "acrylic", 900), asin("owl", "acrylic", 60), asin("owl", "acrylic", 10)];
+  assert.equal(findDeepen(two, { minNicheSales: 500, minNicheAsins: 1, minCellSales: 500 }).length, 1);
+});

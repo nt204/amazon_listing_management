@@ -35,6 +35,9 @@ export interface DeepenConfig {
   minNicheAsins: number;
   minCellAsins: number;
   minCellSales: number;
+  /** Cần ≥ minStrongAsins mẫu trên phôi đó bán ≥ strongSales đơn/tháng (không chỉ một mẫu gánh cả ô). */
+  minStrongAsins: number;
+  strongSales: number;
   maxPerNiche: number;
 }
 
@@ -117,9 +120,9 @@ const BALANCED: ScoutConfig = {
   comboMagnetBudget: 60,
   transfer: {
     maxAgeDays: 365, minNicheSales: 1500, minNicheAsins: 5, minPhoiAsins: 50, minProvenPhoi: 2, provenPhoiMinSales: 300,
-    maxCellAsins: 2, maxPerNiche: 2, confidentMinBoth: 3, confidentMinRate: 0.2, incompatibleMinBase: 20, incompatibleMaxRate: 0.1,
+    maxCellAsins: 3, maxPerNiche: 2, confidentMinBoth: 3, confidentMinRate: 0.2, incompatibleMinBase: 20, incompatibleMaxRate: 0.1,
   },
-  deepen: { maxAgeDays: null, minNicheSales: 1000, minNicheAsins: 5, minCellAsins: 3, minCellSales: 300, maxPerNiche: 2 },
+  deepen: { maxAgeDays: null, minNicheSales: 1000, minNicheAsins: 5, minCellAsins: 3, minCellSales: 300, minStrongAsins: 2, strongSales: 50, maxPerNiche: 2 },
   emerging: { maxHitAgeDays: 90, minHitSales: 200, minShare: 0, maxPerNiche: 1 },
   score: {
     transfer: { minSearchVolume: 300, lowSearchFactor: 0.6, momentumWeight: 1, crowdPenalty: true },

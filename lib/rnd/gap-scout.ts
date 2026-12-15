@@ -479,6 +479,7 @@ export function findDeepen(input: ScoutAsin[], options: Partial<DeepenConfig> = 
     const cells: GapCandidate[] = [];
     for (const cell of n.byPhoi.values()) {
       if (cell.asins < opt.minCellAsins || cell.sales < opt.minCellSales) continue;
+      if (cell.items.filter((a) => a.sales >= opt.strongSales).length < opt.minStrongAsins) continue;
       const base = baseCandidate(agg, niche, n, cell.key);
       cells.push({
         ...base,
