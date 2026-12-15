@@ -8,7 +8,7 @@ import { listSnapshots, type AsinSnapshot } from "../niche-research/snapshot-sto
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { gapKeywords, type ScoredGap } from "./gap-scout";
 import { generateGapImage, listGapImages, type GapImage } from "./gap-image";
-import { runGapScout, type AiIdea, type ScoutRunOptions } from "./gap-scout-run";
+import { baselineSeries, runGapScout, type AiIdea, type ScoutRunOptions } from "./gap-scout-run";
 
 export type GapIdea = ScoredGap & { ai: AiIdea | null };
 export type GapDecision = "make" | "skip";
@@ -187,59 +187,53 @@ export async function setGapDecision(input: { teamId: string; niche: string; pho
 }
 
 export interface GapDetail {
-  /** Search volume theo tháng của keyword ngách (SellerSprite) và mùa chung của loại sản phẩm (đã chia về cùng thang). */
-  season: { keyword: string; months: Array<{ month: string; niche: number | null; baseline: number | null }> };
-  /** Số bán/ngày (Xray, riêng ASIN) gộp các ASIN top của ngách — 60 ngày gần nhất. */
+  /**
+   * Lượt tìm theo tháng (SellerSprite, 12 tháng gần nhất): của keyword ngách; ngách chưa có số (< 6 tháng) thì mùa chung
+   * của loại sản phẩm (basis = "baseline") — cùng nguồn máy dùng để gắn nhãn mùa.
+   */
+  season: { keyword: string; basis: "niche" | "baseline" | null; months: Array<{ month: string; volume: number }> };
+  /** Số bán/ngày trung bình MỘT mẫu (Xray, riêng ASIN) của các mẫu đã kiểm Xray — 60 ngày gần nhất. */
   daily: Array<{ day: string; sales: number; asins: number }>;
+  /** Số mẫu đem vẽ số bán/ngày. */
+  dailyAsins: number;
   /** Ảnh chụp ô kết quả tìm kiếm Amazon lúc quét (minh chứng: design, nhãn "bought", giá, review). */
   snapshots: Record<string, AsinSnapshot[]>;
 }
 
-/** Dữ liệu biểu đồ + ảnh minh chứng cho một gợi ý (đọc theo yêu cầu khi mở chi tiết). */
-export async function getGapDetail(idea: Pick<GapIdea, "nicheLabel" | "productType" | "material" | "nicheTop" | "phoiTop">): Promise<GapDetail> {
+export async function getGapDetail(
+  idea: Pick<GapIdea, "nicheLabel" | "productType" | "material" | "nicheTop" | "phoiTop" | "xraySample">,
+): Promise<GapDetail> {
   const sql = await getDatabaseClient();
   const kw = gapKeywords(idea);
-  const nicheNorm = normalizeVolumeKeyword(kw.niche);
-  const [nicheRows, baseRows] = await Promise.all([
-    sql<{ month: Date; volume: number }[]>`
-      SELECT month, search_volume AS volume FROM keyword_volume_monthly
-      WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm = ${nicheNorm}
-        AND month > NOW() - INTERVAL '25 months'
-      ORDER BY month
-    `,
-    sql<{ month: Date; volume: string }[]>`
-      SELECT month, SUM(search_volume)::bigint AS volume FROM keyword_volume_monthly
-      WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm LIKE ${`%${idea.productType}%`}
-        AND month > NOW() - INTERVAL '25 months'
-      GROUP BY month ORDER BY month
-    `,
-  ]);
-  // Mùa chung là tổng hàng nghìn keyword → chia về cùng trung bình với keyword ngách để vẽ chung một trục
-  const nicheMean = nicheRows.length ? nicheRows.reduce((s, r) => s + Number(r.volume), 0) / nicheRows.length : 0;
-  const baseMean = baseRows.length ? baseRows.reduce((s, r) => s + Number(r.volume), 0) / baseRows.length : 0;
-  const scale = baseMean > 0 ? (nicheMean > 0 ? nicheMean : 1000) / baseMean : 0;
-  const months = new Map<string, { month: string; niche: number | null; baseline: number | null }>();
-  const at = (m: Date) => {
-    const key = m.toISOString().slice(0, 7);
-    let row = months.get(key);
-    if (!row) months.set(key, (row = { month: key, niche: null, baseline: null }));
-    return row;
-  };
-  for (const r of nicheRows) at(r.month).niche = Number(r.volume);
-  for (const r of baseRows) at(r.month).baseline = Math.round(Number(r.volume) * scale);
+  const nicheRows = await sql<{ month: Date; volume: number }[]>`
+    SELECT month, search_volume AS volume FROM keyword_volume_monthly
+    WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm = ${normalizeVolumeKeyword(kw.niche)}
+      AND month > NOW() - INTERVAL '13 months'
+    ORDER BY month
+  `;
+  const niche = nicheRows.map((r) => ({ month: r.month.toISOString().slice(0, 7), volume: Number(r.volume) }));
+  const season = niche.length >= 6
+    ? { keyword: kw.niche, basis: "niche" as const, months: niche }
+    : await baselineSeries(sql, idea.productType).then((months) => ({
+        keyword: idea.productType,
+        basis: months.length ? ("baseline" as const) : null,
+        months,
+      }));
 
-  const asins = idea.nicheTop.map((a) => a.asin);
+  // Đúng các mẫu đã kiểm Xray (lượt cũ: top ngách); trung bình một mẫu để ngày thiếu số của vài ASIN không làm cột tụt
+  const asins = (idea.xraySample?.length ? idea.xraySample : idea.nicheTop).map((a) => a.asin);
   const dailyRows = asins.length
     ? await sql<{ day: Date; sales: string; asins: number }[]>`
-        SELECT day, SUM(child_sales) AS sales, COUNT(*)::int AS asins FROM market_asin_daily
+        SELECT day, AVG(child_sales) AS sales, COUNT(*)::int AS asins FROM market_asin_daily
         WHERE asin IN ${sql(asins)} AND day > CURRENT_DATE - 60 AND child_sales IS NOT NULL
         GROUP BY day ORDER BY day
       `
     : [];
-  const snapshots = await listSnapshots([...asins, ...idea.phoiTop.map((a) => a.asin)]).catch(() => ({}));
+  const snapshots = await listSnapshots([...idea.nicheTop.map((a) => a.asin), ...idea.phoiTop.map((a) => a.asin)]).catch(() => ({}));
   return {
-    season: { keyword: kw.niche, months: Array.from(months.values()).sort((a, b) => (a.month < b.month ? -1 : 1)) },
+    season,
     daily: dailyRows.map((r) => ({ day: r.day.toISOString().slice(0, 10), sales: Math.round(Number(r.sales) * 10) / 10, asins: r.asins })),
+    dailyAsins: asins.length,
     snapshots,
   };
 }

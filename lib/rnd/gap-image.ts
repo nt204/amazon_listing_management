@@ -32,15 +32,20 @@ async function fetchImage(url: string, name: string) {
   return toFile(png, `${name}.png`, { type: "image/png" });
 }
 
-export function gapImagePrompt(idea: Pick<GapIdea, "nicheLabel" | "phoiLabel" | "productType" | "material" | "ai">, designRefs: number) {
+export function gapImagePrompt(idea: Pick<GapIdea, "nicheLabel" | "phoiLabel" | "productType" | "material" | "ai" | "kind">, designRefs: number) {
   const refs = Array.from({ length: designRefs }, (_, i) => i + 1).join(" and ");
   const blank = designRefs + 1;
+  const sameBlank = idea.kind === "deepen" || idea.kind === "emerging";
   return [
     `Product concept photo for an Amazon listing: a ${idea.material} ${idea.productType} (${idea.phoiLabel}) with a "${idea.nicheLabel}" design.`,
-    `Image ${refs}: best-selling "${idea.nicheLabel}" products on OTHER blanks — use them only to understand the theme, mood and colour style buyers like.`,
+    sameBlank
+      ? `Image ${refs}: best-selling "${idea.nicheLabel}" products on this same blank — copy the blank (material, shape, hardware) and what buyers like, but make NEW artwork that looks clearly different.`
+      : `Image ${refs}: best-selling "${idea.nicheLabel}" products on OTHER blanks — use them only to understand the theme, mood and colour style buyers like.`,
     `Image ${blank}: the target blank — copy its material, shape, thickness, finish, hanging/stand hardware and size feel. Ignore its artwork.`,
     idea.ai?.phoi ? `Blank details: ${idea.ai.phoi}` : "",
-    idea.ai?.art ? `Artwork idea: ${idea.ai.art}` : "",
+    idea.ai?.keep ? `Keep (what buyers like): ${idea.ai.keep}` : "",
+    idea.ai?.change || idea.ai?.art ? `Artwork idea (make it different): ${idea.ai.change || idea.ai.art}` : "",
+    idea.ai?.avoid ? `Avoid: ${idea.ai.avoid}` : "",
     "Create ORIGINAL artwork on the theme printed/engraved on the target blank as a real manufacturer would make it.",
     "Do not copy any exact artwork, text, names, photos of people, logos or brands from the reference images; use generic placeholder text if text is needed.",
     "Single product, centred, soft studio light, clean simple background, photorealistic, no watermark, no extra captions.",

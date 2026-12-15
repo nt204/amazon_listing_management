@@ -11,7 +11,8 @@ import { amazonThumbnail } from "../niche-research/classify-vision";
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { runWithConcurrency } from "../run-with-concurrency";
 import {
-  findGaps,
+  findIdeas,
+  GAP_KIND_VI,
   gapKeywords,
   momentumOf,
   nicheKey,
@@ -55,8 +56,13 @@ export interface AiIdea {
   feasible: boolean;
   rejectReason: string | null;
   phoi: string;
+  /** Lượt trước 16/12/2026: mô tả art. Từ 16/12 = change (để tìm kiếm / ảnh AI dùng chung). */
   art: string;
   risk: string;
+  /** Khung thẻ Trello (SOP Phụ lục 4): điểm chung mẫu đang bán phải giữ / góc khác biệt / điều phải tránh. */
+  keep?: string;
+  change?: string;
+  avoid?: string;
 }
 
 export interface ScoutResult {
@@ -237,7 +243,36 @@ async function keywordEvidence(
 const toSeries = (rows: Array<{ month: Date; volume: number }>) =>
   rows.map((r) => ({ month: r.month.toISOString().slice(0, 7), volume: Number(r.volume) }));
 
-/** Mùa vụ của keyword ngách; thiếu số thì mùa chung của loại sản phẩm (tổng mọi keyword chứa tên loại đó). */
+/**
+ * Mùa chung của một loại sản phẩm: tổng lượt tìm theo tháng của các keyword chứa tên loại đó.
+ * Chỉ tính tháng đủ dữ liệu (≥ 90% số keyword của tháng nhiều nhất, tổng > 0) và chỉ cộng keyword có số ở MỌI
+ * tháng đó — tránh tháng thiếu keyword trông như mùa thấp. Tối đa 12 tháng gần nhất.
+ */
+export async function baselineSeries(sql: Sql, productType: string): Promise<Array<{ month: string; volume: number }>> {
+  const rows = await sql<{ month: Date; volume: string }[]>`
+    WITH src AS (
+      SELECT keyword_norm, month, search_volume FROM keyword_volume_monthly
+      WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm LIKE ${`%${productType}%`}
+        AND month > NOW() - INTERVAL '25 months'
+    ),
+    per_month AS (SELECT month, COUNT(*) AS kws, SUM(search_volume) AS vol FROM src GROUP BY month),
+    good AS (
+      SELECT month FROM per_month
+      WHERE vol > 0 AND kws >= 0.9 * (SELECT MAX(kws) FROM per_month)
+      ORDER BY month DESC LIMIT 12
+    ),
+    panel AS (
+      SELECT keyword_norm FROM src WHERE month IN (SELECT month FROM good)
+      GROUP BY keyword_norm HAVING COUNT(*) = (SELECT COUNT(*) FROM good)
+    )
+    SELECT month, SUM(search_volume)::bigint AS volume FROM src
+    WHERE month IN (SELECT month FROM good) AND keyword_norm IN (SELECT keyword_norm FROM panel)
+    GROUP BY month ORDER BY month
+  `;
+  return rows.map((r) => ({ month: r.month.toISOString().slice(0, 7), volume: Number(r.volume) }));
+}
+
+/** Mùa vụ của keyword ngách; thiếu số thì mùa chung của loại sản phẩm. */
 async function seasonEvidence(sql: Sql, keyword: string, productType: string, baseline: Map<string, Seasonality | null>) {
   const rows = await sql<{ month: Date; volume: number }[]>`
     SELECT month, search_volume AS volume FROM keyword_volume_monthly
@@ -247,13 +282,7 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
   const own = seasonalityOf(toSeries(rows));
   if (own) return { ...own, basis: "niche" as const };
   if (!baseline.has(productType)) {
-    const base = await sql<{ month: Date; volume: number }[]>`
-      SELECT month, SUM(search_volume)::bigint AS volume FROM keyword_volume_monthly
-      WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm LIKE ${`%${productType}%`}
-        AND month > NOW() - INTERVAL '13 months'
-      GROUP BY month ORDER BY month
-    `;
-    const s = seasonalityOf(toSeries(base));
+    const s = seasonalityOf(await baselineSeries(sql, productType));
     baseline.set(productType, s ? { ...s, basis: "baseline" } : null);
   }
   return baseline.get(productType) ?? null;
@@ -265,7 +294,8 @@ async function xrayEvidence(
   budget: { left: number },
   perNiche: number,
 ): Promise<XrayEvidence | null> {
-  const top = gap.nicheTop.slice(0, perNiche);
+  // Mẫu quanh mức giữa (cùng tập tính số dự kiến); lượt cũ không có thì top ngách
+  const top = (gap.xraySample?.length ? gap.xraySample : gap.nicheTop).slice(0, perNiche);
   if (!top.length) return null;
   const asins = top.map((a) => a.asin);
   const cached = await getXraySales(asins, cookie ?? "", { cacheOnly: true });
@@ -278,11 +308,14 @@ async function xrayEvidence(
   const hits = top.filter((a) => found.get(a.asin)?.sales != null);
   if (!hits.length) return { checked: 0, verifyRatio: null, xraySales: null, momentum: null };
   const xraySales = hits.reduce((s, a) => s + (found.get(a.asin)!.sales ?? 0), 0);
-  const scoutSales = hits.reduce((s, a) => s + a.sales, 0);
+  // Trung vị tỷ lệ từng ASIN: một mẫu số bị thổi không kéo cả hệ số (hệ số nhân vào số mức giữa)
+  const ratios = hits.filter((a) => a.sales > 0).map((a) => (found.get(a.asin)!.sales ?? 0) / a.sales).sort((x, y) => x - y);
+  const mid = Math.floor(ratios.length / 2);
+  const ratio = ratios.length ? (ratios.length % 2 ? ratios[mid] : (ratios[mid - 1] + ratios[mid]) / 2) : null;
   return {
     checked: hits.length,
     xraySales: Math.round(xraySales),
-    verifyRatio: scoutSales > 0 ? Math.round((xraySales / scoutSales) * 100) / 100 : null,
+    verifyRatio: ratio != null ? Math.round(ratio * 100) / 100 : null,
     momentum: momentumOf(hits.map((a) => found.get(a.asin)!.childHistory as Record<string, number> | null)),
   };
 }
@@ -293,12 +326,17 @@ function parseIdea(content: string): AiIdea | null {
   const raw = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
   try {
     const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
+    const text = (v: unknown) => String(v ?? "").trim();
+    const change = text(j.change);
     return {
       feasible: j.feasible !== false,
       rejectReason: typeof j.reject_reason === "string" && j.reject_reason.trim() ? j.reject_reason.trim() : null,
-      phoi: String(j.phoi ?? "").trim(),
-      art: String(j.art ?? "").trim(),
-      risk: String(j.risk ?? "").trim(),
+      phoi: text(j.phoi),
+      art: change || text(j.art),
+      risk: text(j.risk),
+      keep: text(j.keep),
+      change,
+      avoid: text(j.avoid),
     };
   } catch {
     return null;
@@ -306,27 +344,40 @@ function parseIdea(content: string): AiIdea | null {
 }
 
 async function writeIdea(client: ReturnType<typeof createModelClient>, gap: ScoredGap): Promise<AiIdea | null> {
+  const kind = gap.kind ?? "transfer";
   const designPct = Object.entries(gap.designMix)
     .sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `${k} ${Math.round(v * 100)}%`)
     .join(", ");
-  const images = [...gap.nicheTop.slice(0, 4), ...gap.phoiTop.slice(0, 1)].filter((a) => a.image);
+  const designs = gap.nicheTop.slice(0, 4).filter((a) => a.image);
+  const blanks = kind === "transfer" ? gap.phoiTop.slice(0, 1).filter((a) => a.image) : [];
+  const images = [...designs, ...blanks];
+  const designNote = kind === "transfer" ? `mẫu "${gap.nicheLabel}" bán chạy (trên phôi khác)` : `mẫu "${gap.nicheLabel}" bán chạy trên chính ${gap.phoiLabel}`;
   const list = images
-    .map((a, i) => `Ảnh ${i + 1}: ${i < Math.min(4, gap.nicheTop.length) ? `mẫu bán chạy của ngách` : `mẫu bán chạy của phôi đích`} — "${a.title.slice(0, 120)}" (${a.sales}/tháng)`)
+    .map((a, i) => `Ảnh ${i + 1}: ${i < designs.length ? designNote : `phôi ${gap.phoiLabel} bán chạy (chủ đề khác)`} — "${a.title.slice(0, 120)}" (${a.sales}/tháng${a.ageDays != null ? `, ra ${a.ageDays} ngày` : ""})`)
     .join("\n");
-  const prompt = `Bạn là R&D sản phẩm POD (in theo đơn) trên Amazon. Team ra sản phẩm mới bằng cách ghép PHÔI bán tốt + DESIGN (ngách) bán tốt.
-Cặp đề xuất: đưa design ngách "${gap.nicheLabel}" lên phôi "${gap.phoiLabel}".
-- Ngách đang bán tốt trên: ${gap.provenPhoi.map((p) => p.label).join(", ")}. Kiểu design của ngách theo sales: ${designPct}.
-- Trên phôi đích hiện mới có ${gap.cellAsins} ASIN của ngách này.
+  const task: Record<string, string> = {
+    transfer: `Hướng "Chuyển phôi": đưa chủ đề "${gap.nicheLabel}" (đang bán tốt trên ${gap.provenPhoi.map((p) => p.label).join(", ")}) sang phôi "${gap.phoiLabel}" — trên phôi này mới có ${gap.cellAsins} mẫu của chủ đề.
+Xem ảnh: design có in/khắc được lên "${gap.phoiLabel}" không. Nếu chủ đề chỉ bán được nhờ đặc tính riêng của phôi cũ (kính màu xuyên sáng, tượng 3D…) thì feasible=false.
+Ảnh phôi đích chỉ để biết chất liệu / cách làm phôi; KHÔNG lấy motif của nó (thuộc chủ đề khác).`,
+    deepen: `Hướng "Đào sâu": cặp "${gap.nicheLabel}" × "${gap.phoiLabel}" đang thắng (${gap.cellAsins} mẫu bán tốt). Đề xuất thêm một art MỚI trên đúng phôi này, khác các mẫu đang bán nhưng giữ điều khách đang mua.`,
+    emerging: `Hướng "Mới nổi": mẫu "${gap.nicheLabel}" trên "${gap.phoiLabel}" mới ra mà đã bán nhanh. Đề xuất mẫu của mình theo xu hướng này, khác mẫu đang bán. Nếu chỉ bán nhờ một sự kiện/meme đã qua thì feasible=false.`,
+  };
+  const prompt = `Bạn là R&D sản phẩm POD (in theo đơn) trên Amazon. Kiểu design của chủ đề theo sales: ${designPct}.
+${task[kind]}
 ${list}
 
-Việc của bạn (KHÔNG viết số liệu, số liệu đã có riêng):
-1. Xem ảnh: design ngách này có in/khắc được lên phôi "${gap.phoiLabel}" không (kỹ thuật in, kích thước, kiểu dáng). Nếu ngách chỉ bán được nhờ đặc tính riêng của phôi cũ (vd kính màu xuyên sáng, tượng 3D) thì feasible=false.
-2. Nếu làm được: mô tả PHÔI cụ thể (hình dạng, kích thước, kiểu dây/đế) và ART (motif, style, màu, ví dụ quote nếu ngách dùng quote) — rút từ ảnh mẫu của NGÁCH, không chép y nguyên.
-   Ảnh phôi đích chỉ để biết chất liệu / cách làm phôi; KHÔNG lấy hình dáng hay motif của sản phẩm trong ảnh đó (nó thuộc ngách khác).
-3. Rủi ro: thương hiệu/bản quyền (tên hãng, nhân vật), hoặc khó sản xuất. Không có thì ghi "Không thấy".
+Việc của bạn (KHÔNG viết số liệu, số liệu đã có riêng). Rút từ ảnh mẫu bán chạy, viết như thẻ brief cho designer:
+- phoi: phôi cụ thể (hình dạng, kích thước, kiểu dây/đế).
+- keep (Proven Pattern): điểm chung của các mẫu đang bán mà khách mua — phải GIỮ (motif, bố cục, màu, kiểu chữ, cá nhân hoá…).
+- change (Differentiated Angle): một art cụ thể của mình — PHẢI ĐỔI gì so với mẫu đang bán (art mới, style, bố cục, quote…).
+- avoid: điều phải TRÁNH (chép y nguyên, chi tiết khó in trên phôi này…).
+- risk: rủi ro sản xuất; không có thì ghi "Không thấy".
+Luật bắt buộc:
+- GIỮ NGUYÊN chủ đề "${gap.nicheLabel}" và dịp (occasion) của các mẫu đang bán (mẫu Giáng sinh thì vẫn Giáng sinh, không đổi sang sinh nhật, Valentine, Halloween…). Chỉ đổi art, không đổi dịp hay chủ đề.
+- Chủ đề là thương hiệu, đội thể thao, trường đại học, giải đấu, nhân vật phim/truyện/game hoặc người nổi tiếng → feasible=false, reject_reason bắt đầu bằng "Bản quyền:".
 Trả JSON thuần, tiếng Việt, mỗi trường 1 câu ngắn:
-{"feasible": true, "reject_reason": "", "phoi": "...", "art": "...", "risk": "..."}`;
+{"feasible": true, "reject_reason": "", "phoi": "...", "keep": "...", "change": "...", "avoid": "...", "risk": "..."}`;
   const res = await client.complete({
     messages: [{
       role: "user",
@@ -349,8 +400,12 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
 
   const asins = await loadScoutAsins(sql, opt.days);
   log(`Tầng 1: ${asins.length} ASIN POD có sales (${opt.days} ngày gần nhất)`);
-  const gaps = findGaps(asins, opt.gap);
-  log(`Tầng 1: ${gaps.length} cặp trống`);
+  const all = findIdeas(asins, opt.gap);
+  // Phôi không tương thích / dính bản quyền: không tốn lượt H10, AI; đưa thẳng vào "Bị loại" kèm lý do
+  const blocked = all.filter((g) => g.blocked);
+  const gaps = all.filter((g) => !g.blocked);
+  const byKind = (["transfer", "deepen", "emerging"] as const).map((k) => `${GAP_KIND_VI[k]} ${gaps.filter((g) => g.kind === k).length}`);
+  log(`Tầng 1: ${gaps.length} ý tưởng (${byKind.join(", ")}); loại ${blocked.length} cặp (không tương thích / bản quyền)`);
 
   let cookie: string | null = null;
   if (opt.useH10) {
@@ -366,7 +421,7 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   const scored: ScoredGap[] = [];
   for (const [i, gap] of toVerify.entries()) {
     const kw = gapKeywords(gap);
-    log(`Tầng 2 [${i + 1}/${toVerify.length}] ${gap.nicheLabel} → ${gap.phoiLabel}`);
+    log(`Tầng 2 [${i + 1}/${toVerify.length}] ${GAP_KIND_VI[gap.kind ?? "transfer"]}: ${gap.nicheLabel} → ${gap.phoiLabel}`);
     const found = await keywordEvidence(sql, [kw.niche, kw.combo], opt.useH10, magnetCache, log, {
       niche: gap.nicheLabel,
       productType: gap.productType,
@@ -395,13 +450,17 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   log(`Tầng 2: dùng ${opt.xrayBudget - budget.left} lượt Xray mới, ${magnetCache.size} lượt Magnet`);
 
   const order: Record<string, number> = { "Làm ngay": 0, "Chuẩn bị mùa": 1, "Để dành mùa sau": 2, "Theo dõi": 3 };
-  scored.sort((a, b) => order[a.label] - order[b.label] || b.score - a.score);
+  // Cùng nhãn: Có căn cứ trước Thử nghiệm, rồi theo điểm
+  const sure = (g: ScoredGap) => (g.confidence === "test" ? 1 : 0);
+  scored.sort((a, b) => order[a.label] - order[b.label] || sure(a) - sure(b) || b.score - a.score);
 
   const withAi: Array<ScoredGap & { ai: AiIdea | null }> = scored.map((g) => ({ ...g, ai: null }));
   if (opt.useAi) {
     const client = createModelClient(resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }));
-    // AI xem nhiều hơn top một chút: cặp bị loại (không làm được) thì lấy cặp kế tiếp
-    const pool = withAi.slice(0, Math.ceil(opt.top * 1.5));
+    // AI xem tới top mỗi hướng: cặp bị loại (không làm được) / phôi đã đủ 3 gợi ý thì lấy cặp kế tiếp
+    const pool = (["transfer", "deepen", "emerging"] as const).flatMap((k) =>
+      withAi.filter((g) => (g.kind ?? "transfer") === k).slice(0, opt.top),
+    );
     await runWithConcurrency(pool, 4, async (g) => {
       g.ai = await writeIdea(client, g).catch((error) => {
         log(`  AI lỗi ${g.nicheLabel}: ${error instanceof Error ? error.message : String(error)}`);
@@ -410,8 +469,33 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     });
     log(`Tầng 4: AI đã xem ${pool.length} cặp`);
   }
-  const ideas = withAi.filter((g) => g.ai?.feasible !== false).slice(0, opt.top);
-  const rejected = withAi.filter((g) => g.ai?.feasible === false);
+  // Mỗi hướng tối đa 1/3 danh sách (để đủ hướng), mỗi phôi tối đa 3 gợi ý (đỡ lặp), rồi xếp chung theo nhãn + điểm;
+  // hướng thiếu thì hướng khác bù
+  const feasible = withAi.filter((g) => g.ai?.feasible !== false);
+  const perKind = Math.ceil(opt.top / 3);
+  const picked = new Set<(typeof feasible)[number]>();
+  const perPhoi = new Map<string, number>();
+  const pick = (g: (typeof feasible)[number]) => {
+    if (picked.has(g) || (perPhoi.get(g.phoi) ?? 0) >= 3) return;
+    picked.add(g);
+    perPhoi.set(g.phoi, (perPhoi.get(g.phoi) ?? 0) + 1);
+  };
+  for (const k of ["transfer", "deepen", "emerging"] as const) {
+    for (const g of feasible.filter((x) => (x.kind ?? "transfer") === k)) {
+      if ([...picked].filter((x) => (x.kind ?? "transfer") === k).length >= perKind) break;
+      pick(g);
+    }
+  }
+  for (const g of feasible) if (picked.size < opt.top) pick(g);
+  const ideas = feasible.filter((g) => picked.has(g)).slice(0, opt.top);
+  const noEvidence: Evidence = { nicheKeyword: null, comboKeyword: null, season: null, xray: null };
+  const rejected = [
+    ...withAi.filter((g) => g.ai?.feasible === false),
+    ...blocked.slice(0, 40).map((g) => ({
+      ...scoreCandidate(g, noEvidence),
+      ai: { feasible: false, rejectReason: g.blocked ?? null, phoi: "", art: "", risk: "", keep: "", change: "", avoid: "" } as AiIdea,
+    })),
+  ];
   return {
     generatedAt: new Date().toISOString(),
     asinCount: asins.length,

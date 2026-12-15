@@ -16,8 +16,8 @@ import {
   X,
   XCircle,
 } from "@phosphor-icons/react";
-import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { argumentSteps } from "@/lib/rnd/gap-scout";
+import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { argumentSteps, GAP_KIND_VI } from "@/lib/rnd/gap-scout";
 import type { GapDecision, GapDetail, GapIdea, GapListItem, GapRunSummary } from "@/lib/rnd/gap-store";
 
 interface GapsResponse {
@@ -48,10 +48,47 @@ function basisSummary(asins: Array<{ salesBasis?: string }>) {
   for (const a of asins) counts.set(a.salesBasis ?? "cũ", (counts.get(a.salesBasis ?? "cũ") ?? 0) + 1);
   return [...counts].map(([k, n]) => `${n} ${BASIS_VI[k] ?? "SellerSprite (lượt cũ)"}`).join(" · ");
 }
-/** Ghi chú chỉnh theo Xray — chỉ khi số Xray lệch rõ (≥ 10%) so với số dùng lúc ghép. */
-function xrayNote(g: { evidence: { xray: { verifyRatio: number | null } | null } }) {
+/** Hệ số Xray đã nhân vào số dự kiến; null = chưa kiểm Xray (số thô). Lượt cũ không lưu → tính lại như lúc chấm. */
+const appliedVerify = (g: GapIdea): number | null => {
   const r = g.evidence.xray?.verifyRatio;
-  return r != null && Math.abs(r - 1) >= 0.1 ? `, đã chỉnh theo Xray (Xray = ${Math.round(r * 100)}% số lúc ghép)` : "";
+  return g.verifyApplied ?? (r != null ? Math.min(1.5, Math.max(0.1, r)) : null);
+};
+/** Chưa kiểm Xray → số dự kiến chưa xác minh. */
+const noXray = (g: GapIdea) => appliedVerify(g) == null;
+/** Ghi chú chỉnh theo Xray — chỉ khi hệ số lệch rõ (≥ 10%); ghi đúng hệ số đã áp dụng. */
+function xrayNote(g: GapIdea) {
+  const r = g.evidence.xray?.verifyRatio;
+  const applied = appliedVerify(g);
+  if (applied == null) return ", chưa kiểm Xray — số chưa xác minh";
+  if (r == null || Math.abs(applied - 1) < 0.1) return "";
+  const clamped = Math.abs(applied - r) >= 0.01 ? ` (Xray = ${Math.round(r * 100)}%, giới hạn ở ${Math.round(applied * 100)}%)` : "";
+  return `, đã nhân hệ số Xray ${Math.round(applied * 100)}%${clamped}`;
+}
+/** Số dự kiến dựa trên gì (theo hướng). */
+function estimateBasis(g: GapIdea) {
+  if (g.kind === "deepen") return `Bằng mức giữa của các mẫu "${g.nicheLabel}" đang bán trên ${g.phoiLabel}`;
+  if (g.kind === "emerging") return `Bằng mức giữa của các mẫu "${g.nicheLabel}" trên ${g.phoiLabel} (ít mẫu, số còn dao động)`;
+  return `Bằng mức giữa của các mẫu "${g.nicheLabel}" ra trong 1 năm`;
+}
+
+const KIND_STYLE: Record<string, string> = {
+  transfer: "bg-indigo-50 text-indigo-800 border-indigo-200",
+  deepen: "bg-emerald-50 text-emerald-800 border-emerald-300",
+  emerging: "bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200",
+};
+/** Chip hướng + độ tin: "Chuyển phôi · Có căn cứ". Lượt cũ (không có kind) không hiện. */
+function KindBadge({ idea }: { idea: GapIdea }) {
+  if (!idea.kind) return null;
+  const tip = idea.kind === "deepen"
+    ? "Cặp chủ đề × phôi đang bán tốt — làm thêm art khác trên đúng cặp này"
+    : idea.kind === "emerging"
+      ? "Mẫu mới ra (≤ 90 ngày) đã bán nhanh — làm theo sớm, rủi ro cao hơn"
+      : "Chủ đề đang bán chạy, phôi này còn trống — đưa chủ đề sang phôi này";
+  return (
+    <span title={idea.unverified?.length ? `${tip}. Chưa kiểm: ${idea.unverified.join(", ")}` : tip} className={`inline-flex px-3 py-1 rounded-full border text-sm font-semibold whitespace-nowrap ${KIND_STYLE[idea.kind]}`}>
+      {GAP_KIND_VI[idea.kind]} · {idea.confidence === "proven" ? "Có căn cứ" : "Thử nghiệm"}
+    </span>
+  );
 }
 
 const LABEL_STYLE: Record<string, string> = {
@@ -161,7 +198,7 @@ function IdeaPanel({ item, job, onGenerate }: { item: GapListItem; job: ImageJob
         <div className="text-3xl font-bold text-emerald-950 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
         <div className="text-sm text-emerald-900">đơn/tháng</div>
         <div className="text-sm text-slate-600 mt-1 leading-snug">
-          Bằng mức giữa của các mẫu &quot;{g.nicheLabel}&quot; ra trong 1 năm
+          {estimateBasis(g)}
           {xrayNote(g)}
         </div>
       </div>
@@ -179,13 +216,15 @@ const Operator = ({ sign }: { sign: string }) => (
 function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJob | undefined; onGenerate: (item: GapListItem) => void }) {
   const g = item.idea;
   const blank = g.phoiTop[0];
-  const designSales = g.evidence.xray?.xraySales ?? g.nicheSales;
+  const designSales = g.nicheSales;
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_28px_minmax(0,1fr)_28px_minmax(0,1.15fr)]">
       <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 min-w-0">
         <div className="text-base font-bold text-indigo-900">Design &quot;{g.nicheLabel}&quot;</div>
         <div className="text-[15px] text-indigo-900 mb-2">
-          {fmt(designSales)} đơn/tháng · bán tốt trên {g.provenPhoi.length} phôi khác
+          {g.kind === "deepen" || g.kind === "emerging"
+            ? `Mẫu đang bán trên chính ${g.phoiLabel}`
+            : `${fmt(designSales)} đơn/tháng · bán tốt trên ${g.provenPhoi.length} phôi khác`}
         </div>
         <div className="grid grid-cols-2 gap-2">
           {g.nicheTop.slice(0, 4).map((a) => (
@@ -209,7 +248,9 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
           </figure>
         )}
         <div className="mt-2 text-[15px] text-amber-950">
-          {g.cellAsins === 0 ? <>Chưa có mẫu &quot;{g.nicheLabel}&quot; nào bán chạy trên phôi này</> : <>Mới {g.cellAsins} mẫu &quot;{g.nicheLabel}&quot; trên phôi này</>}
+          {g.kind === "deepen" || g.kind === "emerging"
+            ? <>Đã có {g.cellAsins} mẫu &quot;{g.nicheLabel}&quot; trên phôi này, bán {fmt(g.cellSales)} đơn/tháng</>
+            : g.cellAsins === 0 ? <>Chưa có mẫu &quot;{g.nicheLabel}&quot; nào bán chạy trên phôi này</> : <>Mới {g.cellAsins} mẫu &quot;{g.nicheLabel}&quot; trên phôi này</>}
         </div>
       </div>
       <Operator sign="=" />
@@ -220,10 +261,13 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
 
 function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean }) {
   if (!idea.ai) return null;
-  const rows: Array<[string, string]> = [["Phôi", idea.ai.phoi], ["Art", idea.ai.art]];
-  if (withRisk && idea.ai.risk) rows.push(["Rủi ro", idea.ai.risk]);
+  const ai = idea.ai;
+  const rows: Array<[string, string]> = ai.change
+    ? ([["Phôi", ai.phoi], ["Giữ — Proven Pattern", ai.keep ?? ""], ["Đổi — Differentiated Angle", ai.change], ["Tránh", ai.avoid ?? ""]] as Array<[string, string]>).filter(([, v]) => v)
+    : [["Phôi", ai.phoi], ["Art", ai.art]];
+  if (withRisk && ai.risk) rows.push(["Rủi ro", ai.risk]);
   return (
-    <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-2 text-base rounded-xl bg-slate-50 border border-slate-200 p-3">
+    <dl className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-2 text-base rounded-xl bg-slate-50 border border-slate-200 p-3">
       {rows.map(([k, v]) => (
         <Fragment key={k}>
           <dt className="font-bold text-slate-600">{k}</dt>
@@ -257,104 +301,98 @@ function Thumb({ src, alt, ring, caption }: { src: string; alt: string; ring: st
   );
 }
 
-/**
- * Một hàng gợi ý: ẢNH AI lớn đầu hàng (để R&D lướt ảnh — sau này lượt chạy tự tạo ảnh) + tên cặp + 4 dấu kiểm
- * + ảnh nguồn nhỏ (design + phôi) + số dự kiến + nút. Chi tiết ở drawer.
- */
+/** Dòng hạn ngắn cho hàng: "Lên mẫu trước dd/mm/yyyy"; "Làm ngay" thì không cần (nhãn đã nói). Đủ câu ở chi tiết. */
+function shortTiming(g: GapIdea) {
+  const due = g.timing.match(/lên mẫu trước (\d{2}\/\d{2}\/\d{4})/);
+  if (due) return `Lên mẫu trước ${due[1]}`;
+  return g.label === "Làm ngay" ? "" : g.timing;
+}
+
+/** Một dòng phụ, chữ xám: hướng · độ tin · hạn (nhãn màu + 4 bước kiểm để ở trang chi tiết). */
+function rowMeta(g: GapIdea) {
+  const parts = [
+    g.kind ? `${GAP_KIND_VI[g.kind]}${g.confidence === "proven" ? "" : " (thử nghiệm)"}` : "",
+    shortTiming(g) || g.label,
+    noXray(g) ? "chưa kiểm Xray" : "",
+  ];
+  return parts.filter(Boolean).join(" · ");
+}
+
+/** Một hàng gợi ý: chỉ điều cần để quyết định — art ngách + phôi, Giữ / Đổi, ảnh mẫu, số dự kiến, nút. */
 function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapListItem; job: ImageJob | undefined; onOpen: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
   const g = item.idea;
-  const steps = argumentSteps(g);
   const image = item.images[0];
   const generating = Boolean(job?.generating);
-  const blank = g.phoiTop[0];
   return (
     <article
-      className={`bg-white border rounded-2xl p-3 grid gap-x-5 gap-y-3 items-center grid-cols-[132px_minmax(0,1fr)] lg:grid-cols-[160px_minmax(0,1fr)_150px_auto] 2xl:grid-cols-[160px_minmax(0,1fr)_auto_150px_auto] ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
+      className={`bg-white border rounded-xl p-4 grid gap-x-6 gap-y-3 items-center grid-cols-[96px_minmax(0,1fr)] xl:grid-cols-[96px_minmax(0,1fr)_auto_110px_auto] ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
     >
-      <div className="row-span-2 2xl:row-span-1 self-start">
-        <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-emerald-300 bg-emerald-50">
-          {image ? (
-            <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
-              <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
-            </a>
-          ) : (
-            <button
-              type="button"
-              disabled={generating}
-              onClick={() => onGenerate(item)}
-              title="Tạo ảnh minh hoạ AI (khoảng 1 phút)"
-              className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-emerald-800 text-sm font-semibold hover:bg-emerald-100 disabled:opacity-80"
-            >
-              {generating ? <Loader2 className="w-7 h-7 animate-spin" /> : <MagicWand className="w-7 h-7" />}
-              {generating ? "AI đang vẽ…" : "Tạo ảnh AI"}
-            </button>
-          )}
-          {generating && image && (
-            <span className="absolute inset-0 bg-white/70 flex items-center justify-center">
-              <Loader2 className="w-7 h-7 animate-spin text-emerald-700" />
-            </span>
-          )}
-          <span className="absolute top-1.5 left-1.5 w-7 h-7 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
-        </div>
-        {image && (
-          <button type="button" disabled={generating} onClick={() => onGenerate(item)} className="mt-1 w-full text-sm text-emerald-800 hover:underline disabled:opacity-60">
-            Vẽ lại
+      <div className="relative w-24 h-24 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 self-start">
+        {image ? (
+          <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
+            <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
+          </a>
+        ) : (
+          <button
+            type="button"
+            disabled={generating}
+            onClick={() => onGenerate(item)}
+            title="Tạo ảnh minh hoạ AI (khoảng 1 phút)"
+            className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-500 text-xs font-semibold hover:bg-slate-100 disabled:opacity-80"
+          >
+            {generating ? <Loader2 className="w-5 h-5 animate-spin" /> : <MagicWand className="w-5 h-5" />}
+            {generating ? "Đang vẽ…" : "Tạo ảnh AI"}
           </button>
         )}
+        {generating && image && (
+          <span className="absolute inset-0 bg-white/70 flex items-center justify-center">
+            <Loader2 className="w-5 h-5 animate-spin text-slate-600" />
+          </span>
+        )}
+        <span className="absolute top-1 left-1 min-w-6 h-6 px-1 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
       </div>
 
       <div className="min-w-0">
-        <button type="button" onClick={onOpen} className="text-left text-lg font-bold leading-tight hover:underline">
+        <button type="button" onClick={onOpen} className="text-left text-lg font-bold leading-snug hover:underline">
           <span className="text-indigo-700">{g.nicheLabel}</span>
-          <span className="text-slate-400 font-normal"> + </span>
+          <span className="text-slate-400 font-normal"> trên </span>
           <span className="text-amber-800">{g.phoiLabel}</span>
         </button>
-        <div className="flex flex-wrap items-center gap-2 mt-1">
-          <LabelBadge label={g.label} />
-          <span className="text-sm text-slate-600">{g.timing}</span>
-        </div>
-        <div className="flex flex-wrap gap-1.5 mt-2">
-          {steps.map((step) => {
-            const st = STEP_STYLE[step.status];
-            return (
-              <span key={step.title} title={step.text} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-sm text-slate-800 ${st.box}`}>
-                <st.Icon className={`w-4 h-4 ${st.icon}`} weight="fill" aria-label={st.note} />
-                {step.title}
-              </span>
-            );
-          })}
-        </div>
-        {g.ai?.art && <div className="mt-2 text-[15px] text-slate-700 line-clamp-1" title={g.ai.art}>Art: {g.ai.art}</div>}
+        <div className="text-sm text-slate-500" title={g.timing}>{rowMeta(g)}</div>
+        {g.ai?.change ? (
+          <dl className="mt-2 grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[15px] leading-snug">
+            {g.ai.keep && (
+              <>
+                <dt className="font-semibold text-slate-500">Giữ</dt>
+                <dd className="text-slate-800 line-clamp-2">{g.ai.keep}</dd>
+              </>
+            )}
+            <dt className="font-semibold text-slate-500">Đổi</dt>
+            <dd className="text-slate-800 line-clamp-2">{g.ai.change}</dd>
+          </dl>
+        ) : g.ai?.art ? (
+          <div className="mt-2 text-[15px] text-slate-800 line-clamp-2">{g.ai.art}</div>
+        ) : null}
+        {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
       </div>
 
-      <div className="col-start-2 lg:col-start-2 lg:row-start-2 2xl:col-start-3 2xl:row-start-1 flex items-start gap-2">
-        <div className="flex gap-1.5 rounded-xl bg-indigo-50 border border-indigo-200 p-1.5" title={`Design "${g.nicheLabel}" đang bán chạy`}>
-          {g.nicheTop.slice(0, 3).map((a) => (
-            <Thumb key={a.asin} src={thumb(a.image, 160)} alt={a.title} ring="border-indigo-100" caption={`${salesText(a)}/th`} />
-          ))}
-        </div>
-        <span className="self-center text-2xl text-slate-400" aria-hidden>+</span>
-        <div className="rounded-xl bg-amber-50 border border-amber-300 p-1.5">
-          {blank && <Thumb src={thumb(blank.image, 160)} alt={`Phôi ${g.phoiLabel} (chủ đề khác): ${blank.title}`} ring="border-amber-200" caption="phôi" />}
-        </div>
+      <div className="col-start-2 xl:col-start-3 flex items-center gap-2">
+        {g.nicheTop.slice(0, 3).map((a) => (
+          <Thumb key={a.asin} src={thumb(a.image, 160)} alt={a.title} ring="border-slate-200" caption={`${salesText(a)}/th`} />
+        ))}
       </div>
 
-      <div
-        className="col-start-2 lg:col-start-3 lg:row-start-1 lg:row-span-2 2xl:col-start-4 2xl:row-span-1"
-        title={`Mức giữa của các mẫu "${g.nicheLabel}" ra trong 1 năm${xrayNote(g)}`}
-      >
-        <div className="text-sm text-slate-600">Dự kiến mỗi mẫu</div>
+      <div className="col-start-2 xl:col-start-4" title={`${estimateBasis(g)}${xrayNote(g)}`}>
         <div className="text-2xl font-bold text-slate-900 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
-        <div className="text-sm text-slate-600">đơn/tháng</div>
+        <div className="text-sm text-slate-500">đơn/tháng/mẫu</div>
       </div>
 
-      <div className="col-start-2 flex lg:flex-col items-stretch gap-2 lg:col-start-4 lg:row-start-1 lg:row-span-2 2xl:col-start-5 2xl:row-span-1">
+      <div className="col-start-2 xl:col-start-5 flex xl:flex-col items-center xl:items-stretch gap-2">
         <DecisionButtons item={item} onDecide={onDecide} busy={busy} />
-        <button type="button" onClick={onOpen} className="px-4 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 text-base font-semibold hover:bg-indigo-100">
+        <button type="button" onClick={onOpen} className="text-sm font-semibold text-indigo-700 hover:underline">
           Chi tiết →
         </button>
       </div>
-      {job?.error && <div className="col-span-full text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
     </article>
   );
 }
@@ -369,35 +407,34 @@ function ChartBox({ title, note, children }: { title: string; note?: string; chi
   );
 }
 
-function SeasonChart({ detail, idea }: { detail: GapDetail; idea: GapIdea }) {
-  const months = detail.season.months;
-  if (!months.length) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có search volume theo tháng cho keyword này.</div>;
-  const hasNiche = months.some((m) => m.niche != null);
+const fmtK = (v: number) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v));
+
+function SeasonChart({ detail }: { detail: GapDetail }) {
+  const { months, basis, keyword } = detail.season;
+  if (!months.length) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có lượt tìm theo tháng.</div>;
   return (
     <ResponsiveContainer width="100%" height={260}>
       <LineChart data={months} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="#eef0f3" vertical={false} />
         <XAxis dataKey="month" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(m: string) => `${m.slice(5)}/${m.slice(2, 4)}`} minTickGap={16} />
-        <YAxis tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} width={48} />
-        <Tooltip formatter={(v) => fmt(Number(v))} labelFormatter={(m) => `Tháng ${String(m).slice(5)}/${String(m).slice(0, 4)}`} />
-        <Legend wrapperStyle={{ fontSize: 14 }} />
-        {hasNiche && <Line type="linear" dataKey="niche" name={`"${detail.season.keyword}"`} stroke={NICHE_COLOR} strokeWidth={2} dot={{ r: 3 }} connectNulls />}
-        <Line type="linear" dataKey="baseline" name={`Mùa chung ${idea.productType} (quy về cùng thang)`} stroke={BASELINE_COLOR} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
+        <YAxis tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={fmtK} width={48} />
+        <Tooltip formatter={(v) => [`${fmt(Number(v))} lượt`, basis === "baseline" ? `Mọi keyword "${keyword}"` : `"${keyword}"`]} labelFormatter={(m) => `Tháng ${String(m).slice(5)}/${String(m).slice(0, 4)}`} />
+        <Line type="linear" dataKey="volume" stroke={basis === "baseline" ? BASELINE_COLOR : NICHE_COLOR} strokeWidth={2} dot={{ r: 3 }} />
       </LineChart>
     </ResponsiveContainer>
   );
 }
 
 function DailyChart({ detail }: { detail: GapDetail }) {
-  if (detail.daily.length < 3) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có lịch sử Xray theo ngày cho các ASIN này.</div>;
+  if (detail.daily.length < 3) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có số Xray theo ngày cho các mẫu này.</div>;
   return (
     <ResponsiveContainer width="100%" height={260}>
       <BarChart data={detail.daily} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="#eef0f3" vertical={false} />
         <XAxis dataKey="day" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(d: string) => `${d.slice(8)}/${d.slice(5, 7)}`} minTickGap={16} />
         <YAxis tick={{ fontSize: 13, fill: "#475569" }} width={48} />
-        <Tooltip formatter={(v) => [`${Number(v).toLocaleString("en-US")} đơn`, "Số bán/ngày"]} labelFormatter={(d) => `Ngày ${String(d).slice(8)}/${String(d).slice(5, 7)}`} />
-        <Bar dataKey="sales" name="Số bán/ngày" fill={NICHE_COLOR} radius={[4, 4, 0, 0]} />
+        <Tooltip formatter={(v) => [`${Number(v).toLocaleString("en-US")} đơn`, "Một mẫu/ngày"]} labelFormatter={(d) => `Ngày ${String(d).slice(8)}/${String(d).slice(5, 7)}`} />
+        <Bar dataKey="sales" fill={NICHE_COLOR} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
   );
@@ -405,7 +442,8 @@ function DailyChart({ detail }: { detail: GapDetail }) {
 
 function PhoiBars({ idea }: { idea: GapIdea }) {
   const rows = [
-    ...idea.provenPhoi.map((p) => ({ label: p.label, sales: p.sales, asins: p.asins, target: false })),
+    // Đào sâu / Mới nổi: phôi đích cũng nằm trong provenPhoi → chỉ vẽ một lần (dòng phôi đích)
+    ...idea.provenPhoi.filter((p) => p.key !== idea.phoi).map((p) => ({ label: p.label, sales: p.sales, asins: p.asins, target: false })),
     { label: idea.phoiLabel, sales: idea.cellSales, asins: idea.cellAsins, target: true },
   ];
   const max = Math.max(...rows.map((r) => r.sales), 1);
@@ -437,8 +475,8 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
     ["Keyword cặp ghép (ngách + chất liệu)", e.comboKeyword ? `"${e.comboKeyword.keyword}" · ${fmt(e.comboKeyword.searchVolume)} lượt/tháng · ${fmt(e.comboKeyword.competingProducts)} sản phẩm` : "Chưa có số"],
     ["Sales ngách (riêng ASIN, listing ≤1 năm)", `${fmt(idea.nicheSales)}/tháng · ${fmt(idea.nicheAsins)} mẫu`],
     ["Nguồn số bán (top mẫu)", basisSummary(idea.nicheTop)],
-    ["Xray top ASIN (số riêng)", e.xray?.xraySales != null ? `${fmt(e.xray.xraySales)}/tháng · ${e.xray.checked} ASIN` : "Chưa tra"],
-    ["Xray / số lúc ghép", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}%` : "—"],
+    ["Xray mẫu mức giữa (số riêng ASIN)", e.xray?.xraySales != null ? `${fmt(e.xray.xraySales)}/tháng · ${e.xray.checked} ASIN` : "Chưa tra"],
+    ["Hệ số Xray (Xray ÷ số lúc ghép)", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}% → đã nhân ${Math.round((appliedVerify(idea) ?? 1) * 100)}%` : "Chưa kiểm — số dự kiến là số thô"],
     ["Đà 14 ngày", e.xray?.momentum != null ? `${e.xray.momentum >= 0 ? "+" : ""}${e.xray.momentum}%${e.season?.seasonal ? " (theo mùa, không tính điểm)" : ""}` : "—"],
     ["Mùa vụ", e.season ? `${e.season.seasonal ? "Theo mùa" : "Quanh năm"} · đỉnh tháng ${e.season.peakMonth} · đỉnh/TB ${e.season.peakToMean}×${e.season.basis === "baseline" ? ` (mùa chung ${idea.productType})` : ""}` : "Chưa có số"],
     ["Sức chứa phôi đích (cả thị trường)", `${fmt(idea.capacity ?? idea.expectedSales)} đơn/tháng — nếu design bán trên phôi này như mức chung của phôi`],
@@ -457,7 +495,7 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
 
 function EvidenceShots({ idea, detail }: { idea: GapIdea; detail: GapDetail | null }) {
   const groups = [
-    { title: `Design "${idea.nicheLabel}" đang bán chạy`, asins: idea.nicheTop },
+    { title: idea.kind === "deepen" || idea.kind === "emerging" ? `Mẫu "${idea.nicheLabel}" đang bán trên ${idea.phoiLabel}` : `Design "${idea.nicheLabel}" đang bán chạy`, asins: idea.nicheTop },
     { title: `Phôi ${idea.phoiLabel} đang bán chạy (chủ đề khác)`, asins: idea.phoiTop },
   ];
   return (
@@ -523,6 +561,7 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
         <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-5 py-4 flex items-start gap-3">
           <CardHeader item={item} big />
           <LabelBadge label={g.label} />
+          <KindBadge idea={g} />
           <DecisionButtons item={item} onDecide={onDecide} busy={busy} />
           <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-slate-100" aria-label="Đóng">
             <X className="w-5 h-5" />
@@ -539,10 +578,18 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
           </ChartBox>
           {error && <div className="text-sm text-rose-700">{error}</div>}
           <div className="grid lg:grid-cols-2 gap-4">
-            <ChartBox title="Khi nào bán: lượt tìm theo tháng" note="Keyword ngách so với mùa chung của loại sản phẩm (SellerSprite, 12+ tháng)">
-              {detail ? <SeasonChart detail={detail} idea={g} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
+            <ChartBox
+              title="Khi nào bán: lượt tìm theo tháng"
+              note={!detail ? undefined : detail.season.basis === "baseline"
+                ? `Ngách chưa có số — mùa chung của mọi keyword "${detail.season.keyword}" (SellerSprite, tháng đủ dữ liệu)`
+                : `"${detail.season.keyword}" (SellerSprite, 12 tháng gần nhất)`}
+            >
+              {detail ? <SeasonChart detail={detail} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
             </ChartBox>
-            <ChartBox title="Design có đang bán thật: số bán/ngày" note="Top mẫu của ngách, Helium 10 Xray (số riêng từng ASIN), 60 ngày gần nhất">
+            <ChartBox
+              title="Design có đang bán thật: số bán/ngày"
+              note={detail ? `Trung bình một mẫu · ${detail.dailyAsins} mẫu đã kiểm Xray · ${detail.daily.length} ngày có số` : undefined}
+            >
               {detail ? <DailyChart detail={detail} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
             </ChartBox>
           </div>
@@ -614,7 +661,7 @@ export function RndGapView() {
         if (i.decision !== filter) return false;
       } else if (filter !== "all" && i.idea.label !== filter) return false;
       if (!q) return true;
-      return [i.idea.nicheLabel, i.idea.phoiLabel, i.idea.ai?.art ?? "", i.idea.ai?.phoi ?? ""].some((t) => t.toLowerCase().includes(q));
+      return [i.idea.nicheLabel, i.idea.phoiLabel, i.idea.ai?.art ?? "", i.idea.ai?.phoi ?? "", i.idea.ai?.keep ?? ""].some((t) => t.toLowerCase().includes(q));
     });
   }, [items, filter, query]);
   const openItem = openKey ? items.find((i) => keyOf(i) === openKey) ?? null : null;
@@ -689,15 +736,11 @@ export function RndGapView() {
 
   return (
     <div className="space-y-4">
-      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <div className="flex-1 min-w-[240px]">
-          <div className="text-xl font-bold text-slate-900">Design đang bán tốt × phôi còn trống</div>
-          <div className="text-base text-slate-700 mb-1">
-            Cách tìm (chỉ listing ra trong 1 năm): lấy design đang bán chạy trên ít nhất 2 phôi, ghép với phôi đang bán chạy mà design đó gần như chưa có, rồi kiểm chứng bằng Helium 10.
-          </div>
-          <div className="text-base text-slate-600">
+          <div className="text-sm text-slate-600">
             {run
-              ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)} · ${fmt(run.stats?.asinCount)} ASIN POD có sales · ${fmt(run.stats?.candidates)} cặp trống · ${fmt(run.stats?.verified)} cặp kiểm chứng H10`
+              ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)} · ${fmt(run.stats?.asinCount)} ASIN · ${fmt(run.stats?.candidates)} ý tưởng · ${fmt(run.stats?.verified)} kiểm chứng H10`
               : "Chưa có lượt nào."}
           </div>
           {data?.running && (
@@ -740,7 +783,7 @@ export function RndGapView() {
               key={id}
               type="button"
               onClick={() => setFilter(id)}
-              className={`px-4 py-2 rounded-xl text-base font-semibold border ${filter === id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}
+              className={`px-3 py-1.5 rounded-lg text-sm font-semibold border ${filter === id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}
             >
               {label} ({counts[id] ?? 0})
             </button>
@@ -757,7 +800,7 @@ export function RndGapView() {
         </div>
       )}
 
-      <div className="space-y-2.5">
+      <div className="space-y-3">
         {visible.map((item) => (
           <GapRow
             key={keyOf(item)}
@@ -774,7 +817,7 @@ export function RndGapView() {
 
       {rejected.length > 0 && (
         <details className="bg-white border border-slate-200 rounded-xl p-4 text-sm text-slate-600">
-          <summary className="cursor-pointer font-semibold">AI loại {rejected.length} cặp không làm được</summary>
+          <summary className="cursor-pointer font-semibold">Bị loại {rejected.length} cặp (không làm được, phôi không tương thích, bản quyền)</summary>
           <ul className="mt-2 space-y-1">
             {rejected.map((i) => (
               <li key={keyOf(i)}>{i.idea.nicheLabel} → {i.idea.phoiLabel}: {i.idea.ai?.rejectReason}</li>

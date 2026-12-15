@@ -1,8 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { ipRiskOf } from "../lib/rnd/ip-risk";
 import {
   argumentSteps,
+  mergeNicheVariants,
+  middleSample,
+  findDeepen,
+  findEmerging,
+  findIdeas,
   pickComboKeyword,
   scoutSales,
   dedupeVariations,
@@ -133,8 +139,21 @@ test("scoreCandidate: nhãn mùa vụ, đà theo mùa không tính điểm, keyw
   const base: Evidence = { nicheKeyword: null, comboKeyword: null, season: null, xray: null };
   const now = new Date("2027-07-01T00:00:00Z");
 
-  const evergreen = scoreCandidate(gap, { ...base, season: { peakMonth: 3, peakToMean: 1.3, seasonal: false, months: 12 } }, { now });
+  const verified: Evidence = {
+    ...base,
+    nicheKeyword: { keyword: "frog ornament", searchVolume: 2000, competingProducts: 100, source: "h10" },
+    xray: { checked: 5, verifyRatio: 1, xraySales: 500, momentum: null },
+  };
+  const evergreen = scoreCandidate(gap, { ...verified, season: { peakMonth: 3, peakToMean: 1.3, seasonal: false, months: 12 } }, { now });
   assert.equal(evergreen.label, "Làm ngay");
+  assert.deepEqual(evergreen.unverified, []);
+
+  // Thiếu Xray: không được "Làm ngay", không nhân hệ số, ghi rõ chưa kiểm
+  const raw = scoreCandidate(gap, { ...verified, xray: null, season: { peakMonth: 3, peakToMean: 1.3, seasonal: false, months: 12 } }, { now });
+  assert.equal(raw.label, "Theo dõi");
+  assert.match(raw.timing, /Chưa kiểm Xray/);
+  assert.equal(raw.verifyApplied, undefined);
+  assert.deepEqual(raw.unverified, ["Xray"]);
 
   const prep = scoreCandidate(gap, { ...base, season: { peakMonth: 10, peakToMean: 4, seasonal: true, months: 12 } }, { now });
   assert.equal(prep.label, "Chuẩn bị mùa");
@@ -153,9 +172,11 @@ test("scoreCandidate: nhãn mùa vụ, đà theo mùa không tính điểm, keyw
   assert.ok(noSearch.score < evergreen.score);
   assert.match(noSearch.why, /"frog ornament" 50 lượt tìm/);
   const steps = argumentSteps(noSearch);
-  assert.deepEqual(steps.map((s) => s.status), ["warn", "ok", "ok", "warn"]);
+  // Bước 2 "Phôi hợp": chưa chủ đề nào bán tốt trên cả acrylic/wooden lẫn ceramic → Thử nghiệm, cảnh báo
+  assert.equal(noSearch.confidence, "test");
+  assert.deepEqual(steps.map((s) => s.status), ["warn", "warn", "ok", "warn"]);
   assert.match(steps[2].text, /chưa có mẫu "frog" nào là ornament ceramic phẳng \(kể cả listing cũ\)/);
-  assert.equal(noSearch.estimate, gap.nicheMedianSales);
+  assert.equal(noSearch.estimate, gap.nicheMedianSales, "chưa kiểm Xray → số thô, không nhân hệ số");
   assert.equal(noSearch.capacity, gap.expectedSales);
 
   // Keyword cặp ghép đã có nhiều sản phẩm trên Amazon → "Còn trống?" thành cảnh báo
@@ -196,4 +217,140 @@ test("scoutSales: Xray số con > SellerSprite 1 biến thể > nhãn bought > s
   assert.deepEqual(scoutSales({ ...base, boughtText: "" }), { sales: 700, basis: "rough" });
   assert.deepEqual(scoutSales({ ...base, monthlySales: null, boughtText: "1K+ bought in past month" }), { sales: 1000, basis: "floor" });
   assert.equal(scoutSales({ ...base, monthlySales: null, boughtText: "" }), null);
+});
+
+test("findGaps: tỷ lệ chuyển phôi — phôi đích hay bán cùng phôi gốc → Có căn cứ, không thì Thử nghiệm", () => {
+  const rows: ScoutAsin[] = [];
+  // 4 chủ đề bán tốt trên cả acrylic lẫn wooden → acrylic → wooden chuyển tốt; ceramic chỉ có hàng lặt vặt
+  for (const n of ["a1", "a2", "a3", "a4"]) rows.push(asin(n, "acrylic", 600), asin(n, "wooden", 600));
+  for (let i = 0; i < 4; i++) rows.push(asin("filler", "ceramic", 50));
+  // fox: bán tốt trên acrylic + glass, chưa có wooden / ceramic
+  rows.push(asin("fox", "acrylic", 2000), asin("fox", "glass", 2000), asin("glassfill", "glass", 600), asin("glassfill", "acrylic", 600));
+  const gaps = findGaps(rows, { minPhoiAsins: 2, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500, maxPerNiche: 5 }).filter((g) => g.niche === "fox");
+  const wooden = gaps.find((g) => g.material === "wooden")!;
+  const ceramic = gaps.find((g) => g.material === "ceramic")!;
+  assert.equal(wooden.kind, "transfer");
+  assert.equal(wooden.confidence, "proven");
+  // acrylic có 6 chủ đề bán tốt (a1–a4, glassfill, fox); trừ fox còn 5, trong đó 4 cũng bán tốt trên wooden
+  assert.deepEqual(wooden.transfer && { from: wooden.transfer.fromLabel, both: wooden.transfer.both, base: wooden.transfer.base, rate: wooden.transfer.rate }, { from: "ornament acrylic phẳng", both: 4, base: 5, rate: 0.8 });
+  assert.equal(ceramic.confidence, "test");
+  assert.equal(ceramic.transfer?.both, 0);
+});
+
+test("findDeepen: ô đang thắng (≥3 mẫu bán tốt) → Đào sâu, số một mẫu = trung vị trên ô", () => {
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 4; i++) rows.push(asin("nurse", "acrylic", [100, 200, 300, 900][i]));
+  rows.push(asin("nurse", "wooden", 400), asin("tiny", "acrylic", 50), asin("tiny", "acrylic", 50), asin("tiny", "acrylic", 50));
+  const ideas = findDeepen(rows, { minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
+  assert.equal(ideas.length, 1);
+  const [d] = ideas;
+  assert.equal(d.kind, "deepen");
+  assert.equal(d.confidence, "proven");
+  assert.equal(d.phoi, "ornament|acrylic|flat_2d");
+  assert.equal(d.cellAsins, 4);
+  assert.equal(d.newListingSales, 250);
+  assert.equal(d.nicheTop[0].sales, 900);
+  // Đào sâu không chia cho số mẫu trên ô (trung vị đã phản ánh cạnh tranh)
+  const scored = scoreCandidate(d, { nicheKeyword: null, comboKeyword: null, season: null, xray: null });
+  assert.equal(scored.score, 250);
+  assert.deepEqual(argumentSteps(scored).map((s) => s.title), ["Cặp đang thắng", "Mẫu thường bán", "Còn chỗ", "Có người tìm"]);
+});
+
+test("findEmerging: mẫu ≤ 90 ngày bán nhanh chiếm phần lớn số bán của ô → Mới nổi; số ước thô không tính", () => {
+  const rows: ScoutAsin[] = [
+    asin("axolotl", "acrylic", 800, { ageDays: 40, salesBasis: "floor" }),
+    asin("axolotl", "acrylic", 100, { ageDays: 300 }),
+    // ô cũ: mẫu mới bán ít hơn mẫu cũ → không phải mới nổi
+    asin("owl", "acrylic", 400, { ageDays: 30, salesBasis: "xray" }),
+    asin("owl", "acrylic", 2000, { ageDays: 300 }),
+    // chỉ có số ước thô → bỏ
+    asin("frog", "acrylic", 900, { ageDays: 20, salesBasis: "rough" }),
+  ];
+  const ideas = findEmerging(rows);
+  assert.deepEqual(ideas.map((g) => g.niche), ["axolotl"]);
+  assert.equal(ideas[0].confidence, "test");
+  assert.equal(ideas[0].emergingHits, 1);
+  // số một mẫu mới = trung vị cả ô (800, 100) chứ không phải số mẫu bán vọt
+  assert.equal(ideas[0].newListingSales, 450);
+  // ô mới nổi không lặp lại ở Đào sâu
+  const deepen = findDeepen([...rows, asin("axolotl", "acrylic", 300, { ageDays: 30, salesBasis: "xray" })], { minNicheSales: 100, minNicheAsins: 1, provenPhoiMinSales: 300 });
+  assert.equal(deepen.some((g) => g.niche === "axolotl"), false);
+});
+
+test("findIdeas: xen kẽ 3 hướng, không trùng ô", () => {
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 4; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
+  rows.push(asin("dragonfly", "acrylic", 3000), asin("dragonfly", "wooden", 2000));
+  rows.push(asin("axolotl", "glass", 800, { ageDays: 40, salesBasis: "floor" }));
+  const ideas = findIdeas(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
+  const kinds = new Set(ideas.map((g) => g.kind));
+  assert.deepEqual([...kinds].sort(), ["deepen", "emerging", "transfer"]);
+  assert.equal(new Set(ideas.map((g) => `${g.niche}|${g.phoi}`)).size, ideas.length);
+});
+
+test("scoreCandidate: thiếu Xray hoặc lượt tìm thì Có căn cứ hạ về Thử nghiệm", () => {
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 3; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
+  const [gap] = findDeepen([...rows, asin("frog", "acrylic", 900), asin("frog", "acrylic", 800), asin("frog", "acrylic", 700)], {
+    minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500,
+  }).filter((g) => g.niche === "frog");
+  assert.equal(gap.confidence, "proven");
+  const season = { peakMonth: 3, peakToMean: 1.2, seasonal: false, months: 12 };
+  const noXray = scoreCandidate(gap, { nicheKeyword: { keyword: "frog ornament", searchVolume: 900, competingProducts: 1, source: "h10" }, comboKeyword: null, season, xray: null });
+  assert.equal(noXray.confidence, "test");
+  const full = scoreCandidate(gap, {
+    nicheKeyword: { keyword: "frog ornament", searchVolume: 900, competingProducts: 1, source: "h10" }, comboKeyword: null, season,
+    xray: { checked: 3, verifyRatio: 0.5, xraySales: 400, momentum: null },
+  });
+  assert.equal(full.confidence, "proven");
+  assert.equal(full.estimate, Math.round((gap.newListingSales ?? 0) * 0.5), "số dự kiến = mức giữa × hệ số đã áp dụng");
+});
+
+test("mergeNicheVariants: gingerbread man / family gộp vào gingerbread; dog mom không gộp vào dog", () => {
+  const rows = [asin("gingerbread", "wooden", 100), asin("gingerbread man", "wooden", 100), asin("gingerbread family", "ceramic", 100), asin("dog", "wooden", 100), asin("dog mom", "wooden", 100), asin("best man", "wooden", 100)];
+  const merged = mergeNicheVariants(rows).map((a) => a.niche);
+  assert.deepEqual(merged, ["gingerbread", "gingerbread", "gingerbread", "dog", "dog mom", "best man"]);
+});
+
+test("findGaps: ô đã có mẫu dưới tên chủ đề gần (gingerbread family ceramic) thì không còn trống", () => {
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 4; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
+  rows.push(asin("gingerbread", "acrylic", 3000), asin("gingerbread man", "wooden", 2000));
+  const opts = { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500, maxCellAsins: 0 };
+  assert.deepEqual(findGaps(rows, opts).filter((g) => g.niche === "gingerbread").map((g) => g.phoi), ["ornament|ceramic|flat_2d"]);
+  // Mẫu ceramic nằm ở tên khác ("steampunk gingerbread") → ô đã có người làm
+  const taken = findGaps([...rows, asin("steampunk gingerbread", "ceramic", 50)], opts).filter((g) => g.niche === "gingerbread");
+  assert.equal(taken.length, 0);
+});
+
+test("findGaps: phôi không tương thích (≤5% chủ đề bán tốt trên phôi gốc cũng bán trên phôi đích) bị chặn", () => {
+  const rows: ScoutAsin[] = [];
+  // 12 chủ đề bán tốt trên acrylic + wooden, không chủ đề nào trên glass
+  for (let i = 0; i < 12; i++) rows.push(asin(`theme${i}`, "acrylic", 600), asin(`theme${i}`, "wooden", 600));
+  for (let i = 0; i < 4; i++) rows.push(asin("filler", "glass", 100));
+  const gaps = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
+  const glass = gaps.filter((g) => g.phoi === "ornament|glass|flat_2d");
+  assert.ok(glass.length > 0);
+  assert.ok(glass.every((g) => g.blocked?.startsWith("Phôi không tương thích")));
+});
+
+test("middleSample: lấy mẫu quanh mức giữa, không lấy mẫu bán vọt", () => {
+  const items = [5000, 10, 20, 30, 40, 50, 60, 4000].map((s) => asin("x", "acrylic", s));
+  assert.deepEqual(middleSample(items, 3).map((a) => a.sales), [40, 50, 60]);
+  assert.equal(middleSample(items.slice(0, 2), 5).length, 2);
+});
+
+test("ipRiskOf + findIdeas: chặn đội thể thao / thương hiệu, không chặn chủ đề thường", () => {
+  assert.match(ipRiskOf("milwaukee baseball") ?? "", /^Bản quyền/);
+  assert.match(ipRiskOf("new york knicks") ?? "", /^Bản quyền/);
+  assert.match(ipRiskOf("Disney princess") ?? "", /^Bản quyền/);
+  assert.equal(ipRiskOf("bald eagle"), null);
+  assert.equal(ipRiskOf("baseball mom"), null);
+  assert.equal(ipRiskOf("lavender"), null);
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 3; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200));
+  rows.push(asin("new york knicks", "acrylic", 900), asin("new york knicks", "acrylic", 800), asin("new york knicks", "acrylic", 700));
+  const knicks = findIdeas(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 }).filter((g) => g.niche === "new york knick");
+  assert.ok(knicks.length > 0);
+  assert.ok(knicks.every((g) => g.blocked?.startsWith("Bản quyền")));
 });

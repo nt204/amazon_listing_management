@@ -758,7 +758,7 @@ export function RndView() {
   }, [conceptItems]);
 
   return (
-    <div className="space-y-5 text-[15px] text-slate-800">
+    <div className="space-y-5 text-[15px] text-slate-800 p-4 lg:px-6 lg:py-5">
       {/* Clean User Header + Admin Settings Gear */}
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
         <div className="flex items-center gap-3.5">
@@ -814,7 +814,7 @@ export function RndView() {
       {/* 5 Clean User Tabs + Flow Help (?) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
         {/* Tab "Ý tưởng Phôi + Art" (agent cũ) đã ẩn — chỉ còn "Cặp trống phôi × design" */}
-        <div className="text-base font-bold text-slate-900">Cặp trống phôi × design</div>
+        <div className="text-base font-bold text-slate-900">Ý tưởng phôi × design</div>
         <button
           type="button"
           onClick={() => setShowHelpModal(true)}
