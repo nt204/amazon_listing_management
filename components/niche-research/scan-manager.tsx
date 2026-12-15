@@ -319,6 +319,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
       never: number;
       done: number;
       failed: number;
+      runningKeywords: string[];
       latestRunAt: number | null;
       frequencies: Set<WatchFrequency>;
     };
@@ -336,6 +337,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
           never: 0,
           done: 0,
           failed: 0,
+          runningKeywords: [],
           latestRunAt: null,
           frequencies: new Set(),
         };
@@ -343,6 +345,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
       }
       b.ids.push(item.id);
       b.frequencies.add(item.frequency);
+      if (itemState(item, runningKeyword) === "running") b.runningKeywords.push(item.keyword);
       if (item.lastRunAt) {
         const ts = Date.parse(item.lastRunAt);
         if (!Number.isNaN(ts) && (b.latestRunAt == null || ts > b.latestRunAt)) b.latestRunAt = ts;
@@ -358,7 +361,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
       if (b.key === "__free__" && a.key !== "__free__") return -1;
       return b.ids.length - a.ids.length || a.label.localeCompare(b.label);
     });
-  }, [list]);
+  }, [list, runningKeyword]);
 
   const filtered = useMemo(() => {
     const q = normalizeWatchKeyword(query);
@@ -498,6 +501,13 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
                   </button>
                   <div className="flex flex-wrap items-center gap-2 text-[12px] tabular-nums text-slate-600">
                     <span className="font-semibold text-slate-800">{num(g.done)}/{num(g.ids.length)} đã quét</span>
+                    {g.runningKeywords.length > 0 && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-[#D1FAE5] px-2 py-0.5 font-semibold text-[#236E41]">
+                        <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-[#2D8952]" />
+                        Đang quét: {g.runningKeywords[0]}
+                        {g.runningKeywords.length > 1 ? ` (+${g.runningKeywords.length - 1})` : ""}
+                      </span>
+                    )}
                     {g.failed > 0 && <span className="font-semibold text-rose-600">· {num(g.failed)} lỗi</span>}
                     {allPaused ? (
                       <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-500">Tạm dừng</span>
