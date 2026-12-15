@@ -22,6 +22,15 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { PRESET_VI, type ScoutPreset } from "@/lib/rnd/gap-config";
 import { argumentSteps, GAP_KIND_VI } from "@/lib/rnd/gap-scout";
 import type { GapDecision, GapDetail, GapIdea, GapListItem, GapRunSummary } from "@/lib/rnd/gap-store";
+import { decodeEntities, ImageViewer } from "./product-columns";
+
+type ViewItem = { src: string; alt: string; caption: string; download?: string };
+/** Ảnh tham khảo của Amazon cỡ lớn để phóng to. */
+const refItem = (a: { image: string; title: string; sales: number; salesBasis?: string }): ViewItem => ({
+  src: thumb(a.image, 1200),
+  alt: decodeEntities(a.title),
+  caption: `${salesText(a)} đơn/tháng · ${decodeEntities(a.title)}`,
+});
 
 interface GapsResponse {
   run: GapRunSummary | null;
@@ -219,6 +228,9 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
   const g = item.idea;
   const blank = g.phoiTop[0];
   const designSales = g.nicheSales;
+  const designs = g.nicheTop.slice(0, 4);
+  const viewItems: ViewItem[] = [...designs.map(refItem), ...(blank ? [{ ...refItem(blank), caption: `Phôi bán chạy (chủ đề khác) · ${refItem(blank).caption}` }] : [])];
+  const [view, setView] = useState<number | null>(null);
   return (
     <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_28px_minmax(0,1fr)_28px_minmax(0,1.15fr)]">
       <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 min-w-0">
@@ -229,9 +241,11 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
             : `${fmt(designSales)} đơn/tháng · bán tốt trên ${g.provenPhoi.length} phôi khác`}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          {g.nicheTop.slice(0, 4).map((a) => (
+          {designs.map((a, i) => (
             <figure key={a.asin} className="bg-white rounded-xl border border-indigo-100 p-1">
-              <img src={thumb(a.image)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
+              <button type="button" onClick={() => setView(i)} title="Bấm để phóng to" className="block w-full cursor-zoom-in">
+                <img src={thumb(a.image)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
+              </button>
               <figcaption className="text-sm text-slate-700 text-center tabular-nums">{salesText(a)} đơn/th</figcaption>
             </figure>
           ))}
@@ -245,13 +259,18 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
         </div>
         {blank && (
           <figure className="bg-white rounded-xl border border-amber-200 p-1">
-            <img src={thumb(blank.image)} alt={blank.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
+            <button type="button" onClick={() => setView(designs.length)} title="Bấm để phóng to" className="block w-full cursor-zoom-in">
+              <img src={thumb(blank.image)} alt={blank.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
+            </button>
             <figcaption className="text-sm text-slate-600 text-center">Bán chạy nhất (chủ đề khác)</figcaption>
           </figure>
         )}
       </div>
       <Operator sign="=" />
       <IdeaPanel item={item} job={job} onGenerate={onGenerate} />
+      {view != null && viewItems[view] && (
+        <ImageViewer title={`${g.nicheLabel} trên ${g.phoiLabel}`} items={viewItems} index={view} onIndex={setView} onClose={() => setView(null)} />
+      )}
     </div>
   );
 }
@@ -349,16 +368,22 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
   const image = item.images[0];
   const generating = Boolean(job?.generating);
   const line = ideaLine(g);
+  const [view, setView] = useState<number | null>(null);
+  const samples = g.nicheTop.slice(0, 3);
+  const viewItems: ViewItem[] = [
+    ...(image ? [{ src: gapImageUrl(image.id), alt: `Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`, caption: "Ảnh minh hoạ AI (mẫu thử)", download: `${g.nicheLabel}-${g.phoiLabel}.png` }] : []),
+    ...samples.map(refItem),
+  ];
   return (
     <article
       className={`bg-white border rounded-2xl p-4 flex flex-col gap-3 ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
     >
       <div className="grid grid-cols-4 gap-2">
-        <div className="relative aspect-square rounded-xl overflow-hidden border border-dashed border-slate-300 bg-slate-50">
+        <div className={`relative aspect-square rounded-xl overflow-hidden bg-slate-50 ${image ? "border-2 border-emerald-500" : "border border-dashed border-slate-300"}`}>
           {image ? (
-            <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
+            <button type="button" onClick={() => setView(0)} title="Ảnh minh hoạ AI (mẫu thử) — bấm để phóng to" className="w-full h-full cursor-zoom-in">
               <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
-            </a>
+            </button>
           ) : (
             <button
               type="button"
@@ -378,15 +403,16 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
           )}
           <span className="absolute top-1 left-1 min-w-6 h-6 px-1 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
         </div>
-        {g.nicheTop.slice(0, 3).map((a) => (
+        {samples.map((a, i) => (
           <figure key={a.asin} className="min-w-0">
-            <img
-              src={thumb(a.image, 200)}
-              alt={a.title}
-              title={a.title}
-              loading="lazy"
-              className="w-full aspect-square object-contain rounded-xl bg-white border border-slate-200"
-            />
+            <button type="button" onClick={() => setView((image ? 1 : 0) + i)} title={`${a.title} — bấm để phóng to`} className="block w-full cursor-zoom-in">
+              <img
+                src={thumb(a.image, 200)}
+                alt={a.title}
+                loading="lazy"
+                className="w-full aspect-square object-contain rounded-xl bg-white border border-slate-200 hover:border-slate-400"
+              />
+            </button>
             <figcaption className="text-xs text-slate-500 text-center tabular-nums mt-0.5">{salesText(a)}/th</figcaption>
           </figure>
         ))}
@@ -417,6 +443,9 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
           Chi tiết →
         </button>
       </div>
+      {view != null && viewItems[view] && (
+        <ImageViewer title={`${g.nicheLabel} trên ${g.phoiLabel}`} items={viewItems} index={view} onIndex={setView} onClose={() => setView(null)} />
+      )}
     </article>
   );
 }
