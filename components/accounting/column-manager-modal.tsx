@@ -691,6 +691,8 @@ interface ColumnManagerModalProps {
   columns: ColumnConfig[];
   onSave: (columns: ColumnConfig[]) => void;
   onReset: () => void;
+  /** false = bảng chỉ có cột cố định (vd tab TỒN KHO): ẩn ô "Thêm cột mới". Mặc định true. */
+  allowAddColumn?: boolean;
 }
 
 export function ColumnManagerModal({
@@ -700,6 +702,7 @@ export function ColumnManagerModal({
   columns,
   onSave,
   onReset,
+  allowAddColumn = true,
 }: ColumnManagerModalProps) {
   const [localColumns, setLocalColumns] = useState<ColumnConfig[]>(() => [...columns]);
   const [search, setSearch] = useState("");
@@ -961,6 +964,7 @@ export function ColumnManagerModal({
           </div>
 
           {/* ADD COLUMN FORM */}
+          {allowAddColumn && (
           <form
             onSubmit={handleAddColumn}
             className="p-3 bg-amber-50/60 rounded-xl border border-amber-200/80 flex flex-wrap items-center gap-2.5"
@@ -992,6 +996,7 @@ export function ColumnManagerModal({
               <PlusIcon size={14} weight="bold" /> Thêm cột
             </button>
           </form>
+          )}
 
           {/* DRAG-AND-DROP TIP */}
           <div className="flex items-center justify-between text-xs text-slate-600 bg-amber-50/80 border border-amber-200/80 px-3.5 py-2 rounded-xl">

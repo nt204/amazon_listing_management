@@ -22,7 +22,10 @@ import { AWD_MONTHLY_RATE, daysInMonth, fbaMonthlyRate, inferCuftPerUnit, nextCa
 //         cộng theo ASIN; Total (Amazon) = FBA + AWD
 //   S Tổng giá trị tồn    = R × K
 //   T Giá trị đang đi đường = P × K
-//   U Phí lưu kho tháng sau = estimated-storage-cost-next-month, theo ASIN
+//   Phí lưu kho (FBA + AWD, KHÔNG gồm phụ phí tồn lâu) — ước tính từ tồn ngày đang xem × cu.ft × đơn giá tháng:
+//     /ngày = tháng ÷ số ngày trong tháng · /unit = tháng ÷ số unit đang lưu kho (FBA + AWD) · tháng sau = theo đơn giá tháng sau
+//   Phụ phí tồn kho lâu (AIS, hàng > 181 ngày) = estimated-ais-cost của báo cáo FBA Inventory — cột riêng
+//   Tổng phí lưu kho tháng = Phí lưu kho tháng + Phụ phí tồn kho lâu
 
 export interface InventoryTonRow {
   id: string;
@@ -48,12 +51,18 @@ export interface InventoryTonRow {
   /** = fba_total + awd_total; null khi thiếu tồn FBA */
   total_amazon: number | null;
   gtri_ton: number | null;
-  /** Ước tính phí lưu kho/ngày (FBA + AWD + AIS) theo tồn tại ngày đang xem (USD/ngày); null khi chưa có ảnh chụp */
+  /** Ước tính phí lưu kho/ngày (FBA + AWD, không gồm phụ phí tồn lâu) theo tồn tại ngày đang xem (USD/ngày); null khi chưa có ảnh chụp */
   storage_daily_usd: number | null;
-  /** Ước tính phí lưu kho/tháng (= storage_daily_usd × số ngày trong tháng đang xem); null khi chưa có ảnh chụp */
+  /** Phí lưu kho tháng ÷ số unit đang lưu kho (FBA + AWD) — USD/unit/tháng; null khi không có unit trong kho */
+  storage_per_unit_usd: number | null;
+  /** Ước tính phí lưu kho cả tháng đang xem (FBA + AWD, = storage_daily_usd × số ngày); null khi chưa có ảnh chụp */
   storage_monthly_usd: number | null;
-  /** Dự báo phí lưu kho tháng sau (theo tồn tại ngày đang xem và đơn giá tháng sau); null khi chưa có ảnh chụp */
+  /** Dự báo phí lưu kho tháng sau (FBA + AWD, theo tồn tại ngày đang xem và đơn giá tháng sau); null khi chưa có ảnh chụp */
   storage_next_month_usd: number | null;
+  /** Phụ phí tồn kho lâu (Aged Inventory Surcharge) ước tính của tháng — estimated-ais-cost; null khi chưa có ảnh chụp */
+  aged_surcharge_usd: number | null;
+  /** = storage_monthly_usd + aged_surcharge_usd */
+  storage_total_usd: number | null;
   /** Ngày dự kiến hết hàng (YYYY-MM-DD), "Đã hết" khi tồn hiện tại ≤ 0 mà vẫn đang bán; null = không bán / > 365 ngày */
   stockout_date: string | null;
 }
@@ -349,18 +358,11 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       const fbaStored = hasFbaStock ? num(r.fba_stored) : 0;
       const awdStored = hasAwdStock ? num(r.awd_stored) : 0;
       const ais = aisBySku.get(skuUpper) ?? (asinUpper ? aisByAsin.get(asinUpper) ?? 0 : 0);
-      const storageDaily =
-        hasFbaStock && cuft > 0
-          ? (fbaStored * cuft * stockFbaRate + awdStored * cuft * AWD_MONTHLY_RATE + ais) / stockMonthDays
-          : hasFbaStock
-            ? 0
-            : null;
-      const storageNextMonth =
-        hasFbaStock && cuft > 0
-          ? fbaStored * cuft * nextMonthFbaRate + awdStored * cuft * AWD_MONTHLY_RATE + ais
-          : hasFbaStock
-            ? 0
-            : null;
+      // Phụ phí tồn lâu tách cột riêng; trước đây cộng chung vào phí lưu kho (và mất hẳn khi SKU không suy ra được cu.ft)
+      const storageMonthly = hasFbaStock ? (cuft > 0 ? fbaStored * cuft * stockFbaRate + awdStored * cuft * AWD_MONTHLY_RATE : 0) : null;
+      const storageNextMonth = hasFbaStock ? (cuft > 0 ? fbaStored * cuft * nextMonthFbaRate + awdStored * cuft * AWD_MONTHLY_RATE : 0) : null;
+      const agedSurcharge = hasFbaStock ? ais : null;
+      const storedUnits = fbaStored + awdStored;
       return {
         id: String(r.id),
         brand: (r.brand as string) ?? null,
@@ -382,9 +384,12 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         awd_total: awd,
         total_amazon: total,
         gtri_ton: total == null ? null : total * k,
-        storage_daily_usd: storageDaily,
-        storage_monthly_usd: storageDaily == null ? null : storageDaily * stockMonthDays,
+        storage_daily_usd: storageMonthly == null ? null : storageMonthly / stockMonthDays,
+        storage_per_unit_usd: storageMonthly != null && storedUnits > 0 ? storageMonthly / storedUnits : null,
+        storage_monthly_usd: storageMonthly,
         storage_next_month_usd: storageNextMonth,
+        aged_surcharge_usd: agedSurcharge,
+        storage_total_usd: storageMonthly == null ? null : storageMonthly + (agedSurcharge ?? 0),
         stockout_date: stockoutDates.get(skuUpper) ?? null,
       };
     }),

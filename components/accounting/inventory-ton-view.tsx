@@ -3,10 +3,11 @@
 import { forwardRef, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import type { InventoryTonResult, InventoryTonRow } from "@/lib/accounting/inventory-ton-db";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
 import { PaginationBar } from "./pagination-bar";
+import { ColumnManagerModal, type ColumnConfig } from "./column-manager-modal";
 
 // Tab TỒN KHO dựa trên tab "TỒN" trong file <STORE> INVENTORY 2026.
 // Công thức: lib/accounting/inventory-ton-db.ts.
@@ -58,7 +59,56 @@ const ROW_HEIGHT = 52;
 const TOTAL_COLUMNS: Key[] = [
   "ton_dau_nam", "gtri_dau_nam", "sl_di_hang", "tien_hang", "luong_ban", "ton",
   "fba_total", "awd_total", "total_amazon", "gtri_ton", "storage_daily_usd", "storage_monthly_usd", "storage_next_month_usd",
+  "aged_surcharge_usd", "storage_total_usd",
 ];
+// Ẩn / hiện / sắp xếp / đổi tên cột (như Kế toán ngày) — lưu trên máy (localStorage)
+const COLUMNS_STORAGE_KEY = "acc_inventory_ton_columns_v1";
+interface ColPref {
+  id: string;
+  visible: boolean;
+  label?: string;
+}
+
+function loadColPrefs(): ColPref[] | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const parsed = JSON.parse(localStorage.getItem(COLUMNS_STORAGE_KEY) || "null");
+    return Array.isArray(parsed) ? (parsed as ColPref[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Áp lựa chọn đã lưu lên danh sách cột: giữ thứ tự đã lưu, cột mới thêm chèn sau cột đứng trước nó; 4 cột đầu cố định. */
+function applyColPrefs(cols: Col[], prefs: ColPref[] | null): { configs: ColumnConfig[]; shown: Col[] } {
+  const byKey = new Map(cols.map((c) => [c.key as string, c]));
+  const prefById = new Map((prefs ?? []).map((p) => [p.id, p]));
+  const frozen = cols.slice(0, FROZEN);
+  const order: Col[] = (prefs ?? []).map((p) => byKey.get(p.id)).filter((c): c is Col => !!c && !frozen.includes(c));
+  cols.forEach((c, i) => {
+    if (i < FROZEN || order.includes(c)) return;
+    const prev = cols[i - 1];
+    const at = prev ? order.indexOf(prev) : -1;
+    order.splice(at >= 0 ? at + 1 : i < FROZEN + 1 ? 0 : order.length, 0, c);
+  });
+  const all = [...frozen, ...order];
+  const configs: ColumnConfig[] = all.map((c, i) => {
+    const pref = prefById.get(c.key);
+    return {
+      id: c.key,
+      label: pref?.label || c.label,
+      defaultLabel: c.label,
+      visible: i < FROZEN || (pref?.visible ?? true),
+      isFrozen: i < FROZEN,
+      width: c.width,
+      align: c.align,
+    };
+  });
+  const shown = all
+    .map((c, i) => ({ ...c, label: configs[i].label }))
+    .filter((_, i) => configs[i].visible);
+  return { configs, shown };
+}
 // Nền header là class Tailwind (không chỉ style) — luật .acc-black-grid trong globals.css tô trắng mọi th không có class bg-*.
 const HEAD_BG: Record<string, string> = {
   [ORANGE]: "bg-[#ff9900]",
@@ -91,11 +141,17 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
       hint: "= Inventory (FBA) + AWD" },
     { key: "gtri_ton", label: "Tổng giá trị tồn", width: 104, fmt: "money", head: YELLOW, align: "right", hint: "= Total (AMAZON) × Basecost TB/năm (Tiền hàng ÷ SL đi hàng; chưa đi hàng thì lấy giá 1/1)" },
     { key: "storage_daily_usd", label: "Phí lưu kho / ngày", width: 114, fmt: "money", head: YELLOW, align: "right",
-      hint: "Phí lưu kho/ngày tại ngày đang xem = (FBA trong kho × đơn giá mùa + AWD × $0.48 + phí tồn lâu 181+ ngày) ÷ số ngày trong tháng" },
+      hint: `= Phí lưu kho T${stockMonth} ÷ số ngày trong tháng (chưa gồm phụ phí tồn kho lâu)` },
+    { key: "storage_per_unit_usd", label: `Phí lưu kho / unit T${stockMonth}`, width: 110, fmt: "money", head: YELLOW, align: "right",
+      hint: `= Phí lưu kho T${stockMonth} ÷ số unit đang nằm trong kho (FBA Available + Reserved + AWD) — USD/unit/tháng, chưa gồm phụ phí tồn kho lâu` },
     { key: "storage_monthly_usd", label: `Phí lưu kho T${stockMonth}`, width: 110, fmt: "money", head: YELLOW, align: "right",
-      hint: `Ước tính phí lưu kho cả tháng ${stockMonth} theo tồn ngày đang xem = Phí lưu kho/ngày × số ngày trong tháng ${stockMonth}` },
+      hint: `Ước tính phí lưu kho cả tháng ${stockMonth} theo tồn ngày đang xem = FBA trong kho × cu.ft × đơn giá mùa + AWD × cu.ft × $0.48 (chưa gồm phụ phí tồn kho lâu)` },
     { key: "storage_next_month_usd", label: `Phí lưu kho ${nextMonthLabel}`, width: 118, fmt: "money", head: YELLOW, align: "right",
-      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó` },
+      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó (chưa gồm phụ phí tồn kho lâu)` },
+    { key: "aged_surcharge_usd", label: "Phụ phí tồn kho lâu", width: 110, fmt: "money", head: YELLOW, align: "right",
+      hint: "Aged Inventory Surcharge ước tính của tháng (hàng nằm kho FBA > 181 ngày) = cột estimated-ais-cost trong báo cáo FBA Inventory của Amazon" },
+    { key: "storage_total_usd", label: `Tổng phí lưu kho T${stockMonth}`, width: 118, fmt: "money", head: YELLOW, bold: true, align: "right",
+      hint: `= Phí lưu kho T${stockMonth} + Phụ phí tồn kho lâu` },
     { key: "stockout_date", label: "Ngày dự kiến hết hàng", width: 126, fmt: "text", head: YELLOW, align: "center",
       hint: "Tồn hiện tại (FBA bán được mới nhất − số đã bán sau ngày chụp + AWD mới nhất) ÷ tốc độ bán trung bình 1 năm gần nhất (units FBA 365 ngày ÷ số ngày; SKU bán chưa đủ năm thì ÷ số ngày từ đơn đầu tiên). \"Đã hết\" = tồn hiện tại ≤ 0 mà vẫn đang bán. Chỉ tính trong 365 ngày, chưa cộng hàng đang về." },
   ];
@@ -148,28 +204,27 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
     const nextMonthLabel = m === 12 ? `T1/${y + 1}` : `T${m + 1}`;
     return { stockMonth: m, nextMonthLabel };
   }, [query.data?.stockDate, stockOn]);
-  const columns = useMemo(() => buildColumns(year, stockMonth, nextMonthLabel), [year, stockMonth, nextMonthLabel]);
+  const allColumns = useMemo(() => buildColumns(year, stockMonth, nextMonthLabel), [year, stockMonth, nextMonthLabel]);
+  const [colPrefs, setColPrefs] = useState<ColPref[] | null>(loadColPrefs);
+  const [showColumnModal, setShowColumnModal] = useState(false);
+  const { configs: columnConfigs, shown: columns } = useMemo(() => applyColPrefs(allColumns, colPrefs), [allColumns, colPrefs]);
+  const saveColumns = (next: ColumnConfig[] | null) => {
+    const prefs = next
+      ? next.filter((c) => !c.isCustom).map((c) => ({ id: c.id, visible: c.visible, ...(c.label !== c.defaultLabel ? { label: c.label } : {}) }))
+      : null;
+    setColPrefs(prefs);
+    if (prefs) localStorage.setItem(COLUMNS_STORAGE_KEY, JSON.stringify(prefs));
+    else localStorage.removeItem(COLUMNS_STORAGE_KEY);
+  };
 
   const statuses = useMemo(
     () => [...new Set((query.data?.rows ?? []).map((r) => r.status?.trim()).filter(Boolean) as string[])].sort(),
     [query.data],
   );
 
-  const stockMonthDays = useMemo(() => {
-    const d = query.data?.stockDate;
-    if (!d || d.length < 7) return 30;
-    return new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
-  }, [query.data?.stockDate]);
-
   const rows = useMemo(() => {
     const term = deferredSearch.trim().toLowerCase();
-    let list = (query.data?.rows ?? [])
-      .map((r) =>
-        r.storage_monthly_usd === undefined && r.storage_daily_usd != null
-          ? { ...r, storage_monthly_usd: r.storage_daily_usd * stockMonthDays }
-          : r,
-      )
-      .filter((r) => {
+    let list = (query.data?.rows ?? []).filter((r) => {
       if (statusFilter && (r.status?.trim() || "") !== statusFilter) return false;
       if (!term) return true;
       return [r.sku, r.asin, r.product_type, r.brand].some((v) => v?.toLowerCase().includes(term));
@@ -270,6 +325,14 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
             <option key={s} value={s}>{s}</option>
           ))}
         </select>
+        <button
+          type="button"
+          onClick={() => setShowColumnModal(true)}
+          className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+        >
+          <SlidersHorizontalIcon size={14} className="text-slate-600" />
+          <span>Tùy chỉnh cột</span>
+        </button>
         {/* Ngày xem tồn Amazon: mặc định mới nhất */}
         <div className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-slate-600">
           {awdLagDays(query.data?.stockDate, query.data?.awdDate) > 1 && query.data?.awdDate && (
@@ -415,6 +478,15 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
           </table>
         </div>
       )}
+      <ColumnManagerModal
+        isOpen={showColumnModal}
+        onClose={() => setShowColumnModal(false)}
+        title="TỒN KHO"
+        columns={columnConfigs}
+        onSave={saveColumns}
+        onReset={() => saveColumns(null)}
+        allowAddColumn={false}
+      />
       <div className="shrink-0">
         {query.isSuccess && (
           <PaginationBar
