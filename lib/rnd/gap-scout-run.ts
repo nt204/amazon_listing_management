@@ -251,11 +251,18 @@ const toSeries = (rows: Array<{ month: Date; volume: number }>) =>
  * Chỉ tính tháng đủ dữ liệu (≥ 90% số keyword của tháng nhiều nhất, tổng > 0) và chỉ cộng keyword có số ở MỌI
  * tháng đó — tránh tháng thiếu keyword trông như mùa thấp. Tối đa 12 tháng gần nhất.
  */
-export async function baselineSeries(sql: Sql, productType: string): Promise<Array<{ month: string; volume: number }>> {
+export async function baselineSeries(
+  sql: Sql,
+  productType: string,
+  /** Có thì chỉ cộng keyword chứa cả cụm này (keyword của ngách), không phải mọi keyword của loại sản phẩm. */
+  nichePhrase?: string,
+): Promise<Array<{ month: string; volume: number }>> {
+  const nicheLike = nichePhrase ? `%${nichePhrase}%` : "%";
   const rows = await sql<{ month: Date; volume: string }[]>`
     WITH src AS (
       SELECT keyword_norm, month, search_volume FROM keyword_volume_monthly
       WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm LIKE ${`%${productType}%`}
+        AND keyword_norm LIKE ${nicheLike}
         AND month > NOW() - INTERVAL '25 months'
     ),
     per_month AS (SELECT month, COUNT(*) AS kws, SUM(search_volume) AS vol FROM src GROUP BY month),
@@ -284,6 +291,12 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
   `;
   const own = seasonalityOf(toSeries(rows), threshold);
   if (own) return { ...own, basis: "niche" as const };
+  // Keyword ngách thiếu số → tổng các keyword chứa cả tên ngách lẫn loại sản phẩm (vd "new parents baby ornament")
+  const phrase = normalizeVolumeKeyword(keyword.replace(new RegExp(`\\s*${productType}$`), ""));
+  if (phrase && phrase !== productType) {
+    const related = seasonalityOf(await baselineSeries(sql, productType, phrase), threshold);
+    if (related) return { ...related, basis: "related" as const };
+  }
   if (!baseline.has(productType)) {
     const s = seasonalityOf(await baselineSeries(sql, productType), threshold);
     baseline.set(productType, s ? { ...s, basis: "baseline" } : null);

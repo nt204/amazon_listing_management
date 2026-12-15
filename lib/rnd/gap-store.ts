@@ -197,7 +197,7 @@ export interface GapDetail {
    * Lượt tìm theo tháng (SellerSprite, 12 tháng gần nhất): của keyword ngách; ngách chưa có số (< 6 tháng) thì mùa chung
    * của loại sản phẩm (basis = "baseline") — cùng nguồn máy dùng để gắn nhãn mùa.
    */
-  season: { keyword: string; basis: "niche" | "baseline" | null; months: Array<{ month: string; volume: number }> };
+  season: { keyword: string; basis: "niche" | "related" | "baseline" | null; months: Array<{ month: string; volume: number }> };
   /** Số bán/ngày trung bình MỘT mẫu (Xray, riêng ASIN) của các mẫu đã kiểm Xray — 60 ngày gần nhất. */
   daily: Array<{ day: string; sales: number; asins: number }>;
   /** Số mẫu đem vẽ số bán/ngày. */
@@ -218,28 +218,50 @@ export async function getGapDetail(
     ORDER BY month
   `;
   const niche = nicheRows.map((r) => ({ month: r.month.toISOString().slice(0, 7), volume: Number(r.volume) }));
+  // Keyword ngách thiếu số → tổng keyword chứa cả tên ngách lẫn loại sản phẩm; vẫn thiếu thì mùa chung loại sản phẩm
+  const phrase = normalizeVolumeKeyword(kw.niche.replace(new RegExp(`\\s*${idea.productType}$`), ""));
+  const related = niche.length >= 6 || !phrase ? [] : await baselineSeries(sql, idea.productType, phrase);
   const season = niche.length >= 6
     ? { keyword: kw.niche, basis: "niche" as const, months: niche }
-    : await baselineSeries(sql, idea.productType).then((months) => ({
-        keyword: idea.productType,
-        basis: months.length ? ("baseline" as const) : null,
-        months,
-      }));
+    : related.length >= 6
+      ? { keyword: phrase, basis: "related" as const, months: related }
+      : await baselineSeries(sql, idea.productType).then((months) => ({
+          keyword: idea.productType,
+          basis: months.length ? ("baseline" as const) : null,
+          months,
+        }));
 
-  // Đúng các mẫu đã kiểm Xray (lượt cũ: top ngách); trung bình một mẫu để ngày thiếu số của vài ASIN không làm cột tụt
-  const asins = (idea.xraySample?.length ? idea.xraySample : idea.nicheTop).map((a) => a.asin);
-  const dailyRows = asins.length
-    ? await sql<{ day: Date; sales: string; asins: number }[]>`
-        SELECT day, AVG(child_sales) AS sales, COUNT(*)::int AS asins FROM market_asin_daily
+  // Mẫu của ý tưởng (mẫu đối chiếu + top ngách) có số Xray theo ngày. Chỉ giữ mẫu có số ở ≥ 80% số ngày và ngày đủ
+  // các mẫu đó — để cột không nhảy chỉ vì hôm đó thiếu số của vài mẫu.
+  const asins = Array.from(new Set([...(idea.xraySample ?? []), ...idea.nicheTop].map((a) => a.asin)));
+  const rows = asins.length
+    ? await sql<{ asin: string; day: Date; sales: number }[]>`
+        SELECT asin, day, child_sales AS sales FROM market_asin_daily
         WHERE asin IN ${sql(asins)} AND day > CURRENT_DATE - 60 AND child_sales IS NOT NULL
-        GROUP BY day ORDER BY day
       `
     : [];
+  const days = new Map<string, Map<string, number>>();
+  for (const r of rows) {
+    const d = r.day.toISOString().slice(0, 10);
+    if (!days.has(d)) days.set(d, new Map());
+    days.get(d)!.set(r.asin, Number(r.sales));
+  }
+  const cover = new Map<string, number>();
+  for (const m of days.values()) for (const a of m.keys()) cover.set(a, (cover.get(a) ?? 0) + 1);
+  const panel = [...cover].filter(([, n]) => n >= 0.8 * days.size).map(([a]) => a);
+  const daily = [...days]
+    .filter(([, m]) => panel.every((a) => m.has(a)))
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([day, m]) => ({
+      day,
+      sales: Math.round((panel.reduce((t, a) => t + (m.get(a) ?? 0), 0) / Math.max(1, panel.length)) * 10) / 10,
+      asins: panel.length,
+    }));
   const snapshots = await listSnapshots([...idea.nicheTop.map((a) => a.asin), ...idea.phoiTop.map((a) => a.asin)]).catch(() => ({}));
   return {
     season,
-    daily: dailyRows.map((r) => ({ day: r.day.toISOString().slice(0, 10), sales: Math.round(Number(r.sales) * 10) / 10, asins: r.asins })),
-    dailyAsins: asins.length,
+    daily: panel.length ? daily : [],
+    dailyAsins: panel.length,
     snapshots,
   };
 }

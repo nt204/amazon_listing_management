@@ -178,10 +178,13 @@ test("scoreCandidate: nhãn mùa vụ, đà theo mùa không tính điểm, keyw
   assert.ok(noSearch.score < evergreen.score);
   assert.match(noSearch.why, /"frog ornament" 50 lượt tìm/);
   const steps = argumentSteps(noSearch);
-  // Bước 2 "Phôi hợp": chưa chủ đề nào bán tốt trên cả acrylic/wooden lẫn ceramic → Thử nghiệm, cảnh báo
+  // Chưa chủ đề nào bán tốt trên cả phôi gốc lẫn ceramic → Thử nghiệm: bước "Design bán được" cảnh báo
   assert.equal(noSearch.confidence, "test");
-  assert.deepEqual(steps.map((s) => s.status), ["warn", "warn", "ok", "warn"]);
-  assert.match(steps[2].text, /chưa có mẫu "frog" nào là ornament ceramic phẳng \(kể cả listing cũ\)/);
+  assert.deepEqual(steps.map((s) => s.title), ["Niche bán được", "Phôi bán được", "Design bán được", "Ý tưởng có tiềm năng"]);
+  assert.equal(steps[2].status, "warn");
+  assert.match(steps[2].text, /Trên ornament ceramic phẳng mới có 0 mẫu/);
+  assert.match(steps[3].text, /"frog ornament" 50 lượt tìm/);
+  assert.equal(steps[3].status, "warn");
   assert.equal(noSearch.estimate, gap.nicheMedianSales, "chưa kiểm Xray → số thô, không nhân hệ số");
   assert.equal(noSearch.capacity, gap.expectedSales);
 
@@ -190,8 +193,8 @@ test("scoreCandidate: nhãn mùa vụ, đà theo mùa không tính điểm, keyw
     ...evergreen,
     evidence: { ...evergreen.evidence, comboKeyword: { keyword: "frog ceramic ornament", searchVolume: 400, competingProducts: 5000, source: "h10" } },
   });
-  assert.equal(crowded[2].status, "warn");
-  assert.match(crowded[2].text, /đã có 5,000 sản phẩm/);
+  assert.equal(crowded[3].status, "warn");
+  assert.match(crowded[3].text, /đã có 5,000 sản phẩm/);
 });
 
 test("pickComboKeyword: đủ từ ngách + loại sản phẩm + chất liệu, lấy lượt tìm cao nhất", () => {
@@ -259,7 +262,9 @@ test("findDeepen: ô đang thắng (≥3 mẫu bán tốt) → Đào sâu, số 
   // Đào sâu không chia cho số mẫu trên ô (trung vị đã phản ánh cạnh tranh)
   const scored = scoreCandidate(d, { nicheKeyword: null, comboKeyword: null, season: null, xray: null });
   assert.equal(scored.score, 250);
-  assert.deepEqual(argumentSteps(scored).map((s) => s.title), ["Cặp đang thắng", "Mẫu thường bán", "Còn chỗ", "Có người tìm"]);
+  const steps = argumentSteps(scored);
+  assert.deepEqual(steps.map((s) => s.title), ["Niche bán được", "Phôi bán được", "Design bán được", "Ý tưởng có tiềm năng"]);
+  assert.match(steps[2].text, /Trên ornament acrylic phẳng: 4\/4 mẫu "nurse" bán ≥50 đơn\/tháng/);
 });
 
 test("findEmerging: mẫu mới bán nhanh → Mới nổi; tỷ lệ trong ô chỉ xét khi cấu hình; số ước thô không tính", () => {

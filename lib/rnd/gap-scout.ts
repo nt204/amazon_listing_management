@@ -141,6 +141,8 @@ export interface GapCandidate {
   newListingSales?: number;
   /** emerging: số mẫu ≤ 90 ngày bán nhanh trên ô. */
   emergingHits?: number;
+  /** Số mẫu bán ≥ 50 đơn/tháng: deepen / emerging = trên phôi đích; transfer = của chủ đề trên mọi phôi. */
+  strongAsins?: number;
   niche: string;
   nicheLabel: string;
   phoi: string;
@@ -177,6 +179,9 @@ export interface GapCandidate {
 }
 
 export interface BaseSale { asin: string; sales: number; basis?: ScoutAsin["salesBasis"] }
+/** Mẫu bán ≥ 50 đơn/tháng — design thật sự bán được, không phải có mặt cho đủ số. */
+const STRONG_SALES = 50;
+const strongOf = (items: ScoutAsin[]) => items.filter((a) => a.sales >= STRONG_SALES).length;
 const toBase = (items: ScoutAsin[]): BaseSale[] => items.map((a) => ({ asin: a.asin, sales: a.sales, basis: a.salesBasis }));
 
 /** Bộ ngưỡng mặc định (Cân bằng) — mọi ngưỡng ở lib/rnd/gap-config.ts. */
@@ -442,6 +447,7 @@ export function findGaps(input: ScoutAsin[], options: Partial<TransferConfig> = 
         phoiTop: p.top.slice(0, 2),
         xraySample: middleSample(n.asins),
         baseSales: toBase(n.asins),
+        strongAsins: strongOf(n.asins),
         blocked: incompatible,
       });
     }
@@ -493,6 +499,7 @@ export function findDeepen(input: ScoutAsin[], options: Partial<DeepenConfig> = 
         nicheTop: [...cell.items].sort((x, y) => y.sales - x.sales).slice(0, 5),
         xraySample: middleSample(cell.items),
         baseSales: toBase(cell.items),
+        strongAsins: strongOf(cell.items),
       });
     }
     cells.sort((x, y) => (y.newListingSales ?? 0) - (x.newListingSales ?? 0));
@@ -532,6 +539,7 @@ export function findEmerging(input: ScoutAsin[], options: Partial<EmergingConfig
         // Mẫu bán vọt (xác nhận có bán thật) + mẫu quanh mức giữa của ô
         xraySample: [...byHit.slice(0, 2), ...middleSample(cell.items.filter((a) => !hits.includes(a)), 3)],
         baseSales: toBase(cell.items),
+        strongAsins: strongOf(cell.items),
       });
     }
     found.sort((x, y) => (y.newListingSales ?? 0) - (x.newListingSales ?? 0));
@@ -613,8 +621,11 @@ export interface Seasonality {
   peakToMean: number;
   seasonal: boolean;
   months: number;
-  /** "niche" = từ keyword của ngách; "baseline" = ngách thiếu số → dùng mùa chung của loại sản phẩm. */
-  basis?: "niche" | "baseline";
+  /**
+   * "niche" = keyword ngách; "related" = tổng các keyword chứa cả tên ngách lẫn loại sản phẩm;
+   * "baseline" = ngách thiếu số → mùa chung của loại sản phẩm.
+   */
+  basis?: "niche" | "related" | "baseline";
 }
 
 export interface XrayEvidence {
@@ -886,90 +897,73 @@ export interface ArgumentStep {
  * - Đào sâu: cặp đang thắng → mẫu thường bán → mức cạnh tranh → có người tìm.
  * - Mới nổi: mẫu mới bán nhanh → cặp còn mới → mức cạnh tranh → có người tìm.
  */
+/**
+ * Chứng minh ý tưởng theo 4 bước: niche bán được → phôi bán được → design bán được → tiềm năng của ý tưởng.
+ * Mỗi bước một câu, số thật (không để AI viết số).
+ */
 export function argumentSteps(g: ScoredGap, minSearchVolume = DEF.score[g.kind ?? "transfer"].minSearchVolume): ArgumentStep[] {
   const kind = g.kind ?? "transfer";
-  const search = searchStep(g, minSearchVolume);
-  const combo = g.evidence.comboKeyword;
-  const comp = combo?.competingProducts ?? null;
-  const competition = (inScan: string, title: string): ArgumentStep =>
-    comp == null
-      ? { title, text: combo ? `${inScan}. Helium 10 chưa có số sản phẩm cho "${combo.keyword}".` : `${inScan}. Chưa kiểm được số sản phẩm trên Amazon.`, status: "ok" }
-      : comp >= CROWDED_COMBO
-        ? { title: `${title}?`, text: `${inScan}, nhưng Amazon đã có ${fmtNum(comp)} sản phẩm cho "${combo!.keyword}" — cần design khác biệt.`, status: "warn" }
-        : { title, text: `${inScan}. Amazon mới có ${fmtNum(comp)} sản phẩm cho "${combo!.keyword}".`, status: "ok" };
-
-  const xr = g.evidence.xray?.verifyRatio;
-  const xrayNote = xr != null ? ` Xray: số thật ≈ ${Math.round(xr * 100)}% số lúc ghép.` : " Chưa kiểm Xray.";
-  const xrayStatus = (base: ArgumentStep["status"]) => (xr == null || xr < 0.5 ? "warn" : base);
+  const niche: ArgumentStep = {
+    title: "Niche bán được",
+    text: `"${g.nicheLabel}": ${fmtNum(g.nicheAsins)} mẫu, ${fmtNum(g.nicheSales)} đơn/tháng (mọi phôi)`,
+    status: g.nicheSales >= 500 ? "ok" : "warn",
+  };
+  const phoi: ArgumentStep = {
+    title: "Phôi bán được",
+    text: g.phoiAsins != null && g.phoiSales != null
+      ? `${g.phoiLabel}: ${fmtNum(g.phoiAsins)} mẫu, ${fmtNum(g.phoiSales)} đơn/tháng (mọi chủ đề)`
+      : `${g.phoiLabel} là một trong các phôi bán nhiều nhất`,
+    status: "ok",
+  };
+  const strong = g.strongAsins;
+  let design: ArgumentStep;
   if (kind === "deepen") {
-    const median = g.newListingSales ?? 0;
-    return [
-      { title: "Cặp đang thắng", text: `${g.cellAsins} mẫu "${g.nicheLabel}" trên ${g.phoiLabel} (ra trong 1 năm) bán tổng ${fmtNum(g.cellSales)} đơn/tháng`, status: "ok" },
-      { title: "Mẫu thường bán", text: `Một mẫu trên cặp này thường bán ${fmtNum(median)} đơn/tháng (mức giữa).${xrayNote}`, status: xrayStatus(median >= 30 ? "ok" : "warn") },
-      competition(`Đã có ${g.cellAsins} mẫu trong dữ liệu quét — làm art khác, không chép`, "Còn chỗ"),
-      search,
-    ];
-  }
-  if (kind === "emerging") {
+    design = {
+      title: "Design bán được",
+      text: strong != null
+        ? `Trên ${g.phoiLabel}: ${strong}/${g.cellAsins} mẫu "${g.nicheLabel}" bán ≥${STRONG_SALES} đơn/tháng, tổng ${fmtNum(g.cellSales)} đơn/tháng`
+        : `Trên ${g.phoiLabel}: ${g.cellAsins} mẫu "${g.nicheLabel}" bán tổng ${fmtNum(g.cellSales)} đơn/tháng`,
+      status: strong == null || strong >= 2 ? "ok" : "warn",
+    };
+  } else if (kind === "emerging") {
     const young = g.nicheTop[0];
-    return [
-      { title: "Mẫu mới bán nhanh", text: `${young ? `${g.emergingHits ?? 1} mẫu ra dưới ${young.ageDays ?? 90} ngày đã bán ${salesWord(young)} đơn/tháng.` : "Mẫu mới bán nhanh."}${xrayNote}`, status: xrayStatus("ok") },
-      { title: "Cặp còn mới", text: `Trong dữ liệu quét: ${g.cellAsins} mẫu "${g.nicheLabel}" trên ${g.phoiLabel}, phần lớn số bán đến từ mẫu mới`, status: "ok" },
-      competition(`Chưa nhiều người làm trong dữ liệu quét`, "Còn chỗ"),
-      search,
-    ];
+    design = {
+      title: "Design bán được",
+      text: young
+        ? `${g.emergingHits ?? 1} mẫu mới (dưới ${young.ageDays ?? 90} ngày) trên ${g.phoiLabel} đã bán ${salesWord(young)} đơn/tháng`
+        : `Mẫu mới trên ${g.phoiLabel} bán nhanh`,
+      status: "ok",
+    };
+  } else {
+    const others = g.provenPhoi.filter((p) => p.key !== g.phoi).slice(0, 3).map((p) => `${p.label} (${fmtNum(p.sales)})`).join(", ");
+    const t = g.transfer;
+    design = {
+      title: "Design bán được",
+      text: `Đã bán tốt trên ${others || "phôi khác"}${t ? ` · ${t.both}/${t.base} chủ đề bán tốt trên ${t.fromLabel} cũng bán tốt trên ${g.phoiLabel}` : ""}. Trên ${g.phoiLabel} mới có ${g.cellAsins} mẫu`,
+      status: g.confidence === "proven" ? "ok" : "warn",
+    };
   }
+  return [niche, phoi, design, potentialStep(g, minSearchVolume)];
+}
 
+/** Tiềm năng: một mẫu mới bán bao nhiêu (sau đối chiếu số bán thật), có người tìm không, còn chỗ không. */
+function potentialStep(g: ScoredGap, minSearchVolume: number): ArgumentStep {
   const x = g.evidence.xray;
-  const others = g.provenPhoi.map((p) => p.label).join(", ");
-  const design: ArgumentStep = x?.verifyRatio != null
-    ? { title: "Design bán chạy", text: `${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(g.nicheSales)} đơn/tháng, đã bán tốt trên ${g.provenPhoi.length} phôi: ${others}. Xray ${x.checked} mẫu mức giữa: số thật ≈ ${Math.round(x.verifyRatio * 100)}% số lúc ghép.`, status: x.verifyRatio >= 0.5 ? "ok" : "warn" }
-    : { title: "Design bán chạy", text: `${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(g.nicheSales)} đơn/tháng (chưa kiểm Xray). Đã bán tốt trên: ${others}`, status: "warn" };
-  const phoiSold = g.phoiAsins != null && g.phoiSales != null
-    ? `${g.phoiLabel}: ${fmtNum(g.phoiAsins)} mẫu ra trong 1 năm, tổng ${fmtNum(g.phoiSales)} đơn/tháng (mọi chủ đề).`
-    : `${g.phoiLabel} là một trong các phôi bán nhiều nhất.`;
-  const t = g.transfer;
-  const phoi: ArgumentStep = t
-    ? {
-        title: "Phôi hợp",
-        text: `${phoiSold} Trong ${t.base} chủ đề bán tốt trên ${t.fromLabel}, ${t.both} chủ đề cũng bán tốt trên ${g.phoiLabel} (${Math.round(t.rate * 100)}%).`,
-        status: g.confidence === "proven" ? "ok" : "warn",
-      }
-    : g.kind
-      ? { title: "Phôi hợp", text: `${phoiSold} Chưa có chủ đề nào bán tốt trên cả phôi gốc lẫn phôi này — chưa biết design có hợp phôi không.`, status: "warn" }
-      : { title: "Phôi bán chạy", text: phoiSold, status: "ok" };
-
-  // "Còn trống" chỉ chắc trong dữ liệu đã quét (mẫu bán chạy). Số sản phẩm thật trên Amazon lấy từ keyword cặp ghép.
-  const inScan = g.cellAsins === 0
-    ? `Trong dữ liệu đã quét chưa có mẫu "${g.nicheLabel}" nào là ${g.phoiLabel} (kể cả listing cũ)`
-    : `Trong dữ liệu đã quét chỉ ${g.cellAsins} mẫu "${g.nicheLabel}" là ${g.phoiLabel}, bán ${fmtNum(g.cellSales)} đơn/tháng`;
-  const gap = competition(inScan, "Còn trống");
-  if (gap.status === "warn") gap.text = gap.text.replace("— cần design khác biệt", "— nhiều người làm mà chưa ai bán chạy, cần design khác biệt");
-  return [design, phoi, gap, search];
+  const verified = g.verifyApplied != null || (x?.verifyRatio != null && (x.checked ?? 0) > 0);
+  const src = !x?.bought ? "Xray" : x.bought >= (x.checked ?? 0) ? "nhãn bought" : "Xray + bought";
+  const parts = [
+    g.estimate != null ? `Dự kiến ~${fmtNum(g.estimate)} đơn/tháng mỗi mẫu mới (${verified ? `đã đối chiếu ${src}` : "chưa đối chiếu số bán"})` : "Chưa ước được số bán",
+  ];
+  const kw = g.evidence.nicheKeyword ?? g.evidence.comboKeyword;
+  if (kw?.searchVolume != null) parts.push(`"${kw.keyword}" ${fmtNum(kw.searchVolume)} lượt tìm/tháng`);
+  else parts.push("chưa có lượt tìm");
+  const comp = g.evidence.comboKeyword?.competingProducts ?? null;
+  if (comp != null && comp >= CROWDED_COMBO) parts.push(`Amazon đã có ${fmtNum(comp)} sản phẩm cho "${g.evidence.comboKeyword!.keyword}"`);
+  const ok = verified && (g.estimate ?? 0) >= 30 && (kw?.searchVolume ?? 0) >= minSearchVolume && !(comp != null && comp >= CROWDED_COMBO);
+  return { title: "Ý tưởng có tiềm năng", text: parts.join(" · "), status: ok ? "ok" : "warn" };
 }
 
 const salesWord = (a: ScoutAsin) => `${a.salesBasis === "floor" ? "≥" : a.salesBasis === "rough" ? "~" : ""}${fmtNum(a.sales)}`;
-
-/** Nhu cầu = khách tìm theo CHỦ ĐỀ ("gingerbread man ornament"); mẫu mọi chất liệu cùng hiện trong kết quả đó. */
-function searchStep(g: ScoredGap, minSearchVolume: number): ArgumentStep {
-  // Keyword có chất liệu hầu như không ai gõ → không có số không có nghĩa là không có cầu; có số thì là điểm cộng.
-  const kw = g.evidence.nicheKeyword;
-  const combo = g.evidence.comboKeyword;
-  const material = MATERIAL_VI[g.material] ?? g.material;
-  const comboNote = combo?.searchVolume ? ` Riêng "${combo.keyword}" có ${fmtNum(combo.searchVolume)} lượt.` : "";
-  if (kw?.searchVolume != null) {
-    return {
-      title: "Có người tìm",
-      text: kw.searchVolume >= minSearchVolume
-        ? `Khách tìm "${kw.keyword}" ${fmtNum(kw.searchVolume)} lượt/tháng — mẫu ${material} sẽ hiện trong kết quả tìm này.${comboNote}`
-        : `"${kw.keyword}" chỉ ${fmtNum(kw.searchVolume)} lượt tìm/tháng — ít khách tìm chủ đề này.${comboNote}`,
-      status: kw.searchVolume >= minSearchVolume ? "ok" : "warn",
-    };
-  }
-  return combo?.searchVolume
-    ? { title: "Có người tìm", text: `"${combo.keyword}" ${fmtNum(combo.searchVolume)} lượt tìm/tháng`, status: combo.searchVolume >= minSearchVolume ? "ok" : "warn" }
-    : { title: "Có người tìm", text: "Chưa có số lượt tìm từ Helium 10", status: "missing" };
-}
 
 /** Keyword cặp ghép có từ chừng này sản phẩm trên Amazon trở lên → không còn trống thật. */
 export const CROWDED_COMBO = 1000;

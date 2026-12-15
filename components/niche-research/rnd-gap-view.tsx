@@ -460,19 +460,36 @@ function ChartBox({ title, note, children }: { title: string; note?: string; chi
   );
 }
 
-const fmtK = (v: number) => (v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v));
+const fmtK = (v: number) =>
+  v >= 1_000_000 ? `${Math.round(v / 100_000) / 10}M` : v >= 1000 ? `${Math.round(v / 100) / 10}k` : String(v);
+
+/** Có lượt tìm theo tháng của chính ngách (mùa chung loại sản phẩm quá rộng → không vẽ). */
+const hasSeason = (d: GapDetail) => d.season.months.length > 0 && d.season.basis !== "baseline";
+const peakMonth = (d: GapDetail) =>
+  Number(d.season.months.reduce((best, m) => (m.volume > best.volume ? m : best), d.season.months[0]).month.slice(5));
+/** Tiêu đề = kết luận: trung bình 7 ngày gần nhất mỗi mẫu. */
+function dailyTitle(d: GapDetail) {
+  const last = d.daily.slice(-7);
+  if (last.length < 3) return "Đang bán thật?";
+  const avg = last.reduce((t, x) => t + x.sales, 0) / last.length;
+  return `Đang bán ~${avg >= 10 ? Math.round(avg) : Math.round(avg * 10) / 10} đơn/ngày${d.dailyAsins > 1 ? " mỗi mẫu" : ""}`;
+}
 
 function SeasonChart({ detail }: { detail: GapDetail }) {
   const { months, basis, keyword } = detail.season;
-  if (!months.length) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có lượt tìm theo tháng.</div>;
+  // Mùa chung của cả loại sản phẩm quá rộng, không nói gì về ngách này → không vẽ
+  if (!months.length || basis === "baseline") {
+    return <div className="text-sm text-slate-500 py-8 text-center">Chưa có lượt tìm theo tháng của ngách này.</div>;
+  }
+  const name = basis === "related" ? `Keyword chứa "${keyword}"` : `"${keyword}"`;
   return (
     <ResponsiveContainer width="100%" height={260}>
       <LineChart data={months} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
         <CartesianGrid stroke="#eef0f3" vertical={false} />
         <XAxis dataKey="month" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(m: string) => `${m.slice(5)}/${m.slice(2, 4)}`} minTickGap={16} />
-        <YAxis tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={fmtK} width={48} />
-        <Tooltip formatter={(v) => [`${fmt(Number(v))} lượt`, basis === "baseline" ? `Mọi keyword "${keyword}"` : `"${keyword}"`]} labelFormatter={(m) => `Tháng ${String(m).slice(5)}/${String(m).slice(0, 4)}`} />
-        <Line type="linear" dataKey="volume" stroke={basis === "baseline" ? BASELINE_COLOR : NICHE_COLOR} strokeWidth={2} dot={{ r: 3 }} />
+        <YAxis tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={fmtK} width={52} />
+        <Tooltip formatter={(v) => [`${fmt(Number(v))} lượt`, name]} labelFormatter={(m) => `Tháng ${String(m).slice(5)}/${String(m).slice(0, 4)}`} />
+        <Line type="linear" dataKey="volume" stroke={NICHE_COLOR} strokeWidth={2} dot={{ r: 3 }} />
       </LineChart>
     </ResponsiveContainer>
   );
@@ -486,7 +503,7 @@ function DailyChart({ detail }: { detail: GapDetail }) {
         <CartesianGrid stroke="#eef0f3" vertical={false} />
         <XAxis dataKey="day" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(d: string) => `${d.slice(8)}/${d.slice(5, 7)}`} minTickGap={16} />
         <YAxis tick={{ fontSize: 13, fill: "#475569" }} width={48} />
-        <Tooltip formatter={(v) => [`${Number(v).toLocaleString("en-US")} đơn`, "Một mẫu/ngày"]} labelFormatter={(d) => `Ngày ${String(d).slice(8)}/${String(d).slice(5, 7)}`} />
+        <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => [`${Number(v).toLocaleString("en-US")} đơn`, "Một mẫu/ngày"]} labelFormatter={(d) => `Ngày ${String(d).slice(8)}/${String(d).slice(5, 7)}`} />
         <Bar dataKey="sales" fill={NICHE_COLOR} radius={[4, 4, 0, 0]} />
       </BarChart>
     </ResponsiveContainer>
@@ -511,11 +528,10 @@ function PhoiBars({ idea }: { idea: GapIdea }) {
             <div className="h-full rounded-full" style={{ width: `${Math.max(1, (r.sales / max) * 100)}%`, background: r.target ? BASELINE_COLOR : NICHE_COLOR }} />
           </div>
           <div className="tabular-nums text-slate-700 text-right whitespace-nowrap">
-            {fmt(r.sales)}/th · {r.asins} ASIN
+            {fmt(r.sales)} · {r.asins} mẫu
           </div>
         </div>
       ))}
-      <div className="text-sm text-slate-500">Cam = phôi đích (chỗ còn trống, tính cả listing cũ). Các phôi khác: listing ≤ 1 năm. Số bán riêng ASIN (Xray / nhãn bought / SellerSprite 1 biến thể), đã bỏ trùng biến thể.</div>
     </div>
   );
 }
@@ -533,7 +549,7 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
       ? `Xray ÷ số lúc ghép: ${e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}% (mức giữa từng mẫu)` : "—"} → số dự kiến = ${Math.round((appliedVerify(idea) ?? 1) * 100)}% số thô`
       : "Chưa kiểm — số dự kiến là số thô"],
     ["Đà 14 ngày", e.xray?.momentum != null ? `${e.xray.momentum >= 0 ? "+" : ""}${e.xray.momentum}%${e.season?.seasonal ? " (theo mùa, không tính điểm)" : ""}` : "—"],
-    ["Mùa vụ", e.season ? `${e.season.seasonal ? "Theo mùa" : "Quanh năm"} · đỉnh tháng ${e.season.peakMonth} · đỉnh/TB ${e.season.peakToMean}×${e.season.basis === "baseline" ? ` (mùa chung ${idea.productType})` : ""}` : "Chưa có số"],
+    ["Mùa vụ", e.season ? `${e.season.seasonal ? "Theo mùa" : "Quanh năm"} · đỉnh tháng ${e.season.peakMonth} · đỉnh/TB ${e.season.peakToMean}×${e.season.basis === "baseline" ? ` (mùa chung ${idea.productType})` : e.season.basis === "related" ? " (keyword liên quan)" : ""}` : "Chưa có số"],
     ["Sức chứa phôi đích (cả thị trường)", `${fmt(idea.capacity ?? idea.expectedSales)} đơn/tháng — nếu design bán trên phôi này như mức chung của phôi`],
   ];
   return (
@@ -634,26 +650,24 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
             <EvidenceNumbers idea={g} />
           </details>
           {error && <div className="text-sm text-rose-700">{error}</div>}
-          <div className="grid lg:grid-cols-2 gap-4">
-            <ChartBox
-              title="Khi nào bán: lượt tìm theo tháng"
-              note={!detail ? undefined : detail.season.basis === "baseline"
-                ? `Ngách chưa có số — mùa chung của mọi keyword "${detail.season.keyword}" (SellerSprite, tháng đủ dữ liệu)`
-                : `"${detail.season.keyword}" (SellerSprite, 12 tháng gần nhất)`}
-            >
-              {detail ? <SeasonChart detail={detail} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
-            </ChartBox>
-            <ChartBox
-              title="Design có đang bán thật: số bán/ngày"
-              note={detail ? `Trung bình một mẫu · ${detail.dailyAsins} mẫu đã kiểm Xray · ${detail.daily.length} ngày có số` : undefined}
-            >
-              {detail ? <DailyChart detail={detail} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
-            </ChartBox>
-          </div>
-          <ChartBox title={`Chỗ trống: "${g.nicheLabel}" đang bán trên phôi nào`} note="Sales/tháng của design này theo từng phôi — phôi đích gần như chưa có">
+          {!detail ? (
+            <div className="h-[200px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
+          ) : (
+            <div className={`grid gap-4 ${hasSeason(detail) ? "lg:grid-cols-2" : ""}`}>
+              {hasSeason(detail) && (
+                <ChartBox title={`Mùa bán: đỉnh tháng ${peakMonth(detail)}`} note="Lượt tìm theo tháng">
+                  <SeasonChart detail={detail} />
+                </ChartBox>
+              )}
+              <ChartBox title={dailyTitle(detail)} note={detail.dailyAsins === 1 ? "Đơn/ngày của 1 mẫu (Xray)" : `Đơn/ngày, trung bình ${detail.dailyAsins} mẫu (Xray)`}>
+                <DailyChart detail={detail} />
+              </ChartBox>
+            </div>
+          )}
+          <ChartBox title="Bán trên phôi nào" note="Đơn/tháng · cam = phôi gợi ý">
             <PhoiBars idea={g} />
           </ChartBox>
-          <ChartBox title="Ảnh minh chứng" note="Bấm ảnh để mở trang Amazon. Link “Ảnh chụp lúc quét” = ô kết quả tìm kiếm Amazon máy quét chụp lại (thấy nhãn bought, giá, review lúc đó).">
+          <ChartBox title="Ảnh minh chứng" note="Bấm ảnh để mở Amazon">
             <EvidenceShots idea={g} detail={detail} />
           </ChartBox>
         </div>
