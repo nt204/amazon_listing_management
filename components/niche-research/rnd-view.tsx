@@ -759,7 +759,8 @@ export function RndView() {
 
   return (
     <div className="space-y-5 text-[15px] text-slate-800 p-4 lg:px-6 lg:py-5">
-      {/* Clean User Header + Admin Settings Gear */}
+      {/* Clean User Header + Admin Settings Gear — màn "gaps" tự vẽ header gọn (kèm nút chức năng) trong RndGapView */}
+      {section !== "gaps" && (
       <div className="flex flex-wrap items-center justify-between gap-4 bg-white border border-slate-200 rounded-2xl p-5 shadow-2xs">
         <div className="flex items-center gap-3.5">
           <div className="w-11 h-11 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
@@ -796,6 +797,7 @@ export function RndView() {
 
         </div>
       </div>
+      )}
 
       {toast && (
         <div
@@ -811,23 +813,8 @@ export function RndView() {
         </div>
       )}
 
-      {/* 5 Clean User Tabs + Flow Help (?) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-        {/* Tab "Ý tưởng Phôi + Art" (agent cũ) đã ẩn — chỉ còn "Cặp trống phôi × design" */}
-        <div className="text-base font-bold text-slate-900">Ý tưởng phôi × design</div>
-        <button
-          type="button"
-          onClick={() => setShowHelpModal(true)}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700"
-          title="Xem Flow AI R&D nghiên cứu"
-        >
-          <HelpCircle className="w-4 h-4 text-indigo-600" />
-          Flow AI nghiên cứu
-        </button>
-      </div>
-
       {section === "gaps" ? (
-        <RndGapView />
+        <RndGapView onOpenSettings={() => setShowSettingsModal(true)} onOpenHelp={() => setShowHelpModal(true)} />
       ) : loading ? (
         <div className="flex items-center justify-center py-20 text-base text-slate-600">
           <Loader2 className="w-6 h-6 animate-spin mr-2.5" /> Đang tải dữ liệu...

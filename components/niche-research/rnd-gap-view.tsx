@@ -12,6 +12,8 @@ import {
   CircleNotch as Loader2,
   MagicWand,
   ArrowsClockwise as RefreshCw,
+  Gear,
+  Sparkle,
   MagnifyingGlass as Search,
   X,
   XCircle,
@@ -606,7 +608,7 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
   );
 }
 
-export function RndGapView() {
+export function RndGapView({ onOpenSettings, onOpenHelp }: { onOpenSettings?: () => void; onOpenHelp?: () => void } = {}) {
   const [data, setData] = useState<GapsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -738,58 +740,83 @@ export function RndGapView() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-3">
-        <div className="flex-1 min-w-[240px]">
-          <div className="text-sm text-slate-600">
-            {run
-              ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)}${run.preset ? ` · ngưỡng ${PRESET_VI[run.preset]}` : ""} · ${fmt(run.stats?.asinCount)} ASIN · ${fmt(run.stats?.candidates)} ý tưởng · ${fmt(run.stats?.verified)} kiểm chứng H10`
-              : "Chưa có lượt nào."}
+      <div className="flex flex-wrap items-center gap-3 bg-white border border-slate-200 rounded-2xl px-4 py-3">
+        <Sparkle className="w-6 h-6 text-indigo-600 shrink-0" weight="fill" />
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <h2 className="text-lg font-bold text-slate-900">AI R&amp;D</h2>
+            {onOpenHelp && (
+              <button type="button" onClick={onOpenHelp} className="p-0.5 text-slate-400 hover:text-indigo-600" title="Hướng dẫn">
+                <Question className="w-4 h-4" />
+              </button>
+            )}
           </div>
-          {data?.running && (
-            <div className="text-sm text-indigo-700 mt-1 flex items-center gap-1.5">
-              <Loader2 className="w-4 h-4 animate-spin" /> Đang chạy lượt mới (bắt đầu {fmtDateTime(data.running.startedAt)}, thường 8–15 phút)
+          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2">
+            <span>
+              {run
+                ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)}${run.preset ? ` · ${PRESET_VI[run.preset]}` : ""} · ${fmt(run.stats?.asinCount)} ASIN · ${fmt(run.stats?.candidates)} ý tưởng · ${fmt(run.stats?.verified)} kiểm chứng H10`
+                : "Chưa có lượt nào."}
+            </span>
+            {run && (
+              <button type="button" onClick={() => void showLog(run.id)} className="text-indigo-700 hover:underline">Nhật ký</button>
+            )}
+            {data?.running && (
+              <span className="text-indigo-700 inline-flex items-center gap-1">
+                <Loader2 className="w-3.5 h-3.5 animate-spin" /> Đang chạy (từ {fmtDateTime(data.running.startedAt)})
+              </span>
+            )}
+            {data?.lastFailed && !data.running && (
+              <span className="text-rose-700">
+                Lượt {fmtDateTime(data.lastFailed.startedAt)} lỗi: {data.lastFailed.error}{" "}
+                <button type="button" className="underline" onClick={() => void showLog(data.lastFailed!.id)}>Nhật ký</button>
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="flex items-center gap-2">
+          {items.length > 0 && (
+            <div className="relative w-52">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Tìm ngách, phôi, art..."
+                className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-slate-200 text-sm"
+              />
             </div>
           )}
-          {data?.lastFailed && !data.running && (
-            <div className="text-sm text-rose-700 mt-1">
-              Lượt {fmtDateTime(data.lastFailed.startedAt)} lỗi: {data.lastFailed.error}{" "}
-              <button type="button" className="underline" onClick={() => void showLog(data.lastFailed!.id)}>Nhật ký</button>
-            </div>
+          {data?.canRun && (
+            <>
+              <select
+                value={preset}
+                onChange={(e) => setPreset(e.target.value as ScoutPreset)}
+                disabled={starting || Boolean(data.running)}
+                className="px-2 py-1.5 rounded-lg border border-slate-200 bg-white text-sm text-slate-700"
+                title="Bộ ngưỡng cho lượt chạy mới"
+              >
+                {(Object.keys(PRESET_VI) as ScoutPreset[]).map((p) => (
+                  <option key={p} value={p}>{PRESET_VI[p]}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                disabled={starting || Boolean(data.running)}
+                onClick={() => void runNow()}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-900 text-white text-sm font-semibold disabled:opacity-50"
+                title="Chạy lại toàn bộ: ghép, tra Helium 10, AI viết gợi ý"
+              >
+                <RefreshCw className={`w-4 h-4 ${data.running ? "animate-spin" : ""}`} />
+                Chạy lượt mới
+              </button>
+            </>
+          )}
+          {onOpenSettings && (
+            <button type="button" onClick={onOpenSettings} className="p-2 rounded-lg border border-slate-200 text-slate-600 hover:bg-slate-50" title="Cài đặt & Admin">
+              <Gear className="w-4 h-4" />
+            </button>
           )}
         </div>
-        {run && (
-          <button type="button" onClick={() => void showLog(run.id)} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
-            Nhật ký
-          </button>
-        )}
-        {data?.canRun && (
-          <select
-            value={preset}
-            onChange={(e) => setPreset(e.target.value as ScoutPreset)}
-            disabled={starting || Boolean(data.running)}
-            className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-700"
-            title="Bộ ngưỡng cho lượt chạy mới"
-          >
-            {(Object.keys(PRESET_VI) as ScoutPreset[]).map((p) => (
-              <option key={p} value={p}>{PRESET_VI[p]}</option>
-            ))}
-          </select>
-        )}
-        {data?.canRun && (
-          <button
-            type="button"
-            disabled={starting || Boolean(data.running)}
-            onClick={() => void runNow()}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-50"
-            title="Chạy lại toàn bộ: ghép, tra Helium 10 (tối đa 500 lượt Xray), AI viết gợi ý"
-          >
-            <RefreshCw className={`w-4 h-4 ${data.running ? "animate-spin" : ""}`} />
-            Chạy lượt mới
-          </button>
-        )}
       </div>
-
-      {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-2">{error}</div>}
 
       {items.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
@@ -803,17 +830,10 @@ export function RndGapView() {
               {label} ({counts[id] ?? 0})
             </button>
           ))}
-          <div className="relative ml-auto w-full sm:w-64">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Tìm ngách, phôi, art..."
-              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm"
-            />
-          </div>
         </div>
       )}
+
+      {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-2">{error}</div>}
 
       <div className="space-y-3">
         {visible.map((item) => (
