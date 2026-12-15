@@ -331,7 +331,7 @@ async function runChild(jobFile: string, resultFile: string) {
       const needBought = rows.filter((r) => !r.hit.boughtText && salesBasis(r) !== "asin").map((r) => r.hit.asin);
       if (needBought.length > 0) {
         const { crawlBoughtTextFromDp } = await import("../lib/niche-research/amazon-new-releases");
-        const boughtMap = await crawlBoughtTextFromDp(needBought, { maxAsins: 30, onProgress });
+        const boughtMap = await crawlBoughtTextFromDp(needBought, { maxAsins: needBought.length, onProgress });
         for (const row of rows) {
           const bt = boughtMap.get(row.hit.asin);
           if (bt) row.hit = { ...row.hit, boughtText: bt };

@@ -182,7 +182,7 @@ export async function crawlBoughtTextFromDp(
   asins: string[],
   options: { maxAsins?: number; zipCode?: string; headless?: boolean; sessionFile?: string; onProgress?: (message: string) => void } = {},
 ): Promise<Map<string, string>> {
-  const maxAsins = options.maxAsins ?? 30;
+  const maxAsins = options.maxAsins ?? 100;
   const targets = asins.slice(0, maxAsins);
   const found = new Map<string, string>();
   if (!targets.length) return found;

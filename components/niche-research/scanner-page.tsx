@@ -109,6 +109,23 @@ export function ScannerPage({
     }
   }
 
+  async function pauseQueueItem(id: string, keyword: string) {
+    setWorking(true);
+    setNotice(null);
+    try {
+      await json(
+        await sendJson("/api/niche-research/watch", { bulk: { ids: [id], action: "pause" } }),
+        "Không bỏ được khỏi hàng chờ.",
+      );
+      setNotice({ tone: "ok", text: `Đã bỏ "${keyword}" khỏi hàng chờ quét (ẩn trong Danh sách ngách).` });
+      reload();
+    } catch (e) {
+      fail(e);
+    } finally {
+      setWorking(false);
+    }
+  }
+
   async function prioritize(id: string, on: boolean) {
     setWorking(true);
     try {
@@ -320,29 +337,41 @@ export function ScannerPage({
                 <span className={`w-28 shrink-0 rounded-full px-2.5 py-0.5 text-center text-[12px] font-bold ${reason.tone}`}>
                   {reason.label}
                 </span>
-                {item.priorityAt ? (
+                <div className="flex shrink-0 items-center">
+                  {item.priorityAt ? (
+                    <button
+                      type="button"
+                      disabled={working}
+                      onClick={() => prioritize(item.id, false)}
+                      title="Bỏ ưu tiên"
+                      aria-label={`Bỏ ưu tiên ${item.keyword}`}
+                      className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
+                    >
+                      <XIcon size={15} weight="bold" />
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={working || index === 0}
+                      onClick={() => prioritize(item.id, true)}
+                      title="Đưa lên đầu"
+                      aria-label={`Đưa ${item.keyword} lên đầu`}
+                      className="rounded-md p-2 text-slate-500 hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:opacity-30"
+                    >
+                      <ArrowLineUpIcon size={15} weight="bold" />
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={working}
-                    onClick={() => prioritize(item.id, false)}
-                    title="Bỏ ưu tiên"
-                    aria-label={`Bỏ ưu tiên ${item.keyword}`}
-                    className="rounded-md p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 disabled:opacity-40"
+                    onClick={() => pauseQueueItem(item.id, item.keyword)}
+                    title="Bỏ khỏi hàng chờ (tạm dừng)"
+                    aria-label={`Bỏ ${item.keyword} khỏi hàng chờ`}
+                    className="rounded-md p-2 text-slate-400 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-40"
                   >
-                    <XIcon size={15} weight="bold" />
+                    <XIcon size={15} />
                   </button>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={working || index === 0}
-                    onClick={() => prioritize(item.id, true)}
-                    title="Đưa lên đầu"
-                    aria-label={`Đưa ${item.keyword} lên đầu`}
-                    className="rounded-md p-2 text-slate-500 hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:opacity-30"
-                  >
-                    <ArrowLineUpIcon size={15} weight="bold" />
-                  </button>
-                )}
+                </div>
               </li>
             );
           })}

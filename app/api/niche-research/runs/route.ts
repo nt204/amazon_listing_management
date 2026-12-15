@@ -3,6 +3,7 @@
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import {
+  cancelRuns,
   deleteRuns,
   listRunLog,
   RUN_LOG_RANGES,
@@ -44,7 +45,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "write"));
-    const body = (await readJsonBody(request, 200_000)) as { delete?: unknown; rescan?: unknown };
+    const body = (await readJsonBody(request, 200_000)) as { delete?: unknown; rescan?: unknown; cancel?: unknown };
+    if (body.cancel) {
+      const ids = uuids(body.cancel);
+      if (ids.length === 0) throw new ApiError("Chưa chọn lượt nào.", 400);
+      return Response.json({ changed: await cancelRuns(scope.teamId, ids) });
+    }
     if (body.delete) {
       const ids = uuids(body.delete);
       if (ids.length === 0) throw new ApiError("Chưa chọn lượt nào.", 400);

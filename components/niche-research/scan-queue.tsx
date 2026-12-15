@@ -4,7 +4,7 @@
 // dự kiến, tiến độ từng bước của lượt đang quét (máy quét báo 1/4 → 4/4) và báo khi xong / lỗi. Tự tải lại mỗi 5 giây
 // khi còn ngách đang chờ / đang quét, 30 giây khi hàng trống.
 import { useEffect, useRef, useState } from "react";
-import { ArrowClockwiseIcon, ArrowLineUpIcon, CheckCircleIcon, ClockIcon, CpuIcon, HourglassMediumIcon, PushPinIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
+import { ArrowClockwiseIcon, ArrowLineUpIcon, CheckCircleIcon, ClockIcon, CpuIcon, HourglassMediumIcon, PushPinIcon, StopCircleIcon, WarningCircleIcon, XIcon } from "@phosphor-icons/react";
 import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
 import { clock, elapsed, json, num, sendJson } from "./scan-ui";
 
@@ -122,6 +122,36 @@ export function ScanQueue({
     }
   }
 
+  async function cancelRunning(r: ScanRequestView) {
+    if (!r.runId) return;
+    setBusyId(r.id);
+    try {
+      await json(await sendJson("/api/niche-research/runs", { cancel: [r.runId] }), "Không dừng được.");
+      onNotice("ok", `Đã dừng "${r.keyword}".`);
+      setTick((t) => t + 1);
+    } catch (e) {
+      onNotice("error", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function cancelAllWaiting() {
+    setBusyId("all");
+    try {
+      const res = await json<{ cancelled?: number }>(
+        await fetch("/api/niche-research/scan-requests?allWaiting=1", { method: "DELETE" }),
+        "Không huỷ được hàng chờ.",
+      );
+      setTick((t) => t + 1);
+      onNotice("ok", `Đã xoá ${num(res.cancelled ?? waiting.length)} ngách đang chờ khỏi hàng đợi.`);
+    } catch (e) {
+      onNotice("error", e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   /** "Đưa lên đầu" hàng chờ chung (bấm lại để bỏ). */
   async function pin(r: ScanRequestView) {
     setBusyId(r.id);
@@ -173,7 +203,19 @@ export function ScanQueue({
         )}
         <span className="ml-auto flex items-center gap-2 text-[13px] tabular-nums text-slate-500">
           {running.length > 0 && <span className="font-semibold text-[#236E41]">{running.length} đang quét</span>}
-          {waiting.length > 0 && <span>{num(waiting.length)} đang chờ</span>}
+          {waiting.length > 0 && (
+            <>
+              <span>{num(waiting.length)} đang chờ</span>
+              <button
+                type="button"
+                disabled={busyId === "all"}
+                onClick={cancelAllWaiting}
+                className="rounded-md border border-rose-200 bg-rose-50 px-2 py-0.5 text-[12px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-40"
+              >
+                {busyId === "all" ? "Đang xoá…" : "Xoá hết hàng chờ"}
+              </button>
+            </>
+          )}
         </span>
       </div>
 
@@ -209,6 +251,19 @@ export function ScanQueue({
                 </span>
               )}
               <span className="ml-auto text-[12px] tabular-nums text-slate-500">đã chạy {elapsed(r.startedAt, now)}</span>
+              {r.runId && (
+                <button
+                  type="button"
+                  disabled={busyId === r.id}
+                  onClick={() => cancelRunning(r)}
+                  title="Dừng lượt đang chạy"
+                  aria-label={`Dừng ${r.keyword}`}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-2 py-0.5 text-[12px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-40"
+                >
+                  <StopCircleIcon size={13} weight="bold" />
+                  Dừng
+                </button>
+              )}
             </div>
             <ol className="mt-2 grid grid-cols-4 gap-1.5" aria-label="Các bước quét">
               {STEPS.map((label, i) => {

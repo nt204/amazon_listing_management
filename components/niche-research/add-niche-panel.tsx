@@ -635,7 +635,7 @@ export function AddNichePanel({
                 label="Ngách"
                 hint={niches.length > 0 ? `${num(niches.length)} mục` : undefined}
                 ideas={nicheIdeas}
-                placeholder={niches.length ? "thêm ngách…" : "fishing, nurse, pug… (để trống nếu quét cả bộ theo phôi)"}
+                placeholder={niches.length ? "thêm ngách…" : "vd: fishing, nurse, pug…"}
                 draft={nicheDraft}
                 onDraft={setNicheDraft}
                 onCommit={addNiches}
@@ -662,7 +662,7 @@ export function AddNichePanel({
                 label="Phôi"
                 hint={types.length > 1 ? `${num(types.length)} phôi` : undefined}
                 ideas={typeIdeas}
-                placeholder={types.length ? "thêm phôi…" : "ornament, mug… (hoặc để trống)"}
+                placeholder={types.length ? "thêm phôi…" : "vd: ornament, mug…"}
                 draft={typeDraft}
                 onDraft={setTypeDraft}
                 onCommit={addTypes}
@@ -707,7 +707,7 @@ export function AddNichePanel({
               ) : count === 0 ? (
                 <p className="py-1.5 text-[13px] text-slate-500">
                   {mode === "combo"
-                    ? "Nhập Ngách (để quét ngách đó) hoặc chọn Phôi (để quét cả bộ ngách cho phôi), hoặc nhập cả hai."
+                    ? "Chọn Ngách, Phôi hoặc cả hai rồi bấm Quét ngay."
                     : "Dán keyword ở trên, mỗi dòng một keyword."}
                 </p>
               ) : (

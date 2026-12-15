@@ -144,6 +144,35 @@ export async function listRunLog(
   return { entries, totals, total: all.length };
 }
 
+/** Dừng/huỷ các lượt đang chờ hoặc đang chạy; đồng thời huỷ yêu cầu quét liên quan. */
+export async function cancelRuns(teamId: string, ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ id: string; watch_item_id: string | null }[]>`
+    UPDATE niche_research_runs
+    SET status = 'failed', error = 'Đã dừng bởi người dùng.', finished_at = NOW()
+    WHERE team_id = ${teamId} AND id = ANY(${ids}::uuid[]) AND status IN ('queued', 'running')
+    RETURNING id, watch_item_id
+  `;
+  if (rows.length > 0) {
+    const runIds = rows.map((r) => r.id);
+    const watchIds = rows.map((r) => r.watch_item_id).filter((v): v is string => Boolean(v));
+    await sql`
+      UPDATE niche_scan_requests
+      SET status = 'cancelled', finished_at = NOW()
+      WHERE team_id = ${teamId} AND run_id = ANY(${runIds}::uuid[]) AND status IN ('queued', 'running')
+    `.catch(() => {});
+    if (watchIds.length > 0) {
+      await sql`
+        UPDATE niche_watch_items
+        SET priority_at = NULL
+        WHERE team_id = ${teamId} AND id = ANY(${watchIds}::uuid[])
+      `.catch(() => {});
+    }
+  }
+  return rows.length;
+}
+
 /** Xoá nhiều lượt đã xong / lỗi (lượt đang chạy giữ lại). */
 export async function deleteRuns(teamId: string, ids: string[]): Promise<number> {
   if (ids.length === 0) return 0;

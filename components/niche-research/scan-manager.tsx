@@ -309,6 +309,57 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
     [list],
   );
 
+  const typeBuckets = useMemo(() => {
+    type Bucket = {
+      key: string;
+      label: string;
+      ids: string[];
+      activeIds: string[];
+      pausedIds: string[];
+      never: number;
+      done: number;
+      failed: number;
+      latestRunAt: number | null;
+      frequencies: Set<WatchFrequency>;
+    };
+    const map = new Map<string, Bucket>();
+    for (const item of list) {
+      const key = item.productType?.trim() || "__free__";
+      let b = map.get(key);
+      if (!b) {
+        b = {
+          key,
+          label: key === "__free__" ? "Keyword tự do" : key,
+          ids: [],
+          activeIds: [],
+          pausedIds: [],
+          never: 0,
+          done: 0,
+          failed: 0,
+          latestRunAt: null,
+          frequencies: new Set(),
+        };
+        map.set(key, b);
+      }
+      b.ids.push(item.id);
+      b.frequencies.add(item.frequency);
+      if (item.lastRunAt) {
+        const ts = Date.parse(item.lastRunAt);
+        if (!Number.isNaN(ts) && (b.latestRunAt == null || ts > b.latestRunAt)) b.latestRunAt = ts;
+      }
+      if (item.lastStatus === "failed") b.failed += 1;
+      else if (!item.lastRunId) b.never += 1;
+      else b.done += 1;
+      if (item.active) b.activeIds.push(item.id);
+      else b.pausedIds.push(item.id);
+    }
+    return Array.from(map.values()).sort((a, b) => {
+      if (a.key === "__free__" && b.key !== "__free__") return 1;
+      if (b.key === "__free__" && a.key !== "__free__") return -1;
+      return b.ids.length - a.ids.length || a.label.localeCompare(b.label);
+    });
+  }, [list]);
+
   const filtered = useMemo(() => {
     const q = normalizeWatchKeyword(query);
     const value = (item: WatchItem): string | number => {
@@ -333,7 +384,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
           inTab(i, tab) &&
           (!q || i.keyword.includes(q)) &&
           (!groupFilter || (i.nicheGroup ?? "Tự thêm") === groupFilter) &&
-          (!typeFilter || i.productType === typeFilter) &&
+          (!typeFilter || (typeFilter === "__free__" ? !i.productType : i.productType === typeFilter)) &&
           (!freqFilter || i.frequency === freqFilter),
       )
       .sort((a, b) => {
@@ -415,6 +466,136 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
       {/* Hàng chờ quét: ngách vừa thêm bằng "Thêm & quét" — vị trí, tiến độ, báo khi xong */}
       <ScanQueue refreshKey={queueKey} onOpenRun={onOpenRun} onNotice={(tone, text) => setNotice({ tone, text })} />
 
+      {/* Gom theo phôi & Keyword tự do */}
+      {typeBuckets.length > 0 && (
+        <section aria-label="Quản lý nhanh theo phôi và keyword" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-100 px-4 py-2">
+            <h2 className="text-[14px] font-bold text-slate-900">
+              Nhóm theo phôi &amp; keyword ({num(typeBuckets.length)})
+            </h2>
+          </div>
+          <div className="divide-y divide-slate-100">
+            {typeBuckets.map((g) => {
+              const activeFilter = typeFilter === g.key;
+              const allPaused = g.activeIds.length === 0 && g.pausedIds.length > 0;
+              const singleFreq = g.frequencies.size === 1 ? Array.from(g.frequencies)[0] : "";
+              const latestIso = g.latestRunAt ? new Date(g.latestRunAt).toISOString() : null;
+              return (
+                <div
+                  key={g.key}
+                  className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2 text-[13px] ${
+                    activeFilter ? "bg-[#ECFDF5]" : "hover:bg-[#F8FAFC]"
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setTypeFilter(activeFilter ? "" : g.key)}
+                    className={`min-w-32 text-left font-bold hover:text-[#2D8952] ${
+                      activeFilter ? "text-[#236E41] underline" : "text-slate-900"
+                    }`}
+                  >
+                    {g.label}
+                  </button>
+                  <div className="flex flex-wrap items-center gap-2 text-[12px] tabular-nums text-slate-600">
+                    <span className="font-semibold text-slate-800">{num(g.done)}/{num(g.ids.length)} đã quét</span>
+                    {g.failed > 0 && <span className="font-semibold text-rose-600">· {num(g.failed)} lỗi</span>}
+                    {allPaused ? (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 font-semibold text-slate-500">Tạm dừng</span>
+                    ) : g.pausedIds.length > 0 ? (
+                      <span className="text-slate-400">· {num(g.pausedIds.length)} dừng</span>
+                    ) : null}
+                    {latestIso && (
+                      <span className="text-slate-400" title={`${fullTime(latestIso)} (${ago(latestIso, now)})`}>
+                        · {clock(latestIso)}
+                      </span>
+                    )}
+                  </div>
+                  <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={working}
+                      onClick={async () => {
+                        if (g.pausedIds.length > 0) await bulk(g.pausedIds, "resume");
+                        await bulk(g.ids, "retry");
+                      }}
+                      title="Khởi động lại và quét lại cả nhóm"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-[#2D8952]/30 bg-[#ECFDF5] px-2 text-[12px] font-semibold text-[#236E41] hover:bg-[#D1FAE5] disabled:opacity-40"
+                    >
+                      <ArrowClockwiseIcon size={13} weight="bold" />
+                      Quét lại
+                    </button>
+                    {!allPaused && (
+                      <button
+                        type="button"
+                        disabled={working}
+                        onClick={() => prioritize(g.activeIds, true)}
+                        title="Đưa cả nhóm lên đầu hàng đợi"
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[12px] font-semibold text-slate-700 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-40"
+                      >
+                        <ArrowLineUpIcon size={13} weight="bold" />
+                        Lên đầu
+                      </button>
+                    )}
+                    {allPaused ? (
+                      <button
+                        type="button"
+                        disabled={working}
+                        onClick={() => bulk(g.pausedIds, "resume")}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 text-[12px] font-semibold text-[#236E41] hover:bg-emerald-100 disabled:opacity-40"
+                      >
+                        <EyeIcon size={13} />
+                        Bật lại
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        disabled={working || g.activeIds.length === 0}
+                        onClick={() => bulk(g.activeIds, "pause")}
+                        className="inline-flex h-7 items-center gap-1 rounded-md border border-slate-200 bg-white px-2 text-[12px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-40"
+                      >
+                        <EyeSlashIcon size={13} />
+                        Tạm dừng
+                      </button>
+                    )}
+                    <select
+                      aria-label={`Đổi tần suất ${g.label}`}
+                      disabled={working}
+                      value={singleFreq}
+                      onChange={(e) => {
+                        const v = e.target.value as WatchFrequency | "";
+                        if (v) void bulk(g.ids, "frequency", v);
+                      }}
+                      className="h-7 cursor-pointer rounded-md border border-slate-200 bg-white px-1.5 text-[12px] font-semibold text-slate-700 hover:border-slate-300 disabled:opacity-40"
+                    >
+                      {!singleFreq && (
+                        <option value="" disabled>
+                          Tần suất…
+                        </option>
+                      )}
+                      {FREQUENCIES.map((f) => (
+                        <option key={f} value={f}>
+                          {WATCH_FREQUENCY_LABEL[f]}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      disabled={working}
+                      onClick={() => bulk(g.ids, "remove")}
+                      title="Xoá cả nhóm khỏi danh sách quét"
+                      className="inline-flex h-7 items-center gap-1 rounded-md border border-rose-200 bg-white px-2 text-[12px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-40"
+                    >
+                      <TrashIcon size={13} />
+                      Xoá
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
       {/* Danh sách ngách */}
       <section aria-label="Danh sách ngách" className="overflow-clip rounded-lg border border-slate-200 bg-white">
         <div ref={toolbarRef} className="sticky -top-3 z-20 border-b border-slate-200 bg-white sm:-top-4 md:-top-6">
@@ -454,7 +635,11 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
             <FilterSelect
               label="Phôi"
               value={typeFilter}
-              options={[["", "Mọi phôi"], ...productTypes.map((t) => [t, t] as const)]}
+              options={[
+                ["", "Mọi phôi"],
+                ...productTypes.map((t) => [t, t] as const),
+                ...(list.some((i) => !i.productType) ? ([["__free__", "Keyword tự do"]] as const) : []),
+              ]}
               onChange={setTypeFilter}
             />
             <FilterSelect

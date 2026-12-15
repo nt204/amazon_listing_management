@@ -3,7 +3,7 @@
 // Trang "Lượt quét" (mục con của Nghiên cứu ngách): nhật ký mọi lượt quét, lọc theo thời gian / trạng thái / nguồn,
 // chọn nhiều để quét lại (đưa ngách lên đầu hàng đợi) hoặc xoá lượt rác.
 import { useEffect, useMemo, useState } from "react";
-import { ArrowLineUpIcon, TrashIcon } from "@phosphor-icons/react";
+import { ArrowLineUpIcon, StopCircleIcon, TrashIcon } from "@phosphor-icons/react";
 import type { RunLogEntry, RunLogRange, RunLogSource, RunLogStatus, RunLogTotals } from "@/lib/niche-research/run-log";
 import {
   NoticeBar,
@@ -124,7 +124,7 @@ export function RunLog({
       return next;
     });
 
-  async function act(ids: string[], action: "rescan" | "delete") {
+  async function act(ids: string[], action: "rescan" | "delete" | "cancel") {
     if (ids.length === 0) return;
     if (action === "delete" && !window.confirm(`Xoá ${num(ids.length)} lượt quét? Kết quả của các lượt này sẽ mất.`)) return;
     setWorking(true);
@@ -139,7 +139,9 @@ export function RunLog({
         text:
           action === "delete"
             ? `Đã xoá ${num(body.changed)} lượt.`
-            : `Đã đưa ${num(body.changed)} ngách lên đầu hàng đợi${body.skipped ? ` · ${num(body.skipped)} lượt bấm tay bỏ qua` : ""}.`,
+            : action === "cancel"
+              ? `Đã dừng ${num(body.changed)} lượt đang chạy.`
+              : `Đã đưa ${num(body.changed)} ngách lên đầu hàng đợi${body.skipped ? ` · ${num(body.skipped)} lượt bấm tay bỏ qua` : ""}.`,
       });
       setSelected(new Set());
       reload();
@@ -231,6 +233,15 @@ export function RunLog({
               >
                 <ArrowLineUpIcon size={14} weight="bold" />
                 Quét lại
+              </button>
+              <button
+                type="button"
+                disabled={working}
+                onClick={() => act(selectedIds, "cancel")}
+                className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-200 bg-white px-3 text-[13px] font-semibold text-amber-800 hover:bg-amber-50 disabled:opacity-50"
+              >
+                <StopCircleIcon size={14} weight="bold" />
+                Dừng chạy
               </button>
               <button
                 type="button"
@@ -350,16 +361,29 @@ export function RunLog({
                         >
                           <ArrowLineUpIcon size={16} weight="bold" />
                         </button>
-                        <button
-                          type="button"
-                          disabled={working || entry.status === "running" || entry.status === "queued"}
-                          onClick={() => act([entry.id], "delete")}
-                          title="Xoá lượt"
-                          aria-label={`Xoá lượt ${entry.seedKeyword}`}
-                          className="rounded-md p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30"
-                        >
-                          <TrashIcon size={16} />
-                        </button>
+                        {entry.status === "running" || entry.status === "queued" ? (
+                          <button
+                            type="button"
+                            disabled={working}
+                            onClick={() => act([entry.id], "cancel")}
+                            title="Dừng lượt đang chạy"
+                            aria-label={`Dừng ${entry.seedKeyword}`}
+                            className="rounded-md p-2 text-amber-600 hover:bg-amber-50 hover:text-amber-800 disabled:opacity-30"
+                          >
+                            <StopCircleIcon size={16} weight="bold" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={working}
+                            onClick={() => act([entry.id], "delete")}
+                            title="Xoá lượt"
+                            aria-label={`Xoá lượt ${entry.seedKeyword}`}
+                            className="rounded-md p-2 text-slate-500 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-30"
+                          >
+                            <TrashIcon size={16} />
+                          </button>
+                        )}
                       </div>
                     </td>
                   </tr>
