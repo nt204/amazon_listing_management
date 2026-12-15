@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import { asinSales } from "@/lib/niche-research/sales-basis";
 
@@ -67,7 +67,8 @@ const DAY_MS = 86_400_000;
 
 interface Point {
   t: number;
-  value: number;
+  /** null = ngày không có số (chỉ ở biểu đồ cột theo ngày của Xray: để trống cột, giữ trục liền ngày). */
+  value: number | null;
   /** Số lần ghi trong ngày của điểm này (chỉ hiện bản mới nhất). */
   count: number;
   trend?: number;
@@ -103,11 +104,11 @@ function withTrend(points: Point[]): Point[] {
   const x0 = points[0].t;
   const xs = points.map((p) => (p.t - x0) / DAY_MS);
   const meanX = xs.reduce((a, b) => a + b, 0) / n;
-  const meanY = points.reduce((a, p) => a + p.value, 0) / n;
+  const meanY = points.reduce((a, p) => a + (p.value ?? 0), 0) / n;
   let num = 0;
   let den = 0;
   xs.forEach((x, i) => {
-    num += (x - meanX) * (points[i].value - meanY);
+    num += (x - meanX) * ((points[i].value ?? 0) - meanY);
     den += (x - meanX) ** 2;
   });
   if (den === 0) return points;
@@ -140,11 +141,18 @@ export function AsinHistoryChart({ records, xrayDaily, loading }: { records: Asi
   const points = useMemo(() => {
     const since = range.days == null ? -Infinity : now - range.days * DAY_MS;
     if (metric.id === "sales" && useXrayDaily) {
-      // Ngày lịch của Xray → giữa trưa giờ VN để trục / khoá ngày ra đúng ngày đó
-      const daily = xrayDays
-        .map((p) => ({ t: Date.parse(`${p.date}T12:00:00+07:00`), value: p.value, count: 1, dayOnly: true }))
-        .filter((p) => Number.isFinite(p.t) && p.t >= since);
-      return withTrend(daily);
+      // Số bán từng ngày vẽ dạng cột, trục liền từng ngày (ngày Xray không có số → cột trống), không vẽ xu hướng:
+      // nối đường qua các ngày lẻ tẻ làm số dao động mạnh trông như gai, trục số thời gian lại nhảy cóc nhãn ngày.
+      // Ngày lịch của Xray → giữa trưa giờ VN để khoá ngày ra đúng ngày đó.
+      const byDate = new Map(xrayDays.map((p) => [p.date, p.value]));
+      const toT = (date: string) => Date.parse(`${date}T12:00:00+07:00`);
+      const shown = xrayDays.filter((p) => toT(p.date) >= since);
+      if (!shown.length) return [];
+      const out: Point[] = [];
+      for (let t = toT(shown[0].date); t <= toT(shown[shown.length - 1].date); t += DAY_MS) {
+        out.push({ t, value: byDate.get(dayKey(t)) ?? null, count: 1, dayOnly: true });
+      }
+      return out;
     }
     // Mỗi ngày (giờ VN) giữ bản ghi mới nhất có số liệu này
     const byDay = new Map<string, Point>();
@@ -169,11 +177,19 @@ export function AsinHistoryChart({ records, xrayDaily, loading }: { records: Asi
   }, [records, metric, range, now, useXrayDaily, xrayDays]);
 
   const hasTrend = points.some((p) => p.trend != null);
+  const dailyBars = metric.id === "sales" && useXrayDaily;
+  const filledDays = points.filter((p) => p.value != null).length;
+  // Nhãn ngày cách đều (tối đa ~10 nhãn) trên trục cột theo ngày
+  const tickInterval = Math.max(0, Math.ceil(points.length / 10) - 1);
 
   return (
     <section className="rounded-lg border border-[#D1FAE5] bg-white">
       <h3 className="rounded-t-lg bg-[#D1FAE5] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">
-        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2D8952]">{records.length ? `${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày (mỗi ngày lấy bản ghi mới nhất)` : ""}</span>
+        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2D8952]">{dailyBars
+            ? `${filledDays} ngày (số bán từng ngày, H10 Xray)`
+            : records.length
+              ? `${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày (mỗi ngày lấy bản ghi mới nhất)`
+              : ""}</span>
       </h3>
       <div className="px-4 pb-4 pt-3">
         <div role="group" aria-label="Chọn số liệu" className="mx-auto flex max-w-xl rounded-full bg-slate-200 p-1">
@@ -207,28 +223,39 @@ export function AsinHistoryChart({ records, xrayDaily, loading }: { records: Asi
 
         {loading ? (
           <p className="py-10 text-center text-slate-500">Đang tải lịch sử…</p>
-        ) : points.length < MIN_POINTS ? (
+        ) : filledDays < MIN_POINTS ? (
           <p className="py-10 text-center text-slate-500">
-            Chưa đủ dữ liệu: cần ít nhất {MIN_POINTS} ngày có {metric.tab} trong khoảng này (hiện có {points.length}).
+            Chưa đủ dữ liệu: cần ít nhất {MIN_POINTS} ngày có {metric.tab} trong khoảng này (hiện có {filledDays}).
             <br />
             <span className="text-[13px]">Bấm ↻ ở thanh trên để crawl lại, hoặc chọn khoảng &ldquo;Tất cả&rdquo;.</span>
           </p>
         ) : (
           <>
-            <div role="img" aria-label={`Biểu đồ ${metric.label} theo ngày, ${points.length} ngày`} className="mt-2 h-[200px] w-full">
+            <div role="img" aria-label={`Biểu đồ ${metric.label} theo ngày, ${filledDays} ngày`} className="mt-2 h-[200px] w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <ComposedChart data={points} margin={{ top: 10, right: 16, left: 0, bottom: 4 }}>
                   <CartesianGrid vertical={false} stroke="#E2E8F0" />
-                  <XAxis
-                    dataKey="t"
-                    type="number"
-                    scale="time"
-                    domain={["dataMin", "dataMax"]}
-                    tickFormatter={dateOnly}
-                    tick={{ fontSize: 12, fill: "#64748B" }}
-                    tickLine={false}
-                    padding={{ left: 8, right: 8 }}
-                  />
+                  {dailyBars ? (
+                    <XAxis
+                      dataKey="t"
+                      type="category"
+                      interval={tickInterval}
+                      tickFormatter={dateOnly}
+                      tick={{ fontSize: 12, fill: "#64748B" }}
+                      tickLine={false}
+                    />
+                  ) : (
+                    <XAxis
+                      dataKey="t"
+                      type="number"
+                      scale="time"
+                      domain={["dataMin", "dataMax"]}
+                      tickFormatter={dateOnly}
+                      tick={{ fontSize: 12, fill: "#64748B" }}
+                      tickLine={false}
+                      padding={{ left: 8, right: 8 }}
+                    />
+                  )}
                   <YAxis
                     reversed={metric.lowerIsBetter}
                     domain={metric.id === "bsr" ? ["auto", "auto"] : [0, "auto"]}
@@ -239,10 +266,17 @@ export function AsinHistoryChart({ records, xrayDaily, loading }: { records: Asi
                     width={64}
                   />
                   <Tooltip
-                    cursor={{ stroke: "#94A3B8", strokeDasharray: "3 3" }}
+                    cursor={dailyBars ? { fill: "#F1F5F9" } : { stroke: "#94A3B8", strokeDasharray: "3 3" }}
                     content={({ active, payload }) => {
                       const p = active ? (payload?.[0]?.payload as Point | undefined) : undefined;
                       if (!p) return null;
+                      if (p.value == null)
+                        return (
+                          <div className="rounded-md border border-slate-300 bg-white px-3 py-2 text-[13px]/[18px] shadow-md">
+                            <p className="font-semibold tabular-nums">{dateFull(p.t)}</p>
+                            <p className="text-slate-500">Xray không có số ngày này</p>
+                          </div>
+                        );
                       return (
                         <div className="rounded-md border border-slate-300 bg-white px-3 py-2 text-[13px]/[18px] shadow-md">
                           <p className="font-semibold tabular-nums">{p.dayOnly ? dateFull(p.t) : dateTime(p.t)}</p>
@@ -257,7 +291,11 @@ export function AsinHistoryChart({ records, xrayDaily, loading }: { records: Asi
                       );
                     }}
                   />
-                  <Line type="linear" dataKey="value" name={metric.tab} stroke="#2D8952" strokeWidth={2} dot={{ r: 3, fill: "#2D8952" }} activeDot={{ r: 5 }} isAnimationActive={false} />
+                  {dailyBars ? (
+                    <Bar dataKey="value" name={metric.tab} fill="#2D8952" radius={[2, 2, 0, 0]} maxBarSize={18} isAnimationActive={false} />
+                  ) : (
+                    <Line type="linear" dataKey="value" name={metric.tab} stroke="#2D8952" strokeWidth={2} dot={{ r: 3, fill: "#2D8952" }} activeDot={{ r: 5 }} isAnimationActive={false} />
+                  )}
                   {hasTrend && (
                     <Line type="linear" dataKey="trend" name="Xu hướng" stroke="#94A3B8" strokeWidth={1.5} strokeDasharray="5 4" dot={false} isAnimationActive={false} />
                   )}
