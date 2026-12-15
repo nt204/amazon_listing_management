@@ -18,6 +18,7 @@ import {
   momentumOf,
   nicheKey,
   pickComboKeyword,
+  pickForVerify,
   scoutSales,
   scoreCandidate,
   seasonalityOf,
@@ -417,7 +418,7 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   const comboBudget = { left: cfg.comboMagnetBudget };
   const magnetCache = new Map<string, KeywordEvidence[]>();
   const baseline = new Map<string, Seasonality | null>();
-  const toVerify = gaps.slice(0, cfg.verify);
+  const toVerify = pickForVerify(gaps, cfg.verify, cfg.verifyPerNiche);
   const scored: ScoredGap[] = [];
   for (const [i, gap] of toVerify.entries()) {
     const kw = gapKeywords(gap);

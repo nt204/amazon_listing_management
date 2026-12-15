@@ -13,6 +13,7 @@ import {
   findEmerging,
   findIdeas,
   pickComboKeyword,
+  pickForVerify,
   scoutSales,
   dedupeVariations,
   findGaps,
@@ -433,4 +434,23 @@ test("ipRiskOf + findIdeas: chặn đội thể thao / thương hiệu, không c
   const knicks = findIdeas(rows, { deepen: { minNicheSales: 1000, minNicheAsins: 1, minCellSales: 500 } }).filter((g) => g.niche === "new york knick");
   assert.ok(knicks.length > 0);
   assert.ok(knicks.every((g) => g.blocked?.startsWith("Bản quyền")));
+});
+
+test("pickForVerify: chia đều 3 luồng, mỗi chủ đề tối đa 2 cặp", () => {
+  const g = (kind: "transfer" | "deepen" | "emerging", niche: string, i: number) =>
+    ({ kind, niche, phoi: `p${i}` }) as unknown as Parameters<typeof pickForVerify>[0][number];
+  const gaps = [
+    ...Array.from({ length: 10 }, (_, i) => g("transfer", "dog", i)),
+    ...Array.from({ length: 10 }, (_, i) => g("transfer", `t${i}`, i)),
+    ...Array.from({ length: 10 }, (_, i) => g("deepen", `d${i}`, i)),
+    g("emerging", "e0", 0),
+  ];
+  const out = pickForVerify(gaps, 9, 2);
+  assert.equal(out.length, 9);
+  assert.equal(out.filter((x) => x.niche === "dog").length, 2);
+  assert.equal(out.filter((x) => x.kind === "emerging").length, 1);
+  assert.equal(out.filter((x) => x.kind === "deepen").length, 4);
+  assert.equal(out.filter((x) => x.kind === "transfer").length, 4);
+  assert.equal(out[0].kind, "transfer");
+  assert.equal(out[1].kind, "deepen");
 });

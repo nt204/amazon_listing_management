@@ -551,6 +551,41 @@ export function findIdeas(input: ScoutAsin[], config: ScoutConfig | DeepPartial<
   return out;
 }
 
+/**
+ * Chọn cặp đem kiểm chứng H10: chia đều suất cho 3 luồng (luồng thiếu thì nhường suất cho luồng khác),
+ * mỗi chủ đề tối đa perNiche cặp. Giữ thứ tự trong từng luồng, trả về xen kẽ các luồng.
+ */
+export function pickForVerify(gaps: GapCandidate[], total: number, perNiche: number): GapCandidate[] {
+  const kinds = ["transfer", "deepen", "emerging"] as const;
+  const queues = kinds.map((k) => gaps.filter((g) => (g.kind ?? "transfer") === k));
+  const perNicheCount = new Map<string, number>();
+  const picked: GapCandidate[][] = kinds.map(() => []);
+  const take = (i: number) => {
+    const q = queues[i];
+    while (q.length) {
+      const g = q.shift()!;
+      const n = perNicheCount.get(g.niche) ?? 0;
+      if (n >= perNiche) continue;
+      perNicheCount.set(g.niche, n + 1);
+      picked[i].push(g);
+      return true;
+    }
+    return false;
+  };
+  let count = 0;
+  const quota = Math.floor(total / kinds.length);
+  for (let round = 0; round < quota; round++) for (let i = 0; i < kinds.length; i++) if (take(i)) count++;
+  // Suất còn lại (chia lẻ / luồng thiếu): lần lượt các luồng còn ý tưởng
+  while (count < total && queues.some((q) => q.length)) {
+    let progressed = false;
+    for (let i = 0; i < kinds.length && count < total; i++) if (take(i)) (count++, (progressed = true));
+    if (!progressed) break;
+  }
+  const out: GapCandidate[] = [];
+  for (let r = 0; picked.some((l) => r < l.length); r++) for (const l of picked) if (r < l.length) out.push(l[r]);
+  return out;
+}
+
 // ---------- Tầng 2–3: số H10 → điểm + nhãn ----------
 
 export interface KeywordEvidence {

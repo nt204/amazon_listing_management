@@ -81,6 +81,8 @@ export interface ScoutConfig {
   days: number;
   /** Số ý tưởng đem kiểm chứng H10 và số gợi ý cuối. */
   verify: number;
+  /** Suất kiểm chứng: tối đa chừng này cặp mỗi chủ đề (chia đều 3 luồng, ngách lớn không chiếm hết). */
+  verifyPerNiche: number;
   top: number;
   /** Số ý tưởng tối đa mỗi luồng trước khi kiểm chứng. */
   limit: number;
@@ -103,8 +105,9 @@ export const PRESET_VI: Record<ScoutPreset, string> = { wide: "Bắt sóng rộn
 const BALANCED: ScoutConfig = {
   days: 60,
   verify: 100,
+  verifyPerNiche: 2,
   top: 30,
-  limit: 400,
+  limit: 2000,
   perNicheFinal: 2,
   perPhoiFinal: 3,
   comboMagnetBudget: 60,
