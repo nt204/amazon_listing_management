@@ -39,6 +39,21 @@ const thumb = (url: string, size = 300) => url.replace(/\._[^/]*_\.(jpg|png)$/i,
 const snapshotUrl = (id: string) => `/api/niche-research/snapshots/${id}`;
 const gapImageUrl = (id: string) => `/api/rnd/gaps/images/${id}`;
 
+/** Số bán kèm dấu nguồn: ≥ = nhãn "bought" (tối thiểu), ~ = ước thô từ số nhóm biến thể. */
+const salesText = (a: { sales: number; salesBasis?: string }) =>
+  `${a.salesBasis === "floor" ? "≥" : a.salesBasis === "rough" ? "~" : ""}${fmt(a.sales)}`;
+const BASIS_VI: Record<string, string> = { xray: "Xray", asin: "SellerSprite 1 biến thể", floor: "nhãn bought", rough: "ước thô" };
+function basisSummary(asins: Array<{ salesBasis?: string }>) {
+  const counts = new Map<string, number>();
+  for (const a of asins) counts.set(a.salesBasis ?? "cũ", (counts.get(a.salesBasis ?? "cũ") ?? 0) + 1);
+  return [...counts].map(([k, n]) => `${n} ${BASIS_VI[k] ?? "SellerSprite (lượt cũ)"}`).join(" · ");
+}
+/** Ghi chú chỉnh theo Xray — chỉ khi số Xray lệch rõ (≥ 10%) so với số dùng lúc ghép. */
+function xrayNote(g: { evidence: { xray: { verifyRatio: number | null } | null } }) {
+  const r = g.evidence.xray?.verifyRatio;
+  return r != null && Math.abs(r - 1) >= 0.1 ? `, đã chỉnh theo Xray (Xray = ${Math.round(r * 100)}% số lúc ghép)` : "";
+}
+
 const LABEL_STYLE: Record<string, string> = {
   "Làm ngay": "bg-emerald-50 text-emerald-800 border-emerald-300",
   "Chuẩn bị mùa": "bg-amber-50 text-amber-900 border-amber-300",
@@ -147,7 +162,7 @@ function IdeaPanel({ item, job, onGenerate }: { item: GapListItem; job: ImageJob
         <div className="text-sm text-emerald-900">đơn/tháng</div>
         <div className="text-sm text-slate-600 mt-1 leading-snug">
           Bằng mức giữa của các mẫu &quot;{g.nicheLabel}&quot; ra trong 1 năm
-          {g.evidence.xray?.verifyRatio != null ? `, đã chỉnh theo Xray (số thật = ${Math.round(g.evidence.xray.verifyRatio * 100)}% SellerSprite)` : ""}
+          {xrayNote(g)}
         </div>
       </div>
     </div>
@@ -176,7 +191,7 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
           {g.nicheTop.slice(0, 4).map((a) => (
             <figure key={a.asin} className="bg-white rounded-xl border border-indigo-100 p-1">
               <img src={thumb(a.image)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
-              <figcaption className="text-sm text-slate-700 text-center tabular-nums">{fmt(a.sales)} đơn/th</figcaption>
+              <figcaption className="text-sm text-slate-700 text-center tabular-nums">{salesText(a)} đơn/th</figcaption>
             </figure>
           ))}
         </div>
@@ -315,7 +330,7 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
       <div className="col-start-2 lg:col-start-2 lg:row-start-2 2xl:col-start-3 2xl:row-start-1 flex items-start gap-2">
         <div className="flex gap-1.5 rounded-xl bg-indigo-50 border border-indigo-200 p-1.5" title={`Design "${g.nicheLabel}" đang bán chạy`}>
           {g.nicheTop.slice(0, 3).map((a) => (
-            <Thumb key={a.asin} src={thumb(a.image, 160)} alt={a.title} ring="border-indigo-100" caption={`${fmt(a.sales)}/th`} />
+            <Thumb key={a.asin} src={thumb(a.image, 160)} alt={a.title} ring="border-indigo-100" caption={`${salesText(a)}/th`} />
           ))}
         </div>
         <span className="self-center text-2xl text-slate-400" aria-hidden>+</span>
@@ -326,7 +341,7 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
 
       <div
         className="col-start-2 lg:col-start-3 lg:row-start-1 lg:row-span-2 2xl:col-start-4 2xl:row-span-1"
-        title={`Mức giữa của các mẫu "${g.nicheLabel}" ra trong 1 năm${g.evidence.xray?.verifyRatio != null ? `, đã chỉnh theo Xray (${Math.round(g.evidence.xray.verifyRatio * 100)}% SellerSprite)` : ""}`}
+        title={`Mức giữa của các mẫu "${g.nicheLabel}" ra trong 1 năm${xrayNote(g)}`}
       >
         <div className="text-sm text-slate-600">Dự kiến mỗi mẫu</div>
         <div className="text-2xl font-bold text-slate-900 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
@@ -409,7 +424,7 @@ function PhoiBars({ idea }: { idea: GapIdea }) {
           </div>
         </div>
       ))}
-      <div className="text-sm text-slate-500">Cam = phôi đích (chỗ còn trống, tính cả listing cũ). Các phôi khác: listing ≤ 1 năm. Số SellerSprite, đã bỏ trùng biến thể.</div>
+      <div className="text-sm text-slate-500">Cam = phôi đích (chỗ còn trống, tính cả listing cũ). Các phôi khác: listing ≤ 1 năm. Số bán riêng ASIN (Xray / nhãn bought / SellerSprite 1 biến thể), đã bỏ trùng biến thể.</div>
     </div>
   );
 }
@@ -420,9 +435,10 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
     ["Keyword ngách (H10)", e.nicheKeyword ? `"${e.nicheKeyword.keyword}" · ${fmt(e.nicheKeyword.searchVolume)} lượt/tháng` : "Chưa có"],
     ["Sản phẩm cạnh tranh (keyword ngách)", fmt(e.nicheKeyword?.competingProducts)],
     ["Keyword cặp ghép (ngách + chất liệu)", e.comboKeyword ? `"${e.comboKeyword.keyword}" · ${fmt(e.comboKeyword.searchVolume)} lượt/tháng · ${fmt(e.comboKeyword.competingProducts)} sản phẩm` : "Chưa có số"],
-    ["Sales SellerSprite (ngách, listing ≤1 năm)", `${fmt(idea.nicheSales)}/tháng · ${fmt(idea.nicheAsins)} mẫu`],
+    ["Sales ngách (riêng ASIN, listing ≤1 năm)", `${fmt(idea.nicheSales)}/tháng · ${fmt(idea.nicheAsins)} mẫu`],
+    ["Nguồn số bán (top mẫu)", basisSummary(idea.nicheTop)],
     ["Xray top ASIN (số riêng)", e.xray?.xraySales != null ? `${fmt(e.xray.xraySales)}/tháng · ${e.xray.checked} ASIN` : "Chưa tra"],
-    ["Xray / SellerSprite", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}%${e.xray.verifyRatio < 0.5 ? " — SellerSprite tính cả nhóm biến thể" : ""}` : "—"],
+    ["Xray / số lúc ghép", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}%` : "—"],
     ["Đà 14 ngày", e.xray?.momentum != null ? `${e.xray.momentum >= 0 ? "+" : ""}${e.xray.momentum}%${e.season?.seasonal ? " (theo mùa, không tính điểm)" : ""}` : "—"],
     ["Mùa vụ", e.season ? `${e.season.seasonal ? "Theo mùa" : "Quanh năm"} · đỉnh tháng ${e.season.peakMonth} · đỉnh/TB ${e.season.peakToMean}×${e.season.basis === "baseline" ? ` (mùa chung ${idea.productType})` : ""}` : "Chưa có số"],
     ["Sức chứa phôi đích (cả thị trường)", `${fmt(idea.capacity ?? idea.expectedSales)} đơn/tháng — nếu design bán trên phôi này như mức chung của phôi`],
@@ -459,7 +475,7 @@ function EvidenceShots({ idea, detail }: { idea: GapIdea; detail: GapDetail | nu
                     <div className="mt-1.5 text-sm text-slate-800 line-clamp-2 hover:underline">{a.title}</div>
                   </a>
                   <div className="mt-1 text-sm text-slate-700 tabular-nums">
-                    {fmt(a.sales)}/th · ${a.price ?? "?"} · {fmt(a.reviews)} rv · {a.ageDays != null ? `${a.ageDays} ngày` : "?"}
+                    {salesText(a)}/th · ${a.price ?? "?"} · {fmt(a.reviews)} rv · {a.ageDays != null ? `${a.ageDays} ngày` : "?"}
                   </div>
                   <div className="mt-auto pt-1.5">
                     {shot ? (
@@ -518,7 +534,7 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
             <AiText idea={g} withRisk />
             <EvidenceTiles idea={g} twoColumns />
           </div>
-          <ChartBox title="Toàn bộ số liệu" note="Helium 10 (Magnet, Xray) + SellerSprite. Số do hệ thống tính, AI không viết số.">
+          <ChartBox title="Toàn bộ số liệu" note="Số bán: Xray số riêng ASIN → SellerSprite (1 biến thể) → nhãn “bought” (tối thiểu) → số nhóm ÷ biến thể (thô). Lượt tìm: Helium 10 Magnet. AI không viết số.">
             <EvidenceNumbers idea={g} />
           </ChartBox>
           {error && <div className="text-sm text-rose-700">{error}</div>}

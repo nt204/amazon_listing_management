@@ -16,6 +16,7 @@ import {
   momentumOf,
   nicheKey,
   pickComboKeyword,
+  scoutSales,
   scoreCandidate,
   seasonalityOf,
   type Evidence,
@@ -79,6 +80,9 @@ interface AsinRow {
   design_type: string | null;
   sales: string | null;
   sales_source: string | null;
+  sales_level: string | null;
+  variations: string | null;
+  bought_text: string | null;
   reviews: string | null;
   price: string | null;
   available_days: string | null;
@@ -101,6 +105,9 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
     i.data->'classification'->>'designType' AS design_type,
     i.data->'metrics'->>'monthlySales' AS sales,
     i.data->'metrics'->>'salesSource' AS sales_source,
+    i.data->'metrics'->>'salesLevel' AS sales_level,
+    i.data->'metrics'->>'variations' AS variations,
+    i.data->'hit'->>'boughtText' AS bought_text,
     i.data->'metrics'->>'reviews' AS reviews,
     i.data->'metrics'->>'price' AS price,
     i.data->'metrics'->>'availableDays' AS available_days,
@@ -109,7 +116,7 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
     r.status = 'completed' AND r.finished_at > NOW() - make_interval(days => $1::int)
     AND i.data->'classification'->>'production' = 'pod'
     AND COALESCE((i.data->>'offTopic')::boolean, false) = false
-    AND COALESCE((i.data->'metrics'->>'monthlySales')::numeric, 0) > 0`;
+    AND (COALESCE((i.data->'metrics'->>'monthlySales')::numeric, 0) > 0 OR COALESCE(i.data->'hit'->>'boughtText', '') <> '')`;
   const query = (items: string, runs: string) =>
     sql.unsafe<AsinRow[]>(
       `SELECT DISTINCT ON (i.asin) ${fields} FROM ${items} i JOIN ${runs} r ON r.id = i.run_id WHERE ${where} ORDER BY i.asin, r.finished_at DESC`,
@@ -122,23 +129,48 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
     const prev = latest.get(row.asin);
     if (!prev || row.at > prev.at) latest.set(row.asin, row);
   }
-  return Array.from(latest.values()).map((r) => ({
-    asin: r.asin,
-    parentAsin: r.parent_asin,
-    title: r.title ?? "",
-    image: r.image ?? "",
-    niche: nicheKey(r.niche ?? ""),
-    nicheLabel: (r.niche ?? "").trim().toLowerCase(),
-    productType: (r.product_type ?? "").trim().toLowerCase(),
-    material: r.material ?? "unknown",
-    form: r.form ?? "unknown",
-    designType: r.design_type ?? "unknown",
-    sales: num(r.sales) ?? 0,
-    childLevel: r.sales_source === "asin_child" || r.sales_source === "helium10",
-    reviews: num(r.reviews),
-    price: num(r.price),
-    ageDays: num(r.available_days) ?? estimateAvailableDays(r.asin, r.at.getTime()),
-  }));
+  // Số con Xray đã tra (hàng chờ số con của máy quét) — thay số cả nhóm SellerSprite
+  const asinList = Array.from(latest.keys());
+  const childRows = asinList.length
+    ? await sql<{ asin: string; child_sales: number }[]>`
+        SELECT asin, child_sales FROM niche_asin_child_sales
+        WHERE status = 'done' AND child_sales IS NOT NULL AND asin = ANY(${asinList})
+          AND checked_at > NOW() - make_interval(days => ${Math.max(days, 30)}::int)
+      `
+    : [];
+  const child = new Map(childRows.map((r) => [r.asin, Number(r.child_sales)]));
+  const out: ScoutAsin[] = [];
+  for (const r of latest.values()) {
+    const resolved = scoutSales({
+      monthlySales: num(r.sales),
+      salesSource: r.sales_source,
+      salesLevel: r.sales_level,
+      variations: num(r.variations),
+      boughtText: r.bought_text,
+      childSales: child.get(r.asin) ?? null,
+    });
+    if (!resolved || resolved.sales <= 0) continue;
+    out.push({
+      asin: r.asin,
+      parentAsin: r.parent_asin,
+      title: r.title ?? "",
+      image: r.image ?? "",
+      niche: nicheKey(r.niche ?? ""),
+      nicheLabel: (r.niche ?? "").trim().toLowerCase(),
+      productType: (r.product_type ?? "").trim().toLowerCase(),
+      material: r.material ?? "unknown",
+      form: r.form ?? "unknown",
+      designType: r.design_type ?? "unknown",
+      sales: resolved.sales,
+      // Số ước thô (nhóm ÷ biến thể) vẫn bỏ trùng theo nhóm; các nguồn khác là số riêng ASIN
+      childLevel: resolved.basis !== "rough",
+      salesBasis: resolved.basis,
+      reviews: num(r.reviews),
+      price: num(r.price),
+      ageDays: num(r.available_days) ?? estimateAvailableDays(r.asin, r.at.getTime()),
+    });
+  }
+  return out;
 }
 
 // ---------- Tầng 2: H10 ----------

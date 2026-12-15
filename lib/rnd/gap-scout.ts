@@ -3,7 +3,8 @@
 //   Tầng 1 findGaps: ngách bán tốt × phôi bán tốt mà trên thị trường mới ≤ N ASIN.
 //   Tầng 3 scoreCandidate: chấm điểm + gắn nhãn từ số H10 (search volume, Xray) + mùa vụ.
 // Tầng 2 (tra H10) và tầng 4 (AI viết gợi ý) ở gap-scout-run.ts. Chạy: scripts/rnd-gap-scout.ts.
-import { normalizeNiche } from "../niche-research/types";
+import { salesBasis } from "../niche-research/sales-basis";
+import { normalizeNiche, parseBoughtPastMonth, type NicheResearchRow } from "../niche-research/types";
 
 export interface ScoutAsin {
   asin: string;
@@ -21,9 +22,47 @@ export interface ScoutAsin {
   /** Sales/tháng. childLevel = số riêng ASIN (không phải số cả nhóm biến thể). */
   sales: number;
   childLevel: boolean;
+  /** Nguồn số bán (scoutSales): xray / asin (SellerSprite 1 biến thể) / floor (nhãn "bought", tối thiểu) / rough (số nhóm ÷ biến thể). */
+  salesBasis?: "xray" | "asin" | "floor" | "rough";
   reviews: number | null;
   price: number | null;
   ageDays: number | null;
+}
+
+/**
+ * Số bán/tháng của RIÊNG một ASIN, cùng quy tắc với bảng ASIN của Nghiên cứu ngách (lib/niche-research/sales-basis.ts):
+ * 1. Xray số con (bảng niche_asin_child_sales hoặc đã ghi vào lượt quét) — chính xác nhất.
+ * 2. SellerSprite khi ASIN chỉ 1 biến thể (số nhóm = số ASIN).
+ * 3. Nhãn Amazon "X+ bought in past month" — số tối thiểu (làm tròn xuống).
+ * 4. Chỉ có số cả nhóm biến thể → ước thô = số nhóm ÷ số biến thể (SellerSprite gộp nhóm, có ngách bị thổi ~14 lần).
+ */
+export function scoutSales(input: {
+  monthlySales: number | null;
+  salesSource: string | null;
+  salesLevel: string | null;
+  variations: number | null;
+  boughtText: string | null;
+  /** Số con Xray mới nhất từ hàng chờ tra số con (nếu có). */
+  childSales: number | null;
+}): { sales: number; basis: NonNullable<ScoutAsin["salesBasis"]> } | null {
+  if (input.childSales != null) return { sales: input.childSales, basis: "xray" };
+  const metrics = {
+    monthlySales: input.monthlySales,
+    salesSource: input.salesSource ?? undefined,
+    salesLevel: input.salesLevel ?? undefined,
+    variations: input.variations,
+  } as NicheResearchRow["metrics"];
+  const basis = salesBasis({ metrics });
+  if (basis === "asin") {
+    return { sales: input.monthlySales ?? 0, basis: input.salesSource === "asin_child" || input.salesSource === "helium10" ? "xray" : "asin" };
+  }
+  if (basis === "floor") return { sales: input.monthlySales ?? 0, basis: "floor" };
+  const bought = parseBoughtPastMonth(input.boughtText ?? "");
+  if (bought != null) return { sales: bought, basis: "floor" };
+  if (input.monthlySales != null && input.monthlySales > 0) {
+    return { sales: Math.round(input.monthlySales / Math.max(1, input.variations ?? 1)), basis: "rough" };
+  }
+  return null;
 }
 
 /** Ngách cùng nghĩa khác tên (AI phân loại ghi không thống nhất). */
@@ -112,7 +151,7 @@ export interface GapOptions {
 
 /**
  * Ngưỡng (chỉnh 15/12/2026 trên 24k ASIN; server ~83k). Mọi số tính trên listing ≤ 1 năm (maxAgeDays):
- * - Ngách ≥ 2.000 đơn/tháng (SellerSprite, sau đó Xray kiểm lại) và ≥ 5 mẫu: 5.000 chỉ giữ ~7% ngách, bỏ sót ngách vừa.
+ * - Ngách ≥ 2.000 đơn/tháng (số riêng ASIN, scoutSales) và ≥ 5 mẫu: 5.000 chỉ giữ ~7% ngách, bỏ sót ngách vừa.
  * - Phôi ≥ 50 mẫu: để phôi ngoài ornament (sign, suncatcher, mug…) đủ điều kiện khi quét thêm.
  * - "Đã bán tốt trên một phôi" = ≥ 300 đơn/tháng trên phôi đó, cần ≥ 2 phôi (design chuyển được chất liệu).
  */
@@ -266,7 +305,7 @@ export interface Seasonality {
 
 export interface XrayEvidence {
   checked: number;
-  /** Tổng sales riêng ASIN (Xray) của top ASIN ngách / tổng số SellerSprite của chúng. */
+  /** Tổng sales Xray của top ASIN ngách / tổng số dùng lúc ghép (scoutSales) của chúng. Lượt trước 15/12: / SellerSprite. */
   verifyRatio: number | null;
   xraySales: number | null;
   /** % đổi số bán 14 ngày gần nhất so với 14 ngày trước (gộp top ASIN). */
@@ -356,7 +395,7 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 
 /**
  * Tầng 3: điểm = số đơn một mẫu mới (trung vị mẫu ngách × hệ số Xray) × đà × cầu tìm kiếm ÷ (1 + số ASIN đã có trên phôi đích).
- * - Xác minh: số riêng ASIN (Xray) / số SellerSprite của top ASIN ngách — SellerSprite hay là số cả nhóm biến thể.
+ * - Xác minh: số Xray / số lúc ghép của top ASIN ngách (≈ 1 khi đã có số riêng; chỉnh các mẫu còn dùng nhãn bought / ước thô).
  * - Đà 14 ngày chỉ tính cho ngách quanh năm: ngách theo mùa đang lên/xuống theo mùa, không phải theo trend.
  * - Keyword ngách gần như không ai tìm → điểm × 0,3.
  */
@@ -435,7 +474,7 @@ export function argumentSteps(g: ScoredGap, minSearchVolume = DEFAULT_SCORE_OPTI
   const others = g.provenPhoi.map((p) => p.label).join(", ");
   const design: ArgumentStep = x?.xraySales != null
     ? { title: "Design bán chạy", text: `Top ${x.checked} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(x.xraySales)} đơn/tháng (Helium 10 Xray). Đã bán tốt trên ${g.provenPhoi.length} phôi: ${others}`, status: "ok" }
-    : { title: "Design bán chạy", text: `${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(g.nicheSales)} đơn/tháng (SellerSprite, chưa kiểm Xray). Đã bán tốt trên: ${others}`, status: "warn" };
+    : { title: "Design bán chạy", text: `${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(g.nicheSales)} đơn/tháng (chưa kiểm Xray). Đã bán tốt trên: ${others}`, status: "warn" };
   const phoi: ArgumentStep = g.phoiAsins != null && g.phoiSales != null
     ? { title: "Phôi bán chạy", text: `${g.phoiLabel}: ${fmtNum(g.phoiAsins)} mẫu ra trong 1 năm, tổng ${fmtNum(g.phoiSales)} đơn/tháng (mọi chủ đề)`, status: "ok" }
     : { title: "Phôi bán chạy", text: `${g.phoiLabel} là một trong các phôi bán nhiều nhất`, status: "ok" };

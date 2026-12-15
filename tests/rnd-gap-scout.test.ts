@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   argumentSteps,
   pickComboKeyword,
+  scoutSales,
   dedupeVariations,
   findGaps,
   gapKeywords,
@@ -184,4 +185,15 @@ test("gapKeywords: keyword ngách + keyword ngách-chất liệu", () => {
     niche: "dragonfly ornament",
     combo: "dragonfly wood ornament",
   });
+});
+
+test("scoutSales: Xray số con > SellerSprite 1 biến thể > nhãn bought > số nhóm ÷ biến thể", () => {
+  const base = { monthlySales: 2800, salesSource: null, salesLevel: null, variations: 4, boughtText: "200+ bought in past month", childSales: null };
+  assert.deepEqual(scoutSales({ ...base, childSales: 190 }), { sales: 190, basis: "xray" });
+  assert.deepEqual(scoutSales({ ...base, salesSource: "asin_child", monthlySales: 210 }), { sales: 210, basis: "xray" });
+  assert.deepEqual(scoutSales({ ...base, variations: 1 }), { sales: 2800, basis: "asin" });
+  assert.deepEqual(scoutSales(base), { sales: 200, basis: "floor" });
+  assert.deepEqual(scoutSales({ ...base, boughtText: "" }), { sales: 700, basis: "rough" });
+  assert.deepEqual(scoutSales({ ...base, monthlySales: null, boughtText: "1K+ bought in past month" }), { sales: 1000, basis: "floor" });
+  assert.equal(scoutSales({ ...base, monthlySales: null, boughtText: "" }), null);
 });
