@@ -3,6 +3,8 @@ import "server-only";
 import { getDatabaseClient } from "@/lib/db";
 import { loadStockRows, stockThresholds } from "./lark-insight-tools";
 import { shiftDate, vnToday } from "./lark-insights-calc";
+import { hasAisColumn } from "./dashboard-storage";
+import { AWD_MONTHLY_RATE, daysInMonth, fbaMonthlyRate, inferCuftPerUnit, nextCalendarMonth, parseYmd } from "./dashboard-storage-math";
 
 // Tab TỒN của Inventory — tính giống tab "TỒN" file <STORE> INVENTORY 2026, mỗi cột lấy từ dữ liệu server:
 //   F Hàng tồn 1/1        = sl_ton_dau_ky kỳ <năm>-01 của Base Cost tháng (nạp từ chính tab TỒN của sheet)
@@ -46,6 +48,12 @@ export interface InventoryTonRow {
   /** = fba_total + awd_total; null khi thiếu tồn FBA */
   total_amazon: number | null;
   gtri_ton: number | null;
+  /** Ước tính phí lưu kho/ngày (FBA + AWD + AIS) theo tồn tại ngày đang xem (USD/ngày); null khi chưa có ảnh chụp */
+  storage_daily_usd: number | null;
+  /** Ước tính phí lưu kho/tháng (= storage_daily_usd × số ngày trong tháng đang xem); null khi chưa có ảnh chụp */
+  storage_monthly_usd: number | null;
+  /** Dự báo phí lưu kho tháng sau (theo tồn tại ngày đang xem và đơn giá tháng sau); null khi chưa có ảnh chụp */
+  storage_next_month_usd: number | null;
   /** Ngày dự kiến hết hàng (YYYY-MM-DD), "Đã hết" khi tồn hiện tại ≤ 0 mà vẫn đang bán; null = không bán / > 365 ngày */
   stockout_date: string | null;
 }
@@ -99,7 +107,8 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
   const awdFromLedger = !!awdLedger && (!awdDaily || awdLedger > awdDaily);
   const awdDate = awdFromLedger ? awdLedger : awdDaily;
   const thresholds = stockThresholds({ velocityDays: 30 });
-  const [rows, meta, stock, nowStock] = await Promise.all([
+  const withAis = await hasAisColumn();
+  const [rows, meta, stock, nowStock, liveFbaRows] = await Promise.all([
     sql<Record<string, unknown>[]>`
       WITH op AS (
         SELECT UPPER(TRIM(sku)) AS k, SUM(sl_ton_dau_ky)::float AS f, MAX(basecost_dau_ky)::float AS g
@@ -122,7 +131,9 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         GROUP BY 1
       ),
       fl AS (
-        SELECT UPPER(TRIM(asin)) AS a, SUM(available + inbound + reserved)::float AS fba
+        SELECT UPPER(TRIM(asin)) AS a,
+          SUM(available + inbound + reserved)::float AS fba,
+          SUM(available + reserved)::float AS fba_stored
         FROM accounting_live_inventory_daily
         WHERE store_id = ${storeId} AND source = 'FBA' AND snapshot_date = ${stockDate} AND COALESCE(asin, '') <> ''
         GROUP BY 1
@@ -130,19 +141,23 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       al AS (
         ${awdFromLedger
           ? sql`
-            SELECT UPPER(TRIM(asin)) AS a, SUM(ton_kho_units)::float AS awd
+            SELECT UPPER(TRIM(asin)) AS a,
+              SUM(ton_kho_units)::float AS awd,
+              SUM(ton_kho_units)::float AS awd_stored
             FROM accounting_awd_inventory_ledger
             WHERE store_id = ${storeId} AND snapshot_date = ${awdDate} AND COALESCE(asin, '') <> ''
             GROUP BY 1`
           : sql`
-            SELECT UPPER(TRIM(asin)) AS a, SUM(available + inbound + reserved)::float AS awd
+            SELECT UPPER(TRIM(asin)) AS a,
+              SUM(available + inbound + reserved)::float AS awd,
+              SUM(available + reserved)::float AS awd_stored
             FROM accounting_live_inventory_daily
             WHERE store_id = ${storeId} AND source = 'AWD' AND snapshot_date = ${awdDate} AND COALESCE(asin, '') <> ''
             GROUP BY 1`}
       )
       SELECT asm.id::text AS id, asm.brand, asm.product_type, asm.mockup_url, asm.sku, asm.asin, asm.status,
         asm.ton_basecost::float AS basecost,
-        op.f, op.g, ib.i, ib.j, rk.m, fl.fba, al.awd
+        op.f, op.g, ib.i, ib.j, rk.m, fl.fba, fl.fba_stored, al.awd, al.awd_stored
       FROM accounting_sku_master asm
       LEFT JOIN op ON op.k = UPPER(TRIM(asm.sku))
       LEFT JOIN ib ON ib.k = REPLACE(UPPER(TRIM(asm.sku)), ' ', '')
@@ -180,6 +195,23 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       WHERE store_id = ${storeId} AND snapshot_date = (SELECT d FROM ld) AND COALESCE(asin, '') <> ''
         AND ((SELECT d FROM ad) IS NULL OR (SELECT d FROM ld) > (SELECT d FROM ad))
       GROUP BY 2
+    `,
+    sql<{
+      sku: string;
+      asin: string | null;
+      stored_units: number;
+      estimated_storage_cost: string | null;
+      estimated_ais_cost: string | null;
+      snapshot_date: string;
+    }[]>`
+      SELECT UPPER(TRIM(sku)) AS sku, UPPER(TRIM(asin)) AS asin,
+             (available + reserved)::int AS stored_units,
+             estimated_storage_cost::text,
+             ${withAis ? sql`estimated_ais_cost::text` : sql`NULL::text AS estimated_ais_cost`},
+             ((imported_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1)::text AS snapshot_date
+      FROM accounting_live_inventory
+      WHERE store_id = ${storeId} AND source = 'FBA'
+        AND (available + reserved > 0 OR COALESCE(estimated_storage_cost, 0) > 0)
     `,
   ]);
   const hasFbaStock = !!meta[0]?.fba;
@@ -243,6 +275,51 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
     }
   }
 
+  // Tính đơn giá lưu kho/ngày theo SKU / ASIN / Product Type tại ngày đang xem (stockDate)
+  const typeBySku = new Map<string, string>();
+  const typeByAsin = new Map<string, string>();
+  for (const r of rows) {
+    const pt = String(r.product_type ?? "").trim().toLowerCase();
+    if (!pt) continue;
+    typeBySku.set(String(r.sku).trim().toUpperCase(), pt);
+    const asin = String(r.asin ?? "").trim().toUpperCase();
+    if (asin) typeByAsin.set(asin, pt);
+  }
+  const cuftBySku = new Map<string, number>();
+  const cuftByAsin = new Map<string, number>();
+  const aisBySku = new Map<string, number>();
+  const aisByAsin = new Map<string, number>();
+  const typeCuft = new Map<string, { sum: number; count: number }>();
+  let allCuftSum = 0;
+  let allCuftCount = 0;
+
+  for (const lf of liveFbaRows) {
+    const ais = lf.estimated_ais_cost != null ? Number(lf.estimated_ais_cost) : 0;
+    if (ais > 0) {
+      aisBySku.set(lf.sku, (aisBySku.get(lf.sku) ?? 0) + ais);
+      if (lf.asin) aisByAsin.set(lf.asin, (aisByAsin.get(lf.asin) ?? 0) + ais);
+    }
+    const est = lf.estimated_storage_cost != null ? Number(lf.estimated_storage_cost) : 0;
+    const cuft = inferCuftPerUnit(est, lf.stored_units, lf.snapshot_date);
+    if (cuft == null) continue;
+    cuftBySku.set(lf.sku, cuft);
+    if (lf.asin) cuftByAsin.set(lf.asin, cuft);
+    allCuftSum += cuft;
+    allCuftCount += 1;
+    const pt = typeBySku.get(lf.sku) ?? (lf.asin ? typeByAsin.get(lf.asin) : undefined);
+    if (pt) {
+      const acc = typeCuft.get(pt) ?? { sum: 0, count: 0 };
+      acc.sum += cuft;
+      acc.count += 1;
+      typeCuft.set(pt, acc);
+    }
+  }
+  const fallbackCuft = allCuftCount > 0 ? allCuftSum / allCuftCount : 0;
+  const stockParts = parseYmd(stockDate);
+  const stockMonthDays = daysInMonth(stockParts.year, stockParts.month);
+  const stockFbaRate = fbaMonthlyRate(stockParts.month);
+  const nextMonthFbaRate = fbaMonthlyRate(nextCalendarMonth(stockParts.year, stockParts.month).month);
+
   return {
     year,
     stockDate,
@@ -262,6 +339,28 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       const fba = hasFbaStock ? num(r.fba) : null;
       const awd = hasAwdStock ? num(r.awd) : null;
       const total = fba == null ? null : fba + (awd ?? 0);
+      const skuUpper = String(r.sku).trim().toUpperCase();
+      const asinUpper = String(r.asin ?? "").trim().toUpperCase();
+      const pt = String(r.product_type ?? "").trim().toLowerCase();
+      const cuft =
+        cuftBySku.get(skuUpper) ??
+        (asinUpper ? cuftByAsin.get(asinUpper) : undefined) ??
+        (pt && typeCuft.get(pt)?.count ? typeCuft.get(pt)!.sum / typeCuft.get(pt)!.count : fallbackCuft);
+      const fbaStored = hasFbaStock ? num(r.fba_stored) : 0;
+      const awdStored = hasAwdStock ? num(r.awd_stored) : 0;
+      const ais = aisBySku.get(skuUpper) ?? (asinUpper ? aisByAsin.get(asinUpper) ?? 0 : 0);
+      const storageDaily =
+        hasFbaStock && cuft > 0
+          ? (fbaStored * cuft * stockFbaRate + awdStored * cuft * AWD_MONTHLY_RATE + ais) / stockMonthDays
+          : hasFbaStock
+            ? 0
+            : null;
+      const storageNextMonth =
+        hasFbaStock && cuft > 0
+          ? fbaStored * cuft * nextMonthFbaRate + awdStored * cuft * AWD_MONTHLY_RATE + ais
+          : hasFbaStock
+            ? 0
+            : null;
       return {
         id: String(r.id),
         brand: (r.brand as string) ?? null,
@@ -283,7 +382,10 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         awd_total: awd,
         total_amazon: total,
         gtri_ton: total == null ? null : total * k,
-        stockout_date: stockoutDates.get(String(r.sku).trim().toUpperCase()) ?? null,
+        storage_daily_usd: storageDaily,
+        storage_monthly_usd: storageDaily == null ? null : storageDaily * stockMonthDays,
+        storage_next_month_usd: storageNextMonth,
+        stockout_date: stockoutDates.get(skuUpper) ?? null,
       };
     }),
   };

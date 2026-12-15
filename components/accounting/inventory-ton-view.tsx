@@ -57,7 +57,7 @@ const FROZEN = 4;
 const ROW_HEIGHT = 52;
 const TOTAL_COLUMNS: Key[] = [
   "ton_dau_nam", "gtri_dau_nam", "sl_di_hang", "tien_hang", "luong_ban", "ton",
-  "fba_total", "awd_total", "total_amazon", "gtri_ton",
+  "fba_total", "awd_total", "total_amazon", "gtri_ton", "storage_daily_usd", "storage_monthly_usd", "storage_next_month_usd",
 ];
 // Nền header là class Tailwind (không chỉ style) — luật .acc-black-grid trong globals.css tô trắng mọi th không có class bg-*.
 const HEAD_BG: Record<string, string> = {
@@ -66,7 +66,7 @@ const HEAD_BG: Record<string, string> = {
   [PEACH]: "bg-[#fce5cd]",
 };
 
-function buildColumns(year: number): Col[] {
+function buildColumns(year: number, stockMonth: number, nextMonthLabel: string): Col[] {
   return [
     { key: "product_type", label: "Product Type", width: 130, fmt: "text", head: ORANGE, align: "center" },
     { key: "mockup_url", label: "Mockup", width: 72, fmt: "text", head: ORANGE, align: "center" },
@@ -90,6 +90,12 @@ function buildColumns(year: number): Col[] {
     { key: "total_amazon", label: "Total (AMAZON)", width: 96, fmt: "int", head: YELLOW, cellBg: YELLOW, align: "right",
       hint: "= Inventory (FBA) + AWD" },
     { key: "gtri_ton", label: "Tổng giá trị tồn", width: 104, fmt: "money", head: YELLOW, align: "right", hint: "= Total (AMAZON) × Basecost TB/năm (Tiền hàng ÷ SL đi hàng; chưa đi hàng thì lấy giá 1/1)" },
+    { key: "storage_daily_usd", label: "Phí lưu kho / ngày", width: 114, fmt: "money", head: YELLOW, align: "right",
+      hint: "Phí lưu kho/ngày tại ngày đang xem = (FBA trong kho × đơn giá mùa + AWD × $0.48 + phí tồn lâu 181+ ngày) ÷ số ngày trong tháng" },
+    { key: "storage_monthly_usd", label: `Phí lưu kho T${stockMonth}`, width: 110, fmt: "money", head: YELLOW, align: "right",
+      hint: `Ước tính phí lưu kho cả tháng ${stockMonth} theo tồn ngày đang xem = Phí lưu kho/ngày × số ngày trong tháng ${stockMonth}` },
+    { key: "storage_next_month_usd", label: `Phí lưu kho ${nextMonthLabel}`, width: 118, fmt: "money", head: YELLOW, align: "right",
+      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó` },
     { key: "stockout_date", label: "Ngày dự kiến hết hàng", width: 126, fmt: "text", head: YELLOW, align: "center",
       hint: "Tồn hiện tại (FBA bán được mới nhất − số đã bán sau ngày chụp + AWD mới nhất) ÷ tốc độ bán trung bình 1 năm gần nhất (units FBA 365 ngày ÷ số ngày; SKU bán chưa đủ năm thì ÷ số ngày từ đơn đầu tiên). \"Đã hết\" = tồn hiện tại ≤ 0 mà vẫn đang bán. Chỉ tính trong 365 ngày, chưa cộng hàng đang về." },
   ];
@@ -134,16 +140,36 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
   useImperativeHandle(ref, () => ({ reload: () => void query.refetch() }), [query]);
 
   const year = query.data?.year ?? new Date().getFullYear();
-  const columns = useMemo(() => buildColumns(year), [year]);
+  const { stockMonth, nextMonthLabel } = useMemo(() => {
+    const d = query.data?.stockDate || stockOn || "";
+    const now = new Date();
+    const y = d.length >= 4 ? Number(d.slice(0, 4)) : now.getFullYear();
+    const m = d.length >= 7 ? Number(d.slice(5, 7)) : now.getMonth() + 1;
+    const nextMonthLabel = m === 12 ? `T1/${y + 1}` : `T${m + 1}`;
+    return { stockMonth: m, nextMonthLabel };
+  }, [query.data?.stockDate, stockOn]);
+  const columns = useMemo(() => buildColumns(year, stockMonth, nextMonthLabel), [year, stockMonth, nextMonthLabel]);
 
   const statuses = useMemo(
     () => [...new Set((query.data?.rows ?? []).map((r) => r.status?.trim()).filter(Boolean) as string[])].sort(),
     [query.data],
   );
 
+  const stockMonthDays = useMemo(() => {
+    const d = query.data?.stockDate;
+    if (!d || d.length < 7) return 30;
+    return new Date(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0)).getUTCDate();
+  }, [query.data?.stockDate]);
+
   const rows = useMemo(() => {
     const term = deferredSearch.trim().toLowerCase();
-    let list = (query.data?.rows ?? []).filter((r) => {
+    let list = (query.data?.rows ?? [])
+      .map((r) =>
+        r.storage_monthly_usd === undefined && r.storage_daily_usd != null
+          ? { ...r, storage_monthly_usd: r.storage_daily_usd * stockMonthDays }
+          : r,
+      )
+      .filter((r) => {
       if (statusFilter && (r.status?.trim() || "") !== statusFilter) return false;
       if (!term) return true;
       return [r.sku, r.asin, r.product_type, r.brand].some((v) => v?.toLowerCase().includes(term));

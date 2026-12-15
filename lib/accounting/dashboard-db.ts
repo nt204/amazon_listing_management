@@ -26,6 +26,7 @@ import { listSkuWin } from "@/lib/accounting/sku-win-db";
 import { storeHasFbaTeam, storeHasTeam } from "@/lib/accounting/store-teams";
 import { summarizeDays, type DashboardDay, type DashboardTotals } from "@/lib/accounting/dashboard-totals";
 import { queryAvailableNowAt, type StoreStockAt } from "@/lib/accounting/dashboard-stock";
+import { queryDashboardStorageEstimate, type DashboardStorageSummary } from "@/lib/accounting/dashboard-storage";
 
 export type { DashboardDay, DashboardTotals };
 
@@ -138,6 +139,8 @@ export interface AccountingDashboardData {
   previous: DashboardTotals | null;
   /** Tiền về (Disbursements) từ Amazon của kỳ hiện tại & kỳ trước (chỉ trả về cho admin / kế toán). */
   payout?: { current: number; previous: number | null } | null;
+  /** Ước lượng chi phí lưu kho (FBA + AWD) theo kỳ đang chọn, chỉ để hiển thị. */
+  storageEstimate?: DashboardStorageSummary | null;
   daily: DashboardSeriesPoint[];
   monthly: DashboardSeriesPoint[];
   /** Số tháng lùi của chuỗi so sánh theo tháng (0 = không có). */
@@ -524,11 +527,12 @@ export async function getAccountingDashboard(options: {
 
   const hasRange = Boolean(fetchStart && fetchEnd);
   // Giá trị tồn và tiền về (nếu được phép) chạy song song với số liệu ngày (không chờ nhau)
-  const stockPromise = loadStockValues(
-    cache,
-    stores.filter((s) => channelsOf(s).includes("Amazon")).map((s) => s.id),
-    periods.current.endDate,
-  );
+  const fbaStoreIds = stores.filter((s) => channelsOf(s).includes("Amazon")).map((s) => s.id);
+  const stockPromise = loadStockValues(cache, fbaStoreIds, periods.current.endDate);
+  const storagePromise =
+    hasRange && fbaStoreIds.length > 0
+      ? queryDashboardStorageEstimate(fbaStoreIds, periods.current.startDate, periods.current.endDate).catch(() => null)
+      : Promise.resolve(null);
   const payoutPromise = options.canViewPayout
     ? loadDashboardPayout({
         currentPeriod: {
@@ -551,7 +555,7 @@ export async function getAccountingDashboard(options: {
       return { store, channels, items: channels.flatMap((c) => c.items) };
     }),
   );
-  const [stockValues, payout] = await Promise.all([stockPromise, payoutPromise]);
+  const [stockValues, payout, storageEstimate] = await Promise.all([stockPromise, payoutPromise, storagePromise]);
   const periodTotals = (items: FbaDailyItem[]) => ({
     current: summarize(items.filter((it) => inRange(it.date, periods.current))),
     previous: periods.previous ? summarize(items.filter((it) => inRange(it.date, periods.previous!))) : null,
@@ -596,6 +600,7 @@ export async function getAccountingDashboard(options: {
     current: summarize(currentItems),
     previous: periods.previous ? summarize(previousItems) : null,
     payout,
+    storageEstimate,
     daily,
     monthly,
     monthlyCompareShift: monthShift,

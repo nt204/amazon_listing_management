@@ -24,6 +24,7 @@ import {
   CaretRightIcon,
   CheckIcon,
   MegaphoneIcon,
+  PackageIcon,
   PercentIcon,
   QuestionIcon,
   ShoppingBagIcon,
@@ -387,6 +388,10 @@ interface KpiDef {
   format: (v: number) => string;
   ratio: number | null;
   negativeRed?: boolean;
+  /** Dòng phụ ngắn dưới số (vd: "~$6.2/ngày"). */
+  sub?: string;
+  /** Popover tuỳ chỉnh thay cho Today/This month/This year mặc định. */
+  customPopover?: React.ReactNode;
   /** Mã chỉ số trong danh mục của AI đối soát (lib/metrics/accounting/definitions.ts). */
   metricId?: string;
   /** Lấy số của thẻ từ 1 phản hồi dashboard (popover Today / This month / This year). null = không có số. */
@@ -482,6 +487,7 @@ function KpiCard({
         >
           <AnimatedNumber value={kpi.value} format={kpi.format} />
         </div>
+        {kpi.sub && <p className="mt-0.5 truncate text-[11px] font-medium tabular-nums text-slate-500">{kpi.sub}</p>}
         {showDelta && (
           <div className="mt-2 flex min-w-0 items-center gap-1.5 max-sm:flex-wrap">
             <DeltaPill ratio={kpi.ratio} />
@@ -2164,6 +2170,55 @@ export function AccountingDashboardView() {
       });
     }
 
+    if (data.storageEstimate) {
+      const st = data.storageEstimate;
+      cards.push({
+        id: "storage",
+        label: "Lưu kho",
+        accent: "amber",
+        icon: PackageIcon,
+        value: st.periodTotal,
+        sub: `~${money(st.dailyRateNow)}/ngày`,
+        pick: (d) => d.storageEstimate?.periodTotal ?? null,
+        format: money,
+        ratio: null,
+        customPopover: (
+          <div className="space-y-1.5 text-[12px]">
+            <div className="text-[11px] font-semibold uppercase tracking-[0.05em] text-slate-500">
+              Ước tính lưu kho (FBA + AWD)
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-600">Kỳ đang chọn (FBA / AWD)</span>
+              <span className="font-semibold tabular-nums text-slate-900">
+                {money(st.fbaPeriod)} / {money(st.awdPeriod)}
+              </span>
+            </div>
+            {st.aisPeriod > 0 && (
+              <div className="flex justify-between gap-3">
+                <span className="text-slate-600">Tồn lâu ngày (181+ ngày)</span>
+                <span className="font-semibold tabular-nums text-rose-600">{money(st.aisPeriod)}</span>
+              </div>
+            )}
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-600">Nhịp hiện tại / ngày</span>
+              <span className="font-semibold tabular-nums text-slate-900">{money(st.dailyRateNow)}/ngày</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-600">Dự phóng tháng này</span>
+              <span className="font-semibold tabular-nums text-slate-900">{money(st.thisMonthProjected)}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-slate-600">Dự báo tháng sau</span>
+              <span className="font-semibold tabular-nums text-slate-900">{money(st.nextMonthForecast)}</span>
+            </div>
+            <p className="border-t border-slate-100 pt-1 text-[11px] text-slate-400">
+              Chỉ hiển thị tham khảo, không trừ vào Profit.
+            </p>
+          </div>
+        ),
+      });
+    }
+
     return cards;
   }, [data]);
 
@@ -2768,7 +2823,11 @@ export function AccountingDashboardView() {
             <div
               data-tour="acc-dash-kpi-grid"
               className={`grid grid-cols-2 gap-2.5 sm:gap-3 @min-[560px]:grid-cols-4 ${
-                kpis.length >= 8 ? "@min-[1240px]:grid-cols-8" : "@min-[1100px]:grid-cols-7"
+                kpis.length >= 9
+                  ? "@min-[1240px]:grid-cols-9"
+                  : kpis.length >= 8
+                    ? "@min-[1240px]:grid-cols-8"
+                    : "@min-[1100px]:grid-cols-7"
               }`}
             >
               {kpis.map((kpi, i) => (
@@ -2789,7 +2848,7 @@ export function AccountingDashboardView() {
                       ? "acc-dash-kpi-payout"
                       : undefined
                   }
-                  popover={periodPopover(kpi)}
+                  popover={kpi.customPopover ?? periodPopover(kpi)}
                   onHover={loadPeriods}
                   showDelta={Boolean(data.previous) && !compareEmpty}
                   compareLabel={compareBase ? compareLabel(compareBase) : ""}

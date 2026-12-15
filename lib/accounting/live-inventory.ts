@@ -21,6 +21,8 @@ export interface LiveInventoryRow {
   reserved: number;
   /** FBA: "estimated-storage-cost-next-month" (USD); AWD không có → null */
   storageCost?: number | null;
+  /** FBA: tổng 8 cột "estimated-ais-181-210-days" .. "estimated-ais-456-plus-days" (USD/tháng) */
+  aisCost?: number | null;
 }
 
 export interface ParsedLiveInventory {
@@ -63,6 +65,7 @@ function mergeBySku(rows: LiveInventoryRow[]): LiveInventoryRow[] {
       prev.inbound += r.inbound;
       prev.reserved += r.reserved;
       if (r.storageCost != null) prev.storageCost = (prev.storageCost ?? 0) + r.storageCost;
+      if (r.aisCost != null) prev.aisCost = (prev.aisCost ?? 0) + r.aisCost;
       prev.fnsku ||= r.fnsku;
       prev.asin ||= r.asin;
     }
@@ -93,14 +96,32 @@ export function parseFbaInventoryReport(content: string): ParsedLiveInventory {
     reserved: ["Total Reserved Quantity"],
     date: ["snapshot-date"],
     storageCost: ["estimated-storage-cost-next-month"],
+    ais181: ["estimated-ais-181-210-days"],
+    ais211: ["estimated-ais-211-240-days"],
+    ais241: ["estimated-ais-241-270-days"],
+    ais271: ["estimated-ais-271-300-days"],
+    ais301: ["estimated-ais-301-330-days"],
+    ais331: ["estimated-ais-331-365-days"],
+    ais366: ["estimated-ais-366-455-days"],
+    ais456: ["estimated-ais-456-plus-days"],
   });
   if (c.inbound < 0 || c.reserved < 0) throw new Error("File FBA Inventory thiếu cột inbound-quantity / Total Reserved Quantity.");
+  const aisCols = [c.ais181, c.ais211, c.ais241, c.ais271, c.ais301, c.ais331, c.ais366, c.ais456].filter((i) => i >= 0);
   const rows: LiveInventoryRow[] = [];
   let reportLabel: string | null = null;
   for (const r of table.slice(headerIdx + 1)) {
     const sku = (r[c.sku] || "").trim().toUpperCase();
     if (!sku) continue;
     reportLabel ||= (c.date >= 0 && r[c.date]) || null;
+    let aisSum = 0;
+    let hasAis = false;
+    for (const idx of aisCols) {
+      const v = toMoney(r[idx]);
+      if (v != null) {
+        aisSum += v;
+        hasAis = true;
+      }
+    }
     rows.push({
       sku,
       fnsku: r[c.fnsku] || null,
@@ -109,6 +130,7 @@ export function parseFbaInventoryReport(content: string): ParsedLiveInventory {
       inbound: toInt(r[c.inbound]),
       reserved: toInt(r[c.reserved]),
       storageCost: c.storageCost >= 0 ? toMoney(r[c.storageCost]) : null,
+      aisCost: hasAis ? aisSum : null,
     });
   }
   return { rows: mergeBySku(rows), reportLabel };
@@ -163,6 +185,7 @@ export async function replaceLiveInventory(
     inbound: r.inbound,
     reserved: r.reserved,
     estimated_storage_cost: r.storageCost ?? null,
+    estimated_ais_cost: r.aisCost ?? null,
     report_label: parsed.reportLabel,
     file_name: fileName,
   }));
@@ -182,6 +205,8 @@ export async function replaceLiveInventory(
     available: r.available,
     inbound: r.inbound,
     reserved: r.reserved,
+    estimated_storage_cost: r.storageCost ?? null,
+    estimated_ais_cost: r.aisCost ?? null,
   }));
   await sql.begin(async (tx) => {
     await tx`DELETE FROM accounting_live_inventory WHERE store_id = ${storeId} AND source = ${source}`;
