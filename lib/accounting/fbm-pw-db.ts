@@ -35,6 +35,14 @@ export interface FbmPwSup {
   net_price: number;
 }
 
+export interface FbmPwFactoryStatus {
+  /** Nhãn Status file đơn xưởng đã bỏ đuôi "- $số tiền"; null = chưa có Status */
+  status: string | null;
+  rows: number;
+  net_price: number;
+  excluded: boolean;
+}
+
 export interface FbmPwStatusCounts {
   all: number;
   imported: number;
@@ -49,6 +57,8 @@ export interface FbmPwFilter {
   sup?: string;
   /** 'imported' (đã import chuẩn từ file Sup) | 'provisional' (basecost tạm tính) */
   costStatus?: "imported" | "provisional";
+  /** Nhãn Status file đơn xưởng (FbmPwFactoryStatus.status) hoặc 'none' (chưa có Status) */
+  status?: string;
 }
 
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
@@ -56,12 +66,16 @@ type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 /** Câu SELECT con (fragment, chưa chạy) để nhúng vào truy vấn phân trang / thống kê / xuất file. */
 // Gộp đơn gửi lại RS-/RS-RS- vào Order ID gốc. total_fee chỉ cộng dòng được tính (bỏ đơn xưởng hủy / hoàn 100%);
 // has_excluded: có dòng hủy / hoàn → đơn đã có basecost từ file (kể cả = 0), không tạm tính theo Bảng mã.
+// Nhãn Status để lọc: bỏ đuôi "- $8.6999…" (CANCELED - Cancel-Full - $8.69 → CANCELED - Cancel-Full)
+const STATUS_LABEL = (sql: Sql) => sql`regexp_replace(TRIM(c.factory_status), '\s*-\s*\$[0-9.,]+\s*$', '')`;
+
 const COST_AGG = (sql: Sql) => sql`
   COALESCE(SUM(c.total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(c.factory_status)), 0)::float AS total_fee,
   bool_or(accounting_fbm_cost_excluded(c.factory_status)) AS has_excluded,
   json_agg(json_build_object(
     'order_id', c.order_id, 'status', c.factory_status, 'excluded', accounting_fbm_cost_excluded(c.factory_status)
   ) ORDER BY c.order_id) FILTER (WHERE COALESCE(c.factory_status, '') <> '') AS statuses,
+  array_agg(DISTINCT ${STATUS_LABEL(sql)}) FILTER (WHERE COALESCE(c.factory_status, '') <> '') AS status_labels,
   string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
   string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
   MAX(c.updated_at) AS updated_at
@@ -72,6 +86,9 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
   const month = filter.month && /^(\d{4}-\d{2}|none)$/.test(filter.month) ? filter.month : null;
   const sup = filter.sup?.trim() || null;
   const costStatus = filter.costStatus === "imported" || filter.costStatus === "provisional" ? filter.costStatus : null;
+  const status = filter.status?.trim() || null;
+  const statusCond =
+    status === "none" ? sql`AND status_labels IS NULL` : status ? sql`AND ${status} = ANY(status_labels)` : sql``;
 
   if (month === "none") {
     return sql`
@@ -93,7 +110,8 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         NULL::int AS quantity,
         NULL::text AS sup,
         CASE WHEN COALESCE(c.total_fee, 0) > 0 OR c.has_excluded THEN 'imported' ELSE 'provisional' END AS cost_status,
-        c.statuses
+        c.statuses,
+        c.status_labels
       FROM agg c
       WHERE NOT EXISTS (
         SELECT 1 FROM accounting_orders ao
@@ -102,6 +120,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
       ${sup && sup !== "none" ? sql`AND false` : sql``}
       ${costStatus === "imported" ? sql`AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded)` : costStatus === "provisional" ? sql`AND COALESCE(c.total_fee, 0) = 0 AND NOT c.has_excluded` : sql``}
       ${search ? sql`AND (c.order_id ILIKE ${search} OR c.file_name ILIKE ${search})` : sql``}
+      ${status === "none" ? sql`AND c.status_labels IS NULL` : status ? sql`AND ${status} = ANY(c.status_labels)` : sql``}
     `;
   }
   return sql`
@@ -177,7 +196,8 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
           WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN 'imported'
           ELSE 'provisional'
         END AS cost_status,
-        c.statuses
+        c.statuses,
+        c.status_labels
       FROM o
       LEFT JOIN fbm_costs c ON c.order_id = o.amazon_order_id
     )
@@ -186,6 +206,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
       ${month ? sql`AND to_char(order_date::date, 'YYYY-MM') = ${month}` : sql``}
       ${sup === "none" ? sql`AND sup IS NULL` : sup ? sql`AND ${sup} = ANY(string_to_array(sup, ', '))` : sql``}
       ${costStatus ? sql`AND cost_status = ${costStatus}` : sql``}
+      ${statusCond}
       ${search ? sql`AND (order_id ILIKE ${search} OR file_name ILIKE ${search} OR skus ILIKE ${search} OR sup ILIKE ${search})` : sql``}
   `;
 }
@@ -202,10 +223,11 @@ export async function listFbmPwCosts(
   months: FbmPwMonth[];
   sups: FbmPwSup[];
   statusCounts: FbmPwStatusCounts;
+  factoryStatuses: FbmPwFactoryStatus[];
 }> {
   const sql = await getDatabaseClient();
   const offset = (Math.max(1, filter.page) - 1) * filter.limit;
-  const [page, [summary], months, [unmatched], sups, [statusRow]] = await Promise.all([
+  const [page, [summary], months, [unmatched], sups, [statusRow], factoryStatuses] = await Promise.all([
     sql<FbmPwCostRow[]>`
       SELECT f.* FROM (${filteredRows(sql, storeId, filter)}) f
       ${ORDER_BY(sql)}
@@ -217,17 +239,17 @@ export async function listFbmPwCosts(
     `,
     sql<FbmPwMonth[]>`
       SELECT to_char(f.order_date::date, 'YYYY-MM') AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, sup: filter.sup, costStatus: filter.costStatus })}) f
+      FROM (${filteredRows(sql, storeId, { search: filter.search, sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
       GROUP BY 1
       ORDER BY 1 DESC
     `,
     sql<FbmPwMonth[]>`
       SELECT NULL AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: "none", sup: filter.sup, costStatus: filter.costStatus })}) f
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: "none", sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
     `,
     sql<FbmPwSup[]>`
       SELECT sup_name AS sup, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, costStatus: filter.costStatus })}) f
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, costStatus: filter.costStatus, status: filter.status })}) f
       LEFT JOIN LATERAL unnest(CASE WHEN f.sup IS NOT NULL THEN string_to_array(f.sup, ', ') ELSE ARRAY[NULL::text] END) AS sup_name ON true
       GROUP BY 1
       ORDER BY (sup_name IS NULL), rows DESC, sup_name
@@ -237,7 +259,16 @@ export async function listFbmPwCosts(
         COUNT(*)::int AS all,
         COUNT(*) FILTER (WHERE f.cost_status = 'imported')::int AS imported,
         COUNT(*) FILTER (WHERE f.cost_status = 'provisional')::int AS provisional
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, sup: filter.sup })}) f
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, sup: filter.sup, status: filter.status })}) f
+    `,
+    // Nhãn Status file đơn xưởng (1 đơn có thể có nhiều nhãn: đơn gốc + đơn gửi lại RS-)
+    sql<FbmPwFactoryStatus[]>`
+      SELECT label AS status, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price,
+        COALESCE(bool_or(accounting_fbm_cost_excluded(label)), false) AS excluded
+      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, sup: filter.sup, costStatus: filter.costStatus })}) f
+      LEFT JOIN LATERAL unnest(COALESCE(f.status_labels, ARRAY[NULL::text])) AS label ON true
+      GROUP BY 1
+      ORDER BY (label IS NULL), rows DESC, label
     `,
   ]);
   return {
@@ -247,6 +278,7 @@ export async function listFbmPwCosts(
     months: unmatched?.rows ? [...months, unmatched] : months,
     sups,
     statusCounts: statusRow ?? { all: 0, imported: 0, provisional: 0 },
+    factoryStatuses,
   };
 }
 

@@ -28,6 +28,7 @@ export async function GET(request: Request) {
       search: searchParams.get("search") || undefined,
       month: searchParams.get("month") || undefined,
       sup: searchParams.get("sup") || undefined,
+      status: searchParams.get("status") || undefined,
       costStatus:
         costStatusParam === "imported" || costStatusParam === "provisional"
           ? (costStatusParam as "imported" | "provisional")

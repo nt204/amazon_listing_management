@@ -3,7 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, CalculatorIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import type { FbmPwCostRow, FbmPwMonth, FbmPwStatusCounts, FbmPwSup } from "@/lib/accounting/fbm-pw-db";
+import type { FbmPwCostRow, FbmPwFactoryStatus, FbmPwMonth, FbmPwStatusCounts, FbmPwSup } from "@/lib/accounting/fbm-pw-db";
 import { PaginationBar } from "./pagination-bar";
 
 // BASECOST FBM: Order ID + Total Fee (bảng dùng chung mọi store FBM, nhập file đơn xưởng / dán tay),
@@ -29,6 +29,7 @@ interface FbmPwResponse {
   months: FbmPwMonth[];
   sups: FbmPwSup[];
   statusCounts: FbmPwStatusCounts;
+  factoryStatuses: FbmPwFactoryStatus[];
 }
 
 const money = (value: number | null | undefined) =>
@@ -55,6 +56,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   const [debouncedSearch, setDebouncedSearch] = useState("");
   const [month, setMonth] = useState("");
   const [sup, setSup] = useState("");
+  const [status, setStatus] = useState("");
   const [costStatus, setCostStatus] = useState<"" | "imported" | "provisional">("");
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(100);
@@ -65,10 +67,11 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   }, [search]);
 
   // Đổi store / bộ lọc thì quay về trang 1
-  useEffect(() => setPage(1), [storeId, debouncedSearch, month, sup, costStatus, limit]);
+  useEffect(() => setPage(1), [storeId, debouncedSearch, month, sup, status, costStatus, limit]);
   useEffect(() => {
     setMonth("");
     setSup("");
+    setStatus("");
     setCostStatus("");
   }, [storeId]);
 
@@ -76,10 +79,11 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
   if (month) params.set("month", month);
   if (sup) params.set("sup", sup);
+  if (status) params.set("status", status);
   if (costStatus) params.set("cost_status", costStatus);
 
   const query = useQuery({
-    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, sup, costStatus, page, limit],
+    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, sup, status, costStatus, page, limit],
     queryFn: async () => {
       const res = await fetch(`/api/accounting/inventory/fbm-pw-costs?${params}&page=${page}&limit=${limit}`);
       const data = await res.json();
@@ -149,6 +153,20 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
           {(data?.sups ?? []).map((s) => (
             <option key={s.sup ?? "none"} value={s.sup ?? "none"}>
               {s.sup ?? "Chưa có Sup"} · {s.rows.toLocaleString()} dòng · ${money(s.net_price)}
+            </option>
+          ))}
+        </select>
+
+        <select
+          value={status}
+          onChange={(e) => setStatus(e.target.value)}
+          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-hidden shadow-2xs cursor-pointer"
+          title="Lọc theo Status trong file đơn xưởng"
+        >
+          <option value="">Tất cả Status</option>
+          {(data?.factoryStatuses ?? []).map((s) => (
+            <option key={s.status ?? "none"} value={s.status ?? "none"} className={s.excluded ? "text-red-600" : undefined}>
+              {s.status ?? "Chưa có Status"} · {s.rows.toLocaleString()} dòng
             </option>
           ))}
         </select>
