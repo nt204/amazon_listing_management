@@ -6,6 +6,7 @@ import { getDatabaseClient } from "../db";
 import type { AiUsage } from "./ai-usage";
 import type { ExcludedCounts } from "./filters";
 import { newReleasesUrl } from "./new-releases";
+import { recordScanHistory, warnHistory } from "./market-history";
 import { salesBasis } from "./sales-basis";
 import type { AsinMetrics, NicheResearchRow } from "./types";
 
@@ -377,6 +378,7 @@ export async function completeNrRun(
       WHERE node_id = ${run.node_id}
     `;
   });
+  await recordScanHistory(sql, result.rows).catch(warnHistory("lượt New Release"));
 }
 
 export async function failNrRun(runId: string, error: string, log: string[], aiUsage: AiUsage | null): Promise<void> {

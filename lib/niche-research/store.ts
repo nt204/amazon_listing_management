@@ -12,6 +12,7 @@ import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
 import { finishScanRequest } from "./scan-requests";
 import { finishStoreRequest } from "./store-requests";
 import { recordWatchRun } from "./watch-store";
+import { recordScanHistory, warnHistory } from "./market-history";
 import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
 import type { KnownRelevance } from "./relevance";
@@ -284,6 +285,7 @@ export async function completeRun(
     }
   }
   await saveItems(runId, rows);
+  await recordScanHistory(sql, rows).catch(warnHistory("lượt quét ngách"));
   await sql`
     UPDATE niche_research_runs
     SET status = 'completed', asin_count = ${rows.filter((r) => !r.offTopic).length}, progress = ${progress},
@@ -517,6 +519,7 @@ export async function importNicheRun(input: {
     RETURNING id
   `;
   await saveItems(created.id, input.rows);
+  await recordScanHistory(sql, input.rows, input.crawledAt).catch(warnHistory("nhập lượt từ file"));
   await sql`
     UPDATE niche_research_runs SET summary = ${sql.json(JSON.parse(JSON.stringify(summarizeRun(input.rows))))}
     WHERE id = ${created.id}

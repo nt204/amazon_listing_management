@@ -16,6 +16,7 @@ import {
   type H10RankCrawlConfig,
 } from "@/lib/ppc/h10-rank-crawl-config";
 import { PPC_TO_ACCOUNTING_STORE_NAME_MAP } from "@/lib/ppc/store-aliases";
+import { currentVolumeRecords, warnHistory, writeKeywordMonths } from "@/lib/niche-research/market-history";
 import {
   getHelium10PlaywrightConfig,
   mineHelium10Keywords,
@@ -575,6 +576,8 @@ export async function upsertVolumes(sql: Sql, marketplace: string, source: strin
         END
     `;
   }
+  // keyword_search_volumes chỉ giữ số mới nhất → ghi thêm số tháng này vào lịch sử theo tháng
+  await writeKeywordMonths(sql, currentVolumeRecords(marketplace, source, items)).catch(warnHistory("search volume"));
   const withVolume = Array.from(byKeyword)
     .filter(([, item]) => typeof item.search_volume === "number" && item.search_volume > 0)
     .map(([keyword]) => keyword);

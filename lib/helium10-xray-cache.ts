@@ -5,6 +5,7 @@
 import "server-only";
 
 import { getDatabaseClient, setAppSetting } from "./db";
+import { recordXrayHistory, warnHistory } from "./niche-research/market-history";
 import { fetchXrayRaw, parseXray, XRAY_ASINS_PER_REQUEST, type XrayAsinSales, type XrayRaw } from "./helium10-xray";
 
 /** ASIN có số liệu tra trong chừng này ngày thì dùng lại (khớp CHILD_SALES_REUSE_DAYS). */
@@ -56,6 +57,8 @@ async function writeCache(asins: string[], data: Record<string, RawEntry | undef
     INSERT INTO helium10_xray_cache ${sql(records)}
     ON CONFLICT (asin) DO UPDATE SET found = EXCLUDED.found, raw = EXCLUDED.raw, fetched_at = EXCLUDED.fetched_at
   `;
+  // Bộ nhớ trên ghi đè (lịch sử ngày ~30 ngày bị thay mỗi lần tra lại) → gộp chuỗi ngày vào bảng lịch sử
+  await recordXrayHistory(sql, asins.map((asin) => ({ asin, raw: data[asin]?.data }))).catch(warnHistory("Xray"));
 }
 
 /**
