@@ -58,6 +58,8 @@ export interface AiIdea {
   keep?: string;
   change?: string;
   avoid?: string;
+  /** Một dòng ≤ 12 chữ tóm art mới — hiện ở danh sách thay cho cả câu Giữ / Đổi (từ 16/12/2026). */
+  headline?: string;
 }
 
 export interface ScoutResult {
@@ -335,6 +337,7 @@ function parseIdea(content: string): AiIdea | null {
       keep: text(j.keep),
       change,
       avoid: text(j.avoid),
+      headline: text(j.headline),
     };
   } catch {
     return null;
@@ -371,11 +374,12 @@ Việc của bạn (KHÔNG viết số liệu, số liệu đã có riêng). Rú
 - change (Differentiated Angle): một art cụ thể của mình — PHẢI ĐỔI gì so với mẫu đang bán (art mới, style, bố cục, quote…).
 - avoid: điều phải TRÁNH (chép y nguyên, chi tiết khó in trên phôi này…).
 - risk: rủi ro sản xuất; không có thì ghi "Không thấy".
+- headline: tóm art mới (change) trong tối đa 10 chữ, như tên mẫu; không nhắc lại tên chủ đề hay phôi.
 Luật bắt buộc:
 - GIỮ NGUYÊN chủ đề "${gap.nicheLabel}" và dịp (occasion) của các mẫu đang bán (mẫu Giáng sinh thì vẫn Giáng sinh, không đổi sang sinh nhật, Valentine, Halloween…). Chỉ đổi art, không đổi dịp hay chủ đề.
 - Chủ đề là thương hiệu, đội thể thao, trường đại học, giải đấu, nhân vật phim/truyện/game hoặc người nổi tiếng → feasible=false, reject_reason bắt đầu bằng "Bản quyền:".
 Trả JSON thuần, tiếng Việt, mỗi trường 1 câu ngắn:
-{"feasible": true, "reject_reason": "", "phoi": "...", "keep": "...", "change": "...", "avoid": "...", "risk": "..."}`;
+{"feasible": true, "reject_reason": "", "phoi": "...", "keep": "...", "change": "...", "avoid": "...", "risk": "...", "headline": "..."}`;
   const res = await client.complete({
     messages: [{
       role: "user",
@@ -504,7 +508,7 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     ...withAi.filter((g) => g.ai?.feasible === false).map(lean),
     ...blocked.slice(0, 40).map((g) => ({
       ...lean(scoreCandidate(g, noEvidence, { config: cfg })),
-      ai: { feasible: false, rejectReason: g.blocked ?? null, phoi: "", art: "", risk: "", keep: "", change: "", avoid: "" } as AiIdea,
+      ai: { feasible: false, rejectReason: g.blocked ?? null, phoi: "", art: "", risk: "", keep: "", change: "", avoid: "", headline: "" } as AiIdea,
     })),
   ];
   return {

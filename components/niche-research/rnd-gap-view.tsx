@@ -146,12 +146,12 @@ function EvidenceTiles({ idea, twoColumns = false }: { idea: GapIdea; twoColumns
         return (
           <li key={step.title} className={`rounded-xl border p-3 ${st.box}`}>
             <div className="flex items-center gap-2 mb-1">
-              <st.Icon className={`w-6 h-6 shrink-0 ${st.icon}`} weight="fill" aria-label={st.note} />
-              <span className="text-base font-bold text-slate-900">
+              <st.Icon className={`w-5 h-5 shrink-0 ${st.icon}`} weight="fill" aria-label={st.note} />
+              <span className="text-sm font-bold text-slate-900">
                 {i + 1}. {step.title}
               </span>
             </div>
-            <div className="text-[15px] text-slate-800 leading-snug">{step.text}</div>
+            <div className="text-sm text-slate-700 leading-snug">{step.text}</div>
           </li>
         );
       })}
@@ -196,12 +196,10 @@ function IdeaPanel({ item, job, onGenerate }: { item: GapListItem; job: ImageJob
       {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
       <div className="border-t border-emerald-200 pt-2">
         <div className="text-sm text-emerald-900">Dự kiến mỗi mẫu bán</div>
-        <div className="text-3xl font-bold text-emerald-950 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
-        <div className="text-sm text-emerald-900">đơn/tháng</div>
-        <div className="text-sm text-slate-600 mt-1 leading-snug">
-          {estimateBasis(g)}
-          {xrayNote(g)}
+        <div className="text-3xl font-bold text-emerald-950 tabular-nums leading-tight" title={`${estimateBasis(g)}${xrayNote(g)}`}>
+          {g.estimate != null ? `~${fmt(g.estimate)}` : "—"}
         </div>
+        <div className="text-sm text-emerald-900">đơn/tháng{noXray(g) ? " · chưa kiểm Xray" : ""}</div>
       </div>
     </div>
   );
@@ -224,7 +222,7 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
         <div className="text-base font-bold text-indigo-900">Design &quot;{g.nicheLabel}&quot;</div>
         <div className="text-[15px] text-indigo-900 mb-2">
           {g.kind === "deepen" || g.kind === "emerging"
-            ? `Mẫu đang bán trên chính ${g.phoiLabel}`
+            ? `${g.cellAsins} mẫu trên phôi này · ${fmt(g.cellSales)} đơn/tháng`
             : `${fmt(designSales)} đơn/tháng · bán tốt trên ${g.provenPhoi.length} phôi khác`}
         </div>
         <div className="grid grid-cols-2 gap-2">
@@ -245,14 +243,9 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
         {blank && (
           <figure className="bg-white rounded-xl border border-amber-200 p-1">
             <img src={thumb(blank.image)} alt={blank.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
-            <figcaption className="text-sm text-slate-600 text-center">Mẫu phôi bán chạy nhất (chủ đề khác)</figcaption>
+            <figcaption className="text-sm text-slate-600 text-center">Bán chạy nhất (chủ đề khác)</figcaption>
           </figure>
         )}
-        <div className="mt-2 text-[15px] text-amber-950">
-          {g.kind === "deepen" || g.kind === "emerging"
-            ? <>Đã có {g.cellAsins} mẫu &quot;{g.nicheLabel}&quot; trên phôi này, bán {fmt(g.cellSales)} đơn/tháng</>
-            : g.cellAsins === 0 ? <>Chưa có mẫu &quot;{g.nicheLabel}&quot; nào bán chạy trên phôi này</> : <>Mới {g.cellAsins} mẫu &quot;{g.nicheLabel}&quot; trên phôi này</>}
-        </div>
       </div>
       <Operator sign="=" />
       <IdeaPanel item={item} job={job} onGenerate={onGenerate} />
@@ -264,11 +257,11 @@ function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean 
   if (!idea.ai) return null;
   const ai = idea.ai;
   const rows: Array<[string, string]> = ai.change
-    ? ([["Phôi", ai.phoi], ["Giữ — Proven Pattern", ai.keep ?? ""], ["Đổi — Differentiated Angle", ai.change], ["Tránh", ai.avoid ?? ""]] as Array<[string, string]>).filter(([, v]) => v)
+    ? ([["Phôi", ai.phoi], ["Giữ", ai.keep ?? ""], ["Đổi", ai.change], ["Tránh", ai.avoid ?? ""]] as Array<[string, string]>).filter(([, v]) => v)
     : [["Phôi", ai.phoi], ["Art", ai.art]];
   if (withRisk && ai.risk) rows.push(["Rủi ro", ai.risk]);
   return (
-    <dl className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[150px_minmax(0,1fr)] gap-x-3 gap-y-2 text-base rounded-xl bg-slate-50 border border-slate-200 p-3">
+    <dl className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-2 text-base rounded-xl bg-slate-50 border border-slate-200 p-3">
       {rows.map(([k, v]) => (
         <Fragment key={k}>
           <dt className="font-bold text-slate-600">{k}</dt>
@@ -288,17 +281,8 @@ function CardHeader({ item, big = false }: { item: GapListItem; big?: boolean })
         <span className="text-slate-400 font-normal"> + </span>
         <span className="text-amber-800">{g.phoiLabel}</span>
       </h3>
-      <div className="text-base text-slate-600 mt-1">{g.timing}</div>
+      {shortTiming(g) && <div className="text-base text-slate-600 mt-1">{shortTiming(g)}</div>}
     </div>
-  );
-}
-
-function Thumb({ src, alt, ring, caption }: { src: string; alt: string; ring: string; caption?: string }) {
-  return (
-    <figure className="shrink-0 w-[72px]">
-      <img src={src} alt={alt} title={alt} loading="lazy" className={`w-[72px] h-[72px] object-contain rounded-lg bg-white border ${ring}`} />
-      {caption && <figcaption className="text-xs text-slate-600 text-center tabular-nums mt-0.5 truncate">{caption}</figcaption>}
-    </figure>
   );
 }
 
@@ -309,26 +293,58 @@ function shortTiming(g: GapIdea) {
   return g.label === "Làm ngay" ? "" : g.timing;
 }
 
-/** Một dòng phụ, chữ xám: hướng · độ tin · hạn (nhãn màu + 4 bước kiểm để ở trang chi tiết). */
-function rowMeta(g: GapIdea) {
-  const parts = [
-    g.kind ? `${GAP_KIND_VI[g.kind]}${g.confidence === "proven" ? "" : " (thử nghiệm)"}` : "",
+/** Nhãn nhỏ của hàng: hướng · hạn · chưa kiểm Xray (đủ câu ở trang chi tiết). */
+function rowChips(g: GapIdea): string[] {
+  return [
+    g.kind ? `${GAP_KIND_VI[g.kind]}${g.confidence === "proven" ? "" : " · thử nghiệm"}` : "",
     shortTiming(g) || g.label,
-    noXray(g) ? "chưa kiểm Xray" : "",
-  ];
-  return parts.filter(Boolean).join(" · ");
+    noXray(g) ? "Chưa kiểm Xray" : "",
+  ].filter(Boolean);
 }
 
-/** Một hàng gợi ý: chỉ điều cần để quyết định — art ngách + phôi, Giữ / Đổi, ảnh mẫu, số dự kiến, nút. */
+/** Một dòng nói cái mới: AI tóm (headline) → câu Đổi / Art cắt 1 dòng (lượt cũ chưa có headline). */
+const ideaLine = (g: GapIdea) => g.ai?.headline || g.ai?.change || g.ai?.art || "";
+
+/** Nút Làm / Bỏ gọn (chỉ biểu tượng) cho hàng trong danh sách. */
+function DecisionIcons({ item, onDecide, busy }: { item: GapListItem; onDecide: (item: GapListItem, d: GapDecision | null) => void; busy: boolean }) {
+  const btn = (d: GapDecision, label: string, Icon: typeof CheckCircle, on: string) => {
+    const active = item.decision === d;
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onDecide(item, active ? null : d);
+        }}
+        aria-label={label}
+        title={active ? `${label} — bấm lần nữa để bỏ chọn` : label}
+        className={`p-1.5 rounded-lg border transition disabled:opacity-50 ${active ? on : "bg-white border-slate-300 text-slate-700 hover:bg-slate-50"}`}
+      >
+        <Icon className="w-5 h-5" weight={active ? "fill" : "regular"} />
+      </button>
+    );
+  };
+  return (
+    <div className="flex gap-1.5">
+      {btn("make", "Làm", CheckCircle, "bg-emerald-600 border-emerald-600 text-white")}
+      {btn("skip", "Bỏ", XCircle, "bg-slate-700 border-slate-700 text-white")}
+    </div>
+  );
+}
+
+/** Một hàng gợi ý: chỉ điều cần để quyết định — cặp chủ đề + phôi, một dòng ý tưởng, nhãn, ảnh mẫu, số dự kiến, nút.
+ *  Giữ / Đổi / Tránh đầy đủ ở trang chi tiết. */
 function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapListItem; job: ImageJob | undefined; onOpen: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
   const g = item.idea;
   const image = item.images[0];
   const generating = Boolean(job?.generating);
+  const line = ideaLine(g);
   return (
     <article
-      className={`bg-white border rounded-xl p-4 grid gap-x-6 gap-y-3 items-center grid-cols-[96px_minmax(0,1fr)] xl:grid-cols-[96px_minmax(0,1fr)_auto_110px_auto] ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
+      className={`bg-white border rounded-xl px-3 py-2.5 grid gap-x-4 gap-y-2 items-center grid-cols-[64px_minmax(0,1fr)] lg:grid-cols-[64px_minmax(0,1fr)_auto_96px_auto] ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
     >
-      <div className="relative w-24 h-24 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 self-start">
+      <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
         {image ? (
           <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
             <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
@@ -339,10 +355,10 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
             disabled={generating}
             onClick={() => onGenerate(item)}
             title="Tạo ảnh minh hoạ AI (khoảng 1 phút)"
-            className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-500 text-xs font-semibold hover:bg-slate-100 disabled:opacity-80"
+            aria-label="Tạo ảnh minh hoạ AI"
+            className="w-full h-full flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-80"
           >
             {generating ? <Loader2 className="w-5 h-5 animate-spin" /> : <MagicWand className="w-5 h-5" />}
-            {generating ? "Đang vẽ…" : "Tạo ảnh AI"}
           </button>
         )}
         {generating && image && (
@@ -350,47 +366,45 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
             <Loader2 className="w-5 h-5 animate-spin text-slate-600" />
           </span>
         )}
-        <span className="absolute top-1 left-1 min-w-6 h-6 px-1 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
+        <span className="absolute top-0.5 left-0.5 min-w-5 h-5 px-1 rounded-full bg-slate-900 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
       </div>
 
       <div className="min-w-0">
-        <button type="button" onClick={onOpen} className="text-left text-lg font-bold leading-snug hover:underline">
-          <span className="text-indigo-700">{g.nicheLabel}</span>
-          <span className="text-slate-400 font-normal"> trên </span>
-          <span className="text-amber-800">{g.phoiLabel}</span>
-        </button>
-        <div className="text-sm text-slate-500" title={g.timing}>{rowMeta(g)}</div>
-        {g.ai?.change ? (
-          <dl className="mt-2 grid grid-cols-[44px_minmax(0,1fr)] gap-x-2 gap-y-1 text-[15px] leading-snug">
-            {g.ai.keep && (
-              <>
-                <dt className="font-semibold text-slate-500">Giữ</dt>
-                <dd className="text-slate-800 line-clamp-2">{g.ai.keep}</dd>
-              </>
-            )}
-            <dt className="font-semibold text-slate-500">Đổi</dt>
-            <dd className="text-slate-800 line-clamp-2">{g.ai.change}</dd>
-          </dl>
-        ) : g.ai?.art ? (
-          <div className="mt-2 text-[15px] text-slate-800 line-clamp-2">{g.ai.art}</div>
-        ) : null}
+        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
+          <button type="button" onClick={onOpen} className="text-left text-base font-bold leading-snug hover:underline">
+            <span className="text-indigo-700">{g.nicheLabel}</span>
+            <span className="text-slate-400 font-normal"> trên </span>
+            <span className="text-amber-800">{g.phoiLabel}</span>
+          </button>
+          {rowChips(g).map((c) => (
+            <span key={c} className="px-1.5 rounded bg-slate-100 text-xs text-slate-600 whitespace-nowrap" title={g.timing}>{c}</span>
+          ))}
+        </div>
+        {line && <div className="mt-0.5 text-sm text-slate-700 truncate" title={g.ai?.change || line}>{line}</div>}
         {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
       </div>
 
-      <div className="col-start-2 xl:col-start-3 flex items-center gap-2">
+      <div className="col-start-2 lg:col-start-3 flex items-center gap-1.5">
         {g.nicheTop.slice(0, 3).map((a) => (
-          <Thumb key={a.asin} src={thumb(a.image, 160)} alt={a.title} ring="border-slate-200" caption={`${salesText(a)}/th`} />
+          <img
+            key={a.asin}
+            src={thumb(a.image, 120)}
+            alt={a.title}
+            title={`${a.title} — ${salesText(a)} đơn/tháng`}
+            loading="lazy"
+            className="w-12 h-12 object-contain rounded-md bg-white border border-slate-200"
+          />
         ))}
       </div>
 
-      <div className="col-start-2 xl:col-start-4" title={`${estimateBasis(g)}${xrayNote(g)}`}>
-        <div className="text-2xl font-bold text-slate-900 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
-        <div className="text-sm text-slate-500">đơn/tháng/mẫu</div>
+      <div className="col-start-2 lg:col-start-4" title={`Dự kiến mỗi mẫu bán. ${estimateBasis(g)}${xrayNote(g)}`}>
+        <div className="text-xl font-bold text-slate-900 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
+        <div className="text-xs text-slate-500">đơn/tháng/mẫu</div>
       </div>
 
-      <div className="col-start-2 xl:col-start-5 flex xl:flex-col items-center xl:items-stretch gap-2">
-        <DecisionButtons item={item} onDecide={onDecide} busy={busy} />
-        <button type="button" onClick={onOpen} className="text-sm font-semibold text-indigo-700 hover:underline">
+      <div className="col-start-2 lg:col-start-5 flex items-center gap-3">
+        <DecisionIcons item={item} onDecide={onDecide} busy={busy} />
+        <button type="button" onClick={onOpen} className="text-sm font-semibold text-indigo-700 hover:underline whitespace-nowrap">
           Chi tiết →
         </button>
       </div>
@@ -576,9 +590,11 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
             <AiText idea={g} withRisk />
             <EvidenceTiles idea={g} twoColumns />
           </div>
-          <ChartBox title="Toàn bộ số liệu" note="Số bán: Xray số riêng ASIN → SellerSprite (1 biến thể) → nhãn “bought” (tối thiểu) → số nhóm ÷ biến thể (thô). Lượt tìm: Helium 10 Magnet. AI không viết số.">
+          <details className="bg-white border border-slate-200 rounded-xl p-4">
+            <summary className="cursor-pointer text-lg font-bold text-slate-900">Số liệu gốc</summary>
+            <div className="text-sm text-slate-500 mt-1 mb-3">Số bán: Xray số riêng ASIN → SellerSprite (1 biến thể) → nhãn “bought” (tối thiểu) → số nhóm ÷ biến thể (thô). Lượt tìm: Helium 10 Magnet. AI không viết số.</div>
             <EvidenceNumbers idea={g} />
-          </ChartBox>
+          </details>
           {error && <div className="text-sm text-rose-700">{error}</div>}
           <div className="grid lg:grid-cols-2 gap-4">
             <ChartBox
