@@ -17,6 +17,7 @@ interface SaveResponse {
   columns?: string;
   duplicates?: number;
   skipped?: number;
+  excluded?: number;
   error?: string;
 }
 
@@ -32,6 +33,7 @@ interface PreviewResponse {
   mode?: "dedupe" | "sum_lines";
   duplicates?: number;
   skipped?: number;
+  excluded?: number;
   error: string | null;
 }
 
@@ -48,6 +50,7 @@ function describe(r: SaveResponse) {
   if (r.unchanged) parts.push(`giữ nguyên ${fmt(r.unchanged)}`);
   if (r.duplicates) parts.push(`bỏ ${fmt(r.duplicates)} dòng trùng`);
   if (r.skipped) parts.push(`bỏ ${fmt(r.skipped)} dòng thiếu dữ liệu`);
+  if (r.excluded) parts.push(`${fmt(r.excluded)} đơn hủy / hoàn 100% không tính basecost`);
   const match = [...r.stores.map((s) => `${s.name} ${fmt(s.orders)}`), ...(r.unmatched ? [`chưa khớp ${fmt(r.unmatched)}`] : [])];
   return `${parts.join(" · ")}${match.length ? ` — ${match.join(", ")}` : ""}`;
 }
@@ -354,6 +357,9 @@ function MultiFilePreview({
                   {data.mode === "sum_lines" && " · cộng NetPrice các dòng của đơn"}
                   {data.duplicates ? ` · bỏ ${fmt(data.duplicates)} dòng trùng` : ""}
                   {data.skipped ? ` · bỏ ${fmt(data.skipped)} dòng thiếu dữ liệu` : ""}
+                  {data.excluded ? (
+                    <span className="font-semibold text-red-600"> · {fmt(data.excluded)} đơn hủy / hoàn 100% không tính basecost</span>
+                  ) : null}
                 </p>
               </>
             )}

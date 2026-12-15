@@ -49,7 +49,12 @@ def load_pw_costs(conn, store_id, order_ids):
         return {}
     cur = conn.cursor()
     cur.execute("""
-        SELECT regexp_replace(order_id, '^(RS-)+', '', 'i'), SUM(total_fee)::float
+        -- Đơn xưởng hủy / hoàn 100% không tính; đơn chỉ còn dòng hủy = 0. NULL = chưa có basecost file (tạm tính Bảng mã)
+        SELECT regexp_replace(order_id, '^(RS-)+', '', 'i'), CASE
+                 WHEN COALESCE(SUM(total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(factory_status)), 0) > 0
+                      OR bool_or(accounting_fbm_cost_excluded(factory_status))
+                 THEN COALESCE(SUM(total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(factory_status)), 0)::float
+               END
         FROM accounting_fbm_order_costs
         WHERE regexp_replace(order_id, '^(RS-)+', '', 'i') = ANY(%s)
         GROUP BY 1
@@ -123,8 +128,8 @@ def build_basecost_rows(orders, month, referral, cost, pw, settled):
         first = oid not in seen_orders
         seen_orders.add(oid)
         if first:
-            order_pw = pw.get(oid, 0.0)
-            basecost = -(order_pw if order_pw else qty * cost.get(k, 0.0))
+            order_pw = pw.get(oid)
+            basecost = -(order_pw if order_pw is not None else qty * cost.get(k, 0.0))
         else:
             basecost = 0.0
         rows.append({

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { describeFbmCostTable, normalizeManualCosts, parseFbmCostTable } from "../lib/accounting/fbm-order-cost-parse";
+import { describeFbmCostTable, isFbmCostExcluded, normalizeManualCosts, parseFbmCostTable } from "../lib/accounting/fbm-order-cost-parse";
 
 test("file Order_*.xlsx: Order ID trùng chỉ lấy dòng đầu (Total Fee là tổng đơn)", () => {
   const parsed = parseFbmCostTable([
@@ -13,11 +13,42 @@ test("file Order_*.xlsx: Order ID trùng chỉ lấy dòng đầu (Total Fee là
   assert.ok(parsed);
   assert.equal(parsed.mode, "dedupe");
   assert.deepEqual(parsed.rows, [
-    { orderId: "111-0000001-0000001", totalFee: 10.5 },
-    { orderId: "RESEND_111-0000002-0000002_1", totalFee: 4.04 },
+    { orderId: "111-0000001-0000001", totalFee: 10.5, status: "COMPLETED" },
+    { orderId: "RESEND_111-0000002-0000002_1", totalFee: 4.04, status: "CONFIRMED" },
   ]);
   assert.equal(parsed.duplicates, 1);
   assert.equal(parsed.skipped, 1);
+  assert.equal(parsed.excluded, 0);
+});
+
+test("file Order_*.xlsx: đọc cột Status (không lấy Tracking Status), đếm đơn hủy / hoàn 100%", () => {
+  const parsed = parseFbmCostTable([
+    ["Order ID", "Total Fee", "Status", "Tracking Status"],
+    ["111-2473282-3637020", 8.699999809265137, "CANCELED - Cancel-Full - $8.699999809265137", "x"],
+    ["RS-111-2473282-3637020", 8.699999809265137, "CONFIRMED", "x"],
+    ["112-7425790-7766604", 17.100000381469727, "REFUNDED - Refund 100% - $17.100000381469727", ""],
+    ["113-7118795-3755431", 8.699999809265137, "CANCELED - Cancel-File - $6.849999904632568", ""],
+    ["111-0000000-0000005", 8.7, "REQUEST_REFUND", ""],
+  ]);
+  assert.ok(parsed);
+  assert.deepEqual(
+    parsed.rows.map((r) => [r.orderId, isFbmCostExcluded(r.status)]),
+    [
+      ["111-2473282-3637020", true],
+      ["RS-111-2473282-3637020", false],
+      ["112-7425790-7766604", true],
+      ["113-7118795-3755431", true],
+      ["111-0000000-0000005", false],
+    ],
+  );
+  assert.equal(parsed.excluded, 3);
+});
+
+test("isFbmCostExcluded: chỉ hủy / hoàn 100%", () => {
+  assert.equal(isFbmCostExcluded("REFUNDED - Refund 50% - $4.35"), false);
+  assert.equal(isFbmCostExcluded("COMPLETED"), false);
+  assert.equal(isFbmCostExcluded(null), false);
+  assert.equal(isFbmCostExcluded("canceled"), true);
 });
 
 test("file export Printway: cộng NetPrice các dòng của đơn, bỏ dòng lặp", () => {

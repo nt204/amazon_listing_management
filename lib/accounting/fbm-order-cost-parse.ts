@@ -6,6 +6,17 @@
 export interface FbmOrderCost {
   orderId: string;
   totalFee: number;
+  /** Cột Status của file đơn xưởng (vd "CANCELED - Cancel-Full - $8.70"); null = file không có cột Status / dán tay */
+  status?: string | null;
+}
+
+/**
+ * Đơn xưởng đã hủy (CANCELED…) hoặc hoàn 100% (REFUNDED - Refund 100%…) không tính basecost.
+ * Giữ khớp với hàm SQL accounting_fbm_cost_excluded (db/migrations/238_fbm_order_cost_status.sql).
+ */
+export function isFbmCostExcluded(status: string | null | undefined): boolean {
+  if (!status) return false;
+  return /^\s*CANCEL/i.test(status) || /^\s*REFUNDED\b.*\b100\s*%/i.test(status);
 }
 
 export interface FbmCostParseResult {
@@ -19,6 +30,8 @@ export interface FbmCostParseResult {
   duplicates: number;
   /** Dòng thiếu Order ID hoặc phí không phải số */
   skipped: number;
+  /** Đơn hủy / hoàn 100% theo cột Status (vẫn lưu, không tính basecost) */
+  excluded: number;
 }
 
 const norm = (value: unknown) =>
@@ -47,6 +60,8 @@ const ORDER_FUZZY = (k: string) => /order(id|number|no)|madon/.test(k) && !/^pw|
 const FEE_FUZZY = (k: string) =>
   /total.*(fee|cost|price|amount)|(fee|cost)total|basecost|tongphi/.test(k) && !/ship|handl|tax|discount|refund|item/.test(k);
 const LINE_FEE_HEADERS = new Set(["netprice"]);
+// Chỉ đúng cột "Status" (không lấy "Tracking Status")
+const STATUS_HEADERS = ["status", "orderstatus", "trangthai"];
 const LINE_KEY_HEADERS = ["pworderid", "itemsku", "lineitemid", "itemid"];
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
@@ -73,6 +88,14 @@ export function parseFee(value: unknown): number | null {
   return Number.isFinite(n) ? round4(n) : null;
 }
 
+function statusIndex(keys: string[]) {
+  for (const k of STATUS_HEADERS) {
+    const i = keys.indexOf(k);
+    if (i >= 0) return i;
+  }
+  return -1;
+}
+
 /** Tìm dòng tiêu đề (trong 10 dòng đầu) có cột Order ID và cột phí. */
 function findHeader(table: unknown[][]) {
   for (let r = 0; r < Math.min(10, table.length); r++) {
@@ -86,6 +109,7 @@ function findHeader(table: unknown[][]) {
         fee: keys.indexOf(feeKey),
         feeKey,
         lineKeys: LINE_KEY_HEADERS.map((k) => keys.indexOf(k)).filter((i) => i >= 0),
+        status: statusIndex(keys),
         labels: (table[r] ?? []).map(cellText),
       };
     }
@@ -125,12 +149,14 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
       fee: columns.fee,
       feeKey: keys[columns.fee] ?? "",
       lineKeys: LINE_KEY_HEADERS.map((k) => keys.indexOf(k)).filter((i) => i >= 0),
+      status: statusIndex(keys),
       labels,
     };
   }
   if (!header) return null;
   const sumLines = LINE_FEE_HEADERS.has(header.feeKey);
   const totals = new Map<string, number>();
+  const statuses = new Map<string, string>();
   const seenLines = new Set<string>();
   let sourceRows = 0;
   let duplicates = 0;
@@ -145,6 +171,8 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
       skipped++;
       continue;
     }
+    const status = header.status >= 0 ? cellText(row[header.status]) : "";
+    if (status && !statuses.has(orderId)) statuses.set(orderId, status);
     if (sumLines) {
       if (header.lineKeys.length) {
         const lineKey = [orderId, ...header.lineKeys.map((i) => cellText(row[i]))].join("\u0001");
@@ -162,14 +190,19 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
     }
   }
 
+  const hasStatus = header.status >= 0;
+  const rows: FbmOrderCost[] = [...totals].map(([orderId, totalFee]) =>
+    hasStatus ? { orderId, totalFee, status: statuses.get(orderId) ?? null } : { orderId, totalFee },
+  );
   return {
-    rows: [...totals].map(([orderId, totalFee]) => ({ orderId, totalFee })),
+    rows,
     orderColumn: header.labels[header.order],
     feeColumn: header.labels[header.fee],
     mode: sumLines ? "sum_lines" : "dedupe",
     sourceRows,
     duplicates,
     skipped,
+    excluded: rows.filter((r) => isFbmCostExcluded(r.status)).length,
   };
 }
 

@@ -18,6 +18,8 @@ export interface FbmPwCostRow {
   quantity: number | null;
   sup: string | null;
   cost_status: "imported" | "provisional";
+  /** Status theo từng dòng file đơn xưởng của đơn (gồm đơn gửi lại RS-); excluded = hủy / hoàn 100%, không tính basecost */
+  statuses: { order_id: string; status: string; excluded: boolean }[] | null;
 }
 
 export interface FbmPwMonth {
@@ -52,6 +54,19 @@ export interface FbmPwFilter {
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 
 /** Câu SELECT con (fragment, chưa chạy) để nhúng vào truy vấn phân trang / thống kê / xuất file. */
+// Gộp đơn gửi lại RS-/RS-RS- vào Order ID gốc. total_fee chỉ cộng dòng được tính (bỏ đơn xưởng hủy / hoàn 100%);
+// has_excluded: có dòng hủy / hoàn → đơn đã có basecost từ file (kể cả = 0), không tạm tính theo Bảng mã.
+const COST_AGG = (sql: Sql) => sql`
+  COALESCE(SUM(c.total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(c.factory_status)), 0)::float AS total_fee,
+  bool_or(accounting_fbm_cost_excluded(c.factory_status)) AS has_excluded,
+  json_agg(json_build_object(
+    'order_id', c.order_id, 'status', c.factory_status, 'excluded', accounting_fbm_cost_excluded(c.factory_status)
+  ) ORDER BY c.order_id) FILTER (WHERE COALESCE(c.factory_status, '') <> '') AS statuses,
+  string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
+  string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
+  MAX(c.updated_at) AS updated_at
+`;
+
 function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
   const search = filter.search?.trim() ? `%${filter.search.trim()}%` : null;
   const month = filter.month && /^(\d{4}-\d{2}|none)$/.test(filter.month) ? filter.month : null;
@@ -63,10 +78,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
       WITH agg AS (
         SELECT
           regexp_replace(c.order_id, '^(RS-)+', '', 'i') AS order_id,
-          SUM(c.total_fee)::float AS total_fee,
-          string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
-          string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
-          MAX(c.updated_at) AS updated_at
+          ${COST_AGG(sql)}
         FROM accounting_fbm_order_costs c
         GROUP BY 1
       )
@@ -80,14 +92,15 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         NULL::text AS skus,
         NULL::int AS quantity,
         NULL::text AS sup,
-        CASE WHEN COALESCE(c.total_fee, 0) > 0 THEN 'imported' ELSE 'provisional' END AS cost_status
+        CASE WHEN COALESCE(c.total_fee, 0) > 0 OR c.has_excluded THEN 'imported' ELSE 'provisional' END AS cost_status,
+        c.statuses
       FROM agg c
       WHERE NOT EXISTS (
         SELECT 1 FROM accounting_orders ao
         WHERE ao.store_id = ANY(ARRAY(SELECT id FROM stores)) AND ao.amazon_order_id = c.order_id
       )
       ${sup && sup !== "none" ? sql`AND false` : sql``}
-      ${costStatus === "imported" ? sql`AND COALESCE(c.total_fee, 0) > 0` : costStatus === "provisional" ? sql`AND COALESCE(c.total_fee, 0) = 0` : sql``}
+      ${costStatus === "imported" ? sql`AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded)` : costStatus === "provisional" ? sql`AND COALESCE(c.total_fee, 0) = 0 AND NOT c.has_excluded` : sql``}
       ${search ? sql`AND (c.order_id ILIKE ${search} OR c.file_name ILIKE ${search})` : sql``}
     `;
   }
@@ -132,10 +145,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
     fbm_costs AS (
       SELECT
         regexp_replace(c.order_id, '^(RS-)+', '', 'i') AS order_id,
-        SUM(c.total_fee)::float AS total_fee,
-        string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
-        string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
-        MAX(c.updated_at) AS updated_at
+        ${COST_AGG(sql)}
       FROM accounting_fbm_order_costs c
       WHERE regexp_replace(c.order_id, '^(RS-)+', '', 'i') IN (SELECT amazon_order_id FROM o)
       GROUP BY 1
@@ -144,15 +154,15 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
       SELECT
         o.amazon_order_id AS order_id,
         CASE
-          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN c.total_fee::float
+          WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN c.total_fee::float
           ELSE COALESCE(o.est_cost, 0)::float
         END AS total_fee,
         CASE
-          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN c.source
+          WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN c.source
           ELSE 'provisional'
         END AS source,
         CASE
-          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN c.file_name
+          WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN c.file_name
           ELSE NULL
         END AS file_name,
         CASE
@@ -164,9 +174,10 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         o.quantity,
         o.sup,
         CASE
-          WHEN c.order_id IS NOT NULL AND COALESCE(c.total_fee, 0) > 0 THEN 'imported'
+          WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN 'imported'
           ELSE 'provisional'
-        END AS cost_status
+        END AS cost_status,
+        c.statuses
       FROM o
       LEFT JOIN fbm_costs c ON c.order_id = o.amazon_order_id
     )
@@ -253,7 +264,7 @@ export interface FbmCostSaveResult {
   unmatched: number;
 }
 
-/** Ghi Basecost theo Order ID: Order ID đã có thì thay Total Fee mới. */
+/** Ghi Basecost theo Order ID: Order ID đã có thì thay Total Fee + Status mới. */
 export async function saveFbmOrderCosts(
   rows: FbmOrderCost[],
   meta: { source: "file" | "manual"; fileName?: string | null; actor: string },
@@ -265,13 +276,18 @@ export async function saveFbmOrderCosts(
     for (let i = 0; i < rows.length; i += 2000) {
       const chunk = rows.slice(i, i + 2000);
       const written = await tx<{ inserted: boolean }[]>`
-        INSERT INTO accounting_fbm_order_costs (order_id, total_fee, source, file_name, updated_by, updated_at)
-        SELECT r.order_id, r.total_fee, ${meta.source}, ${meta.fileName ?? null}, ${meta.actor}, NOW()
-        FROM unnest(${chunk.map((r) => r.orderId)}::text[], ${chunk.map((r) => r.totalFee)}::numeric[]) AS r(order_id, total_fee)
+        INSERT INTO accounting_fbm_order_costs (order_id, total_fee, factory_status, source, file_name, updated_by, updated_at)
+        SELECT r.order_id, r.total_fee, NULLIF(r.factory_status, ''), ${meta.source}, ${meta.fileName ?? null}, ${meta.actor}, NOW()
+        FROM unnest(
+          ${chunk.map((r) => r.orderId)}::text[],
+          ${chunk.map((r) => r.totalFee)}::numeric[],
+          ${chunk.map((r) => r.status ?? "")}::text[]
+        ) AS r(order_id, total_fee, factory_status)
         ON CONFLICT (order_id) DO UPDATE SET
-          total_fee = EXCLUDED.total_fee, source = EXCLUDED.source, file_name = EXCLUDED.file_name,
-          updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+          total_fee = EXCLUDED.total_fee, factory_status = EXCLUDED.factory_status, source = EXCLUDED.source,
+          file_name = EXCLUDED.file_name, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
         WHERE accounting_fbm_order_costs.total_fee IS DISTINCT FROM EXCLUDED.total_fee
+           OR accounting_fbm_order_costs.factory_status IS DISTINCT FROM EXCLUDED.factory_status
         RETURNING (xmax = 0) AS inserted
       `;
       for (const w of written) {

@@ -34,6 +34,10 @@ interface FbmPwResponse {
 const money = (value: number | null | undefined) =>
   value == null ? "—" : value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+// Status theo dòng file đơn xưởng; dòng của đơn gửi lại ghi kèm Order ID RS-
+const statusTitle = (row: FbmPwCostRow) =>
+  (row.statuses ?? []).map((s) => `${s.order_id}: ${s.status}${s.excluded ? " (không tính basecost)" : ""}`).join("\n");
+
 function monthLabel(month: string | null) {
   if (!month) return "Chưa khớp đơn (mọi store)";
   const [y, m] = month.split("-");
@@ -182,6 +186,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                 <th className="w-14 text-center">STT</th>
                 <th>Order ID</th>
                 <th className="text-right">Total Fee</th>
+                <th>Status</th>
                 <th>Sup</th>
                 <th>Ngày đặt</th>
                 <th>SKU</th>
@@ -193,20 +198,20 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan={9} className="py-20 text-center text-slate-500 font-bold text-base">
+                  <td colSpan={10} className="py-20 text-center text-slate-500 font-bold text-base">
                     <ArrowClockwiseIcon size={28} className="mx-auto mb-2 animate-spin text-indigo-600" />
                     Đang tải Basecost FBM của Store {storeName}...
                   </td>
                 </tr>
               ) : query.isError ? (
                 <tr>
-                  <td colSpan={9} className="py-20 text-center text-rose-600 text-sm font-semibold">
+                  <td colSpan={10} className="py-20 text-center text-rose-600 text-sm font-semibold">
                     {(query.error as Error).message}
                   </td>
                 </tr>
               ) : rows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-20 text-center text-slate-500 text-sm">
+                  <td colSpan={10} className="py-20 text-center text-slate-500 text-sm">
                     <CalculatorIcon size={40} className="mx-auto mb-2 text-slate-400" />
                     {debouncedSearch || month || sup || costStatus ? (
                       "Không có dòng nào khớp bộ lọc."
@@ -231,6 +236,27 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                     <td className="text-center font-medium text-slate-500 tabular-nums">{(page - 1) * limit + index + 1}</td>
                     <td className="font-mono text-[12px]">{row.order_id}</td>
                     <td className="text-right font-semibold tabular-nums">{money(row.total_fee)}</td>
+                    <td className="max-w-[300px] truncate" title={statusTitle(row)}>
+                      {row.statuses?.length ? (
+                        <span className="inline-flex items-center gap-1">
+                          {row.statuses.map((s) => (
+                            <span
+                              key={s.order_id}
+                              className={
+                                s.excluded
+                                  ? "inline-flex items-center rounded-md bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700"
+                                  : "inline-flex items-center rounded-md bg-slate-100 px-1.5 py-0.5 text-[11px] font-semibold text-slate-600"
+                              }
+                            >
+                              {s.order_id !== row.order_id && "RS · "}
+                              {s.status}
+                            </span>
+                          ))}
+                        </span>
+                      ) : (
+                        <span className="text-slate-400">—</span>
+                      )}
+                    </td>
                     <td className="font-medium text-slate-700">
                       {row.sup ? (
                         <span className="inline-flex items-center rounded-md bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-700">

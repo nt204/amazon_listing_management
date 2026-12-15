@@ -20,7 +20,8 @@ type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
  *                    chỉ được chọn khi SKU không còn dòng nào khác.
  *   fbm_lines   — từng dòng 'Basecost-Fee FBM', khớp bảng mã theo SKU + ASIN của đơn, không khớp thì theo SKU:
  *     Revenue  I = (item-price + shipping-price) quy đổi USD (CAD 0.738, MXN 0.051, tiền khác = 0)
- *     Basecost K = dòng đầu tiên của Order ID: tổng NetPrice PW của đơn, nếu = 0 thì quantity × Total bảng mã;
+ *     Basecost K = dòng đầu tiên của Order ID: tổng NetPrice PW của đơn, nếu = 0 thì quantity × Total bảng mã
+ *                  (đơn xưởng hủy / hoàn 100% không cộng; đơn chỉ còn dòng hủy / hoàn thì = 0, không tạm tính);
  *                  các dòng sau của cùng đơn = 0 (COUNTIFS(B, U)=1)
  *     AMZ Fee  N = Revenue × % Referal;  Promotion J = item-promotion-discount (nguyên tệ)
  *   fbm_returns — RETURN: SKU = dòng order FBM đầu tiên của Order ID, Loại theo bảng mã FBM, giá trị = Total (USD).
@@ -66,7 +67,9 @@ function fbmBaseCtes(sql: Sql, storeId: string, range?: { startDate: string; end
     fbm_pw AS MATERIALIZED (
       SELECT
         regexp_replace(order_id, '^(RS-)+', '', 'i') AS order_id,
-        SUM(total_fee) AS pw_cost
+        -- Đơn xưởng hủy / hoàn 100% không tính; đơn chỉ còn dòng hủy thì basecost = 0 (không tạm tính theo Bảng mã)
+        COALESCE(SUM(total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(factory_status)), 0) AS pw_cost,
+        bool_or(accounting_fbm_cost_excluded(factory_status)) AS pw_has_excluded
       FROM accounting_fbm_order_costs
       WHERE regexp_replace(order_id, '^(RS-)+', '', 'i') IN (
         ${ranged
@@ -91,6 +94,7 @@ function fbmBaseCtes(sql: Sql, storeId: string, range?: { startDate: string; end
           WHEN ROW_NUMBER() OVER (
             PARTITION BY COALESCE(o.amazon_order_id, o.id::text) ORDER BY o.line_no NULLS LAST, o.ctid
           ) > 1 THEN 0
+          WHEN COALESCE(pw.pw_cost, 0) = 0 AND pw.pw_has_excluded THEN 0
           WHEN COALESCE(pw.pw_cost, 0) = 0 THEN COALESCE(o.quantity, 0) * COALESCE(me.total_cost, ms.total_cost, 0)
           ELSE pw.pw_cost
         END AS basecost,

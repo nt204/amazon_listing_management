@@ -10,6 +10,7 @@ import {
   normalizeManualCosts,
   ORDER_HEADER_LABELS,
   describeFbmCostTable,
+  isFbmCostExcluded,
   parseFbmCostTable,
   type FbmCostParseResult,
 } from "@/lib/accounting/fbm-order-cost-parse";
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
         { header: "Order ID", key: "order_id", width: 22 },
         { header: "Total Fee", key: "total_fee", width: 11 },
         { header: "Loại Basecost", key: "cost_status_label", width: 20 },
+        { header: "Status", key: "status_text", width: 40 },
         { header: "Sup", key: "sup", width: 16 },
         { header: "Ngày đặt", key: "order_date", width: 12 },
         { header: "SKU", key: "skus", width: 26 },
@@ -56,6 +58,7 @@ export async function GET(request: Request) {
         rows.map((r) => ({
           ...r,
           sup: r.sup ?? "",
+          status_text: (r.statuses ?? []).map((x) => (x.order_id === r.order_id ? x.status : `${x.order_id}: ${x.status}`)).join("; "),
           cost_status_label: r.cost_status === "imported" ? "Basecost chuẩn (Sup)" : "Basecost tạm tính",
           file_name:
             r.cost_status === "provisional"
@@ -66,6 +69,10 @@ export async function GET(request: Request) {
         })),
       );
       ws.getColumn("total_fee").numFmt = "#,##0.00";
+      // Đơn xưởng hủy / hoàn 100% (không tính basecost): chữ đỏ ở cột Status
+      ws.eachRow((row, n) => {
+        if (n > 1 && rows[n - 2]?.statuses?.some((x) => x.excluded)) row.getCell("status_text").font = { color: { argb: "FFDC2626" }, bold: true };
+      });
       const buffer = await wb.xlsx.writeBuffer();
       const storeName = (store?.name || "STORE").replace(/\s+/g, "_");
       const suffix = filter.month ? `_${filter.month}` : "";
@@ -148,7 +155,9 @@ export async function POST(request: Request) {
     const { parsed } = upload;
     const summary = parsed && {
       orders: parsed.rows.length,
-      total: Math.round(parsed.rows.reduce((sum, r) => sum + r.totalFee, 0) * 100) / 100,
+      // Tổng chỉ gồm đơn được tính (bỏ đơn xưởng hủy / hoàn 100%)
+      total: Math.round(parsed.rows.reduce((sum, r) => sum + (isFbmCostExcluded(r.status) ? 0 : r.totalFee), 0) * 100) / 100,
+      excluded: parsed.excluded,
       mode: parsed.mode,
       sourceRows: parsed.sourceRows,
       duplicates: parsed.duplicates,
