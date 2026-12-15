@@ -53,7 +53,15 @@ function queueReason(item: WatchItem): { label: string; tone: string } {
   return { label: `Tới hạn ${WATCH_FREQUENCY_LABEL[item.frequency].toLowerCase()}`, tone: "bg-slate-100 text-slate-700" };
 }
 
-export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId: string) => void; embedded?: boolean }) {
+export function ScannerPage({
+  onOpenRun,
+  onOpenDictionary,
+  embedded = false,
+}: {
+  onOpenRun: (runId: string) => void;
+  onOpenDictionary?: () => void;
+  embedded?: boolean;
+}) {
   const [status, setStatus] = useState<ScanStatusWithPause | null>(null);
   const [info, setInfo] = useState<ScannerInfo | null>(null);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
@@ -338,7 +346,20 @@ export function ScannerPage({ onOpenRun, embedded = false }: { onOpenRun: (runId
               </li>
             );
           })}
-          {info && info.queue.length === 0 && <li className="px-4 py-8 text-center text-slate-500">Không có ngách nào tới hạn.</li>}
+          {info && info.queue.length === 0 && (
+            <li className="px-4 py-8 text-center text-slate-500">
+              <p>Không có ngách nào tới hạn.</p>
+              {onOpenDictionary && (
+                <button
+                  type="button"
+                  onClick={onOpenDictionary}
+                  className="mt-2.5 inline-flex items-center gap-1.5 rounded-lg bg-[#2D8952] px-3 py-1.5 text-[13px] font-semibold text-white hover:bg-[#236E41]"
+                >
+                  Quét phôi mới →
+                </button>
+              )}
+            </li>
+          )}
           {!info && <li className="px-4 py-8 text-center text-slate-500">Đang tải…</li>}
         </ol>
         {info && info.queueTotal > info.queue.length && (

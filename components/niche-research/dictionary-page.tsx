@@ -3,8 +3,9 @@
 // Tab "Từ điển" của Quản lý quét: thêm / xoá ngách (từ điển ngách, nguồn gợi ý + Nạp từ điển) và phôi
 // (phôi tự thêm, gộp với phôi của Accounting khi gợi ý). Mục có sẵn chỉ xem; chỉ xoá được mục tự thêm.
 import { useEffect, useMemo, useState } from "react";
-import { BookOpenTextIcon, PackageIcon, PlusIcon, TrashIcon, type Icon } from "@phosphor-icons/react";
+import { BookOpenTextIcon, PackageIcon, PlayIcon, PlusIcon, TrashIcon, XIcon, type Icon } from "@phosphor-icons/react";
 import type { DictionaryNiche, DictionaryProductType } from "@/lib/niche-research/dictionary";
+import { SeedPanel } from "./market-overview";
 import { resetProductTypesCache } from "./product-type-input";
 import {
   FilterSelect,
@@ -94,6 +95,7 @@ const NICHE_HELP = [
 const TYPE_HELP = [
   ["Phôi", "Danh sách gợi ý cho ô Phôi khi thêm ngách quét: phôi của Accounting (Bảng Mã SKU + bảng giá vốn) cộng phôi tự thêm ở đây."],
   ["Thêm phôi", "Nhập một hoặc nhiều phôi, cách nhau bằng dấu phẩy hoặc xuống dòng. Phôi tự thêm chỉ dùng cho Nghiên cứu ngách, không ghi sang Accounting."],
+  ["Quét phôi", "Bấm nút Quét cạnh phôi để ghép phôi đó với cả bộ từ điển ngách và đưa vào hàng chờ máy quét ngay."],
   ["Xoá", "Chỉ xoá được phôi tự thêm. Phôi của Accounting đổi ở bên Accounting."],
   ["Nên dùng tiếng Anh", "Phôi được ghép vào keyword tìm trên Amazon, vd “wooden sign”, “ceramic mug”."],
 ] as const;
@@ -101,7 +103,10 @@ const TYPE_HELP = [
 export function DictionaryPage() {
   const [niches, setNiches] = useState<DictionaryNiche[] | null>(null);
   const [types, setTypes] = useState<DictionaryProductType[] | null>(null);
+  const [watchCountByType, setWatchCountByType] = useState<Map<string, number>>(new Map());
   const [notice, setNotice] = useState<Notice>(null);
+  const [lastAddedType, setLastAddedType] = useState<string | null>(null);
+  const [scanType, setScanType] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
 
@@ -120,12 +125,24 @@ export function DictionaryPage() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch(API, { cache: "no-store" })
-      .then((r) => json<{ niches: DictionaryNiche[]; productTypes: DictionaryProductType[] }>(r, "Không tải được từ điển."))
-      .then((b) => {
+    Promise.all([
+      fetch(API, { cache: "no-store" }).then((r) =>
+        json<{ niches: DictionaryNiche[]; productTypes: DictionaryProductType[] }>(r, "Không tải được từ điển."),
+      ),
+      fetch("/api/niche-research/watch", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : { items: [] }))
+        .catch(() => ({ items: [] })),
+    ])
+      .then(([b, watch]) => {
         if (cancelled) return;
         setNiches(b.niches);
         setTypes(b.productTypes);
+        const counts = new Map<string, number>();
+        for (const item of (watch.items ?? []) as Array<{ productType?: string | null }>) {
+          const pt = item.productType?.trim().toLowerCase();
+          if (pt) counts.set(pt, (counts.get(pt) ?? 0) + 1);
+        }
+        setWatchCountByType(counts);
       })
       .catch((e) => !cancelled && setNotice({ tone: "error", text: e instanceof Error ? e.message : String(e) }));
     return () => {
@@ -187,15 +204,37 @@ export function DictionaryPage() {
   }
   async function addTypes() {
     if (typeNames.length === 0) return;
+    const first = typeNames[0];
     const ok = await call("POST", { productTypes: typeNames }, (n) =>
       n < typeNames.length ? `Đã thêm ${num(n)} phôi (${num(typeNames.length - n)} đã có).` : `Đã thêm ${num(n)} phôi.`,
     );
-    if (ok) setTypeText("");
+    if (ok) {
+      setTypeText("");
+      setLastAddedType(first);
+    }
   }
 
   return (
     <div className="min-w-0 space-y-4 pb-8 text-[14px]/[20px] text-slate-800">
-      <NoticeBar notice={notice} onClose={() => setNotice(null)} />
+      <NoticeBar notice={notice} onClose={() => { setNotice(null); setLastAddedType(null); }} />
+      {lastAddedType && notice?.tone === "ok" && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-200 bg-emerald-50/80 px-4 py-2.5 text-[13px] text-emerald-950">
+          <span>
+            Phôi <b>{lastAddedType}</b> đã được lưu vào từ điển gợi ý. Bạn có muốn ghép với bộ ngách để chạy crawl luôn không?
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setScanType(lastAddedType);
+              setLastAddedType(null);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-[#2D8952] px-3 py-1.5 font-semibold text-white hover:bg-[#236E41]"
+          >
+            <PlayIcon size={14} weight="fill" />
+            Quét phôi &quot;{lastAddedType}&quot; ngay
+          </button>
+        </div>
+      )}
       <div className="grid items-start gap-4 xl:grid-cols-2">
         {/* ---------- Ngách ---------- */}
         <Card
@@ -326,22 +365,41 @@ export function DictionaryPage() {
           </div>
 
           <ul className="max-h-[60dvh] divide-y divide-slate-100 overflow-y-auto thin-scrollbar">
-            {typeRows.slice(0, typeLimit).map((t) => (
-              <li key={t.name} className="flex items-center gap-3 px-4 py-2 hover:bg-[#F8FAFC]">
-                <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">{t.name}</span>
-                {t.accounting && <SourceBadge custom={false}>{t.skuCount ? `Accounting · ${num(t.skuCount)} SKU` : "Bảng giá vốn"}</SourceBadge>}
-                {t.createdBy && <SourceBadge custom>Tự thêm · {t.createdBy}</SourceBadge>}
-                <span className="w-8 shrink-0 text-right">
-                  {t.createdBy && (
-                    <DeleteButton
-                      label={`Xoá ${t.name}`}
-                      disabled={busy}
-                      onClick={() => void call("DELETE", { productTypes: [t.name] }, () => `Đã xoá phôi "${t.name}".`)}
-                    />
-                  )}
-                </span>
-              </li>
-            ))}
+            {typeRows.slice(0, typeLimit).map((t) => {
+              const watchCount = watchCountByType.get(t.name.toLowerCase()) ?? 0;
+              return (
+                <li key={t.name} className="flex items-center gap-2.5 px-4 py-2 hover:bg-[#F8FAFC]">
+                  <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">{t.name}</span>
+                  <span
+                    className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums ${
+                      watchCount > 0 ? "bg-sky-50 text-sky-700" : "bg-slate-100 text-slate-400"
+                    }`}
+                  >
+                    {watchCount > 0 ? `${num(watchCount)} ngách` : "Chưa quét"}
+                  </span>
+                  {t.accounting && <SourceBadge custom={false}>{t.skuCount ? `Accounting · ${num(t.skuCount)} SKU` : "Bảng giá vốn"}</SourceBadge>}
+                  {t.createdBy && <SourceBadge custom>Tự thêm · {t.createdBy}</SourceBadge>}
+                  <button
+                    type="button"
+                    onClick={() => setScanType(t.name)}
+                    title={`Quét cả bộ ngách cho phôi "${t.name}"`}
+                    className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[#2D8952]/30 bg-[#ECFDF5] px-2.5 py-1 text-[12px] font-semibold text-[#236E41] hover:bg-[#D1FAE5]"
+                  >
+                    <PlayIcon size={12} weight="fill" />
+                    Quét
+                  </button>
+                  <span className="w-8 shrink-0 text-right">
+                    {t.createdBy && (
+                      <DeleteButton
+                        label={`Xoá ${t.name}`}
+                        disabled={busy}
+                        onClick={() => void call("DELETE", { productTypes: [t.name] }, () => `Đã xoá phôi "${t.name}".`)}
+                      />
+                    )}
+                  </span>
+                </li>
+              );
+            })}
             {types && typeRows.length === 0 && <li className="px-4 py-8 text-center text-slate-500">Không có phôi nào.</li>}
           </ul>
           {typeRows.length > typeLimit && (
@@ -355,6 +413,47 @@ export function DictionaryPage() {
           )}
         </Card>
       </div>
+
+      {scanType && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Quét phôi ${scanType}`}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 p-4"
+          onClick={() => setScanType(null)}
+        >
+          <div
+            className="max-h-[90dvh] w-full max-w-2xl overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 bg-[#ECFDF5] px-4 py-3">
+              <div>
+                <h3 className="text-[16px] font-bold text-slate-900">
+                  Quét phôi &quot;{scanType}&quot;
+                </h3>
+                <p className="text-[12px] text-slate-600">
+                  Nạp toàn bộ ngách trong từ điển ghép với phôi này vào hàng chờ máy quét
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Đóng"
+                onClick={() => setScanType(null)}
+                className="rounded-lg p-1.5 text-slate-500 hover:bg-white/80 hover:text-slate-900"
+              >
+                <XIcon size={18} weight="bold" />
+              </button>
+            </div>
+            <SeedPanel
+              initialProductType={scanType}
+              onDone={() => {
+                setReloadKey((k) => k + 1);
+                setNotice({ tone: "ok", text: `Đã nạp hàng chờ quét cho phôi "${scanType}". Máy quét sẽ tự động chạy.` });
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

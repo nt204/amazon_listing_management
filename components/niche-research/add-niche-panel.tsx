@@ -13,7 +13,7 @@ import {
   type WatchItem,
 } from "@/lib/niche-research/watch";
 import { SeedPanel } from "./market-overview";
-import { loadProductTypes } from "./product-type-input";
+import { loadProductTypes, resetProductTypesCache } from "./product-type-input";
 import { HelpPopover, json, num, sendJson } from "./scan-ui";
 
 const FREQUENCIES = Object.keys(WATCH_FREQUENCY_LABEL) as WatchFrequency[];
@@ -23,10 +23,14 @@ const CHUNK = 200; // API nhận tối đa 200 keyword mỗi lần
 const PREVIEW_MAX = 60;
 const post = (body: unknown) => sendJson("/api/niche-research/watch", body);
 
-type NicheChip = { kind: "niche"; niche: string; group: string | null } | { kind: "group"; group: string; count: number };
+type NicheChip =
+  | { kind: "niche"; niche: string; group: string | null }
+  | { kind: "group"; group: string; count: number }
+  | { kind: "all"; count: number };
 type Suggestion = { key: string; label: string; hint?: string; pick: () => void };
 
-const chipKey = (c: NicheChip) => (c.kind === "group" ? `g:${c.group}` : `n:${normalizeWatchKeyword(c.niche)}`);
+const chipKey = (c: NicheChip) =>
+  c.kind === "all" ? "all" : c.kind === "group" ? `g:${c.group}` : `n:${normalizeWatchKeyword(c.niche)}`;
 /** Tách chuỗi dán vào theo dòng / dấu phẩy / dấu chấm phẩy. */
 const splitInput = (raw: string) =>
   raw
@@ -229,7 +233,7 @@ const ADD_HELP = [
   ["Thêm & quét", "Thêm rồi đưa vào Hàng chờ quét ngay bên dưới: ngách người dùng thêm được quét trước mọi ngách quét lại định kỳ, thêm trước quét trước. Hàng chờ hiện vị trí, giờ dự kiến, tiến độ từng bước và báo khi xong."],
   ["Chỉ thêm", "Chỉ thêm vào danh sách theo dõi, máy quét quét theo lịch thường (không chen hàng)."],
   ["Keyword tự do", "Dán keyword đầy đủ, mỗi dòng một keyword, không ghép phôi."],
-  ["Nạp từ điển", "Thêm cả từ điển ngách (trừ các nhóm bỏ chọn) với một phôi."],
+  ["Phủ 1 phôi", "Thêm cả từ điển ngách (trừ các nhóm bỏ chọn) ghép với một phôi để quét toàn bộ ngách cho phôi đó."],
 ] as const;
 
 // ---------- Khung chính ----------
@@ -251,7 +255,7 @@ export function AddNichePanel({
   const [mode, setMode] = useState<"combo" | "keywords" | "seed">("combo");
   const [niches, setNiches] = useState<NicheChip[]>([]);
   const [nicheDraft, setNicheDraft] = useState("");
-  const [types, setTypes] = useState<string[]>(["ornament"]);
+  const [types, setTypes] = useState<string[]>([]);
   const [typeDraft, setTypeDraft] = useState("");
   const [typeOptions, setTypeOptions] = useState<Array<{ name: string; skuCount: number; createdBy?: string }>>([]);
   const [bulkText, setBulkText] = useState("");
@@ -313,10 +317,26 @@ export function AddNichePanel({
     });
   }
 
+  const usableDictCount = useMemo(
+    () => taxonomy.filter((t) => !BROAD_GROUPS.includes(t.group)).length,
+    [taxonomy],
+  );
+
   const nicheSuggestions = useMemo<Suggestion[]>(() => {
     const q = nicheDraft.trim().toLowerCase();
     if (q.length < 2) return [];
     const taken = new Set(niches.map(chipKey));
+    const allOpt: Suggestion[] =
+      !taken.has("all") && usableDictCount > 0 && ("tất cả".includes(q) || "tat ca".includes(q) || "all".includes(q))
+        ? [
+            {
+              key: "all",
+              label: "Tất cả ngách (từ điển)",
+              hint: `${num(usableDictCount)} ngách`,
+              pick: () => addChip({ kind: "all", count: usableDictCount }),
+            },
+          ]
+        : [];
     const groups = Array.from(groupNiches.entries())
       .filter(([g]) => g.toLowerCase().includes(q) && !taken.has(`g:${g}`))
       .slice(0, 3)
@@ -340,8 +360,8 @@ export function AddNichePanel({
         hint: t.group,
         pick: () => addChip({ kind: "niche", niche: t.niche, group: t.group }),
       }));
-    return [...groups, ...singles];
-  }, [nicheDraft, niches, taxonomy, groupNiches]);
+    return [...allOpt, ...groups, ...singles];
+  }, [nicheDraft, niches, taxonomy, groupNiches, usableDictCount]);
 
   const typeSuggestions = useMemo<Suggestion[]>(() => {
     const q = typeDraft.trim().toLowerCase();
@@ -386,8 +406,19 @@ export function AddNichePanel({
       });
       if (t) singles.push({ key: `n:${normalizeWatchKeyword(t.niche)}`, label: t.niche, hint: t.group, pick: () => addChip({ kind: "niche", niche: t.niche, group: t.group }) });
     }
-    return [...singles, ...groups];
-  }, [niches, groupNiches, types, existingKeywords]);
+    const allOpt: Suggestion[] =
+      !taken.has("all") && usableDictCount > 0
+        ? [
+            {
+              key: "all",
+              label: "Tất cả ngách (từ điển)",
+              hint: `${num(usableDictCount)} ngách`,
+              pick: () => addChip({ kind: "all", count: usableDictCount }),
+            },
+          ]
+        : [];
+    return [...allOpt, ...singles, ...groups];
+  }, [niches, groupNiches, types, existingKeywords, usableDictCount]);
   const typeIdeas = useMemo<Suggestion[]>(
     () =>
       typeOptions
@@ -397,22 +428,45 @@ export function AddNichePanel({
     [typeOptions, types],
   );
 
+  // Gộp cả chữ đang gõ dở (không bắt buộc phải nhấn Enter trước khi bấm Quét)
+  const effectiveNiches = useMemo(() => {
+    const raw = nicheDraft.trim();
+    if (raw.length < 2) return niches;
+    const taxo = nicheGroup.get(normalizeWatchKeyword(raw));
+    const draftChip: NicheChip = { kind: "niche", niche: taxo?.niche ?? raw, group: taxo?.group ?? null };
+    return niches.some((c) => chipKey(c) === chipKey(draftChip)) ? niches : [...niches, draftChip];
+  }, [niches, nicheDraft, nicheGroup]);
+
+  const effectiveTypes = useMemo(() => {
+    const raw = normalizeWatchKeyword(typeDraft);
+    if (raw.length < 2 || types.includes(raw)) return types;
+    return [...types, raw];
+  }, [types, typeDraft]);
+
+  // Chỉ chọn Phôi (hoặc chọn "Tất cả ngách") → quét cả bộ từ điển ngách cho phôi đó
+  const hasAllNiches = effectiveNiches.some((c) => c.kind === "all");
+  const seedOnlyTypes =
+    mode === "combo" &&
+    effectiveTypes.length > 0 &&
+    (effectiveNiches.length === 0 || hasAllNiches);
+
   // Mọi tổ hợp ngách × phôi (bỏ trùng). Không chọn phôi nào → keyword chính là ngách.
   const combos = useMemo(() => {
     const flat: Array<{ niche: string; group: string | null }> = [];
-    for (const c of niches) {
+    for (const c of effectiveNiches) {
+      if (c.kind === "all") continue;
       if (c.kind === "group") for (const t of groupNiches.get(c.group) ?? []) flat.push({ niche: t.niche, group: t.group });
       else flat.push({ niche: c.niche, group: c.group });
     }
     const out = new Map<string, { keyword: string; niche: string; group: string | null; productType: string | null }>();
     for (const n of flat) {
-      for (const p of types.length ? types : [null]) {
+      for (const p of effectiveTypes.length ? effectiveTypes : [null]) {
         const keyword = buildWatchKeyword(n.niche, p ?? "");
         if (keyword.length >= 3 && !out.has(keyword)) out.set(keyword, { keyword, niche: n.niche, group: n.group, productType: p });
       }
     }
     return Array.from(out.values());
-  }, [niches, types, groupNiches]);
+  }, [effectiveNiches, effectiveTypes, groupNiches]);
   const comboNew = combos.filter((c) => !existingKeywords.has(c.keyword));
 
   const bulkKeywords = useMemo(
@@ -420,7 +474,51 @@ export function AddNichePanel({
     [bulkText],
   );
 
+  async function saveNewProductTypes(usedTypes: string[]) {
+    const known = new Set(typeOptions.map((o) => normalizeWatchKeyword(o.name)));
+    const newTypes = usedTypes.filter((t) => t && !known.has(t));
+    if (newTypes.length === 0) return;
+    try {
+      await sendJson("/api/niche-research/dictionary", { productTypes: newTypes }, "POST");
+      resetProductTypesCache();
+      void loadProductTypes().then(setTypeOptions);
+    } catch {
+      // Không chặn luồng quét nếu lưu gợi ý từ điển thất bại
+    }
+  }
+
   async function submit(scanNow: boolean) {
+    if (seedOnlyTypes) {
+      setSaving(true);
+      try {
+        void saveNewProductTypes(effectiveTypes);
+        let totalAdded = 0;
+        for (const pt of effectiveTypes) {
+          const res = await json<{ added: number }>(
+            await post({
+              seedTaxonomy: { productType: pt, excludeGroups: BROAD_GROUPS },
+              frequency,
+            }),
+            "Không nạp được.",
+          );
+          totalAdded += res.added ?? 0;
+        }
+        await onAdded();
+        onQueued?.();
+        onNotice(
+          "ok",
+          `Đã nạp ${num(totalAdded)} ngách mới cho phôi "${effectiveTypes.join(", ")}" — máy quét sẽ tự động chạy.`,
+        );
+        setTypes([]);
+        setTypeDraft("");
+      } catch (e) {
+        onNotice("error", e instanceof Error ? e.message : String(e));
+      } finally {
+        setSaving(false);
+      }
+      return;
+    }
+
     const payloads =
       mode === "combo"
         ? combos.map((c) =>
@@ -431,6 +529,9 @@ export function AddNichePanel({
     if (payloads.length === 0) return;
     setSaving(true);
     try {
+      if (mode === "combo" && effectiveTypes.length > 0) {
+        void saveNewProductTypes(effectiveTypes);
+      }
       for (let i = 0; i < payloads.length; i += CHUNK) {
         const part = payloads.slice(i, i + CHUNK);
         await json(
@@ -461,8 +562,13 @@ export function AddNichePanel({
       } else {
         onNotice("ok", `Đã thêm ${num(added.length)} keyword.`);
       }
-      if (mode === "combo") setNiches([]);
-      else setBulkText("");
+      if (mode === "combo") {
+        setNiches([]);
+        setNicheDraft("");
+        setTypeDraft("");
+      } else {
+        setBulkText("");
+      }
     } catch (e) {
       onNotice("error", e instanceof Error ? e.message : String(e));
     } finally {
@@ -472,11 +578,16 @@ export function AddNichePanel({
 
   const count = mode === "combo" ? combos.length : bulkKeywords.length;
   const newCount = mode === "combo" ? comboNew.length : bulkKeywords.filter((k) => !existingKeywords.has(k)).length;
-  const scanLabel = count > 1 ? `Thêm & quét ${num(count)}` : "Thêm & quét";
+  const canSubmit = seedOnlyTypes || count > 0;
+  const scanLabel = seedOnlyTypes
+    ? "Quét cả bộ ngách"
+    : count > 1
+      ? `Quét ${num(count)}`
+      : "Quét ngay";
 
   return (
-    <section aria-label="Thêm ngách" className="overflow-hidden rounded-xl border border-[#BFDBFE] bg-white shadow-xs">
-      <div className="flex flex-wrap items-center gap-3 border-b border-[#D1FAE5] bg-gradient-to-r from-[#ECFDF5] to-white px-4 py-3">
+    <section aria-label="Thêm ngách" className="relative z-20 overflow-visible rounded-xl border border-[#BFDBFE] bg-white shadow-xs">
+      <div className="flex flex-wrap items-center gap-3 rounded-t-xl border-b border-[#D1FAE5] bg-gradient-to-r from-[#ECFDF5] to-white px-4 py-3">
         <div className="flex items-center gap-2.5">
           <span aria-hidden="true" className="flex size-9 items-center justify-center rounded-lg bg-[#2D8952] text-white shadow-xs">
             <PlusIcon size={18} weight="bold" />
@@ -491,7 +602,7 @@ export function AddNichePanel({
             [
               ["combo", "Ghép ngách × phôi", IntersectIcon],
               ["keywords", "Keyword tự do", TextAaIcon],
-              ["seed", "Nạp từ điển", BookOpenTextIcon],
+              ["seed", "Phủ 1 phôi", BookOpenTextIcon],
             ] as const
           ).map(([key, label, Icon]) => (
             <button
@@ -524,7 +635,7 @@ export function AddNichePanel({
                 label="Ngách"
                 hint={niches.length > 0 ? `${num(niches.length)} mục` : undefined}
                 ideas={nicheIdeas}
-                placeholder={niches.length ? "thêm ngách…" : "fishing, nurse, pug… hoặc tên nhóm"}
+                placeholder={niches.length ? "thêm ngách…" : "fishing, nurse, pug… (để trống nếu quét cả bộ theo phôi)"}
                 draft={nicheDraft}
                 onDraft={setNicheDraft}
                 onCommit={addNiches}
@@ -532,8 +643,12 @@ export function AddNichePanel({
                 suggestions={nicheSuggestions}
                 onClear={niches.length > 1 ? () => setNiches([]) : undefined}
                 chips={niches.map((c) => (
-                  <Chip key={chipKey(c)} tone={c.kind === "group" ? "slate" : "blue"} onRemove={() => setNiches((cur) => cur.filter((x) => chipKey(x) !== chipKey(c)))}>
-                    {c.kind === "group" ? (
+                  <Chip key={chipKey(c)} tone={c.kind === "niche" ? "blue" : "slate"} onRemove={() => setNiches((cur) => cur.filter((x) => chipKey(x) !== chipKey(c)))}>
+                    {c.kind === "all" ? (
+                      <>
+                        Tất cả ngách <span className="font-normal text-slate-500">· {num(c.count)}</span>
+                      </>
+                    ) : c.kind === "group" ? (
                       <>
                         Nhóm {c.group} <span className="font-normal text-slate-500">· {num(c.count)}</span>
                       </>
@@ -547,7 +662,7 @@ export function AddNichePanel({
                 label="Phôi"
                 hint={types.length > 1 ? `${num(types.length)} phôi` : undefined}
                 ideas={typeIdeas}
-                placeholder={types.length ? "thêm phôi…" : "ornament, mug…"}
+                placeholder={types.length ? "thêm phôi…" : "ornament, mug… (hoặc để trống)"}
                 draft={typeDraft}
                 onDraft={setTypeDraft}
                 onCommit={addTypes}
@@ -580,13 +695,20 @@ export function AddNichePanel({
           {/* Xem trước + nút thêm */}
           <div
             className={`flex flex-wrap items-start gap-3 rounded-lg px-3 py-2.5 transition-colors duration-150 ${
-              count === 0 ? "border border-dashed border-slate-300 bg-slate-50/60" : "bg-emerald-50/70 ring-1 ring-emerald-200"
+              !canSubmit ? "border border-dashed border-slate-300 bg-slate-50/60" : "bg-emerald-50/70 ring-1 ring-emerald-200"
             }`}
           >
             <div className="min-w-0 flex-1">
-              {count === 0 ? (
+              {seedOnlyTypes ? (
+                <p className="py-1 text-[13px] text-slate-700">
+                  Sẽ quét <b>toàn bộ từ điển ngách</b> (trừ nhóm rộng) cho phôi:{" "}
+                  <span className="font-semibold text-[#236E41]">{effectiveTypes.join(", ")}</span>
+                </p>
+              ) : count === 0 ? (
                 <p className="py-1.5 text-[13px] text-slate-500">
-                  Chưa có keyword nào — {mode === "combo" ? "nhập ngách và phôi ở trên để xem trước keyword sẽ thêm." : "dán keyword ở trên, mỗi dòng một keyword."}
+                  {mode === "combo"
+                    ? "Nhập Ngách (để quét ngách đó) hoặc chọn Phôi (để quét cả bộ ngách cho phôi), hoặc nhập cả hai."
+                    : "Dán keyword ở trên, mỗi dòng một keyword."}
                 </p>
               ) : (
                 <>
@@ -623,22 +745,24 @@ export function AddNichePanel({
               )}
             </div>
             <div className="flex shrink-0 gap-2">
+              {!seedOnlyTypes && (
+                <button
+                  type="button"
+                  disabled={!canSubmit || saving}
+                  onClick={() => submit(false)}
+                  className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-40"
+                >
+                  {saving ? "Đang lưu…" : "Chỉ lưu"}
+                </button>
+              )}
               <button
                 type="button"
-                disabled={count === 0 || saving}
-                onClick={() => submit(false)}
-                className="inline-flex h-10 items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 font-semibold text-slate-800 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-40"
-              >
-                {saving ? "Đang thêm…" : "Chỉ thêm"}
-              </button>
-              <button
-                type="button"
-                disabled={count === 0 || saving}
+                disabled={!canSubmit || saving}
                 onClick={() => submit(true)}
-                title="Thêm rồi đưa vào Hàng chờ quét (quét trước ngách định kỳ, thêm trước quét trước)"
+                title="Thêm rồi đưa vào Hàng chờ quét ngay"
                 className="h-10 rounded-lg bg-[#2D8952] px-4 font-semibold text-white hover:bg-[#236E41] disabled:opacity-40"
               >
-                {scanLabel}
+                {saving ? "Đang xử lý…" : scanLabel}
               </button>
             </div>
           </div>

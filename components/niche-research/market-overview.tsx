@@ -1712,8 +1712,17 @@ export function MarketOverview({
 }
 
 /** Nạp cả từ điển (hoặc vài nhóm) × phôi vào danh sách theo dõi. */
-export function SeedPanel({ onDone }: { onDone: () => void }) {
-  const [productType, setProductType] = useState("ornament");
+export function SeedPanel({
+  onDone,
+  initialProductType,
+}: {
+  onDone: () => void;
+  initialProductType?: string;
+}) {
+  const [productType, setProductType] = useState(initialProductType ?? "ornament");
+  const [frequency, setFrequency] = useState<"once" | "weekly" | "daily">(
+    initialProductType ? "once" : "weekly",
+  );
   const [groups, setGroups] = useState<string[] | null>(null);
   // Mặc định bỏ nhóm quá rộng / ít giá trị: 1.600 thành phố Mỹ, tên người, tuổi, và MUSIC (phần lớn là tên nhạc cụ hiếm)
   const [excluded, setExcluded] = useState<string[]>([
@@ -1725,6 +1734,10 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [counts, setCounts] = useState<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    if (initialProductType) setProductType(initialProductType);
+  }, [initialProductType]);
 
   useEffect(() => {
     fetch("/api/niche-research/watch?taxonomy=1", { cache: "no-store" })
@@ -1751,7 +1764,7 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           seedTaxonomy: { productType, excludeGroups: excluded },
-          frequency: "weekly",
+          frequency,
         }),
       });
       const body = await res.json();
@@ -1770,14 +1783,28 @@ export function SeedPanel({ onDone }: { onDone: () => void }) {
       <p className="text-slate-600">
         Ghép mọi ngách trong từ điển với phôi thành keyword (vd &quot;fishing ornament&quot;). Ngách đã có giữ nguyên.
       </p>
-      <label className="flex items-center gap-2 font-semibold text-slate-700">
-        Phôi
-        <ProductTypeInput
-          value={productType}
-          onChange={setProductType}
-          className="min-h-[36px] w-52 rounded-lg border border-slate-300 bg-white px-2.5"
-        />
-      </label>
+      <div className="flex flex-wrap items-center gap-4">
+        <label className="flex items-center gap-2 font-semibold text-slate-700">
+          Phôi
+          <ProductTypeInput
+            value={productType}
+            onChange={setProductType}
+            className="min-h-[36px] w-52 rounded-lg border border-slate-300 bg-white px-2.5"
+          />
+        </label>
+        <label className="flex items-center gap-2 font-semibold text-slate-700">
+          Tần suất
+          <select
+            value={frequency}
+            onChange={(e) => setFrequency(e.target.value as "once" | "weekly" | "daily")}
+            className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 text-[14px] font-medium text-slate-800"
+          >
+            <option value="once">Quét 1 lần</option>
+            <option value="weekly">Hàng tuần</option>
+            <option value="daily">Hằng ngày</option>
+          </select>
+        </label>
+      </div>
       <div>
         <p className="mb-1 font-semibold text-slate-700">
           Bỏ tick nhóm không muốn nạp:

@@ -36,7 +36,7 @@ export function ScanAdmin({
         <PageTabs label="Quản lý quét" value={tab} tabs={TABS} onChange={onTabChange} />
       </div>
       {tab === "scanner" ? (
-        <ScannerPage embedded onOpenRun={onOpenRun} />
+        <ScannerPage embedded onOpenRun={onOpenRun} onOpenDictionary={() => onTabChange("dictionary")} />
       ) : tab === "nrscan" ? (
         <NrScanPage />
       ) : tab === "dictionary" ? (
