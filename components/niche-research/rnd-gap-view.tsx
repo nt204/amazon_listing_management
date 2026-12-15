@@ -333,7 +333,7 @@ function DecisionIcons({ item, onDecide, busy }: { item: GapListItem; onDecide: 
   );
 }
 
-/** Một hàng gợi ý: chỉ điều cần để quyết định — cặp chủ đề + phôi, một dòng ý tưởng, nhãn, ảnh mẫu, số dự kiến, nút.
+/** Một card gợi ý: ảnh minh hoạ AI + 3 mẫu đang bán, cặp chủ đề + phôi, nhãn, một dòng ý tưởng, số dự kiến, nút.
  *  Giữ / Đổi / Tránh đầy đủ ở trang chi tiết. */
 function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapListItem; job: ImageJob | undefined; onOpen: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
   const g = item.idea;
@@ -342,67 +342,67 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
   const line = ideaLine(g);
   return (
     <article
-      className={`bg-white border rounded-xl px-3 py-2.5 grid gap-x-4 gap-y-2 items-center grid-cols-[64px_minmax(0,1fr)] lg:grid-cols-[64px_minmax(0,1fr)_auto_96px_auto] ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
+      className={`bg-white border rounded-2xl p-4 flex flex-col gap-3 ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
     >
-      <div className="relative w-16 h-16 rounded-lg overflow-hidden border border-slate-200 bg-slate-50">
-        {image ? (
-          <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
-            <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
-          </a>
-        ) : (
-          <button
-            type="button"
-            disabled={generating}
-            onClick={() => onGenerate(item)}
-            title="Tạo ảnh minh hoạ AI (khoảng 1 phút)"
-            aria-label="Tạo ảnh minh hoạ AI"
-            className="w-full h-full flex items-center justify-center text-slate-500 hover:bg-slate-100 disabled:opacity-80"
-          >
-            {generating ? <Loader2 className="w-5 h-5 animate-spin" /> : <MagicWand className="w-5 h-5" />}
-          </button>
-        )}
-        {generating && image && (
-          <span className="absolute inset-0 bg-white/70 flex items-center justify-center">
-            <Loader2 className="w-5 h-5 animate-spin text-slate-600" />
-          </span>
-        )}
-        <span className="absolute top-0.5 left-0.5 min-w-5 h-5 px-1 rounded-full bg-slate-900 text-white text-[11px] font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
-      </div>
-
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-          <button type="button" onClick={onOpen} className="text-left text-base font-bold leading-snug hover:underline">
-            <span className="text-indigo-700">{g.nicheLabel}</span>
-            <span className="text-slate-400 font-normal"> trên </span>
-            <span className="text-amber-800">{g.phoiLabel}</span>
-          </button>
-          {rowChips(g).map((c) => (
-            <span key={c} className="px-1.5 rounded bg-slate-100 text-xs text-slate-600 whitespace-nowrap" title={g.timing}>{c}</span>
-          ))}
+      <div className="grid grid-cols-4 gap-2">
+        <div className="relative aspect-square rounded-xl overflow-hidden border border-dashed border-slate-300 bg-slate-50">
+          {image ? (
+            <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
+              <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => onGenerate(item)}
+              title="Tạo ảnh minh hoạ AI (khoảng 1 phút)"
+              className="w-full h-full flex flex-col items-center justify-center gap-1 text-slate-500 text-xs font-semibold hover:bg-slate-100 disabled:opacity-80"
+            >
+              {generating ? <Loader2 className="w-5 h-5 animate-spin" /> : <MagicWand className="w-5 h-5" />}
+              {generating ? "Đang vẽ…" : "Ảnh AI"}
+            </button>
+          )}
+          {generating && image && (
+            <span className="absolute inset-0 bg-white/70 flex items-center justify-center">
+              <Loader2 className="w-5 h-5 animate-spin text-slate-600" />
+            </span>
+          )}
+          <span className="absolute top-1 left-1 min-w-6 h-6 px-1 rounded-full bg-slate-900 text-white text-xs font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
         </div>
-        {line && <div className="mt-0.5 text-sm text-slate-700 truncate" title={g.ai?.change || line}>{line}</div>}
-        {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
-      </div>
-
-      <div className="col-start-2 lg:col-start-3 flex items-center gap-1.5">
         {g.nicheTop.slice(0, 3).map((a) => (
-          <img
-            key={a.asin}
-            src={thumb(a.image, 120)}
-            alt={a.title}
-            title={`${a.title} — ${salesText(a)} đơn/tháng`}
-            loading="lazy"
-            className="w-12 h-12 object-contain rounded-md bg-white border border-slate-200"
-          />
+          <figure key={a.asin} className="min-w-0">
+            <img
+              src={thumb(a.image, 200)}
+              alt={a.title}
+              title={a.title}
+              loading="lazy"
+              className="w-full aspect-square object-contain rounded-xl bg-white border border-slate-200"
+            />
+            <figcaption className="text-xs text-slate-500 text-center tabular-nums mt-0.5">{salesText(a)}/th</figcaption>
+          </figure>
         ))}
       </div>
 
-      <div className="col-start-2 lg:col-start-4" title={`Dự kiến mỗi mẫu bán. ${estimateBasis(g)}${xrayNote(g)}`}>
-        <div className="text-xl font-bold text-slate-900 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
-        <div className="text-xs text-slate-500">đơn/tháng/mẫu</div>
+      <div className="min-w-0">
+        <button type="button" onClick={onOpen} className="text-left text-lg font-bold leading-snug hover:underline">
+          <span className="text-indigo-700">{g.nicheLabel}</span>
+          <span className="text-slate-400 font-normal"> trên </span>
+          <span className="text-amber-800">{g.phoiLabel}</span>
+        </button>
+        <div className="mt-1 flex flex-wrap gap-1">
+          {rowChips(g).map((c) => (
+            <span key={c} className="px-2 py-0.5 rounded-md bg-slate-100 text-xs text-slate-600 whitespace-nowrap" title={g.timing}>{c}</span>
+          ))}
+        </div>
+        {line && <p className="mt-2 text-[15px] text-slate-700 leading-snug line-clamp-2" title={g.ai?.change || line}>{line}</p>}
+        {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
       </div>
 
-      <div className="col-start-2 lg:col-start-5 flex items-center gap-3">
+      <div className="mt-auto pt-3 border-t border-slate-100 flex items-center gap-3">
+        <div className="mr-auto" title={`Dự kiến mỗi mẫu bán. ${estimateBasis(g)}${xrayNote(g)}`}>
+          <span className="text-2xl font-bold text-slate-900 tabular-nums">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</span>
+          <span className="ml-1 text-sm text-slate-500">đơn/tháng/mẫu</span>
+        </div>
         <DecisionIcons item={item} onDecide={onDecide} busy={busy} />
         <button type="button" onClick={onOpen} className="text-sm font-semibold text-indigo-700 hover:underline whitespace-nowrap">
           Chi tiết →
@@ -851,7 +851,7 @@ export function RndGapView({ onOpenSettings, onOpenHelp }: { onOpenSettings?: ()
 
       {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-2">{error}</div>}
 
-      <div className="space-y-3">
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         {visible.map((item) => (
           <GapRow
             key={keyOf(item)}
