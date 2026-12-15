@@ -298,16 +298,6 @@ const sub = (text: ReactNode) => <div className="text-[14px]/[20px] text-slate-7
 /** Chú thích duy nhất khi số không phải của riêng ASIN (nguồn chỉ có số cả nhóm biến thể). */
 export const GROUP_HELP = "Số của cả nhóm biến thể — chưa có số riêng của ASIN này";
 
-/** Chữ nhỏ "cả nhóm" cạnh số lấy từ cả nhóm biến thể. */
-export function GroupMark({ show }: { show: boolean }) {
-  if (!show) return null;
-  return (
-    <span title={GROUP_HELP} className="ml-1 whitespace-nowrap text-[11px] font-medium text-slate-500">
-      cả nhóm
-    </span>
-  );
-}
-
 function formatBoughtBadge(boughtText: string | undefined, value: number): string {
   const match = boughtText?.trim().match(/^([\d.,]+\s*[kK]?\+?)/);
   if (match?.[1]) {
@@ -510,7 +500,7 @@ export function renderProductCell(
       return revenue.value != null ? (
         <>
           ${fmt(revenue.value)}
-          <GroupMark show={revenue.group} />
+          {revenue.floor ? "+" : ""}
         </>
       ) : (
         "–"
@@ -521,7 +511,6 @@ export function renderProductCell(
       return growth.value != null ? (
         <>
           {`${growth.value > 0 ? "+" : ""}${fmt(Math.round(growth.value))}%`}
-          <GroupMark show={growth.group} />
         </>
       ) : (
         "–"

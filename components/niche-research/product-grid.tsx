@@ -6,7 +6,7 @@ import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth } from "@/lib/niche-research/sales-basis";
 import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { decodeEntities, DESIGN_LABELS, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
+import { decodeEntities, DESIGN_LABELS, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
 
 // Chế độ "Lưới" của bảng ASIN trong một ngách: mỗi ASIN một thẻ ảnh lớn để R&D lướt design nhanh (học theo các tool
 // nghiên cứu design kiểu Merch). Bấm thẻ mở popup Chi tiết ASIN (lướt tiếp bằng ‹ › / phím ← →).
@@ -78,7 +78,7 @@ export function ProductGrid({
         const isNew = age.days != null && age.days <= NEW_LISTING_DAYS;
         const design = DESIGN_LABELS[c?.designType ?? "unknown"];
         const material = MATERIAL_LABELS[c?.material ?? "unknown"];
-        const { value: growth, group: growthGroup } = shownGrowth(row);
+        const { value: growth } = shownGrowth(row);
         const sales = salesDisplay(row);
         const isFav = favSet.has(row.hit.asin);
         return (
@@ -125,7 +125,7 @@ export function ProductGrid({
                   </span>
                   {growth != null && (
                     <span
-                      title={growthGroup ? `Growth ${GROUP_HELP.toLowerCase()}` : "Sales Growth: tháng này so tháng trước"}
+                      title="Sales Growth: tháng này so tháng trước"
                       className={`shrink-0 rounded px-1 text-[12px] font-semibold tabular-nums ${growth >= 0 ? "bg-emerald-50 text-emerald-700" : "bg-rose-50 text-rose-700"}`}
                     >
                       {growth > 0 ? "+" : ""}

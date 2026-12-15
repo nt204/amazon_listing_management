@@ -350,7 +350,6 @@ export function AsinDetailsDialog({
     ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
-  const groupNote = <span title={GROUP_HELP}>cả nhóm</span>;
   const kpis: Array<{ label: string; hint?: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; primary?: boolean }> = row && salesView
     ? [
         {
@@ -369,8 +368,7 @@ export function AsinDetailsDialog({
         },
         {
           label: "Doanh thu",
-          value: revenue?.value != null ? `$${fmt(revenue.value)}` : "–",
-          sub: revenue?.group ? groupNote : undefined,
+          value: revenue?.value != null ? `$${fmt(revenue.value)}${revenue.floor ? "+" : ""}` : "–",
         },
         {
           label: "Growth MoM",
@@ -384,7 +382,6 @@ export function AsinDetailsDialog({
             ) : (
               "–"
             ),
-          sub: growthView?.group ? groupNote : undefined,
         },
         { label: "Giá", value: m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–", delta: <Delta now={m?.price} before={previous?.price} /> },
         {
@@ -497,8 +494,8 @@ export function AsinDetailsDialog({
               </button>
             </div>
             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-              <p><b>Sales/tháng & Doanh thu</b>: ước tính bán/tháng (cả nhóm nếu có biến thể) × giá.</p>
-              <p><b>Growth MoM</b>: % tăng/giảm doanh số so với tháng trước.</p>
+              <p><b>Sales/tháng & Doanh thu</b>: số bán riêng ASIN (H10 Xray / 1 biến thể, chưa có thì nhãn &ldquo;bought&rdquo;, dấu +) × giá.</p>
+              <p><b>Growth MoM</b>: % tăng/giảm doanh số riêng ASIN so với tháng trước (chưa có thì để trống).</p>
               <p><b>BSR</b>: thứ hạng bán chạy trong ngành — số càng nhỏ bán càng mạnh.</p>
               <p><b>Lên kệ</b>: tháng lên kệ & số ngày tuổi (<b>Mới lên kệ</b> khi ≤ 120 ngày).</p>
               <p><b>Search</b>: vị trí lúc quét (vd <code>p2#37</code> = trang 2, hạng 37).</p>

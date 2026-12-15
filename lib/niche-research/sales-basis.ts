@@ -91,18 +91,22 @@ export function shownSales(
   return { value: null, group: false, floor: false };
 }
 
-/** Doanh thu: riêng ASIN nếu có, không thì doanh thu cả nhóm (SellerSprite). */
-export function shownRevenue(row: Pick<NicheResearchRow, "metrics">): { value: number | null; group: boolean } {
+/**
+ * Doanh thu/tháng của riêng ASIN — cùng thứ tự với Sales ASIN (shownSales): số riêng × giá → nhãn "bought" × giá
+ * (floor = số tối thiểu) → null. Không lùi sang doanh thu cả nhóm (15/12/2026: ASIN 16 biến thể hiện $35,161 của cả nhóm).
+ */
+export function shownRevenue(
+  row: Pick<NicheResearchRow, "metrics"> & { hit?: Pick<NicheResearchRow["hit"], "boughtText"> },
+): { value: number | null; floor: boolean } {
   const own = asinRevenue(row);
-  if (own != null) return { value: own, group: false };
-  const m = row.metrics;
-  return { value: m?.monthlyRevenue != null ? Math.round(m.monthlyRevenue) : null, group: m?.monthlyRevenue != null };
+  if (own != null) return { value: own, floor: salesBasis(row) === "floor" };
+  const sales = shownSales(row);
+  const price = row.metrics?.price;
+  if (sales.value != null && price != null) return { value: Math.round(sales.value * price), floor: sales.floor };
+  return { value: null, floor: false };
 }
 
-/** Growth MoM: riêng ASIN nếu có, không thì tăng trưởng cả nhóm (SellerSprite). */
-export function shownGrowth(row: Pick<NicheResearchRow, "metrics">): { value: number | null; group: boolean } {
-  const own = asinGrowth(row);
-  if (own != null) return { value: own, group: false };
-  const g = row.metrics?.salesGrowth ?? null;
-  return { value: g, group: g != null && isMultiVariant(row) };
+/** Growth MoM của riêng ASIN; không có thì null — không lùi sang tăng trưởng cả nhóm của SellerSprite. */
+export function shownGrowth(row: Pick<NicheResearchRow, "metrics">): { value: number | null } {
+  return { value: asinGrowth(row) };
 }
