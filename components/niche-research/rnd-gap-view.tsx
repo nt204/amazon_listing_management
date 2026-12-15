@@ -379,7 +379,7 @@ function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapLi
       className={`bg-white border rounded-2xl p-4 flex flex-col gap-3 ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
     >
       <div className="grid grid-cols-4 gap-2">
-        <div className={`relative aspect-square rounded-xl overflow-hidden bg-slate-50 ${image ? "border-2 border-emerald-500" : "border border-dashed border-slate-300"}`}>
+        <div className={`relative aspect-square rounded-xl overflow-hidden bg-slate-50 ${image ? "border-[3px] border-emerald-500 ring-4 ring-emerald-200 shadow-md shadow-emerald-200" : "border border-dashed border-slate-300"}`}>
           {image ? (
             <button type="button" onClick={() => setView(0)} title="Ảnh minh hoạ AI (mẫu thử) — bấm để phóng to" className="w-full h-full cursor-zoom-in">
               <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
