@@ -353,7 +353,11 @@ function ColumnFilterMenu({
   // Chọn / bỏ là lọc ngay, không cần bấm OK. Không chọn gì = không lọc.
   const [search, setSearch] = useState("");
   const allKeys = distinctItems.map((it) => it.key);
-  const checked = selectedSet && selectedSet.size > 0 ? selectedSet : new Set(allKeys);
+  // Bản nháp trong menu: cho phép bỏ chọn hết (như Excel) rồi tick lại vài giá trị.
+  // Bảng chỉ nhận khi còn ít nhất 1 giá trị được chọn.
+  const [checked, setChecked] = useState<Set<string>>(() =>
+    selectedSet && selectedSet.size > 0 ? new Set(selectedSet) : new Set(allKeys),
+  );
   const isAll = checked.size === allKeys.length;
 
   const shown = useMemo(() => {
@@ -361,19 +365,34 @@ function ColumnFilterMenu({
     return q ? distinctItems.filter((it) => it.label.toLowerCase().includes(q)) : distinctItems;
   }, [distinctItems, search]);
 
-  const commit = (next: Set<string>) => onApply(next.size === 0 || next.size === allKeys.length ? null : next);
+  const commit = (next: Set<string>) => {
+    setChecked(next);
+    if (next.size > 0) onApply(next.size === allKeys.length ? null : next);
+  };
   const toggle = (k: string) => {
     const next = new Set(checked);
     if (next.has(k)) next.delete(k);
     else next.add(k);
-    if (next.size === 0) return; // luôn giữ ít nhất 1 giá trị
+    commit(next);
+  };
+
+  // Ô tick đầu danh sách: tick = chọn hết các giá trị đang hiện (cả danh sách, hoặc kết quả tìm), bỏ tick = bỏ chọn hết chúng.
+  const searching = search.trim().length > 0;
+  const shownAllOn = shown.length > 0 && shown.every((it) => checked.has(it.key));
+  const selectShownOnly = () => commit(new Set(shown.map((it) => it.key)));
+  const toggleShown = () => {
+    const next = new Set(checked);
+    for (const it of shown) {
+      if (shownAllOn) next.delete(it.key);
+      else next.add(it.key);
+    }
     commit(next);
   };
 
   return (
     <div
       onClick={(e) => e.stopPropagation()}
-      className="w-60 rounded-lg border border-slate-200 bg-white p-1.5 text-left text-[12px] font-normal normal-case tracking-normal text-slate-700 shadow-xl"
+      className="w-[560px] max-w-[calc(100vw-16px)] rounded-lg border border-slate-200 bg-white p-1.5 text-left text-[12px] font-normal normal-case tracking-normal text-slate-700 shadow-xl"
     >
       <div className="flex gap-1 p-0.5">
         <button
@@ -395,16 +414,25 @@ function ColumnFilterMenu({
       {distinctItems.length > 0 && (
         <>
           <div className="my-1.5 h-px bg-slate-100" />
-          {distinctItems.length > 8 && (
+          <div className="mb-1 flex items-center gap-2 pl-1.5">
+            <input
+              type="checkbox"
+              checked={shownAllOn}
+              disabled={shown.length === 0}
+              onChange={toggleShown}
+              title={searching ? "Chọn / bỏ chọn tất cả kết quả tìm" : "Chọn / bỏ chọn tất cả"}
+              className="h-3.5 w-3.5 shrink-0 cursor-pointer accent-indigo-600"
+            />
             <input
               autoFocus
               value={search}
               onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter" && searching && shown.length > 0) selectShownOnly(); }}
               placeholder="Tìm…"
-              className="mb-1 h-7 w-full rounded-md border border-slate-200 px-2 outline-none focus:border-indigo-400"
+              className="h-7 min-w-0 flex-1 rounded-md border border-slate-200 px-2 outline-none focus:border-indigo-400"
             />
-          )}
-          <div className="max-h-64 overflow-y-auto">
+          </div>
+          <div className="max-h-[60vh] overflow-y-auto">
             {shown.map((it) => {
               const on = checked.has(it.key);
               return (
@@ -433,7 +461,7 @@ function ColumnFilterMenu({
               <div className="my-1.5 h-px bg-slate-100" />
               <button
                 type="button"
-                onClick={() => onApply(null)}
+                onClick={() => commit(new Set(allKeys))}
                 className="h-7 w-full cursor-pointer rounded-md font-medium text-indigo-600 hover:bg-indigo-50"
               >
                 Bỏ lọc cột này
@@ -1365,7 +1393,7 @@ export function PpcManualBidView({
                 onClick={(e) => {
                   e.stopPropagation();
                   const rect = e.currentTarget.getBoundingClientRect();
-                  setMenuPos({ left: Math.min(rect.left, window.innerWidth - 256), top: rect.bottom + 4 });
+                  setMenuPos({ left: Math.min(rect.left, window.innerWidth - 568), top: rect.bottom + 4 });
                   setActiveMenuCol(isMenuOpen ? null : colKey);
                 }}
                 title={`Lọc & Sắp xếp ${label}`}
