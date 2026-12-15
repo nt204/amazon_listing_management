@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
-import { asinSales, parentSales } from "@/lib/niche-research/sales-basis";
+import { asinSales } from "@/lib/niche-research/sales-basis";
 
 // Biểu đồ lịch sử số liệu của một ASIN trong popup Chi tiết ASIN (bố cục học theo biểu đồ Helium 10:
 // 3-4 tab số liệu, các khoảng thời gian, đường xu hướng, khung giá trị khi rê chuột — không vẽ đường trung bình).
@@ -84,15 +84,6 @@ function xrayMeasuredAt(r: AsinRecord): string | undefined {
   return undefined;
 }
 
-/** Thời điểm của số cả nhóm: số Xray đi kèm số con → lúc đo Xray (null nếu không dùng số Xray); còn lại → lúc quét. */
-function parentPointTime(r: AsinRecord, useXrayParent: boolean): number | null {
-  const m = r.row.metrics;
-  const fromXray = m?.salesSource === "asin_child";
-  if (fromXray && !useXrayParent) return null;
-  const t = new Date((fromXray && m?.asinSalesAt) || r.capturedAt).getTime();
-  return Number.isFinite(t) ? t : null;
-}
-
 /** Đường xu hướng tuyến tính (bình phương tối thiểu) theo thời gian tính bằng ngày. */
 function withTrend(points: Point[]): Point[] {
   const n = points.length;
@@ -117,48 +108,15 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const [rangeId, setRangeId] = useState("all");
   // Mốc "bây giờ" cố định lúc mở popup, để các khoảng 30 / 90 ngày không đổi giữa các lần vẽ lại.
   const [now] = useState(() => Date.now());
-  // Số cả nhóm của H10 Xray (parentSales trên bản ghi đã áp số con) được áp ngược vào cả các bản quét cũ — chỉ dùng khi
-  // số cả nhóm SellerSprite có < 2 ngày, để đường không trộn hai nguồn ước tính khác nhau.
-  const useXrayParent = useMemo(() => {
-    const days = new Set<string>();
-    for (const r of records) {
-      if (r.row.metrics?.salesSource === "asin_child" || parentSales(r.row) == null) continue;
-      const t = new Date(r.capturedAt).getTime();
-      if (Number.isFinite(t)) days.add(dayKey(t));
-    }
-    return days.size < MIN_POINTS;
-  }, [records]);
-  // Ưu tiên số riêng ASIN khi có đủ ít nhất MIN_POINTS (2 ngày) để vẽ biểu đồ;
-  // nếu số riêng chỉ có 0–1 ngày (vd mới có 1 lần Xray hoặc 1 bản cũ) mà số cả nhóm có >= 2 ngày → vẽ theo số cả nhóm.
-  const salesScope = useMemo(() => {
-    const isBadge = (r: AsinRecord) => r.row.metrics?.salesSource === "amazon_badge";
-    const skipBadge = records.some((r) => !isBadge(r) && r.row.metrics?.monthlySales != null);
-    const asinDays = new Set<string>();
-    const parentDays = new Set<string>();
-    for (const r of records) {
-      if (skipBadge && isBadge(r)) continue;
-      if (asinSales(r.row) != null) {
-        const t = new Date(xrayMeasuredAt(r) || r.capturedAt).getTime();
-        if (Number.isFinite(t)) asinDays.add(dayKey(t));
-      }
-      const pt = parentPointTime(r, useXrayParent);
-      if (pt != null && parentSales(r.row) != null) parentDays.add(dayKey(pt));
-    }
-    if (asinDays.size >= MIN_POINTS) return "asin" as const;
-    if (parentDays.size >= MIN_POINTS) return "parent" as const;
-    if (asinDays.size > 0) return "asin" as const;
-    if (parentDays.size > 0) return "parent" as const;
-    return "any" as const;
-  }, [records, useXrayParent]);
+  // Sales: chỉ chấm các mốc CÓ số riêng ASIN (Xray số con tại ngày đo, SellerSprite 1 biến thể, nhãn "bought"), có mấy mốc
+  // hiện mấy mốc — kể cả 1 mốc. Không lùi sang số cả nhóm, không chia số theo ngày (15/12/2026).
   const metric = useMemo(() => {
     const base = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
     if (base.id !== "sales") return base;
-    if (salesScope === "asin") return { ...base, tab: "Sales/tháng (riêng ASIN)", label: "Sales/tháng (riêng ASIN)", pick: (r: AsinRecord) => asinSales(r.row) };
-    if (salesScope === "parent") return { ...base, tab: "Sales/tháng (cả nhóm)", label: "Sales/tháng (cả nhóm)", pick: (r: AsinRecord) => parentSales(r.row) };
-    return base;
-  }, [metricId, salesScope]);
-  const salesTabLabel =
-    salesScope === "asin" ? "Sales/tháng (riêng ASIN)" : salesScope === "parent" ? "Sales/tháng (cả nhóm)" : METRICS[0].tab;
+    return { ...base, tab: "Sales/tháng (riêng ASIN)", label: "Sales/tháng (riêng ASIN)", pick: (r: AsinRecord) => asinSales(r.row) };
+  }, [metricId]);
+  const salesTabLabel = "Sales/tháng (riêng ASIN)";
+  const minPoints = metric.id === "sales" ? 1 : MIN_POINTS;
   const range = RANGES.find((r) => r.id === rangeId) ?? RANGES[3];
 
   const points = useMemo(() => {
@@ -168,37 +126,30 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
     // Sales theo nhãn Amazon ("200+ bought") chỉ là mức sàn — trộn với số SellerSprite / Helium 10 thì đường tụt giả.
     // ASIN đã có số từ nguồn thật thì bỏ các lần ghi chỉ có số theo nhãn.
     const isBadge = (r: AsinRecord) => r.row.metrics?.salesSource === "amazon_badge";
-    const skipBadge = metric.id === "sales" && records.some((r) => !isBadge(r) && r.row.metrics?.monthlySales != null);
+    const skipBadge = metric.id === "sales" && records.some((r) => !isBadge(r) && asinSales(r.row) != null);
     for (const record of records) {
       if (skipBadge && isBadge(record)) continue;
       const value = metric.pick(record);
-      // Số H10 Xray (số con + số cả nhóm đi kèm) được áp vào cả bản ghi cũ/lượt quét sau — đặt đúng thời điểm đo Xray,
-      // không lặp lại ở ngày của từng lượt quét.
-      let t: number;
-      if (metric.id === "sales" && salesScope === "parent") {
-        const pt = parentPointTime(record, useXrayParent);
-        if (pt == null) continue;
-        t = pt;
-      } else {
-        const measuredAt = metric.id === "sales" && salesScope === "asin" ? xrayMeasuredAt(record) : undefined;
-        t = new Date(measuredAt || record.capturedAt).getTime();
-      }
+      // Số con H10 Xray được áp vào cả bản ghi cũ / lượt quét sau — đặt đúng thời điểm đo Xray (trùng ngày thì gộp 1 mốc)
+      const measuredAt = metric.id === "sales" ? xrayMeasuredAt(record) : undefined;
+      const t = new Date(measuredAt || record.capturedAt).getTime();
       if (value == null || value < 0 || !Number.isFinite(t) || t < since) continue;
       const key = dayKey(t);
       const cur = byDay.get(key);
       if (!cur) byDay.set(key, { t, value, count: 1 });
-      else byDay.set(key, t > cur.t ? { t, value, count: cur.count + 1 } : { ...cur, count: cur.count + 1 });
+      // Cùng một lần đo (số Xray chép vào nhiều bản ghi) không tính là nhiều lần ghi
+      else if (t !== cur.t) byDay.set(key, t > cur.t ? { t, value, count: cur.count + 1 } : { ...cur, count: cur.count + 1 });
     }
     const daily = Array.from(byDay.values()).sort((a, b) => a.t - b.t);
     return withTrend(daily);
-  }, [records, metric, range, now, salesScope, useXrayParent]);
+  }, [records, metric, range, now]);
 
   const hasTrend = points.some((p) => p.trend != null);
 
   return (
     <section className="rounded-lg border border-[#D1FAE5] bg-white">
       <h3 className="rounded-t-lg bg-[#D1FAE5] px-4 py-2 text-[13px]/[18px] font-semibold text-[#1E40AF]">
-        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2D8952]">{records.length ? `${new Set(records.map((r) => dayKey(new Date(r.capturedAt).getTime()))).size} ngày (mỗi ngày lấy bản ghi mới nhất)` : ""}</span>
+        Lịch sử số liệu <span className="font-medium tabular-nums text-[#2D8952]">{loading ? "" : `${points.length} ngày có số (mỗi ngày lấy bản ghi mới nhất)`}</span>
       </h3>
       <div className="px-4 pb-4 pt-3">
         <div role="group" aria-label="Chọn số liệu" className="mx-auto flex max-w-xl rounded-full bg-slate-200 p-1">
@@ -232,9 +183,9 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
 
         {loading ? (
           <p className="py-10 text-center text-slate-500">Đang tải lịch sử…</p>
-        ) : points.length < MIN_POINTS ? (
+        ) : points.length < minPoints ? (
           <p className="py-10 text-center text-slate-500">
-            Chưa đủ dữ liệu: cần ít nhất {MIN_POINTS} ngày có {metric.tab} trong khoảng này (hiện có {points.length}).
+            Chưa đủ dữ liệu: cần ít nhất {minPoints} ngày có {metric.tab} trong khoảng này (hiện có {points.length}).
             <br />
             <span className="text-[13px]">Bấm ↻ ở thanh trên để crawl lại, hoặc chọn khoảng &ldquo;Tất cả&rdquo;.</span>
           </p>
