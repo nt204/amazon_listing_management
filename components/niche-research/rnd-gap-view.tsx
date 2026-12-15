@@ -233,25 +233,113 @@ function CardHeader({ item, big = false }: { item: GapListItem; big?: boolean })
   );
 }
 
-function GapCard({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapListItem; job: ImageJob | undefined; onOpen: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
+function Thumb({ src, alt, ring, caption }: { src: string; alt: string; ring: string; caption?: string }) {
+  return (
+    <figure className="shrink-0 w-[72px]">
+      <img src={src} alt={alt} title={alt} loading="lazy" className={`w-[72px] h-[72px] object-contain rounded-lg bg-white border ${ring}`} />
+      {caption && <figcaption className="text-xs text-slate-600 text-center tabular-nums mt-0.5 truncate">{caption}</figcaption>}
+    </figure>
+  );
+}
+
+/**
+ * Một hàng gợi ý: ẢNH AI lớn đầu hàng (để R&D lướt ảnh — sau này lượt chạy tự tạo ảnh) + tên cặp + 4 dấu kiểm
+ * + ảnh nguồn nhỏ (design + phôi) + số dự kiến + nút. Chi tiết ở drawer.
+ */
+function GapRow({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapListItem; job: ImageJob | undefined; onOpen: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
+  const g = item.idea;
+  const steps = argumentSteps(g);
+  const image = item.images[0];
+  const generating = Boolean(job?.generating);
+  const blank = g.phoiTop[0];
   return (
     <article
-      className={`bg-white border rounded-2xl p-5 shadow-2xs space-y-4 ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400" : "border-slate-200"}`}
+      className={`bg-white border rounded-2xl p-3 grid gap-x-5 gap-y-3 items-center grid-cols-[132px_minmax(0,1fr)] lg:grid-cols-[160px_minmax(0,1fr)_150px_auto] 2xl:grid-cols-[160px_minmax(0,1fr)_auto_150px_auto] ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400 bg-emerald-50/30" : "border-slate-200"}`}
     >
-      <div className="flex flex-wrap items-start gap-3">
-        <span className="w-9 h-9 shrink-0 rounded-full bg-slate-900 text-white text-lg font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
-        <CardHeader item={item} />
-        <LabelBadge label={item.idea.label} />
+      <div className="row-span-2 2xl:row-span-1 self-start">
+        <div className="relative w-full aspect-square rounded-xl overflow-hidden border-2 border-emerald-300 bg-emerald-50">
+          {image ? (
+            <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" title="Ảnh minh hoạ AI — mở ảnh lớn">
+              <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-cover" />
+            </a>
+          ) : (
+            <button
+              type="button"
+              disabled={generating}
+              onClick={() => onGenerate(item)}
+              title="Tạo ảnh minh hoạ AI (khoảng 1 phút)"
+              className="w-full h-full flex flex-col items-center justify-center gap-1.5 text-emerald-800 text-sm font-semibold hover:bg-emerald-100 disabled:opacity-80"
+            >
+              {generating ? <Loader2 className="w-7 h-7 animate-spin" /> : <MagicWand className="w-7 h-7" />}
+              {generating ? "AI đang vẽ…" : "Tạo ảnh AI"}
+            </button>
+          )}
+          {generating && image && (
+            <span className="absolute inset-0 bg-white/70 flex items-center justify-center">
+              <Loader2 className="w-7 h-7 animate-spin text-emerald-700" />
+            </span>
+          )}
+          <span className="absolute top-1.5 left-1.5 w-7 h-7 rounded-full bg-slate-900 text-white text-sm font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
+        </div>
+        {image && (
+          <button type="button" disabled={generating} onClick={() => onGenerate(item)} className="mt-1 w-full text-sm text-emerald-800 hover:underline disabled:opacity-60">
+            Vẽ lại
+          </button>
+        )}
       </div>
-      <EquationRow item={item} job={job} onGenerate={onGenerate} />
-      <AiText idea={item.idea} />
-      <EvidenceTiles idea={item.idea} />
-      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+
+      <div className="min-w-0">
+        <button type="button" onClick={onOpen} className="text-left text-lg font-bold leading-tight hover:underline">
+          <span className="text-indigo-700">{g.nicheLabel}</span>
+          <span className="text-slate-400 font-normal"> + </span>
+          <span className="text-amber-800">{g.phoiLabel}</span>
+        </button>
+        <div className="flex flex-wrap items-center gap-2 mt-1">
+          <LabelBadge label={g.label} />
+          <span className="text-sm text-slate-600">{g.timing}</span>
+        </div>
+        <div className="flex flex-wrap gap-1.5 mt-2">
+          {steps.map((step) => {
+            const st = STEP_STYLE[step.status];
+            return (
+              <span key={step.title} title={step.text} className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-sm text-slate-800 ${st.box}`}>
+                <st.Icon className={`w-4 h-4 ${st.icon}`} weight="fill" aria-label={st.note} />
+                {step.title}
+              </span>
+            );
+          })}
+        </div>
+        {g.ai?.art && <div className="mt-2 text-[15px] text-slate-700 line-clamp-1" title={g.ai.art}>Art: {g.ai.art}</div>}
+      </div>
+
+      <div className="col-start-2 lg:col-start-2 lg:row-start-2 2xl:col-start-3 2xl:row-start-1 flex items-start gap-2">
+        <div className="flex gap-1.5 rounded-xl bg-indigo-50 border border-indigo-200 p-1.5" title={`Design "${g.nicheLabel}" đang bán chạy`}>
+          {g.nicheTop.slice(0, 3).map((a) => (
+            <Thumb key={a.asin} src={thumb(a.image, 160)} alt={a.title} ring="border-indigo-100" caption={`${fmt(a.sales)}/th`} />
+          ))}
+        </div>
+        <span className="self-center text-2xl text-slate-400" aria-hidden>+</span>
+        <div className="rounded-xl bg-amber-50 border border-amber-300 p-1.5">
+          {blank && <Thumb src={thumb(blank.image, 160)} alt={`Phôi ${g.phoiLabel} (chủ đề khác): ${blank.title}`} ring="border-amber-200" caption="phôi" />}
+        </div>
+      </div>
+
+      <div
+        className="col-start-2 lg:col-start-3 lg:row-start-1 lg:row-span-2 2xl:col-start-4 2xl:row-span-1"
+        title={`Mức giữa của các mẫu "${g.nicheLabel}" ra trong 1 năm${g.evidence.xray?.verifyRatio != null ? `, đã chỉnh theo Xray (${Math.round(g.evidence.xray.verifyRatio * 100)}% SellerSprite)` : ""}`}
+      >
+        <div className="text-sm text-slate-600">Dự kiến mỗi mẫu</div>
+        <div className="text-2xl font-bold text-slate-900 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
+        <div className="text-sm text-slate-600">đơn/tháng</div>
+      </div>
+
+      <div className="col-start-2 flex lg:flex-col items-stretch gap-2 lg:col-start-4 lg:row-start-1 lg:row-span-2 2xl:col-start-5 2xl:row-span-1">
         <DecisionButtons item={item} onDecide={onDecide} busy={busy} />
-        <button type="button" onClick={onOpen} className="text-base font-semibold text-indigo-700 hover:underline">
-          Xem biểu đồ &amp; ảnh minh chứng →
+        <button type="button" onClick={onOpen} className="px-4 py-2 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-800 text-base font-semibold hover:bg-indigo-100">
+          Chi tiết →
         </button>
       </div>
+      {job?.error && <div className="col-span-full text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
     </article>
   );
 }
@@ -321,7 +409,7 @@ function PhoiBars({ idea }: { idea: GapIdea }) {
           </div>
         </div>
       ))}
-      <div className="text-sm text-slate-500">Cam = phôi đích (chỗ còn trống). Số SellerSprite, đã bỏ trùng biến thể.</div>
+      <div className="text-sm text-slate-500">Cam = phôi đích (chỗ còn trống, tính cả listing cũ). Các phôi khác: listing ≤ 1 năm. Số SellerSprite, đã bỏ trùng biến thể.</div>
     </div>
   );
 }
@@ -332,7 +420,7 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
     ["Keyword ngách (H10)", e.nicheKeyword ? `"${e.nicheKeyword.keyword}" · ${fmt(e.nicheKeyword.searchVolume)} lượt/tháng` : "Chưa có"],
     ["Sản phẩm cạnh tranh (keyword ngách)", fmt(e.nicheKeyword?.competingProducts)],
     ["Keyword cặp ghép (ngách + chất liệu)", e.comboKeyword ? `"${e.comboKeyword.keyword}" · ${fmt(e.comboKeyword.searchVolume)} lượt/tháng · ${fmt(e.comboKeyword.competingProducts)} sản phẩm` : "Chưa có số"],
-    ["Sales SellerSprite (cả ngách)", `${fmt(idea.nicheSales)}/tháng · listing ≤1 năm ${fmt(idea.nicheFreshSales)}`],
+    ["Sales SellerSprite (ngách, listing ≤1 năm)", `${fmt(idea.nicheSales)}/tháng · ${fmt(idea.nicheAsins)} mẫu`],
     ["Xray top ASIN (số riêng)", e.xray?.xraySales != null ? `${fmt(e.xray.xraySales)}/tháng · ${e.xray.checked} ASIN` : "Chưa tra"],
     ["Xray / SellerSprite", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}%${e.xray.verifyRatio < 0.5 ? " — SellerSprite tính cả nhóm biến thể" : ""}` : "—"],
     ["Đà 14 ngày", e.xray?.momentum != null ? `${e.xray.momentum >= 0 ? "+" : ""}${e.xray.momentum}%${e.season?.seasonal ? " (theo mùa, không tính điểm)" : ""}` : "—"],
@@ -589,7 +677,7 @@ export function RndGapView() {
         <div className="flex-1 min-w-[240px]">
           <div className="text-xl font-bold text-slate-900">Design đang bán tốt × phôi còn trống</div>
           <div className="text-base text-slate-700 mb-1">
-            Cách tìm: lấy design đã bán chạy trên ít nhất 2 phôi, ghép với phôi đang bán chạy mà design đó gần như chưa có, rồi kiểm chứng bằng Helium 10.
+            Cách tìm (chỉ listing ra trong 1 năm): lấy design đang bán chạy trên ít nhất 2 phôi, ghép với phôi đang bán chạy mà design đó gần như chưa có, rồi kiểm chứng bằng Helium 10.
           </div>
           <div className="text-base text-slate-600">
             {run
@@ -598,7 +686,7 @@ export function RndGapView() {
           </div>
           {data?.running && (
             <div className="text-sm text-indigo-700 mt-1 flex items-center gap-1.5">
-              <Loader2 className="w-4 h-4 animate-spin" /> Đang chạy lượt mới (bắt đầu {fmtDateTime(data.running.startedAt)}, thường 3–6 phút)
+              <Loader2 className="w-4 h-4 animate-spin" /> Đang chạy lượt mới (bắt đầu {fmtDateTime(data.running.startedAt)}, thường 8–15 phút)
             </div>
           )}
           {data?.lastFailed && !data.running && (
@@ -619,7 +707,7 @@ export function RndGapView() {
             disabled={starting || Boolean(data.running)}
             onClick={() => void runNow()}
             className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-50"
-            title="Chạy lại toàn bộ: ghép, tra Helium 10 (tối đa 250 lượt Xray), AI viết gợi ý"
+            title="Chạy lại toàn bộ: ghép, tra Helium 10 (tối đa 500 lượt Xray), AI viết gợi ý"
           >
             <RefreshCw className={`w-4 h-4 ${data.running ? "animate-spin" : ""}`} />
             Chạy lượt mới
@@ -653,9 +741,9 @@ export function RndGapView() {
         </div>
       )}
 
-      <div className="space-y-4">
+      <div className="space-y-2.5">
         {visible.map((item) => (
-          <GapCard
+          <GapRow
             key={keyOf(item)}
             item={item}
             job={data?.imageJobs?.[keyOf(item)]}

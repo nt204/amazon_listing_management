@@ -47,7 +47,7 @@ export interface ScoutRunOptions {
 }
 
 export const DEFAULT_SCOUT_OPTIONS: ScoutRunOptions = {
-  days: 60, verify: 50, top: 20, xrayPerNiche: 5, xrayBudget: 250, useH10: true, useAi: true,
+  days: 60, verify: 100, top: 30, xrayPerNiche: 5, xrayBudget: 500, useH10: true, useAi: true,
 };
 
 export interface AiIdea {
@@ -327,7 +327,7 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
     if (!cookie) log("Không có phiên Xray — chỉ dùng số Xray đã lưu");
   }
   const budget = { left: opt.xrayBudget };
-  const comboBudget = { left: 30 };
+  const comboBudget = { left: 60 };
   const magnetCache = new Map<string, KeywordEvidence[]>();
   const baseline = new Map<string, Seasonality | null>();
   const toVerify = gaps.slice(0, opt.verify);

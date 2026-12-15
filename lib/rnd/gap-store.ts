@@ -7,7 +7,7 @@ import { getDatabaseClient } from "../db";
 import { listSnapshots, type AsinSnapshot } from "../niche-research/snapshot-store";
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { gapKeywords, type ScoredGap } from "./gap-scout";
-import { listGapImages, type GapImage } from "./gap-image";
+import { generateGapImage, listGapImages, type GapImage } from "./gap-image";
 import { runGapScout, type AiIdea, type ScoutRunOptions } from "./gap-scout-run";
 
 export type GapIdea = ScoredGap & { ai: AiIdea | null };
@@ -95,6 +95,7 @@ async function executeRun(runId: string, options: Partial<ScoutRunOptions>) {
         WHERE id = ${runId}
       `;
     });
+    await autoImages(result.ideas as GapIdea[]);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.warn("[AI R&D cặp trống] lượt lỗi:", message);
@@ -102,6 +103,21 @@ async function executeRun(runId: string, options: Partial<ScoutRunOptions>) {
       UPDATE rnd_gap_runs SET status = 'failed', finished_at = NOW(), error = ${message}, log = ${sql.json(log.slice(-300))}
       WHERE id = ${runId}
     `.catch(() => undefined);
+  }
+}
+
+/**
+ * Sau lượt chạy: tự tạo ảnh minh hoạ AI cho N gợi ý đầu chưa có ảnh (RND_GAP_AUTO_IMAGES=N, mặc định 0 = tắt),
+ * lần lượt từng ảnh (~1 phút/ảnh, key ảnh của Auto Mockup) để R&D mở ra là lướt ảnh.
+ */
+async function autoImages(ideas: GapIdea[]) {
+  const limit = Math.max(0, Math.min(50, Number(process.env.RND_GAP_AUTO_IMAGES || 0) || 0));
+  if (!limit) return;
+  const top = ideas.slice(0, limit);
+  const existing = await listGapImages(top.map((g) => ({ niche: g.niche, phoi: g.phoi })));
+  for (const idea of top) {
+    if (existing[`${idea.niche}|${idea.phoi}`]?.length) continue;
+    await generateGapImage(idea, "Tự động").catch((error: unknown) => console.warn("[AI R&D cặp trống] ảnh tự động lỗi:", error));
   }
 }
 

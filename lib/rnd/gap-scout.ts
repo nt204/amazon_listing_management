@@ -70,7 +70,7 @@ export interface GapCandidate {
   phoiLabel: string;
   productType: string;
   material: string;
-  /** Tổng sales/tháng của ngách trên mọi phôi, và phần đến từ listing ≤ 1 năm. */
+  /** Tổng sales/tháng của ngách trên mọi phôi (listing ≤ 1 năm); nicheFreshSales giữ để tương thích lượt cũ. */
   nicheSales: number;
   nicheFreshSales: number;
   nicheAsins: number;
@@ -78,12 +78,12 @@ export interface GapCandidate {
   provenPhoi: PhoiStat[];
   /** Tỷ lệ kiểu design của ngách theo sales (art / quote / text). */
   designMix: Record<string, number>;
-  /** Trên phôi đích: số ASIN đang bán ngách này và sales của chúng. */
+  /** Trên phôi đích: số ASIN của ngách này (mọi tuổi listing) và sales của chúng. */
   cellAsins: number;
   cellSales: number;
   /** Sales kỳ vọng nếu ngách bán trên phôi đích như mức chung của phôi đó. */
   expectedSales: number;
-  /** Trung vị sales/tháng của một mẫu ngách listing ≤ 1 năm (thiếu thì mọi mẫu) — mức một mẫu mới thường đạt. */
+  /** Trung vị sales/tháng của một mẫu ngách (listing ≤ 1 năm) — mức một mẫu mới thường đạt. */
   nicheMedianSales?: number;
   /** Phôi đích trên cả thị trường (mọi ngách): số ASIN + tổng sales/tháng. Lượt cũ không có. */
   phoiAsins?: number;
@@ -97,6 +97,8 @@ export interface GapOptions {
   /** Phôi phải có ít nhất chừng này ASIN trên thị trường mới tính là "phôi bán tốt". */
   minPhoiAsins: number;
   minNicheSales: number;
+  /** Ngách phải có ít nhất chừng này mẫu (sau bỏ trùng biến thể) — để "mẫu mới thường bán" (trung vị) đáng tin. */
+  minNicheAsins: number;
   /** Ngách phải bán tốt trên ít nhất chừng này phôi (tránh ngách chỉ hợp một chất liệu, vd đồ kính). */
   minProvenPhoi: number;
   provenPhoiMinSales: number;
@@ -104,17 +106,30 @@ export interface GapOptions {
   maxCellAsins: number;
   maxPerNiche: number;
   limit: number;
+  /** Chỉ xét listing lên kệ ≤ chừng này ngày (design / phôi / trung vị đều tính trên listing mới). */
+  maxAgeDays: number;
 }
 
+/**
+ * Ngưỡng (chỉnh 15/12/2026 trên 24k ASIN; server ~83k). Mọi số tính trên listing ≤ 1 năm (maxAgeDays):
+ * - Ngách ≥ 2.000 đơn/tháng (SellerSprite, sau đó Xray kiểm lại) và ≥ 5 mẫu: 5.000 chỉ giữ ~7% ngách, bỏ sót ngách vừa.
+ * - Phôi ≥ 50 mẫu: để phôi ngoài ornament (sign, suncatcher, mug…) đủ điều kiện khi quét thêm.
+ * - "Đã bán tốt trên một phôi" = ≥ 300 đơn/tháng trên phôi đó, cần ≥ 2 phôi (design chuyển được chất liệu).
+ */
 export const DEFAULT_GAP_OPTIONS: GapOptions = {
-  minPhoiAsins: 100,
-  minNicheSales: 5000,
+  minPhoiAsins: 50,
+  minNicheSales: 2000,
+  minNicheAsins: 5,
   minProvenPhoi: 2,
-  provenPhoiMinSales: 500,
+  provenPhoiMinSales: 300,
   maxCellAsins: 2,
   maxPerNiche: 2,
-  limit: 200,
+  limit: 400,
+  maxAgeDays: 365,
 };
+
+/** Tiềm năng một mẫu mới (để chọn cặp đi kiểm chứng, cùng thước đo với xếp hạng cuối): trung vị ÷ (1 + số mẫu đã có). */
+const perListingPotential = (g: GapCandidate) => (g.nicheMedianSales ?? 0) / (1 + g.cellAsins);
 
 /**
  * Bỏ trùng biến thể: số SellerSprite là số CẢ NHÓM biến thể → các ASIN con cùng cha chỉ giữ một (số lớn nhất).
@@ -140,7 +155,18 @@ function median(values: number[]): number {
 /** Tầng 1: ngách bán tốt × phôi bán tốt, giữ cặp thị trường còn trống. */
 export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}): GapCandidate[] {
   const opt = { ...DEFAULT_GAP_OPTIONS, ...options };
-  const asins = dedupeVariations(input.filter(hasPhoi));
+  const everything = dedupeVariations(input.filter(hasPhoi));
+  // Chỉ listing ≤ 1 năm làm căn cứ (design / phôi đang bán chạy bây giờ). "Còn trống" thì tính cả listing cũ:
+  // mẫu cũ đã bán đúng cặp này thì cặp không còn trống.
+  const asins = everything.filter((a) => a.ageDays != null && a.ageDays <= opt.maxAgeDays);
+  const occupied = new Map<string, { asins: number; sales: number }>();
+  for (const a of everything) {
+    const key = `${a.niche}|${phoiKey(a)}`;
+    const o = occupied.get(key) ?? { asins: 0, sales: 0 };
+    o.asins += 1;
+    o.sales += a.sales;
+    occupied.set(key, o);
+  }
 
   const phoi = new Map<string, PhoiStat & { top: ScoutAsin[] }>();
   type NicheAgg = { label: string; sales: number; fresh: number; asins: ScoutAsin[]; byPhoi: Map<string, PhoiStat>; design: Record<string, number> };
@@ -155,7 +181,7 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
 
     const n: NicheAgg = niches.get(a.niche) ?? { label: a.nicheLabel, sales: 0, fresh: 0, asins: [], byPhoi: new Map(), design: {} };
     n.sales += a.sales;
-    if (a.ageDays != null && a.ageDays <= 365) n.fresh += a.sales;
+    n.fresh += a.sales;
     n.asins.push(a);
     const cell = n.byPhoi.get(pk) ?? { key: pk, label: p.label, sales: 0, asins: 0 };
     cell.sales += a.sales;
@@ -173,7 +199,7 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
 
   const out: GapCandidate[] = [];
   for (const [niche, n] of niches) {
-    if (n.sales < opt.minNicheSales) continue;
+    if (n.sales < opt.minNicheSales || n.asins.length < opt.minNicheAsins) continue;
     const proven = Array.from(n.byPhoi.values())
       .filter((c) => c.sales >= opt.provenPhoiMinSales)
       .sort((x, y) => y.sales - x.sales);
@@ -181,14 +207,13 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
     const designTotal = Object.values(n.design).reduce((s, v) => s + v, 0) || 1;
     const designMix = Object.fromEntries(Object.entries(n.design).map(([k, v]) => [k, Math.round((v / designTotal) * 100) / 100]));
     const nicheTop = [...n.asins].sort((x, y) => y.sales - x.sales).slice(0, 5);
-    const fresh = n.asins.filter((a) => a.ageDays != null && a.ageDays <= 365);
-    const nicheMedianSales = median((fresh.length >= 3 ? fresh : n.asins).map((a) => a.sales));
+    const nicheMedianSales = median(n.asins.map((a) => a.sales));
     const gaps: GapCandidate[] = [];
     for (const p of strongPhoi) {
-      const cell = n.byPhoi.get(p.key);
+      const cell = occupied.get(`${niche}|${p.key}`);
       const cellAsins = cell?.asins ?? 0;
-      // Phôi ngách đã bán tốt (dù ít ASIN) không phải ý tưởng mới
-      if (cellAsins > opt.maxCellAsins || proven.some((c) => c.key === p.key)) continue;
+      // Phôi ngách đã bán tốt (dù ít ASIN, kể cả listing cũ) không phải ý tưởng mới
+      if (cellAsins > opt.maxCellAsins || proven.some((c) => c.key === p.key) || (cell?.sales ?? 0) >= opt.provenPhoiMinSales) continue;
       const [productType, material] = p.key.split("|");
       gaps.push({
         niche,
@@ -215,7 +240,9 @@ export function findGaps(input: ScoutAsin[], options: Partial<GapOptions> = {}):
     gaps.sort((x, y) => y.expectedSales - x.expectedSales);
     out.push(...gaps.slice(0, opt.maxPerNiche));
   }
-  return out.sort((x, y) => y.expectedSales - x.expectedSales).slice(0, opt.limit);
+  return out
+    .sort((x, y) => perListingPotential(y) - perListingPotential(x) || y.expectedSales - x.expectedSales)
+    .slice(0, opt.limit);
 }
 
 // ---------- Tầng 2–3: số H10 → điểm + nhãn ----------
@@ -407,16 +434,16 @@ export function argumentSteps(g: ScoredGap, minSearchVolume = DEFAULT_SCORE_OPTI
   const x = g.evidence.xray;
   const others = g.provenPhoi.map((p) => p.label).join(", ");
   const design: ArgumentStep = x?.xraySales != null
-    ? { title: "Design bán chạy", text: `Top ${x.checked} mẫu "${g.nicheLabel}" bán ${fmtNum(x.xraySales)} đơn/tháng (Helium 10 Xray). Đã bán tốt trên ${g.provenPhoi.length} phôi: ${others}`, status: "ok" }
-    : { title: "Design bán chạy", text: `"${g.nicheLabel}" bán ${fmtNum(g.nicheSales)} đơn/tháng (SellerSprite, chưa kiểm Xray). Đã bán tốt trên: ${others}`, status: "warn" };
+    ? { title: "Design bán chạy", text: `Top ${x.checked} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(x.xraySales)} đơn/tháng (Helium 10 Xray). Đã bán tốt trên ${g.provenPhoi.length} phôi: ${others}`, status: "ok" }
+    : { title: "Design bán chạy", text: `${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" ra trong 1 năm bán ${fmtNum(g.nicheSales)} đơn/tháng (SellerSprite, chưa kiểm Xray). Đã bán tốt trên: ${others}`, status: "warn" };
   const phoi: ArgumentStep = g.phoiAsins != null && g.phoiSales != null
-    ? { title: "Phôi bán chạy", text: `${g.phoiLabel}: ${fmtNum(g.phoiAsins)} mẫu đang bán, tổng ${fmtNum(g.phoiSales)} đơn/tháng (mọi chủ đề)`, status: "ok" }
+    ? { title: "Phôi bán chạy", text: `${g.phoiLabel}: ${fmtNum(g.phoiAsins)} mẫu ra trong 1 năm, tổng ${fmtNum(g.phoiSales)} đơn/tháng (mọi chủ đề)`, status: "ok" }
     : { title: "Phôi bán chạy", text: `${g.phoiLabel} là một trong các phôi bán nhiều nhất`, status: "ok" };
 
   // "Còn trống" chỉ chắc trong dữ liệu đã quét (mẫu bán chạy). Số sản phẩm thật trên Amazon lấy từ keyword cặp ghép.
   const inScan = g.cellAsins === 0
-    ? `Trong ${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" bán chạy đã quét, chưa mẫu nào là ${g.phoiLabel}`
-    : `Trong ${fmtNum(g.nicheAsins)} mẫu "${g.nicheLabel}" bán chạy đã quét, chỉ ${g.cellAsins} mẫu là ${g.phoiLabel} (${fmtNum(g.cellSales)} đơn/tháng)`;
+    ? `Trong dữ liệu đã quét chưa có mẫu "${g.nicheLabel}" nào là ${g.phoiLabel} (kể cả listing cũ)`
+    : `Trong dữ liệu đã quét chỉ ${g.cellAsins} mẫu "${g.nicheLabel}" là ${g.phoiLabel}, bán ${fmtNum(g.cellSales)} đơn/tháng`;
   const combo = g.evidence.comboKeyword;
   const comp = combo?.competingProducts ?? null;
   const gap: ArgumentStep = comp == null

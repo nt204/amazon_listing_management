@@ -68,12 +68,40 @@ test("findGaps: ngách bán tốt trên ≥2 phôi, phôi đích còn trống �
   rows.push(asin("dragonfly", "acrylic", 3000), asin("dragonfly", "wooden", 2000));
   // owl chỉ bán trên acrylic → không đủ 2 phôi
   rows.push(asin("owl", "acrylic", 9000));
-  const gaps = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, provenPhoiMinSales: 500, minProvenPhoi: 2 });
+  const gaps = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500, minProvenPhoi: 2 });
   const dragonfly = gaps.filter((g) => g.niche === "dragonfly");
   assert.deepEqual(dragonfly.map((g) => g.phoi), ["ornament|ceramic|flat_2d"]);
   assert.equal(dragonfly[0].cellAsins, 0);
   assert.ok(dragonfly[0].expectedSales > 0);
   assert.equal(gaps.some((g) => g.niche === "owl"), false);
+});
+
+test("findGaps: ngách ít mẫu bị loại (minNicheAsins), cặp xếp theo tiềm năng một mẫu mới", () => {
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 4; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
+  rows.push(asin("dragonfly", "acrylic", 3000), asin("dragonfly", "wooden", 2000));
+  // owl: nhiều mẫu, mỗi mẫu bán ít; bee: ít mẫu nhưng mỗi mẫu bán nhiều
+  for (let i = 0; i < 6; i++) rows.push(asin("owl", "acrylic", 200), asin("owl", "wooden", 200));
+  for (let i = 0; i < 3; i++) rows.push(asin("bee", "acrylic", 1000), asin("bee", "wooden", 1000));
+  const base = { minPhoiAsins: 3, minNicheSales: 1000, provenPhoiMinSales: 500, minProvenPhoi: 2 };
+  const strict = findGaps(rows, { ...base, minNicheAsins: 5 });
+  assert.equal(strict.some((g) => g.niche === "dragonfly"), false, "ngách 2 mẫu bị loại");
+  const loose = findGaps(rows, { ...base, minNicheAsins: 1 });
+  const order = [...new Set(loose.map((g) => g.niche))].filter((n) => n !== "filler");
+  // trung vị mỗi mẫu: dragonfly 2.500 > bee 1.000 > owl 200 (owl tổng bán nhiều hơn bee nhưng mỗi mẫu bán ít)
+  assert.deepEqual(order, ["dragonfly", "bee", "owl"]);
+});
+
+test("findGaps: chỉ listing ≤ 1 năm làm căn cứ; listing cũ vẫn chiếm chỗ trống", () => {
+  const rows: ScoutAsin[] = [];
+  for (let i = 0; i < 4; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
+  // dragonfly: chỉ bán tốt trên wooden ở listing cũ → listing mới chỉ 1 phôi → không đủ căn cứ
+  rows.push(asin("dragonfly", "acrylic", 3000), asin("dragonfly", "wooden", 2000, { ageDays: 900 }));
+  // moth: bán tốt trên acrylic + wooden (mới), ceramic có 1 mẫu cũ bán chạy → ceramic không còn trống
+  rows.push(asin("moth", "acrylic", 3000), asin("moth", "wooden", 2000), asin("moth", "ceramic", 800, { ageDays: 1200 }));
+  const gaps = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 });
+  assert.equal(gaps.some((g) => g.niche === "dragonfly"), false);
+  assert.equal(gaps.some((g) => g.niche === "moth"), false);
 });
 
 test("seasonalityOf + nextPeakStart", () => {
@@ -100,7 +128,7 @@ test("scoreCandidate: nhãn mùa vụ, đà theo mùa không tính điểm, keyw
   const rows: ScoutAsin[] = [];
   for (let i = 0; i < 3; i++) rows.push(asin("filler", "acrylic", 300), asin("filler", "wooden", 200), asin("filler", "ceramic", 100));
   rows.push(asin("frog", "acrylic", 3000), asin("frog", "wooden", 2000));
-  const [gap] = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, provenPhoiMinSales: 500 }).filter((g) => g.niche === "frog");
+  const [gap] = findGaps(rows, { minPhoiAsins: 3, minNicheSales: 1000, minNicheAsins: 1, provenPhoiMinSales: 500 }).filter((g) => g.niche === "frog");
   const base: Evidence = { nicheKeyword: null, comboKeyword: null, season: null, xray: null };
   const now = new Date("2027-07-01T00:00:00Z");
 
@@ -125,7 +153,7 @@ test("scoreCandidate: nhãn mùa vụ, đà theo mùa không tính điểm, keyw
   assert.match(noSearch.why, /"frog ornament" 50 lượt tìm/);
   const steps = argumentSteps(noSearch);
   assert.deepEqual(steps.map((s) => s.status), ["warn", "ok", "ok", "warn"]);
-  assert.match(steps[2].text, /Trong 2 mẫu "frog" bán chạy đã quét, chưa mẫu nào là ornament ceramic phẳng/);
+  assert.match(steps[2].text, /chưa có mẫu "frog" nào là ornament ceramic phẳng \(kể cả listing cũ\)/);
   assert.equal(noSearch.estimate, gap.nicheMedianSales);
   assert.equal(noSearch.capacity, gap.expectedSales);
 
