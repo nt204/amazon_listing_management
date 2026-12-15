@@ -5,6 +5,8 @@ import { monthlyBasecostJoin, returnsEffectiveCte } from "@/lib/accounting/workb
 import { asinSkuMapSql } from "@/lib/accounting/ads-portfolio-sku";
 import { cellFilterLabel, filterOptionsFor } from "@/lib/accounting/column-value-filters";
 import { skuStockValueJoins, skuUnitCostSql } from "@/lib/accounting/inventory-db";
+import { loadStoreSkuStorageMap } from "@/lib/accounting/dashboard-storage";
+import { vnToday } from "@/lib/accounting/lark-insights-calc";
 
 export interface SkuWinItem {
   id: string;
@@ -50,6 +52,9 @@ export interface SkuWinItem {
   /** Tồn FBA hiện tại (Available now) — cột Tồn FBA của Bảng mã, cập nhật từ Inventory Ledger */
   available_now: number;
   inventory_value?: number | null;
+  storage_daily_usd?: number | null;
+  storage_monthly_usd?: number | null;
+  storage_next_month_usd?: number | null;
 
   // Target Goals
   revenue_target: number | null;
@@ -73,6 +78,10 @@ export interface SkuWinStats {
   totalAvailableNow: number;
   totalBalance?: number;
   totalInventoryValue?: number | null;
+  totalStorageDaily?: number | null;
+  totalStorageMonthly?: number | null;
+  totalStorageNextMonth?: number | null;
+  storageDate?: string | null;
   totalAdsFee: number;
   totalBasecost: number;
   totalAmazonFee: number;
@@ -407,7 +416,10 @@ export async function listSkuWin(
     ${search ? sql`AND (asm.sku ILIKE ${'%' + search + '%'} OR asm.asin ILIKE ${'%' + search + '%'} OR asm.product_type ILIKE ${'%' + search + '%'} OR asm.niche ILIKE ${'%' + search + '%'} OR asm.pic_mkt ILIKE ${'%' + search + '%'})` : sql``}
   `;
 
-  const [filterOptions, rows] = await Promise.all([filterOptionsPromise, rowsPromise]);
+  const storagePromise = options.includeSummaryColumns
+    ? loadStoreSkuStorageMap(storeId, endDate || vnToday()).catch(() => null)
+    : Promise.resolve(null);
+  const [filterOptions, rows, storageMap] = await Promise.all([filterOptionsPromise, rowsPromise, storagePromise]);
 
   const productTypes = Array.from(new Set(filterOptions.map((r) => r.product_type).filter(Boolean))) as string[];
   const statuses = Array.from(new Set(filterOptions.map((r) => r.status).filter(Boolean))) as string[];
@@ -504,6 +516,16 @@ export async function listSkuWin(
       ...(options.includeSummaryColumns ? {
         balance: profit + basecost,
         inventory_value: r.inventory_value == null ? null : Number(r.inventory_value),
+      ...(storageMap
+        ? (() => {
+            const st = storageMap.bySku.get(String(r.sku).trim().toUpperCase());
+            return {
+              storage_daily_usd: st ? st.daily : 0,
+              storage_monthly_usd: st ? st.monthly : 0,
+              storage_next_month_usd: st ? st.nextMonth : 0,
+            };
+          })()
+        : {}),
       } : {}),
       profit_per_item: profitPerItem,
       basecost_per_item: basecostPerItem,
@@ -557,6 +579,9 @@ export async function listSkuWin(
   let totalBalance = 0;
   let totalInventoryValue = 0;
   let hasInventoryValue = false;
+  let totalStorageDaily = 0;
+  let totalStorageMonthly = 0;
+  let totalStorageNextMonth = 0;
   let totalAdsFee = 0;
   let totalBasecost = 0;
   let totalAmazonFee = 0;
@@ -577,6 +602,9 @@ export async function listSkuWin(
       totalInventoryValue += item.inventory_value;
       hasInventoryValue = true;
     }
+    if (item.storage_daily_usd != null) totalStorageDaily += item.storage_daily_usd;
+    if (item.storage_monthly_usd != null) totalStorageMonthly += item.storage_monthly_usd;
+    if (item.storage_next_month_usd != null) totalStorageNextMonth += item.storage_next_month_usd;
     totalAdsFee += item.ads_fee;
     totalBasecost += item.basecost;
     totalAmazonFee += item.amazon_fee;
@@ -597,6 +625,10 @@ export async function listSkuWin(
     ...(options.includeSummaryColumns ? {
       totalBalance,
       totalInventoryValue: hasInventoryValue || !filteredItems.length ? totalInventoryValue : null,
+      totalStorageDaily: storageMap ? totalStorageDaily : null,
+      totalStorageMonthly: storageMap ? totalStorageMonthly : null,
+      totalStorageNextMonth: storageMap ? totalStorageNextMonth : null,
+      storageDate: storageMap?.stockDate ?? null,
     } : {}),
     totalAdsFee,
     totalBasecost,

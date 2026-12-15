@@ -114,6 +114,9 @@ export interface SkuWinItem {
   shipped_qty: number;
   available_now: number;
   inventory_value?: number | null;
+  storage_daily_usd?: number | null;
+  storage_monthly_usd?: number | null;
+  storage_next_month_usd?: number | null;
 
   revenue_target: number | null;
   unit_target: number | null;
@@ -135,6 +138,10 @@ export interface SkuWinStats {
   totalAvailableNow?: number;
   totalBalance?: number;
   totalInventoryValue?: number | null;
+  totalStorageDaily?: number | null;
+  totalStorageMonthly?: number | null;
+  totalStorageNextMonth?: number | null;
+  storageDate?: string | null;
   totalAdsFee: number;
   totalBasecost: number;
   totalAmazonFee: number;
@@ -1141,6 +1148,14 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       displayColLabel = "Revenue";
                     } else if (col.id === "quantity" && (displayColLabel.toLowerCase() === "quantity" || !displayColLabel)) {
                       displayColLabel = "Quantity";
+                    } else if (col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd") {
+                      const d = stats?.storageDate || dateRange.endDate || "";
+                      const now = new Date();
+                      const y = d.length >= 4 ? Number(d.slice(0, 4)) : now.getFullYear();
+                      const m = d.length >= 7 ? Number(d.slice(5, 7)) : now.getMonth() + 1;
+                      displayColLabel = col.id === "storage_monthly_usd"
+                        ? `Phí lưu kho T${m}`
+                        : `Phí lưu kho ${m === 12 ? `T1/${y + 1}` : `T${m + 1}`}`;
                     }
 
                     return (
@@ -1226,7 +1241,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       const profitColor = isProfitCol ? profitBg(stats.totalProfit) : undefined;
                       const bgStyle = profitColor
                         ? { backgroundColor: profitColor }
-                        : col.id === "available_now" || col.id === "inventory_value"
+                        : col.id === "available_now" || col.id === "inventory_value" || col.id === "storage_daily_usd" || col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd"
                         ? { backgroundColor: STOCK_TINT_TOTAL }
                         : f.isFrozen
                         ? { backgroundColor: "#FFE699" }
@@ -1285,6 +1300,21 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           {col.id === "inventory_value" && (
                             <span className="font-bold text-slate-950 tabular-nums">
                               {stats.totalInventoryValue == null ? "—" : formatCurrency(stats.totalInventoryValue)}
+                            </span>
+                          )}
+                          {col.id === "storage_daily_usd" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {stats.totalStorageDaily == null ? "—" : formatCurrency(stats.totalStorageDaily)}
+                            </span>
+                          )}
+                          {col.id === "storage_monthly_usd" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {stats.totalStorageMonthly == null ? "—" : formatCurrency(stats.totalStorageMonthly)}
+                            </span>
+                          )}
+                          {col.id === "storage_next_month_usd" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {stats.totalStorageNextMonth == null ? "—" : formatCurrency(stats.totalStorageNextMonth)}
                             </span>
                           )}
                           {col.id === "balance" && (
@@ -1389,6 +1419,9 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             col.id !== "quantity" &&
                             col.id !== "available_now" &&
                             col.id !== "inventory_value" &&
+                            col.id !== "storage_daily_usd" &&
+                            col.id !== "storage_monthly_usd" &&
+                            col.id !== "storage_next_month_usd" &&
                             col.id !== "balance" &&
                             col.id !== "ads_fee" &&
                             col.id !== "basecost" &&
@@ -1452,7 +1485,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             ? { backgroundColor: profitColor }
                             : isAvailCellAlert
                             ? { backgroundColor: "#ef4444" }
-                            : col.id === "available_now" || col.id === "inventory_value"
+                            : col.id === "available_now" || col.id === "inventory_value" || col.id === "storage_daily_usd" || col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd"
                             ? { backgroundColor: isEven ? STOCK_TINT : STOCK_TINT_ALT }
                             : f.isFrozen
                             ? { backgroundColor: isEven ? "#ffffff" : "#f8fafc" }
@@ -1605,6 +1638,21 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                               {col.id === "inventory_value" && (
                                 <span className="tabular-nums text-slate-900">
                                   {item.inventory_value == null ? "—" : formatCurrency(item.inventory_value)}
+                                </span>
+                              )}
+                              {col.id === "storage_daily_usd" && (
+                                <span className="tabular-nums text-slate-900">
+                                  {item.storage_daily_usd == null ? "—" : formatCurrency(item.storage_daily_usd)}
+                                </span>
+                              )}
+                              {col.id === "storage_monthly_usd" && (
+                                <span className="tabular-nums text-slate-900">
+                                  {item.storage_monthly_usd == null ? "—" : formatCurrency(item.storage_monthly_usd)}
+                                </span>
+                              )}
+                              {col.id === "storage_next_month_usd" && (
+                                <span className="tabular-nums text-slate-900">
+                                  {item.storage_next_month_usd == null ? "—" : formatCurrency(item.storage_next_month_usd)}
                                 </span>
                               )}
                               {col.id === "balance" && (

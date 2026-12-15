@@ -263,3 +263,147 @@ export async function queryDashboardStorageEstimate(
     snapshotDate: latestSnapshotDate,
   };
 }
+
+export interface SkuStorageMetrics {
+  daily: number;
+  monthly: number;
+  nextMonth: number;
+}
+
+/**
+ * Tính phí lưu kho (ngày, tháng đang xem, tháng sau) theo từng SKU của 1 store tại ngày `asOfDate`.
+ * Dùng cho tab Financials → Day → SKU Tổng hợp / Win / Test.
+ */
+export async function loadStoreSkuStorageMap(
+  storeId: string,
+  asOfDate: string,
+): Promise<{ stockDate: string; bySku: Map<string, SkuStorageMetrics> } | null> {
+  if (!storeId) return null;
+  const sql = await getDatabaseClient();
+  const dateCap = /^\d{4}-\d{2}-\d{2}$/.test(asOfDate) ? asOfDate : "9999-12-31";
+  const withAis = await hasAisColumn();
+
+  const [latestRow] = await sql<{ fba: string | null; awd: string | null }[]>`
+    SELECT
+      (SELECT MAX(snapshot_date)::text FROM accounting_live_inventory_daily
+        WHERE store_id = ${storeId} AND source = 'FBA' AND snapshot_date <= ${dateCap}::date) AS fba,
+      (SELECT MAX(snapshot_date)::text FROM accounting_live_inventory_daily
+        WHERE store_id = ${storeId} AND source = 'AWD' AND snapshot_date <= ${dateCap}::date) AS awd
+  `;
+  const stockDate = latestRow?.fba ?? null;
+  if (!stockDate) return null;
+  const awdDate = latestRow?.awd ?? null;
+
+  const [snapRows, liveFbaRows, masterRows] = await Promise.all([
+    sql<{ source: "FBA" | "AWD"; sku: string; asin: string | null; stored_units: number }[]>`
+      SELECT source, UPPER(TRIM(sku)) AS sku, NULLIF(UPPER(TRIM(asin)), '') AS asin,
+             (available + reserved)::int AS stored_units
+      FROM accounting_live_inventory_daily
+      WHERE store_id = ${storeId}
+        AND (
+          (source = 'FBA' AND snapshot_date = ${stockDate}::date)
+          OR (${awdDate}::date IS NOT NULL AND source = 'AWD' AND snapshot_date = ${awdDate}::date)
+        )
+        AND (available + reserved) > 0
+    `,
+    sql<{
+      sku: string;
+      asin: string | null;
+      stored_units: number;
+      estimated_storage_cost: string | null;
+      estimated_ais_cost: string | null;
+      snapshot_date: string;
+    }[]>`
+      SELECT UPPER(TRIM(sku)) AS sku, NULLIF(UPPER(TRIM(asin)), '') AS asin,
+             (available + reserved)::int AS stored_units,
+             estimated_storage_cost::text,
+             ${withAis ? sql`estimated_ais_cost::text` : sql`NULL::text AS estimated_ais_cost`},
+             ((imported_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1)::text AS snapshot_date
+      FROM accounting_live_inventory
+      WHERE store_id = ${storeId} AND source = 'FBA'
+        AND (available + reserved > 0 OR COALESCE(estimated_storage_cost, 0) > 0)
+    `,
+    sql<{ sku: string; asin: string | null; product_type: string | null }[]>`
+      SELECT DISTINCT ON (sku) UPPER(TRIM(sku)) AS sku, NULLIF(UPPER(TRIM(asin)), '') AS asin,
+             NULLIF(LOWER(TRIM(product_type)), '') AS product_type
+      FROM accounting_sku_master
+      WHERE store_id = ${storeId} AND deleted_at IS NULL
+      ORDER BY sku, updated_at DESC NULLS LAST
+    `,
+  ]);
+
+  const typeBySku = new Map<string, string>();
+  const typeByAsin = new Map<string, string>();
+  for (const m of masterRows) {
+    if (m.product_type) {
+      typeBySku.set(m.sku, m.product_type);
+      if (m.asin) typeByAsin.set(m.asin, m.product_type);
+    }
+  }
+
+  const cuftBySku = new Map<string, number>();
+  const cuftByAsin = new Map<string, number>();
+  const aisBySku = new Map<string, number>();
+  const aisByAsin = new Map<string, number>();
+  const typeCuft = new Map<string, { sum: number; count: number }>();
+  let allCuftSum = 0;
+  let allCuftCount = 0;
+
+  for (const lf of liveFbaRows) {
+    const ais = lf.estimated_ais_cost != null ? Number(lf.estimated_ais_cost) : 0;
+    if (ais > 0) {
+      aisBySku.set(lf.sku, (aisBySku.get(lf.sku) ?? 0) + ais);
+      if (lf.asin) aisByAsin.set(lf.asin, (aisByAsin.get(lf.asin) ?? 0) + ais);
+    }
+    const est = lf.estimated_storage_cost != null ? Number(lf.estimated_storage_cost) : 0;
+    const cuft = inferCuftPerUnit(est, lf.stored_units, lf.snapshot_date);
+    if (cuft == null) continue;
+    cuftBySku.set(lf.sku, cuft);
+    if (lf.asin) cuftByAsin.set(lf.asin, cuft);
+    allCuftSum += cuft;
+    allCuftCount += 1;
+    const pt = typeBySku.get(lf.sku) ?? (lf.asin ? typeByAsin.get(lf.asin) : undefined);
+    if (pt) {
+      const acc = typeCuft.get(pt) ?? { sum: 0, count: 0 };
+      acc.sum += cuft;
+      acc.count += 1;
+      typeCuft.set(pt, acc);
+    }
+  }
+
+  const fallbackCuft = allCuftCount > 0 ? allCuftSum / allCuftCount : 0;
+  const fbaBySku = new Map<string, number>();
+  const awdBySku = new Map<string, number>();
+  const asinBySku = new Map<string, string>();
+  for (const s of snapRows) {
+    if (s.asin) asinBySku.set(s.sku, s.asin);
+    if (s.source === "FBA") fbaBySku.set(s.sku, (fbaBySku.get(s.sku) ?? 0) + s.stored_units);
+    else awdBySku.set(s.sku, (awdBySku.get(s.sku) ?? 0) + s.stored_units);
+  }
+
+  const parts = parseYmd(stockDate);
+  const monthDays = daysInMonth(parts.year, parts.month);
+  const curFbaRate = fbaMonthlyRate(parts.month);
+  const nextFbaRate = fbaMonthlyRate(nextCalendarMonth(parts.year, parts.month).month);
+
+  const bySku = new Map<string, SkuStorageMetrics>();
+  for (const m of masterRows) {
+    const fba = fbaBySku.get(m.sku) ?? 0;
+    const awd = awdBySku.get(m.sku) ?? 0;
+    const asin = m.asin ?? asinBySku.get(m.sku) ?? null;
+    const pt = m.product_type ?? (asin ? typeByAsin.get(asin) : undefined);
+    const cuft =
+      cuftBySku.get(m.sku) ??
+      (asin ? cuftByAsin.get(asin) : undefined) ??
+      (pt && typeCuft.get(pt)?.count ? typeCuft.get(pt)!.sum / typeCuft.get(pt)!.count : fallbackCuft);
+    const ais = aisBySku.get(m.sku) ?? (asin ? aisByAsin.get(asin) ?? 0 : 0);
+    if (cuft <= 0 && ais <= 0) {
+      bySku.set(m.sku, { daily: 0, monthly: 0, nextMonth: 0 });
+      continue;
+    }
+    const monthly = fba * cuft * curFbaRate + awd * cuft * AWD_MONTHLY_RATE + ais;
+    const nextMonth = fba * cuft * nextFbaRate + awd * cuft * AWD_MONTHLY_RATE + ais;
+    bySku.set(m.sku, { daily: monthly / monthDays, monthly, nextMonth });
+  }
+  return { stockDate, bySku };
+}

@@ -340,7 +340,13 @@ export const DEFAULT_SKU_ALL_COLUMNS: ColumnConfig[] = DEFAULT_SKU_WIN_COLUMNS.f
     return [col, { id: "balance", label: "Balance", defaultLabel: "Balance", visible: true, align: "right", width: 100 }];
   }
   if (col.id === "available_now") {
-    return [col, { id: "inventory_value", label: "Giá trị tồn", defaultLabel: "Giá trị tồn", visible: true, align: "right", width: 110 }];
+    return [
+      col,
+      { id: "inventory_value", label: "Giá trị tồn", defaultLabel: "Giá trị tồn", visible: true, align: "right", width: 110 },
+      { id: "storage_daily_usd", label: "Phí lưu kho / ngày", defaultLabel: "Phí lưu kho / ngày", visible: true, align: "right", width: 114 },
+      { id: "storage_monthly_usd", label: "Phí lưu kho tháng", defaultLabel: "Phí lưu kho tháng", visible: true, align: "right", width: 110 },
+      { id: "storage_next_month_usd", label: "Phí lưu kho tháng sau", defaultLabel: "Phí lưu kho tháng sau", visible: true, align: "right", width: 118 },
+    ];
   }
   return [col];
 });
