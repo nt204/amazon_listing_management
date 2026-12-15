@@ -18,7 +18,7 @@ import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
-import { AsinHistoryChart, type XrayDaily } from "./asin-history-chart";
+import { AsinHistoryChart } from "./asin-history-chart";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { parentSales, shownGrowth, shownRevenue } from "@/lib/niche-research/sales-basis";
 import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
@@ -109,7 +109,7 @@ export function AsinDetailsDialog({
 }) {
   const asin = currentRow?.hit.asin;
   // Lịch sử bản ghi của ASIN (bản quét các lượt + các lần crawl lại): chỉ dùng để vẽ biểu đồ và tính mức tăng giảm
-  const [history, setHistory] = useState<{ asin: string; records: AsinRecord[]; xrayDaily: XrayDaily | null } | null>(null);
+  const [history, setHistory] = useState<{ asin: string; records: AsinRecord[] } | null>(null);
   // Các trạng thái gắn với ASIN: mở ASIN khác thì tự về mặc định (không cần reset trong effect)
   const [refreshState, setRefresh] = useState<{ asin: string; state: "running" | "done" | "error"; message?: string } | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
@@ -125,7 +125,7 @@ export function AsinDetailsDialog({
     let cancelled = false;
     fetch(`/api/niche-research/asin?asin=${asin}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { records: [] }))
-      .then((body: { records?: AsinRecord[]; xrayDaily?: XrayDaily | null }) => !cancelled && setHistory({ asin, records: body.records ?? [], xrayDaily: body.xrayDaily ?? null }))
+      .then((body: { records?: AsinRecord[] }) => !cancelled && setHistory({ asin, records: body.records ?? [] }))
       .catch(() => { });
     return () => {
       cancelled = true;
@@ -182,9 +182,9 @@ export function AsinDetailsDialog({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ runId, asin }),
       });
-      const body = (await res.json().catch(() => ({}))) as { row?: NicheResearchRow; warnings?: string[]; records?: AsinRecord[]; xrayDaily?: XrayDaily | null; error?: string };
+      const body = (await res.json().catch(() => ({}))) as { row?: NicheResearchRow; warnings?: string[]; records?: AsinRecord[]; error?: string };
       if (!res.ok || !body.row) throw new Error(body.error || `Lỗi ${res.status}`);
-      setHistory({ asin, records: body.records ?? [], xrayDaily: body.xrayDaily ?? null });
+      setHistory({ asin, records: body.records ?? [] });
       onRowUpdated?.(body.row);
       setRefresh({ asin, state: "done", message: body.warnings?.length ? body.warnings.join(" ") : undefined });
     } catch (error) {
@@ -685,7 +685,7 @@ export function AsinDetailsDialog({
 
             {/* Biểu đồ lịch sử số liệu ngay dưới thẻ chỉ số để thấy xu hướng không cần cuộn (từ các lần quét / crawl lại đã lưu) */}
             <div data-tour="asin-detail-history">
-              <AsinHistoryChart records={records} xrayDaily={history && history.asin === asin ? history.xrayDaily : null} loading={!history || history.asin !== asin} />
+              <AsinHistoryChart records={records} loading={!history || history.asin !== asin} />
             </div>
 
             {/* Keyword */}

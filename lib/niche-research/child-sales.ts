@@ -98,45 +98,6 @@ export function applyChildMetrics(row: NicheResearchRow, rec: Pick<ChildRecord, 
   };
 }
 
-/** Một ngày trong lịch sử bán riêng ASIN của H10 Xray (childSales.history). */
-export interface XrayDailyPoint {
-  date: string;
-  value: number;
-}
-
-/** Lịch sử Xray → các ngày có số (bỏ ngày null), cũ trước. Nhận {ngày: số} hoặc [[ngày, số]] / [{date, value}]. */
-export function parseChildHistory(history: unknown): XrayDailyPoint[] {
-  const points: XrayDailyPoint[] = [];
-  const push = (date: unknown, value: unknown) => {
-    const t = typeof date === "number" ? (date < 1e12 ? date * 1000 : date) : Date.parse(String(date));
-    if (!Number.isFinite(t) || typeof value !== "number" || !Number.isFinite(value) || value < 0) return;
-    points.push({ date: new Date(t).toISOString().slice(0, 10), value });
-  };
-  if (Array.isArray(history)) {
-    for (const item of history) {
-      if (Array.isArray(item)) push(item[0], item[1]);
-      else if (item && typeof item === "object") {
-        const o = item as Record<string, unknown>;
-        push(o.date ?? o.day ?? o.timestamp, o.value ?? o.sales ?? o.units);
-      }
-    }
-  } else if (history && typeof history === "object") {
-    for (const [date, value] of Object.entries(history as Record<string, unknown>)) push(date, value);
-  }
-  return points.sort((a, b) => a.date.localeCompare(b.date));
-}
-
-/** Lịch sử bán theo ngày của riêng ASIN (lần tra Xray gần nhất) — để vẽ biểu đồ popup Chi tiết ASIN. */
-export async function getXrayDaily(asin: string): Promise<{ checkedAt: string | null; points: XrayDailyPoint[] } | null> {
-  const sql = await getDatabaseClient();
-  const [rec] = await sql<{ child_history: unknown; checked_at: Date | null }[]>`
-    SELECT child_history, checked_at FROM niche_asin_child_sales
-    WHERE asin = ${asin} AND status = 'done' AND child_history IS NOT NULL
-  `;
-  if (!rec) return null;
-  return { checkedAt: rec.checked_at ? new Date(rec.checked_at).toISOString() : null, points: parseChildHistory(rec.child_history) };
-}
-
 /**
  * Tăng trưởng 30 ngày gần nhất so với 30 ngày trước của riêng ASIN, từ childSales.history của Xray. Dạng history chưa
  * đối chiếu được (10/12/2026 Xray hết lượt): nhận {ngày: số} hoặc [[ngày, số]] / [{date, value}]; dạng khác → null.
