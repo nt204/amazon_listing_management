@@ -112,3 +112,40 @@ test("có dòng tên bảng phía trên: lấy dòng nhiều cột nhất làm t
   assert.deepEqual(describeFbmCostTable(table).headers, ["hang", "danh_muc", "node_id", "sales"]);
   assert.deepEqual(parseFbmCostTable(table, { order: 2, fee: 3 })?.rows, [{ orderId: "3735061", totalFee: 644114 }]);
 });
+
+test("file Printbelle export_order_info: cộng Total_price(USD) các dòng, đơn gửi lại R1 → RS-, Cancelled bỏ", () => {
+  const parsed = parseFbmCostTable([
+    ["System_Order_No", "Order_Id", "Printbelle_Item_SKU", "Item_price(USD)", "Shipping_fee(USD)", "Discount_fee(USD)", "Total_price(USD)", "Order_Status"],
+    ["PB1", "111-8269783-8741840", "NCE25594", "12.50", "0.00", "1.67", "10.83", "Shipped"],
+    ["PB1", "111-8269783-8741840", "NCE25592", "12.50", "0.00", "1.66", "10.84", "Shipped"],
+    ["PB1R1", "111-8269783-8741840R1", "NCE25600", "0.00", "0.00", "0.00", "0.00", "InProduction"],
+    ["PB2", "113-8027557-6861061", "NCE25491", "0.00", "0.00", "0.00", "0.00", "Cancelled"],
+  ]);
+  assert.ok(parsed);
+  assert.equal(parsed.mode, "sum_lines");
+  assert.deepEqual(parsed.rows, [
+    { orderId: "111-8269783-8741840", totalFee: 21.67, status: "Shipped" },
+    { orderId: "RS-111-8269783-8741840", totalFee: 0, status: "InProduction" },
+    { orderId: "113-8027557-6861061", totalFee: 0, status: "Cancelled" },
+  ]);
+  assert.equal(parsed.excluded, 1);
+});
+
+test("file Merchize: External number + Fulfillment cost (tổng ở dòng đầu), Payment status refunded → bỏ", () => {
+  const parsed = parseFbmCostTable([
+    ["Number", "External number", "Payment status", "Fulfillment status", "Item base cost", "Fulfillment cost", "Order Item ID", "Item fulfillment status"],
+    ["RJ-1", "113-2240899-7369836", "paid", "fulfilled", 3.75, 18.08, "a1", "fulfilled"],
+    ["RJ-1", "113-2240899-7369836", "paid", "fulfilled", 3.75, 0, "a2", "fulfilled"],
+    ["RJ-2", "111-0000000-0000001", "refunded", "fulfilled", 5, 12.5, "b1", "fulfilled"],
+    ["RJ-3", "111-0000000-0000002", "paid", "cancelled", 5, 12.5, "c1", "cancelled"],
+  ]);
+  assert.ok(parsed);
+  assert.equal(parsed.orderColumn, "External number");
+  assert.equal(parsed.feeColumn, "Fulfillment cost");
+  assert.deepEqual(parsed.rows, [
+    { orderId: "113-2240899-7369836", totalFee: 18.08, status: "fulfilled" },
+    { orderId: "111-0000000-0000001", totalFee: 12.5, status: "refunded" },
+    { orderId: "111-0000000-0000002", totalFee: 12.5, status: "cancelled" },
+  ]);
+  assert.equal(parsed.excluded, 2);
+});

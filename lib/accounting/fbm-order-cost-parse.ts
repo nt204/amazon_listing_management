@@ -1,7 +1,11 @@
 // Đọc file đơn xưởng FBM thành Basecost theo Order ID (dùng chung mọi store FBM).
-// - File Order_*.xlsx: "Order ID" + "Total Fee" — Total Fee là tổng của đơn: Order ID trùng chỉ lấy 1 dòng (dòng đầu).
+// - File Order_*.xlsx (FlashShip): "Order ID" + "Total Fee" — Total Fee là tổng của đơn: Order ID trùng chỉ lấy 1 dòng (dòng đầu).
 // - File export Printway: "OrderName" (= Amazon Order ID) + "NetPrice" — NetPrice tính theo từng dòng sản phẩm
 //   (dòng đầu gồm phí ship, dòng sau rẻ hơn) nên cộng các dòng của đơn; dòng lặp lại (cùng PWOrderId + ItemSku) bỏ.
+// - File export_order_info.xlsx (Printbelle): "Order_Id" + "Total_price(USD)" theo từng dòng sản phẩm → cộng các dòng
+//   (khóa dòng Printbelle_Item_SKU). Đơn gửi lại ghi "<Order ID>R1" → đổi thành "RS-<Order ID>" như các xưởng khác.
+// - File orders_export_*.merchize.store_*.csv (Merchize): "External number" + "Fulfillment cost" (tổng đơn ở dòng đầu,
+//   dòng sau = 0) → cộng các dòng (khóa dòng Order Item ID).
 
 export interface FbmOrderCost {
   orderId: string;
@@ -16,7 +20,7 @@ export interface FbmOrderCost {
  */
 export function isFbmCostExcluded(status: string | null | undefined): boolean {
   if (!status) return false;
-  return /^\s*CANCEL/i.test(status) || /^\s*REFUNDED\b.*\b100\s*%/i.test(status);
+  return /^\s*CANCEL/i.test(status) || /^\s*REFUNDED\b.*\b100\s*%/i.test(status) || /^\s*REFUNDED\s*$/i.test(status);
 }
 
 export interface FbmCostParseResult {
@@ -46,7 +50,7 @@ const norm = (value: unknown) =>
 // không có thì khớp gần đúng (ORDER_FUZZY / FEE_FUZZY).
 export const ORDER_HEADER_LABELS = [
   "Order ID", "Amazon Order ID", "Order Number", "Order No", "OrderName", "Order", "External Order ID",
-  "Marketplace Order ID", "Reference ID", "Mã đơn", "Mã đơn hàng", "Số đơn",
+  "Marketplace Order ID", "Reference ID", "External number", "Mã đơn", "Mã đơn hàng", "Số đơn",
 ];
 export const FEE_HEADER_LABELS = [
   "Total Fee", "NetPrice", "Total Cost", "Base Cost", "Total Base Cost", "Production Cost", "Fulfillment Cost",
@@ -59,10 +63,19 @@ const ORDER_FUZZY = (k: string) => /order(id|number|no)|madon/.test(k) && !/^pw|
 // Phí từng phần (ship, handle, thuế…) không phải tổng basecost
 const FEE_FUZZY = (k: string) =>
   /total.*(fee|cost|price|amount)|(fee|cost)total|basecost|tongphi/.test(k) && !/ship|handl|tax|discount|refund|item/.test(k);
-const LINE_FEE_HEADERS = new Set(["netprice"]);
-// Chỉ đúng cột "Status" (không lấy "Tracking Status")
-const STATUS_HEADERS = ["status", "orderstatus", "trangthai"];
-const LINE_KEY_HEADERS = ["pworderid", "itemsku", "lineitemid", "itemid"];
+// Phí theo dòng sản phẩm → cộng các dòng của đơn: Printway NetPrice, Printbelle Total_price(USD), Merchize Fulfillment cost
+const LINE_FEE_HEADERS = new Set(["netprice", "totalpriceusd", "fulfillmentcost"]);
+// Chỉ đúng tên cột (không lấy "Tracking Status", "Item fulfillment status"). Merchize: Fulfillment status.
+const STATUS_HEADERS = ["status", "orderstatus", "fulfillmentstatus", "trangthai"];
+// Merchize / Printway: Payment status = "refunded" (hoàn toàn bộ) thì ghi Status "refunded"
+const PAYMENT_STATUS_HEADERS = ["paymentstatus"];
+const LINE_KEY_HEADERS = ["pworderid", "itemsku", "lineitemid", "itemid", "printbelleitemsku", "orderitemid"];
+
+// Printbelle ghi đơn gửi lại "111-2222222-3333333R1" → "RS-111-2222222-3333333" (R2 → RS-RS-…), để gộp vào đơn gốc.
+export function normalizeFactoryOrderId(orderId: string): string {
+  const m = /^(\d{3}-\d{7}-\d{7})R(\d{1,2})$/i.exec(orderId);
+  return m ? `${"RS-".repeat(Math.max(1, Number(m[2])))}${m[1]}` : orderId;
+}
 
 const round4 = (n: number) => Math.round(n * 10_000) / 10_000;
 
@@ -88,8 +101,8 @@ export function parseFee(value: unknown): number | null {
   return Number.isFinite(n) ? round4(n) : null;
 }
 
-function statusIndex(keys: string[]) {
-  for (const k of STATUS_HEADERS) {
+function statusIndex(keys: string[], headers = STATUS_HEADERS) {
+  for (const k of headers) {
     const i = keys.indexOf(k);
     if (i >= 0) return i;
   }
@@ -110,6 +123,7 @@ function findHeader(table: unknown[][]) {
         feeKey,
         lineKeys: LINE_KEY_HEADERS.map((k) => keys.indexOf(k)).filter((i) => i >= 0),
         status: statusIndex(keys),
+        payment: statusIndex(keys, PAYMENT_STATUS_HEADERS),
         labels: (table[r] ?? []).map(cellText),
       };
     }
@@ -150,6 +164,7 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
       feeKey: keys[columns.fee] ?? "",
       lineKeys: LINE_KEY_HEADERS.map((k) => keys.indexOf(k)).filter((i) => i >= 0),
       status: statusIndex(keys),
+      payment: statusIndex(keys, PAYMENT_STATUS_HEADERS),
       labels,
     };
   }
@@ -165,13 +180,14 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
   for (const row of table.slice(header.row + 1)) {
     if (!row || row.every((c) => cellText(c) === "")) continue;
     sourceRows++;
-    const orderId = cellText(row[header.order]);
+    const orderId = normalizeFactoryOrderId(cellText(row[header.order]));
     const fee = parseFee(row[header.fee]);
     if (!orderId || fee == null) {
       skipped++;
       continue;
     }
-    const status = header.status >= 0 ? cellText(row[header.status]) : "";
+    const payment = header.payment >= 0 ? cellText(row[header.payment]) : "";
+    const status = /^\s*refunded\s*$/i.test(payment) ? payment : header.status >= 0 ? cellText(row[header.status]) : "";
     if (status && !statuses.has(orderId)) statuses.set(orderId, status);
     if (sumLines) {
       if (header.lineKeys.length) {
@@ -190,7 +206,7 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
     }
   }
 
-  const hasStatus = header.status >= 0;
+  const hasStatus = header.status >= 0 || header.payment >= 0;
   const rows: FbmOrderCost[] = [...totals].map(([orderId, totalFee]) =>
     hasStatus ? { orderId, totalFee, status: statuses.get(orderId) ?? null } : { orderId, totalFee },
   );
