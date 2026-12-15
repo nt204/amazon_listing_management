@@ -45,6 +45,13 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
   const wb = new ExcelJS.Workbook();
   const ws = wb.addWorksheet("TỒN", { views: [{ state: "frozen", xSplit: 4, ySplit: 1 }] });
   const money = '"$"#,##0.00';
+  // Nhãn tháng của cột phí lưu kho: tháng của ngày tồn (như trên màn hình)
+  const m = (() => {
+    const d = stockDate ?? new Date().toISOString().slice(0, 10);
+    const y = Number(d.slice(0, 4));
+    const mo = Number(d.slice(5, 7));
+    return { cur: `T${mo}`, next: mo === 12 ? `T1/${y + 1}` : `T${mo + 1}` };
+  })();
   const cols: { header: string; key: keyof Row; width: number; fmt?: string; fill: string }[] = [
     { header: "Product Type", key: "product_type", width: 18, fill: "FFFF9900" },
     { header: "Mockup", key: "mockup_url", width: 12, fill: "FFFF9900" },
@@ -61,6 +68,12 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "AWD", key: "awd_total", width: 10, fmt: "#,##0", fill: "FFFFFF00" },
     { header: "Total (AMAZON)", key: "total_amazon", width: 13, fmt: "#,##0", fill: "FFFFFF00" },
     { header: "Tổng giá trị tồn", key: "gtri_ton", width: 14, fmt: money, fill: "FFFFFF00" },
+    { header: "Phí lưu kho / ngày", key: "storage_daily_usd", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: `Phí lưu kho / unit ${m.cur}`, key: "storage_per_unit_usd", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: `Phí lưu kho ${m.cur}`, key: "storage_monthly_usd", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: `Phí lưu kho ${m.next}`, key: "storage_next_month_usd", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: "Phụ phí tồn kho lâu", key: "aged_surcharge_usd", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: `Tổng phí lưu kho ${m.cur}`, key: "storage_total_usd", width: 14, fmt: money, fill: "FFFFFF00" },
   ];
   ws.columns = cols.map((c) => ({ header: c.header, key: c.key as string, width: c.width }));
   for (const r of rows) ws.addRow(r);

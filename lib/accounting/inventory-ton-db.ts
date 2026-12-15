@@ -163,16 +163,39 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
             FROM accounting_live_inventory_daily
             WHERE store_id = ${storeId} AND source = 'AWD' AND snapshot_date = ${awdDate} AND COALESCE(asin, '') <> ''
             GROUP BY 1`}
+      ),
+      -- Unit đang lưu kho theo SKU: dùng cho phí lưu kho khi nhiều SKU chung một ASIN (cộng theo ASIN thì tính phí 2 lần)
+      fls AS (
+        SELECT UPPER(TRIM(sku)) AS k, SUM(available + reserved)::float AS fba_stored
+        FROM accounting_live_inventory_daily
+        WHERE store_id = ${storeId} AND source = 'FBA' AND snapshot_date = ${stockDate}
+        GROUP BY 1
+      ),
+      als AS (
+        ${awdFromLedger
+          ? sql`
+            SELECT UPPER(TRIM(sku)) AS k, SUM(ton_kho_units)::float AS awd_stored
+            FROM accounting_awd_inventory_ledger
+            WHERE store_id = ${storeId} AND snapshot_date = ${awdDate}
+            GROUP BY 1`
+          : sql`
+            SELECT UPPER(TRIM(sku)) AS k, SUM(available + reserved)::float AS awd_stored
+            FROM accounting_live_inventory_daily
+            WHERE store_id = ${storeId} AND source = 'AWD' AND snapshot_date = ${awdDate}
+            GROUP BY 1`}
       )
       SELECT asm.id::text AS id, asm.brand, asm.product_type, asm.mockup_url, asm.sku, asm.asin, asm.status,
         asm.ton_basecost::float AS basecost,
-        op.f, op.g, ib.i, ib.j, rk.m, fl.fba, fl.fba_stored, al.awd, al.awd_stored
+        op.f, op.g, ib.i, ib.j, rk.m, fl.fba, fl.fba_stored, al.awd, al.awd_stored,
+        fls.fba_stored AS fba_stored_sku, als.awd_stored AS awd_stored_sku
       FROM accounting_sku_master asm
       LEFT JOIN op ON op.k = UPPER(TRIM(asm.sku))
       LEFT JOIN ib ON ib.k = REPLACE(UPPER(TRIM(asm.sku)), ' ', '')
       LEFT JOIN rk ON rk.k = UPPER(TRIM(asm.sku))
       LEFT JOIN fl ON fl.a = UPPER(TRIM(asm.asin))
       LEFT JOIN al ON al.a = UPPER(TRIM(asm.asin))
+      LEFT JOIN fls ON fls.k = UPPER(TRIM(asm.sku))
+      LEFT JOIN als ON als.k = UPPER(TRIM(asm.sku))
       WHERE asm.store_id = ${storeId} AND asm.deleted_at IS NULL
       ORDER BY asm.row_order NULLS LAST, asm.created_at
     `,
@@ -327,6 +350,12 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
   const stockParts = parseYmd(stockDate);
   const stockMonthDays = daysInMonth(stockParts.year, stockParts.month);
   const stockFbaRate = fbaMonthlyRate(stockParts.month);
+  // ASIN có nhiều SKU trong Bảng mã (15/12/2026 production: 3 ASIN / 6 SKU) — phí lưu kho của các SKU này tính theo SKU
+  const asinCount = new Map<string, number>();
+  for (const r of rows) {
+    const a = String(r.asin ?? "").trim().toUpperCase();
+    if (a) asinCount.set(a, (asinCount.get(a) ?? 0) + 1);
+  }
   const nextMonthFbaRate = fbaMonthlyRate(nextCalendarMonth(stockParts.year, stockParts.month).month);
 
   return {
@@ -355,9 +384,10 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         cuftBySku.get(skuUpper) ??
         (asinUpper ? cuftByAsin.get(asinUpper) : undefined) ??
         (pt && typeCuft.get(pt)?.count ? typeCuft.get(pt)!.sum / typeCuft.get(pt)!.count : fallbackCuft);
-      const fbaStored = hasFbaStock ? num(r.fba_stored) : 0;
-      const awdStored = hasAwdStock ? num(r.awd_stored) : 0;
-      const ais = aisBySku.get(skuUpper) ?? (asinUpper ? aisByAsin.get(asinUpper) ?? 0 : 0);
+      const sharedAsin = !!asinUpper && (asinCount.get(asinUpper) ?? 0) > 1;
+      const fbaStored = hasFbaStock ? num(sharedAsin ? r.fba_stored_sku : r.fba_stored) : 0;
+      const awdStored = hasAwdStock ? num(sharedAsin ? r.awd_stored_sku : r.awd_stored) : 0;
+      const ais = aisBySku.get(skuUpper) ?? (asinUpper && !sharedAsin ? aisByAsin.get(asinUpper) ?? 0 : 0);
       // Phụ phí tồn lâu tách cột riêng; trước đây cộng chung vào phí lưu kho (và mất hẳn khi SKU không suy ra được cu.ft)
       const storageMonthly = hasFbaStock ? (cuft > 0 ? fbaStored * cuft * stockFbaRate + awdStored * cuft * AWD_MONTHLY_RATE : 0) : null;
       const storageNextMonth = hasFbaStock ? (cuft > 0 ? fbaStored * cuft * nextMonthFbaRate + awdStored * cuft * AWD_MONTHLY_RATE : 0) : null;
