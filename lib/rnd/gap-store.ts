@@ -198,10 +198,15 @@ export interface GapDetail {
    * của loại sản phẩm (basis = "baseline") — cùng nguồn máy dùng để gắn nhãn mùa.
    */
   season: { keyword: string; basis: "niche" | "related" | "baseline" | null; months: Array<{ month: string; volume: number }> };
-  /** Số bán/ngày trung bình MỘT mẫu (Xray, riêng ASIN) của các mẫu đã kiểm Xray — 60 ngày gần nhất. */
-  daily: Array<{ day: string; sales: number; asins: number }>;
-  /** Số mẫu đem vẽ số bán/ngày. */
-  dailyAsins: number;
+  /**
+   * Nhu cầu tìm kiếm: cụm keyword chứa cả tên ngách lẫn loại sản phẩm trong kho keyword (H10 Cerebro/Magnet, ≤ 90 ngày).
+   * total = tổng lượt tìm/tháng cả cụm; top = các keyword nhiều lượt tìm nhất (trend = % đổi 30 ngày của H10).
+   */
+  keywords: {
+    count: number;
+    total: number;
+    top: Array<{ keyword: string; searchVolume: number; trend: number | null; competing: number | null }>;
+  };
   /** Ảnh chụp ô kết quả tìm kiếm Amazon lúc quét (minh chứng: design, nhãn "bought", giá, review). */
   snapshots: Record<string, AsinSnapshot[]>;
 }
@@ -231,37 +236,29 @@ export async function getGapDetail(
           months,
         }));
 
-  // Mẫu của ý tưởng (mẫu đối chiếu + top ngách) có số Xray theo ngày. Chỉ giữ mẫu có số ở ≥ 80% số ngày và ngày đủ
-  // các mẫu đó — để cột không nhảy chỉ vì hôm đó thiếu số của vài mẫu.
-  const asins = Array.from(new Set([...(idea.xraySample ?? []), ...idea.nicheTop].map((a) => a.asin)));
-  const rows = asins.length
-    ? await sql<{ asin: string; day: Date; sales: number }[]>`
-        SELECT asin, day, child_sales AS sales FROM market_asin_daily
-        WHERE asin IN ${sql(asins)} AND day > CURRENT_DATE - 60 AND child_sales IS NOT NULL
+  const snapshots = await listSnapshots([...idea.nicheTop.map((a) => a.asin), ...idea.phoiTop.map((a) => a.asin)]).catch(() => ({}));
+  const kwRows = phrase
+    ? await sql<{ keyword_norm: string; search_volume: number; search_volume_trend: string | null; competing_products: number | null }[]>`
+        SELECT keyword_norm, search_volume, search_volume_trend, competing_products FROM keyword_search_volumes
+        WHERE marketplace = 'US' AND search_volume > 0 AND fetched_at > NOW() - INTERVAL '90 days'
+          AND keyword_norm LIKE ${`%${phrase}%`} AND keyword_norm LIKE ${`%${idea.productType}%`}
+        ORDER BY search_volume DESC
+        LIMIT 300
       `
     : [];
-  const days = new Map<string, Map<string, number>>();
-  for (const r of rows) {
-    const d = r.day.toISOString().slice(0, 10);
-    if (!days.has(d)) days.set(d, new Map());
-    days.get(d)!.set(r.asin, Number(r.sales));
-  }
-  const cover = new Map<string, number>();
-  for (const m of days.values()) for (const a of m.keys()) cover.set(a, (cover.get(a) ?? 0) + 1);
-  const panel = [...cover].filter(([, n]) => n >= 0.8 * days.size).map(([a]) => a);
-  const daily = [...days]
-    .filter(([, m]) => panel.every((a) => m.has(a)))
-    .sort(([a], [b]) => (a < b ? -1 : 1))
-    .map(([day, m]) => ({
-      day,
-      sales: Math.round((panel.reduce((t, a) => t + (m.get(a) ?? 0), 0) / Math.max(1, panel.length)) * 10) / 10,
-      asins: panel.length,
-    }));
-  const snapshots = await listSnapshots([...idea.nicheTop.map((a) => a.asin), ...idea.phoiTop.map((a) => a.asin)]).catch(() => ({}));
+  const keywords = {
+    count: kwRows.length,
+    total: kwRows.reduce((t, r) => t + Number(r.search_volume), 0),
+    top: kwRows.slice(0, 8).map((r) => ({
+      keyword: r.keyword_norm,
+      searchVolume: Number(r.search_volume),
+      trend: r.search_volume_trend == null ? null : Number(r.search_volume_trend),
+      competing: r.competing_products,
+    })),
+  };
   return {
     season,
-    daily: panel.length ? daily : [],
-    dailyAsins: panel.length,
+    keywords,
     snapshots,
   };
 }

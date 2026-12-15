@@ -18,7 +18,7 @@ import {
   X,
   XCircle,
 } from "@phosphor-icons/react";
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { PRESET_VI, type ScoutPreset } from "@/lib/rnd/gap-config";
 import { argumentSteps, GAP_KIND_VI } from "@/lib/rnd/gap-scout";
 import type { GapDecision, GapDetail, GapIdea, GapListItem, GapRunSummary } from "@/lib/rnd/gap-store";
@@ -467,14 +467,6 @@ const fmtK = (v: number) =>
 const hasSeason = (d: GapDetail) => d.season.months.length > 0 && d.season.basis !== "baseline";
 const peakMonth = (d: GapDetail) =>
   Number(d.season.months.reduce((best, m) => (m.volume > best.volume ? m : best), d.season.months[0]).month.slice(5));
-/** Tiêu đề = kết luận: trung bình 7 ngày gần nhất mỗi mẫu. */
-function dailyTitle(d: GapDetail) {
-  const last = d.daily.slice(-7);
-  if (last.length < 3) return "Đang bán thật?";
-  const avg = last.reduce((t, x) => t + x.sales, 0) / last.length;
-  return `Đang bán ~${avg >= 10 ? Math.round(avg) : Math.round(avg * 10) / 10} đơn/ngày${d.dailyAsins > 1 ? " mỗi mẫu" : ""}`;
-}
-
 function SeasonChart({ detail }: { detail: GapDetail }) {
   const { months, basis, keyword } = detail.season;
   // Mùa chung của cả loại sản phẩm quá rộng, không nói gì về ngách này → không vẽ
@@ -495,18 +487,49 @@ function SeasonChart({ detail }: { detail: GapDetail }) {
   );
 }
 
-function DailyChart({ detail }: { detail: GapDetail }) {
-  if (detail.daily.length < 3) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có số Xray theo ngày cho các mẫu này.</div>;
+/** Tiêu đề = kết luận: tổng lượt tìm của cụm keyword ngách (+ tháng đỉnh nếu có số theo tháng). */
+function demandTitle(d: GapDetail) {
+  const k = d.keywords;
+  const peak = hasSeason(d) ? ` · đỉnh tháng ${peakMonth(d)}` : "";
+  return k?.count ? `Nhu cầu tìm: ${fmtK(k.total)} lượt/tháng · ${k.count} keyword${peak}` : `Nhu cầu tìm: chưa có số${peak}`;
+}
+const demandNote = (d: GapDetail) =>
+  hasSeason(d) ? "Lượt tìm/tháng: Helium 10 · theo tháng: SellerSprite" : "Lượt tìm/tháng: Helium 10";
+
+function SearchDemand({ detail }: { detail: GapDetail }) {
+  const k = detail.keywords;
+  const table = k?.top.length ? (
+    <table className="w-full text-sm">
+      <thead>
+        <tr className="text-left text-slate-500">
+          <th className="font-medium pb-1">Keyword</th>
+          <th className="font-medium pb-1 text-right">Lượt tìm</th>
+          <th className="font-medium pb-1 text-right">30 ngày</th>
+          <th className="font-medium pb-1 text-right">Sản phẩm</th>
+        </tr>
+      </thead>
+      <tbody>
+        {k.top.map((r) => (
+          <tr key={r.keyword} className="border-t border-slate-100">
+            <td className="py-1 pr-2 text-slate-800">{r.keyword}</td>
+            <td className="py-1 text-right tabular-nums">{fmt(r.searchVolume)}</td>
+            <td className={`py-1 text-right tabular-nums ${r.trend == null ? "text-slate-400" : r.trend >= 0 ? "text-emerald-700" : "text-rose-700"}`}>
+              {r.trend == null ? "—" : `${r.trend >= 0 ? "+" : ""}${Math.round(r.trend)}%`}
+            </td>
+            <td className="py-1 text-right tabular-nums text-slate-600">{r.competing == null ? "—" : fmt(r.competing)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  ) : (
+    <div className="text-sm text-slate-500 py-8 text-center">Chưa có keyword của ngách này trong kho Helium 10.</div>
+  );
+  if (!hasSeason(detail)) return table;
   return (
-    <ResponsiveContainer width="100%" height={260}>
-      <BarChart data={detail.daily} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
-        <CartesianGrid stroke="#eef0f3" vertical={false} />
-        <XAxis dataKey="day" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(d: string) => `${d.slice(8)}/${d.slice(5, 7)}`} minTickGap={16} />
-        <YAxis tick={{ fontSize: 13, fill: "#475569" }} width={48} />
-        <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => [`${Number(v).toLocaleString("en-US")} đơn`, "Một mẫu/ngày"]} labelFormatter={(d) => `Ngày ${String(d).slice(8)}/${String(d).slice(5, 7)}`} />
-        <Bar dataKey="sales" fill={NICHE_COLOR} radius={[4, 4, 0, 0]} />
-      </BarChart>
-    </ResponsiveContainer>
+    <div className="grid lg:grid-cols-2 gap-4">
+      <SeasonChart detail={detail} />
+      <div>{table}</div>
+    </div>
   );
 }
 
@@ -653,16 +676,9 @@ function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy 
           {!detail ? (
             <div className="h-[200px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>
           ) : (
-            <div className={`grid gap-4 ${hasSeason(detail) ? "lg:grid-cols-2" : ""}`}>
-              {hasSeason(detail) && (
-                <ChartBox title={`Mùa bán: đỉnh tháng ${peakMonth(detail)}`} note="Lượt tìm theo tháng">
-                  <SeasonChart detail={detail} />
-                </ChartBox>
-              )}
-              <ChartBox title={dailyTitle(detail)} note={detail.dailyAsins === 1 ? "Đơn/ngày của 1 mẫu (Xray)" : `Đơn/ngày, trung bình ${detail.dailyAsins} mẫu (Xray)`}>
-                <DailyChart detail={detail} />
-              </ChartBox>
-            </div>
+            <ChartBox title={demandTitle(detail)} note={demandNote(detail)}>
+              <SearchDemand detail={detail} />
+            </ChartBox>
           )}
           <ChartBox title="Bán trên phôi nào" note="Đơn/tháng · cam = phôi gợi ý">
             <PhoiBars idea={g} />
