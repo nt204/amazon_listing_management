@@ -1,0 +1,707 @@
+"use client";
+
+// Tab "Cặp trống phôi × design" của AI R&D (API app/api/rnd/gaps, logic lib/rnd/gap-scout*.ts).
+// Thẻ gợi ý: ảnh mẫu ngách + phôi đích, Phôi / Art do AI viết, số liệu do code dựng. Chi tiết: biểu đồ search volume
+// theo tháng, số bán/ngày (Xray), ngách bán trên các phôi, ảnh chụp ô tìm kiếm Amazon làm minh chứng.
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
+import {
+  ArrowSquareOut,
+  CheckCircle,
+  Question,
+  WarningCircle,
+  CircleNotch as Loader2,
+  MagicWand,
+  ArrowsClockwise as RefreshCw,
+  MagnifyingGlass as Search,
+  X,
+  XCircle,
+} from "@phosphor-icons/react";
+import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { argumentSteps } from "@/lib/rnd/gap-scout";
+import type { GapDecision, GapDetail, GapIdea, GapListItem, GapRunSummary } from "@/lib/rnd/gap-store";
+
+interface GapsResponse {
+  run: GapRunSummary | null;
+  running: GapRunSummary | null;
+  lastFailed: GapRunSummary | null;
+  items: GapListItem[];
+  imageJobs: Record<string, ImageJob>;
+  canRun: boolean;
+}
+
+type Filter = "all" | "Làm ngay" | "Chuẩn bị mùa" | "Để dành mùa sau" | "Theo dõi" | "make" | "skip";
+
+const NICHE_COLOR = "#4f46e5";
+const BASELINE_COLOR = "#d97706";
+const fmt = (n: number | null | undefined) => (n == null ? "—" : Math.round(n).toLocaleString("en-US"));
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+const thumb = (url: string, size = 300) => url.replace(/\._[^/]*_\.(jpg|png)$/i, `._AC_UL${size}_.$1`);
+const snapshotUrl = (id: string) => `/api/niche-research/snapshots/${id}`;
+const gapImageUrl = (id: string) => `/api/rnd/gaps/images/${id}`;
+
+const LABEL_STYLE: Record<string, string> = {
+  "Làm ngay": "bg-emerald-50 text-emerald-800 border-emerald-300",
+  "Chuẩn bị mùa": "bg-amber-50 text-amber-900 border-amber-300",
+  "Để dành mùa sau": "bg-indigo-50 text-indigo-800 border-indigo-200",
+  "Theo dõi": "bg-slate-100 text-slate-700 border-slate-300",
+};
+
+function LabelBadge({ label }: { label: string }) {
+  return <span className={`inline-flex px-3 py-1 rounded-full border text-sm font-semibold whitespace-nowrap ${LABEL_STYLE[label] ?? LABEL_STYLE["Theo dõi"]}`}>{label}</span>;
+}
+
+function DecisionButtons({ item, onDecide, busy }: { item: GapListItem; onDecide: (item: GapListItem, d: GapDecision | null) => void; busy: boolean }) {
+  const btn = (d: GapDecision, label: string, Icon: typeof CheckCircle, on: string) => {
+    const active = item.decision === d;
+    return (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation();
+          onDecide(item, active ? null : d);
+        }}
+        className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl border text-base font-semibold transition disabled:opacity-50 ${active ? on : "bg-white border-slate-300 text-slate-800 hover:bg-slate-50"}`}
+        title={active ? "Bấm lần nữa để bỏ chọn" : undefined}
+      >
+        <Icon className="w-5 h-5" weight={active ? "fill" : "regular"} />
+        {label}
+      </button>
+    );
+  };
+  return (
+    <div className="flex gap-2">
+      {btn("make", "Làm", CheckCircle, "bg-emerald-600 border-emerald-600 text-white")}
+      {btn("skip", "Bỏ", XCircle, "bg-slate-700 border-slate-700 text-white")}
+    </div>
+  );
+}
+
+const STEP_STYLE = {
+  ok: { Icon: CheckCircle, icon: "text-emerald-600", box: "border-emerald-200 bg-emerald-50/60", note: "Có số liệu ủng hộ" },
+  warn: { Icon: WarningCircle, icon: "text-amber-600", box: "border-amber-300 bg-amber-50", note: "Cần lưu ý" },
+  missing: { Icon: Question, icon: "text-slate-400", box: "border-slate-200 bg-slate-50", note: "Chưa có số liệu" },
+} as const;
+
+/** 4 bước lập luận dựng từ số thật — mỗi bước một ô, màu theo mức chắc chắn. */
+function EvidenceTiles({ idea, twoColumns = false }: { idea: GapIdea; twoColumns?: boolean }) {
+  const steps = argumentSteps(idea);
+  return (
+    <ol className={`grid sm:grid-cols-2 gap-3 ${twoColumns ? "" : "xl:grid-cols-4"}`}>
+      {steps.map((step, i) => {
+        const st = STEP_STYLE[step.status];
+        return (
+          <li key={step.title} className={`rounded-xl border p-3 ${st.box}`}>
+            <div className="flex items-center gap-2 mb-1">
+              <st.Icon className={`w-6 h-6 shrink-0 ${st.icon}`} weight="fill" aria-label={st.note} />
+              <span className="text-base font-bold text-slate-900">
+                {i + 1}. {step.title}
+              </span>
+            </div>
+            <div className="text-[15px] text-slate-800 leading-snug">{step.text}</div>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+type ImageJob = { generating: boolean; error?: string };
+
+/** Ô kết quả: ảnh minh hoạ AI (hoặc nút tạo) + số đơn dự kiến của một mẫu. */
+function IdeaPanel({ item, job, onGenerate }: { item: GapListItem; job: ImageJob | undefined; onGenerate: (item: GapListItem) => void }) {
+  const g = item.idea;
+  const image = item.images[0];
+  const generating = Boolean(job?.generating);
+  return (
+    <div className="rounded-2xl border-2 border-emerald-300 bg-emerald-50 p-3 flex flex-col gap-3 min-w-0">
+      <div className="text-base font-bold text-emerald-900">= Sản phẩm mới</div>
+      <div className="relative aspect-square w-full rounded-xl bg-white border border-emerald-200 overflow-hidden flex items-center justify-center">
+        {image ? (
+          <a href={gapImageUrl(image.id)} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} title="Mở ảnh lớn">
+            <img src={gapImageUrl(image.id)} alt={`Ảnh minh hoạ AI: ${g.nicheLabel} trên ${g.phoiLabel}`} className="w-full h-full object-contain" />
+          </a>
+        ) : (
+          <div className="text-center px-4 text-[15px] text-slate-500">{generating ? "AI đang vẽ, khoảng 1 phút…" : "Chưa có ảnh minh hoạ"}</div>
+        )}
+        {generating && image && (
+          <div className="absolute inset-0 bg-white/70 flex items-center justify-center text-[15px] text-slate-700">AI đang vẽ ảnh mới…</div>
+        )}
+      </div>
+      <button
+        type="button"
+        disabled={generating}
+        onClick={(e) => {
+          e.stopPropagation();
+          onGenerate(item);
+        }}
+        className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-700 text-white text-base font-semibold hover:bg-emerald-800 disabled:opacity-60"
+      >
+        {generating ? <Loader2 className="w-5 h-5 animate-spin" /> : <MagicWand className="w-5 h-5" />}
+        {image ? "Tạo ảnh khác" : "Tạo ảnh minh hoạ AI"}
+      </button>
+      {job?.error && <div className="text-sm text-rose-700">Lỗi tạo ảnh: {job.error}</div>}
+      <div className="border-t border-emerald-200 pt-2">
+        <div className="text-sm text-emerald-900">Dự kiến mỗi mẫu bán</div>
+        <div className="text-3xl font-bold text-emerald-950 tabular-nums leading-tight">{g.estimate != null ? `~${fmt(g.estimate)}` : "—"}</div>
+        <div className="text-sm text-emerald-900">đơn/tháng</div>
+        <div className="text-sm text-slate-600 mt-1 leading-snug">
+          Bằng mức giữa của các mẫu &quot;{g.nicheLabel}&quot; ra trong 1 năm
+          {g.evidence.xray?.verifyRatio != null ? `, đã chỉnh theo Xray (số thật = ${Math.round(g.evidence.xray.verifyRatio * 100)}% SellerSprite)` : ""}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+const Operator = ({ sign }: { sign: string }) => (
+  <div className="hidden lg:flex items-center justify-center text-4xl font-light text-slate-400 select-none" aria-hidden>
+    {sign}
+  </div>
+);
+
+/** Design bán chạy + Phôi bán chạy = Sản phẩm mới. */
+function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJob | undefined; onGenerate: (item: GapListItem) => void }) {
+  const g = item.idea;
+  const blank = g.phoiTop[0];
+  const designSales = g.evidence.xray?.xraySales ?? g.nicheSales;
+  return (
+    <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_28px_minmax(0,1fr)_28px_minmax(0,1.15fr)]">
+      <div className="rounded-2xl border border-indigo-200 bg-indigo-50 p-3 min-w-0">
+        <div className="text-base font-bold text-indigo-900">Design &quot;{g.nicheLabel}&quot;</div>
+        <div className="text-[15px] text-indigo-900 mb-2">
+          {fmt(designSales)} đơn/tháng · bán tốt trên {g.provenPhoi.length} phôi khác
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          {g.nicheTop.slice(0, 4).map((a) => (
+            <figure key={a.asin} className="bg-white rounded-xl border border-indigo-100 p-1">
+              <img src={thumb(a.image)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
+              <figcaption className="text-sm text-slate-700 text-center tabular-nums">{fmt(a.sales)} đơn/th</figcaption>
+            </figure>
+          ))}
+        </div>
+      </div>
+      <Operator sign="+" />
+      <div className="rounded-2xl border border-amber-300 bg-amber-50 p-3 min-w-0 flex flex-col">
+        <div className="text-base font-bold text-amber-950">Phôi {g.phoiLabel}</div>
+        <div className="text-[15px] text-amber-950 mb-2">
+          {g.phoiAsins != null ? `${fmt(g.phoiAsins)} mẫu · ${fmt(g.phoiSales)} đơn/tháng` : "Phôi bán nhiều nhất"}
+        </div>
+        {blank && (
+          <figure className="bg-white rounded-xl border border-amber-200 p-1">
+            <img src={thumb(blank.image)} alt={blank.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg" />
+            <figcaption className="text-sm text-slate-600 text-center">Mẫu phôi bán chạy nhất (chủ đề khác)</figcaption>
+          </figure>
+        )}
+        <div className="mt-2 text-[15px] text-amber-950">
+          {g.cellAsins === 0 ? <>Chưa có mẫu &quot;{g.nicheLabel}&quot; nào bán chạy trên phôi này</> : <>Mới {g.cellAsins} mẫu &quot;{g.nicheLabel}&quot; trên phôi này</>}
+        </div>
+      </div>
+      <Operator sign="=" />
+      <IdeaPanel item={item} job={job} onGenerate={onGenerate} />
+    </div>
+  );
+}
+
+function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean }) {
+  if (!idea.ai) return null;
+  const rows: Array<[string, string]> = [["Phôi", idea.ai.phoi], ["Art", idea.ai.art]];
+  if (withRisk && idea.ai.risk) rows.push(["Rủi ro", idea.ai.risk]);
+  return (
+    <dl className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-2 text-base rounded-xl bg-slate-50 border border-slate-200 p-3">
+      {rows.map(([k, v]) => (
+        <Fragment key={k}>
+          <dt className="font-bold text-slate-600">{k}</dt>
+          <dd className="text-slate-900 leading-snug">{v}</dd>
+        </Fragment>
+      ))}
+    </dl>
+  );
+}
+
+function CardHeader({ item, big = false }: { item: GapListItem; big?: boolean }) {
+  const g = item.idea;
+  return (
+    <div className="flex-1 min-w-[220px]">
+      <h3 className={`${big ? "text-2xl" : "text-xl"} font-bold text-slate-900 leading-tight`}>
+        <span className="text-indigo-700">{g.nicheLabel}</span>
+        <span className="text-slate-400 font-normal"> + </span>
+        <span className="text-amber-800">{g.phoiLabel}</span>
+      </h3>
+      <div className="text-base text-slate-600 mt-1">{g.timing}</div>
+    </div>
+  );
+}
+
+function GapCard({ item, job, onOpen, onDecide, onGenerate, busy }: { item: GapListItem; job: ImageJob | undefined; onOpen: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
+  return (
+    <article
+      className={`bg-white border rounded-2xl p-5 shadow-2xs space-y-4 ${item.decision === "skip" ? "opacity-60" : ""} ${item.decision === "make" ? "border-emerald-400" : "border-slate-200"}`}
+    >
+      <div className="flex flex-wrap items-start gap-3">
+        <span className="w-9 h-9 shrink-0 rounded-full bg-slate-900 text-white text-lg font-bold flex items-center justify-center tabular-nums">{item.rank}</span>
+        <CardHeader item={item} />
+        <LabelBadge label={item.idea.label} />
+      </div>
+      <EquationRow item={item} job={job} onGenerate={onGenerate} />
+      <AiText idea={item.idea} />
+      <EvidenceTiles idea={item.idea} />
+      <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+        <DecisionButtons item={item} onDecide={onDecide} busy={busy} />
+        <button type="button" onClick={onOpen} className="text-base font-semibold text-indigo-700 hover:underline">
+          Xem biểu đồ &amp; ảnh minh chứng →
+        </button>
+      </div>
+    </article>
+  );
+}
+
+function ChartBox({ title, note, children }: { title: string; note?: string; children: React.ReactNode }) {
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4 min-w-0">
+      <div className="text-lg font-bold text-slate-900">{title}</div>
+      {note && <div className="text-sm text-slate-500 mb-3">{note}</div>}
+      {children}
+    </div>
+  );
+}
+
+function SeasonChart({ detail, idea }: { detail: GapDetail; idea: GapIdea }) {
+  const months = detail.season.months;
+  if (!months.length) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có search volume theo tháng cho keyword này.</div>;
+  const hasNiche = months.some((m) => m.niche != null);
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <LineChart data={months} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke="#eef0f3" vertical={false} />
+        <XAxis dataKey="month" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(m: string) => `${m.slice(5)}/${m.slice(2, 4)}`} minTickGap={16} />
+        <YAxis tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(v: number) => (v >= 1000 ? `${Math.round(v / 1000)}k` : String(v))} width={48} />
+        <Tooltip formatter={(v) => fmt(Number(v))} labelFormatter={(m) => `Tháng ${String(m).slice(5)}/${String(m).slice(0, 4)}`} />
+        <Legend wrapperStyle={{ fontSize: 14 }} />
+        {hasNiche && <Line type="linear" dataKey="niche" name={`"${detail.season.keyword}"`} stroke={NICHE_COLOR} strokeWidth={2} dot={{ r: 3 }} connectNulls />}
+        <Line type="linear" dataKey="baseline" name={`Mùa chung ${idea.productType} (quy về cùng thang)`} stroke={BASELINE_COLOR} strokeWidth={2} strokeDasharray="5 4" dot={false} connectNulls />
+      </LineChart>
+    </ResponsiveContainer>
+  );
+}
+
+function DailyChart({ detail }: { detail: GapDetail }) {
+  if (detail.daily.length < 3) return <div className="text-sm text-slate-500 py-8 text-center">Chưa có lịch sử Xray theo ngày cho các ASIN này.</div>;
+  return (
+    <ResponsiveContainer width="100%" height={260}>
+      <BarChart data={detail.daily} margin={{ top: 8, right: 12, left: 0, bottom: 0 }}>
+        <CartesianGrid stroke="#eef0f3" vertical={false} />
+        <XAxis dataKey="day" tick={{ fontSize: 13, fill: "#475569" }} tickFormatter={(d: string) => `${d.slice(8)}/${d.slice(5, 7)}`} minTickGap={16} />
+        <YAxis tick={{ fontSize: 13, fill: "#475569" }} width={48} />
+        <Tooltip formatter={(v) => [`${Number(v).toLocaleString("en-US")} đơn`, "Số bán/ngày"]} labelFormatter={(d) => `Ngày ${String(d).slice(8)}/${String(d).slice(5, 7)}`} />
+        <Bar dataKey="sales" name="Số bán/ngày" fill={NICHE_COLOR} radius={[4, 4, 0, 0]} />
+      </BarChart>
+    </ResponsiveContainer>
+  );
+}
+
+function PhoiBars({ idea }: { idea: GapIdea }) {
+  const rows = [
+    ...idea.provenPhoi.map((p) => ({ label: p.label, sales: p.sales, asins: p.asins, target: false })),
+    { label: idea.phoiLabel, sales: idea.cellSales, asins: idea.cellAsins, target: true },
+  ];
+  const max = Math.max(...rows.map((r) => r.sales), 1);
+  return (
+    <div className="space-y-2">
+      {rows.map((r) => (
+        <div key={r.label} className="grid grid-cols-[minmax(0,200px)_minmax(0,1fr)_auto] items-center gap-3 text-base">
+          <div className={`truncate ${r.target ? "font-bold text-indigo-700" : "text-slate-700"}`} title={r.label}>
+            {r.target ? "→ " : ""}{r.label}
+          </div>
+          <div className="h-4 rounded-full bg-slate-100 overflow-hidden">
+            <div className="h-full rounded-full" style={{ width: `${Math.max(1, (r.sales / max) * 100)}%`, background: r.target ? BASELINE_COLOR : NICHE_COLOR }} />
+          </div>
+          <div className="tabular-nums text-slate-700 text-right whitespace-nowrap">
+            {fmt(r.sales)}/th · {r.asins} ASIN
+          </div>
+        </div>
+      ))}
+      <div className="text-sm text-slate-500">Cam = phôi đích (chỗ còn trống). Số SellerSprite, đã bỏ trùng biến thể.</div>
+    </div>
+  );
+}
+
+function EvidenceNumbers({ idea }: { idea: GapIdea }) {
+  const e = idea.evidence;
+  const items: Array<[string, string]> = [
+    ["Keyword ngách (H10)", e.nicheKeyword ? `"${e.nicheKeyword.keyword}" · ${fmt(e.nicheKeyword.searchVolume)} lượt/tháng` : "Chưa có"],
+    ["Sản phẩm cạnh tranh (keyword ngách)", fmt(e.nicheKeyword?.competingProducts)],
+    ["Keyword cặp ghép (ngách + chất liệu)", e.comboKeyword ? `"${e.comboKeyword.keyword}" · ${fmt(e.comboKeyword.searchVolume)} lượt/tháng · ${fmt(e.comboKeyword.competingProducts)} sản phẩm` : "Chưa có số"],
+    ["Sales SellerSprite (cả ngách)", `${fmt(idea.nicheSales)}/tháng · listing ≤1 năm ${fmt(idea.nicheFreshSales)}`],
+    ["Xray top ASIN (số riêng)", e.xray?.xraySales != null ? `${fmt(e.xray.xraySales)}/tháng · ${e.xray.checked} ASIN` : "Chưa tra"],
+    ["Xray / SellerSprite", e.xray?.verifyRatio != null ? `${Math.round(e.xray.verifyRatio * 100)}%${e.xray.verifyRatio < 0.5 ? " — SellerSprite tính cả nhóm biến thể" : ""}` : "—"],
+    ["Đà 14 ngày", e.xray?.momentum != null ? `${e.xray.momentum >= 0 ? "+" : ""}${e.xray.momentum}%${e.season?.seasonal ? " (theo mùa, không tính điểm)" : ""}` : "—"],
+    ["Mùa vụ", e.season ? `${e.season.seasonal ? "Theo mùa" : "Quanh năm"} · đỉnh tháng ${e.season.peakMonth} · đỉnh/TB ${e.season.peakToMean}×${e.season.basis === "baseline" ? ` (mùa chung ${idea.productType})` : ""}` : "Chưa có số"],
+    ["Sức chứa phôi đích (cả thị trường)", `${fmt(idea.capacity ?? idea.expectedSales)} đơn/tháng — nếu design bán trên phôi này như mức chung của phôi`],
+  ];
+  return (
+    <dl className="grid sm:grid-cols-2 gap-x-8 gap-y-3 text-base">
+      {items.map(([k, v]) => (
+        <div key={k} className="flex flex-col">
+          <dt className="text-sm text-slate-500">{k}</dt>
+          <dd className="text-slate-900">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function EvidenceShots({ idea, detail }: { idea: GapIdea; detail: GapDetail | null }) {
+  const groups = [
+    { title: `Design "${idea.nicheLabel}" đang bán chạy`, asins: idea.nicheTop },
+    { title: `Phôi ${idea.phoiLabel} đang bán chạy (chủ đề khác)`, asins: idea.phoiTop },
+  ];
+  return (
+    <div className="space-y-4">
+      {groups.map((group) => (
+        <div key={group.title}>
+          <div className="text-base font-bold text-slate-900 mb-2">{group.title}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {group.asins.map((a) => {
+              const shot = detail?.snapshots[a.asin]?.[0];
+              return (
+                <div key={a.asin} className="border border-slate-200 rounded-xl p-2 bg-white flex flex-col">
+                  <a href={`https://www.amazon.com/dp/${a.asin}`} target="_blank" rel="noreferrer" title="Mở trang Amazon">
+                    <img src={thumb(a.image, 400)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg bg-white" />
+                    <div className="mt-1.5 text-sm text-slate-800 line-clamp-2 hover:underline">{a.title}</div>
+                  </a>
+                  <div className="mt-1 text-sm text-slate-700 tabular-nums">
+                    {fmt(a.sales)}/th · ${a.price ?? "?"} · {fmt(a.reviews)} rv · {a.ageDays != null ? `${a.ageDays} ngày` : "?"}
+                  </div>
+                  <div className="mt-auto pt-1.5">
+                    {shot ? (
+                      <a href={snapshotUrl(shot.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 hover:underline">
+                        Ảnh chụp lúc quét {new Date(shot.capturedAt).toLocaleDateString("vi-VN")}
+                        <ArrowSquareOut className="w-3 h-3" />
+                      </a>
+                    ) : (
+                      <span className="text-sm text-slate-400">Chưa có ảnh chụp</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function GapDetailModal({ item, runId, job, onClose, onDecide, onGenerate, busy }: { item: GapListItem; runId: string; job: ImageJob | undefined; onClose: () => void; onDecide: (item: GapListItem, d: GapDecision | null) => void; onGenerate: (item: GapListItem) => void; busy: boolean }) {
+  const g = item.idea;
+  const [detail, setDetail] = useState<GapDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const params = new URLSearchParams({ detail: "1", run: runId, niche: g.niche, phoi: g.phoi });
+    fetch(`/api/rnd/gaps?${params}`)
+      .then(async (res) => {
+        const json = await res.json();
+        if (!res.ok) throw new Error(json.error || "Không tải được chi tiết");
+        setDetail(json);
+      })
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, [runId, g.niche, g.phoi]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  return (
+    <div className="fixed inset-0 z-[60] bg-slate-900/40 flex justify-end" onClick={onClose}>
+      <div className="w-full max-w-5xl h-full overflow-y-auto bg-slate-50 shadow-xl" onClick={(e) => e.stopPropagation()}>
+        <div className="sticky top-0 z-10 bg-white border-b border-slate-200 px-5 py-4 flex items-start gap-3">
+          <CardHeader item={item} big />
+          <LabelBadge label={g.label} />
+          <DecisionButtons item={item} onDecide={onDecide} busy={busy} />
+          <button type="button" onClick={onClose} className="p-2 rounded-lg hover:bg-slate-100" aria-label="Đóng">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="p-5 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+            <EquationRow item={item} job={job} onGenerate={onGenerate} />
+            <AiText idea={g} withRisk />
+            <EvidenceTiles idea={g} twoColumns />
+          </div>
+          <ChartBox title="Toàn bộ số liệu" note="Helium 10 (Magnet, Xray) + SellerSprite. Số do hệ thống tính, AI không viết số.">
+            <EvidenceNumbers idea={g} />
+          </ChartBox>
+          {error && <div className="text-sm text-rose-700">{error}</div>}
+          <div className="grid lg:grid-cols-2 gap-4">
+            <ChartBox title="Khi nào bán: lượt tìm theo tháng" note="Keyword ngách so với mùa chung của loại sản phẩm (SellerSprite, 12+ tháng)">
+              {detail ? <SeasonChart detail={detail} idea={g} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
+            </ChartBox>
+            <ChartBox title="Design có đang bán thật: số bán/ngày" note="Top mẫu của ngách, Helium 10 Xray (số riêng từng ASIN), 60 ngày gần nhất">
+              {detail ? <DailyChart detail={detail} /> : <div className="h-[260px] flex items-center justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-400" /></div>}
+            </ChartBox>
+          </div>
+          <ChartBox title={`Chỗ trống: "${g.nicheLabel}" đang bán trên phôi nào`} note="Sales/tháng của design này theo từng phôi — phôi đích gần như chưa có">
+            <PhoiBars idea={g} />
+          </ChartBox>
+          <ChartBox title="Ảnh minh chứng" note="Bấm ảnh để mở trang Amazon. Link “Ảnh chụp lúc quét” = ô kết quả tìm kiếm Amazon máy quét chụp lại (thấy nhãn bought, giá, review lúc đó).">
+            <EvidenceShots idea={g} detail={detail} />
+          </ChartBox>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function RndGapView() {
+  const [data, setData] = useState<GapsResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
+  const [log, setLog] = useState<string[] | null>(null);
+
+  const load = useCallback(async () => {
+    try {
+      const res = await fetch("/api/rnd/gaps", { cache: "no-store" });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không tải được gợi ý");
+      setData(json);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    // Tải lần đầu khi mở tab (setState sau fetch)
+    void load();
+  }, [load]);
+
+  // Đang có lượt chạy / ảnh đang tạo → hỏi lại định kỳ
+  const imageGenerating = Object.values(data?.imageJobs ?? {}).some((j) => j.generating);
+  useEffect(() => {
+    if (!data?.running && !imageGenerating) return;
+    const timer = setInterval(() => void load(), imageGenerating ? 5_000 : 15_000);
+    return () => clearInterval(timer);
+  }, [data?.running, imageGenerating, load]);
+
+  const keyOf = (i: GapListItem) => `${i.idea.niche}|${i.idea.phoi}`;
+  const items = useMemo(() => (data?.items ?? []).filter((i) => !i.rejected), [data]);
+  const rejected = useMemo(() => (data?.items ?? []).filter((i) => i.rejected), [data]);
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: items.length, make: 0, skip: 0 };
+    for (const i of items) {
+      c[i.idea.label] = (c[i.idea.label] ?? 0) + 1;
+      if (i.decision) c[i.decision] += 1;
+    }
+    return c;
+  }, [items]);
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return items.filter((i) => {
+      if (filter === "make" || filter === "skip") {
+        if (i.decision !== filter) return false;
+      } else if (filter !== "all" && i.idea.label !== filter) return false;
+      if (!q) return true;
+      return [i.idea.nicheLabel, i.idea.phoiLabel, i.idea.ai?.art ?? "", i.idea.ai?.phoi ?? ""].some((t) => t.toLowerCase().includes(q));
+    });
+  }, [items, filter, query]);
+  const openItem = openKey ? items.find((i) => keyOf(i) === openKey) ?? null : null;
+
+  const decide = async (item: GapListItem, decision: GapDecision | null) => {
+    const key = keyOf(item);
+    setBusyKey(key);
+    setData((d) => d && { ...d, items: d.items.map((i) => (keyOf(i) === key ? { ...i, decision } : i)) });
+    try {
+      const res = await fetch("/api/rnd/gaps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "decide", niche: item.idea.niche, phoi: item.idea.phoi, decision }),
+      });
+      if (!res.ok) throw new Error((await res.json()).error || "Không lưu được");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+      void load();
+    } finally {
+      setBusyKey(null);
+    }
+  };
+
+  const generateImage = async (item: GapListItem) => {
+    if (!data?.run) return;
+    const key = keyOf(item);
+    setData((d) => d && { ...d, imageJobs: { ...d.imageJobs, [key]: { generating: true } } });
+    try {
+      const res = await fetch("/api/rnd/gaps", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "image", run: data.run.id, niche: item.idea.niche, phoi: item.idea.phoi }),
+      });
+      if (!res.ok && res.status !== 409) throw new Error((await res.json()).error || "Không tạo được ảnh");
+    } catch (e) {
+      setData((d) => d && { ...d, imageJobs: { ...d.imageJobs, [key]: { generating: false, error: e instanceof Error ? e.message : String(e) } } });
+    }
+  };
+
+  const runNow = async () => {
+    setStarting(true);
+    try {
+      const res = await fetch("/api/rnd/gaps", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "run" }) });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Không chạy được");
+      await load();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const showLog = async (runId: string) => {
+    const res = await fetch(`/api/rnd/gaps?log=${runId}`);
+    const json = await res.json();
+    setLog(json.log ?? []);
+  };
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-20 text-slate-600">
+        <Loader2 className="w-6 h-6 animate-spin mr-2" /> Đang tải...
+      </div>
+    );
+  }
+
+  const run = data?.run;
+  const FILTERS: Array<[Filter, string]> = [
+    ["all", "Tất cả"], ["Làm ngay", "Làm ngay"], ["Chuẩn bị mùa", "Chuẩn bị mùa"], ["Để dành mùa sau", "Để dành mùa sau"], ["Theo dõi", "Theo dõi"], ["make", "Đã chọn làm"], ["skip", "Đã bỏ"],
+  ];
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center gap-3">
+        <div className="flex-1 min-w-[240px]">
+          <div className="text-xl font-bold text-slate-900">Design đang bán tốt × phôi còn trống</div>
+          <div className="text-base text-slate-700 mb-1">
+            Cách tìm: lấy design đã bán chạy trên ít nhất 2 phôi, ghép với phôi đang bán chạy mà design đó gần như chưa có, rồi kiểm chứng bằng Helium 10.
+          </div>
+          <div className="text-base text-slate-600">
+            {run
+              ? `Lượt ${fmtDateTime(run.finishedAt ?? run.startedAt)} · ${fmt(run.stats?.asinCount)} ASIN POD có sales · ${fmt(run.stats?.candidates)} cặp trống · ${fmt(run.stats?.verified)} cặp kiểm chứng H10`
+              : "Chưa có lượt nào."}
+          </div>
+          {data?.running && (
+            <div className="text-sm text-indigo-700 mt-1 flex items-center gap-1.5">
+              <Loader2 className="w-4 h-4 animate-spin" /> Đang chạy lượt mới (bắt đầu {fmtDateTime(data.running.startedAt)}, thường 3–6 phút)
+            </div>
+          )}
+          {data?.lastFailed && !data.running && (
+            <div className="text-sm text-rose-700 mt-1">
+              Lượt {fmtDateTime(data.lastFailed.startedAt)} lỗi: {data.lastFailed.error}{" "}
+              <button type="button" className="underline" onClick={() => void showLog(data.lastFailed!.id)}>Nhật ký</button>
+            </div>
+          )}
+        </div>
+        {run && (
+          <button type="button" onClick={() => void showLog(run.id)} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+            Nhật ký
+          </button>
+        )}
+        {data?.canRun && (
+          <button
+            type="button"
+            disabled={starting || Boolean(data.running)}
+            onClick={() => void runNow()}
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-slate-900 text-white text-sm font-semibold disabled:opacity-50"
+            title="Chạy lại toàn bộ: ghép, tra Helium 10 (tối đa 250 lượt Xray), AI viết gợi ý"
+          >
+            <RefreshCw className={`w-4 h-4 ${data.running ? "animate-spin" : ""}`} />
+            Chạy lượt mới
+          </button>
+        )}
+      </div>
+
+      {error && <div className="bg-rose-50 border border-rose-200 text-rose-800 text-sm rounded-xl px-4 py-2">{error}</div>}
+
+      {items.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          {FILTERS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setFilter(id)}
+              className={`px-4 py-2 rounded-xl text-base font-semibold border ${filter === id ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-700 border-slate-200 hover:bg-slate-50"}`}
+            >
+              {label} ({counts[id] ?? 0})
+            </button>
+          ))}
+          <div className="relative ml-auto w-full sm:w-64">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Tìm ngách, phôi, art..."
+              className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-sm"
+            />
+          </div>
+        </div>
+      )}
+
+      <div className="space-y-4">
+        {visible.map((item) => (
+          <GapCard
+            key={keyOf(item)}
+            item={item}
+            job={data?.imageJobs?.[keyOf(item)]}
+            onOpen={() => setOpenKey(keyOf(item))}
+            onDecide={decide}
+            onGenerate={generateImage}
+            busy={busyKey === keyOf(item)}
+          />
+        ))}
+      </div>
+      {items.length > 0 && visible.length === 0 && <div className="text-sm text-slate-500 text-center py-10">Không có gợi ý khớp bộ lọc.</div>}
+
+      {rejected.length > 0 && (
+        <details className="bg-white border border-slate-200 rounded-xl p-4 text-sm text-slate-600">
+          <summary className="cursor-pointer font-semibold">AI loại {rejected.length} cặp không làm được</summary>
+          <ul className="mt-2 space-y-1">
+            {rejected.map((i) => (
+              <li key={keyOf(i)}>{i.idea.nicheLabel} → {i.idea.phoiLabel}: {i.idea.ai?.rejectReason}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {openItem && run && (
+        <GapDetailModal
+          item={openItem}
+          runId={run.id}
+          job={data?.imageJobs?.[keyOf(openItem)]}
+          onClose={() => setOpenKey(null)}
+          onDecide={decide}
+          onGenerate={generateImage}
+          busy={busyKey === keyOf(openItem)}
+        />
+      )}
+
+      {log && (
+        <div className="fixed inset-0 z-[60] bg-slate-900/40 flex items-center justify-center p-4" onClick={() => setLog(null)}>
+          <div className="bg-white rounded-2xl max-w-3xl w-full max-h-[80vh] overflow-auto p-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-2">
+              <div className="font-bold">Nhật ký lượt chạy</div>
+              <button type="button" onClick={() => setLog(null)} aria-label="Đóng"><X className="w-5 h-5" /></button>
+            </div>
+            <pre className="text-xs whitespace-pre-wrap text-slate-700">{log.join("\n") || "(trống)"}</pre>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

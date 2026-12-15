@@ -10,7 +10,6 @@ import {
   Gear as SettingsIcon,
   Question as HelpCircle,
   Image as ImageIcon,
-  Stack as Layers,
   CircleNotch as Loader2,
   Palette,
   ArrowsClockwise as RefreshCw,
@@ -42,8 +41,9 @@ import type {
   RndStoreStrategicDna,
   RndToolDescriptor,
 } from "@/lib/rnd/types";
+import { RndGapView } from "./rnd-gap-view";
 
-type UserSection = "overview" | "store_dna" | "concepts" | "new_products" | "seasonal" | "experiments";
+type UserSection = "overview" | "store_dna" | "concepts" | "gaps" | "new_products" | "seasonal" | "experiments";
 type SettingsTab = "config" | "sessions" | "queue" | "backtest";
 
 function getSpecificBaseName(o: RndOpportunity): string {
@@ -408,7 +408,7 @@ function NewProductFinancialSimulator({ initialPrice }: { initialPrice: number |
 }
 
 export function RndView() {
-  const [section, setSection] = useState<UserSection>("concepts");
+  const [section, setSection] = useState<UserSection>("gaps");
   const [opportunities, setOpportunities] = useState<RndOpportunity[]>([]);
   const [experiments, setExperiments] = useState<RndExperiment[]>([]);
   const [learning, setLearning] = useState<RndLearningStats | null>(null);
@@ -793,15 +793,7 @@ export function RndView() {
             <SettingsIcon className="w-4 h-4" />
             Cài đặt &amp; Admin
           </button>
-          <button
-            type="button"
-            onClick={() => handleRunAnalysis("autonomous")}
-            disabled={running}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-sm font-semibold shadow-2xs disabled:opacity-60"
-          >
-            {running ? <Loader2 className="w-4 h-4 animate-spin" /> : <RefreshCw className="w-4 h-4" />}
-            {running ? "Đang nghiên cứu..." : "Tìm ý tưởng mới"}
-          </button>
+
         </div>
       </div>
 
@@ -821,28 +813,8 @@ export function RndView() {
 
       {/* 5 Clean User Tabs + Flow Help (?) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: "concepts" as const, label: `Ý tưởng Phôi + Art (${conceptItems.length})`, icon: Layers },
-          ].map((tab) => {
-            const Icon = tab.icon;
-            const active = section === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setSection(tab.id)}
-                className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-semibold transition ${active
-                  ? "bg-slate-900 text-white shadow-2xs"
-                  : "bg-white text-slate-700 border border-slate-200 hover:bg-slate-50"
-                  }`}
-              >
-                <Icon className="w-4 h-4" />
-                {tab.label}
-              </button>
-            );
-          })}
-        </div>
+        {/* Tab "Ý tưởng Phôi + Art" (agent cũ) đã ẩn — chỉ còn "Cặp trống phôi × design" */}
+        <div className="text-base font-bold text-slate-900">Cặp trống phôi × design</div>
         <button
           type="button"
           onClick={() => setShowHelpModal(true)}
@@ -854,7 +826,9 @@ export function RndView() {
         </button>
       </div>
 
-      {loading ? (
+      {section === "gaps" ? (
+        <RndGapView />
+      ) : loading ? (
         <div className="flex items-center justify-center py-20 text-base text-slate-600">
           <Loader2 className="w-6 h-6 animate-spin mr-2.5" /> Đang tải dữ liệu...
         </div>
