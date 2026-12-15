@@ -128,9 +128,16 @@ export function growthFromHistory(history: unknown): number | null {
   return before > 0 ? Math.round(((recent - before) / before) * 100) : null;
 }
 
+/**
+ * Dòng thay được bằng số con đã tra — cả dòng lạc đề (như applyToLatestRuns): không tính vào ngách nhưng popup Chi tiết
+ * ASIN vẫn đúng số riêng. 15/12/2026: lượt "caraway ornament" bị AI đánh 28/28 lạc đề → B0HF4YS5QD mất số Xray 255,
+ * chỉ còn nhãn "100+".
+ */
+export const canApplyChildSales = (r: NicheResearchRow) => childSalesTier({ ...r, offTopic: false }) != null;
+
 /** Lượt quét vừa xong: áp số con còn mới vào các dòng (sửa tại chỗ) — trả về số dòng đã áp. */
 export async function applyCachedChildSales(rows: NicheResearchRow[]): Promise<number> {
-  const need = rows.filter((r) => childSalesTier(r) != null);
+  const need = rows.filter(canApplyChildSales);
   if (!need.length) return 0;
   const sql = await getDatabaseClient();
   const cached = await sql<ChildRecord[]>`
@@ -143,7 +150,7 @@ export async function applyCachedChildSales(rows: NicheResearchRow[]): Promise<n
   let applied = 0;
   for (let i = 0; i < rows.length; i++) {
     const rec = byAsin.get(rows[i].hit.asin);
-    if (!rec || childSalesTier(rows[i]) == null) continue;
+    if (!rec || !canApplyChildSales(rows[i])) continue;
     rows[i] = applyChildMetrics(rows[i], rec);
     applied += 1;
   }
@@ -466,7 +473,7 @@ export async function lookupBatchChildSalesNow(
   let applied = 0;
   for (let i = 0; i < rows.length; i++) {
     const rec = appliedByAsin.get(rows[i].hit.asin);
-    if (!rec || childSalesTier(rows[i]) == null) continue;
+    if (!rec || !canApplyChildSales(rows[i])) continue;
     rows[i] = applyChildMetrics(rows[i], rec);
     applied += 1;
   }

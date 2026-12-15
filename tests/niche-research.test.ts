@@ -645,6 +645,16 @@ test("hàng chờ Xray: chỉ ASIN listing ≤ 1 năm và số cả nhóm / số
   assert.equal(xrayQueueTier(row({ salesSource: "amazon_badge", monthlySales: 100 })), 2);
 });
 
+test("áp số con đã tra: cả dòng lạc đề cũng áp (popup vẫn đúng số riêng), dòng đã có số riêng thì không", async () => {
+  const { canApplyChildSales } = await import("@/lib/niche-research/child-sales");
+  const row = (metrics: Record<string, unknown>, offTopic = false) =>
+    ({ hit: { asin: "B000000001" }, seenAt: [], offTopic, metrics: { variations: 16, monthlySales: 1407, ...metrics }, classification: null, keywords: [] }) as never;
+  assert.equal(canApplyChildSales(row({}, true)), true);
+  assert.equal(canApplyChildSales(row({})), true);
+  assert.equal(canApplyChildSales(row({ salesSource: "asin_child", monthlySales: 255 }, true)), false);
+  assert.equal(canApplyChildSales(row({ variations: 1 })), false);
+});
+
 test("số SellerSprite quá cao so với BSR + nhãn Amazon → dùng nhãn; không nhãn / BSR tốt thì giữ nguyên", async () => {
   const { distrustImplausibleSales } = await import("@/lib/niche-research/pipeline");
   const row = (metrics: Record<string, unknown>, boughtText = "50+ bought in past month") =>

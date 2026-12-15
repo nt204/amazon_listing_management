@@ -76,6 +76,23 @@ const dayKey = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone
 const dateTime = (t: number) =>
   new Date(t).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
 
+/** Thời điểm đo của số riêng ASIN từ H10 (Xray / số H10 cũ); không phải số H10 → undefined. */
+function xrayMeasuredAt(r: AsinRecord): string | undefined {
+  const m = r.row.metrics;
+  if (m?.salesSource === "asin_child") return m.asinSalesAt;
+  if (m?.salesSource === "helium10") return r.row.h10?.fetchedAt;
+  return undefined;
+}
+
+/** Thời điểm của số cả nhóm: số Xray đi kèm số con → lúc đo Xray (null nếu không dùng số Xray); còn lại → lúc quét. */
+function parentPointTime(r: AsinRecord, useXrayParent: boolean): number | null {
+  const m = r.row.metrics;
+  const fromXray = m?.salesSource === "asin_child";
+  if (fromXray && !useXrayParent) return null;
+  const t = new Date((fromXray && m?.asinSalesAt) || r.capturedAt).getTime();
+  return Number.isFinite(t) ? t : null;
+}
+
 /** Đường xu hướng tuyến tính (bình phương tối thiểu) theo thời gian tính bằng ngày. */
 function withTrend(points: Point[]): Point[] {
   const n = points.length;
@@ -100,6 +117,17 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const [rangeId, setRangeId] = useState("all");
   // Mốc "bây giờ" cố định lúc mở popup, để các khoảng 30 / 90 ngày không đổi giữa các lần vẽ lại.
   const [now] = useState(() => Date.now());
+  // Số cả nhóm của H10 Xray (parentSales trên bản ghi đã áp số con) được áp ngược vào cả các bản quét cũ — chỉ dùng khi
+  // số cả nhóm SellerSprite có < 2 ngày, để đường không trộn hai nguồn ước tính khác nhau.
+  const useXrayParent = useMemo(() => {
+    const days = new Set<string>();
+    for (const r of records) {
+      if (r.row.metrics?.salesSource === "asin_child" || parentSales(r.row) == null) continue;
+      const t = new Date(r.capturedAt).getTime();
+      if (Number.isFinite(t)) days.add(dayKey(t));
+    }
+    return days.size < MIN_POINTS;
+  }, [records]);
   // Ưu tiên số riêng ASIN khi có đủ ít nhất MIN_POINTS (2 ngày) để vẽ biểu đồ;
   // nếu số riêng chỉ có 0–1 ngày (vd mới có 1 lần Xray hoặc 1 bản cũ) mà số cả nhóm có >= 2 ngày → vẽ theo số cả nhóm.
   const salesScope = useMemo(() => {
@@ -108,27 +136,20 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
     const asinDays = new Set<string>();
     const parentDays = new Set<string>();
     for (const r of records) {
-      if (asinSales(r.row) != null && !(skipBadge && isBadge(r))) {
-        const measuredAt =
-          r.row.metrics?.salesSource === "asin_child"
-            ? r.row.metrics?.asinSalesAt
-            : r.row.metrics?.salesSource === "helium10"
-              ? r.row.h10?.fetchedAt
-              : undefined;
-        const t = new Date(measuredAt || r.capturedAt).getTime();
+      if (skipBadge && isBadge(r)) continue;
+      if (asinSales(r.row) != null) {
+        const t = new Date(xrayMeasuredAt(r) || r.capturedAt).getTime();
         if (Number.isFinite(t)) asinDays.add(dayKey(t));
       }
-      if (parentSales(r.row) != null && !(skipBadge && isBadge(r))) {
-        const t = new Date(r.capturedAt).getTime();
-        if (Number.isFinite(t)) parentDays.add(dayKey(t));
-      }
+      const pt = parentPointTime(r, useXrayParent);
+      if (pt != null && parentSales(r.row) != null) parentDays.add(dayKey(pt));
     }
     if (asinDays.size >= MIN_POINTS) return "asin" as const;
     if (parentDays.size >= MIN_POINTS) return "parent" as const;
     if (asinDays.size > 0) return "asin" as const;
     if (parentDays.size > 0) return "parent" as const;
     return "any" as const;
-  }, [records]);
+  }, [records, useXrayParent]);
   const metric = useMemo(() => {
     const base = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
     if (base.id !== "sales") return base;
@@ -151,16 +172,17 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
     for (const record of records) {
       if (skipBadge && isBadge(record)) continue;
       const value = metric.pick(record);
-      // Số con H10 Xray có thể được áp vào bản ghi cũ/lượt quét sau — lấy đúng thời điểm đo Xray nếu có
-      const measuredAt =
-        metric.id === "sales" && salesScope === "asin"
-          ? record.row.metrics?.salesSource === "asin_child"
-            ? record.row.metrics?.asinSalesAt
-            : record.row.metrics?.salesSource === "helium10"
-              ? record.row.h10?.fetchedAt
-              : undefined
-          : undefined;
-      const t = new Date(measuredAt || record.capturedAt).getTime();
+      // Số H10 Xray (số con + số cả nhóm đi kèm) được áp vào cả bản ghi cũ/lượt quét sau — đặt đúng thời điểm đo Xray,
+      // không lặp lại ở ngày của từng lượt quét.
+      let t: number;
+      if (metric.id === "sales" && salesScope === "parent") {
+        const pt = parentPointTime(record, useXrayParent);
+        if (pt == null) continue;
+        t = pt;
+      } else {
+        const measuredAt = metric.id === "sales" && salesScope === "asin" ? xrayMeasuredAt(record) : undefined;
+        t = new Date(measuredAt || record.capturedAt).getTime();
+      }
       if (value == null || value < 0 || !Number.isFinite(t) || t < since) continue;
       const key = dayKey(t);
       const cur = byDay.get(key);
@@ -169,7 +191,7 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
     }
     const daily = Array.from(byDay.values()).sort((a, b) => a.t - b.t);
     return withTrend(daily);
-  }, [records, metric, range, now]);
+  }, [records, metric, range, now, salesScope, useXrayParent]);
 
   const hasTrend = points.some((p) => p.trend != null);
 
