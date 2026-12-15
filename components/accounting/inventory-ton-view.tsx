@@ -124,7 +124,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
   const [sort, setSort] = useState<{ key: Key; dir: 1 | -1 } | null>(null);
 
   const query = useQuery({
-    queryKey: ["accounting-inventory-ton", storeId, stockOn],
+    queryKey: ["accounting-inventory-ton", "v2", storeId, stockOn],
     enabled: !!storeId,
     placeholderData: (prev) => prev,
     queryFn: async (): Promise<InventoryTonResult> => {
