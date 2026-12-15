@@ -71,9 +71,9 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "Phí lưu kho / ngày", key: "storage_daily_usd", width: 13, fmt: money, fill: "FFFFFF00" },
     { header: `Phí lưu kho / unit ${m.cur}`, key: "storage_per_unit_usd", width: 13, fmt: money, fill: "FFFFFF00" },
     { header: `Phí lưu kho ${m.cur}`, key: "storage_monthly_usd", width: 13, fmt: money, fill: "FFFFFF00" },
-    { header: `Phí lưu kho ${m.next}`, key: "storage_next_month_usd", width: 13, fmt: money, fill: "FFFFFF00" },
     { header: "Phụ phí tồn kho lâu", key: "aged_surcharge_usd", width: 13, fmt: money, fill: "FFFFFF00" },
     { header: `Tổng phí lưu kho ${m.cur}`, key: "storage_total_usd", width: 14, fmt: money, fill: "FFFFFF00" },
+    { header: `Phí lưu kho ${m.next}`, key: "storage_next_month_usd", width: 13, fmt: money, fill: "FFFFFF00" },
   ];
   ws.columns = cols.map((c) => ({ header: c.header, key: c.key as string, width: c.width }));
   for (const r of rows) ws.addRow(r);
