@@ -7,8 +7,11 @@ import { getDatabaseClient } from "@/lib/db";
 import { NICHE_RESEARCH_TOURS } from "@/lib/guide/niche-research-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { evaluateNiche, LEVEL_LABEL } from "@/lib/niche-research/niche-score";
-import { normalizeFulfillment } from "@/lib/niche-research/types";
+import { listScanRequests } from "@/lib/niche-research/scan-requests";
+import { listStoreRequests } from "@/lib/niche-research/store-requests";
+import { normalizeFulfillment, type NicheResearchRow } from "@/lib/niche-research/types";
 import { listMarketOverview } from "@/lib/niche-research/watch-store";
+import { listRndOpportunities } from "@/lib/rnd/store";
 import { NICHE_RESEARCH_KNOWLEDGE } from "@/lib/agents/guide/knowledge/niche-research";
 
 // Trợ lý Nghiên cứu ngách: vừa hướng dẫn cách dùng (kèm tour [[tour:<id>]]), vừa có tool đọc dữ liệu ngách / New Releases
@@ -185,11 +188,221 @@ const searchNewReleasesTool: AgentTool<
   },
 };
 
+const inspectNicheRunTool: AgentTool<GuideScope, { query: string; limit?: number }> = {
+  name: "inspect_niche_run",
+  label: "Đang audit lượt quét của ngách",
+  description: "Audit chi tiết lượt quét mới nhất của 1 ngách: tổng ASIN quét được, số ASIN bị loại theo từng lý do, số ASIN lạc đề (offTopic), và top ASIN trong ngách.",
+  permission: "read",
+  input: z.object({
+    query: z.string().min(1).max(100).describe("Tên ngách hoặc từ khóa tìm ngách cần audit"),
+    limit: z.number().int().min(1).max(20).optional(),
+  }),
+  async run(input, ctx) {
+    const sql = await getDatabaseClient();
+    const q = input.query.trim().toLowerCase();
+    const [run] = await sql<{
+      id: string;
+      seed_keyword: string;
+      status: string;
+      asin_count: number | null;
+      total_found: number | null;
+      excluded: Record<string, number> | null;
+      progress: string | null;
+      finished_at: Date | null;
+    }[]>`
+      SELECT id, seed_keyword, status, asin_count, total_found, excluded, progress, finished_at
+      FROM niche_research_runs
+      WHERE team_id = ${ctx.actor.teamId} AND status = 'completed' AND lower(seed_keyword) LIKE ${`%${q}%`}
+      ORDER BY finished_at DESC NULLS LAST, created_at DESC
+      LIMIT 1
+    `;
+    if (!run) return { found: false, message: `Không tìm thấy lượt quét đã xong nào khớp "${input.query}".` };
+    const limit = input.limit ?? 10;
+    const items = await sql<{ data: NicheResearchRow }[]>`
+      SELECT data FROM niche_research_items
+      WHERE run_id = ${run.id}
+      ORDER BY COALESCE((data->'metrics'->>'monthlySales')::int, 0) DESC
+      LIMIT 150
+    `;
+    const rows = items.map((r) => r.data);
+    const offTopicCount = rows.filter((r) => r.offTopic).length;
+    const kept = rows.filter((r) => !r.offTopic);
+    return {
+      found: true,
+      seedKeyword: run.seed_keyword,
+      finishedAt: run.finished_at?.toISOString() ?? null,
+      totalFound: run.total_found,
+      savedCount: run.asin_count ?? rows.length,
+      keptOnTopicCount: kept.length,
+      offTopicCount,
+      excluded: run.excluded,
+      progress: run.progress,
+      topAsins: kept.slice(0, limit).map((r) => ({
+        asin: r.hit.asin,
+        title: (r.metrics?.title || r.hit.title || "").slice(0, 90),
+        monthlySales: r.metrics?.monthlySales ?? null,
+        price: r.metrics?.price ?? null,
+        reviews: r.metrics?.reviews ?? null,
+        fulfillment: normalizeFulfillment(r.metrics?.fulfillment ?? "") || r.metrics?.fulfillment || null,
+        niche: r.classification?.niche ?? null,
+        productType: r.classification?.productType ?? null,
+        production: r.classification?.production ?? null,
+        designType: r.classification?.designType ?? null,
+      })),
+    };
+  },
+};
+
+const inspectAsinTool: AgentTool<GuideScope, { asin: string }> = {
+  name: "inspect_asin",
+  label: "Đang tra cứu & audit ASIN",
+  description: "Kiểm tra chi tiết 1 mã ASIN (B0...): đang xuất hiện ở ngách nào, doanh số/BSR/giá/review/ngày lên kệ, phân loại AI (phôi/chủ đề/POD/design), có bị đánh lạc đề không, và top keyword.",
+  permission: "read",
+  input: z.object({
+    asin: z.string().trim().min(8).max(20).describe("Mã ASIN Amazon (vd B0XXXXXXXX)"),
+  }),
+  async run(input, ctx) {
+    const sql = await getDatabaseClient();
+    const asin = input.asin.trim().toUpperCase();
+    const rows = await sql<{ seed_keyword: string; finished_at: Date | null; data: NicheResearchRow }[]>`
+      SELECT r.seed_keyword, r.finished_at, i.data
+      FROM niche_research_items i
+      JOIN niche_research_runs r ON r.id = i.run_id
+      WHERE r.team_id = ${ctx.actor.teamId} AND i.asin = ${asin}
+      ORDER BY r.finished_at DESC NULLS LAST, r.created_at DESC
+      LIMIT 8
+    `;
+    if (!rows.length) return { found: false, asin, message: `Không tìm thấy ASIN ${asin} trong dữ liệu đã quét.` };
+    const latest = rows[0].data;
+    return {
+      found: true,
+      asin,
+      title: latest.metrics?.title || latest.hit.title,
+      brand: latest.metrics?.brand ?? null,
+      price: latest.metrics?.price ?? null,
+      monthlySales: latest.metrics?.monthlySales ?? null,
+      bsr: latest.metrics?.bsr ?? null,
+      reviews: latest.metrics?.reviews ?? null,
+      rating: latest.metrics?.rating ?? null,
+      fulfillment: normalizeFulfillment(latest.metrics?.fulfillment ?? "") || latest.metrics?.fulfillment || null,
+      classification: latest.classification ?? null,
+      offTopicInLatestRun: Boolean(latest.offTopic),
+      topKeywords: (latest.keywords ?? []).slice(0, 10).map((k) => ({
+        keyword: k.keyword,
+        searchVolume: k.searchVolume ?? null,
+        organicRank: k.organicRank ?? null,
+        adRank: k.adRank ?? null,
+        cpc: k.cpc ?? null,
+      })),
+      appearsInNiches: rows.map((r) => ({
+        niche: r.seed_keyword,
+        finishedAt: r.finished_at?.toISOString() ?? null,
+        offTopic: Boolean(r.data.offTopic),
+        monthlySales: r.data.metrics?.monthlySales ?? null,
+      })),
+    };
+  },
+};
+
+const inspectRndOpportunitiesTool: AgentTool<GuideScope, { query?: string; decisionStatus?: string; limit?: number }> = {
+  name: "inspect_rnd_opportunities",
+  label: "Đang đọc cơ hội AI R&D",
+  description: "Kiểm tra danh sách cơ hội sản phẩm từ AI R&D: điểm cơ hội, lợi nhuận kỳ vọng, mức bằng chứng, trạng thái quyết định, và các ASIN/ngách nguồn.",
+  permission: "read",
+  input: z.object({
+    query: z.string().max(100).optional().describe("Từ khóa lọc theo tên cơ hội, ngách hoặc phôi"),
+    decisionStatus: z.string().max(40).optional().describe("Lọc theo trạng thái (ready, need_research, upcoming, watchlist, approved, rejected)"),
+    limit: z.number().int().min(1).max(20).optional(),
+  }),
+  async run(input, ctx) {
+    const opps = await listRndOpportunities(ctx.actor.teamId, {
+      decisionStatus: input.decisionStatus,
+    });
+    const q = (input.query ?? "").trim().toLowerCase();
+    const filtered = q
+      ? opps.filter((o) =>
+          o.title.toLowerCase().includes(q) ||
+          o.niche.toLowerCase().includes(q) ||
+          o.productType.toLowerCase().includes(q),
+        )
+      : opps;
+    return {
+      total: opps.length,
+      items: filtered.slice(0, input.limit ?? 8).map((o) => ({
+        title: o.title,
+        niche: o.niche,
+        productType: o.productType,
+        opportunityType: o.opportunityType,
+        decisionStatus: o.decisionStatus,
+        opportunityScore: o.opportunityScore,
+        expectedProfit: o.expectedProfit,
+        evidenceLevel: o.evidenceLevel,
+      })),
+    };
+  },
+};
+
+const checkScanRequestsTool: AgentTool<GuideScope, { kind?: "niche" | "store" | "all"; query?: string }> = {
+  name: "check_scan_requests",
+  label: "Đang kiểm tra hàng chờ quét Ngách & Store",
+  description: "Kiểm tra trạng thái các yêu cầu quét Ngách của tôi và Khám phá store: đang chờ vị trí mấy, đang chạy hay đã xong, số ASIN thu được hoặc lỗi.",
+  permission: "read",
+  input: z.object({
+    kind: z.enum(["niche", "store", "all"]).optional().describe("Loại yêu cầu (niche, store, hoặc all)"),
+    query: z.string().max(100).optional().describe("Lọc theo từ khóa ngách hoặc tên store"),
+  }),
+  async run(input, ctx) {
+    const kind = input.kind ?? "all";
+    const q = (input.query ?? "").trim().toLowerCase();
+    const [scanRes, storeRes] = await Promise.all([
+      kind === "store" ? Promise.resolve(null) : listScanRequests(ctx.actor.teamId, { actorId: ctx.actor.userId }),
+      kind === "niche" ? Promise.resolve(null) : listStoreRequests(ctx.actor.teamId, { actorId: ctx.actor.userId }),
+    ]);
+    const nicheRequests = (scanRes?.requests ?? [])
+      .filter((r) => !q || r.keyword.toLowerCase().includes(q))
+      .slice(0, 15)
+      .map((r) => ({
+        keyword: r.keyword,
+        stage: r.stage,
+        position: r.position,
+        etaMinutes: r.etaMinutes,
+        progress: r.progress,
+        asinCount: r.asinCount,
+        error: r.error,
+      }));
+    const storeRequests = (storeRes?.requests ?? [])
+      .filter((r) => !q || (r.storeName ?? r.sellerId).toLowerCase().includes(q))
+      .slice(0, 15)
+      .map((r) => ({
+        store: r.storeName ? `${r.storeName} (${r.sellerId})` : r.sellerId,
+        mode: r.mode,
+        stage: r.stage,
+        position: r.position,
+        etaMinutes: r.etaMinutes,
+        progress: r.progress,
+        asinCount: r.asinCount,
+        error: r.error,
+      }));
+    return {
+      nicheRequests,
+      storeRequests,
+      queueNote: scanRes?.queue.note ?? storeRes?.queue.note ?? null,
+    };
+  },
+};
+
 export const screen: GuideScreen = {
   id: "niche-research",
   title: "Trợ lý Nghiên cứu ngách",
   feature: "niche",
-  tools: [searchNichesTool as AgentTool<GuideScope>, searchNewReleasesTool as AgentTool<GuideScope>],
+  tools: [
+    searchNichesTool as AgentTool<GuideScope>,
+    searchNewReleasesTool as AgentTool<GuideScope>,
+    inspectNicheRunTool as AgentTool<GuideScope>,
+    inspectAsinTool as AgentTool<GuideScope>,
+    inspectRndOpportunitiesTool as AgentTool<GuideScope>,
+    checkScanRequestsTool as AgentTool<GuideScope>,
+  ],
   formatContext,
   followUps,
   verifyAnswer(answer) {
@@ -212,7 +425,7 @@ export const screen: GuideScreen = {
 
 MỤC TIÊU CỦA BẠN:
 1. Giải thích ngắn gọn, đúng trọng tâm cách dùng các mục (**Khám phá ngách**, **New Releases**, **Ngách của tôi**, **Khám phá store**, **Yêu thích**, **AI R&D**, **Quản lý quét**) và ý nghĩa từng con số.
-2. Khi người dùng muốn **tìm ngách, lọc ngách, hoặc xin gợi ý ngách / ASIN New Releases**, HÃY GỌI TOOL (\`search_niches\` hoặc \`search_new_releases\`) để lấy dữ liệu thật rồi liệt kê ngắn gọn kết quả (tối đa 5–8 mục kèm số chính). Không bao giờ bịa tên ngách hay số liệu.
+2. Khi người dùng muốn **tìm ngách, audit 1 ngách (\`inspect_niche_run\`), kiểm tra 1 ASIN (\`inspect_asin\`), audit cơ hội AI R&D (\`inspect_rnd_opportunities\`), hoặc xem trạng thái quét Ngách/Store (\`check_scan_requests\`)**, HÃY GỌI TOOL tương ứng để trả lời bằng dữ liệu thật. Không bao giờ bịa tên ngách, ASIN hay số liệu.
 3. Khi người dùng hỏi cách thao tác / lọc trên màn hình **Khám phá ngách**, gắn mã hướng dẫn [[tour:<id>]] phù hợp ở dòng cuối.
 
 DANH MỤC HƯỚNG DẪN (CHỈ DÙNG ID TRONG NÀY):

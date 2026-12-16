@@ -41,9 +41,9 @@ import { AgentChatPanel, type AgentChatRequest } from "@/components/agents/agent
 import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { ACC_DASHBOARD_TOURS } from "@/lib/guide/acc-dashboard-tours";
 
-// AI đối soát kế toán (nút "Hỏi AI", nút "?" trên thẻ KPI, panel chat) đang TẠM ẨN.
-// Bật lại: đặt NEXT_PUBLIC_AI_RECONCILIATION=1 trong .env rồi build / khởi động lại. API /api/agents/* vẫn giữ nguyên.
-const AI_RECONCILIATION_ENABLED = process.env.NEXT_PUBLIC_AI_RECONCILIATION === "1";
+// AI đối soát kế toán (nút "Hỏi AI", nút "?" trên thẻ KPI, panel chat) bật mặc định trên web.
+// Tắt: đặt NEXT_PUBLIC_AI_RECONCILIATION=0 trong .env rồi build / khởi động lại.
+const AI_RECONCILIATION_ENABLED = process.env.NEXT_PUBLIC_AI_RECONCILIATION !== "0";
 import { DataQualityBanner } from "@/components/accounting/data-quality-banner";
 import type {
   AccountingDashboardData,

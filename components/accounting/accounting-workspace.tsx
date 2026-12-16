@@ -5,6 +5,7 @@ import { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { AccountingModuleSkeleton, AccountingViewTransition } from "./accounting-skeleton";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
+import { AgentChatPanel } from "@/components/agents/agent-chat-panel";
 import { ACC_DASHBOARD_TOURS } from "@/lib/guide/acc-dashboard-tours";
 
 // Các mục giữ kiểu kẻ bảng mờ cũ (không lưới đen): Overview, Store Management.
@@ -132,6 +133,7 @@ function AccountingSectionShell({
   children: React.ReactNode;
   sectionKey?: string;
 }) {
+  const [reconcileOpen, setReconcileOpen] = useState(false);
   return (
     <AccBlackGrid enabled={!PLAIN_GRID_SECTIONS.has(sectionKey ?? "")} className="font-accounting-system h-full w-full text-slate-900 bg-slate-50">
       <AccountingImportTracker />
@@ -139,12 +141,37 @@ function AccountingSectionShell({
         {children}
       </AccountingViewTransition>
       {sectionKey && sectionKey !== "overview" && (
-        <GuideAssistant
-          screen="acc-dashboard"
-          title="Trợ lý hướng dẫn Kế toán"
-          tours={ACC_DASHBOARD_TOURS}
-          context={{ page: `Kế toán · ${sectionKey}` }}
-        />
+        <>
+          <GuideAssistant
+            screen="acc-dashboard"
+            title="Trợ lý hướng dẫn Kế toán"
+            tours={ACC_DASHBOARD_TOURS}
+            context={{ page: `Kế toán · ${sectionKey}` }}
+          />
+          <button
+            type="button"
+            onClick={() => setReconcileOpen((v) => !v)}
+            className="fixed bottom-4 right-[76px] z-40 flex items-center gap-1.5 rounded-full border border-emerald-300 bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white shadow-lg hover:bg-emerald-700 cursor-pointer"
+            title="Mở AI Đối soát Kế toán để kiểm tra số liệu, công thức, tuần, KPI, tồn kho"
+          >
+            <span>AI Đối soát</span>
+          </button>
+          {reconcileOpen && (
+            <AgentChatPanel
+              agent="accounting-reconciliation"
+              title="AI đối soát kế toán"
+              context={{ page: `Kế toán · ${sectionKey}` }}
+              suggestions={[
+                "Báo cáo tuần này (Prepaid, Cashflow) thế nào?",
+                "KPI tháng này các store đạt bao nhiêu?",
+                "Số liệu kỳ này có chỗ nào sai/thiếu không?",
+                "Tính base cost ngày có tính của refund không?",
+              ]}
+              footnote="AI chỉ đọc số liệu theo đúng quyền store của bạn, không sửa dữ liệu."
+              onClose={() => setReconcileOpen(false)}
+            />
+          )}
+        </>
       )}
     </AccBlackGrid>
   );

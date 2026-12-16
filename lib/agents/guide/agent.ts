@@ -63,7 +63,7 @@ const definition: AgentDefinition<GuideScope> = {
   defaultFallbackModel: "gemini-3.1-flash-lite",
   modelEnvFallback: { apiKey: ["LARK_AGENT_KEY"], baseURL: ["LARK_AGENT_BASE_URL"], model: ["LARK_AGENT_MODEL"] },
   allowedPermissions: ["read"],
-  maxSteps: 4,
+  maxSteps: 6,
   temperature: 0.1,
   tools: tools as AgentTool<GuideScope>[],
   verifyAnswer(answer, toolsUsed, ctx) {
