@@ -19,7 +19,7 @@ import {
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { pickBackfillCandidates, type H10BackfillCandidate } from "./h10-backfill-score";
-import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample } from "./relevance";
+import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample, setRelevance } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
 import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
@@ -34,7 +34,7 @@ export interface NicheResearchOptions {
   skipClassify?: boolean;
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword — ASIN đã có (tiêu đề không đổi) không hỏi AI lại. */
   knownRelevance?: KnownRelevance;
-  /** Ca người dùng đã bấm X "Lạc đề" — đưa vào prompt kiểm tra chủ đề làm ví dụ (AI học theo). */
+  /** Ví dụ mẫu từ phản hồi người dùng để AI chấm chủ đề chính xác hơn. */
   relevanceExamples?: RelevanceExample[];
   /**
    * Kết quả search Amazon của lần quét trước bị SellerSprite làm hỏng (server giữ lại): có thì bỏ bước crawl Amazon,
@@ -45,7 +45,7 @@ export interface NicheResearchOptions {
   skipH10?: boolean;
   /** Không kiểm tra "ASIN có đúng chủ đề keyword không" — vd danh sách New Releases (không có keyword). */
   skipRelevance?: boolean;
-  /** false = chấm chủ đề kiểu chặt cũ ("không rõ thì loại"); mặc định nới — dính chủ đề một chút là giữ. */
+  /** Nới kiểm tra chủ đề (dùng cho yêu cầu quét ngách cá nhân — chỉ đánh lạc đề khi rõ ràng khác chủ đề). */
   lenientRelevance?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
   filters?: ResearchFilters;
@@ -115,7 +115,7 @@ export async function classifyRows(
   rows: NicheResearchRow[],
   options: { productType?: string; onProgress?: (message: string) => void },
 ) {
-  const log = options.onProgress ?? (() => {});
+  const log = options.onProgress ?? (() => { });
   const titleOf = (r: NicheResearchRow) => r.metrics?.title || r.hit.title;
   const cacheType = cacheProductType(options.productType);
   const cached = await lookupClassifications(rows.map((r) => r.hit.asin), cacheType, log);
@@ -128,8 +128,8 @@ export async function classifyRows(
   const reused = rows.length - fresh.length;
   log(
     `3/4 AI phân loại ngách + phôi + POD + design (${fresh.length} ASIN` +
-      (reused ? `; dùng lại phân loại cũ cho ${reused} ASIN` : "") +
-      ")",
+    (reused ? `; dùng lại phân loại cũ cho ${reused} ASIN` : "") +
+    ")",
   );
   if (!fresh.length) return;
   const knownNiches = new Set(rows.flatMap((r) => (r.classification?.niche ? [r.classification.niche] : [])));
@@ -193,7 +193,7 @@ export interface NicheResearchResult {
 }
 
 export async function runNicheResearch(options: NicheResearchOptions): Promise<NicheResearchResult> {
-  const log = options.onProgress ?? (() => {});
+  const log = options.onProgress ?? (() => { });
   const filters = options.filters ?? DEFAULT_FILTERS;
 
   let hits: SearchHit[];
@@ -389,19 +389,19 @@ async function researchFromHits(
   // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
   if (!options.skipClassify && !options.skipRelevance && rows.length) {
     try {
-      const pending = applyKnownRelevance(rows, options.knownRelevance, options.seedKeyword);
+      const pending = applyKnownRelevance(rows, options.knownRelevance);
       if (pending.length < rows.length) log(`→ Chủ đề: dùng lại kết quả lượt trước cho ${rows.length - pending.length} ASIN`);
       const verdicts = pending.length
         ? await judgeRelevance(
-            options.seedKeyword,
-            pending.map((r) => ({
-              asin: r.hit.asin,
-              title: r.metrics?.title || r.hit.title,
-              niche: r.classification?.niche,
-              sales: r.metrics?.monthlySales,
-            })),
-            { onProgress: log, lenient: options.lenientRelevance, examples: options.relevanceExamples },
-          )
+          options.seedKeyword,
+          pending.map((r) => ({
+            asin: r.hit.asin,
+            title: r.metrics?.title || r.hit.title,
+            niche: r.classification?.niche,
+            sales: r.metrics?.monthlySales,
+          })),
+          { onProgress: log, examples: options.relevanceExamples },
+        )
         : new Map<string, boolean>();
       for (const row of pending) {
         const relevant = verdicts.get(row.hit.asin);

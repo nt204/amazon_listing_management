@@ -60,6 +60,15 @@ function categoryStatus(c: NrCategory, now: number): { text: string; tone: strin
 
 const amazonDp = (asin: string) => `https://www.amazon.com/dp/${asin}`;
 
+/** Màu theo cấp độ cây danh mục: giúp nhìn lướt là phân biệt ngay mục cha / con / cháu. */
+const DEPTH_STYLES = [
+  { line: "bg-emerald-400", branch: "bg-emerald-400", dot: "bg-emerald-500", rowBg: "bg-white", title: "text-slate-900" },
+  { line: "bg-sky-400", branch: "bg-sky-400", dot: "bg-sky-500", rowBg: "bg-sky-50/35", title: "text-sky-950" },
+  { line: "bg-violet-400", branch: "bg-violet-400", dot: "bg-violet-500", rowBg: "bg-violet-50/35", title: "text-violet-950" },
+  { line: "bg-amber-400", branch: "bg-amber-400", dot: "bg-amber-500", rowBg: "bg-amber-50/35", title: "text-amber-950" },
+  { line: "bg-rose-400", branch: "bg-rose-400", dot: "bg-rose-500", rowBg: "bg-rose-50/35", title: "text-rose-950" },
+] as const;
+
 /** Dòng phụ dưới tên danh mục con: chỉ hiện danh mục cha trung gian (vì tổng department đã làm tiêu đề nhóm). */
 function subCategoryParent(c: NrCategory): string {
   const parts = c.path.split(" > ");
@@ -163,7 +172,16 @@ export function NewReleasesView() {
     }
     return Array.from(map.entries()).map(([department, items]) => ({
       department,
-      items,
+      items: [...items].sort((a, b) => {
+        const ap = a.path.split(" > ");
+        const bp = b.path.split(" > ");
+        const len = Math.min(ap.length, bp.length);
+        for (let i = 0; i < len; i++) {
+          const cmp = ap[i].localeCompare(bp[i]);
+          if (cmp !== 0) return cmp;
+        }
+        return ap.length - bp.length;
+      }),
       podTotal: items.reduce((s, c) => s + (c.kept ?? 0), 0),
     }));
   }, [filteredCategories]);
@@ -533,18 +551,58 @@ export function NewReleasesView() {
                       </button>
                     </li>
                     {open &&
-                      group.items.map((c) => {
+                      group.items.map((c, idx) => {
                         const status = categoryStatus(c, now);
                         const active = c.nodeId === selected;
                         const checked = checkedNodes.has(c.nodeId);
                         const subParent = subCategoryParent(c);
+                        const depth = c.path.split(" > ").length > 2 ? 1 : 0;
+                        const depthStyle = DEPTH_STYLES[depth];
+                        const nextDepth = idx + 1 < group.items.length
+                          ? (group.items[idx + 1].path.split(" > ").length > 2 ? 1 : 0)
+                          : 0;
+                        const isLastAtLevel = nextDepth < depth;
                         return (
                           <li
                             key={c.nodeId}
-                            className={`flex items-start gap-2 border-b border-slate-100 py-2.5 pl-6 pr-3 transition-colors duration-150 ${
-                              active ? "border-l-4 border-l-[#2D8952] bg-blue-50/90 pl-5" : "hover:bg-slate-50"
+                            className={`relative flex items-start gap-2 border-b border-slate-100 py-2.5 pr-3 transition-colors duration-150 ${
+                              active ? "bg-blue-50/90 shadow-[inset_3px_0_0_#2D8952]" : `${depthStyle.rowBg} hover:bg-slate-50`
                             }`}
+                            style={{ paddingLeft: `${16 + depth * 16}px` }}
                           >
+                            {/* Đường kẻ cây phân cấp nhiều màu theo cấp cha / con / cháu */}
+                            {depth > 0 && (
+                              <span aria-hidden className="pointer-events-none absolute inset-y-0 left-0">
+                                {Array.from({ length: depth }).map((_, level) => {
+                                  const x = 14 + level * 16;
+                                  const isOwnBranch = level === depth - 1;
+                                  const levelColor = DEPTH_STYLES[Math.min(DEPTH_STYLES.length - 1, level + 1)];
+                                  return (
+                                    <span key={level}>
+                                      <span
+                                        className={`absolute top-0 w-[1.5px] ${levelColor.line}`}
+                                        style={{
+                                          left: `${x}px`,
+                                          height: isOwnBranch && isLastAtLevel ? "18px" : "100%",
+                                        }}
+                                      />
+                                      {isOwnBranch && (
+                                        <>
+                                          <span
+                                            className={`absolute top-[18px] h-[1.5px] w-2.5 ${levelColor.branch}`}
+                                            style={{ left: `${x}px` }}
+                                          />
+                                          <span
+                                            className={`absolute top-[15.5px] size-1.5 rounded-full ${levelColor.dot}`}
+                                            style={{ left: `${x + 7}px` }}
+                                          />
+                                        </>
+                                      )}
+                                    </span>
+                                  );
+                                })}
+                              </span>
+                            )}
                             <input
                               type="checkbox"
                               checked={checked}
@@ -560,8 +618,9 @@ export function NewReleasesView() {
                               className="flex min-w-0 flex-1 items-start justify-between gap-2 text-left"
                             >
                               <span className="min-w-0">
-                                <span className={`block truncate font-semibold ${active ? "text-[#236E41]" : "text-slate-900"}`}>
-                                  {c.name}
+                                <span className={`flex items-center gap-1.5 truncate font-semibold ${active ? "text-[#236E41]" : depthStyle.title}`}>
+                                  {depth === 0 && <span className={`size-1.5 shrink-0 rounded-full ${depthStyle.dot}`} />}
+                                  <span className="truncate">{c.name}</span>
                                 </span>
                                 {subParent && <span className="block truncate text-[11px] text-slate-400">{subParent}</span>}
                               </span>

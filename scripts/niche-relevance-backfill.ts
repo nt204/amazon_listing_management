@@ -18,7 +18,7 @@ import postgres from "postgres";
 import { runWithConcurrency } from "../lib/run-with-concurrency";
 import { summarizeRun } from "../lib/niche-research/aggregate";
 import { reassignToNiches } from "../lib/niche-research/reassign";
-import { judgeRelevance, nicheMatchesTheme } from "../lib/niche-research/relevance";
+import { judgeRelevance, RELEVANCE_VERSION } from "../lib/niche-research/relevance";
 import type { NicheResearchRow } from "../lib/niche-research/types";
 
 const arg = (name: string) => process.argv.find((a) => a === `--${name}` || a.startsWith(`--${name}=`))?.split("=")[1] ?? (process.argv.includes(`--${name}`) ? "1" : undefined);
@@ -27,7 +27,6 @@ const FORCE = !!arg("force");
 const COPY = !!arg("copy");
 const UNDO = !!arg("undo");
 const RECOMPUTE = !!arg("recompute");
-const GUARD = !!arg("guard");
 const ASSIGN = !!arg("assign");
 const SPLIT = !!arg("split");
 const LATEST = !!arg("latest");
@@ -155,22 +154,6 @@ async function main() {
     await sql.end();
     return;
   }
-  if (GUARD) {
-    // Bỏ cờ lạc đề oan: nhãn ngách chứa trọn chủ đề của keyword (nicheMatchesTheme)
-    const flagged = await sql<{ run_id: string; seed_keyword: string; asin: string; niche: string | null }[]>`
-      SELECT i.run_id, r.seed_keyword, i.asin, i.niche FROM niche_research_items i JOIN niche_research_runs r ON r.id = i.run_id
-      WHERE (i.data->>'offTopic')::boolean AND NOT COALESCE((i.data->>'offTopicByUser')::boolean, false)`;
-    const fix = flagged.filter((f) => nicheMatchesTheme(f.niche, f.seed_keyword));
-    const runs = new Set<string>();
-    for (const f of fix) {
-      if (APPLY) await sql`UPDATE niche_research_items SET data = jsonb_set(data, '{offTopic}', ${sql.json(false)}::jsonb) WHERE run_id = ${f.run_id} AND asin = ${f.asin}`;
-      runs.add(f.run_id);
-    }
-    if (APPLY) for (const id of runs) await recompute(id);
-    console.log(`Luật nhãn ngách: ${fix.length}/${flagged.length} dòng lạc đề được giữ lại, ${runs.size} lượt${APPLY ? " (đã ghi)" : " (chạy thử)"}.`);
-    await sql.end();
-    return;
-  }
   if (RECOMPUTE) {
     // Sau khi script bị ngắt giữa chừng: tính lại summary/asin_count cho mọi lượt đã bị đụng tới
     const ids = await sql<{ run_id: string }[]>`SELECT run_id FROM niche_relevance_backup_runs`;
@@ -226,8 +209,11 @@ async function main() {
       run.seed_keyword,
       todo.map((i) => ({ asin: i.asin, title: i.data.metrics?.title || i.data.hit.title, niche: i.niche, sales: i.data.metrics?.monthlySales })),
     );
-    const changes = todo.filter((i) => verdicts.has(i.asin) && i.data.offTopic !== !verdicts.get(i.asin));
-    const offHere = todo.filter((i) => verdicts.get(i.asin) === false);
+    const changes = todo.filter((i) => {
+      const level = verdicts.get(i.asin);
+      return level && (i.data.relevance !== level || i.data.relevanceVersion !== RELEVANCE_VERSION || i.data.offTopic !== (level === "off"));
+    });
+    const offHere = todo.filter((i) => verdicts.get(i.asin) === "off");
     judged += todo.length;
     off += offHere.length;
     if (offHere.length * 100 >= items.length * 40) flaggedRuns += 1;
@@ -239,15 +225,17 @@ async function main() {
     if (!APPLY || !changes.length) return;
     // Ghi cả lượt bằng vài lệnh (trước: 2 lệnh/ASIN qua ssh tunnel → ~1 lượt/30 giây)
     const backup = changes.map((i) => ({ asin: i.asin, data: JSON.parse(JSON.stringify(i.data)) }));
-    const updates = changes.map((i) => ({ asin: i.asin, off: !verdicts.get(i.asin) }));
+    const updates = changes.map((i) => ({ asin: i.asin, level: verdicts.get(i.asin)! }));
     await sql.begin(async (tx) => {
       await tx`INSERT INTO niche_relevance_backup_runs (run_id, asin_count, summary)
                SELECT id, asin_count, summary FROM niche_research_runs WHERE id = ${run.id} ON CONFLICT DO NOTHING`;
       await tx`INSERT INTO niche_relevance_backup (run_id, asin, data_before)
                SELECT ${run.id}, x.asin, x.data FROM jsonb_to_recordset(${tx.json(backup)}) AS x(asin text, data jsonb)
                ON CONFLICT DO NOTHING`;
-      await tx`UPDATE niche_research_items i SET data = jsonb_set(i.data, '{offTopic}', to_jsonb(x.off))
-               FROM jsonb_to_recordset(${tx.json(updates)}) AS x(asin text, off boolean)
+      await tx`UPDATE niche_research_items i
+               SET data = i.data || jsonb_build_object('offTopic', x.level = 'off', 'relevance', x.level,
+                                                       'relevanceVersion', ${RELEVANCE_VERSION}::int)
+               FROM jsonb_to_recordset(${tx.json(updates)}) AS x(asin text, level text)
                WHERE i.run_id = ${run.id} AND i.asin = x.asin`;
     });
     await recompute(run.id);

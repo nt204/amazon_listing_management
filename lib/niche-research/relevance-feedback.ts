@@ -5,7 +5,7 @@
 import { ApiError } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { summarizeRun } from "./aggregate";
-import type { KnownRelevance, RelevanceExample } from "./relevance";
+import { type KnownRelevance, RELEVANCE_VERSION, type RelevanceExample } from "./relevance";
 import type { NicheResearchRow } from "./types";
 
 export interface RelevanceFeedbackItem {
@@ -60,7 +60,7 @@ export async function markOffTopicByUser(teamId: string, runId: string, asin: st
   `;
   await sql`
     UPDATE niche_research_items
-    SET data = data || '{"offTopic": true, "offTopicByUser": true}'::jsonb
+    SET data = data || '{"offTopic": true, "offTopicByUser": true, "relevance": "off"}'::jsonb
     WHERE run_id = ${runId} AND asin = ${asin}
   `;
   await refreshRunSummary(runId);
@@ -75,7 +75,9 @@ export async function undoOffTopicByUser(teamId: string, runId: string, asin: st
   await sql`DELETE FROM niche_relevance_feedback WHERE team_id = ${teamId} AND keyword = ${keyword} AND asin = ${asin}`;
   const updated = await sql`
     UPDATE niche_research_items
-    SET data = (data - 'offTopicByUser') || '{"offTopic": false}'::jsonb
+    -- Người dùng trả về = đúng chủ đề: ghi mức "exact" bản bộ luật hiện tại để lần quét sau dùng lại, không bị AI loại lại
+    SET data = (data - 'offTopicByUser')
+      || jsonb_build_object('offTopic', false, 'relevance', 'exact', 'relevanceVersion', ${RELEVANCE_VERSION}::int)
     WHERE run_id = ${runId} AND asin = ${asin}
     RETURNING asin
   `;

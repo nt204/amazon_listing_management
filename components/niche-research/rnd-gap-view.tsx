@@ -281,10 +281,10 @@ function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean 
   const variants = ai.variants;
   const rows: Array<[string, React.ReactNode]> = variants
     ? [
-        ["Phôi", ai.phoi],
-        ["Art", variants.length ? <ArtVariants idea={idea} /> : "Chưa đủ mẫu đang bán để ghép art có căn cứ"],
-        ["Tránh", ai.avoid ?? ""],
-      ]
+      ["Phôi", ai.phoi],
+      ["Art", variants.length ? <ArtVariants idea={idea} /> : "Chưa đủ mẫu đang bán để ghép art có căn cứ"],
+      ["Tránh", ai.avoid ?? ""],
+    ]
     : ai.change
       ? [["Phôi", ai.phoi], ["Giữ", ai.keep ?? ""], ["Đổi", ai.change], ["Tránh", ai.avoid ?? ""]]
       : [["Phôi", ai.phoi], ["Art", ai.art]];
@@ -301,50 +301,47 @@ function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean 
   );
 }
 
-/**
- * 3 biến thể art, mỗi biến thể 2 dòng: tên + câu chữ (kèm lượt tìm nếu có số), rồi hàng ảnh mẫu nguồn — mỗi ảnh ghi phần
- * lấy từ mẫu đó và số bán. Mô tả chi tiết từng phần nằm trong tooltip (người dùng 16/12: liệt kê dài mà không thuyết phục).
- */
+/** 3 biến thể art: mỗi phần ghi mẫu nguồn đang bán (ảnh nhỏ + số bán); cụm chữ kèm lượt tìm. */
 function ArtVariants({ idea }: { idea: GapIdea }) {
   const sources = new Map((idea.ai?.sources ?? []).map((s) => [s.asin, s]));
   return (
     <ol className="space-y-3">
-      {(idea.ai?.variants ?? []).map((v, i) => {
-        // Gom các phần theo mẫu nguồn: một ảnh / mẫu, ghi những phần lấy từ mẫu đó
-        const bySource = new Map<string, typeof v.parts>();
-        for (const p of v.parts) bySource.set(p.asin, [...(bySource.get(p.asin) ?? []), p]);
-        return (
-          <li key={i}>
-            <div className="font-semibold">
-              {i + 1}. {v.headline}
-              {v.quote && <span className="font-normal italic text-slate-700"> — “{v.quote}”</span>}
+      {(idea.ai?.variants ?? []).map((v, i) => (
+        <li key={i}>
+          <div className="font-semibold">
+            {i + 1}. {v.headline}
+          </div>
+          {(v.quote || v.searchPhrase) && (
+            <div className="text-sm text-slate-600">
+              {v.quote && <span className="italic">“{v.quote}”</span>}
+              {v.searchPhrase && (
+                <span className="ml-1">
+                  · {v.phrase ? `“${v.phrase.keyword}” ${fmt(v.phrase.volume)} lượt tìm/tháng` : `“${v.searchPhrase}” chưa có lượt tìm`}
+                </span>
+              )}
             </div>
-            {v.phrase && (
-              <div className="text-sm text-slate-600">
-                “{v.phrase.keyword}” {fmt(v.phrase.volume)} lượt tìm/tháng
-              </div>
-            )}
-            <div className="mt-1 flex flex-wrap gap-2">
-              {[...bySource].map(([asin, parts]) => {
-                const src = sources.get(asin);
-                if (!src) return null;
-                const tip = [src.title, ...parts.map((p) => `${p.what}: ${p.text}`)].join("\n");
-                return (
-                  <div key={asin} title={tip} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white pr-2 text-sm">
-                    <img src={thumb(src.image, 80)} alt={src.title} className="w-10 h-10 shrink-0 object-contain rounded-l-lg" />
-                    <span className="leading-tight">
-                      <span className="block text-slate-700">{parts.map((p) => p.what).join(" + ")}</span>
-                      <span className="block font-semibold text-slate-900">
-                        {fmt(src.sales)}/th{src.onTarget ? "" : <span className="font-normal text-slate-500"> · {src.phoiLabel}</span>}
+          )}
+          <ul className="mt-1 space-y-1">
+            {v.parts.map((p, j) => {
+              const src = sources.get(p.asin);
+              return (
+                <li key={j} className="flex items-center gap-2 text-sm">
+                  {src && <img src={thumb(src.image, 80)} alt={src.title} title={src.title} className="w-8 h-8 shrink-0 object-contain rounded border border-slate-200 bg-white" />}
+                  <span className="min-w-0">
+                    {p.what && <span className="text-slate-500">{p.what}: </span>}
+                    {p.text}
+                    {src && (
+                      <span className="text-slate-500">
+                        {" "}— mẫu {fmt(src.sales)}/th{src.onTarget ? "" : ` trên ${src.phoiLabel}`}
                       </span>
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </li>
-        );
-      })}
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </li>
+      ))}
     </ol>
   );
 }
@@ -643,43 +640,93 @@ function EvidenceNumbers({ idea }: { idea: GapIdea }) {
 }
 
 function EvidenceShots({ idea, detail }: { idea: GapIdea; detail: GapDetail | null }) {
+  const [viewer, setViewer] = useState<{ title: string; items: ViewItem[]; index: number } | null>(null);
   const groups = [
     { title: idea.kind === "deepen" || idea.kind === "emerging" ? `Mẫu "${idea.nicheLabel}" đang bán trên ${idea.phoiLabel}` : `Design "${idea.nicheLabel}" đang bán chạy`, asins: idea.nicheTop },
     { title: `Phôi ${idea.phoiLabel} đang bán chạy (chủ đề khác)`, asins: idea.phoiTop },
   ];
   return (
     <div className="space-y-4">
-      {groups.map((group) => (
-        <div key={group.title}>
-          <div className="text-base font-bold text-slate-900 mb-2">{group.title}</div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {group.asins.map((a) => {
-              const shot = detail?.snapshots[a.asin]?.[0];
-              return (
-                <div key={a.asin} className="border border-slate-200 rounded-xl p-2 bg-white flex flex-col">
-                  <a href={`https://www.amazon.com/dp/${a.asin}`} target="_blank" rel="noreferrer" title="Mở trang Amazon">
-                    <img src={thumb(a.image, 400)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg bg-white" />
-                    <div className="mt-1.5 text-sm text-slate-800 line-clamp-2 hover:underline">{a.title}</div>
-                  </a>
-                  <div className="mt-1 text-sm text-slate-700 tabular-nums">
-                    {salesText(a)}/th · ${a.price ?? "?"} · {fmt(a.reviews)} rv · {a.ageDays != null ? `${a.ageDays} ngày` : "?"}
+      {groups.map((group) => {
+        const viewItems: ViewItem[] = group.asins.map((a) => {
+          const shot = detail?.snapshots[a.asin]?.[0];
+          return shot
+            ? {
+              src: snapshotUrl(shot.id),
+              alt: decodeEntities(a.title),
+              caption: `${a.asin} · Ảnh chụp lúc quét ${new Date(shot.capturedAt).toLocaleDateString("vi-VN")} · ${salesText(a)}/th`,
+              download: `${a.asin}-snapshot.png`,
+            }
+            : refItem(a);
+        });
+        return (
+          <div key={group.title}>
+            <div className="text-base font-bold text-slate-900 mb-2">{group.title}</div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+              {group.asins.map((a, idx) => {
+                const shot = detail?.snapshots[a.asin]?.[0];
+                if (shot) {
+                  return (
+                    <div key={a.asin} className="border border-slate-200 rounded-xl p-2 bg-white flex flex-col">
+                      <button
+                        type="button"
+                        onClick={() => setViewer({ title: group.title, items: viewItems, index: idx })}
+                        title={`${decodeEntities(a.title)} — bấm để phóng to`}
+                        className="block w-full cursor-zoom-in rounded-lg overflow-hidden bg-white"
+                      >
+                        <img
+                          src={snapshotUrl(shot.id)}
+                          alt={decodeEntities(a.title)}
+                          loading="lazy"
+                          className="w-full h-auto object-contain rounded-lg bg-white"
+                        />
+                      </button>
+                      <div className="mt-auto pt-2 flex items-center justify-between gap-2 text-xs">
+                        <span className="font-medium text-slate-600 tabular-nums">
+                          Chụp {new Date(shot.capturedAt).toLocaleDateString("vi-VN")}
+                        </span>
+                        <a
+                          href={`https://www.amazon.com/dp/${a.asin}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          title={decodeEntities(a.title)}
+                          className="inline-flex items-center gap-1 font-semibold text-indigo-700 hover:underline whitespace-nowrap"
+                        >
+                          Amazon
+                          <ArrowSquareOut className="w-3 h-3" />
+                        </a>
+                      </div>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={a.asin} className="border border-slate-200 rounded-xl p-2 bg-white flex flex-col">
+                    <a href={`https://www.amazon.com/dp/${a.asin}`} target="_blank" rel="noreferrer" title="Mở trang Amazon">
+                      <img src={thumb(a.image, 400)} alt={a.title} loading="lazy" className="w-full aspect-square object-contain rounded-lg bg-white" />
+                      <div className="mt-1.5 text-sm text-slate-800 line-clamp-2 hover:underline">{a.title}</div>
+                    </a>
+                    <div className="mt-1 text-sm text-slate-700 tabular-nums">
+                      {salesText(a)}/th · ${a.price ?? "?"} · {fmt(a.reviews)} rv · {a.ageDays != null ? `${a.ageDays} ngày` : "?"}
+                    </div>
+                    <div className="mt-auto pt-1.5">
+                      <span className="text-sm text-slate-400">{detail ? "Chưa có ảnh chụp" : "Đang tải ảnh chụp..."}</span>
+                    </div>
                   </div>
-                  <div className="mt-auto pt-1.5">
-                    {shot ? (
-                      <a href={snapshotUrl(shot.id)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-sm font-semibold text-indigo-700 hover:underline">
-                        Ảnh chụp lúc quét {new Date(shot.capturedAt).toLocaleDateString("vi-VN")}
-                        <ArrowSquareOut className="w-3 h-3" />
-                      </a>
-                    ) : (
-                      <span className="text-sm text-slate-400">Chưa có ảnh chụp</span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+                );
+              })}
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
+      {viewer && viewer.items[viewer.index] && (
+        <ImageViewer
+          title={viewer.title}
+          items={viewer.items}
+          index={viewer.index}
+          onIndex={(i) => setViewer((prev) => (prev ? { ...prev, index: i } : null))}
+          onClose={() => setViewer(null)}
+        />
+      )}
     </div>
   );
 }

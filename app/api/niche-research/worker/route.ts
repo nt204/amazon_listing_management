@@ -236,8 +236,18 @@ export async function POST(request: Request) {
         if (!item) return null;
         const reqFlags = await openScanRequestFlags(item.id);
         const expandVariations = processReady && reqFlags.expandVariations;
+        const baseOptions = runOptionsFromSettings(settings);
+        const relPages = reqFlags.isRequest ? Math.max(7, settings.relevancePages) : baseOptions.maxPages;
+        const newPages = reqFlags.isRequest ? Math.max(1, settings.newestPages) : settings.newestPages;
         const options = {
-          ...runOptionsFromSettings(settings),
+          ...baseOptions,
+          maxPages: relPages,
+          sorts: (newPages > 0 ? ["relevance", "newest"] : ["relevance"]) as typeof baseOptions.sorts,
+          pagesBySort: { relevance: relPages, ...(newPages > 0 ? { newest: newPages } : {}) },
+          filters: {
+            ...baseOptions.filters,
+            ...(reqFlags.isRequest ? { minRevenue: 3 } : {}),
+          },
           productType: item.productType ?? undefined,
           ...(reqFlags.isRequest ? { personalRequest: true } : {}),
           ...(expandVariations ? { expandVariations: true } : {}),

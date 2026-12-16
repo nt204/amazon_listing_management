@@ -60,7 +60,7 @@ const BLOCK_PATTERNS: Record<string, string[]> = {
   scripts: ["*.js", "*.js?*"],
 };
 
-export async function blockHeavyResources(page: Page, log: (m: string) => void = () => {}) {
+export async function blockHeavyResources(page: Page, log: (m: string) => void = () => { }) {
   const kinds = (process.env.NICHE_AMAZON_BLOCK ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())
@@ -146,7 +146,7 @@ const BOT_CHECK_WAIT_MS = 20_000;
  * trang rồi nghỉ 3 giờ. Giờ: có nút thì bấm, rồi chờ tới 20 giây cho phần tử của trang thật hiện ra.
  * Trả false nếu là captcha chữ thật hoặc chờ vẫn không qua.
  */
-export async function passBotCheck(page: Page, readySelector: string, log: (m: string) => void = () => {}): Promise<boolean> {
+export async function passBotCheck(page: Page, readySelector: string, log: (m: string) => void = () => { }): Promise<boolean> {
   if (await page.$(readySelector)) return true;
   if (await page.$(CAPTCHA_FORM)) return false;
   const button = await page
@@ -154,7 +154,7 @@ export async function passBotCheck(page: Page, readySelector: string, log: (m: s
     .catch(() => null);
   if (button) {
     log("Amazon hỏi xác nhận (Continue shopping) — bấm tiếp");
-    await button.click().catch(() => {});
+    await button.click().catch(() => { });
   } else {
     log("Amazon đang kiểm tra trình duyệt — chờ tối đa 20 giây");
   }
@@ -167,7 +167,7 @@ export async function passBotCheck(page: Page, readySelector: string, log: (m: s
  * Đặt zip; lỗi thì thử lại 1 lần sau 5 giây. Phiên mới (nhất là qua proxy) hay trả "no-csrf" / "fail-200" ở lần đầu
  * rồi lần sau qua (04/12/2026: luồng proxy us1 hỏng ngách đầu tiên vì lỗi này).
  */
-export async function setDeliveryZip(page: Page, zipCode: string, log: (m: string) => void = () => {}): Promise<string> {
+export async function setDeliveryZip(page: Page, zipCode: string, log: (m: string) => void = () => { }): Promise<string> {
   try {
     return await setDeliveryZipOnce(page, zipCode, log);
   } catch (error) {
@@ -329,7 +329,7 @@ export async function captureCards(page: Page, asins: string[], captured: Set<st
   } catch {
     // cắt lỗi — bỏ qua ảnh trang này
   } finally {
-    await tool.close().catch(() => {});
+    await tool.close().catch(() => { });
   }
 }
 
@@ -340,7 +340,7 @@ export async function captureCards(page: Page, asins: string[], captured: Set<st
 export async function crawlAmazonSearch(query: string, options: AmazonSearchOptions = {}): Promise<SearchHit[]> {
   const maxPages = options.maxPages ?? 10;
   const sorts = options.sorts?.length ? options.sorts : (["relevance"] as SearchSort[]);
-  const log = options.onProgress ?? (() => {});
+  const log = options.onProgress ?? (() => { });
 
   const browser = await launchBrowser(options.headless ?? true);
   const sessionFile = options.sessionFile ?? process.env.NICHE_AMAZON_SESSION_FILE?.trim() ?? "";
@@ -397,7 +397,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
     }
     if (sessionFile) {
       mkdirSync(path.dirname(sessionFile), { recursive: true });
-      await context.storageState({ path: sessionFile }).catch(() => {});
+      await context.storageState({ path: sessionFile }).catch(() => { });
     }
     await context.close();
     return hits;
@@ -408,7 +408,7 @@ export async function crawlAmazonSearch(query: string, options: AmazonSearchOpti
     }
     throw error;
   } finally {
-    await browser.close().catch(() => {});
+    await browser.close().catch(() => { });
   }
 }
 
@@ -420,7 +420,7 @@ export async function fetchAmazonSearchFast(
   queries: string[],
   options: { pages?: number; zipCode?: string; concurrency?: number; onProgress?: (m: string) => void; onPage?: (query: string, hits: SearchHit[]) => void } = {},
 ): Promise<void> {
-  const log = options.onProgress ?? (() => {});
+  const log = options.onProgress ?? (() => { });
   const browser = await launchBrowser(true);
   try {
     const context = await browser.newContext({ userAgent: USER_AGENT, locale: "en-US", extraHTTPHeaders: { "Accept-Language": "en-US,en;q=0.9" } });
@@ -471,6 +471,6 @@ export async function fetchAmazonSearchFast(
     await Promise.all(Array.from({ length: Math.min(options.concurrency ?? 4, tasks.length) }, worker));
     if (blocked) throw new Error(blocked);
   } finally {
-    await browser.close().catch(() => {});
+    await browser.close().catch(() => { });
   }
 }

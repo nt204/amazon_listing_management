@@ -193,15 +193,17 @@ interface JobResult {
 }
 
 const MIN_REVENUE = 5;
+const REQUEST_MIN_REVENUE = 3;
 const scanFilters = (job: Job) => ({
   ...job.options.filters,
   podOnly: true,
   requireDesign: true,
   minPrice: 0,
-  minRevenue: Math.max(MIN_REVENUE, job.options.filters.minRevenue || 0),
-  ...(job.options.personalRequest || job.kind === "store"
-    ? { allowUnknownPod: true, allowUnknownDesign: true }
-    : {}),
+  minRevenue: job.options.personalRequest
+    ? Math.max(REQUEST_MIN_REVENUE, job.options.filters.minRevenue || 0)
+    : Math.max(MIN_REVENUE, job.options.filters.minRevenue || 0),
+  allowUnknownPod: true,
+  allowUnknownDesign: true,
 });
 
 // Ảnh ô search của lượt "quét trước Amazon" giữ trên máy quét (ASIN nào được giữ chỉ biết khi xử lý xong), lượt xử lý
@@ -368,7 +370,7 @@ async function runChild(jobFile: string, resultFile: string) {
           skipH10: false,
           skipRelevance: true,
           filters,
-          productType: "POD product",
+          productType: "POD gift or home-decor product",
           expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 30, onProgress }),
           onProgress,
         }),

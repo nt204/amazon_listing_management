@@ -5,7 +5,6 @@ import type { ModelClient } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
 import { createClient } from "./classify";
-import { nicheMatchesTheme } from "./relevance";
 
 const BATCH_SIZE = 40;
 
@@ -41,6 +40,13 @@ For each product pick the ONE niche whose theme is the MAIN subject of the produ
   "taoism", "world series" → "baseball", "lgbtq" → "gay", "nativity" → "christianity", "dog lover" → "dogs".
 - Never answer the product's FROM niche.
 Answer ONLY a JSON array: [{"key":"...","niche":"cats" or null}]`;
+}
+
+/** Hai tên ngách là một (bỏ chữ hoa, dấu câu, "s" số nhiều; viết liền ~ tách rời: "glowstick" ~ "glow sticks"). */
+function sameTheme(a: string | null | undefined, b: string | null | undefined): boolean {
+  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+  const x = words(a ?? "").join(" "), y = words(b ?? "").join(" ");
+  return !!x && !!y && (x === y || x.replace(/ /g, "") === y.replace(/ /g, ""));
 }
 
 /** Ngách có chung từ (bỏ số nhiều) với nhãn ngách của ASIN — gợi ý cho AI ("black cat" → "cats"). */
@@ -80,7 +86,7 @@ export async function reassignToNiches(
   // Nhãn ngách trùng đúng một chủ đề có sẵn → dùng luôn
   const rest: ReassignItem[] = [];
   for (const item of items) {
-    const direct = themes.find((t) => t.toLowerCase() !== item.fromTheme.toLowerCase() && nicheMatchesTheme(item.niche, t, "") && nicheMatchesTheme(t, item.niche ?? "", ""));
+    const direct = themes.find((t) => t.toLowerCase() !== item.fromTheme.toLowerCase() && sameTheme(item.niche, t));
     if (direct) result.set(item.key, direct);
     else rest.push(item);
   }

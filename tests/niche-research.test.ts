@@ -583,106 +583,6 @@ test("lỗi mạng (quét lại sau vài phút) khác lỗi bị chặn (nghỉ 
   ]) assert.equal(NETWORK_ERROR_RE.test(other), false, other);
 });
 
-test("applyKnownRelevance: dùng lại kết quả chủ đề cũ khi tiêu đề không đổi, còn lại hỏi AI", async () => {
-  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
-  const mk = (asin: string, title: string) =>
-    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
-  const rows = [mk("B000000001", "Singer Microphone Ornament"), mk("B000000002", "Singer Sewing Machine"), mk("B000000003", "New Item"), mk("B000000004", "Changed Title Now")];
-  const pending = applyKnownRelevance(rows, {
-    B000000001: { offTopic: false, title: "Singer Microphone Ornament!" },
-    B000000002: { offTopic: true, title: "singer sewing machine" },
-    B000000004: { offTopic: false, title: "Old Title" },
-  });
-  assert.deepEqual(pending.map((r) => r.hit.asin), ["B000000003", "B000000004"]);
-  assert.equal(rows[0].offTopic, false);
-  assert.equal(rows[1].offTopic, true);
-  assert.equal(rows[3].offTopic, undefined);
-  assert.equal(applyKnownRelevance(rows, undefined).length, 4);
-});
-
-test("applyKnownRelevance: dòng có nhãn ngách theo kết luận thống nhất của nhóm, nhóm bị chấm lệch thì hỏi AI lại", async () => {
-  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
-  const mk = (asin: string, niche: string | null) =>
-    ({ hit: { asin, title: asin }, seenAt: [], metrics: null, classification: niche ? { niche } : null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
-  const rows = [mk("B1", "Labrador"), mk("B2", "golden  retriever"), mk("B3", "Pug"), mk("B4", "Corgi")];
-  const pending = applyKnownRelevance(rows, {
-    X1: { offTopic: true, title: "", niche: "labrador" },
-    X2: { offTopic: true, title: "", niche: "Labrador " },
-    X3: { offTopic: false, title: "", niche: "Golden Retriever" },
-    X4: { offTopic: true, title: "", niche: "pug" },
-    X5: { offTopic: false, title: "", niche: "Pug" },
-  });
-  assert.deepEqual(pending.map((r) => r.hit.asin), ["B3", "B4"]);
-  assert.equal(rows[0].offTopic, true);
-  assert.equal(rows[1].offTopic, false);
-});
-
-test("judgeRelevance: chấm theo nhóm nhãn ngách — cả nhóm cùng một kết luận, luật nhãn chứa chủ đề vẫn giữ", async () => {
-  const { judgeRelevance } = await import("@/lib/niche-research/relevance");
-  const prompts: string[] = [];
-  const client = {
-    complete: async (req: { messages: { role: string; content: string }[] }) => {
-      const user = req.messages[1].content;
-      prompts.push(user);
-      const answer = [...user.matchAll(/^(G\d+) \| NICHE: ([^|]+)\|/gm)].map(([, g, niche]) => ({
-        group: g,
-        relevant: !/labrador|golden retriever puppy/i.test(niche),
-      }));
-      return { content: JSON.stringify(answer), model: "test", promptTokens: 1, completionTokens: 1 };
-    },
-  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
-  const result = await judgeRelevance("golden retriever ornament", [
-    { asin: "A1", title: "Golden retriever santa", niche: "Golden Retriever", sales: 10 },
-    { asin: "A2", title: "Lab ornament", niche: "Labrador" },
-    { asin: "A3", title: "Lab black", niche: "labrador" },
-    { asin: "A4", title: "Golden puppy", niche: "Golden Retriever Puppy" },
-    { asin: "A5", title: "No label item", niche: null },
-    { asin: "A6", title: "Golden 2", niche: "golden retriever" },
-  ], { client });
-  assert.equal(prompts.length, 1);
-  assert.match(prompts[0], /G1 \| NICHE: golden retriever \| 2 products/);
-  assert.deepEqual(Object.fromEntries(result), { A1: true, A6: true, A2: false, A3: false, A4: true, A5: true });
-});
-
-test("applyKnownRelevance: ASIN người dùng bấm X luôn lạc đề — không cần tiêu đề khớp, không kéo cả nhóm", async () => {
-  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
-  const mk = (asin: string, title: string, niche: string | null) =>
-    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: niche ? { niche } : null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
-  const rows = [mk("B1", "Sister Ornament NEW TITLE", "friendship"), mk("B2", "Best friend ornament", "friendship"), mk("B3", "Mother Son", "son")];
-  const pending = applyKnownRelevance(rows, {
-    B1: { offTopic: true, title: "Sister Ornament", niche: "friendship", user: true },
-    X9: { offTopic: false, title: "", niche: "son" },
-  });
-  assert.equal(rows[0].offTopic, true);
-  assert.equal(rows[0].offTopicByUser, true);
-  // Nhóm "friendship" không có kết luận AI thống nhất (dòng người dùng không tính vào nhóm) → hỏi AI
-  assert.deepEqual(pending.map((r) => r.hit.asin), ["B2"]);
-  assert.equal(rows[2].offTopic, false);
-});
-
-test("judgeRelevance: ca người dùng đã loại được đưa vào prompt làm ví dụ (cùng keyword trước)", async () => {
-  const { judgeRelevance } = await import("@/lib/niche-research/relevance");
-  let system = "";
-  const client = {
-    complete: async (req: { messages: { role: string; content: string }[] }) => {
-      system = req.messages[0].content;
-      return { content: '[{"group":"G1","relevant":true}]', model: "test", promptTokens: 1, completionTokens: 1 };
-    },
-  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
-  await judgeRelevance("mother ornament", [{ asin: "A1", title: "Mom gift", niche: "mom" }], {
-    client,
-    examples: [
-      { keyword: "mother ornament", title: "Sister Ornament 2026", niche: "friendship", relevant: false },
-      { keyword: "dog ornament", title: "Cat Ornament", niche: "cat", relevant: false },
-    ],
-  });
-  assert.match(system, /The seller corrected earlier answers by hand/);
-  assert.match(system, /For "mother ornament":\n- "mother ornament" \| NICHE: friendship \| Sister Ornament 2026 → NOT relevant/);
-  assert.match(system, /Other keywords:\n- "dog ornament" \| NICHE: cat \| Cat Ornament → NOT relevant/);
-  // Mặc định kiểu nới
-  assert.match(system, /Be generous: a little link to the subject is enough/);
-});
-
 test("SellerSprite chặn: nhận đúng lỗi chặn, thời gian nghỉ tăng dần tối đa 4 giờ", async () => {
   const { isSellerSpriteBlockError, blockHours } = await import("@/lib/niche-research/sellersprite-block");
   assert.equal(isSellerSpriteBlockError("SellerSprite đang chặn (lấy được 0/250 ASIN) — không lưu lượt thiếu số liệu"), true);
@@ -697,16 +597,6 @@ test("Cài đặt máy quét: giới hạn ngách/giờ mặc định 30, chặn
   assert.equal(normalizeScannerSettings({}).hourlyLimit, 30);
   assert.equal(normalizeScannerSettings({ hourlyLimit: 0 }).hourlyLimit, 0);
   assert.equal(normalizeScannerSettings({ hourlyLimit: 9999 }).hourlyLimit, 500);
-});
-
-test("labelIsTheme: nhãn chứa chủ đề chỉ ép giữ khi phần thừa là từ chung chung", async () => {
-  const { labelIsTheme } = await import("@/lib/niche-research/relevance");
-  assert.equal(labelIsTheme("german shepherd", "german ornament", "ornament gift"), false);
-  assert.equal(labelIsTheme("jordan basketball", "jordan ornament", "ornament gift"), false);
-  assert.equal(labelIsTheme("it guy", "it ornament", "ornament gift"), true);
-  assert.equal(labelIsTheme("nurse life", "nurse gifts", "ornament gift"), true);
-  assert.equal(labelIsTheme("golden retriever puppy", "golden retriever ornament", "ornament gift"), true);
-  assert.equal(labelIsTheme("glow sticks", "glowstick ornament", "ornament gift"), true);
 });
 
 test("hàng chờ Xray: chỉ ASIN listing ≤ 1 năm và số cả nhóm / số biến thể ≥ 5/tháng; tra tay (childSalesTier) không xét", async () => {
@@ -750,39 +640,98 @@ test("số SellerSprite quá cao so với BSR + nhãn Amazon → dùng nhãn; kh
   assert.equal(distrustImplausibleSales([row({ monthlySales: 1100 }, "900+ bought in past month")]), 0); // < 3 lần nhãn
 });
 
-test("chủ đề chỉ là người tặng thì lạc đề: \"Daughter Gifts from Mom\" không thuộc mom gifts", async () => {
-  const { subjectOnlyGiver } = await import("@/lib/niche-research/relevance");
-  assert.equal(subjectOnlyGiver("Daughter Gifts from Mom & Dad, Believe in Yourself", "mom gifts"), true);
-  assert.equal(subjectOnlyGiver("CINDYHE Drive Safe Keychain to Son Daughter from Mom Dad", "mom gifts"), true);
-  assert.equal(subjectOnlyGiver("To My Son Tumbler from your loving Mom", "mom gifts"), true);
-  assert.equal(subjectOnlyGiver("To My Grandson Ornament from Grandma", "grandma ornament"), true);
-  // Chủ đề vẫn là người nhận
-  assert.equal(subjectOnlyGiver("Gifts for Mom from Daughter Son", "mom gifts"), false);
-  assert.equal(subjectOnlyGiver("Mom Gifts from Daughter, Best Mom Ever Blanket", "mom gifts"), false);
-  assert.equal(subjectOnlyGiver("Gifts for Son from Mom, Son Birthday Gifts", "son ornament"), false);
-  assert.equal(subjectOnlyGiver("Son Christmas Keychain for Teen Boys", "son gifts"), false);
-  // Không phải chủ đề người: "from Alaska" không phải người tặng
-  assert.equal(subjectOnlyGiver("Greetings from Alaska Christmas Ornament", "alaska ornament"), false);
-  assert.equal(subjectOnlyGiver("Daughter Gifts from Mother", "mom gifts"), true);
-  // Tiêu đề không nhắc chủ đề → để AI chấm
-  assert.equal(subjectOnlyGiver("Daughter Gifts from Parents", "mom gifts"), false);
+test("applyKnownRelevance: dùng lại mức chấm cùng phiên bản bộ luật khi tiêu đề không đổi; khác phiên bản / đổi tiêu đề thì hỏi AI", async () => {
+  const { applyKnownRelevance, RELEVANCE_VERSION } = await import("@/lib/niche-research/relevance");
+  const mk = (asin: string, title: string) =>
+    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
+  const rows = [mk("B1", "Singer Microphone Ornament"), mk("B2", "Singer Sewing Machine"), mk("B3", "New Item"), mk("B4", "Changed Title Now"), mk("B5", "Old Rule Item")];
+  const v = RELEVANCE_VERSION;
+  const pending = applyKnownRelevance(rows, {
+    B1: { offTopic: false, title: "Singer Microphone Ornament!", level: "close", version: v },
+    B2: { offTopic: true, title: "singer sewing machine", level: "off", version: v },
+    B4: { offTopic: false, title: "Old Title", level: "exact", version: v },
+    B5: { offTopic: true, title: "Old Rule Item" }, // chấm bằng bộ luật cũ (không có mức) → chấm lại
+  });
+  assert.deepEqual(pending.map((r) => r.hit.asin), ["B3", "B4", "B5"]);
+  assert.equal(rows[0].relevance, "close");
+  assert.equal(rows[0].offTopic, false);
+  assert.equal(rows[1].offTopic, true);
+  assert.equal(rows[3].offTopic, undefined);
+  assert.equal(applyKnownRelevance(rows, undefined).length, 5);
 });
 
-test("dùng lại kết luận lượt trước vẫn loại tiêu đề chỉ có chủ đề là người tặng", async () => {
+test("applyKnownRelevance: ASIN người dùng bấm X luôn lạc đề — không cần tiêu đề khớp", async () => {
   const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
-  const row = (asin: string, title: string) =>
-    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: { niche: "daughter" }, keywords: [] }) as never as import("@/lib/niche-research/types").NicheResearchRow;
-  const rows = [row("B000000001", "Daughter Gifts from Mom & Dad"), row("B000000002", "Mom and Daughter Necklace")];
-  const pending = applyKnownRelevance(rows, { B000000009: { offTopic: false, title: "x", niche: "daughter" } }, "mom gifts");
-  assert.equal(pending.length, 0);
+  const mk = (asin: string, title: string) =>
+    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
+  const rows = [mk("B1", "Sister Ornament NEW TITLE"), mk("B2", "Best friend ornament")];
+  const pending = applyKnownRelevance(rows, { B1: { offTopic: true, title: "Sister Ornament", user: true } });
   assert.equal(rows[0].offTopic, true);
-  assert.equal(rows[1].offTopic, false);
+  assert.equal(rows[0].offTopicByUser, true);
+  assert.deepEqual(pending.map((r) => r.hit.asin), ["B2"]);
 });
 
-test("người tặng: từ đồng nghĩa (mother ↔ mom, father ↔ dad)", async () => {
-  const { subjectOnlyGiver } = await import("@/lib/niche-research/relevance");
-  assert.equal(subjectOnlyGiver("2026 Christmas Ornament for Son Ornaments from Mom and Dad", "mother ornament"), true);
-  assert.equal(subjectOnlyGiver("Pocket Hug Coin From Dad For Daughter", "father gifts"), true);
-  assert.equal(subjectOnlyGiver("Best Mom Ever Ornament from Daughter", "mother ornament"), false);
-  assert.equal(subjectOnlyGiver("Dad Tumbler for Best Dads from Daughter Son", "father gifts"), false);
+test("judgeRelevance: AI đọc từng tiêu đề (gom theo nhãn), mỗi ASIN một mức; ASIN bị bỏ sót thì hỏi lại", async () => {
+  const { judgeRelevance } = await import("@/lib/niche-research/relevance");
+  const prompts: string[] = [];
+  const client = {
+    complete: async (req: { messages: { role: string; content: string }[] }) => {
+      const user = req.messages[1].content;
+      prompts.push(user);
+      const answer: Record<string, string> = {};
+      for (const [, n, title] of user.matchAll(/^(\d+)\. (.+)$/gm)) {
+        // Lần đầu "quên" ASIN "Forgotten" để kiểm tra hỏi lại
+        if (prompts.length === 1 && /Forgotten/.test(title)) continue;
+        answer[n] = /teacher/i.test(title) ? "exact" : /coworker/i.test(title) ? "close" : "off";
+      }
+      return { content: JSON.stringify(answer), model: "test", promptTokens: 1, completionTokens: 1 };
+    },
+  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
+  const result = await judgeRelevance("teacher ornament", [
+    { asin: "A1", title: "Thank You Ornament Gifts for Teachers", niche: "thank you", sales: 5 },
+    { asin: "A2", title: "Thank You Gifts for Coworker", niche: "Thank You ", sales: 50 },
+    { asin: "A3", title: "Teacher Ornament 2026", niche: "teacher", sales: 1 },
+    { asin: "A4", title: "Book Lover Ornament", niche: "book lover" },
+    { asin: "A5", title: "Forgotten teacher gift", niche: "teacher" },
+    { asin: "A6", title: "  ", niche: "teacher" },
+  ], { client });
+  // Cùng nhãn (bỏ hoa / khoảng trắng) đứng liền nhau dưới một dòng LABEL, bán chạy trước
+  assert.match(prompts[0], /LABEL: thank you\n1\. Thank You Gifts for Coworker\n2\. Thank You Ornament Gifts for Teachers/);
+  assert.equal(prompts.length, 2);
+  assert.match(prompts[1], /^PRODUCTS:\nLABEL: teacher\n1\. Forgotten teacher gift$/);
+  assert.deepEqual(Object.fromEntries(result), { A1: "exact", A2: "close", A3: "exact", A4: "off", A5: "exact" });
+});
+
+test("judgeRelevance: không luật cứng — prompt là bộ luật bằng lời (đồng nghĩa, người nhận / người tặng) + ví dụ người dùng", async () => {
+  const { judgeRelevance } = await import("@/lib/niche-research/relevance");
+  let system = "";
+  const client = {
+    complete: async (req: { messages: { role: string; content: string }[] }) => {
+      system = req.messages[0].content;
+      return { content: '{"1":"exact"}', model: "test", promptTokens: 1, completionTokens: 1 };
+    },
+  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
+  // Kết luận của AI được giữ nguyên, kể cả ca trước đây luật "from <chủ đề>" ép loại
+  const result = await judgeRelevance("mom gifts", [{ asin: "A1", title: "Christmas Ornament Gift from Daughter to Mom", niche: "daughter" }], {
+    client,
+    examples: [
+      { keyword: "mom gifts", title: "Sister Ornament 2026", niche: "friendship", relevant: false },
+      { keyword: "dog ornament", title: "Cat Ornament", niche: "cat", relevant: true },
+    ],
+  });
+  assert.equal(result.get("A1"), "exact");
+  assert.match(system, /mom = mother = mama = mommy = mum/);
+  assert.match(system, /the subject is only the GIVER/);
+  assert.match(system, /For "mom gifts":\n- "mom gifts" \| Sister Ornament 2026 → off/);
+  assert.match(system, /Other keywords:\n- "dog ornament" \| Cat Ornament → relevant/);
+});
+
+test("planRelevanceCalls: ngách lớn chia nhiều lần gọi, nhãn đông trước", async () => {
+  const { planRelevanceCalls } = await import("@/lib/niche-research/relevance");
+  const items = [
+    ...Array.from({ length: 3 }, (_, i) => ({ asin: `S${i}`, title: "s", niche: "small" })),
+    ...Array.from({ length: 5 }, (_, i) => ({ asin: `B${i}`, title: "b", niche: "big", sales: i })),
+  ];
+  const calls = planRelevanceCalls(items, 4);
+  assert.deepEqual(calls.map((c) => c.map((i) => i.asin)), [["B4", "B3", "B2", "B1"], ["B0", "S0", "S1", "S2"]]);
 });

@@ -239,7 +239,13 @@ export interface NicheResearchRow {
   offTopic?: boolean;
   /** Người dùng bấm X "Lạc đề" (không phải AI) — AI chấm lại không được ghi đè. */
   offTopicByUser?: boolean;
+  /** Mức AI chấm chủ đề (từ 16/12/2026): exact = đúng chủ đề, close = gần, off = lạc đề (offTopic = true). */
+  relevance?: RelevanceLevel;
+  /** Phiên bản bộ luật chấm chủ đề (RELEVANCE_VERSION) — khác bản hiện tại thì quét lại chấm lại. */
+  relevanceVersion?: number;
 }
+
+export type RelevanceLevel = "exact" | "close" | "off";
 
 const ASIN_RE = /(?:\/dp\/|\/gp\/product\/|\/product\/|asin=)([A-Z0-9]{10})(?=[/?&#]|$)/i;
 

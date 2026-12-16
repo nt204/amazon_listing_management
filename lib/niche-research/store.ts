@@ -141,13 +141,16 @@ export async function getNicheRunItems(runId: string, options: { includeOffTopic
 }
 
 /**
- * Kết quả kiểm tra chủ đề của lượt xong gần nhất cùng keyword (mỗi ASIN giữ lại có cờ offTopic) — quét lại dùng lại,
- * không hỏi AI lần hai. Chỉ đọc 3 trường nhỏ trong data của một lượt (vài chục dòng).
+ * Kết quả kiểm tra chủ đề của lượt xong gần nhất cùng keyword (mức chấm + phiên bản bộ luật) — quét lại dùng lại theo ASIN,
+ * không hỏi AI lần hai. Chỉ đọc vài trường nhỏ trong data của một lượt (vài trăm dòng).
  */
 export async function getKnownRelevance(teamId: string, keyword: string): Promise<KnownRelevance> {
   const sql = await getDatabaseClient();
-  const rows = await sql<{ asin: string; off_topic: boolean | null; title: string | null; niche: string | null }[]>`
-    SELECT i.asin, (i.data->>'offTopic')::boolean AS off_topic, i.niche,
+  const rows = await sql<
+    { asin: string; off_topic: boolean | null; title: string | null; niche: string | null; level: string | null; version: number | null }[]
+  >`
+    SELECT i.asin, (i.data->>'offTopic')::boolean AS off_topic, i.niche, i.data->>'relevance' AS level,
+           (i.data->>'relevanceVersion')::int AS version,
            COALESCE(NULLIF(i.data->'metrics'->>'title', ''), i.data->'hit'->>'title') AS title
     FROM niche_research_items i
     WHERE i.run_id = (
@@ -158,7 +161,16 @@ export async function getKnownRelevance(teamId: string, keyword: string): Promis
   `;
   const known: KnownRelevance = {};
   // offTopic NULL = lúc đó AI kiểm tra chủ đề lỗi → chưa có kết quả, để AI hỏi lại
-  for (const r of rows) if (r.off_topic != null && r.title) known[r.asin] = { offTopic: r.off_topic, title: r.title, niche: r.niche };
+  for (const r of rows) {
+    if (r.off_topic == null || !r.title) continue;
+    known[r.asin] = {
+      offTopic: r.off_topic,
+      title: r.title,
+      niche: r.niche,
+      ...(r.level === "exact" || r.level === "close" || r.level === "off" ? { level: r.level } : {}),
+      ...(r.version != null ? { version: r.version } : {}),
+    };
+  }
   // ASIN người dùng bấm X "Lạc đề" — luôn thắng kết luận AI
   Object.assign(known, await getUserRelevance(teamId, keyword).catch(() => ({})));
   return known;

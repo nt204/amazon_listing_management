@@ -20,7 +20,7 @@ import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { normalizeFulfillment, sellerStoreUrl, type NicheResearchRow } from "@/lib/niche-research/types";
 import { AsinHistoryChart } from "./asin-history-chart";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
-import { parentSales, shownGrowth, shownRevenue } from "@/lib/niche-research/sales-basis";
+import { parentSales, salesBasis, shownGrowth, shownRevenue } from "@/lib/niche-research/sales-basis";
 import { BADGE_LABELS, decodeEntities, DESIGN_LABELS, FORM_LABELS, ImageViewer, GROUP_HELP, listingMonth, MATERIAL_LABELS, salesDisplay } from "./product-columns";
 
 // Bố cục (08/12/2026, học theo màn "Chi tiết thiết kế" của tool nghiên cứu design, rút gọn cho vừa một màn):
@@ -197,6 +197,8 @@ export function AsinDetailsDialog({
   const age = row ? rowListingDays(row, shownAt) : { days: null, estimated: false };
   const salesView = row ? salesDisplay(row) : null;
   const groupSales = row ? parentSales(row) : null;
+  const basis = row ? salesBasis(row) : "none";
+  const isGroup = basis === "parent_only" || basis === "under_100";
   const revenue = row ? shownRevenue(row) : null;
   const growthView = row ? shownGrowth(row) : null;
   const growth = growthView?.value ?? null;
@@ -350,61 +352,64 @@ export function AsinDetailsDialog({
     ] as Array<[string, ReactNode]>).filter(([, v]) => v !== "" && v != null)
     : [];
 
+  const groupNote = <span title={GROUP_HELP}>cả nhóm</span>;
   const kpis: Array<{ label: string; hint?: string; value: ReactNode; sub?: ReactNode; delta?: ReactNode; primary?: boolean }> = row && salesView
     ? [
-        {
-          label: "Sales ASIN",
-          // Số riêng của ASIN (H10 Xray / 1 biến thể, chưa có thì theo nhãn bought)
-          value: salesView.value,
-          sub:
-            salesView.floor || groupSales != null ? (
-              <span>
-                {salesView.floor ? salesView.unit : ""}
-                {salesView.floor && groupSales != null ? " · " : ""}
-                {groupSales != null && <span title={GROUP_HELP}>Cả nhóm: {fmt(groupSales)}</span>}
-              </span>
-            ) : undefined,
-          primary: true,
-        },
-        {
-          label: "Doanh thu",
-          value: revenue?.value != null ? `$${fmt(revenue.value)}${revenue.floor ? "+" : ""}` : "–",
-        },
-        {
-          label: "Growth MoM",
-          hint: "Sales tháng này so với tháng trước",
-          value:
-            growth != null ? (
-              <span className={growth >= 0 ? "text-emerald-700" : "text-rose-600"}>
-                {growth > 0 ? "+" : ""}
-                {fmt(growth)}%
-              </span>
-            ) : (
-              "–"
-            ),
-        },
-        { label: "Giá", value: m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–", delta: <Delta now={m?.price} before={previous?.price} /> },
-        {
-          label: "BSR",
-          value: m?.bsr != null ? `#${fmt(m.bsr)}` : "–",
-          sub: m?.bsrCategory,
-          delta: <Delta now={m?.bsr} before={previous?.bsr} lowerIsBetter />,
-        },
-        {
-          label: "Rating",
-          value:
-            m?.rating != null ? (
-              <span className="inline-flex items-center gap-1">
-                {m.rating.toFixed(1)}
-                <span aria-hidden="true" className="text-amber-400">★</span>
-              </span>
-            ) : (
-              "–"
-            ),
-          sub: m?.reviews != null ? `${fmt(m.reviews)} review` : undefined,
-          delta: <Delta now={m?.rating} before={previous?.rating} absolute />,
-        },
-      ]
+      {
+        label: "Sales ASIN",
+        // Số riêng của ASIN (H10 Xray / 1 biến thể, chưa có thì theo nhãn bought)
+        value: salesView.value,
+        sub:
+          salesView.floor || groupSales != null ? (
+            <span>
+              {salesView.floor ? salesView.unit : ""}
+              {salesView.floor && groupSales != null ? " · " : ""}
+              {groupSales != null && <span title={GROUP_HELP}>Cả nhóm: {fmt(groupSales)}</span>}
+            </span>
+          ) : undefined,
+        primary: true,
+      },
+      {
+        label: "Doanh thu",
+        value: revenue?.value != null ? `$${fmt(revenue.value)}` : "–",
+        sub: isGroup ? groupNote : undefined,
+      },
+      {
+        label: "Growth MoM",
+        hint: "Sales tháng này so với tháng trước",
+        value:
+          growth != null ? (
+            <span className={growth >= 0 ? "text-emerald-700" : "text-rose-600"}>
+              {growth > 0 ? "+" : ""}
+              {fmt(growth)}%
+            </span>
+          ) : (
+            "–"
+          ),
+        sub: isGroup ? groupNote : undefined,
+      },
+      { label: "Giá", value: m?.price != null ? `$${m.price.toFixed(2)}` : row.hit.priceText || "–", delta: <Delta now={m?.price} before={previous?.price} /> },
+      {
+        label: "BSR",
+        value: m?.bsr != null ? `#${fmt(m.bsr)}` : "–",
+        sub: m?.bsrCategory,
+        delta: <Delta now={m?.bsr} before={previous?.bsr} lowerIsBetter />,
+      },
+      {
+        label: "Rating",
+        value:
+          m?.rating != null ? (
+            <span className="inline-flex items-center gap-1">
+              {m.rating.toFixed(1)}
+              <span aria-hidden="true" className="text-amber-400">★</span>
+            </span>
+          ) : (
+            "–"
+          ),
+        sub: m?.reviews != null ? `${fmt(m.reviews)} review` : undefined,
+        delta: <Delta now={m?.rating} before={previous?.rating} absolute />,
+      },
+    ]
     : [];
 
   if (!row) return null;
@@ -494,8 +499,8 @@ export function AsinDetailsDialog({
               </button>
             </div>
             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
-              <p><b>Sales/tháng & Doanh thu</b>: số bán riêng ASIN (H10 Xray / 1 biến thể, chưa có thì nhãn &ldquo;bought&rdquo;, dấu +) × giá.</p>
-              <p><b>Growth MoM</b>: % tăng/giảm doanh số riêng ASIN so với tháng trước (chưa có thì để trống).</p>
+              <p><b>Sales/tháng & Doanh thu</b>: ước tính bán/tháng (cả nhóm nếu có biến thể) × giá.</p>
+              <p><b>Growth MoM</b>: % tăng/giảm doanh số so với tháng trước.</p>
               <p><b>BSR</b>: thứ hạng bán chạy trong ngành — số càng nhỏ bán càng mạnh.</p>
               <p><b>Lên kệ</b>: tháng lên kệ & số ngày tuổi (<b>Mới lên kệ</b> khi ≤ 120 ngày).</p>
               <p><b>Search</b>: vị trí lúc quét (vd <code>p2#37</code> = trang 2, hạng 37).</p>

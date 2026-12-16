@@ -180,7 +180,7 @@ export async function cancelScanRequest(teamId: string, id: string): Promise<boo
   `;
   if (!rows.length) return false;
   await retireRequestOnlyItem(rows[0].watch_item_id, rows[0].created_at);
-  if (rows[0].batch_id) await notifyBatchIfFinished(rows[0].batch_id).catch(() => {});
+  if (rows[0].batch_id) await notifyBatchIfFinished(rows[0].batch_id).catch(() => { });
   return true;
 }
 
@@ -195,7 +195,7 @@ async function retireRequestOnlyItem(watchItemId: string, requestCreatedAt: Date
     WHERE id = ${watchItemId} AND frequency = 'once' AND last_run_id IS NULL
       AND created_at >= ${requestCreatedAt}::timestamptz - INTERVAL '1 minute'
       AND NOT EXISTS (SELECT 1 FROM niche_scan_requests q WHERE q.watch_item_id = ${watchItemId} AND q.status = 'open')
-  `.catch(() => {});
+  `.catch(() => { });
 }
 
 /** Yêu cầu còn chờ (chưa luồng nào nhận) của chính người gửi. */
@@ -210,7 +210,7 @@ async function waitingOwnRequest(teamId: string, actorId: string, id: string) {
   return row ?? null;
 }
 
-export class ScanRequestError extends Error {}
+export class ScanRequestError extends Error { }
 
 /** Sửa cụm từ của yêu cầu chưa bắt đầu quét (chỉ người gửi). Giữ nguyên chỗ trong hàng. */
 export async function editScanRequest(
@@ -304,147 +304,148 @@ export async function openScanRequestFlags(watchItemId: string): Promise<{ isReq
   };
 }
 
+/** Kiểm tra yêu cầu quét đang mở của ngách có bật "Lấy cả biến thể con" không. */
 export async function openScanRequestExpandVariations(watchItemId: string): Promise<boolean> {
   return (await openScanRequestFlags(watchItemId)).expandVariations;
 }
 
-/**
- * Lượt của ngách kết thúc → cập nhật yêu cầu mở. Xong → done. Lỗi có hẹn thử lại (mạng, SellerSprite chặn) → vẫn mở;
- * lỗi khác → cộng lần lỗi, đủ SCAN_REQUEST_MAX_ATTEMPTS thì thành failed.
- */
-export async function finishScanRequest(
-  watchItemId: string,
-  runId: string,
-  outcome: { status: "completed"; asinCount: number } | { status: "failed"; error: string; willRetry: boolean },
-): Promise<boolean> {
-  const sql = await getDatabaseClient();
-  if (outcome.status === "completed") {
-    const done = await sql<Array<{ batch_id: string | null }>>`
+  /**
+   * Lượt của ngách kết thúc → cập nhật yêu cầu mở. Xong → done. Lỗi có hẹn thử lại (mạng, SellerSprite chặn) → vẫn mở;
+   * lỗi khác → cộng lần lỗi, đủ SCAN_REQUEST_MAX_ATTEMPTS thì thành failed.
+   */
+  export async function finishScanRequest(
+    watchItemId: string,
+    runId: string,
+    outcome: { status: "completed"; asinCount: number } | { status: "failed"; error: string; willRetry: boolean },
+  ): Promise<boolean> {
+    const sql = await getDatabaseClient();
+    if (outcome.status === "completed") {
+      const done = await sql<Array<{ batch_id: string | null }>>`
       UPDATE niche_scan_requests SET status = 'done', run_id = ${runId}, asin_count = ${outcome.asinCount}, error = NULL,
         finished_at = NOW()
       WHERE watch_item_id = ${watchItemId} AND status = 'open'
       RETURNING batch_id
     `;
-    for (const r of done) if (r.batch_id) await notifyBatchIfFinished(r.batch_id);
-    return done.length > 0;
-  }
-  const error = outcome.error.slice(0, 500);
-  if (outcome.willRetry) {
-    await sql`UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error} WHERE watch_item_id = ${watchItemId} AND status = 'open'`;
-    return false;
-  }
-  const failed = await sql<Array<{ batch_id: string | null; status: string }>>`
+      for (const r of done) if (r.batch_id) await notifyBatchIfFinished(r.batch_id);
+      return done.length > 0;
+    }
+    const error = outcome.error.slice(0, 500);
+    if (outcome.willRetry) {
+      await sql`UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error} WHERE watch_item_id = ${watchItemId} AND status = 'open'`;
+      return false;
+    }
+    const failed = await sql<Array<{ batch_id: string | null; status: string }>>`
     UPDATE niche_scan_requests SET run_id = ${runId}, error = ${error}, attempts = attempts + 1,
       status = CASE WHEN attempts + 1 >= ${SCAN_REQUEST_MAX_ATTEMPTS} THEN 'failed' ELSE status END,
       finished_at = CASE WHEN attempts + 1 >= ${SCAN_REQUEST_MAX_ATTEMPTS} THEN NOW() ELSE finished_at END
     WHERE watch_item_id = ${watchItemId} AND status = 'open'
     RETURNING batch_id, status
   `;
-  for (const r of failed) if (r.batch_id && r.status === "failed") await notifyBatchIfFinished(r.batch_id);
-  return false;
-}
+    for (const r of failed) if (r.batch_id && r.status === "failed") await notifyBatchIfFinished(r.batch_id);
+    return false;
+  }
 
-/**
- * Cả đợt không còn yêu cầu mở (xong / lỗi / huỷ hết) và chưa báo → nhắn Lark riêng cho người gửi (tài khoản Lark đã
- * nối ở Cài đặt → Thông báo Lark). Máy Mac không gửi Lark (lark-notifications.ts) — chỉ in ra log để xem trước.
- */
-/** "10:27 ngày 11/12" (giờ VN). */
-function sentAt(d: Date) {
-  const tz = "Asia/Ho_Chi_Minh";
-  const hm = d.toLocaleTimeString("vi-VN", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
-  return `${hm} ngày ${d.toLocaleDateString("vi-VN", { timeZone: tz, day: "2-digit", month: "2-digit" })}`;
-}
+  /**
+   * Cả đợt không còn yêu cầu mở (xong / lỗi / huỷ hết) và chưa báo → nhắn Lark riêng cho người gửi (tài khoản Lark đã
+   * nối ở Cài đặt → Thông báo Lark). Máy Mac không gửi Lark (lark-notifications.ts) — chỉ in ra log để xem trước.
+   */
+  /** "10:27 ngày 11/12" (giờ VN). */
+  function sentAt(d: Date) {
+    const tz = "Asia/Ho_Chi_Minh";
+    const hm = d.toLocaleTimeString("vi-VN", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false });
+    return `${hm} ngày ${d.toLocaleDateString("vi-VN", { timeZone: tz, day: "2-digit", month: "2-digit" })}`;
+  }
 
-export async function notifyBatchIfFinished(batchId: string) {
-  const sql = await getDatabaseClient();
-  // Giành quyền báo (một lần) trong cùng câu lệnh: chỉ khi cả đợt đã kết thúc
-  const claimed = await sql<Array<{ team_id: string; requested_by: string }>>`
+  export async function notifyBatchIfFinished(batchId: string) {
+    const sql = await getDatabaseClient();
+    // Giành quyền báo (một lần) trong cùng câu lệnh: chỉ khi cả đợt đã kết thúc
+    const claimed = await sql<Array<{ team_id: string; requested_by: string }>>`
     UPDATE niche_scan_requests SET notified_at = NOW()
     WHERE batch_id = ${batchId} AND notified_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM niche_scan_requests o WHERE o.batch_id = ${batchId} AND o.status = 'open')
     RETURNING team_id, requested_by
   `;
-  if (!claimed.length) return;
-  const rows = await sql<Array<{ keyword: string; status: string; asin_count: number | null; error: string | null; created_at: Date }>>`
+    if (!claimed.length) return;
+    const rows = await sql<Array<{ keyword: string; status: string; asin_count: number | null; error: string | null; created_at: Date }>>`
     SELECT keyword, status, asin_count, error, created_at FROM niche_scan_requests
     WHERE batch_id = ${batchId} AND status <> 'cancelled' ORDER BY created_at
   `;
-  if (!rows.length) return;
-  const { team_id: teamId, requested_by: actorId } = claimed[0];
-  const larkSetting = await getNicheLarkSetting(teamId, actorId);
-  if (!larkSetting.enabled) return;
-  const done = rows.filter((r) => r.status === "done");
-  const failed = rows.filter((r) => r.status === "failed");
-  const list = rows
-    .slice(0, 15)
-    .map((r) => (r.status === "done" ? `• ${r.keyword}: ${r.asin_count ?? 0} ASIN` : `• ${r.keyword}: lỗi — ${(r.error ?? "").slice(0, 80)}`));
-  const appUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://ncehub.net").replace(/\/$/, "");
-  const text = [
-    `🔎 Yêu cầu quét ngách gửi lúc ${sentAt(rows[0].created_at)} đã xong: ${done.length}/${rows.length} cụm từ có kết quả${failed.length ? `, ${failed.length} lỗi` : ""}.`,
-    ...list,
-    ...(rows.length > 15 ? [`… và ${rows.length - 15} cụm từ nữa`] : []),
-    `Xem kết quả: ${appUrl}/?view=niche&section=requests`,
-  ].join("\n");
-  const [conn] = await sql<Array<{ receive_id: string; receive_id_type: "email" | "open_id" | "user_id" }>>`
+    if (!rows.length) return;
+    const { team_id: teamId, requested_by: actorId } = claimed[0];
+    const larkSetting = await getNicheLarkSetting(teamId, actorId);
+    if (!larkSetting.enabled) return;
+    const done = rows.filter((r) => r.status === "done");
+    const failed = rows.filter((r) => r.status === "failed");
+    const list = rows
+      .slice(0, 15)
+      .map((r) => (r.status === "done" ? `• ${r.keyword}: ${r.asin_count ?? 0} ASIN` : `• ${r.keyword}: lỗi — ${(r.error ?? "").slice(0, 80)}`));
+    const appUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://ncehub.net").replace(/\/$/, "");
+    const text = [
+      `🔎 Yêu cầu quét ngách gửi lúc ${sentAt(rows[0].created_at)} đã xong: ${done.length}/${rows.length} cụm từ có kết quả${failed.length ? `, ${failed.length} lỗi` : ""}.`,
+      ...list,
+      ...(rows.length > 15 ? [`… và ${rows.length - 15} cụm từ nữa`] : []),
+      `Xem kết quả: ${appUrl}/?view=niche&section=requests`,
+    ].join("\n");
+    const [conn] = await sql<Array<{ receive_id: string; receive_id_type: "email" | "open_id" | "user_id" }>>`
     SELECT receive_id, receive_id_type FROM lark_user_connections
     WHERE team_id = ${teamId} AND actor_id = ${actorId} AND enabled
   `.catch(() => []);
-  if (!conn) {
-    console.log(`[Yêu cầu quét] ${actorId} chưa nối Lark — không nhắn được:\n${text}`);
-    return;
+    if (!conn) {
+      console.log(`[Yêu cầu quét] ${actorId} chưa nối Lark — không nhắn được:\n${text}`);
+      return;
+    }
+    if (larkSendingDisabledOnThisMachine()) {
+      console.log(`[Yêu cầu quét] (máy Mac không gửi Lark) sẽ nhắn ${conn.receive_id}:\n${text}`);
+      return;
+    }
+    await sendLarkTextNotification(text, { receiveId: conn.receive_id, receiveIdType: conn.receive_id_type }).catch((error) =>
+      console.warn("[Yêu cầu quét] Không nhắn Lark được:", error instanceof Error ? error.message : error),
+    );
   }
-  if (larkSendingDisabledOnThisMachine()) {
-    console.log(`[Yêu cầu quét] (máy Mac không gửi Lark) sẽ nhắn ${conn.receive_id}:\n${text}`);
-    return;
+
+  /** "2/4 Tra số liệu SellerSprite" → 2. */
+  function stepOf(progress: string | null): number | null {
+    const m = progress?.match(/^(\d)\/4\b/);
+    return m ? Number(m[1]) : null;
   }
-  await sendLarkTextNotification(text, { receiveId: conn.receive_id, receiveIdType: conn.receive_id_type }).catch((error) =>
-    console.warn("[Yêu cầu quét] Không nhắn Lark được:", error instanceof Error ? error.message : error),
-  );
-}
 
-/** "2/4 Tra số liệu SellerSprite" → 2. */
-function stepOf(progress: string | null): number | null {
-  const m = progress?.match(/^(\d)\/4\b/);
-  return m ? Number(m[1]) : null;
-}
+  interface RequestRow {
+    id: string;
+    pinned_at: Date | null;
+    run_host: string | null;
+    batch_id: string | null;
+    requested_by: string;
+    seen_at: Date | null;
+    watch_item_id: string;
+    keyword: string;
+    requested_by_name: string;
+    created_at: Date;
+    status: ScanRequestStatus;
+    attempts: number;
+    run_id: string | null;
+    asin_count: number | null;
+    error: string | null;
+    finished_at: Date | null;
+    expand_variations: boolean;
+    run_status: string | null;
+    run_progress: string | null;
+    run_started_at: Date | null;
+    run_finished_at: Date | null;
+    run_asin_count: number | null;
+    run_summary: RunSummary | null;
+  }
 
-interface RequestRow {
-  id: string;
-  pinned_at: Date | null;
-  run_host: string | null;
-  batch_id: string | null;
-  requested_by: string;
-  seen_at: Date | null;
-  watch_item_id: string;
-  keyword: string;
-  requested_by_name: string;
-  created_at: Date;
-  status: ScanRequestStatus;
-  attempts: number;
-  run_id: string | null;
-  asin_count: number | null;
-  error: string | null;
-  finished_at: Date | null;
-  expand_variations: boolean;
-  run_status: string | null;
-  run_progress: string | null;
-  run_started_at: Date | null;
-  run_finished_at: Date | null;
-  run_asin_count: number | null;
-  run_summary: RunSummary | null;
-}
-
-/**
- * Hàng chờ của team (yêu cầu mở + xong / lỗi trong 24 giờ), hoặc `mine`: yêu cầu của một tài khoản trong 30 ngày.
- */
-export async function listScanRequests(
-  teamId: string,
-  options: { actorId?: string; mine?: boolean } = {},
-): Promise<{ requests: ScanRequestView[]; queue: ScanQueueInfo }> {
-  const sql = await getDatabaseClient();
-  const mineOnly = Boolean(options.mine && options.actorId);
-  const [rows, waitingOrder, info] = await Promise.all([
-    sql<RequestRow[]>`
+  /**
+   * Hàng chờ của team (yêu cầu mở + xong / lỗi trong 24 giờ), hoặc `mine`: yêu cầu của một tài khoản trong 30 ngày.
+   */
+  export async function listScanRequests(
+    teamId: string,
+    options: { actorId?: string; mine?: boolean } = {},
+  ): Promise<{ requests: ScanRequestView[]; queue: ScanQueueInfo }> {
+    const sql = await getDatabaseClient();
+    const mineOnly = Boolean(options.mine && options.actorId);
+    const [rows, waitingOrder, info] = await Promise.all([
+      sql<RequestRow[]>`
       SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
              q.asin_count, q.error, q.finished_at, q.expand_variations,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
@@ -456,88 +457,88 @@ export async function listScanRequests(
       ORDER BY (q.status = 'open') DESC, q.created_at
       LIMIT 1000
     `,
-    // Thứ tự chờ chung của mọi team (máy quét dùng chung) — đúng thứ tự máy quét lấy (view niche_scan_request_queue:
-    // "Đưa lên đầu" trước, rồi chia lượt công bằng giữa người gửi), bỏ yêu cầu đang quét
-    sql<Array<{ id: string }>>`
+      // Thứ tự chờ chung của mọi team (máy quét dùng chung) — đúng thứ tự máy quét lấy (view niche_scan_request_queue:
+      // "Đưa lên đầu" trước, rồi chia lượt công bằng giữa người gửi), bỏ yêu cầu đang quét
+      sql<Array<{ id: string }>>`
       SELECT o.id FROM niche_scan_request_queue o
       JOIN niche_scan_requests q ON q.id = o.id
       LEFT JOIN niche_research_runs r ON r.id = q.run_id
       WHERE COALESCE(r.status, '') NOT IN ('running', 'queued')
       ORDER BY o.ord
     `,
-    queueInfo(),
-  ]);
-  const position = new Map(waitingOrder.map((r, i) => [r.id, i + 1]));
-  // Mỗi luồng quét song song; không nhanh hơn hạn mức ngách/giờ
-  const perNiche = Math.max(info.runMinutes / Math.max(1, info.lanes), info.hourlyLimit > 0 ? 60 / info.hourlyLimit : 0);
-  const requests = rows.map((r): ScanRequestView => {
-    const running = r.status === "open" && (r.run_status === "running" || r.run_status === "queued");
-    const crawled = r.status === "open" && r.run_status === "crawled";
-    const stage: ScanRequestView["stage"] =
-      r.status === "done" ? "done" : r.status === "failed" ? "failed" : r.status === "cancelled" ? "cancelled" : running ? "running" : crawled ? "crawled" : "waiting";
-    const pos = stage === "waiting" ? (position.get(r.id) ?? null) : null;
-    return {
-      id: r.id,
-      batchId: r.batch_id ?? r.id,
-      mine: options.actorId != null && r.requested_by === options.actorId,
-      unseen: options.actorId != null && r.requested_by === options.actorId && (r.status === "done" || r.status === "failed") && !r.seen_at,
-      pinned: r.status === "open" && r.pinned_at != null,
-      // "nceminipc/us2" → "us2"
-      lane: running && r.run_host ? (r.run_host.split("/").pop() ?? r.run_host) : null,
-      watchItemId: r.watch_item_id,
-      keyword: r.keyword,
-      requestedByName: r.requested_by_name,
-      createdAt: r.created_at.toISOString(),
-      status: r.status,
-      stage,
-      position: pos,
-      etaMinutes: pos != null && !info.paused ? Math.max(1, Math.round((pos - 1) * perNiche + perNiche / 2)) : null,
-      step: running ? stepOf(r.run_progress) : stage === "crawled" ? 1 : null,
-      progress: running || crawled ? r.run_progress : null,
-      startedAt: running ? (r.run_started_at?.toISOString() ?? null) : null,
-      finishedAt: (r.finished_at ?? null)?.toISOString() ?? null,
-      runId: r.run_id,
-      asinCount: r.asin_count ?? (r.status === "done" ? r.run_asin_count : null),
-      summary: r.status === "done" ? r.run_summary : null,
-      attempts: r.attempts,
-      error: r.status === "done" ? null : r.error,
-      expandVariations: Boolean(r.expand_variations),
-    };
-  });
-  return { requests, queue: info };
-}
+      queueInfo(),
+    ]);
+    const position = new Map(waitingOrder.map((r, i) => [r.id, i + 1]));
+    // Mỗi luồng quét song song; không nhanh hơn hạn mức ngách/giờ
+    const perNiche = Math.max(info.runMinutes / Math.max(1, info.lanes), info.hourlyLimit > 0 ? 60 / info.hourlyLimit : 0);
+    const requests = rows.map((r): ScanRequestView => {
+      const running = r.status === "open" && (r.run_status === "running" || r.run_status === "queued");
+      const crawled = r.status === "open" && r.run_status === "crawled";
+      const stage: ScanRequestView["stage"] =
+        r.status === "done" ? "done" : r.status === "failed" ? "failed" : r.status === "cancelled" ? "cancelled" : running ? "running" : crawled ? "crawled" : "waiting";
+      const pos = stage === "waiting" ? (position.get(r.id) ?? null) : null;
+      return {
+        id: r.id,
+        batchId: r.batch_id ?? r.id,
+        mine: options.actorId != null && r.requested_by === options.actorId,
+        unseen: options.actorId != null && r.requested_by === options.actorId && (r.status === "done" || r.status === "failed") && !r.seen_at,
+        pinned: r.status === "open" && r.pinned_at != null,
+        // "nceminipc/us2" → "us2"
+        lane: running && r.run_host ? (r.run_host.split("/").pop() ?? r.run_host) : null,
+        watchItemId: r.watch_item_id,
+        keyword: r.keyword,
+        requestedByName: r.requested_by_name,
+        createdAt: r.created_at.toISOString(),
+        status: r.status,
+        stage,
+        position: pos,
+        etaMinutes: pos != null && !info.paused ? Math.max(1, Math.round((pos - 1) * perNiche + perNiche / 2)) : null,
+        step: running ? stepOf(r.run_progress) : stage === "crawled" ? 1 : null,
+        progress: running || crawled ? r.run_progress : null,
+        startedAt: running ? (r.run_started_at?.toISOString() ?? null) : null,
+        finishedAt: (r.finished_at ?? null)?.toISOString() ?? null,
+        runId: r.run_id,
+        asinCount: r.asin_count ?? (r.status === "done" ? r.run_asin_count : null),
+        summary: r.status === "done" ? r.run_summary : null,
+        attempts: r.attempts,
+        error: r.status === "done" ? null : r.error,
+        expandVariations: Boolean(r.expand_variations),
+      };
+    });
+    return { requests, queue: info };
+  }
 
-async function queueInfo(): Promise<ScanQueueInfo> {
-  const sql = await getDatabaseClient();
-  const settings = await getScannerSettings();
-  const [heartbeats] = await sql<Array<{ value: Record<string, { at?: string; note?: string }> | null }>>`
+  async function queueInfo(): Promise<ScanQueueInfo> {
+    const sql = await getDatabaseClient();
+    const settings = await getScannerSettings();
+    const [heartbeats] = await sql<Array<{ value: Record<string, { at?: string; note?: string }> | null }>>`
     SELECT value FROM app_settings WHERE key = 'niche_scanner_heartbeats'
   `;
-  const alive = Object.values(heartbeats?.value ?? {}).filter(
-    (h) => h?.at && Date.now() - Date.parse(h.at) < LANE_ALIVE_MINUTES * 60_000,
-  );
-  const [duration] = await sql<Array<{ minutes: number | null }>>`
+    const alive = Object.values(heartbeats?.value ?? {}).filter(
+      (h) => h?.at && Date.now() - Date.parse(h.at) < LANE_ALIVE_MINUTES * 60_000,
+    );
+    const [duration] = await sql<Array<{ minutes: number | null }>>`
     SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM finished_at - started_at) / 60) AS minutes
     FROM niche_research_runs
     WHERE created_by = 'watch-worker' AND status = 'completed' AND finished_at > NOW() - INTERVAL '3 hours'
       AND started_at IS NOT NULL
   `;
-  const [block] = await sql<Array<{ value: { until?: string } | null }>>`
+    const [block] = await sql<Array<{ value: { until?: string } | null }>>`
     SELECT value FROM app_settings WHERE key = 'niche_sellersprite_block'
   `;
-  const blockUntil = block?.value?.until && Date.parse(block.value.until) > Date.now() ? block.value.until : null;
-  const note = settings.paused
-    ? "Máy quét đang tạm dừng (trang Cài đặt)."
-    : blockUntil
-      ? `SellerSprite đang chặn — máy quét vẫn quét trước Amazon, tra số liệu sau ${new Date(blockUntil).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" })}.`
-      : alive.length === 0
-        ? "Chưa thấy luồng máy quét nào chạy trong 15 phút qua."
-        : null;
-  return {
-    paused: settings.paused,
-    lanes: alive.length,
-    runMinutes: Math.max(1, Math.round((duration?.minutes ?? DEFAULT_RUN_MINUTES) * 10) / 10),
-    hourlyLimit: settings.hourlyLimit,
-    note,
-  };
-}
+    const blockUntil = block?.value?.until && Date.parse(block.value.until) > Date.now() ? block.value.until : null;
+    const note = settings.paused
+      ? "Máy quét đang tạm dừng (trang Cài đặt)."
+      : blockUntil
+        ? `SellerSprite đang chặn — máy quét vẫn quét trước Amazon, tra số liệu sau ${new Date(blockUntil).toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour: "2-digit", minute: "2-digit" })}.`
+        : alive.length === 0
+          ? "Chưa thấy luồng máy quét nào chạy trong 15 phút qua."
+          : null;
+    return {
+      paused: settings.paused,
+      lanes: alive.length,
+      runMinutes: Math.max(1, Math.round((duration?.minutes ?? DEFAULT_RUN_MINUTES) * 10) / 10),
+      hourlyLimit: settings.hourlyLimit,
+      note,
+    };
+  }

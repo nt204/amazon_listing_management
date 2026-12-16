@@ -39,7 +39,7 @@ import { estimateAvailableDays } from "./asin-age";
 import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, type ResearchFilters } from "./filters";
 import type { H10BackfillCandidate } from "./h10-backfill-score";
 import { classifyRows, emptyMetrics } from "./pipeline";
-import { applyKnownRelevance, judgeRelevance, type KnownRelevance } from "./relevance";
+import { applyKnownRelevance, judgeRelevance, type KnownRelevance, setRelevance } from "./relevance";
 import { getRelevanceExamples, getUserRelevance } from "./relevance-feedback";
 import type { NicheResearchRow, SearchHit } from "./types";
 import { WATCH_RUN_OPTIONS } from "./watch";
@@ -624,15 +624,9 @@ export async function promotePending(
     }
     if (!keep.length) return;
     try {
-      // Nhóm nhãn ngách lượt đã chấm thì theo đúng kết luận đó (cùng nhãn, cùng keyword → cùng kết quả); chỉ hỏi AI nhóm mới
-      const existing = await sql<{ asin: string; niche: string | null; off_topic: boolean | null }[]>`
-        SELECT asin, niche, (data->>'offTopic')::boolean AS off_topic FROM niche_research_items WHERE run_id = ${run.id}
-      `;
-      const known: KnownRelevance = {};
-      for (const r of existing) if (r.off_topic != null && r.niche) known[r.asin] = { offTopic: r.off_topic, title: "", niche: r.niche };
-      // ASIN người dùng bấm X "Lạc đề" — luôn thắng kết luận AI
-      Object.assign(known, await getUserRelevance(teamId, keyword).catch(() => ({})));
-      const pendingRows = applyKnownRelevance(keep, known, keyword);
+      // ASIN người dùng bấm X "Lạc đề" — luôn thắng kết luận AI; còn lại AI đọc từng tiêu đề
+      const known: KnownRelevance = await getUserRelevance(teamId, keyword).catch(() => ({}));
+      const pendingRows = applyKnownRelevance(keep, known);
       if (pendingRows.length) {
         const verdicts = await judgeRelevance(
           keyword,
@@ -645,8 +639,8 @@ export async function promotePending(
           { examples: await getRelevanceExamples(teamId, keyword).catch(() => []) },
         );
         for (const row of pendingRows) {
-          const relevant = verdicts.get(row.hit.asin);
-          if (relevant != null) row.offTopic = !relevant;
+          const level = verdicts.get(row.hit.asin);
+          if (level) setRelevance(row, level);
         }
       }
     } catch {
