@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { GuideContext, GuideScreen } from "@/lib/agents/guide/types";
+import { z } from "zod";
+import type { AgentTool } from "@/lib/agent-core/types";
+import type { GuideContext, GuideScope, GuideScreen } from "@/lib/agents/guide/types";
+import { listBrandProfiles, listListingTemplates } from "@/lib/db";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { LISTING_KNOWLEDGE } from "@/lib/agents/guide/knowledge/listing";
@@ -13,10 +16,49 @@ const TOUR_IDS = new Set(LISTING_TOURS.map((t) => t.id));
 const tourCatalog = () =>
   LISTING_TOURS.map((t) => `- ${t.id} — "${t.title}": ${t.summary} Dùng khi: ${t.whenToUse}`).join("\n");
 
+const getListingBrandsAndTemplatesTool: AgentTool<GuideScope, { query?: string }> = {
+  name: "get_listing_brands_and_templates",
+  label: "Đang đọc danh sách Brand và Template Listing",
+  description: "Đọc danh sách Brand và Template Excel hiện có của team trong Listing Desk (tên brand, marketplace, rule profile, tên template).",
+  permission: "read",
+  input: z.object({
+    query: z.string().max(80).optional().describe("Từ khóa lọc tên brand hoặc template"),
+  }),
+  async run(input, ctx) {
+    const scope = { teamId: ctx.actor.teamId, actorId: ctx.actor.userId };
+    const [brands, templates] = await Promise.all([
+      listBrandProfiles(scope),
+      listListingTemplates(scope),
+    ]);
+    const q = (input.query ?? "").trim().toLowerCase();
+    return {
+      brands: brands
+        .filter((b) => !q || b.name.toLowerCase().includes(q))
+        .slice(0, 20)
+        .map((b) => ({
+          name: b.name,
+          guidelines: b.guidelines?.slice(0, 180) ?? "",
+        })),
+      templates: templates
+        .filter((t) => !q || t.name.toLowerCase().includes(q) || (t.brand_name ?? "").toLowerCase().includes(q))
+        .slice(0, 20)
+        .map((t) => ({
+          name: t.name,
+          shopName: t.shop_name,
+          brandName: t.brand_name,
+          phoiName: t.phoi_name,
+          productType: t.product_type,
+          isReady: Boolean(t.is_ready),
+        })),
+    };
+  },
+};
+
 export const screen: GuideScreen = {
   id: "listing",
   title: "Trợ lý hướng dẫn Listing",
   feature: "listing",
+  tools: [getListingBrandsAndTemplatesTool as AgentTool<GuideScope>],
   formatContext,
   followUps,
   verifyAnswer(answer) {

@@ -1,6 +1,8 @@
 import "server-only";
 
-import type { GuideContext, GuideScreen } from "@/lib/agents/guide/types";
+import type { AgentTool } from "@/lib/agent-core/types";
+import type { GuideContext, GuideScope, GuideScreen } from "@/lib/agents/guide/types";
+import { ppcSharedSupportTools } from "@/lib/agents/guide/screens/ppc-shared-tools";
 import { PPC_SALE_KW_TOURS } from "@/lib/guide/ppc-sale-kw-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { PPC_SALE_KW_KNOWLEDGE } from "@/lib/agents/guide/knowledge/ppc-salekw";
@@ -17,6 +19,7 @@ export const screen: GuideScreen = {
   id: "ppc-salekw",
   title: "Trợ lý hướng dẫn Lên Camp Sale KW",
   feature: "ppc",
+  tools: ppcSharedSupportTools,
   formatContext,
   followUps,
   verifyAnswer(answer) {

@@ -38,8 +38,7 @@ import {
 } from "@phosphor-icons/react";
 import type { Store } from "@/lib/accounting/types";
 import { AgentChatPanel, type AgentChatRequest } from "@/components/agents/agent-chat-panel";
-import { GuideAssistant } from "@/components/guide/guide-assistant";
-import { ACC_DASHBOARD_TOURS } from "@/lib/guide/acc-dashboard-tours";
+import { GuideFab } from "@/components/guide/guide-fab";
 
 // AI đối soát kế toán (nút "Hỏi AI", nút "?" trên thẻ KPI, panel chat) bật mặc định trên web.
 // Tắt: đặt NEXT_PUBLIC_AI_RECONCILIATION=0 trong .env rồi build / khởi động lại.
@@ -2402,8 +2401,7 @@ export function AccountingDashboardView() {
 
   return (
     // Lưu ý: html font-size = 13px nên mốc container theo rem bị co lại; các mốc bố cục chính dùng px.
-    // Panel AI mở trên màn rộng: chừa chỗ bên phải để panel không che số.
-    <div className={`relative h-full overflow-y-auto bg-slate-50 ${AI_RECONCILIATION_ENABLED && agentOpen ? "min-[1180px]:pr-[488px]" : ""}`}>
+    <div className="relative h-full overflow-y-auto bg-slate-50">
       <AccountingFreshness
         view="dashboard" storeIds={validSelectedIds} team={selectedTeam} refreshKey={reloadKey}
         showStock={Boolean(responses[queryKey]?.byStore.some((store) => store.stockUnits != null))}
@@ -2412,7 +2410,8 @@ export function AccountingDashboardView() {
       {AI_RECONCILIATION_ENABLED && agentOpen && agentContext && (
         <AgentChatPanel
           agent="accounting-reconciliation"
-          title="AI đối soát kế toán"
+          title="AI Kế toán"
+          variant="floating"
           contextChips={agentChips}
           context={agentContext}
           request={agentRequest}
@@ -2774,18 +2773,6 @@ export function AccountingDashboardView() {
                 compactOnMobile
               />
             </div>
-            {AI_RECONCILIATION_ENABLED && (
-            <button
-              type="button"
-              onClick={() => setAgentOpen((v) => !v)}
-              disabled={!data}
-              title="Hỏi AI đối soát: số nào từ đâu ra, vì sao tăng / giảm"
-              className="flex h-[34px] shrink-0 cursor-pointer items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-2.5 text-[12px] font-bold text-indigo-700 shadow-2xs transition-colors hover:border-indigo-300 hover:bg-indigo-100 disabled:cursor-default disabled:opacity-50"
-            >
-              <SparkleIcon size={14} weight="fill" />
-              Hỏi AI
-            </button>
-            )}
             <button
               type="button"
               data-tour="acc-dash-refresh-btn"
@@ -2931,30 +2918,9 @@ export function AccountingDashboardView() {
         </div>
       </div>
 
-      <GuideAssistant
-        screen="acc-dashboard"
-        title="Trợ lý hướng dẫn Dashboard Kế toán"
-        tours={ACC_DASHBOARD_TOURS}
-        context={{
-          page: "Kế toán · Dashboard Overview",
-          store: validSelectedIds.length === 1 ? stores.find((s) => s.id === validSelectedIds[0])?.name : allSelected ? "Tất cả store" : `${validSelectedIds.length} stores`,
-          team: selectedTeam ?? undefined,
-          startDate: dateRange.startDate,
-          endDate: dateRange.endDate,
-        }}
-        contextChips={[
-          storeLabel,
-          `${shortDate(shownDateRange.startDate)} – ${shortDate(shownDateRange.endDate)}`,
-          ...(selectedTeam ? [`Team ${selectedTeam}`] : []),
-        ]}
-        suggestions={[
-          "Làm sao đọc nhanh Doanh thu và Lợi nhuận kỳ này?",
-          "Vì sao hôm nay chưa thấy số liệu của ngày hôm qua?",
-          "Store nào đang bị lỗ hoặc có TACOS vượt mức an toàn?",
-          "Làm sao để so sánh số liệu với cùng kỳ năm trước?",
-          "Lợi nhuận khác số tiền Payout Amazon chuyển về thế nào?",
-        ]}
-      />
+      {AI_RECONCILIATION_ENABLED && !agentOpen && (
+        <GuideFab open={false} onToggle={() => setAgentOpen(true)} />
+      )}
     </div>
   );
 }

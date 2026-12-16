@@ -8,8 +8,10 @@ import type { AgentTool } from "@/lib/agent-core/types";
 import { storeChannelsFor } from "@/lib/accounting/access";
 import type { DashboardCompareMode } from "@/lib/accounting/dashboard-periods";
 import { getKpi } from "@/lib/accounting/kpi-db";
+import { getKqkdAll } from "@/lib/accounting/kqkd-db";
 import { queryLiveStock } from "@/lib/accounting/live-inventory";
 import { getWeeklyReport } from "@/lib/accounting/weekly-report";
+import { getDatabaseClient } from "@/lib/db";
 import { accountingMetrics, type AccountingMetricRow } from "@/lib/metrics/accounting/definitions";
 import {
   loadPnlSnapshot,
@@ -459,6 +461,238 @@ const getStockDetailsTool: Tool<{ storeName: string; sku?: string; limit?: numbe
   },
 };
 
+const inspectSkuMasterTool: Tool<{ sku: string; storeName?: string }> = {
+  name: "inspect_sku_master",
+  label: "Đang tra Bảng mã SKU & giá vốn",
+  description: "Tra thông tin 1 SKU trong Bảng mã FBA / FBM (trạng thái Phát triển/Test/Bỏ, phí FBA/unit, % Referral, Basecost TB, product_type) và Basecost tháng mới nhất.",
+  permission: "read",
+  input: z.object({
+    sku: z.string().trim().min(1).max(80).describe("Mã SKU cần tra (khớp chính xác hoặc gần đúng)"),
+    storeName: z.string().max(100).optional().describe("Tên store (bỏ trống = mọi store được xem)"),
+  }),
+  async run(input, ctx) {
+    const targets = input.storeName
+      ? ctx.scope.stores.filter((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase())
+      : ctx.scope.stores;
+    if (!targets.length) throw new Error(input.storeName ? `Không có quyền hoặc không tìm thấy store "${input.storeName}".` : "Không có store nào.");
+    const storeIds = targets.map((s) => s.id);
+    const storeNameById = new Map(targets.map((s) => [s.id, s.name]));
+    const q = input.sku.trim().toUpperCase();
+    const sql = await getDatabaseClient();
+    const [fbaRows, fbmRows, monthlyRows] = await Promise.all([
+      sql<{
+        store_id: string;
+        sku: string;
+        asin: string | null;
+        status: string | null;
+        product_type: string | null;
+        loai: string | null;
+        amazon_fee: number | null;
+        referral_fee_pct: number | null;
+        basecost_tb: number | null;
+      }[]>`
+        SELECT store_id, sku, asin, status, product_type, loai,
+          amazon_fee::float, referral_fee_pct::float, basecost_tb::float
+        FROM accounting_sku_master
+        WHERE store_id = ANY(${storeIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
+        ORDER BY (UPPER(TRIM(sku)) = ${q}) DESC, updated_at DESC
+        LIMIT 12
+      `,
+      sql<{
+        store_id: string;
+        sku: string;
+        asin: string | null;
+        loai: string | null;
+        referral_fee_pct: number | null;
+        total_cost: number | null;
+      }[]>`
+        SELECT store_id, sku, asin, loai, referral_fee_pct::float, total_cost::float
+        FROM accounting_sku_master_fbm
+        WHERE store_id = ANY(${storeIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
+        ORDER BY (UPPER(TRIM(sku)) = ${q}) DESC
+        LIMIT 12
+      `,
+      sql<{ store_id: string; sku: string; year: number; month: number; base_cost: number | null }[]>`
+        SELECT store_id, sku, year, month, base_cost::float
+        FROM accounting_monthly_base_cost
+        WHERE store_id = ANY(${storeIds}) AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
+        ORDER BY year DESC, month DESC
+        LIMIT 12
+      `,
+    ]);
+    return {
+      query: q,
+      fbaMaster: fbaRows.map((r) => ({ ...r, store: storeNameById.get(r.store_id) ?? r.store_id })),
+      fbmMaster: fbmRows.map((r) => ({ ...r, store: storeNameById.get(r.store_id) ?? r.store_id })),
+      monthlyBaseCost: monthlyRows.map((r) => ({ ...r, store: storeNameById.get(r.store_id) ?? r.store_id })),
+    };
+  },
+};
+
+const getMonthlyKqkdTool: Tool<{ storeName?: string; year?: number; month?: number; includeTestingSkus?: boolean }> = {
+  name: "get_monthly_kqkd",
+  label: "Đang đọc Báo cáo tháng chốt (KQKD) & SKU Testing",
+  description: "Đọc số liệu Báo cáo tháng đã chốt (KQKD từ Transaction report: doanh thu, lãi thật, phí lưu kho, placement, lưu kho dài hạn, AWD, removal) và danh sách SKU Testing.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional().describe("Tên store (bỏ trống = mọi store được xem)"),
+    year: z.number().int().min(2020).max(2035).optional().describe("Năm (mặc định năm hiện tại)"),
+    month: z.number().int().min(1).max(12).optional().describe("Tháng 1–12 (bỏ trống = tất cả các tháng đã chốt trong năm)"),
+    includeTestingSkus: z.boolean().optional().describe("Có trả thêm top SKU Testing trong năm không"),
+  }),
+  async run(input, ctx) {
+    const now = new Date();
+    const year = input.year ?? now.getFullYear();
+    const targets = input.storeName
+      ? ctx.scope.stores.filter((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase())
+      : ctx.scope.stores;
+    if (!targets.length) throw new Error(input.storeName ? `Không có quyền hoặc không tìm thấy store "${input.storeName}".` : "Không có store nào.");
+    const storeIds = targets.map((s) => s.id);
+    const storeNameById = new Map(targets.map((s) => [s.id, s.name]));
+    const sql = await getDatabaseClient();
+    const monthlyRows = await sql<Record<string, unknown>[]>`
+      SELECT store_id, year, month,
+        total_revenue::float, total_profit::float, total_ads_fee::float,
+        total_storage_fee::float, total_placement_fee::float, total_long_term_fee::float,
+        total_fba_customer_return_fee::float, total_removal::float, total_liquidations::float,
+        awd_subscription_fees::float, total_adjustment::float
+      FROM accounting_monthly_store_summary
+      WHERE store_id = ANY(${storeIds}) AND year = ${year}
+        ${input.month ? sql`AND month = ${input.month}` : sql``}
+      ORDER BY month DESC, store_id ASC
+      LIMIT 36
+    `;
+    let testingSkus: Array<Record<string, unknown>> | undefined;
+    if (input.includeTestingSkus) {
+      const kqkd = await getKqkdAll(storeIds, year);
+      testingSkus = [...kqkd.skus]
+        .sort((a, b) => b.revenue - a.revenue)
+        .slice(0, 12)
+        .map((s) => ({
+          sku: s.sku,
+          status: s.status,
+          productType: s.product_type,
+          listingMonth: s.listing_month,
+          evalMonth: s.eval_month,
+          revenue: s.revenue,
+          quantity: s.quantity,
+          adsFee: s.ads_fee,
+          profit: s.profit,
+          winWindow: s.win_window ?? null,
+        }));
+    }
+    return {
+      year,
+      monthlySummary: monthlyRows.map((r) => ({ ...r, store: storeNameById.get(String(r.store_id)) ?? r.store_id })),
+      ...(testingSkus ? { testingSkus } : {}),
+    };
+  },
+};
+
+const queryOrdersTool: Tool<{
+  channel?: "FBA" | "FBM";
+  storeName?: string;
+  sku?: string;
+  orderId?: string;
+  startDate?: string;
+  endDate?: string;
+  sort?: "oldest" | "newest" | "largest";
+  includeCancelled?: boolean;
+  limit?: number;
+}> = {
+  name: "query_orders",
+  label: "Đang tra cứu đơn hàng FBA / FBM",
+  description: "Tìm đơn hàng cụ thể trong bảng accounting_orders (đơn đầu tiên, đơn mới nhất, đơn lớn nhất, theo kênh FBA/FBM, store, SKU, hoặc Order ID).",
+  permission: "read",
+  input: z.object({
+    channel: z.enum(["FBA", "FBM"]).optional().describe("Kênh (FBA hoặc FBM)"),
+    storeName: z.string().max(100).optional().describe("Tên store (bỏ trống = mọi store được xem)"),
+    sku: z.string().max(80).optional().describe("Lọc theo SKU"),
+    orderId: z.string().max(60).optional().describe("Tìm theo Amazon Order ID"),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    sort: z.enum(["oldest", "newest", "largest"]).optional().describe("oldest = đơn đầu tiên/cũ nhất; newest = mới nhất; largest = giá trị lớn nhất"),
+    includeCancelled: z.boolean().optional().describe("Có gồm đơn hủy Cancelled không (mặc định false)"),
+    limit: z.number().int().min(1).max(20).optional(),
+  }),
+  async run(input, ctx) {
+    const targets = input.storeName
+      ? ctx.scope.stores.filter((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase())
+      : ctx.scope.stores;
+    if (!targets.length) throw new Error(input.storeName ? `Không có quyền hoặc không tìm thấy store "${input.storeName}".` : "Không có store nào.");
+    const storeNameById = new Map(targets.map((s) => [s.id, s.name]));
+    const fbaIds: string[] = [];
+    const fbmIds: string[] = [];
+    for (const s of targets) {
+      const channels = ctx.scope.access.full ? (["FBA", "FBM"] as const) : storeChannelsFor(ctx.scope.access, s.id);
+      if ((!input.channel || input.channel === "FBA") && channels.includes("FBA")) fbaIds.push(s.id);
+      if ((!input.channel || input.channel === "FBM") && channels.includes("FBM")) fbmIds.push(s.id);
+    }
+    if (!fbaIds.length && !fbmIds.length) {
+      throw new Error(`Bạn không có quyền xem đơn hàng kênh ${input.channel ?? "FBA/FBM"} của store này.`);
+    }
+    const sql = await getDatabaseClient();
+    const channelCond =
+      fbaIds.length && fbmIds.length
+        ? sql`((o.store_id = ANY(${fbaIds}) AND o.fulfillment_channel = 'Amazon') OR (o.store_id = ANY(${fbmIds}) AND o.fulfillment_channel = 'Merchant'))`
+        : fbaIds.length
+          ? sql`(o.store_id = ANY(${fbaIds}) AND o.fulfillment_channel = 'Amazon')`
+          : sql`(o.store_id = ANY(${fbmIds}) AND o.fulfillment_channel = 'Merchant')`;
+    const orderBy =
+      input.sort === "oldest"
+        ? sql`o.date ASC, o.id ASC`
+        : input.sort === "largest"
+          ? sql`(COALESCE(o.item_price, 0) + COALESCE(o.shipping_price, 0)) DESC, o.date DESC`
+          : sql`o.date DESC, o.id DESC`;
+    const skuQ = (input.sku ?? "").trim().toUpperCase();
+    const orderQ = (input.orderId ?? "").trim();
+    const rows = await sql<{
+      store_id: string;
+      date: string;
+      amazon_order_id: string;
+      fulfillment_channel: string;
+      sku: string;
+      asin: string | null;
+      product_name: string | null;
+      quantity: number | null;
+      item_price: number | null;
+      shipping_price: number | null;
+      currency: string | null;
+      order_status: string | null;
+    }[]>`
+      SELECT o.store_id, o.date::text AS date, o.amazon_order_id, o.fulfillment_channel,
+        o.sku, o.asin, o.product_name, o.quantity::int, o.item_price::float,
+        o.shipping_price::float, o.currency, o.order_status
+      FROM accounting_orders o
+      WHERE ${channelCond}
+        ${input.includeCancelled ? sql`` : sql`AND LOWER(COALESCE(o.order_status, '')) NOT IN ('cancelled', 'canceled')`}
+        ${skuQ ? sql`AND UPPER(TRIM(o.sku)) LIKE ${`%${skuQ}%`}` : sql``}
+        ${orderQ ? sql`AND o.amazon_order_id ILIKE ${`%${orderQ}%`}` : sql``}
+        ${input.startDate ? sql`AND o.date >= ${input.startDate}::date` : sql``}
+        ${input.endDate ? sql`AND o.date <= ${input.endDate}::date` : sql``}
+      ORDER BY ${orderBy}
+      LIMIT ${input.limit ?? 10}
+    `;
+    return {
+      count: rows.length,
+      orders: rows.map((r) => ({
+        date: r.date,
+        orderId: r.amazon_order_id,
+        store: storeNameById.get(r.store_id) ?? r.store_id,
+        channel: r.fulfillment_channel === "Merchant" ? "FBM" : "FBA",
+        sku: r.sku,
+        asin: r.asin,
+        productName: r.product_name,
+        quantity: r.quantity,
+        itemPrice: r.item_price,
+        shippingPrice: r.shipping_price,
+        currency: r.currency,
+        status: r.order_status,
+      })),
+    };
+  },
+};
+
 export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [
   listStores,
   getDefinition,
@@ -467,7 +701,10 @@ export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [
   breakdown,
   checks,
   trace,
+  queryOrdersTool,
   getWeeklyReportTool,
   getKpiSummaryTool,
   getStockDetailsTool,
+  inspectSkuMasterTool,
+  getMonthlyKqkdTool,
 ];

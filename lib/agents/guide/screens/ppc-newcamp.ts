@@ -1,6 +1,8 @@
 import "server-only";
 
-import type { GuideContext, GuideScreen } from "@/lib/agents/guide/types";
+import type { AgentTool } from "@/lib/agent-core/types";
+import type { GuideContext, GuideScope, GuideScreen } from "@/lib/agents/guide/types";
+import { ppcSharedSupportTools } from "@/lib/agents/guide/screens/ppc-shared-tools";
 import { PPC_NEW_CAMP_TOURS } from "@/lib/guide/ppc-new-camp-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { PPC_NEW_CAMP_KNOWLEDGE } from "@/lib/agents/guide/knowledge/ppc-newcamp";
@@ -17,6 +19,7 @@ export const screen: GuideScreen = {
   id: "ppc-newcamp",
   title: "Trợ lý hướng dẫn Lên Camp SKU Mới",
   feature: "ppc",
+  tools: ppcSharedSupportTools,
   formatContext,
   followUps,
   verifyAnswer(answer) {

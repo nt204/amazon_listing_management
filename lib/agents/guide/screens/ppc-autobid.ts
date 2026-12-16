@@ -8,6 +8,7 @@ import type { PpcRuleDefinition } from "@/lib/ppc/sku-architecture-types";
 import { PPC_AUTOBID_TOURS } from "@/lib/guide/ppc-autobid-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { PPC_AUTOBID_KNOWLEDGE } from "@/lib/agents/guide/knowledge/ppc-autobid";
+import { ppcSharedSupportTools } from "@/lib/agents/guide/screens/ppc-shared-tools";
 
 // Trợ lý hướng dẫn sử dụng tab PPC "Đề xuất & Auto Bid" (THỬ NGHIỆM). Không đọc / đổi dữ liệu kinh doanh:
 // chỉ trả lời cách dùng + logic, gắn kịch bản [[tour:<id>]] để giao diện làm mẫu trên màn hình.
@@ -80,7 +81,7 @@ export const screen: GuideScreen = {
   feature: "ppc",
   formatContext,
   followUps,
-  tools: [getBidRules as AgentTool<GuideScope>],
+  tools: [getBidRules as AgentTool<GuideScope>, ...ppcSharedSupportTools],
   verifyAnswer(answer, toolsUsed) {
     const unknown = extractTourIds(answer).filter((id) => !TOUR_IDS.has(id));
     if (unknown.length) {

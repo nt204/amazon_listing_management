@@ -1,6 +1,8 @@
 import "server-only";
 
-import type { GuideContext, GuideScreen } from "@/lib/agents/guide/types";
+import type { AgentTool } from "@/lib/agent-core/types";
+import type { GuideContext, GuideScope, GuideScreen } from "@/lib/agents/guide/types";
+import { ppcSharedSupportTools } from "@/lib/agents/guide/screens/ppc-shared-tools";
 import { PPC_MANUAL_BID_TOURS } from "@/lib/guide/ppc-manual-bid-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { PPC_MANUAL_BID_KNOWLEDGE } from "@/lib/agents/guide/knowledge/ppc-manualbid";
@@ -17,6 +19,7 @@ export const screen: GuideScreen = {
   id: "ppc-manualbid",
   title: "Trợ lý hướng dẫn Chỉnh Bid Tay",
   feature: "ppc",
+  tools: ppcSharedSupportTools,
   formatContext,
   followUps,
   verifyAnswer(answer) {
