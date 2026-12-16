@@ -4,7 +4,7 @@
 //     [--stores=MALFIRST,BOZSPACER,LIMIMA,EKASPEEK] [--max-seeds=40] [--top=3] [--min-volume=200]
 //     [--refresh-days=60] [--frequency=once|weekly] [--dry-run]
 //
-// Mỗi keyword gốc tốn 1 lượt Magnet (tài khoản H10 Xray). --dry-run: vẫn gọi Magnet, chỉ in biến thể, không ghi DB.
+// Mỗi keyword gốc tốn 1 lượt Magnet (tài khoản H10 chính — phiên bulk, helium10_config). --dry-run: vẫn gọi Magnet, chỉ in biến thể, không ghi DB.
 import { runKeywordExpansion } from "../lib/niche-research/keyword-expansion-run";
 import type { WatchFrequency } from "../lib/niche-research/watch";
 

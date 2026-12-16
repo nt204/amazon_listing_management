@@ -86,7 +86,7 @@ export async function loadSellingSeeds(stores: string[], sinceMonth: number): Pr
 
 async function magnet(seed: string): Promise<MagnetKeyword[]> {
   const { mineHelium10Keywords } = await import("../helium10-playwright");
-  const res = await mineHelium10Keywords({ account: "xray", keyword: seed, marketplace: "US", limit: 200, directApiOnly: true });
+  const res = await mineHelium10Keywords({ account: "bulk", keyword: seed, marketplace: "US", limit: 200, directApiOnly: true });
   const sql = await getDatabaseClient();
   await upsertVolumes(sql, "US", "helium10_magnet", res.keywords).catch(() => undefined);
   return res.keywords.map((k) => ({ keyword: k.keyword, searchVolume: k.search_volume }));
