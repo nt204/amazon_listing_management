@@ -11,6 +11,7 @@ import { getDatabaseClient } from "../db";
 import { acquireMockupImageSlot } from "../mockup-capacity";
 import { normalizeObjectKeyPrefix, retainDatabaseObjectBytes } from "../object-storage-core";
 import { getStoredObject, objectStorageDriver, putStoredObject, r2KeyPrefix } from "../object-storage";
+import type { ArtVariant } from "./gap-art";
 import type { GapIdea } from "./gap-store";
 
 const MIME = "image/webp";
@@ -32,10 +33,28 @@ async function fetchImage(url: string, name: string) {
   return toFile(png, `${name}.png`, { type: "image/png" });
 }
 
-export function gapImagePrompt(idea: Pick<GapIdea, "nicheLabel" | "phoiLabel" | "productType" | "material" | "ai" | "kind">, designRefs: number) {
+export function gapImagePrompt(
+  idea: Pick<GapIdea, "nicheLabel" | "phoiLabel" | "productType" | "material" | "ai" | "kind">,
+  designRefs: number,
+  variant?: ArtVariant,
+) {
   const refs = Array.from({ length: designRefs }, (_, i) => i + 1).join(" and ");
   const blank = designRefs + 1;
   const sameBlank = idea.kind === "deepen" || idea.kind === "emerging";
+  if (variant) {
+    // Art ghép từ các phần của mẫu đang bán (ảnh tham chiếu = chính các mẫu nguồn của biến thể)
+    return [
+      `Product concept photo for an Amazon listing: a ${idea.material} ${idea.productType} (${idea.phoiLabel}) with a "${idea.nicheLabel}" design.`,
+      `Image ${refs}: best-selling "${idea.nicheLabel}" products — the artwork elements below are taken from them; combine them into ONE new design (do not reproduce any single reference as-is).`,
+      `Image ${blank}: the target blank — copy its material, shape, thickness, finish, hanging/stand hardware and size feel. Ignore its artwork.`,
+      idea.ai?.phoi ? `Blank details: ${idea.ai.phoi}` : "",
+      `Artwork = combine exactly these proven elements: ${variant.parts.map((p) => (p.what ? `${p.what}: ${p.text}` : p.text)).join("; ")}.`,
+      variant.quote ? `Printed text: "${variant.quote}"` : "",
+      idea.ai?.avoid ? `Avoid: ${idea.ai.avoid}` : "",
+      "Do not copy names, photos of people, logos or brands from the reference images; use generic placeholder names if names are needed.",
+      "Single product, centred, soft studio light, clean simple background, photorealistic, no watermark, no extra captions.",
+    ].filter(Boolean).join("\n");
+  }
   return [
     `Product concept photo for an Amazon listing: a ${idea.material} ${idea.productType} (${idea.phoiLabel}) with a "${idea.nicheLabel}" design.`,
     sameBlank
@@ -61,14 +80,26 @@ function imageClient() {
 
 /** Tạo một ảnh minh hoạ cho cặp, lưu lại, trả id. Chạy 30–90 giây. */
 export async function generateGapImage(idea: GapIdea, actor: string, signal?: AbortSignal): Promise<GapImage> {
-  const designs = idea.nicheTop.slice(0, 2);
+  const sql = await getDatabaseClient();
+  // Có biến thể art: mỗi lần tạo vẽ biến thể kế tiếp (ảnh thứ n của cặp → biến thể n mod số biến thể)
+  const variants = idea.ai?.variants ?? [];
+  let variant: ArtVariant | undefined;
+  if (variants.length) {
+    const [{ n }] = await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM rnd_gap_images WHERE niche = ${idea.niche} AND phoi = ${idea.phoi}`;
+    variant = variants[n % variants.length];
+  }
+  const sourceOf = new Map((idea.ai?.sources ?? []).map((s) => [s.asin, s]));
+  const variantRefs = variant
+    ? Array.from(new Set(variant.parts.map((p) => p.asin))).map((a) => sourceOf.get(a)).filter((s) => s != null).slice(0, 2)
+    : [];
+  const designs = variantRefs.length ? variantRefs : idea.nicheTop.slice(0, 2);
   const blank = idea.phoiTop[0];
   if (!designs.length || !blank) throw new Error("Thiếu ảnh mẫu design / phôi để tạo ảnh.");
   const inputs = await Promise.all([
     ...designs.map((a, i) => fetchImage(a.image, `design-${i + 1}`)),
     fetchImage(blank.image, "blank"),
   ]);
-  const prompt = gapImagePrompt(idea, designs.length);
+  const prompt = gapImagePrompt(idea, designs.length, variantRefs.length ? variant : undefined);
 
   const client = imageClient();
   const configured = process.env.CHEAPKEYAI_UPSTREAM_MODEL?.trim();
@@ -103,7 +134,6 @@ export async function generateGapImage(idea: GapIdea, actor: string, signal?: Ab
   if (key) {
     await putStoredObject({ key, bytes: webp, contentType: MIME, sha256: createHash("sha256").update(webp).digest("hex"), metadata: { kind: "rnd-gap-image" } });
   }
-  const sql = await getDatabaseClient();
   const [row] = await sql<{ created_at: Date }[]>`
     INSERT INTO rnd_gap_images (id, niche, phoi, object_key, bytes, prompt, created_by)
     VALUES (${id}, ${idea.niche}, ${idea.phoi}, ${key}, ${!useR2 || retainDatabaseObjectBytes() ? webp : null}, ${prompt}, ${actor})

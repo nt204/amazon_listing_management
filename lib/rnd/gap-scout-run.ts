@@ -11,6 +11,7 @@ import { parseBoughtPastMonth } from "../niche-research/types";
 import { amazonThumbnail } from "../niche-research/classify-vision";
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { runWithConcurrency } from "../run-with-concurrency";
+import { artSources, parseVariants, phraseLikePattern, variantSummary, type ArtSource, type ArtVariant } from "./gap-art";
 import { PRESET_VI, resolveScoutConfig, type DeepPartial, type ScoutConfig, type ScoutPreset } from "./gap-config";
 import {
   findIdeas,
@@ -60,6 +61,13 @@ export interface AiIdea {
   avoid?: string;
   /** Một dòng ≤ 12 chữ tóm art mới — hiện ở danh sách thay cho cả câu Giữ / Đổi (từ 16/12/2026). */
   headline?: string;
+  /**
+   * Từ 16/12/2026 (lượt sau): 3 biến thể art ghép từ mẫu đang bán, mỗi phần dẫn mẫu nguồn. Mảng rỗng = không đủ mẫu
+   * để ghép art có căn cứ. Lượt cũ không có → dùng keep / change.
+   */
+  variants?: ArtVariant[];
+  /** Mẫu nguồn đã gửi AI (để hiện ảnh + số bán cạnh từng phần). */
+  sources?: ArtSource[];
 }
 
 export interface ScoutResult {
@@ -209,6 +217,40 @@ async function magnetKeywords(sql: Sql, seed: string, magnetCache: Map<string, K
   return found;
 }
 
+/** Mỗi lượt chạy tối đa từng này lượt Magnet cho cụm tìm kiếm của art (kho keyword đủ thì không tốn lượt). */
+const PHRASE_MAGNET_BUDGET = 30;
+
+/**
+ * Lượt tìm của cụm chữ trong art (nguồn 3): keyword lớn nhất chứa đủ các chữ của cụm — kho keyword (≤ 90 ngày)
+ * trước, thiếu thì Magnet đúng cụm đó (còn lượt). null = chưa có số.
+ */
+async function phraseEvidence(
+  sql: Sql,
+  phrase: string,
+  useH10: boolean,
+  magnetCache: Map<string, KeywordEvidence[]>,
+  budget: { left: number },
+  log: (line: string) => void,
+): Promise<{ keyword: string; volume: number } | null> {
+  const like = phraseLikePattern(phrase);
+  if (!like) return null;
+  const [row] = await sql<{ keyword_norm: string; search_volume: number }[]>`
+    SELECT keyword_norm, search_volume FROM keyword_search_volumes
+    WHERE marketplace = 'US' AND search_volume > 0 AND fetched_at > NOW() - INTERVAL '90 days'
+      AND replace(keyword_norm, '''', '') LIKE ${like}
+    ORDER BY search_volume DESC LIMIT 1
+  `;
+  if (row) return { keyword: row.keyword_norm, volume: Number(row.search_volume) };
+  const seed = normalizeVolumeKeyword(phrase);
+  if (!useH10 || (!magnetCache.has(seed) && budget.left <= 0)) return null;
+  if (!magnetCache.has(seed)) budget.left -= 1;
+  const re = new RegExp(`^${like.replace(/%/g, ".*")}$`);
+  const best = (await magnetKeywords(sql, seed, magnetCache, log))
+    .filter((k) => (k.searchVolume ?? 0) > 0 && re.test(k.keyword.replace(/'/g, "")))
+    .sort((a, b) => (b.searchVolume ?? 0) - (a.searchVolume ?? 0))[0];
+  return best ? { keyword: best.keyword, volume: best.searchVolume ?? 0 } : null;
+}
+
 /** Search volume keyword: kho keyword_search_volumes (≤ 30 ngày) trước, thiếu thì Magnet (1 lượt / keyword ngách). */
 async function keywordEvidence(
   sql: Sql,
@@ -306,11 +348,27 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
 
 // ---------- Tầng 4: AI ----------
 
-function parseIdea(content: string): AiIdea | null {
+export function parseIdea(content: string, sources: ArtSource[] = []): AiIdea | null {
   const raw = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
   try {
     const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
     const text = (v: unknown) => String(v ?? "").trim();
+    if (Array.isArray(j.variants)) {
+      const variants = parseVariants(j.variants, sources);
+      return {
+        feasible: j.feasible !== false,
+        rejectReason: typeof j.reject_reason === "string" && j.reject_reason.trim() ? j.reject_reason.trim() : null,
+        phoi: text(j.phoi),
+        art: variants[0] ? variantSummary(variants[0]) : "",
+        risk: text(j.risk),
+        keep: "",
+        change: variants[0] ? variantSummary(variants[0]) : "",
+        avoid: text(j.avoid),
+        headline: variants[0]?.headline ?? "",
+        variants,
+        sources,
+      };
+    }
     const change = text(j.change);
     return {
       feasible: j.feasible !== false,
@@ -328,53 +386,60 @@ function parseIdea(content: string): AiIdea | null {
   }
 }
 
-async function writeIdea(client: ReturnType<typeof createModelClient>, gap: ScoredGap): Promise<AiIdea | null> {
+export async function writeIdea(client: ReturnType<typeof createModelClient>, gap: ScoredGap): Promise<AiIdea | null> {
   const kind = gap.kind ?? "transfer";
   const designPct = Object.entries(gap.designMix)
     .sort((a, b) => b[1] - a[1])
     .map(([k, v]) => `${k} ${Math.round(v * 100)}%`)
     .join(", ");
-  const designs = gap.nicheTop.slice(0, 4).filter((a) => a.image);
+  const sources = artSources(gap);
   const blanks = kind === "transfer" ? gap.phoiTop.slice(0, 1).filter((a) => a.image) : [];
-  const images = [...designs, ...blanks];
-  const designNote = kind === "transfer" ? `mẫu "${gap.nicheLabel}" bán chạy (trên phôi khác)` : `mẫu "${gap.nicheLabel}" bán chạy trên chính ${gap.phoiLabel}`;
-  const list = images
-    .map((a, i) => `Ảnh ${i + 1}: ${i < designs.length ? designNote : `phôi ${gap.phoiLabel} bán chạy (chủ đề khác)`} — "${a.title.slice(0, 120)}" (${a.sales}/tháng${a.ageDays != null ? `, ra ${a.ageDays} ngày` : ""})`)
-    .join("\n");
+  const list = [
+    ...sources.map((m) => `${m.id}: mẫu "${gap.nicheLabel}" trên ${m.onTarget ? `chính ${gap.phoiLabel}` : m.phoiLabel} — "${m.title.slice(0, 120)}" (${m.sales}/tháng)`),
+    ...blanks.map(() => `Ảnh cuối: phôi ${gap.phoiLabel} bán chạy (chủ đề khác) — chỉ để biết phôi, KHÔNG phải nguồn art`),
+  ].join("\n");
+  const images = [...sources.map((m) => m.image), ...blanks.map((a) => a.image)];
   const task: Record<string, string> = {
     transfer: `Hướng "Chuyển phôi": đưa chủ đề "${gap.nicheLabel}" (đang bán tốt trên ${gap.provenPhoi.map((p) => p.label).join(", ")}) sang phôi "${gap.phoiLabel}" — trên phôi này mới có ${gap.cellAsins} mẫu của chủ đề.
-Xem ảnh: design có in/khắc được lên "${gap.phoiLabel}" không. Nếu chủ đề chỉ bán được nhờ đặc tính riêng của phôi cũ (kính màu xuyên sáng, tượng 3D…) thì feasible=false.
-Ảnh phôi đích chỉ để biết chất liệu / cách làm phôi; KHÔNG lấy motif của nó (thuộc chủ đề khác).`,
-    deepen: `Hướng "Đào sâu": cặp "${gap.nicheLabel}" × "${gap.phoiLabel}" đang thắng (${gap.cellAsins} mẫu bán tốt). Đề xuất thêm một art MỚI trên đúng phôi này, khác các mẫu đang bán nhưng giữ điều khách đang mua.`,
-    emerging: `Hướng "Mới nổi": mẫu "${gap.nicheLabel}" trên "${gap.phoiLabel}" mới ra mà đã bán nhanh. Đề xuất mẫu của mình theo xu hướng này, khác mẫu đang bán. Nếu chỉ bán nhờ một sự kiện/meme đã qua thì feasible=false.`,
+Xem ảnh: design có in/khắc được lên "${gap.phoiLabel}" không. Nếu chủ đề chỉ bán được nhờ đặc tính riêng của phôi cũ (kính màu xuyên sáng, tượng 3D…) thì feasible=false.`,
+    deepen: `Hướng "Đào sâu": cặp "${gap.nicheLabel}" × "${gap.phoiLabel}" đang thắng (${gap.cellAsins} mẫu bán tốt). Làm thêm mẫu trên đúng phôi này.`,
+    emerging: `Hướng "Mới nổi": mẫu "${gap.nicheLabel}" trên "${gap.phoiLabel}" mới ra mà đã bán nhanh. Làm mẫu của mình theo xu hướng này. Nếu chỉ bán nhờ một sự kiện/meme đã qua thì feasible=false.`,
   };
   const prompt = `Bạn là R&D sản phẩm POD (in theo đơn) trên Amazon. Kiểu design của chủ đề theo sales: ${designPct}.
 ${task[kind]}
+Mẫu nguồn (ảnh theo đúng thứ tự):
 ${list}
 
-Việc của bạn (KHÔNG viết số liệu, số liệu đã có riêng). Rút từ ảnh mẫu bán chạy, viết như thẻ brief cho designer:
+Art PHẢI có căn cứ: KHÔNG tự nghĩ chi tiết mới. Mỗi art là cách GHÉP các phần đã có trên mẫu nguồn đang bán:
+bố cục, câu chữ, hình minh hoạ, kiểu chữ, cá nhân hoá (tên/năm), khung viền, màu. Mỗi phần ghi rõ lấy từ mẫu nào (from = M1, M2…).
+Đề xuất 3 biến thể, 3 cách ghép khác nhau. Mỗi biến thể 3–5 phần, ghép từ ÍT NHẤT 2 mẫu khác nhau; MỘT mẫu góp tối đa
+một nửa số phần (lấy gần hết từ 1 mẫu = chép, sẽ bị loại). Câu chữ và hình minh hoạ chính phải lấy từ HAI mẫu khác nhau.
+Câu chữ: dùng lại / ghép câu chữ đã có trên mẫu nguồn (quote ghi đúng chữ tiếng Anh sẽ in; không có chữ thì để rỗng).
+search_phrase: cụm 2–4 chữ tiếng Anh người mua hay gõ trên Amazon cho art này (vd "grandmas kitchen"), không kèm tên phôi.
+Ưu tiên phần lấy từ mẫu trên đúng phôi đích và mẫu bán nhiều.
+Các trường khác (KHÔNG viết số liệu, số liệu đã có riêng):
 - phoi: phôi cụ thể (hình dạng, kích thước, kiểu dây/đế).
-- keep (Proven Pattern): điểm chung của các mẫu đang bán mà khách mua — phải GIỮ (motif, bố cục, màu, kiểu chữ, cá nhân hoá…).
-- change (Differentiated Angle): một art cụ thể của mình — PHẢI ĐỔI gì so với mẫu đang bán (art mới, style, bố cục, quote…).
-- avoid: điều phải TRÁNH (chép y nguyên, chi tiết khó in trên phôi này…).
+- avoid: điều phải TRÁNH (chép y nguyên một mẫu, chi tiết khó in trên phôi này…).
 - risk: rủi ro sản xuất; không có thì ghi "Không thấy".
-- headline: tóm art mới (change) trong tối đa 10 chữ, như tên mẫu; không nhắc lại tên chủ đề hay phôi.
+- headline (mỗi biến thể): tên mẫu tối đa 10 chữ tiếng Việt; không nhắc lại tên chủ đề hay phôi.
 Luật bắt buộc:
-- GIỮ NGUYÊN chủ đề "${gap.nicheLabel}" và dịp (occasion) của các mẫu đang bán (mẫu Giáng sinh thì vẫn Giáng sinh, không đổi sang sinh nhật, Valentine, Halloween…). Chỉ đổi art, không đổi dịp hay chủ đề.
+- GIỮ NGUYÊN chủ đề "${gap.nicheLabel}" và dịp (occasion) của các mẫu đang bán (mẫu Giáng sinh thì vẫn Giáng sinh, không đổi sang sinh nhật, Valentine, Halloween…).
+- Không chép tên riêng, logo, ảnh người thật của mẫu nguồn.
 - Chủ đề là thương hiệu, đội thể thao, trường đại học, giải đấu, nhân vật phim/truyện/game hoặc người nổi tiếng → feasible=false, reject_reason bắt đầu bằng "Bản quyền:".
-Trả JSON thuần, tiếng Việt, mỗi trường 1 câu ngắn:
-{"feasible": true, "reject_reason": "", "phoi": "...", "keep": "...", "change": "...", "avoid": "...", "risk": "...", "headline": "..."}`;
+Trả JSON thuần, tiếng Việt (trừ quote / search_phrase), mỗi trường 1 câu ngắn:
+{"feasible": true, "reject_reason": "", "phoi": "...", "avoid": "...", "risk": "...",
+ "variants": [{"headline": "...", "quote": "...", "search_phrase": "...", "parts": [{"what": "bố cục", "text": "...", "from": "M1"}, {"what": "câu chữ", "text": "...", "from": "M3"}]}]}`;
   const res = await client.complete({
     messages: [{
       role: "user",
       content: [
         { type: "text", text: prompt },
-        ...images.map((a) => ({ type: "image_url" as const, image_url: { url: amazonThumbnail(a.image) } })),
+        ...images.map((url) => ({ type: "image_url" as const, image_url: { url: amazonThumbnail(url) } })),
       ],
     }],
     temperature: 0.3,
   });
-  return parseIdea(res.content ?? "");
+  return parseIdea(res.content ?? "", sources);
 }
 
 // ---------- Chạy cả luồng ----------
@@ -510,6 +575,24 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
       if (g.ai) opt.aiCache?.set(key, g.ai);
     });
     log(`Tầng 4: AI đã xem ${pool.length} cặp`);
+    // Nguồn 3: lượt tìm của cụm chữ trong từng biến thể art
+    const phraseBudget = { left: PHRASE_MAGNET_BUDGET };
+    const phraseCache = new Map<string, { keyword: string; volume: number } | null>();
+    let phrases = 0;
+    for (const g of pool) {
+      for (const v of g.ai?.variants ?? []) {
+        if (v.phrase !== undefined || !v.searchPhrase) continue;
+        if (!phraseCache.has(v.searchPhrase)) {
+          phraseCache.set(
+            v.searchPhrase,
+            await phraseEvidence(sql, v.searchPhrase, opt.useH10, magnetCache, phraseBudget, log).catch(() => null),
+          );
+        }
+        v.phrase = phraseCache.get(v.searchPhrase) ?? null;
+        if (v.phrase) phrases += 1;
+      }
+    }
+    log(`Tầng 4: ${phraseCache.size} cụm tìm kiếm của art, ${phrases} biến thể có lượt tìm (${PHRASE_MAGNET_BUDGET - phraseBudget.left} lượt Magnet)`);
   }
   // Mỗi hướng tối đa 1/3 danh sách (để đủ hướng), mỗi phôi / chủ đề tối đa perPhoiFinal / perNicheFinal gợi ý (đỡ lặp);
   // hướng thiếu thì hướng khác bù

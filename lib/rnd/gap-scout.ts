@@ -170,6 +170,8 @@ export interface GapCandidate {
   /** ASIN bán chạy nhất của ngách (ảnh mẫu design) và của phôi đích (ảnh mẫu phôi). */
   nicheTop: ScoutAsin[];
   phoiTop: ScoutAsin[];
+  /** Mẫu bán chạy nhất của ngách trên các phôi KHÁC phôi đích — nguồn ghép art (câu chữ / hình đã bán). Từ 16/12/2026. */
+  nicheOtherTop?: ScoutAsin[];
   /** Mẫu đem tra Xray: các mẫu quanh mức giữa (cùng tập tính số dự kiến), không phải mẫu bán nhiều nhất. */
   xraySample?: ScoutAsin[];
   /** Có lý do thì không đem kiểm chứng / AI: phôi không tương thích, dính bản quyền. */
@@ -369,6 +371,7 @@ function baseCandidate(agg: Agg, niche: string, n: NicheAgg, phoiKeyValue: strin
     phoiSales: p ? Math.round(p.sales) : undefined,
     // Ảnh mẫu phôi: mẫu bán chạy nhất của phôi thuộc chủ đề KHÁC
     phoiTop: (p?.top ?? []).filter((a) => a.niche !== niche).slice(0, 2),
+    nicheOtherTop: n.asins.filter((a) => phoiKey(a) !== phoiKeyValue).sort((x, y) => y.sales - x.sales).slice(0, 3),
   };
 }
 

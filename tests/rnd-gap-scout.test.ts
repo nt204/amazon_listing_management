@@ -492,3 +492,43 @@ test("findDeepen: cần ≥2 mẫu bán ≥50 đơn/tháng trên phôi (một m�
   const two = [asin("owl", "acrylic", 900), asin("owl", "acrylic", 60), asin("owl", "acrylic", 10)];
   assert.equal(findDeepen(two, { minNicheSales: 500, minNicheAsins: 1, minCellSales: 500 }).length, 1);
 });
+
+test("art có căn cứ: nguồn mẫu = mẫu trên phôi đích trước, rồi cùng ngách trên phôi khác; chỉ mẫu có ảnh", async () => {
+  const { artSources } = await import("../lib/rnd/gap-art");
+  const img = (n: number) => ({ image: `https://m.media-amazon.com/images/I/x${n}._AC_UL320_.jpg` });
+  const rows = [
+    asin("grandma", "wooden", 1366, img(1)),
+    asin("grandma", "wooden", 1000, img(2)),
+    asin("grandma", "wooden", 649, img(3)),
+    asin("grandma", "wooden", 300),
+    asin("grandma", "ceramic", 2000, { ...img(4), productType: "mug" }),
+  ];
+  const [gap] = findDeepen(rows, { minNicheSales: 500, minNicheAsins: 1, minCellSales: 500, minCellAsins: 3, minStrongAsins: 2 });
+  assert.ok(gap);
+  const sources = artSources(gap);
+  assert.deepEqual(sources.map((s) => [s.id, s.sales, s.onTarget]), [["M1", 1366, true], ["M2", 1000, true], ["M3", 649, true], ["M4", 2000, false]]);
+  assert.equal(sources[3].phoiLabel, "mug ceramic phẳng");
+});
+
+test("art có căn cứ: bỏ phần không dẫn mẫu nguồn, bỏ biến thể chép 1 mẫu, tối đa 3 biến thể", async () => {
+  const { parseVariants, phraseLikePattern } = await import("../lib/rnd/gap-art");
+  const src = (id: string, asinCode: string) => ({ id, asin: asinCode, title: "", image: "x", sales: 100, phoiLabel: "", onTarget: true });
+  const sources = [src("M1", "A1"), src("M2", "A2"), src("M3", "A3")];
+  const part = (from: string, text = "chữ") => ({ what: "câu chữ", text, from });
+  const variants = parseVariants(
+    [
+      { headline: "Ghép 1+3", quote: "Grandma's Kitchen", search_phrase: "Grandmas Kitchen", parts: [part("M1"), part("m3"), part("M9", "tự nghĩ")] },
+      { headline: "Chép M2", parts: [part("M2"), part("M2")] },
+      { headline: "Không nguồn", parts: [part(""), part("M1")] },
+      { headline: "Ghép 2+3", parts: [part("M2"), part("M3")] },
+      { headline: "Ghép 1+2", parts: [part("M1"), part("M2")] },
+      { headline: "Thừa", parts: [part("M1"), part("M3")] },
+    ],
+    sources,
+  );
+  assert.deepEqual(variants.map((v) => v.headline), ["Ghép 1+3", "Ghép 2+3", "Ghép 1+2"]);
+  assert.deepEqual(variants[0].parts.map((p) => p.asin), ["A1", "A3"]);
+  assert.equal(variants[0].searchPhrase, "grandmas kitchen");
+  assert.equal(phraseLikePattern("Grandma's Kitchen"), "%grandma%kitchen%");
+  assert.equal(phraseLikePattern("mom"), null);
+});

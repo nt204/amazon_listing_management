@@ -278,19 +278,71 @@ function EquationRow({ item, job, onGenerate }: { item: GapListItem; job: ImageJ
 function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean }) {
   if (!idea.ai) return null;
   const ai = idea.ai;
-  const rows: Array<[string, string]> = ai.change
-    ? ([["Phôi", ai.phoi], ["Giữ", ai.keep ?? ""], ["Đổi", ai.change], ["Tránh", ai.avoid ?? ""]] as Array<[string, string]>).filter(([, v]) => v)
-    : [["Phôi", ai.phoi], ["Art", ai.art]];
+  const variants = ai.variants;
+  const rows: Array<[string, React.ReactNode]> = variants
+    ? [
+        ["Phôi", ai.phoi],
+        ["Art", variants.length ? <ArtVariants idea={idea} /> : "Chưa đủ mẫu đang bán để ghép art có căn cứ"],
+        ["Tránh", ai.avoid ?? ""],
+      ]
+    : ai.change
+      ? [["Phôi", ai.phoi], ["Giữ", ai.keep ?? ""], ["Đổi", ai.change], ["Tránh", ai.avoid ?? ""]]
+      : [["Phôi", ai.phoi], ["Art", ai.art]];
   if (withRisk && ai.risk) rows.push(["Rủi ro", ai.risk]);
   return (
     <dl className="grid grid-cols-[minmax(0,1fr)] sm:grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-2 text-base rounded-xl bg-slate-50 border border-slate-200 p-3">
-      {rows.map(([k, v]) => (
+      {rows.filter(([, v]) => v).map(([k, v]) => (
         <Fragment key={k}>
           <dt className="font-bold text-slate-600">{k}</dt>
           <dd className="text-slate-900 leading-snug">{v}</dd>
         </Fragment>
       ))}
     </dl>
+  );
+}
+
+/** 3 biến thể art: mỗi phần ghi mẫu nguồn đang bán (ảnh nhỏ + số bán); cụm chữ kèm lượt tìm. */
+function ArtVariants({ idea }: { idea: GapIdea }) {
+  const sources = new Map((idea.ai?.sources ?? []).map((s) => [s.asin, s]));
+  return (
+    <ol className="space-y-3">
+      {(idea.ai?.variants ?? []).map((v, i) => (
+        <li key={i}>
+          <div className="font-semibold">
+            {i + 1}. {v.headline}
+          </div>
+          {(v.quote || v.searchPhrase) && (
+            <div className="text-sm text-slate-600">
+              {v.quote && <span className="italic">“{v.quote}”</span>}
+              {v.searchPhrase && (
+                <span className="ml-1">
+                  · {v.phrase ? `“${v.phrase.keyword}” ${fmt(v.phrase.volume)} lượt tìm/tháng` : `“${v.searchPhrase}” chưa có lượt tìm`}
+                </span>
+              )}
+            </div>
+          )}
+          <ul className="mt-1 space-y-1">
+            {v.parts.map((p, j) => {
+              const src = sources.get(p.asin);
+              return (
+                <li key={j} className="flex items-center gap-2 text-sm">
+                  {src && <img src={thumb(src.image, 80)} alt={src.title} title={src.title} className="w-8 h-8 shrink-0 object-contain rounded border border-slate-200 bg-white" />}
+                  <span className="min-w-0">
+                    {p.what && <span className="text-slate-500">{p.what}: </span>}
+                    {p.text}
+                    {src && (
+                      <span className="text-slate-500">
+                        {" "}— mẫu {fmt(src.sales)}/th{src.onTarget ? "" : ` trên ${src.phoiLabel}`}
+                      </span>
+                    )}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </li>
+      ))}
+    </ol>
   );
 }
 
