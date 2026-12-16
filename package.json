@@ -29,6 +29,7 @@
     "ppc:sync-fba-rankings": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-fba-rankings.ts",
     "ppc:sync-asin-rankings": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-asin-rankings.ts",
     "ppc:sync-magnet": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/sync-magnet.ts",
+    "niche:keyword-expand": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-keyword-expand.ts",
     "ppc:outcome-worker": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-action-outcome-worker.ts",
     "ppc:outcome-worker:watch": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-action-outcome-worker.ts --watch",
     "ppc:memory-readiness": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-action-memory-readiness.ts",
