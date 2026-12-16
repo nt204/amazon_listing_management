@@ -67,4 +67,42 @@ export const ACC_DASHBOARD_KNOWLEDGE = `
 - "Store nào lỗ / tốn ads?" → Stores Performance, xếp theo Profit, xem chữ đỏ. Tour: acc-dash-store-perf.
 - "So với tháng trước / năm ngoái?" → nút So sánh. Tour: acc-dash-trend-compare.
 - "Xem riêng team mình?" → bấm dòng team hoặc menu Team. Tour: acc-dash-team-perf.
+
+# J. QUY TẮC TÍNH SỐ LIỆU CHI TIẾT (FBA vs FBM)
+- **Đơn hủy, đơn thay thế & tiền tệ**:
+  • **FBA**: bỏ đơn hủy (\`Cancelled\`) và đơn \`S0…\` (đơn thay thế); Revenue chỉ cộng \`item-price\` (không cộng \`shipping-price\`).
+  • **FBM**: đếm **Orders** bỏ đơn hủy; **Revenue** = \`item-price + shipping-price\` quy đổi USD (giữ nguyên quy tắc sheet FBM).
+  • **Quy đổi tiền tệ**: cố định \`CAD × 0.738\`, \`MXN × 0.056\`, \`USD × 1\` (tiền khác = 0). Riêng **Promotion** giữ nguyên tệ gốc theo workbook.
+- **Base cost & Refund / Return**:
+  • **Base cost ngày** luôn tính theo đơn hàng gốc (không tự trừ ngược vào cột Base cost khi đơn bị refund).
+  • **FBA**: thứ tự lấy đơn giá vốn = \`Basecost tháng\` (theo số tháng của ngày đơn, ưu tiên đúng năm) → \`Basecost TB\` trong Bảng mã → \`0\`. Khi có **Refund**, hàng FBA về lại kho nên **Return / Refund** = \`−(Total + quantity × Basecost tháng)\` (cộng lại giá vốn vào ngày phát sinh refund, nên tổng Profit vẫn bù trừ đúng).
+  • **FBM**: lấy tổng \`NetPrice PW\` ở dòng đầu mỗi Order ID (file ĐẦU VÀO FBM PW); nếu \`PW = 0\` thì lấy \`quantity × Total cost\` trong Bảng mã FBM. Khi có **Refund**, hàng không về kho nên **Return / Refund** = \`−Total\` (không cộng lại Base cost).
+  • **Refund Deferred vs Released**: nếu dòng Deferred đã có dòng Released cùng đơn + cùng số tiền thì bỏ Deferred (tránh tính 2 lần); Deferred chưa Released vẫn tính.
+- **Phí Amazon & Phí dịch vụ**:
+  • **Dashboard ngày** dùng **Phí Amazon ƯỚC TÍNH** theo Bảng mã (\`quantity × phí FBA/unit + % Referral × Revenue\`); không phải phí thật trong Settlement.
+  • **Phí dịch vụ (chỉ FBA)**: mỗi ngày có phát sinh số liệu (đơn / ads / return) = \`20.000 × service_rate / 184\`. FBM không trừ phí dịch vụ.
+
+# K. CÁC MÀN HÌNH KHÁC TRONG MỤC KẾ TOÁN
+- **Inventory**: xem tồn kho FBA + AWD, lịch chụp tồn, **Tồn kho theo ngày (Live Inventory)**, đối chiếu số ngày tồn kho.
+- **Financials** (3 kỳ):
+  • **Theo Ngày**: xem P&L chi tiết từng ngày theo store/kênh.
+  • **Theo Tuần**: báo cáo tuần (Chủ nhật → Thứ 7), quản lý **Prepaid**, **Cashflow**, **Ghi chú (Note)** và **Payout**.
+  • **Theo Tháng (KQKD)**: số chốt tháng từ **Transaction report** thật — thường có Profit thấp hơn Dashboard ngày vì dùng **phí Amazon thật** và trừ thêm chi phí **lưu kho, placement, lưu kho dài hạn, AWD, removal** (những khoản Dashboard ngày không trừ theo thiết kế).
+- **SKU Testing** & **KPI kinh doanh**: theo dõi hiệu quả SKU *Phát triển* vs *Test*, và KPI tháng của team.
+- **System Admin** (chỉ Admin / Kế toán): quản lý **Stores**, **Import / Orders** (nạp file thủ công & kiểm tra dữ liệu), **Payout**, **Phân quyền** (gán team FBA/FBM cho từng nhân sự).
+
+# L. TỒN KHO, BẢNG MÃ, WEEKLY REPORT & KPI
+- **Tồn kho & Cảnh báo hết hàng (Inventory)**:
+  • **Tồn tổng** = tồn FBA + tồn AWD (lấy theo ảnh chụp mới nhất).
+  • **Tồn kho theo ngày (Live Inventory)**: theo dõi biến động tồn kho từng ngày và số ngày tồn còn lại (Days of Supply) để bật cảnh báo **Available Alert** khi sắp hết hàng.
+  • **Bảng mã SKU**: quản lý thông tin phôi, kích thước, phí FBA/unit, % Referral, và trạng thái SKU (**Phát triển / Win**, **Test**, **Bỏ**).
+- **FBM PW & Trạng thái giá vốn FBM**:
+  • Giá vốn FBM ưu tiên lấy **NetPrice PW** từ file *Đầu vào FBM PW* theo từng Order ID; nếu đơn chưa có PW hoặc PW = 0 mới fallback sang \`Total cost\` trong Bảng mã FBM.
+  • Có thể kiểm tra các đơn đang thiếu giá vốn / chưa khớp ở màn kiểm tra trạng thái giá vốn FBM.
+- **Weekly Report (Báo cáo tuần)**:
+  • Gộp theo tuần lịch Amazon (**Chủ nhật → Thứ 7**).
+  • Theo dõi thêm **Prepaid** (khoản trả trước), **Cashflow** (dòng tiền thực thu/chi trong tuần), **Payout** và **Ghi chú (Note)** đối soát tuần.
+- **SKU Testing & KPI kinh doanh**:
+  • **SKU Testing**: theo dõi doanh số, lợi nhuận và tiêu chí đánh giá SKU đang chạy thử nghiệm (*Test*) để quyết định chuyển sang *Phát triển (Win)* hay dừng.
+  • **KPI kinh doanh**: đối chiếu kết quả thực tế với mục tiêu tháng của từng team (FBA / FBM) về doanh số, lợi nhuận và số lượng SKU mới.
 `;

@@ -77,14 +77,14 @@ const definition: AgentDefinition<GuideScope> = {
     const screen = screenOf(ctx);
     if (!screen) return generalPrompt(ctx);
     const memory = await loadUserMemory(ctx.actor.teamId, ctx.actor.userId, screen.id).catch(() => ({ questions: [], tours: [] }));
-    return screen.prompt(ctx, memory);
+    return `${screen.prompt(ctx, memory)}\n\nNGƯỜI ĐANG HỎI: ${ctx.actor.displayName} (Vai trò: ${ctx.actor.role}).`;
   },
 };
 
 export const guideAgent: AgentModule<GuideScope, GuideContext> = {
   definition,
   featureFor: (ctx) => (ctx?.screen ? GUIDE_SCREENS[ctx.screen].feature : null),
-  accessNote: "Theo màn: màn PPC cần quyền PPC, Mockup cần Mockup, Listing cần Listing, Dashboard kế toán cần Kế toán.",
+  accessNote: "Theo màn: PPC cần quyền PPC, Mockup cần Mockup, Listing cần Listing, Nghiên cứu ngách cần quyền Nghiên cứu ngách, Dashboard kế toán cần Kế toán.",
   historyKey: "screen",
   rateLimitPerMinute: 20,
   contextSchema: guideContextSchema,

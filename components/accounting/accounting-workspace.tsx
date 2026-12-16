@@ -4,6 +4,8 @@ import { AccBlackGrid } from "./acc-black-grid";
 import { useState, useEffect } from "react";
 import dynamic from "next/dynamic";
 import { AccountingModuleSkeleton, AccountingViewTransition } from "./accounting-skeleton";
+import { GuideAssistant } from "@/components/guide/guide-assistant";
+import { ACC_DASHBOARD_TOURS } from "@/lib/guide/acc-dashboard-tours";
 
 // Các mục giữ kiểu kẻ bảng mờ cũ (không lưới đen): Overview, Store Management.
 const PLAIN_GRID_SECTIONS = new Set(["overview", "stores", "reports"]);
@@ -136,6 +138,14 @@ function AccountingSectionShell({
       <AccountingViewTransition transitionKey={sectionKey}>
         {children}
       </AccountingViewTransition>
+      {sectionKey && sectionKey !== "overview" && (
+        <GuideAssistant
+          screen="acc-dashboard"
+          title="Trợ lý hướng dẫn Kế toán"
+          tours={ACC_DASHBOARD_TOURS}
+          context={{ page: `Kế toán · ${sectionKey}` }}
+        />
+      )}
     </AccBlackGrid>
   );
 }

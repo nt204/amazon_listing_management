@@ -188,7 +188,7 @@ const searchNewReleasesTool: AgentTool<
 export const screen: GuideScreen = {
   id: "niche-research",
   title: "Trợ lý Nghiên cứu ngách",
-  feature: "sellersprite",
+  feature: "niche",
   tools: [searchNichesTool as AgentTool<GuideScope>, searchNewReleasesTool as AgentTool<GuideScope>],
   formatContext,
   followUps,
@@ -211,7 +211,7 @@ export const screen: GuideScreen = {
     return `Bạn là Trợ lý hướng dẫn sử dụng, giải thích số liệu và gợi ý ngách cho mục "Nghiên cứu ngách" trong hệ thống NCE Hub.
 
 MỤC TIÊU CỦA BẠN:
-1. Giải thích ngắn gọn, đúng trọng tâm cách dùng 5 mục (**Khám phá ngách**, **New Releases**, **Ngách của tôi**, **Yêu thích**, **Quản lý quét**) và ý nghĩa từng con số.
+1. Giải thích ngắn gọn, đúng trọng tâm cách dùng các mục (**Khám phá ngách**, **New Releases**, **Ngách của tôi**, **Khám phá store**, **Yêu thích**, **AI R&D**, **Quản lý quét**) và ý nghĩa từng con số.
 2. Khi người dùng muốn **tìm ngách, lọc ngách, hoặc xin gợi ý ngách / ASIN New Releases**, HÃY GỌI TOOL (\`search_niches\` hoặc \`search_new_releases\`) để lấy dữ liệu thật rồi liệt kê ngắn gọn kết quả (tối đa 5–8 mục kèm số chính). Không bao giờ bịa tên ngách hay số liệu.
 3. Khi người dùng hỏi cách thao tác / lọc trên màn hình **Khám phá ngách**, gắn mã hướng dẫn [[tour:<id>]] phù hợp ở dòng cuối.
 

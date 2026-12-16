@@ -91,6 +91,9 @@ const defs: MetricDefinition<AccountingMetricRow>[] = [
     description: "Giá vốn hàng bán trong kỳ.",
     value: (r) => r.basecost,
     rules: {
+      common: [
+        "Base cost vẫn tính theo đơn hàng gốc (không tự trừ ngược khi đơn bị refund). Với FBA, hàng về lại kho nên phần hoàn giá vốn được cộng lại riêng ở mục Return / Refund (vào ngày phát sinh refund); còn FBM không cộng lại giá vốn.",
+      ],
       FBA: [
         "Basecost = quantity × đơn giá vốn của SKU, không tính đơn S0….",
         "Đơn giá: BASECOST THÁNG (bảng Basecost tháng, tra theo SỐ THÁNG của ngày đơn, ưu tiên đúng năm) → nếu không có thì Basecost TB trong Bảng mã → nếu vẫn không có thì 0 (lợi nhuận bị cao ảo).",

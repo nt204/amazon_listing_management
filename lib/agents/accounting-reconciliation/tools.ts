@@ -5,7 +5,11 @@ import "server-only";
 
 import { z } from "zod";
 import type { AgentTool } from "@/lib/agent-core/types";
+import { storeChannelsFor } from "@/lib/accounting/access";
 import type { DashboardCompareMode } from "@/lib/accounting/dashboard-periods";
+import { getKpi } from "@/lib/accounting/kpi-db";
+import { queryLiveStock } from "@/lib/accounting/live-inventory";
+import { getWeeklyReport } from "@/lib/accounting/weekly-report";
 import { accountingMetrics, type AccountingMetricRow } from "@/lib/metrics/accounting/definitions";
 import {
   loadPnlSnapshot,
@@ -340,4 +344,130 @@ const trace: Tool<{ metric: (typeof TRACEABLE_METRICS)[number]; storeName: strin
   },
 };
 
-export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [listStores, getDefinition, explain, compare, breakdown, checks, trace];
+const getWeeklyReportTool: Tool<{ date?: string }> = {
+  name: "get_weekly_report",
+  label: "Đang đọc Báo cáo tuần (Prepaid / Cashflow / Payout tuần)",
+  description: "Đọc số liệu Báo cáo tuần (Chủ nhật → Thứ 7): doanh số/lãi tuần theo store, hàng trả trước (Prepaid), dòng tiền tuần (Cashflow), Payout tuần (nếu có quyền) và ghi chú tuần.",
+  permission: "read",
+  input: z.object({
+    date: DATE.optional().describe("Ngày bất kỳ trong tuần cần xem (YYYY-MM-DD). Bỏ trống = tuần mới nhất."),
+  }),
+  async run(input, ctx) {
+    const date = input.date || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+    const report = await getWeeklyReport({
+      date,
+      allowedChannels: ctx.scope.access.full ? undefined : (id: string) => storeChannelsFor(ctx.scope.access, id),
+      canViewPayout: ctx.scope.canViewPayout,
+      canEditPrepaid: ctx.scope.canViewPayout,
+    });
+    return {
+      week: report.week,
+      previousWeek: report.previousWeek,
+      dataThrough: report.dataThrough,
+      brands: report.brands,
+      stockPrepaid: report.stock.map((s) => ({
+        store: s.label,
+        stockUnits: s.units,
+        stockValue: s.value,
+        prepaidUnits: s.prepaidUnits,
+        prepaidValue: s.prepaidValue,
+      })),
+      cashflow: ctx.scope.canViewPayout ? report.cashflow : null,
+      payout: ctx.scope.canViewPayout ? report.payout : null,
+      note: report.note,
+    };
+  },
+};
+
+const getKpiSummaryTool: Tool<{ storeName?: string; period?: string; limit?: number }> = {
+  name: "get_kpi_summary",
+  label: "Đang đọc KPI tháng của team",
+  description: "Đọc mục tiêu và kết quả KPI tháng (YYYY-MM) theo store: tổng mục tiêu Win/Test, kết quả tháng hiện tại & tháng trước, và top SKU.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional().describe("Tên store cần xem (bỏ trống = mọi store được xem)"),
+    period: z.string().regex(/^\d{4}-\d{2}$/, "Kỳ dạng YYYY-MM").optional().describe("Tháng cần xem YYYY-MM (bỏ trống = tháng hiện tại)"),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    const period = input.period || new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).slice(0, 7);
+    const targets = input.storeName
+      ? ctx.scope.stores.filter((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase())
+      : ctx.scope.stores;
+    if (!targets.length) throw new Error(input.storeName ? `Không có quyền hoặc không tìm thấy store "${input.storeName}".` : "Không có store nào trong phạm vi.");
+    const limit = input.limit ?? 8;
+    const results = await Promise.all(
+      targets.slice(0, 10).map(async (store) => {
+        const kpi = await getKpi(store.id, period);
+        const topSkus = [...kpi.skus]
+          .sort((a, b) => (b.actual.cur?.revenue ?? 0) - (a.actual.cur?.revenue ?? 0))
+          .slice(0, limit)
+          .map((s) => ({
+            sku: s.sku,
+            status: s.status,
+            revenue: s.actual.cur?.revenue ?? 0,
+            quantity: s.actual.cur?.quantity ?? 0,
+            profit: s.actual.cur?.profit ?? 0,
+            targetUnits: s.target.cur?.units ?? null,
+            targetPrice: s.target.cur?.price ?? null,
+          }));
+        return {
+          store: store.name,
+          team: store.team,
+          period: kpi.period,
+          teamTargets: kpi.teamTargets.cur,
+          skuCount: kpi.skus.length,
+          topSkus,
+          note: kpi.note?.note ?? null,
+        };
+      }),
+    );
+    return { period, stores: results };
+  },
+};
+
+const getStockDetailsTool: Tool<{ storeName: string; sku?: string; limit?: number }> = {
+  name: "get_stock_details",
+  label: "Đang đọc chi tiết tồn kho theo SKU",
+  description: "Đọc tồn kho thực tế (FBA available, inbound, reserved, AWD, giá trị tồn) của 1 store theo từng SKU.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().min(1).max(100).describe("Tên store cần kiểm tra tồn kho"),
+    sku: z.string().max(80).optional().describe("Lọc theo mã SKU (tìm gần đúng)"),
+    limit: z.number().int().min(1).max(50).optional(),
+  }),
+  async run(input, ctx) {
+    const store = ctx.scope.stores.find((s) => s.name.toLowerCase() === input.storeName.trim().toLowerCase());
+    if (!store) throw new Error(`Không có quyền hoặc không tìm thấy store "${input.storeName}".`);
+    const snap = await queryLiveStock(store.id);
+    const q = (input.sku ?? "").trim().toUpperCase();
+    const all = Array.from(snap.bySku.entries()).map(([sku, item]) => ({ sku, ...item }));
+    const matched = q ? all.filter((item) => item.sku.includes(q)) : all;
+    const sorted = matched.sort((a, b) => b.total - a.total).slice(0, input.limit ?? 20);
+    return {
+      store: store.name,
+      fbaUpdatedAt: snap.fbaAt,
+      awdUpdatedAt: snap.awdAt,
+      fbaLabel: snap.fbaLabel,
+      awdLabel: snap.awdLabel,
+      totalSkus: all.length,
+      totalAvailable: all.reduce((s, x) => s + x.available, 0),
+      totalAwd: all.reduce((s, x) => s + x.awd, 0),
+      totalValue: all.reduce((s, x) => s + (x.value ?? 0), 0),
+      items: sorted,
+    };
+  },
+};
+
+export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [
+  listStores,
+  getDefinition,
+  explain,
+  compare,
+  breakdown,
+  checks,
+  trace,
+  getWeeklyReportTool,
+  getKpiSummaryTool,
+  getStockDetailsTool,
+];

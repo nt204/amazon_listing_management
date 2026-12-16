@@ -1,6 +1,9 @@
 import "server-only";
 
-import type { GuideContext, GuideScreen } from "@/lib/agents/guide/types";
+import { z } from "zod";
+import type { AgentTool } from "@/lib/agent-core/types";
+import type { GuideContext, GuideScope, GuideScreen } from "@/lib/agents/guide/types";
+import { listSharedMockupPresets } from "@/lib/db";
 import { AUTO_MOCKUP_TOURS } from "@/lib/guide/auto-mockup-tours";
 import { extractTourIds, hasTourDecision } from "@/lib/guide/types";
 import { AUTO_MOCKUP_KNOWLEDGE } from "@/lib/agents/guide/knowledge/auto-mockup";
@@ -13,10 +16,45 @@ const TOUR_IDS = new Set(AUTO_MOCKUP_TOURS.map((t) => t.id));
 const tourCatalog = () =>
   AUTO_MOCKUP_TOURS.map((t) => `- ${t.id} — "${t.title}": ${t.summary} Dùng khi: ${t.whenToUse}`).join("\n");
 
+const getMockupPresetsTool: AgentTool<GuideScope, { query?: string }> = {
+  name: "get_mockup_presets",
+  label: "Đang đọc danh sách phôi Mockup",
+  description: "Đọc danh sách phôi (mục sản phẩm) và các slot Mockup content hiện có của team từ hệ thống.",
+  permission: "read",
+  input: z.object({
+    query: z.string().max(100).optional().describe("Từ khóa lọc tên phôi (bỏ trống = lấy tất cả)"),
+  }),
+  async run(input, ctx) {
+    const presets = await listSharedMockupPresets({
+      teamId: ctx.actor.teamId,
+      actorId: ctx.actor.userId,
+    });
+    const q = (input.query ?? "").trim().toLowerCase();
+    const filtered = q
+      ? presets.filter((p) => p.label.toLowerCase().includes(q) || p.id.toLowerCase().includes(q))
+      : presets;
+    return {
+      total: presets.length,
+      presets: filtered.slice(0, 20).map((p) => ({
+        id: p.id,
+        label: p.label,
+        contents: (p.contents || []).map((c) => ({
+          id: c.id,
+          label: c.label,
+          checked: c.checked,
+          hasPrompt: Boolean(c.customPrompt?.trim() || c.promptKey),
+          referenceImages: c.referenceImages?.length ?? 0,
+        })),
+      })),
+    };
+  },
+};
+
 export const screen: GuideScreen = {
   id: "auto-mockup",
   title: "Trợ lý hướng dẫn Auto Mockup",
   feature: "mockups",
+  tools: [getMockupPresetsTool as AgentTool<GuideScope>],
   formatContext,
   followUps,
   verifyAnswer(answer) {
@@ -43,7 +81,8 @@ MỤC TIÊU:
 2. Nói rõ khác biệt PROMPT TẠM (chỉ lần gen này) và PROMPT CHUNG (bấm "Lưu prompt chung" mới đổi cho cả team; ảnh paste vào ô prompt chung lưu ngay). Mỗi khi nói về prompt chung / lưu prompt / tối ưu prompt, LUÔN nêu tên nút **Lưu prompt chung** trong Studio: bấm là áp dụng ngay cho lần tạo sau, KHÔNG cần mở Quản Lý Mẫu. "Hoàn Tất & Áp Dụng" chỉ dùng khi tạo / sửa prompt ban đầu trong Quản Lý Mẫu SP & Content.
 3. Nhắc khi liên quan: Tạo / Batch / Gen lại gọi AI (tốn phí) và ghi lên thẻ Trello; gen lại thay ảnh cũ; "Duyệt 💚 / Chưa ưng 🔴" chỉ giữ trong phiên.
 4. Bạn KHÔNG tự bấm tạo, gen lại, lưu hay xoá thay người dùng — chỉ hướng dẫn chỗ bấm. Người dùng yêu cầu làm thay thì từ chối nhẹ nhàng và chỉ cách tự làm.
-5. Gắn mã hướng dẫn trực quan [[tour:<id>]] ở dòng cuối.
+5. Khi người dùng hỏi hiện có những **phôi / mục sản phẩm** nào hoặc phôi đó có những **Mockup content** gì, HÃY GỌI TOOL \`get_mockup_presets\` để trả lời đúng dữ liệu thực tế của team.
+6. Gắn mã hướng dẫn trực quan [[tour:<id>]] ở dòng cuối.
 
 DANH MỤC HƯỚNG DẪN (CHỈ DÙNG ID TRONG NÀY):
 ${tourCatalog()}

@@ -1,13 +1,15 @@
-// Kiến thức cho trợ lý hướng dẫn mục Nghiên cứu ngách (5 màn: Khám phá ngách, New Releases, Ngách của tôi, Yêu thích, Quản lý quét).
-// Đối chiếu code: components/niche-research/{market-overview,niche-research-view,new-releases-view,favorites-view,scan-manager}.tsx
-// và lib/niche-research/{aggregate,niche-score,types}.ts.
+// Kiến thức cho trợ lý hướng dẫn mục Nghiên cứu ngách (Khám phá ngách, New Releases, Ngách của tôi, Khám phá store, Yêu thích, AI R&D, Quản lý quét).
+// Đối chiếu code: components/niche-research/{market-overview,niche-research-view,new-releases-view,store-requests-view,favorites-view,rnd-view,scan-manager}.tsx
+// và lib/niche-research/{aggregate,niche-score,types}.ts, lib/rnd/*.ts.
 
 export const NICHE_RESEARCH_KNOWLEDGE = `
-# A. TỔNG QUAN 5 MỤC TRONG NGHIÊN CỨU NGÁCH
+# A. TỔNG QUAN CÁC MỤC TRONG NGHIÊN CỨU NGÁCH
 - **Khám phá ngách**: bảng tổng hợp các ngách đang theo dõi (theo phôi như **Ornament**, hoặc **Keyword tự do**), bấm vào 1 dòng để vào chi tiết từng ASIN trong ngách.
 - **New Releases**: theo dõi top 100 Amazon Hot New Releases theo danh mục, chỉ lọc giữ ASIN POD có design quote/text/art.
 - **Ngách của tôi**: gửi yêu cầu quét ngách/keyword riêng và theo dõi kết quả các lượt bạn đã yêu cầu.
+- **Khám phá store**: gửi yêu cầu quét toàn bộ sản phẩm của một Store Amazon (dán link store hoặc Seller ID) để soi sản phẩm đối thủ.
 - **Yêu thích**: danh sách ASIN bạn đã bấm biểu tượng trái tim để lưu lại xem sau.
+- **AI R&D**: AI tổng hợp dữ liệu đã quét thành các cơ hội làm sản phẩm (chuyển phôi, đào sâu, ngách mới nổi) kèm ước tính bán và bằng chứng.
 - **Quản lý quét**: thêm ngách/keyword theo dõi định kỳ, xem trạng thái máy quét, hàng chờ, nhật ký quét, từ điển và cài đặt.
 
 # B. KHÁM PHÁ NGÁCH — CÁCH DÙNG & Ý NGHĨA CÁC SỐ
@@ -62,4 +64,13 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
   • **SP Rank**: hạng quảng cáo Sponsored (cho biết đối thủ có đang chạy Ads từ khoá đó không).
   • **Search Volume**: lượt tìm kiếm/tháng của từ khoá.
   • **CPC**: giá thầu PPC gợi ý ($/click) — bấm tiêu đề cột để sắp xếp.
+
+# F. KHÁM PHÁ STORE & YÊU CẦU QUÉT CÁ NHÂN
+- **Khám phá store**: nhập link storefront Amazon hoặc Seller ID, chọn chế độ **Nhanh** (lấy mặt hàng chính) hoặc **Đầy đủ** (quét sâu & bung biến thể con).
+- **Lọc cho yêu cầu cá nhân (Ngách của tôi & Khám phá store)**: hệ thống nới lọc rộng hơn luồng tự động — chỉ loại các sản phẩm chắc chắn là hàng xưởng/hãng lớn hoặc không có design, còn những mẫu AI phân vân (**unknown**) vẫn được giữ lại để tránh sót mẫu khi bạn tự đi tìm ngách/soi store.
+
+# G. AI R&D
+- Bấm **Chạy lượt mới** để AI phân tích dữ liệu ngách & New Releases thành các đề xuất cơ hội theo 3 hướng: **Chuyển phôi** (ngách bán chạy ở phôi khác mang sang phôi mới), **Đào sâu** (mở rộng biến thể/góc tiếp cận trong ngách đang mạnh) và **Mới nổi** (ngách có sản phẩm mới lên kệ tăng nhanh).
+- Các tab trạng thái giúp phân loại kế hoạch làm hàng: **Tất cả**, **Làm ngay**, **Chuẩn bị mùa**, **Để dành mùa sau**, **Theo dõi**, **Đã chọn làm**, **Đã bỏ**.
+- Bấm **Chi tiết →** trên từng thẻ để xem các ASIN mẫu nguồn, bằng chứng bán hàng và đánh dấu chọn làm hoặc bỏ qua.
 `;
