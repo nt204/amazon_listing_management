@@ -301,47 +301,50 @@ function AiText({ idea, withRisk = false }: { idea: GapIdea; withRisk?: boolean 
   );
 }
 
-/** 3 biến thể art: mỗi phần ghi mẫu nguồn đang bán (ảnh nhỏ + số bán); cụm chữ kèm lượt tìm. */
+/**
+ * 3 biến thể art, mỗi biến thể 2 dòng: tên + câu chữ (kèm lượt tìm nếu có số), rồi hàng ảnh mẫu nguồn — mỗi ảnh ghi phần
+ * lấy từ mẫu đó và số bán. Mô tả chi tiết từng phần nằm trong tooltip (người dùng 16/12: liệt kê dài mà không thuyết phục).
+ */
 function ArtVariants({ idea }: { idea: GapIdea }) {
   const sources = new Map((idea.ai?.sources ?? []).map((s) => [s.asin, s]));
   return (
     <ol className="space-y-3">
-      {(idea.ai?.variants ?? []).map((v, i) => (
-        <li key={i}>
-          <div className="font-semibold">
-            {i + 1}. {v.headline}
-          </div>
-          {(v.quote || v.searchPhrase) && (
-            <div className="text-sm text-slate-600">
-              {v.quote && <span className="italic">“{v.quote}”</span>}
-              {v.searchPhrase && (
-                <span className="ml-1">
-                  · {v.phrase ? `“${v.phrase.keyword}” ${fmt(v.phrase.volume)} lượt tìm/tháng` : `“${v.searchPhrase}” chưa có lượt tìm`}
-                </span>
-              )}
+      {(idea.ai?.variants ?? []).map((v, i) => {
+        // Gom các phần theo mẫu nguồn: một ảnh / mẫu, ghi những phần lấy từ mẫu đó
+        const bySource = new Map<string, typeof v.parts>();
+        for (const p of v.parts) bySource.set(p.asin, [...(bySource.get(p.asin) ?? []), p]);
+        return (
+          <li key={i}>
+            <div className="font-semibold">
+              {i + 1}. {v.headline}
+              {v.quote && <span className="font-normal italic text-slate-700"> — “{v.quote}”</span>}
             </div>
-          )}
-          <ul className="mt-1 space-y-1">
-            {v.parts.map((p, j) => {
-              const src = sources.get(p.asin);
-              return (
-                <li key={j} className="flex items-center gap-2 text-sm">
-                  {src && <img src={thumb(src.image, 80)} alt={src.title} title={src.title} className="w-8 h-8 shrink-0 object-contain rounded border border-slate-200 bg-white" />}
-                  <span className="min-w-0">
-                    {p.what && <span className="text-slate-500">{p.what}: </span>}
-                    {p.text}
-                    {src && (
-                      <span className="text-slate-500">
-                        {" "}— mẫu {fmt(src.sales)}/th{src.onTarget ? "" : ` trên ${src.phoiLabel}`}
+            {v.phrase && (
+              <div className="text-sm text-slate-600">
+                “{v.phrase.keyword}” {fmt(v.phrase.volume)} lượt tìm/tháng
+              </div>
+            )}
+            <div className="mt-1 flex flex-wrap gap-2">
+              {[...bySource].map(([asin, parts]) => {
+                const src = sources.get(asin);
+                if (!src) return null;
+                const tip = [src.title, ...parts.map((p) => `${p.what}: ${p.text}`)].join("\n");
+                return (
+                  <div key={asin} title={tip} className="flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white pr-2 text-sm">
+                    <img src={thumb(src.image, 80)} alt={src.title} className="w-10 h-10 shrink-0 object-contain rounded-l-lg" />
+                    <span className="leading-tight">
+                      <span className="block text-slate-700">{parts.map((p) => p.what).join(" + ")}</span>
+                      <span className="block font-semibold text-slate-900">
+                        {fmt(src.sales)}/th{src.onTarget ? "" : <span className="font-normal text-slate-500"> · {src.phoiLabel}</span>}
                       </span>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
-        </li>
-      ))}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </li>
+        );
+      })}
     </ol>
   );
 }

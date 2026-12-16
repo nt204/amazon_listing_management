@@ -38,6 +38,9 @@ export interface ArtVariant {
 
 const MAX_ON_TARGET = 4;
 const MAX_OTHER = 3;
+/** Mẫu nguồn phải bán ≥ 50 đơn/tháng và ≥ 10% mẫu bán chạy nhất trong nhóm nguồn. */
+const MIN_SOURCE_SALES = 50;
+const MIN_SOURCE_SHARE = 0.1;
 
 /** Đánh số mẫu nguồn gửi AI: mẫu trên phôi đích trước, rồi cùng ngách trên phôi khác. Chỉ mẫu có ảnh. */
 export function artSources(gap: Pick<GapCandidate, "kind" | "phoi" | "nicheTop" | "nicheOtherTop">): ArtSource[] {
@@ -47,9 +50,12 @@ export function artSources(gap: Pick<GapCandidate, "kind" | "phoi" | "nicheTop" 
   const other = transfer ? gap.nicheTop.slice(0, MAX_ON_TARGET + 1) : (gap.nicheOtherTop ?? []).slice(0, MAX_OTHER);
   const out: ArtSource[] = [];
   const seen = new Set<string>();
-  for (const a of [...onTarget, ...other] as ScoutAsin[]) {
+  const pool = [...onTarget, ...other] as ScoutAsin[];
+  // Mẫu bán yếu không phải căn cứ (16/12/2026: phần hình lấy từ chiếc tất 38 đơn/tháng)
+  const minSales = Math.max(MIN_SOURCE_SALES, MIN_SOURCE_SHARE * Math.max(0, ...pool.map((a) => a.sales)));
+  for (const a of pool) {
     // Mẫu dính bản quyền (phim, nhân vật, đội thể thao…) không làm nguồn ghép
-    if (!a.image || seen.has(a.asin) || ipRiskOf(a.title)) continue;
+    if (!a.image || seen.has(a.asin) || ipRiskOf(a.title) || a.sales < minSales) continue;
     seen.add(a.asin);
     const key = phoiKey(a);
     out.push({
