@@ -188,7 +188,9 @@ async function main() {
   const runs = LATEST
     ? await sql<{ id: string; seed_keyword: string }[]>`
         SELECT DISTINCT ON (team_id, seed_keyword) id, seed_keyword FROM niche_research_runs
-        WHERE status = 'completed' ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
+        -- Bỏ lượt quét Store (keyword là tên store, không chấm chủ đề) và lượt chỉ quét trước Amazon (chưa có ASIN)
+        WHERE status = 'completed' AND NOT (COALESCE(options, '{}'::jsonb) ? 'store')
+          AND NOT (COALESCE(options, '{}'::jsonb) ? 'crawlOnly') ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
         ORDER BY team_id, seed_keyword, finished_at DESC NULLS LAST`
     : SPLIT
     ? await sql<{ id: string; seed_keyword: string }[]>`
