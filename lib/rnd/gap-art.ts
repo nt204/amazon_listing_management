@@ -245,6 +245,23 @@ export function buildVariants(
       else parts.push({ what: ELEMENT_VI[field], text: value, asin: src.asin });
     }
     const name = text(r.headline) || `biến thể ${out.length + 1}`;
+    const targetDesc = `${ctx.productType} ${ctx.phoiLabel ?? ""}`.toLowerCase();
+    const isFabricTarget = /\b(fabric|vải|table runner|blanket|dishcloth|tote|bag|pillow|shirt|hoodie|sweatshirt|flag|doormat)\b/.test(targetDesc);
+    const isMetalTarget = /\b(metal|kim loại|keychain|móc khóa)\b/.test(targetDesc);
+    const isGlassCeramicTarget = /\b(glass|thủy tinh|ceramic|porcelain|gốm|sứ|mug|candle)\b/.test(targetDesc);
+    const checkText = `${name} ${parts.map((p) => p.text).join(" ")}`.toLowerCase();
+    if (isFabricTarget && /(bảng gỗ|hộp gỗ|gỗ mộc|cắt laser|treo tường|gốm sứ|thủy tinh|móc khóa|ornament)/.test(checkText)) {
+      rejected.push(`"${name}": mô tả/tên mẫu chứa chất liệu hoặc phôi khác (${ctx.phoiLabel || ctx.productType} là phôi vải)`);
+      continue;
+    }
+    if (isMetalTarget && /(bảng gỗ|hộp gỗ|vải nỉ|khăn trải bàn|chăn lông)/.test(checkText)) {
+      rejected.push(`"${name}": mô tả/tên mẫu chứa chất liệu không khớp phôi kim loại (${ctx.phoiLabel || ctx.productType})`);
+      continue;
+    }
+    if (isGlassCeramicTarget && /(bảng gỗ|hộp gỗ|gỗ mộc|vải nỉ|khăn trải bàn|chăn lông)/.test(checkText)) {
+      rejected.push(`"${name}": mô tả/tên mẫu chứa chất liệu không khớp phôi ${ctx.phoiLabel || ctx.productType}`);
+      continue;
+    }
     if (parts.length < 2 || new Set(parts.map((p) => p.asin)).size < 2) {
       rejected.push(`"${name}": phải ghép từ ít nhất 2 mẫu đúng nghĩa ngách, mỗi phần là mã có thật ở samples`);
       continue;

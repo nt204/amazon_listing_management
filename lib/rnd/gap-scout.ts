@@ -87,7 +87,10 @@ const NICHE_ALIASES: Record<string, string> = {
   "america 250": "america 250th anniversary",
   "usa 250": "america 250th anniversary",
 };
-const SKIP_NICHES = new Set(["generic", "unknown", "other", "none", "christmas"]);
+const SKIP_NICHES = new Set([
+  "generic", "unknown", "other", "none", "christmas",
+  "romantic", "cute", "funny", "vintage", "retro", "classic", "modern", "aesthetic", "minimalist", "snowflake",
+]);
 /** Ngách là bộ kit tự làm (khách tự tô/vẽ/ráp) — không phải design để in. */
 const KIT_NICHE = /\b(diy|craft|crafting|painting kit|paint kit|kit|coloring)\b/;
 
@@ -104,11 +107,21 @@ const MATERIAL_VI: Record<string, string> = {
 };
 const FORM_VI: Record<string, string> = { flat_2d: "phẳng", layered_2d: "nhiều lớp", "3d": "3D" };
 
-export const phoiKey = (a: Pick<ScoutAsin, "productType" | "material" | "form">) => `${a.productType}|${a.material}|${a.form}`;
+const FLAT_ONLY_PRODUCT_TYPES = new Set([
+  "blanket", "table runner", "dishcloth", "t-shirt", "hoodie", "sweatshirt", "tank",
+  "tote", "bag", "pillow", "pillow cover", "doormat", "flag", "garden flag", "banner",
+  "poster", "canvas", "keychain", "sticker", "notebook", "card", "bookmark", "spoon",
+]);
+
+export const phoiKey = (a: Pick<ScoutAsin, "productType" | "material" | "form">) => {
+  const form = FLAT_ONLY_PRODUCT_TYPES.has(a.productType) || a.form === "unknown" ? "flat_2d" : a.form;
+  return `${a.productType}|${a.material}|${form}`;
+};
 
 export function phoiLabel(key: string): string {
   const [productType, material, form] = key.split("|");
-  return [productType, MATERIAL_VI[material] ?? material, FORM_VI[form] ?? ""].filter(Boolean).join(" ");
+  const formLabel = FLAT_ONLY_PRODUCT_TYPES.has(productType) ? "" : (FORM_VI[form] ?? "");
+  return [productType, MATERIAL_VI[material] ?? material, formLabel].filter(Boolean).join(" ");
 }
 
 /** Phôi xác định được: biết loại sản phẩm + chất liệu. */
@@ -189,9 +202,14 @@ const toBase = (items: ScoutAsin[]): BaseSale[] => items.map((a) => ({ asin: a.a
 /** Bộ ngưỡng mặc định (Cân bằng) — mọi ngưỡng ở lib/rnd/gap-config.ts. */
 const DEF = resolveScoutConfig("balanced");
 
+/** Chiết khấu mẫu ít cho hướng Mới nổi: ô mới có 1–2 ASIN chưa đủ đại diện để xếp trên ô nhiều mẫu. */
+const emergingSampleConfidence = (g: Pick<GapCandidate, "kind" | "cellAsins">) =>
+  g.kind === "emerging" && g.cellAsins < 3 ? g.cellAsins / 3 : 1;
+
 /** Tiềm năng một mẫu mới (để chọn cặp đi kiểm chứng, cùng thước đo với xếp hạng cuối): trung vị ÷ (1 + số mẫu đã có). */
 export const perListingPotential = (g: GapCandidate) =>
-  g.kind && g.kind !== "transfer" ? (g.newListingSales ?? 0) : (g.nicheMedianSales ?? 0) / (1 + g.cellAsins);
+  (g.kind && g.kind !== "transfer" ? (g.newListingSales ?? 0) : (g.nicheMedianSales ?? 0) / (1 + g.cellAsins)) *
+  emergingSampleConfidence(g);
 
 /**
  * Bỏ trùng biến thể: số SellerSprite là số CẢ NHÓM biến thể → các ASIN con cùng cha chỉ giữ một (số lớn nhất).
@@ -837,7 +855,9 @@ export function scoreCandidate(gap: GapCandidate, evidence: Evidence, options: P
   const capacity = Math.round(gap.expectedSales * (verify ?? 1));
   const perListing = estimate ?? capacity / 20;
   const crowd = flow.crowdPenalty ? 1 + gap.cellAsins : 1;
-  const score = Math.round((perListing * momentumFactor * demandFactor) / crowd);
+  // Hướng mới nổi chỉ có 1–2 ASIN: chiết khấu theo số mẫu để không thổi phồng 1 hit đơn lẻ
+  const sampleConfidence = emergingSampleConfidence({ kind, cellAsins: gap.cellAsins });
+  const score = Math.round((perListing * momentumFactor * demandFactor * sampleConfidence) / crowd);
 
   let label: GapLabel = "Làm ngay";
   let timing = evidence.season ? "Bán quanh năm — làm được ngay" : "Chưa có số mùa vụ — coi như quanh năm, kiểm tra lại";

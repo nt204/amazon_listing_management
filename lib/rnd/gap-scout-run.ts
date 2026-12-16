@@ -671,7 +671,8 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   }
   // Mỗi hướng tối đa 1/3 danh sách (để đủ hướng), mỗi phôi / chủ đề tối đa perPhoiFinal / perNicheFinal gợi ý (đỡ lặp);
   // hướng thiếu thì hướng khác bù
-  const feasible = withAi.filter((g) => g.ai?.feasible !== false);
+  // Chỉ giữ ý tưởng khả thi VÀ có ít nhất 1 biến thể hợp lệ (nếu AI đã chạy)
+  const feasible = withAi.filter((g) => g.ai?.feasible !== false && (!g.ai || (g.ai.variants?.length ?? 0) > 0));
   const perKind = Math.ceil(cfg.top / 3);
   const picked = new Set<(typeof feasible)[number]>();
   const perPhoi = new Map<string, number>();
@@ -694,7 +695,22 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
   const ideas = feasible.filter((g) => picked.has(g)).slice(0, cfg.top).map(lean);
   const noEvidence: Evidence = { nicheKeyword: null, comboKeyword: null, season: null, xray: null };
   const rejected = [
-    ...withAi.filter((g) => g.ai?.feasible === false).map(lean),
+    ...withAi
+      .filter((g) => g.ai?.feasible === false || (g.ai && (g.ai.variants?.length ?? 0) === 0))
+      .map((g) =>
+        lean(
+          g.ai?.feasible === false
+            ? g
+            : {
+                ...g,
+                ai: {
+                  ...g.ai!,
+                  feasible: false,
+                  rejectReason: g.ai?.rejectReason || "Không tạo được biến thể hợp lệ (thiếu mẫu ghép hoặc lệch phôi)",
+                },
+              },
+        ),
+      ),
     ...blocked.slice(0, 40).map((g) => ({
       ...lean(scoreCandidate(g, noEvidence, { config: cfg })),
       ai: { feasible: false, rejectReason: g.blocked ?? null, phoi: "", art: "", risk: "", keep: "", change: "", avoid: "", headline: "" } as AiIdea,
