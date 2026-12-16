@@ -143,9 +143,10 @@ relevant = false when the group is clearly about something else:
 
 ${lenient
   ? `Be generous: a little link to the subject is enough. Answer true when ANY sample title shows the keyword's subject
-in any role: as the recipient, the giver ("from Mom"), in memory of it ("loss of Mom"), or together with another subject
-("Mother & Son", "Mom and Daughter"); also when the link is plausible or unclear. Answer false only when the group is
-clearly about another meaning of the word or has no link at all to the subject.`
+as the one the product is for or about: the recipient, in memory of it ("loss of Mom"), or together with another subject
+("Mother & Son", "Mom and Daughter"); also when the link is plausible or unclear. Answer false when the group is clearly
+about another meaning of the word, has no link at all to the subject, or the subject is only the giver of a gift meant
+for someone else (keyword "mom gifts" → "Daughter Gifts from Mom & Dad" is false).`
   : "Only answer true when the sample titles show a clear link to the keyword's subject; when the link is unclear, answer\nfalse."}
 Answer ONLY a JSON array: [{"group":"G1","relevant":true}]`;
 }
