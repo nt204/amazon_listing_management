@@ -47,6 +47,8 @@ export interface WatchItem {
   lastError?: string | null;
   /** Được "đưa lên đầu hàng đợi" lúc này (máy quét lấy trước). */
   priorityAt?: string;
+  /** Quét sâu (ngách + phôi đang bán): 10 trang liên quan + 2 trang mới nhất thay vì theo cài đặt. */
+  deepScan?: boolean;
   createdAt: string;
 }
 
@@ -63,6 +65,9 @@ export interface TaxonomyEntry {
  * Lọc doanh thu + brand lớn + Amazon tự bán ngay sau SellerSprite (trước AI), POD + design sau AI.
  * ~45–90 giây/ngách.
  */
+/** Số trang cho keyword bật quét sâu (niche_watch_items.deep_scan). */
+export const DEEP_SCAN_PAGES = { relevance: 10, newest: 2 } as const;
+
 export const WATCH_RUN_OPTIONS: {
   maxPages: number;
   sorts: SearchSort[];

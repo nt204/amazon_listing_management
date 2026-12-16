@@ -33,6 +33,7 @@ interface WatchRow {
   last_status: string | null;
   last_error?: string | null;
   priority_at?: Date | null;
+  deep_scan?: boolean;
   created_at: Date;
 }
 
@@ -52,6 +53,7 @@ function toItem(row: WatchRow): WatchItem {
     lastStatus: row.last_status,
     ...(row.last_error !== undefined ? { lastError: row.last_error } : {}),
     ...(row.priority_at ? { priorityAt: row.priority_at.toISOString() } : {}),
+    ...(row.deep_scan ? { deepScan: true } : {}),
     createdAt: row.created_at.toISOString(),
   };
 }

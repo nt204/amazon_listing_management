@@ -59,6 +59,7 @@ import {
   prioritizeWatchItems,
 } from "@/lib/niche-research/watch-store";
 import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
+import { DEEP_SCAN_PAGES } from "@/lib/niche-research/watch";
 import {
   activeSellerSpriteBlock,
   clearSellerSpriteBlockStreak,
@@ -237,8 +238,13 @@ export async function POST(request: Request) {
         const reqFlags = await openScanRequestFlags(item.id);
         const expandVariations = processReady && reqFlags.expandVariations;
         const baseOptions = runOptionsFromSettings(settings);
-        const relPages = reqFlags.isRequest ? Math.max(7, settings.relevancePages) : baseOptions.maxPages;
-        const newPages = reqFlags.isRequest ? Math.max(1, settings.newestPages) : settings.newestPages;
+        // Quét sâu (ngách + phôi đang bán) 10 + 2 trang; yêu cầu cá nhân ít nhất 7 + 1; còn lại theo cài đặt
+        const relPages = item.deepScan
+          ? Math.max(DEEP_SCAN_PAGES.relevance, settings.relevancePages)
+          : reqFlags.isRequest ? Math.max(7, settings.relevancePages) : baseOptions.maxPages;
+        const newPages = item.deepScan
+          ? Math.max(DEEP_SCAN_PAGES.newest, settings.newestPages)
+          : reqFlags.isRequest ? Math.max(1, settings.newestPages) : settings.newestPages;
         const options = {
           ...baseOptions,
           maxPages: relPages,
