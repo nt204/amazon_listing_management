@@ -348,9 +348,9 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
 
 // ---------- Tầng 4: AI ----------
 
-/** Model soạn art; lỗi / quá giờ thì dùng model dự phòng (nhanh, cũng loại đúng cặp lạc chủ đề khi so). */
-const RND_ART_MODEL = "claude-opus-5-5";
-const RND_ART_FALLBACK_MODEL = "gpt-6.3-astra";
+/** Model soạn art (người dùng chọn GPT 6.3 cho rẻ); lỗi / quá giờ thì dùng model dự phòng rẻ đã thử với bước này. */
+const RND_ART_MODEL = "gpt-6.3-astra";
+const RND_ART_FALLBACK_MODEL = "gemini-3.5-flash-lite";
 
 export function parseIdea(
   content: string,
@@ -435,6 +435,7 @@ Bước 1 — samples: với MỖI mẫu M1, M2… ghi đúng những gì THẤY
 - product_text: mảng các CÂU chữ in/khắc TRÊN sản phẩm, chép NGUYÊN VĂN tiếng Anh; mỗi phần tử là MỘT câu trọn nghĩa
   (gộp các dòng của cùng một câu: "FIRST CHRISTMAS AS A FAMILY OF 3", không tách "FIRST CHRISTMAS AS A");
   KHÔNG gồm tên riêng và năm (đó là personalization); không có thì [].
+  KHÔNG gồm chữ mô tả sản phẩm trên nhãn / bao bì (mùi hương, thành phần, kích thước, "infused with…", tên hãng).
   Lỗi chính tả rõ ràng trên mẫu thì ghi bản đúng (vd "Drive Save" → "Drive Safe"), không chép lỗi.
 - text_art_linked: true nếu chữ là câu chơi chữ / câu đùa mà hình minh hoạ chính là phần của câu đó (vd "F-Caw-F" +
   con quạ, "Gnome for the holidays" + chú lùn) — chữ và hình không tách được; còn lại false.
@@ -622,9 +623,9 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
 
   const withAi: Array<ScoredGap & { ai: AiIdea | null }> = scored.map((g) => ({ ...g, ai: null }));
   if (opt.useAi) {
-    // Soạn art: model mạnh (16/12/2026 so trên 10 ý tưởng: Opus 5.5 loại đúng cặp lạc chủ đề — "Swedish dishcloth" là tên
-    // phôi, mẫu là hoạ tiết trái cây — tên biến thể gọn, cụm tìm cụ thể; flash-lite lấy cả chữ bao bì làm câu chữ).
-    // Chỉ ~30 lượt gọi / lượt chạy nên chi phí không đáng kể. Không dùng AGENT_MODEL / NICHE_RESEARCH_MODEL (máy quét dùng chung).
+    // Soạn art (16/12/2026 so trên 10 ý tưởng): GPT 6.3 gần bằng Opus 5.5 — loại đúng cặp lạc chủ đề ("Swedish dishcloth"
+    // là tên phôi, mẫu là hoạ tiết trái cây), nhanh nhất (100s / 10 ý tưởng); flash-lite lấy cả chữ bao bì làm câu chữ.
+    // Không dùng AGENT_MODEL / NICHE_RESEARCH_MODEL (máy quét dùng chung).
     const base = resolveModelConfig("RND_ART", { model: RND_ART_MODEL });
     const client = createModelClient({
       ...base,
