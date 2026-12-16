@@ -538,7 +538,7 @@ test("art có căn cứ: dựng biến thể từ bảng liệt kê theo mã; b�
     ctx,
   );
   assert.deepEqual(variants.map((v) => v.headline), ["Hươu + camera", "Thiệp + ghép"]);
-  assert.deepEqual(inv.get("M3")?.productText, ["THE YEAR OF", "SQUISHY HUNTING"]); // năm không phải câu chữ
+  assert.deepEqual(inv.get("M3")?.productText, ["THE YEAR OF SQUISHY HUNTING"]); // dòng cắt dở nối dòng sau; năm không phải câu chữ
   assert.equal(variants[0].quote, "DEER FEAR ME");
   assert.deepEqual(variants[0].parts.map((p) => [p.what, p.asin]), [["câu chữ", "AM1"], ["hình minh hoạ", "AM2"], ["cá nhân hoá", "AM2"], ["bố cục", "AM1"]]);
   assert.equal(variants[0].searchPhrase, "deer fear me");
@@ -573,4 +573,43 @@ test("art có căn cứ: câu chơi chữ không tách khỏi hình của nó; c
     { nicheLabel: "funny", productType: "ornament" },
   );
   assert.deepEqual(variants.map((v) => v.headline), ["Giữ khối chơi chữ"]);
+});
+
+test("art có căn cứ: câu cắt dở, cụm tìm chung chung, chất liệu phôi khác, 1 mẫu góp quá 2 phần, trùng câu chữ", async () => {
+  const { buildVariants, parseInventory, artSearchPhrase, foreignMaterial } = await import("../lib/rnd/gap-art");
+  const src = (id: string) => ({ id, asin: `A${id}`, title: "", image: "x", sales: 100, phoiLabel: "", onTarget: true });
+  const sources = [src("M1"), src("M2"), src("M3")];
+  const inv = parseInventory(
+    [
+      { id: "M1", product_text: ["OUR FIRST CHRISTMAS AS", "MR & MRS", "LOVE YOU TO"], art: "Hai chú tuần lộc", layout: "Tròn", style: "Chữ vàng", personalization: "Tên hai vợ chồng" },
+      { id: "M2", product_text: ["JUST MARRIED"], art: "Bông tuyết cắt laser trên gỗ mộc", layout: "Chữ nhật", style: "Chữ đỏ" },
+      { id: "M3", product_text: ["MR & MRS"], art: "Nhẫn cưới", layout: "Trái tim", style: "Chữ trắng" },
+    ],
+    sources,
+  );
+  assert.deepEqual(inv.get("M1")?.productText, ["OUR FIRST CHRISTMAS AS MR & MRS"]); // "LOVE YOU TO" cắt dở cuối → bỏ
+  const ctx = { nicheLabel: "first christmas married", productType: "table runner", phoiLabel: "table runner vải phẳng" };
+  const rejected: string[] = [];
+  const variants = buildVariants(
+    [
+      { headline: "M1 góp 3 phần", use: ["M1.product_text.0", "M1.layout", "M1.style", "M3.art", "M3.personalization", "M2.style"] },
+      { headline: "Bông tuyết gỗ", use: ["M2.art", "M3.layout", "M3.product_text.0"] },
+      { headline: "Tuần lộc + nhẫn", use: ["M1.art", "M3.layout", "M3.product_text.0"], search_phrase: "our first" },
+      { headline: "Trùng câu", use: ["M3.art", "M1.layout", "M3.product_text.0"] },
+      { headline: "Câu khác", use: ["M1.product_text.0", "M3.art", "M1.layout"] },
+    ],
+    sources,
+    inv,
+    ctx,
+    rejected,
+  );
+  assert.deepEqual(variants.map((v) => v.headline), ["Tuần lộc + nhẫn", "Câu khác"]);
+  assert.equal(variants[0].searchPhrase, ""); // "our first" chỉ còn từ chung + tên ngách
+  assert.equal(rejected.length, 3);
+  assert.match(rejected[1], /gỗ/);
+  assert.equal(artSearchPhrase("our first dance ornament", "wedding", "ornament"), "first dance");
+  assert.equal(foreignMaterial("Khắc chữ trên bảng", "sign gỗ phẳng"), "");
+  assert.equal(foreignMaterial("Ông già đeo kính", "mug ceramic phẳng"), "");
+  assert.equal(foreignMaterial("Hình cắt hoa tuyết có khoét lỗ treo", "table runner vải phẳng"), "Hình cắt");
+  assert.equal(foreignMaterial("Hình cắt hoa tuyết có khoét lỗ treo", "ornament acrylic phẳng"), "");
 });

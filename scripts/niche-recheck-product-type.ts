@@ -12,6 +12,7 @@ import { titleNamesProduct, type AsinClassification, type NicheResearchRow } fro
 const arg = (name: string) => process.argv.find((a) => a.startsWith(`--${name}=`))?.split("=")[1];
 const DRY_RUN = process.argv.includes("--dry-run");
 const DAYS = Number(arg("days")) || 90;
+const CHUNK = 300;
 const log = (msg: string) => console.log(`[${new Date().toLocaleTimeString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh" })}] ${msg}`);
 
 type Item = { table: "niche_research_items" | "nr_items"; asin: string; data: NicheResearchRow };
@@ -41,30 +42,37 @@ async function main() {
 
   const rows = [...byAsin.values()];
   const before = new Map(rows.map((r) => [r.hit.asin, r.classification?.productType]));
-  await refineWithImages(rows, { productType: "gift", onProgress: log, concurrency: Number(arg("concurrency")) || 12 });
-
-  const checked = rows.filter((r) => r.classification?.productTypeChecked);
-  const changed = checked.filter((r) => r.classification?.productType !== before.get(r.hit.asin));
-  for (const r of changed.slice(0, 40)) log(`  ${r.hit.asin}: ${before.get(r.hit.asin)} → ${r.classification?.productType} | ${titleOf(r).slice(0, 70)}`);
-  log(`AI đã xem ${checked.length}/${rows.length} ASIN, đổi phôi ${changed.length}`);
-
-  const fixed = new Map(checked.map((r) => [r.hit.asin, r.classification as AsinClassification]));
-  for (const table of ["niche_research_items", "nr_items"] as const) {
-    const asins = [...new Set(suspect.filter((i) => i.table === table && fixed.has(i.asin)).map((i) => i.asin))];
-    for (const asin of asins) {
-      const c = fixed.get(asin)!;
+  const tablesOf = new Map<string, Set<Item["table"]>>();
+  for (const i of suspect) tablesOf.set(i.asin, (tablesOf.get(i.asin) ?? new Set()).add(i.table));
+  const patchOf = (c: AsinClassification) => ({
+    productType: c.productType, material: c.material, form: c.form, production: c.production, designType: c.designType, productTypeChecked: true,
+  });
+  // Ghi theo từng lô: script bị dừng giữa chừng thì chạy lại đi tiếp (ASIN đã ghi có productTypeChecked, không xem lại)
+  let checkedTotal = 0;
+  let changedTotal = 0;
+  for (let start = 0; start < rows.length; start += CHUNK) {
+    const chunk = rows.slice(start, start + CHUNK);
+    await refineWithImages(chunk, {
+      productType: "gift",
+      onProgress: (m) => log(`[${start + 1}–${start + chunk.length}/${rows.length}] ${m}`),
+      concurrency: Number(arg("concurrency")) || 12,
+    });
+    const checked = chunk.filter((r) => r.classification?.productTypeChecked);
+    const changed = checked.filter((r) => r.classification?.productType !== before.get(r.hit.asin));
+    for (const r of changed.slice(0, 10)) log(`  ${r.hit.asin}: ${before.get(r.hit.asin)} → ${r.classification?.productType} | ${titleOf(r).slice(0, 70)}`);
+    for (const r of checked) {
+      const asin = r.hit.asin;
+      const patch = JSON.stringify(patchOf(r.classification as AsinClassification));
       // Chỉ đổi phần ảnh chốt được; ngách / cá nhân hoá… giữ của từng lượt
-      const patch = { productType: c.productType, material: c.material, form: c.form, production: c.production, designType: c.designType, productTypeChecked: true };
-      await sql.unsafe(`UPDATE ${table} SET data = jsonb_set(data, '{classification}', (data->'classification') || $2::jsonb) WHERE asin = $1`, [
-        asin,
-        JSON.stringify(patch),
-      ]);
+      for (const table of tablesOf.get(asin) ?? []) {
+        await sql.unsafe(`UPDATE ${table} SET data = jsonb_set(data, '{classification}', (data->'classification') || $2::jsonb) WHERE asin = $1`, [asin, patch]);
+      }
+      // Bộ nhớ phân loại: lượt quét sau dùng lại bản đã xem ảnh
+      await sql.unsafe(`UPDATE niche_asin_classifications SET classification = classification || $2::jsonb, updated_at = NOW() WHERE asin = $1`, [asin, patch]);
     }
-  }
-  // Bộ nhớ phân loại: lượt quét sau dùng lại bản đã xem ảnh (mọi khoá phôi của ASIN)
-  for (const [asin, c] of fixed) {
-    const patch = { productType: c.productType, material: c.material, form: c.form, production: c.production, designType: c.designType, productTypeChecked: true };
-    await sql`UPDATE niche_asin_classifications SET classification = classification || ${sql.json(patch)}, updated_at = NOW() WHERE asin = ${asin}`;
+    checkedTotal += checked.length;
+    changedTotal += changed.length;
+    log(`Đã ghi ${start + chunk.length}/${rows.length}: AI xem được ${checkedTotal}, đổi phôi ${changedTotal}`);
   }
   log("Xong.");
   process.exit(0);

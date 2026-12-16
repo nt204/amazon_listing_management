@@ -351,7 +351,7 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
 export function parseIdea(
   content: string,
   sources: ArtSource[] = [],
-  ctx: { nicheLabel: string; productType: string } = { nicheLabel: "", productType: "" },
+  ctx: { nicheLabel: string; productType: string; phoiLabel?: string } = { nicheLabel: "", productType: "" },
   /** Lý do biến thể bị loại (để hỏi lại AI). */
   rejected: string[] = [],
 ): AiIdea | null {
@@ -431,6 +431,7 @@ Bước 1 — samples: với MỖI mẫu M1, M2… ghi đúng những gì THẤY
 - product_text: mảng các CÂU chữ in/khắc TRÊN sản phẩm, chép NGUYÊN VĂN tiếng Anh; mỗi phần tử là MỘT câu trọn nghĩa
   (gộp các dòng của cùng một câu: "FIRST CHRISTMAS AS A FAMILY OF 3", không tách "FIRST CHRISTMAS AS A");
   KHÔNG gồm tên riêng và năm (đó là personalization); không có thì [].
+  Lỗi chính tả rõ ràng trên mẫu thì ghi bản đúng (vd "Drive Save" → "Drive Safe"), không chép lỗi.
 - text_art_linked: true nếu chữ là câu chơi chữ / câu đùa mà hình minh hoạ chính là phần của câu đó (vd "F-Caw-F" +
   con quạ, "Gnome for the holidays" + chú lùn) — chữ và hình không tách được; còn lại false.
 - card_text: mảng chữ trên thiệp/bao bì tặng kèm (không phải trên sản phẩm), nguyên văn; không có thì [].
@@ -439,7 +440,11 @@ Bước 1 — samples: với MỖI mẫu M1, M2… ghi đúng những gì THẤY
   style: kiểu chữ + màu. Mỗi trường 1 câu ngắn tiếng Việt, cụ thể đúng mẫu đó.
 Bước 2 — variants: 3 biến thể, mỗi biến thể chọn 3–5 phần bằng MÃ trong use: "M1.layout", "M2.art", "M3.product_text.0"
 (dòng chữ thứ 0 của M3), "M1.personalization", "M4.style", "M2.card_text.0". Chỉ chọn phần có thật ở bước 1.
-- Ghép từ ÍT NHẤT 2 mẫu; một mẫu góp tối đa một nửa số phần (gần hết từ 1 mẫu = chép, bị loại).
+- Ghép từ ÍT NHẤT 2 mẫu; một mẫu góp TỐI ĐA 2 phần và không quá nửa số phần (gần hết từ 1 mẫu = chép, bị loại).
+- Chỉ lấy phần IN ĐƯỢC lên "${gap.phoiLabel}": nội dung hình, câu chữ, bố cục, cá nhân hoá, màu. KHÔNG lấy chất liệu /
+  cách làm của phôi khác (gỗ mộc, cắt laser, khắc, kim loại, kính màu…) nếu "${gap.phoiLabel}" không có; ở bước 1 tả
+  art / layout / style bằng NỘI DUNG (hình gì, chữ đặt đâu, màu gì), không tả chất liệu.
+- 3 biến thể dùng 3 câu chữ khác nhau (hoặc không có chữ); không lặp lại một câu.
 - Hình chính (art) và bố cục (layout) lấy từ HAI mẫu khác nhau; chữ in (product_text) khác mẫu với art — TRỪ mẫu
   text_art_linked: chữ và hình của mẫu đó đi cùng nhau (dùng cả hai hoặc không dùng), ghép thêm bố cục / kiểu chữ /
   cá nhân hoá từ mẫu khác. Thiệp kèm
@@ -453,7 +458,8 @@ Các trường khác (KHÔNG viết số liệu, số liệu đã có riêng):
 - phoi: phôi cụ thể (hình dạng, kích thước, kiểu dây/đế).
 - avoid: điều phải TRÁNH (chép y nguyên một mẫu, chi tiết khó in trên phôi này…).
 - risk: rủi ro sản xuất; không có thì ghi "Không thấy".
-- headline (mỗi biến thể): tên mẫu tối đa 10 chữ tiếng Việt; không nhắc lại tên chủ đề hay phôi.
+- headline (mỗi biến thể): tên mẫu tối đa 10 chữ tiếng Việt; không nhắc lại tên chủ đề hay phôi; không nói chất liệu
+  khác với "${gap.phoiLabel}" (phôi vải thì không gọi là "bảng gỗ").
 Luật bắt buộc:
 - GIỮ NGUYÊN chủ đề "${gap.nicheLabel}" và dịp (occasion) của các mẫu đang bán (mẫu Giáng sinh thì vẫn Giáng sinh, không đổi sang sinh nhật, Valentine, Halloween…).
 - Không chép tên riêng, logo, ảnh người thật của mẫu nguồn.
@@ -462,7 +468,7 @@ Trả JSON thuần:
 {"feasible": true, "reject_reason": "", "phoi": "...", "avoid": "...", "risk": "...",
  "samples": [{"id": "M1", "theme": "...", "matches_niche": true, "text_art_linked": false, "product_text": ["..."], "card_text": [], "art": "...", "layout": "...", "personalization": "...", "style": "..."}],
  "variants": [{"headline": "...", "use": ["M1.layout", "M2.art", "M3.product_text.0"], "search_phrase": "..."}]}`;
-  const ctx = { nicheLabel: gap.nicheLabel, productType: gap.productType };
+  const ctx = { nicheLabel: gap.nicheLabel, productType: gap.productType, phoiLabel: gap.phoiLabel };
   const first = {
     role: "user" as const,
     content: [

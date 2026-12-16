@@ -118,13 +118,34 @@ export function parseInventory(raw: unknown, sources: ArtSource[]): Map<string, 
       matchesNiche: q.matches_niche !== false,
       textArtLinked: q.text_art_linked === true,
       // Năm / chữ quá ngắn không phải câu chữ (năm là phần cá nhân hoá)
-      productText: strings(q.product_text).filter((t) => !NONE.test(t) && !isTrivialText(t)),
+      productText: joinBrokenLines(strings(q.product_text).filter((t) => !NONE.test(t))).filter((t) => !isTrivialText(t)),
       cardText: strings(q.card_text).filter((t) => !NONE.test(t)),
       art: present(text(q.art)),
       layout: present(text(q.layout)),
       personalization: present(text(q.personalization)),
       style: present(text(q.style)),
     });
+  }
+  return out;
+}
+
+/** Chữ kết thúc bằng từ nối là câu bị cắt dở ("OUR FIRST CHRISTMAS AS"). */
+const DANGLING = /\b(as|a|an|the|of|to|for|and|or|with|my|our|your|his|her|their|in|on|at|from|by|is|are|be|i|we|you)$/i;
+const isDangling = (t: string) => DANGLING.test(t.trim().replace(/[\s,;:–—-]+$/, ""));
+
+/**
+ * AI hay tách một câu thành nhiều dòng ("OUR FIRST CHRISTMAS AS" + "MR & MRS"): dòng kết bằng từ nối thì nối với dòng
+ * sau. Dòng cuối vẫn cắt dở (không có dòng sau) → bỏ, không làm câu chữ (16/12/2026: "OUR FIRST CHRISTMAS AS" lên thẻ).
+ */
+export function joinBrokenLines(lines: string[]): string[] {
+  const out: string[] = [];
+  let carry = "";
+  for (const line of lines) {
+    carry = carry ? `${carry} ${line}` : line;
+    if (!isDangling(carry)) {
+      out.push(carry);
+      carry = "";
+    }
   }
   return out;
 }
@@ -146,6 +167,16 @@ const GENERIC_WORDS = new Set([
   "2027", "decor", "decoration", "decorations",
 ]);
 
+/** Đại từ, mạo từ, giới từ — bỏ được ở hai đầu cụm tìm kiếm. */
+const GRAMMAR_WORDS = new Set([
+  "a", "an", "the", "of", "to", "as", "and", "or", "with", "in", "on", "at", "from", "by", "is", "are", "be", "it",
+  "my", "our", "your", "his", "her", "their", "us", "we", "i", "you", "this", "that", "so", "just",
+]);
+/** Từ chung không tự nói được art nào: chữ ngữ pháp + "first", "love"… (cụm chỉ còn những chữ này thì không đo). */
+const STOP_WORDS = new Set([
+  ...GRAMMAR_WORDS, "me", "first", "love", "best", "ever", "new", "year", "years", "day", "one", "all", "always", "forever",
+]);
+
 /**
  * Cụm tìm kiếm cho art: bỏ tên phôi + chữ chung chung; còn lại chỉ là tên ngách (vd "dog christmas ornament" → "dog")
  * thì null — đã có keyword ngách riêng, không chứng minh thêm gì cho art.
@@ -154,7 +185,12 @@ export function artSearchPhrase(raw: string, nicheLabel: string, productType: st
   const drop = new Set([...GENERIC_WORDS, ...themeWords(productType), ...[...themeWords(productType)].map((w) => `${w}s`)]);
   const words = raw.toLowerCase().replace(/[^a-z0-9' ]+/g, " ").split(/\s+/).filter((w) => w && !drop.has(w));
   const niche = themeWords(nicheLabel);
-  if (!words.length || words.every((w) => niche.has(w.replace(/'s$/, "")) || niche.has(w))) return "";
+  // Cần ít nhất một chữ có nghĩa ngoài tên ngách: "our first" (ngách first christmas married) chỉ còn từ chung → không đo
+  const meaningful = words.filter((w) => !STOP_WORDS.has(w) && !niche.has(w.replace(/'s$/, "")) && !niche.has(w));
+  if (!meaningful.length) return "";
+  // Bỏ từ chung ở hai đầu cụm ("our first dance" → "first dance"), giữ ở giữa ("deer fear me" vẫn nguyên)
+  while (words.length && GRAMMAR_WORDS.has(words[0])) words.shift();
+  while (words.length && GRAMMAR_WORDS.has(words[words.length - 1])) words.pop();
   return words.join(" ");
 }
 
@@ -167,7 +203,7 @@ export function buildVariants(
   raw: unknown,
   sources: ArtSource[],
   inventory: Map<string, SampleInventory>,
-  ctx: { nicheLabel: string; productType: string },
+  ctx: { nicheLabel: string; productType: string; phoiLabel?: string },
   rejected: string[] = [],
 ): ArtVariant[] {
   if (!Array.isArray(raw)) return [];
@@ -218,7 +254,20 @@ export function buildVariants(
       continue;
     }
     if (!isRealMix(parts)) {
-      rejected.push(`"${name}": một mẫu góp quá nửa số phần, hoặc hình và bố cục cùng một mẫu (= chép mẫu đó)`);
+      rejected.push(`"${name}": một mẫu góp quá 2 phần hoặc quá nửa số phần, hoặc hình và bố cục cùng một mẫu (= chép mẫu đó)`);
+      continue;
+    }
+    // Chất liệu / cách làm của phôi khác không in được lên phôi đích ("gỗ mộc", "cắt laser" trên table runner vải)
+    const target = ctx.phoiLabel ?? ctx.productType;
+    const foreign = [name, ...parts.map((p) => p.text)].map((t) => foreignMaterial(t, target)).find(Boolean);
+    if (foreign) {
+      rejected.push(`"${name}": có "${foreign}" — chất liệu / cách làm không có trên phôi đích "${target}"; chỉ lấy phần in được (nội dung hình, câu chữ, bố cục), tên biến thể phải khớp phôi đích`);
+      continue;
+    }
+    // 3 biến thể phải khác câu chữ (cùng một câu = cùng một design)
+    const quoteKey = quote.join(" / ").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    if (quoteKey && out.some((o) => o.quote.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim() === quoteKey)) {
+      rejected.push(`"${name}": trùng câu chữ với biến thể trước — mỗi biến thể dùng câu chữ khác`);
       continue;
     }
     out.push({
@@ -232,6 +281,39 @@ export function buildVariants(
   return out;
 }
 
+/** Một mẫu góp tối đa 2 phần (16/12/2026: 3/5 phần từ một mẫu = gần như chép, kèm cả lỗi chính tả "Drive Save"). */
+const MAX_PARTS_PER_SOURCE = 2;
+
+/**
+ * Chất liệu / cách gia công (mô tả tiếng Việt của AI) mà phôi đích không có. Trả về chữ bị trùng, hoặc "" nếu ổn.
+ * Mỗi nhóm: các cách viết → chữ nhận ra phôi đích có chất liệu đó (so trên tên phôi, vd "sign wood phẳng").
+ */
+/** Khớp nguyên chữ (cả chữ có dấu — \b của JS chỉ hiểu a–z). */
+const word = (alts: string) => new RegExp(`(?<![\\p{L}\\d])(?:${alts})(?![\\p{L}\\d])`, "iu");
+const MATERIAL_WORDS: Array<{ re: RegExp; target: RegExp }> = [
+  // "vân gỗ" là hoạ tiết in được, không phải chất liệu
+  { re: word("(?<!vân )gỗ(?: mộc)?|wood(?:en)?"), target: word("wood(?:en)?|gỗ") },
+  { re: word("kim loại|nhôm|thép|đồng thau|metal|aluminum|brass"), target: word("metal|aluminum|steel|brass|kim loại") },
+  // "kính" đứng riêng hay là kính đeo mắt trong hình → chỉ bắt kính màu / thủy tinh
+  { re: word("thủy tinh|thuỷ tinh|kính màu|kính xuyên sáng|stained glass|glass"), target: word("glass|kính") },
+  { re: word("gốm|sứ|ceramic|porcelain"), target: word("ceramic|porcelain|gốm|sứ") },
+  { re: word("da thuộc|leather"), target: word("leather|da") },
+  { re: word("acrylic|mica"), target: word("acrylic|mica") },
+  { re: word("cắt laser|laser cut|khắc laser|khắc|engraved|engraving"), target: word("wood(?:en)?|metal|glass|acrylic|leather|slate|stone|gỗ|kim loại|kính|sứ|ceramic") },
+  { re: word("thêu|embroidered|embroidery"), target: word("embroidered|embroidery|thêu|hat|cap") },
+  // Hình khối cắt rời / khoét lỗ treo chỉ có ở đồ treo (ornament, sign…), không in lên vải / cốc
+  { re: word("khoét(?: lỗ)?|lỗ treo|dây treo|hình cắt|cắt rời"), target: word("ornament|sign|plaque|wall|hanging|suncatcher") },
+];
+
+export function foreignMaterial(text: string, targetPhoi: string): string {
+  if (!targetPhoi) return "";
+  for (const m of MATERIAL_WORDS) {
+    const hit = text.match(m.re);
+    if (hit && !m.target.test(targetPhoi)) return hit[0];
+  }
+  return "";
+}
+
 /**
  * Ghép thật, không phải chép (chỉ tính phần trên sản phẩm — thiệp kèm không tính): ≥ 2 mẫu, mỗi mẫu góp tối đa một nửa
  * số phần, và hình minh hoạ với bố cục không cùng một mẫu (cùng hình + bố cục = chính design đó).
@@ -240,7 +322,8 @@ export function isRealMix(parts: ArtPart[]): boolean {
   const onProduct = parts.filter((p) => p.what !== ELEMENT_VI.card_text);
   const count = new Map<string, number>();
   for (const p of onProduct) count.set(p.asin, (count.get(p.asin) ?? 0) + 1);
-  if (count.size < 2 || Math.max(...count.values()) > Math.ceil(onProduct.length / 2)) return false;
+  const most = Math.max(...count.values());
+  if (count.size < 2 || most > MAX_PARTS_PER_SOURCE || most > Math.ceil(onProduct.length / 2)) return false;
   const art = onProduct.find((p) => p.what === ELEMENT_VI.art);
   const layout = onProduct.find((p) => p.what === ELEMENT_VI.layout);
   return !(art && layout && art.asin === layout.asin);
