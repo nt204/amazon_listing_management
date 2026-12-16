@@ -43,3 +43,22 @@ test("chọn top biến thể đúng ngách, bỏ trùng lõi và volume thấp"
     ["25th wedding anniversary ornament", "wedding anniversary ornament for couple", "50th wedding anniversary ornament"],
   );
 });
+
+test("bỏ keyword dạng tiêu đề sản phẩm và có brand lớn; sun catcher = suncatcher", () => {
+  const picked = pickVariants({
+    niche: "police",
+    productWord: "tumbler",
+    seedKeyword: "police tumbler",
+    top: 3,
+    minSearchVolume: 100,
+    keywords: [
+      { keyword: "made in usa | police tumbler 20 oz | gift", searchVolume: 900 },
+      { keyword: "tervis police officer tumbler", searchVolume: 800 },
+      { keyword: "swig police tumbler", searchVolume: 700 },
+      { keyword: "police tumbler dog toy", searchVolume: 600 },
+      { keyword: "police officer tumbler", searchVolume: 500 },
+    ],
+  });
+  assert.deepEqual(picked.map((p) => p.keyword), ["police officer tumbler"]);
+  assert.equal(coreKey("40th anniversary sun catcher"), coreKey("40th anniversary suncatcher"));
+});

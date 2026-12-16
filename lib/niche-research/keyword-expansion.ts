@@ -52,9 +52,26 @@ const NOT_PLURAL = new Set(["christmas", "xmas", "always", "texas", "paris", "gl
 export const singularWord = (w: string) =>
   NOT_PLURAL.has(w) ? w : w.length > 3 && w.endsWith("ies") ? `${w.slice(0, -3)}y` : w.length > 3 && w.endsWith("s") && !/(ss|us|is)$/.test(w) ? w.slice(0, -1) : w;
 
+/** Brand lớn hay gặp trong Magnet — keyword có tên brand ra hàng của brand đó, không phải hàng POD. */
+const BRAND_WORDS = [
+  "yeti", "tervis", "stanley", "swig", "owala", "hydro flask", "contigo", "simple modern", "hallmark", "lenox", "lennox",
+  "disney", "marvel", "pandora", "swarovski", "department 56", "old world christmas", "kurt adler", "nfl", "nba", "mlb",
+];
+const BRAND_RE = new RegExp(`\\b(${BRAND_WORDS.join("|")})\\b`, "i");
+const MAX_VARIANT_WORDS = 8;
+
+/** Keyword Magnet trông như một keyword thật (không phải tiêu đề sản phẩm dán vào, không có brand lớn). */
+export function isUsableKeyword(keyword: string): boolean {
+  if (/[|]/.test(keyword) || keyword.length > 80) return false;
+  if (keyword.trim().split(/\s+/).length > MAX_VARIANT_WORDS) return false;
+  // "stanley tumbler dog toy", "turtle tumbler for dogs": đồ chơi, không phải phôi
+  return !BRAND_RE.test(keyword) && !/\btoys?\b/i.test(keyword);
+}
+
 export function keywordTokens(keyword: string): string[] {
   return keyword
     .toLowerCase()
+    .replace(/\bsun catcher/g, "suncatcher")
     .replace(/[’']s\b/g, "s")
     .replace(/[^a-z0-9& ]+/g, " ")
     .split(/\s+/)
@@ -98,6 +115,7 @@ export function pickVariants(o: PickVariantsOptions): MagnetKeyword[] {
   const out: MagnetKeyword[] = [];
   for (const k of sorted) {
     if (out.length >= o.top) break;
+    if (!isUsableKeyword(k.keyword)) continue;
     const words = new Set(keywordTokens(k.keyword));
     if (!need.every((w) => words.has(w))) continue;
     const core = coreKey(k.keyword);
