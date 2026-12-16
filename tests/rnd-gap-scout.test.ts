@@ -510,25 +510,67 @@ test("art có căn cứ: nguồn mẫu = mẫu trên phôi đích trước, rồ
   assert.equal(sources[3].phoiLabel, "mug ceramic phẳng");
 });
 
-test("art có căn cứ: bỏ phần không dẫn mẫu nguồn, bỏ biến thể chép 1 mẫu, tối đa 3 biến thể", async () => {
-  const { parseVariants, phraseLikePattern } = await import("../lib/rnd/gap-art");
-  const src = (id: string, asinCode: string) => ({ id, asin: asinCode, title: "", image: "x", sales: 100, phoiLabel: "", onTarget: true });
-  const sources = [src("M1", "A1"), src("M2", "A2"), src("M3", "A3")];
-  const part = (from: string, text = "chữ") => ({ what: "câu chữ", text, from });
-  const variants = parseVariants(
+test("art có căn cứ: dựng biến thể từ bảng liệt kê theo mã; bỏ mã bịa, bỏ chép 1 mẫu, bỏ trộn nghĩa chủ đề", async () => {
+  const { buildVariants, parseInventory, phraseLikePattern, artSearchPhrase } = await import("../lib/rnd/gap-art");
+  const src = (id: string) => ({ id, asin: `A${id}`, title: "", image: "x", sales: 100, phoiLabel: "", onTarget: true });
+  const sources = [src("M1"), src("M2"), src("M3"), src("M4")];
+  const inv = parseInventory(
+    {
+      M1: { theme: "deer hunting", product_text: ["DEER FEAR ME"], card_text: [], art: "Đầu hươu", layout: "Tròn", personalization: "không", style: "Chữ đậm" },
+      M2: { theme: "hunting", product_text: [], card_text: ["Spirit of the hunt"], art: "Camera bẫy", layout: "Chữ nhật", personalization: "Năm 2026", style: "" },
+      M3: { theme: "squishy hunting", matches_niche: false, product_text: ["THE YEAR OF", "SQUISHY HUNTING", "2026"], art: "Đồ chơi squishy", layout: "Tròn" },
+    },
+    sources,
+  );
+  const ctx = { nicheLabel: "hunting", productType: "ornament" };
+  const variants = buildVariants(
     [
-      { headline: "Ghép 1+3", quote: "Grandma's Kitchen", search_phrase: "Grandmas Kitchen", parts: [part("M1"), part("m3"), part("M9", "tự nghĩ")] },
-      { headline: "Chép M2", parts: [part("M2"), part("M2")] },
-      { headline: "Không nguồn", parts: [part(""), part("M1")] },
-      { headline: "Ghép 2+3", parts: [part("M2"), part("M3")] },
-      { headline: "Ghép 1+2", parts: [part("M1"), part("M2")] },
-      { headline: "Thừa", parts: [part("M1"), part("M3")] },
+      { headline: "Hươu + camera", use: ["M1.product_text.0", "M2.art", "M2.personalization", "M1.layout"], search_phrase: "deer fear me ornament" },
+      { headline: "Trộn nghĩa", use: ["M3.product_text.0", "M1.art"] },
+      { headline: "Chép M1", use: ["M1.art", "M1.layout", "M1.style", "M2.art"] },
+      { headline: "Mã bịa", use: ["M9.art", "M1.quote", "M1.personalization", "M2.layout"] },
+      { headline: "Thiệp", use: ["M2.card_text.0", "M1.art"] }, // trên sản phẩm chỉ còn 1 mẫu
+      { headline: "Cùng hình + bố cục", use: ["M1.art", "M1.layout", "M2.personalization", "M2.style"] },
+      { headline: "Thiệp + ghép", use: ["M2.card_text.0", "M1.art", "M2.layout"], search_phrase: "hunting christmas ornament" },
+    ],
+    sources,
+    inv,
+    ctx,
+  );
+  assert.deepEqual(variants.map((v) => v.headline), ["Hươu + camera", "Thiệp + ghép"]);
+  assert.deepEqual(inv.get("M3")?.productText, ["THE YEAR OF", "SQUISHY HUNTING"]); // năm không phải câu chữ
+  assert.equal(variants[0].quote, "DEER FEAR ME");
+  assert.deepEqual(variants[0].parts.map((p) => [p.what, p.asin]), [["câu chữ", "AM1"], ["hình minh hoạ", "AM2"], ["cá nhân hoá", "AM2"], ["bố cục", "AM1"]]);
+  assert.equal(variants[0].searchPhrase, "deer fear me");
+  assert.equal(variants[1].quote, "");
+  assert.equal(variants[1].searchPhrase, ""); // chỉ còn tên ngách → không đo
+  assert.equal(artSearchPhrase("Grandma's Kitchen cutting board", "grandma", "cutting board"), "grandma's kitchen");
+  assert.equal(phraseLikePattern("Grandma's Kitchen"), "%grandma%kitchen%");
+  assert.equal(phraseLikePattern("mom"), null);
+});
+
+test("art có căn cứ: câu chơi chữ không tách khỏi hình của nó; câu chỉ có chữ chung chung không phải câu chữ", async () => {
+  const { buildVariants, parseInventory } = await import("../lib/rnd/gap-art");
+  const src = (id: string) => ({ id, asin: `A${id}`, title: "", image: "x", sales: 100, phoiLabel: "", onTarget: true });
+  const sources = [src("M1"), src("M2"), src("M3")];
+  const inv = parseInventory(
+    [
+      { id: "M1", text_art_linked: true, product_text: ["F-CAW-F"], art: "Con quạ", layout: "Tròn" },
+      { id: "M2", product_text: ["Merry Christmas 2026", "The Johnson Family", "LET'S GROW OLD TOGETHER", "Family of Three"], art: "Ông già Noel ôm vợ", layout: "Chữ trên, hình dưới" },
+      { id: "M3", art: "Quả sồi", layout: "Dải băng dưới", style: "Chữ đỏ viền đen" },
     ],
     sources,
   );
-  assert.deepEqual(variants.map((v) => v.headline), ["Ghép 1+3", "Ghép 2+3", "Ghép 1+2"]);
-  assert.deepEqual(variants[0].parts.map((p) => p.asin), ["A1", "A3"]);
-  assert.equal(variants[0].searchPhrase, "grandmas kitchen");
-  assert.equal(phraseLikePattern("Grandma's Kitchen"), "%grandma%kitchen%");
-  assert.equal(phraseLikePattern("mom"), null);
+  assert.deepEqual(inv.get("M2")?.productText, ["LET'S GROW OLD TOGETHER", "Family of Three"]);
+  const variants = buildVariants(
+    [
+      { headline: "Tách chữ chơi chữ", use: ["M1.product_text.0", "M2.art", "M3.layout"] },
+      { headline: "Lấy hình chơi chữ", use: ["M1.art", "M2.product_text.0", "M3.layout"] },
+      { headline: "Giữ khối chơi chữ", use: ["M1.product_text.0", "M1.art", "M2.layout", "M3.style"] },
+    ],
+    sources,
+    inv,
+    { nicheLabel: "funny", productType: "ornament" },
+  );
+  assert.deepEqual(variants.map((v) => v.headline), ["Giữ khối chơi chữ"]);
 });

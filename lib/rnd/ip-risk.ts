@@ -15,7 +15,7 @@ const BRANDS = [
   "stranger things", "taylor swift", "swiftie", "elvis", "beatles", "coca cola", "harley davidson", "john deere", "jeep",
   "chevy", "corvette", "mustang gt", "budweiser", "starbucks", "squishmallow", "care bears", "my little pony",
   "transformers", "hot wheels", "scooby doo", "winnie the pooh", "toy story", "frozen elsa", "encanto", "moana",
-  "nightmare before christmas", "jack skellington", "sonic the hedgehog", "hunger games", "jurassic park", "jurassic world",
+  "nightmare before christmas", "jack skellington", "christmas vacation", "griswold", "vacation movie", "sonic the hedgehog", "hunger games", "jurassic park", "jurassic world",
 ];
 
 /** Tên đội / biệt danh riêng (không trùng từ thường). */

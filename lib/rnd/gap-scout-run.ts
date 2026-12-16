@@ -11,7 +11,7 @@ import { parseBoughtPastMonth } from "../niche-research/types";
 import { amazonThumbnail } from "../niche-research/classify-vision";
 import { normalizeVolumeKeyword } from "../niche-research/market-history";
 import { runWithConcurrency } from "../run-with-concurrency";
-import { artSources, parseVariants, phraseLikePattern, variantSummary, type ArtSource, type ArtVariant } from "./gap-art";
+import { artSources, buildVariants, parseInventory, phraseLikePattern, variantSummary, type ArtSource, type ArtVariant } from "./gap-art";
 import { PRESET_VI, resolveScoutConfig, type DeepPartial, type ScoutConfig, type ScoutPreset } from "./gap-config";
 import {
   findIdeas,
@@ -348,16 +348,29 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
 
 // ---------- Tầng 4: AI ----------
 
-export function parseIdea(content: string, sources: ArtSource[] = []): AiIdea | null {
+export function parseIdea(
+  content: string,
+  sources: ArtSource[] = [],
+  ctx: { nicheLabel: string; productType: string } = { nicheLabel: "", productType: "" },
+  /** Lý do biến thể bị loại (để hỏi lại AI). */
+  rejected: string[] = [],
+): AiIdea | null {
   const raw = content.trim().replace(/^```(?:json)?\s*/i, "").replace(/```\s*$/i, "").trim();
   try {
     const j = JSON.parse(raw.slice(raw.indexOf("{"), raw.lastIndexOf("}") + 1));
     const text = (v: unknown) => String(v ?? "").trim();
     if (Array.isArray(j.variants)) {
-      const variants = parseVariants(j.variants, sources);
+      const inventory = parseInventory(j.samples, sources);
+      const variants = buildVariants(j.variants, sources, inventory, ctx, rejected);
+      // Mẫu trên phôi đích đều lạc nghĩa ngách (vd "squishy hunting" trong ngách "hunting") → căn cứ của ý tưởng sai
+      const target = sources.filter((s) => s.onTarget && inventory.has(s.id));
+      const offNiche = target.length > 0 && target.every((s) => !inventory.get(s.id)!.matchesNiche);
+      const themes = Array.from(new Set(target.map((s) => inventory.get(s.id)!.theme).filter(Boolean))).join(", ");
       return {
-        feasible: j.feasible !== false,
-        rejectReason: typeof j.reject_reason === "string" && j.reject_reason.trim() ? j.reject_reason.trim() : null,
+        feasible: j.feasible !== false && !offNiche,
+        rejectReason: offNiche
+          ? `Lạc chủ đề: mẫu bán trên phôi đích là "${themes}", không phải "${ctx.nicheLabel}"`
+          : typeof j.reject_reason === "string" && j.reject_reason.trim() ? j.reject_reason.trim() : null,
         phoi: text(j.phoi),
         art: variants[0] ? variantSummary(variants[0]) : "",
         risk: text(j.risk),
@@ -410,13 +423,32 @@ ${task[kind]}
 Mẫu nguồn (ảnh theo đúng thứ tự):
 ${list}
 
-Art PHẢI có căn cứ: KHÔNG tự nghĩ chi tiết mới. Mỗi art là cách GHÉP các phần đã có trên mẫu nguồn đang bán:
-bố cục, câu chữ, hình minh hoạ, kiểu chữ, cá nhân hoá (tên/năm), khung viền, màu. Mỗi phần ghi rõ lấy từ mẫu nào (from = M1, M2…).
-Đề xuất 3 biến thể, 3 cách ghép khác nhau. Mỗi biến thể 3–5 phần, ghép từ ÍT NHẤT 2 mẫu khác nhau; MỘT mẫu góp tối đa
-một nửa số phần (lấy gần hết từ 1 mẫu = chép, sẽ bị loại). Câu chữ và hình minh hoạ chính phải lấy từ HAI mẫu khác nhau.
-Câu chữ: dùng lại / ghép câu chữ đã có trên mẫu nguồn (quote ghi đúng chữ tiếng Anh sẽ in; không có chữ thì để rỗng).
-search_phrase: cụm 2–4 chữ tiếng Anh người mua hay gõ trên Amazon cho art này (vd "grandmas kitchen"), không kèm tên phôi.
-Ưu tiên phần lấy từ mẫu trên đúng phôi đích và mẫu bán nhiều.
+Art PHẢI có căn cứ: KHÔNG tự nghĩ chi tiết mới. Làm 2 bước:
+Bước 1 — samples: với MỖI mẫu M1, M2… ghi đúng những gì THẤY trên ảnh của mẫu đó (không đoán từ tiêu đề):
+- theme: nghĩa chủ đề của mẫu, 1–3 chữ tiếng Anh, cụ thể (vd "deer hunting" khác "squishy hunting").
+- matches_niche: true nếu mẫu đúng nghĩa thường của chủ đề "${gap.nicheLabel}"; false nếu chỉ trùng chữ mà khác nghĩa
+  (vd "squishy hunting" = sưu tầm đồ chơi, không phải săn bắn).
+- product_text: mảng các CÂU chữ in/khắc TRÊN sản phẩm, chép NGUYÊN VĂN tiếng Anh; mỗi phần tử là MỘT câu trọn nghĩa
+  (gộp các dòng của cùng một câu: "FIRST CHRISTMAS AS A FAMILY OF 3", không tách "FIRST CHRISTMAS AS A");
+  KHÔNG gồm tên riêng và năm (đó là personalization); không có thì [].
+- text_art_linked: true nếu chữ là câu chơi chữ / câu đùa mà hình minh hoạ chính là phần của câu đó (vd "F-Caw-F" +
+  con quạ, "Gnome for the holidays" + chú lùn) — chữ và hình không tách được; còn lại false.
+- card_text: mảng chữ trên thiệp/bao bì tặng kèm (không phải trên sản phẩm), nguyên văn; không có thì [].
+- art: hình minh hoạ chính; layout: bố cục; personalization: KIỂU cá nhân hoá (vd "họ gia đình + năm", "tên thú cưng
+  trên khúc xương"), KHÔNG chép tên thật trên mẫu; không có thì "không";
+  style: kiểu chữ + màu. Mỗi trường 1 câu ngắn tiếng Việt, cụ thể đúng mẫu đó.
+Bước 2 — variants: 3 biến thể, mỗi biến thể chọn 3–5 phần bằng MÃ trong use: "M1.layout", "M2.art", "M3.product_text.0"
+(dòng chữ thứ 0 của M3), "M1.personalization", "M4.style", "M2.card_text.0". Chỉ chọn phần có thật ở bước 1.
+- Ghép từ ÍT NHẤT 2 mẫu; một mẫu góp tối đa một nửa số phần (gần hết từ 1 mẫu = chép, bị loại).
+- Hình chính (art) và bố cục (layout) lấy từ HAI mẫu khác nhau; chữ in (product_text) khác mẫu với art — TRỪ mẫu
+  text_art_linked: chữ và hình của mẫu đó đi cùng nhau (dùng cả hai hoặc không dùng), ghép thêm bố cục / kiểu chữ /
+  cá nhân hoá từ mẫu khác. Thiệp kèm
+  (card_text) không tính là phần ghép trên sản phẩm.
+- Các phần phải cùng một ý nghĩa / dịp, không mâu thuẫn (vd "My First Christmas" không đi với tưởng niệm năm sinh–mất).
+- 3 biến thể là 3 cách ghép khác nhau; ưu tiên mẫu trên đúng phôi đích và mẫu bán nhiều.
+- search_phrase: cụm 2–5 chữ tiếng Anh người mua THẬT SỰ gõ trên Amazon để tìm đúng art này: tên chủ đề + nét riêng
+  của art, hoặc câu chữ nổi tiếng (vd "stained glass tree of life", "squirrel in tree hole", "deer fear me",
+  "grandmas kitchen"); không kèm tên phôi, không chỉ là tên chủ đề.
 Các trường khác (KHÔNG viết số liệu, số liệu đã có riêng):
 - phoi: phôi cụ thể (hình dạng, kích thước, kiểu dây/đế).
 - avoid: điều phải TRÁNH (chép y nguyên một mẫu, chi tiết khó in trên phôi này…).
@@ -426,20 +458,43 @@ Luật bắt buộc:
 - GIỮ NGUYÊN chủ đề "${gap.nicheLabel}" và dịp (occasion) của các mẫu đang bán (mẫu Giáng sinh thì vẫn Giáng sinh, không đổi sang sinh nhật, Valentine, Halloween…).
 - Không chép tên riêng, logo, ảnh người thật của mẫu nguồn.
 - Chủ đề là thương hiệu, đội thể thao, trường đại học, giải đấu, nhân vật phim/truyện/game hoặc người nổi tiếng → feasible=false, reject_reason bắt đầu bằng "Bản quyền:".
-Trả JSON thuần, tiếng Việt (trừ quote / search_phrase), mỗi trường 1 câu ngắn:
+Trả JSON thuần:
 {"feasible": true, "reject_reason": "", "phoi": "...", "avoid": "...", "risk": "...",
- "variants": [{"headline": "...", "quote": "...", "search_phrase": "...", "parts": [{"what": "bố cục", "text": "...", "from": "M1"}, {"what": "câu chữ", "text": "...", "from": "M3"}]}]}`;
-  const res = await client.complete({
-    messages: [{
-      role: "user",
-      content: [
-        { type: "text", text: prompt },
-        ...images.map((url) => ({ type: "image_url" as const, image_url: { url: amazonThumbnail(url) } })),
+ "samples": [{"id": "M1", "theme": "...", "matches_niche": true, "text_art_linked": false, "product_text": ["..."], "card_text": [], "art": "...", "layout": "...", "personalization": "...", "style": "..."}],
+ "variants": [{"headline": "...", "use": ["M1.layout", "M2.art", "M3.product_text.0"], "search_phrase": "..."}]}`;
+  const ctx = { nicheLabel: gap.nicheLabel, productType: gap.productType };
+  const first = {
+    role: "user" as const,
+    content: [
+      { type: "text" as const, text: prompt },
+      ...images.map((url) => ({ type: "image_url" as const, image_url: { url: amazonThumbnail(url) } })),
+    ],
+  };
+  let res = await client.complete({ messages: [first], temperature: 0.3 });
+  const rejected: string[] = [];
+  let idea = parseIdea(res.content ?? "", sources, ctx, rejected);
+  // JSON hỏng (AI đóng sai ngoặc…) → hỏi lại một lần
+  if (!idea) {
+    res = await client.complete({ messages: [first], temperature: 0.2 });
+    idea = parseIdea(res.content ?? "", sources, ctx, rejected);
+  }
+  if (!idea?.feasible || (idea.variants?.length ?? 0) >= 2 || !rejected.length) return idea;
+  // Biến thể sai luật ghép → hỏi lại một lần, kèm lý do bị loại
+  const retry = await client
+    .complete({
+      messages: [
+        first,
+        { role: "assistant", content: res.content ?? "" },
+        {
+          role: "user",
+          content: `Các biến thể sau bị loại:\n${rejected.map((r) => `- ${r}`).join("\n")}\nLàm lại đủ 3 biến thể đúng luật (giữ nguyên samples). Trả lại JSON đầy đủ như trên.`,
+        },
       ],
-    }],
-    temperature: 0.3,
-  });
-  return parseIdea(res.content ?? "", sources);
+      temperature: 0.3,
+    })
+    .catch(() => null);
+  const again = retry ? parseIdea(retry.content ?? "", sources, ctx) : null;
+  return again && (again.variants?.length ?? 0) > (idea.variants?.length ?? 0) ? again : idea;
 }
 
 // ---------- Chạy cả luồng ----------
