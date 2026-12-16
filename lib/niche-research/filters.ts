@@ -22,6 +22,10 @@ export interface ResearchFilters {
    * sẵn, tất, đồ len, thêu, đính đá, mặt nạ, đồ ngủ, set nhiều món (NON_POD_TITLE_RE).
    */
   strictPod?: boolean;
+  /** Giữ lại ASIN chưa rõ cách sản xuất (`production = "unknown"`), chỉ loại hãng lớn / AMZ / `manufactured`. */
+  allowUnknownPod?: boolean;
+  /** Giữ lại ASIN chưa rõ design (`design_type = "unknown"`), chỉ loại `design_type = "none"`. */
+  allowUnknownDesign?: boolean;
 }
 
 /**
@@ -115,8 +119,13 @@ export function classificationExcludeReason(
   filters: ResearchFilters,
 ): ExcludeReason | null {
   const c = row.classification;
-  if (filters.podOnly && detectBusinessModel(row.metrics?.brand ?? "", c?.production, c?.personalized) !== "POD") return "not_pod";
-  if (filters.requireDesign && !["quote", "text", "art"].includes(c?.designType ?? "unknown")) return "no_design";
+  const model = detectBusinessModel(row.metrics?.brand ?? "", c?.production, c?.personalized);
+  if (filters.podOnly && (filters.allowUnknownPod ? model === "Hãng/xưởng" : model !== "POD")) return "not_pod";
+  if (filters.requireDesign) {
+    const dt = c?.designType ?? "unknown";
+    const hasDesign = filters.allowUnknownDesign ? dt !== "none" : ["quote", "text", "art"].includes(dt);
+    if (!hasDesign) return "no_design";
+  }
   return null;
 }
 

@@ -289,15 +289,23 @@ export async function attachScanRequestRun(watchItemId: string, runId: string) {
   await sql`UPDATE niche_scan_requests SET run_id = ${runId} WHERE watch_item_id = ${watchItemId} AND status = 'open'`;
 }
 
-/** Kiểm tra yêu cầu quét đang mở của ngách có bật "Lấy cả biến thể con" không. */
-export async function openScanRequestExpandVariations(watchItemId: string): Promise<boolean> {
+/** Trả xem ngách có yêu cầu cá nhân đang mở không và có bật bung biến thể không. */
+export async function openScanRequestFlags(watchItemId: string): Promise<{ isRequest: boolean; expandVariations: boolean }> {
   const sql = await getDatabaseClient();
   const rows = await sql<Array<{ expand_variations: boolean }>>`
     SELECT expand_variations FROM niche_scan_requests
-    WHERE watch_item_id = ${watchItemId} AND status = 'open' AND expand_variations = TRUE
+    WHERE watch_item_id = ${watchItemId} AND status = 'open'
+    ORDER BY expand_variations DESC
     LIMIT 1
   `;
-  return rows.length > 0;
+  return {
+    isRequest: rows.length > 0,
+    expandVariations: Boolean(rows[0]?.expand_variations),
+  };
+}
+
+export async function openScanRequestExpandVariations(watchItemId: string): Promise<boolean> {
+  return (await openScanRequestFlags(watchItemId)).expandVariations;
 }
 
 /**

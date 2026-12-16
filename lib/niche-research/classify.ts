@@ -41,10 +41,11 @@ For each product title return:
 - form: flat_2d (flat cut/plain flat), layered_2d (multi-layer/2-layer/3D-look printed flat), 3d (sculpted/figurine/
   blown glass/resin figure), unknown.
 - personalized: true if the title says personalized/custom/name.
-- production: "pod" if it is a design printed/engraved/UV-printed/sublimated on a blank (acrylic, wood, ceramic,
-  porcelain disc, aluminum/metal sheet, glass ball with printed design), typical of print-on-demand sellers;
-  "manufactured" if it is a molded/sculpted resin figurine, mouth-blown or hand-painted glass, licensed character
-  merchandise, a multi-piece ball set, or a famous brand collectible; "unknown" if unclear.
+- production: "pod" if it is a design printed/engraved/UV-printed/sublimated on a standard blank (ornaments of acrylic, wood,
+  ceramic, porcelain disc, aluminum/metal sheet, printed glass ball; drinkware like mugs, tumblers, water bottles;
+  signs, plaques, posters, canvas, doormats, garden flags/banners, keychains, phone cases, stickers, notebooks), typical
+  of print-on-demand sellers; "manufactured" if it is a molded/sculpted resin figurine, mouth-blown or hand-painted glass,
+  licensed character merchandise, a multi-piece ball set, or a famous brand collectible; "unknown" if unclear.
   Clothing/textiles: "pod" ONLY for one design printed on a standard blank (plain t-shirt, hoodie, sweatshirt, tank,
   onesie, tote, pillow cover, blanket); "manufactured" for all-over/3D realistic prints on cut-and-sew garments
   (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (socks, sweaters, beanies), embroidery,

@@ -35,9 +35,10 @@ For each product decide from the IMAGE (title is only a hint):
   Search results mix many product types — name what you SEE, not what the search or title suggests; "unknown" if unclear.
 - material: ${MATERIALS.join(", ")}
 - form: flat_2d (flat printed/cut sheet), layered_2d (several stacked flat layers), 3d (sculpted, molded, blown), unknown
-- production: "pod" if a design is printed/engraved/UV-printed on a flat or simple blank (acrylic, wood, ceramic or
-  porcelain disc, metal sheet, printed glass ball); "manufactured" if it is a sculpted/molded figurine, hand-blown or
-  hand-painted glass shape, plush, licensed toy (LEGO etc.) or a set of plain baubles; "unknown" if you cannot tell.
+- production: "pod" if a design is printed/engraved/UV-printed/sublimated on a flat or simple standard blank (acrylic, wood,
+  ceramic or porcelain disc, metal sheet, printed glass ball; mugs, tumblers; signs, plaques, posters, canvas, doormats,
+  garden flags, keychains, phone cases, stickers, notebooks); "manufactured" if it is a sculpted/molded figurine, hand-blown
+  or hand-painted glass shape, plush, licensed toy (LEGO etc.) or a set of plain baubles; "unknown" if you cannot tell.
   Clothing/textiles: "pod" ONLY for one design printed on a standard blank (plain t-shirt, hoodie, sweatshirt, tank,
   onesie, tote, pillow cover, blanket); "manufactured" for all-over/3D realistic prints on cut-and-sew garments
   (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (socks, sweaters, beanies), embroidery,

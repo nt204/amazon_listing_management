@@ -487,7 +487,7 @@ interface PendingRow extends QueueRow {
 
 interface TargetRun {
   id: string;
-  options: { filters?: ResearchFilters; productType?: string } | null;
+  options: { filters?: ResearchFilters; productType?: string; personalRequest?: boolean } | null;
 }
 
 /** Lượt xong mới nhất của keyword (kết quả bù hiện ở đó). */
@@ -586,6 +586,8 @@ export async function promotePending(
       requireDesign: true,
       minPrice: 0,
       minRevenue: Math.max(5, run.options?.filters?.minRevenue ?? 5),
+      // Lượt của yêu cầu quét cá nhân: máy quét giữ cả ASIN AI chưa rõ POD/design — bù sau cũng giữ như vậy
+      ...(run.options?.personalRequest ? { allowUnknownPod: true, allowUnknownDesign: true } : {}),
     };
     const passPrice: NicheResearchRow[] = [];
     for (const row of items.map(toRow)) {
@@ -636,7 +638,7 @@ export async function promotePending(
             niche: r.classification?.niche,
             sales: r.metrics?.monthlySales,
           })),
-          {},
+          { lenient: Boolean(run.options?.personalRequest) },
         );
         for (const row of pendingRows) {
           const relevant = verdicts.get(row.hit.asin);

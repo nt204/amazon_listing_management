@@ -43,6 +43,8 @@ export interface NicheResearchOptions {
   skipH10?: boolean;
   /** Không kiểm tra "ASIN có đúng chủ đề keyword không" — vd danh sách New Releases (không có keyword). */
   skipRelevance?: boolean;
+  /** Nới kiểm tra chủ đề (dùng cho yêu cầu quét ngách cá nhân — chỉ đánh lạc đề khi rõ ràng khác chủ đề). */
+  lenientRelevance?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
   filters?: ResearchFilters;
   /** Phôi đang nghiên cứu (ornament, mug, t-shirt…) — AI phân loại theo loại sản phẩm này. Trống = ornament. */
@@ -396,7 +398,7 @@ async function researchFromHits(
               niche: r.classification?.niche,
               sales: r.metrics?.monthlySales,
             })),
-            { onProgress: log },
+            { onProgress: log, lenient: options.lenientRelevance },
           )
         : new Map<string, boolean>();
       for (const row of pending) {

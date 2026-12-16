@@ -147,6 +147,8 @@ interface Job {
     filters: { minPrice: number; podOnly: boolean; requireDesign: boolean; minRevenue?: number };
     productType?: string;
     expandVariations?: boolean;
+    /** Yêu cầu quét cá nhân (Ngách / Store): nới bộ lọc để không rơi mẫu POD khi AI phân vân (unknown). */
+    personalRequest?: boolean;
   };
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword (server gửi kèm) — ASIN đã có không hỏi AI lại. */
   knownRelevance?: Record<string, { offTopic: boolean; title: string; niche?: string | null }>;
@@ -195,6 +197,9 @@ const scanFilters = (job: Job) => ({
   requireDesign: true,
   minPrice: 0,
   minRevenue: Math.max(MIN_REVENUE, job.options.filters.minRevenue || 0),
+  ...(job.options.personalRequest || job.kind === "store"
+    ? { allowUnknownPod: true, allowUnknownDesign: true }
+    : {}),
 });
 
 // Ảnh ô search của lượt "quét trước Amazon" giữ trên máy quét (ASIN nào được giữ chỉ biết khi xử lý xong), lượt xử lý
@@ -361,6 +366,7 @@ async function runChild(jobFile: string, resultFile: string) {
           skipH10: false,
           skipRelevance: true,
           filters,
+          productType: "POD product",
           expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 30, onProgress }),
           onProgress,
         }),
@@ -399,6 +405,7 @@ async function runChild(jobFile: string, resultFile: string) {
       // giá — kể cả khi server gửi tuỳ chọn cũ
       filters: scanFilters(job),
       productType: job.options.productType,
+      lenientRelevance: Boolean(job.options.personalRequest),
       knownRelevance: job.knownRelevance,
       resumeHits: job.resumeHits as never,
       ...(crawlVariationsFromDp ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 15, onProgress }) } : {}),

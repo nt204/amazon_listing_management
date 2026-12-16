@@ -79,7 +79,7 @@ export interface RelevanceItem {
  * Mức "vừa", chặt phần giữ: chỉ giữ nhóm thấy rõ liên quan tới chủ đề (09/12/2026 kiểm tra 300 ASIN đang giữ: ~4–5%
  * không liên quan — phần lớn do từ khoá nhiều nghĩa "german" → German Shepherd, "jordan" → bóng rổ, và "không rõ thì giữ").
  */
-function systemPrompt(seedKeyword: string) {
+function systemPrompt(seedKeyword: string, lenient = false) {
   return `A seller searched Amazon for "${seedKeyword}" to research a niche: they want products whose design theme is the
 subject/theme named by the keyword (the keyword is "<theme> <product type>").
 The products found are grouped by their design theme (NICHE label) with a few sample titles. For EACH group decide
@@ -115,8 +115,9 @@ relevant = false when the group is clearly about something else:
   "glassblowing" → stained-glass hummingbirds is false; "physical education" → generic teacher-appreciation designs is
   false; "chili pepper" → chef hats is false).
 
-Only answer true when the sample titles show a clear link to the keyword's subject; when the link is unclear, answer
-false.
+${lenient
+  ? "Answer false only when the sample titles are clearly about a different subject or unrelated; when the link is plausible or unclear, answer true."
+  : "Only answer true when the sample titles show a clear link to the keyword's subject; when the link is unclear, answer\nfalse."}
 Answer ONLY a JSON array: [{"group":"G1","relevant":true}]`;
 }
 
@@ -216,13 +217,13 @@ function groupLine(group: RelevanceGroup, index: number) {
 export async function judgeRelevance(
   seedKeyword: string,
   items: RelevanceItem[],
-  options: { client?: ModelClient; onProgress?: (message: string) => void } = {},
+  options: { client?: ModelClient; onProgress?: (message: string) => void; lenient?: boolean } = {},
 ): Promise<Map<string, boolean>> {
   const log = options.onProgress ?? (() => {});
   const result = new Map<string, boolean>();
   if (!items.length) return result;
   const client = options.client ?? createClient(log);
-  const prompt = systemPrompt(seedKeyword);
+  const prompt = systemPrompt(seedKeyword, Boolean(options.lenient));
   const groups = groupRelevanceItems(items);
   const chunks: RelevanceGroup[][] = [];
   for (let i = 0; i < groups.length; i += GROUPS_PER_CALL) chunks.push(groups.slice(i, i + GROUPS_PER_CALL));
