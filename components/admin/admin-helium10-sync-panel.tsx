@@ -279,8 +279,15 @@ export function AdminHelium10SyncPanel() {
     }
   }, [status?.latestRun?.status, loadStatus]);
 
-  const handleStartCrawl = async () => {
-    if (!window.confirm(`Chạy crawl Search Volume, Organic Rank & Sponsored Rank từ Helium 10?\n\nPhạm vi: ${describeH10RankCrawlScope(draft)}${configDirty ? "\n(Cấu hình mới sẽ được lưu trước khi chạy)" : ""}`)) {
+  const handleStartCrawl = async (force = false) => {
+    const confirmMsg = force
+      ? `Crawl lại toàn bộ ASIN từ đầu (bỏ qua tiến độ đã quét)?\n\nPhạm vi: ${describeH10RankCrawlScope(draft)}\n${
+          asins?.done
+            ? `Lưu ý: Hệ thống sẽ quét lại cả ${formatCount(asins.done)} ASIN đã xong và tiêu tốn lượt Cerebro tương ứng.`
+            : "Lưu ý: Hệ thống sẽ bỏ qua checkpoint cũ và quét lại toàn bộ ASIN trong phạm vi."
+        }${configDirty ? "\n(Cấu hình mới sẽ được lưu trước khi chạy)" : ""}`
+      : `Chạy crawl Search Volume, Organic Rank & Sponsored Rank từ Helium 10?\n\nPhạm vi: ${describeH10RankCrawlScope(draft)}${configDirty ? "\n(Cấu hình mới sẽ được lưu trước khi chạy)" : ""}`;
+    if (!window.confirm(confirmMsg)) {
       return;
     }
     if (configDirty && !(await saveConfig())) return;
@@ -291,13 +298,17 @@ export function AdminHelium10SyncPanel() {
       const res = await fetch("/api/ppc/search-volume", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
+        body: JSON.stringify(force ? { force: true } : {}),
       });
       const data = await res.json();
       if (!res.ok || !data.success) {
         throw new Error(data.error || "Không thể bắt đầu crawl.");
       }
-      setNotice("Đang chạy crawl ngầm trên server. Tiến độ tự cập nhật mỗi 15 giây, đóng trang vẫn chạy tiếp.");
+      setNotice(
+        force
+          ? "Đang chạy crawl lại từ đầu ngầm trên server. Tiến độ tự cập nhật mỗi 15 giây, đóng trang vẫn chạy tiếp."
+          : "Đang chạy crawl ngầm trên server. Tiến độ tự cập nhật mỗi 15 giây, đóng trang vẫn chạy tiếp.",
+      );
       await loadStatus();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi khi khởi chạy crawl.");
@@ -471,7 +482,7 @@ export function AdminHelium10SyncPanel() {
             {asins && asins.pending > 0 && (
               <button
                 type="button"
-                onClick={handleStartCrawl}
+                onClick={() => handleStartCrawl(false)}
                 disabled={triggering}
                 className="flex shrink-0 items-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-[15px] font-bold text-white shadow-sm hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
               >
@@ -739,17 +750,29 @@ export function AdminHelium10SyncPanel() {
                     <span>Tạm dừng</span>
                   </button>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={handleStartCrawl}
-                    disabled={triggering || savingConfig}
-                    className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
-                  >
-                    <Play size={15} weight="fill" />
-                    <span>
-                      {configDirty ? "Lưu & chạy" : canResume ? `Chạy tiếp (còn ${formatCount(asins?.pending)} ASIN)` : "Chạy crawl ngay"}
-                    </span>
-                  </button>
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => handleStartCrawl(false)}
+                      disabled={triggering || savingConfig}
+                      className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-sky-600 px-4 py-2.5 text-[15px] font-bold text-white shadow-sm transition hover:bg-sky-700 disabled:opacity-50 cursor-pointer"
+                    >
+                      <Play size={15} weight="fill" />
+                      <span>
+                        {configDirty ? "Lưu & chạy" : canResume ? `Chạy tiếp (còn ${formatCount(asins?.pending)} ASIN)` : "Chạy crawl ngay"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleStartCrawl(true)}
+                      disabled={triggering || savingConfig}
+                      title="Bỏ qua checkpoint đã quét và quét lại toàn bộ ASIN trong phạm vi"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-[15px] font-bold text-amber-900 transition hover:bg-amber-100 disabled:opacity-50 cursor-pointer"
+                    >
+                      <ArrowsClockwise size={15} weight="bold" />
+                      <span>Crawl lại từ đầu</span>
+                    </button>
+                  </>
                 )}
               </div>
             </div>

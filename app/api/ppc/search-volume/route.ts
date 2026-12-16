@@ -22,11 +22,13 @@ export async function POST(request: Request) {
     const scope = dataScope(await authorize(request, "write", "ppc"));
     const body = await request.json().catch(() => ({}));
     const storeName = body?.storeName ? String(body.storeName) : undefined;
+    const force = Boolean(body?.force);
 
     const { runId, execute } = await startSearchVolumeSync({
       teamId: scope.teamId,
       storeName,
       actorId: scope.actorId,
+      force,
     });
     // Mỗi lượt Helium 10 mất 5–20s → chạy nền, client poll GET để xem tiến độ
     after(execute);

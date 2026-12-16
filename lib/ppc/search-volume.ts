@@ -731,7 +731,7 @@ async function markStaleRuns(sql: Sql) {
  * mode "magnet": bỏ qua Cerebro, chỉ dùng Magnet lấp keyword thiếu volume có spend cao nhất (scripts/sync-magnet.ts).
  * magnetLimit: tối đa bấy nhiêu lượt Magnet cho lần chạy này (vẫn không vượt hạn mức tháng).
  */
-export type SearchVolumeSyncOptions = { mode?: "full" | "magnet"; magnetLimit?: number };
+export type SearchVolumeSyncOptions = { mode?: "full" | "magnet"; magnetLimit?: number; force?: boolean };
 
 export async function startSearchVolumeSync(input: {
   teamId: string;
@@ -740,8 +740,10 @@ export async function startSearchVolumeSync(input: {
   actorId?: string;
 } & SearchVolumeSyncOptions) {
   const mode = input.mode || "full";
+  const force = Boolean(input.force);
   const sql = await getDatabaseClient();
-  const scope = await resolveCrawlScope(sql, input.teamId, input.storeName);
+  const baseScope = await resolveCrawlScope(sql, input.teamId, input.storeName);
+  const scope: CrawlScope = force ? { ...baseScope, freshSince: new Date() } : baseScope;
 
   await markStaleRuns(sql);
   const [running] = await sql`SELECT id FROM ppc_search_volume_sync_runs WHERE status = 'running' LIMIT 1`;
@@ -765,17 +767,21 @@ export async function startSearchVolumeSync(input: {
     throw new ApiError(`Không kết nối được Helium 10: ${session.error || "phiên đăng nhập không hợp lệ"}. Nhập file cookie JSON mới ở Cài đặt → Crawl H10 rồi thử lại.`, 424);
   }
 
-  // Lượt trước cùng phạm vi chưa xong → ghi lại để lịch sử thấy đây là lượt chạy tiếp
-  const [previous] = await sql<Array<{ id: string; status: string }>>`
-    SELECT id, status FROM ppc_search_volume_sync_runs
-    WHERE team_id = ${input.teamId} AND scope_label IS NOT DISTINCT FROM ${scope.label}
-    ORDER BY started_at DESC LIMIT 1
-  `;
+  // Lượt trước cùng phạm vi chưa xong → ghi lại để lịch sử thấy đây là lượt chạy tiếp (trừ khi ép crawl lại từ đầu)
+  const [previous] = force
+    ? [undefined]
+    : await sql<Array<{ id: string; status: string }>>`
+        SELECT id, status FROM ppc_search_volume_sync_runs
+        WHERE team_id = ${input.teamId} AND scope_label IS NOT DISTINCT FROM ${scope.label}
+        ORDER BY started_at DESC LIMIT 1
+      `;
 
   const [run] = await sql<Array<{ id: string }>>`
     INSERT INTO ppc_search_volume_sync_runs (team_id, store_id, scope_label, created_by, message, heartbeat_at, resumed_from)
     VALUES (
-      ${input.teamId}, ${scope.storeId}, ${scope.label}, ${input.actorId || null}, 'Đang gom keyword và ASIN cần quét...', NOW(),
+      ${input.teamId}, ${scope.storeId}, ${scope.label}, ${input.actorId || null},
+      ${force ? "Đang gom toàn bộ ASIN để crawl lại từ đầu..." : "Đang gom keyword và ASIN cần quét..."},
+      NOW(),
       ${previous && previous.status !== "completed" ? previous.id : null}
     )
     RETURNING id
