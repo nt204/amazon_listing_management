@@ -149,10 +149,9 @@ export function detectBusinessModel(
 ): BusinessModel {
   if (isBigBrand(brand)) return "Hãng/xưởng";
   if (production === "pod") return "POD";
-  // Tượng resin / thuỷ tinh thổi đúc sẵn có thêm tên khách vẫn là hàng xưởng, không phải POD
-  if (production === "manufactured") return "Hãng/xưởng";
-  // AI chưa rõ cách sản xuất mà có in tên khách → coi là POD
+  // Có in tên khách (kể cả phôi resin / thuỷ tinh 3D đúc sẵn) → in theo đơn được, tính là POD
   if (personalized) return "POD";
+  if (production === "manufactured") return "Hãng/xưởng";
   return "?";
 }
 
