@@ -6,6 +6,8 @@ import { sendLarkWebhookNotification } from "@/lib/lark-notifications";
 import { listSkuWin, type SkuWinItem } from "@/lib/accounting/sku-win-db";
 import { listFbmSkuFixed } from "@/lib/accounting/fbm-financials-db";
 import { listActiveTeamTargets } from "@/lib/accounting/team-targets-service";
+import { getStoreMonthTargets } from "@/lib/accounting/kpi-month-targets";
+import { getFbmMonthTarget } from "@/lib/accounting/kpi-fbm-targets";
 import {
   isWeekUnitsTarget,
   weekTargetCells,
@@ -485,6 +487,47 @@ export function dailyReportStoreUrl(storeName: string, channel: "FBA" | "FBM"): 
   return `${REPORT_BASE_URL}/?${params.toString()}`;
 }
 
+/** Tổng KPI tháng (Units / Profit) các kênh của team; không kênh nào có mục tiêu → null */
+async function teamMonthTarget(
+  team: TeamDefinition,
+  storeMap: Map<string, string>,
+  period: string,
+): Promise<{ quantity: number; profit: number } | null> {
+  const parts = await Promise.all(
+    team.channels.map(async (chDef) => {
+      const storeId = storeMap.get(chDef.label.replace(/-FBA|-FBM/i, "").toUpperCase());
+      if (!storeId) return null;
+      if (/-FBM$/i.test(chDef.label)) return getFbmMonthTarget(storeId, period).catch(() => null);
+      const t = await getStoreMonthTargets(storeId, period).catch(() => null);
+      if (!t?.dev && !t?.test) return null;
+      return {
+        quantity: (t.dev?.quantity ?? 0) + (t.test?.quantity ?? 0),
+        profit: (t.dev?.profit ?? 0) + (t.test?.profit ?? 0),
+      };
+    }),
+  );
+  const sum = parts.reduce<{ quantity: number; profit: number }>(
+    (a, p) => (p ? { quantity: a.quantity + p.quantity, profit: a.profit + p.profit } : a),
+    { quantity: 0, profit: 0 },
+  );
+  return sum.quantity > 0 || sum.profit > 0 ? sum : null;
+}
+
+/** "📅 **Mục tiêu tháng 12 (lũy kế 1–15/12):** Units 1,234 / 5,000 · 24.7% | Profit $12,345 / $50,000 · 24.7%" */
+function monthTargetLine(
+  targetDate: string,
+  target: { quantity: number; profit: number },
+  mtd: { quantity: number; profit: number },
+): string {
+  const usd0 = (n: number) => `${n < 0 ? "-" : ""}$${Math.round(Math.abs(n)).toLocaleString("en-US")}`;
+  const pct = (v: number, t: number) => `${((v / t) * 100).toFixed(1)}%`;
+  const parts: string[] = [];
+  if (target.quantity > 0) parts.push(`Units ${fmtCount(mtd.quantity)} / ${fmtCount(target.quantity)} · ${pct(mtd.quantity, target.quantity)}`);
+  if (target.profit > 0) parts.push(`Profit ${usd0(mtd.profit)} / ${usd0(target.profit)} · ${pct(mtd.profit, target.profit)}`);
+  const mm = targetDate.slice(5, 7);
+  return `📅 **Mục tiêu tháng ${Number(mm)} (lũy kế 1–${targetDate.slice(8, 10)}/${mm}):** ${parts.join(" | ")}`;
+}
+
 export interface DailyKpiReport {
   /** Tin tổng công ty (giữ cho chỗ cũ chỉ đọc 1 card) */
   card: Record<string, any>;
@@ -780,6 +823,10 @@ export async function generateDailyKpiReport(targetDate: string): Promise<DailyK
       ? weekTargetLine(teamWeek, teamTotals(teamWeek.startDate, targetDate, null).quantity)
       : "";
 
+    // Mục tiêu tháng (KPI tháng các kênh của team: FBA = Win + Test, FBM = file kế hoạch FBM) so với lũy kế 1 → ngày báo cáo
+    const monthTarget = await teamMonthTarget(team, storeMap, targetDate.slice(0, 7));
+    const monthLine = monthTarget ? monthTargetLine(targetDate, monthTarget, teamTotals(monthStart, targetDate, null)) : "";
+
     const teamTableRows: Array<Record<string, string>> = [];
 
     // Hàng tổng team
@@ -823,7 +870,7 @@ export async function generateDailyKpiReport(targetDate: string): Promise<DailyK
     }
 
     // Nhận xét team ở trên, rồi tới các store cần chú ý
-    const summary = weekLine ? `${weekLine}\n${teamSummaryLine}` : teamSummaryLine;
+    const summary = [weekLine, monthLine, teamSummaryLine].filter(Boolean).join("\n");
     const commentBlockContent = storeComments.length > 0
       ? `${summary}\n\n⚠️ **Store cần chú ý:**\n${storeComments.join("\n")}`
       : summary;
