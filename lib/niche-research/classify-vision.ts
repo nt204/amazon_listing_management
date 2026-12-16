@@ -160,7 +160,7 @@ export function needsVision(row: NicheResearchRow): boolean {
  */
 export async function refineWithImages(
   rows: NicheResearchRow[],
-  options: { caller?: VisionCaller; onProgress?: (message: string) => void; productType?: string } = {},
+  options: { caller?: VisionCaller; onProgress?: (message: string) => void; productType?: string; concurrency?: number } = {},
 ): Promise<number> {
   const targets = rows.filter(needsVision);
   if (targets.length === 0) return 0;
@@ -172,7 +172,7 @@ export async function refineWithImages(
   let done = 0;
   let updated = 0;
   let failedBatches = 0;
-  await runWithConcurrency(batches, CONCURRENCY, async (batch) => {
+  await runWithConcurrency(batches, options.concurrency ?? CONCURRENCY, async (batch) => {
     const items = batch.map((r) => ({
       asin: r.hit.asin,
       title: r.metrics?.title || r.hit.title,

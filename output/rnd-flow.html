@@ -1,0 +1,191 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Luồng AI R&amp;D</title>
+<meta name="claude:search" content="Sơ đồ giải thích luồng tìm ý tưởng sản phẩm POD: quét ngách trên Amazon, phân loại phôi bằng AI đọc tiêu đề và xem ảnh, ghép ngách với phôi, kiểm chứng bằng số bán và lượt tìm, AI ghép art từ mẫu đang bán, tạo ảnh minh hoạ. Trang tĩnh nền xám thép với sơ đồ luồng ba làn, các bước đánh số và điểm chậm đánh dấu đỏ.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#d5dbe0,#16191c);--panel:light-dark(#ffffff,#1f2327);--ink:light-dark(#0b0c0d,#eef1f3);--mute:light-dark(#4a535b,#a3adb5);--line:light-dark(#aab4bc,#3a4148);--red:#e8251a;--redbg:light-dark(#fde6e4,#3a1715)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,4.4vw,50px);font-weight:700;max-width:22ch}
+h2{font-size:clamp(24px,2.8vw,32px);font-weight:700;margin-bottom:18px}
+h3{font-size:18px;font-weight:600;margin-bottom:6px}
+.lede{font-size:17px;color:var(--mute);max-width:68ch;margin:14px 0 0}
+.scroll{overflow-x:auto}
+figure{margin:28px 0 0;background:var(--panel);border-radius:14px;padding:18px}
+figure svg{display:block;width:100%;min-width:900px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:10px}
+.dark{background:light-dark(#0b0c0d,#0b0c0d);color:#eef1f3}
+.dark .mute{color:#a3adb5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.card{background:var(--panel);border-radius:12px;padding:18px 20px}
+.dark .card{background:#1a1d20}
+.card p{margin:0;font-size:15px}
+.card ul{margin:8px 0 0;padding-left:18px;font-size:15px}
+.card li{margin:3px 0}
+.k{font-family:"Inter Tight",sans-serif;font-weight:700;font-size:13px;color:var(--mute);margin-bottom:4px}
+.dark .k{color:#a3adb5}
+.hot{background:var(--redbg);outline:2px solid var(--red)}
+.dark .hot{background:#3a1715}
+.hot .k{color:var(--red)}
+table{border-collapse:collapse;width:100%;font-size:15px;background:var(--panel);border-radius:12px;overflow:hidden}
+th,td{text-align:left;padding:10px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-family:"Inter Tight",sans-serif;font-size:14px}
+.dark table{background:#1a1d20}.dark th,.dark td{border-color:#33393f}
+.bars{display:grid;gap:8px;margin-top:6px}
+.bar{display:grid;grid-template-columns:16em minmax(0,1fr) 5em;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:14px;background:#6b7680;border-radius:3px}
+.bar.r i{background:var(--red)}
+.bar b{font-weight:600;text-align:right}
+.note{font-size:14px;color:var(--mute);margin-top:12px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;font-weight:600}.stack td:empty{display:none}.bar{grid-template-columns:7em minmax(0,1fr) 4em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<section class="band">
+<div class="wrap">
+<h1>Từ keyword đến 10 ý tưởng có art kèm căn cứ</h1>
+<p class="lede">Máy quét lấy mẫu đang bán trên Amazon, AI phân loại từng mẫu theo ngách và phôi. AI R&amp;D ghép ngách với phôi, kiểm chứng bằng số bán và lượt tìm, rồi AI ghép art từ những mẫu đang bán đó. Ô đỏ là chỗ chậm nhất.</p>
+
+<div class="scroll">
+<figure>
+<svg viewBox="0 0 1200 560" role="img" aria-label="Luồng ba làn: quét ngách tạo mẫu POD đã phân loại; AI R&D ghép, kiểm chứng, gắn nhãn và soạn art ra 10 ý tưởng; tạo ảnh AI từ biến thể art">
+<defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+<g font-family="Inter Tight, Inter, sans-serif" font-size="13" fill="currentColor">
+<text x="20" y="30" font-size="15" font-weight="700">1 · Quét ngách — máy quét nceminipc, theo lịch</text>
+<text x="20" y="230" font-size="15" font-weight="700">2 · Tìm ý tưởng — hằng tuần hoặc bấm “Chạy lượt mới”</text>
+<text x="20" y="450" font-size="15" font-weight="700">3 · Ảnh AI — khi bấm tạo</text>
+</g>
+<g id="nodes"></g>
+</svg>
+<figcaption>Mũi tên ghi thứ đi qua giữa hai bước. Làn 1 ghi mẫu vào DB, làn 2 đọc mẫu POD có bán trong 60 ngày.</figcaption>
+</figure>
+</div>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap">
+<h2>Phân loại: tiêu đề trước, ảnh khi tiêu đề không đủ</h2>
+<div class="grid">
+<div class="card"><div class="k">Bộ nhớ phân loại</div><p>ASIN đã phân loại trong 90 ngày, tiêu đề không đổi → dùng lại, không gọi AI.</p></div>
+<div class="card"><div class="k">AI đọc tiêu đề</div><p>Ghi ngách, loại sản phẩm, chất liệu, dạng, kiểu design, POD hay hàng hãng.</p></div>
+<div class="card hot"><div class="k">AI xem ảnh (Codex CLI trước, API sau)</div><p>Chỉ khi tiêu đề không nói được POD / design / chất liệu, <b>hoặc không nói sản phẩm là gì</b>.</p>
+<ul><li>“Wife Gift from Husband…” → ảnh là cái xẻng kem, không phải chăn</li><li>“Funny Dad Hats” → mũ, không phải t-shirt</li></ul></div>
+</div>
+<p class="note mute">Mẫu đã xem ảnh được đánh dấu, lần sau không xem lại. Dữ liệu quét trước bản sửa: script kiểm tra lại đang cho AI xem ảnh 3.721 mẫu cũ có tiêu đề không nói sản phẩm (12 lô song song, khoảng 300 mẫu/phút).</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Tầng 1: mỗi cặp ngách × phôi thuộc một trong 3 hướng</h2>
+<table class="stack">
+<thead><tr><th>Hướng</th><th>Nghĩa</th><th>Điều kiện chính (bộ Cân bằng)</th><th>Ảnh trên thẻ</th></tr></thead>
+<tbody>
+<tr><td><b>Chuyển phôi</b></td><td>Ngách bán mạnh trên phôi A, đem sang phôi B</td><td>Ngách ≥ 1.500 đơn/tháng; phôi B bán tốt ở ngách khác; ngách này trên phôi B còn ≤ 3 mẫu</td><td>Mẫu cùng ngách trên <b>phôi khác</b> (chứng minh ngách bán được)</td></tr>
+<tr><td><b>Đào sâu</b></td><td>Ngách đã bán trên đúng phôi này, làm thêm mẫu</td><td>Cặp có ≥ 3 mẫu, ≥ 300 đơn/tháng</td><td>Mẫu cùng ngách trên đúng phôi đích</td></tr>
+<tr><td><b>Mới nổi</b></td><td>Mẫu mới lên đã bán</td><td>Mẫu ≤ 90 ngày tuổi, ≥ 200 đơn/tháng</td><td>Mẫu cùng ngách trên đúng phôi đích</td></tr>
+</tbody>
+</table>
+<p class="note">Phôi = loại sản phẩm + chất liệu + dạng, ví dụ “blanket vải phẳng”. Cặp không tương thích hoặc dính bản quyền bị loại ngay, không tốn lượt H10 hay AI.</p>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap">
+<h2>Tầng 2–3: kiểm chứng bằng số rồi gắn nhãn</h2>
+<div class="grid">
+<div class="card"><div class="k">Số có sẵn trong kho (miễn phí)</div><ul><li>Lượt tìm keyword ngách và keyword cặp ghép (“wife blanket”)</li><li>Mùa vụ của keyword ngách</li><li>Số bán Xray lưu trong 7 ngày</li></ul></div>
+<div class="card hot"><div class="k">Thiếu số → gọi H10 cho 100 cặp điểm cao nhất</div><ul><li>Xray 5 mẫu mỗi cặp (trần 500 lượt)</li><li>Magnet cho keyword (trần 60 lượt keyword cặp ghép)</li><li>Gọi tuần tự, mỗi lượt Magnet 10–15 giây</li></ul></div>
+<div class="card"><div class="k">Nhãn</div><ul><li>Mùa vụ: Làm ngay / Chuẩn bị mùa / Để dành mùa sau / Theo dõi</li><li>Độ chắc: Có căn cứ / Thử nghiệm</li></ul></div>
+</div>
+<h3 style="margin-top:28px">Lượt chạy local ngày 16/12: 50 phút, 39 phút nằm ở H10</h3>
+<div class="bars" id="bars"></div>
+<p class="note mute">Thời gian tính từ nhật ký lượt chạy.</p>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Tầng 4: AI chỉ được ghép từ những gì thấy trên mẫu đang bán</h2>
+<div class="grid">
+<div class="card"><div class="k">1 · Chọn mẫu nguồn</div><p>Đào sâu / mới nổi: tối đa 5 mẫu cùng ngách trên phôi đích + 3 mẫu trên phôi khác. Chuyển phôi: tối đa 6 mẫu cùng ngách. Bỏ mẫu không ảnh, mẫu dính bản quyền.</p></div>
+<div class="card"><div class="k">2 · AI liệt kê từng mẫu</div><p>Chủ đề (có đúng ngách không), câu chữ in trên sản phẩm (chép nguyên văn), chữ trên thiệp kèm, hình, bố cục, cá nhân hoá, kiểu chữ.</p></div>
+<div class="card"><div class="k">3 · AI ghép 3 biến thể theo mã</div><p>Ví dụ “hình của mẫu 2 + câu của mẫu 1 + bố cục của mẫu 3”. Không được viết thêm nội dung không có trên mẫu.</p></div>
+<div class="card hot"><div class="k">4 · Code loại biến thể sai luật</div><ul><li>Lấy từ ít hơn 2 mẫu, hoặc quá nửa từ một mẫu</li><li>Hình và bố cục cùng một mẫu</li><li>Tách câu chơi chữ khỏi hình của nó</li><li>Mẫu lạc chủ đề; câu chỉ là năm / tên khách</li></ul><p style="margin-top:8px">Sai luật → AI làm lại một lần.</p></div>
+<div class="card"><div class="k">5 · Lượt tìm cụm chữ của art</div><p>Kho keyword trước, thiếu thì Magnet (tối đa 30 lượt mỗi lượt chạy).</p></div>
+<div class="card"><div class="k">Chọn 10 ý tưởng cuối</div><p>Chia đều 3 hướng; mỗi phôi tối đa 3, mỗi ngách tối đa 2. Cặp AI đánh giá không làm được → mục “Bị loại”.</p></div>
+</div>
+</div>
+</section>
+
+<section class="band dark">
+<div class="wrap">
+<h2>Còn sai ở lượt 16/12, sẽ sửa</h2>
+<table class="stack">
+<thead><tr><th>Ý tưởng</th><th>Lỗi</th><th>Hướng sửa</th></tr></thead>
+<tbody>
+<tr><td>wife → blanket</td><td>Ảnh cái xẻng trên thẻ (phân loại cũ)</td><td>Script kiểm tra lại phôi đang chạy</td></tr>
+<tr><td>first christmas married</td><td>Câu cắt dở “OUR FIRST CHRISTMAS AS”; cụm tìm “our first” quá chung</td><td>Chặn câu kết bằng as / a / the / of / to; bỏ cụm chỉ còn từ chung</td></tr>
+<tr><td>snowflake → table runner</td><td>Tiêu đề biến thể ghi “Bảng gỗ”, lấy “gỗ mộc”, “cắt laser” không in lên vải được</td><td>Chỉ giữ phần in được lên phôi đích; tiêu đề phải khớp phôi</td></tr>
+<tr><td>photo → sign gỗ</td><td>Chép lỗi “Drive Save”; kiểu chữ “khắc trên kim loại”; 3/5 phần từ một mẫu</td><td>Tối đa 2 phần từ một mẫu; mỗi biến thể khác câu chữ</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section class="band">
+<div class="wrap">
+<h2>Tạo ảnh AI dùng chính biến thể art</h2>
+<p style="max-width:68ch;margin:0">Mỗi lần bấm tạo dùng một biến thể, lần lượt từ biến thể 1. Ảnh của các mẫu nguồn trong biến thể làm ảnh tham chiếu (tối đa 2); phôi lấy từ mẫu bán chạy nhất trên phôi đích.</p>
+</div>
+</section>
+
+<script>
+{
+const lanes=[
+ {y:50,nodes:[["Keyword gốc","vd “wife gifts”"],["Tìm trên Amazon","5 trang liên quan + 1 mới"],["Lấy số liệu","SellerSprite, Xray"],["AI đọc tiêu đề","ngách, phôi, POD?"],["AI xem ảnh","khi tiêu đề thiếu",1],["Lưu mẫu POD","có design, có bán"]],edges:["ASIN, ảnh","mẫu","tiêu đề","tiêu đề thiếu","phân loại"]},
+ {y:250,nodes:[["Mẫu POD 60 ngày","đọc từ DB"],["T1 Ghép cặp","ngách × phôi, 3 hướng"],["T2 Kiểm chứng","kho số + H10",1],["T3 Gắn nhãn","mùa vụ, độ chắc"],["T4 AI soạn art","30 cặp, 3 biến thể"],["10 ý tưởng","chia đều 3 hướng"]],edges:["ASIN có bán","cặp","điểm","top mỗi hướng","lọc + chọn"]},
+ {y:470,nodes:[["Bấm tạo ảnh","trên thẻ ý tưởng"],["Chọn biến thể","lần lượt 1 → 3"],["Ảnh tham chiếu","mẫu nguồn + phôi"],["Ảnh AI","lưu theo cặp"]],edges:["ý tưởng","phần art","prompt"]}
+];
+const W=168,H=64,step=196,x0=20;
+let s="";
+lanes.forEach((l,li)=>{
+ l.nodes.forEach((n,i)=>{
+  const x=x0+i*step,hot=n[2];
+  s+=`<rect x="${x}" y="${l.y}" width="${W}" height="${H}" rx="10" fill="${hot?"var(--redbg)":"var(--bg)"}" stroke="${hot?"var(--red)":"var(--line)"}" stroke-width="${hot?2:1.2}"/>`;
+  s+=`<text x="${x+W/2}" y="${l.y+27}" text-anchor="middle" font-family="Inter Tight, Inter, sans-serif" font-weight="700" font-size="14" fill="${hot?"var(--red)":"currentColor"}">${n[0]}</text>`;
+  s+=`<text x="${x+W/2}" y="${l.y+47}" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" fill="var(--mute)">${n[1]}</text>`;
+ });
+ l.edges.forEach((e,i)=>{
+  const xa=x0+i*step+W,xb=x0+(i+1)*step,y=l.y+H/2;
+  s+=`<line x1="${xa+2}" y1="${y}" x2="${xb-3}" y2="${y}" stroke="currentColor" stroke-width="1.4" marker-end="url(#ar)"/>`;
+  s+=`<text x="${(xa+xb)/2}" y="${y-9}" text-anchor="middle" font-family="Inter, sans-serif" font-size="11" fill="var(--mute)">${e}</text>`;
+ });
+});
+// làn 1 → làn 2, làn 2 → làn 3
+const xe=x0+5*step+W/2, xs=x0+W/2;
+s+=`<path d="M${xe} ${50+H} V${165} H${xs} V${250-3}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar)"/>`;
+s+=`<text x="${(xe+xs)/2}" y="${158}" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" fill="var(--mute)">ghi vào DB (niche_research_items) — AI R&amp;D đọc lại</text>`;
+s+=`<path d="M${xe} ${250+H} V${385} H${xs} V${470-3}" fill="none" stroke="currentColor" stroke-width="1.4" stroke-dasharray="5 4" marker-end="url(#ar)"/>`;
+s+=`<text x="${(xe+xs)/2}" y="${378}" text-anchor="middle" font-family="Inter, sans-serif" font-size="12" fill="var(--mute)">R&amp;D mở thẻ, bấm tạo ảnh</text>`;
+document.getElementById("nodes").innerHTML=s;
+
+const t=[["Ghép cặp + chấm bằng số có sẵn (1.461 cặp)",1,0],["H10 kiểm chứng 100 cặp (147 Magnet, 25 Xray)",39,1],["AI soạn art (30 cặp)",4,0],["Magnet cụm chữ art (30 lượt)",6,0]];
+const max=39;
+document.getElementById("bars").innerHTML=t.map(([n,m,r])=>`<div class="bar${r?" r":""}"><span>${n}</span><i style="width:${m/max*100}%"></i><b>${m} phút</b></div>`).join("");
+}
+</script>
+</body>
+</html>
