@@ -4,7 +4,6 @@ import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } f
 import {
   ArrowLeftIcon,
   ChartLineUpIcon,
-  CircleNotchIcon,
   EqualsIcon,
   FunnelIcon,
   PlusIcon,
@@ -179,6 +178,66 @@ async function fetchItems(runId: string): Promise<NicheResearchRow[]> {
   return body.items ?? [];
 }
 
+/** Khung chờ cùng dáng bảng kết quả — trang không nhảy khi dữ liệu về. */
+function ResultsSkeleton({ rows = 8 }: { rows?: number }) {
+  return (
+    <div aria-hidden="true" className="animate-pulse motion-reduce:animate-none">
+      <div className="flex gap-2 border-b border-slate-200 px-4 py-3 sm:px-6">
+        {[96, 72, 88, 64].map((w, i) => (
+          <div key={i} className="h-8 rounded-md bg-slate-100" style={{ width: w }} />
+        ))}
+      </div>
+      {Array.from({ length: rows }, (_, i) => (
+        <div key={i} className="flex items-center gap-4 border-b border-slate-100 px-4 py-3 sm:px-6">
+          <div className="size-14 shrink-0 rounded-md bg-slate-100" />
+          <div className="min-w-0 flex-1 space-y-2">
+            <div className="h-3.5 w-3/4 rounded bg-slate-100" />
+            <div className="h-3 w-1/3 rounded bg-slate-100" />
+          </div>
+          <div className="hidden h-3.5 w-16 rounded bg-slate-100 sm:block" />
+          <div className="hidden h-3.5 w-12 rounded bg-slate-100 sm:block" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// Kết quả lượt đã mở giữ lại trong phiên: mở lại ngách hiện ngay, không quay vòng tải lại (lượt lớn ~1 MB).
+// Giữ tối đa ITEMS_CACHE_MAX lượt; quá ITEMS_FRESH_MS thì vẫn hiện bản cũ rồi tải ngầm bản mới (H10 bù số liệu sau).
+const ITEMS_CACHE_MAX = 8;
+const ITEMS_FRESH_MS = 60_000;
+const itemsCache = new Map<string, { items: NicheResearchRow[]; at: number }>();
+const itemsInflight = new Map<string, Promise<NicheResearchRow[]>>();
+
+function cacheItems(runId: string, items: NicheResearchRow[]) {
+  itemsCache.delete(runId);
+  // Rỗng (vd tải trước lúc lượt chưa xong) thì không giữ — kẻo lượt vừa xong vẫn hiện trống
+  if (!items.length) return;
+  itemsCache.set(runId, { items, at: Date.now() });
+  while (itemsCache.size > ITEMS_CACHE_MAX) itemsCache.delete(itemsCache.keys().next().value as string);
+}
+
+/** Tải kết quả lượt, dùng chung 1 request nếu đang tải dở (vd đã tải trước lúc bấm). */
+function loadItems(runId: string): Promise<NicheResearchRow[]> {
+  const pending = itemsInflight.get(runId);
+  if (pending) return pending;
+  const request = fetchItems(runId)
+    .then((items) => {
+      cacheItems(runId, items);
+      return items;
+    })
+    .finally(() => itemsInflight.delete(runId));
+  itemsInflight.set(runId, request);
+  return request;
+}
+
+/** Tải trước kết quả (bấm mở ngách / link ?run=) — chạy song song với việc tải thông tin lượt. */
+function prefetchItems(runId: string) {
+  const hit = itemsCache.get(runId);
+  if (hit && Date.now() - hit.at < ITEMS_FRESH_MS) return;
+  void loadItems(runId).catch(() => {});
+}
+
 /** ?run=… trên URL = đang ở trang chi tiết của lượt quét đó. */
 function runFromUrl(): string | null {
   return new URLSearchParams(window.location.search).get("run");
@@ -219,6 +278,9 @@ export function NicheResearchView({
 } = {}) {
   const [runs, setRuns] = useState<NicheRun[]>([]);
   const [runsLoading, setRunsLoading] = useState(false);
+  // Thị trường chỉ tải lại khi có lượt bị xoá. Trước đây đếm số lượt đã xong → mỗi lần mở ngách (tải danh sách lượt)
+  // bảng Thị trường đang ẩn tải lại 2 lần, làm khựng lúc vào trang chi tiết
+  const [overviewVersion, setOverviewVersion] = useState(0);
   const runsFetchedRef = useRef(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   // Kết quả gắn với runId đã tải, để chuyển lượt không hiện nhầm dữ liệu lượt cũ
@@ -327,6 +389,8 @@ export function NicheResearchView({
     runsFetchedRef.current = true;
     let cancelled = false;
     setRunsLoading(true);
+    // Link ?run=…: tải kết quả + thông tin lượt ngay, song song với danh sách lượt (trước đây chờ nối đuôi nhau)
+    const urlRunInfo = urlRun ? (prefetchItems(urlRun), ensureRun(urlRun, []).catch(() => null)) : null;
     fetchRuns()
       .then((list) => {
         if (cancelled) return;
@@ -338,8 +402,8 @@ export function NicheResearchView({
         const firstDone = list.find((r) => r.status === "completed");
         setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
         // Link có ?run=… (chia sẻ / tải lại trang) → mở thẳng trang chi tiết ngách đó
-        if (urlRun) {
-          void ensureRun(urlRun, list).then((run) => {
+        if (urlRun && urlRunInfo) {
+          void urlRunInfo.then((run) => {
             if (cancelled || !run) return;
             setRuns((cur) => (cur.some((r) => r.id === run.id) ? cur : [run, ...cur]));
             setSelectedId(run.id);
@@ -362,7 +426,10 @@ export function NicheResearchView({
   useEffect(() => {
     if (!selectedId || !selectedDone) return;
     let cancelled = false;
-    fetchItems(selectedId)
+    const hit = itemsCache.get(selectedId);
+    // Bản trong bộ nhớ còn mới và không phải bấm "Thử tải lại" → bảng đọc thẳng từ bộ nhớ, không tải lại
+    if (hit && resultsAttempt === 0 && Date.now() - hit.at < ITEMS_FRESH_MS) return;
+    loadItems(selectedId)
       .then((items) => {
         if (cancelled) return;
         setLoaded({ runId: selectedId, items });
@@ -397,7 +464,12 @@ export function NicheResearchView({
   // Lượt quét tự động: chỉ hiện ASIN đạt bộ lọc hiện tại (POD, có design, có doanh thu) — lượt cũ quét trước khi
   // có bộ lọc vẫn hiển thị đúng trong lúc chờ quét lại
   const items = useMemo(() => {
-    const raw = selectedDone && loaded?.runId === selectedId ? loaded.items : null;
+    // Chưa vào state nhưng đã có trong bộ nhớ → hiện ngay, không chớp khung "Đang tải"
+    const raw = !selectedDone || !selectedId
+      ? null
+      : loaded?.runId === selectedId
+        ? loaded.items
+        : itemsCache.get(selectedId)?.items ?? null;
     const run = runs.find((r) => r.id === selectedId);
     if (!raw || !run?.watchItemId) return raw;
     return raw.filter((row) => excludeReason(row, WATCH_RUN_OPTIONS.filters) === null);
@@ -485,16 +557,23 @@ export function NicheResearchView({
   const rootRef = useRef<HTMLDivElement>(null);
 
   async function goToDetail(runId: string) {
-    if (!(await openRun(runId))) return;
+    // Bấm là chuyển trang ngay + tải kết quả song song; lượt ngoài danh sách thì hiện khung chờ trong lúc tải
+    prefetchItems(runId);
+    const known = runs.some((r) => r.id === runId);
     const scroller = scrollParent(rootRef.current);
-    if (panel !== "detail") {
+    const pushed = panel !== "detail";
+    if (pushed) {
       marketScroll.current = scroller?.scrollTop ?? 0;
       const url = new URL(window.location.href);
       url.searchParams.set("run", runId);
       window.history.pushState({ nicheRun: runId }, "", url);
     }
+    if (!known) setRunsLoading(true);
     setPanel("detail");
     scroller?.scrollTo({ top: 0 });
+    const ok = await openRun(runId).catch(() => false);
+    if (!known) setRunsLoading(false);
+    if (!ok && pushed) window.history.back();
   }
 
   function backToMarket() {
@@ -524,6 +603,7 @@ export function NicheResearchView({
         return;
       }
       setError(null);
+      prefetchItems(run);
       setRunsLoading(true);
       setPanel("detail");
       void ensureRun(run, [])
@@ -554,6 +634,7 @@ export function NicheResearchView({
 
   async function removeRun(run: NicheRun) {
     if (!window.confirm(`Xoá lượt "${run.seedKeyword}" và toàn bộ kết quả?`)) return;
+    itemsCache.delete(run.id);
     const res = await fetch(`/api/niche-research?runId=${run.id}`, { method: "DELETE" });
     if (!res.ok) {
       setError((await res.json().catch(() => ({}))).error || "Không xoá được.");
@@ -563,6 +644,7 @@ export function NicheResearchView({
     // loadRuns giữ lượt mở riêng ngoài danh sách → bỏ hẳn lượt vừa xoá
     setRuns((cur) => cur.filter((r) => r.id !== run.id));
     if (selectedId === run.id) setSelectedId(list.find((r) => r.id !== run.id)?.id ?? null);
+    setOverviewVersion((v) => v + 1);
   }
 
   // Dữ liệu đã tính sẵn nhãn mô hình
@@ -836,7 +918,7 @@ export function NicheResearchView({
 
         <div hidden={isDetail || origin !== "explore" || exploreTab !== "market"}>
           <MarketOverview
-            refreshKey={runs.filter((r) => r.status === "completed").length}
+            refreshKey={overviewVersion}
             onDefChange={setHelpDef}
             onOpenRun={async (runId, fulfillment) => {
               setModelFilter(
@@ -853,8 +935,10 @@ export function NicheResearchView({
             {error}
           </div>
         )}
-        {panel === "detail" && runsLoading && (
-          <p role="status" className="rounded-xl border border-slate-200 bg-white px-4 py-5 text-[14px] text-slate-600">Đang tải lượt nghiên cứu…</p>
+        {panel === "detail" && runsLoading && !selectedRun && (
+          <div role="status" aria-label="Đang tải lượt nghiên cứu" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
+            <ResultsSkeleton />
+          </div>
         )}
 
         {isDetail && selectedRun && (
@@ -1249,8 +1333,8 @@ export function NicheResearchView({
                   </button>
                 </div>
               ) : loadingItems ? (
-                <div className="flex items-center justify-center gap-2 py-16 text-[14px]/[20px] font-semibold text-slate-600">
-                  <CircleNotchIcon aria-hidden="true" size={16} className="animate-spin" /> Đang tải kết quả…
+                <div role="status" aria-label="Đang tải kết quả">
+                  <ResultsSkeleton />
                 </div>
               ) : tab === "products" ? (
                 <>
@@ -1594,9 +1678,14 @@ export function NicheResearchView({
           onRowUpdated={(updated) => {
             // Crawl lại xong: thay dòng của ASIN trong bảng đang xem (sales, keyword… là số mới nhất)
             setAsinDetails(updated);
-            setLoaded((prev) =>
-              prev ? { ...prev, items: prev.items.map((item) => (item.hit.asin === updated.hit.asin ? updated : item)) } : prev,
-            );
+            setLoaded((prev) => {
+              if (!selectedId) return prev;
+              const base = prev?.runId === selectedId ? prev.items : itemsCache.get(selectedId)?.items;
+              if (!base) return prev;
+              const next = base.map((item) => (item.hit.asin === updated.hit.asin ? updated : item));
+              cacheItems(selectedId, next);
+              return { runId: selectedId, items: next };
+            });
           }}
           onClose={() => setAsinDetails(null)}
           {...(() => {
