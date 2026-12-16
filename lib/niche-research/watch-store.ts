@@ -396,6 +396,7 @@ export async function listPodAsinIds(runIds: string[]): Promise<Map<string, numb
   const result = new Map<string, number[]>();
   if (!runIds.length) return result;
   const sql = await getDatabaseClient();
+  // Điều kiện WHERE khớp đúng index idx_niche_items_pod_ontopic (migration 240) — sửa ở đây thì sửa cả index
   const rows = await sql<Array<{ run_id: string; asins: string[] }>>`
     SELECT run_id, array_agg(UPPER(asin)) AS asins
     FROM niche_research_items
@@ -729,7 +730,7 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     WHERE team_id = ${teamId} AND watch_item_id IS NOT NULL AND status = 'completed'
       AND finished_at > NOW() - INTERVAL '24 hours'
   `;
-  // ~0,4 s trên prod (≈110k dòng); trang chỉ gọi khi mở / bấm tải lại
+  // Đọc từ index idx_niche_items_pod_asin (migration 240; điều kiện POD phải khớp index). Trước đó TB 1 s trên prod
   const [pod] = await sql<{ n: number }[]>`
     SELECT count(DISTINCT i.asin)::int AS n FROM niche_research_items i
     JOIN niche_research_runs r ON r.id = i.run_id
