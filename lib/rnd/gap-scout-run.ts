@@ -348,6 +348,10 @@ async function seasonEvidence(sql: Sql, keyword: string, productType: string, ba
 
 // ---------- Tầng 4: AI ----------
 
+/** Model soạn art; lỗi / quá giờ thì dùng model dự phòng (nhanh, cũng loại đúng cặp lạc chủ đề khi so). */
+const RND_ART_MODEL = "claude-opus-5-5";
+const RND_ART_FALLBACK_MODEL = "gpt-6.3-astra";
+
 export function parseIdea(
   content: string,
   sources: ArtSource[] = [],
@@ -618,7 +622,16 @@ export async function runGapScout(options: Partial<ScoutRunOptions> = {}): Promi
 
   const withAi: Array<ScoredGap & { ai: AiIdea | null }> = scored.map((g) => ({ ...g, ai: null }));
   if (opt.useAi) {
-    const client = createModelClient(resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }));
+    // Soạn art: model mạnh (16/12/2026 so trên 10 ý tưởng: Opus 5.5 loại đúng cặp lạc chủ đề — "Swedish dishcloth" là tên
+    // phôi, mẫu là hoạ tiết trái cây — tên biến thể gọn, cụm tìm cụ thể; flash-lite lấy cả chữ bao bì làm câu chữ).
+    // Chỉ ~30 lượt gọi / lượt chạy nên chi phí không đáng kể. Không dùng AGENT_MODEL / NICHE_RESEARCH_MODEL (máy quét dùng chung).
+    const base = resolveModelConfig("RND_ART", { model: RND_ART_MODEL });
+    const client = createModelClient({
+      ...base,
+      model: process.env.RND_ART_MODEL || RND_ART_MODEL,
+      fallbackModel: process.env.RND_ART_FALLBACK_MODEL || RND_ART_FALLBACK_MODEL,
+      timeoutMs: 180_000,
+    });
     // AI xem tới top mỗi hướng: cặp bị loại (không làm được) / phôi đã đủ 3 gợi ý thì lấy cặp kế tiếp
     const pool = (["transfer", "deepen", "emerging"] as const).flatMap((k) =>
       withAi.filter((g) => (g.kind ?? "transfer") === k).slice(0, cfg.top),
