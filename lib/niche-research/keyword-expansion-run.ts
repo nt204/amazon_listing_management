@@ -119,8 +119,11 @@ export async function runKeywordExpansion(o: KeywordExpansionOptions = {}) {
   log(`Đã tra trong ${refreshDays} ngày: ${done.size} · lượt này tra Magnet ${todo.length} keyword gốc`);
 
   // Lõi của mọi keyword đang theo dõi — biến thể trùng lõi (vd chỉ thêm "2026") không thêm nữa
-  const watched = await sql<{ keyword: string }[]>`SELECT keyword FROM niche_watch_items WHERE team_id = ${teamId}`;
+  const watched = await sql<{ keyword: string; niche: string | null }[]>`SELECT keyword, niche FROM niche_watch_items WHERE team_id = ${teamId}`;
   const existingCores = new Set(watched.map((w) => coreKey(w.keyword)));
+  // Tên ngách đang dùng trong danh sách theo dõi (giữ đúng cách viết, vd "Fishing") — không sinh thêm tên trùng
+  const watchedNiche = new Map<string, string>();
+  for (const w of watched) if (w.niche) watchedNiche.set(normalizeWatchKeyword(w.niche), w.niche);
   const taxonomy = new Map(
     (await sql<{ niche: string; group_name: string }[]>`SELECT niche, group_name FROM niche_taxonomy`).map((t) => [
       normalizeWatchKeyword(t.niche),
@@ -171,7 +174,7 @@ export async function runKeywordExpansion(o: KeywordExpansionOptions = {}) {
     if (o.dryRun) continue;
 
     const taxo = taxonomy.get(normalizeWatchKeyword(seed.niche));
-    const niche = taxo?.niche ?? seed.niche;
+    const niche = taxo?.niche ?? watchedNiche.get(normalizeWatchKeyword(seed.niche)) ?? seed.niche;
     for (const p of picked) {
       // Keyword đã có (ai đó thêm tay) thì giữ nguyên, chỉ ghi nhận là biến thể
       const [row] = await sql<{ id: string }[]>`
