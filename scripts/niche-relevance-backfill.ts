@@ -10,6 +10,7 @@
 //   --split  chỉ lượt mới nhất của các keyword có nhãn ngách bị chấm lệch (cùng nhãn: ASIN giữ, ASIN loại) — chấm lại cả lượt
 //            theo nhóm (ngầm --force), mọi loại sản phẩm chứ không riêng ornament
 //   --latest lượt mới nhất của MỌI keyword (mọi loại sản phẩm) — chấm lại cả lượt theo prompt hiện tại (ngầm --force)
+//   --nonempty (đi với --latest) bỏ keyword mà lượt mới nhất có 0 ASIN đúng chủ đề
 //   --skip=N bỏ N lượt đầu (chạy tiếp sau khi bị dừng)
 //   --concurrency=N số lượt chấm cùng lúc (mặc định 4)
 //   --copy   ASIN lạc đề mà ngách riêng của nó có lượt "<ngách> ornament" mà chưa có ASIN đó → chép sang lượt đó
@@ -30,6 +31,7 @@ const RECOMPUTE = !!arg("recompute");
 const ASSIGN = !!arg("assign");
 const SPLIT = !!arg("split");
 const LATEST = !!arg("latest");
+const NONEMPTY = !!arg("nonempty");
 const RESET_ASSIGN = !!arg("reset-assign");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
@@ -170,11 +172,16 @@ async function main() {
   if (APPLY) await ensureBackupTables();
   const runs = LATEST
     ? await sql<{ id: string; seed_keyword: string }[]>`
-        SELECT DISTINCT ON (team_id, seed_keyword) id, seed_keyword FROM niche_research_runs
-        -- Bỏ lượt quét Store (keyword là tên store, không chấm chủ đề) và lượt chỉ quét trước Amazon (chưa có ASIN)
-        WHERE status = 'completed' AND NOT (COALESCE(options, '{}'::jsonb) ? 'store')
-          AND NOT (COALESCE(options, '{}'::jsonb) ? 'crawlOnly') ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
-        ORDER BY team_id, seed_keyword, finished_at DESC NULLS LAST`
+        SELECT id, seed_keyword FROM (
+          SELECT DISTINCT ON (team_id, seed_keyword) id, seed_keyword, asin_count FROM niche_research_runs
+          -- Bỏ lượt quét Store (keyword là tên store, không chấm chủ đề) và lượt chỉ quét trước Amazon (chưa có ASIN)
+          WHERE status = 'completed' AND NOT (COALESCE(options, '{}'::jsonb) ? 'store')
+            AND NOT (COALESCE(options, '{}'::jsonb) ? 'crawlOnly') ${ONLY_RUN ? sql`AND id = ${ONLY_RUN}` : sql``}
+          ORDER BY team_id, seed_keyword, finished_at DESC NULLS LAST
+        ) latest
+        -- --nonempty: bỏ keyword mà lượt mới nhất có 0 ASIN đúng chủ đề (ngách chết, không đáng tốn AI)
+        ${NONEMPTY ? sql`WHERE COALESCE(asin_count, 0) > 0` : sql``}
+        ORDER BY seed_keyword`
     : SPLIT
     ? await sql<{ id: string; seed_keyword: string }[]>`
         WITH latest AS (
