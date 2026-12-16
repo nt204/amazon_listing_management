@@ -4,6 +4,7 @@ import {
   ALL_SYSTEM_FEATURES,
   addTeamUserByAdmin,
   deleteTeamUserAccount,
+  getAppRole,
   listTeamUserAccounts,
   updateTeamUserAccount,
 } from "@/lib/db";
@@ -11,21 +12,24 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const roleIdSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9_-]{2,40}$/, "Vai trò không hợp lệ.");
+
 const createSchema = z.object({
   email: z.string().trim().email("Email không hợp lệ").max(256),
   displayName: z.string().trim().max(128).optional(),
-  role: z.enum(["editor", "reviewer", "admin", "accountant"]).default("editor"),
-  allowedFeatures: z.array(z.enum(ALL_SYSTEM_FEATURES)).max(ALL_SYSTEM_FEATURES.length)
-    .default([...ALL_SYSTEM_FEATURES]),
+  role: roleIdSchema.default("rnd"),
+  allowedFeatures: z.array(z.enum(ALL_SYSTEM_FEATURES)).max(ALL_SYSTEM_FEATURES.length).optional(),
+  customFeatures: z.boolean().optional(),
 }).strict();
 
 const updateSchema = z.object({
   userId: z.string().trim().min(1).max(128),
   action: z.enum(["approve", "reject", "disable", "restore"]).optional(),
-  role: z.enum(["editor", "reviewer", "admin", "accountant"]).optional(),
+  role: roleIdSchema.optional(),
   allowedFeatures: z.array(z.enum(ALL_SYSTEM_FEATURES)).max(ALL_SYSTEM_FEATURES.length).optional(),
-}).strict().refine((data) => data.action || data.role || data.allowedFeatures, {
-  message: "Cần cung cấp ít nhất một trường để cập nhật (action, role, hoặc allowedFeatures).",
+  customFeatures: z.boolean().optional(),
+}).strict().refine((data) => data.action || data.role || data.allowedFeatures || data.customFeatures !== undefined, {
+  message: "Cần cung cấp ít nhất một trường để cập nhật (action, role, allowedFeatures hoặc customFeatures).",
 });
 
 const deleteSchema = z.object({
@@ -50,11 +54,15 @@ export async function POST(request: Request) {
     const actor = await authorize(request, "manage_users");
     if (actor.role !== "admin") throw new ApiError("Bạn không có quyền thêm tài khoản.", 403);
     const input = createSchema.parse(await readJsonBody(request, 4_000));
+    if (!(await getAppRole(input.role)) && !["editor", "reviewer"].includes(input.role)) {
+      throw new ApiError("Vai trò không tồn tại.", 400);
+    }
     const user = await addTeamUserByAdmin(dataScope(actor), {
       email: input.email,
       displayName: input.displayName,
       role: input.role,
       allowedFeatures: input.allowedFeatures,
+      customFeatures: input.customFeatures,
     });
     if (!user) {
       return Response.json(
@@ -73,10 +81,14 @@ export async function PATCH(request: Request) {
     const actor = await authorize(request, "manage_users");
     if (actor.role !== "admin") throw new ApiError("Bạn không có quyền cập nhật tài khoản.", 403);
     const input = updateSchema.parse(await readJsonBody(request, 4_000));
+    if (input.role && !(await getAppRole(input.role)) && !["editor", "reviewer"].includes(input.role)) {
+      throw new ApiError("Vai trò không tồn tại.", 400);
+    }
     const user = await updateTeamUserAccount(dataScope(actor), input.userId, {
       action: input.action,
       role: input.role,
       allowedFeatures: input.allowedFeatures,
+      customFeatures: input.customFeatures,
     });
     if (!user) {
       return Response.json(

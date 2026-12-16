@@ -23,9 +23,9 @@ function resolveAllowedView(
     return candidate;
   }
 
-  // "Nghiên cứu ngách" (Beta): quyền Đào Keyword + email trong danh sách Beta; không có quyền → về màn khác
+  // "Nghiên cứu ngách": kiểm tra quyền "niche" + Beta email (nếu có); không có quyền → về màn khác
   if (candidate === "niche") {
-    if (allowedFeatures.includes("sellersprite") && nicheBeta) return candidate;
+    if (allowedFeatures.includes("niche") && nicheBeta) return candidate;
   }
 
   // Nếu người dùng chọn một view hợp lệ và có quyền, cho phép
@@ -54,7 +54,7 @@ export default async function Home({
   }
 
   const features = actor.allowedFeatures ??
-    (actor.role === "admin" ? ["listing", "mockups", "sellersprite", "ppc", "accounting"] : []);
+    (actor.role === "admin" ? ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"] : []);
 
   if (features.length === 0) {
     return <AccessStatusScreen status="no_features" email={email} />;

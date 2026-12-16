@@ -104,6 +104,11 @@ function findOriginalDesignAttachment(card: TrelloCard) {
   );
 }
 
+/** Lấy slot mockup (1..7) từ tên file (`Mockup N` / `mk N`), nếu đặt tên khác thì suy theo thứ tự ảnh (1..7). */
+function resolveMockupStepId(name: string, index: number): number | undefined {
+  return mockupIndexFromAttachmentName(name) ?? (index >= 0 && index < 7 ? index + 1 : undefined);
+}
+
 interface AutoMockupGeneratorProps {
   boardId: string;
   sourceListId: string;
@@ -750,7 +755,7 @@ export function AutoMockupGenerator({
           if (cardAtts.length > 1) {
             const nextIndex = (prev.attachmentIndex - 1 + cardAtts.length) % cardAtts.length;
             const nextAtt = cardAtts[nextIndex];
-            const nextStep = nextAtt ? (mockupIndexFromAttachmentName(nextAtt.name) || (nextIndex === 0 ? 1 : undefined)) : undefined;
+            const nextStep = nextAtt ? resolveMockupStepId(nextAtt.name, nextIndex) : undefined;
             return {
               cardId: prev.cardId,
               attachmentIndex: nextIndex,
@@ -773,7 +778,7 @@ export function AutoMockupGenerator({
           if (cardAtts.length > 1) {
             const nextIndex = (prev.attachmentIndex + 1) % cardAtts.length;
             const nextAtt = cardAtts[nextIndex];
-            const nextStep = nextAtt ? (mockupIndexFromAttachmentName(nextAtt.name) || (nextIndex === 0 ? 1 : undefined)) : undefined;
+            const nextStep = nextAtt ? resolveMockupStepId(nextAtt.name, nextIndex) : undefined;
             return {
               cardId: prev.cardId,
               attachmentIndex: nextIndex,
@@ -1494,7 +1499,7 @@ export function AutoMockupGenerator({
         }
 
         const currentAtt = attachments[safeIndex];
-        const stepId = mockupIndexFromAttachmentName(currentAtt.name) || (safeIndex === 0 ? 1 : undefined);
+        const stepId = resolveMockupStepId(currentAtt.name, safeIndex);
         const statusKey = `${card.id}_${currentAtt.id}`;
         const currentStatus = approvalMap[statusKey];
         const currentRegenerationKey = stepId
@@ -1848,7 +1853,7 @@ export function AutoMockupGenerator({
           if (attachments.length > 1) {
             const prevIndex = (safeIndex - 1 + attachments.length) % attachments.length;
             const nextAtt = attachments[prevIndex];
-            const nextStep = nextAtt ? (mockupIndexFromAttachmentName(nextAtt.name) || (prevIndex === 0 ? 1 : undefined)) : undefined;
+            const nextStep = nextAtt ? resolveMockupStepId(nextAtt.name, prevIndex) : undefined;
             setStudioModal({
               cardId: card.id,
               attachmentIndex: prevIndex,
@@ -1867,7 +1872,7 @@ export function AutoMockupGenerator({
           if (attachments.length > 1) {
             const nextIndex = (safeIndex + 1) % attachments.length;
             const nextAtt = attachments[nextIndex];
-            const nextStep = nextAtt ? (mockupIndexFromAttachmentName(nextAtt.name) || (nextIndex === 0 ? 1 : undefined)) : undefined;
+            const nextStep = nextAtt ? resolveMockupStepId(nextAtt.name, nextIndex) : undefined;
             setStudioModal({
               cardId: card.id,
               attachmentIndex: nextIndex,
@@ -1922,9 +1927,7 @@ export function AutoMockupGenerator({
             } else {
               const nextIndex = Math.min(safeIndex, remainingAttachments.length - 1);
               const nextAttachment = remainingAttachments[nextIndex];
-              const nextStep =
-                mockupIndexFromAttachmentName(nextAttachment.name) ||
-                (nextIndex === 0 ? 1 : undefined);
+              const nextStep = resolveMockupStepId(nextAttachment.name, nextIndex);
               setStudioModal({
                 cardId: card.id,
                 attachmentIndex: nextIndex,
@@ -2150,9 +2153,7 @@ export function AutoMockupGenerator({
                   {attachments.length > 1 && (
                     <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 rounded-2xl bg-slate-900/85 p-1.5 backdrop-blur-md border border-white/10 max-w-[90%] overflow-x-auto shadow-2xl">
                       {attachments.map((att, idx) => {
-                        const targetStep =
-                          mockupIndexFromAttachmentName(att.name) ||
-                          (idx === 0 ? 1 : undefined);
+                        const targetStep = resolveMockupStepId(att.name, idx);
                         const isRegeneratingThumbnail = targetStep
                           ? Boolean(
                               singleMockupRegenerationJobs[
@@ -3317,7 +3318,7 @@ export function AutoMockupGenerator({
                               key={att.id}
                               className="group relative h-16 w-16 cursor-pointer overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs hover:border-indigo-500 transition shrink-0"
                               onClick={() => {
-                                const stepId = mockupIndexFromAttachmentName(att.name) || (idx === 0 ? 1 : undefined);
+                                const stepId = resolveMockupStepId(att.name, idx);
                                 setStudioModal({ cardId: card.id, attachmentIndex: idx, stepId, attachmentId: att.id });
                                 setRegenModel(selectedModel);
                                 setRegenPromptNote("");
@@ -3526,9 +3527,7 @@ export function AutoMockupGenerator({
                       </div>
                       <div className="flex flex-wrap gap-2 overflow-x-auto py-1 thin-scrollbar">
                         {imageAttachments.map((att, idx) => {
-                          const stepId =
-                            mockupIndexFromAttachmentName(att.name) ||
-                            (idx === 0 ? 1 : undefined);
+                          const stepId = resolveMockupStepId(att.name, idx);
                           const statusKey = `${card.id}_${att.id}`;
                           const currentStatus = approvalMap[statusKey];
                           const isRegeneratingAttachment = stepId
@@ -3563,7 +3562,7 @@ export function AutoMockupGenerator({
                                 onError={(event) => fallBackToMasterImage(event, att.url)}
                                 data-tour={mockIdx === 0 && idx === 0 ? "mk-mockup-thumb-first" : undefined}
                                 onClick={() => {
-                                  const stepId = mockupIndexFromAttachmentName(att.name) || (idx === 0 ? 1 : undefined);
+                                  const stepId = resolveMockupStepId(att.name, idx);
                                   setStudioModal({ cardId: card.id, attachmentIndex: idx, stepId, attachmentId: att.id });
                                   setRegenModel(selectedModel);
                                   setRegenPromptNote("");

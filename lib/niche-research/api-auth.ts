@@ -6,7 +6,7 @@ import type { Permission } from "../auth";
 import { canUseNicheResearch } from "./access";
 
 export async function authorizeNicheResearch(request: Request, permission: Permission) {
-  const actor = await authorize(request, permission, "sellersprite");
+  const actor = await authorize(request, permission, "niche");
   if (!canUseNicheResearch(actor)) {
     throw new ApiError("Nghiên cứu ngách đang thử nghiệm (Beta), tài khoản của bạn chưa được mở.", 403);
   }

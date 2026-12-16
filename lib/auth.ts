@@ -1,11 +1,12 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import {
+  getAppRole,
   getUserAccountForLogin,
   getUserAccountForLoginById,
   type AppUserSummary,
 } from "@/lib/db";
 
-export type TeamRole = "editor" | "reviewer" | "admin" | "accountant";
+export type TeamRole = "rnd" | "marketing" | "accountant" | "admin" | "editor" | "reviewer" | (string & {});
 export type Permission =
   | "read"
   | "write"
@@ -15,7 +16,7 @@ export type Permission =
   | "manage_templates"
   | "manage_users"
   | "manage_storage";
-export type SystemFeature = "listing" | "mockups" | "sellersprite" | "ppc" | "accounting";
+export type SystemFeature = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting";
 
 export interface RequestActor {
   teamId: string;
@@ -55,7 +56,9 @@ const memberPermissions: Permission[] = [
   "manage_brands",
   "manage_templates",
 ];
-const rolePermissions: Record<TeamRole, Set<Permission>> = {
+const rolePermissions: Record<string, Set<Permission>> = {
+  rnd: new Set(memberPermissions),
+  marketing: new Set(memberPermissions),
   editor: new Set(memberPermissions),
   reviewer: new Set(memberPermissions),
   // Kế toán: như thành viên, thêm toàn quyền dữ liệu kế toán + phân quyền kế toán (lib/accounting/access.ts)
@@ -162,7 +165,7 @@ export function authenticateTeamToken(token: string) {
     displayName: match.display_name || match.user_id,
     role: match.role,
     ruleProfile: match.rule_profile || "",
-    allowedFeatures: ["listing", "mockups", "sellersprite", "ppc", "accounting"],
+    allowedFeatures: ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"],
   } satisfies RequestActor;
 }
 
@@ -178,7 +181,7 @@ export function developmentActor(): RequestActor {
     displayName: "Admin (ndtrince)",
     role: "admin",
     ruleProfile: process.env.LISTING_RULE_PROFILE || "",
-    allowedFeatures: ["listing", "mockups", "sellersprite", "ppc", "accounting"],
+    allowedFeatures: ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"],
     email: "ndtrince@gmail.com",
   };
 }
@@ -262,7 +265,9 @@ export async function authenticateRequest(
   }
 
   if (!actor) throw new AuthError("Authentication required.", 401);
-  if (!rolePermissions[actor.role].has(permission)) throw new AuthError("Insufficient permission.", 403);
+  const roleDef = await getAppRole(actor.role);
+  const allowedPerms = roleDef ? new Set(roleDef.permissions) : (rolePermissions[actor.role] ?? new Set(memberPermissions));
+  if (!allowedPerms.has(permission)) throw new AuthError("Insufficient permission.", 403);
   if (feature && !(actor.allowedFeatures || []).includes(feature)) {
     throw new AuthError("This feature is not enabled for your account.", 403);
   }

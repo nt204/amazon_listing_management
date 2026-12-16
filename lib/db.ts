@@ -179,8 +179,19 @@ export async function closeDatabaseConnection() {
 
 export type AppUserStatus = "pending" | "approved" | "rejected" | "disabled";
 
-export const ALL_SYSTEM_FEATURES = ["listing", "mockups", "sellersprite", "ppc", "accounting"] as const;
+export const ALL_SYSTEM_FEATURES = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"] as const;
 export type SystemFeature = (typeof ALL_SYSTEM_FEATURES)[number];
+
+export interface AppRoleRecord {
+  id: string;
+  label: string;
+  description: string;
+  allowedFeatures: string[];
+  permissions: string[];
+  isSystem: boolean;
+  sortOrder: number;
+  updatedAt: string;
+}
 
 export interface AppUserSummary {
   teamId: string;
@@ -190,6 +201,7 @@ export interface AppUserSummary {
   role: TeamRole;
   status: AppUserStatus;
   allowedFeatures: string[];
+  customFeatures: boolean;
   approvedBy: string | null;
   approvedAt: string | null;
   lastLoginAt: string | null;
@@ -206,6 +218,7 @@ interface AppUserRow {
   role: TeamRole;
   status: AppUserStatus;
   allowed_features?: string[] | null;
+  custom_features?: boolean | null;
   approved_by: string | null;
   approved_at: string | null;
   last_login_at: string | null;
@@ -225,6 +238,7 @@ function toAppUserSummary(row: AppUserRow): AppUserSummary {
     // NULL is a legacy row and receives the historical defaults. An empty
     // array intentionally means that the account has no enabled features.
     allowedFeatures: Array.isArray(row.allowed_features) ? row.allowed_features : defaultFeatures,
+    customFeatures: Boolean(row.custom_features),
     approvedBy: row.approved_by,
     approvedAt: row.approved_at,
     lastLoginAt: row.last_login_at,
@@ -247,7 +261,7 @@ export async function createPendingUserAccount(input: {
         team_id, user_id, username, display_name, password_hash, role, status
       ) VALUES (
         ${input.teamId}, ${crypto.randomUUID()}, ${input.username},
-        ${input.displayName}, ${input.passwordHash}, 'editor', 'pending'
+        ${input.displayName}, ${input.passwordHash}, 'rnd', 'pending'
       )
       RETURNING team_id, user_id, username, display_name, password_hash, role,
         status, approved_by, approved_at::text, last_login_at::text,
@@ -265,19 +279,29 @@ export async function createPendingUserAccount(input: {
   }
 }
 
+async function withEffectiveRoleFeatures(summary: AppUserSummary): Promise<AppUserSummary> {
+  if (!summary.customFeatures) {
+    const roleDef = await getAppRole(summary.role);
+    if (roleDef) summary.allowedFeatures = [...roleDef.allowedFeatures];
+  }
+  return summary;
+}
+
 export async function getUserAccountForLogin(teamId: string, username: string) {
   await ensureSchema();
   const sql = getDatabase();
   const rows = await sql<AppUserRow[]>`
     SELECT team_id, user_id, username, display_name, password_hash, role,
-      status, allowed_features, approved_by, approved_at::text, last_login_at::text,
+      status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
       created_at::text, updated_at::text
     FROM app_users
     WHERE team_id = ${teamId} AND LOWER(username) = LOWER(${username})
     LIMIT 1
   `;
   const row = rows[0];
-  return row ? { ...toAppUserSummary(row), passwordHash: row.password_hash } : null;
+  if (!row) return null;
+  const summary = await withEffectiveRoleFeatures(toAppUserSummary(row));
+  return { ...summary, passwordHash: row.password_hash };
 }
 
 export async function getUserAccountForLoginById(teamId: string, userId: string) {
@@ -285,14 +309,16 @@ export async function getUserAccountForLoginById(teamId: string, userId: string)
   const sql = getDatabase();
   const rows = await sql<AppUserRow[]>`
     SELECT team_id, user_id, username, display_name, password_hash, role,
-      status, allowed_features, approved_by, approved_at::text, last_login_at::text,
+      status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
       created_at::text, updated_at::text
     FROM app_users
     WHERE team_id = ${teamId} AND user_id = ${userId}
     LIMIT 1
   `;
   const row = rows[0];
-  return row ? { ...toAppUserSummary(row), passwordHash: row.password_hash } : null;
+  if (!row) return null;
+  const summary = await withEffectiveRoleFeatures(toAppUserSummary(row));
+  return { ...summary, passwordHash: row.password_hash };
 }
 
 export function isSystemAdminEmail(email: string): boolean {
@@ -319,7 +345,7 @@ export async function getOrCreateCloudflareUser(
   // 1. Tìm user hiện tại theo email
   const existingRows = await sql<AppUserRow[]>`
     SELECT team_id, user_id, username, display_name, password_hash, role,
-      status, allowed_features, approved_by, approved_at::text, last_login_at::text,
+      status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
       created_at::text, updated_at::text
     FROM app_users
     WHERE team_id = ${teamId} AND LOWER(username) = ${cleanEmail}
@@ -343,14 +369,15 @@ export async function getOrCreateCloudflareUser(
     } else if (row.status === "approved") {
       await sql`UPDATE app_users SET last_login_at = NOW() WHERE team_id = ${teamId} AND user_id = ${row.user_id}`;
     }
-    return toAppUserSummary(row);
+    return withEffectiveRoleFeatures(toAppUserSummary(row));
   }
 
   // 2. Tạo mới user nếu chưa có
   const newUserId = isAdmin && cleanEmail === "ndtrince@gmail.com" ? "admin-ndtrince" : crypto.randomUUID();
-  const role = isAdmin ? "admin" : "editor";
+  const role: TeamRole = isAdmin ? "admin" : "rnd";
   const status: AppUserStatus = isAdmin ? "approved" : "pending";
-  const allowedFeatures = [...ALL_SYSTEM_FEATURES];
+  const roleDef = await getAppRole(role);
+  const allowedFeatures = roleDef?.allowedFeatures ?? [...ALL_SYSTEM_FEATURES];
 
   const inserted = await sql<AppUserRow[]>`
     INSERT INTO app_users (
@@ -365,11 +392,11 @@ export async function getOrCreateCloudflareUser(
       last_login_at = NOW(),
       updated_at = NOW()
     RETURNING team_id, user_id, username, display_name, password_hash, role,
-      status, allowed_features, approved_by, approved_at::text, last_login_at::text,
+      status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
       created_at::text, updated_at::text
   `;
 
-  return toAppUserSummary(inserted[0]);
+  return withEffectiveRoleFeatures(toAppUserSummary(inserted[0]));
 }
 
 export async function addTeamUserByAdmin(
@@ -378,37 +405,44 @@ export async function addTeamUserByAdmin(
     email: string;
     displayName?: string;
     role: TeamRole;
-    allowedFeatures: string[];
+    allowedFeatures?: string[];
+    customFeatures?: boolean;
   },
 ): Promise<AppUserSummary | null> {
   await ensureSchema();
   const sql = getDatabase();
   const cleanEmail = input.email.trim().toLowerCase();
   const name = input.displayName?.trim() || cleanEmail.split("@")[0] || "User";
-  const features = input.allowedFeatures;
+  const roleDef = await getAppRole(input.role);
+  const customFeatures = input.role === "editor" || Boolean(input.customFeatures);
+  const features = customFeatures && input.allowedFeatures
+    ? input.allowedFeatures
+    : (roleDef?.allowedFeatures ?? input.allowedFeatures ?? [...ALL_SYSTEM_FEATURES]);
 
   try {
     const rows = await sql<AppUserRow[]>`
       INSERT INTO app_users (
         team_id, user_id, username, display_name, password_hash, role,
-        status, allowed_features, approved_by, approved_at, created_at, updated_at
+        status, allowed_features, custom_features, approved_by, approved_at, created_at, updated_at
       ) VALUES (
         ${scope.teamId}, ${crypto.randomUUID()}, ${cleanEmail}, ${name}, NULL,
-        ${input.role}, 'approved', ${features}::TEXT[], ${scope.actorId}, NOW(), NOW(), NOW()
+        ${input.role}, 'approved', ${features}::TEXT[], ${customFeatures}, ${scope.actorId}, NOW(), NOW(), NOW()
       )
       ON CONFLICT (team_id, LOWER(username)) DO UPDATE SET
         role = ${input.role},
         status = 'approved',
         allowed_features = ${features}::TEXT[],
+        custom_features = ${customFeatures},
         updated_at = NOW()
       RETURNING team_id, user_id, username, display_name, password_hash, role,
-        status, allowed_features, approved_by, approved_at::text, last_login_at::text,
+        status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
         created_at::text, updated_at::text
     `;
     await recordAuditEvent(scope, "user.created_by_admin", "app_user", rows[0].user_id, {
       email: cleanEmail,
       role: input.role,
       allowedFeatures: features,
+      customFeatures,
     });
     return toAppUserSummary(rows[0]);
   } catch (error) {
@@ -448,17 +482,28 @@ export async function recordUserLogin(teamId: string, userId: string) {
 export async function listTeamUserAccounts(teamId: string): Promise<AppUserSummary[]> {
   await ensureSchema();
   const sql = getDatabase();
-  const rows = await sql<AppUserRow[]>`
-    SELECT team_id, user_id, username, display_name, password_hash, role,
-      status, allowed_features, approved_by, approved_at::text, last_login_at::text,
-      created_at::text, updated_at::text
-    FROM app_users
-    WHERE team_id = ${teamId}
-    ORDER BY
-      CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
-      created_at DESC
-  `;
-  return rows.map(toAppUserSummary);
+  const [rows, roles] = await Promise.all([
+    sql<AppUserRow[]>`
+      SELECT team_id, user_id, username, display_name, password_hash, role,
+        status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
+        created_at::text, updated_at::text
+      FROM app_users
+      WHERE team_id = ${teamId}
+      ORDER BY
+        CASE status WHEN 'pending' THEN 0 WHEN 'approved' THEN 1 ELSE 2 END,
+        created_at DESC
+    `,
+    listAppRoles(),
+  ]);
+  const roleMap = new Map(roles.map((r) => [r.id, r]));
+  return rows.map((row) => {
+    const summary = toAppUserSummary(row);
+    const roleDef = roleMap.get(summary.role);
+    if (!summary.customFeatures && roleDef) {
+      summary.allowedFeatures = [...roleDef.allowedFeatures];
+    }
+    return summary;
+  });
 }
 
 export async function updateTeamUserAccount(
@@ -468,6 +513,7 @@ export async function updateTeamUserAccount(
     action?: "approve" | "reject" | "disable" | "restore";
     role?: TeamRole;
     allowedFeatures?: string[];
+    customFeatures?: boolean;
   },
 ): Promise<AppUserSummary | null> {
   await ensureSchema();
@@ -484,12 +530,29 @@ export async function updateTeamUserAccount(
     (options.role !== undefined && options.role !== "admin") ||
     (nextStatus !== undefined && nextStatus !== "approved");
 
+  // Đổi vai trò → mặc định theo vai trò (trừ "editor" là quyền tùy chỉnh riêng)
+  const nextCustom =
+    options.customFeatures !== undefined
+      ? options.customFeatures
+      : options.role !== undefined
+        ? options.role === "editor"
+        : options.allowedFeatures !== undefined
+          ? true
+          : null;
+
+  let nextFeatures = options.allowedFeatures;
+  if (options.role !== undefined && !nextCustom) {
+    const roleDef = await getAppRole(options.role);
+    if (roleDef) nextFeatures = roleDef.allowedFeatures;
+  }
+
   const rows = await sql<AppUserRow[]>`
     UPDATE app_users
     SET
       status = COALESCE(${nextStatus || null}, status),
       role = COALESCE(${options.role || null}, role),
-      allowed_features = COALESCE(${options.allowedFeatures ? options.allowedFeatures : null}::TEXT[], allowed_features),
+      allowed_features = COALESCE(${nextFeatures ? nextFeatures : null}::TEXT[], allowed_features),
+      custom_features = COALESCE(${nextCustom}, custom_features),
       approved_by = CASE WHEN ${nextStatus === "approved"} THEN ${scope.actorId} ELSE approved_by END,
       approved_at = CASE WHEN ${nextStatus === "approved"} THEN NOW() ELSE approved_at END,
       updated_at = NOW()
@@ -509,16 +572,22 @@ export async function updateTeamUserAccount(
               AND admins.status = 'approved') > 1
       )
     RETURNING team_id, user_id, username, display_name, password_hash, role,
-      status, allowed_features, approved_by, approved_at::text, last_login_at::text,
+      status, allowed_features, custom_features, approved_by, approved_at::text, last_login_at::text,
       created_at::text, updated_at::text
   `;
   if (!rows[0]) return null;
+  const summary = toAppUserSummary(rows[0]);
+  if (!summary.customFeatures) {
+    const roleDef = await getAppRole(summary.role);
+    if (roleDef) summary.allowedFeatures = [...roleDef.allowedFeatures];
+  }
   await recordAuditEvent(scope, `user.updated`, "app_user", targetUserId, {
     action: options.action,
     role: options.role,
-    allowedFeatures: options.allowedFeatures,
+    allowedFeatures: nextFeatures,
+    customFeatures: nextCustom,
   });
-  return toAppUserSummary(rows[0]);
+  return summary;
 }
 
 export async function deleteTeamUserAccount(
@@ -547,6 +616,121 @@ export async function deleteTeamUserAccount(
     return true;
   }
   return false;
+}
+
+interface AppRoleRow {
+  id: string;
+  label: string;
+  description: string;
+  allowed_features: string[];
+  permissions: string[];
+  is_system: boolean;
+  sort_order: number;
+  updated_at: string;
+}
+
+const ROLE_CACHE_TTL_MS = 5_000;
+let cachedRoles: { items: AppRoleRecord[]; expiresAt: number } | null = null;
+
+function toAppRoleRecord(row: AppRoleRow): AppRoleRecord {
+  return {
+    id: row.id,
+    label: row.label,
+    description: row.description,
+    allowedFeatures: Array.isArray(row.allowed_features) ? row.allowed_features : [],
+    permissions: Array.isArray(row.permissions) ? row.permissions : [],
+    isSystem: Boolean(row.is_system),
+    sortOrder: Number(row.sort_order ?? 0),
+    updatedAt: row.updated_at,
+  };
+}
+
+export function invalidateAppRolesCache() {
+  cachedRoles = null;
+}
+
+export async function listAppRoles(): Promise<AppRoleRecord[]> {
+  if (cachedRoles && cachedRoles.expiresAt > Date.now()) {
+    return cachedRoles.items;
+  }
+  await ensureSchema();
+  const sql = getDatabase();
+  const rows = await sql<AppRoleRow[]>`
+    SELECT id, label, description, allowed_features, permissions, is_system, sort_order, updated_at::text
+    FROM app_roles
+    ORDER BY sort_order ASC, label ASC
+  `;
+  const items = rows.map(toAppRoleRecord);
+  cachedRoles = { items, expiresAt: Date.now() + ROLE_CACHE_TTL_MS };
+  return items;
+}
+
+export async function getAppRole(roleId: string): Promise<AppRoleRecord | null> {
+  const roles = await listAppRoles();
+  return roles.find((r) => r.id === roleId) ?? null;
+}
+
+export async function upsertAppRole(
+  scope: DataScope,
+  input: {
+    id: string;
+    label: string;
+    description?: string;
+    allowedFeatures: string[];
+    permissions: string[];
+  },
+): Promise<AppRoleRecord> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const id = input.id.trim().toLowerCase();
+  const isAdmin = id === "admin";
+  const features = isAdmin ? [...ALL_SYSTEM_FEATURES] : input.allowedFeatures;
+  const perms = isAdmin
+    ? Array.from(new Set([...input.permissions, "read", "write", "approve", "export", "manage_users", "manage_storage"]))
+    : input.permissions;
+
+  const rows = await sql<AppRoleRow[]>`
+    INSERT INTO app_roles (id, label, description, allowed_features, permissions, sort_order, updated_at)
+    VALUES (
+      ${id},
+      ${input.label.trim()},
+      ${(input.description ?? "").trim()},
+      ${features}::TEXT[],
+      ${perms}::TEXT[],
+      COALESCE((SELECT MAX(sort_order) + 1 FROM app_roles), 10),
+      NOW()
+    )
+    ON CONFLICT (id) DO UPDATE SET
+      label = ${input.label.trim()},
+      description = ${(input.description ?? "").trim()},
+      allowed_features = ${features}::TEXT[],
+      permissions = ${perms}::TEXT[],
+      updated_at = NOW()
+    RETURNING id, label, description, allowed_features, permissions, is_system, sort_order, updated_at::text
+  `;
+  invalidateAppRolesCache();
+  await recordAuditEvent(scope, "role.upserted", "app_role", id, {
+    label: input.label,
+    allowedFeatures: features,
+    permissions: perms,
+  });
+  return toAppRoleRecord(rows[0]);
+}
+
+export async function deleteAppRole(scope: DataScope, roleId: string): Promise<"deleted" | "system" | "in_use" | "not_found"> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const existing = await getAppRole(roleId);
+  if (!existing) return "not_found";
+  if (existing.isSystem) return "system";
+  const [{ count }] = await sql<Array<{ count: number }>>`
+    SELECT COUNT(*)::int AS count FROM app_users WHERE team_id = ${scope.teamId} AND role = ${roleId}
+  `;
+  if (count > 0) return "in_use";
+  await sql`DELETE FROM app_roles WHERE id = ${roleId} AND is_system = FALSE`;
+  invalidateAppRolesCache();
+  await recordAuditEvent(scope, "role.deleted", "app_role", roleId);
+  return "deleted";
 }
 
 export interface ImageStorageStats {

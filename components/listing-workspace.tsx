@@ -525,7 +525,7 @@ function WorkspaceSidebar({
           )}
 
           {/* Nghiên cứu ngách (Beta): quyền Đào Keyword + email trong danh sách Beta */}
-          {(actor?.allowedFeatures?.includes("sellersprite") ?? true) && canUseNicheResearch(actor) && (
+          {(actor?.allowedFeatures?.includes("niche") ?? true) && canUseNicheResearch(actor) && (
             <div className="space-y-1">
               <motion.button
                 type="button"
@@ -1380,11 +1380,10 @@ export function ListingWorkspace({
 }: ListingWorkspaceProps) {
   const allowedFeatureSet = useMemo(
     () => {
-      const features = (actor?.allowedFeatures as WorkspaceView[] | undefined) ?? ["listing", "mockups", "sellersprite", "ppc", "accounting"];
-      // "Nghiên cứu ngách" dùng chung quyền với Đào Keyword (sellersprite)
+      const features = (actor?.allowedFeatures as WorkspaceView[] | undefined) ?? ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"];
       return new Set<WorkspaceView>([
-        ...features,
-        ...(features.includes("sellersprite") && canUseNicheResearch(actor) ? (["niche"] as const) : []),
+        ...features.filter((f) => f !== "niche"),
+        ...(features.includes("niche") && canUseNicheResearch(actor) ? (["niche"] as const) : []),
         "kanban",
         "fulfill",
         ...(actor?.role === "admin" ? (["settings"] as const) : []),

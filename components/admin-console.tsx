@@ -36,7 +36,7 @@ import { ADMIN_TABS, type AdminTab } from "@/lib/admin/admin-tabs";
 import { Helium10SettingsModal } from "@/components/helium10-settings-modal";
 import type { SystemSchedules } from "@/lib/admin/system-schedules";
 import type { RequestActor, TeamRole } from "@/lib/auth";
-import type { AppUserStatus, AppUserSummary, ImageStorageStats, SystemGuideSummary } from "@/lib/db";
+import type { AppRoleRecord, AppUserStatus, AppUserSummary, ImageStorageStats, SystemGuideSummary } from "@/lib/db";
 
 type UserAction = "approve" | "reject" | "disable" | "restore";
 
@@ -58,6 +58,7 @@ const availableFeatures = [
   { id: "listing", label: "Listing Desk", desc: "Tạo và duyệt Listing Amazon" },
   { id: "mockups", label: "Mockup Design", desc: "Tạo ảnh Mockup AI Gemini/ChatGPT" },
   { id: "sellersprite", label: "Đào Keyword", desc: "Đào từ khóa và phân tích đối thủ" },
+  { id: "niche", label: "Nghiên cứu ngách", desc: "Phân tích ngách, sản phẩm bán chạy, xu hướng" },
   { id: "ppc", label: "PPC Analytics", desc: "Chiến dịch PPC, Phôi, Rules" },
   { id: "accounting", label: "Accounting", desc: "Store, Inventory và quản lý tài chính" },
 ];
@@ -69,15 +70,18 @@ const featureChipStyles: Record<string, string> = {
   listing: "border-indigo-200 bg-indigo-50 text-indigo-700",
   mockups: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-700",
   sellersprite: "border-orange-200 bg-orange-50 text-orange-700",
+  niche: "border-amber-200 bg-amber-50 text-amber-800",
   ppc: "border-emerald-200 bg-emerald-50 text-emerald-700",
   accounting: "border-sky-200 bg-sky-50 text-sky-700",
 };
 
 const roleSelectStyles: Record<string, string> = {
   admin: "border-violet-200 bg-violet-50 text-violet-700",
+  rnd: "border-sky-200 bg-sky-50 text-sky-700",
+  marketing: "border-orange-200 bg-orange-50 text-orange-700",
+  accountant: "border-emerald-200 bg-emerald-50 text-emerald-700",
   editor: "border-blue-200 bg-blue-50 text-blue-700",
   reviewer: "border-amber-200 bg-amber-50 text-amber-800",
-  accountant: "border-emerald-200 bg-emerald-50 text-emerald-700",
 };
 
 const avatarPalette = [
@@ -132,6 +136,17 @@ export function AdminConsole({
 }) {
   const currentTab = ADMIN_TABS.find((item) => item.id === tab);
   const [users, setUsers] = useState<AppUserSummary[]>([]);
+  const [roles, setRoles] = useState<AppRoleRecord[]>([]);
+  const [selectedRoleId, setSelectedRoleId] = useState<string>("rnd");
+  const [roleDraft, setRoleDraft] = useState<{
+    id: string;
+    label: string;
+    description: string;
+    allowedFeatures: string[];
+    permissions: string[];
+    isNew?: boolean;
+  } | null>(null);
+  const [savingRole, setSavingRole] = useState(false);
   const [storage, setStorage] = useState<{ driver: string; stats: ImageStorageStats } | null>(null);
   const [guides, setGuides] = useState<SystemGuideSummary[]>([]);
   const [showUploadGuideModal, setShowUploadGuideModal] = useState(false);
@@ -151,8 +166,8 @@ export function AdminConsole({
   const [showAddUserModal, setShowAddUserModal] = useState(false);
   const [newEmail, setNewEmail] = useState("");
   const [newName, setNewName] = useState("");
-  const [newRole, setNewRole] = useState<TeamRole>("editor");
-  const [newFeatures, setNewFeatures] = useState<string[]>([...defaultFeatureIds]);
+  const [newRole, setNewRole] = useState<TeamRole>("rnd");
+  const [newFeatures, setNewFeatures] = useState<string[]>(["listing", "mockups", "sellersprite", "niche"]);
   const [addingUser, setAddingUser] = useState(false);
 
   // Modal Phân Quyền Features
@@ -164,17 +179,22 @@ export function AdminConsole({
     setLoading(true);
     setError("");
     try {
-      const [usersResponse, storageResponse, guidesResponse] = await Promise.all([
+      const [usersResponse, rolesResponse, storageResponse, guidesResponse] = await Promise.all([
         fetch("/api/admin/users", { cache: "no-store" }),
+        fetch("/api/admin/roles", { cache: "no-store" }),
         fetch("/api/admin/storage", { cache: "no-store" }),
         fetch("/api/guides", { cache: "no-store" }),
       ]);
       const usersBody = await usersResponse.json() as { users?: AppUserSummary[]; error?: string };
+      const rolesBody = await rolesResponse.json() as { roles?: AppRoleRecord[]; error?: string };
       const storageBody = await storageResponse.json() as { driver?: string; stats?: ImageStorageStats; error?: string };
       const guidesBody = await guidesResponse.json() as { guides?: SystemGuideSummary[]; error?: string };
       if (!usersResponse.ok) throw new Error(usersBody.error || "Không thể tải tài khoản.");
       if (!storageResponse.ok) throw new Error(storageBody.error || "Không thể tải lưu trữ.");
       setUsers(usersBody.users || []);
+      if (rolesResponse.ok && rolesBody.roles) {
+        setRoles(rolesBody.roles);
+      }
       setStorage({ driver: storageBody.driver || "unknown", stats: storageBody.stats! });
       if (guidesResponse.ok && guidesBody.guides) {
         setGuides(guidesBody.guides);
@@ -185,6 +205,92 @@ export function AdminConsole({
       setLoading(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!roles.length) return;
+    const picked = roles.find((r) => r.id === selectedRoleId) ?? roles[0];
+    if (picked && !roleDraft?.isNew) {
+      setSelectedRoleId(picked.id);
+      setRoleDraft({
+        id: picked.id,
+        label: picked.label,
+        description: picked.description,
+        allowedFeatures: [...picked.allowedFeatures],
+        permissions: [...picked.permissions],
+      });
+    }
+  }, [roles, selectedRoleId, roleDraft?.isNew]);
+
+  const selectRoleForEdit = (role: AppRoleRecord) => {
+    setSelectedRoleId(role.id);
+    setRoleDraft({
+      id: role.id,
+      label: role.label,
+      description: role.description,
+      allowedFeatures: [...role.allowedFeatures],
+      permissions: [...role.permissions],
+    });
+  };
+
+  const handleSaveRole = async () => {
+    if (!roleDraft) return;
+    setSavingRole(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/admin/roles", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: roleDraft.id,
+          label: roleDraft.label,
+          description: roleDraft.description,
+          allowedFeatures: roleDraft.allowedFeatures,
+          permissions: roleDraft.permissions,
+        }),
+      });
+      const data = await res.json() as { role?: AppRoleRecord; error?: string };
+      if (!res.ok || !data.role) throw new Error(data.error || "Không thể lưu vai trò.");
+      setNotice(`Đã lưu cấu hình vai trò "${data.role.label}". Mọi nhân sự thuộc vai trò này đã được cập nhật quyền.`);
+      setSelectedRoleId(data.role.id);
+      setRoleDraft({
+        id: data.role.id,
+        label: data.role.label,
+        description: data.role.description,
+        allowedFeatures: [...data.role.allowedFeatures],
+        permissions: [...data.role.permissions],
+      });
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi khi lưu vai trò.");
+    } finally {
+      setSavingRole(false);
+    }
+  };
+
+  const handleDeleteRole = async (roleId: string) => {
+    if (!window.confirm(`Xóa vai trò "${roleId}"?`)) return;
+    setSavingRole(true);
+    setError("");
+    setNotice("");
+    try {
+      const res = await fetch("/api/admin/roles", {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: roleId }),
+      });
+      const data = await res.json() as { error?: string };
+      if (!res.ok) throw new Error(data.error || "Không thể xóa vai trò.");
+      setNotice(`Đã xóa vai trò "${roleId}".`);
+      setSelectedRoleId("rnd");
+      setRoleDraft(null);
+      await load();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Lỗi khi xóa vai trò.");
+    } finally {
+      setSavingRole(false);
+    }
+  };
 
   const handleUploadGuide = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -334,7 +440,7 @@ export function AdminConsole({
           email: newEmail.trim().toLowerCase(),
           displayName: newName.trim(),
           role: newRole,
-          allowedFeatures: newFeatures,
+          ...(newRole === "editor" ? { allowedFeatures: newFeatures, customFeatures: true } : { customFeatures: false }),
         }),
       });
       const data = await res.json() as { user?: AppUserSummary; error?: string };
@@ -344,8 +450,9 @@ export function AdminConsole({
       setShowAddUserModal(false);
       setNewEmail("");
       setNewName("");
-      setNewRole("editor");
-      setNewFeatures([...defaultFeatureIds]);
+      setNewRole("rnd");
+      const rndRole = roles.find((r) => r.id === "rnd");
+      setNewFeatures(rndRole ? [...rndRole.allowedFeatures] : ["listing", "mockups", "sellersprite", "niche"]);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi thêm tài khoản.");
     } finally {
@@ -358,7 +465,7 @@ export function AdminConsole({
     setEditFeatures(user.allowedFeatures ?? [...defaultFeatureIds]);
   };
 
-  const handleSaveFeatures = async () => {
+  const handleSaveFeatures = async (useRoleDefault = false) => {
     if (!editingFeaturesUser) return;
     setSavingFeatures(true);
     setError("");
@@ -367,15 +474,20 @@ export function AdminConsole({
       const res = await fetch("/api/admin/users", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          userId: editingFeaturesUser.userId,
-          allowedFeatures: editFeatures,
-        }),
+        body: JSON.stringify(
+          useRoleDefault
+            ? { userId: editingFeaturesUser.userId, role: editingFeaturesUser.role, customFeatures: false }
+            : { userId: editingFeaturesUser.userId, allowedFeatures: editFeatures, customFeatures: true },
+        ),
       });
       const data = await res.json() as { user?: AppUserSummary; error?: string };
       if (!res.ok || !data.user) throw new Error(data.error || "Không thể lưu quyền chức năng.");
       setUsers((prev) => prev.map((u) => (u.userId === data.user!.userId ? data.user! : u)));
-      setNotice(`Đã cập nhật quyền chức năng cho ${data.user.username}.`);
+      setNotice(
+        useRoleDefault
+          ? `Đã đưa ${data.user.username} về dùng quyền mặc định theo vai trò.`
+          : `Đã cập nhật quyền chức năng riêng cho ${data.user.username}.`,
+      );
       setEditingFeaturesUser(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Lỗi lưu quyền chức năng.");
@@ -447,6 +559,162 @@ export function AdminConsole({
         {tab === "quyen" ? (
         <>
         {/* BẢNG TÀI KHOẢN, PHÂN QUYỀN CHỨC NĂNG & QUYỀN STORE (overflow-clip để thanh lưu sticky vẫn dính đáy) */}
+        {/* CẤU HÌNH VAI TRÒ */}
+        <section className="overflow-clip rounded-2xl border border-slate-200 bg-white shadow-sm">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
+            <div className="flex items-center gap-3">
+              <div className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-sky-500 to-indigo-600 text-white shadow-sm">
+                <ShieldCheckIcon size={20} weight="fill" />
+              </div>
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-900">Vai trò & quyền mặc định</h2>
+                <p className="mt-0.5 text-[13px] font-medium text-slate-500">
+                  Thiết lập 1 lần cho từng vai trò — mọi nhân sự mang vai trò đó tự động kế thừa quyền (không cần cài lẻ từng người)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedRoleId("__new__");
+                setRoleDraft({
+                  id: "",
+                  label: "",
+                  description: "",
+                  allowedFeatures: ["listing"],
+                  permissions: ["read", "write", "approve", "export", "manage_brands", "manage_templates"],
+                  isNew: true,
+                });
+              }}
+              className="flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-[13px] font-bold text-sky-700 hover:bg-sky-100 cursor-pointer"
+            >
+              <PlusIcon size={14} weight="bold" /> Thêm vai trò
+            </button>
+          </div>
+
+          <div className="p-4 sm:p-5 space-y-4">
+            <div className="flex flex-wrap gap-2">
+              {roles.map((r) => {
+                const active = roleDraft && !roleDraft.isNew && roleDraft.id === r.id;
+                const memberCount = users.filter((u) => u.role === r.id && !u.customFeatures).length;
+                return (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => selectRoleForEdit(r)}
+                    className={`flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-bold transition cursor-pointer ${
+                      active
+                        ? "border-indigo-500 bg-indigo-50 text-indigo-800 shadow-2xs"
+                        : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span>{r.label}</span>
+                    <span className="rounded-md bg-slate-100 px-1.5 py-0.5 font-mono text-xs font-bold text-slate-600">
+                      {memberCount}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {roleDraft && (
+              <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-4">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700">Mã vai trò</label>
+                    <input
+                      type="text"
+                      disabled={!roleDraft.isNew}
+                      value={roleDraft.id}
+                      onChange={(e) => setRoleDraft((prev) => prev ? { ...prev, id: e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, "") } : prev)}
+                      placeholder="vd: designer"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 font-mono text-sm font-bold text-slate-800 disabled:bg-slate-100 disabled:text-slate-500"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700">Tên hiển thị</label>
+                    <input
+                      type="text"
+                      value={roleDraft.label}
+                      onChange={(e) => setRoleDraft((prev) => prev ? { ...prev, label: e.target.value } : prev)}
+                      placeholder="Ví dụ: Designer"
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm font-bold text-slate-800"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-extrabold text-slate-700">Mô tả ngắn</label>
+                    <input
+                      type="text"
+                      value={roleDraft.description}
+                      onChange={(e) => setRoleDraft((prev) => prev ? { ...prev, description: e.target.value } : prev)}
+                      placeholder="Phụ trách..."
+                      className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-sm text-slate-700"
+                    />
+                  </div>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="mb-2 text-xs font-extrabold uppercase tracking-wide text-slate-600">
+                    Màn hình / Tính năng được vào (đầy đủ quyền thao tác trong các màn đã chọn)
+                  </div>
+                  <div className="grid gap-2 sm:grid-cols-3">
+                    {availableFeatures.map((feat) => {
+                      const checked = roleDraft.id === "admin" || roleDraft.allowedFeatures.includes(feat.id);
+                      return (
+                        <label key={feat.id} className="flex items-start gap-2 rounded-lg p-1.5 hover:bg-slate-50 cursor-pointer">
+                          <input
+                            type="checkbox"
+                            disabled={roleDraft.id === "admin"}
+                            checked={checked}
+                            onChange={(e) => {
+                              setRoleDraft((prev) => {
+                                if (!prev) return prev;
+                                const next = e.target.checked
+                                  ? Array.from(new Set([...prev.allowedFeatures, feat.id]))
+                                  : prev.allowedFeatures.filter((id) => id !== feat.id);
+                                return { ...prev, allowedFeatures: next };
+                              });
+                            }}
+                            className="mt-0.5 rounded border-slate-300 text-indigo-600"
+                          />
+                          <div>
+                            <span className="block text-sm font-bold text-slate-800">{feat.label}</span>
+                            <span className="block text-xs text-slate-500">{feat.desc}</span>
+                          </div>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    {!roleDraft.isNew && !roles.find((r) => r.id === roleDraft.id)?.isSystem && (
+                      <button
+                        type="button"
+                        disabled={savingRole}
+                        onClick={() => void handleDeleteRole(roleDraft.id)}
+                        className="flex items-center gap-1 rounded-lg border border-rose-200 bg-white px-3 py-1.5 text-sm font-bold text-rose-700 hover:bg-rose-50 disabled:opacity-50 cursor-pointer"
+                      >
+                        <TrashIcon size={14} /> Xóa vai trò
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    disabled={savingRole || !roleDraft.id.trim() || !roleDraft.label.trim()}
+                    onClick={() => void handleSaveRole()}
+                    className="flex items-center gap-1.5 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-xs hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+                  >
+                    <FloppyDiskIcon size={15} weight="bold" />
+                    {savingRole ? "Đang lưu..." : roleDraft.isNew ? "Tạo vai trò mới" : `Lưu vai trò ${roleDraft.label}`}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
         <section className="overflow-clip rounded-2xl border border-slate-200 bg-white shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-4 py-4 sm:px-5">
             <div className="flex items-center gap-3">
@@ -539,24 +807,27 @@ export function AdminConsole({
                         </td>
                         <td className="px-3 py-3">
                           {isSelf ? (
-                            <span className={`inline-block rounded-md border px-2.5 py-1.5 text-sm font-bold uppercase tracking-wide ${roleSelectStyles[user.role] ?? roleSelectStyles.editor}`}>{user.role}</span>
+                            <span className={`inline-block rounded-md border px-2.5 py-1.5 text-sm font-bold uppercase tracking-wide ${roleSelectStyles[user.role] ?? roleSelectStyles.rnd}`}>{user.role}</span>
                           ) : (
                             <select
                               value={user.role}
                               onChange={(e) => void handleRoleChange(user, e.target.value as TeamRole)}
                               disabled={Boolean(actionKey)}
                               aria-label={`Vai trò của ${user.username}`}
-                              className={`rounded-md border px-2.5 py-1.5 text-sm font-bold hover:brightness-95 focus:outline-hidden cursor-pointer ${roleSelectStyles[user.role] ?? roleSelectStyles.editor}`}
+                              className={`rounded-md border px-2.5 py-1.5 text-sm font-bold hover:brightness-95 focus:outline-hidden cursor-pointer ${roleSelectStyles[user.role] ?? roleSelectStyles.rnd}`}
                             >
-                              <option value="editor">Editor</option>
-                              <option value="reviewer">Reviewer</option>
-                              <option value="accountant">Kế toán</option>
-                              <option value="admin">Admin</option>
+                              {roles.map((r) => (
+                                <option key={r.id} value={r.id}>{r.label}</option>
+                              ))}
+                              <option value="editor">Editor (Tùy chỉnh)</option>
+                              {!roles.some((r) => r.id === user.role) && user.role !== "editor" && (
+                                <option value={user.role}>{user.role}</option>
+                              )}
                             </select>
                           )}
                         </td>
                         <td className="px-3 py-3">
-                          <div className="flex flex-wrap gap-1">
+                          <div className="flex flex-wrap items-center gap-1">
                             {(user.allowedFeatures || defaultFeatureIds).map((feat) => {
                               const item = availableFeatures.find((f) => f.id === feat);
                               return (
@@ -591,14 +862,16 @@ export function AdminConsole({
                         <td className="whitespace-nowrap px-3 py-3 text-sm text-slate-500">{formatDate(user.lastLoginAt)}</td>
                         <td className="px-4 py-3 sm:px-5">
                           <div className="flex items-center justify-end gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => openEditFeatures(user)}
-                              className="flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-sm font-bold text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
-                              title="Sửa quyền chức năng"
-                            >
-                              <PencilSimpleIcon size={14} /> Quyền
-                            </button>
+                            {user.role === "editor" && (
+                              <button
+                                type="button"
+                                onClick={() => openEditFeatures(user)}
+                                className="flex items-center gap-1 rounded-md border border-indigo-200 bg-indigo-50/60 px-2.5 py-1.5 text-sm font-bold text-indigo-700 hover:bg-indigo-100/70 transition cursor-pointer"
+                                title="Sửa quyền chức năng riêng cho Editor"
+                              >
+                                <PencilSimpleIcon size={14} /> Quyền
+                              </button>
+                            )}
                             {user.status === "pending" ? (
                               <>
                                 <button
@@ -822,13 +1095,16 @@ export function AdminConsole({
                     onChange={(e) => setNewRole(e.target.value as TeamRole)}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm font-semibold focus:border-indigo-500 focus:outline-hidden"
                   >
-                    <option value="editor">Editor (Thành viên - thao tác dữ liệu thông thường)</option>
-                    <option value="reviewer">Reviewer (Kiểm duyệt - xem và xuất báo cáo)</option>
-                    <option value="accountant">Kế toán (Thấy mọi store kế toán, phân quyền xem / sửa theo team)</option>
-                    <option value="admin">Admin (Toàn quyền quản trị tài khoản và lưu trữ)</option>
+                    {roles.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.label}{r.description ? ` (${r.description})` : ""}
+                      </option>
+                    ))}
+                    <option value="editor">Editor (Tùy chỉnh quyền riêng)</option>
                   </select>
                 </div>
 
+                {newRole === "editor" && (
                 <div>
                   <label className="block text-[13px] font-extrabold text-slate-700 mb-2">Các chức năng được phép dùng</label>
                   <div className="space-y-2 rounded-xl border border-slate-200 bg-slate-50/50 p-3">
@@ -857,6 +1133,7 @@ export function AdminConsole({
                     })}
                   </div>
                 </div>
+                )}
 
                 <div className="flex items-center justify-end gap-2 pt-2">
                   <button
@@ -936,7 +1213,7 @@ export function AdminConsole({
                 </button>
                 <button
                   type="button"
-                  onClick={handleSaveFeatures}
+                  onClick={() => void handleSaveFeatures(false)}
                   disabled={savingFeatures}
                   className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-bold text-white shadow-sm hover:bg-indigo-700 disabled:opacity-60 cursor-pointer"
                 >

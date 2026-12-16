@@ -82,7 +82,7 @@ export interface ParsedDimensions {
 }
 
 export function mockupIndexFromAttachmentName(name: string): number | null {
-  const match = name.trim().match(/^Mockup\s*(\d+)(?=[\s_.-]|$)/i);
+  const match = name.trim().match(/^(?:Mockup|mk)[\s_.-]*(\d+)(?=[\s_.-]|$)/i);
   if (!match) return null;
   const index = Number(match[1]);
   return Number.isInteger(index) && index >= 1 && index <= 20 ? index : null;
