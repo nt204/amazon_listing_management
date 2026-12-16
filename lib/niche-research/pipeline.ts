@@ -19,7 +19,7 @@ import {
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { pickBackfillCandidates, type H10BackfillCandidate } from "./h10-backfill-score";
-import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT } from "./relevance";
+import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
 import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
@@ -34,6 +34,8 @@ export interface NicheResearchOptions {
   skipClassify?: boolean;
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword — ASIN đã có (tiêu đề không đổi) không hỏi AI lại. */
   knownRelevance?: KnownRelevance;
+  /** Ca người dùng đã bấm X "Lạc đề" — đưa vào prompt kiểm tra chủ đề làm ví dụ (AI học theo). */
+  relevanceExamples?: RelevanceExample[];
   /**
    * Kết quả search Amazon của lần quét trước bị SellerSprite làm hỏng (server giữ lại): có thì bỏ bước crawl Amazon,
    * chạy tiếp từ bước SellerSprite — không tốn thời gian/IP quét lại Amazon.
@@ -43,7 +45,7 @@ export interface NicheResearchOptions {
   skipH10?: boolean;
   /** Không kiểm tra "ASIN có đúng chủ đề keyword không" — vd danh sách New Releases (không có keyword). */
   skipRelevance?: boolean;
-  /** Nới kiểm tra chủ đề (dùng cho yêu cầu quét ngách cá nhân — chỉ đánh lạc đề khi rõ ràng khác chủ đề). */
+  /** false = chấm chủ đề kiểu chặt cũ ("không rõ thì loại"); mặc định nới — dính chủ đề một chút là giữ. */
   lenientRelevance?: boolean;
   /** Điều kiện giữ ASIN; mặc định chỉ POD có quote/text/art, giá từ $5. */
   filters?: ResearchFilters;
@@ -398,7 +400,7 @@ async function researchFromHits(
               niche: r.classification?.niche,
               sales: r.metrics?.monthlySales,
             })),
-            { onProgress: log, lenient: options.lenientRelevance },
+            { onProgress: log, lenient: options.lenientRelevance, examples: options.relevanceExamples },
           )
         : new Map<string, boolean>();
       for (const row of pending) {

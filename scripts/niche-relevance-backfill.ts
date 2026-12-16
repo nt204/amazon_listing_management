@@ -159,7 +159,7 @@ async function main() {
     // Bỏ cờ lạc đề oan: nhãn ngách chứa trọn chủ đề của keyword (nicheMatchesTheme)
     const flagged = await sql<{ run_id: string; seed_keyword: string; asin: string; niche: string | null }[]>`
       SELECT i.run_id, r.seed_keyword, i.asin, i.niche FROM niche_research_items i JOIN niche_research_runs r ON r.id = i.run_id
-      WHERE (i.data->>'offTopic')::boolean`;
+      WHERE (i.data->>'offTopic')::boolean AND NOT COALESCE((i.data->>'offTopicByUser')::boolean, false)`;
     const fix = flagged.filter((f) => nicheMatchesTheme(f.niche, f.seed_keyword));
     const runs = new Set<string>();
     for (const f of fix) {
@@ -216,7 +216,8 @@ async function main() {
   await runWithConcurrency(runs, Number(arg("concurrency")) || 4, async (run) => {
     if (done >= LIMIT) return;
     const items = await sql<Item[]>`SELECT asin, niche, data FROM niche_research_items WHERE run_id = ${run.id}`;
-    const todo = items.filter((i) => FORCE || SPLIT || LATEST || i.data.offTopic === undefined);
+    // ASIN người dùng bấm X "Lạc đề" không bao giờ chấm lại
+    const todo = items.filter((i) => !i.data.offTopicByUser && (FORCE || SPLIT || LATEST || i.data.offTopic === undefined));
     if (!todo.length) return;
     done += 1;
     const verdicts = await judgeRelevance(

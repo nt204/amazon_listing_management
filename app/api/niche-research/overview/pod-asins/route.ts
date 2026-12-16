@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { latestCompletedRunIds, listPodAsinIds } from "@/lib/niche-research/watch-store";
+import { overviewDataVersion } from "@/lib/niche-research/overview-version";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
     const runIds = (await latestCompletedRunIds(scope.teamId)).sort();
-    const key = createHash("sha1").update(runIds.join(",")).digest("hex");
+    const key = createHash("sha1").update(`${runIds.join(",")}:v${overviewDataVersion()}`).digest("hex");
     const hit = cache.get(scope.teamId);
     if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
       return Response.json({ byRun: hit.byRun, cached: true });

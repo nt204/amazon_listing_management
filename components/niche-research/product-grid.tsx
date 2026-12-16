@@ -1,7 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import { HeartIcon } from "@phosphor-icons/react";
+import { HeartIcon, XIcon } from "@phosphor-icons/react";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth } from "@/lib/niche-research/sales-basis";
 import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
@@ -61,10 +61,13 @@ export function ProductGrid({
   rows,
   scannedAt,
   onOpen,
+  onRemove,
 }: {
   rows: NicheResearchRow[];
   scannedAt: string;
   onOpen: (asin: string) => void;
+  /** Nút X "Lạc đề": loại ASIN khỏi ngách (vào kho đã loại, hoàn tác được; AI học theo). */
+  onRemove?: (row: NicheResearchRow) => void;
 }) {
   const { favSet, toggleFavorite } = useFavoriteAsins();
   return (
@@ -143,7 +146,7 @@ export function ProductGrid({
                   {material && <span className="rounded bg-slate-100 px-1.5 text-[12px] font-medium text-slate-700">{material}</span>}
                   {design && <span className="rounded bg-violet-50 px-1.5 text-[12px] font-semibold text-violet-700">{design}</span>}
                 </p>
-                <p className="mt-auto flex items-center justify-between gap-2 pt-1 text-[12px] text-slate-500">
+                <p className={`mt-auto flex items-center justify-between gap-2 pt-1 text-[12px] text-slate-500 ${onRemove ? "pr-7" : ""}`}>
                   <span className="font-mono">{row.hit.asin}</span>
                   {age.days != null && (
                     <span title={`${fmt(age.days)} ngày${age.estimated ? " — ước tính từ mã ASIN" : ""}`}>
@@ -171,6 +174,20 @@ export function ProductGrid({
             >
               <HeartIcon size={16} weight={isFav ? "fill" : "bold"} />
             </button>
+            {onRemove && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onRemove(row);
+                }}
+                aria-label={`Loại ${row.hit.asin} khỏi ngách (lạc đề)`}
+                title="Lạc đề — loại khỏi ngách (hoàn tác trong kho Đã loại)"
+                className="absolute bottom-1.5 right-1.5 flex size-7 items-center justify-center rounded-md text-slate-400 transition-colors duration-150 hover:bg-rose-50 hover:text-rose-600"
+              >
+                <XIcon size={14} weight="bold" />
+              </button>
+            )}
           </li>
         );
       })}

@@ -238,6 +238,8 @@ export interface NicheResearchRow {
    * không có = chưa kiểm tra (lượt cũ).
    */
   offTopic?: boolean;
+  /** Người dùng bấm X "Lạc đề" (không phải AI) — AI chấm lại không được ghi đè. */
+  offTopicByUser?: boolean;
 }
 
 const ASIN_RE = /(?:\/dp\/|\/gp\/product\/|\/product\/|asin=)([A-Z0-9]{10})(?=[/?&#]|$)/i;

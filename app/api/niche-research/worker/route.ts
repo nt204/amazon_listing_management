@@ -40,6 +40,7 @@ import {
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
 import { attachScanRequestRun, openScanRequestFlags } from "@/lib/niche-research/scan-requests";
+import { getRelevanceExamples } from "@/lib/niche-research/relevance-feedback";
 import { attachStoreRequestRun, claimNextStoreRequest } from "@/lib/niche-research/store-requests";
 import { claimDueNrCategory, completeNrRun, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
@@ -288,6 +289,8 @@ export async function POST(request: Request) {
       await recordScannerHeartbeat(host, `Đang quét "${item.keyword}"`);
       // Kết quả kiểm tra chủ đề của lượt trước — máy quét không hỏi AI lại cho ASIN đã có (lỗi thì gửi rỗng)
       const knownRelevance = await getKnownRelevance(item.teamId, item.keyword).catch(() => ({}));
+      // Ca người dùng đã bấm X "Lạc đề" → máy quét đưa vào prompt kiểm tra chủ đề làm ví dụ
+      const relevanceExamples = await getRelevanceExamples(item.teamId, item.keyword).catch(() => []);
       // Lần trước lỗi sau khi đã crawl xong Amazon → gửi lại kết quả search, máy quét chạy tiếp từ bước SellerSprite
       const resume = await getResumeHits(item.id).catch(() => null);
       return Response.json({
@@ -296,6 +299,7 @@ export async function POST(request: Request) {
         keyword: item.keyword,
         options,
         knownRelevance,
+        relevanceExamples,
         resumeHits: resume?.hits,
         resumeHitsAt: resume?.at,
         doneToday,

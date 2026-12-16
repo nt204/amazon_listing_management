@@ -49,6 +49,7 @@ import {
 import { ScrollableResultsTable } from "./scrollable-results-table";
 import { StatCard } from "./stat-card";
 import { ProductGrid, QUICK_SORTS, useProductView } from "./product-grid";
+import { fetchRemovedAsins, RemovedAsinsDialog, sendRelevanceFeedback, type RemovedAsin } from "./removed-asins";
 import { ScanManager } from "./scan-manager";
 import { ActiveFilterChips, BlankTable, blankLabel, KeywordTable } from "./summary-tabs";
 
@@ -288,6 +289,11 @@ export function NicheResearchView({
   const [error, setError] = useState<string | null>(null);
   const [resultsError, setResultsError] = useState<{ runId: string; message: string } | null>(null);
   const [resultsAttempt, setResultsAttempt] = useState(0);
+  // Kho "Đã loại": ASIN người dùng bấm X "Lạc đề" trong keyword của lượt đang xem
+  const [removed, setRemoved] = useState<{ runId: string; items: RemovedAsin[] } | null>(null);
+  const [removedOpen, setRemovedOpen] = useState(false);
+  // Lần cuối người dùng bấm X / hoàn tác — kết quả tải kho bắt đầu trước mốc này là cũ, bỏ qua (kẻo ghi đè thẻ vừa loại)
+  const removedTouchedAt = useRef(0);
   const [preview, setPreview] = useState<ImagePreview | null>(null);
   const previewDialog = useRef<HTMLDialogElement>(null);
   const [asinDetails, setAsinDetails] = useState<NicheResearchRow | null>(null);
@@ -460,6 +466,60 @@ export function NicheResearchView({
       cancelled = true;
     };
   }, [selectedId, selectedDone]);
+
+  useEffect(() => {
+    if (!selectedId || !selectedDone) return;
+    let cancelled = false;
+    const startedAt = Date.now();
+    fetchRemovedAsins(selectedId)
+      .then((items) => !cancelled && removedTouchedAt.current < startedAt && setRemoved({ runId: selectedId, items }))
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedId, selectedDone]);
+  const removedItems = removed?.runId === selectedId ? removed.items : [];
+
+  /** Bấm X "Lạc đề": bỏ thẻ ngay, lưu vào kho; lỗi thì trả thẻ về chỗ cũ. */
+  async function removeFromNiche(row: NicheResearchRow) {
+    if (!selectedId) return;
+    const runId = selectedId;
+    const asin = row.hit.asin;
+    const before = loaded?.runId === runId ? loaded.items : itemsCache.get(runId)?.items;
+    if (!before) return;
+    removedTouchedAt.current = Date.now();
+    const after = before.filter((r) => r.hit.asin !== asin);
+    setLoaded({ runId, items: after });
+    cacheItems(runId, after);
+    const entry: RemovedAsin = {
+      asin,
+      title: decodeEntities(row.metrics?.title || row.hit.title || asin),
+      niche: row.classification?.niche ?? null,
+      image: row.metrics?.image || row.hit.image || null,
+      createdAt: new Date().toISOString(),
+    };
+    setRemoved((cur) => ({ runId, items: [entry, ...(cur?.runId === runId ? cur.items.filter((i) => i.asin !== asin) : [])] }));
+    try {
+      await sendRelevanceFeedback("POST", runId, asin);
+    } catch (e) {
+      setLoaded({ runId, items: before });
+      cacheItems(runId, before);
+      setRemoved((cur) => (cur?.runId === runId ? { runId, items: cur.items.filter((i) => i.asin !== asin) } : cur));
+      setError(e instanceof Error ? e.message : "Không loại được ASIN.");
+    }
+  }
+
+  /** Hoàn tác trong kho: trả ASIN về ngách rồi tải lại kết quả lượt (ASIN hiện lại đúng chỗ, số liệu đủ). */
+  async function restoreToNiche(asin: string) {
+    if (!selectedId) return;
+    const runId = selectedId;
+    removedTouchedAt.current = Date.now();
+    await sendRelevanceFeedback("DELETE", runId, asin);
+    setRemoved((cur) => (cur?.runId === runId ? { runId, items: cur.items.filter((i) => i.asin !== asin) } : cur));
+    const items = await fetchItems(runId);
+    cacheItems(runId, items);
+    setLoaded({ runId, items });
+  }
 
   // Lượt quét tự động: chỉ hiện ASIN đạt bộ lọc hiện tại (POD, có design, có doanh thu) — lượt cũ quét trước khi
   // có bộ lọc vẫn hiển thị đúng trong lúc chờ quét lại
@@ -1211,6 +1271,17 @@ export function NicheResearchView({
                       </button>
                     )}
                     {tab === "products" && productView === "table" && <ColumnPicker visible={visibleColumns} onChange={setVisibleColumns} />}
+                    {removedItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setRemovedOpen(true)}
+                        aria-haspopup="dialog"
+                        title="ASIN đã bấm X Lạc đề — hoàn tác ở đây"
+                        className="inline-flex min-h-[36px] items-center rounded-lg border border-slate-300 bg-white px-3 font-semibold text-slate-700 transition-colors duration-150 hover:border-[#2D8952] hover:text-[#2D8952]"
+                      >
+                        Đã loại ({removedItems.length})
+                      </button>
+                    )}
                     <a
                       href={`/api/niche-research/export?runId=${selectedRun.id}`}
                       aria-label="Tải Excel"
@@ -1378,6 +1449,7 @@ export function NicheResearchView({
                       rows={pageRows.map((x) => x.row)}
                       scannedAt={selectedRun.startedAt ?? selectedRun.createdAt}
                       onOpen={openAsinDetails}
+                      onRemove={selectedDone ? (row) => void removeFromNiche(row) : undefined}
                     />
                   ) : (
                     <ScrollableResultsTable label="Bảng sản phẩm" resetVerticalOn={`${filterKey}:${page}`} fitViewport={84}>
@@ -1669,6 +1741,12 @@ export function NicheResearchView({
             onClose={() => setKeywordRow(null)}
           />
         )}
+        <RemovedAsinsDialog
+          open={removedOpen}
+          items={removedItems}
+          onClose={() => setRemovedOpen(false)}
+          onRestore={restoreToNiche}
+        />
         <AsinDetailsDialog
           dialogRef={asinDialog}
           row={asinDetails}

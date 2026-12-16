@@ -151,7 +151,9 @@ interface Job {
     personalRequest?: boolean;
   };
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword (server gửi kèm) — ASIN đã có không hỏi AI lại. */
-  knownRelevance?: Record<string, { offTopic: boolean; title: string; niche?: string | null }>;
+  knownRelevance?: Record<string, { offTopic: boolean; title: string; niche?: string | null; user?: boolean }>;
+  /** Ca người dùng đã bấm X "Lạc đề" (server gửi kèm) — đưa vào prompt kiểm tra chủ đề làm ví dụ. */
+  relevanceExamples?: Array<{ keyword: string; title: string; niche?: string | null; relevant: boolean }>;
   /** Kết quả search Amazon lần trước (lượt lỗi sau khi crawl xong) — có thì không crawl lại Amazon. */
   resumeHits?: unknown[];
   resumeHitsAt?: string;
@@ -405,8 +407,8 @@ async function runChild(jobFile: string, resultFile: string) {
       // giá — kể cả khi server gửi tuỳ chọn cũ
       filters: scanFilters(job),
       productType: job.options.productType,
-      lenientRelevance: Boolean(job.options.personalRequest),
       knownRelevance: job.knownRelevance,
+      relevanceExamples: job.relevanceExamples,
       resumeHits: job.resumeHits as never,
       ...(crawlVariationsFromDp ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 15, onProgress }) } : {}),
       onProgress,

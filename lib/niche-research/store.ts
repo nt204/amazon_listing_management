@@ -16,6 +16,7 @@ import { recordScanHistory, warnHistory } from "./market-history";
 import type { SearchSort } from "./amazon-search";
 import type { NicheResearchRow } from "./types";
 import type { KnownRelevance } from "./relevance";
+import { getRelevanceExamples, getUserRelevance } from "./relevance-feedback";
 
 /** crawled = đã quét xong trang search Amazon, chờ SellerSprite (kết quả search nằm ở niche_watch_resume_hits). */
 export type NicheRunStatus = "queued" | "running" | "completed" | "failed" | "crawled";
@@ -158,6 +159,8 @@ export async function getKnownRelevance(teamId: string, keyword: string): Promis
   const known: KnownRelevance = {};
   // offTopic NULL = lúc đó AI kiểm tra chủ đề lỗi → chưa có kết quả, để AI hỏi lại
   for (const r of rows) if (r.off_topic != null && r.title) known[r.asin] = { offTopic: r.off_topic, title: r.title, niche: r.niche };
+  // ASIN người dùng bấm X "Lạc đề" — luôn thắng kết luận AI
+  Object.assign(known, await getUserRelevance(teamId, keyword).catch(() => ({})));
   return known;
 }
 
@@ -224,6 +227,7 @@ export async function startNicheRun(input: {
         filters: input.options.filters ?? DEFAULT_FILTERS,
         productType: input.options.productType,
         knownRelevance: await getKnownRelevance(input.teamId, input.seedKeyword).catch(() => undefined),
+        relevanceExamples: await getRelevanceExamples(input.teamId, input.seedKeyword).catch(() => []),
         onProgress,
       };
       const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch(pipelineOptions));

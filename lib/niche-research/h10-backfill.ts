@@ -40,6 +40,7 @@ import { classificationExcludeReason, EXCLUDE_REASON_LABEL, priceExcludeReason, 
 import type { H10BackfillCandidate } from "./h10-backfill-score";
 import { classifyRows, emptyMetrics } from "./pipeline";
 import { applyKnownRelevance, judgeRelevance, type KnownRelevance } from "./relevance";
+import { getRelevanceExamples, getUserRelevance } from "./relevance-feedback";
 import type { NicheResearchRow, SearchHit } from "./types";
 import { WATCH_RUN_OPTIONS } from "./watch";
 
@@ -565,6 +566,7 @@ export async function promotePending(
   // 1. Mỗi keyword: lượt đích + lọc giá (chỉ DB, không gọi AI)
   interface Prepared {
     keyword: string;
+    teamId: string;
     run: TargetRun;
     productType: string | undefined;
     filters: ResearchFilters;
@@ -595,7 +597,7 @@ export async function promotePending(
       if (reason) await exclude(row, keyword, EXCLUDE_REASON_LABEL[reason]);
       else passPrice.push(row);
     }
-    if (passPrice.length) prepared.push({ keyword, run, productType, filters, passPrice });
+    if (passPrice.length) prepared.push({ keyword, teamId, run, productType, filters, passPrice });
   }
 
   // 2. AI phân loại gộp cả đợt theo loại sản phẩm — trước đây gọi riêng từng keyword (40 ASIN ~33 keyword
@@ -613,7 +615,7 @@ export async function promotePending(
   }
 
   // 3. Mỗi keyword: lọc theo phân loại, chấm lạc đề, ghi vào lượt — vài keyword cùng lúc
-  const promoteGroup = async ({ keyword, run, filters, passPrice }: Prepared) => {
+  const promoteGroup = async ({ keyword, teamId, run, filters, passPrice }: Prepared) => {
     const keep: NicheResearchRow[] = [];
     for (const row of passPrice) {
       const reason = classificationExcludeReason(row, filters);
@@ -628,6 +630,8 @@ export async function promotePending(
       `;
       const known: KnownRelevance = {};
       for (const r of existing) if (r.off_topic != null && r.niche) known[r.asin] = { offTopic: r.off_topic, title: "", niche: r.niche };
+      // ASIN người dùng bấm X "Lạc đề" — luôn thắng kết luận AI
+      Object.assign(known, await getUserRelevance(teamId, keyword).catch(() => ({})));
       const pendingRows = applyKnownRelevance(keep, known);
       if (pendingRows.length) {
         const verdicts = await judgeRelevance(
@@ -638,7 +642,7 @@ export async function promotePending(
             niche: r.classification?.niche,
             sales: r.metrics?.monthlySales,
           })),
-          { lenient: Boolean(run.options?.personalRequest) },
+          { examples: await getRelevanceExamples(teamId, keyword).catch(() => []) },
         );
         for (const row of pendingRows) {
           const relevant = verdicts.get(row.hit.asin);

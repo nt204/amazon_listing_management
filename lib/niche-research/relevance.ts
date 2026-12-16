@@ -20,7 +20,24 @@ const SAMPLE_TITLES = 3;
  * Quét lại không hỏi AI lần nữa cho nhóm (nhãn ngách) đã có kết luận thống nhất; ASIN không có nhãn thì dùng lại theo từng
  * ASIN khi tiêu đề còn khớp (người bán có thể đổi hẳn sản phẩm).
  */
-export type KnownRelevance = Record<string, { offTopic: boolean; title: string; niche?: string | null }>;
+export type KnownRelevance = Record<
+  string,
+  {
+    offTopic: boolean;
+    title: string;
+    niche?: string | null;
+    /** Người dùng bấm X "Lạc đề" (niche_relevance_feedback) — luôn thắng AI, không cần tiêu đề khớp, không tính vào nhóm. */
+    user?: boolean;
+  }
+>;
+
+/** Ca người dùng đã sửa — đưa vào prompt làm ví dụ để AI chấm theo (relevance-feedback.ts). */
+export interface RelevanceExample {
+  keyword: string;
+  title: string;
+  niche?: string | null;
+  relevant: boolean;
+}
 
 /** Khoá nhóm: nhãn ngách chữ thường, bỏ khoảng trắng thừa. Không có nhãn → null (chấm riêng từng ASIN). */
 export function relevanceGroupKey(niche: string | null | undefined): string | null {
@@ -32,6 +49,7 @@ export function relevanceGroupKey(niche: string | null | undefined): string | nu
 export function knownGroupVerdicts(known: KnownRelevance | undefined): Map<string, boolean> {
   const seen = new Map<string, Set<boolean>>();
   for (const entry of Object.values(known ?? {})) {
+    if (entry.user) continue;
     const key = relevanceGroupKey(entry.niche);
     if (!key || typeof entry.offTopic !== "boolean") continue;
     if (!seen.has(key)) seen.set(key, new Set());
@@ -50,6 +68,12 @@ export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownReleva
   if (!known) return rows;
   const groups = knownGroupVerdicts(known);
   return rows.filter((row) => {
+    const byUser = known[row.hit.asin];
+    if (byUser?.user) {
+      row.offTopic = byUser.offTopic;
+      row.offTopicByUser = true;
+      return false;
+    }
     const key = relevanceGroupKey(row.classification?.niche);
     if (key) {
       const offTopic = groups.get(key);
@@ -76,10 +100,12 @@ export interface RelevanceItem {
 }
 
 /**
- * Mức "vừa", chặt phần giữ: chỉ giữ nhóm thấy rõ liên quan tới chủ đề (09/12/2026 kiểm tra 300 ASIN đang giữ: ~4–5%
- * không liên quan — phần lớn do từ khoá nhiều nghĩa "german" → German Shepherd, "jordan" → bóng rổ, và "không rõ thì giữ").
+ * Mặc định (từ 16/12/2026) là kiểu "nới": dính chủ đề một chút là giữ, chỉ loại khi rõ ràng khác chủ đề / khác nghĩa.
+ * Kiểu chặt cũ (09/12/2026: "không rõ thì loại") loại oan nhiều — vd "mother ornament" gắn lạc đề cả nhóm "son" gồm
+ * "Mother Son Christmas Ornament", nhóm "memorial" gồm "Loss of Mom" (51/181 ASIN lạc đề). Vẫn loại từ nhiều nghĩa
+ * ("german" → German Shepherd, "singer" → máy khâu Singer).
  */
-function systemPrompt(seedKeyword: string, lenient = false) {
+function systemPrompt(seedKeyword: string, lenient = true) {
   return `A seller searched Amazon for "${seedKeyword}" to research a niche: they want products whose design theme is the
 subject/theme named by the keyword (the keyword is "<theme> <product type>").
 The products found are grouped by their design theme (NICHE label) with a few sample titles. For EACH group decide
@@ -116,9 +142,26 @@ relevant = false when the group is clearly about something else:
   false; "chili pepper" → chef hats is false).
 
 ${lenient
-  ? "Answer false only when the sample titles are clearly about a different subject or unrelated; when the link is plausible or unclear, answer true."
+  ? `Be generous: a little link to the subject is enough. Answer true when ANY sample title shows the keyword's subject
+in any role: as the recipient, the giver ("from Mom"), in memory of it ("loss of Mom"), or together with another subject
+("Mother & Son", "Mom and Daughter"); also when the link is plausible or unclear. Answer false only when the group is
+clearly about another meaning of the word or has no link at all to the subject.`
   : "Only answer true when the sample titles show a clear link to the keyword's subject; when the link is unclear, answer\nfalse."}
 Answer ONLY a JSON array: [{"group":"G1","relevant":true}]`;
+}
+
+/** Ví dụ người dùng đã sửa: cùng keyword trước, rồi keyword khác — AI theo đúng kiểu người dùng hay loại. */
+function examplesBlock(seedKeyword: string, examples: RelevanceExample[] | undefined): string {
+  if (!examples?.length) return "";
+  const line = (e: RelevanceExample) =>
+    `- "${e.keyword}" | NICHE: ${e.niche ?? "?"} | ${e.title.replace(/\s+/g, " ").slice(0, 100)} → ${e.relevant ? "relevant" : "NOT relevant"}`;
+  const same = examples.filter((e) => e.keyword === seedKeyword);
+  const other = examples.filter((e) => e.keyword !== seedKeyword);
+  return `
+
+The seller corrected earlier answers by hand. Follow these decisions: a group like a "NOT relevant" example for this
+keyword is not relevant; for other keywords, judge in the same spirit.
+${same.length ? `For "${seedKeyword}":\n${same.map(line).join("\n")}\n` : ""}${other.length ? `Other keywords:\n${other.map(line).join("\n")}` : ""}`;
 }
 
 function parseArray(content: string): unknown[] {
@@ -217,13 +260,19 @@ function groupLine(group: RelevanceGroup, index: number) {
 export async function judgeRelevance(
   seedKeyword: string,
   items: RelevanceItem[],
-  options: { client?: ModelClient; onProgress?: (message: string) => void; lenient?: boolean } = {},
+  options: {
+    client?: ModelClient;
+    onProgress?: (message: string) => void;
+    lenient?: boolean;
+    /** Ca người dùng đã bấm X "Lạc đề" — AI chấm theo các ví dụ này. */
+    examples?: RelevanceExample[];
+  } = {},
 ): Promise<Map<string, boolean>> {
   const log = options.onProgress ?? (() => {});
   const result = new Map<string, boolean>();
   if (!items.length) return result;
   const client = options.client ?? createClient(log);
-  const prompt = systemPrompt(seedKeyword, Boolean(options.lenient));
+  const prompt = systemPrompt(seedKeyword, options.lenient ?? true) + examplesBlock(seedKeyword, options.examples);
   const groups = groupRelevanceItems(items);
   const chunks: RelevanceGroup[][] = [];
   for (let i = 0; i < groups.length; i += GROUPS_PER_CALL) chunks.push(groups.slice(i, i + GROUPS_PER_CALL));

@@ -643,6 +643,45 @@ test("judgeRelevance: chấm theo nhóm nhãn ngách — cả nhóm cùng một 
   assert.deepEqual(Object.fromEntries(result), { A1: true, A6: true, A2: false, A3: false, A4: true, A5: true });
 });
 
+test("applyKnownRelevance: ASIN người dùng bấm X luôn lạc đề — không cần tiêu đề khớp, không kéo cả nhóm", async () => {
+  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
+  const mk = (asin: string, title: string, niche: string | null) =>
+    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: niche ? { niche } : null, keywords: [] }) as unknown as import("@/lib/niche-research/types").NicheResearchRow;
+  const rows = [mk("B1", "Sister Ornament NEW TITLE", "friendship"), mk("B2", "Best friend ornament", "friendship"), mk("B3", "Mother Son", "son")];
+  const pending = applyKnownRelevance(rows, {
+    B1: { offTopic: true, title: "Sister Ornament", niche: "friendship", user: true },
+    X9: { offTopic: false, title: "", niche: "son" },
+  });
+  assert.equal(rows[0].offTopic, true);
+  assert.equal(rows[0].offTopicByUser, true);
+  // Nhóm "friendship" không có kết luận AI thống nhất (dòng người dùng không tính vào nhóm) → hỏi AI
+  assert.deepEqual(pending.map((r) => r.hit.asin), ["B2"]);
+  assert.equal(rows[2].offTopic, false);
+});
+
+test("judgeRelevance: ca người dùng đã loại được đưa vào prompt làm ví dụ (cùng keyword trước)", async () => {
+  const { judgeRelevance } = await import("@/lib/niche-research/relevance");
+  let system = "";
+  const client = {
+    complete: async (req: { messages: { role: string; content: string }[] }) => {
+      system = req.messages[0].content;
+      return { content: '[{"group":"G1","relevant":true}]', model: "test", promptTokens: 1, completionTokens: 1 };
+    },
+  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
+  await judgeRelevance("mother ornament", [{ asin: "A1", title: "Mom gift", niche: "mom" }], {
+    client,
+    examples: [
+      { keyword: "mother ornament", title: "Sister Ornament 2026", niche: "friendship", relevant: false },
+      { keyword: "dog ornament", title: "Cat Ornament", niche: "cat", relevant: false },
+    ],
+  });
+  assert.match(system, /The seller corrected earlier answers by hand/);
+  assert.match(system, /For "mother ornament":\n- "mother ornament" \| NICHE: friendship \| Sister Ornament 2026 → NOT relevant/);
+  assert.match(system, /Other keywords:\n- "dog ornament" \| NICHE: cat \| Cat Ornament → NOT relevant/);
+  // Mặc định kiểu nới
+  assert.match(system, /Be generous: a little link to the subject is enough/);
+});
+
 test("SellerSprite chặn: nhận đúng lỗi chặn, thời gian nghỉ tăng dần tối đa 4 giờ", async () => {
   const { isSellerSpriteBlockError, blockHours } = await import("@/lib/niche-research/sellersprite-block");
   assert.equal(isSellerSpriteBlockError("SellerSprite đang chặn (lấy được 0/250 ASIN) — không lưu lượt thiếu số liệu"), true);

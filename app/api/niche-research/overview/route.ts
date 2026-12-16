@@ -5,6 +5,7 @@ import { getDatabaseClient } from "@/lib/db";
 import { summarizeRun } from "@/lib/niche-research/aggregate";
 import { getNicheRunItems } from "@/lib/niche-research/store";
 import { listMarketOverview } from "@/lib/niche-research/watch-store";
+import { overviewDataVersion } from "@/lib/niche-research/overview-version";
 
 export const runtime = "nodejs";
 
@@ -25,7 +26,7 @@ async function overviewFingerprint(teamId: string): Promise<string> {
     SELECT count(*)::int AS n, max(finished_at)::text AS f
     FROM niche_research_runs WHERE team_id = ${teamId} AND status = 'completed'
   `;
-  return `${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}`;
+  return `${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`;
 }
 
 export async function GET(request: Request) {
