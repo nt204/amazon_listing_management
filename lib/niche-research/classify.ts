@@ -57,7 +57,7 @@ For each product title return:
 Answer ONLY a JSON array: [{"asin":"...","niche":"...","product_type":"...","niche_group":"...","material":"...","form":"...","personalized":false,"production":"pod","design_type":"art"}]`;
 }
 
-function normalizeProductType(raw: unknown): string | undefined {
+export function normalizeProductType(raw: unknown): string | undefined {
   const v = String(raw ?? "").toLowerCase().replace(/[^a-z0-9 -]+/g, " ").replace(/\s+/g, " ").trim();
   if (!v || v === "unknown") return undefined;
   // "ornaments" → "ornament", "mugs" → "mug" (không đụng "glass", "canvas", "dress")

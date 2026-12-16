@@ -293,6 +293,41 @@ test("refineWithImages only sends unclear, non-brand rows and overrides with cle
   assert.equal(amazonThumbnail(unclear.hit.image), "https://m.media-amazon.com/images/I/abc._AC_US300_.jpg");
 });
 
+test("titleNamesProduct: tiêu đề có nói sản phẩm là gì không", async () => {
+  const { titleNamesProduct } = await import("@/lib/niche-research/types");
+  assert.equal(titleNamesProduct("Wife Gift from Husband, To My Wife Christmas Anniversary Birthday Gifts Her", "blanket"), false);
+  assert.equal(titleNamesProduct("To My Wife Blanket from Husband", "blanket"), true);
+  assert.equal(titleNamesProduct("Funny Fishing Blankets for Dad", "blanket"), true);
+  assert.equal(titleNamesProduct("Daughter Gifts - You're My Daughter Scented Candle Box", "gift basket"), false); // "gift" không tính
+  assert.equal(titleNamesProduct("Nurse Life Tee for Women", "t-shirt"), true);
+  assert.equal(titleNamesProduct("Engraved Dads Ice Cream Shovel", "spoon"), false);
+  assert.equal(titleNamesProduct("anything", undefined), true);
+});
+
+test("refineWithImages: tiêu đề không nói sản phẩm → xem ảnh, ảnh sửa loại sản phẩm", async () => {
+  const shovel = researchRow("SHOVEL", { price: 15, design: "quote" });
+  shovel.hit.title = "Wife Gift from Husband, To My Wife Christmas Anniversary Birthday Gifts Her";
+  shovel.hit.image = "https://m.media-amazon.com/images/I/61d5TknQoEL._AC_UL320_.jpg";
+  Object.assign(shovel.classification, { productType: "blanket", material: "fabric" });
+  const blanket = researchRow("BLANKET", { price: 30, design: "quote" });
+  blanket.hit.title = "To My Wife Blanket from Husband";
+  blanket.hit.image = "https://m.media-amazon.com/images/I/81yuBrm6k1L._AC_UL320_.jpg";
+  Object.assign(blanket.classification, { productType: "blanket", material: "fabric" });
+
+  const sent: string[][] = [];
+  await refineWithImages([shovel, blanket] as never, {
+    caller: async (items) => {
+      sent.push(items.map((it) => it.asin));
+      return '[{"asin":"SHOVEL","product_type":"Shovels","material":"metal","form":"flat_2d","production":"pod","design_type":"quote"}]';
+    },
+  });
+  assert.deepEqual(sent, [["SHOVEL"]]);
+  const c = shovel.classification as typeof shovel.classification & { productType?: string; productTypeChecked?: boolean };
+  assert.equal(c.productType, "shovel");
+  assert.equal(c.material, "metal");
+  assert.equal(c.productTypeChecked, true);
+});
+
 test("parseVisionVerdicts ignores ASINs outside the batch and maps unknown values", () => {
   const verdicts = parseVisionVerdicts(
     'ok [{"asin":"a1","material":"plastic","form":"3d","production":"manufactured","design_type":"none"},{"asin":"ZZ"}]',
@@ -525,6 +560,11 @@ test("phân loại cũ: dùng lại khi tiêu đề không đổi, chưa quá 90
   assert.equal(canReuse({ ...fresh, updatedAt: "2026-08-01T00:00:00Z" }, fresh.title, now), false); // quá 90 ngày
   assert.equal(canReuse({ ...fresh, classification: { ...classification, designType: "unknown" } }, fresh.title, now), false);
   assert.equal(canReuse(undefined, fresh.title, now), false);
+  // Tiêu đề không nói sản phẩm, loại sản phẩm chỉ đoán từ tiêu đề → phân loại lại; đã xem ảnh thì dùng lại
+  const guessed = { title: "Wife Gift from Husband", classification: { ...classification, productType: "blanket" }, updatedAt: fresh.updatedAt };
+  assert.equal(canReuse(guessed, guessed.title, now), false);
+  assert.equal(canReuse({ ...guessed, classification: { ...guessed.classification, productTypeChecked: true } }, guessed.title, now), true);
+  assert.equal(canReuse({ ...fresh, classification: { ...classification, productType: "ornament" } }, fresh.title, now), true);
 });
 
 test("lỗi mạng (quét lại sau vài phút) khác lỗi bị chặn (nghỉ 1 giờ)", async () => {

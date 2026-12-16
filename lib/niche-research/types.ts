@@ -102,6 +102,24 @@ export interface AsinClassification {
   designType?: DesignType;
   /** Loại sản phẩm thật của ASIN (ornament, mug, tumbler, t-shirt…). Lượt cũ không có → dùng phôi của lượt. */
   productType?: string;
+  /** AI đã xem ảnh để chốt loại sản phẩm (tiêu đề không nói sản phẩm là gì). Trước 16/12/2026 không có. */
+  productTypeChecked?: boolean;
+}
+
+/** Từ khác cùng nghĩa hay gặp trong tiêu đề. */
+const PRODUCT_WORD_ALIASES: Record<string, string[]> = { shirt: ["tee"], sweatshirt: ["hoodie", "crewneck"] };
+
+/**
+ * Tiêu đề có nói sản phẩm là gì không ("…To My Wife Blanket" → có; "Wife Gift from Husband…" → không).
+ * Không nói thì loại sản phẩm AI đọc từ tiêu đề chỉ là đoán — phải xem ảnh (16/12/2026: xẻng múc kem bị ghi là chăn).
+ */
+export function titleNamesProduct(title: string, productType: string | undefined): boolean {
+  if (!productType) return true;
+  const text = ` ${title.toLowerCase().replace(/[^a-z0-9]+/g, " ")} `;
+  // Chữ chính là chữ cuối: "gift basket" → basket ("gift" thì tiêu đề nào cũng có), "t-shirt" → shirt
+  const head = productType.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean).pop();
+  if (!head || head.length < 3) return true;
+  return [head, ...(PRODUCT_WORD_ALIASES[head] ?? [])].some((x) => new RegExp(` ${x}(s|es)? `).test(text));
 }
 
 /** Brand hãng lớn/nhà sản xuất truyền thống — không phải POD dù chất liệu là gì. */

@@ -6,9 +6,11 @@ import OpenAI from "openai";
 import { resolveModelConfig } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
+import { normalizeProductType } from "./classify";
 import { codexEnabled, codexFirstVision } from "./codex-client";
 import {
   isBigBrand,
+  titleNamesProduct,
   type DesignType,
   type NicheResearchRow,
   type OrnamentForm,
@@ -28,6 +30,9 @@ const DESIGN_TYPES: DesignType[] = ["quote", "text", "art", "none", "unknown"];
 
 const promptFor = (productType: string) => `You see Amazon ${productType} product images, one per product, in the order listed.
 For each product decide from the IMAGE (title is only a hint):
+- product_type: what the product in the image actually is, 1-2 lowercase English words, singular (e.g. "ornament",
+  "mug", "tumbler", "t-shirt", "blanket", "pillow", "spoon", "shovel", "necklace", "keychain", "sign", "gift basket").
+  Search results mix many product types — name what you SEE, not what the search or title suggests; "unknown" if unclear.
 - material: ${MATERIALS.join(", ")}
 - form: flat_2d (flat printed/cut sheet), layered_2d (several stacked flat layers), 3d (sculpted, molded, blown), unknown
 - production: "pod" if a design is printed/engraved/UV-printed on a flat or simple blank (acrylic, wood, ceramic or
@@ -39,7 +44,7 @@ For each product decide from the IMAGE (title is only a hint):
   rhinestones/sequins, masks/balaclavas, costumes and multi-packs.
 - design_type: "quote" (a saying/pun/funny phrase is printed), "text" (names, years, short words), "art" (an
   illustration/graphic/cartoon printed), "none" (no printed design), "unknown".
-Answer ONLY a JSON array: [{"asin":"...","material":"...","form":"...","production":"...","design_type":"..."}]`;
+Answer ONLY a JSON array: [{"asin":"...","product_type":"...","material":"...","form":"...","production":"...","design_type":"..."}]`;
 
 export interface VisionVerdict {
   asin: string;
@@ -47,6 +52,8 @@ export interface VisionVerdict {
   form: OrnamentForm;
   production: ProductionType;
   designType: DesignType;
+  /** Không có = ảnh không cho biết (unknown). */
+  productType?: string;
 }
 
 /** Gửi một lô (ảnh + tiêu đề) tới model, trả về nội dung chữ. Test truyền bản giả. */
@@ -126,6 +133,7 @@ export function parseVisionVerdicts(content: string, asins: string[]): VisionVer
         form: pick(raw.form, FORMS),
         production: pick(raw.production, PRODUCTIONS),
         designType: pick(raw.design_type, DESIGN_TYPES),
+        ...(normalizeProductType(raw.product_type) ? { productType: normalizeProductType(raw.product_type) } : {}),
       }))
       .filter((v) => asins.includes(v.asin));
   } catch {
@@ -133,11 +141,15 @@ export function parseVisionVerdicts(content: string, asins: string[]): VisionVer
   }
 }
 
-/** ASIN cần xem ảnh: có ảnh, không phải brand lớn, và tiêu đề chưa cho biết POD / design / phôi. */
+/**
+ * ASIN cần xem ảnh: có ảnh, không phải brand lớn, và tiêu đề chưa cho biết POD / design / chất liệu — hoặc tiêu đề
+ * không nói sản phẩm là gì (loại sản phẩm AI ghi chỉ là đoán).
+ */
 export function needsVision(row: NicheResearchRow): boolean {
   const c = row.classification;
   if (!c || !(row.hit.image || row.metrics?.image)) return false;
   if (isBigBrand(row.metrics?.brand ?? "")) return false;
+  if (c.productType && !c.productTypeChecked && !titleNamesProduct(row.metrics?.title || row.hit.title, c.productType)) return true;
   return c.production === "unknown" || (c.designType ?? "unknown") === "unknown" || c.material === "unknown";
 }
 
@@ -175,6 +187,9 @@ export async function refineWithImages(
         if (verdict.form !== "unknown") c.form = verdict.form;
         if (verdict.production !== "unknown") c.production = verdict.production;
         if (verdict.designType !== "unknown") c.designType = verdict.designType;
+        if (verdict.productType) c.productType = verdict.productType;
+        // Đã xem ảnh: lần sau dùng lại phân loại này, không bắt xem lại
+        c.productTypeChecked = true;
         updated += 1;
       }
     } catch (error) {

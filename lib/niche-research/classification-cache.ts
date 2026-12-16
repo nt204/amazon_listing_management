@@ -4,7 +4,7 @@
 // Dùng lại khi: tiêu đề không đổi (người bán có thể đổi hẳn sản phẩm trên cùng ASIN) và kết quả chưa quá 90 ngày.
 // Chỉ lưu dòng đã rõ POD + design + chất liệu — dòng còn "unknown" để lần sau AI thử lại.
 // Máy quét không có DB: đọc/ghi qua /api/niche-research/worker (action "classify-cache-get" / "classify-cache-save").
-import type { AsinClassification } from "./types";
+import { titleNamesProduct, type AsinClassification } from "./types";
 
 export interface CachedClassification {
   title: string;
@@ -51,6 +51,9 @@ export function isSettled(c: AsinClassification | null | undefined): c is AsinCl
 
 export function canReuse(cached: CachedClassification | undefined, title: string, now = Date.now()): boolean {
   if (!cached || !isSettled(cached.classification)) return false;
+  // Tiêu đề không nói sản phẩm là gì mà chưa xem ảnh → loại sản phẩm chỉ là đoán (bản lưu trước 16/12/2026): phân loại lại
+  const c = cached.classification;
+  if (c.productType && !c.productTypeChecked && !titleNamesProduct(cached.title, c.productType)) return false;
   const age = now - new Date(cached.updatedAt).getTime();
   if (!(age >= 0 && age < CLASSIFICATION_MAX_AGE_DAYS * 86_400_000)) return false;
   const a = titleKey(cached.title);
