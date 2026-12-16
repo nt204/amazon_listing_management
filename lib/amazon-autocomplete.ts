@@ -28,7 +28,7 @@ export interface AutocompleteSeedResult {
 /**
  * Fetch suggestions from Amazon Autocomplete endpoint for a single prefix.
  */
-async function fetchSingleAmazonPrefix(prefix: string, marketplace: string = "US"): Promise<string[]> {
+export async function fetchSingleAmazonPrefix(prefix: string, marketplace: string = "US"): Promise<string[]> {
   try {
     const mid = marketplace === "UK" ? "A1F83G8C2ARO7P" : "ATVPDKIKX0DER";
     const lop = marketplace === "UK" ? "en_GB" : "en_US";
