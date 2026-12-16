@@ -389,7 +389,7 @@ async function researchFromHits(
   // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
   if (!options.skipClassify && !options.skipRelevance && rows.length) {
     try {
-      const pending = applyKnownRelevance(rows, options.knownRelevance);
+      const pending = applyKnownRelevance(rows, options.knownRelevance, options.seedKeyword);
       if (pending.length < rows.length) log(`→ Chủ đề: dùng lại kết quả lượt trước cho ${rows.length - pending.length} ASIN`);
       const verdicts = pending.length
         ? await judgeRelevance(

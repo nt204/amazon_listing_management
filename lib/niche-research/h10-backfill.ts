@@ -632,7 +632,7 @@ export async function promotePending(
       for (const r of existing) if (r.off_topic != null && r.niche) known[r.asin] = { offTopic: r.off_topic, title: "", niche: r.niche };
       // ASIN người dùng bấm X "Lạc đề" — luôn thắng kết luận AI
       Object.assign(known, await getUserRelevance(teamId, keyword).catch(() => ({})));
-      const pendingRows = applyKnownRelevance(keep, known);
+      const pendingRows = applyKnownRelevance(keep, known, keyword);
       if (pendingRows.length) {
         const verdicts = await judgeRelevance(
           keyword,

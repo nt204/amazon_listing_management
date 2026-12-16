@@ -749,3 +749,40 @@ test("số SellerSprite quá cao so với BSR + nhãn Amazon → dùng nhãn; kh
   assert.equal(distrustImplausibleSales([row({ monthlySales: 120 }, "50+ bought in past month")]), 0); // < 300
   assert.equal(distrustImplausibleSales([row({ monthlySales: 1100 }, "900+ bought in past month")]), 0); // < 3 lần nhãn
 });
+
+test("chủ đề chỉ là người tặng thì lạc đề: \"Daughter Gifts from Mom\" không thuộc mom gifts", async () => {
+  const { subjectOnlyGiver } = await import("@/lib/niche-research/relevance");
+  assert.equal(subjectOnlyGiver("Daughter Gifts from Mom & Dad, Believe in Yourself", "mom gifts"), true);
+  assert.equal(subjectOnlyGiver("CINDYHE Drive Safe Keychain to Son Daughter from Mom Dad", "mom gifts"), true);
+  assert.equal(subjectOnlyGiver("To My Son Tumbler from your loving Mom", "mom gifts"), true);
+  assert.equal(subjectOnlyGiver("To My Grandson Ornament from Grandma", "grandma ornament"), true);
+  // Chủ đề vẫn là người nhận
+  assert.equal(subjectOnlyGiver("Gifts for Mom from Daughter Son", "mom gifts"), false);
+  assert.equal(subjectOnlyGiver("Mom Gifts from Daughter, Best Mom Ever Blanket", "mom gifts"), false);
+  assert.equal(subjectOnlyGiver("Gifts for Son from Mom, Son Birthday Gifts", "son ornament"), false);
+  assert.equal(subjectOnlyGiver("Son Christmas Keychain for Teen Boys", "son gifts"), false);
+  // Không phải chủ đề người: "from Alaska" không phải người tặng
+  assert.equal(subjectOnlyGiver("Greetings from Alaska Christmas Ornament", "alaska ornament"), false);
+  assert.equal(subjectOnlyGiver("Daughter Gifts from Mother", "mom gifts"), true);
+  // Tiêu đề không nhắc chủ đề → để AI chấm
+  assert.equal(subjectOnlyGiver("Daughter Gifts from Parents", "mom gifts"), false);
+});
+
+test("dùng lại kết luận lượt trước vẫn loại tiêu đề chỉ có chủ đề là người tặng", async () => {
+  const { applyKnownRelevance } = await import("@/lib/niche-research/relevance");
+  const row = (asin: string, title: string) =>
+    ({ hit: { asin, title }, seenAt: [], metrics: null, classification: { niche: "daughter" }, keywords: [] }) as never as import("@/lib/niche-research/types").NicheResearchRow;
+  const rows = [row("B000000001", "Daughter Gifts from Mom & Dad"), row("B000000002", "Mom and Daughter Necklace")];
+  const pending = applyKnownRelevance(rows, { B000000009: { offTopic: false, title: "x", niche: "daughter" } }, "mom gifts");
+  assert.equal(pending.length, 0);
+  assert.equal(rows[0].offTopic, true);
+  assert.equal(rows[1].offTopic, false);
+});
+
+test("người tặng: từ đồng nghĩa (mother ↔ mom, father ↔ dad)", async () => {
+  const { subjectOnlyGiver } = await import("@/lib/niche-research/relevance");
+  assert.equal(subjectOnlyGiver("2026 Christmas Ornament for Son Ornaments from Mom and Dad", "mother ornament"), true);
+  assert.equal(subjectOnlyGiver("Pocket Hug Coin From Dad For Daughter", "father gifts"), true);
+  assert.equal(subjectOnlyGiver("Best Mom Ever Ornament from Daughter", "mother ornament"), false);
+  assert.equal(subjectOnlyGiver("Dad Tumbler for Best Dads from Daughter Son", "father gifts"), false);
+});

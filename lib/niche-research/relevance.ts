@@ -64,9 +64,18 @@ export function knownGroupVerdicts(known: KnownRelevance | undefined): Map<strin
  * Gán kết quả cũ (sửa thẳng row.offTopic); trả về các dòng còn phải hỏi AI.
  * Dòng có nhãn ngách: dùng kết luận thống nhất của nhóm đó. Dòng không nhãn: dùng lại theo ASIN khi tiêu đề còn khớp.
  */
-export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownRelevance | undefined): NicheResearchRow[] {
+export function applyKnownRelevance(
+  rows: NicheResearchRow[],
+  known: KnownRelevance | undefined,
+  seedKeyword = "",
+): NicheResearchRow[] {
   if (!known) return rows;
   const groups = knownGroupVerdicts(known);
+  // Dùng lại kết luận cũ nhưng vẫn loại tiêu đề chỉ có chủ đề ở vai người tặng (kết luận cũ chấm trước luật này)
+  const reuse = (row: NicheResearchRow, offTopic: boolean) => {
+    row.offTopic = offTopic || (!!seedKeyword && subjectOnlyGiver(row.metrics?.title || row.hit.title || "", seedKeyword));
+    return false;
+  };
   return rows.filter((row) => {
     const byUser = known[row.hit.asin];
     if (byUser?.user) {
@@ -78,14 +87,12 @@ export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownReleva
     if (key) {
       const offTopic = groups.get(key);
       if (offTopic === undefined) return true;
-      row.offTopic = offTopic;
-      return false;
+      return reuse(row, offTopic);
     }
     const prev = known[row.hit.asin];
     const tKey = titleKey(row.metrics?.title || row.hit.title);
     if (prev && typeof prev.offTopic === "boolean" && tKey && titleKey(prev.title) === tKey) {
-      row.offTopic = prev.offTopic;
-      return false;
+      return reuse(row, prev.offTopic);
     }
     return true;
   });
@@ -220,6 +227,45 @@ export function labelIsTheme(label: string | null | undefined, seedKeyword: stri
   return extra.every((w) => GENERIC_LABEL_WORDS.has(w) || GENERIC_LABEL_WORDS.has(`${w}s`));
 }
 
+/** Chủ đề là người thân / vai trò — "from <chủ đề>" thì chủ đề là người tặng ("Greetings from Alaska" thì không). */
+const GIVER_WORDS = new Set(
+  (
+    "mom mother mama mommy dad father papa daddy grandma grandmother grandpa grandfather nana granny son daughter " +
+    "sister brother aunt auntie uncle wife husband teacher boss coach nurse friend bestie niece nephew grandson " +
+    "granddaughter godmother godfather stepmom stepdad"
+  ).split(" "),
+);
+
+const GIVER_SYNONYMS = [
+  ["mom", "mother", "mama", "mommy", "mum"],
+  ["dad", "father", "daddy", "papa"],
+  ["grandma", "grandmother", "nana", "granny"],
+  ["grandpa", "grandfather"],
+];
+
+/**
+ * Tiêu đề chỉ nhắc chủ đề ở vai người TẶNG, quà dành cho người khác: "Daughter Gifts from Mom & Dad" với "mom gifts".
+ * Luật cứng: loại dù cả nhóm nhãn được giữ (AI chỉ xem 3 tiêu đề mẫu / nhãn "mom" khớp chủ đề).
+ */
+export function subjectOnlyGiver(title: string, seedKeyword: string, productType = "ornament gift"): boolean {
+  const words = (v: string) => v.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/).filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+  const type = new Set(words(productType));
+  const theme = words(seedKeyword).filter((w) => !type.has(w));
+  if (!theme.length || !GIVER_WORDS.has(theme[theme.length - 1])) return false;
+  const text = ` ${words(title).join(" ")} `;
+  // "mother ornament" mà tiêu đề viết "Mom": cùng người
+  const last = theme[theme.length - 1];
+  const same = GIVER_SYNONYMS.find((g) => g.includes(last)) ?? [last];
+  const head = theme.slice(0, -1).join(" ");
+  const phrases = same.map((w) => ` ${head ? `${head} ` : ""}${w} `);
+  if (!phrases.some((p) => text.includes(p))) return false;
+  // Bỏ cụm "from [vài từ] <chủ đề>" ("from mom", "from mom and dad", "from your loving mom"); còn chủ đề ở chỗ khác thì là người nhận
+  const alt = phrases.map((p) => p.trim()).join("|");
+  const giver = new RegExp(`\\bfrom(?: [a-z0-9]+){0,3}? (?:${alt})\\b`, "g");
+  const rest = ` ${text.replace(giver, " ").trim()} `;
+  return rest.trim() !== text.trim() && !phrases.some((p) => rest.includes(p));
+}
+
 interface RelevanceGroup {
   label: string | null;
   members: RelevanceItem[];
@@ -296,7 +342,9 @@ export async function judgeRelevance(
           const group = chunk[index];
           if (typeof item.relevant !== "boolean" || !group || done.has(index)) continue;
           const relevant = item.relevant || labelIsTheme(group.label, seedKeyword, "ornament gift");
-          for (const member of group.members) result.set(member.asin, relevant);
+          for (const member of group.members) {
+            result.set(member.asin, relevant && !subjectOnlyGiver(member.title, seedKeyword));
+          }
           done.add(index);
         }
       } catch (error) {
