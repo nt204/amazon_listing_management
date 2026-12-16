@@ -6,6 +6,8 @@ import { ZERO_ORDER_BLEED_MIN_CLICKS } from "./scenario-classifier";
 
 export const PPC_ACTION_CONTEXT_SCHEMA_VERSION = "v1";
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 export type JsonValue = null | string | number | boolean | JsonValue[] | JsonObject;
 export type JsonObject = { [key: string]: JsonValue | undefined };
 
@@ -239,10 +241,15 @@ export async function saveActionContextsBestEffort(inputs: ActionContextInput[])
     const targetIds = Array.from(new Set(
       inputs.map((input) => input.recommendation.keywordId || "").filter(Boolean),
     ));
+    // Lọc kèm store_id để dùng index (store_id, target_id, grain); thiếu nó Postgres quét cả bảng facts (~22 GB,
+    // ~39 s/lần trên production 16/12/2026 — web PPC khựng mỗi lần lưu hành động)
+    const storeIds = Array.from(new Set(
+      inputs.map((input) => input.recommendation.storeId || "").filter((id) => UUID_RE.test(id)),
+    ));
     const skus = Array.from(new Set(
       inputs.map((input) => (input.recommendation.sku || "").trim().toUpperCase()).filter(Boolean),
     ));
-    const sourceRows = targetIds.length > 0
+    const sourceRows = targetIds.length > 0 && storeIds.length > 0
       ? await sql<SourceReportRow[]>`
           SELECT DISTINCT ON (store_id, target_id, CASE WHEN (report_end_date - report_start_date)::int IN (7, 30) THEN (report_end_date - report_start_date)::int ELSE (report_end_date - report_start_date + 1)::int END)
             store_id, target_id, report_start_date::text, report_end_date::text,
@@ -251,6 +258,7 @@ export async function saveActionContextsBestEffort(inputs: ActionContextInput[])
             snapshot_date::text, impressions, clicks, spend, sales, orders, units
           FROM ppc_performance_facts
           WHERE grain = 'TARGET'
+            AND store_id = ANY(${storeIds}::uuid[])
             AND target_id = ANY(${targetIds})
             AND (
               (report_end_date - report_start_date)::int IN (7, 30)
