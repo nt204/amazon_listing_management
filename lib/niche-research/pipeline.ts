@@ -19,7 +19,7 @@ import {
 import { Helium10UnavailableError, lookupCerebroKeywords } from "./helium10-batch";
 import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { pickBackfillCandidates, type H10BackfillCandidate } from "./h10-backfill-score";
-import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample, setRelevance } from "./relevance";
+import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample, type RelevanceLevel, setRelevance } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
 import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
@@ -402,10 +402,10 @@ async function researchFromHits(
           })),
           { onProgress: log, examples: options.relevanceExamples },
         )
-        : new Map<string, boolean>();
+        : new Map<string, RelevanceLevel>();
       for (const row of pending) {
-        const relevant = verdicts.get(row.hit.asin);
-        if (relevant != null) row.offTopic = !relevant;
+        const level = verdicts.get(row.hit.asin);
+        if (level) setRelevance(row, level);
       }
       const off = rows.filter((r) => r.offTopic).length;
       log(`→ Chủ đề: ${off}/${rows.length} ASIN lạc đề so với "${options.seedKeyword}"` +
