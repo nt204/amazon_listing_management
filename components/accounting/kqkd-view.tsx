@@ -16,6 +16,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
+import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { parseStoreTeams, storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
 import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
@@ -1748,6 +1749,128 @@ function addToStat(cur: PersonStat, s: KqkdSku, currentMonth: string) {
   cur.stock += d.tonValue ?? 0;
 }
 
+// Biểu đồ của bảng Thống kê: Team = tròn, Store / R&D / Phôi / Ngách = cột. Chỉ số = cột đang sắp xếp ở bảng (mặc định Profit).
+const STAT_METRICS: Record<string, { label: string; kind: "usd" | "int" | "pct" }> = {
+  n: { label: "Tổng SKU", kind: "int" },
+  due: { label: "SKU đã đánh giá", kind: "int" },
+  win: { label: "SKU WIN", kind: "int" },
+  test: { label: "SKU đang test", kind: "int" },
+  loss: { label: "SKU hủy", kind: "int" },
+  rate: { label: "Tỉ lệ WIN", kind: "pct" },
+  von: { label: "Vốn test", kind: "usd" },
+  revenue: { label: "Revenue", kind: "usd" },
+  ads: { label: "Ads Fee", kind: "usd" },
+  profit: { label: "Profit", kind: "usd" },
+  stock: { label: "Giá trị tồn", kind: "usd" },
+  hoanVonPct: { label: "% Hoàn vốn", kind: "pct" },
+};
+const PIE_COLORS = ["#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#ea580c", "#64748b", "#65a30d", "#dc2626"];
+const BAR_LIMIT = 25;
+
+function statValue(p: PersonStat, key: string): number | null {
+  if (key === "rate") return ratio(p.winDue, p.due);
+  if (key === "hoanVonPct") return ratio(p.hoanVon, p.von);
+  return (p as unknown as Record<string, number>)[key] ?? null;
+}
+function fmtStat(v: number | null, kind: "usd" | "int" | "pct") {
+  if (v == null) return "—";
+  return kind === "usd" ? fmtUsd(v) : kind === "pct" ? fmtPct(v) : fmtInt(v);
+}
+
+function StatsChart({
+  rows,
+  group,
+  metricKey,
+  onPick,
+}: {
+  rows: PersonStat[];
+  group: StatGroup;
+  metricKey: string;
+  onPick: (p: PersonStat) => void;
+}) {
+  const asPie = group === "team";
+  // Biểu đồ tròn chỉ vẽ được số cộng dồn: chỉ số dạng % thì vẽ Tổng SKU
+  const key = asPie && STAT_METRICS[metricKey]?.kind === "pct" ? "n" : STAT_METRICS[metricKey] ? metricKey : "profit";
+  const m = STAT_METRICS[key];
+  const points = rows.map((p) => ({ p, name: p.name, v: statValue(p, key) ?? 0 }));
+
+  if (asPie) {
+    // Ads Fee là số âm: vẽ theo độ lớn. Phần lỗ (Profit âm) không vẽ được trên biểu đồ tròn → ghi chú riêng
+    const slices = points.map((x) => ({ ...x, pv: key === "ads" ? Math.abs(x.v) : x.v })).filter((x) => x.pv > 0);
+    const neg = key === "ads" ? [] : points.filter((x) => x.v < 0);
+    const sum = slices.reduce((a, x) => a + x.pv, 0);
+    return (
+      <figure className="border-b border-slate-200 px-4 py-3">
+        <figcaption className="text-[13px] font-bold text-slate-800">{m.label} theo Team</figcaption>
+        {slices.length === 0 ? (
+          <p className="py-6 text-xs text-slate-400">Không có số để vẽ</p>
+        ) : (
+          <div className="flex flex-wrap items-center gap-6">
+            <div className="h-56 w-56 shrink-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie data={slices} dataKey="pv" nameKey="name" innerRadius={0} outerRadius="95%" stroke="#fff" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false} onClick={(d) => onPick((d as unknown as { payload: { p: PersonStat } }).payload.p)}>
+                    {slices.map((x, i) => (
+                      <Cell key={x.name} fill={PIE_COLORS[i % PIE_COLORS.length]} className="cursor-pointer outline-none hover:opacity-80" />
+                    ))}
+                  </Pie>
+                  <Tooltip formatter={(_v, _n, item) => [fmtStat((item.payload as { v: number }).v, m.kind), m.label]} />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
+            <ul className="space-y-2 text-[13px]">
+              {slices.map((x, i) => (
+                <li key={x.name} onClick={() => onPick(x.p)} className="group/item flex cursor-pointer items-center gap-2 select-none" title="Bấm để xem các SKU ở SKU Testing">
+                  <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
+                  <span className="min-w-24 font-medium text-slate-700 group-hover/item:text-slate-900 group-hover/item:underline">{x.name}</span>
+                  <span className="w-28 text-right font-mono font-semibold tabular-nums text-slate-900">{fmtStat(x.v, m.kind)}</span>
+                  <span className="w-14 text-right font-mono tabular-nums text-slate-500">{fmtPct(ratio(x.pv, sum))}</span>
+                </li>
+              ))}
+              {neg.map((x) => (
+                <li key={x.name} className="flex items-center gap-2 text-slate-400">
+                  <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-300" />
+                  <span className="min-w-24">{x.name}</span>
+                  <span className="w-28 text-right font-mono tabular-nums text-red-600">{fmtStat(x.v, m.kind)}</span>
+                  <span className="w-14 text-right text-[11px]">âm, không vẽ</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </figure>
+    );
+  }
+
+  const shown = points.slice(0, BAR_LIMIT);
+  const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
+  const tick = (v: number) =>
+    m.kind === "pct" ? `${Math.round(v * 100)}%` : m.kind === "usd" ? `${v < 0 ? "-" : ""}$${Math.abs(v) >= 1000 ? `${Math.round(Math.abs(v) / 1000)}k` : Math.round(Math.abs(v))}` : String(v);
+  return (
+    <figure className="border-b border-slate-200 px-4 py-3">
+      <figcaption className="text-[13px] font-bold text-slate-800">
+        {m.label} theo {groupLabel}
+        {points.length > BAR_LIMIT && <span className="ml-1 font-normal text-slate-500">· {BAR_LIMIT}/{points.length} dòng đầu của bảng</span>}
+      </figcaption>
+      <div className="h-72">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={shown} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
+            <CartesianGrid vertical={false} stroke="#e2e8f0" />
+            <XAxis dataKey="name" interval={0} angle={shown.length > 8 ? -35 : 0} textAnchor={shown.length > 8 ? "end" : "middle"} height={shown.length > 8 ? 80 : 30} tick={{ fontSize: 11, fill: "#334155" }} tickFormatter={(v: string) => (v.length > 18 ? `${v.slice(0, 17)}…` : v)} />
+            <YAxis tickFormatter={tick} tick={{ fontSize: 11, fill: "#64748b" }} width={56} />
+            <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => [fmtStat(Number(v), m.kind), m.label]} />
+            <Bar dataKey="v" radius={[3, 3, 0, 0]} maxBarSize={44} isAnimationActive={false} onClick={(d) => onPick((d as unknown as { payload: { p: PersonStat } }).payload.p)}>
+              {shown.map((x) => (
+                <Cell key={x.name} className="cursor-pointer hover:opacity-80" fill={x.v < 0 ? "#ef4444" : key === "profit" ? "#16a34a" : "#2563eb"} />
+              ))}
+            </Bar>
+          </BarChart>
+        </ResponsiveContainer>
+      </div>
+    </figure>
+  );
+}
+
 function KqkdStats({
   stores,
   storeId,
@@ -1932,6 +2055,15 @@ function KqkdStats({
         {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
         {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
       </div>
+
+      {rows.length > 0 && (
+        <StatsChart
+          rows={rows}
+          group={group}
+          metricKey={sort && sort.key !== "name" ? sort.key : "profit"}
+          onPick={(p) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku))}
+        />
+      )}
 
       <div className="overflow-x-auto">
         <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
