@@ -20,9 +20,9 @@ type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
  *                    chỉ được chọn khi SKU không còn dòng nào khác.
  *   fbm_lines   — từng dòng 'Basecost-Fee FBM', khớp bảng mã theo SKU + ASIN của đơn, không khớp thì theo SKU:
  *     Revenue  I = (item-price + shipping-price) quy đổi USD (CAD 0.738, MXN 0.051, tiền khác = 0)
- *     Basecost K = dòng đầu tiên của Order ID: tổng NetPrice PW của đơn, nếu = 0 thì quantity × Total bảng mã
+ *     Basecost K = có file xưởng: tổng NetPrice PW của đơn ghi ở dòng đầu của Order ID, các dòng sau = 0
  *                  (đơn xưởng hủy / hoàn 100% không cộng; đơn chỉ còn dòng hủy / hoàn thì = 0, không tạm tính);
- *                  các dòng sau của cùng đơn = 0 (COUNTIFS(B, U)=1)
+ *                  chưa có file xưởng: MỌI dòng = quantity × Total bảng mã (khớp bảng Basecost FBM)
  *     Đơn Amazon Cancelled: Revenue = Promotion = Basecost = 0 (AMZ Fee theo đó cũng = 0)
  *     AMZ Fee  N = Revenue × % Referal;  Promotion J = item-promotion-discount (nguyên tệ)
  *   fbm_returns — RETURN: SKU = dòng order FBM đầu tiên của Order ID, Loại theo bảng mã FBM, giá trị = Total (USD).
@@ -96,13 +96,15 @@ function fbmBaseCtes(sql: Sql, storeId: string, range?: { startDate: string; end
         END AS revenue,
         CASE WHEN LOWER(COALESCE(o.order_status, '')) IN ('cancelled', 'canceled') THEN 0
           ELSE COALESCE(o.item_promotion_discount, 0) END AS promotion,
+        -- Tạm tính theo Bảng mã (chưa có file xưởng) cộng MỌI dòng của đơn (đơn 2 sản phẩm tách 2 dòng = 2 × giá vốn),
+        -- như bảng Basecost FBM; phí file xưởng là tổng cả đơn nên chỉ ghi ở dòng đầu.
         CASE
           WHEN LOWER(COALESCE(o.order_status, '')) IN ('cancelled', 'canceled') THEN 0
+          WHEN COALESCE(pw.pw_cost, 0) = 0 AND pw.pw_has_excluded THEN 0
+          WHEN COALESCE(pw.pw_cost, 0) = 0 THEN COALESCE(o.quantity, 0) * COALESCE(me.total_cost, ms.total_cost, 0)
           WHEN ROW_NUMBER() OVER (
             PARTITION BY COALESCE(o.amazon_order_id, o.id::text) ORDER BY o.line_no NULLS LAST, o.ctid
           ) > 1 THEN 0
-          WHEN COALESCE(pw.pw_cost, 0) = 0 AND pw.pw_has_excluded THEN 0
-          WHEN COALESCE(pw.pw_cost, 0) = 0 THEN COALESCE(o.quantity, 0) * COALESCE(me.total_cost, ms.total_cost, 0)
           ELSE pw.pw_cost
         END AS basecost,
         COALESCE(me.referral_fee_pct, ms.referral_fee_pct, 0) AS referral_fee_pct,

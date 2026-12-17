@@ -127,11 +127,15 @@ def build_basecost_rows(orders, month, referral, cost, pw, settled):
         ghi_nhan = oid in settled
         first = oid not in seen_orders
         seen_orders.add(oid)
-        if first:
-            order_pw = pw.get(oid)
-            basecost = -(order_pw if order_pw is not None else qty * cost.get(k, 0.0))
-        else:
+        # Đơn hủy trên Amazon: không tính basecost (kể cả file xưởng có phí). Có file xưởng: phí cả đơn ghi ở dòng đầu.
+        # Chưa có file xưởng: tạm tính quantity × giá vốn Bảng mã cho MỌI dòng (đơn 2 sản phẩm tách 2 dòng = 2 × giá vốn).
+        order_pw = pw.get(oid)
+        if cancelled:
             basecost = 0.0
+        elif order_pw is not None:
+            basecost = -order_pw if first else 0.0
+        else:
+            basecost = -(qty * cost.get(k, 0.0))
         rows.append({
             'month': month, 'sku': sku, 'asin': r.get('asin', '').strip(), 'order_id': oid, 'sales': sales, 'qty': qty,
             'amz_fee': -(sales * pct) if (currency and price != 0) else 0.0,
