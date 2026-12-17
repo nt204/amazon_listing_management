@@ -23,6 +23,7 @@ import {
   PlusIcon,
   ProhibitIcon,
   PushPinIcon,
+  SpinnerGapIcon,
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -310,6 +311,33 @@ export function ScanRequestsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
+              {!data && !error && (
+                <>
+                  <tr>
+                    <td colSpan={8} className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                      <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-600">
+                        <SpinnerGapIcon size={16} weight="bold" className="animate-spin text-[#2D8952]" />
+                        <span>Đang tải danh sách ngách của tôi...</span>
+                      </div>
+                    </td>
+                  </tr>
+                  {Array.from({ length: 6 }, (_, i) => (
+                    <tr key={`skeleton-${i}`}>
+                      <td className="px-4 py-3">
+                        <div className="h-4 w-44 rounded bg-slate-200/75 acc-shimmer" />
+                        <div className="mt-1.5 h-3 w-24 rounded bg-slate-200/55 acc-shimmer" />
+                      </td>
+                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-14 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-14 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      <td className="px-3 py-3"><div className="h-4 w-28 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-16 rounded bg-slate-200/65 acc-shimmer" /></td>
+                    </tr>
+                  ))}
+                </>
+              )}
               {othersOpen.length > 0 && (
                 <>
                   <GroupRow tone="blue" label="Đang chờ & đang quét" rows={othersOpen} colSpan={8} />

@@ -6,6 +6,7 @@ import {
   ChartLineUpIcon,
   EqualsIcon,
   FunnelIcon,
+  SpinnerGapIcon,
   SquaresFourIcon,
   StorefrontIcon,
   TagIcon,
@@ -178,23 +179,27 @@ async function fetchItems(runId: string): Promise<NicheResearchRow[]> {
 }
 
 /** Khung chờ cùng dáng bảng kết quả — trang không nhảy khi dữ liệu về. */
-function ResultsSkeleton({ rows = 8 }: { rows?: number }) {
+function ResultsSkeleton({ rows = 8, label = "Đang tải dữ liệu ngách..." }: { rows?: number; label?: string }) {
   return (
-    <div aria-hidden="true" className="animate-pulse motion-reduce:animate-none">
+    <div aria-hidden="true">
+      <div className="flex items-center gap-2.5 border-b border-slate-200 bg-slate-50/80 px-4 py-3 sm:px-6">
+        <SpinnerGapIcon size={18} weight="bold" className="animate-spin text-[#2D8952]" />
+        <span className="text-[14px]/[20px] font-semibold text-slate-600">{label}</span>
+      </div>
       <div className="flex gap-2 border-b border-slate-200 px-4 py-3 sm:px-6">
         {[96, 72, 88, 64].map((w, i) => (
-          <div key={i} className="h-8 rounded-md bg-slate-100" style={{ width: w }} />
+          <div key={i} className="h-8 rounded-md bg-slate-200/70 acc-shimmer" style={{ width: w }} />
         ))}
       </div>
       {Array.from({ length: rows }, (_, i) => (
         <div key={i} className="flex items-center gap-4 border-b border-slate-100 px-4 py-3 sm:px-6">
-          <div className="size-14 shrink-0 rounded-md bg-slate-100" />
+          <div className="size-14 shrink-0 rounded-md bg-slate-200/70 acc-shimmer" />
           <div className="min-w-0 flex-1 space-y-2">
-            <div className="h-3.5 w-3/4 rounded bg-slate-100" />
-            <div className="h-3 w-1/3 rounded bg-slate-100" />
+            <div className="h-3.5 w-3/4 rounded bg-slate-200/75 acc-shimmer" />
+            <div className="h-3 w-1/3 rounded bg-slate-200/60 acc-shimmer" />
           </div>
-          <div className="hidden h-3.5 w-16 rounded bg-slate-100 sm:block" />
-          <div className="hidden h-3.5 w-12 rounded bg-slate-100 sm:block" />
+          <div className="hidden h-3.5 w-16 rounded bg-slate-200/60 acc-shimmer sm:block" />
+          <div className="hidden h-3.5 w-12 rounded bg-slate-200/60 acc-shimmer sm:block" />
         </div>
       ))}
     </div>
@@ -393,30 +398,33 @@ export function NicheResearchView({
     runsFetchedRef.current = true;
     let cancelled = false;
     setRunsLoading(true);
+    if (urlRun) setPanel("detail");
     // Link ?run=…: tải kết quả + thông tin lượt ngay, song song với danh sách lượt (trước đây chờ nối đuôi nhau)
     const urlRunInfo = urlRun ? (prefetchItems(urlRun), ensureRun(urlRun, []).catch(() => null)) : null;
-    fetchRuns()
-      .then((list) => {
-        if (cancelled) return;
-        // Lượt mở trước khi danh sách tải xong (bấm từ Quản lý quét) vẫn giữ
-        setRuns((cur) => {
-          const ids = new Set(list.map((r) => r.id));
-          return [...list, ...cur.filter((r) => !ids.has(r.id))];
-        });
-        const firstDone = list.find((r) => r.status === "completed");
-        setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
-        // Link có ?run=… (chia sẻ / tải lại trang) → mở thẳng trang chi tiết ngách đó
-        if (urlRun && urlRunInfo) {
-          void urlRunInfo.then((run) => {
+    const listPromise = fetchRuns().then((list) => {
+      if (cancelled) return;
+      // Lượt mở trước khi danh sách tải xong (bấm từ Quản lý quét) vẫn giữ
+      setRuns((cur) => {
+        const ids = new Set(list.map((r) => r.id));
+        return [...list, ...cur.filter((r) => !ids.has(r.id))];
+      });
+      const firstDone = list.find((r) => r.status === "completed");
+      setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
+    });
+    const urlRunPromise =
+      urlRun && urlRunInfo
+        ? urlRunInfo.then((run) => {
             if (cancelled || !run) return;
             setRuns((cur) => (cur.some((r) => r.id === run.id) ? cur : [run, ...cur]));
             setSelectedId(run.id);
             setPanel("detail");
-          });
-        }
-      })
+          })
+        : Promise.resolve();
+    Promise.all([listPromise, urlRunPromise])
       .catch((e) => !cancelled && setError(e.message))
-      .finally(() => { if (!cancelled) setRunsLoading(false); });
+      .finally(() => {
+        if (!cancelled) setRunsLoading(false);
+      });
     return () => {
       cancelled = true;
     };
@@ -662,6 +670,7 @@ export function NicheResearchView({
       }
       setError(null);
       prefetchItems(run);
+      setSelectedId(run);
       setRunsLoading(true);
       setPanel("detail");
       void ensureRun(run, [])
@@ -973,7 +982,7 @@ export function NicheResearchView({
             {error}
           </div>
         )}
-        {panel === "detail" && runsLoading && !selectedRun && (
+        {((panel === "detail" && runsLoading && !selectedRun) || (!isDetail && !error && origin !== "explore")) && (
           <div role="status" aria-label="Đang tải lượt nghiên cứu" className="overflow-hidden rounded-lg border border-slate-200 bg-white">
             <ResultsSkeleton />
           </div>
