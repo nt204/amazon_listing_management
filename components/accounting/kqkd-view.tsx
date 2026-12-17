@@ -1375,6 +1375,9 @@ type PersonStat = {
   stock: number;
 };
 
+const SUB_BLANK = { phoi: "(chưa ghi phôi)", niche: "(chưa ghi ngách)", store: "(không rõ store)" } as const;
+const SUB_NAME = { phoi: "phôi", niche: "ngách", store: "store" } as const;
+
 function KqkdPeople({
   skus,
   currentMonth,
@@ -1383,6 +1386,7 @@ function KqkdPeople({
   groupOf,
   nameHeader = "Người",
   sub = "phoi",
+  storeName,
   extra,
   byName = false,
 }: {
@@ -1394,8 +1398,10 @@ function KqkdPeople({
   /** All: gom theo Team / Store / Phôi / Ngách thay cho người (mặc định = cột role) */
   groupOf?: (s: KqkdSku) => string | null | undefined;
   nameHeader?: string;
-  /** Mở một dòng ra theo phôi (mặc định) hoặc theo ngách (khi đang gom theo phôi) */
-  sub?: "phoi" | "niche";
+  /** Mở một dòng ra theo phôi (mặc định), ngách (khi gom theo phôi) hoặc store (khi gom theo team) */
+  sub?: "phoi" | "niche" | "store";
+  /** Tên store theo id — cần khi sub = "store" */
+  storeName?: (id: string | undefined) => string | null;
   /** Nút chọn nhóm + khung thời gian (chỉ ở All) */
   extra?: ReactNode;
   /** Mặc định xếp theo tên (Team: FBA 1 → FBA 2 → FBA 3) thay vì Profit */
@@ -1510,7 +1516,7 @@ function KqkdPeople({
   const phoiOf = (p: PersonStat): PersonStat[] => {
     const m = new Map<string, PersonStat>();
     for (const s of p.skus) {
-      const key = (sub === "niche" ? s.niche?.trim() : s.product_type) || "(trống)";
+      const key = (sub === "niche" ? s.niche?.trim() : sub === "store" ? storeName?.(s.store_id) : s.product_type) || "(trống)";
       const cur: PersonStat = m.get(key) || {
         key, name: key, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
       };
@@ -1700,9 +1706,9 @@ function KqkdPeople({
                         <tr
                           key={f.key}
                           onClick={() =>
-                            onJump(`${personLabel} · ${f.key === "(trống)" ? (sub === "niche" ? "(chưa ghi ngách)" : "(chưa ghi phôi)") : f.name}${kindLabel}`, f.skus.map((s) => s.sku))
+                            onJump(`${personLabel} · ${f.key === "(trống)" ? SUB_BLANK[sub] : f.name}${kindLabel}`, f.skus.map((s) => s.sku))
                           }
-                          title={`Xem các SKU của ${sub === "niche" ? "ngách" : "phôi"} này ở tab SKU Testing`}
+                          title={`Xem các SKU của ${SUB_NAME[sub]} này ở tab SKU Testing`}
                           className={`acc-rise group/phoi cursor-pointer bg-white hover:!bg-amber-50/50 [&_td]:!text-slate-600 ${j === rows.length - 1 ? "[&_td]:border-b-2 [&_td]:border-b-blue-200" : ""}`}
                           style={{ animationDelay: `${Math.min(j * 30, 400)}ms` }}
                         >
@@ -1710,7 +1716,7 @@ function KqkdPeople({
                           <td className={`${TDL} pl-8`}>
                             <span className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-slate-300 align-middle" />
                             <span className={`group-hover/phoi:!text-blue-700 group-hover/phoi:underline ${f.key === "(trống)" ? "italic !text-slate-400" : ""}`}>
-                              {f.key === "(trống)" ? (sub === "niche" ? "(chưa ghi ngách)" : "(chưa ghi phôi)") : f.name}
+                              {f.key === "(trống)" ? SUB_BLANK[sub] : f.name}
                             </span>
                           </td>
                           <td className={`${TD} ${SEP}`}>{f.n}</td>
@@ -1742,7 +1748,7 @@ function KqkdPeople({
   );
 }
 
-// ===== THỐNG KÊ: gom SKU theo Team / Store / R&D / Phôi / Ngách, trong khoảng tháng listing tự chọn =====
+// ===== THỐNG KÊ (All): bảng PIC IDEA gom theo Team / Store / R&D / Phôi / Ngách, theo tháng–năm trên thanh công cụ =====
 type StatGroup = "team" | "store" | "rnd" | "phoi" | "niche";
 const STAT_GROUPS: { key: StatGroup; label: string }[] = [
   { key: "team", label: "Team" },
@@ -1751,77 +1757,25 @@ const STAT_GROUPS: { key: StatGroup; label: string }[] = [
   { key: "phoi", label: "Phôi" },
   { key: "niche", label: "Ngách" },
 ];
-const EMPTY_GROUP = "(trống)";
 
 function KqkdStats({
   stores,
-  storeId,
-  year,
-  pageSkus,
-  fPhoi,
+  skus,
   currentMonth,
   onJump,
 }: {
   stores: Store[];
-  storeId: string;
-  /** Năm trang đang tải — dữ liệu năm này lấy luôn từ trang, năm khác tự tải thêm */
-  year: number;
-  pageSkus: KqkdSku[];
-  fPhoi: string;
+  /** SKU đã lọc theo store All + tháng–năm + phôi trên thanh công cụ */
+  skus: KqkdSku[];
   currentMonth: string;
   onJump: (label: string, skus: string[]) => void;
 }) {
-  const [group, setGroup] = useState<StatGroup>("rnd");
-  // null = cả năm đang xem; còn lại = khoảng tháng listing YYYY-MM (chọn qua năm được)
-  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
-  const from = range?.from ?? `${year}-01`;
-  const to = range?.to ?? `${year}-12`;
-
-  // SKU các năm khác năm đang xem: tải thêm theo store + năm, giữ lại để đổi qua lại không tải lại
-  const [extra, setExtra] = useState<Record<string, KqkdSku[]>>({});
-  const [err, setErr] = useState<{ key: string; msg: string } | null>(null);
-  const years = useMemo(() => {
-    const out: number[] = [];
-    for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) out.push(y);
-    return out;
-  }, [from, to]);
-  const missing = useMemo(() => years.filter((y) => y !== year && !(`${storeId}|${y}` in extra)), [years, year, storeId, extra]);
-  const missingKey = `${storeId}|${missing.join(",")}`;
-  const loadingYears = missing.length && err?.key !== missingKey ? missing : [];
-  useEffect(() => {
-    if (!missing.length || !storeId) return;
-    let cancelled = false;
-    const need = missing;
-    Promise.all(
-      need.map(async (y) => {
-        const res = await fetch(`/api/accounting/financials/kqkd?${new URLSearchParams({ store_id: storeId, year: String(y) })}`);
-        const json = await res.json();
-        if (!res.ok) throw new Error(json?.error || `Không tải được dữ liệu năm ${y}`);
-        return [`${storeId}|${y}`, (json as KqkdData).skus || []] as const;
-      })
-    )
-      .then((rows) => {
-        if (!cancelled) setExtra((prev) => ({ ...prev, ...Object.fromEntries(rows) }));
-      })
-      .catch((e) => {
-        if (!cancelled) setErr({ key: `${storeId}|${need.join(",")}`, msg: e instanceof Error ? e.message : "Không tải được dữ liệu" });
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [missing, storeId]);
-
-  const skus = useMemo(() => {
-    const pool = years.flatMap((y) => (y === year ? pageSkus : extra[`${storeId}|${y}`] || []));
-    return pool.filter(
-      (s) => s.listing_month >= from && s.listing_month <= to && (!fPhoi || (s.product_type || EMPTY_GROUP) === fPhoi)
-    );
-  }, [years, year, pageSkus, extra, storeId, from, to, fPhoi]);
+  const [group, setGroup] = useState<StatGroup>("team");
+  const storeById = useMemo(() => new Map(stores.map((st) => [st.id, st])), [stores]);
 
   // R&D = gom theo PIC Idea như bảng PIC IDEA (gộp tên có dấu / không dấu); nhóm khác lấy giá trị của SKU / store
   const groupOf = useMemo(() => {
     if (group === "rnd") return undefined;
-    const storeById = new Map(stores.map((st) => [st.id, st]));
     return (s: KqkdSku): string | null => {
       const st = s.store_id ? storeById.get(s.store_id) : undefined;
       switch (group) {
@@ -1836,11 +1790,10 @@ function KqkdStats({
           return s.niche ?? null;
       }
     };
-  }, [group, stores]);
+  }, [group, storeById]);
+  const storeName = useCallback((id: string | undefined) => (id ? storeById.get(id)?.name || id : null), [storeById]);
 
   const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
-  const fy = Number(from.slice(0, 4));
-  const ty = Number(to.slice(0, 4));
 
   return (
     <KqkdPeople
@@ -1851,45 +1804,27 @@ function KqkdStats({
       onJump={onJump}
       groupOf={groupOf}
       nameHeader={groupLabel}
-      sub={group === "phoi" ? "niche" : "phoi"}
+      // Team mở ra các store của team; Phôi mở ra ngách; còn lại mở ra phôi
+      sub={group === "team" ? "store" : group === "phoi" ? "niche" : "phoi"}
+      storeName={storeName}
       byName={group === "team"}
       extra={
-        <>
-          <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-            {STAT_GROUPS.map((o) => (
-              <button
-                key={o.key}
-                type="button"
-                aria-pressed={group === o.key}
-                onClick={() => setGroup(o.key)}
-                className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
-                  group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
-                }`}
-              >
-                {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
-                <span className="relative z-10">{o.label}</span>
-              </button>
-            ))}
-          </div>
-          <div title="Khoảng tháng listing">
-            <MonthRangePicker
-              value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
-              allowAllYear
-              minYear={2024}
-              onChange={(v) => {
-                if (v.from === "all") {
-                  setRange(v.year === year ? null : { from: `${v.year}-01`, to: `${v.year}-12` });
-                  return;
-                }
-                const a = ym2(v.year, v.from);
-                const b = v.to == null ? a : ym2(v.toYear ?? v.year, v.to);
-                setRange(a <= b ? { from: a, to: b } : { from: b, to: a });
-              }}
-            />
-          </div>
-          {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
-          {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
-        </>
+        <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+          {STAT_GROUPS.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              aria-pressed={group === o.key}
+              onClick={() => setGroup(o.key)}
+              className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
+                group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
+              <span className="relative z-10">{o.label}</span>
+            </button>
+          ))}
+        </div>
       }
     />
   );
@@ -3128,15 +3063,7 @@ export function KqkdView() {
 
             {/* Từng store: bảng PIC IDEA như cũ. All: cùng bảng đó, thêm chọn nhóm Team / Store / R&D / Phôi / Ngách + khung tháng–năm */}
             {isAllStores ? (
-              <KqkdStats
-                stores={stores}
-                storeId={selectedStoreId}
-                year={year}
-                pageSkus={rawSkus}
-                fPhoi={fPhoi}
-                currentMonth={currentMonth}
-                onJump={jumpToSkus}
-              />
+              <KqkdStats stores={stores} skus={baseSkus} currentMonth={currentMonth} onJump={jumpToSkus} />
             ) : (
               <KqkdPeople skus={baseSkus} currentMonth={currentMonth} role={peopleRole} onJump={jumpToSkus} />
             )}
