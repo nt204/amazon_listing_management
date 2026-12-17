@@ -440,7 +440,8 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
    */
   export async function listScanRequests(
     teamId: string,
-    options: { actorId?: string; mine?: boolean } = {},
+    /** others: kèm yêu cầu của người khác trong cùng khoảng 30 ngày (trang Ngách của tôi → "Mọi người"). */
+    options: { actorId?: string; mine?: boolean; others?: boolean } = {},
   ): Promise<{ requests: ScanRequestView[]; queue: ScanQueueInfo }> {
     const sql = await getDatabaseClient();
     const mineOnly = Boolean(options.mine && options.actorId);
@@ -453,7 +454,9 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
       FROM niche_scan_requests q
       LEFT JOIN niche_research_runs r ON r.id = q.run_id
       WHERE q.team_id = ${teamId}
-        ${mineOnly ? sql`AND q.requested_by = ${options.actorId!} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})` : sql`AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))`}
+        ${mineOnly
+          ? sql`${options.others ? sql`` : sql`AND q.requested_by = ${options.actorId!}`} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})`
+          : sql`AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))`}
       ORDER BY (q.status = 'open') DESC, q.created_at
       LIMIT 1000
     `,

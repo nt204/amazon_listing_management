@@ -1,5 +1,6 @@
 // Yêu cầu quét ngách (lib/niche-research/scan-requests.ts).
-// GET ?mine=1 → yêu cầu của tài khoản đang đăng nhập (30 ngày); không có mine → hàng chờ của team. Kèm `unseen`.
+// GET ?mine=1 → yêu cầu của tài khoản đang đăng nhập (30 ngày); thêm &others=1 → kèm yêu cầu của người khác (cờ mine
+//     trên từng dòng); không có mine → hàng chờ của team. Kèm `unseen`.
 // POST { keywords: string[] } → thêm cụm từ (mỗi dòng / dấu phẩy một cụm) vào danh sách theo dõi rồi đưa vào hàng chờ
 //      cùng một đợt; POST { ids } → đưa ngách đã có vào hàng chờ; POST { seen: true } → đánh dấu đã xem kết quả.
 // PATCH { id, keyword } → sửa cụm từ (chưa bắt đầu quét, chỉ người gửi); { id, move: up|down|first } → xếp lại hàng
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
     }
     const mine = params.get("mine") === "1";
     const [list, unseen, lark] = await Promise.all([
-      listScanRequests(scope.teamId, { actorId: scope.actorId, mine }),
+      listScanRequests(scope.teamId, { actorId: scope.actorId, mine, others: params.get("others") === "1" }),
       countUnseenScanRequests(scope.teamId, scope.actorId),
       getNicheLarkSetting(scope.teamId, scope.actorId),
     ]);

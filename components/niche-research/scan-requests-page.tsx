@@ -87,6 +87,8 @@ export function ScanRequestsPage({
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<Filter>("all");
+  // Của tôi / Mọi người (yêu cầu quét của cả team 30 ngày, kèm tên người gửi)
+  const [who, setWho] = useState<"mine" | "all">("mine");
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const lastStage = useRef<Map<string, ScanRequestView["stage"]> | null>(null);
@@ -100,11 +102,11 @@ export function ScanRequestsPage({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const body = await json<Payload>(await fetch(`${API}?mine=1`, { cache: "no-store" }), "Không tải được yêu cầu quét.");
+        const body = await json<Payload>(await fetch(`${API}?mine=1&others=1`, { cache: "no-store" }), "Không tải được yêu cầu quét.");
         if (cancelled) return;
         const prev = lastStage.current;
         const justFinished = prev
-          ? body.requests.filter((r) => (r.stage === "done" || r.stage === "failed") && prev.has(r.id) && prev.get(r.id) !== r.stage)
+          ? body.requests.filter((r) => r.mine && (r.stage === "done" || r.stage === "failed") && prev.has(r.id) && prev.get(r.id) !== r.stage)
           : [];
         if (justFinished.length) {
           const done = justFinished.filter((r) => r.stage === "done");
@@ -127,7 +129,7 @@ export function ScanRequestsPage({
         setError(null);
         setLoadedAt(Date.now());
         setNow(Date.now());
-        timer = setTimeout(load, body.requests.some(isOpen) ? FAST_MS : SLOW_MS);
+        timer = setTimeout(load, body.requests.some((r) => r.mine && isOpen(r)) ? FAST_MS : SLOW_MS);
       } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : String(e));
@@ -149,21 +151,22 @@ export function ScanRequestsPage({
     return () => clearInterval(id);
   }, [anyRunning, queueOpen]);
 
+  const listed = useMemo(() => (who === "all" ? (data?.requests ?? []) : mine), [who, data, mine]);
   const counts = useMemo(
     () => ({
-      all: mine.filter((r) => r.stage === "done" || r.stage === "failed").length,
+      all: listed.filter((r) => r.stage === "done" || r.stage === "failed").length,
       open: mine.filter(isOpen).length,
-      done: mine.filter((r) => r.stage === "done").length,
-      failed: mine.filter((r) => r.stage === "failed").length,
+      done: listed.filter((r) => r.stage === "done").length,
+      failed: listed.filter((r) => r.stage === "failed").length,
     }),
-    [mine],
+    [listed, mine],
   );
 
   const q = deferredQuery.trim().toLowerCase();
-  const shown = mine.filter(
+  const shown = listed.filter(
     (r) =>
       !isOpen(r) &&
-      (!q || r.keyword.includes(q)) &&
+      (!q || r.keyword.includes(q) || (who === "all" && (r.requestedByName ?? "").toLowerCase().includes(q))) &&
       (filter === "all" ? r.stage === "done" || r.stage === "failed" : r.stage === filter),
   );
   // Đang quét trước, rồi theo thứ tự trong hàng chờ (hiện trong modal Tiến độ & hàng chờ)
@@ -243,7 +246,25 @@ export function ScanRequestsPage({
 
       <section aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-          <SearchBox value={query} onChange={setQuery} placeholder="Tìm cụm từ" className="w-full sm:w-64" />
+          <SearchBox value={query} onChange={setQuery} placeholder={who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
+          <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
+            {(
+              [
+                ["mine", "Của tôi"],
+                ["all", "Mọi người"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={who === key}
+                onClick={() => setWho(key)}
+                className={`rounded-md px-2.5 py-1.5 ${who === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
             {FILTERS.map(([key, label, tone]) => (
               <button
@@ -305,6 +326,7 @@ export function ScanRequestsPage({
                     <ScannedRow
                       key={r.id}
                       r={r}
+                      showWho={who === "all"}
                       fresh={freshIds.has(r.id)}
                       busy={busyId === r.id}
                       onRetry={() =>
@@ -570,12 +592,14 @@ function SummaryCells({ summary: s, asinCount }: { summary: ScanRequestView["sum
 
 function ScannedRow({
   r,
+  showWho,
   fresh,
   busy,
   onRetry,
   onOpenRun,
 }: {
   r: ScanRequestView;
+  showWho: boolean;
   fresh: boolean;
   busy: boolean;
   onRetry: () => void;
@@ -609,6 +633,7 @@ function ScannedRow({
             </div>
             <span className="block text-[11px] tabular-nums text-slate-400">
               {clock(r.finishedAt ?? r.createdAt)}
+              {showWho && r.requestedByName ? ` · ${r.requestedByName}` : ""}
               {r.stage === "failed" && r.error ? ` · ${r.error}` : ""}
             </span>
           </div>
