@@ -3,7 +3,7 @@
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, CalculatorIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
-import type { FbmPwCostRow, FbmPwFactoryStatus, FbmPwMonth, FbmPwStatusCounts, FbmPwSup } from "@/lib/accounting/fbm-pw-db";
+import type { FbmPwCostRow, FbmPwFactoryStatus, FbmPwStatusCounts, FbmPwSup } from "@/lib/accounting/fbm-pw-db";
 import { PaginationBar } from "./pagination-bar";
 import { PpcAmazonDatePicker, type DateRange } from "@/components/ppc/ppc-amazon-date-picker";
 
@@ -27,7 +27,6 @@ interface FbmPwResponse {
   rows: FbmPwCostRow[];
   total: number;
   totalNetPrice: number;
-  months: FbmPwMonth[];
   sups: FbmPwSup[];
   statusCounts: FbmPwStatusCounts;
   factoryStatuses: FbmPwFactoryStatus[];
@@ -43,6 +42,12 @@ const statusTitle = (row: FbmPwCostRow) =>
 // Đơn không tính basecost: có dòng đơn xưởng hủy / hoàn 100% và không còn dòng nào được tính (basecost = 0)
 // hoặc đơn đã hủy trên Amazon
 const notCounted = (row: FbmPwCostRow) => row.amz_cancelled || (Boolean(row.statuses?.some((s) => s.excluded)) && !row.total_fee);
+
+// Ngày hôm nay theo giờ máy (YYYY-MM-DD): lịch không cho chọn ngày tương lai
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
 
 export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(function FbmPwCostView(
   { storeId, storeName, tableZoom = 100, onOpenImport },
@@ -171,7 +176,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
           </option>
         </select>
 
-        <PpcAmazonDatePicker value={range} onChange={(r) => setRange(r)} align="left" />
+        <PpcAmazonDatePicker value={range} onChange={(r) => setRange(r)} maxDate={todayIso()} align="left" />
 
         <div className="ml-auto flex items-center gap-2.5 text-sm font-semibold text-slate-600">
           {query.isFetching && data && <ArrowClockwiseIcon size={16} className="animate-spin text-indigo-600" />}

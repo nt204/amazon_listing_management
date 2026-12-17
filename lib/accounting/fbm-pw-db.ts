@@ -237,65 +237,72 @@ export async function listFbmPwCosts(
   rows: FbmPwCostRow[];
   total: number;
   totalNetPrice: number;
-  months: FbmPwMonth[];
   sups: FbmPwSup[];
   statusCounts: FbmPwStatusCounts;
   factoryStatuses: FbmPwFactoryStatus[];
 }> {
   const sql = await getDatabaseClient();
   const offset = (Math.max(1, filter.page) - 1) * filter.limit;
-  const [page, [summary], months, [unmatched], sups, [statusRow], factoryStatuses] = await Promise.all([
-    sql<FbmPwCostRow[]>`
-      SELECT f.* FROM (${filteredRows(sql, storeId, filter)}) f
-      ${ORDER_BY(sql)}
-      LIMIT ${filter.limit} OFFSET ${offset}
-    `,
-    sql<{ total: number; total_net: number }[]>`
-      SELECT COUNT(*)::int AS total, COALESCE(SUM(f.total_fee), 0)::float AS total_net
-      FROM (${filteredRows(sql, storeId, filter)}) f
-    `,
-    sql<FbmPwMonth[]>`
-      SELECT to_char(f.order_date::date, 'YYYY-MM') AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
-      GROUP BY 1
-      ORDER BY 1 DESC
-    `,
-    sql<FbmPwMonth[]>`
-      SELECT NULL AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: "none", sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
-    `,
-    sql<FbmPwSup[]>`
-      SELECT sup_name AS sup, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: filter.month, costStatus: filter.costStatus, status: filter.status })}) f
-      LEFT JOIN LATERAL unnest(CASE WHEN f.sup IS NOT NULL THEN string_to_array(f.sup, ', ') ELSE ARRAY[NULL::text] END) AS sup_name ON true
-      GROUP BY 1
-      ORDER BY (sup_name IS NULL), rows DESC, sup_name
-    `,
-    sql<FbmPwStatusCounts[]>`
-      SELECT
-        COUNT(*)::int AS all,
-        COUNT(*) FILTER (WHERE f.cost_status = 'imported')::int AS imported,
-        COUNT(*) FILTER (WHERE f.cost_status = 'provisional')::int AS provisional
-      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: filter.month, sup: filter.sup, status: filter.status })}) f
-    `,
-    // Nhãn Status file đơn xưởng (1 đơn có thể có nhiều nhãn: đơn gốc + đơn gửi lại RS-)
-    sql<FbmPwFactoryStatus[]>`
-      SELECT label AS status, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price,
-        COALESCE(bool_or(accounting_fbm_cost_excluded(label)), false) AS excluded
-      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: filter.month, sup: filter.sup, costStatus: filter.costStatus })}) f
-      LEFT JOIN LATERAL unnest(COALESCE(f.status_labels, ARRAY[NULL::text])) AS label ON true
-      GROUP BY 1
-      ORDER BY (label IS NULL), rows DESC, label
-    `,
-  ]);
+  const sup = filter.sup?.trim() || null;
+  const status = filter.status?.trim() || null;
+  const costStatus = filter.costStatus === "imported" || filter.costStatus === "provisional" ? filter.costStatus : null;
+  // Điều kiện của từng ô lọc; số đếm của mỗi ô bỏ điều kiện của chính nó (chọn Sup A vẫn thấy số dòng của Sup B)
+  const supCond = sup === "none" ? sql`AND sup IS NULL` : sup ? sql`AND ${sup} = ANY(string_to_array(sup, ', '))` : sql``;
+  const statusCond = status === "none" ? sql`AND status_labels IS NULL` : status ? sql`AND ${status} = ANY(status_labels)` : sql``;
+  const costCond = costStatus ? sql`AND cost_status = ${costStatus}` : sql``;
+
+  // Tính danh sách đơn của store MỘT lần (MATERIALIZED) rồi lấy trang + mọi số đếm từ đó. Trước: 7 truy vấn chạy song
+  // song, mỗi truy vấn tự dựng lại ~90k đơn (FASTPEACE 5–7 s mỗi truy vấn trên production) → mở tab lag.
+  const [r] = await sql<{
+    rows: FbmPwCostRow[] | null;
+    total: number;
+    total_net: number;
+    sups: FbmPwSup[] | null;
+    status_counts: FbmPwStatusCounts;
+    factory_statuses: FbmPwFactoryStatus[] | null;
+  }[]>`
+    WITH base AS MATERIALIZED (
+      ${filteredRows(sql, storeId, { search: filter.search, month: filter.month, from: filter.from, to: filter.to })}
+    ),
+    f AS (SELECT * FROM base WHERE true ${supCond} ${statusCond} ${costCond})
+    SELECT
+      (SELECT json_agg(p) FROM (SELECT f.* FROM f ${ORDER_BY(sql)} LIMIT ${filter.limit} OFFSET ${offset}) p) AS rows,
+      (SELECT COUNT(*)::int FROM f) AS total,
+      (SELECT COALESCE(SUM(total_fee), 0)::float FROM f) AS total_net,
+      (
+        SELECT json_agg(x ORDER BY (x.sup IS NULL), x.rows DESC, x.sup) FROM (
+          SELECT sup_name AS sup, COUNT(*)::int AS rows, COALESCE(SUM(b.total_fee), 0)::float AS net_price
+          FROM (SELECT * FROM base WHERE true ${statusCond} ${costCond}) b
+          LEFT JOIN LATERAL unnest(CASE WHEN b.sup IS NOT NULL THEN string_to_array(b.sup, ', ') ELSE ARRAY[NULL::text] END) AS sup_name ON true
+          GROUP BY 1
+        ) x
+      ) AS sups,
+      (
+        SELECT json_build_object(
+          'all', COUNT(*)::int,
+          'imported', COUNT(*) FILTER (WHERE cost_status = 'imported')::int,
+          'provisional', COUNT(*) FILTER (WHERE cost_status = 'provisional')::int
+        )
+        FROM base WHERE true ${supCond} ${statusCond}
+      ) AS status_counts,
+      (
+        -- Nhãn Status file đơn xưởng (1 đơn có thể có nhiều nhãn: đơn gốc + đơn gửi lại RS-)
+        SELECT json_agg(x ORDER BY (x.status IS NULL), x.rows DESC, x.status) FROM (
+          SELECT label AS status, COUNT(*)::int AS rows, COALESCE(SUM(b.total_fee), 0)::float AS net_price,
+            COALESCE(bool_or(accounting_fbm_cost_excluded(label)), false) AS excluded
+          FROM (SELECT * FROM base WHERE true ${supCond} ${costCond}) b
+          LEFT JOIN LATERAL unnest(COALESCE(b.status_labels, ARRAY[NULL::text])) AS label ON true
+          GROUP BY 1
+        ) x
+      ) AS factory_statuses
+  `;
   return {
-    rows: page,
-    total: summary?.total ?? 0,
-    totalNetPrice: summary?.total_net ?? 0,
-    months: unmatched?.rows ? [...months, unmatched] : months,
-    sups,
-    statusCounts: statusRow ?? { all: 0, imported: 0, provisional: 0 },
-    factoryStatuses,
+    rows: r?.rows ?? [],
+    total: r?.total ?? 0,
+    totalNetPrice: r?.total_net ?? 0,
+    sups: r?.sups ?? [],
+    statusCounts: r?.status_counts ?? { all: 0, imported: 0, provisional: 0 },
+    factoryStatuses: r?.factory_statuses ?? [],
   };
 }
 
