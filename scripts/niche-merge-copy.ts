@@ -6,6 +6,7 @@
 //   npx tsx --env-file=.env scripts/niche-merge-copy.ts            chạy thử: in số ASIN sẽ chép theo từng keyword chính
 //   npx tsx --env-file=.env scripts/niche-merge-copy.ts --apply    chép + tính lại số liệu lượt chính
 //   npx tsx --env-file=.env scripts/niche-merge-copy.ts --undo     xoá dòng đã chép, trả số liệu lượt về như trước
+//   thêm --source=dedupe: chỉ chép từ keyword trùng gift/gifts, số ít/nhiều đã xoá ngày 17/12 (niche_watch_deleted_dedupe_20261217)
 import postgres from "postgres";
 import { summarizeRun } from "../lib/niche-research/aggregate";
 import type { NicheResearchRow } from "../lib/niche-research/types";
@@ -13,6 +14,7 @@ import type { NicheResearchRow } from "../lib/niche-research/types";
 const APPLY = process.argv.includes("--apply");
 const UNDO = process.argv.includes("--undo");
 const TEAM = "default";
+const SOURCE = process.argv.find((a) => a.startsWith("--source="))?.split("=")[1];
 
 const url = process.env.NICHE_BACKFILL_DB || process.env.DATABASE_URL;
 if (!url) throw new Error("Thiếu DATABASE_URL");
@@ -48,7 +50,11 @@ async function main() {
   if (UNDO) return undo();
   const hasDeleted = (await sql`SELECT to_regclass('niche_watch_deleted_20261217') AS t`)[0].t !== null;
   // Nguồn: (keyword phụ, keyword chính, id dòng theo dõi của keyword phụ)
-  const sources = await sql<{ keyword: string; primary_kw: string; watch_id: string }[]>`
+  // --source=dedupe: chỉ keyword trùng gift/gifts, số ít/nhiều đã xoá khi gộp yêu cầu quét (niche_watch_deleted_dedupe_20261217)
+  const sources = SOURCE === "dedupe"
+    ? await sql<{ keyword: string; primary_kw: string; watch_id: string }[]>`
+      SELECT keyword, kept_keyword AS primary_kw, id AS watch_id FROM niche_watch_deleted_dedupe_20261217 WHERE team_id = ${TEAM}`
+    : await sql<{ keyword: string; primary_kw: string; watch_id: string }[]>`
     SELECT keyword, merged_into AS primary_kw, id AS watch_id FROM niche_watch_items
     WHERE team_id = ${TEAM} AND merged_into IS NOT NULL
     ${hasDeleted ? sql`UNION ALL
