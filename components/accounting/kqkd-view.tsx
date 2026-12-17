@@ -1556,6 +1556,25 @@ function KqkdPeople({
   const filtering = Boolean(q || fKind || sort);
 
 
+  // Mở một dòng ở gần cuối màn hình: tự cuộn để thấy hết các dòng con (dòng cha không bị đẩy khỏi mép trên)
+  const revealOpened = (row: HTMLTableRowElement) => {
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        let last: Element = row;
+        while (last.nextElementSibling?.hasAttribute("data-sub-row")) last = last.nextElementSibling;
+        if (last === row) return;
+        let box: HTMLElement | null = row.parentElement;
+        // Bỏ qua khung cuộn ngang của bảng (trình duyệt coi cả chiều dọc là auto, chỉ chênh vài px vì thanh cuộn)
+        while (box && !(/(auto|scroll)/.test(getComputedStyle(box).overflowY) && box.scrollHeight - box.clientHeight > 20)) box = box.parentElement;
+        const view = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+        const over = last.getBoundingClientRect().bottom - view.bottom + 12;
+        if (over <= 0) return;
+        const delta = Math.min(over, row.getBoundingClientRect().top - view.top - 12);
+        if (delta > 0) (box ?? window).scrollBy({ top: delta, behavior: "smooth" });
+      })
+    );
+  };
+
   const toggle = (k: string) =>
     setOpen((prev) => {
       const next = new Set(prev);
@@ -1569,7 +1588,7 @@ function KqkdPeople({
     <section className="mx-3 mb-3 rounded-xl border border-slate-200 bg-white shadow-2xs">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
         <h3
-          className="text-[14px] font-bold text-slate-800"
+          className="text-[17px] font-bold text-slate-900"
           title="Đã đánh giá = SKU đã đến tháng đánh giá. Bấm vào một người để xem từng SKU."
         >
           {groupOf || extra ? "THỐNG KÊ" : "PIC IDEA"}
@@ -1638,7 +1657,7 @@ function KqkdPeople({
       </div>
 
       <div className="overflow-x-auto">
-        <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
+        <table className="acc-sku-testing-table acc-kqkd-big w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
           <thead>
             <tr>
               <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
@@ -1674,7 +1693,11 @@ function KqkdPeople({
               return (
                 <Fragment key={p.key}>
                   <tr
-                    onClick={() => toggle(p.key)}
+                    onClick={(e) => {
+                      const opening = !open.has(p.key);
+                      toggle(p.key);
+                      if (opening) revealOpened(e.currentTarget);
+                    }}
                     className={`cursor-pointer transition-colors duration-150 hover:!bg-amber-50/60 ${isOpen ? "bg-blue-50 [&>td]:!font-bold [&>td]:!text-slate-900" : i % 2 ? "bg-slate-50/80" : "bg-white"}`}
                   >
                     <td className={`${TD} !text-center !text-slate-400`}>{i + 1}</td>
@@ -1711,6 +1734,7 @@ function KqkdPeople({
                             onJump(`${personLabel} · ${f.key === "(trống)" ? SUB_BLANK[sub] : f.name}${kindLabel}`, f.skus.map((s) => s.sku))
                           }
                           title={`Xem các SKU của ${SUB_NAME[sub]} này ở tab SKU Testing`}
+                          data-sub-row
                           className={`acc-rise group/phoi cursor-pointer bg-white hover:!bg-amber-50/50 [&_td]:!text-slate-600 ${j === rows.length - 1 ? "[&_td]:border-b-2 [&_td]:border-b-blue-200" : ""}`}
                           style={{ animationDelay: `${Math.min(j * 30, 400)}ms` }}
                         >
@@ -1754,7 +1778,6 @@ function KqkdPeople({
 type StatGroup = "team" | "store" | "rnd" | "phoi" | "niche";
 const STAT_GROUPS: { key: StatGroup; label: string }[] = [
   { key: "team", label: "Team" },
-  { key: "store", label: "Store" },
   { key: "rnd", label: "R&D" },
   { key: "phoi", label: "Phôi" },
   { key: "niche", label: "Ngách" },
@@ -2801,7 +2824,7 @@ export function KqkdView() {
             <section className="mx-3 mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
               <div className="flex items-center justify-between border-b border-slate-200 px-4 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-[14px] font-bold text-slate-800">Theo tháng</h3>
+                  <h3 className="text-[17px] font-bold text-slate-900">Theo tháng</h3>
                   <div className="ml-2 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
                     {([{ key: "phoi", label: "Phôi" }, ...PERSON_ROLES] as const).map((o) => (
                       <button
@@ -2833,7 +2856,7 @@ export function KqkdView() {
               </div>
               {/* table-fixed + colgroup: độ rộng cột cố định, mở/đóng tháng không làm bảng co giãn */}
               {/* Đường giữa tên cột và dòng Tổng: kẻ thường (bỏ nét đậm chung của lưới đen) */}
-              <table className="acc-sku-testing-table w-full min-w-[960px] table-fixed border-collapse text-[13px] [&_td]:py-2.5 [&_td]:!text-[13px] [&_thead_th]:![border-bottom-width:1px]">
+              <table className="acc-sku-testing-table acc-kqkd-big w-full min-w-[960px] table-fixed border-collapse text-[13px] [&_td]:py-2.5 [&_td]:!text-[13px] [&_thead_th]:![border-bottom-width:1px]">
                 <colgroup>
                   <col className="w-[6%]" />
                   <col className="w-[16%]" />
