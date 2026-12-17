@@ -40,6 +40,8 @@ export interface KqkdSku {
   sku: string;
   asin: string | null;
   product_type: string | null;
+  /** Ngách (cột Ngách trong Bảng mã) */
+  niche: string | null;
   mockup_url: string | null;
   status: string | null;
   pic_idea: string | null;
@@ -207,6 +209,7 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
     sku: string;
     asin: string | null;
     product_type: string | null;
+    niche: string | null;
     mockup_url: string | null;
     status: string | null;
     pic_idea: string | null;
@@ -218,7 +221,7 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
     eval_month: string | null;
   }[]>`
     SELECT DISTINCT ON (sku)
-      id, sku, asin, product_type, mockup_url, status, pic_idea, pic_mkt, design_pic,
+      id, sku, asin, product_type, niche, mockup_url, status, pic_idea, pic_mkt, design_pic,
       ton_kho, ton_kho_updated_at::text AS ton_kho_updated_at,
       left(thang_listing, 7) AS listing_month,
       CASE WHEN thang_danh_gia ~ '^[0-9]{4}-[0-9]{2}' THEN left(thang_danh_gia, 7) END AS eval_month
@@ -375,6 +378,7 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
       sku: c.sku,
       asin: c.asin,
       product_type: c.product_type,
+      niche: c.niche,
       mockup_url: c.mockup_url,
       status: c.status,
       pic_idea: c.pic_idea,

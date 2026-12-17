@@ -45,6 +45,7 @@ interface KqkdSku {
   sku: string;
   asin: string | null;
   product_type: string | null;
+  niche?: string | null;
   mockup_url: string | null;
   status: string | null;
   pic_idea: string | null;
@@ -203,12 +204,14 @@ function derive(s: KqkdSku) {
     hoanVonPct: ratio(hoanVon, s.von_hang),
     // Tồn = tồn kho mới nhất hệ thống đang tính (Inventory Ledger FBA + AWD). Chưa có dữ liệu tồn → null (để trống)
     ton: s.ton_kho ?? null,
+    // Giá trị tồn = Tồn × giá vốn 1 sp (Tổng vốn hàng ÷ Số lượng đi hàng) — chưa có tồn / chưa đi hàng → null
+    tonValue: s.ton_kho != null && s.unit_cost != null ? s.ton_kho * s.unit_cost : null,
   };
 }
 
 // Sắp xếp bảng SKU Testing: key = tên cột, hoặc "m|YYYY-MM|metric" cho cột theo tháng
 type SortState = { key: string; dir: "asc" | "desc" } | null;
-const TEXT_SORT_KEYS = new Set(["sku", "product_type", "status", "pic_idea", "listing_month", "eval_month", "eval_window"]);
+const TEXT_SORT_KEYS = new Set(["sku", "product_type", "niche", "status", "pic_idea", "listing_month", "eval_month", "eval_window"]);
 
 function sortValue(s: KqkdSku, key: string): string | number | null {
   if (key.startsWith("m|")) {
@@ -221,6 +224,8 @@ function sortValue(s: KqkdSku, key: string): string | number | null {
       return s.sku;
     case "product_type":
       return s.product_type || null;
+    case "niche":
+      return s.niche?.trim() || null;
     case "status":
       return s.status || null;
     case "pic_idea":
@@ -255,6 +260,8 @@ function sortValue(s: KqkdSku, key: string): string | number | null {
       return s.qty_di;
     case "ton":
       return d.ton;
+    case "ton_value":
+      return d.tonValue;
     default:
       return null;
   }
@@ -268,10 +275,13 @@ function SortTh({
   className,
   align = "right",
   rowSpan,
+  tip,
   children,
 }: {
   k: string;
   rowSpan?: number;
+  /** Chú thích cách tính, hiện khi chỉ chuột vào tiêu đề */
+  tip?: string;
   sort: SortState;
   onSort: (k: string) => void;
   className: string;
@@ -281,11 +291,11 @@ function SortTh({
   const active = sort?.key === k;
   const Icon = !active ? ArrowsDownUpIcon : sort.dir === "asc" ? ArrowUpIcon : ArrowDownIcon;
   return (
-    <th rowSpan={rowSpan} className={className} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+    <th rowSpan={rowSpan} className={className} data-kq-tip={tip} aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={() => onSort(k)}
-        title="Bấm để sắp xếp"
+        title={tip ? undefined : "Bấm để sắp xếp"}
         className={`group/sort inline-flex w-full cursor-pointer select-none items-center gap-1 ${align === "right" ? "flex-row-reverse" : ""}`}
       >
         <span>{children}</span>
@@ -299,13 +309,115 @@ function SortTh({
   );
 }
 
+// ===== Chú thích cách tính khi chỉ chuột vào tiêu đề cột =====
+// Tiêu đề nào có data-kq-tip thì hiện hộp chú thích ngay dưới (vẽ ra body để không bị khung cuộn của bảng cắt mất).
+const TIP = {
+  stt: "Số thứ tự dòng trong bảng",
+  product_type: "Phôi của SKU — cột Product Type trong Bảng mã",
+  sku: "Mã SKU trong Bảng mã, có Tháng listing thuộc năm đang xem",
+  niche: "Ngách của SKU — cột Ngách trong Bảng mã",
+  status: "Trạng thái trong Bảng mã. Phát triển = WIN · Hủy = không đạt · còn lại = Đang test. Sửa ở đây ghi thẳng vào Bảng mã",
+  pic_idea: "Người lên idea — cột PIC Idea trong Bảng mã",
+  listing_month: "Tháng listing trong Bảng mã",
+  eval_month: "Tháng đánh giá trong Bảng mã, chọn trong khoảng Tháng listing + 3 đến + 4",
+  eval_window: "Tháng listing + 3 → Tháng listing + 4. Đỏ = đến hạn / quá hạn chưa đánh giá · xanh = đã đánh giá · hồng = chưa đến hạn",
+  von_hang: "Tổng tiền hàng (total basecost) mọi lô đi hàng FBA của SKU",
+  revenue: "Cộng Revenue các tháng trong năm: tháng đã chốt lấy SKU Monthly, tháng chưa chốt tạm tính từ dữ liệu ngày",
+  quantity: "Cộng số lượng bán các tháng trong năm (cùng nguồn với Revenue)",
+  basecost: "Giá vốn 1 sp × Quantity, với giá vốn 1 sp = Tổng vốn hàng ÷ Số lượng đi hàng",
+  ads_fee: "Cộng chi phí quảng cáo các tháng trong năm (số âm)",
+  tacos: "−Ads Fee ÷ Revenue",
+  profit: "Cộng Profit các tháng trong năm (cùng nguồn với Revenue)",
+  roi: "Profit ÷ Basecost",
+  qty_di: "Số Amazon thực nhận của mọi lô đi hàng (lô chưa Closed tạm lấy số đi)",
+  ton: "Tồn kho mới nhất hệ thống đang tính (Inventory Ledger FBA + AWD)",
+  ton_value: "Tồn × giá vốn 1 sp, với giá vốn 1 sp = Tổng vốn hàng ÷ Số lượng đi hàng",
+  m_revenue: "Revenue của tháng",
+  m_quantity: "Số lượng bán của tháng",
+  m_ads_fee: "Chi phí quảng cáo của tháng (số âm)",
+  m_tacos: "−Ads Fee ÷ Revenue của tháng",
+  m_profit: "Profit của tháng",
+  m_roi: "Profit ÷ (giá vốn 1 sp × số lượng bán) của tháng",
+  // Tổng quan tháng — bảng Theo tháng
+  ov_month: "Tháng trong năm. Bấm một tháng để mở ra theo phôi / người",
+  ov_rd: "SKU có Tháng listing rơi vào tháng này",
+  ov_rd_name: "Phôi (hoặc người) của các SKU listing trong tháng",
+  ov_rd_n: "Số SKU listing trong tháng",
+  ov_rd_von: "Cộng Tổng vốn hàng của các SKU listing trong tháng",
+  ov_rd_hoan: "(Basecost + Profit) ÷ Vốn test — phần vốn đã thu về",
+  ov_eval: "SKU có Tháng đánh giá rơi vào tháng này (gồm cả SKU listing năm trước)",
+  ov_eval_name: "Phôi (hoặc người) của các SKU đánh giá trong tháng",
+  ov_eval_n: "Số SKU có Tháng đánh giá là tháng này. Dòng Tổng chỉ cộng các tháng đã đến hạn",
+  ov_eval_target: `${Math.round(WIN_TARGET_RATE * 100)}% × Số SKU đánh giá`,
+  ov_eval_win: "Số SKU WIN team điền theo tháng đánh giá + phôi. Tháng đã qua mà chưa điền thì tự đếm SKU trạng thái Phát triển",
+  ov_eval_rate: "WIN thực tế ÷ Số SKU đã có kết quả (phôi chưa điền không tính vào mẫu số)",
+  // PIC IDEA
+  pp_name: "PIC Idea trong Bảng mã (gộp tên viết có dấu / không dấu). Bấm để mở theo phôi",
+  pp_n: "Số SKU listing trong năm của người này",
+  pp_due: "Số SKU có Tháng đánh giá đã qua (trước tháng hiện tại)",
+  pp_win: "Số SKU trạng thái Phát triển",
+  pp_test: "Số SKU chưa Phát triển cũng chưa Hủy",
+  pp_loss: "Số SKU trạng thái Hủy",
+  pp_rate: "SKU WIN đã đánh giá ÷ SKU đã đánh giá (chỉ tính SKU có Tháng đánh giá đã qua)",
+  pp_von: "Cộng Tổng vốn hàng các SKU",
+  pp_revenue: "Cộng Revenue các SKU trong năm",
+  pp_ads: "Cộng chi phí quảng cáo các SKU (số âm)",
+  pp_profit: "Cộng Profit các SKU trong năm",
+  pp_stock: "Cộng Giá trị tồn các SKU (Tồn × giá vốn 1 sp = Tổng vốn hàng ÷ Số lượng đi hàng)",
+  pp_hoan: "(Basecost + Profit) ÷ Vốn test — phần vốn đã thu về",
+} as const;
+
+function HeaderTips() {
+  const [tip, setTip] = useState<{ text: string; rect: DOMRect } | null>(null);
+  useEffect(() => {
+    let cur: Element | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const over = (e: MouseEvent) => {
+      const el = (e.target as Element | null)?.closest?.("[data-kq-tip]") ?? null;
+      if (el === cur) return;
+      cur = el;
+      clearTimeout(timer);
+      if (!el) return setTip(null);
+      const text = el.getAttribute("data-kq-tip") || "";
+      timer = setTimeout(() => setTip(text ? { text, rect: el.getBoundingClientRect() } : null), 250);
+    };
+    const hide = () => {
+      cur = null;
+      clearTimeout(timer);
+      setTip(null);
+    };
+    document.addEventListener("mouseover", over);
+    document.addEventListener("scroll", hide, true);
+    document.addEventListener("mousedown", hide, true);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("mouseover", over);
+      document.removeEventListener("scroll", hide, true);
+      document.removeEventListener("mousedown", hide, true);
+    };
+  }, []);
+  if (!tip || typeof document === "undefined") return null;
+  const W = 260;
+  const left = Math.max(8, Math.min(tip.rect.left + tip.rect.width / 2 - W / 2, window.innerWidth - W - 8));
+  return createPortal(
+    <div
+      role="tooltip"
+      style={{ left, top: tip.rect.bottom + 6, width: W }}
+      className="pointer-events-none fixed z-[1000] rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11.5px] font-medium leading-snug text-white shadow-lg animate-in fade-in duration-100"
+    >
+      {tip.text}
+    </div>,
+    document.body
+  );
+}
+
 // ===== Lọc kiểu Excel trên tiêu đề cột (bảng SKU Testing) =====
 // Bấm tên cột → hộp lọc: sắp xếp, tìm, tích chọn từng giá trị đang có trong cột (kèm số dòng).
 // Danh sách giá trị của 1 cột tính trên các dòng đã qua bộ lọc của CÁC CỘT KHÁC (giống Excel).
 // Bộ lọc lưu tập giá trị được chọn theo đúng chữ hiển thị trong ô; không có key = không lọc cột đó.
 type ColFilters = Record<string, Set<string>>;
 const BLANK = "(Trống)";
-const USD_KEYS = new Set(["von_hang", "revenue", "basecost", "ads_fee", "profit", "hoanVon"]);
+const USD_KEYS = new Set(["von_hang", "revenue", "basecost", "ads_fee", "profit", "hoanVon", "ton_value"]);
 const INT_KEYS = new Set(["quantity", "qty_di", "ton"]);
 const PCT_KEYS = new Set(["tacos", "roi", "hoanVonPct"]);
 
@@ -346,11 +458,14 @@ function FilterTh({
   onOpen,
   className,
   align = "right",
+  tip,
   children,
 }: {
   k: string;
   sort: SortState;
   filters: ColFilters;
+  /** Chú thích cách tính, hiện khi chỉ chuột vào tiêu đề */
+  tip?: string;
   onOpen: (k: string, th: HTMLElement) => void;
   className: string;
   align?: "left" | "right";
@@ -359,11 +474,11 @@ function FilterTh({
   const dir = sort?.key === k ? sort.dir : null;
   const filtered = k in filters;
   return (
-    <th className={className} aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : "none"}>
+    <th className={className} data-kq-tip={tip} aria-sort={dir ? (dir === "asc" ? "ascending" : "descending") : "none"}>
       <button
         type="button"
         onClick={(e) => onOpen(k, e.currentTarget.closest("th") as HTMLElement)}
-        title="Bấm để lọc / sắp xếp"
+        title={tip ? undefined : "Bấm để lọc / sắp xếp"}
         className={`group/f inline-flex w-full cursor-pointer select-none items-center gap-1 ${align === "right" ? "flex-row-reverse" : ""}`}
       >
         <span>{children}</span>
@@ -1253,6 +1368,8 @@ type PersonStat = {
   basecost: number;
   profit: number;
   hoanVon: number;
+  /** Giá trị tồn (Tồn × giá vốn 1 sp) */
+  stock: number;
 };
 
 function KqkdPeople({
@@ -1300,7 +1417,7 @@ function KqkdPeople({
       const raw = (s[role] ?? "").trim();
       const key = personKey(raw) || "(trống)";
       const cur: PersonStat & { names: Map<string, number> } = map.get(key) || {
-        key, name: "", names: new Map(), skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0,
+        key, name: "", names: new Map(), skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
       };
       cur.names.set(raw || "(trống)", (cur.names.get(raw || "(trống)") || 0) + 1);
       const d = derive(s);
@@ -1318,6 +1435,7 @@ function KqkdPeople({
       cur.basecost += d.basecost;
       cur.profit += s.profit;
       cur.hoanVon += d.hoanVon;
+      cur.stock += d.tonValue ?? 0;
       map.set(key, cur);
     }
     const out: PersonStat[] = [];
@@ -1365,7 +1483,7 @@ function KqkdPeople({
     for (const s of p.skus) {
       const key = s.product_type || "(trống)";
       const cur: PersonStat = m.get(key) || {
-        key, name: key, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0,
+        key, name: key, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
       };
       const d = derive(s);
       const kind = statusKind(s.status);
@@ -1382,6 +1500,7 @@ function KqkdPeople({
       cur.basecost += d.basecost;
       cur.profit += s.profit;
       cur.hoanVon += d.hoanVon;
+      cur.stock += d.tonValue ?? 0;
       m.set(key, cur);
     }
     const list = Array.from(m.values());
@@ -1484,28 +1603,30 @@ function KqkdPeople({
         <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
           <thead>
             <tr>
-              <th rowSpan={2} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
-              <SortTh k="name" sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>Người</SortTh>
-              <th colSpan={5} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
-              <th colSpan={5} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
+              <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
+              <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>Người</SortTh>
+              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
+              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
             </tr>
             <tr>
-              <SortTh k="n" sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
-              <SortTh k="due" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đã đánh giá</SortTh>
-              <SortTh k="win" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>WIN</SortTh>
-              <SortTh k="test" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đang test</SortTh>
-              <SortTh k="loss" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Hủy</SortTh>
-              <SortTh k="von" sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-purple-200 !text-black font-bold`}>Vốn test</SortTh>
-              <SortTh k="revenue" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Revenue</SortTh>
-              <SortTh k="ads" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Ads Fee</SortTh>
-              <SortTh k="profit" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
-              <SortTh k="hoanVonPct" sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>% Hoàn vốn</SortTh>
+              <SortTh k="n" tip={TIP.pp_n} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
+              <SortTh k="due" tip={TIP.pp_due} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đã đánh giá</SortTh>
+              <SortTh k="win" tip={TIP.pp_win} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>WIN</SortTh>
+              <SortTh k="test" tip={TIP.pp_test} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đang test</SortTh>
+              <SortTh k="loss" tip={TIP.pp_loss} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Hủy</SortTh>
+              <SortTh k="rate" tip={TIP.pp_rate} sort={sort} onSort={onSort} className={`${TH_BASE} text-center bg-blue-200 !text-black font-bold`}>Tỉ lệ WIN</SortTh>
+              <SortTh k="von" tip={TIP.pp_von} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-purple-200 !text-black font-bold`}>Vốn test</SortTh>
+              <SortTh k="revenue" tip={TIP.pp_revenue} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Revenue</SortTh>
+              <SortTh k="ads" tip={TIP.pp_ads} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Ads Fee</SortTh>
+              <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
+              <SortTh k="stock" tip={TIP.pp_stock} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Giá trị tồn</SortTh>
+              <SortTh k="hoanVonPct" tip={TIP.pp_hoan} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>% Hoàn vốn</SortTh>
             </tr>
           </thead>
           <tbody>
             {sortedPeople.length === 0 && (
               <tr>
-                <td colSpan={12} className="px-4 py-8 text-left text-sm !text-slate-500">
+                <td colSpan={14} className="px-4 py-8 text-left text-sm !text-slate-500">
                   Không có người / SKU khớp bộ lọc.
                 </td>
               </tr>
@@ -1530,10 +1651,14 @@ function KqkdPeople({
                     <td className={`${TD} ${p.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{p.win}</td>
                     <td className={`${TD} ${zc(p.test)}`}>{p.test}</td>
                     <td className={`${TD} ${zc(p.loss)}`}>{p.loss}</td>
+                    <td className={`${TD} text-center`} title={p.due ? `${p.winDue}/${p.due} SKU đã đánh giá là WIN` : "Chưa có SKU đến hạn đánh giá"}>
+                      <RatePill v={ratio(p.winDue, p.due)} />
+                    </td>
                     <td className={`${TD} ${SEP} ${zc(p.von)}`}>{fmtUsd(p.von)}</td>
                     <td className={`${TD} ${zc(p.revenue)}`}>{fmtUsd(p.revenue)}</td>
                     <td className={`${TD} ${zc(p.ads)}`}>{fmtUsd(p.ads)}</td>
                     <td className={`${TD} ${profitCls(p.profit)}`}>{fmtUsd(p.profit)}</td>
+                    <td className={`${TD} ${zc(p.stock)}`}>{fmtUsd(p.stock)}</td>
                     <td className={TD}><HoanVonBar v={ratio(p.hoanVon, p.von)} /></td>
                   </tr>
                   {isOpen &&
@@ -1563,10 +1688,14 @@ function KqkdPeople({
                           <td className={`${TD} ${f.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{f.win}</td>
                           <td className={`${TD} ${zc(f.test)}`}>{f.test}</td>
                           <td className={`${TD} ${zc(f.loss)}`}>{f.loss}</td>
+                          <td className={`${TD} text-center`} title={f.due ? `${f.winDue}/${f.due} SKU đã đánh giá là WIN` : "Chưa có SKU đến hạn đánh giá"}>
+                            <RatePill v={ratio(f.winDue, f.due)} />
+                          </td>
                           <td className={`${TD} ${SEP} ${zc(f.von)}`}>{fmtUsd(f.von)}</td>
                           <td className={`${TD} ${zc(f.revenue)}`}>{fmtUsd(f.revenue)}</td>
                           <td className={`${TD} ${zc(f.ads)}`}>{fmtUsd(f.ads)}</td>
                           <td className={`${TD} ${profitCls(f.profit)}`}>{fmtUsd(f.profit)}</td>
+                          <td className={`${TD} ${zc(f.stock)}`}>{fmtUsd(f.stock)}</td>
                           <td className={TD}>
                             <HoanVonBar v={ratio(f.hoanVon, f.von)} />
                           </td>
@@ -1903,6 +2032,7 @@ export function KqkdView() {
         s.sku.toLowerCase().includes(q) ||
         (s.asin || "").toLowerCase().includes(q) ||
         (s.product_type || "").toLowerCase().includes(q) ||
+        (s.niche || "").toLowerCase().includes(q) ||
         (s.pic_idea || "").toLowerCase().includes(q)
     );
   }, [allSkus, deferredSearch, kpiPreset]);
@@ -2180,8 +2310,9 @@ export function KqkdView() {
   }, [skus, allSkus]);
 
   const totals = useMemo(() => {
-    let von = 0, revenue = 0, quantity = 0, basecost = 0, ads = 0, profit = 0, hoanVon = 0, qtyDi = 0, ton = 0;
+    let von = 0, revenue = 0, quantity = 0, basecost = 0, ads = 0, profit = 0, hoanVon = 0, qtyDi = 0, ton = 0, tonValue = 0;
     let hasTon = false;
+    let hasTonValue = false;
     for (const s of skus) {
       const d = derive(s);
       von += s.von_hang;
@@ -2195,6 +2326,10 @@ export function KqkdView() {
       if (s.ton_kho != null) {
         ton += s.ton_kho;
         hasTon = true;
+      }
+      if (d.tonValue != null) {
+        tonValue += d.tonValue;
+        hasTonValue = true;
       }
     }
     const byMonth = new Map<string, { cell: MonthCell; cost: number }>();
@@ -2212,7 +2347,7 @@ export function KqkdView() {
       }
       byMonth.set(month, { cell, cost });
     }
-    return { von, revenue, quantity, basecost, ads, profit, hoanVon, qtyDi, ton: hasTon ? ton : null, byMonth };
+    return { von, revenue, quantity, basecost, ads, profit, hoanVon, qtyDi, ton: hasTon ? ton : null, tonValue: hasTonValue ? tonValue : null, byMonth };
   }, [skus, months]);
 
   // Cột theo tháng chỉ dùng để tính toán, không hiển thị trên bảng (bật lại: SHOW_MONTH_COLS = true)
@@ -2244,6 +2379,7 @@ export function KqkdView() {
 
   return (
     <div className="flex h-full w-full flex-col gap-2 overflow-auto p-2 font-sans">
+      <HeaderTips />
       <AccountingFreshness view="testing" storeIds={isAllStores ? stores.map((st) => st.id) : [selectedStoreId]} channel="FBA" enabled={Boolean(selectedStoreId) && !loadingStores} showStock={mode === "skus" && baseSkus.some((sku) => sku.ton_kho != null)} />
       {/* TOOLBAR — tầng 1: bối cảnh (store · năm · chế độ) · tầng 2 (SKU Testing): tìm + lọc · tuỳ chọn hiển thị */}
       <div className="flex shrink-0 flex-col divide-y divide-slate-100 rounded-xl border border-slate-200 bg-white">
@@ -2592,20 +2728,20 @@ export function KqkdView() {
                 </colgroup>
                 <thead>
                   <tr>
-                    <th rowSpan={2} className={`${TH} text-left align-bottom bg-slate-200 !text-black font-black`}>Tháng</th>
-                    <th colSpan={4} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>R&amp;D Testing</th>
-                    <th colSpan={5} className={`${TH_BASE} ${SEP} text-center bg-emerald-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Đánh giá SKU WIN</th>
+                    <th rowSpan={2} data-kq-tip={TIP.ov_month} className={`${TH} text-left align-bottom bg-slate-200 !text-black font-black`}>Tháng</th>
+                    <th colSpan={4} data-kq-tip={TIP.ov_rd} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>R&amp;D Testing</th>
+                    <th colSpan={5} data-kq-tip={TIP.ov_eval} className={`${TH_BASE} ${SEP} text-center bg-emerald-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Đánh giá SKU WIN</th>
                   </tr>
                   <tr>
-                    <th className={`${TH_BASE} ${SEP} text-left bg-blue-200 !text-black font-bold`}>{nameLabel}</th>
-                    <th className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Số SKU</th>
-                    <th className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Vốn test</th>
-                    <th className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>% Hoàn vốn</th>
-                    <th className={`${TH_BASE} ${SEP} text-left bg-emerald-200 !text-black font-bold`}>{nameLabel}</th>
-                    <th className={`${TH_BASE} text-right bg-emerald-200 !text-black font-bold`}>Số SKU</th>
-                    <th className={`${TH_BASE} text-right bg-emerald-200 !text-black font-bold`}>Mục tiêu</th>
-                    <th className={`${TH_BASE} text-right bg-emerald-200 !text-black font-bold`}>WIN thực tế</th>
-                    <th className={`${TH_BASE} text-center bg-emerald-200 !text-black font-bold`}>Tỉ lệ WIN</th>
+                    <th data-kq-tip={TIP.ov_rd_name} className={`${TH_BASE} ${SEP} text-left bg-blue-200 !text-black font-bold`}>{nameLabel}</th>
+                    <th data-kq-tip={TIP.ov_rd_n} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Số SKU</th>
+                    <th data-kq-tip={TIP.ov_rd_von} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Vốn test</th>
+                    <th data-kq-tip={TIP.ov_rd_hoan} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>% Hoàn vốn</th>
+                    <th data-kq-tip={TIP.ov_eval_name} className={`${TH_BASE} ${SEP} text-left bg-emerald-200 !text-black font-bold`}>{nameLabel}</th>
+                    <th data-kq-tip={TIP.ov_eval_n} className={`${TH_BASE} text-right bg-emerald-200 !text-black font-bold`}>Số SKU</th>
+                    <th data-kq-tip={TIP.ov_eval_target} className={`${TH_BASE} text-right bg-emerald-200 !text-black font-bold`}>Mục tiêu</th>
+                    <th data-kq-tip={TIP.ov_eval_win} className={`${TH_BASE} text-right bg-emerald-200 !text-black font-bold`}>WIN thực tế</th>
+                    <th data-kq-tip={TIP.ov_eval_rate} className={`${TH_BASE} text-center bg-emerald-200 !text-black font-bold`}>Tỉ lệ WIN</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2825,8 +2961,8 @@ export function KqkdView() {
               <thead className="sticky top-0 z-20">
                 <tr>
                   <th colSpan={3} className={`${TH_BASE} text-left bg-[#FF8C00] !text-black !border-black !border-t !border-l sticky left-0 z-30`}>Thông tin cơ bản</th>
-                  <th colSpan={5} className={`${TH_BASE} bg-[#FF8C00] !border-black !border-t`} />
-                  <th colSpan={10} className={`${TH_BASE} ${SEP} text-left bg-blue-200 !text-blue-900`}>Life time</th>
+                  <th colSpan={6} className={`${TH_BASE} bg-[#FF8C00] !border-black !border-t`} />
+                  <th colSpan={11} className={`${TH_BASE} ${SEP} text-left bg-blue-200 !text-blue-900`}>Life time</th>
                   {tableMonths.map((m, mi) => (
                     <th
                       key={m.month}
@@ -2840,29 +2976,32 @@ export function KqkdView() {
                   ))}
                 </tr>
                 <tr>
-                  <th className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black !border-l sticky left-0 z-30 w-[36px] min-w-[36px] max-w-[36px] !px-1 text-center`}>STT</th>
-                  <FilterTh k="product_type" sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black sticky left-[36px] z-30 w-[145px] min-w-[145px] max-w-[145px] text-left`}>Product Type</FilterTh>
-                  <FilterTh k="sku" sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black sticky left-[181px] z-30 text-left`}>SKU</FilterTh>
-                  <FilterTh k="status" sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>Trạng thái</FilterTh>
-                  <FilterTh k="pic_idea" sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>PIC Idea</FilterTh>
-                  <FilterTh k="listing_month" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-right`}>Tháng listing</FilterTh>
-                  <FilterTh k="eval_month" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-right`}>Tháng đánh giá</FilterTh>
-                  <FilterTh k="eval_window" sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>Thời gian đánh giá</FilterTh>
-                  <FilterTh k="von_hang" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} !bg-yellow-200 !text-yellow-900 ${SEP} text-right`}>Tổng vốn hàng</FilterTh>
-                  <FilterTh k="revenue" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Revenue</FilterTh>
-                  <FilterTh k="quantity" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Quantity</FilterTh>
-                  <FilterTh k="basecost" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Basecost</FilterTh>
-                  <FilterTh k="ads_fee" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Ads Fee</FilterTh>
-                  <FilterTh k="tacos" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>TAcos</FilterTh>
-                  <FilterTh k="profit" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} !bg-yellow-200 !text-yellow-900 text-right`}>Profit</FilterTh>
-                  <FilterTh k="roi" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>ROI</FilterTh>
-                  <FilterTh k="qty_di" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Số lượng đi hàng</FilterTh>
-                  <FilterTh k="ton" sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Tồn</FilterTh>
+                  <th data-kq-tip={TIP.stt} className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black !border-l sticky left-0 z-30 w-[36px] min-w-[36px] max-w-[36px] !px-1 text-center`}>STT</th>
+                  <FilterTh k="product_type" tip={TIP.product_type} sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black sticky left-[36px] z-30 w-[145px] min-w-[145px] max-w-[145px] text-left`}>Product Type</FilterTh>
+                  <FilterTh k="sku" tip={TIP.sku} sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black sticky left-[181px] z-30 text-left`}>SKU</FilterTh>
+                  <FilterTh k="niche" tip={TIP.niche} sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>Ngách</FilterTh>
+                  <FilterTh k="status" tip={TIP.status} sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>Trạng thái</FilterTh>
+                  <FilterTh k="pic_idea" tip={TIP.pic_idea} sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>PIC Idea</FilterTh>
+                  <FilterTh k="listing_month" tip={TIP.listing_month} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-right`}>Tháng listing</FilterTh>
+                  <FilterTh k="eval_month" tip={TIP.eval_month} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-right`}>Tháng đánh giá</FilterTh>
+                  <FilterTh k="eval_window" tip={TIP.eval_window} sort={sort} filters={colFilters} onOpen={openFilter} align="left" className={`${TH_BASE} bg-[#FF8C00] !text-black !border-black text-left`}>Thời gian đánh giá</FilterTh>
+                  <FilterTh k="von_hang" tip={TIP.von_hang} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} !bg-yellow-200 !text-yellow-900 ${SEP} text-right`}>Tổng vốn hàng</FilterTh>
+                  <FilterTh k="revenue" tip={TIP.revenue} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Revenue</FilterTh>
+                  <FilterTh k="quantity" tip={TIP.quantity} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Quantity</FilterTh>
+                  <FilterTh k="basecost" tip={TIP.basecost} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Basecost</FilterTh>
+                  <FilterTh k="ads_fee" tip={TIP.ads_fee} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Ads Fee</FilterTh>
+                  <FilterTh k="tacos" tip={TIP.tacos} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>TAcos</FilterTh>
+                  <FilterTh k="profit" tip={TIP.profit} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} !bg-yellow-200 !text-yellow-900 text-right`}>Profit</FilterTh>
+                  <FilterTh k="roi" tip={TIP.roi} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>ROI</FilterTh>
+                  <FilterTh k="qty_di" tip={TIP.qty_di} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Số lượng đi hàng</FilterTh>
+                  <FilterTh k="ton" tip={TIP.ton} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Tồn</FilterTh>
+                  <FilterTh k="ton_value" tip={TIP.ton_value} sort={sort} filters={colFilters} onOpen={openFilter} align="right" className={`${TH_BASE} bg-blue-100 !text-blue-900 text-right`}>Giá trị tồn</FilterTh>
                   {tableMonths.map((m) =>
                     monthMetrics.map((mt, j) => (
                       <SortTh
                         key={`${m.month}-${mt.key}`}
                         k={`m|${m.month}|${mt.key}`}
+                        tip={TIP[`m_${mt.key}`]}
                         sort={sort}
                         onSort={onSort}
                         className={`${TH_BASE} text-right ${j === 0 ? SEP : ""} ${tableMonths.indexOf(m) % 2 ? "bg-amber-100 !text-amber-900" : "bg-violet-100 !text-violet-900"}`}
@@ -2883,7 +3022,7 @@ export function KqkdView() {
                     {skus.length}
                     {skus.length !== allSkus.length && <span className="font-normal text-slate-500">/{allSkus.length}</span>} SKU
                   </td>
-                  <td colSpan={5} className={`${TDL} font-semibold`} />
+                  <td colSpan={6} className={`${TDL} font-semibold`} />
                   <td className={`${TD} ${SEP} ${YELLOW_CELL} font-semibold`}>{fmtUsd(totals.von)}</td>
                   <td className={`${TD} font-semibold`}>{fmtUsd(totals.revenue)}</td>
                   <td className={`${TD} font-semibold`}>{fmtInt(totals.quantity)}</td>
@@ -2894,6 +3033,7 @@ export function KqkdView() {
                   <td className={`${TD} font-semibold`}>{fmtPct(ratio(totals.profit, totals.basecost))}</td>
                   <td className={`${TD} font-semibold`}>{fmtInt(totals.qtyDi)}</td>
                   <td className={`${TD} font-semibold`}>{fmtInt(totals.ton)}</td>
+                  <td className={`${TD} font-semibold`}>{fmtUsd(totals.tonValue)}</td>
                   {tableMonths.map((m) =>
                     monthMetrics.map((mt, j) => {
                       const v = totalMetric(m.month, mt.key);
@@ -2909,7 +3049,7 @@ export function KqkdView() {
               <tbody>
                 {skus.length === 0 && (
                   <tr>
-                    <td colSpan={18 + tableMonths.length * monthMetrics.length} className="px-4 py-10 text-left text-sm !text-slate-500">
+                    <td colSpan={20 + tableMonths.length * monthMetrics.length} className="px-4 py-10 text-left text-sm !text-slate-500">
                       Không có SKU khớp bộ lọc.{" "}
                       <button type="button" onClick={clearFilters} className="cursor-pointer font-semibold text-blue-600 hover:underline">
                         Xoá lọc
@@ -2936,6 +3076,7 @@ export function KqkdView() {
                           <span className="font-mono text-[11.5px] font-bold text-slate-900">{s.sku}</span>
                         </span>
                       </td>
+                      <td className={`${TDL} max-w-[180px] truncate`} title={s.niche || ""}>{s.niche}</td>
                       <td className={`${TDL} ${statusCellClass(s.status)}`}>
                         {canEdit ? (
                           <StatusSelect value={s.status} disabled={savingSkuId === s.id} onChange={(v) => saveSkuEval(s, { status: v })} />
@@ -2997,6 +3138,12 @@ export function KqkdView() {
                         }
                       >
                         {fmtInt(d.ton)}
+                      </td>
+                      <td
+                        className={`${TD} ${zc(d.tonValue)}`}
+                        title={d.tonValue != null && s.unit_cost != null ? `${fmtInt(d.ton)} × ${fmtUsd(s.unit_cost)}` : undefined}
+                      >
+                        {fmtUsd(d.tonValue)}
                       </td>
                       {tableMonths.map((m) => {
                         const before = m.month < s.listing_month;
