@@ -10,6 +10,7 @@
 //   --split  chỉ lượt mới nhất của các keyword có nhãn ngách bị chấm lệch (cùng nhãn: ASIN giữ, ASIN loại) — chấm lại cả lượt
 //            theo nhóm (ngầm --force), mọi loại sản phẩm chứ không riêng ornament
 //   --latest lượt mới nhất của MỌI keyword (mọi loại sản phẩm) — chấm lại cả lượt theo prompt hiện tại (ngầm --force)
+//   --stale  (đi với --latest) chỉ chấm ASIN chưa được chấm theo RELEVANCE_VERSION hiện tại (chạy bù sau khi bị lỗi AI giữa chừng)
 //   --nonempty (đi với --latest) bỏ keyword mà lượt mới nhất có 0 ASIN đúng chủ đề
 //   --skip=N bỏ N lượt đầu (chạy tiếp sau khi bị dừng)
 //   --concurrency=N số lượt chấm cùng lúc (mặc định 4)
@@ -32,6 +33,7 @@ const ASSIGN = !!arg("assign");
 const SPLIT = !!arg("split");
 const LATEST = !!arg("latest");
 const NONEMPTY = !!arg("nonempty");
+const STALE = !!arg("stale");
 const RESET_ASSIGN = !!arg("reset-assign");
 const ONLY_RUN = arg("run");
 const LIMIT = Number(arg("limit")) || Infinity;
@@ -180,7 +182,9 @@ async function main() {
           ORDER BY team_id, seed_keyword, finished_at DESC NULLS LAST
         ) latest
         -- --nonempty: bỏ keyword mà lượt mới nhất có 0 ASIN đúng chủ đề (ngách chết, không đáng tốn AI)
-        ${NONEMPTY ? sql`WHERE COALESCE(asin_count, 0) > 0` : sql``}
+        WHERE TRUE ${NONEMPTY ? sql`AND COALESCE(asin_count, 0) > 0` : sql``}
+        ${STALE ? sql`AND EXISTS (SELECT 1 FROM niche_research_items i WHERE i.run_id = latest.id
+                        AND COALESCE((i.data->>'relevanceVersion')::int, 0) < ${RELEVANCE_VERSION})` : sql``}
         ORDER BY seed_keyword`
     : SPLIT
     ? await sql<{ id: string; seed_keyword: string }[]>`
@@ -209,7 +213,9 @@ async function main() {
     if (done >= LIMIT) return;
     const items = await sql<Item[]>`SELECT asin, niche, data FROM niche_research_items WHERE run_id = ${run.id}`;
     // ASIN người dùng bấm X "Lạc đề" không bao giờ chấm lại
-    const todo = items.filter((i) => !i.data.offTopicByUser && (FORCE || SPLIT || LATEST || i.data.offTopic === undefined));
+    const todo = items.filter((i) => !i.data.offTopicByUser && (STALE
+      ? (i.data.relevanceVersion ?? 0) < RELEVANCE_VERSION
+      : FORCE || SPLIT || LATEST || i.data.offTopic === undefined));
     if (!todo.length) return;
     done += 1;
     const verdicts = await judgeRelevance(
