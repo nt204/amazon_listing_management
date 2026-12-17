@@ -44,19 +44,12 @@ const statusTitle = (row: FbmPwCostRow) =>
 // hoặc đơn đã hủy trên Amazon
 const notCounted = (row: FbmPwCostRow) => row.amz_cancelled || (Boolean(row.statuses?.some((s) => s.excluded)) && !row.total_fee);
 
-function monthLabel(month: string | null) {
-  if (!month) return "Chưa khớp đơn (mọi store)";
-  const [y, m] = month.split("-");
-  return `Tháng ${Number(m)}/${y}`;
-}
-
 export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(function FbmPwCostView(
   { storeId, storeName, tableZoom = 100, onOpenImport },
   ref,
 ) {
   const [search, setSearch] = useState("");
   const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [month, setMonth] = useState("");
   const [sup, setSup] = useState("");
   const [status, setStatus] = useState("");
   const [costStatus, setCostStatus] = useState<"" | "imported" | "provisional">("");
@@ -70,9 +63,8 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   }, [search]);
 
   // Đổi store / bộ lọc thì quay về trang 1
-  useEffect(() => setPage(1), [storeId, debouncedSearch, month, sup, status, costStatus, range, limit]);
+  useEffect(() => setPage(1), [storeId, debouncedSearch, sup, status, costStatus, range, limit]);
   useEffect(() => {
-    setMonth("");
     setSup("");
     setStatus("");
     setCostStatus("");
@@ -81,7 +73,6 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
 
   const params = new URLSearchParams({ store_id: storeId });
   if (debouncedSearch.trim()) params.set("search", debouncedSearch.trim());
-  if (month) params.set("month", month);
   if (sup) params.set("sup", sup);
   if (status) params.set("status", status);
   if (costStatus) params.set("cost_status", costStatus);
@@ -89,7 +80,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   if (range.endDate) params.set("to", range.endDate);
 
   const query = useQuery({
-    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, sup, status, costStatus, range.startDate, range.endDate, page, limit],
+    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, sup, status, costStatus, range.startDate, range.endDate, page, limit],
     queryFn: async () => {
       const res = await fetch(`/api/accounting/inventory/fbm-pw-costs?${params}&page=${page}&limit=${limit}`);
       const data = await res.json();
@@ -134,20 +125,6 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
             </button>
           )}
         </div>
-
-        <select
-          value={month}
-          onChange={(e) => setMonth(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-semibold text-slate-800 focus:border-indigo-500 focus:outline-hidden shadow-2xs cursor-pointer"
-          title="Lọc theo tháng đặt hàng (nối từ Orders theo Order ID)"
-        >
-          <option value="">Tất cả tháng</option>
-          {(data?.months ?? []).map((m) => (
-            <option key={m.month ?? "none"} value={m.month ?? "none"}>
-              {monthLabel(m.month)} · {m.rows.toLocaleString()} dòng · ${money(m.net_price)}
-            </option>
-          ))}
-        </select>
 
         <select
           value={sup}
@@ -242,7 +219,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                 <tr>
                   <td colSpan={10} className="py-20 text-center text-slate-500 text-sm">
                     <CalculatorIcon size={40} className="mx-auto mb-2 text-slate-400" />
-                    {debouncedSearch || month || sup || costStatus ? (
+                    {debouncedSearch || sup || status || costStatus || range.startDate || range.endDate ? (
                       "Không có dòng nào khớp bộ lọc."
                     ) : (
                       <>
