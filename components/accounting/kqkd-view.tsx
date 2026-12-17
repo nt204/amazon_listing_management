@@ -16,7 +16,6 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
-import { Bar, BarChart, CartesianGrid, Cell, LabelList, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { parseStoreTeams, storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
 import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
@@ -1749,10 +1748,6 @@ function addToStat(cur: PersonStat, s: KqkdSku, currentMonth: string) {
   cur.stock += d.tonValue ?? 0;
 }
 
-// Thống kê dàn ra từng khối: Team (biểu đồ tròn) · Store / R&D / Phôi / Ngách (biểu đồ cột), mỗi khối kèm bảng số.
-// Biểu đồ = số SKU (tròn: tỷ trọng giữa các team; cột: chia WIN / Đang test / Hủy). Bảng = tỉ lệ WIN + tiền.
-const PIE_COLORS = ["#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#ea580c", "#64748b", "#65a30d", "#dc2626"];
-const COL_LIMIT = 12;
 const isBlankGroup = (p: PersonStat) => p.key === EMPTY_GROUP || p.key.startsWith("(chưa");
 
 function groupStats(skus: KqkdSku[], group: StatGroup, stores: Store[], currentMonth: string): PersonStat[] {
@@ -1782,66 +1777,6 @@ function groupStats(skus: KqkdSku[], group: StatGroup, stores: Store[], currentM
   }
   // Mặc định: nhiều SKU trước; nhóm chưa ghi tên / trống luôn ở cuối
   return Array.from(map.values()).sort((a, b) => Number(isBlankGroup(a)) - Number(isBlankGroup(b)) || b.n - a.n || b.profit - a.profit);
-}
-
-function StatsPie({ rows, onPick }: { rows: PersonStat[]; onPick: (p: PersonStat) => void }) {
-  const sum = rows.reduce((a, p) => a + p.n, 0);
-  return (
-    <div className="h-52">
-      <ResponsiveContainer width="100%" height="100%">
-        <PieChart>
-          <Pie
-            data={rows}
-            dataKey="n"
-            nameKey="name"
-            outerRadius="85%"
-            stroke="#fff"
-            strokeWidth={rows.length > 1 ? 2 : 0}
-            isAnimationActive={false}
-            label={({ name, value }) => `${name} · ${fmtPct(ratio(Number(value), sum))}`}
-            labelLine={false}
-            onClick={(d) => onPick((d as unknown as { payload: PersonStat }).payload)}
-          >
-            {rows.map((p, i) => (
-              <Cell key={p.key} fill={PIE_COLORS[i % PIE_COLORS.length]} className="cursor-pointer outline-none hover:opacity-80" />
-            ))}
-          </Pie>
-          <Tooltip formatter={(v, n) => [`${fmtInt(Number(v))} SKU · ${fmtPct(ratio(Number(v), sum))}`, String(n)]} />
-        </PieChart>
-      </ResponsiveContainer>
-    </div>
-  );
-}
-
-function StatsColumns({ rows, onPick }: { rows: PersonStat[]; onPick: (p: PersonStat) => void }) {
-  const shown = rows.slice(0, COL_LIMIT);
-  const tilt = shown.length > 6;
-  const pick = (d: unknown) => onPick((d as { payload: PersonStat }).payload);
-  return (
-    <div className="h-60">
-      <ResponsiveContainer width="100%" height="100%">
-        <BarChart data={shown} margin={{ top: 16, right: 4, bottom: 0, left: tilt ? 28 : -12 }}>
-          <CartesianGrid vertical={false} stroke="#e2e8f0" />
-          <XAxis
-            dataKey="name"
-            interval={0}
-            angle={tilt ? -30 : 0}
-            textAnchor={tilt ? "end" : "middle"}
-            height={tilt ? 70 : 28}
-            tick={{ fontSize: 11, fill: "#334155" }}
-            tickFormatter={(v: string) => (v.length > 16 ? `${v.slice(0, 15)}…` : v)}
-          />
-          <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: "#64748b" }} width={40} />
-          <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v, n) => [`${fmtInt(Number(v))} SKU`, String(n)]} />
-          <Bar dataKey="win" name="WIN" stackId="s" fill={C_GOOD} maxBarSize={40} isAnimationActive={false} className="cursor-pointer" onClick={pick} />
-          <Bar dataKey="test" name="Đang test" stackId="s" fill={C_TEST} maxBarSize={40} isAnimationActive={false} className="cursor-pointer" onClick={pick} />
-          <Bar dataKey="loss" name="Hủy" stackId="s" fill="#cbd5e1" maxBarSize={40} isAnimationActive={false} radius={[3, 3, 0, 0]} className="cursor-pointer" onClick={pick}>
-            <LabelList dataKey="n" position="top" fontSize={11} fontWeight={600} fill="#0f172a" />
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
-    </div>
-  );
 }
 
 function KqkdStats({
@@ -1910,7 +1845,7 @@ function KqkdStats({
     );
   }, [years, year, pageSkus, extra, storeId, from, to, fPhoi]);
 
-  // Nhóm theo lựa chọn; biểu đồ luôn theo thứ tự nhiều SKU trước, bảng theo cột đang sắp xếp
+  // Nhóm theo lựa chọn; mặc định nhiều SKU trước, bấm tên cột để sắp xếp lại
   const grouped = useMemo(() => groupStats(skus, group, stores, currentMonth), [skus, group, stores, currentMonth]);
   const rows = useMemo(() => {
     if (!sort) return grouped;
@@ -1926,7 +1861,6 @@ function KqkdStats({
       return sign * (x - y);
     });
   }, [grouped, sort]);
-  const colorOf = useMemo(() => new Map(grouped.map((p, i) => [p.key, PIE_COLORS[i % PIE_COLORS.length]])), [grouped]);
 
   const total = useMemo(() => {
     const t = newStat("__total", "Tổng");
@@ -1947,7 +1881,6 @@ function KqkdStats({
   const fy = Number(from.slice(0, 4));
   const ty = Number(to.slice(0, 4));
   const pick = (p: PersonStat) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku));
-  const asPie = group === "team";
   const H = TH;
   const cells = (p: PersonStat) => (
     <>
@@ -2008,28 +1941,6 @@ function KqkdStats({
         {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
       </div>
 
-      {grouped.length > 0 && (
-        <div className="border-b border-slate-200 px-4 pt-3">
-          <div className="flex items-baseline justify-between gap-2">
-            <span className="text-[13px] font-bold text-slate-800">
-              {asPie ? "Tỷ trọng số SKU theo Team" : `Số SKU theo ${groupLabel}`}
-            </span>
-            {!asPie && (
-              <span className="flex items-center gap-3 text-[11px] text-slate-500">
-                {[["WIN", C_GOOD], ["Đang test", C_TEST], ["Hủy", "#cbd5e1"]].map(([l, c]) => (
-                  <span key={l} className="inline-flex items-center gap-1">
-                    <i className="inline-block h-2 w-2 rounded-sm" style={{ background: c }} />
-                    {l}
-                  </span>
-                ))}
-                {grouped.length > COL_LIMIT && <span>· {COL_LIMIT}/{grouped.length} nhóm nhiều SKU nhất</span>}
-              </span>
-            )}
-          </div>
-          {asPie ? <StatsPie rows={grouped} onPick={pick} /> : <StatsColumns rows={grouped} onPick={pick} />}
-        </div>
-      )}
-
       <div className="overflow-x-auto">
         <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
           <thead>
@@ -2078,7 +1989,6 @@ function KqkdStats({
               >
                 <td className={`${TD} !text-center !text-slate-400`}>{i + 1}</td>
                 <td className={`${TDL} font-semibold`}>
-                  {asPie && <i className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: colorOf.get(p.key) }} />}
                   <span className={isBlankGroup(p) ? "italic text-slate-400" : ""}>{p.name}</span>
                 </td>
                 {cells(p)}
