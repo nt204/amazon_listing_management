@@ -1053,13 +1053,15 @@ function Slide({ open, className = "", children }: { open: boolean; className?: 
   );
 }
 
-function RatePill({ v }: { v: number | null }) {
+// total: dòng Tổng (nền xanh) — đậm như các ô cùng dòng và xanh đậm hơn để không chìm vào nền
+// (font-[900] vì CSS chung của Accounting ép .font-black về 600)
+function RatePill({ v, total = false }: { v: number | null; total?: boolean }) {
   if (v == null || !Number.isFinite(v)) return null;
   const ok = v >= WIN_TARGET_RATE;
   return (
     <span
       title={ok ? "Đạt mục tiêu" : "Chưa đạt mục tiêu"}
-      className={`font-semibold tabular-nums ${ok ? "text-emerald-700" : "text-rose-600"}`}
+      className={`tabular-nums ${total ? "font-[900]" : "font-bold"} ${ok ? (total ? "text-emerald-900" : "text-emerald-700") : "text-rose-600"}`}
     >
       {fmtPct(v)}
     </span>
@@ -2880,7 +2882,7 @@ export function KqkdView() {
                       {evalYear.doneN ? evalYear.win : ""}
                     </td>
                     <td className={`${TD} text-center font-semibold`}>
-                      <RatePill v={ratio(evalYear.win, evalYear.doneN)} />
+                      <RatePill v={ratio(evalYear.win, evalYear.doneN)} total />
                     </td>
                   </tr>
                   {mergedRows.map((row, idx) => {
