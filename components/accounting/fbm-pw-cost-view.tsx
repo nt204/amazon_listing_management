@@ -5,6 +5,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { ArrowClockwiseIcon, CalculatorIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import type { FbmPwCostRow, FbmPwFactoryStatus, FbmPwMonth, FbmPwStatusCounts, FbmPwSup } from "@/lib/accounting/fbm-pw-db";
 import { PaginationBar } from "./pagination-bar";
+import { PpcAmazonDatePicker, type DateRange } from "@/components/ppc/ppc-amazon-date-picker";
 
 // BASECOST FBM: Order ID + Total Fee (bảng dùng chung mọi store FBM, nhập file đơn xưởng / dán tay),
 // chỉ hiện Order ID khớp đơn của store, thêm Ngày đặt / SKU / Số lượng nối từ Orders để lọc theo tháng.
@@ -59,6 +60,7 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   const [sup, setSup] = useState("");
   const [status, setStatus] = useState("");
   const [costStatus, setCostStatus] = useState<"" | "imported" | "provisional">("");
+  const [range, setRange] = useState<DateRange>({ startDate: "", endDate: "" });
   const [page, setPage] = useState(1);
   const [limit, setLimit] = useState(100);
 
@@ -68,12 +70,13 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   }, [search]);
 
   // Đổi store / bộ lọc thì quay về trang 1
-  useEffect(() => setPage(1), [storeId, debouncedSearch, month, sup, status, costStatus, limit]);
+  useEffect(() => setPage(1), [storeId, debouncedSearch, month, sup, status, costStatus, range, limit]);
   useEffect(() => {
     setMonth("");
     setSup("");
     setStatus("");
     setCostStatus("");
+    setRange({ startDate: "", endDate: "" });
   }, [storeId]);
 
   const params = new URLSearchParams({ store_id: storeId });
@@ -82,9 +85,11 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
   if (sup) params.set("sup", sup);
   if (status) params.set("status", status);
   if (costStatus) params.set("cost_status", costStatus);
+  if (range.startDate) params.set("from", range.startDate);
+  if (range.endDate) params.set("to", range.endDate);
 
   const query = useQuery({
-    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, sup, status, costStatus, page, limit],
+    queryKey: ["fbm-pw-costs", storeId, debouncedSearch, month, sup, status, costStatus, range.startDate, range.endDate, page, limit],
     queryFn: async () => {
       const res = await fetch(`/api/accounting/inventory/fbm-pw-costs?${params}&page=${page}&limit=${limit}`);
       const data = await res.json();
@@ -188,6 +193,8 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
             Basecost tạm tính ({(data?.statusCounts?.provisional ?? 0).toLocaleString()})
           </option>
         </select>
+
+        <PpcAmazonDatePicker value={range} onChange={(r) => setRange(r)} align="left" />
 
         <div className="ml-auto flex items-center gap-2.5 text-sm font-semibold text-slate-600">
           {query.isFetching && data && <ArrowClockwiseIcon size={16} className="animate-spin text-indigo-600" />}

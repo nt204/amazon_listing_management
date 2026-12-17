@@ -29,6 +29,8 @@ export async function GET(request: Request) {
       month: searchParams.get("month") || undefined,
       sup: searchParams.get("sup") || undefined,
       status: searchParams.get("status") || undefined,
+      from: searchParams.get("from") || undefined,
+      to: searchParams.get("to") || undefined,
       costStatus:
         costStatusParam === "imported" || costStatusParam === "provisional"
           ? (costStatusParam as "imported" | "provisional")
@@ -87,7 +89,7 @@ export async function GET(request: Request) {
       });
       const buffer = await wb.xlsx.writeBuffer();
       const storeName = (store?.name || "STORE").replace(/\s+/g, "_");
-      const suffix = filter.month ? `_${filter.month}` : "";
+      const suffix = (filter.month ? `_${filter.month}` : "") + (filter.from || filter.to ? `_${filter.from ?? ""}_${filter.to ?? ""}` : "");
       return new Response(new Uint8Array(buffer), {
         headers: {
           "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

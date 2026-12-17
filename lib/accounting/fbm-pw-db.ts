@@ -61,6 +61,9 @@ export interface FbmPwFilter {
   costStatus?: "imported" | "provisional";
   /** Nhãn Status file đơn xưởng (FbmPwFactoryStatus.status) hoặc 'none' (chưa có Status) */
   status?: string;
+  /** Khoảng ngày đặt hàng 'YYYY-MM-DD' (một hoặc cả hai đầu) */
+  from?: string;
+  to?: string;
 }
 
 type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
@@ -89,6 +92,9 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
   const sup = filter.sup?.trim() || null;
   const costStatus = filter.costStatus === "imported" || filter.costStatus === "provisional" ? filter.costStatus : null;
   const status = filter.status?.trim() || null;
+  const isDate = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const from = isDate(filter.from);
+  const to = isDate(filter.to);
   const statusCond =
     status === "none" ? sql`AND status_labels IS NULL` : status ? sql`AND ${status} = ANY(status_labels)` : sql``;
 
@@ -120,7 +126,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         SELECT 1 FROM accounting_orders ao
         WHERE ao.store_id = ANY(ARRAY(SELECT id FROM stores)) AND ao.amazon_order_id = c.order_id
       )
-      ${sup && sup !== "none" ? sql`AND false` : sql``}
+      ${(sup && sup !== "none") || from || to ? sql`AND false` : sql``}
       ${costStatus === "imported" ? sql`AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded)` : costStatus === "provisional" ? sql`AND COALESCE(c.total_fee, 0) = 0 AND NOT c.has_excluded` : sql``}
       ${search ? sql`AND (c.order_id ILIKE ${search} OR c.file_name ILIKE ${search})` : sql``}
       ${status === "none" ? sql`AND c.status_labels IS NULL` : status ? sql`AND ${status} = ANY(c.status_labels)` : sql``}
@@ -211,6 +217,8 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
     SELECT * FROM base
     WHERE true
       ${month ? sql`AND to_char(order_date::date, 'YYYY-MM') = ${month}` : sql``}
+      ${from ? sql`AND order_date::date >= ${from}::date` : sql``}
+      ${to ? sql`AND order_date::date <= ${to}::date` : sql``}
       ${sup === "none" ? sql`AND sup IS NULL` : sup ? sql`AND ${sup} = ANY(string_to_array(sup, ', '))` : sql``}
       ${costStatus ? sql`AND cost_status = ${costStatus}` : sql``}
       ${statusCond}
@@ -248,17 +256,17 @@ export async function listFbmPwCosts(
     `,
     sql<FbmPwMonth[]>`
       SELECT to_char(f.order_date::date, 'YYYY-MM') AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
+      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
       GROUP BY 1
       ORDER BY 1 DESC
     `,
     sql<FbmPwMonth[]>`
       SELECT NULL AS month, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: "none", sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
+      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: "none", sup: filter.sup, costStatus: filter.costStatus, status: filter.status })}) f
     `,
     sql<FbmPwSup[]>`
       SELECT sup_name AS sup, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, costStatus: filter.costStatus, status: filter.status })}) f
+      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: filter.month, costStatus: filter.costStatus, status: filter.status })}) f
       LEFT JOIN LATERAL unnest(CASE WHEN f.sup IS NOT NULL THEN string_to_array(f.sup, ', ') ELSE ARRAY[NULL::text] END) AS sup_name ON true
       GROUP BY 1
       ORDER BY (sup_name IS NULL), rows DESC, sup_name
@@ -268,13 +276,13 @@ export async function listFbmPwCosts(
         COUNT(*)::int AS all,
         COUNT(*) FILTER (WHERE f.cost_status = 'imported')::int AS imported,
         COUNT(*) FILTER (WHERE f.cost_status = 'provisional')::int AS provisional
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, sup: filter.sup, status: filter.status })}) f
+      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: filter.month, sup: filter.sup, status: filter.status })}) f
     `,
     // Nhãn Status file đơn xưởng (1 đơn có thể có nhiều nhãn: đơn gốc + đơn gửi lại RS-)
     sql<FbmPwFactoryStatus[]>`
       SELECT label AS status, COUNT(*)::int AS rows, COALESCE(SUM(f.total_fee), 0)::float AS net_price,
         COALESCE(bool_or(accounting_fbm_cost_excluded(label)), false) AS excluded
-      FROM (${filteredRows(sql, storeId, { search: filter.search, month: filter.month, sup: filter.sup, costStatus: filter.costStatus })}) f
+      FROM (${filteredRows(sql, storeId, { from: filter.from, to: filter.to, search: filter.search, month: filter.month, sup: filter.sup, costStatus: filter.costStatus })}) f
       LEFT JOIN LATERAL unnest(COALESCE(f.status_labels, ARRAY[NULL::text])) AS label ON true
       GROUP BY 1
       ORDER BY (label IS NULL), rows DESC, label
