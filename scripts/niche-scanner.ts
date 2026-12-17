@@ -501,6 +501,9 @@ function runInChild<T>(mode: "child" | "shots", id: string, payload: unknown, wo
   writeFileSync(jobFile, JSON.stringify(payload));
   rmSync(resultFile, { force: true });
 
+  // Ngách gộp keyword trùng nghĩa: mỗi keyword phụ search đủ trang + nghỉ giữa chừng → thêm 8 phút/keyword
+  const variantCount = ((payload as { options?: { searchVariants?: unknown[] } })?.options?.searchVariants ?? []).length;
+  const timeoutMs = JOB_TIMEOUT_MS + variantCount * 8 * 60_000;
   return new Promise((resolve) => {
     const child = spawn(
       process.execPath,
@@ -515,9 +518,9 @@ function runInChild<T>(mode: "child" | "shots", id: string, payload: unknown, wo
       }
     };
     const timer = setTimeout(() => {
-      log(`  quá ${Math.round(JOB_TIMEOUT_MS / 1000)} giây — kết thúc tiến trình con và Chrome`);
+      log(`  quá ${Math.round(timeoutMs / 1000)} giây — kết thúc tiến trình con và Chrome`);
       killGroup();
-    }, JOB_TIMEOUT_MS);
+    }, timeoutMs);
     child.on("exit", (code, signal) => {
       clearTimeout(timer);
       killGroup(); // dọn Chrome con cháu nếu còn sót

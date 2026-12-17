@@ -72,8 +72,11 @@ interface RunRow {
 export class NicheRunBusyError extends Error {}
 
 const LOG_LIMIT = 60;
-/** Lượt "running" quá lâu nghĩa là server đã khởi động lại giữa chừng → coi như hỏng để mở khoá. */
-const STALE_RUN_MINUTES = 90;
+/**
+ * Lượt "running" quá lâu nghĩa là server đã khởi động lại giữa chừng → coi như hỏng để mở khoá. 150 phút: ngách gộp nhiều
+ * keyword trùng nghĩa (grandpa ← 9 keyword) search từng keyword đủ trang, có khi chạy hơn 90 phút.
+ */
+const STALE_RUN_MINUTES = 150;
 
 function toRun(row: RunRow): NicheRun {
   return {
