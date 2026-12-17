@@ -2,7 +2,7 @@
 // GET ?mine=1 → yêu cầu của tài khoản đang đăng nhập (30 ngày); thêm &others=1 → kèm yêu cầu của người khác (cờ mine
 //     trên từng dòng); không có mine → hàng chờ của team. Kèm `unseen`.
 // POST { keywords: string[] } → thêm cụm từ (mỗi dòng / dấu phẩy một cụm) vào danh sách theo dõi rồi đưa vào hàng chờ
-//      cùng một đợt; POST { ids } → đưa ngách đã có vào hàng chờ; POST { seen: true } → đánh dấu đã xem kết quả.
+//      cùng một đợt (cụm trùng keyword đang có thì dùng keyword đó; keyword quét xong ≤ 3 ngày thì dùng luôn kết quả); POST { ids } → đưa ngách đã có vào hàng chờ; POST { seen: true } → đánh dấu đã xem kết quả.
 // PATCH { id, keyword } → sửa cụm từ (chưa bắt đầu quét, chỉ người gửi); { id, move: up|down|first } → xếp lại hàng
 //       riêng; { id, pin: true|false } → đưa lên đầu / bỏ ưu tiên ở hàng chờ chung.
 // DELETE ?id= → huỷ yêu cầu đang chờ.
@@ -19,6 +19,8 @@ import {
   markScanRequestsSeen,
   moveScanRequest,
   pinScanRequest,
+  resolveRequestKeywords,
+  REUSE_FRESH_DAYS,
   ScanRequestError,
   setNicheLarkSetting,
 } from "@/lib/niche-research/scan-requests";
@@ -85,18 +87,27 @@ export async function POST(request: Request) {
       const keywords = parseKeywords(body.keywords);
       if (keywords.length === 0) throw new ApiError("Nhập ít nhất một cụm từ (từ 3 ký tự).", 400);
       if (keywords.length > MAX_KEYWORDS) throw new ApiError(`Mỗi lần gửi tối đa ${MAX_KEYWORDS} cụm từ.`, 400);
+      // Cụm trùng keyword đang có (chỉ khác gift/gifts, số ít/nhiều: "sister gift" ~ "sister") → dùng keyword đó
+      const existing = await resolveRequestKeywords(scope.teamId, keywords);
       // Cụm từ mới → ngách quét một lần; ngách đã có thì giữ tần suất cũ, chỉ thêm người theo dõi
-      await addWatchItems({
-        teamId: scope.teamId,
-        actorId: actorRef.id,
-        actorName: actorRef.name,
-        frequency: "once",
-        items: keywords.map((keyword) => ({ keyword })),
-      });
-      const byKeyword = new Map((await listWatchItems(scope.teamId)).map((i) => [i.keyword, i]));
+      const fresh = keywords.filter((k) => !existing.has(k));
+      if (fresh.length) {
+        await addWatchItems({
+          teamId: scope.teamId,
+          actorId: actorRef.id,
+          actorName: actorRef.name,
+          frequency: "once",
+          items: fresh.map((keyword) => ({ keyword })),
+        });
+      }
+      const byKeyword = fresh.length ? new Map((await listWatchItems(scope.teamId)).map((i) => [i.keyword, i])) : new Map();
+      const seenIds = new Set<string>();
       items = keywords.flatMap((keyword) => {
-        const item = byKeyword.get(keyword);
-        return item ? [{ id: item.id, keyword }] : [];
+        const item = existing.get(keyword) ?? byKeyword.get(keyword);
+        // Hai cụm cùng một keyword trong một lần gửi → một yêu cầu
+        if (!item || seenIds.has(item.id)) return [];
+        seenIds.add(item.id);
+        return [{ id: item.id, keyword }];
       });
     } else {
       const ids = Array.isArray(body.ids) ? body.ids.filter((v): v is string => typeof v === "string" && UUID_RE.test(v)) : [];
@@ -109,10 +120,12 @@ export async function POST(request: Request) {
         return item ? [{ id, keyword: item.keyword }] : [];
       });
     }
-    const { created, batchId } = await createScanRequests(scope.teamId, items, actorRef, {
+    const { created, reused, batchId } = await createScanRequests(scope.teamId, items, actorRef, {
       expandVariations: body.expandVariations === true,
+      // Gõ cụm từ: keyword vừa quét xong trong 3 ngày thì dùng luôn kết quả. Bấm "Quét lại" (ids) thì quét thật.
+      reuseFreshDays: body.keywords !== undefined ? REUSE_FRESH_DAYS : undefined,
     });
-    return Response.json({ created, already: items.length - created, batchId });
+    return Response.json({ created, reused, already: items.length - created - reused, batchId });
   } catch (error) {
     return routeErrorResponse(error, "Không đưa được vào hàng chờ quét.", 500);
   }

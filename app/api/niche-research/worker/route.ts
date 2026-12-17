@@ -31,6 +31,7 @@ import {
   withRemoteClaimLock,
 } from "@/lib/niche-research/store";
 import { parseAiUsage } from "@/lib/niche-research/ai-usage";
+import { productHeadsCached } from "@/lib/niche-research/product-heads";
 import { dbSellerSpriteCache, SS_CACHE_BATCH, type SellerSpriteCacheEntry } from "@/lib/niche-research/sellersprite-cache";
 import {
   CLASSIFICATION_CACHE_BATCH,
@@ -61,8 +62,7 @@ import {
 } from "@/lib/niche-research/watch-store";
 import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
 import { DEEP_SCAN_PAGES } from "@/lib/niche-research/watch";
-import { listDictionaryProductTypes } from "@/lib/niche-research/dictionary";
-import { giftsVariant, productHeads } from "@/lib/niche-research/gifts-variant";
+import { giftsVariant } from "@/lib/niche-research/gifts-variant";
 import {
   activeSellerSpriteBlock,
   clearSellerSpriteBlockStreak,
@@ -140,13 +140,6 @@ function validRows(value: unknown): NicheResearchRow[] {
   return value as NicheResearchRow[];
 }
 
-let headsCache: { at: number; heads: Set<string> } | null = null;
-async function productHeadsCached(): Promise<Set<string>> {
-  if (headsCache && Date.now() - headsCache.at < 10 * 60_000) return headsCache.heads;
-  const types = await listDictionaryProductTypes().catch(() => []);
-  headsCache = { at: Date.now(), heads: productHeads(types.map((t) => t.name)) };
-  return headsCache.heads;
-}
 
 export async function POST(request: Request) {
   try {

@@ -9,6 +9,8 @@ import { getDatabaseClient } from "../db";
 import { larkSendingDisabledOnThisMachine, sendLarkTextNotification } from "../lark-notifications";
 import { getScannerSettings } from "./scanner-settings";
 import type { RunSummary } from "./aggregate";
+import { productHeadsCached } from "./product-heads";
+import { pickCanonical, requestKey } from "./request-dedupe";
 import { normalizeWatchKeyword } from "./watch";
 import { addWatchItems } from "./watch-store";
 
@@ -38,6 +40,10 @@ export interface ScanRequestView {
   lane: string | null;
   watchItemId: string;
   keyword: string;
+  /** Keyword thật đem đi quét khi khác cụm người dùng gõ ("sister gift" → "sister"). */
+  watchKeyword: string | null;
+  /** Yêu cầu dùng lại kết quả quét trước đó (không quét mới): thời điểm lượt đó xong. */
+  reusedRunAt: string | null;
   requestedByName: string;
   createdAt: string;
   status: ScanRequestStatus;
@@ -72,25 +78,78 @@ export interface ScanQueueInfo {
   note: string | null;
 }
 
+/** Kết quả quét xong trong bấy nhiêu ngày thì yêu cầu gõ cụm từ dùng lại luôn, không quét lại (17/12/2026). */
+export const REUSE_FRESH_DAYS = 3;
+
+/**
+ * Cụm người dùng gõ → keyword đang có cùng khoá (request-dedupe.ts: "sister gift" ~ "sister"). Không có → không có
+ * trong map (tạo keyword mới như cũ).
+ */
+export async function resolveRequestKeywords(teamId: string, keywords: string[]): Promise<Map<string, { id: string; keyword: string }>> {
+  const sql = await getDatabaseClient();
+  const heads = await productHeadsCached();
+  const rows = await sql<Array<{ id: string; keyword: string; merged_into: string | null; done_at: Date | null; created_at: Date }>>`
+    SELECT w.id, w.keyword, w.merged_into, w.created_at,
+           CASE WHEN r.status = 'completed' THEN r.finished_at END AS done_at
+    FROM niche_watch_items w LEFT JOIN niche_research_runs r ON r.id = w.last_run_id
+    WHERE w.team_id = ${teamId}
+  `;
+  const canonical = pickCanonical(
+    rows.map((r) => ({ id: r.id, keyword: r.keyword, mergedInto: r.merged_into, lastDoneAt: r.done_at, createdAt: r.created_at })),
+    heads,
+  );
+  const out = new Map<string, { id: string; keyword: string }>();
+  for (const keyword of keywords) {
+    const hit = canonical.get(requestKey(keyword, heads));
+    if (hit) out.set(keyword, { id: hit.id, keyword: hit.keyword });
+  }
+  return out;
+}
+
 /**
  * Đưa ngách vào hàng chờ quét (ngách đã có yêu cầu mở thì giữ nguyên chỗ cũ). Mọi ngách của một lần gửi chung một
  * đợt (batchId) — cả đợt xong thì báo Lark một lần cho người gửi.
+ * `reuseFreshDays`: ngách đã quét xong trong bấy nhiêu ngày → yêu cầu xong ngay với kết quả đó, không quét lại
+ * (chỉ dùng khi người dùng gõ cụm từ; bấm "Quét lại" thì quét thật).
  */
 export async function createScanRequests(
   teamId: string,
   items: Array<{ id: string; keyword: string }>,
   actor: { id: string; name: string },
-  options: { expandVariations?: boolean } = {},
-): Promise<{ created: number; batchId: string }> {
+  options: { expandVariations?: boolean; reuseFreshDays?: number } = {},
+): Promise<{ created: number; reused: number; batchId: string }> {
   const batchId = randomUUID();
-  if (!items.length) return { created: 0, batchId };
+  if (!items.length) return { created: 0, reused: 0, batchId };
   const expandVariations = Boolean(options.expandVariations);
   const sql = await getDatabaseClient();
   // Ngách đang ẩn thì bật lại (máy quét chỉ lấy ngách đang theo dõi)
   await sql`UPDATE niche_watch_items SET active = TRUE WHERE team_id = ${teamId} AND id = ANY(${items.map((i) => i.id)}::uuid[])`;
+  // "Lấy cả biến thể con" cần quét thật — không dùng lại
+  const fresh = new Map<string, { runId: string; asinCount: number | null }>();
+  if (options.reuseFreshDays && !expandVariations) {
+    const rows = await sql<Array<{ id: string; run_id: string; asin_count: number | null }>>`
+      SELECT w.id, r.id AS run_id, r.asin_count FROM niche_watch_items w
+      JOIN niche_research_runs r ON r.id = w.last_run_id
+      WHERE w.team_id = ${teamId} AND w.id = ANY(${items.map((i) => i.id)}::uuid[]) AND r.status = 'completed'
+        AND r.finished_at > NOW() - make_interval(days => ${options.reuseFreshDays})
+    `;
+    for (const r of rows) fresh.set(r.id, { runId: r.run_id, asinCount: r.asin_count });
+  }
   let created = 0;
+  let reused = 0;
   // Từng dòng để created_at (clock_timestamp) tăng dần đúng thứ tự người dùng thêm
   for (const item of items) {
+    const done = fresh.get(item.id);
+    if (done) {
+      await sql`
+        INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id,
+                                         expand_variations, status, run_id, asin_count, finished_at)
+        VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name}, ${batchId}, FALSE, 'done',
+                ${done.runId}, ${done.asinCount}, NOW())
+      `;
+      reused += 1;
+      continue;
+    }
     const rows = await sql`
       INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id, expand_variations)
       VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name}, ${batchId}, ${expandVariations})
@@ -99,7 +158,8 @@ export async function createScanRequests(
     `;
     created += rows.length;
   }
-  return { created, batchId };
+  if (reused) await notifyBatchIfFinished(batchId).catch(() => {});
+  return { created, reused, batchId };
 }
 
 /** Người gửi mở trang Yêu cầu quét → đánh dấu các yêu cầu đã xong / lỗi là đã xem. */
@@ -428,6 +488,7 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
     seen_at: Date | null;
     watch_item_id: string;
     keyword: string;
+    watch_keyword: string | null;
     requested_by_name: string;
     created_at: Date;
     status: ScanRequestStatus;
@@ -457,12 +518,13 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
     const mineOnly = Boolean(options.mine && options.actorId);
     const [rows, waitingOrder, info] = await Promise.all([
       sql<RequestRow[]>`
-      SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
+      SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, w.keyword AS watch_keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
              q.asin_count, q.error, q.finished_at, q.expand_variations,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
              r.finished_at AS run_finished_at, r.asin_count AS run_asin_count, r.summary AS run_summary
       FROM niche_scan_requests q
       LEFT JOIN niche_research_runs r ON r.id = q.run_id
+      LEFT JOIN niche_watch_items w ON w.id = q.watch_item_id
       WHERE q.team_id = ${teamId}
         ${mineOnly
           ? sql`${options.others ? sql`` : sql`AND q.requested_by = ${options.actorId!}`} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})`
@@ -500,6 +562,9 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
         lane: running && r.run_host ? (r.run_host.split("/").pop() ?? r.run_host) : null,
         watchItemId: r.watch_item_id,
         keyword: r.keyword,
+        watchKeyword: r.watch_keyword && r.watch_keyword !== r.keyword ? r.watch_keyword : null,
+        reusedRunAt:
+          r.status === "done" && r.run_finished_at && r.run_finished_at < r.created_at ? r.run_finished_at.toISOString() : null,
         requestedByName: r.requested_by_name,
         createdAt: r.created_at.toISOString(),
         status: r.status,

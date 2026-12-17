@@ -730,6 +730,8 @@ function ScannedRow({
             <span className="block text-[11px] tabular-nums text-slate-400">
               {clock(r.finishedAt ?? r.createdAt)}
               {showWho && r.requestedByName ? ` · ${r.requestedByName}` : ""}
+              {r.watchKeyword ? ` · dùng kết quả của "${r.watchKeyword}"` : ""}
+              {r.reusedRunAt ? ` · quét lúc ${clock(r.reusedRunAt)}` : ""}
               {r.stage === "failed" && r.error ? ` · ${r.error}` : ""}
             </span>
           </div>
@@ -748,7 +750,7 @@ function ScannedRow({
               Xem
             </button>
           )}
-          {r.stage === "failed" && (
+          {(r.stage === "failed" || r.reusedRunAt) && (
             <button
               type="button"
               disabled={busy}
@@ -1139,11 +1141,13 @@ function AddRequestDialog({
     setSending(true);
     setError(null);
     try {
-      const res = await json<{ created: number; already: number }>(
+      const res = await json<{ created: number; reused?: number; already: number }>(
         await sendJson(API, { keywords, expandVariations }),
         "Không gửi được yêu cầu quét.",
       );
-      onSent(`+${num(res.created)} cụm vào hàng chờ${res.already ? ` · ${num(res.already)} đã có sẵn` : ""} · xong cả lần gửi sẽ nhắn Lark`);
+      onSent(
+        `+${num(res.created)} cụm vào hàng chờ${res.reused ? ` · ${num(res.reused)} cụm dùng kết quả vừa quét (≤ 3 ngày)` : ""}${res.already ? ` · ${num(res.already)} đã có sẵn` : ""} · xong cả lần gửi sẽ nhắn Lark`,
+      );
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSending(false);
