@@ -17,7 +17,7 @@ import type { NicheResearchRow, RelevanceLevel } from "./types";
 export type { RelevanceLevel } from "./types";
 
 /** Đổi bộ luật / cách chấm thì tăng số này: kết quả lượt trước khác phiên bản sẽ được AI chấm lại. */
-export const RELEVANCE_VERSION = 2;
+export const RELEVANCE_VERSION = 3;
 
 /** Tối đa từng này ASIN mỗi lần gọi AI (ngách ~70–300 ASIN → 1–2 lần gọi). */
 const ITEMS_PER_CALL = 150;
@@ -103,6 +103,9 @@ Step 1 — fix the subject. Take ONE meaning: the most common meaning for gift a
 the IT / tech profession). Synonyms, nicknames, short forms, spelling variants, singular/plural and the subject's main
 sub-types all count as the same subject (mom = mother = mama = mommy = mum; dad = father = papa = daddy; grandma = nana =
 granny; mechanical / electrical / civil engineer are engineers; xmas = christmas).
+If the subject names a GROUP rather than one member (in-laws, family, grandparents, siblings, coworkers, pets, first
+responders…), the subject is the whole group: every member of it counts as the subject ("in law" → mother-, father-,
+son-, daughter-, sister- and brother-in-law are all the subject; "grandparents" → grandma and grandpa).
 
 Step 2 — for EACH product read the title and decide who or what it is FOR or ABOUT: the recipient ("Gifts for
 Daughter", "To My Son", "Gift ... to Mom") or the design's subject. Words after "from" name the GIVER, not the
@@ -129,7 +132,7 @@ A SIBLING of the subject — another activity, sport, craft, vehicle, job or ani
 is "off", not "close": tennis for "badminton", skiing for "snowboarding", knitting for "embroidery", baseball for
 "softball", trucks for "tractor".
 Family members are never "close" to each other: a gift for a daughter, son, dad or grandma is a different subject from
-"mom".
+"mom" (unless the subject is a group that includes them, as above).
 
 "off" — anything else:
 - the subject is only the GIVER: the product is for someone else and the subject only appears after "from" ("Daughter
