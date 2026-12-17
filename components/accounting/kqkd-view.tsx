@@ -364,7 +364,10 @@ const TIP = {
   pp_revenue: "Cộng Revenue các SKU trong năm",
   pp_ads: "Cộng chi phí quảng cáo các SKU (số âm)",
   pp_profit: "Cộng Profit các SKU trong năm",
-  pp_stock: "Cộng Giá trị tồn các SKU (Tồn × giá vốn 1 sp = Tổng vốn hàng ÷ Số lượng đi hàng)",
+  pp_stock_win: "Giá trị tồn của SKU đã WIN (Phát triển) — vốn đang sinh lời",
+  pp_stock_test: "Giá trị tồn của SKU đang test — vốn đang chờ kết quả",
+  pp_stock_loss: "Giá trị tồn của SKU đã Hủy — vốn chìm, cần xả hàng hoặc thanh lý",
+  pp_stock: "Cộng Giá trị tồn các SKU (Tồn × giá vốn 1 sp = Tổng vốn hàng ÷ Số lượng đi hàng). Bấm ＋ để tách theo WIN / đang test / Hủy",
   pp_hoan: "(Basecost + Profit) ÷ Vốn test — phần vốn đã thu về",
   st_name: "Team / Store / R&D (PIC Idea) / Phôi / Ngách của SKU. Bấm dòng để xem các SKU ở SKU Testing",
   st_n: "Số SKU có Tháng listing trong khoảng thời gian đã chọn",
@@ -1375,6 +1378,10 @@ type PersonStat = {
   hoanVon: number;
   /** Giá trị tồn (Tồn × giá vốn 1 sp) */
   stock: number;
+  /** Giá trị tồn tách theo trạng thái SKU: WIN = vốn đang sinh lời · đang test = chờ kết quả · Hủy = vốn chìm */
+  stockWin: number;
+  stockTest: number;
+  stockLoss: number;
 };
 
 const SUB_BLANK = { phoi: "(chưa ghi phôi)", niche: "(chưa ghi ngách)", store: "(không rõ store)" } as const;
@@ -1415,6 +1422,8 @@ function KqkdPeople({
   const [q, setQ] = useState("");
   const [fKind, setFKind] = useState<"" | "win" | "test" | "loss">("");
   const [sort, setSort] = useState<SortState>(null);
+  // Bấm ＋ ở cột Giá trị tồn: tách thêm 3 cột tồn theo trạng thái (WIN / đang test / Hủy)
+  const [showStock, setShowStock] = useState(false);
   const onSort = (k: string) =>
     setSort((prev) => {
       const first: "asc" | "desc" = k === "name" ? "asc" : "desc";
@@ -1445,7 +1454,7 @@ function KqkdPeople({
       const raw = (rawOf(s) ?? "").trim();
       const key = personKey(raw) || "(trống)";
       const cur: PersonStat & { names: Map<string, number> } = map.get(key) || {
-        key, name: "", names: new Map(), skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
+        key, name: "", names: new Map(), skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0, stockWin: 0, stockTest: 0, stockLoss: 0,
       };
       cur.names.set(raw || "(trống)", (cur.names.get(raw || "(trống)") || 0) + 1);
       const d = derive(s);
@@ -1464,6 +1473,9 @@ function KqkdPeople({
       cur.profit += s.profit;
       cur.hoanVon += d.hoanVon;
       cur.stock += d.tonValue ?? 0;
+      if (kind === "win") cur.stockWin += d.tonValue ?? 0;
+      else if (kind === "loss") cur.stockLoss += d.tonValue ?? 0;
+      else cur.stockTest += d.tonValue ?? 0;
       map.set(key, cur);
     }
     const out: PersonStat[] = [];
@@ -1520,7 +1532,7 @@ function KqkdPeople({
     for (const s of p.skus) {
       const key = (sub === "niche" ? s.niche?.trim() : sub === "store" ? storeName?.(s.store_id) : s.product_type) || "(trống)";
       const cur: PersonStat = m.get(key) || {
-        key, name: key, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
+        key, name: key, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0, stockWin: 0, stockTest: 0, stockLoss: 0,
       };
       const d = derive(s);
       const kind = statusKind(s.status);
@@ -1538,6 +1550,9 @@ function KqkdPeople({
       cur.profit += s.profit;
       cur.hoanVon += d.hoanVon;
       cur.stock += d.tonValue ?? 0;
+      if (kind === "win") cur.stockWin += d.tonValue ?? 0;
+      else if (kind === "loss") cur.stockLoss += d.tonValue ?? 0;
+      else cur.stockTest += d.tonValue ?? 0;
       m.set(key, cur);
     }
     const list = Array.from(m.values());
@@ -1582,6 +1597,24 @@ function KqkdPeople({
       else next.add(k);
       return next;
     });
+
+  // 3 ô tồn theo trạng thái; rê chuột xem % trên tổng tồn của dòng
+  const stockSplit = (x: PersonStat) =>
+    (
+      [
+        ["win", x.stockWin, "WIN"],
+        ["test", x.stockTest, "đang test"],
+        ["loss", x.stockLoss, "Hủy"],
+      ] as const
+    ).map(([k, v, label]) => (
+      <td
+        key={k}
+        className={`${TD} bg-purple-50/40 ${zc(v)} ${k === "loss" && v > 0.005 ? "!text-red-600 font-semibold" : ""}`}
+        title={x.stock > 0 ? `Tồn ${label}: ${fmtPct(ratio(v, x.stock))} tổng tồn` : undefined}
+      >
+        {fmtUsd(v)}
+      </td>
+    ));
 
   const H = TH;
   return (
@@ -1663,7 +1696,7 @@ function KqkdPeople({
               <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
               <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{nameHeader}</SortTh>
               <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
-              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
+              <th colSpan={showStock ? 9 : 6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
             </tr>
             <tr>
               <SortTh k="n" tip={TIP.pp_n} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
@@ -1676,14 +1709,37 @@ function KqkdPeople({
               <SortTh k="revenue" tip={TIP.pp_revenue} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Revenue</SortTh>
               <SortTh k="ads" tip={TIP.pp_ads} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Ads Fee</SortTh>
               <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
-              <SortTh k="stock" tip={TIP.pp_stock} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Giá trị tồn</SortTh>
+              <th className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`} data-kq-tip={TIP.pp_stock} aria-sort={sort?.key === "stock" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+                <span className="inline-flex w-full items-center justify-end gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowStock((v) => !v)}
+                    aria-expanded={showStock}
+                    aria-label={showStock ? "Thu gọn tồn theo trạng thái" : "Tách tồn theo WIN / đang test / Hủy"}
+                    className="grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border border-purple-400 bg-white text-[13px] leading-none !text-purple-800 transition-colors hover:bg-purple-100"
+                  >
+                    {showStock ? "−" : "+"}
+                  </button>
+                  <button type="button" onClick={() => onSort("stock")} className="inline-flex cursor-pointer items-center gap-1 select-none">
+                    Giá trị tồn
+                    {sort?.key === "stock" && (sort.dir === "asc" ? <ArrowUpIcon size={11} weight="bold" className="text-blue-600" /> : <ArrowDownIcon size={11} weight="bold" className="text-blue-600" />)}
+                  </button>
+                </span>
+              </th>
+              {showStock && (
+                <>
+                  <SortTh k="stockWin" tip={TIP.pp_stock_win} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-100 !text-black font-bold`}>Tồn WIN</SortTh>
+                  <SortTh k="stockTest" tip={TIP.pp_stock_test} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-100 !text-black font-bold`}>Tồn đang test</SortTh>
+                  <SortTh k="stockLoss" tip={TIP.pp_stock_loss} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-100 !text-black font-bold`}>Tồn Hủy</SortTh>
+                </>
+              )}
               <SortTh k="hoanVonPct" tip={TIP.pp_hoan} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>% Hoàn vốn</SortTh>
             </tr>
           </thead>
           <tbody>
             {sortedPeople.length === 0 && (
               <tr>
-                <td colSpan={14} className="px-4 py-8 text-left text-sm !text-slate-500">
+                <td colSpan={showStock ? 17 : 14} className="px-4 py-8 text-left text-sm !text-slate-500">
                   Không có người / SKU khớp bộ lọc.
                 </td>
               </tr>
@@ -1720,6 +1776,7 @@ function KqkdPeople({
                     <td className={`${TD} ${zc(p.ads)}`}>{fmtUsd(p.ads)}</td>
                     <td className={`${TD} ${profitCls(p.profit)}`}>{fmtUsd(p.profit)}</td>
                     <td className={`${TD} ${zc(p.stock)}`}>{fmtUsd(p.stock)}</td>
+                    {showStock && stockSplit(p)}
                     <td className={TD}><HoanVonBar v={ratio(p.hoanVon, p.von)} /></td>
                   </tr>
                   {isOpen &&
@@ -1758,6 +1815,7 @@ function KqkdPeople({
                           <td className={`${TD} ${zc(f.ads)}`}>{fmtUsd(f.ads)}</td>
                           <td className={`${TD} ${profitCls(f.profit)}`}>{fmtUsd(f.profit)}</td>
                           <td className={`${TD} ${zc(f.stock)}`}>{fmtUsd(f.stock)}</td>
+                          {showStock && stockSplit(f)}
                           <td className={TD}>
                             <HoanVonBar v={ratio(f.hoanVon, f.von)} />
                           </td>
