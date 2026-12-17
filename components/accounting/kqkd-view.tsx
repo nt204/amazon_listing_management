@@ -1384,6 +1384,7 @@ function KqkdPeople({
   nameHeader = "Người",
   sub = "phoi",
   extra,
+  byName = false,
 }: {
   skus: KqkdSku[];
   currentMonth: string;
@@ -1397,6 +1398,8 @@ function KqkdPeople({
   sub?: "phoi" | "niche";
   /** Nút chọn nhóm + khung thời gian (chỉ ở All) */
   extra?: ReactNode;
+  /** Mặc định xếp theo tên (Team: FBA 1 → FBA 2 → FBA 3) thay vì Profit */
+  byName?: boolean;
 }) {
   const rawOf = (s: KqkdSku) => (groupOf ? groupOf(s) : s[role]);
   const blankName = groupOf ? "(trống)" : "(chưa ghi tên)";
@@ -1462,9 +1465,17 @@ function KqkdPeople({
       p.skus.sort((a, b) => b.profit - a.profit);
       out.push({ ...p, name });
     }
-    return out.sort((a, b) => (a.key === "(trống)" ? 1 : b.key === "(trống)" ? -1 : b.profit - a.profit || b.n - a.n));
+    return out.sort((a, b) =>
+      a.key === "(trống)"
+        ? 1
+        : b.key === "(trống)"
+          ? -1
+          : byName
+            ? a.name.localeCompare(b.name, "vi", { numeric: true })
+            : b.profit - a.profit || b.n - a.n
+    );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filtered, role, groupOf, currentMonth]);
+  }, [filtered, role, groupOf, currentMonth, byName]);
 
   // Sắp xếp người theo cột đã chọn; "(chưa ghi tên)" luôn ở cuối
   const sortedPeople = useMemo(() => {
@@ -1547,7 +1558,7 @@ function KqkdPeople({
 
   const H = TH;
   return (
-    <section className="mx-3 mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+    <section className="mx-3 mb-3 rounded-xl border border-slate-200 bg-white shadow-2xs">
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
         <h3
           className="text-[14px] font-bold text-slate-800"
@@ -1841,6 +1852,7 @@ function KqkdStats({
       groupOf={groupOf}
       nameHeader={groupLabel}
       sub={group === "phoi" ? "niche" : "phoi"}
+      byName={group === "team"}
       extra={
         <>
           <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
