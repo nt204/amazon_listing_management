@@ -909,6 +909,7 @@ export function MarketOverview({
   const deferredQuery = useDeferredValue(query);
   // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
   const onlyCrawled = true;
+  const [hideZeroAsin, setHideZeroAsin] = useState(false);
   // Tuổi listing tính vào số liệu ngách: ≤ 3 / 6 / 12 tháng hoặc mọi listing (mặc định 12 tháng)
   const [ageWindow, setAgeWindow] = useState<AgeChoice>(DEFAULT_AGE);
   const [draftAge, setDraftAge] = useState<AgeChoice>(DEFAULT_AGE);
@@ -1059,9 +1060,10 @@ export function MarketOverview({
           (r.niche ?? "").toLowerCase().includes(q) ||
           (r.variants ?? []).some((v) => v.toLowerCase().includes(q))) &&
         (!onlyCrawled || r.summary) &&
+        (!hideZeroAsin || (r.summary?.podCount ?? 0) > 0) &&
         inRanges(r, ranges),
     );
-  }, [derivedRows, productType, group, fulfillment, deferredQuery, onlyCrawled, ranges]);
+  }, [derivedRows, productType, group, fulfillment, deferredQuery, onlyCrawled, hideZeroAsin, ranges]);
 
   const stats = useMemo(() => {
     const prices: number[] = [];
@@ -1209,6 +1211,19 @@ export function MarketOverview({
           <option value="fba">Chủ yếu FBA</option>
           <option value="fbm">Chủ yếu FBM</option>
         </select>
+        <button
+          type="button"
+          aria-pressed={hideZeroAsin}
+          onClick={() => setHideZeroAsin((v) => !v)}
+          title="Ẩn các ngách có 0 ASIN"
+          className={`min-h-[40px] rounded-lg border px-3 font-semibold transition-colors ${
+            hideZeroAsin
+              ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
+              : "border-slate-300 bg-white text-slate-700 hover:border-[#2D8952] hover:text-[#236E41]"
+          }`}
+        >
+          Ẩn ngách 0
+        </button>
         {filterCount > 0 && (
           <button
             type="button"
