@@ -173,6 +173,7 @@ export async function POST(request: Request) {
       total: Math.round(parsed.rows.reduce((sum, r) => sum + (isFbmCostExcluded(r.status) ? 0 : r.totalFee), 0) * 100) / 100,
       excluded: parsed.excluded,
       mode: parsed.mode,
+      sup: parsed.sup,
       sourceRows: parsed.sourceRows,
       duplicates: parsed.duplicates,
       skipped: parsed.skipped,
@@ -195,7 +196,7 @@ export async function POST(request: Request) {
     // Bước 2: lưu
     if (!parsed) throw new ApiError(MISSING_COLUMNS, 400);
     if (!parsed.rows.length) throw new ApiError(`File "${file.name}" không có dòng nào có mã đơn + phí là số.`, 400);
-    const saved = await saveFbmOrderCosts(parsed.rows, { source: "file", fileName: file.name, actor: actorName });
+    const saved = await saveFbmOrderCosts(parsed.rows, { source: "file", fileName: file.name, sup: parsed.sup, actor: actorName });
     return Response.json({
       ...saved,
       ...summary,

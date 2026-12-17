@@ -141,6 +141,7 @@ test("file Merchize: External number + Fulfillment cost (tổng ở dòng đầu
   ]);
   assert.ok(parsed);
   assert.equal(parsed.orderColumn, "External number");
+  assert.equal(parsed.sup, "Merchize");
   assert.equal(parsed.feeColumn, "Fulfillment cost");
   assert.deepEqual(parsed.rows, [
     { orderId: "113-2240899-7369836", totalFee: 18.08, status: "fulfilled" },
@@ -160,6 +161,7 @@ test("file Dreamship Orders.xlsx: reference_id (không phải order_id Dreamship
   ]);
   assert.ok(parsed);
   assert.equal(parsed.orderColumn, "reference_id");
+  assert.equal(parsed.sup, "Dreamship");
   assert.equal(parsed.feeColumn, "total_cost");
   assert.equal(parsed.mode, "dedupe");
   assert.deepEqual(parsed.rows, [
@@ -169,4 +171,11 @@ test("file Dreamship Orders.xlsx: reference_id (không phải order_id Dreamship
     { orderId: "111-0000000-0000002", totalFee: 14.88, status: "Refunded" },
   ]);
   assert.equal(parsed.excluded, 2);
+});
+
+test("xưởng theo mẫu file: Order_*.xlsx không đoán, Printway / Printbelle theo cột đặc trưng", () => {
+  const sup = (header: string[]) => parseFbmCostTable([header, header.map((_, i) => (i === 0 ? "111-0000000-0000001" : 1))])?.sup;
+  assert.equal(sup(["Order ID", "Order Code", "Total Fee", "Status"]), null);
+  assert.equal(sup(["OrderName", "PWOrderId", "ItemSku", "NetPrice"]), "Printway");
+  assert.equal(sup(["Order_Id", "Printbelle_Item_SKU", "Total_price(USD)"]), "Printbelle");
 });

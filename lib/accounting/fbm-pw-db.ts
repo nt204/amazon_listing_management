@@ -82,6 +82,7 @@ const COST_AGG = (sql: Sql) => sql`
   array_agg(DISTINCT ${STATUS_LABEL(sql)}) FILTER (WHERE COALESCE(c.factory_status, '') <> '') AS status_labels,
   string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
   string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
+  string_agg(DISTINCT c.factory_sup, ', ' ORDER BY c.factory_sup) AS factory_sup,
   MAX(c.updated_at) AS updated_at
 `;
 
@@ -116,7 +117,7 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         NULL::text AS order_date,
         NULL::text AS skus,
         NULL::int AS quantity,
-        NULL::text AS sup,
+        c.factory_sup AS sup,
         CASE WHEN COALESCE(c.total_fee, 0) > 0 OR c.has_excluded THEN 'imported' ELSE 'provisional' END AS cost_status,
         c.statuses,
         c.status_labels,
@@ -203,7 +204,12 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         o.order_date::text AS order_date,
         o.skus,
         o.quantity,
-        o.sup,
+        -- Đơn đã có file xưởng nhận ra xưởng (Dreamship, Printway…): Sup = xưởng của file; còn lại theo Bảng mã FBM
+        CASE
+          WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) AND c.factory_sup IS NOT NULL
+            THEN c.factory_sup
+          ELSE o.sup
+        END AS sup,
         CASE
           WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN 'imported'
           ELSE 'provisional'
@@ -390,7 +396,7 @@ export interface FbmCostSaveResult {
 /** Ghi Basecost theo Order ID: Order ID đã có thì thay Total Fee + Status mới. */
 export async function saveFbmOrderCosts(
   rows: FbmOrderCost[],
-  meta: { source: "file" | "manual"; fileName?: string | null; actor: string },
+  meta: { source: "file" | "manual"; fileName?: string | null; sup?: string | null; actor: string },
 ): Promise<FbmCostSaveResult> {
   const sql = await getDatabaseClient();
   let inserted = 0;
@@ -399,18 +405,19 @@ export async function saveFbmOrderCosts(
     for (let i = 0; i < rows.length; i += 2000) {
       const chunk = rows.slice(i, i + 2000);
       const written = await tx<{ inserted: boolean }[]>`
-        INSERT INTO accounting_fbm_order_costs (order_id, total_fee, factory_status, source, file_name, updated_by, updated_at)
-        SELECT r.order_id, r.total_fee, NULLIF(r.factory_status, ''), ${meta.source}, ${meta.fileName ?? null}, ${meta.actor}, NOW()
+        INSERT INTO accounting_fbm_order_costs (order_id, total_fee, factory_status, factory_sup, source, file_name, updated_by, updated_at)
+        SELECT r.order_id, r.total_fee, NULLIF(r.factory_status, ''), ${meta.sup ?? null}::text, ${meta.source}, ${meta.fileName ?? null}, ${meta.actor}, NOW()
         FROM unnest(
           ${chunk.map((r) => r.orderId)}::text[],
           ${chunk.map((r) => r.totalFee)}::numeric[],
           ${chunk.map((r) => r.status ?? "")}::text[]
         ) AS r(order_id, total_fee, factory_status)
         ON CONFLICT (order_id) DO UPDATE SET
-          total_fee = EXCLUDED.total_fee, factory_status = EXCLUDED.factory_status, source = EXCLUDED.source,
-          file_name = EXCLUDED.file_name, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
+          total_fee = EXCLUDED.total_fee, factory_status = EXCLUDED.factory_status, factory_sup = EXCLUDED.factory_sup,
+          source = EXCLUDED.source, file_name = EXCLUDED.file_name, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
         WHERE accounting_fbm_order_costs.total_fee IS DISTINCT FROM EXCLUDED.total_fee
            OR accounting_fbm_order_costs.factory_status IS DISTINCT FROM EXCLUDED.factory_status
+           OR accounting_fbm_order_costs.factory_sup IS DISTINCT FROM EXCLUDED.factory_sup
         RETURNING (xmax = 0) AS inserted
       `;
       for (const w of written) {

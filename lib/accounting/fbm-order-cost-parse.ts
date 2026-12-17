@@ -38,6 +38,8 @@ export interface FbmCostParseResult {
   skipped: number;
   /** Đơn hủy / hoàn 100% theo cột Status (vẫn lưu, không tính basecost) */
   excluded: number;
+  /** Xưởng nhận ra theo mẫu file (Dreamship / Printway / Printbelle / Merchize); null = không chắc (vd Order_*.xlsx) */
+  sup: string | null;
 }
 
 const norm = (value: unknown) =>
@@ -74,6 +76,19 @@ const PAYMENT_STATUS_HEADERS = ["paymentstatus"];
 // Dreamship: có "reference_id" + "total_cost" thì mã đơn Amazon nằm ở reference_id (order_id là mã đơn Dreamship)
 const DREAMSHIP_ORDER = "referenceid";
 const DREAMSHIP_FEE = "totalcost";
+/**
+ * Xưởng của file theo các cột đặc trưng của mẫu export. Mẫu Order_*.xlsx (Order ID + Total Fee) dùng chung nhiều xưởng
+ * nên không đoán → null (cột Sup của bảng Basecost FBM lấy theo Bảng mã FBM).
+ */
+export function detectFactorySup(keys: string[]): string | null {
+  const has = (k: string) => keys.includes(k);
+  if (has(DREAMSHIP_ORDER) && has(DREAMSHIP_FEE)) return "Dreamship";
+  if (has("printbelleitemsku") || has("totalpriceusd")) return "Printbelle";
+  if (has("pworderid") || has("netprice")) return "Printway";
+  if (has("externalnumber") && has("fulfillmentcost")) return "Merchize";
+  return null;
+}
+
 const LINE_KEY_HEADERS = ["pworderid", "itemsku", "lineitemid", "itemid", "printbelleitemsku", "orderitemid"];
 
 // Printbelle ghi đơn gửi lại "111-2222222-3333333R1" → "RS-111-2222222-3333333" (R2 → RS-RS-…), để gộp vào đơn gốc.
@@ -225,6 +240,7 @@ export function parseFbmCostTable(table: unknown[][], columns?: { order: number;
     duplicates,
     skipped,
     excluded: rows.filter((r) => isFbmCostExcluded(r.status)).length,
+    sup: detectFactorySup(header.labels.map(norm)),
   };
 }
 
