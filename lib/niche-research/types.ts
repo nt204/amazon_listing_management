@@ -131,6 +131,10 @@ const BIG_BRANDS = [
   "polonaise", "rauch", "shatterproof", "national tree", "balsam hill", "waterford", "pandora", "lladro",
   "hamilton collection", "bradford exchange", "boston warehouse", "midwest-cbk", "ganz", "demdaco",
   "silvestri", "december diamonds", "clever creations", "trendy", "funko", "american greetings",
+  // 17/12/2026: hàng thương hiệu / xưởng lọt bước AI phân loại POD (bình giữ nhiệt, hàng license thể thao, đồ gia dụng)
+  "swig life", "yeti", "stanley", "hydrojug", "hydro flask", "simple modern", "rtic", "owala", "contigo", "tervis",
+  "boelter brands", "topperscot", "wincraft", "fanmats", "rico industries", "foco", "grunt style", "kate spade",
+  "mud pie", "spode", "marvel", "thymes", "collective home", "topadorn", "searoomy",
 ];
 
 export function isBigBrand(brand: string): boolean {

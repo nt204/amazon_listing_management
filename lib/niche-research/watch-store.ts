@@ -272,10 +272,11 @@ export async function listDueWatchItems(
       -- Bước Amazon đã xong, chờ SellerSprite → luôn tới hạn (trừ khi vừa lỗi vì lý do khác: theo nhịp thử lại như trên)
       OR (${hasHits} AND COALESCE(last_status, '') <> 'failed')
     )
-    -- Ngách người dùng yêu cầu quét trước (thêm trước quét trước), rồi ngách được "đưa lên đầu" (đưa sau thì đứng sau),
-    -- rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu nhưng cần quét lại (bộ lọc đổi), rồi ngách chưa quét lần
-    -- nào, rồi ngách quét lâu nhất
-    ORDER BY ${openRequest} NULLS LAST, priority_at NULLS LAST, ${hasHits} DESC, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
+    -- Ngách người dùng yêu cầu quét trước (thêm trước quét trước), rồi ngách đã quét xong Amazon chỉ chờ SellerSprite
+    -- (không tốn lượt Amazon; 17/12 để sau "đưa lên đầu" thì 512 ngách đưa lên đầu làm ~150 lượt chờ kẹt cả ngày), rồi
+    -- ngách được "đưa lên đầu" (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu nhưng cần
+    -- quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
+    ORDER BY ${openRequest} NULLS LAST, ${hasHits} DESC, priority_at NULLS LAST, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
       last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
     LIMIT ${limit}
   `;
