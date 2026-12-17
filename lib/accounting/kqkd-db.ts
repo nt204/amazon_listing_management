@@ -37,6 +37,8 @@ export interface KqkdMonthMeta {
 
 export interface KqkdSku {
   id: string;
+  /** Store của SKU (All gộp nhiều store) — để gom theo Store / Team */
+  store_id: string;
   sku: string;
   asin: string | null;
   product_type: string | null;
@@ -375,6 +377,7 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
     const winBasecost = unitCost != null ? unitCost * winQty : null;
     return {
       id: c.id,
+      store_id: storeId,
       sku: c.sku,
       asin: c.asin,
       product_type: c.product_type,

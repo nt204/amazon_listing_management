@@ -16,7 +16,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
-import { storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
+import { parseStoreTeams, storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
 import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
@@ -42,6 +42,7 @@ interface MonthCell {
 
 interface KqkdSku {
   id: string;
+  store_id?: string;
   sku: string;
   asin: string | null;
   product_type: string | null;
@@ -365,6 +366,8 @@ const TIP = {
   pp_profit: "Cộng Profit các SKU trong năm",
   pp_stock: "Cộng Giá trị tồn các SKU (Tồn × giá vốn 1 sp = Tổng vốn hàng ÷ Số lượng đi hàng)",
   pp_hoan: "(Basecost + Profit) ÷ Vốn test — phần vốn đã thu về",
+  st_name: "Nhóm theo lựa chọn: Team / Store / R&D (PIC Idea) / Phôi / Ngách của SKU. Bấm dòng để xem các SKU ở SKU Testing",
+  st_n: "Số SKU có Tháng listing trong khoảng thời gian đã chọn",
 } as const;
 
 function HeaderTips() {
@@ -1712,6 +1715,284 @@ function KqkdPeople({
   );
 }
 
+// ===== THỐNG KÊ: gom SKU theo Team / Store / R&D / Phôi / Ngách, trong khoảng tháng listing tự chọn =====
+type StatGroup = "team" | "store" | "rnd" | "phoi" | "niche";
+const STAT_GROUPS: { key: StatGroup; label: string }[] = [
+  { key: "team", label: "Team" },
+  { key: "store", label: "Store" },
+  { key: "rnd", label: "R&D" },
+  { key: "phoi", label: "Phôi" },
+  { key: "niche", label: "Ngách" },
+];
+const EMPTY_GROUP = "(trống)";
+
+function newStat(key: string, name: string): PersonStat {
+  return { key, name, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0 };
+}
+function addToStat(cur: PersonStat, s: KqkdSku, currentMonth: string) {
+  const d = derive(s);
+  const kind = statusKind(s.status);
+  cur.skus.push(s);
+  cur.n += 1;
+  cur[kind] += 1;
+  if (s.eval_month && s.eval_month < currentMonth) {
+    cur.due += 1;
+    if (kind === "win") cur.winDue += 1;
+  }
+  cur.von += s.von_hang;
+  cur.revenue += s.revenue;
+  cur.ads += s.ads_fee;
+  cur.basecost += d.basecost;
+  cur.profit += s.profit;
+  cur.hoanVon += d.hoanVon;
+  cur.stock += d.tonValue ?? 0;
+}
+
+function KqkdStats({
+  stores,
+  storeId,
+  year,
+  pageSkus,
+  fPhoi,
+  currentMonth,
+  onJump,
+}: {
+  stores: Store[];
+  storeId: string;
+  /** Năm trang đang tải — dữ liệu năm này lấy luôn từ trang, năm khác tự tải thêm */
+  year: number;
+  pageSkus: KqkdSku[];
+  fPhoi: string;
+  currentMonth: string;
+  onJump: (label: string, skus: string[]) => void;
+}) {
+  const [group, setGroup] = useState<StatGroup>("team");
+  // null = cả năm đang xem; còn lại = khoảng tháng listing YYYY-MM (chọn qua năm được)
+  const [range, setRange] = useState<{ from: string; to: string } | null>(null);
+  const [sort, setSort] = useState<SortState>(null);
+  const from = range?.from ?? `${year}-01`;
+  const to = range?.to ?? `${year}-12`;
+
+  // SKU các năm khác năm đang xem: tải thêm theo store + năm, giữ lại để đổi qua lại không tải lại
+  const [extra, setExtra] = useState<Record<string, KqkdSku[]>>({});
+  const [err, setErr] = useState<{ key: string; msg: string } | null>(null);
+  const years = useMemo(() => {
+    const out: number[] = [];
+    for (let y = Number(from.slice(0, 4)); y <= Number(to.slice(0, 4)); y++) out.push(y);
+    return out;
+  }, [from, to]);
+  const missing = useMemo(() => years.filter((y) => y !== year && !(`${storeId}|${y}` in extra)), [years, year, storeId, extra]);
+  const missingKey = `${storeId}|${missing.join(",")}`;
+  const loadingYears = missing.length && err?.key !== missingKey ? missing : [];
+  useEffect(() => {
+    if (!missing.length || !storeId) return;
+    let cancelled = false;
+    const need = missing;
+    Promise.all(
+      need.map(async (y) => {
+        const res = await fetch(`/api/accounting/financials/kqkd?${new URLSearchParams({ store_id: storeId, year: String(y) })}`);
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || `Không tải được dữ liệu năm ${y}`);
+        return [`${storeId}|${y}`, (json as KqkdData).skus || []] as const;
+      })
+    )
+      .then((rows) => {
+        if (!cancelled) setExtra((prev) => ({ ...prev, ...Object.fromEntries(rows) }));
+      })
+      .catch((e) => {
+        if (!cancelled) setErr({ key: `${storeId}|${need.join(",")}`, msg: e instanceof Error ? e.message : "Không tải được dữ liệu" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [missing, storeId]);
+
+  const skus = useMemo(() => {
+    const pool = years.flatMap((y) => (y === year ? pageSkus : extra[`${storeId}|${y}`] || []));
+    return pool.filter(
+      (s) => s.listing_month >= from && s.listing_month <= to && (!fPhoi || (s.product_type || EMPTY_GROUP) === fPhoi)
+    );
+  }, [years, year, pageSkus, extra, storeId, from, to, fPhoi]);
+
+  const rows = useMemo(() => {
+    const storeById = new Map(stores.map((st) => [st.id, st]));
+    const names = group === "rnd" ? personNames(skus, "pic_idea") : null;
+    const groupOf = (s: KqkdSku): string => {
+      const st = s.store_id ? storeById.get(s.store_id) : undefined;
+      switch (group) {
+        case "team":
+          return st ? parseStoreTeams(st.team).join(", ") || "(chưa có team)" : "(chưa có team)";
+        case "store":
+          return st?.name || s.store_id || EMPTY_GROUP;
+        case "rnd":
+          return names!.get(personKey(s.pic_idea) || "(trống)") || "(chưa ghi tên)";
+        case "phoi":
+          return s.product_type?.trim() || EMPTY_GROUP;
+        case "niche":
+          return s.niche?.trim() || EMPTY_GROUP;
+      }
+    };
+    const map = new Map<string, PersonStat>();
+    for (const s of skus) {
+      const k = groupOf(s);
+      const cur = map.get(k) || newStat(k, k);
+      addToStat(cur, s, currentMonth);
+      map.set(k, cur);
+    }
+    const list = Array.from(map.values());
+    const isBlank = (p: PersonStat) => p.key === EMPTY_GROUP || p.key.startsWith("(chưa");
+    const k = sort?.key ?? "profit";
+    const sign = sort ? (sort.dir === "asc" ? 1 : -1) : -1;
+    const val = (x: PersonStat): number | string | null =>
+      k === "name" ? x.name : k === "hoanVonPct" ? ratio(x.hoanVon, x.von) : k === "rate" ? ratio(x.winDue, x.due) : ((x as unknown as Record<string, number>)[k] ?? null);
+    return list.sort((a, b) => {
+      if (isBlank(a) !== isBlank(b)) return isBlank(a) ? 1 : -1;
+      const x = val(a);
+      const y = val(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      if (typeof x === "string" || typeof y === "string") return sign * String(x).localeCompare(String(y), "vi");
+      return sign * (x - y);
+    });
+  }, [skus, group, stores, currentMonth, sort]);
+
+  const total = useMemo(() => {
+    const t = newStat("__total", "Tổng");
+    for (const s of skus) addToStat(t, s, currentMonth);
+    return t;
+  }, [skus, currentMonth]);
+
+  const onSort = (key: string) =>
+    setSort((prev) => {
+      const first: "asc" | "desc" = key === "name" ? "asc" : "desc";
+      if (prev?.key !== key) return { key, dir: first };
+      if (prev.dir === first) return { key, dir: first === "asc" ? "desc" : "asc" };
+      return null;
+    });
+
+  const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
+  const rangeText = from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`;
+  const fy = Number(from.slice(0, 4));
+  const ty = Number(to.slice(0, 4));
+  const H = TH;
+  const cells = (p: PersonStat) => (
+    <>
+      <td className={`${TD} ${SEP}`}>{p.n}</td>
+      <td className={`${TD} ${zc(p.due)}`}>{p.due}</td>
+      <td className={`${TD} ${p.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{p.win}</td>
+      <td className={`${TD} ${zc(p.test)}`}>{p.test}</td>
+      <td className={`${TD} ${zc(p.loss)}`}>{p.loss}</td>
+      <td className={`${TD} text-center`} title={p.due ? `${p.winDue}/${p.due} SKU đã đánh giá là WIN` : "Chưa có SKU đến hạn đánh giá"}>
+        <RatePill v={ratio(p.winDue, p.due)} />
+      </td>
+      <td className={`${TD} ${SEP} ${zc(p.von)}`}>{fmtUsd(p.von)}</td>
+      <td className={`${TD} ${zc(p.revenue)}`}>{fmtUsd(p.revenue)}</td>
+      <td className={`${TD} ${zc(p.ads)}`}>{fmtUsd(p.ads)}</td>
+      <td className={`${TD} ${profitCls(p.profit)}`}>{fmtUsd(p.profit)}</td>
+      <td className={`${TD} ${zc(p.stock)}`}>{fmtUsd(p.stock)}</td>
+      <td className={TD}><HoanVonBar v={ratio(p.hoanVon, p.von)} /></td>
+    </>
+  );
+
+  return (
+    <section className="mx-3 mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
+        <h3 className="text-[14px] font-bold text-slate-800">THỐNG KÊ</h3>
+        <div className="ml-2 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+          {STAT_GROUPS.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              aria-pressed={group === o.key}
+              onClick={() => setGroup(o.key)}
+              className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
+                group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
+              <span className="relative z-10">{o.label}</span>
+            </button>
+          ))}
+        </div>
+        <div title="Khoảng tháng listing">
+          <MonthRangePicker
+            value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
+            allowAllYear
+            minYear={2024}
+            onChange={(v) => {
+              if (v.from === "all") {
+                setRange(v.year === year ? null : { from: `${v.year}-01`, to: `${v.year}-12` });
+                return;
+              }
+              const a = ym2(v.year, v.from);
+              const b = v.to == null ? a : ym2(v.toYear ?? v.year, v.to);
+              setRange(a <= b ? { from: a, to: b } : { from: b, to: a });
+            }}
+          />
+        </div>
+        {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
+        {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
+      </div>
+
+      <div className="overflow-x-auto">
+        <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
+          <thead>
+            <tr>
+              <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
+              <SortTh k="name" tip={TIP.st_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{groupLabel}</SortTh>
+              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
+              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
+            </tr>
+            <tr>
+              <SortTh k="n" tip={TIP.st_n} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
+              <SortTh k="due" tip={TIP.pp_due} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đã đánh giá</SortTh>
+              <SortTh k="win" tip={TIP.pp_win} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>WIN</SortTh>
+              <SortTh k="test" tip={TIP.pp_test} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đang test</SortTh>
+              <SortTh k="loss" tip={TIP.pp_loss} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Hủy</SortTh>
+              <SortTh k="rate" tip={TIP.pp_rate} sort={sort} onSort={onSort} className={`${TH_BASE} text-center bg-blue-200 !text-black font-bold`}>Tỉ lệ WIN</SortTh>
+              <SortTh k="von" tip={TIP.pp_von} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-purple-200 !text-black font-bold`}>Vốn test</SortTh>
+              <SortTh k="revenue" tip={TIP.pp_revenue} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Revenue</SortTh>
+              <SortTh k="ads" tip={TIP.pp_ads} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Ads Fee</SortTh>
+              <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
+              <SortTh k="stock" tip={TIP.pp_stock} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Giá trị tồn</SortTh>
+              <SortTh k="hoanVonPct" tip={TIP.pp_hoan} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>% Hoàn vốn</SortTh>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length > 0 && (
+              <tr className="bg-emerald-200/90 border-y-2 border-emerald-400 [&>td]:!font-black [&>td]:!text-black">
+                <td className={TD} />
+                <td className={`${TDL} font-bold`}>Tổng · {rangeText}</td>
+                {cells(total)}
+              </tr>
+            )}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={14} className="px-4 py-8 text-left text-sm !text-slate-500">
+                  {loadingYears.length ? "Đang tải…" : `Không có SKU listing trong ${rangeText}.`}
+                </td>
+              </tr>
+            )}
+            {rows.map((p, i) => (
+              <tr
+                key={p.key}
+                onClick={() => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku))}
+                title="Xem các SKU này ở SKU Testing"
+                className={`cursor-pointer transition-colors duration-150 hover:!bg-amber-50/60 ${i % 2 ? "bg-slate-50/80" : "bg-white"}`}
+              >
+                <td className={`${TD} !text-center !text-slate-400`}>{i + 1}</td>
+                <td className={`${TDL} font-semibold`}>
+                  <span className={p.key === EMPTY_GROUP || p.key.startsWith("(chưa") ? "italic text-slate-400" : ""}>{p.name}</span>
+                </td>
+                {cells(p)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 // Mục "KQKD SKU" riêng trên sidebar: hai trang Tổng quan tháng / SKU Testing chuyển bằng nút trên thanh công cụ.
 // Link từ tin Lark "SKU cần đánh giá" (lib/accounting/sku-eval-reminder.ts):
 // ?view=accounting&section=kqkd&kqkd_store=<storeId>&kqkd_year=2026&kqkd_skus=A,B&kqkd_label=...
@@ -2947,6 +3228,16 @@ export function KqkdView() {
               skus={baseSkus}
               currentMonth={currentMonth}
               role={peopleRole}
+              onJump={jumpToSkus}
+            />
+
+            <KqkdStats
+              stores={stores}
+              storeId={selectedStoreId}
+              year={year}
+              pageSkus={rawSkus}
+              fPhoi={fPhoi}
+              currentMonth={currentMonth}
               onJump={jumpToSkus}
             />
           </AccountingViewTransition>
