@@ -40,7 +40,8 @@ const statusTitle = (row: FbmPwCostRow) =>
   (row.statuses ?? []).map((s) => `${s.order_id}: ${s.status}${s.excluded ? " (không tính basecost)" : ""}`).join("\n");
 
 // Đơn không tính basecost: có dòng đơn xưởng hủy / hoàn 100% và không còn dòng nào được tính (basecost = 0)
-const notCounted = (row: FbmPwCostRow) => Boolean(row.statuses?.some((s) => s.excluded)) && !row.total_fee;
+// hoặc đơn đã hủy trên Amazon
+const notCounted = (row: FbmPwCostRow) => row.amz_cancelled || (Boolean(row.statuses?.some((s) => s.excluded)) && !row.total_fee);
 
 function monthLabel(month: string | null) {
   if (!month) return "Chưa khớp đơn (mọi store)";
@@ -261,10 +262,18 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
                     <td className="text-center font-medium text-slate-500 tabular-nums">{(page - 1) * limit + index + 1}</td>
                     <td className="font-mono text-[12px]">{row.order_id}</td>
                     <td className="text-right font-semibold tabular-nums">{money(row.total_fee)}</td>
-                    <td className="max-w-[300px] truncate" title={statusTitle(row)}>
-                      {row.statuses?.length ? (
+                    <td
+                      className="max-w-[300px] truncate"
+                      title={[row.amz_cancelled ? "Đơn đã hủy trên Amazon (không tính basecost, doanh thu)" : "", statusTitle(row)].filter(Boolean).join("\n")}
+                    >
+                      {row.statuses?.length || row.amz_cancelled ? (
                         <span className="inline-flex items-center gap-1">
-                          {row.statuses.map((s) => (
+                          {row.amz_cancelled && (
+                            <span className="inline-flex items-center rounded-md bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">
+                              Hủy trên Amazon
+                            </span>
+                          )}
+                          {(row.statuses ?? []).map((s) => (
                             <span
                               key={s.order_id}
                               className={

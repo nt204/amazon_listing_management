@@ -20,6 +20,8 @@ export interface FbmPwCostRow {
   cost_status: "imported" | "provisional";
   /** Status theo từng dòng file đơn xưởng của đơn (gồm đơn gửi lại RS-); excluded = hủy / hoàn 100%, không tính basecost */
   statuses: { order_id: string; status: string; excluded: boolean }[] | null;
+  /** Đơn đã hủy trên Amazon (order-status Cancelled): không tính basecost / doanh thu, basecost = 0 */
+  amz_cancelled: boolean;
 }
 
 export interface FbmPwMonth {
@@ -111,7 +113,8 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         NULL::text AS sup,
         CASE WHEN COALESCE(c.total_fee, 0) > 0 OR c.has_excluded THEN 'imported' ELSE 'provisional' END AS cost_status,
         c.statuses,
-        c.status_labels
+        c.status_labels,
+        false AS amz_cancelled
       FROM agg c
       WHERE NOT EXISTS (
         SELECT 1 FROM accounting_orders ao
@@ -150,7 +153,8 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
         SUM(ao.quantity)::int AS quantity,
         string_agg(DISTINCT COALESCE(me.sup, ms.sup), ', ' ORDER BY COALESCE(me.sup, ms.sup))
           FILTER (WHERE COALESCE(me.sup, ms.sup) IS NOT NULL) AS sup,
-        SUM(COALESCE(ao.quantity, 0) * COALESCE(me.total_cost, ms.total_cost, 0))::float AS est_cost
+        SUM(COALESCE(ao.quantity, 0) * COALESCE(me.total_cost, ms.total_cost, 0))::float AS est_cost,
+        bool_and(LOWER(COALESCE(ao.order_status, '')) IN ('cancelled', 'canceled')) AS amz_cancelled
       FROM accounting_orders ao
       LEFT JOIN fbm_master me
         ON me.sku_key = UPPER(TRIM(COALESCE(ao.sku, ''))) AND me.asin_key = UPPER(TRIM(COALESCE(ao.asin, '')))
@@ -172,7 +176,9 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
     base AS (
       SELECT
         o.amazon_order_id AS order_id,
+        -- Đơn hủy trên Amazon: basecost = 0 dù file xưởng có phí (như FBM theo ngày / báo cáo tháng)
         CASE
+          WHEN o.amz_cancelled THEN 0::float
           WHEN c.order_id IS NOT NULL AND (COALESCE(c.total_fee, 0) > 0 OR c.has_excluded) THEN c.total_fee::float
           ELSE COALESCE(o.est_cost, 0)::float
         END AS total_fee,
@@ -197,7 +203,8 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
           ELSE 'provisional'
         END AS cost_status,
         c.statuses,
-        c.status_labels
+        c.status_labels,
+        o.amz_cancelled
       FROM o
       LEFT JOIN fbm_costs c ON c.order_id = o.amazon_order_id
     )

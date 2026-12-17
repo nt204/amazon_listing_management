@@ -59,7 +59,10 @@ export async function GET(request: Request) {
         rows.map((r) => ({
           ...r,
           sup: r.sup ?? "",
-          status_text: (r.statuses ?? []).map((x) => (x.order_id === r.order_id ? x.status : `${x.order_id}: ${x.status}`)).join("; "),
+          status_text: [
+            ...(r.amz_cancelled ? ["Hủy trên Amazon"] : []),
+            ...(r.statuses ?? []).map((x) => (x.order_id === r.order_id ? x.status : `${x.order_id}: ${x.status}`)),
+          ].join("; "),
           cost_status_label: r.cost_status === "imported" ? "Basecost chuẩn (Sup)" : "Basecost tạm tính",
           file_name:
             r.cost_status === "provisional"
@@ -73,7 +76,7 @@ export async function GET(request: Request) {
       // Đơn xưởng hủy / hoàn 100%: chữ đỏ ở cột Status; đơn không tính basecost (basecost = 0) tô đỏ cả dòng
       ws.eachRow((row, n) => {
         const r = n > 1 ? rows[n - 2] : null;
-        if (!r?.statuses?.some((x) => x.excluded)) return;
+        if (!r?.amz_cancelled && !r?.statuses?.some((x) => x.excluded)) return;
         if (!r.total_fee) {
           row.eachCell({ includeEmpty: true }, (cell) => {
             cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FFFEE2E2" } };
