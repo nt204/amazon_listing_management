@@ -19,6 +19,7 @@ import {
 } from "@phosphor-icons/react";
 import type { ScanQueueInfo } from "@/lib/niche-research/scan-requests";
 import type { StoreRequestView } from "@/lib/niche-research/store-requests";
+import { OtherQueueList, QueueKindTabs, type QueueKind } from "./other-queue-list";
 import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
 const STEPS = ["Quét Store", "SellerSprite", "AI phân loại", "Tổng hợp"];
@@ -547,6 +548,7 @@ function StoreQueueDialog({
   onClose: () => void;
   onCancel: (id: string) => void;
 }) {
+  const [view, setView] = useState<QueueKind>("store");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -578,7 +580,6 @@ function StoreQueueDialog({
             <XIcon size={16} weight="bold" />
           </button>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px]">
           <div className="flex flex-wrap items-center gap-2.5">
             <BellIcon size={16} weight="duotone" className="text-[#2D8952]" aria-hidden="true" />
@@ -610,7 +611,7 @@ function StoreQueueDialog({
               </div>
             )}
           </div>
-          {waitingIds.length > 0 && (
+          {view === "store" && waitingIds.length > 0 && (
             <button
               type="button"
               disabled={busyId === "cancel-all"}
@@ -622,6 +623,11 @@ function StoreQueueDialog({
             </button>
           )}
         </div>
+        <QueueKindTabs value={view} ownKind="store" ownCount={openRows.length} onChange={setView} />
+        {view === "niche" ? (
+          <OtherQueueList kind="niche" />
+        ) : (
+        <>
 
         {queue?.note && (
           <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px] text-amber-800">{queue.note}</div>
@@ -732,6 +738,8 @@ function StoreQueueDialog({
             </table>
           )}
         </div>
+        </>
+        )}
       </div>
     </div>
   );

@@ -191,19 +191,20 @@ type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | 
  */
 type NicheSection = "explore" | "list" | "requests" | "stores" | "favorites" | "rnd" | "newreleases" | "scanner" | "nrscan" | "runs" | "settings" | "dictionary";
 const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: readonly NicheSection[] }> = [
-  { key: "explore", label: "Khám phá ngách", sections: ["explore", "list"] },
+  { key: "explore", label: "Khám phá ngách", sections: ["explore"] },
   { key: "newreleases", label: "New Releases", sections: ["newreleases"] },
   { key: "requests", label: "Ngách của tôi", sections: ["requests"] },
   { key: "stores", label: "Khám phá store", sections: ["stores"] },
   { key: "favorites", label: "Yêu thích", sections: ["favorites"] },
   { key: "rnd", label: "AI R&D", sections: ["rnd"] },
-  { key: "scanner", label: "Quản lý quét", sections: ["scanner", "nrscan", "runs", "settings", "dictionary"] },
+  { key: "scanner", label: "Quản lý quét", sections: ["scanner", "list", "nrscan", "runs", "settings", "dictionary"] },
 ];
 const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "stores", "favorites", "rnd", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
   value === "manage" ? "list" : NICHE_SECTION_KEYS.includes(value as NicheSection) ? (value as NicheSection) : null;
-const isExploreSection = (section: NicheSection) => section === "explore" || section === "list";
+// "list" (Danh sách ngách) nay là tab của Quản lý quét — thêm ngách / hàng chờ quét ở Ngách của tôi
+const isExploreSection = (section: NicheSection) => section === "explore";
 type PpcSection = "dashboard" | "negative_keyword" | "sale_kw" | "new_camp" | "auto_bid" | "manual_bid" | "phoi" | "rules";
 type PpcDashboardTab = "overview" | "portfolios" | "campaigns" | "targets" | "search_terms" | "skus" | "st_campaigns";
 type AccountingSection =
@@ -2127,8 +2128,8 @@ export function ListingWorkspace({
                 className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
               >
                 <NicheResearchView
-                  tab={nicheSection === "list" ? "list" : "market"}
-                  onTabChange={(tab) => selectNicheSection(tab === "list" ? "list" : "explore")}
+                  tab="market"
+                  onTabChange={() => selectNicheSection("explore")}
                   origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : nicheSection === "stores" ? "stores" : "scanner"}
                 />
               </div>
@@ -2159,6 +2160,7 @@ export function ListingWorkspace({
               )}
               {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "stores" && nicheSection !== "favorites" && nicheSection !== "rnd") ||
                 visitedNicheSections.scanner ||
+                visitedNicheSections.list ||
                 visitedNicheSections.settings ||
                 visitedNicheSections.dictionary ||
                 visitedNicheSections.nrscan) && (
@@ -2175,7 +2177,7 @@ export function ListingWorkspace({
                     className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
                   >
                     <NicheScanAdmin
-                      tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" ? nicheSection : "scanner"}
+                      tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" || nicheSection === "list" ? nicheSection : "scanner"}
                       onTabChange={selectNicheSection}
                       onOpenRun={openNicheRun}
                     />

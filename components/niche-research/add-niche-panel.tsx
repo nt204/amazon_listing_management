@@ -19,6 +19,8 @@ import { HelpPopover, json, num, sendJson } from "./scan-ui";
 const FREQUENCIES = Object.keys(WATCH_FREQUENCY_LABEL) as WatchFrequency[];
 /** Nhóm quá rộng / ít giá trị (giống mặc định của Nạp từ điển) — không đưa vào gợi ý. */
 const BROAD_GROUPS = ["U.S. CITIES", "NAMES", "IDEAS", "MUSIC"];
+/** Ngách gõ tay chưa có trong từ điển → tự thêm vào nhóm này (dọn nhóm sau ở Quản lý quét → Từ điển). */
+const NEW_NICHE_GROUP = "TỰ THÊM";
 const CHUNK = 200; // API nhận tối đa 200 keyword mỗi lần
 const PREVIEW_MAX = 60;
 const post = (body: unknown) => sendJson("/api/niche-research/watch", body);
@@ -243,16 +245,19 @@ export function AddNichePanel({
   onAdded,
   onNotice,
   onQueued,
+  modes = ["combo", "keywords", "seed"],
 }: {
   taxonomy: TaxonomyEntry[];
   items: WatchItem[];
+  /** Cách thêm được hiện (Ngách của tôi: ghép + keyword tự do; Quản lý quét → Danh sách ngách: Phủ 1 phôi). */
+  modes?: ReadonlyArray<"combo" | "keywords" | "seed">;
   /** Đã thêm xong: tải lại bảng. */
   onAdded: () => Promise<WatchItem[]>;
   onNotice: (tone: "ok" | "error", text: string) => void;
   /** Vừa đưa ngách vào Hàng chờ quét → tải lại hàng chờ. */
   onQueued?: () => void;
 }) {
-  const [mode, setMode] = useState<"combo" | "keywords" | "seed">("combo");
+  const [mode, setMode] = useState<"combo" | "keywords" | "seed">(modes[0] ?? "combo");
   const [niches, setNiches] = useState<NicheChip[]>([]);
   const [nicheDraft, setNicheDraft] = useState("");
   const [types, setTypes] = useState<string[]>([]);
@@ -519,10 +524,23 @@ export function AddNichePanel({
       return;
     }
 
+    // Ngách chưa có trong từ điển → thêm vào từ điển (nhóm "TỰ THÊM") để lần sau có gợi ý và "Phủ 1 phôi" ghép được
+    const newNiches = mode === "combo" ? Array.from(new Set(combos.filter((c) => !c.group).map((c) => c.niche))) : [];
+    let newNicheGroup: string | null = null;
+    if (newNiches.length > 0) {
+      try {
+        await sendJson("/api/niche-research/dictionary", { niches: { group: NEW_NICHE_GROUP, names: newNiches } }, "POST");
+        newNicheGroup = NEW_NICHE_GROUP;
+      } catch {
+        // Không chặn luồng quét nếu lưu từ điển thất bại
+      }
+    }
     const payloads =
       mode === "combo"
         ? combos.map((c) =>
-            c.productType ? { item: { niche: c.niche, group: c.group, productType: c.productType } } : { keyword: c.keyword },
+            c.productType
+              ? { item: { niche: c.niche, group: c.group ?? newNicheGroup, productType: c.productType } }
+              : { keyword: c.keyword },
           )
         : bulkKeywords.map((k) => ({ keyword: k }));
     const wanted = mode === "combo" ? combos.map((c) => c.keyword) : bulkKeywords;
@@ -556,7 +574,7 @@ export function AddNichePanel({
         onQueued?.();
         onNotice(
           "ok",
-          `Đã thêm ${num(added.length)} keyword vào hàng chờ quét${already ? ` (${num(already)} keyword đã có trong hàng)` : ""} — theo dõi tiến độ ở Hàng chờ quét bên dưới.`,
+          `Đã thêm ${num(added.length)} keyword vào hàng chờ quét${already ? ` (${num(already)} keyword đã có trong hàng)` : ""} — theo dõi tiến độ ở Ngách của tôi.`,
         );
         void created;
       } else {
@@ -604,7 +622,7 @@ export function AddNichePanel({
               ["keywords", "Keyword tự do", TextAaIcon],
               ["seed", "Phủ 1 phôi", BookOpenTextIcon],
             ] as const
-          ).map(([key, label, Icon]) => (
+          ).filter(([key]) => modes.includes(key)).map(([key, label, Icon]) => (
             <button
               key={key}
               type="button"

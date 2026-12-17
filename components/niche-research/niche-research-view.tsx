@@ -6,7 +6,6 @@ import {
   ChartLineUpIcon,
   EqualsIcon,
   FunnelIcon,
-  PlusIcon,
   SquaresFourIcon,
   StorefrontIcon,
   TagIcon,
@@ -50,7 +49,6 @@ import { ScrollableResultsTable } from "./scrollable-results-table";
 import { StatCard } from "./stat-card";
 import { ProductGrid, QUICK_SORTS, useProductView } from "./product-grid";
 import { fetchRemovedAsins, RemovedAsinsDialog, sendRelevanceFeedback, type RemovedAsin } from "./removed-asins";
-import { ScanManager } from "./scan-manager";
 import { ActiveFilterChips, BlankTable, blankLabel, KeywordTable } from "./summary-tabs";
 
 const MODEL_FILTERS = [
@@ -939,18 +937,7 @@ export function NicheResearchView({
           )}
           <div className="flex items-center gap-2">
             {!isDetail && origin === "explore" && exploreTab === "market" && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onTabChange?.("list")}
-                  title="Thêm ngách mới để máy quét · xem, sửa danh sách ngách đang theo dõi"
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2D8952] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#236E41]"
-                >
-                  <PlusIcon size={17} weight="bold" />
-                  Thêm ngách quét
-                </button>
-                <MetricsHelp def={helpDef} />
-              </>
+              <MetricsHelp def={helpDef} />
             )}
             {isDetail && doneRuns.length > 1 && (
               <button
@@ -966,15 +953,6 @@ export function NicheResearchView({
             )}
           </div>
         </header>
-
-        {!isDetail && exploreTab === "list" && (
-          <ScanManager
-            embedded
-            onOpenRun={async (runId) => {
-              await goToDetail(runId);
-            }}
-          />
-        )}
 
         <div hidden={isDetail || origin !== "explore" || exploreTab !== "market"}>
           <MarketOverview

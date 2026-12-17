@@ -27,6 +27,10 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
+import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
+import { AddNichePanel } from "./add-niche-panel";
+import { OtherQueueList, QueueKindTabs, type QueueKind } from "./other-queue-list";
+import { loadTaxonomyOnce } from "./scan-manager";
 import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
 const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
@@ -169,6 +173,13 @@ export function ScanRequestsPage({
       (!q || r.keyword.includes(q) || (who === "all" && (r.requestedByName ?? "").toLowerCase().includes(q))) &&
       (filter === "all" ? r.stage === "done" || r.stage === "failed" : r.stage === filter),
   );
+  // Mọi người: yêu cầu đang chờ / đang quét của cả team, hiện đầu bảng (đang quét trước, rồi theo vị trí hàng chờ)
+  const othersOpen =
+    who === "all" && filter === "all"
+      ? (data?.requests ?? [])
+          .filter((r) => isOpen(r) && (!q || r.keyword.includes(q) || (r.requestedByName ?? "").toLowerCase().includes(q)))
+          .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0))
+      : [];
   // Đang quét trước, rồi theo thứ tự trong hàng chờ (hiện trong modal Tiến độ & hàng chờ)
   const openRows = mine
     .filter(isOpen)
@@ -299,7 +310,64 @@ export function ScanRequestsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data && shown.length === 0 && (
+              {othersOpen.length > 0 && (
+                <>
+                  <GroupRow tone="blue" label="Đang chờ & đang quét" rows={othersOpen} colSpan={8} />
+                  {othersOpen.map((r) => (
+                    <tr key={r.id}>
+                      <td className="px-4 py-2.5 align-middle">
+                        <span className="font-semibold text-slate-900">{r.keyword}</span>
+                        <span className="block text-[11px] tabular-nums text-slate-400">
+                          {clock(r.createdAt)}
+                          {r.requestedByName ? ` · ${r.requestedByName}` : ""}
+                        </span>
+                      </td>
+                      <td colSpan={6} className="px-3 py-2.5 align-middle">
+                        <div className="flex items-center gap-3">
+                          <StagePill r={r} paused={!!queue?.paused} />
+                          <div className="min-w-0 flex-1">
+                            <Progress r={r} now={now} />
+                          </div>
+                        </div>
+                      </td>
+                      <td className="px-3 py-2.5 text-right align-middle whitespace-nowrap">
+                        {r.stage === "waiting" && (
+                          <span className="inline-flex gap-1">
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() => void act(r.id, patch({ id: r.id, pin: !r.pinned }), r.pinned ? `Bỏ ưu tiên "${r.keyword}".` : `Đã đưa "${r.keyword}" lên đầu hàng chờ.`)}
+                              title={r.pinned ? "Bỏ ưu tiên" : "Lên đầu hàng chờ"}
+                              aria-label={r.pinned ? `Bỏ ưu tiên ${r.keyword}` : `Đưa ${r.keyword} lên đầu`}
+                              className={`rounded-md p-1.5 disabled:opacity-40 ${r.pinned ? "bg-amber-100 text-amber-700 hover:bg-amber-200" : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"}`}
+                            >
+                              <ArrowLineUpIcon size={15} weight="bold" />
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyId === r.id}
+                              onClick={() => {
+                                if (!window.confirm(`Huỷ yêu cầu quét "${r.keyword}"${r.requestedByName ? ` của ${r.requestedByName}` : ""}?`)) return;
+                                void act(
+                                  r.id,
+                                  async () => json(await fetch(`${API}?id=${r.id}`, { method: "DELETE" }), "Không huỷ được."),
+                                  `Đã huỷ "${r.keyword}".`,
+                                );
+                              }}
+                              title="Huỷ yêu cầu"
+                              aria-label={`Huỷ ${r.keyword}`}
+                              className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
+                            >
+                              <XIcon size={15} weight="bold" />
+                            </button>
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </>
+              )}
+              {data && shown.length === 0 && othersOpen.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     {counts.all === 0 ? (
@@ -863,6 +931,7 @@ function QueueDialog({
   onEdit: (id: string, keyword: string) => void;
   onCancel: (id: string) => void;
 }) {
+  const [view, setView] = useState<QueueKind>("niche");
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -886,7 +955,6 @@ function QueueDialog({
             <XIcon size={16} weight="bold" />
           </button>
         </div>
-
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-2.5 text-[13px]">
           <div className="flex flex-wrap items-center gap-2.5">
             <BellIcon size={16} weight="duotone" className="text-[#2D8952]" aria-hidden="true" />
@@ -918,7 +986,7 @@ function QueueDialog({
               </div>
             )}
           </div>
-          {waitingIds.length > 0 && (
+          {view === "niche" && waitingIds.length > 0 && (
             <button
               type="button"
               disabled={busyId === "cancel-all"}
@@ -930,6 +998,11 @@ function QueueDialog({
             </button>
           )}
         </div>
+        <QueueKindTabs value={view} ownKind="niche" ownCount={openRows.length} onChange={setView} />
+        {view === "store" ? (
+          <OtherQueueList kind="store" />
+        ) : (
+        <>
 
         <div className="thin-scrollbar flex-1 overflow-auto">
           {openRows.length === 0 ? (
@@ -972,6 +1045,8 @@ function QueueDialog({
             </table>
           )}
         </div>
+        </>
+        )}
       </div>
     </div>
   );
@@ -986,6 +1061,9 @@ function AddRequestDialog({
   onClose: () => void;
   onSent: (text: string) => void;
 }) {
+  const [mode, setMode] = useState<"combo" | "text">("text");
+  const [taxonomy, setTaxonomy] = useState<TaxonomyEntry[] | null>(null);
+  const [watchItems, setWatchItems] = useState<WatchItem[] | null>(null);
   const [text, setText] = useState("");
   const [expandVariations, setExpandVariations] = useState(false);
   const [sending, setSending] = useState(false);
@@ -998,6 +1076,35 @@ function AddRequestDialog({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
+
+  async function loadWatchItems(): Promise<WatchItem[]> {
+    const body = await json<{ items: WatchItem[] }>(
+      await fetch("/api/niche-research/watch", { cache: "no-store" }),
+      "Không tải được danh sách ngách.",
+    );
+    setWatchItems(body.items);
+    return body.items;
+  }
+
+  useEffect(() => {
+    if (mode !== "combo" || (taxonomy && watchItems)) return;
+    let cancelled = false;
+    Promise.all([
+      loadTaxonomyOnce(),
+      fetch("/api/niche-research/watch", { cache: "no-store" }).then((r) =>
+        json<{ items: WatchItem[] }>(r, "Không tải được danh sách ngách."),
+      ),
+    ])
+      .then(([t, w]) => {
+        if (cancelled) return;
+        setTaxonomy(t);
+        setWatchItems(w.items);
+      })
+      .catch((e) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      cancelled = true;
+    };
+  }, [mode, taxonomy, watchItems]);
 
   async function submit() {
     if (!keywords.length || tooMany || sending) return;
@@ -1019,8 +1126,8 @@ function AddRequestDialog({
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="add-request-title" className="w-full max-w-xl overflow-hidden rounded-xl bg-white shadow-2xl">
-        <div className="flex items-center gap-2 bg-[#2D8952] px-4 py-3 text-white">
+      <div role="dialog" aria-modal="true" aria-labelledby="add-request-title" className={`w-full rounded-xl bg-white shadow-2xl ${mode === "combo" ? "max-w-4xl" : "max-w-xl"}`}>
+        <div className="flex items-center gap-2 rounded-t-xl bg-[#2D8952] px-4 py-3 text-white">
           <PaperPlaneTiltIcon size={18} weight="bold" aria-hidden="true" />
           <h2 id="add-request-title" className="text-[15px] font-bold">
             Thêm yêu cầu quét
@@ -1029,7 +1136,43 @@ function AddRequestDialog({
             <XIcon size={16} weight="bold" />
           </button>
         </div>
-        <div className="p-4">
+        <div className="flex gap-1 border-b border-slate-200 px-4 pt-3" role="tablist">
+          {([
+            ["text", "Gõ cụm từ"],
+            ["combo", "Ghép ngách × phôi"],
+          ] as const).map(([m, label]) => (
+            <button
+              key={m}
+              type="button"
+              role="tab"
+              aria-selected={mode === m}
+              onClick={() => {
+                setMode(m);
+                setError(null);
+              }}
+              className={`-mb-px rounded-t-md border-b-2 px-3 py-1.5 text-[13px] font-semibold ${mode === m ? "border-[#2D8952] text-[#2D8952]" : "border-transparent text-slate-500 hover:text-slate-800"}`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === "combo" ? (
+          <div className="p-4">
+            {error && <p role="alert" className="mb-2 text-[13px] font-semibold text-rose-700">{error}</p>}
+            {taxonomy && watchItems ? (
+              <AddNichePanel
+                modes={["combo"]}
+                taxonomy={taxonomy}
+                items={watchItems}
+                onAdded={loadWatchItems}
+                onNotice={(tone, msg) => (tone === "ok" ? onSent(msg) : setError(msg))}
+              />
+            ) : (
+              !error && <p className="py-6 text-center text-[13px] text-slate-500">Đang tải danh sách ngách…</p>
+            )}
+          </div>
+        ) : (
+        <div className="rounded-b-xl p-4">
           <textarea
             autoFocus
             value={text}
@@ -1078,6 +1221,7 @@ function AddRequestDialog({
             </button>
           </div>
         </div>
+        )}
       </div>
     </div>
   );

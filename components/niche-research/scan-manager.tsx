@@ -13,7 +13,6 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { AddNichePanel } from "./add-niche-panel";
-import { ScanQueue } from "./scan-queue";
 import {
   WATCH_FREQUENCY_LABEL,
   normalizeWatchKeyword,
@@ -95,7 +94,7 @@ const SORT_COLUMNS: Array<{ key: SortKey; label: string; className?: string }> =
 let cachedTaxonomy: TaxonomyEntry[] | null = null;
 let taxonomyPromise: Promise<TaxonomyEntry[]> | null = null;
 
-function loadTaxonomyOnce(): Promise<TaxonomyEntry[]> {
+export function loadTaxonomyOnce(): Promise<TaxonomyEntry[]> {
   if (cachedTaxonomy) return Promise.resolve(cachedTaxonomy);
   if (!taxonomyPromise) {
     taxonomyPromise = fetch("/api/niche-research/watch?taxonomy=1", { cache: "no-store" })
@@ -112,6 +111,10 @@ function loadTaxonomyOnce(): Promise<TaxonomyEntry[]> {
   return taxonomyPromise;
 }
 
+/**
+ * Danh sách ngách (Quản lý quét → tab Danh sách ngách): nhóm theo phôi, bảng ngách theo dõi, Phủ 1 phôi. Thêm ngách lẻ và
+ * hàng chờ quét nằm ở Ngách của tôi.
+ */
 export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId: string) => void; embedded?: boolean }) {
   const [status, setStatus] = useState<ScanStatusWithPause | null>(null);
   const [items, setItems] = useState<WatchItem[] | null>(null);
@@ -119,8 +122,6 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [reloadKey, reload] = useAutoReload();
   const [notice, setNotice] = useState<Notice>(null);
-  // Đổi để Hàng chờ quét tải lại ngay (vừa thêm ngách bằng "Thêm & quét")
-  const [queueKey, setQueueKey] = useState(0);
   const ok = (text: string) => setNotice({ tone: "ok", text });
   const fail = (e: unknown) => setNotice({ tone: "error", text: e instanceof Error ? e.message : String(e) });
 
@@ -453,8 +454,9 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
 
       <NoticeBar notice={notice} onClose={() => setNotice(null)} />
 
-      {/* Thêm ngách */}
+      {/* Phủ 1 phôi (cả từ điển × một phôi). Thêm ngách lẻ + hàng chờ quét ở Ngách của tôi */}
       <AddNichePanel
+        modes={["seed"]}
         taxonomy={taxonomy}
         items={list}
         onAdded={async () => {
@@ -463,11 +465,7 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
           return fresh;
         }}
         onNotice={(tone, text) => setNotice({ tone, text })}
-        onQueued={() => setQueueKey((k) => k + 1)}
       />
-
-      {/* Hàng chờ quét: ngách vừa thêm bằng "Thêm & quét" — vị trí, tiến độ, báo khi xong */}
-      <ScanQueue refreshKey={queueKey} onOpenRun={onOpenRun} onNotice={(tone, text) => setNotice({ tone, text })} />
 
       {/* Gom theo phôi & Keyword tự do */}
       {typeBuckets.length > 0 && (

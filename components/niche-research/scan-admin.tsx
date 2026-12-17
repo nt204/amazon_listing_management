@@ -6,12 +6,14 @@ import { ScannerPage } from "./scanner-page";
 import { ScannerSettingsPage } from "./scanner-settings-page";
 import { DictionaryPage } from "./dictionary-page";
 import { NrScanPage } from "./nr-scan-page";
+import { ScanManager } from "./scan-manager";
 import { NicheChristmasShell, PageTabs, pageCls } from "./scan-ui";
 
-export type ScanAdminTab = "scanner" | "nrscan" | "settings" | "dictionary";
+export type ScanAdminTab = "scanner" | "list" | "nrscan" | "settings" | "dictionary";
 
 const TABS = [
   ["scanner", "Theo dõi"],
+  ["list", "Danh sách ngách"],
   ["nrscan", "New Releases"],
   ["settings", "Cấu hình"],
   ["dictionary", "Từ điển"],
@@ -37,6 +39,8 @@ export function ScanAdmin({
       </div>
       {tab === "scanner" ? (
         <ScannerPage embedded onOpenRun={onOpenRun} onOpenDictionary={() => onTabChange("dictionary")} />
+      ) : tab === "list" ? (
+        <ScanManager embedded onOpenRun={onOpenRun} />
       ) : tab === "nrscan" ? (
         <NrScanPage />
       ) : tab === "dictionary" ? (

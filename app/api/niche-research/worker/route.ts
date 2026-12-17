@@ -39,7 +39,7 @@ import {
 } from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
-import { attachScanRequestRun, openScanRequestFlags } from "@/lib/niche-research/scan-requests";
+import { attachScanRequestRun, hasWaitingUserRequests, openScanRequestFlags } from "@/lib/niche-research/scan-requests";
 import { getRelevanceExamples } from "@/lib/niche-research/relevance-feedback";
 import { attachStoreRequestRun, claimNextStoreRequest } from "@/lib/niche-research/store-requests";
 import { claimDueNrCategory, completeNrRun, countOtherRunningNr, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
@@ -61,6 +61,8 @@ import {
 } from "@/lib/niche-research/watch-store";
 import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
 import { DEEP_SCAN_PAGES } from "@/lib/niche-research/watch";
+import { listDictionaryProductTypes } from "@/lib/niche-research/dictionary";
+import { giftsVariant, productHeads } from "@/lib/niche-research/gifts-variant";
 import {
   activeSellerSpriteBlock,
   clearSellerSpriteBlockStreak,
@@ -138,6 +140,14 @@ function validRows(value: unknown): NicheResearchRow[] {
   return value as NicheResearchRow[];
 }
 
+let headsCache: { at: number; heads: Set<string> } | null = null;
+async function productHeadsCached(): Promise<Set<string>> {
+  if (headsCache && Date.now() - headsCache.at < 10 * 60_000) return headsCache.heads;
+  const types = await listDictionaryProductTypes().catch(() => []);
+  headsCache = { at: Date.now(), heads: productHeads(types.map((t) => t.name)) };
+  return headsCache.heads;
+}
+
 export async function POST(request: Request) {
   try {
     const host = authorizeScanner(request);
@@ -173,7 +183,8 @@ export async function POST(request: Request) {
       }
       // New Releases (quét hằng tuần theo danh mục) đi TRƯỚC ngách và không tính vào hạn mức ngách/ngày. Cần SellerSprite
       // tra được + còn ngân sách AI; máy quét bản cũ (không gửi nr) không được giao.
-      if (body.nr === true && !(await activeSellerSpriteBlock())) {
+      // Có yêu cầu quét của người dùng đang chờ → New Releases nhường luồng (yêu cầu người dùng luôn đi trước)
+      if (body.nr === true && !(await hasWaitingUserRequests().catch(() => false)) && !(await activeSellerSpriteBlock())) {
         const aiOverNr = settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd;
         // Giới hạn số luồng cùng quét New Releases — luồng còn lại quét ngách (kiểm tra trong khoá để không vượt)
         const nrJob = aiOverNr ? null : await withRemoteClaimLock(async () =>
@@ -243,6 +254,11 @@ export async function POST(request: Request) {
         const baseOptions = runOptionsFromSettings(settings);
         // Ngách đã gộp keyword trùng nghĩa (dad ← daddy, father, papa): search thêm các keyword đó, gộp vào một lượt
         const variants = await listSearchVariants(item.teamId, item.keyword).catch(() => [] as string[]);
+        // Cụm gõ tay chưa có phôi (vd "hockey prayer") → search thêm "hockey prayer gifts" để ra hàng POD
+        if (!item.productType) {
+          const gifts = giftsVariant(item.keyword, await productHeadsCached());
+          if (gifts && !variants.some((v) => v.toLowerCase() === gifts)) variants.push(gifts);
+        }
         // Quét sâu (ngách + phôi đang bán) 10 + 2 trang; yêu cầu cá nhân ít nhất 7 + 1; còn lại theo cài đặt
         const relPages = item.deepScan
           ? Math.max(DEEP_SCAN_PAGES.relevance, settings.relevancePages)

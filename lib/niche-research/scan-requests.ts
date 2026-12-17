@@ -545,3 +545,18 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
       note,
     };
   }
+
+/** Có yêu cầu quét của người dùng (cụm từ hoặc store) đang chờ chưa ai nhận không — New Releases nhường luồng khi có. */
+export async function hasWaitingUserRequests(): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<Array<{ waiting: boolean }>>`
+    SELECT EXISTS (
+      SELECT 1 FROM niche_scan_requests q LEFT JOIN niche_research_runs r ON r.id = q.run_id
+      WHERE q.status = 'open' AND COALESCE(r.status, '') NOT IN ('queued', 'running', 'completed')
+    ) OR EXISTS (
+      SELECT 1 FROM niche_store_requests q LEFT JOIN niche_research_runs r ON r.id = q.run_id
+      WHERE q.status = 'open' AND COALESCE(r.status, '') NOT IN ('queued', 'running')
+    ) AS waiting
+  `;
+  return Boolean(row?.waiting);
+}
