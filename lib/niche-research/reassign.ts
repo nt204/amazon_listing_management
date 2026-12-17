@@ -21,13 +21,14 @@ export interface ReassignItem {
   fromTheme: string;
 }
 
-function systemPrompt(themes: string[]) {
-  return `You sort Amazon Christmas ornament listings into a seller's existing niche list.
+function systemPrompt(themes: string[], productType: string) {
+  const what = productType === "ornament" ? "Christmas ornament" : productType;
+  return `You sort Amazon ${what} listings into a seller's existing niche list.
 NICHES (the only allowed answers):
 ${themes.join(" | ")}
 
 For each product pick the ONE niche whose theme is the MAIN subject of the product's design, or null.
-- Pick a niche only when a buyer searching "<niche> ornament" would clearly want this product: the same subject, a synonym
+- Pick a niche only when a buyer searching "<niche> ${productType}" would clearly want this product: the same subject, a synonym
   or plural ("black cat" → "cats", "book lover" → "reading", "rockhound" → "rock collecting"), or a clear specific case of it
   ("largemouth bass" → "fishing", "karate" → "karate", "bernese mountain dog" → "dogs").
 - CANDIDATES lists niches sharing a word with the product's label; prefer one of them when it fits.
@@ -76,7 +77,12 @@ function parseArray(content: string): unknown[] {
 export async function reassignToNiches(
   themes: string[],
   items: ReassignItem[],
-  options: { client?: ModelClient; onProgress?: (message: string) => void } = {},
+  options: {
+    client?: ModelClient;
+    onProgress?: (message: string) => void;
+    /** Loại phôi của các ngách đích (chữ tìm kiếm: "ornament", "mug", "gifts"…). Mặc định ornament. */
+    productType?: string;
+  } = {},
 ): Promise<Map<string, string | null>> {
   const log = options.onProgress ?? (() => {});
   const result = new Map<string, string | null>();
@@ -93,7 +99,7 @@ export async function reassignToNiches(
   if (!rest.length) return result;
 
   const client = options.client ?? createClient(log);
-  const prompt = systemPrompt(themes);
+  const prompt = systemPrompt(themes, options.productType || "ornament");
   const batches: ReassignItem[][] = [];
   for (let i = 0; i < rest.length; i += BATCH_SIZE) batches.push(rest.slice(i, i + BATCH_SIZE));
   let done = 0;
