@@ -220,18 +220,29 @@ function sentAt(d: Date) {
 
 export async function notifyStoreBatchIfFinished(batchId: string) {
   const sql = await getDatabaseClient();
-  const claimed = await sql<Array<{ team_id: string; requested_by: string }>>`
+  // Gộp một tin cho mỗi người gửi: chỉ báo khi người đó KHÔNG còn store nào đang chờ/đang quét (gửi từng store một
+  // vẫn chỉ nhận một tin). Giành quyền báo trong cùng câu lệnh để hai luồng xong cùng lúc không nhắn trùng.
+  const [owner] = await sql<Array<{ team_id: string; requested_by: string }>>`
+    SELECT team_id, requested_by FROM niche_store_requests WHERE batch_id = ${batchId} LIMIT 1
+  `;
+  if (!owner) return;
+  const claimed = await sql<Array<{ team_id: string; requested_by: string; id: string }>>`
     UPDATE niche_store_requests SET notified_at = NOW()
-    WHERE batch_id = ${batchId} AND notified_at IS NULL
-      AND NOT EXISTS (SELECT 1 FROM niche_store_requests o WHERE o.batch_id = ${batchId} AND o.status = 'open')
-    RETURNING team_id, requested_by
+    WHERE team_id = ${owner.team_id} AND requested_by = ${owner.requested_by} AND notified_at IS NULL
+      AND status IN ('done', 'failed', 'cancelled') AND created_at > NOW() - INTERVAL '3 days'
+      AND NOT EXISTS (
+        SELECT 1 FROM niche_store_requests o
+        WHERE o.team_id = ${owner.team_id} AND o.requested_by = ${owner.requested_by} AND o.status = 'open'
+      )
+    RETURNING team_id, requested_by, id
   `;
   if (!claimed.length) return;
+  const ids = claimed.map((c) => c.id);
   const rows = await sql<
     Array<{ seller_id: string; store_name: string | null; status: string; asin_count: number | null; error: string | null; created_at: Date }>
   >`
     SELECT seller_id, store_name, status, asin_count, error, created_at FROM niche_store_requests
-    WHERE batch_id = ${batchId} AND status <> 'cancelled' ORDER BY created_at
+    WHERE id IN ${sql(ids)} AND status <> 'cancelled' ORDER BY created_at
   `;
   if (!rows.length) return;
   const { team_id: teamId, requested_by: actorId } = claimed[0];
@@ -245,7 +256,7 @@ export async function notifyStoreBatchIfFinished(batchId: string) {
     .map((r) => (r.status === "done" ? `• ${labelOf(r)}: ${r.asin_count ?? 0} ASIN` : `• ${labelOf(r)}: lỗi — ${(r.error ?? "").slice(0, 80)}`));
   const appUrl = (process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL || "https://ncehub.net").replace(/\/$/, "");
   const text = [
-    `🏪 Yêu cầu quét Store gửi lúc ${sentAt(rows[0].created_at)} đã xong: ${done.length}/${rows.length} store có kết quả${failed.length ? `, ${failed.length} lỗi` : ""}.`,
+    `🏪 Yêu cầu quét Store gửi từ ${sentAt(rows[0].created_at)} đã xong hết: ${done.length}/${rows.length} store có kết quả${failed.length ? `, ${failed.length} lỗi` : ""}.`,
     ...list,
     ...(rows.length > 15 ? [`… và ${rows.length - 15} store nữa`] : []),
     `Xem kết quả: ${appUrl}/?view=niche&section=stores`,
