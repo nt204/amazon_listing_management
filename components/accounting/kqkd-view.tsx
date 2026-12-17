@@ -1844,109 +1844,6 @@ function StatsColumns({ rows, onPick }: { rows: PersonStat[]; onPick: (p: Person
   );
 }
 
-// Một khối thống kê: tiêu đề · biểu đồ · bảng số (bấm tên cột để sắp xếp, bấm dòng để xem SKU)
-function StatBlock({
-  title,
-  rows,
-  pie,
-  className = "",
-  onPick,
-}: {
-  title: string;
-  rows: PersonStat[];
-  pie?: boolean;
-  className?: string;
-  onPick: (p: PersonStat) => void;
-}) {
-  const [sort, setSort] = useState<SortState>(null);
-  const onSort = (key: string) =>
-    setSort((prev) => {
-      const first: "asc" | "desc" = key === "name" ? "asc" : "desc";
-      if (prev?.key !== key) return { key, dir: first };
-      if (prev.dir === first) return { key, dir: first === "asc" ? "desc" : "asc" };
-      return null;
-    });
-  const colorOf = useMemo(() => new Map(rows.map((p, i) => [p.key, PIE_COLORS[i % PIE_COLORS.length]])), [rows]);
-  const sorted = useMemo(() => {
-    if (!sort) return rows;
-    const val = (x: PersonStat): number | string | null =>
-      sort.key === "name" ? x.name : sort.key === "rate" ? ratio(x.winDue, x.due) : ((x as unknown as Record<string, number>)[sort.key] ?? null);
-    const sign = sort.dir === "asc" ? 1 : -1;
-    return [...rows].sort((a, b) => {
-      if (isBlankGroup(a) !== isBlankGroup(b)) return isBlankGroup(a) ? 1 : -1;
-      const x = val(a);
-      const y = val(b);
-      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
-      if (typeof x === "string" || typeof y === "string") return sign * String(x).localeCompare(String(y), "vi");
-      return sign * (x - y);
-    });
-  }, [rows, sort]);
-  const th = `${TH_BASE} !px-2 !py-1.5 !text-[12px] bg-slate-100 !text-slate-800 text-right`;
-
-  return (
-    <figure className={`flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white shadow-2xs ${className}`}>
-      <figcaption className="flex items-baseline justify-between gap-2 border-b border-slate-100 px-4 py-2.5">
-        <span className="text-[13.5px] font-bold text-slate-800">{title}</span>
-        <span className="text-[11px] text-slate-500">
-          {rows.length} nhóm{!pie && rows.length > COL_LIMIT ? ` · biểu đồ: ${COL_LIMIT} nhóm nhiều SKU nhất` : ""}
-        </span>
-      </figcaption>
-      {rows.length === 0 ? (
-        <p className="px-4 py-8 text-xs text-slate-400">Không có SKU</p>
-      ) : (
-        <>
-          <div className="px-2 pt-2">
-            {pie ? <StatsPie rows={rows} onPick={onPick} /> : <StatsColumns rows={rows} onPick={onPick} />}
-            {!pie && (
-              <div className="flex justify-center gap-3 pb-1 text-[11px] text-slate-500">
-                {[["WIN", C_GOOD], ["Đang test", C_TEST], ["Hủy", "#cbd5e1"]].map(([l, c]) => (
-                  <span key={l} className="inline-flex items-center gap-1">
-                    <i className="inline-block h-2 w-2 rounded-sm" style={{ background: c }} />
-                    {l}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-          <div className="max-h-72 overflow-auto border-t border-slate-100">
-            <table className="acc-sku-testing-table w-full border-collapse text-[12.5px]">
-              <thead className="sticky top-0 z-10">
-                <tr>
-                  <SortTh k="name" tip={TIP.st_name} sort={sort} onSort={onSort} align="left" className={`${th} !text-left`}>{title.replace("Theo ", "")}</SortTh>
-                  <SortTh k="n" tip={TIP.st_n} sort={sort} onSort={onSort} className={th}>SKU</SortTh>
-                  <SortTh k="win" tip={TIP.pp_win} sort={sort} onSort={onSort} className={th}>WIN</SortTh>
-                  <SortTh k="rate" tip={TIP.pp_rate} sort={sort} onSort={onSort} className={th}>Tỉ lệ WIN</SortTh>
-                  <SortTh k="von" tip={TIP.pp_von} sort={sort} onSort={onSort} className={th}>Vốn test</SortTh>
-                  <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={th}>Profit</SortTh>
-                  <SortTh k="stock" tip={TIP.pp_stock} sort={sort} onSort={onSort} className={th}>Giá trị tồn</SortTh>
-                </tr>
-              </thead>
-              <tbody>
-                {sorted.map((p) => (
-                  <tr key={p.key} onClick={() => onPick(p)} title="Xem các SKU này ở SKU Testing" className="cursor-pointer bg-white transition-colors duration-150 even:bg-slate-50/70 hover:!bg-amber-50/60">
-                    <td className={`${TDL} max-w-[180px] truncate font-medium`} title={p.name}>
-                      {pie && <i className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: colorOf.get(p.key) }} />}
-                      <span className={isBlankGroup(p) ? "italic text-slate-400" : ""}>{p.name}</span>
-                    </td>
-                    <td className={TD}>{p.n}</td>
-                    <td className={`${TD} ${p.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{p.win}</td>
-                    <td className={TD} title={p.due ? `${p.winDue}/${p.due} SKU đã đánh giá là WIN` : "Chưa có SKU đến hạn đánh giá"}>
-                      <RatePill v={ratio(p.winDue, p.due)} />
-                    </td>
-                    <td className={`${TD} ${zc(p.von)}`}>{fmtUsd(p.von)}</td>
-                    <td className={`${TD} ${profitCls(p.profit)}`}>{fmtUsd(p.profit)}</td>
-                    <td className={`${TD} ${zc(p.stock)}`}>{fmtUsd(p.stock)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-    </figure>
-  );
-}
-
 function KqkdStats({
   stores,
   storeId,
@@ -1965,6 +1862,8 @@ function KqkdStats({
   currentMonth: string;
   onJump: (label: string, skus: string[]) => void;
 }) {
+  const [group, setGroup] = useState<StatGroup>("team");
+  const [sort, setSort] = useState<SortState>(null);
   // null = cả năm đang xem; còn lại = khoảng tháng listing YYYY-MM (chọn qua năm được)
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const from = range?.from ?? `${year}-01`;
@@ -2011,26 +1910,84 @@ function KqkdStats({
     );
   }, [years, year, pageSkus, extra, storeId, from, to, fPhoi]);
 
-  const byGroup = useMemo(
-    () => Object.fromEntries(STAT_GROUPS.map((g) => [g.key, groupStats(skus, g.key, stores, currentMonth)])) as Record<StatGroup, PersonStat[]>,
-    [skus, stores, currentMonth]
-  );
+  // Nhóm theo lựa chọn; biểu đồ luôn theo thứ tự nhiều SKU trước, bảng theo cột đang sắp xếp
+  const grouped = useMemo(() => groupStats(skus, group, stores, currentMonth), [skus, group, stores, currentMonth]);
+  const rows = useMemo(() => {
+    if (!sort) return grouped;
+    const val = (x: PersonStat): number | string | null =>
+      sort.key === "name" ? x.name : sort.key === "hoanVonPct" ? ratio(x.hoanVon, x.von) : sort.key === "rate" ? ratio(x.winDue, x.due) : ((x as unknown as Record<string, number>)[sort.key] ?? null);
+    const sign = sort.dir === "asc" ? 1 : -1;
+    return [...grouped].sort((a, b) => {
+      if (isBlankGroup(a) !== isBlankGroup(b)) return isBlankGroup(a) ? 1 : -1;
+      const x = val(a);
+      const y = val(b);
+      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
+      if (typeof x === "string" || typeof y === "string") return sign * String(x).localeCompare(String(y), "vi");
+      return sign * (x - y);
+    });
+  }, [grouped, sort]);
+  const colorOf = useMemo(() => new Map(grouped.map((p, i) => [p.key, PIE_COLORS[i % PIE_COLORS.length]])), [grouped]);
+
   const total = useMemo(() => {
     const t = newStat("__total", "Tổng");
     for (const s of skus) addToStat(t, s, currentMonth);
     return t;
   }, [skus, currentMonth]);
 
+  const onSort = (key: string) =>
+    setSort((prev) => {
+      const first: "asc" | "desc" = key === "name" ? "asc" : "desc";
+      if (prev?.key !== key) return { key, dir: first };
+      if (prev.dir === first) return { key, dir: first === "asc" ? "desc" : "asc" };
+      return null;
+    });
+
+  const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
   const rangeText = from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`;
   const fy = Number(from.slice(0, 4));
   const ty = Number(to.slice(0, 4));
-  const pick = (label: string) => (p: PersonStat) => onJump(`${label}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku));
-  const rate = ratio(total.winDue, total.due);
+  const pick = (p: PersonStat) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku));
+  const asPie = group === "team";
+  const H = TH;
+  const cells = (p: PersonStat) => (
+    <>
+      <td className={`${TD} ${SEP}`}>{p.n}</td>
+      <td className={`${TD} ${zc(p.due)}`}>{p.due}</td>
+      <td className={`${TD} ${p.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{p.win}</td>
+      <td className={`${TD} ${zc(p.test)}`}>{p.test}</td>
+      <td className={`${TD} ${zc(p.loss)}`}>{p.loss}</td>
+      <td className={`${TD} text-center`} title={p.due ? `${p.winDue}/${p.due} SKU đã đánh giá là WIN` : "Chưa có SKU đến hạn đánh giá"}>
+        <RatePill v={ratio(p.winDue, p.due)} />
+      </td>
+      <td className={`${TD} ${SEP} ${zc(p.von)}`}>{fmtUsd(p.von)}</td>
+      <td className={`${TD} ${zc(p.revenue)}`}>{fmtUsd(p.revenue)}</td>
+      <td className={`${TD} ${zc(p.ads)}`}>{fmtUsd(p.ads)}</td>
+      <td className={`${TD} ${profitCls(p.profit)}`}>{fmtUsd(p.profit)}</td>
+      <td className={`${TD} ${zc(p.stock)}`}>{fmtUsd(p.stock)}</td>
+      <td className={TD}><HoanVonBar v={ratio(p.hoanVon, p.von)} /></td>
+    </>
+  );
 
   return (
-    <section className="mx-3 mb-3 rounded-xl border border-slate-200 bg-slate-50/60 shadow-2xs">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-slate-200 bg-white px-4 py-2.5 rounded-t-xl">
+    <section className="mx-3 mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
+      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
         <h3 className="text-[14px] font-bold text-slate-800">THỐNG KÊ</h3>
+        <div className="ml-2 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+          {STAT_GROUPS.map((o) => (
+            <button
+              key={o.key}
+              type="button"
+              aria-pressed={group === o.key}
+              onClick={() => setGroup(o.key)}
+              className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
+                group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
+              <span className="relative z-10">{o.label}</span>
+            </button>
+          ))}
+        </div>
         <div title="Khoảng tháng listing">
           <MonthRangePicker
             value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
@@ -2047,30 +2004,89 @@ function KqkdStats({
             }}
           />
         </div>
-        {total.n > 0 && (
-          <span className="flex flex-wrap items-center gap-x-3 text-[12px] text-slate-500">
-            <span><b className="font-semibold text-slate-800">{fmtInt(total.n)}</b> SKU listing</span>
-            <span>WIN <b className="font-semibold text-emerald-700">{fmtInt(total.win)}</b></span>
-            <span title={`${total.winDue}/${total.due} SKU đã đánh giá`}>Tỉ lệ WIN <RatePill v={rate} />{rate == null && "—"}</span>
-            <span>Profit <b className={`font-semibold ${total.profit < 0 ? "text-red-600" : "text-slate-800"}`}>{usd0.format(total.profit)}</b></span>
-            <span>Giá trị tồn <b className="font-semibold text-slate-800">{usd0.format(total.stock)}</b></span>
-          </span>
-        )}
         {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
         {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
       </div>
 
-      {total.n === 0 ? (
-        <p className="px-4 py-8 text-sm text-slate-500">{loadingYears.length ? "Đang tải…" : `Không có SKU listing trong ${rangeText}.`}</p>
-      ) : (
-        <div className="grid grid-cols-1 gap-3 p-3 xl:grid-cols-2">
-          <StatBlock title="Theo Team" rows={byGroup.team} pie onPick={pick("Team")} />
-          <StatBlock title="Theo Store" rows={byGroup.store} onPick={pick("Store")} />
-          <StatBlock title="Theo R&D" rows={byGroup.rnd} onPick={pick("R&D")} />
-          <StatBlock title="Theo Phôi" rows={byGroup.phoi} onPick={pick("Phôi")} />
-          <StatBlock title="Theo Ngách" rows={byGroup.niche} onPick={pick("Ngách")} className="xl:col-span-2" />
+      {grouped.length > 0 && (
+        <div className="border-b border-slate-200 px-4 pt-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="text-[13px] font-bold text-slate-800">
+              {asPie ? "Tỷ trọng số SKU theo Team" : `Số SKU theo ${groupLabel}`}
+            </span>
+            {!asPie && (
+              <span className="flex items-center gap-3 text-[11px] text-slate-500">
+                {[["WIN", C_GOOD], ["Đang test", C_TEST], ["Hủy", "#cbd5e1"]].map(([l, c]) => (
+                  <span key={l} className="inline-flex items-center gap-1">
+                    <i className="inline-block h-2 w-2 rounded-sm" style={{ background: c }} />
+                    {l}
+                  </span>
+                ))}
+                {grouped.length > COL_LIMIT && <span>· {COL_LIMIT}/{grouped.length} nhóm nhiều SKU nhất</span>}
+              </span>
+            )}
+          </div>
+          {asPie ? <StatsPie rows={grouped} onPick={pick} /> : <StatsColumns rows={grouped} onPick={pick} />}
         </div>
       )}
+
+      <div className="overflow-x-auto">
+        <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
+          <thead>
+            <tr>
+              <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
+              <SortTh k="name" tip={TIP.st_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{groupLabel}</SortTh>
+              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
+              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
+            </tr>
+            <tr>
+              <SortTh k="n" tip={TIP.st_n} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
+              <SortTh k="due" tip={TIP.pp_due} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đã đánh giá</SortTh>
+              <SortTh k="win" tip={TIP.pp_win} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>WIN</SortTh>
+              <SortTh k="test" tip={TIP.pp_test} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đang test</SortTh>
+              <SortTh k="loss" tip={TIP.pp_loss} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Hủy</SortTh>
+              <SortTh k="rate" tip={TIP.pp_rate} sort={sort} onSort={onSort} className={`${TH_BASE} text-center bg-blue-200 !text-black font-bold`}>Tỉ lệ WIN</SortTh>
+              <SortTh k="von" tip={TIP.pp_von} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-purple-200 !text-black font-bold`}>Vốn test</SortTh>
+              <SortTh k="revenue" tip={TIP.pp_revenue} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Revenue</SortTh>
+              <SortTh k="ads" tip={TIP.pp_ads} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Ads Fee</SortTh>
+              <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
+              <SortTh k="stock" tip={TIP.pp_stock} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Giá trị tồn</SortTh>
+              <SortTh k="hoanVonPct" tip={TIP.pp_hoan} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>% Hoàn vốn</SortTh>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.length > 0 && (
+              <tr className="bg-emerald-200/90 border-y-2 border-emerald-400 [&>td]:!font-black [&>td]:!text-black">
+                <td className={TD} />
+                <td className={`${TDL} font-bold`}>Tổng · {rangeText}</td>
+                {cells(total)}
+              </tr>
+            )}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={14} className="px-4 py-8 text-left text-sm !text-slate-500">
+                  {loadingYears.length ? "Đang tải…" : `Không có SKU listing trong ${rangeText}.`}
+                </td>
+              </tr>
+            )}
+            {rows.map((p, i) => (
+              <tr
+                key={p.key}
+                onClick={() => pick(p)}
+                title="Xem các SKU này ở SKU Testing"
+                className={`cursor-pointer transition-colors duration-150 hover:!bg-amber-50/60 ${i % 2 ? "bg-slate-50/80" : "bg-white"}`}
+              >
+                <td className={`${TD} !text-center !text-slate-400`}>{i + 1}</td>
+                <td className={`${TDL} font-semibold`}>
+                  {asPie && <i className="mr-1.5 inline-block h-2 w-2 rounded-full align-middle" style={{ background: colorOf.get(p.key) }} />}
+                  <span className={isBlankGroup(p) ? "italic text-slate-400" : ""}>{p.name}</span>
+                </td>
+                {cells(p)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </section>
   );
 }
