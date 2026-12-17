@@ -13,6 +13,8 @@ import {
   CheckIcon,
   FunnelSimpleIcon,
   MagnifyingGlassIcon,
+  MinusIcon,
+  PlusIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
@@ -1711,18 +1713,18 @@ function KqkdPeople({
               <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
               <th className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`} data-kq-tip={TIP.pp_stock} aria-sort={sort?.key === "stock" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
                 <span className="inline-flex w-full items-center justify-end gap-1.5">
+                  <button type="button" onClick={() => onSort("stock")} className="inline-flex cursor-pointer items-center gap-1 select-none">
+                    Giá trị tồn
+                    {sort?.key === "stock" && (sort.dir === "asc" ? <ArrowUpIcon size={11} weight="bold" className="text-blue-600" /> : <ArrowDownIcon size={11} weight="bold" className="text-blue-600" />)}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowStock((v) => !v)}
                     aria-expanded={showStock}
                     aria-label={showStock ? "Thu gọn tồn theo trạng thái" : "Tách tồn theo WIN / đang test / Hủy"}
-                    className="grid h-5 w-5 shrink-0 cursor-pointer place-items-center rounded border border-purple-400 bg-white text-[13px] leading-none !text-purple-800 transition-colors hover:bg-purple-100"
+                    className="grid h-4 w-4 shrink-0 cursor-pointer place-items-center rounded-sm border border-purple-400 bg-white !text-purple-800 transition-colors hover:bg-purple-100"
                   >
-                    {showStock ? "−" : "+"}
-                  </button>
-                  <button type="button" onClick={() => onSort("stock")} className="inline-flex cursor-pointer items-center gap-1 select-none">
-                    Giá trị tồn
-                    {sort?.key === "stock" && (sort.dir === "asc" ? <ArrowUpIcon size={11} weight="bold" className="text-blue-600" /> : <ArrowDownIcon size={11} weight="bold" className="text-blue-600" />)}
+                    {showStock ? <MinusIcon size={9} weight="bold" /> : <PlusIcon size={9} weight="bold" />}
                   </button>
                 </span>
               </th>
