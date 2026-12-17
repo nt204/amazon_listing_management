@@ -292,6 +292,17 @@ export interface NrJob {
  * Tới hạn: bấm "Quét lại ngay" · chưa quét lần nào · lượt gần nhất trước mốc lịch gần nhất (04:30 sáng
  * Thứ 2 hoặc Thứ 5 giờ VN) · lượt gần nhất lỗi quá 20 phút (lỗi liền 3 lần trở lên: 6 giờ). Thứ tự: bấm quét trước, rồi chưa quét, rồi theo sales POD.
  */
+/** Số luồng khác đang quét New Releases (lượt running gần đây, không tính luồng đang xin việc). */
+export async function countOtherRunningNr(scannerHost: string): Promise<number> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ n: number }[]>`
+    SELECT count(DISTINCT scanner_host)::int AS n FROM nr_runs
+    WHERE status = 'running' AND scanner_host IS DISTINCT FROM ${scannerHost}
+      AND started_at > NOW() - make_interval(mins => ${NR_ORPHAN_MINUTES})
+  `;
+  return row?.n ?? 0;
+}
+
 export async function claimDueNrCategory(scannerHost: string): Promise<NrJob | null> {
   const sql = await getDatabaseClient();
   // Lượt của chính máy/luồng này còn "running" = mồ côi (luồng chỉ xin việc khi xong lượt trước); lượt quá lâu cũng vậy

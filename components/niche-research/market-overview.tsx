@@ -847,14 +847,45 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
   }
 }
 
+let overviewMemCache: { rows: MarketOverviewRow[]; etag: string | null } | null = null;
+let podAsinsMemCache: { byRun: Record<string, number[]>; etag: string | null } | null = null;
+
 async function fetchOverview(): Promise<MarketOverviewRow[]> {
+  const headers: HeadersInit = overviewMemCache?.etag
+    ? { "If-None-Match": overviewMemCache.etag }
+    : {};
   const res = await fetch("/api/niche-research/overview", {
     cache: "no-store",
+    headers,
   });
+  if (res.status === 304 && overviewMemCache) return overviewMemCache.rows;
   const body = await res.json();
   if (!res.ok)
     throw new Error(body.error || "Không tải được tổng quan thị trường.");
+  overviewMemCache = {
+    rows: body.rows,
+    etag: res.headers.get("etag") ?? overviewMemCache?.etag ?? null,
+  };
   return body.rows;
+}
+
+async function fetchPodAsins(): Promise<Record<string, number[]>> {
+  const headers: HeadersInit = podAsinsMemCache?.etag
+    ? { "If-None-Match": podAsinsMemCache.etag }
+    : {};
+  const res = await fetch("/api/niche-research/overview/pod-asins", {
+    cache: "no-store",
+    headers,
+  });
+  if (res.status === 304 && podAsinsMemCache) return podAsinsMemCache.byRun;
+  if (!res.ok) return podAsinsMemCache?.byRun ?? {};
+  const body: { byRun?: Record<string, number[]> } = await res.json();
+  const byRun = body.byRun ?? {};
+  podAsinsMemCache = {
+    byRun,
+    etag: res.headers.get("etag") ?? podAsinsMemCache?.etag ?? null,
+  };
+  return byRun;
 }
 
 export function MarketOverview({
@@ -867,9 +898,9 @@ export function MarketOverview({
   onDefChange?: (def: Def) => void;
   refreshKey?: unknown;
 }) {
-  const [rows, setRows] = useState<MarketOverviewRow[] | null>(null);
+  const [rows, setRows] = useState<MarketOverviewRow[] | null>(() => overviewMemCache?.rows ?? null);
   // ASIN POD theo lượt quét (mã số) — tải riêng sau bảng vì truy vấn chậm; null = đang tải
-  const [podByRun, setPodByRun] = useState<Record<string, number[]> | null>(null);
+  const [podByRun, setPodByRun] = useState<Record<string, number[]> | null>(() => podAsinsMemCache?.byRun ?? null);
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState("");
   const [fulfillment, setFulfillment] = useState<"" | "fba" | "fbm">("");
@@ -953,10 +984,9 @@ export function MarketOverview({
       .then((list) => !cancelled && setRows(list))
       .catch((e) => !cancelled && setError(e.message));
     // Không chặn bảng: số ASIN POD không trùng điền vào card khi có
-    fetch("/api/niche-research/overview/pod-asins", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : { byRun: {} }))
-      .then((body: { byRun?: Record<string, number[]> }) => !cancelled && setPodByRun(body.byRun ?? {}))
-      .catch(() => !cancelled && setPodByRun({}));
+    fetchPodAsins()
+      .then((byRun) => !cancelled && setPodByRun(byRun))
+      .catch(() => !cancelled && setPodByRun((cur) => cur ?? {}));
     return () => {
       cancelled = true;
     };
@@ -966,14 +996,17 @@ export function MarketOverview({
   const derivedRows = useMemo(
     () =>
       (rows ?? []).map((r) => {
+        if (!r.summary) return r;
         // Lọc theo tuổi listing: dùng phần byAge của tóm tắt (lượt cũ chưa tính bù thì vẫn hiện số toàn bộ);
         // xu hướng so với cùng mốc của lượt trước (lượt trước chưa có → không so)
-        const aged = ageWindow !== "all" ? r.summary?.byAge?.[ageWindow] : undefined;
-        const summary = aged ? { ...aged, offTopicPct: r.summary!.offTopicPct, unknownAgeCount: r.summary!.unknownAgeCount } : r.summary;
+        const aged = ageWindow !== "all" ? r.summary.byAge?.[ageWindow] : undefined;
+        const summary = aged ? { ...aged, offTopicPct: r.summary.offTopicPct, unknownAgeCount: r.summary.unknownAgeCount } : r.summary;
         const prevAged = aged ? r.previous?.byAge?.[ageWindow] : undefined;
         const previous = aged ? (prevAged && r.previous ? { ...r.previous, ...prevAged } : null) : r.previous;
         const points = summary?.points;
-        if (!summary || !points) return { ...r, summary, previous };
+        if (!summary || !points) {
+          return aged ? { ...r, summary, previous } : r;
+        }
         return {
           ...r,
           previous,
@@ -1020,7 +1053,8 @@ export function MarketOverview({
             (fulfillment === "fba" ? r.summary.fbaPct >= 50 : r.summary.fbaPct < 50))) &&
         (!q ||
           r.keyword.toLowerCase().includes(q) ||
-          (r.niche ?? "").toLowerCase().includes(q)) &&
+          (r.niche ?? "").toLowerCase().includes(q) ||
+          (r.variants ?? []).some((v) => v.toLowerCase().includes(q))) &&
         (!onlyCrawled || r.summary) &&
         inRanges(r, ranges),
     );
@@ -1032,7 +1066,10 @@ export function MarketOverview({
     const unique = new Set<number>();
     for (const r of baseRows) {
       if (r.summary?.medianPrice != null) prices.push(r.summary.medianPrice);
-      for (const id of (r.lastRunId && podByRun?.[r.lastRunId]) || []) unique.add(id);
+      const ids = r.lastRunId ? podByRun?.[r.lastRunId] : undefined;
+      if (ids) {
+        for (let i = 0; i < ids.length; i++) unique.add(ids[i]);
+      }
     }
     return {
       asins: podByRun ? unique.size : null,
@@ -1599,7 +1636,7 @@ export function MarketOverview({
                             e.stopPropagation();
                             open();
                           }}
-                          title={`Keyword quét: "${r.keyword}"`}
+                          title={`Keyword quét: "${r.keyword}"${r.variants?.length ? ` + ${r.variants.map((v) => `"${v}"`).join(", ")}` : ""}`}
                           className="text-left font-bold text-slate-950 hover:text-[#236E41]"
                         >
                           {rowLabel(r)}

@@ -42,7 +42,7 @@ import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
 import { attachScanRequestRun, openScanRequestFlags } from "@/lib/niche-research/scan-requests";
 import { getRelevanceExamples } from "@/lib/niche-research/relevance-feedback";
 import { attachStoreRequestRun, claimNextStoreRequest } from "@/lib/niche-research/store-requests";
-import { claimDueNrCategory, completeNrRun, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
+import { claimDueNrCategory, completeNrRun, countOtherRunningNr, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
 import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-score";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import {
@@ -175,7 +175,9 @@ export async function POST(request: Request) {
       // tra được + còn ngân sách AI; máy quét bản cũ (không gửi nr) không được giao.
       if (body.nr === true && !(await activeSellerSpriteBlock())) {
         const aiOverNr = settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd;
-        const nrJob = aiOverNr ? null : await withRemoteClaimLock(() => claimDueNrCategory(host));
+        // Giới hạn số luồng cùng quét New Releases — luồng còn lại quét ngách (kiểm tra trong khoá để không vượt)
+        const nrJob = aiOverNr ? null : await withRemoteClaimLock(async () =>
+          (await countOtherRunningNr(host)) >= settings.nrMaxLanes ? null : claimDueNrCategory(host));
         if (nrJob) {
           await recordScannerHeartbeat(host, `Đang quét New Releases "${nrJob.name}"`);
           return Response.json({ status: "job", kind: "nr", keyword: `New Releases: ${nrJob.name}`, nr: nrJob, doneToday });

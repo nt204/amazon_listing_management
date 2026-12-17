@@ -27,6 +27,11 @@ export interface ScannerSettings {
   endHour: number;
   /** Ngân sách AI mỗi ngày (USD). 0 = không giới hạn. */
   aiDailyBudgetUsd: number;
+  /**
+   * Số luồng tối đa quét New Releases cùng lúc (New Releases đi trước ngách). Luồng còn lại quét ngách — để ngày quét
+   * New Releases (cả buổi sáng) ngách không phải chờ hết. 0 = không quét New Releases.
+   */
+  nrMaxLanes: number;
   /** Số trang search "liên quan" và "mới nhất" mỗi ngách. */
   relevancePages: number;
   newestPages: number;
@@ -46,6 +51,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   startHour: 0,
   endHour: 0,
   aiDailyBudgetUsd: 0,
+  nrMaxLanes: 2,
   relevancePages: WATCH_RUN_OPTIONS.pagesBySort.relevance ?? 5,
   newestPages: WATCH_RUN_OPTIONS.pagesBySort.newest ?? 1,
   minRevenue: WATCH_RUN_OPTIONS.filters.minRevenue ?? 5,
@@ -76,6 +82,7 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
     startHour: clampInt(v.startHour, 0, 23, base.startHour),
     endHour: clampInt(v.endHour, 0, 23, base.endHour),
     aiDailyBudgetUsd: clampNum(v.aiDailyBudgetUsd, 0, 1000, base.aiDailyBudgetUsd),
+    nrMaxLanes: clampInt(v.nrMaxLanes, 0, 8, base.nrMaxLanes),
     relevancePages: clampInt(v.relevancePages, 1, 10, base.relevancePages),
     newestPages: clampInt(v.newestPages, 0, 5, base.newestPages),
     minRevenue: clampNum(v.minRevenue, 0, 100_000, base.minRevenue),

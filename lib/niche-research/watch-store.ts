@@ -129,7 +129,8 @@ export async function addWatchItems(input: {
               ${item.productType ? normalizeWatchKeyword(item.productType) : null}, ${input.frequency},
               ${[input.actorId]}, ${[input.actorName]})
       ON CONFLICT (team_id, keyword) DO UPDATE SET
-        active = TRUE,
+        -- Keyword đã gộp vào keyword khác (merged_into): giữ ẩn — dòng chính đã search cả keyword này
+        active = CASE WHEN niche_watch_items.merged_into IS NOT NULL THEN niche_watch_items.active ELSE TRUE END,
         owner_ids = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_ids
                          ELSE niche_watch_items.owner_ids || ${input.actorId}::text END,
         owner_names = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_names
@@ -346,7 +347,8 @@ export async function seedWatchFromTaxonomy(input: {
              ARRAY[${input.actorId}::text], ARRAY[${input.actorName}::text]
       FROM jsonb_to_recordset(${sql.json(chunk)}) AS x(keyword text, niche text, niche_group text)
       ON CONFLICT (team_id, keyword) DO UPDATE SET
-        active = TRUE,
+        -- Keyword đã gộp vào keyword khác (merged_into): giữ ẩn — dòng chính đã search cả keyword này
+        active = CASE WHEN niche_watch_items.merged_into IS NOT NULL THEN niche_watch_items.active ELSE TRUE END,
         owner_ids = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_ids
                          ELSE niche_watch_items.owner_ids || ${input.actorId}::text END,
         owner_names = CASE WHEN ${input.actorId} = ANY(niche_watch_items.owner_ids) THEN niche_watch_items.owner_names
@@ -362,6 +364,8 @@ export interface MarketOverviewRow {
   niche: string | null;
   nicheGroup: string | null;
   productType: string | null;
+  /** Keyword trùng nghĩa đã gộp vào dòng này (ẩn khỏi bảng, vẫn được search) — ô tìm kiếm khớp cả các keyword này. */
+  variants: string[];
   active: boolean;
   lastRunId: string | null;
   lastRunAt: string | null;
@@ -451,9 +455,12 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       summary: import("./aggregate").RunSummary | null;
       prev_finished_at: Date | null;
       prev_summary: import("./aggregate").RunSummary | null;
+      variants: string[] | null;
     }>
   >`
     SELECT w.id, w.keyword, w.niche, w.niche_group, w.product_type, w.active,
+           (SELECT array_agg(v.keyword ORDER BY v.keyword) FROM niche_watch_items v
+             WHERE v.team_id = w.team_id AND v.merged_into = w.keyword AND NOT v.active) AS variants,
            w.last_run_id, w.last_run_at, w.last_status,
            r.id AS run_id, r.finished_at AS run_finished_at, r.summary,
            p.finished_at AS prev_finished_at, p.summary AS prev_summary
@@ -479,6 +486,7 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
     niche: r.niche,
     nicheGroup: r.niche_group,
     productType: r.product_type,
+    variants: r.variants ?? [],
     active: r.active,
     lastRunId: r.run_id,
     lastRunAt: r.run_finished_at?.toISOString() ?? null,
