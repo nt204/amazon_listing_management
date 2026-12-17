@@ -16,6 +16,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { parseStoreTeams, storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
 import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
@@ -1780,6 +1781,51 @@ function groupStats(skus: KqkdSku[], group: StatGroup, stores: Store[], currentM
   return Array.from(map.values()).sort((a, b) => Number(isBlankGroup(a)) - Number(isBlankGroup(b)) || b.n - a.n || b.profit - a.profit);
 }
 
+// Team / Store: biểu đồ tròn tỷ trọng số SKU, đặt bên trái bảng; màu từng phần khớp chấm màu ở tên dòng trong bảng
+const PIE_COLORS = ["#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#ea580c", "#64748b", "#65a30d", "#dc2626", "#0d9488", "#9333ea"];
+
+function StatsPie({ rows, title, onPick }: { rows: PersonStat[]; title: string; onPick: (p: PersonStat) => void }) {
+  const sum = rows.reduce((a, p) => a + p.n, 0);
+  return (
+    <figure className="flex w-[220px] shrink-0 flex-col border-r border-slate-200 px-3 py-3">
+      <figcaption className="text-[13px] font-bold text-slate-800">{title}</figcaption>
+      <div className="h-56">
+        <ResponsiveContainer width="100%" height="100%">
+          <PieChart>
+            <Pie
+              data={rows}
+              dataKey="n"
+              nameKey="name"
+              outerRadius="92%"
+              stroke="#fff"
+              strokeWidth={rows.length > 1 ? 2 : 0}
+              isAnimationActive={false}
+              labelLine={false}
+              label={({ cx, cy, midAngle, innerRadius, outerRadius, value }) => {
+                const share = ratio(Number(value), sum) ?? 0;
+                if (share < 0.06) return null;
+                const r = (Number(innerRadius) + Number(outerRadius)) / 2;
+                const a = (-Number(midAngle) * Math.PI) / 180;
+                return (
+                  <text x={Number(cx) + r * Math.cos(a)} y={Number(cy) + r * Math.sin(a)} fill="#fff" fontSize={12} fontWeight={700} textAnchor="middle" dominantBaseline="central">
+                    {Math.round(share * 100)}%
+                  </text>
+                );
+              }}
+              onClick={(d) => onPick((d as unknown as { payload: PersonStat }).payload)}
+            >
+              {rows.map((p, i) => (
+                <Cell key={p.key} fill={PIE_COLORS[i % PIE_COLORS.length]} className="cursor-pointer outline-none hover:opacity-80" />
+              ))}
+            </Pie>
+            <Tooltip formatter={(v, n) => [`${fmtInt(Number(v))} SKU · ${fmtPct(ratio(Number(v), sum))}`, String(n)]} />
+          </PieChart>
+        </ResponsiveContainer>
+      </div>
+    </figure>
+  );
+}
+
 function KqkdStats({
   stores,
   storeId,
@@ -1878,6 +1924,9 @@ function KqkdStats({
     });
 
   const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
+  const withPie = group === "team" || group === "store";
+  // Màu theo thứ tự nhiều SKU trước (thứ tự của biểu đồ), không đổi khi sắp xếp lại bảng
+  const colorOf = useMemo(() => new Map(grouped.map((p, i) => [p.key, PIE_COLORS[i % PIE_COLORS.length]])), [grouped]);
   const rangeText = from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`;
   const fy = Number(from.slice(0, 4));
   const ty = Number(to.slice(0, 4));
@@ -1942,7 +1991,9 @@ function KqkdStats({
         {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
       </div>
 
-      <div className="overflow-x-auto">
+      <div className="flex items-stretch">
+      {withPie && grouped.length > 0 && <StatsPie rows={grouped} title={`Tỷ trọng SKU theo ${groupLabel}`} onPick={pick} />}
+      <div className="min-w-0 flex-1 overflow-x-auto">
         <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
           <thead>
             <tr>
@@ -1990,6 +2041,7 @@ function KqkdStats({
               >
                 <td className={`${TD} !text-center !text-slate-400`}>{i + 1}</td>
                 <td className={`${TDL} font-semibold`}>
+                  {withPie && <i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: colorOf.get(p.key) }} />}
                   <span className={isBlankGroup(p) ? "italic text-slate-400" : ""}>{p.name}</span>
                 </td>
                 {cells(p)}
@@ -1997,6 +2049,7 @@ function KqkdStats({
             ))}
           </tbody>
         </table>
+      </div>
       </div>
     </section>
   );
