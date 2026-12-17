@@ -1742,182 +1742,6 @@ const STAT_GROUPS: { key: StatGroup; label: string }[] = [
 ];
 const EMPTY_GROUP = "(trống)";
 
-function newStat(key: string, name: string): PersonStat {
-  return { key, name, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0 };
-}
-function addToStat(cur: PersonStat, s: KqkdSku, currentMonth: string) {
-  const d = derive(s);
-  const kind = statusKind(s.status);
-  cur.skus.push(s);
-  cur.n += 1;
-  cur[kind] += 1;
-  if (s.eval_month && s.eval_month < currentMonth) {
-    cur.due += 1;
-    if (kind === "win") cur.winDue += 1;
-  }
-  cur.von += s.von_hang;
-  cur.revenue += s.revenue;
-  cur.ads += s.ads_fee;
-  cur.basecost += d.basecost;
-  cur.profit += s.profit;
-  cur.hoanVon += d.hoanVon;
-  cur.stock += d.tonValue ?? 0;
-}
-
-// So sánh Team / Store: mỗi nhóm một cột đặt cạnh nhau, mỗi chỉ số một dòng.
-// Chỉ số chia 4 câu hỏi; chỉ số "trên mỗi SKU" / tỉ lệ để team to nhỏ so được công bằng.
-// better: "high" / "low" = đánh dấu nhóm tốt nhất; không có = chỉ số quy mô, không xếp hạng.
-type CompareMetric = { key: string; label: string; tip: string; fmt: (v: number | null) => string; val: (p: PersonStat) => number | null; better?: "high" | "low"; byDue?: boolean };
-// Tỉ lệ tính trên SKU đã đánh giá: nhóm có ít hơn số này không được xếp hạng (mẫu nhỏ dễ ra 100% / 0%)
-const COMPARE_MIN_DUE = 10;
-const COMPARE_SECTIONS: { title: string; metrics: CompareMetric[] }[] = [
-  {
-    title: "Quy mô",
-    metrics: [
-      { key: "n", label: "Số SKU test", tip: "Số SKU có Tháng listing trong khoảng thời gian đã chọn", fmt: fmtInt, val: (p) => p.n },
-      { key: "von", label: "Vốn test", tip: "Cộng Tổng vốn hàng các SKU", fmt: (v) => (v == null ? "" : usd0.format(v)), val: (p) => p.von },
-    ],
-  },
-  {
-    title: "Chất lượng",
-    metrics: [
-      { key: "rate", label: "Tỉ lệ WIN", tip: "SKU WIN ÷ SKU đã qua tháng đánh giá", fmt: fmtPct, val: (p) => ratio(p.winDue, p.due), better: "high", byDue: true },
-      { key: "lossRate", label: "% Hủy", tip: "SKU Hủy ÷ SKU đã qua tháng đánh giá", fmt: fmtPct, val: (p) => ratio(p.loss, p.due), better: "low", byDue: true },
-    ],
-  },
-  {
-    title: "Hiệu quả",
-    metrics: [
-      { key: "profit", label: "Profit", tip: "Cộng Profit các SKU trong năm", fmt: (v) => (v == null ? "" : usd0.format(v)), val: (p) => p.profit, better: "high" },
-      { key: "profitSku", label: "Profit / SKU", tip: "Profit ÷ Số SKU test — so được team nhiều và ít SKU", fmt: (v) => (v == null ? "" : usd0.format(v)), val: (p) => ratio(p.profit, p.n), better: "high" },
-      { key: "hoan", label: "% Hoàn vốn", tip: "(Basecost + Profit) ÷ Vốn test — phần vốn đã thu về", fmt: fmtPct, val: (p) => ratio(p.hoanVon, p.von), better: "high" },
-    ],
-  },
-  {
-    title: "Tồn kho",
-    metrics: [
-      { key: "stock", label: "Giá trị tồn", tip: "Cộng Giá trị tồn các SKU (Tồn × giá vốn 1 sp)", fmt: (v) => (v == null ? "" : usd0.format(v)), val: (p) => p.stock },
-      { key: "stockVon", label: "Tồn / Vốn test", tip: "Giá trị tồn ÷ Vốn test — phần vốn còn nằm trong kho, càng thấp càng nhẹ", fmt: fmtPct, val: (p) => ratio(p.stock, p.von), better: "low" },
-    ],
-  },
-];
-
-function GroupCompare({
-  skus,
-  groupOf,
-  groupLabel,
-  currentMonth,
-  rangeText,
-  onJump,
-  extra,
-}: {
-  skus: KqkdSku[];
-  groupOf: (s: KqkdSku) => string | null | undefined;
-  groupLabel: string;
-  currentMonth: string;
-  rangeText: string;
-  onJump: (label: string, skus: string[]) => void;
-  extra: ReactNode;
-}) {
-  const { cols, total } = useMemo(() => {
-    const map = new Map<string, PersonStat>();
-    const t = newStat("__total", "Tổng");
-    for (const s of skus) {
-      const k = groupOf(s)?.trim() || EMPTY_GROUP;
-      const cur = map.get(k) || newStat(k, k);
-      addToStat(cur, s, currentMonth);
-      addToStat(t, s, currentMonth);
-      map.set(k, cur);
-    }
-    const list = Array.from(map.values()).sort((a, b) => Number(a.key === EMPTY_GROUP) - Number(b.key === EMPTY_GROUP) || b.n - a.n);
-    return { cols: list, total: t };
-  }, [skus, groupOf, currentMonth]);
-
-  const jump = (p: PersonStat) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku));
-  const colW = cols.length > 5 ? "min-w-[130px]" : "min-w-[170px]";
-
-  return (
-    <section className="mx-3 mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-        <h3 className="text-[14px] font-bold text-slate-800">THỐNG KÊ</h3>
-        {extra}
-      </div>
-      {cols.length === 0 ? (
-        <p className="px-4 py-8 text-sm text-slate-500">Không có SKU listing trong {rangeText}.</p>
-      ) : (
-        <div className="overflow-x-auto">
-          <table className="acc-sku-testing-table w-full border-collapse text-[13px]">
-            <thead>
-              <tr>
-                <th className={`${TH} w-[180px] min-w-[180px] text-left bg-slate-200 !text-black font-black`}>{rangeText}</th>
-                {cols.map((p) => (
-                  <th key={p.key} className={`${TH_BASE} ${colW} text-right bg-blue-200 !text-black font-black`}>
-                    <button type="button" onClick={() => jump(p)} title="Xem các SKU ở SKU Testing" className="cursor-pointer hover:underline">
-                      {p.key === EMPTY_GROUP ? <span className="italic text-slate-500">(trống)</span> : p.name}
-                    </button>
-                  </th>
-                ))}
-                <th className={`${TH_BASE} min-w-[120px] text-right bg-emerald-200 !text-black font-black ${SEP}`}>Tổng</th>
-              </tr>
-            </thead>
-            <tbody>
-              {COMPARE_SECTIONS.map((sec) => (
-                <Fragment key={sec.title}>
-                  <tr>
-                    <td colSpan={cols.length + 2} className="border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold uppercase tracking-wide !text-slate-500">
-                      {sec.title}
-                    </td>
-                  </tr>
-                  {sec.metrics.map((m) => {
-                    const vals = cols.map((p) => m.val(p));
-                    const small = cols.map((p) => Boolean(m.byDue) && p.due < COMPARE_MIN_DUE);
-                    const nums = vals.filter((v, i): v is number => v != null && Number.isFinite(v) && !small[i]);
-                    const maxAbs = Math.max(0, ...nums.map(Math.abs));
-                    // Chỉ đánh dấu khi có ≥ 2 nhóm có số
-                    const best = m.better && nums.length > 1 ? (m.better === "high" ? Math.max(...nums) : Math.min(...nums)) : null;
-                    return (
-                      <tr key={m.key} className="bg-white">
-                        <td className={`${TDL} font-semibold !text-slate-700`} data-kq-tip={m.tip}>
-                          {m.label}
-                          {m.better && <span className="ml-1 text-[10.5px] font-normal text-slate-400">{m.better === "high" ? "↑ tốt" : "↓ tốt"}</span>}
-                        </td>
-                        {cols.map((p, i) => {
-                          const v = vals[i];
-                          const isBest = best != null && v === best && !small[i];
-                          const neg = v != null && v < 0;
-                          return (
-                            <td
-                              key={p.key}
-                              className={`${TD} !py-2 ${isBest ? "!bg-emerald-50" : ""} ${small[i] ? "opacity-45" : ""}`}
-                              title={small[i] ? `Chỉ ${p.due} SKU đã đánh giá — ít hơn ${COMPARE_MIN_DUE} nên không xếp hạng` : undefined}
-                            >
-                              <div className={`font-semibold ${neg ? "!text-red-600" : isBest ? "!text-emerald-700" : "!text-slate-800"}`}>
-                                {v == null ? <span className="text-slate-300">—</span> : m.fmt(v)}
-                                {isBest && <span className="ml-1">✓</span>}
-                              </div>
-                              <div className="mt-1 ml-auto h-1.5 w-full max-w-[120px] overflow-hidden rounded-full bg-slate-100">
-                                <div
-                                  className={`ml-auto h-full rounded-full ${neg ? "bg-red-400" : isBest ? "bg-emerald-500" : "bg-slate-400"}`}
-                                  style={{ width: v == null || !maxAbs ? 0 : `${(Math.abs(v) / maxAbs) * 100}%` }}
-                                />
-                              </div>
-                            </td>
-                          );
-                        })}
-                        <td className={`${TD} ${SEP} !py-2 bg-emerald-50/50 font-semibold !text-slate-900`}>{m.val(total) == null ? "—" : m.fmt(m.val(total))}</td>
-                      </tr>
-                    );
-                  })}
-                </Fragment>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-    </section>
-  );
-}
-
 function KqkdStats({
   stores,
   storeId,
@@ -2007,49 +1831,6 @@ function KqkdStats({
   const fy = Number(from.slice(0, 4));
   const ty = Number(to.slice(0, 4));
 
-  const controls = (
-    <>
-      <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-        {STAT_GROUPS.map((o) => (
-          <button
-            key={o.key}
-            type="button"
-            aria-pressed={group === o.key}
-            onClick={() => setGroup(o.key)}
-            className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
-              group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
-            }`}
-          >
-            {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
-            <span className="relative z-10">{o.label}</span>
-          </button>
-        ))}
-      </div>
-      <div title="Khoảng tháng listing">
-        <MonthRangePicker
-          value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
-          allowAllYear
-          minYear={2024}
-          onChange={(v) => {
-            if (v.from === "all") {
-              setRange(v.year === year ? null : { from: `${v.year}-01`, to: `${v.year}-12` });
-              return;
-            }
-            const a = ym2(v.year, v.from);
-            const b = v.to == null ? a : ym2(v.toYear ?? v.year, v.to);
-            setRange(a <= b ? { from: a, to: b } : { from: b, to: a });
-          }}
-        />
-      </div>
-      {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
-      {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
-    </>
-  );
-  const rangeText = from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`;
-
-  if (groupOf && (group === "team" || group === "store"))
-    return <GroupCompare skus={skus} groupOf={groupOf} groupLabel={groupLabel} currentMonth={currentMonth} rangeText={rangeText} onJump={onJump} extra={controls} />;
-
   return (
     <KqkdPeople
       key={group}
@@ -2060,7 +1841,44 @@ function KqkdStats({
       groupOf={groupOf}
       nameHeader={groupLabel}
       sub={group === "phoi" ? "niche" : "phoi"}
-      extra={controls}
+      extra={
+        <>
+          <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+            {STAT_GROUPS.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                aria-pressed={group === o.key}
+                onClick={() => setGroup(o.key)}
+                className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
+                  group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
+                <span className="relative z-10">{o.label}</span>
+              </button>
+            ))}
+          </div>
+          <div title="Khoảng tháng listing">
+            <MonthRangePicker
+              value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
+              allowAllYear
+              minYear={2024}
+              onChange={(v) => {
+                if (v.from === "all") {
+                  setRange(v.year === year ? null : { from: `${v.year}-01`, to: `${v.year}-12` });
+                  return;
+                }
+                const a = ym2(v.year, v.from);
+                const b = v.to == null ? a : ym2(v.toYear ?? v.year, v.to);
+                setRange(a <= b ? { from: a, to: b } : { from: b, to: a });
+              }}
+            />
+          </div>
+          {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
+          {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
+        </>
+      }
     />
   );
 }
