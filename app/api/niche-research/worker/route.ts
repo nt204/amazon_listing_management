@@ -259,13 +259,15 @@ export async function POST(request: Request) {
           const gifts = giftsVariant(item.keyword, await productHeadsCached());
           if (gifts && !variants.some((v) => v.toLowerCase() === gifts)) variants.push(gifts);
         }
-        // Quét sâu (ngách + phôi đang bán) 10 + 2 trang; yêu cầu cá nhân ít nhất 7 + 1; còn lại theo cài đặt
+        // Yêu cầu cá nhân có "gift" (cụm gõ có gift/gifts hoặc được tự thêm "gifts") → 8 + 2 trang: hàng quà tặng nhiều POD
+        const giftRequest = reqFlags.isRequest && (/\bgifts?\b/i.test(item.keyword) || variants.some((v) => /\bgifts?\b/i.test(v)));
+        // Quét sâu (ngách + phôi đang bán) 10 + 2 trang; yêu cầu cá nhân ít nhất 7 + 1 (có gift: 8 + 2); còn lại theo cài đặt
         const relPages = item.deepScan
           ? Math.max(DEEP_SCAN_PAGES.relevance, settings.relevancePages)
-          : reqFlags.isRequest ? Math.max(7, settings.relevancePages) : baseOptions.maxPages;
+          : reqFlags.isRequest ? Math.max(giftRequest ? 8 : 7, settings.relevancePages) : baseOptions.maxPages;
         const newPages = item.deepScan
           ? Math.max(DEEP_SCAN_PAGES.newest, settings.newestPages)
-          : reqFlags.isRequest ? Math.max(1, settings.newestPages) : settings.newestPages;
+          : reqFlags.isRequest ? Math.max(giftRequest ? 2 : 1, settings.newestPages) : settings.newestPages;
         const options = {
           ...baseOptions,
           maxPages: relPages,
