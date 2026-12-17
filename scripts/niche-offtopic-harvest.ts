@@ -355,7 +355,9 @@ async function apply(input: string) {
               ${ok.length}, ${OWNER}, ${w.id}, NOW(), NOW())
       RETURNING id`;
     await sql`INSERT INTO niche_offtopic_new (watch_item_id, run_id, keyword) VALUES (${w.id}, ${run.id}, ${n.keyword})`;
-    newAsins += await insertRows(run.id, ok);
+    // Đọc kết quả trước rồi mới cộng: "x += await …" chạy song song làm mất số đếm
+    const inserted = await insertRows(run.id, ok);
+    newAsins += inserted;
     await recompute(run.id);
     // Hiện ngay trên tổng quan (last_run_id); quét thật theo nhịp hằng tuần như ngách khác (không chen đầu hàng đợi)
     await sql`UPDATE niche_watch_items SET last_run_id = ${run.id}, last_run_at = NOW(), last_status = 'completed' WHERE id = ${w.id}`;
