@@ -10,21 +10,34 @@ import { overviewDataVersion } from "@/lib/niche-research/overview-version";
 export const runtime = "nodejs";
 
 const CACHE_MS = 10 * 60 * 1000;
-const cache = new Map<string, { key: string; at: number; byRun: Record<string, number[]> }>();
+const cache = new Map<string, { key: string; etag: string; at: number; payload: string }>();
 
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
     const runIds = (await latestCompletedRunIds(scope.teamId)).sort();
     const key = createHash("sha1").update(`${runIds.join(",")}:v${overviewDataVersion()}`).digest("hex");
+    const etag = `"${key}"`;
+    const ifNoneMatch = request.headers.get("if-none-match");
     const hit = cache.get(scope.teamId);
     if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
-      return Response.json({ byRun: hit.byRun, cached: true });
+      if (ifNoneMatch === hit.etag) {
+        return new Response(null, { status: 304, headers: { ETag: hit.etag, "Cache-Control": "private, no-cache" } });
+      }
+      return new Response(hit.payload, {
+        headers: { "Content-Type": "application/json", ETag: hit.etag, "Cache-Control": "private, no-cache" },
+      });
+    }
+    if (ifNoneMatch === etag) {
+      return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": "private, no-cache" } });
     }
     const map = await listPodAsinIds(runIds);
     const byRun = Object.fromEntries(map);
-    cache.set(scope.teamId, { key, at: Date.now(), byRun });
-    return Response.json({ byRun, cached: false });
+    const payload = JSON.stringify({ byRun });
+    cache.set(scope.teamId, { key, etag, at: Date.now(), payload });
+    return new Response(payload, {
+      headers: { "Content-Type": "application/json", ETag: etag, "Cache-Control": "private, no-cache" },
+    });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được danh sách ASIN POD.", 500);
   }

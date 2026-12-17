@@ -1675,7 +1675,7 @@ export function MarketOverview({
       {shown.length === 0 && rows && (
         <p className="border-t border-slate-100 py-8 text-center text-[14px] text-slate-600">
           {rows.length === 0
-            ? 'Chưa có ngách nào. Bấm "Thêm ngách quét" ở góc trên phải để thêm hoặc nạp ngách từ từ điển.'
+            ? 'Chưa có ngách nào. Thêm ngách ở Ngách của tôi → Thêm yêu cầu quét.'
             : "Không có ngách khớp bộ lọc."}
         </p>
       )}
