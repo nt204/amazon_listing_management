@@ -518,13 +518,22 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
     const mineOnly = Boolean(options.mine && options.actorId);
     const [rows, waitingOrder, info] = await Promise.all([
       sql<RequestRow[]>`
-      SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, w.keyword AS watch_keyword, q.requested_by_name, q.created_at, q.status, q.attempts, q.run_id,
-             q.asin_count, q.error, q.finished_at, q.expand_variations,
+      SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at, q.watch_item_id, q.keyword, w.keyword AS watch_keyword, q.requested_by_name, q.created_at, q.status, q.attempts, e.run_id,
+             CASE WHEN e.run_id IS DISTINCT FROM q.run_id THEN NULL ELSE q.asin_count END AS asin_count,
+             q.error, q.finished_at, q.expand_variations,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
              r.finished_at AS run_finished_at, r.asin_count AS run_asin_count, r.summary AS run_summary
       FROM niche_scan_requests q
-      LEFT JOIN niche_research_runs r ON r.id = q.run_id
       LEFT JOIN niche_watch_items w ON w.id = q.watch_item_id
+      -- Yêu cầu đã xong của keyword đã gộp vào keyword khác ("sister gift" → "sister"): hiện kết quả mới nhất của
+      -- keyword đã giữ lại
+      LEFT JOIN LATERAL (
+        SELECT CASE
+          WHEN q.status = 'done' AND w.keyword IS DISTINCT FROM q.keyword
+               AND EXISTS (SELECT 1 FROM niche_research_runs x WHERE x.id = w.last_run_id AND x.status = 'completed')
+          THEN w.last_run_id ELSE q.run_id END AS run_id
+      ) e ON TRUE
+      LEFT JOIN niche_research_runs r ON r.id = e.run_id
       WHERE q.team_id = ${teamId}
         ${mineOnly
           ? sql`${options.others ? sql`` : sql`AND q.requested_by = ${options.actorId!}`} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})`
@@ -583,7 +592,14 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
         expandVariations: Boolean(r.expand_variations),
       };
     });
-    return { requests, queue: info };
+    // Một keyword một dòng: các yêu cầu đã xong cùng keyword (gõ khác nhau, đã gộp) chỉ giữ yêu cầu mới nhất
+    const latestDone = new Map<string, ScanRequestView>();
+    for (const r of requests) {
+      if (r.stage !== "done") continue;
+      const cur = latestDone.get(r.watchItemId);
+      if (!cur || r.createdAt > cur.createdAt) latestDone.set(r.watchItemId, r);
+    }
+    return { requests: requests.filter((r) => r.stage !== "done" || latestDone.get(r.watchItemId) === r), queue: info };
   }
 
   async function queueInfo(): Promise<ScanQueueInfo> {

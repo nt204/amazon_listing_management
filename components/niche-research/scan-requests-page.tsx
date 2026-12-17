@@ -302,7 +302,7 @@ export function ScanRequestsPage({
               <tr>
                 <th className="px-4 py-3">Cụm từ</th>
                 <th className="w-28 px-3 py-3 text-right">Bán/tháng</th>
-                <th className="w-24 px-3 py-3 text-right">ASIN POD</th>
+                <th className="w-24 px-3 py-3 text-right">ASIN</th>
                 <th className="w-24 px-3 py-3 text-right">Review TB</th>
                 <th className="w-24 px-3 py-3 text-right">Mới nổi</th>
                 <th className="w-28 px-3 py-3 text-right">Giá phổ biến</th>
@@ -645,7 +645,7 @@ function SummaryCells({ summary: s, asinCount }: { summary: ScanRequestView["sum
         {s ? num(Math.round(s.podSales)) : "–"}
       </td>
       <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
-        {s ? num(s.podCount) : asinCount != null ? num(asinCount) : "–"}
+        {s ? num(s.asinCount) : asinCount != null ? num(asinCount) : "–"}
       </td>
       <td className="px-3 py-2.5 text-right align-middle tabular-nums text-slate-700">
         {reviews != null ? num(Math.round(reviews)) : "–"}
