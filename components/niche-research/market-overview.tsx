@@ -76,7 +76,7 @@ const COLUMNS: Array<{
   // Quy mô
   { id: "podSales", label: "Bán/tháng", sub: "POD · quy mô ngách", right: true, sort: true, def: true },
   // Cạnh tranh
-  { id: "podCount", label: "ASIN POD", sub: "số đối thủ", right: true, sort: true, def: true },
+  { id: "podCount", label: "ASIN", sub: "số ASIN thu được", right: true, sort: true, def: true },
   { id: "avgReviews", label: "Review TB", sub: "đối thủ mạnh cỡ nào", right: true, sort: true, def: true },
   // Cơ hội
   { id: "newWinners", label: "Mới nổi", sub: "người mới vẫn bán được", right: true, sort: true, def: true },
@@ -414,7 +414,7 @@ const HELP: Record<string, string> = {
   asinCount:
     "Số sản phẩm khác nhau trong 2 trang đầu kết quả search Amazon của ngách (tính cả quảng cáo).",
   podCount:
-    "Số ASIN là hàng POD (in/khắc lên phôi trơn, không phải brand lớn hay hàng đúc) trong 2 trang search đầu — đối thủ trực tiếp của mình.",
+    "Số ASIN đúng chủ đề máy quét thu được của ngách ở lần quét gần nhất — đúng bằng số ASIN thấy khi bấm vào ngách (không lọc theo tuổi listing).",
   totalSales:
     "Tổng lượt bán/tháng ước tính (SellerSprite) của mọi ASIN trong ngách. ASIN nhiều biến thể có thể bị tính theo cả listing cha nên số hơi cao.",
   podSales:
@@ -457,7 +457,7 @@ const FILTER_GROUPS: Array<{ title: string; fields: Array<{ key: RangeKey; label
   {
     title: "Cạnh tranh",
     fields: [
-      { key: "podCount", label: "ASIN POD" },
+      { key: "podCount", label: "ASIN" },
       { key: "asinCount", label: "Tổng ASIN (cả hãng)" },
       { key: "avgReviews", label: "Review TB" },
       { key: "top10MedianReviews", label: "Review top 10 (trung vị)" },
@@ -1000,12 +1000,15 @@ export function MarketOverview({
         // Lọc theo tuổi listing: dùng phần byAge của tóm tắt (lượt cũ chưa tính bù thì vẫn hiện số toàn bộ);
         // xu hướng so với cùng mốc của lượt trước (lượt trước chưa có → không so)
         const aged = ageWindow !== "all" ? r.summary.byAge?.[ageWindow] : undefined;
-        const summary = aged ? { ...aged, offTopicPct: r.summary.offTopicPct, unknownAgeCount: r.summary.unknownAgeCount } : r.summary;
+        // Cột "ASIN" = số ASIN thu được của ngách (như khi bấm vào ngách), không theo tuổi listing
+        const summary = aged
+          ? { ...aged, podCount: r.summary.asinCount, offTopicPct: r.summary.offTopicPct, unknownAgeCount: r.summary.unknownAgeCount }
+          : { ...r.summary, podCount: r.summary.asinCount };
         const prevAged = aged ? r.previous?.byAge?.[ageWindow] : undefined;
         const previous = aged ? (prevAged && r.previous ? { ...r.previous, ...prevAged } : null) : r.previous;
         const points = summary?.points;
         if (!summary || !points) {
-          return aged ? { ...r, summary, previous } : r;
+          return { ...r, summary, previous };
         }
         return {
           ...r,
