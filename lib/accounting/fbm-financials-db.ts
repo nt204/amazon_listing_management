@@ -23,6 +23,7 @@ type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
  *     Basecost K = dòng đầu tiên của Order ID: tổng NetPrice PW của đơn, nếu = 0 thì quantity × Total bảng mã
  *                  (đơn xưởng hủy / hoàn 100% không cộng; đơn chỉ còn dòng hủy / hoàn thì = 0, không tạm tính);
  *                  các dòng sau của cùng đơn = 0 (COUNTIFS(B, U)=1)
+ *     Đơn Amazon Cancelled: Revenue = Promotion = Basecost = 0 (AMZ Fee theo đó cũng = 0)
  *     AMZ Fee  N = Revenue × % Referal;  Promotion J = item-promotion-discount (nguyên tệ)
  *   fbm_returns — RETURN: SKU = dòng order FBM đầu tiên của Order ID, Loại theo bảng mã FBM, giá trị = Total (USD).
  *
@@ -86,11 +87,17 @@ function fbmBaseCtes(sql: Sql, storeId: string, range?: { startDate: string; end
         UPPER(TRIM(COALESCE(o.sku, ''))) AS sku_key,
         COALESCE(o.quantity, 0) AS qty,
         CASE WHEN COALESCE(o.currency, '') <> '' THEN COALESCE(o.quantity, 0) ELSE 0 END AS qty_with_currency,
-        (COALESCE(o.item_price, 0) + COALESCE(o.shipping_price, 0)) * (
-          CASE o.currency WHEN 'USD' THEN 1.0 WHEN 'CAD' THEN 0.738 WHEN 'MXN' THEN 0.056 ELSE 0 END
-        ) AS revenue,
-        COALESCE(o.item_promotion_discount, 0) AS promotion,
+        -- Đơn Amazon đã hủy (Cancelled) không tính doanh thu / khuyến mãi / basecost — như báo cáo tháng
+        -- (scripts/fbm_monthly_raw.py: đơn Cancelled = 0). Report Amazon vẫn để item-price ở một số đơn hủy.
+        CASE WHEN LOWER(COALESCE(o.order_status, '')) IN ('cancelled', 'canceled') THEN 0 ELSE
+          (COALESCE(o.item_price, 0) + COALESCE(o.shipping_price, 0)) * (
+            CASE o.currency WHEN 'USD' THEN 1.0 WHEN 'CAD' THEN 0.738 WHEN 'MXN' THEN 0.056 ELSE 0 END
+          )
+        END AS revenue,
+        CASE WHEN LOWER(COALESCE(o.order_status, '')) IN ('cancelled', 'canceled') THEN 0
+          ELSE COALESCE(o.item_promotion_discount, 0) END AS promotion,
         CASE
+          WHEN LOWER(COALESCE(o.order_status, '')) IN ('cancelled', 'canceled') THEN 0
           WHEN ROW_NUMBER() OVER (
             PARTITION BY COALESCE(o.amazon_order_id, o.id::text) ORDER BY o.line_no NULLS LAST, o.ctid
           ) > 1 THEN 0
