@@ -16,7 +16,6 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { parseStoreTeams, storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
 import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
@@ -1381,13 +1380,26 @@ function KqkdPeople({
   currentMonth,
   role,
   onJump,
+  groupOf,
+  nameHeader = "Người",
+  sub = "phoi",
+  extra,
 }: {
   skus: KqkdSku[];
   currentMonth: string;
   role: PersonRole;
   /** Bấm dòng phôi: sang tab SKU Testing, chỉ hiện SKU của người + phôi đó (đúng bộ lọc trạng thái đang chọn) */
   onJump: (label: string, skus: string[]) => void;
+  /** All: gom theo Team / Store / Phôi / Ngách thay cho người (mặc định = cột role) */
+  groupOf?: (s: KqkdSku) => string | null | undefined;
+  nameHeader?: string;
+  /** Mở một dòng ra theo phôi (mặc định) hoặc theo ngách (khi đang gom theo phôi) */
+  sub?: "phoi" | "niche";
+  /** Nút chọn nhóm + khung thời gian (chỉ ở All) */
+  extra?: ReactNode;
 }) {
+  const rawOf = (s: KqkdSku) => (groupOf ? groupOf(s) : s[role]);
+  const blankName = groupOf ? "(trống)" : "(chưa ghi tên)";
   const [open, setOpen] = useState<Set<string>>(() => new Set());
   const [q, setQ] = useState("");
   const [fKind, setFKind] = useState<"" | "win" | "test" | "loss">("");
@@ -1408,17 +1420,18 @@ function KqkdPeople({
       if (fKind && statusKind(s.status) !== fKind) return false;
       if (!t) return true;
       return (
-        personKey(s[role]).includes(t) ||
+        personKey(rawOf(s)).includes(t) ||
         s.sku.toLowerCase().includes(t) ||
         personKey(s.product_type).includes(t)
       );
     });
-  }, [skus, deferredQ, fKind, role]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [skus, deferredQ, fKind, role, groupOf]);
 
   const people = useMemo(() => {
     const map = new Map<string, PersonStat & { names: Map<string, number> }>();
     for (const s of filtered) {
-      const raw = (s[role] ?? "").trim();
+      const raw = (rawOf(s) ?? "").trim();
       const key = personKey(raw) || "(trống)";
       const cur: PersonStat & { names: Map<string, number> } = map.get(key) || {
         key, name: "", names: new Map(), skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
@@ -1450,7 +1463,8 @@ function KqkdPeople({
       out.push({ ...p, name });
     }
     return out.sort((a, b) => (a.key === "(trống)" ? 1 : b.key === "(trống)" ? -1 : b.profit - a.profit || b.n - a.n));
-  }, [filtered, role, currentMonth]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filtered, role, groupOf, currentMonth]);
 
   // Sắp xếp người theo cột đã chọn; "(chưa ghi tên)" luôn ở cuối
   const sortedPeople = useMemo(() => {
@@ -1485,7 +1499,7 @@ function KqkdPeople({
   const phoiOf = (p: PersonStat): PersonStat[] => {
     const m = new Map<string, PersonStat>();
     for (const s of p.skus) {
-      const key = s.product_type || "(trống)";
+      const key = (sub === "niche" ? s.niche?.trim() : s.product_type) || "(trống)";
       const cur: PersonStat = m.get(key) || {
         key, name: key, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0,
       };
@@ -1539,15 +1553,16 @@ function KqkdPeople({
           className="text-[14px] font-bold text-slate-800"
           title="Đã đánh giá = SKU đã đến tháng đánh giá. Bấm vào một người để xem từng SKU."
         >
-          PIC IDEA
+          {groupOf || extra ? "THỐNG KÊ" : "PIC IDEA"}
         </h3>
+        {extra}
         <div className="relative ml-2 w-48 transition-all duration-200 focus-within:w-60">
           <MagnifyingGlassIcon size={12} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
           <input
             type="text"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder="Tìm người, SKU, phôi..."
+            placeholder={groupOf ? "Tìm tên, SKU, phôi..." : "Tìm người, SKU, phôi..."}
             aria-label="Tìm trong bảng PIC IDEA"
             className="h-7 w-full rounded-lg border border-slate-300 bg-white pl-7 pr-6 text-xs font-medium text-slate-800 placeholder-slate-400 outline-hidden transition-colors focus:border-blue-500"
           />
@@ -1608,7 +1623,7 @@ function KqkdPeople({
           <thead>
             <tr>
               <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
-              <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>Người</SortTh>
+              <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{nameHeader}</SortTh>
               <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
               <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
             </tr>
@@ -1647,7 +1662,7 @@ function KqkdPeople({
                     <td className={`${TDL} font-semibold ${isOpen ? "border-l-4 border-l-blue-500" : ""}`}>
                       <span className="inline-flex items-center gap-1.5">
                         <CaretRightIcon size={12} className={`shrink-0 transition-transform duration-200 ${isOpen ? "rotate-90 text-blue-600" : "text-slate-400"}`} />
-                        <span className={p.key === "(trống)" ? "italic text-slate-400" : ""}>{p.key === "(trống)" ? "(chưa ghi tên)" : p.name}</span>
+                        <span className={p.key === "(trống)" ? "italic text-slate-400" : ""}>{p.key === "(trống)" ? blankName : p.name}</span>
                       </span>
                     </td>
                     <td className={`${TD} ${SEP}`}>{p.n}</td>
@@ -1668,15 +1683,15 @@ function KqkdPeople({
                   {isOpen &&
                     (() => {
                       const rows = phoiOf(p);
-                      const personLabel = p.key === "(trống)" ? "(chưa ghi tên)" : p.name;
+                      const personLabel = p.key === "(trống)" ? blankName : p.name;
                       const kindLabel = fKind === "win" ? " · WIN" : fKind === "test" ? " · Đang test" : fKind === "loss" ? " · Hủy" : "";
                       return rows.map((f, j) => (
                         <tr
                           key={f.key}
                           onClick={() =>
-                            onJump(`${personLabel} · ${f.key === "(trống)" ? "(chưa ghi phôi)" : f.name}${kindLabel}`, f.skus.map((s) => s.sku))
+                            onJump(`${personLabel} · ${f.key === "(trống)" ? (sub === "niche" ? "(chưa ghi ngách)" : "(chưa ghi phôi)") : f.name}${kindLabel}`, f.skus.map((s) => s.sku))
                           }
-                          title="Xem các SKU của phôi này ở tab SKU Testing"
+                          title={`Xem các SKU của ${sub === "niche" ? "ngách" : "phôi"} này ở tab SKU Testing`}
                           className={`acc-rise group/phoi cursor-pointer bg-white hover:!bg-amber-50/50 [&_td]:!text-slate-600 ${j === rows.length - 1 ? "[&_td]:border-b-2 [&_td]:border-b-blue-200" : ""}`}
                           style={{ animationDelay: `${Math.min(j * 30, 400)}ms` }}
                         >
@@ -1684,7 +1699,7 @@ function KqkdPeople({
                           <td className={`${TDL} pl-8`}>
                             <span className="mr-2 inline-block h-1.5 w-1.5 rounded-full bg-slate-300 align-middle" />
                             <span className={`group-hover/phoi:!text-blue-700 group-hover/phoi:underline ${f.key === "(trống)" ? "italic !text-slate-400" : ""}`}>
-                              {f.key === "(trống)" ? "(chưa ghi phôi)" : f.name}
+                              {f.key === "(trống)" ? (sub === "niche" ? "(chưa ghi ngách)" : "(chưa ghi phôi)") : f.name}
                             </span>
                           </td>
                           <td className={`${TD} ${SEP}`}>{f.n}</td>
@@ -1727,105 +1742,6 @@ const STAT_GROUPS: { key: StatGroup; label: string }[] = [
 ];
 const EMPTY_GROUP = "(trống)";
 
-function newStat(key: string, name: string): PersonStat {
-  return { key, name, skus: [], n: 0, win: 0, test: 0, loss: 0, due: 0, winDue: 0, von: 0, revenue: 0, ads: 0, basecost: 0, profit: 0, hoanVon: 0, stock: 0 };
-}
-function addToStat(cur: PersonStat, s: KqkdSku, currentMonth: string) {
-  const d = derive(s);
-  const kind = statusKind(s.status);
-  cur.skus.push(s);
-  cur.n += 1;
-  cur[kind] += 1;
-  if (s.eval_month && s.eval_month < currentMonth) {
-    cur.due += 1;
-    if (kind === "win") cur.winDue += 1;
-  }
-  cur.von += s.von_hang;
-  cur.revenue += s.revenue;
-  cur.ads += s.ads_fee;
-  cur.basecost += d.basecost;
-  cur.profit += s.profit;
-  cur.hoanVon += d.hoanVon;
-  cur.stock += d.tonValue ?? 0;
-}
-
-const isBlankGroup = (p: PersonStat) => p.key === EMPTY_GROUP || p.key.startsWith("(chưa");
-
-function groupStats(skus: KqkdSku[], group: StatGroup, stores: Store[], currentMonth: string): PersonStat[] {
-  const storeById = new Map(stores.map((st) => [st.id, st]));
-  const names = group === "rnd" ? personNames(skus, "pic_idea") : null;
-  const groupOf = (s: KqkdSku): string => {
-    const st = s.store_id ? storeById.get(s.store_id) : undefined;
-    switch (group) {
-      case "team":
-        // KQKD là SKU test FBA: chỉ lấy team FBA của store ("FBA 3, FBM" → "FBA 3")
-        return (st && parseStoreTeams(st.team).filter((t) => /^fba\b/i.test(t)).join(", ")) || "(chưa có team)";
-      case "store":
-        return st?.name || s.store_id || EMPTY_GROUP;
-      case "rnd":
-        return names!.get(personKey(s.pic_idea) || "(trống)") || "(chưa ghi tên)";
-      case "phoi":
-        return s.product_type?.trim() || EMPTY_GROUP;
-      case "niche":
-        return s.niche?.trim() || EMPTY_GROUP;
-    }
-  };
-  const map = new Map<string, PersonStat>();
-  for (const s of skus) {
-    const k = groupOf(s);
-    const cur = map.get(k) || newStat(k, k);
-    addToStat(cur, s, currentMonth);
-    map.set(k, cur);
-  }
-  // Mặc định: nhiều SKU trước; nhóm chưa ghi tên / trống luôn ở cuối
-  return Array.from(map.values()).sort((a, b) => Number(isBlankGroup(a)) - Number(isBlankGroup(b)) || b.n - a.n || b.profit - a.profit);
-}
-
-// Team / Store: biểu đồ tròn tỷ trọng số SKU, đặt bên trái bảng; màu từng phần khớp chấm màu ở tên dòng trong bảng
-const PIE_COLORS = ["#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#ea580c", "#64748b", "#65a30d", "#dc2626", "#0d9488", "#9333ea"];
-
-function StatsPie({ rows, title, onPick }: { rows: PersonStat[]; title: string; onPick: (p: PersonStat) => void }) {
-  const sum = rows.reduce((a, p) => a + p.n, 0);
-  return (
-    <figure className="flex w-[220px] shrink-0 flex-col border-r border-slate-200 px-3 py-3">
-      <figcaption className="text-[13px] font-bold text-slate-800">{title}</figcaption>
-      <div className="h-56">
-        <ResponsiveContainer width="100%" height="100%">
-          <PieChart>
-            <Pie
-              data={rows}
-              dataKey="n"
-              nameKey="name"
-              outerRadius="92%"
-              stroke="#fff"
-              strokeWidth={rows.length > 1 ? 2 : 0}
-              isAnimationActive={false}
-              labelLine={false}
-              label={({ cx, cy, midAngle, innerRadius, outerRadius, value }) => {
-                const share = ratio(Number(value), sum) ?? 0;
-                if (share < 0.06) return null;
-                const r = (Number(innerRadius) + Number(outerRadius)) / 2;
-                const a = (-Number(midAngle) * Math.PI) / 180;
-                return (
-                  <text x={Number(cx) + r * Math.cos(a)} y={Number(cy) + r * Math.sin(a)} fill="#fff" fontSize={12} fontWeight={700} textAnchor="middle" dominantBaseline="central">
-                    {Math.round(share * 100)}%
-                  </text>
-                );
-              }}
-              onClick={(d) => onPick((d as unknown as { payload: PersonStat }).payload)}
-            >
-              {rows.map((p, i) => (
-                <Cell key={p.key} fill={PIE_COLORS[i % PIE_COLORS.length]} className="cursor-pointer outline-none hover:opacity-80" />
-              ))}
-            </Pie>
-            <Tooltip formatter={(v, n) => [`${fmtInt(Number(v))} SKU · ${fmtPct(ratio(Number(v), sum))}`, String(n)]} />
-          </PieChart>
-        </ResponsiveContainer>
-      </div>
-    </figure>
-  );
-}
-
 function KqkdStats({
   stores,
   storeId,
@@ -1844,8 +1760,7 @@ function KqkdStats({
   currentMonth: string;
   onJump: (label: string, skus: string[]) => void;
 }) {
-  const [group, setGroup] = useState<StatGroup>("team");
-  const [sort, setSort] = useState<SortState>(null);
+  const [group, setGroup] = useState<StatGroup>("rnd");
   // null = cả năm đang xem; còn lại = khoảng tháng listing YYYY-MM (chọn qua năm được)
   const [range, setRange] = useState<{ from: string; to: string } | null>(null);
   const from = range?.from ?? `${year}-01`;
@@ -1892,166 +1807,79 @@ function KqkdStats({
     );
   }, [years, year, pageSkus, extra, storeId, from, to, fPhoi]);
 
-  // Nhóm theo lựa chọn; mặc định nhiều SKU trước, bấm tên cột để sắp xếp lại
-  const grouped = useMemo(() => groupStats(skus, group, stores, currentMonth), [skus, group, stores, currentMonth]);
-  const rows = useMemo(() => {
-    if (!sort) return grouped;
-    const val = (x: PersonStat): number | string | null =>
-      sort.key === "name" ? x.name : sort.key === "hoanVonPct" ? ratio(x.hoanVon, x.von) : sort.key === "rate" ? ratio(x.winDue, x.due) : ((x as unknown as Record<string, number>)[sort.key] ?? null);
-    const sign = sort.dir === "asc" ? 1 : -1;
-    return [...grouped].sort((a, b) => {
-      if (isBlankGroup(a) !== isBlankGroup(b)) return isBlankGroup(a) ? 1 : -1;
-      const x = val(a);
-      const y = val(b);
-      if (x == null || y == null) return x == null ? (y == null ? 0 : 1) : -1;
-      if (typeof x === "string" || typeof y === "string") return sign * String(x).localeCompare(String(y), "vi");
-      return sign * (x - y);
-    });
-  }, [grouped, sort]);
-
-  const total = useMemo(() => {
-    const t = newStat("__total", "Tổng");
-    for (const s of skus) addToStat(t, s, currentMonth);
-    return t;
-  }, [skus, currentMonth]);
-
-  const onSort = (key: string) =>
-    setSort((prev) => {
-      const first: "asc" | "desc" = key === "name" ? "asc" : "desc";
-      if (prev?.key !== key) return { key, dir: first };
-      if (prev.dir === first) return { key, dir: first === "asc" ? "desc" : "asc" };
-      return null;
-    });
+  // R&D = gom theo PIC Idea như bảng PIC IDEA (gộp tên có dấu / không dấu); nhóm khác lấy giá trị của SKU / store
+  const groupOf = useMemo(() => {
+    if (group === "rnd") return undefined;
+    const storeById = new Map(stores.map((st) => [st.id, st]));
+    return (s: KqkdSku): string | null => {
+      const st = s.store_id ? storeById.get(s.store_id) : undefined;
+      switch (group) {
+        case "team":
+          // KQKD là SKU test FBA: chỉ lấy team FBA của store ("FBA 3 / FBM" → "FBA 3")
+          return st ? parseStoreTeams(st.team).filter((t) => /^fba\b/i.test(t)).join(", ") || null : null;
+        case "store":
+          return st?.name || s.store_id || null;
+        case "phoi":
+          return s.product_type;
+        case "niche":
+          return s.niche ?? null;
+      }
+    };
+  }, [group, stores]);
 
   const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
-  const withPie = group === "team" || group === "store";
-  // Màu theo thứ tự nhiều SKU trước (thứ tự của biểu đồ), không đổi khi sắp xếp lại bảng
-  const colorOf = useMemo(() => new Map(grouped.map((p, i) => [p.key, PIE_COLORS[i % PIE_COLORS.length]])), [grouped]);
-  const rangeText = from === to ? monthLabel(from) : `${monthLabel(from)} – ${monthLabel(to)}`;
   const fy = Number(from.slice(0, 4));
   const ty = Number(to.slice(0, 4));
-  const pick = (p: PersonStat) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku));
-  const H = TH;
-  const cells = (p: PersonStat) => (
-    <>
-      <td className={`${TD} ${SEP}`}>{p.n}</td>
-      <td className={`${TD} ${zc(p.due)}`}>{p.due}</td>
-      <td className={`${TD} ${p.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{p.win}</td>
-      <td className={`${TD} ${zc(p.test)}`}>{p.test}</td>
-      <td className={`${TD} ${zc(p.loss)}`}>{p.loss}</td>
-      <td className={`${TD} text-center`} title={p.due ? `${p.winDue}/${p.due} SKU đã đánh giá là WIN` : "Chưa có SKU đến hạn đánh giá"}>
-        <RatePill v={ratio(p.winDue, p.due)} />
-      </td>
-      <td className={`${TD} ${SEP} ${zc(p.von)}`}>{fmtUsd(p.von)}</td>
-      <td className={`${TD} ${zc(p.revenue)}`}>{fmtUsd(p.revenue)}</td>
-      <td className={`${TD} ${zc(p.ads)}`}>{fmtUsd(p.ads)}</td>
-      <td className={`${TD} ${profitCls(p.profit)}`}>{fmtUsd(p.profit)}</td>
-      <td className={`${TD} ${zc(p.stock)}`}>{fmtUsd(p.stock)}</td>
-      <td className={TD}><HoanVonBar v={ratio(p.hoanVon, p.von)} /></td>
-    </>
-  );
 
   return (
-    <section className="mx-3 mb-3 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-2xs">
-      <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-        <h3 className="text-[14px] font-bold text-slate-800">THỐNG KÊ</h3>
-        <div className="ml-2 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
-          {STAT_GROUPS.map((o) => (
-            <button
-              key={o.key}
-              type="button"
-              aria-pressed={group === o.key}
-              onClick={() => setGroup(o.key)}
-              className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
-                group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
-              <span className="relative z-10">{o.label}</span>
-            </button>
-          ))}
-        </div>
-        <div title="Khoảng tháng listing">
-          <MonthRangePicker
-            value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
-            allowAllYear
-            minYear={2024}
-            onChange={(v) => {
-              if (v.from === "all") {
-                setRange(v.year === year ? null : { from: `${v.year}-01`, to: `${v.year}-12` });
-                return;
-              }
-              const a = ym2(v.year, v.from);
-              const b = v.to == null ? a : ym2(v.toYear ?? v.year, v.to);
-              setRange(a <= b ? { from: a, to: b } : { from: b, to: a });
-            }}
-          />
-        </div>
-        {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
-        {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
-      </div>
-
-      <div className="flex items-stretch">
-      {withPie && grouped.length > 0 && <StatsPie rows={grouped} title={`Tỷ trọng SKU theo ${groupLabel}`} onPick={pick} />}
-      <div className="min-w-0 flex-1 overflow-x-auto">
-        <table className="acc-sku-testing-table w-full min-w-[1100px] border-collapse text-[13px] [&_td]:py-2.5">
-          <thead>
-            <tr>
-              <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
-              <SortTh k="name" tip={TIP.st_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{groupLabel}</SortTh>
-              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
-              <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
-            </tr>
-            <tr>
-              <SortTh k="n" tip={TIP.st_n} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
-              <SortTh k="due" tip={TIP.pp_due} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đã đánh giá</SortTh>
-              <SortTh k="win" tip={TIP.pp_win} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>WIN</SortTh>
-              <SortTh k="test" tip={TIP.pp_test} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đang test</SortTh>
-              <SortTh k="loss" tip={TIP.pp_loss} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Hủy</SortTh>
-              <SortTh k="rate" tip={TIP.pp_rate} sort={sort} onSort={onSort} className={`${TH_BASE} text-center bg-blue-200 !text-black font-bold`}>Tỉ lệ WIN</SortTh>
-              <SortTh k="von" tip={TIP.pp_von} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-purple-200 !text-black font-bold`}>Vốn test</SortTh>
-              <SortTh k="revenue" tip={TIP.pp_revenue} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Revenue</SortTh>
-              <SortTh k="ads" tip={TIP.pp_ads} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Ads Fee</SortTh>
-              <SortTh k="profit" tip={TIP.pp_profit} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Profit</SortTh>
-              <SortTh k="stock" tip={TIP.pp_stock} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>Giá trị tồn</SortTh>
-              <SortTh k="hoanVonPct" tip={TIP.pp_hoan} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-purple-200 !text-black font-bold`}>% Hoàn vốn</SortTh>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length > 0 && (
-              <tr className="bg-emerald-200/90 border-y-2 border-emerald-400 [&>td]:!font-black [&>td]:!text-black">
-                <td className={TD} />
-                <td className={`${TDL} font-bold`}>Tổng · {rangeText}</td>
-                {cells(total)}
-              </tr>
-            )}
-            {rows.length === 0 && (
-              <tr>
-                <td colSpan={14} className="px-4 py-8 text-left text-sm !text-slate-500">
-                  {loadingYears.length ? "Đang tải…" : `Không có SKU listing trong ${rangeText}.`}
-                </td>
-              </tr>
-            )}
-            {rows.map((p, i) => (
-              <tr
-                key={p.key}
-                onClick={() => pick(p)}
-                title="Xem các SKU này ở SKU Testing"
-                className={`cursor-pointer transition-colors duration-150 hover:!bg-amber-50/60 ${i % 2 ? "bg-slate-50/80" : "bg-white"}`}
+    <KqkdPeople
+      key={group}
+      skus={skus}
+      currentMonth={currentMonth}
+      role="pic_idea"
+      onJump={onJump}
+      groupOf={groupOf}
+      nameHeader={groupLabel}
+      sub={group === "phoi" ? "niche" : "phoi"}
+      extra={
+        <>
+          <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
+            {STAT_GROUPS.map((o) => (
+              <button
+                key={o.key}
+                type="button"
+                aria-pressed={group === o.key}
+                onClick={() => setGroup(o.key)}
+                className={`relative z-10 cursor-pointer rounded-md px-2.5 py-0.5 text-[11px] font-bold select-none transition-colors duration-150 ${
+                  group === o.key ? "text-blue-900" : "text-slate-600 hover:text-slate-900"
+                }`}
               >
-                <td className={`${TD} !text-center !text-slate-400`}>{i + 1}</td>
-                <td className={`${TDL} font-semibold`}>
-                  {withPie && <i className="mr-1.5 inline-block h-2.5 w-2.5 rounded-full align-middle" style={{ background: colorOf.get(p.key) }} />}
-                  <span className={isBlankGroup(p) ? "italic text-slate-400" : ""}>{p.name}</span>
-                </td>
-                {cells(p)}
-              </tr>
+                {group === o.key && <AnimatedTabPill layoutId="kqkd-stats-group-pill" className="rounded-md bg-white shadow-xs border border-slate-300" />}
+                <span className="relative z-10">{o.label}</span>
+              </button>
             ))}
-          </tbody>
-        </table>
-      </div>
-      </div>
-    </section>
+          </div>
+          <div title="Khoảng tháng listing">
+            <MonthRangePicker
+              value={range ? { year: fy, from: monthNum(from), to: from === to ? null : monthNum(to), toYear: ty } : { year, from: "all", to: null }}
+              allowAllYear
+              minYear={2024}
+              onChange={(v) => {
+                if (v.from === "all") {
+                  setRange(v.year === year ? null : { from: `${v.year}-01`, to: `${v.year}-12` });
+                  return;
+                }
+                const a = ym2(v.year, v.from);
+                const b = v.to == null ? a : ym2(v.toYear ?? v.year, v.to);
+                setRange(a <= b ? { from: a, to: b } : { from: b, to: a });
+              }}
+            />
+          </div>
+          {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
+          {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
+        </>
+      }
+    />
   );
 }
 
@@ -3286,24 +3114,19 @@ export function KqkdView() {
               {noEvalCount > 0 && <p className="px-3 py-2 text-[11px] text-slate-600">{noEvalCount} SKU chưa có tháng đánh giá</p>}
             </section>
 
-            <KqkdPeople
-              skus={baseSkus}
-              currentMonth={currentMonth}
-              role={peopleRole}
-              onJump={jumpToSkus}
-            />
-
-            {/* Thống kê theo Team / Store / R&D / Phôi / Ngách chỉ có ở All; từng store giữ như cũ */}
-            {isAllStores && (
-            <KqkdStats
-              stores={stores}
-              storeId={selectedStoreId}
-              year={year}
-              pageSkus={rawSkus}
-              fPhoi={fPhoi}
-              currentMonth={currentMonth}
-              onJump={jumpToSkus}
-            />
+            {/* Từng store: bảng PIC IDEA như cũ. All: cùng bảng đó, thêm chọn nhóm Team / Store / R&D / Phôi / Ngách + khung tháng–năm */}
+            {isAllStores ? (
+              <KqkdStats
+                stores={stores}
+                storeId={selectedStoreId}
+                year={year}
+                pageSkus={rawSkus}
+                fPhoi={fPhoi}
+                currentMonth={currentMonth}
+                onJump={jumpToSkus}
+              />
+            ) : (
+              <KqkdPeople skus={baseSkus} currentMonth={currentMonth} role={peopleRole} onJump={jumpToSkus} />
             )}
           </AccountingViewTransition>
         )}
