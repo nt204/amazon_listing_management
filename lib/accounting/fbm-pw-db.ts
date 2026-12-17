@@ -218,7 +218,9 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
   `;
 }
 
-const ORDER_BY = (sql: Sql) => sql`ORDER BY f.updated_at DESC NULLS LAST, f.order_date DESC NULLS LAST, f.order_id`;
+// Đơn mới đặt lên đầu (kể cả đơn chưa có file xưởng, đang tạm tính) — xếp theo lúc nạp file thì đơn tạm tính
+// (updated_at NULL) bị đẩy xuống cuối hàng chục nghìn dòng, tưởng như chưa có.
+const ORDER_BY = (sql: Sql) => sql`ORDER BY f.order_date DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.order_id`;
 
 export async function listFbmPwCosts(
   storeId: string,
