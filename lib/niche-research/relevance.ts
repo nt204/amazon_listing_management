@@ -17,7 +17,7 @@ import type { NicheResearchRow, RelevanceLevel } from "./types";
 export type { RelevanceLevel } from "./types";
 
 /** Đổi bộ luật / cách chấm thì tăng số này: kết quả lượt trước khác phiên bản sẽ được AI chấm lại. */
-export const RELEVANCE_VERSION = 3;
+export const RELEVANCE_VERSION = 4;
 
 /** Tối đa từng này ASIN mỗi lần gọi AI (ngách ~70–300 ASIN → 1–2 lần gọi). */
 const ITEMS_PER_CALL = 150;
@@ -103,9 +103,11 @@ Step 1 — fix the subject. Take ONE meaning: the most common meaning for gift a
 the IT / tech profession). Synonyms, nicknames, short forms, spelling variants, singular/plural and the subject's main
 sub-types all count as the same subject (mom = mother = mama = mommy = mum; dad = father = papa = daddy; grandma = nana =
 granny; mechanical / electrical / civil engineer are engineers; xmas = christmas).
-If the subject names a GROUP rather than one member (in-laws, family, grandparents, siblings, coworkers, pets, first
-responders…), the subject is the whole group: every member of it counts as the subject ("in law" → mother-, father-,
-son-, daughter-, sister- and brother-in-law are all the subject; "grandparents" → grandma and grandpa).
+Only when the keyword itself names a whole GROUP and no single member (in-laws, family, grandparents, siblings,
+coworkers, pets, first responders…), the subject is the whole group and every member counts ("in law gift" → mother-,
+father-, son-, daughter-, sister- and brother-in-law; "grandparents" → grandma and grandpa). When the keyword names one
+member, the subject is that member only and the other members are other people: "mother in law gift" → only the
+mother-in-law (a son-in-law or daughter-in-law gift is "off"); "grandma" → only grandma.
 
 Step 2 — for EACH product read the title and decide who or what it is FOR or ABOUT: the recipient ("Gifts for
 Daughter", "To My Son", "Gift ... to Mom") or the design's subject. Words after "from" name the GIVER, not the
