@@ -493,24 +493,27 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       variants: string[] | null;
     }>
   >`
+    WITH variants_by_target AS (
+      SELECT merged_into AS target_keyword, array_agg(keyword ORDER BY keyword) AS variants
+      FROM niche_watch_items
+      WHERE team_id = ${teamId} AND merged_into IS NOT NULL AND NOT active
+      GROUP BY merged_into
+    ),
+    ranked_runs AS (
+      SELECT id, watch_item_id, finished_at, summary,
+             row_number() OVER (PARTITION BY watch_item_id ORDER BY created_at DESC) AS rn
+      FROM niche_research_runs
+      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id IS NOT NULL
+    )
     SELECT w.id, w.keyword, w.niche, w.niche_group, w.product_type, w.active,
-           (SELECT array_agg(v.keyword ORDER BY v.keyword) FROM niche_watch_items v
-             WHERE v.team_id = w.team_id AND v.merged_into = w.keyword AND NOT v.active) AS variants,
+           vt.variants,
            w.last_run_id, w.last_run_at, w.last_status,
            r.id AS run_id, r.finished_at AS run_finished_at, r.summary,
            p.finished_at AS prev_finished_at, p.summary AS prev_summary
     FROM niche_watch_items w
-    LEFT JOIN LATERAL (
-      SELECT id, finished_at, summary FROM niche_research_runs
-      WHERE team_id = w.team_id AND watch_item_id = w.id AND status = 'completed'
-      ORDER BY created_at DESC LIMIT 1
-    ) r ON TRUE
-    LEFT JOIN LATERAL (
-      SELECT finished_at, summary FROM niche_research_runs
-      WHERE team_id = w.team_id AND watch_item_id = w.id AND status = 'completed' AND id IS DISTINCT FROM r.id
-        AND created_at < (SELECT created_at FROM niche_research_runs WHERE id = r.id)
-      ORDER BY created_at DESC LIMIT 1
-    ) p ON TRUE
+    LEFT JOIN variants_by_target vt ON vt.target_keyword = w.keyword
+    LEFT JOIN ranked_runs r ON r.watch_item_id = w.id AND r.rn = 1
+    LEFT JOIN ranked_runs p ON p.watch_item_id = w.id AND p.rn = 2
     -- Keyword trùng nghĩa đã gộp vào keyword khác mà còn tắt → ẩn (dòng đích đã đại diện; migration 244)
     WHERE w.team_id = ${teamId} AND (w.active OR w.merged_into IS NULL)
     ORDER BY w.keyword

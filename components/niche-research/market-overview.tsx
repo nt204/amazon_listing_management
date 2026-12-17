@@ -17,7 +17,7 @@ import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { StatCard } from "./stat-card";
-import { ColumnsIcon, EqualsIcon, FunnelIcon, PackageIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
+import { ColumnsIcon, EqualsIcon, FunnelIcon, PackageIcon, SpinnerGapIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import {
   DEFAULT_SCORE_RULES,
   evaluateNiche,
@@ -1616,6 +1616,31 @@ export function MarketOverview({
             ))}
           </colgroup>
           <tbody className="divide-y divide-slate-100 text-slate-950">
+            {!rows && !error && (
+              <>
+                <tr>
+                  <td colSpan={shownColumns.length + 1} className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                    <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-600">
+                      <SpinnerGapIcon size={16} weight="bold" className="animate-spin text-[#2D8952]" />
+                      <span>Đang tải danh sách ngách...</span>
+                    </div>
+                  </td>
+                </tr>
+                {Array.from({ length: 8 }, (_, i) => (
+                  <tr key={`overview-skeleton-${i}`}>
+                    <td className="px-3 py-3">
+                      <div className="h-4 w-44 rounded bg-slate-200/75 acc-shimmer" />
+                      <div className="mt-1.5 h-3 w-24 rounded bg-slate-200/55 acc-shimmer" />
+                    </td>
+                    {shownColumns.map((c) => (
+                      <td key={c.id} className="px-2.5 py-3">
+                        <div className={`h-4 rounded bg-slate-200/65 acc-shimmer ${c.right ? "ml-auto w-14" : "w-20"}`} />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </>
+            )}
             {pageRows.map((r, idx) => {
               const open = () => r.lastRunId && onOpenRun(r.lastRunId, fulfillment);
               return (
