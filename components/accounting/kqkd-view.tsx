@@ -1757,7 +1757,8 @@ function groupStats(skus: KqkdSku[], group: StatGroup, stores: Store[], currentM
     const st = s.store_id ? storeById.get(s.store_id) : undefined;
     switch (group) {
       case "team":
-        return (st && parseStoreTeams(st.team).join(", ")) || "(chưa có team)";
+        // KQKD là SKU test FBA: chỉ lấy team FBA của store ("FBA 3, FBM" → "FBA 3")
+        return (st && parseStoreTeams(st.team).filter((t) => /^fba\b/i.test(t)).join(", ")) || "(chưa có team)";
       case "store":
         return st?.name || s.store_id || EMPTY_GROUP;
       case "rnd":
@@ -3239,6 +3240,8 @@ export function KqkdView() {
               onJump={jumpToSkus}
             />
 
+            {/* Thống kê theo Team / Store / R&D / Phôi / Ngách chỉ có ở All; từng store giữ như cũ */}
+            {isAllStores && (
             <KqkdStats
               stores={stores}
               storeId={selectedStoreId}
@@ -3248,6 +3251,7 @@ export function KqkdView() {
               currentMonth={currentMonth}
               onJump={jumpToSkus}
             />
+            )}
           </AccountingViewTransition>
         )}
 
