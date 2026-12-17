@@ -31,6 +31,8 @@ export interface NicheRunOptions {
   productType?: string;
   /** Lượt máy quét chỉ quét trước Amazon, lưu kết quả search chờ SellerSprite (xoá khi xong). */
   crawlOnly?: boolean;
+  /** Keyword trùng nghĩa đã gộp vào keyword này (daddy/father ornament → dad ornament): search thêm rồi gộp ASIN. */
+  searchVariants?: string[];
 }
 
 export interface NicheRun {
@@ -204,6 +206,14 @@ export async function startNicheRun(input: {
   if (busy[0]) {
     throw new NicheRunBusyError(`Đang có lượt "${busy[0].seed_keyword}" chạy. Đợi lượt đó xong rồi chạy tiếp.`);
   }
+  // Ngách theo dõi đã gộp keyword trùng nghĩa (merged_into): lượt chạy tay cũng search thêm các keyword đó
+  if (input.watchItemId && !input.options.searchVariants) {
+    const variants = await sql<{ keyword: string }[]>`
+      SELECT keyword FROM niche_watch_items
+      WHERE team_id = ${input.teamId} AND NOT active AND lower(merged_into) = lower(${input.seedKeyword}) ORDER BY keyword
+    `;
+    if (variants.length) input = { ...input, options: { ...input.options, searchVariants: variants.map((v) => v.keyword) } };
+  }
   const [created] = await sql<{ id: string }[]>`
     INSERT INTO niche_research_runs (team_id, seed_keyword, options, created_by, watch_item_id)
     VALUES (${input.teamId}, ${input.seedKeyword}, ${sql.json(JSON.parse(JSON.stringify(input.options)))}, ${input.actorId},
@@ -238,6 +248,7 @@ export async function startNicheRun(input: {
         keywordTop: input.options.keywordTop,
         filters: input.options.filters ?? DEFAULT_FILTERS,
         productType: input.options.productType,
+        searchVariants: input.options.searchVariants,
         knownRelevance: await getKnownRelevance(input.teamId, input.seedKeyword).catch(() => undefined),
         relevanceExamples: await getRelevanceExamples(input.teamId, input.seedKeyword).catch(() => []),
         onProgress,

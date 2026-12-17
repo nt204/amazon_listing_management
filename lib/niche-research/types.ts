@@ -18,6 +18,8 @@ export interface SearchHit {
   ratingCount?: number | null;
   /** Số sao trên ô search (4.6). */
   rating?: number | null;
+  /** Keyword trùng nghĩa đã search ra hit này (ngách gộp); trống = keyword chính của lượt. */
+  query?: string;
 }
 
 /** Số liệu SellerSprite cho một ASIN tại thời điểm crawl. */

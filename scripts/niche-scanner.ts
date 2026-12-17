@@ -149,6 +149,8 @@ interface Job {
     expandVariations?: boolean;
     /** Yêu cầu quét cá nhân (Ngách / Store): nới bộ lọc để không rơi mẫu POD khi AI phân vân (unknown). */
     personalRequest?: boolean;
+    /** Keyword trùng nghĩa đã gộp vào keyword này (daddy/father → dad): search thêm rồi gộp ASIN. */
+    searchVariants?: string[];
   };
   /** Kết quả kiểm tra chủ đề của lượt trước cùng keyword (server gửi kèm) — ASIN đã có không hỏi AI lại. */
   knownRelevance?: Record<string, { offTopic: boolean; title: string; niche?: string | null; user?: boolean }>;
@@ -265,10 +267,10 @@ async function runChild(jobFile: string, resultFile: string) {
   try {
     if (job.crawlOnly) {
       // Chỉ quét Amazon (không SellerSprite, không AI): lưu kết quả search + ảnh ô, xử lý khi SellerSprite tra được
-      const { crawlAmazonSearch } = await import("../lib/niche-research/amazon-search");
+      const { crawlAmazonSearchWithVariants } = await import("../lib/niche-research/amazon-search");
       pruneCardCache();
       onProgress(`Quét trước Amazon (chờ SellerSprite): "${job.keyword}"`);
-      const hits = await crawlAmazonSearch(job.keyword, {
+      const hits = await crawlAmazonSearchWithVariants(job.keyword, job.options.searchVariants, {
         maxPages: job.options.maxPages,
         sorts: job.options.sorts as never,
         pagesBySort: job.options.pagesBySort as never,
@@ -412,6 +414,7 @@ async function runChild(jobFile: string, resultFile: string) {
       knownRelevance: job.knownRelevance,
       relevanceExamples: job.relevanceExamples,
       resumeHits: job.resumeHits as never,
+      searchVariants: job.options.searchVariants,
       ...(crawlVariationsFromDp ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 15, onProgress }) } : {}),
       onProgress,
       onCard: (asin, jpeg) => cards.set(asin, jpeg),

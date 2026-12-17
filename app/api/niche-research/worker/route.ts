@@ -56,6 +56,7 @@ import {
   saveResumeHits,
   countWatchRunsToday,
   listDueWatchItems,
+  listSearchVariants,
   prioritizeWatchItems,
 } from "@/lib/niche-research/watch-store";
 import { getScannerSettings, runOptionsFromSettings, withinScanHours } from "@/lib/niche-research/scanner-settings";
@@ -238,6 +239,8 @@ export async function POST(request: Request) {
         const reqFlags = await openScanRequestFlags(item.id);
         const expandVariations = processReady && reqFlags.expandVariations;
         const baseOptions = runOptionsFromSettings(settings);
+        // Ngách đã gộp keyword trùng nghĩa (dad ← daddy, father, papa): search thêm các keyword đó, gộp vào một lượt
+        const variants = await listSearchVariants(item.teamId, item.keyword).catch(() => [] as string[]);
         // Quét sâu (ngách + phôi đang bán) 10 + 2 trang; yêu cầu cá nhân ít nhất 7 + 1; còn lại theo cài đặt
         const relPages = item.deepScan
           ? Math.max(DEEP_SCAN_PAGES.relevance, settings.relevancePages)
@@ -255,6 +258,7 @@ export async function POST(request: Request) {
             ...(reqFlags.isRequest ? { minRevenue: 3 } : {}),
           },
           productType: item.productType ?? undefined,
+          ...(variants.length ? { searchVariants: variants } : {}),
           ...(reqFlags.isRequest ? { personalRequest: true } : {}),
           ...(expandVariations ? { expandVariations: true } : {}),
           ...(processReady ? {} : { crawlOnly: true }),

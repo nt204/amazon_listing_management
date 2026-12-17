@@ -337,6 +337,33 @@ export async function captureCards(page: Page, asins: string[], captured: Set<st
  * Crawl `maxPages` trang cho mỗi kiểu sắp xếp. Trả về mọi lần thấy ASIN (cùng ASIN có thể xuất hiện ở nhiều
  * sort/trang) — bên gọi gộp theo ASIN.
  */
+/** Số trang "liên quan" cho mỗi keyword trùng nghĩa search thêm (ngách đã gộp: dad ← daddy, father, papa). */
+export const VARIANT_SEARCH_PAGES = 3;
+
+/**
+ * Search keyword chính rồi từng keyword trùng nghĩa (mỗi cái VARIANT_SEARCH_PAGES trang "liên quan"), gộp chung một
+ * danh sách — một dòng ngách nhưng thấy được mẫu chỉ ghi "daddy" / "father". Hit của keyword phụ ghi query.
+ */
+export async function crawlAmazonSearchWithVariants(
+  query: string,
+  variants: string[] | undefined,
+  options: AmazonSearchOptions = {},
+): Promise<SearchHit[]> {
+  const hits = await crawlAmazonSearch(query, options);
+  for (const variant of variants ?? []) {
+    if (!variant.trim() || variant.trim().toLowerCase() === query.trim().toLowerCase()) continue;
+    options.onProgress?.(`Search thêm keyword trùng nghĩa: "${variant}"`);
+    const more = await crawlAmazonSearch(variant, {
+      ...options,
+      maxPages: VARIANT_SEARCH_PAGES,
+      sorts: ["relevance"],
+      pagesBySort: { relevance: VARIANT_SEARCH_PAGES },
+    });
+    hits.push(...more.map((h) => ({ ...h, query: variant })));
+  }
+  return hits;
+}
+
 export async function crawlAmazonSearch(query: string, options: AmazonSearchOptions = {}): Promise<SearchHit[]> {
   const maxPages = options.maxPages ?? 10;
   const sorts = options.sorts?.length ? options.sorts : (["relevance"] as SearchSort[]);

@@ -377,6 +377,17 @@ export interface MarketOverviewRow {
   } | null;
 }
 
+/** Keyword trùng nghĩa đã gộp vào keyword này (merged_into, migration 244) — lượt quét search thêm các keyword đó. */
+export async function listSearchVariants(teamId: string, keyword: string): Promise<string[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<Array<{ keyword: string }>>`
+    SELECT keyword FROM niche_watch_items
+    WHERE team_id = ${teamId} AND NOT active AND lower(merged_into) = lower(${keyword})
+    ORDER BY keyword
+  `;
+  return rows.map((r) => r.keyword);
+}
+
 /** Id lượt quét xong gần nhất của mỗi ngách theo dõi (cùng cách chọn với listMarketOverview). */
 export async function latestCompletedRunIds(teamId: string): Promise<string[]> {
   const sql = await getDatabaseClient();
@@ -458,7 +469,8 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
         AND created_at < (SELECT created_at FROM niche_research_runs WHERE id = r.id)
       ORDER BY created_at DESC LIMIT 1
     ) p ON TRUE
-    WHERE w.team_id = ${teamId}
+    -- Keyword trùng nghĩa đã gộp vào keyword khác mà còn tắt → ẩn (dòng đích đã đại diện; migration 244)
+    WHERE w.team_id = ${teamId} AND (w.active OR w.merged_into IS NULL)
     ORDER BY w.keyword
   `;
   return rows.map((r) => ({

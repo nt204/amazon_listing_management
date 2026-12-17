@@ -2,7 +2,7 @@
 // → bỏ ASIN giá thấp → AI phân loại ngách/phôi/POD/design (đọc tiêu đề, rồi xem ảnh với ASIN tiêu đề chưa đủ
 // để kết luận) → bỏ ASIN không phải POD hoặc không có
 // quote/text/art → keyword rank cho ASIN bán chạy nhất trong phần còn lại.
-import { crawlAmazonSearch, type SearchSort } from "./amazon-search";
+import { crawlAmazonSearchWithVariants, type SearchSort } from "./amazon-search";
 import { classifyAsins } from "./classify";
 import { refineWithImages } from "./classify-vision";
 import { cacheProductType, canReuse, isSettled, lookupClassifications, saveClassifications } from "./classification-cache";
@@ -36,6 +36,8 @@ export interface NicheResearchOptions {
   knownRelevance?: KnownRelevance;
   /** Ví dụ mẫu từ phản hồi người dùng để AI chấm chủ đề chính xác hơn. */
   relevanceExamples?: RelevanceExample[];
+  /** Keyword trùng nghĩa đã gộp vào keyword này — search thêm rồi gộp ASIN (NicheRunOptions.searchVariants). */
+  searchVariants?: string[];
   /**
    * Kết quả search Amazon của lần quét trước bị SellerSprite làm hỏng (server giữ lại): có thì bỏ bước crawl Amazon,
    * chạy tiếp từ bước SellerSprite — không tốn thời gian/IP quét lại Amazon.
@@ -202,7 +204,7 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     log(`1/4 Dùng lại kết quả search Amazon lần trước (${hits.length} lượt hiển thị) — không crawl lại Amazon`);
   } else {
     log(`1/4 Crawl search Amazon: "${options.seedKeyword}"`);
-    hits = await crawlAmazonSearch(options.seedKeyword, {
+    hits = await crawlAmazonSearchWithVariants(options.seedKeyword, options.searchVariants, {
       maxPages: options.maxPages ?? 10,
       sorts: options.sorts,
       pagesBySort: options.pagesBySort,
