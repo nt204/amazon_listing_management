@@ -995,6 +995,19 @@ export function MarketOverview({
     [rows],
   );
 
+  // Nhiều keyword cùng ngách + phôi (ngách nhỏ gắn ngách mẹ, keyword quét sâu) → hiện keyword để phân biệt các dòng
+  const sharedNicheKeys = useMemo(() => {
+    const count = new Map<string, number>();
+    for (const r of rows ?? []) {
+      if (!r.niche) continue;
+      const key = `${r.niche.toLowerCase()}|${r.productType ?? ""}`;
+      count.set(key, (count.get(key) ?? 0) + 1);
+    }
+    return new Set([...count].filter(([, n]) => n > 1).map(([key]) => key));
+  }, [rows]);
+  const rowLabel = (r: { niche?: string | null; keyword: string; productType?: string | null }) =>
+    r.niche && !sharedNicheKeys.has(`${r.niche.toLowerCase()}|${r.productType ?? ""}`) ? r.niche : r.keyword;
+
   // Ngách khớp mọi bộ lọc — cũng là tập để tính thống kê tổng quan
   const baseRows = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -1589,11 +1602,11 @@ export function MarketOverview({
                           title={`Keyword quét: "${r.keyword}"`}
                           className="text-left font-bold text-slate-950 hover:text-[#236E41]"
                         >
-                          {r.niche ?? r.keyword}
+                          {rowLabel(r)}
                         </button>
                       ) : (
                         <span className="font-bold text-slate-500">
-                          {r.niche ?? r.keyword}
+                          {rowLabel(r)}
                         </span>
                       )}
                       {r.nicheGroup && (
