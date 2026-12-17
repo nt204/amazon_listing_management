@@ -240,7 +240,7 @@ export async function POST(request: Request) {
           }
         }
         // Tra được SellerSprite: ngách đã quét trước Amazon lên trước. Không: chỉ ngách chưa có kết quả search
-        const [item] = await listDueWatchItems(1, undefined, processReady ? undefined : "without");
+        const [item] = await listDueWatchItems(1, undefined, processReady ? undefined : "without", host);
         if (!item) return null;
         const reqFlags = await openScanRequestFlags(item.id);
         const expandVariations = processReady && reqFlags.expandVariations;

@@ -235,10 +235,43 @@ export async function recordWatchRun(
  * hits: "with" = chỉ ngách đã có sẵn kết quả search Amazon (quét trước, chờ SellerSprite); "without" = chỉ ngách chưa có
  * (để quét trước Amazon); bỏ trống = mọi ngách, ngách có sẵn kết quả search lên trước (xử lý nhanh, không cần Amazon).
  */
+/**
+ * Đảo lỗi sang luồng khác (17/12: proxy us1 hỏng, us1 lỗi nhanh nên rảnh trước, nhận lại đúng yêu cầu đứng đầu
+ * hàng chờ 9 lần liền). Khi có luồng khác vừa chạy xong tốt trong 60 phút qua thì luồng đang xin việc:
+ * - bỏ qua ngách chính nó đã quét lỗi trong 6 giờ qua (luồng khác thử lại);
+ * - nếu 3 lượt gần nhất của nó (trong 2 giờ) đều lỗi: không nhận yêu cầu quét của người dùng.
+ * Không còn luồng nào chạy tốt thì giữ như cũ (mọi luồng cùng thử), để không treo hàng chờ.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function laneAvoid(sql: Awaited<ReturnType<typeof getDatabaseClient>>, host: string, openRequest: any) {
+  const otherLaneOk = sql`EXISTS (
+    SELECT 1 FROM niche_research_runs o
+    WHERE o.status = 'completed' AND o.finished_at > NOW() - INTERVAL '60 minutes'
+      AND o.options->>'scannerHost' IS DISTINCT FROM ${host} AND o.options ? 'scannerHost'
+  )`;
+  const laneFailing = sql`(
+    SELECT count(*) = 3 AND bool_and(x.status = 'failed') FROM (
+      SELECT status FROM niche_research_runs
+      WHERE options->>'scannerHost' = ${host} AND created_at > NOW() - INTERVAL '2 hours' AND status IN ('completed', 'crawled', 'failed')
+      ORDER BY created_at DESC LIMIT 3
+    ) x
+  )`;
+  return sql`AND NOT (${otherLaneOk} AND (
+    EXISTS (
+      SELECT 1 FROM niche_research_runs f
+      WHERE f.watch_item_id = niche_watch_items.id AND f.status = 'failed'
+        AND f.options->>'scannerHost' = ${host} AND f.created_at > NOW() - INTERVAL '6 hours'
+    )
+    OR (${openRequest} IS NOT NULL AND ${laneFailing})
+  ))`;
+}
+
 export async function listDueWatchItems(
   limit: number,
   teamId?: string,
   hits?: "with" | "without",
+  /** Luồng quét đang xin việc: ngách luồng này vừa quét lỗi thì để luồng khác thử lại (khi có luồng khác đang chạy tốt). */
+  laneHost?: string,
 ): Promise<Array<WatchItem & { teamId: string }>> {
   const sql = await getDatabaseClient();
   const hasHits = sql`EXISTS (
@@ -276,6 +309,7 @@ export async function listDueWatchItems(
     -- (không tốn lượt Amazon; 17/12 để sau "đưa lên đầu" thì 512 ngách đưa lên đầu làm ~150 lượt chờ kẹt cả ngày), rồi
     -- ngách được "đưa lên đầu" (đưa sau thì đứng sau), rồi ngách lỗi tới hạn quét lại, rồi ngách đã có dữ liệu nhưng cần
     -- quét lại (bộ lọc đổi), rồi ngách chưa quét lần nào, rồi ngách quét lâu nhất
+    ${laneHost ? laneAvoid(sql, laneHost, openRequest) : sql``}
     ORDER BY ${openRequest} NULLS LAST, ${hasHits} DESC, priority_at NULLS LAST, COALESCE(last_status = 'failed', FALSE) DESC, (last_run_at IS NULL AND last_run_id IS NOT NULL) DESC,
       last_run_at NULLS FIRST, (frequency = 'daily') DESC, created_at
     LIMIT ${limit}
