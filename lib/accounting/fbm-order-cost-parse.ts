@@ -6,6 +6,8 @@
 //   (khóa dòng Printbelle_Item_SKU). Đơn gửi lại ghi "<Order ID>R1" → đổi thành "RS-<Order ID>" như các xưởng khác.
 // - File orders_export_*.merchize.store_*.csv (Merchize): "External number" + "Fulfillment cost" (tổng đơn ở dòng đầu,
 //   dòng sau = 0) → cộng các dòng (khóa dòng Order Item ID).
+// - File Orders.xlsx (Dreamship): 1 dòng / đơn, "reference_id" (= Amazon Order ID) + "total_cost" (tổng đơn sau giảm giá);
+//   cột "order_id" là mã đơn Dreamship nên không dùng. Status (cancelled…) + payment_status (Refunded) như các xưởng khác.
 
 export interface FbmOrderCost {
   orderId: string;
@@ -69,6 +71,9 @@ const LINE_FEE_HEADERS = new Set(["netprice", "totalpriceusd", "fulfillmentcost"
 const STATUS_HEADERS = ["status", "orderstatus", "fulfillmentstatus", "trangthai"];
 // Merchize / Printway: Payment status = "refunded" (hoàn toàn bộ) thì ghi Status "refunded"
 const PAYMENT_STATUS_HEADERS = ["paymentstatus"];
+// Dreamship: có "reference_id" + "total_cost" thì mã đơn Amazon nằm ở reference_id (order_id là mã đơn Dreamship)
+const DREAMSHIP_ORDER = "referenceid";
+const DREAMSHIP_FEE = "totalcost";
 const LINE_KEY_HEADERS = ["pworderid", "itemsku", "lineitemid", "itemid", "printbelleitemsku", "orderitemid"];
 
 // Printbelle ghi đơn gửi lại "111-2222222-3333333R1" → "RS-111-2222222-3333333" (R2 → RS-RS-…), để gộp vào đơn gốc.
@@ -113,7 +118,8 @@ function statusIndex(keys: string[], headers = STATUS_HEADERS) {
 function findHeader(table: unknown[][]) {
   for (let r = 0; r < Math.min(10, table.length); r++) {
     const keys = (table[r] ?? []).map(norm);
-    const orderKey = ORDER_HEADERS.find((k) => keys.includes(k)) ?? keys.find(ORDER_FUZZY);
+    const dreamship = keys.includes(DREAMSHIP_ORDER) && keys.includes(DREAMSHIP_FEE);
+    const orderKey = dreamship ? DREAMSHIP_ORDER : (ORDER_HEADERS.find((k) => keys.includes(k)) ?? keys.find(ORDER_FUZZY));
     const feeKey = FEE_HEADERS.find((k) => keys.includes(k)) ?? keys.find(FEE_FUZZY);
     if (orderKey && feeKey) {
       return {

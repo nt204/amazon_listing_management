@@ -149,3 +149,24 @@ test("file Merchize: External number + Fulfillment cost (tổng ở dòng đầu
   ]);
   assert.equal(parsed.excluded, 2);
 });
+
+test("file Dreamship Orders.xlsx: reference_id (không phải order_id Dreamship) + total_cost, cancelled / Refunded → bỏ", () => {
+  const parsed = parseFbmCostTable([
+    ["id", "order_id", "test_order", "status", "reference_id", "original_order_id", "payment_status", "total_cost", "subtotal_cost", "paid_amount", "refunded_amount"],
+    ["461473150", "461473150", "FALSE", "fulfilled", "114-8141069-7046632", null, "Paid", 10.28, 10.48, 10.28, 0],
+    ["461948976", "461948976", "FALSE", "fulfilled", "114-6220790-8256256", null, "Paid", 28.26, 28.46, 28.26, 0],
+    ["461948977", "461948977", "FALSE", "cancelled", "111-0000000-0000001", null, "Paid", 10.28, 10.48, 10.28, 0],
+    ["461948978", "461948978", "FALSE", "fulfilled", "111-0000000-0000002", null, "Refunded", 14.88, 15.08, 14.88, 14.88],
+  ]);
+  assert.ok(parsed);
+  assert.equal(parsed.orderColumn, "reference_id");
+  assert.equal(parsed.feeColumn, "total_cost");
+  assert.equal(parsed.mode, "dedupe");
+  assert.deepEqual(parsed.rows, [
+    { orderId: "114-8141069-7046632", totalFee: 10.28, status: "fulfilled" },
+    { orderId: "114-6220790-8256256", totalFee: 28.26, status: "fulfilled" },
+    { orderId: "111-0000000-0000001", totalFee: 10.28, status: "cancelled" },
+    { orderId: "111-0000000-0000002", totalFee: 14.88, status: "Refunded" },
+  ]);
+  assert.equal(parsed.excluded, 2);
+});
