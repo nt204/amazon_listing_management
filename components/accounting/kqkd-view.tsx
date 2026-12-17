@@ -16,7 +16,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
-import { Bar, BarChart, CartesianGrid, Cell, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
 import { parseStoreTeams, storeCanEdit, storeCanView } from "@/lib/accounting/store-teams";
 import type { StoreAccessInfo } from "@/lib/accounting/types";
 import { SKU_EVAL_STATUSES } from "@/lib/accounting/sku-win-criteria";
@@ -1749,125 +1749,189 @@ function addToStat(cur: PersonStat, s: KqkdSku, currentMonth: string) {
   cur.stock += d.tonValue ?? 0;
 }
 
-// Biểu đồ của bảng Thống kê: Team = tròn, Store / R&D / Phôi / Ngách = cột. Chỉ số = cột đang sắp xếp ở bảng (mặc định Profit).
-const STAT_METRICS: Record<string, { label: string; kind: "usd" | "int" | "pct" }> = {
-  n: { label: "Tổng SKU", kind: "int" },
-  due: { label: "SKU đã đánh giá", kind: "int" },
-  win: { label: "SKU WIN", kind: "int" },
-  test: { label: "SKU đang test", kind: "int" },
-  loss: { label: "SKU hủy", kind: "int" },
-  rate: { label: "Tỉ lệ WIN", kind: "pct" },
-  von: { label: "Vốn test", kind: "usd" },
-  revenue: { label: "Revenue", kind: "usd" },
-  ads: { label: "Ads Fee", kind: "usd" },
-  profit: { label: "Profit", kind: "usd" },
-  stock: { label: "Giá trị tồn", kind: "usd" },
-  hoanVonPct: { label: "% Hoàn vốn", kind: "pct" },
-};
+// Biểu đồ của bảng Thống kê — đọc theo một mạch: Quy mô test (số SKU) → Chất lượng (tỉ lệ WIN) → Hiệu quả tiền (Profit).
+// Team: số SKU và Profit dùng biểu đồ tròn (tỷ trọng giữa các team); Store / R&D / Phôi / Ngách: thanh ngang, có số trên từng thanh.
 const PIE_COLORS = ["#2563eb", "#16a34a", "#f59e0b", "#db2777", "#7c3aed", "#0891b2", "#ea580c", "#64748b", "#65a30d", "#dc2626"];
-const BAR_LIMIT = 25;
+const PANEL_LIMIT = 8;
+const MIN_RATE_SAMPLE = 3;
+const isBlankGroup = (p: PersonStat) => p.key === EMPTY_GROUP || p.key.startsWith("(chưa");
 
-function statValue(p: PersonStat, key: string): number | null {
-  if (key === "rate") return ratio(p.winDue, p.due);
-  if (key === "hoanVonPct") return ratio(p.hoanVon, p.von);
-  return (p as unknown as Record<string, number>)[key] ?? null;
-}
-function fmtStat(v: number | null, kind: "usd" | "int" | "pct") {
-  if (v == null) return "—";
-  return kind === "usd" ? fmtUsd(v) : kind === "pct" ? fmtPct(v) : fmtInt(v);
-}
-
-function StatsChart({
-  rows,
-  group,
-  metricKey,
-  onPick,
-}: {
-  rows: PersonStat[];
-  group: StatGroup;
-  metricKey: string;
-  onPick: (p: PersonStat) => void;
-}) {
-  const asPie = group === "team";
-  // Biểu đồ tròn chỉ vẽ được số cộng dồn: chỉ số dạng % thì vẽ Tổng SKU
-  const key = asPie && STAT_METRICS[metricKey]?.kind === "pct" ? "n" : STAT_METRICS[metricKey] ? metricKey : "profit";
-  const m = STAT_METRICS[key];
-  const points = rows.map((p) => ({ p, name: p.name, v: statValue(p, key) ?? 0 }));
-
-  if (asPie) {
-    // Ads Fee là số âm: vẽ theo độ lớn. Phần lỗ (Profit âm) không vẽ được trên biểu đồ tròn → ghi chú riêng
-    const slices = points.map((x) => ({ ...x, pv: key === "ads" ? Math.abs(x.v) : x.v })).filter((x) => x.pv > 0);
-    const neg = key === "ads" ? [] : points.filter((x) => x.v < 0);
-    const sum = slices.reduce((a, x) => a + x.pv, 0);
-    return (
-      <figure className="border-b border-slate-200 px-4 py-3">
-        <figcaption className="text-[13px] font-bold text-slate-800">{m.label} theo Team</figcaption>
-        {slices.length === 0 ? (
-          <p className="py-6 text-xs text-slate-400">Không có số để vẽ</p>
-        ) : (
-          <div className="flex flex-wrap items-center gap-6">
-            <div className="h-56 w-56 shrink-0">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={slices} dataKey="pv" nameKey="name" innerRadius={0} outerRadius="95%" stroke="#fff" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false} onClick={(d) => onPick((d as unknown as { payload: { p: PersonStat } }).payload.p)}>
-                    {slices.map((x, i) => (
-                      <Cell key={x.name} fill={PIE_COLORS[i % PIE_COLORS.length]} className="cursor-pointer outline-none hover:opacity-80" />
-                    ))}
-                  </Pie>
-                  <Tooltip formatter={(_v, _n, item) => [fmtStat((item.payload as { v: number }).v, m.kind), m.label]} />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-            <ul className="space-y-2 text-[13px]">
-              {slices.map((x, i) => (
-                <li key={x.name} onClick={() => onPick(x.p)} className="group/item flex cursor-pointer items-center gap-2 select-none" title="Bấm để xem các SKU ở SKU Testing">
-                  <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
-                  <span className="min-w-24 font-medium text-slate-700 group-hover/item:text-slate-900 group-hover/item:underline">{x.name}</span>
-                  <span className="w-28 text-right font-mono font-semibold tabular-nums text-slate-900">{fmtStat(x.v, m.kind)}</span>
-                  <span className="w-14 text-right font-mono tabular-nums text-slate-500">{fmtPct(ratio(x.pv, sum))}</span>
-                </li>
-              ))}
-              {neg.map((x) => (
-                <li key={x.name} className="flex items-center gap-2 text-slate-400">
-                  <i className="inline-block h-2.5 w-2.5 shrink-0 rounded-full bg-red-300" />
-                  <span className="min-w-24">{x.name}</span>
-                  <span className="w-28 text-right font-mono tabular-nums text-red-600">{fmtStat(x.v, m.kind)}</span>
-                  <span className="w-14 text-right text-[11px]">âm, không vẽ</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-      </figure>
-    );
-  }
-
-  const shown = points.slice(0, BAR_LIMIT);
-  const groupLabel = STAT_GROUPS.find((g) => g.key === group)!.label;
-  const tick = (v: number) =>
-    m.kind === "pct" ? `${Math.round(v * 100)}%` : m.kind === "usd" ? `${v < 0 ? "-" : ""}$${Math.abs(v) >= 1000 ? `${Math.round(Math.abs(v) / 1000)}k` : Math.round(Math.abs(v))}` : String(v);
+function StatPanel({ title, sub, more, children }: { title: string; sub: ReactNode; more?: number; children: ReactNode }) {
   return (
-    <figure className="border-b border-slate-200 px-4 py-3">
-      <figcaption className="text-[13px] font-bold text-slate-800">
-        {m.label} theo {groupLabel}
-        {points.length > BAR_LIMIT && <span className="ml-1 font-normal text-slate-500">· {BAR_LIMIT}/{points.length} dòng đầu của bảng</span>}
+    <figure className="flex min-w-0 flex-col rounded-lg border border-slate-200 bg-white px-3.5 py-3">
+      <figcaption className="mb-2.5">
+        <div className="text-[13px] font-bold text-slate-800">{title}</div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-slate-500">{sub}</div>
       </figcaption>
-      <div className="h-72">
+      <div className="flex-1">{children}</div>
+      {more ? <p className="mt-2 text-[11px] text-slate-400">+{more} nhóm khác — xem bảng bên dưới</p> : null}
+    </figure>
+  );
+}
+
+function Swatch({ color, label }: { color: string; label: string }) {
+  return (
+    <span className="inline-flex items-center gap-1">
+      <i className="inline-block h-2 w-2 rounded-sm" style={{ background: color }} />
+      {label}
+    </span>
+  );
+}
+
+// Một dòng thanh ngang: tên · thanh · số. Bấm để xem SKU.
+function BarRow({ name, blank, onClick, value, valueClass = "text-slate-900", children }: { name: string; blank: boolean; onClick: () => void; value: ReactNode; valueClass?: string; children: ReactNode }) {
+  return (
+    <li>
+      <button type="button" onClick={onClick} title="Bấm để xem các SKU ở SKU Testing" className="group/bar grid w-full cursor-pointer grid-cols-[minmax(0,7.5rem)_1fr_auto] items-center gap-2 text-left">
+        <span className={`truncate text-[12px] font-medium group-hover/bar:text-slate-900 group-hover/bar:underline ${blank ? "italic text-slate-400" : "text-slate-700"}`} title={name}>
+          {name}
+        </span>
+        <span className="relative h-3.5 overflow-hidden rounded-sm bg-slate-100">{children}</span>
+        <span className={`min-w-[4.5rem] text-right font-mono text-[12px] font-semibold tabular-nums ${valueClass}`}>{value}</span>
+      </button>
+    </li>
+  );
+}
+
+function MiniPie({ items, fmt, onPick }: { items: { p: PersonStat; v: number }[]; fmt: (v: number) => string; onPick: (p: PersonStat) => void }) {
+  const slices = items.filter((x) => x.v > 0);
+  const neg = items.filter((x) => x.v < 0);
+  const sum = slices.reduce((a, x) => a + x.v, 0);
+  if (!slices.length) return <p className="py-6 text-xs text-slate-400">Không có số để vẽ</p>;
+  return (
+    <div className="flex items-center gap-4">
+      <div className="h-32 w-32 shrink-0">
         <ResponsiveContainer width="100%" height="100%">
-          <BarChart data={shown} margin={{ top: 8, right: 8, bottom: 0, left: 8 }}>
-            <CartesianGrid vertical={false} stroke="#e2e8f0" />
-            <XAxis dataKey="name" interval={0} angle={shown.length > 8 ? -35 : 0} textAnchor={shown.length > 8 ? "end" : "middle"} height={shown.length > 8 ? 80 : 30} tick={{ fontSize: 11, fill: "#334155" }} tickFormatter={(v: string) => (v.length > 18 ? `${v.slice(0, 17)}…` : v)} />
-            <YAxis tickFormatter={tick} tick={{ fontSize: 11, fill: "#64748b" }} width={56} />
-            <Tooltip cursor={{ fill: "#f1f5f9" }} formatter={(v) => [fmtStat(Number(v), m.kind), m.label]} />
-            <Bar dataKey="v" radius={[3, 3, 0, 0]} maxBarSize={44} isAnimationActive={false} onClick={(d) => onPick((d as unknown as { payload: { p: PersonStat } }).payload.p)}>
-              {shown.map((x) => (
-                <Cell key={x.name} className="cursor-pointer hover:opacity-80" fill={x.v < 0 ? "#ef4444" : key === "profit" ? "#16a34a" : "#2563eb"} />
+          <PieChart>
+            <Pie data={slices} dataKey="v" nameKey="p.name" outerRadius="100%" stroke="#fff" strokeWidth={slices.length > 1 ? 2 : 0} isAnimationActive={false} onClick={(d) => onPick((d as unknown as { payload: { p: PersonStat } }).payload.p)}>
+              {slices.map((x, i) => (
+                <Cell key={x.p.key} fill={PIE_COLORS[i % PIE_COLORS.length]} className="cursor-pointer outline-none hover:opacity-80" />
               ))}
-            </Bar>
-          </BarChart>
+            </Pie>
+            <Tooltip formatter={(v, _n, item) => [fmt(Number(v)), (item.payload as { p: PersonStat }).p.name]} />
+          </PieChart>
         </ResponsiveContainer>
       </div>
-    </figure>
+      <ul className="min-w-0 flex-1 space-y-1.5 text-[12px]">
+        {slices.map((x, i) => (
+          <li key={x.p.key}>
+            <button type="button" onClick={() => onPick(x.p)} title="Bấm để xem các SKU ở SKU Testing" className="group/item grid w-full cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 text-left">
+              <i className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: PIE_COLORS[i % PIE_COLORS.length] }} />
+              <span className="truncate font-medium text-slate-700 group-hover/item:underline">{x.p.name}</span>
+              <span className="font-mono font-semibold tabular-nums text-slate-900">{fmt(x.v)}</span>
+              <span className="w-11 text-right font-mono tabular-nums text-slate-400">{fmtPct(ratio(x.v, sum))}</span>
+            </button>
+          </li>
+        ))}
+        {neg.map((x) => (
+          <li key={x.p.key} className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-2 text-slate-400">
+            <i className="inline-block h-2.5 w-2.5 rounded-full border border-red-300" />
+            <span className="truncate">{x.p.name}</span>
+            <span className="font-mono tabular-nums text-red-600">{fmt(x.v)}</span>
+            <span className="w-11 text-right text-[10.5px]">lỗ</span>
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function StatsCharts({ rows, group, onPick }: { rows: PersonStat[]; group: StatGroup; onPick: (p: PersonStat) => void }) {
+  const asPie = group === "team";
+  const top = (list: PersonStat[], val: (p: PersonStat) => number) =>
+    [...list].sort((a, b) => Number(isBlankGroup(a)) - Number(isBlankGroup(b)) || val(b) - val(a)).slice(0, PANEL_LIMIT);
+
+  // 1) Quy mô: số SKU, chia WIN / Đang test / Hủy
+  const bySku = top(rows, (p) => p.n);
+  const maxN = Math.max(1, ...bySku.map((p) => p.n));
+  // 2) Chất lượng: tỉ lệ WIN trên SKU đã đánh giá (nhóm chưa có SKU đến hạn thì không xếp hạng)
+  const rated = rows.filter((p) => p.due > 0);
+  // Mẫu nhỏ (1/1 = 100%) không được đứng đầu: nhóm có ≥ MIN_RATE_SAMPLE SKU đã đánh giá xếp trước, rồi tới tỉ lệ, rồi số SKU
+  const byRate = [...rated]
+    .sort(
+      (a, b) =>
+        Number(b.due >= MIN_RATE_SAMPLE) - Number(a.due >= MIN_RATE_SAMPLE) ||
+        (ratio(b.winDue, b.due) ?? 0) - (ratio(a.winDue, a.due) ?? 0) ||
+        b.due - a.due
+    )
+    .slice(0, PANEL_LIMIT);
+  // 3) Tiền: Profit (lãi xanh, lỗ đỏ; thanh dài theo độ lớn)
+  const byProfit = top(rows, (p) => p.profit);
+  const maxProfit = Math.max(1, ...byProfit.map((p) => Math.abs(p.profit)));
+  const usdShort = (v: number) => usd0.format(v);
+
+  return (
+    <div className="grid grid-cols-1 gap-3 border-b border-slate-200 bg-slate-50/60 p-3 lg:grid-cols-3">
+      <StatPanel
+        title="① Quy mô test — số SKU"
+        sub={asPie ? <span>Tỷ trọng số SKU listing giữa các team</span> : <><Swatch color={C_GOOD} label="WIN" /><Swatch color={C_TEST} label="Đang test" /><Swatch color="#cbd5e1" label="Hủy" /></>}
+        more={asPie ? undefined : Math.max(0, rows.length - bySku.length)}
+      >
+        {asPie ? (
+          <MiniPie items={rows.map((p) => ({ p, v: p.n }))} fmt={(v) => `${fmtInt(v)} SKU`} onPick={onPick} />
+        ) : (
+          <ul className="space-y-1.5">
+            {bySku.map((p) => (
+              <BarRow key={p.key} name={p.name} blank={isBlankGroup(p)} onClick={() => onPick(p)} value={fmtInt(p.n)}>
+                <span className="absolute inset-y-0 left-0 flex" style={{ width: `${(p.n / maxN) * 100}%` }}>
+                  <i className="h-full" style={{ width: `${ratio(p.win, p.n)! * 100}%`, background: C_GOOD }} />
+                  <i className="h-full" style={{ width: `${ratio(p.test, p.n)! * 100}%`, background: C_TEST }} />
+                  <i className="h-full" style={{ width: `${ratio(p.loss, p.n)! * 100}%`, background: "#cbd5e1" }} />
+                </span>
+              </BarRow>
+            ))}
+          </ul>
+        )}
+      </StatPanel>
+
+      <StatPanel
+        title="② Chất lượng — tỉ lệ WIN"
+        sub={<><span>WIN ÷ SKU đã qua tháng đánh giá · nhóm &lt; {MIN_RATE_SAMPLE} SKU xếp sau</span><span className="inline-flex items-center gap-1"><i className="inline-block h-3 w-px bg-slate-700" />mục tiêu {Math.round(WIN_TARGET_RATE * 100)}%</span></>}
+        more={Math.max(0, rated.length - byRate.length)}
+      >
+        {byRate.length === 0 ? (
+          <p className="py-6 text-xs text-slate-400">Chưa có SKU đến hạn đánh giá</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {byRate.map((p) => {
+              const r = ratio(p.winDue, p.due) ?? 0;
+              const ok = r >= WIN_TARGET_RATE;
+              return (
+                <BarRow
+                  key={p.key}
+                  name={p.name}
+                  blank={isBlankGroup(p)}
+                  onClick={() => onPick(p)}
+                  valueClass={p.due < MIN_RATE_SAMPLE ? "text-slate-400" : ok ? "text-emerald-700" : "text-rose-600"}
+                  value={<span title={`${p.winDue}/${p.due} SKU`}>{fmtPct(r)} <span className="font-normal text-slate-400">{p.winDue}/{p.due}</span></span>}
+                >
+                  <i className="absolute inset-y-0 left-0" style={{ width: `${Math.min(1, r) * 100}%`, background: ok ? C_GOOD : "#f43f5e", opacity: p.due < MIN_RATE_SAMPLE ? 0.35 : 1 }} />
+                  <i className="absolute inset-y-[-2px] w-px bg-slate-700" style={{ left: `${WIN_TARGET_RATE * 100}%` }} />
+                </BarRow>
+              );
+            })}
+          </ul>
+        )}
+      </StatPanel>
+
+      <StatPanel
+        title="③ Hiệu quả — Profit"
+        sub={asPie ? <span>Tỷ trọng Profit giữa các team (team lỗ ghi riêng)</span> : <><Swatch color={C_GOOD} label="Lãi" /><Swatch color="#ef4444" label="Lỗ" /></>}
+        more={asPie ? undefined : Math.max(0, rows.length - byProfit.length)}
+      >
+        {asPie ? (
+          <MiniPie items={rows.map((p) => ({ p, v: p.profit }))} fmt={usdShort} onPick={onPick} />
+        ) : (
+          <ul className="space-y-1.5">
+            {byProfit.map((p) => (
+              <BarRow key={p.key} name={p.name} blank={isBlankGroup(p)} onClick={() => onPick(p)} value={usdShort(p.profit)} valueClass={p.profit < 0 ? "text-red-600" : "text-slate-900"}>
+                <i className="absolute inset-y-0 left-0" style={{ width: `${(Math.abs(p.profit) / maxProfit) * 100}%`, background: p.profit < 0 ? "#ef4444" : C_GOOD }} />
+              </BarRow>
+            ))}
+          </ul>
+        )}
+      </StatPanel>
+    </div>
   );
 }
 
@@ -2052,17 +2116,17 @@ function KqkdStats({
             }}
           />
         </div>
+        {rows.length > 0 && (
+          <span className="text-[11.5px] text-slate-500">
+            <b className="font-semibold text-slate-700">{fmtInt(total.n)}</b> SKU listing · <b className="font-semibold text-slate-700">{rows.length}</b> {groupLabel === "R&D" ? "người R&D" : groupLabel.toLowerCase()}
+          </span>
+        )}
         {loadingYears.length > 0 && <span className="text-[11px] font-medium text-slate-400">Đang tải năm {loadingYears.join(", ")}…</span>}
         {err?.key === missingKey && <span className="text-[11px] font-semibold text-rose-600">{err.msg}</span>}
       </div>
 
       {rows.length > 0 && (
-        <StatsChart
-          rows={rows}
-          group={group}
-          metricKey={sort && sort.key !== "name" ? sort.key : "profit"}
-          onPick={(p) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku))}
-        />
+        <StatsCharts rows={rows} group={group} onPick={(p) => onJump(`${groupLabel}: ${p.name} · ${rangeText}`, p.skus.map((x) => x.sku))} />
       )}
 
       <div className="overflow-x-auto">
