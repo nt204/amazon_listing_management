@@ -1141,13 +1141,35 @@ function AddRequestDialog({
     setSending(true);
     setError(null);
     try {
-      const res = await json<{ created: number; reused?: number; already: number }>(
+      const res = await json<{
+        created: number;
+        reused?: number;
+        already: number;
+        mergedInBatch?: Array<{ keyword: string; into: string }>;
+        alreadyOpen?: Array<{ keyword: string; existingKeyword: string; requestedByName: string }>;
+      }>(
         await sendJson(API, { keywords, expandVariations }),
         "Không gửi được yêu cầu quét.",
       );
-      onSent(
-        `+${num(res.created)} cụm vào hàng chờ${res.reused ? ` · ${num(res.reused)} cụm dùng kết quả vừa quét (≤ 3 ngày)` : ""}${res.already ? ` · ${num(res.already)} đã có sẵn` : ""} · xong cả lần gửi sẽ nhắn Lark`,
-      );
+      const parts = [`+${num(res.created)} cụm vào hàng chờ`];
+      if (res.reused) parts.push(`${num(res.reused)} cụm dùng kết quả vừa quét (≤ 3 ngày)`);
+      if (res.mergedInBatch?.length) {
+        const sample = res.mergedInBatch.slice(0, 2).map((m) => `“${m.keyword}” → “${m.into}”`).join(", ");
+        const more = res.mergedInBatch.length > 2 ? ` (+${res.mergedInBatch.length - 2})` : "";
+        parts.push(`gộp trùng trong đợt: ${sample}${more}`);
+      }
+      if (res.alreadyOpen?.length) {
+        const sample = res.alreadyOpen
+          .slice(0, 2)
+          .map((a) => (a.keyword === a.existingKeyword ? `“${a.keyword}” (${a.requestedByName})` : `“${a.keyword}” → “${a.existingKeyword}” (${a.requestedByName})`))
+          .join(", ");
+        const more = res.alreadyOpen.length > 2 ? ` (+${res.alreadyOpen.length - 2})` : "";
+        parts.push(`đang chờ trong hàng: ${sample}${more}`);
+      } else if (res.already && !res.mergedInBatch?.length) {
+        parts.push(`${num(res.already)} đã có sẵn`);
+      }
+      if (res.created > 0) parts.push("xong cả lần gửi sẽ nhắn Lark");
+      onSent(parts.join(" · "));
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSending(false);

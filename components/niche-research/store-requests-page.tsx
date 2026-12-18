@@ -92,6 +92,7 @@ export function StoreRequestsPage({
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<Filter>("all");
+  const [who, setWho] = useState<"mine" | "all">("mine");
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const lastStage = useRef<Map<string, StoreRequestView["stage"]> | null>(null);
   const unseenRef = useRef(onUnseenChange);
@@ -104,11 +105,11 @@ export function StoreRequestsPage({
     let timer: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
       try {
-        const body = await json<Payload>(await fetch(`${API}?mine=1`, { cache: "no-store" }), "Không tải được danh sách Store.");
+        const body = await json<Payload>(await fetch(`${API}?mine=1&others=1`, { cache: "no-store" }), "Không tải được danh sách Store.");
         if (cancelled) return;
         const prev = lastStage.current;
         const justFinished = prev
-          ? body.requests.filter((r) => (r.stage === "done" || r.stage === "failed") && prev.has(r.id) && prev.get(r.id) !== r.stage)
+          ? body.requests.filter((r) => r.mine && (r.stage === "done" || r.stage === "failed") && prev.has(r.id) && prev.get(r.id) !== r.stage)
           : [];
         if (justFinished.length) {
           const done = justFinished.filter((r) => r.stage === "done");
@@ -137,7 +138,7 @@ export function StoreRequestsPage({
         setError(null);
         setLoadedAt(Date.now());
         setNow(Date.now());
-        const hasOpen = body.requests.some(isOpen);
+        const hasOpen = body.requests.some((r) => r.mine && isOpen(r));
         timer = setTimeout(load, hasOpen ? FAST_MS : SLOW_MS);
       } catch (e) {
         if (!cancelled) {
@@ -156,12 +157,14 @@ export function StoreRequestsPage({
   const requests = data?.requests ?? [];
   const queue = data?.queue ?? null;
 
-  const openRows = useMemo(() => requests.filter(isOpen), [requests]);
+  const mineRows = useMemo(() => requests.filter((r) => r.mine), [requests]);
+  const listed = useMemo(() => (who === "all" ? requests : mineRows), [who, requests, mineRows]);
+  const openRows = useMemo(() => mineRows.filter(isOpen), [mineRows]);
   const waitingIds = useMemo(() => openRows.filter((r) => r.stage === "waiting").map((r) => r.id), [openRows]);
   const anyRunning = openRows.some((r) => r.stage === "running");
 
   const finished = useMemo(() => {
-    const sorted = requests
+    const sorted = listed
       .filter((r) => r.stage === "done" || r.stage === "failed")
       .sort((a, b) => Date.parse(b.finishedAt ?? b.createdAt) - Date.parse(a.finishedAt ?? a.createdAt));
     const seen = new Set<string>();
@@ -170,7 +173,7 @@ export function StoreRequestsPage({
       seen.add(r.sellerId);
       return true;
     });
-  }, [requests]);
+  }, [listed]);
   const counts = useMemo(
     () => ({
       open: openRows.length,
@@ -190,10 +193,27 @@ export function StoreRequestsPage({
         if (!needle) return true;
         return (
           r.sellerId.toLowerCase().includes(needle) ||
-          (r.storeName ?? "").toLowerCase().includes(needle)
+          (r.storeName ?? "").toLowerCase().includes(needle) ||
+          (who === "all" && (r.requestedByName ?? "").toLowerCase().includes(needle))
         );
       }),
-    [finished, filter, needle],
+    [finished, filter, needle, who],
+  );
+  const othersOpen = useMemo(
+    () =>
+      who === "all" && filter === "all"
+        ? requests
+            .filter(
+              (r) =>
+                isOpen(r) &&
+                (!needle ||
+                  r.sellerId.toLowerCase().includes(needle) ||
+                  (r.storeName ?? "").toLowerCase().includes(needle) ||
+                  (r.requestedByName ?? "").toLowerCase().includes(needle)),
+            )
+            .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0))
+        : [],
+    [who, filter, requests, needle],
   );
 
   const days = useMemo(() => {
@@ -266,7 +286,25 @@ export function StoreRequestsPage({
 
       <section aria-label="Khám phá store" className="overflow-clip rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-          <SearchBox value={query} onChange={setQuery} placeholder="Tìm tên Store hoặc Seller ID" className="w-full sm:w-64" />
+          <SearchBox value={query} onChange={setQuery} placeholder={who === "all" ? "Tìm Store, Seller ID hoặc người gửi" : "Tìm tên Store hoặc Seller ID"} className="w-full sm:w-64" />
+          <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
+            {(
+              [
+                ["mine", "Của tôi"],
+                ["all", "Mọi người"],
+              ] as const
+            ).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={who === key}
+                onClick={() => setWho(key)}
+                className={`rounded-md px-2.5 py-1.5 ${who === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
           <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
             {FILTERS.map(([key, label, tone]) => (
               <button
@@ -308,7 +346,40 @@ export function StoreRequestsPage({
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
-              {data && shown.length === 0 && (
+              {othersOpen.length > 0 && (
+                <>
+                  <GroupRow label="Đang chờ & đang quét" rows={othersOpen} tone="blue" />
+                  {othersOpen.map((r) => {
+                    const label = r.storeName || (r.sellerId.startsWith("STORE:") ? `Store ${r.sellerId.slice(6, 14)}` : r.sellerId);
+                    return (
+                      <tr key={r.id}>
+                        <td className="px-4 py-2.5 align-middle">
+                          <span className="font-semibold text-slate-900">{label}</span>
+                          <span className="block text-[11px] tabular-nums text-slate-400">
+                            {clock(r.createdAt)}
+                            {r.requestedByName ? ` · ${r.requestedByName}` : ""}
+                          </span>
+                        </td>
+                        <td colSpan={6} className="px-3 py-2.5 align-middle">
+                          <div className="flex flex-wrap items-center gap-2 text-[12px]">
+                            <span
+                              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
+                                r.stage === "running" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                              }`}
+                            >
+                              {r.stage === "running" ? "Đang quét" : r.position ? `Chờ #${r.position}` : "Đang chờ"}
+                            </span>
+                            <span className="text-slate-500">{r.progress || (r.etaMinutes ? `Ước tính ~${r.etaMinutes}p` : "Đang xếp hàng")}</span>
+                          </div>
+                        </td>
+                        <td className="px-4 py-2.5 text-right text-[12px] text-slate-400">{r.mode === "full" ? "Quét sâu" : "Nhanh"}</td>
+                      </tr>
+                    );
+                  })}
+                </>
+              )}
+
+              {data && shown.length === 0 && othersOpen.length === 0 && (
                 <tr>
                   <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
                     {counts.all === 0 ? (
@@ -395,12 +466,16 @@ export function StoreRequestsPage({
   );
 }
 
-function GroupRow({ label, rows }: { label: string; rows: StoreRequestView[] }) {
+function GroupRow({ label, rows, tone = "emerald" }: { label: string; rows: StoreRequestView[]; tone?: "emerald" | "blue" }) {
   const done = rows.filter((r) => r.stage === "done").length;
   const failed = rows.filter((r) => r.stage === "failed").length;
   const asins = rows.reduce((sum, r) => sum + (r.asinCount ?? 0), 0);
+  const cls =
+    tone === "blue"
+      ? "border-y border-sky-200/80 bg-sky-50/80 text-[12px] font-bold text-sky-900"
+      : "border-y border-emerald-200/80 bg-emerald-50/80 text-[12px] font-bold text-emerald-900";
   return (
-    <tr className="border-y border-emerald-200/80 bg-emerald-50/80 text-[12px] font-bold text-emerald-900">
+    <tr className={cls}>
       <td colSpan={8} className="px-4 py-2">
         <span className="inline-flex flex-wrap items-center gap-2">
           <span>{label}</span>
@@ -455,6 +530,7 @@ function StoreRow({
         </div>
         <div className="mt-0.5 text-[12px] text-slate-400">
           <span>{clock(r.finishedAt ?? r.createdAt)}</span>
+          {!r.mine && r.requestedByName && <span className="ml-1.5">· {r.requestedByName}</span>}
           {failed && r.error && <span className="ml-2 text-rose-600">· {r.error}</span>}
         </div>
       </td>

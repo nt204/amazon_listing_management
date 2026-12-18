@@ -24,6 +24,8 @@ import {
   ScanRequestError,
   setNicheLarkSetting,
 } from "@/lib/niche-research/scan-requests";
+import { dedupeBatchKeywords } from "@/lib/niche-research/request-dedupe";
+import { productHeadsCached } from "@/lib/niche-research/product-heads";
 import { addWatchItems, listWatchItems } from "@/lib/niche-research/watch-store";
 import { normalizeWatchKeyword } from "@/lib/niche-research/watch";
 
@@ -83,30 +85,39 @@ export async function POST(request: Request) {
     }
 
     let items: Array<{ id: string; keyword: string }>;
+    let mergedInBatch: Array<{ keyword: string; into: string }> = [];
     if (body.keywords !== undefined) {
       const keywords = parseKeywords(body.keywords);
       if (keywords.length === 0) throw new ApiError("Nhập ít nhất một cụm từ (từ 3 ký tự).", 400);
       if (keywords.length > MAX_KEYWORDS) throw new ApiError(`Mỗi lần gửi tối đa ${MAX_KEYWORDS} cụm từ.`, 400);
-      // Cụm trùng keyword đang có (chỉ khác gift/gifts, số ít/nhiều: "sister gift" ~ "sister") → dùng keyword đó
+      // Cụm trùng keyword đang có (chỉ khác gift/gifts, gift for, số ít/nhiều: "gift for sister" ~ "sister") → dùng keyword đó
       const existing = await resolveRequestKeywords(scope.teamId, keywords);
-      // Cụm từ mới → ngách quét một lần; ngách đã có thì giữ tần suất cũ, chỉ thêm người theo dõi
+      // Cụm từ mới → gộp trùng ngay trong cùng 1 đợt gửi trước khi tạo ngách quét một lần
       const fresh = keywords.filter((k) => !existing.has(k));
-      if (fresh.length) {
+      const batchRep = fresh.length ? dedupeBatchKeywords(fresh, await productHeadsCached()) : new Map<string, string>();
+      const uniqueFresh = Array.from(new Set(batchRep.values()));
+      if (uniqueFresh.length) {
         await addWatchItems({
           teamId: scope.teamId,
           actorId: actorRef.id,
           actorName: actorRef.name,
           frequency: "once",
-          items: fresh.map((keyword) => ({ keyword })),
+          items: uniqueFresh.map((keyword) => ({ keyword })),
         });
       }
-      const byKeyword = fresh.length ? new Map((await listWatchItems(scope.teamId)).map((i) => [i.keyword, i])) : new Map();
-      const seenIds = new Set<string>();
+      const byKeyword = uniqueFresh.length ? new Map((await listWatchItems(scope.teamId)).map((i) => [i.keyword, i])) : new Map();
+      const claimedByWatchId = new Map<string, string>();
       items = keywords.flatMap((keyword) => {
-        const item = existing.get(keyword) ?? byKeyword.get(keyword);
+        const rep = batchRep.get(keyword) ?? keyword;
+        const item = existing.get(keyword) ?? byKeyword.get(rep);
+        if (!item) return [];
+        const claimedBy = claimedByWatchId.get(item.id);
         // Hai cụm cùng một keyword trong một lần gửi → một yêu cầu
-        if (!item || seenIds.has(item.id)) return [];
-        seenIds.add(item.id);
+        if (claimedBy) {
+          mergedInBatch.push({ keyword, into: claimedBy });
+          return [];
+        }
+        claimedByWatchId.set(item.id, keyword);
         return [{ id: item.id, keyword }];
       });
     } else {
@@ -120,12 +131,19 @@ export async function POST(request: Request) {
         return item ? [{ id, keyword: item.keyword }] : [];
       });
     }
-    const { created, reused, batchId } = await createScanRequests(scope.teamId, items, actorRef, {
+    const { created, reused, batchId, alreadyOpen } = await createScanRequests(scope.teamId, items, actorRef, {
       expandVariations: body.expandVariations === true,
       // Gõ cụm từ: keyword vừa quét xong trong 3 ngày thì dùng luôn kết quả. Bấm "Quét lại" (ids) thì quét thật.
       reuseFreshDays: body.keywords !== undefined ? REUSE_FRESH_DAYS : undefined,
     });
-    return Response.json({ created, reused, already: items.length - created - reused, batchId });
+    return Response.json({
+      created,
+      reused,
+      already: items.length - created - reused + mergedInBatch.length,
+      batchId,
+      mergedInBatch,
+      alreadyOpen,
+    });
   } catch (error) {
     return routeErrorResponse(error, "Không đưa được vào hàng chờ quét.", 500);
   }

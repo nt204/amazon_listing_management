@@ -32,7 +32,7 @@ export async function GET(request: Request) {
     }
     const mine = params.get("mine") === "1";
     const [list, unseen, lark] = await Promise.all([
-      listStoreRequests(scope.teamId, { actorId: scope.actorId, mine }),
+      listStoreRequests(scope.teamId, { actorId: scope.actorId, mine, others: params.get("others") === "1" }),
       countUnseenStoreRequests(scope.teamId, scope.actorId),
       getNicheLarkSetting(scope.teamId, scope.actorId),
     ]);

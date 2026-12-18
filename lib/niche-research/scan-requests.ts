@@ -112,14 +112,20 @@ export async function resolveRequestKeywords(teamId: string, keywords: string[])
  * `reuseFreshDays`: ngách đã quét xong trong bấy nhiêu ngày → yêu cầu xong ngay với kết quả đó, không quét lại
  * (chỉ dùng khi người dùng gõ cụm từ; bấm "Quét lại" thì quét thật).
  */
+export interface AlreadyOpenScanRequest {
+  keyword: string;
+  existingKeyword: string;
+  requestedByName: string;
+}
+
 export async function createScanRequests(
   teamId: string,
   items: Array<{ id: string; keyword: string }>,
   actor: { id: string; name: string },
   options: { expandVariations?: boolean; reuseFreshDays?: number } = {},
-): Promise<{ created: number; reused: number; batchId: string }> {
+): Promise<{ created: number; reused: number; batchId: string; alreadyOpen: AlreadyOpenScanRequest[] }> {
   const batchId = randomUUID();
-  if (!items.length) return { created: 0, reused: 0, batchId };
+  if (!items.length) return { created: 0, reused: 0, batchId, alreadyOpen: [] };
   const expandVariations = Boolean(options.expandVariations);
   const sql = await getDatabaseClient();
   // Ngách đang ẩn thì bật lại (máy quét chỉ lấy ngách đang theo dõi)
@@ -137,6 +143,7 @@ export async function createScanRequests(
   }
   let created = 0;
   let reused = 0;
+  const conflicted: Array<{ id: string; keyword: string }> = [];
   // Từng dòng để created_at (clock_timestamp) tăng dần đúng thứ tự người dùng thêm
   for (const item of items) {
     const done = fresh.get(item.id);
@@ -156,10 +163,24 @@ export async function createScanRequests(
       ON CONFLICT (watch_item_id) WHERE status = 'open' DO NOTHING
       RETURNING id
     `;
-    created += rows.length;
+    if (rows.length > 0) created += rows.length;
+    else conflicted.push(item);
+  }
+  const alreadyOpen: AlreadyOpenScanRequest[] = [];
+  if (conflicted.length > 0) {
+    const openRows = await sql<Array<{ watch_item_id: string; keyword: string; requested_by_name: string }>>`
+      SELECT watch_item_id, keyword, requested_by_name
+      FROM niche_scan_requests
+      WHERE status = 'open' AND watch_item_id = ANY(${conflicted.map((c) => c.id)}::uuid[])
+    `;
+    const byWatchId = new Map(openRows.map((r) => [r.watch_item_id, r]));
+    for (const c of conflicted) {
+      const open = byWatchId.get(c.id);
+      if (open) alreadyOpen.push({ keyword: c.keyword, existingKeyword: open.keyword, requestedByName: open.requested_by_name });
+    }
   }
   if (reused) await notifyBatchIfFinished(batchId).catch(() => {});
-  return { created, reused, batchId };
+  return { created, reused, batchId, alreadyOpen };
 }
 
 /** Người gửi mở trang Yêu cầu quét → đánh dấu các yêu cầu đã xong / lỗi là đã xem. */
@@ -284,17 +305,24 @@ export async function editScanRequest(
   const req = await waitingOwnRequest(teamId, actor.id, id);
   if (!req) throw new ScanRequestError("Chỉ sửa được yêu cầu của bạn khi chưa bắt đầu quét.");
   if (req.keyword === keyword) return { keyword };
-  await addWatchItems({ teamId, actorId: actor.id, actorName: actor.name, frequency: "once", items: [{ keyword }] });
   const sql = await getDatabaseClient();
-  const [item] = await sql<Array<{ id: string }>>`SELECT id FROM niche_watch_items WHERE team_id = ${teamId} AND keyword = ${keyword}`;
-  if (!item) throw new ScanRequestError("Không tạo được ngách cho cụm từ mới.");
+  const matched = (await resolveRequestKeywords(teamId, [keyword])).get(keyword);
+  let watchItemId = matched?.id ?? null;
+  if (watchItemId) {
+    await sql`UPDATE niche_watch_items SET active = TRUE WHERE team_id = ${teamId} AND id = ${watchItemId}`;
+  } else {
+    await addWatchItems({ teamId, actorId: actor.id, actorName: actor.name, frequency: "once", items: [{ keyword }] });
+    const [item] = await sql<Array<{ id: string }>>`SELECT id FROM niche_watch_items WHERE team_id = ${teamId} AND keyword = ${keyword}`;
+    watchItemId = item?.id ?? null;
+  }
+  if (!watchItemId) throw new ScanRequestError("Không tạo được ngách cho cụm từ mới.");
   try {
     await sql`
-      UPDATE niche_scan_requests SET keyword = ${keyword}, watch_item_id = ${item.id}, run_id = NULL, error = NULL, attempts = 0
+      UPDATE niche_scan_requests SET keyword = ${keyword}, watch_item_id = ${watchItemId}, run_id = NULL, error = NULL, attempts = 0
       WHERE id = ${id} AND status = 'open'
     `;
   } catch (error) {
-    if ((error as { code?: string }).code === "23505") throw new ScanRequestError(`“${keyword}” đã có trong hàng chờ.`);
+    if ((error as { code?: string }).code === "23505") throw new ScanRequestError(`“${keyword}” (hoặc cụm tương đương) đã có trong hàng chờ.`);
     throw error;
   }
   await retireRequestOnlyItem(req.watch_item_id, req.created_at);

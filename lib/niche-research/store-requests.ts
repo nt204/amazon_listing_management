@@ -308,7 +308,7 @@ interface StoreRequestRow {
 
 export async function listStoreRequests(
   teamId: string,
-  options: { actorId?: string; mine?: boolean } = {},
+  options: { actorId?: string; mine?: boolean; others?: boolean } = {},
 ): Promise<{ requests: StoreRequestView[]; queue: ScanQueueInfo }> {
   const sql = await getDatabaseClient();
   const mineOnly = Boolean(options.mine && options.actorId);
@@ -322,7 +322,9 @@ export async function listStoreRequests(
       FROM niche_store_requests q
       LEFT JOIN niche_research_runs r ON r.id = q.run_id
       WHERE q.team_id = ${teamId}
-        ${mineOnly ? sql`AND q.requested_by = ${options.actorId!} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})` : sql`AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))`}
+        ${mineOnly
+          ? sql`${options.others ? sql`` : sql`AND q.requested_by = ${options.actorId!}`} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})`
+          : sql`AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))`}
       ORDER BY (q.status = 'open') DESC, q.created_at
       LIMIT 1000
     `,
