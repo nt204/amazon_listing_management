@@ -45,6 +45,10 @@ ITEMS=(
   # Lịch chạy (đổi lịch phải nạp lại: bash install_shipment_discrepancy_service.sh trên Mac mini)
   "mac-crawler/com.amazon.shipment.discrepancy.plist:com.amazon.shipment.discrepancy.plist"
   "mac-crawler/install_shipment_discrepancy_service.sh:install_shipment_discrepancy_service.sh"
+  # Tải Brand asset (video SB05) mỗi ngày 06:00 → /api/ppc/brand-assets. Nạp lịch: bash install_brand_asset_service.sh trên Mac mini
+  "mac-crawler/brand_asset_crawler.ts:brand_asset_crawler.ts"
+  "mac-crawler/run_brand_assets_daily.sh:run_brand_assets_daily.sh"
+  "mac-crawler/install_brand_asset_service.sh:install_brand_asset_service.sh"
 )
 
 cd "$(dirname "$0")/.."

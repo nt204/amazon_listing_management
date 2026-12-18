@@ -741,7 +741,7 @@ export { ensureAmazonSession, generateTOTP };
 async function triggerBulkExport(
   bulkPage: Page,
   entityParam: string,
-  adType: "SP" | "SB",
+  adType: "SP" | "SB" | "BRAND",
   days: 3 | 7 | 30,
   storeName?: string,
 ): Promise<string> {
@@ -791,7 +791,8 @@ async function triggerBulkExport(
   const dateBtn = await bulkPage.$(
     'button[aria-label="Open date range picker"], button:has-text(" - 202"), div[data-takt-id="adz_bulkSheets_exportModal"] button:has-text(" - ")',
   );
-  if (dateBtn) {
+  // BRAND (chỉ Brand asset data): Amazon khoá ô chọn ngày khi không tick Performance data, bỏ qua bước này
+  if (dateBtn && adType !== "BRAND") {
     await dateBtn.click();
     await bulkPage.waitForTimeout(600);
 
@@ -847,29 +848,48 @@ async function triggerBulkExport(
   }
 
   // 3. Cấu hình chính xác các checkbox theo data-takt-id
-  const checkTaktIds = [
-    "adz_bulkSheets_exportModal_include_performance_data",
-    "adz_bulkSheets_exportModal_include_paused",
-    "adz_bulkSheets_exportModal_include_zero_impressions",
-    "adz_bulkSheets_exportModal_include_placement_data",
-    adType === "SP"
-      ? "adz_bulkSheets_exportModal_include_sp_data"
-      : "adz_bulkSheets_exportModal_include_sb_data",
-  ];
+  const brandOnly = adType === "BRAND";
+  const checkTaktIds = brandOnly
+    ? ["adz_bulkSheets_exportModal_include_brand_asset"]
+    : [
+        "adz_bulkSheets_exportModal_include_performance_data",
+        "adz_bulkSheets_exportModal_include_paused",
+        "adz_bulkSheets_exportModal_include_zero_impressions",
+        "adz_bulkSheets_exportModal_include_placement_data",
+        adType === "SP"
+          ? "adz_bulkSheets_exportModal_include_sp_data"
+          : "adz_bulkSheets_exportModal_include_sb_data",
+      ];
 
-  const uncheckTaktIds = [
-    adType === "SP"
-      ? "adz_bulkSheets_exportModal_include_sb_data"
-      : "adz_bulkSheets_exportModal_include_sp_data",
-    "adz_bulkSheets_exportModal_include_sp_search_term",
-    "adz_bulkSheets_exportModal_include_sb_search_term",
-    "adz_bulkSheets_exportModal_include_sd_data",
-    "adz_bulkSheets_exportModal_include_terminated",
-    "adz_bulkSheets_exportModal_include_brand_asset",
-    "adz_bulkSheets_exportModal_include_sp_guidance",
-    "adz_bulkSheets_exportModal_include_budget_rules",
-    "adz_bulkSheets_exportModal_include_sb_multi_ad_group",
-  ];
+  const uncheckTaktIds = brandOnly
+    ? [
+        "adz_bulkSheets_exportModal_include_performance_data",
+        "adz_bulkSheets_exportModal_include_paused",
+        "adz_bulkSheets_exportModal_include_zero_impressions",
+        "adz_bulkSheets_exportModal_include_placement_data",
+        "adz_bulkSheets_exportModal_include_sp_data",
+        "adz_bulkSheets_exportModal_include_sb_data",
+        "adz_bulkSheets_exportModal_include_sp_search_term",
+        "adz_bulkSheets_exportModal_include_sb_search_term",
+        "adz_bulkSheets_exportModal_include_sd_data",
+        "adz_bulkSheets_exportModal_include_terminated",
+        "adz_bulkSheets_exportModal_include_sp_guidance",
+        "adz_bulkSheets_exportModal_include_budget_rules",
+        "adz_bulkSheets_exportModal_include_sb_multi_ad_group",
+      ]
+    : [
+        adType === "SP"
+          ? "adz_bulkSheets_exportModal_include_sb_data"
+          : "adz_bulkSheets_exportModal_include_sp_data",
+        "adz_bulkSheets_exportModal_include_sp_search_term",
+        "adz_bulkSheets_exportModal_include_sb_search_term",
+        "adz_bulkSheets_exportModal_include_sd_data",
+        "adz_bulkSheets_exportModal_include_terminated",
+        "adz_bulkSheets_exportModal_include_brand_asset",
+        "adz_bulkSheets_exportModal_include_sp_guidance",
+        "adz_bulkSheets_exportModal_include_budget_rules",
+        "adz_bulkSheets_exportModal_include_sb_multi_ad_group",
+      ];
 
   for (const tid of checkTaktIds) {
     const input = await bulkPage.$(`input[data-takt-id="${tid}"]`);
@@ -1141,6 +1161,49 @@ async function downloadBulkFileByRow(
   );
 
   return { savedPath: standardizedPath, actualAdType: effectiveAdType, targetDir: correctTargetDir };
+}
+
+/**
+ * Tải file bulk chỉ có "Brand asset data" (sheet Brand Assets Data: video / ảnh / logo của brand) — file rất nhẹ.
+ * Trả về đường dẫn file đã lưu trong outDir. Không đụng tới 6 báo cáo PPC.
+ */
+export async function downloadBrandAssetFile(
+  bulkPage: Page,
+  entityParam: string,
+  storeName: string,
+  outDir: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  fs.mkdirSync(outDir, { recursive: true });
+  await bulkPage.keyboard.press("Escape").catch(() => {});
+  const requestId = await triggerBulkExport(bulkPage, entityParam, "BRAND", 7, storeName);
+  const deadline = Date.now() + 10 * 60_000; // file nhẹ, thường xong trong vài chục giây
+  while (Date.now() < deadline) {
+    throwIfAborted(signal);
+    const rows = await getBulkTableRows(bulkPage);
+    const row = rows.find(
+      (r) =>
+        (r.guid && r.guid.toLowerCase() === requestId.toLowerCase()) ||
+        (r.href && r.href.toLowerCase().includes(requestId.toLowerCase())),
+    );
+    if (row?.isSuccess && row.href) {
+      const res = await bulkPage.request.get(row.href, { timeout: 120_000 });
+      if (!res.ok()) throw new Error(`Amazon trả HTTP ${res.status()} khi tải file Brand asset.`);
+      const buf = await res.body();
+      if (!buf || buf.length < 1000) throw new Error("File Brand asset tải về quá nhỏ / rỗng.");
+      const rawName = row.href.match(/(?:bulk-[^/?]+|BulkSheetExport[^/?]*)\.xlsx/i)?.[0] || `bulk-${requestId.slice(0, 8)}.xlsx`;
+      const target = path.join(outDir, `${storeName}_BrandAsset_${sanitizeRawFileName(rawName, storeName)}`);
+      fs.writeFileSync(target, buf);
+      console.log(`  [BRAND] ✅ Tải xong ${path.basename(target)} (${(buf.length / 1024).toFixed(0)} KB)`);
+      return target;
+    }
+    await bulkPage.waitForTimeout(5000);
+    if (!bulkPage.url().includes("bulk-operations")) {
+      await bulkPage.goto(`https://advertising.amazon.com/bulk-operations${entityParam}`, { waitUntil: "domcontentloaded" }).catch(() => {});
+      await bulkPage.waitForTimeout(2500);
+    }
+  }
+  throw new Error(`Amazon chưa tạo xong file Brand asset sau 10 phút (ID ${requestId}).`);
 }
 
 export async function createAndDownloadAllBulkReports(
