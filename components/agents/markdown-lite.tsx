@@ -36,13 +36,11 @@ function renderInline(text: string): ReactNode[] {
     if (linkMatch && isSafeUrl(linkMatch[2])) {
       const href = linkMatch[2].trim();
       const download = isDownloadUrl(href);
-      const external = href.startsWith("http://") || href.startsWith("https://");
       return (
         <a
           key={idx}
           href={href}
-          {...(download ? { download: "" } : {})}
-          {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          {...(download ? { download: "" } : { target: "_blank", rel: "noopener noreferrer" })}
           className="font-semibold text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-800"
         >
           {linkMatch[1]}

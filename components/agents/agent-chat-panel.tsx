@@ -209,7 +209,7 @@ export function AgentChatPanel({
   onClose,
   variant = "docked",
   hidden = false,
-  placeholder = "Hỏi hoặc dán ảnh…",
+  placeholder = "Hỏi, dán ảnh hoặc đính kèm file…",
   welcome,
   formatAnswer = (text: string) => text,
   renderAnswerExtras,
