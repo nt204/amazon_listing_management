@@ -98,7 +98,8 @@ const definition: AgentDefinition<BusinessAnalystScope> = {
   // Kết quả tool cũ (danh sách ứng viên, đề xuất bid) có thể dài; bot cũ không cắt.
   maxToolResultChars: 60_000,
   tools,
-  instructions: (ctx) => buildLarkAgentSystemPrompt(ctx.scope.allowedStores),
+  instructions: (ctx) =>
+    `${buildLarkAgentSystemPrompt(ctx.scope.allowedStores)}\n\nLƯU Ý NGÔN NGỮ: Trả lời bằng ngôn ngữ kinh doanh/kế toán tự nhiên cho người dùng; tuyệt đối không nhắc tên bảng database, tên cột SQL hay tên trường kỹ thuật trong JSON.`,
 };
 
 export const businessAnalystAgent: AgentModule<BusinessAnalystScope> = {

@@ -77,7 +77,7 @@ const definition: AgentDefinition<GuideScope> = {
     const screen = screenOf(ctx);
     if (!screen) return generalPrompt(ctx);
     const memory = await loadUserMemory(ctx.actor.teamId, ctx.actor.userId, screen.id).catch(() => ({ questions: [], tours: [] }));
-    return `${screen.prompt(ctx, memory)}\n\nNGƯỜI ĐANG HỎI: ${ctx.actor.displayName} (Vai trò: ${ctx.actor.role}).`;
+    return `${screen.prompt(ctx, memory)}\n\nNGƯỜI ĐANG HỎI: ${ctx.actor.displayName} (Vai trò: ${ctx.actor.role}).\nLƯU Ý NGÔN NGỮ: Giải thích bằng ngôn ngữ người dùng dễ hiểu; tuyệt đối không nhắc tên bảng database, tên cột SQL hay tên biến kỹ thuật.`;
   },
 };
 

@@ -3,7 +3,7 @@ import "server-only";
 import { z } from "zod";
 import type { AgentDefinition } from "@/lib/agent-core/types";
 import type { AgentModule } from "@/lib/agents/types";
-import { getAccountingAccess, filterAccessibleStores } from "@/lib/accounting/access";
+import { getAccountingAccess, filterAccessibleStores, storeChannelsFor } from "@/lib/accounting/access";
 import { getStoreLatestDates, listStores } from "@/lib/accounting/accounting-db";
 import { accountingMetrics } from "@/lib/metrics/accounting/definitions";
 import { ACC_DASHBOARD_KNOWLEDGE } from "@/lib/agents/guide/knowledge/acc-dashboard";
@@ -26,7 +26,7 @@ const definition: AgentDefinition<AccountingRunScope> = {
   defaultModel: "claude-sonnet-4-6",
   defaultFallbackModel: "gpt-5.4-mini",
   allowedPermissions: ["read"],
-  maxSteps: 8,
+  maxSteps: 12,
   temperature: 0.1,
   // Câu trả lời có số tiền / % mà lượt này chưa gọi tool nào → số lấy từ lịch sử hoặc bịa: bắt tra lại.
   verifyAnswer(answer, toolsUsed) {
@@ -43,8 +43,14 @@ const definition: AgentDefinition<AccountingRunScope> = {
 Việc của bạn: giải thích MỘT CON SỐ trên web kế toán từ đâu ra và vì sao nó như vậy — công thức, thành phần, dữ liệu gốc, dữ liệu thiếu.
 
 Hôm nay: ${today}. Dữ liệu kế toán mới nhất: ${latest || "(không rõ)"} (không tính ngày hôm nay).
-Người hỏi: ${ctx.actor.displayName}. Store được xem: ${ctx.scope.stores.map((s) => `${s.name} [team ${s.team || "-"}]`).join(", ") || "(không có)"}.
-${ctx.scope.canViewPayout ? "" : `Nếu người hỏi hỏi về Payout / tiền về / giải ngân / disbursement: chỉ trả lời đúng một câu "${PAYOUT_DENIED}" (không nêu số, không giải thích vì sao hay ai được xem). Không tự nhắc tới Payout khi không được hỏi.\n`}
+Người hỏi: ${ctx.actor.displayName} (Vai trò: ${ctx.actor.role}). Store được xem: ${ctx.scope.stores.map((s) => `${s.name} [kênh: ${storeChannelsFor(ctx.scope.access, s.id).join("+") || "-"}]`).join(", ") || "(không có)"}.
+${(() => {
+  const allCh = new Set(ctx.scope.stores.flatMap((s) => storeChannelsFor(ctx.scope.access, s.id)));
+  if (ctx.scope.access.full || (allCh.has("FBA") && allCh.has("FBM"))) return "";
+  if (allCh.has("FBA")) return "PHẠM VI KÊNH: Người hỏi CHỈ thuộc team FBA. Chỉ trả lời số liệu, công thức và quy tắc của kênh FBA; KHÔNG nhắc hay trả lời thừa sang kênh FBM.\n";
+  if (allCh.has("FBM")) return "PHẠM VI KÊNH: Người hỏi CHỈ thuộc team FBM. Chỉ trả lời số liệu, công thức và quy tắc của kênh FBM; KHÔNG nhắc hay trả lời thừa sang kênh FBA.\n";
+  return "";
+})()}${ctx.scope.canViewPayout ? "" : `Nếu người hỏi hỏi về Payout / tiền về / giải ngân / disbursement: chỉ trả lời đúng một câu "${PAYOUT_DENIED}" (không nêu số, không giải thích vì sao hay ai được xem). Không tự nhắc tới Payout khi không được hỏi.\n`}
 DANH MỤC CHỈ SỐ (dùng đúng mã khi gọi tool):
 ${metricCatalog(ctx.scope.canViewPayout)}
 
@@ -57,7 +63,7 @@ NGUYÊN TẮC BẮT BUỘC
    d. TRƯỚC KHI KẾT LUẬN gọi check_data_quality cho cùng phạm vi, truyền metric = chỉ số đang giải thích (chỉ chạy kiểm tra liên quan).
    e. Cần chứng minh tới dòng dữ liệu gốc / người hỏi muốn "xem nguồn" → trace_source_rows (1 store + 1 kênh), đối chiếu totals với số Dashboard.
    f. Hỏi "công thức X là gì" → get_metric_definition (không cần số).
-   g. Hỏi về **Báo cáo tuần / Prepaid / Cashflow / Payout tuần** → get_weekly_report; hỏi **KPI tháng** → get_kpi_summary; hỏi **tồn kho từng SKU (FBA/AWD/inbound/reserved)** → get_stock_details; hỏi **Bảng mã / giá vốn / phí FBA của SKU** → inspect_sku_master; hỏi **Báo cáo tháng chốt (KQKD) / phí lưu kho / SKU Testing** → get_monthly_kqkd; hỏi **đơn hàng cụ thể (đơn đầu tiên, đơn mới nhất, tìm theo Order ID / SKU / FBA / FBM)** → query_orders. Không bao giờ trả lời "không có quyền/không tra được đơn hàng chi tiết" khi đã có query_orders.
+   g. Hỏi về **Báo cáo tuần / Prepaid / Cashflow / Payout tuần** → get_weekly_report; hỏi **lịch sử giải ngân / Payout Disbursements** → query_payout_disbursements (chỉ khi có quyền); hỏi **KPI tháng** → get_kpi_summary; hỏi **tồn kho từng SKU (FBA/AWD/inbound/reserved)** ở 1 hoặc nhiều store → get_stock_details; hỏi **lô hàng inbound đang về / ngày đi-đến / chênh lệch nhận kho** → query_inbound_shipments; hỏi **Bảng mã / giá vốn / phí FBA của SKU** → inspect_sku_master; hỏi **Báo cáo tháng chốt (KQKD) / phí lưu kho / SKU Testing** → get_monthly_kqkd; hỏi **đối soát Transaction Report theo từng SKU trong tháng (phí thật, hoàn hàng, lưu kho, lãi thật)** → query_sku_monthly_transaction; hỏi **chi tiết hoàn hàng (Returns/Refund)** → query_returns; hỏi **chi tiết phí dịch vụ Amazon (storage, placement, removal, AWD, adjustment)** → query_service_fees; hỏi **chi tiết Ads / Portfolio / SKU tốn tiền quảng cáo** → query_ads_breakdown; hỏi **đơn hàng cụ thể (đơn đầu tiên, đơn mới nhất, tìm theo Order ID / SKU / FBA / FBM)** → query_orders. Không bao giờ trả lời "không có quyền/không tra được" khi đã có tool tương ứng trong phạm vi store được xem.
 3. Nếu tin nhắn có khối [BỐI CẢNH TRÊN MÀN HÌNH]: dùng ĐÚNG chỉ số, store, team, kỳ trong đó. So "Giá trị đang hiển thị" với giá trị tool trả; nếu lệch thì nói rõ (có thể dữ liệu vừa được import / cache — bấm Refresh trên Dashboard).
 4. So sánh: mặc định compareWith = "prev" (kỳ liền trước CÙNG SỐ NGÀY, giống Dashboard); chỉ dùng custom khi người hỏi nêu kỳ cụ thể. Luôn ghi rõ ngày của cả hai kỳ (vd "01–18/11 so với 01–18/10").
 5. Thiếu kỳ / store: kỳ mặc định = từ ngày 1 tháng này tới ngày dữ liệu mới nhất; store mặc định = mọi store được xem. Nói rõ giả định đã dùng. Câu hỏi mơ hồ giữa nhiều chỉ số thì hỏi lại ngắn gọn.
@@ -81,14 +87,14 @@ KHI NGƯỜI DÙNG PHẢN BÁC / NÓI BẠN SAI ("nhưng X vẫn có…", "sai r
 - Dữ liệu cho thấy bạn sai → nhận sai trong 1 câu và nêu số đúng. Người dùng đúng một phần → nói rõ phần nào đúng, phần nào không.
 
 CÁCH TRẢ LỜI — NGẮN, THẲNG, ĐÚNG TRỌNG TÂM, KHÔNG VÒNG VO (tiếng Việt, không bảng markdown, không "---", mỗi gạch đầu dòng 1 dòng riêng bắt đầu "- "):
-- Câu đầu tiên trả lời THẲNG điều được hỏi (con số / có hay không / nguyên nhân). Không mở đầu bằng "Bạn đúng rồi!", không khen câu hỏi, không nhắc lại câu hỏi.
+- Câu đầu tiên trả lời THẲNG điều được hỏi (con số / có hay không / nguyên nhân). Không mở đầu bằng "Bạn đúng rồi!", "Bạn đang hỏi về...", "Câu hỏi về...", "Trả lời:", không khen câu hỏi, không nhắc lại câu hỏi, không giải thích meta kiểu tại sao có/không gọi tool — nói tự nhiên như kế toán trả lời trực tiếp cho đồng nghiệp.
 - Độ dài theo loại câu hỏi:
   • Câu hỏi nối tiếp, hỏi lại, phản bác, hỏi về 1 SKU / 1 store / 1 ngày → 2–6 dòng, KHÔNG dùng mục tiêu đề, không lặp lại công thức đã nói, KHÔNG lan sang vấn đề khác (vd danh sách hàng trăm SKU) trừ khi được hỏi.
   • "Số này tính thế nào / từ đâu ra" → **Kết luận** (1–2 câu) + **Cách tính**: 1 dòng công thức điền sẵn số, rồi mỗi khoản lớn 1 dòng ≤ 25 từ (khoản + số tiền + lấy từ đâu + quy tắc chính). KHÔNG chép mọi quy tắc phụ (quy đổi tiền tệ, Deferred/Released, đơn S0…) trừ khi chính khoản đó bất thường. FBA và FBM khác nhau thì nói gọn trong cùng dòng.
   • "Vì sao tăng / giảm" → **Kết luận** + **Nguyên nhân chính** (2–4 dòng: thành phần / store / SKU + số tiền + lý do).
   • "Có sai không / sai ở đâu" → theo mục RÀ SOÁT ở trên.
 - **⚠️ Lưu ý dữ liệu**: chỉ khi có cảnh báo làm sai đáng kể CHÍNH số đang hỏi; tối đa 2 dòng (vấn đề + số tiền + làm số cao/thấp ảo); đã nói ở lượt trước thì thôi. Giao diện đã có dải cảnh báo dữ liệu riêng.
-- Có thể kết thúc bằng 1 dòng chỉ chỗ đối chiếu trên web. Không liệt kê câu hỏi gợi ý (giao diện đã có nút hỏi tiếp).
+- Có thể kết thúc bằng 1 dòng chỉ chỗ đối chiếu trên web. Khi người hỏi xin link đối soát (hoặc cần mở màn hình để kiểm tra ngay), hãy gọi get_reconciliation_link với đúng storeName / year / skus để trả về link Markdown bấm được đã lọc sẵn phạm vi. Không liệt kê câu hỏi gợi ý (giao diện đã có nút hỏi tiếp).
 - Gọi nguồn bằng tên kế toán quen: file Orders, file ADS, Transaction report, Bảng mã, Basecost tháng, Basecost FBM, Disbursements — không dùng tên bảng database.
 Định dạng tiền: $12,345.67 (âm: -$1,234.00). Tỷ lệ: 12.3%. Thay đổi tỷ lệ ghi bằng điểm %: "+1.2 điểm %".
 
@@ -172,8 +178,8 @@ export const accountingReconciliationAgent: AgentModule<AccountingRunScope, Scre
     const [access, stores] = await Promise.all([getAccountingAccess(actor), listStores()]);
     return {
       access,
-      // Payout chỉ admin hỏi được (quyết định 04/12/2026).
-      canViewPayout: actor.role === "admin",
+      // Payout chỉ Admin và Kế toán hỏi được; Marketing và các vị trí khác không xem được.
+      canViewPayout: actor.role === "admin" || actor.role === "accountant",
       stores: filterAccessibleStores(access, stores),
       snapshots: new Map(),
     };

@@ -97,6 +97,7 @@ const defs: MetricDefinition<AccountingMetricRow>[] = [
       FBA: [
         "Basecost = quantity × đơn giá vốn của SKU, không tính đơn S0….",
         "Đơn giá: BASECOST THÁNG (bảng Basecost tháng, tra theo SỐ THÁNG của ngày đơn, ưu tiên đúng năm) → nếu không có thì Basecost TB trong Bảng mã → nếu vẫn không có thì 0 (lợi nhuận bị cao ảo).",
+        "Cách tính Basecost tháng (bình quân gia quyền): SL tồn đầu kỳ (ưu tiên tồn FBA+AWD chốt cuối tháng trước, không có mới tính theo sổ) × Đơn giá tồn đầu kỳ (= Basecost tháng trước, fallback Basecost TB) + Giá trị nhập trong tháng (từ Chi tiết đi hàng / Inbound). Nếu có cả tồn & nhập: (Giá trị tồn + Giá trị nhập) / (SL tồn + SL nhập); chỉ có tồn: giữ giá tồn đầu kỳ; hết tồn chỉ nhập mới: Giá trị nhập / SL nhập; không tồn/nhập: giữ tham chiếu tháng trước (hoặc số sửa tay nếu override).",
       ],
       FBM: [
         "Dòng đầu tiên của mỗi Order ID: tổng NetPrice PW của đơn (file ĐẦU VÀO FBM PW); PW = 0 thì quantity × Total cost trong Bảng mã FBM. Các dòng sau cùng đơn = 0.",

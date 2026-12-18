@@ -147,14 +147,39 @@ async function segmentsFor(
   return loadSkuSegments(snap, period);
 }
 
+function allowedChannelSet(scope: AccountingRunScope): Set<string> {
+  if (scope.access.full) return new Set(["FBA", "FBM"]);
+  return new Set(scope.stores.flatMap((s) => storeChannelsFor(scope.access, s.id)));
+}
+
+function splitChannelStoreIds(
+  targets: AccountingRunScope["stores"],
+  scope: AccountingRunScope,
+  requestedChannel?: "FBA" | "FBM",
+) {
+  const fbaIds: string[] = [];
+  const fbmIds: string[] = [];
+  for (const s of targets) {
+    const ch = scope.access.full ? (["FBA", "FBM"] as const) : storeChannelsFor(scope.access, s.id);
+    if ((!requestedChannel || requestedChannel === "FBA") && ch.includes("FBA")) fbaIds.push(s.id);
+    if ((!requestedChannel || requestedChannel === "FBM") && ch.includes("FBM")) fbmIds.push(s.id);
+  }
+  return { fbaIds, fbmIds };
+}
+
 const listStores: Tool<Record<string, never>> = {
   name: "list_stores",
   label: "Xem danh sách store",
   permission: "read",
-  description: "Danh sách store người hỏi được xem số kế toán, kèm team và kênh (FBA/FBM).",
+  description: "Danh sách store người hỏi được xem số kế toán, kèm kênh (FBA/FBM) được phân quyền.",
   input: z.object({}),
   async run(_input, ctx) {
-    return ctx.scope.stores.map((s) => ({ id: s.id, name: s.name, team: s.team, marketplace: s.marketplace }));
+    return ctx.scope.stores.map((s) => ({
+      id: s.id,
+      name: s.name,
+      channels: storeChannelsFor(ctx.scope.access, s.id),
+      marketplace: s.marketplace,
+    }));
   },
 };
 
@@ -163,7 +188,7 @@ const getDefinition: Tool<{ metric: string }> = {
   label: "Tra công thức chỉ số",
   permission: "read",
   description:
-    "Công thức, quy tắc tính (FBA/FBM), nguồn dữ liệu và các kiểm tra liên quan của 1 chỉ số. Dùng cho câu hỏi 'X tính thế nào', không cần số liệu.",
+    "Công thức, quy tắc tính (theo kênh FBA/FBM được xem), nguồn dữ liệu và các kiểm tra liên quan của 1 chỉ số. Dùng cho câu hỏi 'X tính thế nào', không cần số liệu.",
   input: z.object({ metric: metricField }),
   async run({ metric }, ctx) {
     const def = requireMetric(metric);
@@ -176,7 +201,7 @@ const getDefinition: Tool<{ metric: string }> = {
           : def.kind === "ratio"
             ? [`tử: ${accountingMetrics.require(def.numerator).label}`, `mẫu: ${accountingMetrics.require(def.denominator).label}`]
             : undefined,
-      calculation: calculationSteps(def, new Set(["FBA", "FBM"])),
+      calculation: calculationSteps(def, allowedChannelSet(ctx.scope)),
       relatedChecks: def.checks,
     };
   },
@@ -428,34 +453,63 @@ const getKpiSummaryTool: Tool<{ storeName?: string; period?: string; limit?: num
   },
 };
 
-const getStockDetailsTool: Tool<{ storeName: string; sku?: string; limit?: number }> = {
+function resolveTargetStores(scope: AccountingRunScope, storeName?: string) {
+  const targets = storeName
+    ? scope.stores.filter((s) => s.name.toLowerCase() === storeName.trim().toLowerCase())
+    : scope.stores;
+  if (!targets.length) {
+    throw new Error(storeName ? `Không có quyền hoặc không tìm thấy store "${storeName}".` : "Không có store nào trong phạm vi.");
+  }
+  return {
+    targets,
+    storeIds: targets.map((s) => s.id),
+    storeNameById: new Map(targets.map((s) => [s.id, s.name])),
+  };
+}
+
+const getStockDetailsTool: Tool<{ storeName?: string; sku?: string; limit?: number }> = {
   name: "get_stock_details",
   label: "Đang đọc chi tiết tồn kho theo SKU",
-  description: "Đọc tồn kho thực tế (FBA available, inbound, reserved, AWD, giá trị tồn) của 1 store theo từng SKU.",
+  description: "Đọc tồn kho thực tế (FBA available, inbound, reserved, AWD, giá trị tồn) của 1 store hoặc tất cả store được xem theo từng SKU.",
   permission: "read",
   input: z.object({
-    storeName: z.string().min(1).max(100).describe("Tên store cần kiểm tra tồn kho"),
+    storeName: z.string().max(100).optional().describe("Tên store cần kiểm tra tồn kho (bỏ trống = tất cả store được xem)"),
     sku: z.string().max(80).optional().describe("Lọc theo mã SKU (tìm gần đúng)"),
     limit: z.number().int().min(1).max(50).optional(),
   }),
   async run(input, ctx) {
-    const store = ctx.scope.stores.find((s) => s.name.toLowerCase() === input.storeName.trim().toLowerCase());
-    if (!store) throw new Error(`Không có quyền hoặc không tìm thấy store "${input.storeName}".`);
-    const snap = await queryLiveStock(store.id);
+    const { targets } = resolveTargetStores(ctx.scope, input.storeName);
+    const fbaTargets = ctx.scope.access.full
+      ? targets
+      : targets.filter((s) => storeChannelsFor(ctx.scope.access, s.id).includes("FBA"));
+    if (!fbaTargets.length) {
+      throw new Error("Bạn không có quyền xem tồn kho FBA/AWD của store này (tài khoản chỉ thuộc kênh FBM).");
+    }
     const q = (input.sku ?? "").trim().toUpperCase();
-    const all = Array.from(snap.bySku.entries()).map(([sku, item]) => ({ sku, ...item }));
+    const snaps = await Promise.all(
+      fbaTargets.slice(0, 12).map(async (store) => ({
+        store: store.name,
+        snap: await queryLiveStock(store.id),
+      })),
+    );
+    const all = snaps.flatMap(({ store, snap }) =>
+      Array.from(snap.bySku.entries()).map(([sku, item]) => ({ store, sku, ...item })),
+    );
     const matched = q ? all.filter((item) => item.sku.includes(q)) : all;
     const sorted = matched.sort((a, b) => b.total - a.total).slice(0, input.limit ?? 20);
     return {
-      store: store.name,
-      fbaUpdatedAt: snap.fbaAt,
-      awdUpdatedAt: snap.awdAt,
-      fbaLabel: snap.fbaLabel,
-      awdLabel: snap.awdLabel,
+      stores: snaps.map((s) => ({
+        store: s.store,
+        fbaUpdatedAt: s.snap.fbaAt,
+        awdUpdatedAt: s.snap.awdAt,
+      })),
       totalSkus: all.length,
-      totalAvailable: all.reduce((s, x) => s + x.available, 0),
-      totalAwd: all.reduce((s, x) => s + x.awd, 0),
-      totalValue: all.reduce((s, x) => s + (x.value ?? 0), 0),
+      matchedSkus: matched.length,
+      totalAvailable: matched.reduce((s, x) => s + x.available, 0),
+      totalInbound: matched.reduce((s, x) => s + x.fbaInbound, 0),
+      totalReserved: matched.reduce((s, x) => s + x.fbaReserved, 0),
+      totalAwd: matched.reduce((s, x) => s + x.awd, 0),
+      totalValue: matched.reduce((s, x) => s + (x.value ?? 0), 0),
       items: sorted,
     };
   },
@@ -471,54 +525,70 @@ const inspectSkuMasterTool: Tool<{ sku: string; storeName?: string }> = {
     storeName: z.string().max(100).optional().describe("Tên store (bỏ trống = mọi store được xem)"),
   }),
   async run(input, ctx) {
-    const targets = input.storeName
-      ? ctx.scope.stores.filter((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase())
-      : ctx.scope.stores;
-    if (!targets.length) throw new Error(input.storeName ? `Không có quyền hoặc không tìm thấy store "${input.storeName}".` : "Không có store nào.");
-    const storeIds = targets.map((s) => s.id);
-    const storeNameById = new Map(targets.map((s) => [s.id, s.name]));
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const { fbaIds, fbmIds } = splitChannelStoreIds(targets, ctx.scope);
     const q = input.sku.trim().toUpperCase();
     const sql = await getDatabaseClient();
     const [fbaRows, fbmRows, monthlyRows] = await Promise.all([
-      sql<{
-        store_id: string;
-        sku: string;
-        asin: string | null;
-        status: string | null;
-        product_type: string | null;
-        loai: string | null;
-        amazon_fee: number | null;
-        referral_fee_pct: number | null;
-        basecost_tb: number | null;
-      }[]>`
-        SELECT store_id, sku, asin, status, product_type, loai,
-          amazon_fee::float, referral_fee_pct::float, basecost_tb::float
-        FROM accounting_sku_master
-        WHERE store_id = ANY(${storeIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
-        ORDER BY (UPPER(TRIM(sku)) = ${q}) DESC, updated_at DESC
-        LIMIT 12
-      `,
-      sql<{
-        store_id: string;
-        sku: string;
-        asin: string | null;
-        loai: string | null;
-        referral_fee_pct: number | null;
-        total_cost: number | null;
-      }[]>`
-        SELECT store_id, sku, asin, loai, referral_fee_pct::float, total_cost::float
-        FROM accounting_sku_master_fbm
-        WHERE store_id = ANY(${storeIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
-        ORDER BY (UPPER(TRIM(sku)) = ${q}) DESC
-        LIMIT 12
-      `,
-      sql<{ store_id: string; sku: string; year: number; month: number; base_cost: number | null }[]>`
-        SELECT store_id, sku, year, month, base_cost::float
-        FROM accounting_monthly_base_cost
-        WHERE store_id = ANY(${storeIds}) AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
-        ORDER BY year DESC, month DESC
-        LIMIT 12
-      `,
+      fbaIds.length
+        ? sql<{
+            store_id: string;
+            sku: string;
+            asin: string | null;
+            status: string | null;
+            product_type: string | null;
+            loai: string | null;
+            amazon_fee: number | null;
+            referral_fee_pct: number | null;
+            basecost_tb: number | null;
+          }[]>`
+            SELECT store_id, sku, asin, status, product_type, loai,
+              amazon_fee::float, referral_fee_pct::float, basecost_tb::float
+            FROM accounting_sku_master
+            WHERE store_id = ANY(${fbaIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
+            ORDER BY (UPPER(TRIM(sku)) = ${q}) DESC, updated_at DESC
+            LIMIT 12
+          `
+        : Promise.resolve([]),
+      fbmIds.length
+        ? sql<{
+            store_id: string;
+            sku: string;
+            asin: string | null;
+            loai: string | null;
+            referral_fee_pct: number | null;
+            total_cost: number | null;
+          }[]>`
+            SELECT store_id, sku, asin, loai, referral_fee_pct::float, total_cost::float
+            FROM accounting_sku_master_fbm
+            WHERE store_id = ANY(${fbmIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
+            ORDER BY (UPPER(TRIM(sku)) = ${q}) DESC
+            LIMIT 12
+          `
+        : Promise.resolve([]),
+      fbaIds.length
+        ? sql<{
+            store_id: string;
+            sku: string;
+            year: number;
+            month: number;
+            basecost_thang: number | null;
+            sl_ton_dau_ky: number | null;
+            basecost_dau_ky: number | null;
+            sl_nhap: number | null;
+            gtri_nhap: number | null;
+            calculation_rule: string | null;
+            is_overridden: boolean | null;
+          }[]>`
+            SELECT store_id, sku, year, month,
+              basecost_thang::float, sl_ton_dau_ky::float, basecost_dau_ky::float,
+              sl_nhap::float, gtri_nhap::float, calculation_rule, is_overridden
+            FROM accounting_monthly_base_cost
+            WHERE store_id = ANY(${fbaIds}) AND deleted_at IS NULL AND UPPER(TRIM(sku)) LIKE ${`%${q}%`}
+            ORDER BY year DESC, month DESC
+            LIMIT 12
+          `
+        : Promise.resolve([]),
     ]);
     return {
       query: q,
@@ -543,12 +613,11 @@ const getMonthlyKqkdTool: Tool<{ storeName?: string; year?: number; month?: numb
   async run(input, ctx) {
     const now = new Date();
     const year = input.year ?? now.getFullYear();
-    const targets = input.storeName
-      ? ctx.scope.stores.filter((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase())
-      : ctx.scope.stores;
-    if (!targets.length) throw new Error(input.storeName ? `Không có quyền hoặc không tìm thấy store "${input.storeName}".` : "Không có store nào.");
-    const storeIds = targets.map((s) => s.id);
-    const storeNameById = new Map(targets.map((s) => [s.id, s.name]));
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const { fbaIds: storeIds } = splitChannelStoreIds(targets, ctx.scope, "FBA");
+    if (!storeIds.length) {
+      throw new Error("Bạn không có quyền xem Báo cáo tháng chốt KQKD kênh FBA cho store này.");
+    }
     const sql = await getDatabaseClient();
     const monthlyRows = await sql<Record<string, unknown>[]>`
       SELECT store_id, year, month,
@@ -602,7 +671,7 @@ const queryOrdersTool: Tool<{
 }> = {
   name: "query_orders",
   label: "Đang tra cứu đơn hàng FBA / FBM",
-  description: "Tìm đơn hàng cụ thể trong bảng accounting_orders (đơn đầu tiên, đơn mới nhất, đơn lớn nhất, theo kênh FBA/FBM, store, SKU, hoặc Order ID).",
+  description: "Tìm đơn hàng cụ thể trong file Orders (đơn đầu tiên, đơn mới nhất, đơn lớn nhất, theo kênh FBA/FBM, store, SKU, hoặc Order ID).",
   permission: "read",
   input: z.object({
     channel: z.enum(["FBA", "FBM"]).optional().describe("Kênh (FBA hoặc FBM)"),
@@ -693,6 +762,455 @@ const queryOrdersTool: Tool<{
   },
 };
 
+const queryReturnsTool: Tool<{
+  storeName?: string;
+  channel?: "FBA" | "FBM";
+  sku?: string;
+  orderId?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+}> = {
+  name: "query_returns",
+  label: "Đang tra cứu hoàn hàng (Returns / Refund)",
+  description: "Tra cứu chi tiết hoàn hàng từ dữ liệu hoàn hàng (Returns) theo store, kênh (FBA/FBM), SKU, Order ID hoặc khoảng ngày.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional(),
+    channel: z.enum(["FBA", "FBM"]).optional(),
+    sku: z.string().max(80).optional(),
+    orderId: z.string().max(60).optional(),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const { fbaIds, fbmIds } = splitChannelStoreIds(targets, ctx.scope, input.channel);
+    if (!fbaIds.length && !fbmIds.length) {
+      throw new Error(`Không có quyền xem hoàn hàng kênh ${input.channel ?? "FBA/FBM"} của store này.`);
+    }
+    const sql = await getDatabaseClient();
+    const chWhere =
+      fbaIds.length && fbmIds.length
+        ? sql`((store_id = ANY(${fbaIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBA') OR (store_id = ANY(${fbmIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBM'))`
+        : fbaIds.length
+          ? sql`(store_id = ANY(${fbaIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBA')`
+          : sql`(store_id = ANY(${fbmIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBM')`;
+    const skuQ = (input.sku ?? "").trim().toUpperCase();
+    const orderQ = (input.orderId ?? "").trim();
+    const [aggRows, rows] = await Promise.all([
+      sql<{ count: number; total_amount: number | null; total_fees: number | null; total_after_cost: number | null }[]>`
+        SELECT COUNT(*)::int AS count,
+          SUM(total)::float AS total_amount,
+          SUM(amazon_fees)::float AS total_fees,
+          SUM(return_sau_basecost)::float AS total_after_cost
+        FROM accounting_returns
+        WHERE ${chWhere}
+          ${skuQ ? sql`AND UPPER(TRIM(sku)) LIKE ${`%${skuQ}%`}` : sql``}
+          ${orderQ ? sql`AND order_id ILIKE ${`%${orderQ}%`}` : sql``}
+          ${input.startDate ? sql`AND date >= ${input.startDate}::date` : sql``}
+          ${input.endDate ? sql`AND date <= ${input.endDate}::date` : sql``}
+      `,
+      sql<{
+        store_id: string;
+        date: string;
+        order_id: string;
+        sku: string | null;
+        loai: string | null;
+        transaction_type: string | null;
+        transaction_status: string | null;
+        total: number | null;
+        amazon_fees: number | null;
+        basecost: number | null;
+        return_sau_basecost: number | null;
+        product_details: string | null;
+      }[]>`
+        SELECT store_id, date::text AS date, order_id, sku, loai, transaction_type, transaction_status,
+          total::float, amazon_fees::float, basecost::float, return_sau_basecost::float, product_details
+        FROM accounting_returns
+        WHERE ${chWhere}
+          ${skuQ ? sql`AND UPPER(TRIM(sku)) LIKE ${`%${skuQ}%`}` : sql``}
+          ${orderQ ? sql`AND order_id ILIKE ${`%${orderQ}%`}` : sql``}
+          ${input.startDate ? sql`AND date >= ${input.startDate}::date` : sql``}
+          ${input.endDate ? sql`AND date <= ${input.endDate}::date` : sql``}
+        ORDER BY date DESC, id DESC
+        LIMIT ${input.limit ?? 15}
+      `,
+    ]);
+    return {
+      summary: aggRows[0] ?? { count: 0, total_amount: 0, total_fees: 0, total_after_cost: 0 },
+      items: rows.map((r) => ({ ...r, store: storeNameById.get(r.store_id) ?? r.store_id })),
+    };
+  },
+};
+
+const queryServiceFeesTool: Tool<{
+  storeName?: string;
+  keyword?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+}> = {
+  name: "query_service_fees",
+  label: "Đang tra cứu phí dịch vụ Amazon (Transaction Service Fees)",
+  description: "Tra cứu chi tiết phí dịch vụ Amazon (lưu kho, placement, removal, AWD, subscription, adjustment…) từ Transaction report.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional(),
+    keyword: z.string().max(80).optional().describe("Từ khóa lọc theo mô tả hoặc loại phí (vd 'Storage', 'Placement', 'AWD', 'Removal')"),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const { fbaIds: storeIds } = splitChannelStoreIds(targets, ctx.scope, "FBA");
+    if (!storeIds.length) {
+      throw new Error("Bạn không có quyền xem phí dịch vụ FBA của store này (tài khoản chỉ thuộc kênh FBM).");
+    }
+    const kw = (input.keyword ?? "").trim();
+    const sql = await getDatabaseClient();
+    const [byType, rows] = await Promise.all([
+      sql<{ transaction_type: string | null; count: number; total_amount: number | null }[]>`
+        SELECT transaction_type, COUNT(*)::int AS count, SUM(total)::float AS total_amount
+        FROM accounting_service_fees
+        WHERE store_id = ANY(${storeIds})
+          ${kw ? sql`AND (product_details ILIKE ${`%${kw}%`} OR transaction_type ILIKE ${`%${kw}%`})` : sql``}
+          ${input.startDate ? sql`AND date >= ${input.startDate}::date` : sql``}
+          ${input.endDate ? sql`AND date <= ${input.endDate}::date` : sql``}
+        GROUP BY transaction_type
+        ORDER BY ABS(COALESCE(SUM(total), 0)) DESC
+        LIMIT 15
+      `,
+      sql<{
+        store_id: string;
+        date: string;
+        transaction_type: string | null;
+        transaction_status: string | null;
+        order_id: string | null;
+        product_details: string | null;
+        amazon_fees: number | null;
+        other: number | null;
+        total: number | null;
+      }[]>`
+        SELECT store_id, date::text AS date, transaction_type, transaction_status, order_id,
+          product_details, amazon_fees::float, other::float, total::float
+        FROM accounting_service_fees
+        WHERE store_id = ANY(${storeIds})
+          ${kw ? sql`AND (product_details ILIKE ${`%${kw}%`} OR transaction_type ILIKE ${`%${kw}%`})` : sql``}
+          ${input.startDate ? sql`AND date >= ${input.startDate}::date` : sql``}
+          ${input.endDate ? sql`AND date <= ${input.endDate}::date` : sql``}
+        ORDER BY date DESC, id DESC
+        LIMIT ${input.limit ?? 15}
+      `,
+    ]);
+    return {
+      byType,
+      items: rows.map((r) => ({ ...r, store: storeNameById.get(r.store_id) ?? r.store_id })),
+    };
+  },
+};
+
+const querySkuMonthlyTransactionTool: Tool<{
+  storeName?: string;
+  channel?: "FBA" | "FBM";
+  year?: number;
+  month?: number;
+  sku?: string;
+  limit?: number;
+}> = {
+  name: "query_sku_monthly_transaction",
+  label: "Đang đối soát Transaction Report theo SKU",
+  description: "Đọc số liệu đối soát Transaction Report theo từng SKU trong tháng (doanh thu, phí thật amazon_fee_trans, phí chưa nhận diện, hoàn hàng, lưu kho, ads, basecost, lãi thật) cho FBA và FBM.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional(),
+    channel: z.enum(["FBA", "FBM"]).optional(),
+    year: z.number().int().min(2020).max(2035).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+    sku: z.string().max(80).optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const year = input.year ?? new Date().getFullYear();
+    const skuQ = (input.sku ?? "").trim().toUpperCase();
+    const limit = input.limit ?? 15;
+    const fbaIds: string[] = [];
+    const fbmIds: string[] = [];
+    for (const s of targets) {
+      const ch = ctx.scope.access.full ? (["FBA", "FBM"] as const) : storeChannelsFor(ctx.scope.access, s.id);
+      if ((!input.channel || input.channel === "FBA") && ch.includes("FBA")) fbaIds.push(s.id);
+      if ((!input.channel || input.channel === "FBM") && ch.includes("FBM")) fbmIds.push(s.id);
+    }
+    const sql = await getDatabaseClient();
+    const [fbaRows, fbmRows] = await Promise.all([
+      fbaIds.length
+        ? sql<Record<string, unknown>[]>`
+            SELECT store_id, year, month, sku, status, product_type, quantity::int,
+              revenue::float, ads_fee::float, basecost::float,
+              amazon_fee_trans::float, amazon_fee_unrecognized::float,
+              return_amount::float, storage_fee::float, placement_fee::float,
+              long_term_fee::float, removal::float, adjustment::float, profit::float
+            FROM accounting_sku_monthly
+            WHERE store_id = ANY(${fbaIds}) AND year = ${year}
+              ${input.month ? sql`AND month = ${input.month}` : sql``}
+              ${skuQ ? sql`AND UPPER(TRIM(sku)) LIKE ${`%${skuQ}%`}` : sql``}
+            ORDER BY revenue DESC
+            LIMIT ${limit}
+          `
+        : Promise.resolve([]),
+      fbmIds.length
+        ? sql<Record<string, unknown>[]>`
+            SELECT store_id, year, month, sku, status, product_type, quantity::int,
+              revenue::float, ads_fee::float, basecost::float,
+              amazon_fee_trans::float, amazon_fee_unrecognized::float,
+              return_amount::float, a_to_z_claim::float, chargeback_refund::float, profit::float
+            FROM accounting_fbm_sku_monthly
+            WHERE store_id = ANY(${fbmIds}) AND year = ${year}
+              ${input.month ? sql`AND month = ${input.month}` : sql``}
+              ${skuQ ? sql`AND UPPER(TRIM(sku)) LIKE ${`%${skuQ}%`}` : sql``}
+            ORDER BY revenue DESC
+            LIMIT ${limit}
+          `
+        : Promise.resolve([]),
+    ]);
+    return {
+      year,
+      month: input.month ?? null,
+      fbaSkus: fbaRows.map((r) => ({ ...r, store: storeNameById.get(String(r.store_id)) ?? r.store_id })),
+      fbmSkus: fbmRows.map((r) => ({ ...r, store: storeNameById.get(String(r.store_id)) ?? r.store_id })),
+    };
+  },
+};
+
+const queryInboundShipmentsTool: Tool<{
+  storeName?: string;
+  sku?: string;
+  shipmentId?: string;
+  status?: string;
+  limit?: number;
+}> = {
+  name: "query_inbound_shipments",
+  label: "Đang tra cứu lô hàng Inbound đang về",
+  description: "Tra cứu các lô hàng gửi đi Amazon từ Chi tiết đi hàng (Inbound): số lượng gửi, số lượng Amazon nhận, chênh lệch (discrepancy), ngày đi/ngày đến, trạng thái và giá vốn lô.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional(),
+    sku: z.string().max(80).optional(),
+    shipmentId: z.string().max(80).optional(),
+    status: z.string().max(60).optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const { fbaIds: storeIds } = splitChannelStoreIds(targets, ctx.scope, "FBA");
+    if (!storeIds.length) {
+      throw new Error("Bạn không có quyền xem lô hàng Inbound FBA của store này (tài khoản chỉ thuộc kênh FBM).");
+    }
+    const skuQ = (input.sku ?? "").trim().toUpperCase();
+    const shipQ = (input.shipmentId ?? "").trim();
+    const statusQ = (input.status ?? "").trim();
+    const sql = await getDatabaseClient();
+    const rows = await sql<Record<string, unknown>[]>`
+      SELECT store_id, sku, ten_lo_hang, shipment_id, quantity::int,
+        amazon_received::int, so_luong_amazon_nhan::int, discrepancy::int,
+        final_basecost::float, total_basecost::float,
+        ngay_di, ngay_den, status, tinh_trang_hang_den_kho, note
+      FROM accounting_inbound_shipments
+      WHERE store_id = ANY(${storeIds})
+        ${skuQ ? sql`AND UPPER(TRIM(sku)) LIKE ${`%${skuQ}%`}` : sql``}
+        ${shipQ ? sql`AND shipment_id ILIKE ${`%${shipQ}%`}` : sql``}
+        ${statusQ ? sql`AND (status ILIKE ${`%${statusQ}%`} OR tinh_trang_hang_den_kho ILIKE ${`%${statusQ}%`})` : sql``}
+      ORDER BY updated_at DESC
+      LIMIT ${input.limit ?? 20}
+    `;
+    return {
+      count: rows.length,
+      shipments: rows.map((r) => ({ ...r, store: storeNameById.get(String(r.store_id)) ?? r.store_id })),
+    };
+  },
+};
+
+const queryAdsBreakdownTool: Tool<{
+  storeName?: string;
+  sku?: string;
+  portfolio?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+}> = {
+  name: "query_ads_breakdown",
+  label: "Đang tra cứu chi tiết Ads theo Portfolio / SKU",
+  description: "Tra cứu chi tiết chi phí quảng cáo từ file ADS theo store, portfolio, SKU và khoảng ngày: spend, sales, orders, ACOS, ROAS.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional(),
+    sku: z.string().max(80).optional(),
+    portfolio: z.string().max(120).optional(),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    const { targets, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const { fbaIds, fbmIds } = splitChannelStoreIds(targets, ctx.scope);
+    if (!fbaIds.length && !fbmIds.length) {
+      throw new Error("Không có quyền xem dữ liệu Ads của store này.");
+    }
+    const skuQ = (input.sku ?? "").trim().toUpperCase();
+    const portQ = (input.portfolio ?? "").trim();
+    const sql = await getDatabaseClient();
+    const chWhere =
+      fbaIds.length && fbmIds.length
+        ? sql`((store_id = ANY(${fbaIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBA') OR (store_id = ANY(${fbmIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBM'))`
+        : fbaIds.length
+          ? sql`(store_id = ANY(${fbaIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBA')`
+          : sql`(store_id = ANY(${fbmIds}) AND UPPER(COALESCE(loai, 'FBA')) = 'FBM')`;
+    const rows = await sql<{
+      store_id: string;
+      portfolio: string;
+      sku: string | null;
+      spend: number | null;
+      sales: number | null;
+      orders: number | null;
+      clicks: number | null;
+      impressions: number | null;
+    }[]>`
+      SELECT store_id, portfolio, MAX(sku) AS sku,
+        SUM(spend)::float AS spend,
+        SUM(sales)::float AS sales,
+        SUM(orders)::float AS orders,
+        SUM(clicks)::float AS clicks,
+        SUM(impressions)::float AS impressions
+      FROM accounting_ads
+      WHERE ${chWhere}
+        ${skuQ ? sql`AND UPPER(TRIM(sku)) LIKE ${`%${skuQ}%`}` : sql``}
+        ${portQ ? sql`AND portfolio ILIKE ${`%${portQ}%`}` : sql``}
+        ${input.startDate ? sql`AND date >= ${input.startDate}::date` : sql``}
+        ${input.endDate ? sql`AND date <= ${input.endDate}::date` : sql``}
+      GROUP BY store_id, portfolio
+      ORDER BY SUM(spend) DESC
+      LIMIT ${input.limit ?? 20}
+    `;
+    const totalSpend = rows.reduce((s, r) => s + (r.spend ?? 0), 0);
+    const totalSales = rows.reduce((s, r) => s + (r.sales ?? 0), 0);
+    return {
+      totalSpend,
+      totalSales,
+      acos: totalSales > 0 ? (totalSpend / totalSales) * 100 : null,
+      items: rows.map((r) => ({
+        store: storeNameById.get(r.store_id) ?? r.store_id,
+        portfolio: r.portfolio,
+        sku: r.sku,
+        spend: r.spend ?? 0,
+        sales: r.sales ?? 0,
+        orders: r.orders ?? 0,
+        acos: r.sales && r.sales > 0 ? ((r.spend ?? 0) / r.sales) * 100 : null,
+      })),
+    };
+  },
+};
+
+const queryPayoutDisbursementsTool: Tool<{
+  storeName?: string;
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+}> = {
+  name: "query_payout_disbursements",
+  label: "Đang tra cứu lịch sử giải ngân (Payout Disbursements)",
+  description: "Tra cứu các đợt giải ngân / tiền về (Disbursements) theo store và khoảng ngày (chỉ Admin và Kế toán).",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional(),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    limit: z.number().int().min(1).max(30).optional(),
+  }),
+  async run(input, ctx) {
+    if (!ctx.scope.canViewPayout) throw new Error(PAYOUT_DENIED);
+    const { targets } = resolveTargetStores(ctx.scope, input.storeName);
+    const storeNames = targets.map((s) => s.name);
+    const sql = await getDatabaseClient();
+    const rows = await sql<Record<string, unknown>[]>`
+      SELECT store_name, currency, payout_amount::float, payout_status,
+        acknowledged_date::text AS acknowledged_date,
+        period_start::text AS period_start,
+        period_end::text AS period_end,
+        period_raw, settlement_group, trace_id
+      FROM accounting_payout_disbursements
+      WHERE LOWER(store_name) = ANY(${storeNames.map((n) => n.toLowerCase())})
+        ${input.startDate ? sql`AND acknowledged_date >= ${input.startDate}::date` : sql``}
+        ${input.endDate ? sql`AND acknowledged_date <= ${input.endDate}::date` : sql``}
+      ORDER BY acknowledged_date DESC NULLS LAST, created_at DESC
+      LIMIT ${input.limit ?? 20}
+    `;
+    return { count: rows.length, disbursements: rows };
+  },
+};
+
+const getReconciliationLinkTool: Tool<{
+  page: "overview" | "financials_day" | "financials_week" | "financials_month" | "kqkd" | "import" | "inventory" | "kpi" | "payout";
+  storeName?: string;
+  year?: number;
+  skus?: string[];
+  label?: string;
+}> = {
+  name: "get_reconciliation_link",
+  label: "Đang tạo link đối soát trên web",
+  description:
+    "Tạo đường dẫn (relative URL) mở đúng màn hình đối soát trên NCE Hub và lọc sẵn store / năm / SKU nếu có. Dùng khi người hỏi muốn 'đưa link để đối soát' hoặc cần chỉ chỗ đối chiếu.",
+  permission: "read",
+  input: z.object({
+    page: z
+      .enum(["overview", "financials_day", "financials_week", "financials_month", "kqkd", "import", "inventory", "kpi", "payout"])
+      .describe("Màn hình cần mở: overview (Dashboard P&L), financials_day/week/month (Báo cáo ngày/tuần/tháng), kqkd (KQKD tháng & SKU Testing), import (Đầu vào Orders/Ads/Returns/Service Fees), inventory (Tồn kho & Bảng mã & Inbound), kpi (KPI tháng), payout (Payout)"),
+    storeName: z.string().max(100).optional().describe("Tên store cần lọc sẵn"),
+    year: z.number().int().min(2020).max(2035).optional().describe("Năm (dùng cho kqkd)"),
+    skus: z.array(z.string().max(80)).max(10).optional().describe("Danh sách SKU cần lọc sẵn (dùng cho kqkd)"),
+    label: z.string().max(100).optional().describe("Nhãn hiển thị của link"),
+  }),
+  async run(input, ctx) {
+    if (input.page === "payout" && !ctx.scope.canViewPayout) {
+      throw new Error(PAYOUT_DENIED);
+    }
+    let resolvedStore: string | undefined;
+    if (input.storeName) {
+      const match = ctx.scope.stores.find((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase());
+      if (!match) throw new Error(`Không có quyền hoặc không tìm thấy store "${input.storeName}".`);
+      resolvedStore = match.name;
+    }
+    const params = new URLSearchParams({ view: "accounting" });
+    if (input.page === "financials_day" || input.page === "financials_week" || input.page === "financials_month") {
+      params.set("section", "financials");
+      params.set("subtab", input.page.replace("financials_", ""));
+      if (resolvedStore) params.set("store", resolvedStore);
+    } else if (input.page === "kqkd") {
+      params.set("section", "kqkd");
+      if (resolvedStore) params.set("kqkd_store", resolvedStore);
+      if (input.year) params.set("kqkd_year", String(input.year));
+      if (input.skus?.length) params.set("kqkd_skus", input.skus.map((s) => s.trim()).filter(Boolean).join(","));
+    } else if (input.page === "payout") {
+      params.set("section", "reports");
+    } else if (input.page !== "overview") {
+      params.set("section", input.page);
+    }
+    const url = `/?${params.toString()}`;
+    const label = input.label?.trim() || "Mở trang đối soát";
+    return {
+      url,
+      markdownLink: `[${label}](${url})`,
+      preFiltered: {
+        store: resolvedStore ?? null,
+        year: input.year ?? null,
+        skus: input.skus ?? null,
+      },
+    };
+  },
+};
+
 export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [
   listStores,
   getDefinition,
@@ -707,4 +1225,11 @@ export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [
   getStockDetailsTool,
   inspectSkuMasterTool,
   getMonthlyKqkdTool,
+  queryReturnsTool,
+  queryServiceFeesTool,
+  querySkuMonthlyTransactionTool,
+  queryInboundShipmentsTool,
+  queryAdsBreakdownTool,
+  queryPayoutDisbursementsTool,
+  getReconciliationLinkTool,
 ];

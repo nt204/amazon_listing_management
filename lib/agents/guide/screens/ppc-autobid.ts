@@ -51,7 +51,7 @@ const getBidRules: AgentTool<GuideScope, { campaignType?: "SP03" | "SB05" | "SB0
   name: "get_bid_rules",
   label: "Đang đọc luật chỉnh bid đang áp dụng",
   description:
-    "Ngưỡng luật chỉnh bid ĐANG ÁP DỤNG (bảng ppc_rule_versions, admin có thể sửa): vùng ACoS khi target có đơn, vùng click khi chưa có đơn, % tăng/giảm, Pause, hệ số trần. Gọi khi cần nêu bất kỳ con số ngưỡng / % nào.",
+    "Ngưỡng luật chỉnh bid ĐANG ÁP DỤNG (cấu hình luật hiện hành do admin thiết lập): vùng ACoS khi target có đơn, vùng click khi chưa có đơn, % tăng/giảm, Pause, hệ số trần. Gọi khi cần nêu bất kỳ con số ngưỡng / % nào.",
   permission: "read",
   input: z.object({
     campaignType: z.enum(["SP03", "SB05", "SB01"]).optional().describe("Bỏ trống = cả 3 dạng chạy"),
