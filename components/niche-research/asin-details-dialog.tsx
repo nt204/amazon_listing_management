@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import {
   ArrowClockwiseIcon,
   ArrowSquareOutIcon,
@@ -412,9 +413,9 @@ export function AsinDetailsDialog({
     ]
     : [];
 
-  if (!row) return null;
+  if (!row || typeof document === "undefined") return null;
 
-  return (
+  return createPortal(
     <div
       role="dialog"
       aria-modal="true"
@@ -422,7 +423,7 @@ export function AsinDetailsDialog({
       onClick={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-950/60 p-2 sm:p-4"
+      className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/60 p-2 sm:p-4"
     >
       <div className="max-h-[92dvh] w-[min(96vw,1120px)] overflow-y-auto overscroll-contain rounded-xl bg-[#F1F5F9] text-[#0F172A] shadow-xl">
         <header className="sticky top-0 z-10 flex h-14 items-center gap-3 bg-[#2563EB] px-4 text-white sm:px-5">
@@ -732,6 +733,7 @@ export function AsinDetailsDialog({
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
