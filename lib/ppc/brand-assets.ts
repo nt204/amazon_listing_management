@@ -129,7 +129,7 @@ export async function searchBrandVideos(storeName: string, query: string, ids: s
       ORDER BY ${ids.length ? sql`(split_part(asset_id, ':', 1) IN ${sql(ids.map((x) => x.split(":")[0]))}) DESC,` : sql``} asset_name
       LIMIT ${limit + ids.length}
     `,
-    sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM ppc_brand_assets WHERE brand_entity_id = ${brandEntityId} AND asset_type = 'Video'`,
+    limit > 0 ? sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM ppc_brand_assets WHERE brand_entity_id = ${brandEntityId} AND asset_type = 'Video'` : Promise.resolve([] as { n: number }[]),
   ]);
   return {
     brandEntityId,

@@ -17,6 +17,19 @@ interface SearchResult {
 
 const sameAsset = (a: string, b: string) => !!a && !!b && a.split(":")[0].toLowerCase() === b.split(":")[0].toLowerCase();
 
+// Tra tên video đang dùng: nhớ kết quả theo store + ID để nhiều SKU / nhiều lần mở không gọi lại
+const lookupCache = new Map<string, Promise<BrandAsset | null>>();
+function lookupVideo(store: string, id: string): Promise<BrandAsset | null> {
+  const key = `${store}|${id.split(":")[0].toLowerCase()}`;
+  let hit = lookupCache.get(key);
+  if (!hit) {
+    hit = fetchVideos(store, "", [id], 0).then((r) => r?.assets.find((a) => sameAsset(a.assetId, id)) ?? null);
+    hit.then((v) => v ?? lookupCache.delete(key), () => lookupCache.delete(key));
+    lookupCache.set(key, hit);
+  }
+  return hit;
+}
+
 async function fetchVideos(store: string, q: string, ids: string[], limit: number): Promise<SearchResult | null> {
   const params = new URLSearchParams({ store, q, limit: String(limit) });
   if (ids.length) params.set("ids", ids.join(","));
@@ -60,6 +73,7 @@ export function SbVideoPicker({
   // Giá trị đổi sang video khác thì kết quả tra cũ không còn đúng
   const current = currentRaw && sameAsset(currentRaw.assetId, value.split(",")[0]?.trim() ?? "") ? currentRaw : null;
   const [uploading, setUploading] = useState(false);
+  const [uploadedAt, setUploadedAt] = useState(0);
   const [preview, setPreview] = useState<BrandAsset | null>(null);
   const [previewCurrent, setPreviewCurrent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -69,11 +83,13 @@ export function SbVideoPicker({
     const id = value.split(",")[0]?.trim();
     if (!id || !storeName) return;
     let cancelled = false;
-    fetchVideos(storeName, "", [id], 0).then((r) => !cancelled && setCurrent(r?.assets.find((a) => sameAsset(a.assetId, id)) ?? null));
+    // Chờ ngừng gõ rồi mới tra (ID chưa gõ xong thì khỏi gọi)
+    const t = setTimeout(() => void lookupVideo(storeName, id).then((a) => !cancelled && setCurrent(a)), 400);
     return () => {
       cancelled = true;
+      clearTimeout(t);
     };
-  }, [value, storeName, result?.totalVideos]);
+  }, [value, storeName, uploadedAt]);
 
   const search = useCallback(
     async (text: string) => {
@@ -100,6 +116,8 @@ export function SbVideoPicker({
       if (!res.ok || !json?.success) throw new Error(json?.error || json?.message || "Không nạp được file.");
       const brands = json.data.brands as Array<{ brandName: string; videos: number }>;
       notify(`Đã nạp Brand Asset: ${brands.map((b) => `${b.brandName || "brand"} ${b.videos} video`).join(", ")}`, "success");
+      lookupCache.clear();
+      setUploadedAt(Date.now());
       await search(q);
     } catch (e) {
       notify(e instanceof Error ? e.message : "Không nạp được file.", "error");
@@ -166,7 +184,7 @@ export function SbVideoPicker({
           )}
         </div>
       )}
-      {previewCurrent && current && <video src={current.assetUrl} controls autoPlay className="mt-1.5 max-h-56 rounded-lg bg-black" />}
+      {previewCurrent && current && <video src={current.assetUrl} controls preload="metadata" className="mt-1.5 max-h-56 rounded-lg bg-black" />}
 
       {open && (
         <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm">
@@ -219,7 +237,7 @@ export function SbVideoPicker({
               ))
             )}
           </div>
-          {preview && <video key={preview.assetId} src={preview.assetUrl} controls autoPlay className="mt-2 max-h-48 rounded-lg bg-black" />}
+          {preview && <video key={preview.assetId} src={preview.assetUrl} controls preload="metadata" className="mt-2 max-h-48 rounded-lg bg-black" />}
           {result && result.totalVideos > 0 && <div className="mt-1.5 text-[11px] text-slate-400">{result.brandName} · {result.totalVideos} video · chọn để điền Video Media IDs (chỉ lần này)</div>}
         </div>
       )}
