@@ -8,6 +8,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowsDownUpIcon,
+  CaretDownIcon,
   CaretLeftIcon,
   CaretRightIcon,
   CheckIcon,
@@ -15,6 +16,7 @@ import {
   MagnifyingGlassIcon,
   MinusIcon,
   PlusIcon,
+  SlidersHorizontalIcon,
   XIcon,
 } from "@phosphor-icons/react";
 import { createPortal } from "react-dom";
@@ -356,6 +358,7 @@ const TIP = {
   ov_eval_rate: "WIN thực tế ÷ Số SKU đã có kết quả (phôi chưa điền không tính vào mẫu số)",
   // PIC IDEA
   pp_name: "PIC Idea trong Bảng mã (gộp tên viết có dấu / không dấu). Bấm để mở theo phôi",
+  pp_rank: "Rank nhân sự R&D (Intern / Fresher / Junior / Senior). Bấm vào tiêu đề Rank để cấu hình mức KPI",
   pp_n: "Số SKU listing trong năm của người này",
   pp_due: "Số SKU có Tháng đánh giá đã qua (trước tháng hiện tại)",
   pp_win: "Số SKU trạng thái Phát triển",
@@ -1340,6 +1343,353 @@ function KqkdSkeleton() {
 // ===== NGƯỜI R&D: hiệu quả theo từng người (PIC Idea / PIC MKT / Design) =====
 type PersonRole = "pic_idea" | "pic_mkt" | "design_pic";
 const PERSON_ROLES: { key: PersonRole; label: string }[] = [{ key: "pic_idea", label: "PIC Idea" }];
+const RND_RANKS = ["Intern", "Fresher", "Junior", "Senior"] as const;
+type RndRank = (typeof RND_RANKS)[number];
+const RANK_ORDER: Record<RndRank, number> = { Intern: 1, Fresher: 2, Junior: 3, Senior: 4 };
+const RANK_CLS: Record<RndRank | "", string> = {
+  "": "border-slate-200 bg-white text-slate-400",
+  Intern: "border-slate-300 bg-slate-100 text-slate-700",
+  Fresher: "border-sky-300 bg-sky-50 text-sky-700",
+  Junior: "border-emerald-300 bg-emerald-50 text-emerald-700",
+  Senior: "border-violet-300 bg-violet-50 text-violet-700",
+};
+
+interface RndRankKpi {
+  rank: RndRank;
+  sku_test_per_month: number | null;
+  win_rate_pct: number | null;
+  min_roi_pct: number | null;
+  net_ref_usd: number | null;
+}
+
+const DEFAULT_RANK_KPIS: Record<RndRank, RndRankKpi> = {
+  Intern: { rank: "Intern", sku_test_per_month: null, win_rate_pct: null, min_roi_pct: null, net_ref_usd: null },
+  Fresher: { rank: "Fresher", sku_test_per_month: null, win_rate_pct: null, min_roi_pct: null, net_ref_usd: null },
+  Junior: { rank: "Junior", sku_test_per_month: 15, win_rate_pct: 40, min_roi_pct: null, net_ref_usd: null },
+  Senior: { rank: "Senior", sku_test_per_month: null, win_rate_pct: null, min_roi_pct: 80, net_ref_usd: 10000 },
+};
+
+function formatRankKpiSummary(kpi: RndRankKpi | undefined): string | undefined {
+  if (!kpi) return undefined;
+  const parts: string[] = [];
+  if (kpi.sku_test_per_month != null) parts.push(`${kpi.sku_test_per_month} SKU test/tháng`);
+  if (kpi.win_rate_pct != null) parts.push(`${kpi.win_rate_pct}% WIN`);
+  if (kpi.min_roi_pct != null) parts.push(`ROI ≥ ${kpi.min_roi_pct}%`);
+  if (kpi.net_ref_usd != null) parts.push(`Net tham chiếu $${kpi.net_ref_usd.toLocaleString("en-US")}`);
+  return parts.length ? `KPI ${kpi.rank}: ${parts.join(" · ")}` : `KPI ${kpi.rank}: chưa đặt mục tiêu`;
+}
+
+function RankKpiModal({
+  open,
+  kpis,
+  canEdit,
+  saving,
+  onClose,
+  onSave,
+}: {
+  open: boolean;
+  kpis: Record<RndRank, RndRankKpi>;
+  canEdit: boolean;
+  saving: boolean;
+  onClose: () => void;
+  onSave: (items: RndRankKpi[]) => Promise<boolean>;
+}) {
+  const [draft, setDraft] = useState<Record<RndRank, { sku: string; win: string; roi: string; net: string }>>(() => ({
+    Intern: { sku: "", win: "", roi: "", net: "" },
+    Fresher: { sku: "", win: "", roi: "", net: "" },
+    Junior: { sku: "", win: "", roi: "", net: "" },
+    Senior: { sku: "", win: "", roi: "", net: "" },
+  }));
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    setLocalError(null);
+    const next = {} as Record<RndRank, { sku: string; win: string; roi: string; net: string }>;
+    for (const r of RND_RANKS) {
+      const k = kpis[r] ?? DEFAULT_RANK_KPIS[r];
+      next[r] = {
+        sku: k.sku_test_per_month == null ? "" : String(k.sku_test_per_month),
+        win: k.win_rate_pct == null ? "" : String(k.win_rate_pct),
+        roi: k.min_roi_pct == null ? "" : String(k.min_roi_pct),
+        net: k.net_ref_usd == null ? "" : String(k.net_ref_usd),
+      };
+    }
+    setDraft(next);
+  }, [open, kpis]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving) onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open, saving, onClose]);
+
+  if (!open) return null;
+
+  const parseNum = (raw: string, label: string, { min, max, integer }: { min: number; max?: number; integer?: boolean }) => {
+    const t = raw.trim();
+    if (!t) return null;
+    const n = Number(t);
+    if (!Number.isFinite(n) || n < min || (max != null && n > max)) {
+      throw new Error(`${label} không hợp lệ.`);
+    }
+    if (integer && !Number.isInteger(n)) {
+      throw new Error(`${label} phải là số nguyên.`);
+    }
+    return n;
+  };
+
+  const handleSave = async () => {
+    if (!canEdit || saving) return;
+    setLocalError(null);
+    try {
+      const items: RndRankKpi[] = RND_RANKS.map((r) => ({
+        rank: r,
+        sku_test_per_month: parseNum(draft[r].sku, `${r} · SKU test/tháng`, { min: 0, max: 100_000, integer: true }),
+        win_rate_pct: parseNum(draft[r].win, `${r} · Tỉ lệ WIN`, { min: 0, max: 100 }),
+        min_roi_pct: parseNum(draft[r].roi, `${r} · ROI tối thiểu`, { min: 0, max: 10_000 }),
+        net_ref_usd: parseNum(draft[r].net, `${r} · Net tham chiếu`, { min: 0, max: 100_000_000 }),
+      }));
+      const ok = await onSave(items);
+      if (ok) onClose();
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "Giá trị không hợp lệ.");
+    }
+  };
+
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[220] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving) onClose();
+      }}
+    >
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white shadow-2xl">
+        <div className="flex items-center justify-between border-b border-slate-200 px-5 py-3.5">
+          <div>
+            <h3 className="text-[16px] font-bold text-slate-900">Cấu hình mức KPI theo Rank</h3>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Thiết lập mục tiêu tháng cho từng Rank R&D. Để trống ô nếu Rank chưa áp dụng chỉ tiêu đó.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            aria-label="Đóng"
+            className="cursor-pointer rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-100 hover:text-slate-700"
+          >
+            <XIcon size={16} weight="bold" />
+          </button>
+        </div>
+
+        <div className="p-5">
+          <div className="overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full border-collapse text-[13px]">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 text-left text-[12px] font-bold text-slate-700">
+                  <th className="px-3 py-2.5">Rank</th>
+                  <th className="px-3 py-2.5 text-right">SKU test / tháng</th>
+                  <th className="px-3 py-2.5 text-right">Tỉ lệ WIN (%)</th>
+                  <th className="px-3 py-2.5 text-right">ROI tối thiểu (%)</th>
+                  <th className="px-3 py-2.5 text-right">Net tham chiếu ($)</th>
+                </tr>
+              </thead>
+              <tbody>
+                {RND_RANKS.map((r, idx) => (
+                  <tr key={r} className={idx % 2 ? "bg-slate-50/50" : "bg-white"}>
+                    <td className="border-t border-slate-100 px-3 py-2.5">
+                      <span className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-bold ${RANK_CLS[r]}`}>
+                        {r}
+                      </span>
+                    </td>
+                    {(
+                      [
+                        ["sku", "vd: 15", "1"],
+                        ["win", "vd: 40", "0.1"],
+                        ["roi", "vd: 80", "0.1"],
+                        ["net", "vd: 10000", "100"],
+                      ] as const
+                    ).map(([field, placeholder, step]) => (
+                      <td key={field} className="border-t border-slate-100 px-3 py-2">
+                        <input
+                          type="number"
+                          min={0}
+                          step={step}
+                          disabled={!canEdit || saving}
+                          value={draft[r][field]}
+                          placeholder={placeholder}
+                          onChange={(e) =>
+                            setDraft((prev) => ({
+                              ...prev,
+                              [r]: { ...prev[r], [field]: e.target.value },
+                            }))
+                          }
+                          className="h-8 w-full rounded-lg border border-slate-300 bg-white px-2.5 text-right text-[13px] font-semibold tabular-nums text-slate-900 placeholder-slate-300 outline-hidden transition-colors focus:border-blue-500 disabled:bg-slate-50 disabled:text-slate-500"
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {localError && (
+            <p className="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700">
+              {localError}
+            </p>
+          )}
+          {!canEdit && (
+            <p className="mt-3 text-xs text-slate-500">
+              Bạn chỉ có quyền xem, không thể chỉnh sửa mức KPI.
+            </p>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2 border-t border-slate-200 px-5 py-3">
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={saving}
+            className="cursor-pointer rounded-lg border border-slate-300 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-50"
+          >
+            Đóng
+          </button>
+          {canEdit && (
+            <button
+              type="button"
+              onClick={handleSave}
+              disabled={saving}
+              className="cursor-pointer rounded-lg bg-blue-600 px-4 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-blue-700 disabled:opacity-50"
+            >
+              {saving ? "Đang lưu..." : "Lưu KPI"}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+function RankSelect({
+  value,
+  disabled,
+  saving,
+  label,
+  title,
+  onChange,
+}: {
+  value: RndRank | "";
+  disabled: boolean;
+  saving: boolean;
+  label: string;
+  title?: string;
+  onChange: (next: RndRank | null) => void;
+}) {
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number; flip: boolean } | null>(null);
+
+  useEffect(() => {
+    if (!pos) return;
+    const close = () => setPos(null);
+    const onDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (btnRef.current?.contains(target) || menuRef.current?.contains(target)) return;
+      close();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") close();
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    window.addEventListener("scroll", close, true);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+      window.removeEventListener("scroll", close, true);
+    };
+  }, [pos]);
+
+  const toggle = () => {
+    if (disabled || saving) return;
+    if (pos) {
+      setPos(null);
+      return;
+    }
+    const rect = btnRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const flip = spaceBelow < 185 && rect.top > 185;
+    setPos({
+      left: Math.min(rect.left, window.innerWidth - 120),
+      top: flip ? rect.top - 4 : rect.bottom + 4,
+      flip,
+    });
+  };
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        aria-label={label}
+        title={title}
+        aria-expanded={Boolean(pos)}
+        disabled={disabled || saving}
+        onClick={toggle}
+        className={`inline-flex h-6 w-[84px] items-center justify-between gap-1 rounded-md border px-2 text-[11px] font-semibold outline-hidden transition-colors ${
+          RANK_CLS[value]
+        } ${!disabled ? "cursor-pointer hover:brightness-95" : "cursor-default opacity-80"} ${
+          saving ? "opacity-50" : ""
+        }`}
+      >
+        <span className="truncate">{value || "—"}</span>
+        {!disabled && <CaretDownIcon size={10} weight="bold" className="shrink-0 opacity-60" />}
+      </button>
+      {pos &&
+        createPortal(
+          <div
+            ref={menuRef}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: "fixed",
+              left: pos.left,
+              top: pos.top,
+              transform: pos.flip ? "translateY(-100%)" : undefined,
+            }}
+            className="z-[200] w-[112px] rounded-lg border border-slate-200 bg-white p-1 shadow-xl"
+          >
+            {(["" as const, ...RND_RANKS] as const).map((opt) => {
+              const active = value === opt;
+              return (
+                <button
+                  key={opt || "__empty"}
+                  type="button"
+                  onClick={() => {
+                    setPos(null);
+                    if (opt !== value) onChange(opt || null);
+                  }}
+                  className={`flex w-full cursor-pointer items-center justify-between rounded-md px-2 py-1.5 text-left text-[12px] font-semibold transition-colors ${
+                    active ? "bg-blue-50 text-blue-700" : "text-slate-700 hover:bg-slate-100"
+                  }`}
+                >
+                  <span>{opt || "—"}</span>
+                  {active && <CheckIcon size={11} weight="bold" className="text-blue-600" />}
+                </button>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
 // Bảng mã ghi tên không thống nhất ("Cường"/"Cuong", "Đức"/"Duc"): gom theo tên bỏ dấu, viết thường
 function personKey(name: string | null | undefined) {
   const t = (name || "").trim();
@@ -1400,6 +1750,13 @@ function KqkdPeople({
   storeName,
   extra,
   byName = false,
+  ranks,
+  rankKpis,
+  canEditRank = false,
+  savingRank = null,
+  savingRankKpis = false,
+  onSaveRank,
+  onSaveRankKpis,
 }: {
   skus: KqkdSku[];
   currentMonth: string;
@@ -1417,6 +1774,14 @@ function KqkdPeople({
   extra?: ReactNode;
   /** Mặc định xếp theo tên (Team: FBA 1 → FBA 2 → FBA 3) thay vì Profit */
   byName?: boolean;
+  /** Rank theo personKey cho bảng R&D / PIC IDEA */
+  ranks?: Record<string, RndRank>;
+  rankKpis?: Record<RndRank, RndRankKpi>;
+  canEditRank?: boolean;
+  savingRank?: string | null;
+  savingRankKpis?: boolean;
+  onSaveRank?: (personKey: string, displayName: string, rank: RndRank | null) => void;
+  onSaveRankKpis?: (items: RndRankKpi[]) => Promise<boolean>;
 }) {
   const rawOf = (s: KqkdSku) => (groupOf ? groupOf(s) : s[role]);
   const blankName = groupOf ? "(trống)" : "(chưa ghi tên)";
@@ -1426,6 +1791,7 @@ function KqkdPeople({
   const [sort, setSort] = useState<SortState>(null);
   // Bấm ＋ ở cột Giá trị tồn: tách thêm 3 cột tồn theo trạng thái (WIN / đang test / Hủy)
   const [showStock, setShowStock] = useState(false);
+  const [kpiModalOpen, setKpiModalOpen] = useState(false);
   const onSort = (k: string) =>
     setSort((prev) => {
       const first: "asc" | "desc" = k === "name" ? "asc" : "desc";
@@ -1506,6 +1872,8 @@ function KqkdPeople({
       switch (sort.key) {
         case "name":
           return p.name;
+        case "rank":
+          return ranks?.[p.key] ? RANK_ORDER[ranks[p.key]] : null;
         case "rate":
           return ratio(p.winDue, p.due);
         case "winDue":
@@ -1525,7 +1893,7 @@ function KqkdPeople({
       if (typeof x === "string" || typeof y === "string") return sign * String(x).localeCompare(String(y), "vi");
       return sign * (x - y);
     });
-  }, [people, sort]);
+  }, [people, sort, ranks]);
 
   // Mở một người: tóm tắt theo phôi (Product Type) của người đó, cùng cột với dòng người.
   // Sắp theo cột đang chọn (cột "Người" = tên phôi A→Z), mặc định Profit giảm dần.
@@ -1696,11 +2064,53 @@ function KqkdPeople({
           <thead>
             <tr>
               <th rowSpan={2} data-kq-tip={TIP.stt} className={`${H} w-10 text-center align-bottom bg-slate-200 !text-black font-black`}>STT</th>
-              <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{nameHeader}</SortTh>
+              {groupOf ? (
+                <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" rowSpan={2} className={`${H} text-left align-bottom bg-slate-200 !text-black font-black`}>{nameHeader}</SortTh>
+              ) : (
+                <th colSpan={2} className={`${TH_BASE} text-center bg-slate-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>{nameHeader}</th>
+              )}
               <th colSpan={6} className={`${TH_BASE} ${SEP} text-center bg-blue-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>SKU</th>
               <th colSpan={showStock ? 9 : 6} className={`${TH_BASE} ${SEP} text-center bg-purple-300 !text-black font-black text-[13.5px] uppercase tracking-wide`}>Tiền</th>
             </tr>
             <tr>
+              {!groupOf && (
+                <>
+                  <SortTh k="name" tip={TIP.pp_name} sort={sort} onSort={onSort} align="left" className={`${TH_BASE} text-left bg-slate-200 !text-black font-bold`}>Tên</SortTh>
+                  <th
+                    className={`${TH_BASE} w-[98px] text-center bg-slate-200 !text-black font-bold`}
+                    data-kq-tip={TIP.pp_rank}
+                    aria-sort={sort?.key === "rank" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+                  >
+                    <span className="inline-flex w-full items-center justify-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setKpiModalOpen(true)}
+                        title="Cấu hình mức KPI theo Rank"
+                        className="inline-flex cursor-pointer items-center gap-1 rounded px-1 py-0.5 transition-colors hover:bg-slate-300/70"
+                      >
+                        <span>Rank</span>
+                        <SlidersHorizontalIcon size={11} weight="bold" className="text-slate-600" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onSort("rank")}
+                        title="Sắp xếp theo Rank"
+                        className="cursor-pointer rounded p-0.5 text-slate-500 transition-colors hover:bg-slate-300/70 hover:text-slate-900"
+                      >
+                        {sort?.key === "rank" ? (
+                          sort.dir === "asc" ? (
+                            <ArrowUpIcon size={11} weight="bold" className="text-blue-600" />
+                          ) : (
+                            <ArrowDownIcon size={11} weight="bold" className="text-blue-600" />
+                          )
+                        ) : (
+                          <ArrowsDownUpIcon size={11} weight="bold" className="opacity-60" />
+                        )}
+                      </button>
+                    </span>
+                  </th>
+                </>
+              )}
               <SortTh k="n" tip={TIP.pp_n} sort={sort} onSort={onSort} className={`${TH_BASE} ${SEP} text-right bg-blue-200 !text-black font-bold`}>Tổng</SortTh>
               <SortTh k="due" tip={TIP.pp_due} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>Đã đánh giá</SortTh>
               <SortTh k="win" tip={TIP.pp_win} sort={sort} onSort={onSort} className={`${TH_BASE} text-right bg-blue-200 !text-black font-bold`}>WIN</SortTh>
@@ -1741,7 +2151,7 @@ function KqkdPeople({
           <tbody>
             {sortedPeople.length === 0 && (
               <tr>
-                <td colSpan={showStock ? 17 : 14} className="px-4 py-8 text-left text-sm !text-slate-500">
+                <td colSpan={(showStock ? 17 : 14) + (!groupOf ? 1 : 0)} className="px-4 py-8 text-left text-sm !text-slate-500">
                   Không có người / SKU khớp bộ lọc.
                 </td>
               </tr>
@@ -1765,6 +2175,20 @@ function KqkdPeople({
                         <span className={p.key === "(trống)" ? "italic text-slate-400" : ""}>{p.key === "(trống)" ? blankName : p.name}</span>
                       </span>
                     </td>
+                    {!groupOf && (
+                      <td className={`${TD} !text-center`} onClick={(e) => e.stopPropagation()}>
+                        {p.key === "(trống)" ? null : (
+                          <RankSelect
+                            value={ranks?.[p.key] ?? ""}
+                            disabled={!canEditRank}
+                            saving={savingRank === p.key}
+                            label={`Rank của ${p.name}`}
+                            title={ranks?.[p.key] ? formatRankKpiSummary(rankKpis?.[ranks[p.key]]) : "Chưa chọn Rank"}
+                            onChange={(val) => onSaveRank?.(p.key, p.name, val)}
+                          />
+                        )}
+                      </td>
+                    )}
                     <td className={`${TD} ${SEP}`}>{p.n}</td>
                     <td className={`${TD} ${zc(p.due)}`}>{p.due}</td>
                     <td className={`${TD} ${p.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{p.win}</td>
@@ -1804,6 +2228,7 @@ function KqkdPeople({
                               {f.key === "(trống)" ? SUB_BLANK[sub] : f.name}
                             </span>
                           </td>
+                          {!groupOf && <td className={TD} />}
                           <td className={`${TD} ${SEP}`}>{f.n}</td>
                           <td className={`${TD} ${zc(f.due)}`}>{f.due}</td>
                           <td className={`${TD} ${f.win ? "!text-emerald-700 font-semibold" : "!text-slate-300"}`}>{f.win}</td>
@@ -1830,6 +2255,16 @@ function KqkdPeople({
           </tbody>
         </table>
       </div>
+      {!groupOf && (
+        <RankKpiModal
+          open={kpiModalOpen}
+          kpis={rankKpis ?? DEFAULT_RANK_KPIS}
+          canEdit={canEditRank}
+          saving={savingRankKpis}
+          onClose={() => setKpiModalOpen(false)}
+          onSave={async (items) => (onSaveRankKpis ? onSaveRankKpis(items) : false)}
+        />
+      )}
     </section>
   );
 }
@@ -1848,12 +2283,26 @@ function KqkdStats({
   skus,
   currentMonth,
   onJump,
+  ranks,
+  rankKpis,
+  canEditRank,
+  savingRank,
+  savingRankKpis,
+  onSaveRank,
+  onSaveRankKpis,
 }: {
   stores: Store[];
   /** SKU đã lọc theo store All + tháng–năm + phôi trên thanh công cụ */
   skus: KqkdSku[];
   currentMonth: string;
   onJump: (label: string, skus: string[]) => void;
+  ranks: Record<string, RndRank>;
+  rankKpis: Record<RndRank, RndRankKpi>;
+  canEditRank: boolean;
+  savingRank: string | null;
+  savingRankKpis: boolean;
+  onSaveRank: (personKey: string, displayName: string, rank: RndRank | null) => void;
+  onSaveRankKpis: (items: RndRankKpi[]) => Promise<boolean>;
 }) {
   const [group, setGroup] = useState<StatGroup>("team");
   const storeById = useMemo(() => new Map(stores.map((st) => [st.id, st])), [stores]);
@@ -1893,6 +2342,13 @@ function KqkdStats({
       sub={group === "team" ? "store" : group === "phoi" ? "niche" : "phoi"}
       storeName={storeName}
       byName={group === "team"}
+      ranks={ranks}
+      rankKpis={rankKpis}
+      canEditRank={canEditRank}
+      savingRank={savingRank}
+      savingRankKpis={savingRankKpis}
+      onSaveRank={onSaveRank}
+      onSaveRankKpis={onSaveRankKpis}
       extra={
         <div className="ml-1 inline-flex rounded-lg border border-slate-300 bg-slate-100 p-0.5">
           {STAT_GROUPS.map((o) => (
@@ -2139,6 +2595,82 @@ export function KqkdView() {
   const isAllStores = selectedStoreId === ALL_STORES;
   // Tổng toàn công ty chỉ để xem (SKU thuộc nhiều store)
   const canEdit = !isAllStores && storeCanEdit(stores.find((s) => s.id === selectedStoreId), "FBA");
+  const canEditRank = isAllStores ? stores.some((s) => storeCanEdit(s, "FBA")) : canEdit;
+
+  const [rndRanks, setRndRanks] = useState<Record<string, RndRank>>({});
+  const [rankKpis, setRankKpis] = useState<Record<RndRank, RndRankKpi>>(DEFAULT_RANK_KPIS);
+  const [savingRank, setSavingRank] = useState<string | null>(null);
+  const [savingRankKpis, setSavingRankKpis] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/accounting/financials/kqkd/rnd-ranks")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (cancelled || !json) return;
+        if (json.ranks) setRndRanks(json.ranks as Record<string, RndRank>);
+        if (json.kpis) setRankKpis(json.kpis as Record<RndRank, RndRankKpi>);
+      })
+      .catch(() => {
+        // bỏ qua lỗi tải rank ban đầu
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const saveRank = useCallback(async (pKey: string, displayName: string, rank: RndRank | null) => {
+    setSavingRank(pKey);
+    setError(null);
+    let prevRank: RndRank | undefined;
+    setRndRanks((prev) => {
+      prevRank = prev[pKey];
+      const next = { ...prev };
+      if (rank) next[pKey] = rank;
+      else delete next[pKey];
+      return next;
+    });
+    try {
+      const res = await fetch("/api/accounting/financials/kqkd/rnd-ranks", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ person_key: pKey, display_name: displayName, rank }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "Không lưu được Rank R&D");
+    } catch (err) {
+      setRndRanks((prev) => {
+        const next = { ...prev };
+        if (prevRank) next[pKey] = prevRank;
+        else delete next[pKey];
+        return next;
+      });
+      setError(err instanceof Error ? err.message : "Không lưu được Rank R&D");
+    } finally {
+      setSavingRank(null);
+    }
+  }, []);
+
+  const saveRankKpis = useCallback(async (items: RndRankKpi[]) => {
+    setSavingRankKpis(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/accounting/financials/kqkd/rnd-ranks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kpis: items }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json?.error || "Không lưu được KPI theo Rank");
+      if (json?.kpis) setRankKpis(json.kpis as Record<RndRank, RndRankKpi>);
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Không lưu được KPI theo Rank");
+      return false;
+    } finally {
+      setSavingRankKpis(false);
+    }
+  }, []);
 
   const saveWin = useCallback(
     async (evalMonth: string, productType: string, winCount: number | null) => {
@@ -3166,9 +3698,33 @@ export function KqkdView() {
 
             {/* Từng store: bảng PIC IDEA như cũ. All: cùng bảng đó, thêm chọn nhóm Team / Store / R&D / Phôi / Ngách + khung tháng–năm */}
             {isAllStores ? (
-              <KqkdStats stores={stores} skus={baseSkus} currentMonth={currentMonth} onJump={jumpToSkus} />
+              <KqkdStats
+                stores={stores}
+                skus={baseSkus}
+                currentMonth={currentMonth}
+                onJump={jumpToSkus}
+                ranks={rndRanks}
+                rankKpis={rankKpis}
+                canEditRank={canEditRank}
+                savingRank={savingRank}
+                savingRankKpis={savingRankKpis}
+                onSaveRank={saveRank}
+                onSaveRankKpis={saveRankKpis}
+              />
             ) : (
-              <KqkdPeople skus={baseSkus} currentMonth={currentMonth} role={peopleRole} onJump={jumpToSkus} />
+              <KqkdPeople
+                skus={baseSkus}
+                currentMonth={currentMonth}
+                role={peopleRole}
+                onJump={jumpToSkus}
+                ranks={rndRanks}
+                rankKpis={rankKpis}
+                canEditRank={canEditRank}
+                savingRank={savingRank}
+                savingRankKpis={savingRankKpis}
+                onSaveRank={saveRank}
+                onSaveRankKpis={saveRankKpis}
+              />
             )}
           </AccountingViewTransition>
         )}
