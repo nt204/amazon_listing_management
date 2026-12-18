@@ -205,7 +205,11 @@ const defs: MetricDefinition<AccountingMetricRow>[] = [
     unit: "usd",
     description: "Doanh thu do quảng cáo mang lại (theo file ADS).",
     value: (r) => r.revenueAds,
-    sources: ["accounting_ads"],
+    rules: {
+      FBA: ["Σ sales của file ADS có cột Loại = FBA (Loại lấy theo SKU ở chữ cuối tên Portfolio → Bảng mã)."],
+      FBM: ["Σ sales của file ADS có SKU (chữ cuối tên Portfolio) thuộc Bảng mã FBM với Loại = FBM."],
+    },
+    sources: ["file ADS (Portfolio report)"],
     checks: ["ads_gap_days"],
     traceable: true,
   },
@@ -217,7 +221,11 @@ const defs: MetricDefinition<AccountingMetricRow>[] = [
     unit: "count",
     description: "Số click quảng cáo.",
     value: (r) => r.clicks,
-    sources: ["accounting_ads"],
+    rules: {
+      FBA: ["Σ clicks của file ADS có cột Loại = FBA (theo SKU ở chữ cuối tên Portfolio)."],
+      FBM: ["Σ clicks của file ADS có SKU thuộc Bảng mã FBM với Loại = FBM."],
+    },
+    sources: ["file ADS (Portfolio report)"],
   },
   {
     id: "profit",

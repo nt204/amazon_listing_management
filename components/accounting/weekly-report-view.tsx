@@ -1426,6 +1426,12 @@ function BrandPanel({
               </tr>
             </tfoot>
           </table>
+        <p className="border-t border-slate-100 px-4 pt-2.5 text-[12px] !text-slate-600">
+          Cách tính: <strong>SL tồn AMZ</strong> = tồn FBA (Inventory Ledger) + tồn AWD (AWD Ledger) tại ngày chốt gần nhất ≤ cuối tuần ·{" "}
+          <strong>Giá trị tồn AMZ ($)</strong> = SL tồn × Giá TB năm (Bảng mã) ·{" "}
+          <strong>Tổng</strong> = AMZ + trả trước cho SUP ·{" "}
+          <strong>Số tuần bán hết</strong> = Tổng SL tồn ÷ Bán / tuần.
+        </p>
       </div>
     </section>
   );
@@ -1624,15 +1630,31 @@ function StockBlock({
           <thead>
             <tr>
               <th className={`${th} pl-4 !text-left`}>Brand</th>
-              <th className={th}>{"SL tồn\nAMZ"}</th>
-              <th className={th}>{"Giá trị tồn\nAMZ ($)"}</th>
+              <th
+                className={th}
+                title="Tồn FBA (Inventory Ledger: tổng kho mọi trạng thái) + tồn AWD (AWD Ledger), lấy ảnh chụp gần nhất ≤ ngày cuối tuần"
+              >
+                {"SL tồn\nAMZ"}
+              </th>
+              <th
+                className={th}
+                title="SL tồn AMZ theo từng SKU × Giá TB năm trong Bảng mã"
+              >
+                {"Giá trị tồn\nAMZ ($)"}
+              </th>
               <th className={`${th} ${PREPAID_TH}`}>{"SL trả trước\ncho SUP"}</th>
               <th className={`${th} ${PREPAID_TH}`}>{"Giá trị\ntrả trước ($)"}</th>
-              <th className={th}>{"Tổng\nSL tồn"}</th>
-              <th className={th}>{"Tổng\ntồn kho ($)"}</th>
+              <th className={th} title="= SL tồn AMZ + SL trả trước cho SUP">
+                {"Tổng\nSL tồn"}
+              </th>
+              <th className={th} title="= Giá trị tồn AMZ ($) + Giá trị trả trước ($)">
+                {"Tổng\ntồn kho ($)"}
+              </th>
               <th className={th}>% tổng tồn</th>
               <th className={th}>Bán / tuần</th>
-              <th className={th}>{"Số tuần\nbán hết"}</th>
+              <th className={th} title="= Tổng SL tồn ÷ Bán / tuần">
+                {"Số tuần\nbán hết"}
+              </th>
               <th className={`${th} pr-4 !text-center`}>Trạng thái</th>
             </tr>
           </thead>
@@ -1756,6 +1778,12 @@ function StockBlock({
             </tr>
           </tfoot>
         </table>
+        <p className="border-t border-slate-100 px-4 pt-2.5 text-[12px] !text-slate-600">
+          Cách tính: <strong>SL tồn AMZ</strong> = tồn FBA (Inventory Ledger) + tồn AWD (AWD Ledger) tại ngày chốt gần nhất ≤ cuối tuần ·{" "}
+          <strong>Giá trị tồn AMZ ($)</strong> = SL tồn × Giá TB năm (Bảng mã) ·{" "}
+          <strong>Tổng</strong> = AMZ + trả trước cho SUP ·{" "}
+          <strong>Số tuần bán hết</strong> = Tổng SL tồn ÷ Bán / tuần.
+        </p>
       </div>
     </div>
   );

@@ -93,7 +93,8 @@ export const ACC_DASHBOARD_KNOWLEDGE = `
 
 # L. TỒN KHO, BẢNG MÃ, WEEKLY REPORT & KPI
 - **Tồn kho & Cảnh báo hết hàng (Inventory)**:
-  • **Tồn tổng** = tồn FBA + tồn AWD (lấy theo ảnh chụp mới nhất).
+  • **Tồn tổng** = tồn FBA + tồn AWD (lấy theo ảnh chụp mới nhất). **Giá trị tồn** = Tổng tồn (FBA available + inbound + reserved + AWD) × Đơn giá vốn (lấy theo Basecost tháng mới nhất của SKU, không có thì lấy Basecost TB trong Bảng mã).
+  • **Basecost tháng**: tính bình quân gia quyền theo tháng từ Tồn đầu kỳ (ưu tiên tồn FBA+AWD chốt cuối tháng trước) × Giá tồn đầu kỳ (= Basecost tháng trước) cộng với Giá trị nhập trong tháng (từ Chi tiết đi hàng / Inbound). Có cả tồn & nhập thì chia bình quân \`(Giá trị tồn + Giá trị nhập) / (SL tồn + SL nhập)\`; chỉ có tồn thì giữ giá tháng trước; hết tồn chỉ nhập mới thì lấy 100% giá nhập mới.
   • **Tồn kho theo ngày (Live Inventory)**: theo dõi biến động tồn kho từng ngày và số ngày tồn còn lại (Days of Supply) để bật cảnh báo **Available Alert** khi sắp hết hàng.
   • **Bảng mã SKU**: quản lý thông tin phôi, kích thước, phí FBA/unit, % Referral, và trạng thái SKU (**Phát triển / Win**, **Test**, **Bỏ**).
 - **FBM PW & Trạng thái giá vốn FBM**:
@@ -101,8 +102,9 @@ export const ACC_DASHBOARD_KNOWLEDGE = `
   • Có thể kiểm tra các đơn đang thiếu giá vốn / chưa khớp ở màn kiểm tra trạng thái giá vốn FBM.
 - **Weekly Report (Báo cáo tuần)**:
   • Gộp theo tuần lịch Amazon (**Chủ nhật → Thứ 7**).
-  • Theo dõi thêm **Prepaid** (khoản trả trước), **Cashflow** (dòng tiền thực thu/chi trong tuần), **Payout** và **Ghi chú (Note)** đối soát tuần.
-- **SKU Testing & KPI kinh doanh**:
-  • **SKU Testing**: theo dõi doanh số, lợi nhuận và tiêu chí đánh giá SKU đang chạy thử nghiệm (*Test*) để quyết định chuyển sang *Phát triển (Win)* hay dừng.
+  • **Prepaid**: số lượng và giá trị hàng trả trước của tuần; \`Số tuần bán hết = Tổng SL tồn ÷ SL bán trong tuần\`.
+  • **Tài chính & dòng tiền (Cashflow — chỉ Admin / Kế toán xem)**: \`Dòng tiền kinh doanh ròng = Payment (Payout Done trong tuần) − Chi mua hàng (USD)\`; \`Tổng CPVH = CPVH chung + CPVH Tiktok/khác\`; \`Số dư quỹ cuối tuần = Số dư đầu tuần + Topup vốn − Tổng chi trong tuần\`.
+- **SKU Testing (Tiêu chí SKU WIN) & KPI kinh doanh**:
+  • **Tiêu chí SKU WIN**: đếm tháng từ sau tháng listing, test tối đa 4 tháng (tháng thứ 3 bắt đầu đánh giá, tháng thứ 4 là hạn chót; sang tháng thứ 5 nếu còn Test thì hệ thống tự đánh giá). **WIN** khi cộng dồn từ tháng listing tới tháng đánh giá đạt cả 3: \`Sale > 30\`, \`ROI > 50%\` (\`ROI = Profit / Basecost\`), \`Profit > $50\` — **HOẶC** SKU đã đi hàng từ **2 lần (2 lô) trở lên** thì WIN luôn không cần xét 3 chỉ số.
   • **KPI kinh doanh**: đối chiếu kết quả thực tế với mục tiêu tháng của từng team (FBA / FBM) về doanh số, lợi nhuận và số lượng SKU mới.
 `;
