@@ -109,12 +109,14 @@ export interface BrandAssetSearch {
   assets: BrandAsset[];
   /** Tổng video của brand (kể cả khi không khớp từ khoá) — 0 nghĩa là chưa nạp file */
   totalVideos: number;
+  /** Lần nạp file Brand asset gần nhất của brand (ISO) — null khi chưa nạp */
+  updatedAt: string | null;
 }
 
 /** Tìm video theo tên asset của brand thuộc store (Entity lấy từ cấu hình store). ids: tra riêng các Asset ID đang dùng. */
 export async function searchBrandVideos(storeName: string, query: string, ids: string[] = [], limit = 30): Promise<BrandAssetSearch> {
   const { brandEntityId, brand } = await getStoreSbDefaults(storeName);
-  if (!brandEntityId) return { brandEntityId: "", brandName: brand, assets: [], totalVideos: 0 };
+  if (!brandEntityId) return { brandEntityId: "", brandName: brand, assets: [], totalVideos: 0, updatedAt: null };
   const sql = await getDatabaseClient();
   const q = query.trim();
   const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
@@ -129,12 +131,13 @@ export async function searchBrandVideos(storeName: string, query: string, ids: s
       ORDER BY ${ids.length ? sql`(split_part(asset_id, ':', 1) IN ${sql(ids.map((x) => x.split(":")[0]))}) DESC,` : sql``} asset_name
       LIMIT ${limit + ids.length}
     `,
-    limit > 0 ? sql<{ n: number }[]>`SELECT COUNT(*)::int AS n FROM ppc_brand_assets WHERE brand_entity_id = ${brandEntityId} AND asset_type = 'Video'` : Promise.resolve([] as { n: number }[]),
+    limit > 0 ? sql<{ n: number; u: Date | null }[]>`SELECT COUNT(*)::int AS n, MAX(updated_at) AS u FROM ppc_brand_assets WHERE brand_entity_id = ${brandEntityId} AND asset_type = 'Video'` : Promise.resolve([] as { n: number; u: Date | null }[]),
   ]);
   return {
     brandEntityId,
     brandName: brand,
     totalVideos: count[0]?.n ?? 0,
+    updatedAt: count[0]?.u ? new Date(count[0].u).toISOString() : null,
     assets: rows.map((r) => ({ assetId: r.asset_id, assetType: r.asset_type, assetName: r.asset_name, assetUrl: r.asset_url })),
   };
 }

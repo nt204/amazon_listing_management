@@ -14,6 +14,9 @@ interface SearchResult {
   brandName: string;
   assets: BrandAsset[];
   totalVideos: number;
+  updatedAt: string | null;
+  /** Dữ liệu cũ hơn 2 ngày (tính lúc tải kết quả) */
+  stale?: boolean;
 }
 
 const sameAsset = (a: string, b: string) => !!a && !!b && a.split(":")[0].toLowerCase() === b.split(":")[0].toLowerCase();
@@ -36,7 +39,9 @@ async function fetchVideos(store: string, q: string, ids: string[], limit: numbe
   if (ids.length) params.set("ids", ids.join(","));
   const res = await fetch(`/api/ppc/brand-assets?${params}`, { cache: "no-store" });
   const json = await res.json().catch(() => null);
-  return json?.success ? (json.data as SearchResult) : null;
+  if (!json?.success) return null;
+  const data = json.data as SearchResult;
+  return { ...data, stale: data.updatedAt ? Date.now() - new Date(data.updatedAt).getTime() > 2 * 86_400_000 : false };
 }
 
 /**
@@ -283,6 +288,12 @@ export function SbVideoPicker({
               {result && result.totalVideos > 0 && (
                 <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400">
                   {result.brandName} · {result.totalVideos} video · chọn để điền Video Media IDs (chỉ lần này)
+                  {result.updatedAt && (
+                    <span className={result.stale ? "ml-2 font-semibold text-amber-600" : "ml-2"}>
+                      · Cập nhật {new Date(result.updatedAt).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}
+                      {result.stale ? " (đã cũ, video mới có thể chưa có)" : ""}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
