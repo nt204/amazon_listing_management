@@ -474,6 +474,23 @@ export function ScanManager({ onOpenRun, embedded = false }: { onOpenRun: (runId
             <h2 className="text-[14px] font-bold text-slate-900">
               Nhóm theo phôi &amp; keyword ({num(typeBuckets.length)})
             </h2>
+            <select
+              aria-label="Đổi tần suất tất cả nhóm"
+              disabled={working || list.length === 0}
+              value=""
+              onChange={(e) => {
+                const v = e.target.value as WatchFrequency | "";
+                if (v) void bulk(list.map((i) => i.id), "frequency", v);
+              }}
+              className="h-7 cursor-pointer rounded-md border border-slate-200 bg-white px-2 text-[12px] font-semibold text-slate-700 hover:border-[#2D8952] disabled:opacity-40"
+            >
+              <option value="">Đổi tần suất tất cả…</option>
+              {FREQUENCIES.map((f) => (
+                <option key={f} value={f}>
+                  {WATCH_FREQUENCY_LABEL[f]}
+                </option>
+              ))}
+            </select>
           </div>
           <div className="divide-y divide-slate-100">
             {typeBuckets.map((g) => {

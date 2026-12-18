@@ -35,6 +35,9 @@ export interface ScannerSettings {
   /** Số trang search "liên quan" và "mới nhất" mỗi ngách. */
   relevancePages: number;
   newestPages: number;
+  /** Số trang search "liên quan" và "mới nhất" cho yêu cầu cá nhân (Ngách của tôi), áp dụng ngay cả khi đang chờ. */
+  requestRelevancePages: number;
+  requestNewestPages: number;
   /** Bộ lọc giữ ASIN. */
   minRevenue: number;
   minPrice: number;
@@ -54,6 +57,8 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   nrMaxLanes: 2,
   relevancePages: WATCH_RUN_OPTIONS.pagesBySort.relevance ?? 5,
   newestPages: WATCH_RUN_OPTIONS.pagesBySort.newest ?? 1,
+  requestRelevancePages: 7,
+  requestNewestPages: 1,
   minRevenue: WATCH_RUN_OPTIONS.filters.minRevenue ?? 5,
   minPrice: WATCH_RUN_OPTIONS.filters.minPrice,
   podOnly: WATCH_RUN_OPTIONS.filters.podOnly,
@@ -85,6 +90,8 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
     nrMaxLanes: clampInt(v.nrMaxLanes, 0, 8, base.nrMaxLanes),
     relevancePages: clampInt(v.relevancePages, 1, 10, base.relevancePages),
     newestPages: clampInt(v.newestPages, 0, 5, base.newestPages),
+    requestRelevancePages: clampInt(v.requestRelevancePages, 1, 10, base.requestRelevancePages),
+    requestNewestPages: clampInt(v.requestNewestPages, 0, 5, base.requestNewestPages),
     minRevenue: clampNum(v.minRevenue, 0, 100_000, base.minRevenue),
     minPrice: clampNum(v.minPrice, 0, 1000, base.minPrice),
     podOnly: bool(v.podOnly, base.podOnly),

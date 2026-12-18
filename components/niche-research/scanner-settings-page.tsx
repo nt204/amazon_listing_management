@@ -263,13 +263,19 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
             title="Mỗi lượt quét"
             icon={MagnifyingGlassIcon}
             help={HELP_PAGES}
-            summary={`${form.relevancePages} trang liên quan · ${form.newestPages ? `${form.newestPages} trang mới nhất` : "bỏ trang mới nhất"}`}
+            summary={`${form.relevancePages} + ${form.newestPages} trang · yêu cầu cá nhân: ${form.requestRelevancePages} + ${form.requestNewestPages} trang`}
           >
             <Row label="Trang search “liên quan”">
               <NumberInput label="Trang liên quan" value={form.relevancePages} min={1} max={10} onChange={(v) => set("relevancePages", v)} suffix="trang" />
             </Row>
             <Row label="Trang search “mới nhất”">
               <NumberInput label="Trang mới nhất" value={form.newestPages} min={0} max={5} onChange={(v) => set("newestPages", v)} suffix="trang" />
+            </Row>
+            <Row label="Yêu cầu cá nhân — “liên quan”">
+              <NumberInput label="Yêu cầu cá nhân liên quan" value={form.requestRelevancePages} min={1} max={10} onChange={(v) => set("requestRelevancePages", v)} suffix="trang" />
+            </Row>
+            <Row label="Yêu cầu cá nhân — “mới nhất”">
+              <NumberInput label="Yêu cầu cá nhân mới nhất" value={form.requestNewestPages} min={0} max={5} onChange={(v) => set("requestNewestPages", v)} suffix="trang" />
             </Row>
           </Section>
 
