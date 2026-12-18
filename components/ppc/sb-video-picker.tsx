@@ -81,12 +81,6 @@ export function SbVideoPicker({
   const [preview, setPreview] = useState<BrandAsset | null>(null);
   const [previewCurrent, setPreviewCurrent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
-  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // Rê chuột dừng ~0,35s mới nạp video xem trước (lướt nhanh qua danh sách không tải hàng loạt)
-  const hoverPreview = (a: BrandAsset) => {
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    hoverTimer.current = setTimeout(() => setPreview(a), 350);
-  };
 
   // Tra tên / link xem trước của video đang dùng
   useEffect(() => {
@@ -242,17 +236,12 @@ export function SbVideoPicker({
                       <div
                         key={a.assetId}
                         className={`flex items-center gap-2 rounded px-1.5 py-1 hover:bg-indigo-50 ${sameAsset(a.assetId, value) ? "bg-indigo-50" : ""}`}
-                        onMouseEnter={() => hoverPreview(a)}
-                        onMouseLeave={() => hoverTimer.current && clearTimeout(hoverTimer.current)}
                       >
                         <button
                           type="button"
-                          onClick={() => {
-                            onChange(a.assetId);
-                            setOpen(false);
-                          }}
-                          className="min-w-0 flex-1 truncate text-left text-xs text-slate-800 cursor-pointer"
-                          title={a.assetName}
+                          onClick={() => setPreview(a)}
+                          className={`min-w-0 flex-1 truncate text-left text-xs cursor-pointer ${preview?.assetId === a.assetId ? "font-bold text-indigo-700" : "text-slate-800"}`}
+                          title={`${a.assetName} — bấm để xem trước`}
                         >
                           {a.assetName}
                         </button>
@@ -275,9 +264,19 @@ export function SbVideoPicker({
                     <>
                       <video key={preview.assetId} src={preview.assetUrl} controls preload="metadata" className="max-h-[50vh] w-full rounded-lg bg-black" />
                       <div className="mt-1.5 break-all text-[11px] font-semibold text-slate-600">{preview.assetName}</div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onChange(preview.assetId);
+                          setOpen(false);
+                        }}
+                        className="mt-2 w-full rounded-lg bg-indigo-600 py-1.5 text-xs font-bold text-white cursor-pointer hover:bg-indigo-700"
+                      >
+                        Chọn video này
+                      </button>
                     </>
                   ) : (
-                    <div className="py-10 text-center text-xs text-slate-400">Rê chuột vào một video để xem trước</div>
+                    <div className="py-10 text-center text-xs text-slate-400">Bấm tên một video để xem trước, bấm “Chọn” để dùng</div>
                   )}
                 </div>
               </div>
