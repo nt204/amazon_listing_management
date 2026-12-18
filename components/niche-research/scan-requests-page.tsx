@@ -16,6 +16,7 @@ import {
   ClockIcon,
   CpuIcon,
   EyeIcon,
+  FunnelIcon,
   GearIcon,
   HourglassMediumIcon,
   PaperPlaneTiltIcon,
@@ -42,6 +43,41 @@ const API = "/api/niche-research/scan-requests";
 
 type Payload = { requests: ScanRequestView[]; queue: ScanQueueInfo; unseen: number; lark?: { linked: boolean; enabled: boolean } };
 type Filter = "all" | "done" | "failed";
+type RangeKey = "podSales" | "asinCount" | "avgReviews" | "newWinners" | "medianPrice";
+type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
+type SortKey = "date" | "keyword" | RangeKey;
+
+const RANGE_FIELDS: ReadonlyArray<{ key: RangeKey; label: string; prefix?: string }> = [
+  { key: "podSales", label: "Bán/tháng" },
+  { key: "asinCount", label: "ASIN" },
+  { key: "avgReviews", label: "Review TB" },
+  { key: "newWinners", label: "Mới nổi" },
+  { key: "medianPrice", label: "Giá phổ biến", prefix: "$" },
+];
+
+function metricValue(r: ScanRequestView, key: RangeKey): number | null {
+  const s = r.summary;
+  if (!s) return key === "asinCount" ? r.asinCount : null;
+  if (key === "podSales") return s.podSales;
+  if (key === "asinCount") return s.asinCount;
+  if (key === "avgReviews") return s.avgReviews ?? s.top10MedianReviews ?? null;
+  if (key === "newWinners") return s.newWinners;
+  return s.medianPrice ?? null;
+}
+
+function matchesRanges(r: ScanRequestView, ranges: Ranges): boolean {
+  for (const { key } of RANGE_FIELDS) {
+    const range = ranges[key];
+    const min = range?.min.trim() ? Number(range.min) : null;
+    const max = range?.max.trim() ? Number(range.max) : null;
+    if (min == null && max == null) continue;
+    const v = metricValue(r, key);
+    if (v == null) return false;
+    if (min != null && Number.isFinite(min) && v < min) return false;
+    if (max != null && Number.isFinite(max) && v > max) return false;
+  }
+  return true;
+}
 
 /** Cùng cách tách với API: mỗi dòng / dấu phẩy / chấm phẩy một cụm, chữ thường, bỏ trùng. */
 function parseKeywords(text: string) {
@@ -60,22 +96,16 @@ const shortEta = (minutes: number | null) =>
   minutes == null ? "" : minutes < 60 ? `${minutes}p` : `${Math.floor(minutes / 60)}g${minutes % 60 ? `${minutes % 60}p` : ""}`;
 
 const isOpen = (r: ScanRequestView) => r.stage === "waiting" || r.stage === "running" || r.stage === "crawled";
-const dayKey = (iso: string) => new Date(iso).toLocaleDateString("en-CA", { timeZone: TZ });
-function dayLabel(key: string) {
-  const today = dayKey(new Date().toISOString());
-  const yesterday = dayKey(new Date(Date.now() - 86_400_000).toISOString());
-  const [y, m, d] = key.split("-");
-  const date = `${d}/${m}${y !== today.slice(0, 4) ? `/${y}` : ""}`;
-  return key === today ? `Hôm nay · ${date}` : key === yesterday ? `Hôm qua · ${date}` : date;
-}
-
 const iconBtn =
   "flex size-8 items-center justify-center rounded-md text-slate-500 transition-colors hover:bg-[#D1FAE5] hover:text-[#236E41] disabled:pointer-events-none disabled:opacity-30";
 
 export function ScanRequestsPage({
+  active = true,
   onOpenRun,
   onUnseenChange,
 }: {
+  /** Chỉ poll nền khi tab Ngách của tôi đang hiển thị. */
+  active?: boolean;
   onOpenRun: (runId: string) => void;
   /** Báo số yêu cầu xong mà chưa xem cho menu bên trái. */
   onUnseenChange?: (n: number) => void;
@@ -92,9 +122,13 @@ export function ScanRequestsPage({
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [filter, setFilter] = useState<Filter>("all");
+  const [fulfillment, setFulfillment] = useState<"" | "fba" | "fbm">("");
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [ranges, setRanges] = useState<Ranges>({});
+  const [sortKey, setSortKey] = useState<SortKey>("date");
+  const [asc, setAsc] = useState(false);
   // Của tôi / Mọi người (yêu cầu quét của cả team 30 ngày, kèm tên người gửi)
   const [who, setWho] = useState<"mine" | "all">("mine");
-  const [openLimit, setOpenLimit] = useState(50);
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const lastStage = useRef<Map<string, ScanRequestView["stage"]> | null>(null);
@@ -104,9 +138,17 @@ export function ScanRequestsPage({
   }, [onUnseenChange]);
 
   useEffect(() => {
+    if (!active) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (ms: number) => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!cancelled && document.visibilityState !== "hidden") void load();
+      }, ms);
+    };
     const load = async () => {
+      if (cancelled || document.visibilityState === "hidden") return;
       try {
         const body = await json<Payload>(await fetch(`${API}?mine=1&others=1`, { cache: "no-store" }), "Không tải được yêu cầu quét.");
         if (cancelled) return;
@@ -135,69 +177,100 @@ export function ScanRequestsPage({
         setError(null);
         setLoadedAt(Date.now());
         setNow(Date.now());
-        timer = setTimeout(load, body.requests.some((r) => r.mine && isOpen(r)) ? FAST_MS : SLOW_MS);
+        const hasActiveWork = body.requests.some((r) => r.stage === "running" || (r.mine && isOpen(r)));
+        schedule(hasActiveWork ? FAST_MS : SLOW_MS);
       } catch (e) {
         if (cancelled) return;
         setError(e instanceof Error ? e.message : String(e));
-        timer = setTimeout(load, SLOW_MS);
+        schedule(SLOW_MS);
       }
     };
+    const onVis = () => {
+      if (document.visibilityState === "visible" && !cancelled) void load();
+    };
+    document.addEventListener("visibilitychange", onVis);
     void load();
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVis);
       if (timer) clearTimeout(timer);
     };
-  }, [tick]);
+  }, [active, tick]);
 
   const mine = useMemo(() => (data?.requests ?? []).filter((r) => r.mine), [data]);
-  const anyRunning = mine.some((r) => r.stage === "running");
+  const listed = useMemo(() => (who === "all" ? (data?.requests ?? []) : mine), [who, data, mine]);
+  const allOpenRows = useMemo(
+    () =>
+      (data?.requests ?? [])
+        .filter(isOpen)
+        .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0)),
+    [data],
+  );
+  const openRows = useMemo(
+    () =>
+      mine
+        .filter(isOpen)
+        .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0)),
+    [mine],
+  );
+  const queueRows = who === "all" ? allOpenRows : openRows;
+  const anyRunning = queueRows.some((r) => r.stage === "running");
   useEffect(() => {
     if (!anyRunning || !queueOpen) return;
     const id = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(id);
   }, [anyRunning, queueOpen]);
-
-  const listed = useMemo(() => (who === "all" ? (data?.requests ?? []) : mine), [who, data, mine]);
   const counts = useMemo(
     () => ({
       all: listed.filter((r) => r.stage === "done" || r.stage === "failed").length,
-      open: mine.filter(isOpen).length,
+      open: queueRows.length,
       done: listed.filter((r) => r.stage === "done").length,
       failed: listed.filter((r) => r.stage === "failed").length,
     }),
-    [listed, mine],
+    [listed, queueRows],
   );
 
+  const activeRangeCount = RANGE_FIELDS.filter(({ key }) => ranges[key]?.min.trim() || ranges[key]?.max.trim()).length;
+  const filterCount = activeRangeCount + (fulfillment ? 1 : 0);
+
   const q = deferredQuery.trim().toLowerCase();
-  const shown = listed.filter(
-    (r) =>
-      !isOpen(r) &&
-      (!q || r.keyword.includes(q) || (who === "all" && (r.requestedByName ?? "").toLowerCase().includes(q))) &&
-      (filter === "all" ? r.stage === "done" || r.stage === "failed" : r.stage === filter),
-  );
-  // Mọi người: yêu cầu đang chờ / đang quét của cả team, hiện đầu bảng (đang quét trước, rồi theo vị trí hàng chờ)
-  const othersOpen =
-    who === "all" && filter === "all"
-      ? (data?.requests ?? [])
-          .filter((r) => isOpen(r) && (!q || r.keyword.includes(q) || (r.requestedByName ?? "").toLowerCase().includes(q)))
-          .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0))
-      : [];
-  // Đang quét trước, rồi theo thứ tự trong hàng chờ (hiện trong modal Tiến độ & hàng chờ)
-  const openRows = mine
-    .filter(isOpen)
-    .sort((a, b) => (a.stage === "waiting" ? 1 : 0) - (b.stage === "waiting" ? 1 : 0) || (a.position ?? 0) - (b.position ?? 0));
-  const waitingIds = openRows.filter((r) => r.stage === "waiting").map((r) => r.id);
-  // Đã quét: gom theo ngày gửi, ngày mới nhất trước
-  const days = (() => {
-    const map = new Map<string, ScanRequestView[]>();
-    for (const r of shown) {
-      const key = dayKey(r.createdAt);
-      map.set(key, [...(map.get(key) ?? []), r]);
+  const shown = listed.filter((r) => {
+    if (isOpen(r)) return false;
+    if (q && !r.keyword.includes(q) && !(who === "all" && (r.requestedByName ?? "").toLowerCase().includes(q))) return false;
+    if (filter === "all" ? r.stage !== "done" && r.stage !== "failed" : r.stage !== filter) return false;
+    if (fulfillment) {
+      const fba = r.summary?.fbaPct;
+      if (fba == null) return false;
+      if (fulfillment === "fba" && fba < 60) return false;
+      if (fulfillment === "fbm" && fba > 40) return false;
     }
-    return [...map.entries()]
-      .sort((a, b) => b[0].localeCompare(a[0]))
-      .map(([key, rows]) => ({ key, rows: rows.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt)) }));
-  })();
+    return matchesRanges(r, ranges);
+  });
+  const waitingIds = openRows.filter((r) => r.stage === "waiting").map((r) => r.id);
+  const queueWaitingIds = queueRows.filter((r) => r.stage === "waiting").map((r) => r.id);
+  const sortBy = (key: SortKey) => {
+    if (sortKey === key) setAsc((v) => !v);
+    else {
+      setSortKey(key);
+      setAsc(key === "keyword");
+    }
+  };
+  // Đã quét: xếp các ngách xong lên trước, lỗi xuống dưới, rồi theo cột đang sắp xếp
+  const sortedShown = [...shown].sort((a, b) => {
+    const stageDiff = (a.stage === "failed" ? 1 : 0) - (b.stage === "failed" ? 1 : 0);
+    if (stageDiff !== 0) return stageDiff;
+    const dir = asc ? 1 : -1;
+    if (sortKey === "keyword") return a.keyword.localeCompare(b.keyword) * dir;
+    if (sortKey === "date") {
+      return (Date.parse(a.reusedRunAt ?? a.finishedAt ?? a.createdAt) - Date.parse(b.reusedRunAt ?? b.finishedAt ?? b.createdAt)) * dir;
+    }
+    const va = metricValue(a, sortKey);
+    const vb = metricValue(b, sortKey);
+    if (va == null && vb == null) return 0;
+    if (va == null) return 1;
+    if (vb == null) return -1;
+    return (va - vb) * dir;
+  });
 
   async function act(id: string, run: () => Promise<unknown>, ok?: string) {
     setBusyId(id);
@@ -294,28 +367,136 @@ export function ScanRequestsPage({
               </button>
             ))}
           </div>
+          <select
+            aria-label="Lọc FBA/FBM"
+            value={fulfillment}
+            onChange={(e) => setFulfillment(e.target.value as "" | "fba" | "fbm")}
+            className={`h-9 cursor-pointer rounded-lg border px-2.5 text-[13px] font-semibold ${
+              fulfillment === "fba"
+                ? "border-amber-400 bg-amber-50 text-amber-800"
+                : fulfillment === "fbm"
+                  ? "border-violet-400 bg-violet-50 text-violet-800"
+                  : "border-slate-300 bg-white text-slate-800"
+            }`}
+          >
+            <option value="">Mọi FBA/FBM</option>
+            <option value="fba">Chủ yếu FBA</option>
+            <option value="fbm">Chủ yếu FBM</option>
+          </select>
+          <button
+            type="button"
+            aria-expanded={filtersOpen}
+            aria-label={filterCount ? `Bộ lọc (${filterCount} đang bật)` : "Bộ lọc"}
+            title="Bộ lọc"
+            onClick={() => setFiltersOpen((o) => !o)}
+            className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
+              filtersOpen || filterCount
+                ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
+                : "border-slate-300 bg-white text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
+            }`}
+          >
+            <FunnelIcon size={16} weight="bold" />
+            {filterCount > 0 && (
+              <span className="absolute -right-1.5 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-[#2D8952] px-1 text-[10px] font-bold text-white">
+                {filterCount}
+              </span>
+            )}
+          </button>
           <QueueStatus queue={queue} />
         </div>
+
+        {filtersOpen && (
+          <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3 text-[12px]">
+            {RANGE_FIELDS.map(({ key, label, prefix }) => (
+              <div key={key} className="space-y-1">
+                <span className="block font-semibold text-slate-600">{label}</span>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    placeholder={prefix ? `${prefix} từ` : "Từ"}
+                    value={ranges[key]?.min ?? ""}
+                    onChange={(e) => setRanges((r) => ({ ...r, [key]: { min: e.target.value, max: r[key]?.max ?? "" } }))}
+                    className="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-[12px] tabular-nums text-slate-900 focus:border-[#2D8952] focus:outline-none"
+                  />
+                  <span className="text-slate-400">–</span>
+                  <input
+                    type="number"
+                    inputMode="decimal"
+                    placeholder={prefix ? `${prefix} đến` : "Đến"}
+                    value={ranges[key]?.max ?? ""}
+                    onChange={(e) => setRanges((r) => ({ ...r, [key]: { min: r[key]?.min ?? "", max: e.target.value } }))}
+                    className="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-[12px] tabular-nums text-slate-900 focus:border-[#2D8952] focus:outline-none"
+                  />
+                </div>
+              </div>
+            ))}
+            {filterCount > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRanges({});
+                  setFulfillment("");
+                }}
+                className="h-8 rounded-md px-2.5 font-semibold text-rose-700 hover:bg-rose-50"
+              >
+                Xoá lọc
+              </button>
+            )}
+            <span className="ml-auto self-center font-semibold tabular-nums text-slate-500">
+              {num(sortedShown.length)} ngách khớp
+            </span>
+          </div>
+        )}
 
         <div className="thin-scrollbar overflow-x-auto">
           <table className="w-full min-w-[980px] border-collapse text-left">
             <thead className={theadCls}>
               <tr>
-                <th className="px-4 py-3">Cụm từ</th>
-                <th className="w-28 px-3 py-3 text-right">Bán/tháng</th>
-                <th className="w-24 px-3 py-3 text-right">ASIN</th>
-                <th className="w-24 px-3 py-3 text-right">Review TB</th>
-                <th className="w-24 px-3 py-3 text-right">Mới nổi</th>
-                <th className="w-28 px-3 py-3 text-right">Giá phổ biến</th>
+                <th className="px-4 py-3">
+                  <button type="button" onClick={() => sortBy("keyword")} className="hover:text-[#D1FAE5]">
+                    Cụm từ{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
+                <th className="w-28 px-3 py-3 text-right">
+                  <button type="button" onClick={() => sortBy("podSales")} className="hover:text-[#D1FAE5]">
+                    Bán/tháng{sortKey === "podSales" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
+                <th className="w-24 px-3 py-3 text-right">
+                  <button type="button" onClick={() => sortBy("asinCount")} className="hover:text-[#D1FAE5]">
+                    ASIN{sortKey === "asinCount" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
+                <th className="w-24 px-3 py-3 text-right">
+                  <button type="button" onClick={() => sortBy("avgReviews")} className="hover:text-[#D1FAE5]">
+                    Review TB{sortKey === "avgReviews" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
+                <th className="w-24 px-3 py-3 text-right">
+                  <button type="button" onClick={() => sortBy("newWinners")} className="hover:text-[#D1FAE5]">
+                    Mới nổi{sortKey === "newWinners" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
+                <th className="w-28 px-3 py-3 text-right">
+                  <button type="button" onClick={() => sortBy("medianPrice")} className="hover:text-[#D1FAE5]">
+                    Giá phổ biến{sortKey === "medianPrice" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
                 <th className="w-48 px-3 py-3">Top bán chạy</th>
-                <th className="w-28 px-3 py-3 text-right">Thao tác</th>
+                <th className="w-28 px-3 py-3 text-right">
+                  <button type="button" onClick={() => sortBy("date")} className="hover:text-[#D1FAE5]">
+                    Ngày quét{sortKey === "date" ? (asc ? " ▲" : " ▼") : ""}
+                  </button>
+                </th>
+                <th className="w-24 px-3 py-3 text-right" />
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {!data && !error && (
                 <>
                   <tr>
-                    <td colSpan={8} className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                    <td colSpan={9} className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
                       <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-600">
                         <SpinnerGapIcon size={16} weight="bold" className="animate-spin text-[#2D8952]" />
                         <span>Đang tải danh sách ngách của tôi...</span>
@@ -339,88 +520,9 @@ export function ScanRequestsPage({
                   ))}
                 </>
               )}
-              {othersOpen.length > 0 && (
-                <>
-                  <GroupRow tone="blue" label="Đang chờ & đang quét" rows={othersOpen} colSpan={8} />
-                  {othersOpen.slice(0, openLimit).map((r) => (
-                    <tr key={r.id}>
-                      <td className="px-4 py-2.5 align-middle">
-                        <span className="font-semibold text-slate-900">{r.keyword}</span>
-                        <span className="block text-[11px] tabular-nums text-slate-400">
-                          {clock(r.createdAt)}
-                          {r.requestedByName ? ` · ${r.requestedByName}` : ""}
-                        </span>
-                      </td>
-                      <td colSpan={6} className="px-3 py-2.5 align-middle">
-                        <div className="flex items-center gap-3">
-                          <StagePill r={r} paused={!!queue?.paused} />
-                          <div className="min-w-0 flex-1">
-                            <Progress r={r} now={now} />
-                          </div>
-                        </div>
-                      </td>
-                      <td className="px-3 py-2.5 text-right align-middle whitespace-nowrap">
-                        {r.stage === "waiting" && (
-                          <span className="inline-flex gap-1">
-                            <button
-                              type="button"
-                              disabled={busyId === r.id}
-                              onClick={() => void act(r.id, patch({ id: r.id, pin: !r.pinned }), r.pinned ? `Bỏ ưu tiên "${r.keyword}".` : `Đã đưa "${r.keyword}" lên đầu hàng chờ.`)}
-                              title={r.pinned ? "Bỏ ưu tiên" : "Lên đầu hàng chờ"}
-                              aria-label={r.pinned ? `Bỏ ưu tiên ${r.keyword}` : `Đưa ${r.keyword} lên đầu`}
-                              className={`rounded-md p-1.5 disabled:opacity-40 ${r.pinned ? "bg-amber-100 text-amber-700 hover:bg-amber-200" : "text-slate-400 hover:bg-slate-100 hover:text-slate-700"}`}
-                            >
-                              <ArrowLineUpIcon size={15} weight="bold" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={busyId === r.id}
-                              onClick={() => {
-                                if (!window.confirm(`Huỷ yêu cầu quét "${r.keyword}"${r.requestedByName ? ` của ${r.requestedByName}` : ""}?`)) return;
-                                void act(
-                                  r.id,
-                                  async () => json(await fetch(`${API}?id=${r.id}`, { method: "DELETE" }), "Không huỷ được."),
-                                  `Đã huỷ "${r.keyword}".`,
-                                );
-                              }}
-                              title="Huỷ yêu cầu"
-                              aria-label={`Huỷ ${r.keyword}`}
-                              className="rounded-md p-1.5 text-slate-400 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-40"
-                            >
-                              <XIcon size={15} weight="bold" />
-                            </button>
-                          </span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                  {othersOpen.length > openLimit && (
-                    <tr className="bg-slate-50/80">
-                      <td colSpan={8} className="px-4 py-2.5 text-center text-[13px] text-slate-600">
-                        <span>Đang hiện {num(openLimit)} / {num(othersOpen.length)} yêu cầu đang chờ · </span>
-                        <button
-                          type="button"
-                          onClick={() => setOpenLimit((n) => n + 100)}
-                          className="font-semibold text-[#2D8952] hover:underline"
-                        >
-                          Xem thêm 100
-                        </button>
-                        <span className="mx-1.5 text-slate-300">|</span>
-                        <button
-                          type="button"
-                          onClick={() => setOpenLimit(othersOpen.length)}
-                          className="font-semibold text-slate-700 hover:underline"
-                        >
-                          Hiện tất cả
-                        </button>
-                      </td>
-                    </tr>
-                  )}
-                </>
-              )}
-              {data && shown.length === 0 && othersOpen.length === 0 && (
+              {data && shown.length === 0 && (
                 <tr>
-                  <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
                     {counts.all === 0 ? (
                       counts.open > 0 ? (
                         <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
@@ -438,23 +540,18 @@ export function ScanRequestsPage({
                 </tr>
               )}
 
-              {days.map((day) => (
-                <Fragment key={day.key}>
-                  <GroupRow tone="slate" label={dayLabel(day.key)} rows={day.rows} colSpan={8} />
-                  {day.rows.map((r) => (
-                    <ScannedRow
-                      key={r.id}
-                      r={r}
-                      showWho={who === "all"}
-                      fresh={freshIds.has(r.id)}
-                      busy={busyId === r.id}
-                      onRetry={() =>
-                        act(r.id, async () => json(await sendJson(API, { ids: [r.watchItemId] }), "Không đưa lại vào hàng chờ được."), `↻ ${r.keyword}`)
-                      }
-                      onOpenRun={onOpenRun}
-                    />
-                  ))}
-                </Fragment>
+              {sortedShown.map((r) => (
+                <ScannedRow
+                  key={r.id}
+                  r={r}
+                  showWho={who === "all"}
+                  fresh={freshIds.has(r.id)}
+                  busy={busyId === r.id}
+                  onRetry={() =>
+                    act(r.id, async () => json(await sendJson(API, { ids: [r.watchItemId] }), "Không đưa lại vào hàng chờ được."), `↻ ${r.keyword}`)
+                  }
+                  onOpenRun={onOpenRun}
+                />
               ))}
             </tbody>
           </table>
@@ -463,8 +560,10 @@ export function ScanRequestsPage({
 
       {queueOpen && (
         <QueueDialog
-          openRows={openRows}
-          waitingIds={waitingIds}
+          who={who}
+          openRows={queueRows}
+          waitingIds={queueWaitingIds}
+          mineWaitingCount={waitingIds.length}
           now={now}
           busyId={busyId}
           queue={queue}
@@ -478,6 +577,7 @@ export function ScanRequestsPage({
           }}
           onClose={() => setQueueOpen(false)}
           onMove={(id, move) => void act(id, patch({ id, move }))}
+          onPin={(id, keyword, pin) => void act(id, patch({ id, pin }), pin ? `Đã đưa "${keyword}" lên đầu hàng chờ.` : `Bỏ ưu tiên "${keyword}".`)}
           onEdit={(id, keyword) => void act(id, patch({ id, keyword }), `Đã sửa thành “${keyword.trim().toLowerCase()}”.`)}
           onCancel={(id) => void act(id, async () => json(await fetch(`${API}?id=${id}`, { method: "DELETE" }), "Không huỷ được."))}
         />
@@ -761,29 +861,21 @@ function ScannedRow({
         </div>
       </td>
       <SummaryCells summary={r.summary} asinCount={r.asinCount} />
+      <td className="px-3 py-2 align-middle text-right whitespace-nowrap text-[12px] tabular-nums text-slate-600">
+        {clock(r.reusedRunAt ?? r.finishedAt ?? r.createdAt)}
+      </td>
       <td className="px-3 py-2 align-middle text-right">
-        <div className="flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          {canOpen && (
-            <button
-              type="button"
-              onClick={() => onOpenRun(r.runId!)}
-              className="inline-flex h-8 items-center gap-1 rounded-md bg-[#2D8952] px-2.5 text-[13px] font-semibold text-white hover:bg-[#236E41]"
-            >
-              <EyeIcon size={14} weight="bold" aria-hidden="true" />
-              Xem
-            </button>
-          )}
-          {(r.stage === "failed" || r.reusedRunAt) && (
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onRetry}
-              className="inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-[13px] font-semibold text-slate-700 hover:border-rose-300 hover:text-rose-700 disabled:opacity-40"
-            >
-              <ArrowClockwiseIcon size={14} weight="bold" aria-hidden="true" />
-              Quét lại
-            </button>
-          )}
+        <div className="inline-flex justify-end" onClick={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onRetry}
+            title="Quét lại"
+            className="inline-flex h-7 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-slate-200 bg-white px-2.5 text-[12px] font-semibold text-slate-700 hover:border-[#2D8952] hover:text-[#236E41] disabled:opacity-40"
+          >
+            <ArrowClockwiseIcon size={13} weight="bold" aria-hidden="true" />
+            Quét lại
+          </button>
         </div>
       </td>
     </tr>
@@ -792,6 +884,7 @@ function ScannedRow({
 
 function RequestRow({
   r,
+  showWho,
   now,
   fresh,
   order,
@@ -800,12 +893,14 @@ function RequestRow({
   canUp,
   canDown,
   onMove,
+  onPin,
   onEdit,
   onCancel,
   onRetry,
   onOpenRun,
 }: {
   r: ScanRequestView;
+  showWho?: boolean;
   now: number;
   fresh: boolean;
   /** Thứ tự trong hàng riêng của tôi (cụm của tôi đi trước / sau); nhãn "Chờ #" là vị trí trong hàng chung. */
@@ -815,6 +910,7 @@ function RequestRow({
   canUp: boolean;
   canDown: boolean;
   onMove: (move: "up" | "down" | "first") => void;
+  onPin?: (pin: boolean) => void;
   onEdit: (keyword: string) => void;
   onCancel: () => void;
   onRetry: () => void;
@@ -880,7 +976,10 @@ function RequestRow({
             {r.keyword}
           </button>
         ) : (
-          <span className={`font-semibold ${r.stage === "cancelled" ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.keyword}</span>
+          <div>
+            <span className={`font-semibold ${r.stage === "cancelled" ? "text-slate-400 line-through" : "text-slate-900"}`}>{r.keyword}</span>
+            {showWho && r.requestedByName && <span className="block text-[11px] text-slate-400">{r.requestedByName}</span>}
+          </div>
         )}
       </td>
       <td className="px-3 py-2 align-middle">
@@ -896,28 +995,45 @@ function RequestRow({
         <div className="flex items-center justify-end gap-0.5">
           {waiting && !editing && (
             <>
-              <button type="button" disabled={busy || !canUp} onClick={() => onMove("first")} aria-label="Lên đầu hàng của tôi" title="Lên đầu hàng của tôi" className={iconBtn}>
-                <ArrowLineUpIcon size={16} weight="bold" />
-              </button>
-              <button type="button" disabled={busy || !canUp} onClick={() => onMove("up")} aria-label="Lên một bậc" title="Lên một bậc" className={iconBtn}>
-                <ArrowUpIcon size={16} weight="bold" />
-              </button>
-              <button type="button" disabled={busy || !canDown} onClick={() => onMove("down")} aria-label="Xuống một bậc" title="Xuống một bậc" className={iconBtn}>
-                <ArrowDownIcon size={16} weight="bold" />
-              </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setDraft(r.keyword);
-                  setEditing(true);
-                }}
-                aria-label="Sửa cụm từ"
-                title="Sửa cụm từ"
-                className={iconBtn}
-              >
-                <PencilSimpleIcon size={16} weight="bold" />
-              </button>
+              {r.mine ? (
+                <>
+                  <button type="button" disabled={busy || !canUp} onClick={() => onMove("first")} aria-label="Lên đầu hàng của tôi" title="Lên đầu hàng của tôi" className={iconBtn}>
+                    <ArrowLineUpIcon size={16} weight="bold" />
+                  </button>
+                  <button type="button" disabled={busy || !canUp} onClick={() => onMove("up")} aria-label="Lên một bậc" title="Lên một bậc" className={iconBtn}>
+                    <ArrowUpIcon size={16} weight="bold" />
+                  </button>
+                  <button type="button" disabled={busy || !canDown} onClick={() => onMove("down")} aria-label="Xuống một bậc" title="Xuống một bậc" className={iconBtn}>
+                    <ArrowDownIcon size={16} weight="bold" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      setDraft(r.keyword);
+                      setEditing(true);
+                    }}
+                    aria-label="Sửa cụm từ"
+                    title="Sửa cụm từ"
+                    className={iconBtn}
+                  >
+                    <PencilSimpleIcon size={16} weight="bold" />
+                  </button>
+                </>
+              ) : (
+                onPin && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => onPin(!r.pinned)}
+                    title={r.pinned ? "Bỏ ưu tiên" : "Lên đầu hàng chờ"}
+                    aria-label={r.pinned ? `Bỏ ưu tiên ${r.keyword}` : `Đưa ${r.keyword} lên đầu`}
+                    className={`flex size-8 items-center justify-center rounded-md disabled:opacity-40 ${r.pinned ? "bg-amber-100 text-amber-700 hover:bg-amber-200" : "text-slate-500 hover:bg-[#D1FAE5] hover:text-[#236E41]"}`}
+                  >
+                    <ArrowLineUpIcon size={16} weight="bold" />
+                  </button>
+                )
+              )}
               <button
                 type="button"
                 disabled={busy}
@@ -958,8 +1074,10 @@ function RequestRow({
 }
 
 function QueueDialog({
+  who,
   openRows,
   waitingIds,
+  mineWaitingCount,
   now,
   busyId,
   queue,
@@ -968,11 +1086,14 @@ function QueueDialog({
   onCancelAll,
   onClose,
   onMove,
+  onPin,
   onEdit,
   onCancel,
 }: {
+  who: "mine" | "all";
   openRows: ScanRequestView[];
   waitingIds: string[];
+  mineWaitingCount: number;
   now: number;
   busyId: string | null;
   queue: ScanQueueInfo | undefined;
@@ -981,10 +1102,12 @@ function QueueDialog({
   onCancelAll: () => void;
   onClose: () => void;
   onMove: (id: string, move: "up" | "down" | "first") => void;
+  onPin: (id: string, keyword: string, pin: boolean) => void;
   onEdit: (id: string, keyword: string) => void;
   onCancel: (id: string) => void;
 }) {
   const [view, setView] = useState<QueueKind>("niche");
+  const [limit, setLimit] = useState(50);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -997,7 +1120,7 @@ function QueueDialog({
         <div className="flex flex-wrap items-center gap-3 bg-[#2D8952] px-4 py-3 text-white">
           <GearIcon size={18} weight="bold" aria-hidden="true" />
           <h2 id="queue-dialog-title" className="text-[15px] font-bold">
-            Tiến độ &amp; hàng chờ của tôi ({num(openRows.length)})
+            {who === "all" ? `Tiến độ & hàng chờ — Mọi người (${num(openRows.length)})` : `Tiến độ & hàng chờ của tôi (${num(openRows.length)})`}
           </h2>
           {queue && (
             <span className="rounded-full bg-white/15 px-2.5 py-0.5 text-[12px] font-semibold">
@@ -1039,7 +1162,7 @@ function QueueDialog({
               </div>
             )}
           </div>
-          {view === "niche" && waitingIds.length > 0 && (
+          {view === "niche" && mineWaitingCount > 0 && (
             <button
               type="button"
               disabled={busyId === "cancel-all"}
@@ -1047,7 +1170,7 @@ function QueueDialog({
               className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-rose-700 hover:bg-rose-50 disabled:opacity-50"
             >
               <XIcon size={13} weight="bold" />
-              Huỷ tất cả đang chờ ({num(waitingIds.length)})
+              Huỷ tất cả đang chờ của tôi ({num(mineWaitingCount)})
             </button>
           )}
         </div>
@@ -1073,12 +1196,13 @@ function QueueDialog({
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {openRows.map((r) => {
+                {openRows.slice(0, limit).map((r) => {
                   const wi = waitingIds.indexOf(r.id);
                   return (
                     <RequestRow
                       key={r.id}
                       r={r}
+                      showWho={who === "all"}
                       now={now}
                       fresh={false}
                       order={wi >= 0 ? wi + 1 : null}
@@ -1087,6 +1211,7 @@ function QueueDialog({
                       canUp={wi > 0}
                       canDown={wi >= 0 && wi < waitingIds.length - 1}
                       onMove={(move) => onMove(r.id, move)}
+                      onPin={(pin) => onPin(r.id, r.keyword, pin)}
                       onEdit={(keyword) => onEdit(r.id, keyword)}
                       onCancel={() => onCancel(r.id)}
                       onRetry={() => { }}
@@ -1094,6 +1219,20 @@ function QueueDialog({
                     />
                   );
                 })}
+                {openRows.length > limit && (
+                  <tr className="bg-slate-50/80">
+                    <td colSpan={6} className="px-4 py-2.5 text-center text-[13px] text-slate-600">
+                      <span>Đang hiện {num(limit)} / {num(openRows.length)} yêu cầu đang chờ · </span>
+                      <button type="button" onClick={() => setLimit((n) => n + 100)} className="font-semibold text-[#2D8952] hover:underline">
+                        Xem thêm 100
+                      </button>
+                      <span className="mx-1.5 text-slate-300">|</span>
+                      <button type="button" onClick={() => setLimit(openRows.length)} className="font-semibold text-slate-700 hover:underline">
+                        Hiện tất cả
+                      </button>
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           )}

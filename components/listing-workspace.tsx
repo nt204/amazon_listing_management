@@ -2135,7 +2135,7 @@ export function ListingWorkspace({
               </div>
               {(nicheSection === "requests" || visitedNicheSections.requests) && (
                 <div hidden={scannerRunOpen || nicheSection !== "requests"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
-                  <ScanRequestsPage onOpenRun={openNicheRun} onUnseenChange={setNicheUnseen} />
+                  <ScanRequestsPage active={!scannerRunOpen && nicheSection === "requests"} onOpenRun={openNicheRun} onUnseenChange={setNicheUnseen} />
                 </div>
               )}
               {(nicheSection === "stores" || visitedNicheSections.stores) && (

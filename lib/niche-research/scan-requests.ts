@@ -550,7 +550,20 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
              CASE WHEN e.run_id IS DISTINCT FROM q.run_id THEN NULL ELSE q.asin_count END AS asin_count,
              q.error, q.finished_at, q.expand_variations,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
-             r.finished_at AS run_finished_at, r.asin_count AS run_asin_count, r.summary AS run_summary
+             r.finished_at AS run_finished_at, r.asin_count AS run_asin_count,
+             CASE
+               WHEN r.summary IS NULL THEN NULL
+               ELSE jsonb_build_object(
+                 'podSales', r.summary->'podSales',
+                 'asinCount', r.summary->'asinCount',
+                 'avgReviews', r.summary->'avgReviews',
+                 'top10MedianReviews', r.summary->'top10MedianReviews',
+                 'newWinners', r.summary->'newWinners',
+                 'medianPrice', r.summary->'medianPrice',
+                 'fbaPct', r.summary->'fbaPct',
+                 'top', COALESCE(r.summary->'top', '[]'::jsonb)
+               )
+             END AS run_summary
       FROM niche_scan_requests q
       LEFT JOIN niche_watch_items w ON w.id = q.watch_item_id
       -- Yêu cầu đã xong của keyword đã gộp vào keyword khác ("sister gift" → "sister"): hiện kết quả mới nhất của
