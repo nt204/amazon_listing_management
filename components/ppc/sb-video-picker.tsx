@@ -45,8 +45,8 @@ async function fetchVideos(store: string, q: string, ids: string[], limit: numbe
 export function SbVideoPicker({
   storeName,
   value,
-  fromTable,
-  tableValue,
+  fromTable = false,
+  tableValue = "",
   onChange,
   onReset,
   notify,
@@ -56,13 +56,13 @@ export function SbVideoPicker({
   /** Giá trị đang dùng (đã tính ghi đè hoặc BẢNG MÃ) */
   value: string;
   /** Có phải đang lấy từ BẢNG MÃ (chưa ghi đè) */
-  fromTable: boolean;
+  fromTable?: boolean;
   /** Giá trị video trong BẢNG MÃ (để quay về sau khi đổi / xoá) */
-  tableValue: string;
+  tableValue?: string;
   onChange: (v: string) => void;
   /** Bỏ ghi đè, dùng lại BẢNG MÃ */
-  onReset: () => void;
-  notify: (message: string, type?: "success" | "error" | "info") => void;
+  onReset?: () => void;
+  notify: (message: string, type?: "success" | "error") => void;
   inputCls: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -165,7 +165,7 @@ export function SbVideoPicker({
         </button>
       </div>
 
-      {!fromTable && tableValue && value.trim() !== tableValue.trim() && (
+      {onReset && !fromTable && tableValue && value.trim() !== tableValue.trim() && (
         <button type="button" onClick={onReset} className="mt-1 text-xs text-indigo-600 cursor-pointer hover:underline">
           ↺ Dùng lại video trong BẢNG MÃ
         </button>

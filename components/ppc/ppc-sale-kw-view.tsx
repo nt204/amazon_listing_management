@@ -32,6 +32,7 @@ import {
 } from "@phosphor-icons/react";
 import type { PpcSearchTermRow, MatchType, PpcAdType } from "@/lib/ppc/types";
 import type { RequestActor } from "@/lib/auth";
+import { SbVideoPicker } from "./sb-video-picker";
 import { SB_FIELD_LABELS, SB_FIELD_PLACEHOLDERS, missingSbFields, withStoreSbDefaults, type SbField, type SbOverrides, type StoreSbDefaults } from "@/lib/ppc/new-camp-fields";
 import type { NewCampSkuInfo } from "@/lib/ppc/new-camp-generator";
 import {
@@ -2037,6 +2038,19 @@ export function PpcSaleKwView({
                                 {sbBlankFields(group.sku).map((f) => {
                                   const value = sbOverrides[group.sku.toUpperCase()]?.[f] ?? "";
                                   const optional = f === "landingPageUrl";
+                                  if (f === "videoMediaIds") {
+                                    return (
+                                      <div key={f} className="min-w-0 sm:col-span-2">
+                                        <SbVideoPicker
+                                          storeName={selectedStore}
+                                          value={value}
+                                          onChange={(v) => setSbOverride(group.sku, f, v)}
+                                          notify={notify}
+                                          inputCls="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                                        />
+                                      </div>
+                                    );
+                                  }
                                   return (
                                     <label key={f} className="min-w-0">
                                       <span className="mb-0.5 block text-[11px] font-medium text-slate-500">

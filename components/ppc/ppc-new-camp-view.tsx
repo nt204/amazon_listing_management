@@ -13,6 +13,7 @@ import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { PPC_NEW_CAMP_TOURS } from "@/lib/guide/ppc-new-camp-tours";
 import type { NewCampSkuInfo, PlannedCampaign } from "@/lib/ppc/new-camp-generator";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
+import { SbVideoPicker } from "./sb-video-picker";
 import {
   SB_FIELDS,
   SB_FIELD_LABELS,
@@ -2604,6 +2605,19 @@ export function PpcNewCampView() {
                           }
                           const value = sbOverrides[r.key]?.[f] || "";
                           const required = r.required.includes(f);
+                          if (f === "videoMediaIds") {
+                            return (
+                              <td key={f} className="min-w-[320px] px-3 py-2">
+                                <SbVideoPicker
+                                  storeName={skuByUpper.get(r.key)?.storeName?.trim() || ""}
+                                  value={value}
+                                  onChange={(v) => setSbValue(r.key, f, v)}
+                                  notify={(text, t) => setNotices([{ kind: t === "error" ? "error" : "success", text }])}
+                                  inputCls={`${cellInputBase} border-slate-300 bg-white`}
+                                />
+                              </td>
+                            );
+                          }
                           return (
                             <td key={f} className="px-3 py-2">
                               <input
