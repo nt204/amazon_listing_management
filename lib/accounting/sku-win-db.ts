@@ -2,7 +2,7 @@ import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
 import { monthlyBasecostJoin, returnsEffectiveCte } from "@/lib/accounting/workbook-parity-sql";
-import { asinSkuMapSql } from "@/lib/accounting/ads-portfolio-sku";
+import { matchPortfolioAds, type PortfolioAdRow } from "@/lib/accounting/ads-portfolio-sku";
 import { cellFilterLabel, filterOptionsFor } from "@/lib/accounting/column-value-filters";
 import { skuStockValueJoins, skuUnitCostSql } from "@/lib/accounting/inventory-db";
 import { loadStoreSkuStorageMap } from "@/lib/accounting/dashboard-storage";
@@ -230,36 +230,6 @@ export async function listSkuWin(
         ${options.includeAllTime === false ? sql`AND FALSE` : sql``}
       GROUP BY sku
     ),
-    -- Workbook: SUMIFS(ADS!L, ADS!B, "*"&SKU&"*") — portfolio chứa SKU, không lọc Loại
-    -- Gộp ads theo portfolio trước rồi mới so chuỗi với SKU (so trên bytea): cùng kết quả với
-    -- strpos(LOWER(portfolio), LOWER(sku)) trên từng dòng ads nhưng không phải so từng dòng.
-    -- Portfolio đặt nhầm ASIN thay SKU ở chữ cuối: khớp thêm chữ cuối = ASIN của SKU (ASIN chỉ thuộc 1 SKU).
-    ads_sku_keys AS MATERIALIZED (
-      SELECT k.sku, convert_to(LOWER(k.sku), 'UTF8') as sku_key,
-        COALESCE(array_agg(DISTINCT LOWER(m.asin_key)) FILTER (WHERE m.asin_key IS NOT NULL), '{}') as asin_keys
-      FROM accounting_sku_master k
-      LEFT JOIN (${asinSkuMapSql(sql, "fba", [storeId])}) m ON m.sku_key = UPPER(TRIM(k.sku))
-      WHERE k.store_id = ${storeId} AND k.deleted_at IS NULL
-      GROUP BY k.sku
-    ),
-    ads_portfolio AS MATERIALIZED (
-      SELECT convert_to(LOWER(portfolio), 'UTF8') as portfolio_key,
-        substring(LOWER(portfolio) from '([^ ]*)$') as tail_key,
-        SUM(spend) as spend, SUM(sales) as sales
-      FROM accounting_ads ad
-      WHERE store_id = ${storeId}
-        ${hasDateFilter ? sql`AND ad.date >= ${startDate}::date AND ad.date <= ${endDate}::date` : sql``}
-      GROUP BY LOWER(portfolio)
-    ),
-    ads_filtered AS (
-      SELECT 
-        k.sku,
-        SUM(p.spend) as total_spend,
-        SUM(p.sales) as total_ad_sales
-      FROM ads_sku_keys k
-      JOIN ads_portfolio p ON position(k.sku_key in p.portfolio_key) > 0 OR p.tail_key = ANY(k.asin_keys)
-      GROUP BY k.sku
-    ),
     ${returnsEffectiveCte(
       sql,
       storeId,
@@ -334,21 +304,6 @@ export async function listSkuWin(
         AND o.date >= ${compareStartDate}::date 
         AND o.date <= ${compareEndDate}::date
       GROUP BY o.sku
-    ),
-    ads_portfolio_compare AS MATERIALIZED (
-      SELECT convert_to(LOWER(portfolio), 'UTF8') as portfolio_key,
-        substring(LOWER(portfolio) from '([^ ]*)$') as tail_key,
-        SUM(spend) as spend
-      FROM accounting_ads
-      WHERE store_id = ${storeId}
-        AND date >= ${compareStartDate}::date AND date <= ${compareEndDate}::date
-      GROUP BY LOWER(portfolio)
-    ),
-    ads_compare AS (
-      SELECT k.sku, SUM(p.spend) as compare_spend
-      FROM ads_sku_keys k
-      JOIN ads_portfolio_compare p ON position(k.sku_key in p.portfolio_key) > 0 OR p.tail_key = ANY(k.asin_keys)
-      GROUP BY k.sku
     )
     ` : sql``}
     SELECT 
@@ -372,14 +327,12 @@ export async function listSkuWin(
       COALESCE(o.total_rev, 0)::numeric as revenue,
       COALESCE(o.total_order_count, 0)::numeric as order_count,
       COALESCE(o.total_qty, 0)::numeric as quantity,
-      COALESCE(a.total_spend, 0)::numeric as ads_fee,
       COALESCE(o.total_basecost, 0)::numeric as basecost,
       COALESCE(o.total_amz_fee, 0)::numeric as amazon_fee,
       COALESCE(o.total_promo, 0)::numeric as promotion,
       COALESCE(r.return_total, 0)::numeric as return_cost,
       COALESCE(r.return_count, 0)::numeric as return_count,
       COALESCE(ato.all_time_qty, 0)::numeric as all_time_quantity,
-      COALESCE(a.total_ad_sales, 0)::numeric as revenue_ads,
       COALESCE(inbound.shipped_qty, 0)::numeric as shipped_qty,
       ${availableNow}::numeric as available_now
       ${options.includeSummaryColumns ? sql`,
@@ -392,7 +345,6 @@ export async function listSkuWin(
       COALESCE(oc.compare_rev, 0)::numeric as compare_revenue,
       COALESCE(oc.compare_order_count, 0)::numeric as compare_order_count,
       COALESCE(oc.compare_qty, 0)::numeric as compare_quantity,
-      COALESCE(ac.compare_spend, 0)::numeric as compare_ads_fee,
       COALESCE(oc.compare_basecost, 0)::numeric as compare_basecost,
       COALESCE(oc.compare_amz_fee, 0)::numeric as compare_amazon_fee,
       COALESCE(oc.compare_promo, 0)::numeric as compare_promotion
@@ -401,14 +353,12 @@ export async function listSkuWin(
     LEFT JOIN asin_fees af_out ON af_out.store_id = asm.store_id AND af_out.asin = asm.asin
     LEFT JOIN orders_filtered o ON o.sku = asm.sku
     LEFT JOIN all_time_orders ato ON ato.sku = asm.sku
-    LEFT JOIN ads_filtered a ON a.sku = asm.sku
     LEFT JOIN returns_filtered r ON r.sku = asm.sku
     LEFT JOIN inbound_filtered inbound ON inbound.sku = asm.sku
     ${dailyStock ? sql`LEFT JOIN stock_daily sd ON sd.k = UPPER(TRIM(asm.sku))` : sql``}
     ${options.includeSummaryColumns ? skuStockValueJoins(sql) : sql``}
     ${hasCompareFilter ? sql`
     LEFT JOIN orders_compare oc ON oc.sku = asm.sku
-    LEFT JOIN ads_compare ac ON ac.sku = asm.sku
     ` : sql``}
     WHERE asm.store_id = ${storeId} AND asm.deleted_at IS NULL
     ${statusCondition}
@@ -416,25 +366,64 @@ export async function listSkuWin(
     ${search ? sql`AND (asm.sku ILIKE ${'%' + search + '%'} OR asm.asin ILIKE ${'%' + search + '%'} OR asm.product_type ILIKE ${'%' + search + '%'} OR asm.niche ILIKE ${'%' + search + '%'} OR asm.pic_mkt ILIKE ${'%' + search + '%'})` : sql``}
   `;
 
+  const masterAdsPromise = sql<{ sku: string; asin: string | null }[]>`
+    SELECT sku, asin FROM accounting_sku_master
+    WHERE store_id = ${storeId} AND deleted_at IS NULL
+  `;
+  const portfolioAdsPromise = sql<PortfolioAdRow[]>`
+    SELECT
+      LOWER(portfolio) AS portfolio_key,
+      substring(LOWER(portfolio) from '([^ ]*)$') AS tail_key,
+      SUM(spend)::float AS spend,
+      SUM(sales)::float AS sales
+    FROM accounting_ads
+    WHERE store_id = ${storeId}
+      ${hasDateFilter ? sql`AND date >= ${startDate}::date AND date <= ${endDate}::date` : sql``}
+    GROUP BY LOWER(portfolio)
+  `;
+  const portfolioComparePromise = hasCompareFilter
+    ? sql<PortfolioAdRow[]>`
+        SELECT
+          LOWER(portfolio) AS portfolio_key,
+          substring(LOWER(portfolio) from '([^ ]*)$') AS tail_key,
+          SUM(spend)::float AS spend
+        FROM accounting_ads
+        WHERE store_id = ${storeId}
+          AND date >= ${compareStartDate}::date AND date <= ${compareEndDate}::date
+        GROUP BY LOWER(portfolio)
+      `
+    : Promise.resolve([] as PortfolioAdRow[]);
+
   const storagePromise = options.includeSummaryColumns
     ? loadStoreSkuStorageMap(storeId, endDate || vnToday()).catch(() => null)
     : Promise.resolve(null);
-  const [filterOptions, rows, storageMap] = await Promise.all([filterOptionsPromise, rowsPromise, storagePromise]);
+  const [filterOptions, rows, storageMap, masterAdsRows, portfolioAdsRows, portfolioCompareRows] = await Promise.all([
+    filterOptionsPromise,
+    rowsPromise,
+    storagePromise,
+    masterAdsPromise,
+    portfolioAdsPromise,
+    portfolioComparePromise,
+  ]);
+  const adsBySku = matchPortfolioAds(masterAdsRows, portfolioAdsRows);
+  const compareAdsBySku = hasCompareFilter ? matchPortfolioAds(masterAdsRows, portfolioCompareRows) : null;
 
   const productTypes = Array.from(new Set(filterOptions.map((r) => r.product_type).filter(Boolean))) as string[];
   const statuses = Array.from(new Set(filterOptions.map((r) => r.status).filter(Boolean))) as string[];
 
   // 3. Process items in JavaScript with exact formulas
   const processedItems: SkuWinItem[] = rows.map((r) => {
+    const skuStr = String(r.sku || "");
+    const adMatch = adsBySku.get(skuStr);
     const revenue = Number(r.revenue || 0);
     const orderCount = Number(r.order_count || 0);
     const quantity = Number(r.quantity || 0);
-    const adsFee = Number(r.ads_fee || 0);
+    const adsFee = adMatch?.spend ?? 0;
     const basecost = Number(r.basecost || 0);
     const promotion = Number(r.promotion || 0);
     const returnCost = Number(r.return_cost || 0);
     const returnCount = Number(r.return_count || 0);
-    const revenueAds = Number(r.revenue_ads || 0);
+    const revenueAds = adMatch?.sales ?? 0;
     const allTimeQuantity = Number(r.all_time_quantity || 0);
     const shippedQty = Number(r.shipped_qty || 0);
 
@@ -480,7 +469,7 @@ export async function listSkuWin(
       compareRevenue = Number(r.compare_revenue || 0);
       const compareOrderCount = Number(r.compare_order_count || 0);
       compareQuantity = Number(r.compare_quantity || 0);
-      compareAdsFee = Number(r.compare_ads_fee || 0);
+      compareAdsFee = compareAdsBySku?.get(skuStr)?.spend ?? 0;
       const compareBasecost = Number(r.compare_basecost || 0);
       const comparePromo = Number(r.compare_promotion || 0);
       const compareAmzFee = Number(r.compare_amazon_fee || 0);

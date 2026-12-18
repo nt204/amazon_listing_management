@@ -985,6 +985,8 @@ export async function getDashboardSkuGroup(options: {
   allowedChannels?: DashboardAllowedChannels;
   /** YYYY-MM: chia Win / Test như trang KPI kinh doanh của tháng đó (SKU chưa tới Tháng đánh giá vẫn là Test) */
   kpiMonth?: string;
+  /** Bỏ qua truy vấn tồn kho khi caller (vd Báo cáo tuần) tự tính tồn kho riêng */
+  skipStock?: boolean;
 }): Promise<DashboardSkuGroupData> {
   const [allStores, latestDate, cache] = await Promise.all([
     listStores(),
@@ -1001,7 +1003,9 @@ export async function getDashboardSkuGroup(options: {
   const period = resolveDashboardPeriods(options.startDate ?? "", options.endDate ?? "", latestDate, "none").current;
   const [groupSkus, stockValues] = await Promise.all([
     loadGroupSkus(stores.map((s) => s.id), options.group, options.kpiMonth),
-    loadStockValues(cache, stores.map((s) => s.id), period.endDate, SKU_GROUP_STATUS[options.group]),
+    options.skipStock
+      ? Promise.resolve(new Map<string, StoreStockAt | null>())
+      : loadStockValues(cache, stores.map((s) => s.id), period.endDate, SKU_GROUP_STATUS[options.group]),
   ]);
 
   const perStore = await Promise.all(

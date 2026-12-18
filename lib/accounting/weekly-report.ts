@@ -281,7 +281,7 @@ async function computeWeeklyReport(
   const previousWeek = previousWeekSegment(week);
   const dataThrough = latestDate && latestDate < week.endDate ? latestDate : week.endDate;
   const monthStart = `${week.startDate.slice(0, 7)}-01`;
-  const base = { allowedChannels: options.allowedChannels };
+  const base = { allowedChannels: options.allowedChannels, skipStock: true };
 
   // Win / Test theo trạng thái Bảng mã như sheet "Data Win" / "Data Test" (không áp quy tắc Tháng đánh giá của trang KPI)
   const cur = { startDate: week.startDate, endDate: week.endDate };
