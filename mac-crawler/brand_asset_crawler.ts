@@ -9,6 +9,7 @@
  * - Chạy thử 1 store: npx tsx brand_asset_crawler.ts --store=HSOSTORE
  */
 import { chromium } from "playwright-core";
+import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { downloadBrandAssetFile, pushBrandAssetFile, ensureAmazonSession, getStoreList, loadEnv, startAdsPowerProfile, stopAdsPowerProfile } from "./crawler";
@@ -40,7 +41,10 @@ async function runStore(store: { store_name: string; profile_id: string }, dateS
       await ensureAmazonSession(page, store.store_name);
       const entityId = page.url().match(/entityId=([A-Z0-9]+)/)?.[1] || "";
       const file = await downloadBrandAssetFile(page, entityId ? `?entityId=${entityId}` : "", store.store_name, path.join(OUT_ROOT, dateStr, store.store_name), controller.signal);
-      return await pushBrandAssetFile(file);
+      const summary = await pushBrandAssetFile(file);
+      // Cùng dấu với bước chạy kèm crawl PPC: hôm nay đã nạp rồi thì crawl PPC không tải lại
+      fs.writeFileSync(path.join(path.dirname(file), ".pushed"), new Date().toISOString());
+      return summary;
     } finally {
       await browser.close().catch(() => {});
     }
