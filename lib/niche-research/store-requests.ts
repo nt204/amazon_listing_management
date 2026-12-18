@@ -26,6 +26,7 @@ export interface StoreRequestView {
   storeName: string | null;
   storeUrl: string;
   mode: StoreScanMode;
+  expandVariations: boolean;
   requestedByName: string;
   createdAt: string;
   status: ScanRequestStatus;
@@ -49,18 +50,20 @@ export async function createStoreRequests(
   teamId: string,
   items: Array<{ sellerId: string; storeUrl: string; storeName?: string | null; mode: StoreScanMode }>,
   actor: { id: string; name: string },
+  options: { expandVariations?: boolean } = {},
 ): Promise<{ created: number; batchId: string }> {
   const batchId = randomUUID();
   if (!items.length) return { created: 0, batchId };
+  const expandVariations = Boolean(options.expandVariations);
   const sql = await getDatabaseClient();
   let created = 0;
   for (const item of items) {
     const rows = await sql`
       INSERT INTO niche_store_requests (
-        team_id, seller_id, store_name, store_url, mode, requested_by, requested_by_name, batch_id
+        team_id, seller_id, store_name, store_url, mode, expand_variations, requested_by, requested_by_name, batch_id
       )
       VALUES (
-        ${teamId}, ${item.sellerId}, ${item.storeName ?? null}, ${item.storeUrl}, ${item.mode},
+        ${teamId}, ${item.sellerId}, ${item.storeName ?? null}, ${item.storeUrl}, ${item.mode}, ${expandVariations},
         ${actor.id}, ${actor.name}, ${batchId}
       )
       ON CONFLICT (team_id, seller_id) WHERE status = 'open' DO NOTHING
@@ -137,6 +140,7 @@ export async function claimNextStoreRequest(): Promise<{
   storeName: string | null;
   storeUrl: string;
   mode: StoreScanMode;
+  expandVariations: boolean;
 } | null> {
   const sql = await getDatabaseClient();
   const [row] = await sql<
@@ -147,9 +151,10 @@ export async function claimNextStoreRequest(): Promise<{
       store_name: string | null;
       store_url: string;
       mode: string;
+      expand_variations: boolean;
     }>
   >`
-    SELECT q.id, q.team_id, q.seller_id, q.store_name, q.store_url, q.mode
+    SELECT q.id, q.team_id, q.seller_id, q.store_name, q.store_url, q.mode, q.expand_variations
     FROM niche_store_requests q
     LEFT JOIN niche_research_runs r ON r.id = q.run_id
     WHERE q.status = 'open'
@@ -165,6 +170,7 @@ export async function claimNextStoreRequest(): Promise<{
     storeName: row.store_name,
     storeUrl: row.store_url,
     mode: row.mode === "full" ? "full" : "quick",
+    expandVariations: Boolean(row.expand_variations),
   };
 }
 
@@ -291,6 +297,7 @@ interface StoreRequestRow {
   store_name: string | null;
   store_url: string;
   mode: string;
+  expand_variations: boolean;
   requested_by_name: string;
   created_at: Date;
   status: ScanRequestStatus;
@@ -315,7 +322,7 @@ export async function listStoreRequests(
   const [rows, waitingOrder, info] = await Promise.all([
     sql<StoreRequestRow[]>`
       SELECT q.id, q.pinned_at, r.options->>'scannerHost' AS run_host, q.batch_id, q.requested_by, q.seen_at,
-             q.seller_id, q.store_name, q.store_url, q.mode, q.requested_by_name, q.created_at, q.status,
+             q.seller_id, q.store_name, q.store_url, q.mode, q.expand_variations, q.requested_by_name, q.created_at, q.status,
              q.attempts, q.run_id, q.asin_count, q.error, q.finished_at,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
              r.asin_count AS run_asin_count, r.summary AS run_summary
@@ -354,6 +361,7 @@ export async function listStoreRequests(
       storeName: r.store_name,
       storeUrl: r.store_url,
       mode: r.mode === "full" ? "full" : "quick",
+      expandVariations: Boolean(r.expand_variations),
       requestedByName: r.requested_by_name,
       createdAt: r.created_at.toISOString(),
       status: r.status,

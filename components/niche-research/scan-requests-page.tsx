@@ -1095,7 +1095,6 @@ function AddRequestDialog({
   const [taxonomy, setTaxonomy] = useState<TaxonomyEntry[] | null>(null);
   const [watchItems, setWatchItems] = useState<WatchItem[] | null>(null);
   const [text, setText] = useState("");
-  const [expandVariations, setExpandVariations] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const keywords = useMemo(() => parseKeywords(text), [text]);
@@ -1148,7 +1147,7 @@ function AddRequestDialog({
         mergedInBatch?: Array<{ keyword: string; into: string }>;
         alreadyOpen?: Array<{ keyword: string; existingKeyword: string; requestedByName: string }>;
       }>(
-        await sendJson(API, { keywords, expandVariations }),
+        await sendJson(API, { keywords }),
         "Không gửi được yêu cầu quét.",
       );
       const parts = [`+${num(res.created)} cụm vào hàng chờ`];
@@ -1250,16 +1249,6 @@ function AddRequestDialog({
             </div>
           )}
           {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-700">{error}</p>}
-          <label className="mt-3 flex cursor-pointer items-center gap-2 text-[13px] text-slate-700 select-none">
-            <input
-              type="checkbox"
-              checked={expandVariations}
-              onChange={(e) => setExpandVariations(e.target.checked)}
-              className="size-4 rounded border-slate-300 accent-[#2D8952]"
-            />
-            <span className="font-medium text-slate-800">Lấy cả biến thể con</span>
-            <span className="text-[12px] text-slate-500">(mở trang sản phẩm để bóc thêm ASIN con)</span>
-          </label>
           <div className="mt-3 flex items-center gap-3">
             <span className={`text-[13px] tabular-nums ${tooMany ? "font-semibold text-rose-700" : "text-slate-500"}`}>
               {tooMany ? `${num(keywords.length)}/${MAX_KEYWORDS} — quá nhiều` : keywords.length ? `${num(keywords.length)} cụm${minutes ? ` · ~${shortEta(minutes)}` : ""}` : "Mỗi dòng một cụm · ⌘/Ctrl+Enter"}

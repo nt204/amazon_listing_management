@@ -373,7 +373,7 @@ async function runChild(jobFile: string, resultFile: string) {
           skipRelevance: true,
           filters,
           productType: "POD gift or home-decor product",
-          expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 30, onProgress }),
+          ...(job.options.expandVariations ? { expandVariations: (parents) => crawlVariationsFromDp(parents, { maxParents: 30, onProgress }) } : {}),
           onProgress,
         }),
       );

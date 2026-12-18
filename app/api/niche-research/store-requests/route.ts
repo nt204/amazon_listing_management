@@ -63,6 +63,7 @@ export async function POST(request: Request) {
     const body = (await readJsonBody(request, 100_000)) as {
       stores?: unknown;
       mode?: unknown;
+      expandVariations?: unknown;
       seen?: unknown;
       larkNotify?: unknown;
     };
@@ -87,6 +88,7 @@ export async function POST(request: Request) {
       scope.teamId,
       stores.map((s) => ({ ...s, mode })),
       actorRef,
+      { expandVariations: body.expandVariations === true },
     );
     return Response.json({ created, already: stores.length - created, batchId });
   } catch (error) {

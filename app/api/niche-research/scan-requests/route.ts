@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
     const actorRef = { id: scope.actorId, name: actor.displayName || scope.actorId };
-    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown; expandVariations?: unknown };
+    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown };
 
     if (typeof body.larkNotify === "boolean") {
       await setNicheLarkSetting(scope.teamId, scope.actorId, body.larkNotify);
@@ -132,7 +132,6 @@ export async function POST(request: Request) {
       });
     }
     const { created, reused, batchId, alreadyOpen } = await createScanRequests(scope.teamId, items, actorRef, {
-      expandVariations: body.expandVariations === true,
       // Gõ cụm từ: keyword vừa quét xong trong 3 ngày thì dùng luôn kết quả. Bấm "Quét lại" (ids) thì quét thật.
       reuseFreshDays: body.keywords !== undefined ? REUSE_FRESH_DAYS : undefined,
     });

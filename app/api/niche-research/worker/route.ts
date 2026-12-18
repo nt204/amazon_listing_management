@@ -225,6 +225,7 @@ export async function POST(request: Request) {
               ...runOptionsFromSettings(settings),
               keywordTop: 0,
               personalRequest: true,
+              ...(storeReq.expandVariations ? { expandVariations: true } : {}),
               store: { sellerId: storeReq.sellerId, mode: storeReq.mode },
             };
             const label = storeReq.storeName ? `${storeReq.storeName} (${storeReq.sellerId})` : storeReq.sellerId;
@@ -243,7 +244,6 @@ export async function POST(request: Request) {
         const [item] = await listDueWatchItems(1, undefined, processReady ? undefined : "without", host);
         if (!item) return null;
         const reqFlags = await openScanRequestFlags(item.id);
-        const expandVariations = processReady && reqFlags.expandVariations;
         const baseOptions = runOptionsFromSettings(settings);
         // Ngách đã gộp keyword trùng nghĩa (dad ← daddy, father, papa): search thêm các keyword đó, gộp vào một lượt
         const variants = await listSearchVariants(item.teamId, item.keyword).catch(() => [] as string[]);
@@ -273,7 +273,6 @@ export async function POST(request: Request) {
           productType: item.productType ?? undefined,
           ...(variants.length ? { searchVariants: variants } : {}),
           ...(reqFlags.isRequest ? { personalRequest: true } : {}),
-          ...(expandVariations ? { expandVariations: true } : {}),
           ...(processReady ? {} : { crawlOnly: true }),
         };
         const claimed = await claimRemoteRun({

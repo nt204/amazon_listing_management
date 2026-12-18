@@ -832,6 +832,7 @@ function AddStoreDialog({
 }) {
   const [text, setText] = useState("");
   const [mode, setMode] = useState<"quick" | "full">("quick");
+  const [expandVariations, setExpandVariations] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const sellerIds = useMemo(() => extractSellerIds(text), [text]);
@@ -844,7 +845,7 @@ function AddStoreDialog({
     setError(null);
     try {
       const res = await json<{ created: number; already: number }>(
-        await sendJson(API, { stores: text, mode }),
+        await sendJson(API, { stores: text, mode, expandVariations }),
         "Không gửi được yêu cầu quét Store.",
       );
       const msg =
@@ -914,6 +915,17 @@ function AddStoreDialog({
               </button>
             </div>
           </div>
+
+          <label className="flex cursor-pointer items-center gap-2 text-[13px] text-slate-700 select-none">
+            <input
+              type="checkbox"
+              checked={expandVariations}
+              onChange={(e) => setExpandVariations(e.target.checked)}
+              className="size-4 rounded border-slate-300 accent-[#2D8952]"
+            />
+            <span className="font-medium text-slate-800">Lấy cả biến thể con</span>
+            <span className="text-[12px] text-slate-500">(mở trang sản phẩm để bóc thêm ASIN con)</span>
+          </label>
 
           {queue?.note && <p className="rounded-lg bg-amber-50 px-3 py-2 text-[12px] text-amber-800">{queue.note}</p>}
           {error && <p className="rounded-lg bg-rose-50 px-3 py-2 text-[13px] text-rose-700">{error}</p>}
