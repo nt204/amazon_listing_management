@@ -262,7 +262,7 @@ export function SbVideoPicker({
                 <div className="min-w-0 rounded-xl bg-slate-50 p-2">
                   {preview ? (
                     <>
-                      <video key={preview.assetId} src={preview.assetUrl} controls preload="metadata" className="max-h-[50vh] w-full rounded-lg bg-black" />
+                      <video key={preview.assetId} src={preview.assetUrl} controls autoPlay preload="auto" className="max-h-[50vh] w-full rounded-lg bg-black" />
                       <div className="mt-1.5 break-all text-[11px] font-semibold text-slate-600">{preview.assetName}</div>
                       <button
                         type="button"
