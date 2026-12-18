@@ -5051,6 +5051,134 @@ export async function getYearlyBaseCostMatrix(
   return { year, rows: filteredRows };
 }
 
+// ---- Phân trang Base Cost tháng: dựng ma trận cả năm 1 lần, lọc / sắp xếp / chia trang trên TOÀN BỘ SKU ----
+export type YearlyBaseCostSortKey = "product_type" | "brand" | "sku" | "asin" | "reference_hang_ton" | "reference_gia_von" | `month_${number}`;
+
+export interface YearlyBaseCostPage {
+  year: number;
+  rows: YearlyBaseCostRow[];
+  total: number;
+  page: number;
+  limit: number;
+  stats: { totalSku: number; withCostCount: number; avgCost: number };
+}
+
+const YEARLY_MATRIX_CACHE = new Map<string, { version: string; at: number; matrix: Promise<YearlyBaseCostRow[]> }>();
+const YEARLY_MATRIX_MAX_AGE_MS = 5 * 60_000;
+const YEARLY_MATRIX_MAX_ENTRIES = 8;
+
+export function invalidateYearlyBaseCostCache(storeId?: string) {
+  for (const key of [...YEARLY_MATRIX_CACHE.keys()]) {
+    if (!storeId || key.startsWith(`${storeId}:`)) YEARLY_MATRIX_CACHE.delete(key);
+  }
+}
+
+async function yearlyMatrixVersion(storeId: string): Promise<string> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ v: string }[]>`
+    SELECT
+      (SELECT COALESCE(MAX(updated_at)::text, '') || ':' || COUNT(*)::text FROM accounting_sku_master WHERE store_id = ${storeId} AND deleted_at IS NULL) || '|' ||
+      (SELECT COALESCE(MAX(updated_at)::text, '') || ':' || COUNT(*)::text FROM accounting_monthly_base_cost WHERE store_id = ${storeId} AND deleted_at IS NULL) || '|' ||
+      (SELECT COALESCE(MAX(updated_at)::text, '') || ':' || COUNT(*)::text FROM accounting_inbound_shipments WHERE store_id = ${storeId} AND deleted_at IS NULL) AS v
+  `;
+  return row?.v ?? "";
+}
+
+async function cachedYearlyMatrix(storeId: string, year: number): Promise<YearlyBaseCostRow[]> {
+  const version = await yearlyMatrixVersion(storeId);
+  const key = `${storeId}:${year}`;
+  const now = Date.now();
+  for (const [k, e] of YEARLY_MATRIX_CACHE) if (now - e.at > YEARLY_MATRIX_MAX_AGE_MS) YEARLY_MATRIX_CACHE.delete(k);
+  const hit = YEARLY_MATRIX_CACHE.get(key);
+  if (hit && hit.version === version) return hit.matrix;
+  const matrix = getYearlyBaseCostMatrix(storeId, year).then((m) => m.rows);
+  YEARLY_MATRIX_CACHE.delete(key);
+  YEARLY_MATRIX_CACHE.set(key, { version, at: now, matrix });
+  while (YEARLY_MATRIX_CACHE.size > YEARLY_MATRIX_MAX_ENTRIES) YEARLY_MATRIX_CACHE.delete(YEARLY_MATRIX_CACHE.keys().next().value!);
+  matrix.catch(() => YEARLY_MATRIX_CACHE.get(key)?.matrix === matrix && YEARLY_MATRIX_CACHE.delete(key));
+  return matrix;
+}
+
+export async function getYearlyBaseCostPage(
+  storeId: string,
+  year: number,
+  opts: { search?: string; sortBy?: string; sortDir?: "asc" | "desc"; page: number; limit: number; refMonth?: number },
+): Promise<YearlyBaseCostPage> {
+  const all = await cachedYearlyMatrix(storeId, year);
+  const term = opts.search?.trim().toLowerCase() || "";
+  const filtered = term
+    ? all.filter(
+        (r) =>
+          r.sku.toLowerCase().includes(term) ||
+          (r.asin && r.asin.toLowerCase().includes(term)) ||
+          (r.product_type && r.product_type.toLowerCase().includes(term)) ||
+          (r.brand && r.brand.toLowerCase().includes(term)),
+      )
+    : all;
+
+  // Thống kê trên toàn bộ kết quả lọc (không chỉ trang đang xem)
+  let withCostCount = 0;
+  let sumBaseCost = 0;
+  let countBaseCost = 0;
+  for (const r of filtered) {
+    if (r.gia_von_dau_nam > 0) withCostCount++;
+    for (let m = 1; m <= 12; m++) {
+      const cost = r.months[m]?.basecost;
+      if (cost && cost > 0) {
+        sumBaseCost += cost;
+        countBaseCost++;
+      }
+    }
+  }
+
+  // Sắp xếp trên toàn bộ kết quả lọc; mặc định giữ thứ tự bảng mã. Ô trống luôn xuống cuối.
+  let sorted = filtered;
+  const sortBy = opts.sortBy;
+  if (sortBy) {
+    const dir = opts.sortDir === "desc" ? -1 : 1;
+    const refMonth = Math.min(12, Math.max(1, opts.refMonth ?? new Date().getMonth() + 1));
+    const textKey = sortBy === "product_type" || sortBy === "brand" || sortBy === "sku" || sortBy === "asin" ? sortBy : null;
+    const numOf = (r: YearlyBaseCostRow): number | null => {
+      let v: number | null | undefined;
+      if (sortBy === "reference_hang_ton") v = r.months[refMonth]?.sl_ton_dau_ky ?? r.hang_ton_dau_nam;
+      else if (sortBy === "reference_gia_von") v = r.months[refMonth]?.basecost_dau_ky ?? r.gia_von_dau_nam;
+      else if (/^month_(\d{1,2})$/.test(sortBy)) v = r.months[Number(sortBy.slice(6))]?.basecost;
+      else return null;
+      return v == null ? null : Number(v);
+    };
+    const isNumeric = !textKey && /^(reference_hang_ton|reference_gia_von|month_\d{1,2})$/.test(sortBy);
+    if (textKey || isNumeric) {
+      const collator = new Intl.Collator("vi", { numeric: true, sensitivity: "base" });
+      sorted = [...filtered].sort((a, b) => {
+        if (textKey) {
+          const x = a[textKey]?.trim() || "";
+          const y = b[textKey]?.trim() || "";
+          if (!x !== !y) return !x ? 1 : -1;
+          return collator.compare(x, y) * dir || collator.compare(a.sku, b.sku);
+        }
+        const x = numOf(a);
+        const y = numOf(b);
+        const xe = x == null || x === 0;
+        const ye = y == null || y === 0;
+        if (xe !== ye) return xe ? 1 : -1;
+        return ((x ?? 0) - (y ?? 0)) * dir || collator.compare(a.sku, b.sku);
+      });
+    }
+  }
+
+  const limit = Math.min(500, Math.max(1, Math.floor(opts.limit) || 100));
+  const maxPage = Math.max(1, Math.ceil(sorted.length / limit));
+  const page = Math.min(maxPage, Math.max(1, Math.floor(opts.page) || 1));
+  return {
+    year,
+    rows: sorted.slice((page - 1) * limit, page * limit),
+    total: sorted.length,
+    page,
+    limit,
+    stats: { totalSku: filtered.length, withCostCount, avgCost: countBaseCost > 0 ? sumBaseCost / countBaseCost : 0 },
+  };
+}
+
 /**
  * Tự động tính toán chuỗi 12 tháng liên tục cho toàn bộ SKUs của một năm từ bảng CHI TIẾT ĐI HÀNG
  */

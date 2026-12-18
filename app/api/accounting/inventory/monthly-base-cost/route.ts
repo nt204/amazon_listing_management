@@ -4,7 +4,8 @@ import { requireStoreAccess } from "@/lib/accounting/access";
 import {
   applyMonthlyBaseCostToSkuMaster,
   deleteMonthlyBaseCostItem,
-  getYearlyBaseCostMatrix,
+  getYearlyBaseCostPage,
+  invalidateYearlyBaseCostCache,
   listMonthlyBaseCostPeriods,
   listMonthlyBaseCosts,
   syncMonthlyBaseCostFromInbound,
@@ -55,13 +56,16 @@ export async function GET(request: Request) {
     // Chế độ xem ma trận 12 tháng theo năm (Bố cục như file Excel / Google Sheets)
     if (yearParam || searchParams.get("mode") === "yearly") {
       const year = Number(yearParam) || new Date().getFullYear();
-      const matrix = await getYearlyBaseCostMatrix(storeId, year, search);
-      return Response.json({
-        mode: "yearly",
-        year,
-        rows: matrix.rows,
-        count: matrix.rows.length,
+      const sortDir = searchParams.get("sort_dir") === "desc" ? "desc" : "asc";
+      const result = await getYearlyBaseCostPage(storeId, year, {
+        search,
+        sortBy: searchParams.get("sort_by") || undefined,
+        sortDir,
+        page: Number(searchParams.get("page")) || 1,
+        limit: Number(searchParams.get("limit")) || 100,
+        refMonth: Number(searchParams.get("ref_month")) || undefined,
       });
+      return Response.json({ mode: "yearly", ...result, count: result.total });
     }
 
     let period = searchParams.get("period");
@@ -84,7 +88,7 @@ export async function GET(request: Request) {
   }
 }
 
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   try {
     const actor = await authorize(request, "write", "accounting");
     const body = (await readJsonBody(request, 50_000)) as any;
@@ -171,7 +175,7 @@ export async function POST(request: Request) {
   }
 }
 
-export async function PATCH(request: Request) {
+async function handlePATCH(request: Request) {
   try {
     const actor = await authorize(request, "write", "accounting");
     const body = (await readJsonBody(request, 10_000)) as any;
@@ -195,7 +199,7 @@ export async function PATCH(request: Request) {
   }
 }
 
-export async function DELETE(request: Request) {
+async function handleDELETE(request: Request) {
   try {
     const actor = await authorize(request, "write", "accounting");
     const { searchParams } = new URL(request.url);
@@ -214,3 +218,15 @@ export async function DELETE(request: Request) {
     return routeErrorResponse(error, "Failed to delete item.", 500);
   }
 }
+
+// Mọi lệnh ghi xong thì bỏ cache ma trận cả năm để lần đọc kế tiếp thấy số mới ngay.
+async function withCacheReset(handler: (request: Request) => Promise<Response>, request: Request) {
+  try {
+    return await handler(request);
+  } finally {
+    invalidateYearlyBaseCostCache();
+  }
+}
+export const POST = (request: Request) => withCacheReset(handlePOST, request);
+export const PATCH = (request: Request) => withCacheReset(handlePATCH, request);
+export const DELETE = (request: Request) => withCacheReset(handleDELETE, request);

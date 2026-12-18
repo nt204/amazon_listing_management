@@ -1,6 +1,6 @@
 "use client";
 
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useState } from "react";
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import {
   ArrowClockwiseIcon,
   CalculatorIcon,
@@ -26,6 +26,7 @@ import {
   createTextWidthMeasurer,
 } from "./column-manager-modal";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
+import { PaginationBar } from "./pagination-bar";
 
 export interface MonthlyBaseCostViewRef {
   syncYear: () => void;
@@ -173,6 +174,19 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
   ) {
     const [year, setYearState] = useState<number>(propYear || 2026);
     const [rows, setRows] = useState<YearlyBaseCostRow[]>([]);
+    const [total, setTotal] = useState(0);
+    const [stats, setStats] = useState({ totalSku: 0, withCostCount: 0, avgCost: 0 });
+    const [page, setPage] = useState(1);
+    const [limit, setLimit] = useState(100);
+    const [sort, setSort] = useState<{ by: string; dir: "asc" | "desc" } | null>(null);
+    // Đổi kho / năm / từ khoá tìm kiếm thì quay về trang 1 (điều chỉnh state ngay lúc render, không tốn thêm lượt tải)
+    const [pageScope, setPageScope] = useState(`${storeId}|${propYear ?? ""}|${propSearch}`);
+    const scopeKey = `${storeId}|${propYear ?? ""}|${propSearch}`;
+    if (scopeKey !== pageScope) {
+      setPageScope(scopeKey);
+      setPage(1);
+    }
+    const fetchSeq = useRef(0);
     const [loading, setLoading] = useState(false);
     const [syncingYear, setSyncingYear] = useState(false);
     const [headerDragId, setHeaderDragId] = useState<string | null>(null);
@@ -325,30 +339,42 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
     // Fetch 12-month matrix data
     const fetchYearlyMatrix = async (targetYear = year, searchTerm = propSearch) => {
       if (!storeId) return;
+      const seq = ++fetchSeq.current;
       setLoading(true);
       try {
         const q = new URLSearchParams({
           store_id: storeId,
           year: String(targetYear),
           mode: "yearly",
+          page: String(page),
+          limit: String(limit),
+          ref_month: String(new Date().getMonth() + 1),
         });
         if (searchTerm && searchTerm.trim()) {
           q.append("search", searchTerm.trim());
         }
+        if (sort) {
+          q.append("sort_by", sort.by);
+          q.append("sort_dir", sort.dir);
+        }
         const res = await fetch(`/api/accounting/inventory/monthly-base-cost?${q}`);
         if (!res.ok) throw new Error("Không thể tải bảng ma trận Base Cost 12 tháng.");
         const data = await res.json();
+        if (seq !== fetchSeq.current) return; // đã có lượt tải mới hơn
         setRows(data.rows || []);
+        setTotal(data.total ?? 0);
+        if (data.stats) setStats(data.stats);
+        if (data.page && data.page !== page) setPage(data.page);
       } catch (err) {
-        notify((err as Error).message, "error");
+        if (seq === fetchSeq.current) notify((err as Error).message, "error");
       } finally {
-        setLoading(false);
+        if (seq === fetchSeq.current) setLoading(false);
       }
     };
 
     useEffect(() => {
       fetchYearlyMatrix(year, propSearch);
-    }, [storeId, year, propSearch]);
+    }, [storeId, year, propSearch, page, limit, sort]);
 
     // Tự động tính 12 tháng từ Chi Tiết Đi Hàng (Cascade Calculation)
     const handleSyncYear = async () => {
@@ -454,43 +480,18 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
       }
     };
 
-    // Filter rows based on search query (SKU, ASIN, Product Type, Brand)
-    const displayRows = useMemo(() => {
-      if (!propSearch || !propSearch.trim()) return rows;
-      const term = propSearch.trim().toLowerCase();
-      return rows.filter(
-        (r) =>
-          r.sku.toLowerCase().includes(term) ||
-          (r.asin && r.asin.toLowerCase().includes(term)) ||
-          (r.product_type && r.product_type.toLowerCase().includes(term)) ||
-          (r.brand && r.brand.toLowerCase().includes(term)),
-      );
-    }, [rows, propSearch]);
+    // Tìm kiếm, sắp xếp, thống kê đều làm trên server theo toàn bộ SKU; ở đây chỉ hiển thị trang hiện tại.
+    const displayRows = rows;
+    const totalPages = Math.max(1, Math.ceil(total / limit));
 
-    // Summary statistics
-    const stats = useMemo(() => {
-      const totalSku = displayRows.length;
-      let withCostCount = 0;
-      let sumBaseCost = 0;
-      let countBaseCost = 0;
-
-      for (const r of displayRows) {
-        if (r.gia_von_dau_nam > 0) withCostCount++;
-        for (let m = 1; m <= 12; m++) {
-          const cost = r.months[m]?.basecost;
-          if (cost && cost > 0) {
-            sumBaseCost += cost;
-            countBaseCost++;
-          }
-        }
-      }
-      const avgCost = countBaseCost > 0 ? sumBaseCost / countBaseCost : 0;
-      return {
-        totalSku,
-        withCostCount,
-        avgCost,
-      };
-    }, [displayRows]);
+    const SORTABLE = useMemo(
+      () => new Set(["product_type", "sku", "asin", "reference_hang_ton", "reference_gia_von", ...Array.from({ length: 12 }, (_, i) => `month_${i + 1}`)]),
+      [],
+    );
+    const toggleSort = (id: string) => {
+      setSort((cur) => (cur?.by !== id ? { by: id, dir: "asc" } : cur.dir === "asc" ? { by: id, dir: "desc" } : null));
+      setPage(1);
+    };
 
     // Cột tham chiếu phải phản ánh tồn đầu của tháng đang theo dõi, tức tồn cuối
     // tháng trước trong Excel, thay vì luôn cố định ở ngày 1/1.
@@ -539,7 +540,7 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
         {/* Quick Summary Pill Bar */}
         <div className="flex items-center gap-4 px-4 py-2 text-xs bg-slate-100/70 dark:bg-slate-900/60 border-b border-slate-200/80 dark:border-slate-800 text-slate-600 dark:text-slate-400">
           <div>
-            Tổng số SKU: <strong className="text-slate-900 dark:text-slate-100">{stats.totalSku}</strong>
+            Tổng số SKU: <strong className="text-slate-900 dark:text-slate-100">{stats.totalSku.toLocaleString()}</strong>
           </div>
           <div>•</div>
           <div>
@@ -562,7 +563,7 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
               ))}
             </colgroup>
             {/* Header Row */}
-            <thead className="sticky top-0 z-20 shadow-xs text-left">
+            <thead className="sticky top-0 z-30 shadow-xs text-left">
               <tr className="acc-inventory-column-head h-10 text-xs select-none">
                 {activeColumns.map((col) => {
                   const f = getCellFreezeProps(col.id, true);
@@ -653,10 +654,15 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
                       }}
                       onColumnClick={onColumnContextMenu ? (id, event) => onColumnContextMenu(id, event.clientX, event.clientY) : undefined}
                     >
-                      <div className="w-full flex items-center justify-center text-center overflow-hidden">
-                        <div className="line-clamp-2 break-words whitespace-normal leading-tight max-w-full" title={col.label}>
+                      <div
+                        className={`w-full flex items-center justify-center gap-1 text-center overflow-hidden ${SORTABLE.has(col.id) ? "cursor-pointer" : ""}`}
+                        onClick={SORTABLE.has(col.id) ? () => toggleSort(col.id) : undefined}
+                        title={SORTABLE.has(col.id) ? `${col.label} — bấm để sắp xếp toàn bộ SKU` : col.label}
+                      >
+                        <div className="line-clamp-2 break-words whitespace-normal leading-tight max-w-full">
                           {labelContent}
                         </div>
+                        {sort?.by === col.id && <span className="shrink-0 text-[10px]">{sort.dir === "asc" ? "▲" : "▼"}</span>}
                       </div>
                     </ColumnHeaderCell>
                   );
@@ -999,6 +1005,19 @@ export const MonthlyBaseCostView = forwardRef<MonthlyBaseCostViewRef, MonthlyBas
           </table>
         </div>
       </div>
+
+      <PaginationBar
+        page={page}
+        totalPages={totalPages}
+        totalItems={total}
+        limit={limit}
+        onPageChange={setPage}
+        onLimitChange={(l) => {
+          setLimit(l);
+          setPage(1);
+        }}
+        label="SKU"
+      />
 
       {/* MODAL 2: Lightbox xem ảnh Mockup lớn */}
       {previewImage && (
