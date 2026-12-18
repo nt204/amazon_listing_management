@@ -94,6 +94,8 @@ export const FbmPwCostView = forwardRef<FbmPwCostViewRef, FbmPwCostViewProps>(fu
     },
     enabled: !!storeId,
     placeholderData: keepPreviousData,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   });
 
   useImperativeHandle(ref, () => ({

@@ -172,12 +172,33 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
       GROUP BY ao.amazon_order_id
     ),
     -- Gộp đơn gửi lại RS-/RS-RS- vào Order ID gốc (1 đơn gửi lại mất thêm 1 lần basecost)
+    fbm_costs_matched AS (
+      SELECT
+        regexp_replace(c.order_id, '^(RS-)+', '', 'i') AS base_order_id,
+        c.order_id,
+        c.total_fee,
+        c.factory_status,
+        c.source,
+        c.file_name,
+        c.factory_sup,
+        c.updated_at,
+        accounting_fbm_cost_excluded(c.factory_status) AS excluded
+      FROM accounting_fbm_order_costs c
+    ),
     fbm_costs AS (
       SELECT
-        regexp_replace(c.order_id, '^(RS-)+', '', 'i') AS order_id,
-        ${COST_AGG(sql)}
-      FROM accounting_fbm_order_costs c
-      WHERE regexp_replace(c.order_id, '^(RS-)+', '', 'i') IN (SELECT amazon_order_id FROM o)
+        c.base_order_id AS order_id,
+        COALESCE(SUM(c.total_fee) FILTER (WHERE NOT c.excluded), 0)::float AS total_fee,
+        bool_or(c.excluded) AS has_excluded,
+        json_agg(json_build_object(
+          'order_id', c.order_id, 'status', c.factory_status, 'excluded', c.excluded
+        ) ORDER BY c.order_id) FILTER (WHERE COALESCE(c.factory_status, '') <> '') AS statuses,
+        array_agg(DISTINCT ${STATUS_LABEL(sql)}) FILTER (WHERE COALESCE(c.factory_status, '') <> '') AS status_labels,
+        string_agg(DISTINCT c.source, ', ' ORDER BY c.source) AS source,
+        string_agg(DISTINCT NULLIF(c.file_name, ''), ', ' ORDER BY NULLIF(c.file_name, '')) AS file_name,
+        string_agg(DISTINCT c.factory_sup, ', ' ORDER BY c.factory_sup) AS factory_sup,
+        MAX(c.updated_at) AS updated_at
+      FROM fbm_costs_matched c
       GROUP BY 1
     ),
     base AS (
@@ -237,70 +258,78 @@ function filteredRows(sql: Sql, storeId: string, filter: FbmPwFilter) {
 const ORDER_BY = (sql: Sql) => sql`ORDER BY f.order_date DESC NULLS LAST, f.updated_at DESC NULLS LAST, f.order_id`;
 
 // ---- Danh sách đơn của store giữ trong bộ nhớ server ----
-// Dựng danh sách (~90k đơn FASTPEACE: gộp dòng đơn + phí xưởng) mất 2–3 s trên production; trước đây mỗi lần đổi bộ lọc /
-// chuyển trang đều dựng lại. Giờ dựng 1 lần cho mỗi store rồi lọc / đếm / chia trang bằng JS. Dùng lại khi phiên bản dữ
-// liệu kế toán (accounting_dashboard_data_version — tăng sau mọi lệnh ghi Orders, Bảng mã FBM, phí xưởng…) không đổi.
-type BaseEntry = { version: string; at: number; rows: Promise<FbmPwCostRow[]> };
+// Chỉ phụ thuộc 3 bảng của FBM/store (accounting_fbm_order_costs, accounting_orders Merchant của store,
+// accounting_sku_master_fbm của store) thay vì accounting_dashboard_data_version toàn cục (vốn bị FBA/Ads của store khác làm miss).
+type PreparedRow = {
+  row: FbmPwCostRow;
+  searchHaystack: string;
+  dateStr: string;
+  monthStr: string;
+  supList: (string | null)[];
+  statusLabelList: (string | null)[];
+  statusLabels: string[] | null;
+  feeNum: number;
+};
+
+type BaseEntry = { version: string; at: number; prepared: Promise<PreparedRow[]> };
 const BASE_CACHE = new Map<string, BaseEntry>();
 const BASE_MAX_AGE_MS = 30 * 60_000;
 const BASE_MAX_STORES = 6;
 
-async function dataVersion(sql: Sql): Promise<string> {
+type FilterResult = {
+  shown: FbmPwCostRow[];
+  totalNetPrice: number;
+  sups: FbmPwSup[];
+  statusCounts: FbmPwStatusCounts;
+  factoryStatuses: FbmPwFactoryStatus[];
+};
+const FILTER_CACHE = new Map<string, FilterResult>();
+const FILTER_CACHE_MAX = 24;
+
+function prepareRow(r: FbmPwCostRow & { status_labels?: string[] | null }): PreparedRow {
+  const { status_labels: labels = null, ...row } = r;
+  return {
+    row,
+    searchHaystack: `${row.order_id}\0${row.file_name ?? ""}\0${row.skus ?? ""}\0${row.sup ?? ""}`.toLowerCase(),
+    dateStr: row.order_date ? row.order_date.slice(0, 10) : "",
+    monthStr: row.order_date ? row.order_date.slice(0, 7) : "",
+    supList: row.sup ? row.sup.split(", ") : [null],
+    statusLabelList: labels ?? [null],
+    statusLabels: labels,
+    feeNum: Number(row.total_fee) || 0,
+  };
+}
+
+async function fbmBaseVersion(sql: Sql, storeId: string): Promise<string> {
   try {
     const [row] = await sql<{ v: string }[]>`
-      SELECT last_value::text || CASE WHEN is_called THEN '' ELSE '*' END AS v FROM accounting_dashboard_data_version
+      SELECT
+        (SELECT COALESCE(MAX(updated_at)::text, '') || ':' || COUNT(*)::text FROM accounting_fbm_order_costs) || '|' ||
+        (SELECT COALESCE(MAX(updated_at)::text, '') || ':' || COUNT(*)::text FROM accounting_orders WHERE store_id = ${storeId} AND fulfillment_channel = 'Merchant') || '|' ||
+        (SELECT COALESCE(MAX(updated_at)::text, '') || ':' || COUNT(*)::text FROM accounting_sku_master_fbm WHERE store_id = ${storeId} AND deleted_at IS NULL) AS v
     `;
     return row?.v ?? "";
   } catch {
-    return String(Math.floor(Date.now() / 60_000)); // chưa có migration 123: dùng lại trong 1 phút
+    return String(Math.floor(Date.now() / 60_000));
   }
 }
 
-async function storeBaseRows(sql: Sql, storeId: string): Promise<FbmPwCostRow[]> {
-  const version = await dataVersion(sql);
+async function storeBaseRows(sql: Sql, storeId: string): Promise<{ version: string; rows: PreparedRow[] }> {
+  const version = await fbmBaseVersion(sql, storeId);
   const now = Date.now();
   for (const [key, entry] of BASE_CACHE) if (now - entry.at > BASE_MAX_AGE_MS) BASE_CACHE.delete(key);
   const hit = BASE_CACHE.get(storeId);
-  if (hit && hit.version === version) return hit.rows;
-  const rows = sql<FbmPwCostRow[]>`SELECT f.* FROM (${filteredRows(sql, storeId, {})}) f ${ORDER_BY(sql)}`.then((r) => [...r]);
+  if (hit && hit.version === version) {
+    return { version, rows: await hit.prepared };
+  }
+  const prepared = sql<(FbmPwCostRow & { status_labels?: string[] | null })[]>`
+    SELECT f.* FROM (${filteredRows(sql, storeId, {})}) f ${ORDER_BY(sql)}
+  `.then((r) => r.map(prepareRow));
   BASE_CACHE.delete(storeId);
-  BASE_CACHE.set(storeId, { version, at: now, rows });
+  BASE_CACHE.set(storeId, { version, at: now, prepared });
   while (BASE_CACHE.size > BASE_MAX_STORES) BASE_CACHE.delete(BASE_CACHE.keys().next().value!);
-  rows.catch(() => BASE_CACHE.get(storeId)?.rows === rows && BASE_CACHE.delete(storeId));
-  return rows;
-}
-
-type RowTest = (row: FbmPwCostRow) => boolean;
-
-/** Điều kiện lọc như filteredRows (SQL) nhưng chạy trên danh sách trong bộ nhớ. */
-function rowTests(filter: FbmPwFilter) {
-  const q = filter.search?.trim().toLowerCase() || "";
-  const month = filter.month && /^\d{4}-\d{2}$/.test(filter.month) ? filter.month : null;
-  const isDate = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
-  const from = isDate(filter.from);
-  const to = isDate(filter.to);
-  const sup = filter.sup?.trim() || null;
-  const status = filter.status?.trim() || null;
-  const costStatus = filter.costStatus === "imported" || filter.costStatus === "provisional" ? filter.costStatus : null;
-  const has = (v: string | null, needle: string) => !!v && v.toLowerCase().includes(needle);
-  const base: RowTest = (r) =>
-    (!q || has(r.order_id, q) || has(r.file_name, q) || has(r.skus, q) || has(r.sup, q)) &&
-    (!month || (r.order_date ?? "").slice(0, 7) === month) &&
-    (!from || (!!r.order_date && r.order_date.slice(0, 10) >= from)) &&
-    (!to || (!!r.order_date && r.order_date.slice(0, 10) <= to));
-  const supOk: RowTest = (r) => !sup || (sup === "none" ? r.sup == null : (r.sup ?? "").split(", ").includes(sup));
-  const labels = (r: FbmPwCostRow) => (r as FbmPwCostRow & { status_labels?: string[] | null }).status_labels ?? null;
-  const statusOk: RowTest = (r) => !status || (status === "none" ? labels(r) == null : (labels(r) ?? []).includes(status));
-  const costOk: RowTest = (r) => !costStatus || r.cost_status === costStatus;
-  return { base, supOk, statusOk, costOk, labels };
-}
-
-/** Lọc trên danh sách trong bộ nhớ; null = bộ lọc không làm được bằng JS (Order ID chưa khớp đơn) → dùng SQL. */
-async function cachedFiltered(sql: Sql, storeId: string, filter: FbmPwFilter) {
-  if (filter.month === "none") return null;
-  const all = await storeBaseRows(sql, storeId);
-  const t = rowTests(filter);
-  return { all: all.filter(t.base), t };
+  prepared.catch(() => BASE_CACHE.get(storeId)?.prepared === prepared && BASE_CACHE.delete(storeId));
+  return { version, rows: await prepared };
 }
 
 const byGroup = <T extends { rows: number }>(key: (x: T) => string | null) => (a: T, b: T) => {
@@ -309,6 +338,76 @@ const byGroup = <T extends { rows: number }>(key: (x: T) => string | null) => (a
   if ((ka == null) !== (kb == null)) return ka == null ? 1 : -1;
   return b.rows - a.rows || (ka ?? "").localeCompare(kb ?? "");
 };
+
+function computeFilteredResult(items: PreparedRow[], filter: FbmPwFilter): FilterResult {
+  const q = filter.search?.trim().toLowerCase() || "";
+  const month = filter.month && /^\d{4}-\d{2}$/.test(filter.month) ? filter.month : null;
+  const isDate = (v?: string) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : null);
+  const from = isDate(filter.from);
+  const to = isDate(filter.to);
+  const sup = filter.sup?.trim() || null;
+  const status = filter.status?.trim() || null;
+  const costStatus = filter.costStatus === "imported" || filter.costStatus === "provisional" ? filter.costStatus : null;
+
+  const shown: FbmPwCostRow[] = [];
+  let totalNet = 0;
+  const supMap = new Map<string | null, FbmPwSup>();
+  const statusMap = new Map<string | null, FbmPwFactoryStatus>();
+  const counts: FbmPwStatusCounts = { all: 0, imported: 0, provisional: 0 };
+
+  for (let i = 0; i < items.length; i++) {
+    const p = items[i];
+    if (q && !p.searchHaystack.includes(q)) continue;
+    if (month && p.monthStr !== month) continue;
+    if (from && (!p.dateStr || p.dateStr < from)) continue;
+    if (to && (!p.dateStr || p.dateStr > to)) continue;
+
+    const r = p.row;
+    const s = !sup || (sup === "none" ? r.sup == null : p.supList.includes(sup));
+    const st = !status || (status === "none" ? p.statusLabels == null : p.statusLabels != null && p.statusLabels.includes(status));
+    const c = !costStatus || r.cost_status === costStatus;
+    const fee = p.feeNum;
+
+    if (s && st && c) {
+      shown.push(r);
+      totalNet += fee;
+    }
+    if (st && c) {
+      for (const name of p.supList) {
+        let g = supMap.get(name);
+        if (!g) {
+          g = { sup: name, rows: 0, net_price: 0 };
+          supMap.set(name, g);
+        }
+        g.rows += 1;
+        g.net_price += fee;
+      }
+    }
+    if (s && st) {
+      counts.all += 1;
+      counts[r.cost_status] += 1;
+    }
+    if (s && c) {
+      for (const label of p.statusLabelList) {
+        let g = statusMap.get(label);
+        if (!g) {
+          g = { status: label, rows: 0, net_price: 0, excluded: label != null && isFbmCostExcluded(label) };
+          statusMap.set(label, g);
+        }
+        g.rows += 1;
+        g.net_price += fee;
+      }
+    }
+  }
+
+  return {
+    shown,
+    totalNetPrice: totalNet,
+    sups: [...supMap.values()].sort(byGroup((x) => x.sup)),
+    statusCounts: counts,
+    factoryStatuses: [...statusMap.values()].sort(byGroup((x) => x.status)),
+  };
+}
 
 export async function listFbmPwCosts(
   storeId: string,
@@ -323,65 +422,48 @@ export async function listFbmPwCosts(
 }> {
   const sql = await getDatabaseClient();
   const offset = (Math.max(1, filter.page) - 1) * filter.limit;
-  const cached = await cachedFiltered(sql, storeId, filter);
-  const rowsAll = cached
-    ? cached.all
-    : await sql<FbmPwCostRow[]>`SELECT f.* FROM (${filteredRows(sql, storeId, { ...filter, sup: undefined, status: undefined, costStatus: undefined })}) f ${ORDER_BY(sql)}`;
-  const t = cached?.t ?? rowTests({ sup: filter.sup, status: filter.status, costStatus: filter.costStatus });
 
-  // Số đếm của mỗi ô lọc bỏ điều kiện của chính nó (chọn Sup A vẫn thấy số dòng của Sup B)
-  const shown: FbmPwCostRow[] = [];
-  let totalNet = 0;
-  const supMap = new Map<string | null, FbmPwSup>();
-  const statusMap = new Map<string | null, FbmPwFactoryStatus>();
-  const counts: FbmPwStatusCounts = { all: 0, imported: 0, provisional: 0 };
-  for (const r of rowsAll) {
-    const s = t.supOk(r);
-    const st = t.statusOk(r);
-    const c = t.costOk(r);
-    const fee = Number(r.total_fee) || 0;
-    if (s && st && c) {
-      shown.push(r);
-      totalNet += fee;
-    }
-    if (st && c) {
-      for (const name of r.sup ? r.sup.split(", ") : [null]) {
-        const g = supMap.get(name) ?? { sup: name, rows: 0, net_price: 0 };
-        g.rows += 1;
-        g.net_price += fee;
-        supMap.set(name, g);
-      }
-    }
-    if (s && st) {
-      counts.all += 1;
-      counts[r.cost_status] += 1;
-    }
-    if (s && c) {
-      // 1 đơn có thể có nhiều nhãn Status (đơn gốc + đơn gửi lại RS-)
-      for (const label of t.labels(r) ?? [null]) {
-        const g = statusMap.get(label) ?? { status: label, rows: 0, net_price: 0, excluded: label != null && isFbmCostExcluded(label) };
-        g.rows += 1;
-        g.net_price += fee;
-        statusMap.set(label, g);
-      }
+  let result: FilterResult;
+  if (filter.month === "none") {
+    const raw = await sql<(FbmPwCostRow & { status_labels?: string[] | null })[]>`
+      SELECT f.* FROM (${filteredRows(sql, storeId, { ...filter, sup: undefined, status: undefined, costStatus: undefined })}) f ${ORDER_BY(sql)}
+    `;
+    result = computeFilteredResult(raw.map(prepareRow), {
+      sup: filter.sup,
+      status: filter.status,
+      costStatus: filter.costStatus,
+    });
+  } else {
+    const { version, rows: prepared } = await storeBaseRows(sql, storeId);
+    const cacheKey = `${storeId}\0${version}\0${filter.search?.trim().toLowerCase() ?? ""}\0${filter.month ?? ""}\0${filter.from ?? ""}\0${filter.to ?? ""}\0${filter.sup ?? ""}\0${filter.status ?? ""}\0${filter.costStatus ?? ""}`;
+    const cached = FILTER_CACHE.get(cacheKey);
+    if (cached) {
+      result = cached;
+    } else {
+      result = computeFilteredResult(prepared, filter);
+      FILTER_CACHE.delete(cacheKey);
+      FILTER_CACHE.set(cacheKey, result);
+      while (FILTER_CACHE.size > FILTER_CACHE_MAX) FILTER_CACHE.delete(FILTER_CACHE.keys().next().value!);
     }
   }
+
   return {
-    rows: shown.slice(offset, offset + filter.limit),
-    total: shown.length,
-    totalNetPrice: totalNet,
-    sups: [...supMap.values()].sort(byGroup((x) => x.sup)),
-    statusCounts: counts,
-    factoryStatuses: [...statusMap.values()].sort(byGroup((x) => x.status)),
+    rows: result.shown.slice(offset, offset + filter.limit),
+    total: result.shown.length,
+    totalNetPrice: result.totalNetPrice,
+    sups: result.sups,
+    statusCounts: result.statusCounts,
+    factoryStatuses: result.factoryStatuses,
   };
 }
 
 export async function exportFbmPwCosts(storeId: string, filter: FbmPwFilter): Promise<FbmPwCostRow[]> {
   const sql = await getDatabaseClient();
-  const cached = await cachedFiltered(sql, storeId, filter);
-  if (!cached) return sql<FbmPwCostRow[]>`SELECT f.* FROM (${filteredRows(sql, storeId, filter)}) f ${ORDER_BY(sql)}`;
-  const { t } = cached;
-  return cached.all.filter((r) => t.supOk(r) && t.statusOk(r) && t.costOk(r));
+  if (filter.month === "none") {
+    return sql<FbmPwCostRow[]>`SELECT f.* FROM (${filteredRows(sql, storeId, filter)}) f ${ORDER_BY(sql)}`;
+  }
+  const { rows: prepared } = await storeBaseRows(sql, storeId);
+  return computeFilteredResult(prepared, filter).shown;
 }
 
 export interface FbmCostSaveResult {
@@ -438,6 +520,12 @@ export async function saveFbmOrderCosts(
       `
     : [];
   const matched = stores.reduce((n, s) => n + s.orders, 0);
+  if (inserted > 0 || updated > 0) {
+    FILTER_CACHE.clear();
+    for (const s of stores.slice(0, BASE_MAX_STORES)) {
+      void storeBaseRows(sql, s.store_id).catch(() => {});
+    }
+  }
   return {
     inserted,
     updated,

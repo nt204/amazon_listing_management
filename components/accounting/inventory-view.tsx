@@ -1571,6 +1571,12 @@ function InventoryViewInner() {
   const baseCostChannel: SkuChannel = !storeCanFba ? "fbm" : loadingStores || storeHasFbm ? baseCostChannelState : "fba";
   const isFbmBaseCost = activeTab === "monthly_base_cost" && baseCostChannel === "fbm";
   const fbmPwCostRef = useRef<FbmPwCostViewRef>(null);
+  const [visitedFbaBaseCost, setVisitedFbaBaseCost] = useState(() => activeTab === "monthly_base_cost" && baseCostChannel !== "fbm");
+  const [visitedFbmBaseCost, setVisitedFbmBaseCost] = useState(() => activeTab === "monthly_base_cost" && baseCostChannel === "fbm");
+  if (shownTab === "monthly_base_cost") {
+    if (baseCostChannel === "fbm" && !visitedFbmBaseCost) setVisitedFbmBaseCost(true);
+    if (baseCostChannel !== "fbm" && !visitedFbaBaseCost) setVisitedFbaBaseCost(true);
+  }
   const handleBaseCostChannelChange = useCallback((channel: SkuChannel) => {
     setBaseCostChannelState(channel);
     window.sessionStorage.setItem("accounting_inventory_basecost_channel", channel);
@@ -2248,32 +2254,18 @@ function InventoryViewInner() {
   const skuTotal = skuTotalCount;
   const skuTotalPages = Math.max(1, Math.ceil(skuTotal / skuLimit));
 
-  // Số SKU của bảng mã còn lại (FBA ↔ FBM) cho badge trên tab.
-  const otherSkuChannel: SkuChannel = skuChannel === "fbm" ? "fba" : "fbm";
-  const otherSkuCountQuery = useQuery({
-    queryKey: ["sku-master-count", selectedStoreId, otherSkuChannel],
+  // Đếm badge tất cả các tab trong 1 request duy nhất (chỉ đếm kênh user có quyền xem).
+  const tabCountsQuery = useQuery({
+    queryKey: ["inventory-tab-counts", selectedStoreId],
     queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ store_id: selectedStoreId!, page: "1", limit: "1", channel: otherSkuChannel });
-      const res = await fetch(`/api/accounting/inventory/sku-master?${params.toString()}`, { signal });
-      if (!res.ok) throw new Error("Không thể tải số lượng SKU");
-      return ((await res.json()) as { total: number }).total;
+      const res = await fetch(`/api/accounting/inventory/tab-counts?store_id=${selectedStoreId}`, { signal });
+      if (!res.ok) throw new Error("Không thể tải số lượng tab Inventory");
+      return res.json() as Promise<{ fbaSku: number; fbmSku: number; inbound: number; checkShipment: number }>;
     },
-    enabled: !!selectedStoreId && storeHasFbm,
+    enabled: !!selectedStoreId,
   });
-  // Bảng chính chỉ tải khi mở tab → tab chưa mở lấy số cho badge từ request đếm nhẹ (limit=1).
-  const currentSkuCountQuery = useQuery({
-    queryKey: ["sku-master-count", selectedStoreId, skuChannel],
-    queryFn: async ({ signal }) => {
-      const params = new URLSearchParams({ store_id: selectedStoreId!, page: "1", limit: "1", channel: skuChannel });
-      const res = await fetch(`/api/accounting/inventory/sku-master?${params.toString()}`, { signal });
-      if (!res.ok) throw new Error("Không thể tải số lượng SKU");
-      return ((await res.json()) as { total: number }).total;
-    },
-    enabled: !!selectedStoreId && !skuQuery.data,
-  });
-  const skuBadgeCount = skuQuery.data?.total ?? currentSkuCountQuery.data ?? 0;
-  const fbaSkuCount = skuChannel === "fba" ? skuBadgeCount : otherSkuCountQuery.data ?? 0;
-  const fbmSkuCount = skuChannel === "fbm" ? skuBadgeCount : otherSkuCountQuery.data ?? 0;
+  const fbaSkuCount = skuChannel === "fba" && skuQuery.data ? skuQuery.data.total : (tabCountsQuery.data?.fbaSku ?? 0);
+  const fbmSkuCount = skuChannel === "fbm" && skuQuery.data ? skuQuery.data.total : (tabCountsQuery.data?.fbmSku ?? 0);
 
   // Tìm SKU / ASIN: quét hết store + kênh đang mở trước; không có kết quả thì tìm tiếp ở các store / kênh khác.
   const skuSearchTerm = debouncedSkuSearch.trim();
@@ -2319,7 +2311,7 @@ function InventoryViewInner() {
         limit: number;
       }>;
     },
-    enabled: !!selectedStoreId && activeTab === "inbound",
+    enabled: !!selectedStoreId && storeCanFba && activeTab === "inbound",
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === selectedStoreId ? prev : undefined),
   });
 
@@ -2350,10 +2342,11 @@ function InventoryViewInner() {
         limit: number;
       }>;
     },
-    enabled: !!selectedStoreId && activeTab === "check_shipment",
+    enabled: !!selectedStoreId && storeCanFba && activeTab === "check_shipment",
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === selectedStoreId ? prev : undefined),
   });
 
+  const needFieldMeta = activeTab === "sku" || activeTab === "inbound" || activeTab === "check_shipment";
   const fieldOptionsQuery = useQuery({
     queryKey: ["inventory-field-options", selectedStoreId],
     queryFn: async ({ signal }) => {
@@ -2364,7 +2357,7 @@ function InventoryViewInner() {
         inbound: Record<"product_type" | "sup" | "line_ship" | "status" | "trang_thai", string[]>;
       }>;
     },
-    enabled: !!selectedStoreId,
+    enabled: !!selectedStoreId && needFieldMeta,
   });
 
   const fieldSettingsQuery = useQuery({
@@ -2374,7 +2367,7 @@ function InventoryViewInner() {
       if (!res.ok) throw new Error("Không thể tải cấu hình cột");
       return res.json() as Promise<{ settings: Array<{ entity_type: "sku" | "inbound" | "check_shipment"; field_id: string; label: string; input_type: "text" | "select"; options: string[]; allow_custom_value: boolean }> }>;
     },
-    enabled: !!selectedStoreId,
+    enabled: !!selectedStoreId && needFieldMeta,
   });
 
   const allCheckShipments = useMemo(() => checkShipmentQuery.data?.items ?? [], [checkShipmentQuery.data?.items]);
@@ -2382,27 +2375,8 @@ function InventoryViewInner() {
   const checkShipmentTotal = checkShipmentTotalCount;
   const checkShipmentTotalPages = Math.max(1, Math.ceil(checkShipmentTotal / checkShipmentLimit));
 
-  // Badge số dòng cho tab Đi Hàng / Check Shipment khi bảng chính chưa tải (tab chưa mở).
-  const shipmentCountQuery = useQuery({
-    queryKey: ["inbound-shipments-count", selectedStoreId],
-    queryFn: async ({ signal }) => {
-      const res = await fetch(`/api/accounting/inventory/inbound-shipments?store_id=${selectedStoreId}&page=1&limit=1`, { signal });
-      if (!res.ok) throw new Error("Không thể tải số lượng lô hàng");
-      return ((await res.json()) as { total: number }).total;
-    },
-    enabled: !!selectedStoreId && !shipmentQuery.data,
-  });
-  const checkShipmentCountQuery = useQuery({
-    queryKey: ["check-shipments-count", selectedStoreId],
-    queryFn: async ({ signal }) => {
-      const res = await fetch(`/api/accounting/inventory/check-shipments?store_id=${selectedStoreId}&page=1&limit=1`, { signal });
-      if (!res.ok) throw new Error("Không thể tải số lượng Check Shipment");
-      return ((await res.json()) as { total: number }).total;
-    },
-    enabled: !!selectedStoreId && !checkShipmentQuery.data,
-  });
-  const shipmentBadgeCount = shipmentQuery.data?.total ?? shipmentCountQuery.data ?? 0;
-  const checkShipmentBadgeCount = checkShipmentQuery.data?.total ?? checkShipmentCountQuery.data ?? 0;
+  const shipmentBadgeCount = shipmentQuery.data?.total ?? tabCountsQuery.data?.inbound ?? 0;
+  const checkShipmentBadgeCount = checkShipmentQuery.data?.total ?? tabCountsQuery.data?.checkShipment ?? 0;
 
   const fetchSkus = useCallback(() => {
     return skuQuery.refetch();
@@ -3078,7 +3052,7 @@ function InventoryViewInner() {
   // Reload tab: Khi ấn làm mới ở bảng Check Shipment, tự động nạp file mới nhất cho tất cả các store từ Cloudflare R2 / lưu trữ rồi refetch
   const refreshAfterSheetSync = useCallback((type: SheetType) => {
     queryClient.invalidateQueries({ queryKey: ["inventory-field-options", selectedStoreId] });
-    queryClient.invalidateQueries({ queryKey: ["sku-master-count", selectedStoreId] });
+    queryClient.invalidateQueries({ queryKey: ["inventory-tab-counts", selectedStoreId] });
     if (type === "fbm_pw") queryClient.invalidateQueries({ queryKey: ["fbm-pw-costs", selectedStoreId] });
     else if (type === "inbound") fetchShipments();
     else fetchSkus();
@@ -6629,8 +6603,9 @@ function InventoryViewInner() {
     )}
 
       {/* TAB 4b: BASECOST THÁNG FBM (dữ liệu thô ĐẦU VÀO FBM PW) */}
-      {shownTab === "monthly_base_cost" && baseCostChannel === "fbm" && selectedStoreId && (
-        <div className="rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col flex-1 min-h-[580px]">
+      {visitedFbmBaseCost && selectedStoreId && (baseCostChannel === "fbm" || storeHasFbm) && (
+        <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col flex-1 min-h-[580px] ${shownTab === "monthly_base_cost" && baseCostChannel === "fbm" ? "" : "hidden"}`}>
+          <FreezeWhenHidden active={shownTab === "monthly_base_cost" && baseCostChannel === "fbm"} frozen={tabSwitchPending} render={() => (
           <FbmPwCostView
             ref={fbmPwCostRef}
             storeId={selectedStoreId}
@@ -6638,11 +6613,12 @@ function InventoryViewInner() {
             tableZoom={tableZoom}
             onOpenImport={openImportModal}
           />
+          )} />
         </div>
       )}
 
       {/* TAB 4: BASECOST THÁNG */}
-      {visitedTabs.monthly_base_cost && (
+      {visitedFbaBaseCost && (
         <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col flex-1 min-h-[580px] ${shownTab === "monthly_base_cost" && baseCostChannel !== "fbm" ? "" : "hidden"}`}>
           <FreezeWhenHidden active={shownTab === "monthly_base_cost" && baseCostChannel !== "fbm"} frozen={tabSwitchPending} render={() => (<>
           <MonthlyBaseCostView
