@@ -1,0 +1,202 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { MagnifyingGlass, UploadSimple, CircleNotch, Play } from "@phosphor-icons/react";
+
+interface BrandAsset {
+  assetId: string;
+  assetName: string;
+  assetUrl: string;
+}
+interface SearchResult {
+  brandEntityId: string;
+  brandName: string;
+  assets: BrandAsset[];
+  totalVideos: number;
+}
+
+const sameAsset = (a: string, b: string) => !!a && !!b && a.split(":")[0].toLowerCase() === b.split(":")[0].toLowerCase();
+
+async function fetchVideos(store: string, q: string, ids: string[], limit: number): Promise<SearchResult | null> {
+  const params = new URLSearchParams({ store, q, limit: String(limit) });
+  if (ids.length) params.set("ids", ids.join(","));
+  const res = await fetch(`/api/ppc/brand-assets?${params}`, { cache: "no-store" });
+  const json = await res.json().catch(() => null);
+  return json?.success ? (json.data as SearchResult) : null;
+}
+
+/**
+ * Ô "Video Media IDs" của SB05: sửa tay, hoặc tìm theo tên video trong thư viện Brand Asset của store (nạp từ bulk file),
+ * xem trước video đang dùng. Giá trị chỉ dùng cho lần lên camp này (không ghi vào BẢNG MÃ).
+ */
+export function SbVideoPicker({
+  storeName,
+  value,
+  fromTable,
+  onChange,
+  notify,
+  inputCls,
+}: {
+  storeName: string;
+  /** Giá trị đang dùng (đã tính ghi đè hoặc BẢNG MÃ) */
+  value: string;
+  /** Có phải đang lấy từ BẢNG MÃ (chưa ghi đè) */
+  fromTable: boolean;
+  onChange: (v: string) => void;
+  notify: (message: string, type?: "success" | "error" | "info") => void;
+  inputCls: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [q, setQ] = useState("");
+  const [result, setResult] = useState<SearchResult | null>(null);
+  const [currentRaw, setCurrent] = useState<BrandAsset | null>(null);
+  const [loading, setLoading] = useState(false);
+  // Giá trị đổi sang video khác thì kết quả tra cũ không còn đúng
+  const current = currentRaw && sameAsset(currentRaw.assetId, value.split(",")[0]?.trim() ?? "") ? currentRaw : null;
+  const [uploading, setUploading] = useState(false);
+  const [preview, setPreview] = useState<BrandAsset | null>(null);
+  const [previewCurrent, setPreviewCurrent] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  // Tra tên / link xem trước của video đang dùng
+  useEffect(() => {
+    const id = value.split(",")[0]?.trim();
+    if (!id || !storeName) return;
+    let cancelled = false;
+    fetchVideos(storeName, "", [id], 0).then((r) => !cancelled && setCurrent(r?.assets.find((a) => sameAsset(a.assetId, id)) ?? null));
+    return () => {
+      cancelled = true;
+    };
+  }, [value, storeName, result?.totalVideos]);
+
+  const search = useCallback(
+    async (text: string) => {
+      setLoading(true);
+      setResult(await fetchVideos(storeName, text, [], 30));
+      setLoading(false);
+    },
+    [storeName],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => void search(q), q ? 250 : 0);
+    return () => clearTimeout(t);
+  }, [open, q, search]);
+
+  const upload = async (file: File) => {
+    setUploading(true);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/ppc/brand-assets", { method: "POST", body: form });
+      const json = await res.json().catch(() => null);
+      if (!res.ok || !json?.success) throw new Error(json?.error || json?.message || "Không nạp được file.");
+      const brands = json.data.brands as Array<{ brandName: string; videos: number }>;
+      notify(`Đã nạp Brand Asset: ${brands.map((b) => `${b.brandName || "brand"} ${b.videos} video`).join(", ")}`, "success");
+      await search(q);
+    } catch (e) {
+      notify(e instanceof Error ? e.message : "Không nạp được file.", "error");
+    } finally {
+      setUploading(false);
+      if (fileRef.current) fileRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className="col-span-2 min-w-0">
+      <div className="flex items-end gap-2">
+        <label className="min-w-0 flex-1">
+          <span className="mb-1 block text-xs font-bold text-slate-700">
+            Video Media IDs {fromTable && value ? <span className="font-normal text-slate-400">· từ BẢNG MÃ</span> : null}
+          </span>
+          <input
+            value={value}
+            placeholder="amzn1.assetlibrary.asset1…"
+            onChange={(e) => onChange(e.target.value)}
+            className={`${inputCls} w-full font-mono text-xs ${value.trim() ? "" : "border-rose-300"}`}
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2.5 py-1.5 text-xs font-semibold text-indigo-700 cursor-pointer hover:bg-indigo-100"
+        >
+          <MagnifyingGlass size={13} weight="bold" /> Tìm video
+        </button>
+      </div>
+
+      {value.trim() && (
+        <div className="mt-1.5 flex items-center gap-2 text-xs">
+          {current ? (
+            <>
+              <span className="min-w-0 truncate font-semibold text-slate-700" title={current.assetName}>🎬 {current.assetName}</span>
+              <button type="button" onClick={() => setPreviewCurrent((p) => !p)} className="flex shrink-0 items-center gap-0.5 text-indigo-600 cursor-pointer hover:underline">
+                <Play size={11} weight="fill" /> {previewCurrent ? "Ẩn" : "Xem trước"}
+              </button>
+            </>
+          ) : (
+            <span className="text-slate-400">Không thấy video này trong thư viện Brand Asset của store (hoặc chưa nạp file).</span>
+          )}
+        </div>
+      )}
+      {previewCurrent && current && <video src={current.assetUrl} controls autoPlay className="mt-1.5 max-h-56 rounded-lg bg-black" />}
+
+      {open && (
+        <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm">
+          <div className="flex items-center gap-2">
+            <input
+              autoFocus
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              placeholder="Tìm theo tên video (asset name)…"
+              className={`${inputCls} min-w-0 flex-1 py-1 text-xs`}
+            />
+            <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => fileRef.current?.click()}
+              title="Tải bulk file (bulk-….xlsx) từ Amazon Ads có sheet Brand Assets Data"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 cursor-pointer hover:bg-slate-50 disabled:opacity-50"
+            >
+              {uploading ? <CircleNotch size={12} className="animate-spin" /> : <UploadSimple size={12} weight="bold" />} Tải file Brand Asset
+            </button>
+          </div>
+          <div className="mt-2 max-h-56 overflow-y-auto">
+            {loading && !result ? (
+              <div className="py-3 text-center text-xs text-slate-400">Đang tìm…</div>
+            ) : result && !result.brandEntityId ? (
+              <div className="py-3 text-center text-xs text-amber-700">Store chưa có Brand Entity ID — điền ở phần “Brand Entity ID &amp; Logo theo store” trước.</div>
+            ) : result && result.totalVideos === 0 ? (
+              <div className="py-3 text-center text-xs text-amber-700">Chưa có video nào của {result.brandName || "brand"} — bấm “Tải file Brand Asset” để nạp bulk file.</div>
+            ) : result && result.assets.length === 0 ? (
+              <div className="py-3 text-center text-xs text-slate-400">Không có video nào khớp (brand có {result.totalVideos} video).</div>
+            ) : (
+              result?.assets.map((a) => (
+                <div key={a.assetId} className={`flex items-center gap-2 rounded px-1.5 py-1 hover:bg-indigo-50 ${sameAsset(a.assetId, value) ? "bg-indigo-50" : ""}`}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChange(a.assetId);
+                      setOpen(false);
+                    }}
+                    className="min-w-0 flex-1 truncate text-left text-xs text-slate-800 cursor-pointer"
+                    title={a.assetName}
+                  >
+                    {a.assetName}
+                  </button>
+                  <button type="button" onClick={() => setPreview(preview?.assetId === a.assetId ? null : a)} className="shrink-0 text-[11px] text-indigo-600 cursor-pointer hover:underline">
+                    {preview?.assetId === a.assetId ? "Ẩn" : "Xem"}
+                  </button>
+                </div>
+              ))
+            )}
+          </div>
+          {preview && <video key={preview.assetId} src={preview.assetUrl} controls autoPlay className="mt-2 max-h-48 rounded-lg bg-black" />}
+          {result && result.totalVideos > 0 && <div className="mt-1.5 text-[11px] text-slate-400">{result.brandName} · {result.totalVideos} video · chọn để điền Video Media IDs (chỉ lần này)</div>}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -34,6 +34,7 @@ import {
 } from "@/lib/ppc/sku-extractor";
 import { SB_FIELD_LABELS, SB_FIELD_PLACEHOLDERS, missingSbFields, withStoreSbDefaults, type SbField, type SbOverrides, type StoreSbDefaults } from "@/lib/ppc/new-camp-fields";
 import type { NewCampSkuInfo } from "@/lib/ppc/new-camp-generator";
+import { SbVideoPicker } from "./sb-video-picker";
 
 type BidRule = "cpc" | "cpc_pct";
 const UNKNOWN_SKU = "UNKNOWN_SKU";
@@ -380,6 +381,8 @@ export function PpcSearchTermLaunchPanel({
   const sbBlankFields = (sku: string): SbField[] => (sbReady ? missingSbFields(sbInfoOf(sku), undefined, sbRuns) : []);
   const sbBlankOptional = (sku: string): SbField[] => (sbReady ? missingSbFields(sbInfoOf(sku), undefined, sbRuns, "optional") : []);
   const sbMissing = (sku: string): SbField[] => (sbReady ? missingSbFields(sbInfoOf(sku), sbOverrides[sku.toUpperCase()], sbRuns) : []);
+  // Video Media IDs của SB05 có ô riêng (SbVideoPicker), không nằm trong khung "thiếu thông tin"
+  const notVideoField = (f: SbField) => !(sbRuns.sb05 && f === "videoMediaIds");
   const setSbOverride = (sku: string, field: SbField, value: string) =>
     setSbOverrides((prev) => ({ ...prev, [sku.toUpperCase()]: { ...prev[sku.toUpperCase()], [field]: value } }));
   const launchRuns: LaunchRunConfig[] = selectedRuns.map((t) => ({
@@ -992,13 +995,27 @@ export function PpcSearchTermLaunchPanel({
                               </button>
                             )}
                           </div>
-                          {!unknown && sbBlankFields(sku).length + sbBlankOptional(sku).length > 0 && (
+                          {!unknown && sbRuns.sb05 && sbReady && (
+                            <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5">
+                              <div className="grid grid-cols-2 gap-2">
+                                <SbVideoPicker
+                                  storeName={storeName}
+                                  value={sbOverrides[sku.toUpperCase()]?.videoMediaIds ?? sbInfoOf(sku)?.videoMediaIds ?? ""}
+                                  fromTable={sbOverrides[sku.toUpperCase()]?.videoMediaIds === undefined}
+                                  onChange={(v) => setSbOverride(sku, "videoMediaIds", v)}
+                                  notify={notify}
+                                  inputCls={inputCls}
+                                />
+                              </div>
+                            </div>
+                          )}
+                          {!unknown && sbBlankFields(sku).filter(notVideoField).length + sbBlankOptional(sku).filter(notVideoField).length > 0 && (
                             <div className="mt-2 rounded-lg border border-rose-200 bg-white p-2.5">
-                              <div className={`mb-1.5 text-xs font-semibold ${sbBlankFields(sku).length ? "text-rose-600" : "text-slate-500"}`}>
+                              <div className={`mb-1.5 text-xs font-semibold ${sbBlankFields(sku).filter(notVideoField).length ? "text-rose-600" : "text-slate-500"}`}>
                                 {sbRawInfoOf(sku) ? "BẢNG MÃ thiếu thông tin SB" : "SKU không có trong BẢNG MÃ FBA / FBM"} · chỉ dùng cho lần này
                               </div>
                               <div className="grid grid-cols-2 gap-2">
-                                {[...sbBlankFields(sku), ...sbBlankOptional(sku)].map((f) => {
+                                {[...sbBlankFields(sku), ...sbBlankOptional(sku)].filter(notVideoField).map((f) => {
                                   const value = sbOverrides[sku.toUpperCase()]?.[f] ?? "";
                                   const optional = !sbBlankFields(sku).includes(f);
                                   return (
