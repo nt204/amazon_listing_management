@@ -1,8 +1,9 @@
 import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
+import { asinSkuMapSql } from "@/lib/accounting/ads-portfolio-sku";
 import { EFFECTIVE_AMAZON_RECEIVED_SQL } from "@/lib/accounting/inventory-db";
-import { listSkuWin } from "@/lib/accounting/sku-win-db";
+import { monthlyBasecostJoin, returnsEffectiveCte } from "@/lib/accounting/workbook-parity-sql";
 import {
   EVAL_LAST_OFFSET,
   addMonthsYm,
@@ -134,16 +135,24 @@ export async function setKqkdWinResult(
     ON CONFLICT (store_id, eval_month, product_type)
     DO UPDATE SET win_count = EXCLUDED.win_count, updated_by = EXCLUDED.updated_by, updated_at = NOW()
   `;
+  resultCache.delete(`${storeId}:${evalMonth.slice(0, 4)}`);
 }
 
-const LIVE_CONCURRENCY = 3;
 // Tháng đã qua ít đổi: giữ 3 giờ (bộ tính sẵn bên dưới làm mới mỗi 2,5 giờ nên người dùng không phải chờ)
 const PAST_MONTH_TTL_MS = 3 * 60 * 60_000;
 const CURRENT_MONTH_TTL_MS = 2 * 60_000;
+const CLOSED_RESULT_TTL_MS = 30 * 60_000;
 // Gắn vào globalThis: tiến trình tính sẵn (instrumentation) và route API dùng chung một cache dù bundle tách riêng
 type LiveEntry = { at: number; ttl: number; data: Map<string, KqkdMonthCell> };
-const globalForKqkd = globalThis as unknown as { __kqkdLiveCache?: Map<string, LiveEntry> };
+type ResultEntry = { at: number; ttl: number; data: KqkdResult };
+const globalForKqkd = globalThis as unknown as {
+  __kqkdLiveCache?: Map<string, LiveEntry>;
+  __kqkdResultCache?: Map<string, ResultEntry>;
+  __kqkdInflight?: Map<string, Promise<KqkdResult>>;
+};
 const liveCache = (globalForKqkd.__kqkdLiveCache ??= new Map<string, LiveEntry>());
+const resultCache = (globalForKqkd.__kqkdResultCache ??= new Map<string, ResultEntry>());
+const inflightKqkd = (globalForKqkd.__kqkdInflight ??= new Map<string, Promise<KqkdResult>>());
 
 function ym(year: number, month: number) {
   return `${year}-${String(month).padStart(2, "0")}`;
@@ -157,33 +166,214 @@ function monthBounds(period: string, today: string) {
   return { start, end: end > today ? today : end };
 }
 
-async function liveMonth(storeId: string, period: string, today: string, isCurrent: boolean) {
-  const key = `${storeId}:${period}:${isCurrent ? "test" : "all"}`;
-  const hit = liveCache.get(key);
-  if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
+/**
+ * Tính gộp toàn bộ các tháng chưa chốt sổ của 1 store trong 1 truy vấn SQL duy nhất
+ * thay vì gọi listSkuWin lặp lại cho từng tháng. Công thức revenue/ads_fee/profit khớp 100% listSkuWin.
+ */
+async function computeLiveMonthsBatch(
+  storeId: string,
+  periods: string[],
+  today: string,
+  currentPeriod: string,
+): Promise<Map<string, Map<string, KqkdMonthCell>>> {
+  const result = new Map<string, Map<string, KqkdMonthCell>>();
+  const missing: string[] = [];
+  const now = Date.now();
+  for (const p of periods) {
+    const key = `${storeId}:${p}:all`;
+    const hit = liveCache.get(key);
+    if (hit && now - hit.at < hit.ttl) {
+      result.set(p, hit.data);
+    } else {
+      missing.push(p);
+      result.set(p, new Map());
+    }
+  }
+  if (!missing.length) return result;
 
-  const { start, end } = monthBounds(period, today);
-  const { items } = await listSkuWin(storeId, {
-    startDate: start,
-    endDate: end,
-    // Mọi trạng thái, kể cả tháng hiện tại: sheet chỉ lấy SKU "Test" cho tháng hiện tại nên SKU đã WIN
-    // (Phát triển) mất doanh số tháng này và lifetime bị thiếu.
-    status: "all",
-    limit: 1_000_000,
-    includeAllTime: false,
-  });
-  const data = new Map<string, KqkdMonthCell>();
-  for (const item of items) {
-    if (!item.revenue && !item.quantity && !item.ads_fee && !item.profit) continue;
-    data.set(item.sku, {
-      revenue: item.revenue,
-      quantity: item.quantity,
-      ads_fee: -item.ads_fee,
-      profit: item.profit,
+  const sorted = [...missing].sort();
+  const minDate = monthBounds(sorted[0], today).start;
+  const maxDate = monthBounds(sorted[sorted.length - 1], today).end;
+
+  const sql = await getDatabaseClient();
+  const rows = await sql<{
+    period: string;
+    sku: string;
+    referral_fee_pct: string;
+    revenue: string;
+    quantity: string;
+    ads_fee: string;
+    basecost: string;
+    amazon_fee: string;
+    promotion: string;
+    return_cost: string;
+  }[]>`
+    WITH asin_fees AS (
+      SELECT
+        store_id,
+        asin,
+        MAX(amazon_fee) AS amazon_fee,
+        MAX(referral_fee_pct) AS referral_fee_pct
+      FROM accounting_sku_master
+      WHERE store_id = ${storeId} AND asin IS NOT NULL AND asin != ''
+      GROUP BY store_id, asin
+    ),
+    sku_meta AS (
+      SELECT DISTINCT ON (asm.sku)
+        asm.sku,
+        COALESCE(asm.referral_fee_pct, af_out.referral_fee_pct, 0)::numeric AS referral_fee_pct
+      FROM accounting_sku_master asm
+      LEFT JOIN asin_fees af_out ON af_out.store_id = asm.store_id AND af_out.asin = asm.asin
+      WHERE asm.store_id = ${storeId} AND asm.deleted_at IS NULL
+      ORDER BY asm.sku, asm.row_order NULLS LAST, asm.updated_at DESC
+    ),
+    orders_monthly AS (
+      SELECT
+        to_char(o.date, 'YYYY-MM') AS period,
+        o.sku,
+        SUM(COALESCE(o.quantity, 1)) AS total_qty,
+        SUM(
+          COALESCE(o.item_price, 0) * (
+            CASE
+              WHEN o.currency = 'CAD' THEN 0.738
+              WHEN o.currency = 'MXN' THEN 0.056
+              WHEN o.currency = 'USD' THEN 1.0
+              ELSE 0
+            END
+          )
+        ) AS total_rev,
+        SUM(COALESCE(o.item_promotion_discount, 0) + COALESCE(o.ship_promotion_discount, 0)) AS total_promo,
+        SUM(
+          CASE
+            WHEN o.amazon_order_id NOT LIKE 'S0%' THEN COALESCE(o.quantity, 1) * COALESCE(mbc.basecost_thang, sm.basecost_tb, 0)
+            ELSE 0
+          END
+        ) AS total_basecost,
+        SUM(
+          CASE
+            WHEN COALESCE(o.item_price, 0) = 0 THEN 0
+            ELSE (COALESCE(sm.amazon_fee, af.amazon_fee, 0) * COALESCE(o.quantity, 1)) + (COALESCE(sm.referral_fee_pct, af.referral_fee_pct, 0) * COALESCE(o.item_price, 0) * (
+              CASE
+                WHEN o.currency = 'CAD' THEN 0.738
+                WHEN o.currency = 'MXN' THEN 0.056
+                WHEN o.currency = 'USD' THEN 1.0
+                ELSE 0
+              END
+            ))
+          END
+        ) AS total_amz_fee
+      FROM accounting_orders o
+      LEFT JOIN asin_fees af ON af.store_id = o.store_id AND af.asin = o.asin
+      LEFT JOIN accounting_sku_master sm ON sm.store_id = o.store_id AND sm.sku = o.sku
+      ${monthlyBasecostJoin(sql)}
+      WHERE o.store_id = ${storeId}
+        AND o.fulfillment_channel = 'Amazon'
+        AND (o.currency IN ('USD', 'CAD', 'MXN') OR o.amazon_order_id LIKE 'S0%')
+        AND LOWER(COALESCE(o.order_status, '')) NOT IN ('cancelled', 'canceled')
+        AND o.date >= ${minDate}::date AND o.date <= ${maxDate}::date
+        AND to_char(o.date, 'YYYY-MM') = ANY(${missing}::text[])
+      GROUP BY 1, 2
+    ),
+    ads_sku_keys AS MATERIALIZED (
+      SELECT
+        k.sku,
+        convert_to(LOWER(k.sku), 'UTF8') AS sku_key,
+        COALESCE(array_agg(DISTINCT LOWER(m.asin_key)) FILTER (WHERE m.asin_key IS NOT NULL), '{}') AS asin_keys
+      FROM accounting_sku_master k
+      LEFT JOIN (${asinSkuMapSql(sql, "fba", [storeId])}) m ON m.sku_key = UPPER(TRIM(k.sku))
+      WHERE k.store_id = ${storeId} AND k.deleted_at IS NULL
+      GROUP BY k.sku
+    ),
+    ads_portfolio AS MATERIALIZED (
+      SELECT
+        to_char(ad.date, 'YYYY-MM') AS period,
+        convert_to(LOWER(ad.portfolio), 'UTF8') AS portfolio_key,
+        substring(LOWER(ad.portfolio) from '([^ ]*)$') AS tail_key,
+        SUM(ad.spend) AS spend
+      FROM accounting_ads ad
+      WHERE ad.store_id = ${storeId}
+        AND ad.date >= ${minDate}::date AND ad.date <= ${maxDate}::date
+        AND to_char(ad.date, 'YYYY-MM') = ANY(${missing}::text[])
+      GROUP BY 1, LOWER(ad.portfolio)
+    ),
+    ads_monthly AS (
+      SELECT
+        p.period,
+        k.sku,
+        SUM(p.spend) AS total_spend
+      FROM ads_sku_keys k
+      JOIN ads_portfolio p ON position(k.sku_key in p.portfolio_key) > 0 OR p.tail_key = ANY(k.asin_keys)
+      GROUP BY 1, 2
+    ),
+    ${returnsEffectiveCte(
+      sql,
+      storeId,
+      sql`AND r.date >= ${minDate}::date AND r.date <= ${maxDate}::date AND to_char(r.date, 'YYYY-MM') = ANY(${missing}::text[])`
+    )},
+    returns_monthly AS (
+      SELECT
+        to_char(re.date, 'YYYY-MM') AS period,
+        re.sku,
+        -SUM(re.return_value) AS return_total
+      FROM returns_effective re
+      WHERE re.sku IS NOT NULL
+      GROUP BY 1, 2
+    ),
+    active_keys AS (
+      SELECT period, sku FROM orders_monthly
+      UNION
+      SELECT period, sku FROM ads_monthly
+      UNION
+      SELECT period, sku FROM returns_monthly
+    )
+    SELECT
+      k.period,
+      k.sku,
+      sm.referral_fee_pct::text AS referral_fee_pct,
+      COALESCE(o.total_rev, 0)::text AS revenue,
+      COALESCE(o.total_qty, 0)::text AS quantity,
+      COALESCE(a.total_spend, 0)::text AS ads_fee,
+      COALESCE(o.total_basecost, 0)::text AS basecost,
+      COALESCE(o.total_amz_fee, 0)::text AS amazon_fee,
+      COALESCE(o.total_promo, 0)::text AS promotion,
+      COALESCE(r.return_total, 0)::text AS return_cost
+    FROM active_keys k
+    JOIN sku_meta sm ON sm.sku = k.sku
+    LEFT JOIN orders_monthly o ON o.period = k.period AND o.sku = k.sku
+    LEFT JOIN ads_monthly a ON a.period = k.period AND a.sku = k.sku
+    LEFT JOIN returns_monthly r ON r.period = k.period AND r.sku = k.sku
+  `;
+
+  for (const r of rows) {
+    const revenue = Number(r.revenue || 0);
+    const quantity = Number(r.quantity || 0);
+    const adsFee = Number(r.ads_fee || 0);
+    const basecost = Number(r.basecost || 0);
+    const amazonFee = Number(r.amazon_fee || 0);
+    const promotion = Number(r.promotion || 0);
+    const returnCost = Number(r.return_cost || 0);
+    const referralFeePct = Number(r.referral_fee_pct || 0);
+    const thue = referralFeePct * 0.1 * revenue + 0.01 * revenue + 0.1 * adsFee;
+    const profit = revenue - adsFee - basecost - amazonFee - thue - promotion - returnCost;
+    if (!revenue && !quantity && !adsFee && !profit) continue;
+    result.get(r.period)?.set(r.sku, {
+      revenue,
+      quantity,
+      ads_fee: -adsFee,
+      profit,
     });
   }
-  liveCache.set(key, { at: Date.now(), ttl: isCurrent ? CURRENT_MONTH_TTL_MS : PAST_MONTH_TTL_MS, data });
-  return data;
+
+  const cachedAt = Date.now();
+  for (const p of missing) {
+    const data = result.get(p) ?? new Map<string, KqkdMonthCell>();
+    liveCache.set(`${storeId}:${p}:all`, {
+      at: cachedAt,
+      ttl: p === currentPeriod ? CURRENT_MONTH_TTL_MS : PAST_MONTH_TTL_MS,
+      data,
+    });
+  }
+  return result;
 }
 
 async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
@@ -200,6 +390,35 @@ async function mapLimit<T, R>(list: T[], limit: number, fn: (item: T) => Promise
 }
 
 export async function getKqkd(storeId: string, year: number, options: { refresh?: boolean } = {}): Promise<KqkdResult> {
+  const cacheKey = `${storeId}:${year}`;
+  if (options.refresh) {
+    for (const key of Array.from(liveCache.keys())) if (key.startsWith(`${storeId}:`)) liveCache.delete(key);
+    resultCache.delete(cacheKey);
+  } else {
+    const hit = resultCache.get(cacheKey);
+    if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
+    const inflight = inflightKqkd.get(cacheKey);
+    if (inflight) return inflight;
+  }
+
+  const run = computeKqkd(storeId, year).then((res) => {
+    const allClosed = res.months.length > 0 && res.months.every((m) => m.source === "closed");
+    resultCache.set(cacheKey, {
+      at: Date.now(),
+      ttl: allClosed && year < new Date().getFullYear() ? CLOSED_RESULT_TTL_MS : CURRENT_MONTH_TTL_MS,
+      data: res,
+    });
+    return res;
+  });
+  inflightKqkd.set(cacheKey, run);
+  try {
+    return await run;
+  } finally {
+    if (inflightKqkd.get(cacheKey) === run) inflightKqkd.delete(cacheKey);
+  }
+}
+
+async function computeKqkd(storeId: string, year: number): Promise<KqkdResult> {
   const sql = await getDatabaseClient();
   const today = new Date().toISOString().slice(0, 10);
   const currentPeriod = today.slice(0, 7);
@@ -334,15 +553,12 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
     });
   }
 
-  if (options.refresh) {
-    for (const key of Array.from(liveCache.keys())) if (key.startsWith(`${storeId}:`)) liveCache.delete(key);
-  }
   const livePeriods = [
     ...months.filter((m) => m.source === "live").map((m) => m.month),
     ...nextYearPeriods.filter((p) => !nextClosed.has(p) || p === currentPeriod),
   ];
-  const liveData = await mapLimit(livePeriods, LIVE_CONCURRENCY, (p) => liveMonth(storeId, p, today, p === currentPeriod));
-  livePeriods.forEach((p, i) => cells.set(p, liveData[i]));
+  const liveData = await computeLiveMonthsBatch(storeId, livePeriods, today, currentPeriod);
+  for (const [p, map] of liveData) cells.set(p, map);
 
   const lotBySku = new Map(lots.map((l) => [l.sku, { von: Number(l.von_hang || 0), qty: Number(l.qty_di || 0), count: Number(l.lot_count || 0) }]));
 
@@ -448,7 +664,7 @@ function withAutoWin(skus: Pick<KqkdSku, "eval_month" | "product_type" | "status
  * Tháng: hợp các tháng của mọi store ("live" nếu có store chưa chốt). Số SKU WIN cộng theo (tháng đánh giá, phôi).
  */
 export async function getKqkdAll(storeIds: string[], year: number, options: { refresh?: boolean } = {}): Promise<KqkdResult> {
-  const results = await mapLimit(storeIds, 2, (id) => getKqkd(id, year, options));
+  const results = await mapLimit(storeIds, 4, (id) => getKqkd(id, year, options));
   const monthMap = new Map<string, KqkdMonthMeta>();
   const win = new Map<string, KqkdWinResult>();
   for (const r of results) {

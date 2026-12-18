@@ -616,7 +616,7 @@ async function writeSkuRecords(
   // thì không xóa gì, chỉ cảnh báo.
   const trelloRows = existing.filter(isTrelloSku);
   if (trelloRows.length) result.keptTrelloSkus = trelloRows.length;
-  const missing = existing.filter((row) => row.deleted_at == null && !isTrelloSku(row) && !bySku.has(keyOf(row.sku, row.asin)));
+  const missing = existing.filter((row) => row.deleted_at == null && !isTrelloSku(row) && !isH10SyncSku(row) && !bySku.has(keyOf(row.sku, row.asin)));
   result.missingOnSheet = missing.length;
   const active = existing.filter((row) => row.deleted_at == null && !isTrelloSku(row)).length;
   // Chỉ BẢNG MÃ FBA: BẢNG MÃ FBM khóa SKU + ASIN, một SKU có nhiều ASIN và đơn — vẫn chỉ cảnh báo.
@@ -636,6 +636,9 @@ const KEEP_WHEN_BLANK = new Set(["asin", "fnsku", "mockup", "mockup_url"]);
 
 /** Dòng BẢNG MÃ tạo từ thẻ Trello (đang hoạt động): đồng bộ sheet bỏ qua */
 const isTrelloSku = (row: Record<string, unknown> | undefined) => row?.source === "trello" && row.deleted_at == null;
+
+/** Dòng BẢNG MÃ đồng bộ từ h10-dashboard: sheet vẫn cập nhật được khi có trên sheet, nhưng không tự xóa khi chưa kịp điền vào sheet */
+const isH10SyncSku = (row: Record<string, unknown> | undefined) => row?.source === "h10-sync" && row.deleted_at == null;
 
 /** BẢNG MÃ FBM: các cột giá vốn — ô trống trên sheet thì xóa trống trên web (Total = Basecost + Shipping + Add shipping) */
 const FBM_CLEAR_WHEN_BLANK = new Set(["basecost", "shipping_fee", "add_shipping_fee"]);

@@ -2053,12 +2053,18 @@ export function KqkdView() {
         if (ignore) return;
         const list = (json.stores || []).filter((s) => storeCanView(s, "FBA"));
         setStores(list);
+        const savedKqkd = window.sessionStorage.getItem("acc_kqkd_store_id") || "";
         const saved = window.localStorage.getItem("acc_selected_store_id") || "";
         // Mở từ link (Lark / KPI kinh doanh) thì chọn đúng store của link
         const jumpTarget = kpiJump ? list.find((s) => s.id === kpiJump.storeId) : undefined;
-        const target = jumpTarget || list.find((s) => s.id === saved) || list[0];
-        if (target) setSelectedStoreId(target.id);
+        const targetId =
+          jumpTarget?.id ||
+          (savedKqkd === ALL_STORES ? ALL_STORES : list.find((s) => s.id === savedKqkd)?.id) ||
+          list.find((s) => s.id === saved)?.id ||
+          list[0]?.id;
+        if (targetId) setSelectedStoreId(targetId);
         if (jumpTarget) {
+          window.sessionStorage.setItem("acc_kqkd_store_id", jumpTarget.id);
           window.localStorage.setItem("acc_selected_store_id", jumpTarget.id);
           window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: jumpTarget.id }));
         }
@@ -2078,7 +2084,14 @@ export function KqkdView() {
   useEffect(() => {
     const sync = (e: Event) => {
       const id = (e as CustomEvent<string>).detail || window.localStorage.getItem("acc_selected_store_id") || "";
-      if (id && stores.some((s) => s.id === id)) setSelectedStoreId(id);
+      if (id && stores.some((s) => s.id === id)) {
+        setSelectedStoreId(id);
+        try {
+          window.sessionStorage.setItem("acc_kqkd_store_id", id);
+        } catch {
+          // bỏ qua
+        }
+      }
     };
     window.addEventListener("acc_store_changed", sync);
     return () => window.removeEventListener("acc_store_changed", sync);
@@ -2086,6 +2099,11 @@ export function KqkdView() {
 
   const handleStoreSelect = (id: string) => {
     setSelectedStoreId(id);
+    try {
+      window.sessionStorage.setItem("acc_kqkd_store_id", id);
+    } catch {
+      // bỏ qua
+    }
     // "All" chỉ có ở tab này: không ghi vào store dùng chung của các tab khác
     if (id === ALL_STORES) return;
     window.localStorage.setItem("acc_selected_store_id", id);
