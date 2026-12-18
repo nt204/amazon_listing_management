@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { MagnifyingGlass, UploadSimple, CircleNotch, Play, X } from "@phosphor-icons/react";
 
 interface BrandAsset {
@@ -80,6 +81,12 @@ export function SbVideoPicker({
   const [preview, setPreview] = useState<BrandAsset | null>(null);
   const [previewCurrent, setPreviewCurrent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Rê chuột dừng ~0,35s mới nạp video xem trước (lướt nhanh qua danh sách không tải hàng loạt)
+  const hoverPreview = (a: BrandAsset) => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setPreview(a), 350);
+  };
 
   // Tra tên / link xem trước của video đang dùng
   useEffect(() => {
@@ -189,61 +196,100 @@ export function SbVideoPicker({
       )}
       {previewCurrent && current && <video src={current.assetUrl} controls preload="metadata" className="mt-1.5 max-h-56 rounded-lg bg-black" />}
 
-      {open && (
-        <div className="mt-2 rounded-lg border border-slate-200 bg-white p-2.5 shadow-sm">
-          <div className="flex items-center gap-2">
-            <input
-              autoFocus
-              value={q}
-              onChange={(e) => setQ(e.target.value)}
-              placeholder="Tìm theo tên video (asset name)…"
-              className={`${inputCls} min-w-0 flex-1 py-1 text-xs`}
-            />
-            <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
-            <button
-              type="button"
-              disabled={uploading}
-              onClick={() => fileRef.current?.click()}
-              title="Tải bulk file (bulk-….xlsx) từ Amazon Ads có sheet Brand Assets Data"
-              className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 cursor-pointer hover:bg-slate-50 disabled:opacity-50"
+      {open &&
+        createPortal(
+          // Cửa sổ nổi ra body: không bị khung cuộn của bảng / drawer cắt mất
+          <div className="fixed inset-0 z-[400] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={() => setOpen(false)}>
+            <div
+              className="flex max-h-[86vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl"
+              onMouseDown={(e) => e.stopPropagation()}
             >
-              {uploading ? <CircleNotch size={12} className="animate-spin" /> : <UploadSimple size={12} weight="bold" />} Tải file Brand Asset
-            </button>
-          </div>
-          <div className="mt-2 max-h-56 overflow-y-auto">
-            {loading && !result ? (
-              <div className="py-3 text-center text-xs text-slate-400">Đang tìm…</div>
-            ) : result && !result.brandEntityId ? (
-              <div className="py-3 text-center text-xs text-amber-700">Store chưa có Brand Entity ID — điền ở phần “Brand Entity ID &amp; Logo theo store” trước.</div>
-            ) : result && result.totalVideos === 0 ? (
-              <div className="py-3 text-center text-xs text-amber-700">Chưa có video nào của {result.brandName || "brand"} — bấm “Tải file Brand Asset” để nạp bulk file.</div>
-            ) : result && result.assets.length === 0 ? (
-              <div className="py-3 text-center text-xs text-slate-400">Không có video nào khớp (brand có {result.totalVideos} video).</div>
-            ) : (
-              result?.assets.map((a) => (
-                <div key={a.assetId} className={`flex items-center gap-2 rounded px-1.5 py-1 hover:bg-indigo-50 ${sameAsset(a.assetId, value) ? "bg-indigo-50" : ""}`}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onChange(a.assetId);
-                      setOpen(false);
-                    }}
-                    className="min-w-0 flex-1 truncate text-left text-xs text-slate-800 cursor-pointer"
-                    title={a.assetName}
-                  >
-                    {a.assetName}
-                  </button>
-                  <button type="button" onClick={() => setPreview(preview?.assetId === a.assetId ? null : a)} className="shrink-0 text-[11px] text-indigo-600 cursor-pointer hover:underline">
-                    {preview?.assetId === a.assetId ? "Ẩn" : "Xem"}
-                  </button>
+              <div className="flex items-center gap-2 border-b border-slate-100 p-3">
+                <span className="shrink-0 text-sm font-extrabold text-slate-800">Chọn video SB05</span>
+                <input
+                  autoFocus
+                  value={q}
+                  onChange={(e) => setQ(e.target.value)}
+                  placeholder="Tìm theo tên video (asset name)…"
+                  className={`${inputCls} min-w-0 flex-1 py-1 text-xs`}
+                />
+                <input ref={fileRef} type="file" accept=".xlsx" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
+                <button
+                  type="button"
+                  disabled={uploading}
+                  onClick={() => fileRef.current?.click()}
+                  title="Tải bulk file (bulk-….xlsx) từ Amazon Ads có sheet Brand Assets Data"
+                  className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-200 px-2 py-1 text-xs font-semibold text-slate-600 cursor-pointer hover:bg-slate-50 disabled:opacity-50"
+                >
+                  {uploading ? <CircleNotch size={12} className="animate-spin" /> : <UploadSimple size={12} weight="bold" />} Tải file Brand Asset
+                </button>
+                <button type="button" title="Đóng" onClick={() => setOpen(false)} className="shrink-0 rounded p-1 text-slate-400 cursor-pointer hover:bg-slate-100 hover:text-slate-700">
+                  <X size={16} weight="bold" />
+                </button>
+              </div>
+              <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 md:grid-cols-[1fr_20rem]">
+                <div className="min-h-[12rem] overflow-y-auto md:max-h-[60vh]">
+                  {loading && !result ? (
+                    <div className="py-6 text-center text-xs text-slate-400">Đang tìm…</div>
+                  ) : result && !result.brandEntityId ? (
+                    <div className="py-6 text-center text-xs text-amber-700">Store chưa có Brand Entity ID — điền ở phần “Brand Entity ID &amp; Logo theo store” trước.</div>
+                  ) : result && result.totalVideos === 0 ? (
+                    <div className="py-6 text-center text-xs text-amber-700">Chưa có video nào của {result.brandName || "brand"} — bấm “Tải file Brand Asset” để nạp bulk file.</div>
+                  ) : result && result.assets.length === 0 ? (
+                    <div className="py-6 text-center text-xs text-slate-400">Không có video nào khớp (brand có {result.totalVideos} video).</div>
+                  ) : (
+                    result?.assets.map((a) => (
+                      <div
+                        key={a.assetId}
+                        className={`flex items-center gap-2 rounded px-1.5 py-1 hover:bg-indigo-50 ${sameAsset(a.assetId, value) ? "bg-indigo-50" : ""}`}
+                        onMouseEnter={() => hoverPreview(a)}
+                        onMouseLeave={() => hoverTimer.current && clearTimeout(hoverTimer.current)}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChange(a.assetId);
+                            setOpen(false);
+                          }}
+                          className="min-w-0 flex-1 truncate text-left text-xs text-slate-800 cursor-pointer"
+                          title={a.assetName}
+                        >
+                          {a.assetName}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChange(a.assetId);
+                            setOpen(false);
+                          }}
+                          className="shrink-0 rounded bg-indigo-600 px-2 py-0.5 text-[11px] font-semibold text-white cursor-pointer hover:bg-indigo-700"
+                        >
+                          Chọn
+                        </button>
+                      </div>
+                    ))
+                  )}
                 </div>
-              ))
-            )}
-          </div>
-          {preview && <video key={preview.assetId} src={preview.assetUrl} controls preload="metadata" className="mt-2 max-h-48 rounded-lg bg-black" />}
-          {result && result.totalVideos > 0 && <div className="mt-1.5 text-[11px] text-slate-400">{result.brandName} · {result.totalVideos} video · chọn để điền Video Media IDs (chỉ lần này)</div>}
-        </div>
-      )}
+                <div className="min-w-0 rounded-xl bg-slate-50 p-2">
+                  {preview ? (
+                    <>
+                      <video key={preview.assetId} src={preview.assetUrl} controls preload="metadata" className="max-h-[50vh] w-full rounded-lg bg-black" />
+                      <div className="mt-1.5 break-all text-[11px] font-semibold text-slate-600">{preview.assetName}</div>
+                    </>
+                  ) : (
+                    <div className="py-10 text-center text-xs text-slate-400">Rê chuột vào một video để xem trước</div>
+                  )}
+                </div>
+              </div>
+              {result && result.totalVideos > 0 && (
+                <div className="border-t border-slate-100 px-3 py-2 text-[11px] text-slate-400">
+                  {result.brandName} · {result.totalVideos} video · chọn để điền Video Media IDs (chỉ lần này)
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }
