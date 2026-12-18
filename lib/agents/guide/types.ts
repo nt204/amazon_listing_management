@@ -24,7 +24,11 @@ export const isGuideScreenId = (value: unknown): value is GuideScreenId =>
   typeof value === "string" && (GUIDE_SCREEN_IDS as readonly string[]).includes(value);
 
 /** Màn người hỏi đang đứng (null = chưa rõ màn, vd câu "làm sao dùng cái này" trên Lark). */
-export type GuideScope = { screen: GuideScreenId | null };
+export type GuideScope = {
+  screen: GuideScreenId | null;
+  role?: string;
+  allowedFeatures?: string[] | null;
+};
 
 /** Trí nhớ theo tài khoản + màn: các câu người này đã hỏi và hướng dẫn đã được gợi ý. */
 export interface GuideMemory {

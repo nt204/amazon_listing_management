@@ -1177,10 +1177,12 @@ const getReconciliationLinkTool: Tool<{
       throw new Error(PAYOUT_DENIED);
     }
     let resolvedStore: string | undefined;
+    let resolvedStoreId: string | undefined;
     if (input.storeName) {
       const match = ctx.scope.stores.find((s) => s.name.toLowerCase() === input.storeName!.trim().toLowerCase());
       if (!match) throw new Error(`Không có quyền hoặc không tìm thấy store "${input.storeName}".`);
       resolvedStore = match.name;
+      resolvedStoreId = match.id;
     }
     const params = new URLSearchParams({ view: "accounting" });
     if (input.page === "financials_day" || input.page === "financials_week" || input.page === "financials_month") {
@@ -1189,13 +1191,15 @@ const getReconciliationLinkTool: Tool<{
       if (resolvedStore) params.set("store", resolvedStore);
     } else if (input.page === "kqkd") {
       params.set("section", "kqkd");
-      if (resolvedStore) params.set("kqkd_store", resolvedStore);
+      if (resolvedStoreId) params.set("kqkd_store", resolvedStoreId);
       if (input.year) params.set("kqkd_year", String(input.year));
       if (input.skus?.length) params.set("kqkd_skus", input.skus.map((s) => s.trim()).filter(Boolean).join(","));
+      if (input.label?.trim()) params.set("kqkd_label", input.label.trim());
     } else if (input.page === "payout") {
       params.set("section", "reports");
     } else if (input.page !== "overview") {
       params.set("section", input.page);
+      if (resolvedStore) params.set("store", resolvedStore);
     }
     const url = `/?${params.toString()}`;
     const label = input.label?.trim() || "Mở trang đối soát";
@@ -1207,6 +1211,179 @@ const getReconciliationLinkTool: Tool<{
         year: input.year ?? null,
         skus: input.skus ?? null,
       },
+    };
+  },
+};
+
+const checkCrawlerAndImportLogsTool: Tool<{
+  storeName?: string;
+  days?: number;
+}> = {
+  name: "check_crawler_and_import_logs",
+  label: "Đang kiểm tra trạng thái crawler & import",
+  description:
+    "Kiểm tra lịch sử chạy crawler kế toán (accounting_daily/monthly/inventory_ledger/awd_ledger), trạng thái máy Mac worker, các job import Excel gần đây và ngày dữ liệu mới nhất theo từng store. Dùng khi người hỏi thắc mắc vì sao hôm nay chưa có số, thiếu ngày, crawler lỗi hay file import đã xong chưa.",
+  permission: "read",
+  input: z.object({
+    storeName: z.string().max(100).optional().describe("Tên store cần kiểm tra (bỏ trống = mọi store được xem)."),
+    days: z.number().int().min(1).max(14).optional().describe("Số ngày gần đây cần xem log (mặc định 3)."),
+  }),
+  async run(input, ctx) {
+    const { targets, storeIds, storeNameById } = resolveTargetStores(ctx.scope, input.storeName);
+    const storeNamesLower = targets.map((s) => s.name.toLowerCase());
+    const days = input.days ?? 3;
+    const sql = await getDatabaseClient();
+
+    const [workers, crawlerJobs, importJobs, latestDates] = await Promise.all([
+      sql<Record<string, unknown>[]>`
+        SELECT worker_id, last_seen_at::text,
+               last_seen_at > NOW() - INTERVAL '60 seconds' AS online,
+               info->>'hostname' AS hostname
+        FROM accounting_crawler_workers
+        ORDER BY last_seen_at DESC
+        LIMIT 5
+      `.catch(() => []),
+      sql<Record<string, unknown>[]>`
+        SELECT crawler, store_name, target_date::text, status, current_step, error_message,
+               created_at::text, completed_at::text
+        FROM accounting_crawler_jobs
+        WHERE created_at >= NOW() - ${days} * INTERVAL '1 day'
+          AND (store_name IS NULL OR LOWER(store_name) = ANY(${storeNamesLower}))
+        ORDER BY created_at DESC
+        LIMIT 25
+      `.catch(() => []),
+      sql<Record<string, unknown>[]>`
+        SELECT store_id, file_name, status, stage, progress_pct, error_message,
+               created_at::text, completed_at::text
+        FROM accounting_import_jobs
+        WHERE team_id = ${ctx.actor.teamId}
+          AND store_id = ANY(${storeIds})
+          AND created_at >= NOW() - ${days} * INTERVAL '1 day'
+        ORDER BY created_at DESC
+        LIMIT 20
+      `.catch(() => []),
+      sql<{ store_id: string; latest_order_date: string | null }[]>`
+        SELECT store_id, MAX(date)::text AS latest_order_date
+        FROM accounting_orders
+        WHERE store_id = ANY(${storeIds})
+        GROUP BY store_id
+      `.catch(() => []),
+    ]);
+
+    return {
+      workers,
+      crawlerJobs,
+      importJobs: importJobs.map((j) => ({
+        ...j,
+        store_name: storeNameById.get(String(j.store_id)) ?? j.store_id,
+      })),
+      latestOrderDates: targets.map((s) => ({
+        store: s.name,
+        latestOrderDate: latestDates.find((d) => d.store_id === s.id)?.latest_order_date ?? null,
+      })),
+    };
+  },
+};
+
+const getReconciliationExportLinkTool: Tool<{
+  reportType: "fee_discrepancy" | "missing_cost" | "missing_fee" | "sku_monthly";
+  storeName?: string;
+  startDate?: string;
+  endDate?: string;
+  year?: number;
+  month?: number;
+  label?: string;
+}> = {
+  name: "get_reconciliation_export_link",
+  label: "Đang tạo link tải file đối soát CSV",
+  description:
+    "Tạo link tải file CSV (mở được trực tiếp bằng Excel tiếng Việt) cho danh sách đối soát dài: fee_discrepancy (SKU lệch phí FBA ước tính vs thật), missing_cost (SKU thiếu giá vốn), missing_fee (SKU thiếu phí FBA Bảng mã), sku_monthly (Transaction Report theo SKU tháng). Dùng khi có nhiều SKU cần tải về kiểm tra hoặc người dùng xin xuất file.",
+  permission: "read",
+  input: z.object({
+    reportType: z.enum(["fee_discrepancy", "missing_cost", "missing_fee", "sku_monthly"]),
+    storeName: z.string().max(100).optional(),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    year: z.number().int().min(2020).max(2035).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+    label: z.string().max(100).optional(),
+  }),
+  async run(input, ctx) {
+    let resolvedStore: string | undefined;
+    if (input.storeName) {
+      const { targets } = resolveTargetStores(ctx.scope, input.storeName);
+      resolvedStore = targets[0].name;
+    }
+    const params = new URLSearchParams({ type: input.reportType });
+    if (resolvedStore) params.set("store", resolvedStore);
+    if (input.startDate) params.set("startDate", input.startDate);
+    if (input.endDate) params.set("endDate", input.endDate);
+    if (input.year) params.set("year", String(input.year));
+    if (input.month) params.set("month", String(input.month));
+
+    const url = `/api/accounting/reconciliation-export?${params.toString()}`;
+    const defaultLabels: Record<typeof input.reportType, string> = {
+      fee_discrepancy: "Tải danh sách SKU lệch phí FBA (.csv)",
+      missing_cost: "Tải danh sách SKU thiếu giá vốn (.csv)",
+      missing_fee: "Tải danh sách SKU thiếu phí FBA (.csv)",
+      sku_monthly: "Tải bảng đối soát Transaction Report theo SKU (.csv)",
+    };
+    const label = input.label?.trim() || defaultLabels[input.reportType];
+    return {
+      url,
+      markdownLink: `[${label}](${url})`,
+      reportType: input.reportType,
+      store: resolvedStore ?? "Tất cả store được xem",
+    };
+  },
+};
+
+const getReconciliationImageLinkTool: Tool<{
+  reportType: "fee_discrepancy" | "missing_cost" | "missing_fee" | "sku_monthly";
+  storeName?: string;
+  startDate?: string;
+  endDate?: string;
+  year?: number;
+  month?: number;
+  label?: string;
+}> = {
+  name: "get_reconciliation_image_link",
+  label: "Đang tạo ảnh bảng đối soát PNG",
+  description:
+    "Tạo ảnh PNG bảng đối soát (hiển thị trực tiếp trong chat và có link tải về) cho top 25 SKU lệch phí, thiếu giá vốn, thiếu phí FBA hoặc KQKD tháng. Dùng khi người dùng muốn 'xuất ảnh', 'gửi ảnh bảng đối soát' hoặc xem trực quan.",
+  permission: "read",
+  input: z.object({
+    reportType: z.enum(["fee_discrepancy", "missing_cost", "missing_fee", "sku_monthly"]),
+    storeName: z.string().max(100).optional(),
+    startDate: DATE.optional(),
+    endDate: DATE.optional(),
+    year: z.number().int().min(2020).max(2035).optional(),
+    month: z.number().int().min(1).max(12).optional(),
+    label: z.string().max(100).optional(),
+  }),
+  async run(input, ctx) {
+    let resolvedStore: string | undefined;
+    if (input.storeName) {
+      const { targets } = resolveTargetStores(ctx.scope, input.storeName);
+      resolvedStore = targets[0].name;
+    }
+    const params = new URLSearchParams({ type: input.reportType });
+    if (resolvedStore) params.set("store", resolvedStore);
+    if (input.startDate) params.set("startDate", input.startDate);
+    if (input.endDate) params.set("endDate", input.endDate);
+    if (input.year) params.set("year", String(input.year));
+    if (input.month) params.set("month", String(input.month));
+
+    const url = `/api/accounting/reconciliation-image?${params.toString()}`;
+    const downloadUrl = `${url}&download=1`;
+    const label = input.label?.trim() || "Ảnh bảng đối soát";
+    return {
+      url,
+      downloadUrl,
+      markdownImage: `![${label}](${url})`,
+      markdownLink: `[Tải ảnh đối soát (.png)](${downloadUrl})`,
+      reportType: input.reportType,
+      store: resolvedStore ?? "Tất cả store được xem",
     };
   },
 };
@@ -1232,4 +1409,7 @@ export const accountingReconciliationTools: AgentTool<AccountingRunScope>[] = [
   queryAdsBreakdownTool,
   queryPayoutDisbursementsTool,
   getReconciliationLinkTool,
+  checkCrawlerAndImportLogsTool,
+  getReconciliationExportLinkTool,
+  getReconciliationImageLinkTool,
 ];

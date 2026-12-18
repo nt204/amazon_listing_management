@@ -7,6 +7,7 @@ import { runAgent } from "@/lib/agent-core/runner";
 import { observeAgentRun } from "@/lib/agent-core/run-activity";
 import { failAgentRun, finishAgentRun, loadSessionRows, startAgentRun } from "@/lib/agent-core/run-store";
 import { buildHistoryTurns, stripHistoryMarkers, withHistoryNotes } from "@/lib/agent-core/history";
+import { parseUploadedFileToText, type UploadedAgentFile } from "@/lib/agent-core/file-parser";
 import type { AgentActor, AgentEvent, ChatTurn } from "@/lib/agent-core/types";
 import type { AgentModule } from "@/lib/agents/types";
 
@@ -19,6 +20,7 @@ export async function executeAgentTurn(options: {
   actor: RequestActor;
   message: string;
   images?: string[];
+  files?: UploadedAgentFile[];
   sessionId: string;
   context?: unknown;
   channel?: string;
@@ -38,8 +40,25 @@ export async function executeAgentTurn(options: {
 
   let context: unknown = undefined;
   const rawMessage = options.message.trim();
-  const displayMessage = rawMessage || (options.images?.length ? "[Ảnh đính kèm]" : "");
-  let message = rawMessage || (options.images?.length ? "Hãy xem ảnh đính kèm và giải thích cho mình." : "");
+  const fileNames = options.files?.map((f) => f.name) ?? [];
+  const attachmentLabel = [
+    options.images?.length ? "[Ảnh đính kèm]" : "",
+    fileNames.length ? `[File: ${fileNames.join(", ")}]` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const displayMessage = rawMessage || attachmentLabel;
+  let message =
+    rawMessage ||
+    (fileNames.length
+      ? "Hãy đọc và phân tích/đối chiếu các file đính kèm dưới đây."
+      : options.images?.length
+        ? "Hãy xem ảnh đính kèm và giải thích cho mình."
+        : "");
+  if (options.files?.length) {
+    const parsedFiles = await Promise.all(options.files.map(parseUploadedFileToText));
+    message = `${message}\n\n${parsedFiles.join("\n\n")}`;
+  }
   if (options.context != null && agentModule.contextSchema) {
     context = agentModule.contextSchema.parse(options.context);
     const block = agentModule.formatContext?.(context);

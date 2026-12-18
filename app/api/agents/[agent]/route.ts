@@ -20,15 +20,22 @@ const imageDataUrlSchema = z
   .max(4_500_000)
   .regex(/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i);
 
+const fileAttachmentSchema = z.object({
+  name: z.string().trim().min(1).max(160),
+  mimeType: z.string().trim().max(120).default("application/octet-stream"),
+  dataBase64: z.string().max(6_500_000).regex(/^[A-Za-z0-9+/=]+$/),
+});
+
 const postSchema = z
   .object({
     message: z.string().trim().max(4000).default(""),
     images: z.array(imageDataUrlSchema).max(3).optional(),
+    files: z.array(fileAttachmentSchema).max(3).optional(),
     sessionId: sessionIdSchema,
     context: z.unknown().optional(),
   })
-  .refine((v) => v.message.length > 0 || (v.images?.length ?? 0) > 0, {
-    message: "Nhập câu hỏi hoặc đính kèm ảnh.",
+  .refine((v) => v.message.length > 0 || (v.images?.length ?? 0) > 0 || (v.files?.length ?? 0) > 0, {
+    message: "Nhập câu hỏi hoặc đính kèm ảnh / file.",
   });
 
 const agentActor = (actor: RequestActor): AgentActor => ({
@@ -151,6 +158,7 @@ export async function POST(request: Request, { params }: RouteContext) {
             actor,
             message: input.message,
             images: input.images,
+            files: input.files,
             sessionId: input.sessionId,
             context: input.context,
             signal: request.signal,

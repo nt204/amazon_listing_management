@@ -28,10 +28,17 @@ type AgentStreamEvent =
   | { type: "answer"; runId: string; text: string; toolsUsed: string[]; model: string; followUps?: string[] }
   | { type: "error"; runId?: string; error: string };
 
+interface ChatFileAttachment {
+  name: string;
+  mimeType: string;
+  dataBase64: string;
+}
+
 interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   images?: string[];
+  fileNames?: string[];
   isError?: boolean;
   runId?: string;
   feedback?: 1 | -1;
@@ -128,7 +135,31 @@ const newSessionId = () =>
     : `s${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
 
 const MAX_IMAGES = 3;
+const MAX_FILES = 3;
+const MAX_FILE_BYTES = 4_500_000;
 const MAX_IMAGE_DIM = 1600;
+
+function readFileAsAttachment(file: File): Promise<ChatFileAttachment> {
+  return new Promise((resolve, reject) => {
+    if (file.size > MAX_FILE_BYTES) {
+      reject(new Error(`File "${file.name}" vượt quá 4.5MB.`));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(`Không đọc được file "${file.name}".`));
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      const comma = dataUrl.indexOf(",");
+      const dataBase64 = comma >= 0 ? dataUrl.slice(comma + 1) : dataUrl;
+      resolve({
+        name: file.name,
+        mimeType: file.type || "application/octet-stream",
+        dataBase64,
+      });
+    };
+    reader.readAsDataURL(file);
+  });
+}
 
 function readImageAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -204,6 +235,7 @@ export function AgentChatPanel({
   const [queue, setQueue] = useState<{ question: string; context?: ScreenContext | null }[]>([]);
   const [input, setInput] = useState("");
   const [images, setImages] = useState<string[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<ChatFileAttachment[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [progress, setProgress] = useState<string[]>([]);
@@ -262,22 +294,53 @@ export function AgentChatPanel({
   const busy = isLoading || hasPending || historyLoading || !sessionId;
 
   const addImageFiles = async (files: FileList | File[]) => {
-    const list = Array.from(files).filter((f) => f.type.startsWith("image/"));
-    if (!list.length) return;
-    const room = MAX_IMAGES - images.length;
-    if (room <= 0) return;
-    const loaded = await Promise.all(list.slice(0, room).map(readImageAsDataUrl));
-    setImages((cur) => [...cur, ...loaded].slice(0, MAX_IMAGES));
+    const arr = Array.from(files);
+    const imgList = arr.filter((f) => f.type.startsWith("image/"));
+    const docList = arr.filter(
+      (f) => !f.type.startsWith("image/") && /\.(csv|xlsx|xls|tsv|txt)$/i.test(f.name),
+    );
+    if (imgList.length) {
+      const room = MAX_IMAGES - images.length;
+      if (room > 0) {
+        const loaded = await Promise.all(imgList.slice(0, room).map(readImageAsDataUrl));
+        setImages((cur) => [...cur, ...loaded].slice(0, MAX_IMAGES));
+      }
+    }
+    if (docList.length) {
+      const room = MAX_FILES - attachedFiles.length;
+      if (room > 0) {
+        const loaded = await Promise.all(docList.slice(0, room).map(readFileAsAttachment));
+        setAttachedFiles((cur) => [...cur, ...loaded].slice(0, MAX_FILES));
+      }
+    }
   };
 
   const send = async (text: string, askContext?: ScreenContext | null, attachedImages?: string[]) => {
     const content = text.trim();
     const imgs = attachedImages ?? images;
-    if ((!content && !imgs.length) || busy) return;
+    const docs = attachedImages ? [] : attachedFiles;
+    if ((!content && !imgs.length && !docs.length) || busy) return;
     const ctx = askContext === undefined ? context : askContext;
-    setMessages((m) => [...m, { role: "user", content: content || "[Ảnh đính kèm]", ...(imgs.length ? { images: imgs } : {}) }]);
+    const fallbackLabel = [
+      imgs.length ? "[Ảnh đính kèm]" : "",
+      docs.length ? `[File: ${docs.map((d) => d.name).join(", ")}]` : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+    setMessages((m) => [
+      ...m,
+      {
+        role: "user",
+        content: content || fallbackLabel,
+        ...(imgs.length ? { images: imgs } : {}),
+        ...(docs.length ? { fileNames: docs.map((d) => d.name) } : {}),
+      },
+    ]);
     setInput("");
-    if (!attachedImages) setImages([]);
+    if (!attachedImages) {
+      setImages([]);
+      setAttachedFiles([]);
+    }
     setIsLoading(true);
     setProgress([]);
     setDraft("");
@@ -291,6 +354,7 @@ export function AgentChatPanel({
         body: JSON.stringify({
           message: content,
           ...(imgs.length ? { images: imgs } : {}),
+          ...(docs.length ? { files: docs } : {}),
           sessionId,
           ...(ctx ? { context: ctx } : {}),
         }),
@@ -602,7 +666,16 @@ export function AgentChatPanel({
                             ))}
                           </div>
                         ) : null}
-                        {m.content !== "[Ảnh đính kèm]" || !m.images?.length ? m.content : null}
+                        {m.fileNames?.length ? (
+                          <div className="mb-1 flex flex-wrap gap-1">
+                            {m.fileNames.map((fn, i) => (
+                              <span key={i} className="rounded bg-white/15 px-1.5 py-0.5 text-[11px] font-medium">
+                                📎 {fn}
+                              </span>
+                            ))}
+                          </div>
+                        ) : null}
+                        {(m.content !== "[Ảnh đính kèm]" || !m.images?.length) && (!m.fileNames?.length || !m.content.startsWith("[File:")) ? m.content : null}
                       </>
                     )}
                   </div>
@@ -678,10 +751,10 @@ export function AgentChatPanel({
           </div>
 
           <div className="border-t border-slate-100 p-2.5">
-            {images.length > 0 && (
+            {(images.length > 0 || attachedFiles.length > 0) && (
               <div className="mb-2 flex flex-wrap gap-2">
                 {images.map((src, i) => (
-                  <div key={i} className="relative">
+                  <div key={`img-${i}`} className="relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={src} alt="" className="h-14 w-14 rounded-lg border border-slate-200 object-cover" />
                     <button
@@ -694,13 +767,29 @@ export function AgentChatPanel({
                     </button>
                   </div>
                 ))}
+                {attachedFiles.map((f, i) => (
+                  <div
+                    key={`file-${i}`}
+                    className="relative flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700"
+                  >
+                    <span className="max-w-[160px] truncate">📎 {f.name}</span>
+                    <button
+                      type="button"
+                      onClick={() => setAttachedFiles((cur) => cur.filter((_, idx) => idx !== i))}
+                      aria-label="Xoá file"
+                      className="flex h-4 w-4 cursor-pointer items-center justify-center rounded-full bg-slate-700 text-white hover:bg-rose-600"
+                    >
+                      <XIcon size={10} weight="bold" />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
             <div className="flex items-end gap-1.5 rounded-2xl border border-slate-200 bg-slate-50/70 p-1.5 transition-colors focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-2 focus-within:ring-indigo-100">
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*"
+                accept="image/*,.csv,.xlsx,.xls,.tsv,.txt"
                 multiple
                 className="hidden"
                 onChange={(e) => {
@@ -711,9 +800,9 @@ export function AgentChatPanel({
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                disabled={busy || images.length >= MAX_IMAGES}
-                title="Thêm ảnh"
-                aria-label="Thêm ảnh"
+                disabled={busy || (images.length >= MAX_IMAGES && attachedFiles.length >= MAX_FILES)}
+                title="Thêm ảnh hoặc file (CSV, Excel, TXT)"
+                aria-label="Thêm ảnh hoặc file"
                 className="flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-slate-500 hover:bg-slate-200/70 hover:text-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <PlusIcon size={16} weight="bold" />
@@ -749,7 +838,7 @@ export function AgentChatPanel({
               ) : (
                 <button
                   onClick={() => send(input)}
-                  disabled={(!input.trim() && !images.length) || busy}
+                  disabled={(!input.trim() && !images.length && !attachedFiles.length) || busy}
                   title="Gửi"
                   aria-label="Gửi"
                   className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"

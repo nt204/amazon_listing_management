@@ -1,23 +1,85 @@
 import type { ReactNode } from "react";
 
-function renderInline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, idx) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4
-      ? <strong key={idx} className="font-bold text-slate-900">{part.slice(2, -2)}</strong>
-      : <span key={idx}>{part}</span>,
+function isSafeUrl(url: string): boolean {
+  const trimmed = url.trim();
+  return trimmed.startsWith("/") || trimmed.startsWith("https://") || trimmed.startsWith("http://");
+}
+
+function isDownloadUrl(url: string): boolean {
+  return (
+    url.includes("/api/accounting/reconciliation-export") ||
+    url.includes("download=1") ||
+    /\.(csv|xlsx|png)(\?|$)/i.test(url)
   );
 }
 
-/** Markdown tối giản (tiêu đề, danh sách, in đậm) đủ cho câu trả lời của AI — dùng chung cho các khung chat agent. */
+function renderInline(text: string): ReactNode[] {
+  const pattern = /(!\[[^\]]*\]\([^)]+\)|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*)/g;
+  return text.split(pattern).map((part, idx) => {
+    const imgMatch = part.match(/^!\[([^\]]*)\]\(([^)]+)\)$/);
+    if (imgMatch && isSafeUrl(imgMatch[2])) {
+      return (
+        <a
+          key={idx}
+          href={imgMatch[2]}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="my-1.5 block overflow-hidden rounded-xl border border-slate-200 bg-slate-50"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imgMatch[2]} alt={imgMatch[1] || "Ảnh đối soát"} className="max-h-80 w-full object-contain" />
+        </a>
+      );
+    }
+
+    const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
+    if (linkMatch && isSafeUrl(linkMatch[2])) {
+      const href = linkMatch[2].trim();
+      const download = isDownloadUrl(href);
+      const external = href.startsWith("http://") || href.startsWith("https://");
+      return (
+        <a
+          key={idx}
+          href={href}
+          {...(download ? { download: "" } : {})}
+          {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
+          className="font-semibold text-indigo-600 underline decoration-indigo-300 underline-offset-2 hover:text-indigo-800"
+        >
+          {linkMatch[1]}
+        </a>
+      );
+    }
+
+    if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
+      return (
+        <strong key={idx} className="font-bold text-slate-900">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+
+    return <span key={idx}>{part}</span>;
+  });
+}
+
+/** Markdown tối giản (tiêu đề, danh sách, in đậm, link, ảnh) đủ cho câu trả lời của AI — dùng chung cho các khung chat agent. */
 export function MarkdownLite({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
   let list: { ordered: boolean; items: string[] } | null = null;
   const flush = () => {
     if (!list) return;
     const items = list.items.map((item, idx) => <li key={idx}>{renderInline(item)}</li>);
-    blocks.push(list.ordered
-      ? <ol key={blocks.length} className="list-decimal pl-5 space-y-1">{items}</ol>
-      : <ul key={blocks.length} className="list-disc pl-5 space-y-1">{items}</ul>);
+    blocks.push(
+      list.ordered ? (
+        <ol key={blocks.length} className="list-decimal space-y-1 pl-5">
+          {items}
+        </ol>
+      ) : (
+        <ul key={blocks.length} className="list-disc space-y-1 pl-5">
+          {items}
+        </ul>
+      ),
+    );
     list = null;
   };
 
@@ -31,7 +93,7 @@ export function MarkdownLite({ text }: { text: string }) {
     } else if (heading) {
       flush();
       blocks.push(
-        <h4 key={blocks.length} className="text-[11px] font-black uppercase tracking-wider text-indigo-700 pt-1">
+        <h4 key={blocks.length} className="pt-1 text-[11px] font-black uppercase tracking-wider text-indigo-700">
           {renderInline(heading[1])}
         </h4>,
       );
