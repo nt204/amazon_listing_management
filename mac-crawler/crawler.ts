@@ -1206,6 +1206,44 @@ export async function downloadBrandAssetFile(
   throw new Error(`Amazon chưa tạo xong file Brand asset sau 10 phút (ID ${requestId}).`);
 }
 
+/** Gửi file Brand asset lên web (POST /api/ppc/brand-assets, token như remote_worker). Trả về tóm tắt số video. */
+export async function pushBrandAssetFile(filePath: string): Promise<string> {
+  const webUrl = (process.env.WEB_APP_URL || "https://ncehub.net").replace(/\/$/, "");
+  const token = process.env.WEB_APP_AUTH_TOKEN || "";
+  if (!token) throw new Error("Thiếu WEB_APP_AUTH_TOKEN.");
+  const form = new FormData();
+  form.append("file", new Blob([fs.readFileSync(filePath)]), path.basename(filePath));
+  const res = await fetch(`${webUrl}/api/ppc/brand-assets`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}` },
+    body: form,
+    signal: AbortSignal.timeout(120_000),
+  });
+  const json = (await res.json().catch(() => null)) as { success?: boolean; error?: string; data?: { brands: Array<{ brandName: string; videos: number; total: number }> } } | null;
+  if (!res.ok || !json?.success) throw new Error(json?.error || `Web trả HTTP ${res.status}`);
+  return json.data!.brands.map((b) => `${b.brandName || "brand"}: ${b.videos} video / ${b.total} asset`).join("; ");
+}
+
+/**
+ * Chạy kèm crawl PPC hằng ngày: tải + nạp Brand asset của store (video SB05). Mỗi store mỗi ngày 1 lần (dấu .pushed),
+ * và KHÔNG BAO GIỜ ném lỗi — lỗi ở đây chỉ ghi log, không làm hỏng batch PPC. Tắt bằng BRAND_ASSET_WITH_CRAWL=0.
+ */
+async function bestEffortBrandAssets(page: Page, entityParam: string, storeName: string, todayStr: string, signal?: AbortSignal): Promise<void> {
+  if (process.env.BRAND_ASSET_WITH_CRAWL === "0") return;
+  try {
+    const dir = path.join(os.homedir(), "AmazonPpcCrawler", "downloads", "brand-assets", todayStr, storeName);
+    const marker = path.join(dir, ".pushed");
+    if (fs.existsSync(marker)) return;
+    console.log(`\n  [BRAND] Tải Brand asset (video SB05) của ${storeName}...`);
+    const timeout = AbortSignal.timeout(5 * 60_000);
+    const file = await downloadBrandAssetFile(page, entityParam, storeName, dir, signal ? AbortSignal.any([signal, timeout]) : timeout);
+    console.log(`  [BRAND] ✅ Đã nạp: ${await pushBrandAssetFile(file)}`);
+    fs.writeFileSync(marker, new Date().toISOString());
+  } catch (err) {
+    console.warn(`  [BRAND] ⚠️ Bỏ qua Brand asset của ${storeName} (không ảnh hưởng PPC): ${(err as Error).message}`);
+  }
+}
+
 export async function createAndDownloadAllBulkReports(
   bulkPage: Page,
   entityParam: string,
@@ -2343,6 +2381,8 @@ export async function crawlStore(
     await publishCompleteBatchWithStaging(downloadedFiles, store.store_name, batchDate, checkpoint.batchId, tasks, options?.signal);
     checkpoint.stage = "UPLOADED";
     saveCheckpoint();
+    // Batch PPC đã publish xong → làm thêm Brand asset (best effort, không ném lỗi)
+    await bestEffortBrandAssets(page, entityParam, store.store_name, todayStr, options?.signal);
   } catch (error) {
     quarantineInvalidFile(error, tasks, storeRootDir, store.store_name);
     checkpoint.stage = "RETRY_WAIT";

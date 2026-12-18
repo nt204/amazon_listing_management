@@ -9,31 +9,15 @@
  * - Chạy thử 1 store: npx tsx brand_asset_crawler.ts --store=HSOSTORE
  */
 import { chromium } from "playwright-core";
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { downloadBrandAssetFile, ensureAmazonSession, getStoreList, loadEnv, startAdsPowerProfile, stopAdsPowerProfile } from "./crawler";
+import { downloadBrandAssetFile, pushBrandAssetFile, ensureAmazonSession, getStoreList, loadEnv, startAdsPowerProfile, stopAdsPowerProfile } from "./crawler";
 
 loadEnv();
 
-const WEB_APP_URL = (process.env.WEB_APP_URL || "https://ncehub.net").replace(/\/$/, "");
 const AUTH_TOKEN = process.env.WEB_APP_AUTH_TOKEN || "";
 const OUT_ROOT = path.join(os.homedir(), "AmazonPpcCrawler", "downloads", "brand-assets");
 const STORE_TIMEOUT_MS = 20 * 60_000;
-
-async function pushToWeb(filePath: string): Promise<string> {
-  const form = new FormData();
-  form.append("file", new Blob([fs.readFileSync(filePath)]), path.basename(filePath));
-  const res = await fetch(`${WEB_APP_URL}/api/ppc/brand-assets`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${AUTH_TOKEN}` },
-    body: form,
-    signal: AbortSignal.timeout(120_000),
-  });
-  const json = (await res.json().catch(() => null)) as { success?: boolean; error?: string; data?: { brands: Array<{ brandName: string; videos: number; total: number }> } } | null;
-  if (!res.ok || !json?.success) throw new Error(json?.error || `Web trả HTTP ${res.status}`);
-  return json.data!.brands.map((b) => `${b.brandName || "brand"}: ${b.videos} video / ${b.total} asset`).join("; ");
-}
 
 async function runStore(store: { store_name: string; profile_id: string }, dateStr: string): Promise<string> {
   const controller = new AbortController();
@@ -56,7 +40,7 @@ async function runStore(store: { store_name: string; profile_id: string }, dateS
       await ensureAmazonSession(page, store.store_name);
       const entityId = page.url().match(/entityId=([A-Z0-9]+)/)?.[1] || "";
       const file = await downloadBrandAssetFile(page, entityId ? `?entityId=${entityId}` : "", store.store_name, path.join(OUT_ROOT, dateStr, store.store_name), controller.signal);
-      return await pushToWeb(file);
+      return await pushBrandAssetFile(file);
     } finally {
       await browser.close().catch(() => {});
     }
