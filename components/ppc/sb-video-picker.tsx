@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MagnifyingGlass, UploadSimple, CircleNotch, Play } from "@phosphor-icons/react";
+import { MagnifyingGlass, UploadSimple, CircleNotch, Play, X } from "@phosphor-icons/react";
 
 interface BrandAsset {
   assetId: string;
@@ -33,7 +33,9 @@ export function SbVideoPicker({
   storeName,
   value,
   fromTable,
+  tableValue,
   onChange,
+  onReset,
   notify,
   inputCls,
 }: {
@@ -42,7 +44,11 @@ export function SbVideoPicker({
   value: string;
   /** Có phải đang lấy từ BẢNG MÃ (chưa ghi đè) */
   fromTable: boolean;
+  /** Giá trị video trong BẢNG MÃ (để quay về sau khi đổi / xoá) */
+  tableValue: string;
   onChange: (v: string) => void;
+  /** Bỏ ghi đè, dùng lại BẢNG MÃ */
+  onReset: () => void;
   notify: (message: string, type?: "success" | "error" | "info") => void;
   inputCls: string;
 }) {
@@ -110,12 +116,27 @@ export function SbVideoPicker({
           <span className="mb-1 block text-xs font-bold text-slate-700">
             Video Media IDs {fromTable && value ? <span className="font-normal text-slate-400">· từ BẢNG MÃ</span> : null}
           </span>
-          <input
-            value={value}
-            placeholder="amzn1.assetlibrary.asset1…"
-            onChange={(e) => onChange(e.target.value)}
-            className={`${inputCls} w-full font-mono text-xs ${value.trim() ? "" : "border-rose-300"}`}
-          />
+          <div className="relative">
+            <input
+              value={value}
+              placeholder="amzn1.assetlibrary.asset1…"
+              onChange={(e) => onChange(e.target.value)}
+              className={`${inputCls} w-full pr-7 font-mono text-xs ${value.trim() ? "" : "border-rose-300"}`}
+            />
+            {value && (
+              <button
+                type="button"
+                title="Xoá video"
+                onClick={() => {
+                  onChange("");
+                  setPreviewCurrent(false);
+                }}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-slate-400 cursor-pointer hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X size={12} weight="bold" />
+              </button>
+            )}
+          </div>
         </label>
         <button
           type="button"
@@ -126,6 +147,11 @@ export function SbVideoPicker({
         </button>
       </div>
 
+      {!fromTable && tableValue && value.trim() !== tableValue.trim() && (
+        <button type="button" onClick={onReset} className="mt-1 text-xs text-indigo-600 cursor-pointer hover:underline">
+          ↺ Dùng lại video trong BẢNG MÃ
+        </button>
+      )}
       {value.trim() && (
         <div className="mt-1.5 flex items-center gap-2 text-xs">
           {current ? (

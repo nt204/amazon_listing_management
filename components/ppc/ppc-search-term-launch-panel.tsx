@@ -1002,7 +1002,15 @@ export function PpcSearchTermLaunchPanel({
                                   storeName={storeName}
                                   value={sbOverrides[sku.toUpperCase()]?.videoMediaIds ?? sbInfoOf(sku)?.videoMediaIds ?? ""}
                                   fromTable={sbOverrides[sku.toUpperCase()]?.videoMediaIds === undefined}
+                                  tableValue={sbInfoOf(sku)?.videoMediaIds ?? ""}
                                   onChange={(v) => setSbOverride(sku, "videoMediaIds", v)}
+                                  onReset={() =>
+                                    setSbOverrides((prev) => {
+                                      const { videoMediaIds: _drop, ...rest } = prev[sku.toUpperCase()] ?? {};
+                                      void _drop;
+                                      return { ...prev, [sku.toUpperCase()]: rest };
+                                    })
+                                  }
                                   notify={notify}
                                   inputCls={inputCls}
                                 />
