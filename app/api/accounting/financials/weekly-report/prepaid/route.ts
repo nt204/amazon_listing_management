@@ -1,6 +1,7 @@
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { requireStoreAccess } from "@/lib/accounting/access";
 import { setWeeklyPrepaid } from "@/lib/accounting/weekly-prepaid-db";
+import { invalidateWeeklyReportCache } from "@/lib/accounting/weekly-report";
 
 export const runtime = "nodejs";
 
@@ -34,6 +35,7 @@ export async function PUT(request: Request) {
     await requireStoreAccess(actor, storeId, "FBA", "write");
 
     await setWeeklyPrepaid(storeId, weekStart, units, value, actor.displayName || actor.userId);
+    invalidateWeeklyReportCache();
     return Response.json({ success: true, units, value });
   } catch (error) {
     return routeErrorResponse(error, "Không lưu được trả trước cho SUP.", 500);

@@ -140,7 +140,8 @@ export async function setKqkdWinResult(
 
 // Tháng đã qua ít đổi: giữ 3 giờ (bộ tính sẵn bên dưới làm mới mỗi 2,5 giờ nên người dùng không phải chờ)
 const PAST_MONTH_TTL_MS = 3 * 60 * 60_000;
-const CURRENT_MONTH_TTL_MS = 2 * 60_000;
+const CURRENT_MONTH_TTL_MS = 15 * 60_000;
+const STALE_RESULT_EXTRA_MS = 45 * 60_000;
 const CLOSED_RESULT_TTL_MS = 30 * 60_000;
 // Gắn vào globalThis: tiến trình tính sẵn (instrumentation) và route API dùng chung một cache dù bundle tách riêng
 type LiveEntry = { at: number; ttl: number; data: Map<string, KqkdMonthCell> };
@@ -396,7 +397,28 @@ export async function getKqkd(storeId: string, year: number, options: { refresh?
     resultCache.delete(cacheKey);
   } else {
     const hit = resultCache.get(cacheKey);
-    if (hit && Date.now() - hit.at < hit.ttl) return hit.data;
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (hit && age < hit.ttl) return hit.data;
+    if (hit && age < hit.ttl + STALE_RESULT_EXTRA_MS) {
+      if (!inflightKqkd.has(cacheKey)) {
+        const bg = computeKqkd(storeId, year)
+          .then((res) => {
+            const allClosed = res.months.length > 0 && res.months.every((m) => m.source === "closed");
+            resultCache.set(cacheKey, {
+              at: Date.now(),
+              ttl: allClosed && year < new Date().getFullYear() ? CLOSED_RESULT_TTL_MS : CURRENT_MONTH_TTL_MS,
+              data: res,
+            });
+            return res;
+          })
+          .catch(() => hit.data)
+          .finally(() => {
+            if (inflightKqkd.get(cacheKey) === bg) inflightKqkd.delete(cacheKey);
+          });
+        inflightKqkd.set(cacheKey, bg);
+      }
+      return hit.data;
+    }
     const inflight = inflightKqkd.get(cacheKey);
     if (inflight) return inflight;
   }

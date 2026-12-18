@@ -218,10 +218,66 @@ export async function getWeeklyReport(options: {
   allowedChannels?: DashboardAllowedChannels;
   canViewPayout?: boolean;
   canEditPrepaid?: boolean;
+  /** Khóa phân biệt quyền người xem trong cache (vd "full" hoặc userId) */
+  cacheKey?: string;
 }): Promise<WeeklyReport> {
   const [allStores, latestDate] = await Promise.all([listStores(), getLatestAvailableAccountingDate()]);
   // Tuần chưa có số liệu → lùi về tuần có ngày dữ liệu mới nhất
   const week = weekSegmentOf(latestDate && options.date > latestDate ? latestDate : options.date);
+  const key = `${week.startDate}|${latestDate ?? ""}|${options.cacheKey ?? "full"}|${options.canViewPayout ? 1 : 0}|${options.canEditPrepaid ? 1 : 0}`;
+  const now = Date.now();
+  const hit = weeklyCache.get(key);
+  if (hit && now - hit.at < WEEKLY_FRESH_TTL_MS) return hit.data;
+  if (hit && now - hit.at < WEEKLY_STALE_TTL_MS) {
+    if (!weeklyInflight.has(key)) {
+      const bg = computeWeeklyReport(options, allStores, latestDate, week)
+        .then((data) => {
+          weeklyCache.set(key, { at: Date.now(), data });
+          return data;
+        })
+        .catch(() => hit.data)
+        .finally(() => {
+          if (weeklyInflight.get(key) === bg) weeklyInflight.delete(key);
+        });
+      weeklyInflight.set(key, bg);
+    }
+    return hit.data;
+  }
+  const existing = weeklyInflight.get(key);
+  if (existing) return existing;
+
+  const run = computeWeeklyReport(options, allStores, latestDate, week)
+    .then((data) => {
+      weeklyCache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .finally(() => {
+      if (weeklyInflight.get(key) === run) weeklyInflight.delete(key);
+    });
+  weeklyInflight.set(key, run);
+  return run;
+}
+
+const WEEKLY_FRESH_TTL_MS = 10 * 60_000;
+const WEEKLY_STALE_TTL_MS = 60 * 60_000;
+const weeklyCache = new Map<string, { at: number; data: WeeklyReport }>();
+const weeklyInflight = new Map<string, Promise<WeeklyReport>>();
+
+export function invalidateWeeklyReportCache(): void {
+  weeklyCache.clear();
+}
+
+async function computeWeeklyReport(
+  options: {
+    date: string;
+    allowedChannels?: DashboardAllowedChannels;
+    canViewPayout?: boolean;
+    canEditPrepaid?: boolean;
+  },
+  allStores: Awaited<ReturnType<typeof listStores>>,
+  latestDate: string | null,
+  week: ReturnType<typeof weekSegmentOf>,
+): Promise<WeeklyReport> {
   const previousWeek = previousWeekSegment(week);
   const dataThrough = latestDate && latestDate < week.endDate ? latestDate : week.endDate;
   const monthStart = `${week.startDate.slice(0, 7)}-01`;
@@ -249,53 +305,68 @@ export async function getWeeklyReport(options: {
   const testM = byStoreChannel(testMtd);
   const period = week.startDate.slice(0, 7);
 
-  const brands: WeeklyBrandRow[] = await Promise.all(
-    win.byStore.flatMap((s) => {
-      const channels = s.byChannel?.length ? s.byChannel.map((c) => c.channel) : s.channels.slice(0, 1);
-      const split = channels.length > 1;
-      return channels.map(async (channel): Promise<WeeklyBrandRow> => {
-        const key = `${s.storeId}|${channel}`;
-        let target: WeeklyBrandRow["target"] = null;
-        let testTarget: WeeklyBrandRow["target"] = null;
-        if (channel === "FBA") {
-          try {
-            const t = await getStoreMonthTargets(s.storeId, period);
-            if (t.dev) target = { revenue: t.dev.revenue, profit: t.dev.profit, quantity: t.dev.quantity };
-            if (t.test) testTarget = { revenue: t.test.revenue, profit: t.test.profit, quantity: t.test.quantity };
-          } catch {
-            // Store chưa có KPI tháng → bỏ qua mục tiêu
+  const fbaStores = win.byStore.filter((s) => (s.byChannel?.map((c) => c.channel) ?? s.channels).includes("FBA"));
+  const fbaStoreIds = fbaStores.map((s) => s.storeId);
+  const storeNames = win.byStore.map((s) => s.storeName);
+
+  const [brands, stockAt, prepaid, note, [payout, payoutMonth, cashflow]] = await Promise.all([
+    Promise.all(
+      win.byStore.flatMap((s) => {
+        const channels = s.byChannel?.length ? s.byChannel.map((c) => c.channel) : s.channels.slice(0, 1);
+        const split = channels.length > 1;
+        return channels.map(async (channel): Promise<WeeklyBrandRow> => {
+          const key = `${s.storeId}|${channel}`;
+          let target: WeeklyBrandRow["target"] = null;
+          let testTarget: WeeklyBrandRow["target"] = null;
+          if (channel === "FBA") {
+            try {
+              const t = await getStoreMonthTargets(s.storeId, period);
+              if (t.dev) target = { revenue: t.dev.revenue, profit: t.dev.profit, quantity: t.dev.quantity };
+              if (t.test) testTarget = { revenue: t.test.revenue, profit: t.test.profit, quantity: t.test.quantity };
+            } catch {
+              // Store chưa có KPI tháng → bỏ qua mục tiêu
+            }
+          } else {
+            // FBM: KPI tháng nạp từ file "FBM - <STORE> - KẾ HOẠCH KINH DOANH" (cả kênh FBM tính là Win)
+            const t = await getFbmMonthTarget(s.storeId, period).catch(() => null);
+            if (t) target = { revenue: t.revenue, profit: t.profit, quantity: t.quantity };
           }
-        } else {
-          // FBM: KPI tháng nạp từ file "FBM - <STORE> - KẾ HOẠCH KINH DOANH" (cả kênh FBM tính là Win)
-          const t = await getFbmMonthTarget(s.storeId, period).catch(() => null);
-          if (t) target = { revenue: t.revenue, profit: t.profit, quantity: t.quantity };
-        }
-        return {
-          key,
-          storeId: s.storeId,
-          storeName: s.storeName,
-          channel,
-          label: split ? `${s.storeName} (${channel})` : s.storeName,
-          team: teamOf(storeById.get(s.storeId)?.team, channel),
-          current: winCur.get(key) ?? { ...EMPTY },
-          previous: winPrv.get(key) ?? { ...EMPTY },
-          mtd: winM.get(key) ?? { ...EMPTY },
-          target,
-          test: {
-            current: testCur.get(key) ?? { ...EMPTY },
-            previous: testPrv.get(key) ?? { ...EMPTY },
-            mtd: testM.get(key) ?? { ...EMPTY },
-            target: testTarget,
-          },
-        };
-      });
-    }),
-  );
+          return {
+            key,
+            storeId: s.storeId,
+            storeName: s.storeName,
+            channel,
+            label: split ? `${s.storeName} (${channel})` : s.storeName,
+            team: teamOf(storeById.get(s.storeId)?.team, channel),
+            current: winCur.get(key) ?? { ...EMPTY },
+            previous: winPrv.get(key) ?? { ...EMPTY },
+            mtd: winM.get(key) ?? { ...EMPTY },
+            target,
+            test: {
+              current: testCur.get(key) ?? { ...EMPTY },
+              previous: testPrv.get(key) ?? { ...EMPTY },
+              mtd: testM.get(key) ?? { ...EMPTY },
+              target: testTarget,
+            },
+          };
+        });
+      }),
+    ),
+    queryStockAt(fbaStoreIds, dataThrough),
+    getWeeklyPrepaid(fbaStoreIds, week.startDate).catch(() => new Map<string, WeeklyPrepaid>()),
+    getWeeklyNote(week.startDate).catch((): WeeklyNote => ({ text: "", updatedBy: null, updatedAt: null })),
+    options.canViewPayout
+      ? Promise.all([
+          loadPayout(week, previousWeek, storeNames),
+          loadPayoutMonth(week.startDate, week.endDate, storeNames),
+          getWeeklyCashflow(week.startDate).catch(() => null),
+        ])
+      : Promise.resolve([null, null, null] as const),
+  ]);
   // Như sheet: FBM trước, rồi các team FBA theo số team
   brands.sort((a, b) => a.team.localeCompare(b.team, "en", { numeric: true }) || a.label.localeCompare(b.label));
   brands.sort((a, b) => Number(b.team === "FBM") - Number(a.team === "FBM"));
 
-  const fbaStores = win.byStore.filter((s) => (s.byChannel?.map((c) => c.channel) ?? s.channels).includes("FBA"));
   const tests: WeeklyTestRow[] = fbaStores.map((s) => ({
     storeId: s.storeId,
     label: s.storeName,
@@ -303,16 +374,6 @@ export async function getWeeklyReport(options: {
     previous: testPrv.get(`${s.storeId}|FBA`) ?? { ...EMPTY },
   }));
 
-  const [stockAt, prepaid] = await Promise.all([
-    queryStockAt(
-      fbaStores.map((s) => s.storeId),
-      dataThrough,
-    ),
-    getWeeklyPrepaid(
-      fbaStores.map((s) => s.storeId),
-      week.startDate,
-    ).catch(() => new Map<string, WeeklyPrepaid>()),
-  ]);
   const stock: WeeklyStockRow[] = fbaStores.map((s) => {
     const v = stockAt.get(s.storeId);
     return {
@@ -326,15 +387,6 @@ export async function getWeeklyReport(options: {
       prepaidValue: prepaid.get(s.storeId)?.value ?? null,
     };
   });
-
-  const note = await getWeeklyNote(week.startDate).catch((): WeeklyNote => ({ text: "", updatedBy: null, updatedAt: null }));
-  const [payout, payoutMonth, cashflow] = options.canViewPayout
-    ? await Promise.all([
-        loadPayout(week, previousWeek, win.byStore.map((s) => s.storeName)),
-        loadPayoutMonth(week.startDate, week.endDate, win.byStore.map((s) => s.storeName)),
-        getWeeklyCashflow(week.startDate).catch(() => null),
-      ])
-    : [null, null, null];
 
   const dayCount = (a: string, b: string) => Math.max(0, Math.round((Date.parse(b) - Date.parse(a)) / 86_400_000) + 1);
   const prevThrough = latestDate && latestDate < previousWeek.endDate ? latestDate : previousWeek.endDate;

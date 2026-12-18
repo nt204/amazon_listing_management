@@ -1,6 +1,7 @@
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { CASHFLOW_FIELDS } from "@/lib/accounting/weekly-cashflow";
 import { updateWeeklyCashflow } from "@/lib/accounting/weekly-cashflow-db";
+import { invalidateWeeklyReportCache } from "@/lib/accounting/weekly-report";
 
 export const runtime = "nodejs";
 
@@ -34,6 +35,7 @@ export async function PUT(request: Request) {
       patch[k] = Math.round(v * 100) / 100;
     }
     const values = await updateWeeklyCashflow(weekStart, patch, actor.displayName || actor.userId);
+    invalidateWeeklyReportCache();
     return Response.json({ success: true, values });
   } catch (error) {
     return routeErrorResponse(error, "Không lưu được dòng tiền.", 500);

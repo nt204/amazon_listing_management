@@ -18,6 +18,7 @@ export async function GET(request: Request) {
       allowedChannels: access.full ? undefined : (id: string) => storeChannelsFor(access, id),
       canViewPayout: actor.role === "admin" || actor.role === "accountant",
       canEditPrepaid: actor.role === "admin" || actor.role === "accountant",
+      cacheKey: access.full ? "full" : actor.userId,
     });
     return Response.json(report);
   } catch (error) {

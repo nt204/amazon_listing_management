@@ -1,5 +1,6 @@
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { setWeeklyNote } from "@/lib/accounting/weekly-note-db";
+import { invalidateWeeklyReportCache } from "@/lib/accounting/weekly-report";
 
 export const runtime = "nodejs";
 
@@ -19,6 +20,7 @@ export async function PUT(request: Request) {
     }
     const text = String(body.note ?? "").slice(0, 20_000);
     const note = await setWeeklyNote(weekStart, text, actor.displayName || actor.userId);
+    invalidateWeeklyReportCache();
     return Response.json({ success: true, note });
   } catch (error) {
     return routeErrorResponse(error, "Không lưu được đánh giá tuần.", 500);
