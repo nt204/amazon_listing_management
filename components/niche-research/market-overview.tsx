@@ -1559,7 +1559,7 @@ export function MarketOverview({
         ref={headScrollRef}
         data-tour="niche-table"
         aria-hidden="false"
-        className="sticky -top-3 z-20 overflow-hidden sm:-top-4 md:-top-6"
+        className="sticky top-0 z-20 overflow-hidden shadow-xs"
       >
         <table className="w-full table-fixed text-[14px]/[20px]" style={{ minWidth: tableMinWidth }}>
           <colgroup>
@@ -1568,9 +1568,9 @@ export function MarketOverview({
               <col key={c.id} style={c.id === "top" || c.id === "materials" ? { width: COLUMN_WIDTH[c.id] } : undefined} />
             ))}
           </colgroup>
-          <thead className="bg-[#2D8952] text-left align-middle text-[13px] font-semibold text-white">
+          <thead className="bg-[#2D8952] text-left align-middle text-[14px] font-semibold text-white">
             <tr>
-              <th className="px-4 py-2.5" title={HELP.keyword}>
+              <th className="px-4 py-3.5" title={HELP.keyword}>
                 <button
                   type="button"
                   onClick={() => sortBy("keyword")}
@@ -1593,7 +1593,7 @@ export function MarketOverview({
                           : undefined
                   }
                   title={[c.sub, HELP[c.id]].filter(Boolean).join(" — ")}
-                  className={`whitespace-nowrap px-2.5 py-2.5 ${c.right ? "text-right" : ""}`}
+                  className={`whitespace-nowrap px-2.5 py-3.5 ${c.right ? "text-right" : ""}`}
                 >
                   {c.sort ? (
                     <button
