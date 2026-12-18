@@ -1426,12 +1426,6 @@ function BrandPanel({
               </tr>
             </tfoot>
           </table>
-        <p className="border-t border-slate-100 px-4 pt-2.5 text-[12px] !text-slate-600">
-          Cách tính: <strong>SL tồn AMZ</strong> = tồn FBA (Inventory Ledger) + tồn AWD (AWD Ledger) tại ngày chốt gần nhất ≤ cuối tuần ·{" "}
-          <strong>Giá trị tồn AMZ ($)</strong> = SL tồn × Giá TB năm (Bảng mã) ·{" "}
-          <strong>Tổng</strong> = AMZ + trả trước cho SUP ·{" "}
-          <strong>Số tuần bán hết</strong> = Tổng SL tồn ÷ Bán / tuần.
-        </p>
       </div>
     </section>
   );
@@ -1778,12 +1772,6 @@ function StockBlock({
             </tr>
           </tfoot>
         </table>
-        <p className="border-t border-slate-100 px-4 pt-2.5 text-[12px] !text-slate-600">
-          Cách tính: <strong>SL tồn AMZ</strong> = tồn FBA (Inventory Ledger) + tồn AWD (AWD Ledger) tại ngày chốt gần nhất ≤ cuối tuần ·{" "}
-          <strong>Giá trị tồn AMZ ($)</strong> = SL tồn × Giá TB năm (Bảng mã) ·{" "}
-          <strong>Tổng</strong> = AMZ + trả trước cho SUP ·{" "}
-          <strong>Số tuần bán hết</strong> = Tổng SL tồn ÷ Bán / tuần.
-        </p>
       </div>
     </div>
   );
