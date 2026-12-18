@@ -750,13 +750,13 @@ function ScannedRow({
                 </span>
               )}
             </div>
-            <span className="block text-[11px] tabular-nums text-slate-400">
-              {clock(r.finishedAt ?? r.createdAt)}
-              {showWho && r.requestedByName ? ` · ${r.requestedByName}` : ""}
-              {r.watchKeyword ? ` · dùng kết quả của "${r.watchKeyword}"` : ""}
-              {r.reusedRunAt ? ` · quét lúc ${clock(r.reusedRunAt)}` : ""}
-              {r.stage === "failed" && r.error ? ` · ${r.error}` : ""}
-            </span>
+            {((showWho && r.requestedByName) || (r.stage === "failed" && r.error)) && (
+              <span className="block text-[11px] tabular-nums text-slate-400">
+                {[showWho && r.requestedByName ? r.requestedByName : null, r.stage === "failed" && r.error ? r.error : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+            )}
           </div>
         </div>
       </td>
