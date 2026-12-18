@@ -94,6 +94,7 @@ export function ScanRequestsPage({
   const [filter, setFilter] = useState<Filter>("all");
   // Của tôi / Mọi người (yêu cầu quét của cả team 30 ngày, kèm tên người gửi)
   const [who, setWho] = useState<"mine" | "all">("mine");
+  const [openLimit, setOpenLimit] = useState(50);
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const lastStage = useRef<Map<string, ScanRequestView["stage"]> | null>(null);
@@ -341,7 +342,7 @@ export function ScanRequestsPage({
               {othersOpen.length > 0 && (
                 <>
                   <GroupRow tone="blue" label="Đang chờ & đang quét" rows={othersOpen} colSpan={8} />
-                  {othersOpen.map((r) => (
+                  {othersOpen.slice(0, openLimit).map((r) => (
                     <tr key={r.id}>
                       <td className="px-4 py-2.5 align-middle">
                         <span className="font-semibold text-slate-900">{r.keyword}</span>
@@ -393,6 +394,28 @@ export function ScanRequestsPage({
                       </td>
                     </tr>
                   ))}
+                  {othersOpen.length > openLimit && (
+                    <tr className="bg-slate-50/80">
+                      <td colSpan={8} className="px-4 py-2.5 text-center text-[13px] text-slate-600">
+                        <span>Đang hiện {num(openLimit)} / {num(othersOpen.length)} yêu cầu đang chờ · </span>
+                        <button
+                          type="button"
+                          onClick={() => setOpenLimit((n) => n + 100)}
+                          className="font-semibold text-[#2D8952] hover:underline"
+                        >
+                          Xem thêm 100
+                        </button>
+                        <span className="mx-1.5 text-slate-300">|</span>
+                        <button
+                          type="button"
+                          onClick={() => setOpenLimit(othersOpen.length)}
+                          className="font-semibold text-slate-700 hover:underline"
+                        >
+                          Hiện tất cả
+                        </button>
+                      </td>
+                    </tr>
+                  )}
                 </>
               )}
               {data && shown.length === 0 && othersOpen.length === 0 && (
