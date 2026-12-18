@@ -32,7 +32,7 @@ import { normalizeWatchKeyword } from "@/lib/niche-research/watch";
 export const runtime = "nodejs";
 
 const MAX_IDS = 500;
-const MAX_KEYWORDS = 200;
+const MAX_KEYWORDS = 1000;
 const UUID_RE = /^[0-9a-f-]{36}$/i;
 
 export async function GET(request: Request) {
@@ -74,7 +74,7 @@ export async function POST(request: Request) {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
     const actorRef = { id: scope.actorId, name: actor.displayName || scope.actorId };
-    const body = (await readJsonBody(request, 100_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown };
+    const body = (await readJsonBody(request, 250_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown };
 
     if (typeof body.larkNotify === "boolean") {
       await setNicheLarkSetting(scope.teamId, scope.actorId, body.larkNotify);

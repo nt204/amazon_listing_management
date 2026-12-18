@@ -567,7 +567,6 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
           ? sql`${options.others ? sql`` : sql`AND q.requested_by = ${options.actorId!}`} AND q.created_at > NOW() - make_interval(days => ${MINE_VISIBLE_DAYS})`
           : sql`AND (q.status = 'open' OR q.finished_at > NOW() - make_interval(hours => ${FINISHED_VISIBLE_HOURS}))`}
       ORDER BY (q.status = 'open') DESC, q.created_at
-      LIMIT 1500
     `,
       // Thứ tự chờ chung của mọi team (máy quét dùng chung) — đúng thứ tự máy quét lấy (view niche_scan_request_queue:
       // "Đưa lên đầu" trước, rồi chia lượt công bằng giữa người gửi), bỏ yêu cầu đang quét

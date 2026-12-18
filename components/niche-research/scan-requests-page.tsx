@@ -35,7 +35,7 @@ import { loadTaxonomyOnce } from "./scan-manager";
 import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
 const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
-const MAX_KEYWORDS = 200;
+const MAX_KEYWORDS = 1000;
 const FAST_MS = 5_000;
 const SLOW_MS = 30_000;
 const API = "/api/niche-research/scan-requests";
