@@ -49,6 +49,7 @@ export function SbVideoPicker({
   tableValue = "",
   onChange,
   onReset,
+  clearable = true,
   notify,
   inputCls,
 }: {
@@ -62,6 +63,8 @@ export function SbVideoPicker({
   onChange: (v: string) => void;
   /** Bỏ ghi đè, dùng lại BẢNG MÃ */
   onReset?: () => void;
+  /** false: ẩn dấu X (video đang lấy từ BẢNG MÃ, chỉ cho đổi sang video khác hoặc quay về BẢNG MÃ) */
+  clearable?: boolean;
   notify: (message: string, type?: "success" | "error") => void;
   inputCls: string;
 }) {
@@ -141,7 +144,7 @@ export function SbVideoPicker({
               onChange={(e) => onChange(e.target.value)}
               className={`${inputCls} w-full pr-7 font-mono text-xs ${value.trim() ? "" : "border-rose-300"}`}
             />
-            {value && (
+            {value && clearable && (
               <button
                 type="button"
                 title="Xoá video"

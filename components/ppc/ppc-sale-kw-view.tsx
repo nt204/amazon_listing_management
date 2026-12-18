@@ -2071,6 +2071,29 @@ export function PpcSaleKwView({
                             </div>
                           )}
 
+                          {/* SB05: BẢNG MÃ đã có video → vẫn cho xem tên / xem trước / đổi video (chỉ lần này) */}
+                          {enabledTargetSkus.has(group.sku) && sbRunFlags.sb05 && sbReady && !sbBlankFields(group.sku).includes("videoMediaIds") && (
+                            <div className="rounded-lg border border-slate-200 bg-white p-2.5">
+                              <SbVideoPicker
+                                storeName={selectedStore}
+                                value={sbOverrides[group.sku.toUpperCase()]?.videoMediaIds ?? sbInfoOf(group.sku)?.videoMediaIds ?? ""}
+                                fromTable={sbOverrides[group.sku.toUpperCase()]?.videoMediaIds === undefined}
+                                tableValue={sbInfoOf(group.sku)?.videoMediaIds ?? ""}
+                                clearable={sbOverrides[group.sku.toUpperCase()]?.videoMediaIds !== undefined}
+                                onChange={(v) => setSbOverride(group.sku, "videoMediaIds", v)}
+                                onReset={() =>
+                                  setSbOverrides((prev) => {
+                                    const { videoMediaIds: _drop, ...rest } = prev[group.sku.toUpperCase()] ?? {};
+                                    void _drop;
+                                    return { ...prev, [group.sku.toUpperCase()]: rest };
+                                  })
+                                }
+                                notify={notify}
+                                inputCls="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 outline-none focus:border-emerald-500"
+                              />
+                            </div>
+                          )}
+
                           {/* Triad Campaigns Preview: Tách 3 camp Exact, Phrase, Broad */}
                           <div className="space-y-1.5 pt-1">
                             {/* Exact Camp */}

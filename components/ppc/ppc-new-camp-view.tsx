@@ -1497,10 +1497,13 @@ export function PpcNewCampView() {
     flasin,
     kwPlus,
     sbOverrides: sbActive
-      ? Object.fromEntries(sbRows.map((r) => [
-        r.key,
-        Object.fromEntries([...r.needs].map((f) => [f, (sbOverrides[r.key]?.[f] || "").trim()]).filter(([, v]) => v)),
-      ]))
+      ? {
+        ...Object.fromEntries(selected.map((s) => s.toUpperCase()).filter((k) => sbRuns.sb05 && (sbOverrides[k]?.videoMediaIds || "").trim()).map((k) => [k, { videoMediaIds: sbOverrides[k]!.videoMediaIds!.trim() }])),
+        ...Object.fromEntries(sbRows.map((r) => [
+          r.key,
+          Object.fromEntries([...r.needs].map((f) => [f, (sbOverrides[r.key]?.[f] || "").trim()]).filter(([, v]) => v)),
+        ])),
+      }
       : {},
     naming,
     advanced,
@@ -2637,6 +2640,37 @@ export function PpcNewCampView() {
             )}
           </Section>
         </div>
+      )}
+
+      {sbActive && sbRuns.sb05 && selected.some((sku) => !sbRows.some((r) => r.key === sku.toUpperCase() && r.needs.has("videoMediaIds"))) && (
+        <Section title="Video SB05 theo SKU">
+          <div className="space-y-3">
+            {selected
+              .filter((sku) => !sbRows.some((r) => r.key === sku.toUpperCase() && r.needs.has("videoMediaIds")))
+              .map((sku) => {
+                const key = sku.toUpperCase();
+                const info = skuByUpper.get(key);
+                const table = (info?.videoMediaIds || "").trim();
+                const override = sbOverrides[key]?.videoMediaIds;
+                return (
+                  <div key={key} className="grid grid-cols-[10rem_1fr] items-start gap-3">
+                    <span className="pt-6 font-mono text-[13px] font-bold text-slate-900">{sku}</span>
+                    <SbVideoPicker
+                      storeName={info?.storeName?.trim() || ""}
+                      value={override ?? table}
+                      fromTable={override === undefined}
+                      tableValue={table}
+                      clearable={override !== undefined}
+                      onChange={(v) => setSbValue(key, "videoMediaIds", v)}
+                      onReset={() => setSbOverrides((prev) => { const { videoMediaIds: _drop, ...rest } = prev[key] ?? {}; void _drop; return { ...prev, [key]: rest }; })}
+                      notify={(text, t) => setNotices([{ kind: t === "error" ? "error" : "success", text }])}
+                      inputCls={`${cellInputBase} border-slate-300 bg-white`}
+                    />
+                  </div>
+                );
+              })}
+          </div>
+        </Section>
       )}
 
       {launchedViewId !== null && (
