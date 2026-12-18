@@ -84,6 +84,7 @@ export function SbVideoPicker({
   const [uploading, setUploading] = useState(false);
   const [uploadedAt, setUploadedAt] = useState(0);
   const [preview, setPreview] = useState<BrandAsset | null>(null);
+  const [videoLoading, setVideoLoading] = useState(false);
   const [previewCurrent, setPreviewCurrent] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -198,7 +199,7 @@ export function SbVideoPicker({
       {open &&
         createPortal(
           // Cửa sổ nổi ra body: không bị khung cuộn của bảng / drawer cắt mất
-          <div className="fixed inset-0 z-[400] flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[2px]" onMouseDown={() => setOpen(false)}>
+          <div className="fixed inset-0 z-[400] flex items-center justify-center bg-slate-900/50 p-4" onMouseDown={() => setOpen(false)}>
             <div
               className="flex max-h-[86vh] w-full max-w-4xl flex-col rounded-2xl border border-slate-200 bg-white shadow-2xl"
               onMouseDown={(e) => e.stopPropagation()}
@@ -244,7 +245,10 @@ export function SbVideoPicker({
                       >
                         <button
                           type="button"
-                          onClick={() => setPreview(a)}
+                          onClick={() => {
+                            if (preview?.assetId !== a.assetId) setVideoLoading(true);
+                            setPreview(a);
+                          }}
                           className={`min-w-0 flex-1 truncate text-left text-xs cursor-pointer ${preview?.assetId === a.assetId ? "font-bold text-indigo-700" : "text-slate-800"}`}
                           title={`${a.assetName} — bấm để xem trước`}
                         >
@@ -267,7 +271,23 @@ export function SbVideoPicker({
                 <div className="min-w-0 rounded-xl bg-slate-50 p-2">
                   {preview ? (
                     <>
-                      <video key={preview.assetId} src={preview.assetUrl} controls autoPlay preload="auto" className="max-h-[50vh] w-full rounded-lg bg-black" />
+                      <div className="relative">
+                        <video
+                          key={preview.assetId}
+                          src={preview.assetUrl}
+                          controls
+                          autoPlay
+                          preload="auto"
+                          onLoadedData={() => setVideoLoading(false)}
+                          onError={() => setVideoLoading(false)}
+                          className="max-h-[50vh] w-full rounded-lg bg-black"
+                        />
+                        {videoLoading && (
+                          <div className="pointer-events-none absolute inset-0 flex items-center justify-center rounded-lg bg-black/40 text-xs font-semibold text-white">
+                            <CircleNotch size={18} className="mr-1.5 animate-spin" /> Đang tải video…
+                          </div>
+                        )}
+                      </div>
                       <div className="mt-1.5 break-all text-[11px] font-semibold text-slate-600">{preview.assetName}</div>
                       <button
                         type="button"
