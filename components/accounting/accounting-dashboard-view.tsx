@@ -749,8 +749,9 @@ function CompareStrip({
   const rangeOf = (start: string, end: string) =>
     !start ? "Toàn thời gian" : start === end ? longDate(start) : `${shortDate(start)} – ${longDate(end)}`;
   // Luôn đủ 3 dòng (chưa tick / đang tải / chưa có dữ liệu thì "—") để tick / bỏ tick không làm ô đổi chiều cao.
+  // Dùng span (block/flex) thay div vì figures() nằm trong <button> — tránh lỗi layout grid của iOS Safari làm đè chữ.
   const figures = (t: DashboardTotals | null, base?: DashboardTotals) => (
-    <div className="mt-1 space-y-0.5 tabular-nums">
+    <span className="mt-1 block space-y-0.5 tabular-nums">
       {([
         ["Revenue", t?.revenue, base?.revenue, money],
         ["Profit", t?.profit, base?.profit, money],
@@ -759,29 +760,29 @@ function CompareStrip({
         // Ô kỳ so sánh: % là kỳ này so với kỳ đó (như cột % trên thẻ KPI)
         const change = b != null && v != null ? changeRatio(b, v) : null;
         return (
-          <div
+          <span
             key={label}
-            className={`grid items-baseline gap-x-2 text-[13px] ${
-              base ? "grid-cols-[minmax(0,1fr)_auto_3.25rem]" : "grid-cols-[minmax(0,1fr)_auto]"
-            }`}
+            className="flex items-baseline justify-between gap-2 text-[13px]"
           >
-            <span className="truncate text-slate-500">{label}</span>
-            <span
-              className={`whitespace-nowrap text-right font-semibold ${
-                v == null ? "text-slate-300" : v < 0 ? "text-rose-600" : "text-slate-900"
-              }`}
-            >
-              {v == null ? "—" : fmt(v)}
-            </span>
-            {base && (
-              <span className={`whitespace-nowrap text-right text-[10.5px] font-semibold ${changeTone(change)}`} title="Kỳ này so với kỳ so sánh">
-                {v == null ? "" : changeText(change)}
+            <span className="min-w-0 truncate text-slate-500">{label}</span>
+            <span className="flex shrink-0 items-baseline gap-2">
+              <span
+                className={`whitespace-nowrap text-right font-semibold ${
+                  v == null ? "text-slate-300" : v < 0 ? "text-rose-600" : "text-slate-900"
+                }`}
+              >
+                {v == null ? "—" : fmt(v)}
               </span>
-            )}
-          </div>
+              {base && (
+                <span className={`min-w-[3.25rem] whitespace-nowrap text-right text-[10.5px] font-semibold ${changeTone(change)}`} title="Kỳ này so với kỳ so sánh">
+                  {v == null ? "" : changeText(change)}
+                </span>
+              )}
+            </span>
+          </span>
         );
       })}
-    </div>
+    </span>
   );
 
   return (
@@ -809,7 +810,7 @@ function CompareStrip({
             aria-pressed={selected}
             data-tour={base === "yoy" ? "acc-dash-compare-yoy" : "acc-dash-compare-prev"}
             onClick={() => onToggleCompare(base)}
-            className={`min-w-0 cursor-pointer rounded-xl border-t-[3px] px-3.5 py-2.5 text-left ring-1 transition-colors ${
+            className={`block w-full min-w-0 cursor-pointer rounded-xl border-t-[3px] px-3.5 py-2.5 text-left ring-1 transition-colors ${
               selected ? "bg-white ring-slate-200" : "border-t-slate-200 bg-slate-50/60 ring-slate-100 hover:bg-white hover:ring-slate-200"
             }`}
             style={selected ? { borderTopColor: color } : undefined}
