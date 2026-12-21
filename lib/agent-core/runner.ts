@@ -2,6 +2,7 @@
 // cho tới khi model trả lời. Không đụng DB / HTTP: lưu nhật ký và stream do lớp gọi (API route) lo.
 
 import { z } from "zod";
+import { formatMemoryBlock } from "@/lib/agent-core/memory-format";
 import type { ModelClient, ModelContentPart, ModelMessage, ModelToolCall, ModelToolSpec } from "@/lib/agent-core/model-gateway";
 import type {
   AgentContext,
@@ -33,14 +34,40 @@ export function truncateToolResult(text: string, maxChars: number): { text: stri
   };
 }
 
+const COMPACT_OLD_TOOL_CHARS = 1_200;
+const KEEP_FULL_TOOL_TURNS = 2;
+
+/**
+ * Thu gọn kết quả tool ở các bước cũ (chỉ giữ nguyên `KEEP_FULL_TOOL_TURNS` lượt gọi tool gần nhất)
+ * để tránh phình context khi agent chạy nhiều bước liên tiếp.
+ */
+export function compactMessagesForNextStep(messages: ModelMessage[]): ModelMessage[] {
+  const assistantToolIndices: number[] = [];
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (m.role === "assistant" && m.tool_calls?.length) assistantToolIndices.push(i);
+  }
+  if (assistantToolIndices.length <= KEEP_FULL_TOOL_TURNS) return messages;
+
+  const cutoff = assistantToolIndices[assistantToolIndices.length - KEEP_FULL_TOOL_TURNS];
+  return messages.map((m, idx) => {
+    if (idx >= cutoff || m.role !== "tool" || m.content.length <= COMPACT_OLD_TOOL_CHARS) return m;
+    return {
+      ...m,
+      content: `${m.content.slice(0, COMPACT_OLD_TOOL_CHARS)}\n…[ĐÃ RÚT GỌN ${m.content.length - COMPACT_OLD_TOOL_CHARS} ký tự từ bước trước; cần chi tiết thì gọi lại tool]`,
+    };
+  });
+}
+
 async function runToolCall<Scope>(
   agent: AgentDefinition<Scope>,
+  tools: AgentTool<Scope>[],
   call: ModelToolCall,
   ctx: AgentContext<Scope>,
 ): Promise<{ content: string; log: AgentStepLog }> {
   const started = Date.now();
   const maxChars = agent.maxToolResultChars ?? DEFAULT_MAX_TOOL_RESULT_CHARS;
-  const tool = agent.tools.find((t) => t.name === call.function.name);
+  const tool = tools.find((t) => t.name === call.function.name);
   const fail = (error: string, input: unknown = call.function.arguments) => ({
     content: JSON.stringify({ error }),
     log: { tool: call.function.name, input, ok: false, ms: Date.now() - started, outputChars: 0, error },
@@ -85,9 +112,12 @@ export async function runAgent<Scope>(options: {
   history: ChatTurn[];
   message: string;
   images?: string[];
+  /** Các quy ước / kinh nghiệm dài hạn nạp vào cuối system prompt. */
+  memories?: string[];
 }): Promise<AgentRunResult> {
   const { agent, ctx, client } = options;
-  const tools = agent.tools.filter((t) => agent.allowedPermissions.includes(t.permission));
+  const activeTools = agent.toolsFor ? agent.toolsFor(ctx) : agent.tools;
+  const tools = activeTools.filter((t) => agent.allowedPermissions.includes(t.permission));
   const specs = tools.map((t) => toolSpec(t as AgentTool<unknown>));
   const readOnly = new Set(tools.filter((t) => t.permission === "read").map((t) => t.name));
 
@@ -98,8 +128,12 @@ export async function runAgent<Scope>(options: {
       ]
     : options.message;
 
+  const baseInstructions = await agent.instructions(ctx);
+  const memoryBlock = options.memories?.length ? formatMemoryBlock(options.memories) : null;
+  const systemContent = memoryBlock ? `${baseInstructions}\n\n${memoryBlock}` : baseInstructions;
+
   const messages: ModelMessage[] = [
-    { role: "system", content: await agent.instructions(ctx) },
+    { role: "system", content: systemContent },
     ...options.history.map((turn) => ({ role: turn.role, content: turn.content }) as ModelMessage),
     { role: "user", content: userContent },
   ];
@@ -116,7 +150,7 @@ export async function runAgent<Scope>(options: {
     const allowTools = step < maxSteps - 1;
     ctx.emit({ type: "status", text: step === 0 ? "Đang đọc câu hỏi…" : "Đang phân tích kết quả…" });
     const res = await client.complete({
-      messages,
+      messages: compactMessagesForNextStep(messages),
       tools: allowTools ? specs : undefined,
       temperature: agent.temperature,
       signal: ctx.signal,
@@ -145,9 +179,9 @@ export async function runAgent<Scope>(options: {
     // Tool chỉ đọc chạy song song; có tool đổi trạng thái thì chạy tuần tự đúng thứ tự model gọi.
     const parallel = res.toolCalls.every((c) => readOnly.has(c.function.name));
     const results = parallel
-      ? await Promise.all(res.toolCalls.map((c) => runToolCall(agent, c, ctx)))
+      ? await Promise.all(res.toolCalls.map((c) => runToolCall(agent, activeTools, c, ctx)))
       : await res.toolCalls.reduce<Promise<Awaited<ReturnType<typeof runToolCall>>[]>>(
-          async (acc, c) => [...(await acc), await runToolCall(agent, c, ctx)],
+          async (acc, c) => [...(await acc), await runToolCall(agent, activeTools, c, ctx)],
           Promise.resolve([]),
         );
     res.toolCalls.forEach((call, i) => {

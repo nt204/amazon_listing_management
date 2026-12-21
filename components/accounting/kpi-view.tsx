@@ -2710,9 +2710,22 @@ export function KpiView() {
         if (ignore) return;
         const list = (json.stores || []).filter((s) => storeCanView(s, "FBA"));
         setStores(list);
+        const urlStore = new URL(window.location.href).searchParams.get("store")?.trim() || "";
+        const urlMatch = urlStore ? list.find((s) => s.id === urlStore || s.name.toLowerCase() === urlStore.toLowerCase()) : undefined;
         const saved = window.localStorage.getItem("acc_selected_store_id") || "";
-        const target = list.find((s) => s.id === saved) || list[0];
-        if (target) setSelectedStoreId(target.id);
+        const target = urlMatch || list.find((s) => s.id === saved) || list[0];
+        if (target) {
+          setSelectedStoreId(target.id);
+          if (urlMatch) {
+            window.localStorage.setItem("acc_selected_store_id", target.id);
+            window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: target.id }));
+          }
+        }
+        if (urlStore) {
+          const url = new URL(window.location.href);
+          url.searchParams.delete("store");
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        }
       })
       .catch(() => {
         if (!ignore) setStores([]);

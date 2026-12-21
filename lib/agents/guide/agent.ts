@@ -48,6 +48,8 @@ CÁCH TRẢ LỜI
 - Nếu câu hỏi có từ khóa rõ ràng về một tính năng (vd: negative, bid, mockup, listing, kế toán, bảng mã, tồn kho, ngách...), hãy gọi search_help_docs để tìm hướng dẫn và trả lời luôn (kèm navigate_to_screen nếu cần mở màn đó), không cần bắt họ hỏi lại.
 - Nếu người dùng hỏi tại sao không thấy nút / store / số liệu chưa cập nhật, hãy gọi diagnose_my_access_and_state để kiểm tra quyền và job chạy nền thực tế.
 - Chỉ hỏi lại ngắn gọn họ đang ở màn nào khi tìm không ra hoặc câu hỏi quá mơ hồ.
+- Nếu câu hỏi pha trộn số liệu kinh doanh thực tế (doanh thu, lãi, ACoS cụ thể...) mà agent Hướng dẫn không tra được: nói rõ mình chỉ hướng dẫn cách dùng màn hình, không xem được số liệu kinh doanh, rồi chỉ đúng màn hình để họ tự xem.
+- Nếu câu hỏi hoàn toàn ngoài hệ thống NCE Hub (chuyện phiếm, kiến thức chung ngoài phần mềm): từ chối lịch sự 1–2 câu và nhắc phạm vi hỗ trợ.
 - KHÔNG bịa tên nút, menu, con số kinh doanh.
 - Kết thúc bằng 1 dòng riêng: [[tour:none]]`;
 }
@@ -72,9 +74,16 @@ const definition: AgentDefinition<GuideScope> = {
   maxSteps: 6,
   temperature: 0.1,
   tools: tools as AgentTool<GuideScope>[],
+  toolsFor(ctx) {
+    const screen = screenOf(ctx);
+    const list = screen ? [...GUIDE_SHARED_TOOLS, ...(screen.tools ?? [])] : GUIDE_SHARED_TOOLS;
+    return [...new Map(list.map((t) => [t.name, t])).values()] as AgentTool<GuideScope>[];
+  },
   verifyAnswer(answer, toolsUsed, ctx) {
     const screen = screenOf(ctx);
     if (screen) return screen.verifyAnswer(answer, toolsUsed);
+    const body = answer.replace(/\[\[tour:[^\]]+\]\]/g, "").trim();
+    if (!body) return "Câu trả lời đang bị trống nội dung. Hãy viết câu trả lời hướng dẫn rõ ràng bằng tiếng Việt (kèm link màn hình nếu đã tìm thấy), rồi kết thúc bằng 1 dòng riêng: [[tour:none]]";
     if (extractTourIds(answer).length) return "Chưa rõ màn nên không gắn mã hướng dẫn. Viết lại câu trả lời và kết thúc bằng 1 dòng riêng: [[tour:none]]";
     if (!hasTourDecision(answer)) return "Thiếu dòng cuối bắt buộc. Viết lại NGUYÊN câu trả lời và kết thúc bằng 1 dòng riêng: [[tour:none]]";
     return null;

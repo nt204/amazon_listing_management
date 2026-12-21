@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { z } from "zod";
 
-import { runAgent, toolSpec, truncateToolResult } from "../lib/agent-core/runner";
+import { compactMessagesForNextStep, runAgent, toolSpec, truncateToolResult } from "../lib/agent-core/runner";
 import type { ModelClient, ModelRequest, ModelResponse } from "../lib/agent-core/model-gateway";
 import type { AgentDefinition, AgentEvent, AgentTool } from "../lib/agent-core/types";
 
@@ -143,4 +143,22 @@ test("truncateToolResult cắt kết quả dài và báo cho model", () => {
   const { text, truncated } = truncateToolResult("x".repeat(50), 10);
   assert.equal(truncated, true);
   assert.match(text, /ĐÃ CẮT 40/);
+});
+
+test("compactMessagesForNextStep: chỉ rút gọn tool cũ ngoài 2 lượt gọi gần nhất", () => {
+  const big = "A".repeat(2_000);
+  const msgs = [
+    { role: "system" as const, content: "sys" },
+    { role: "user" as const, content: "q" },
+    { role: "assistant" as const, content: null, tool_calls: [call("1", "t1", {})] },
+    { role: "tool" as const, tool_call_id: "1", content: big },
+    { role: "assistant" as const, content: null, tool_calls: [call("2", "t2", {})] },
+    { role: "tool" as const, tool_call_id: "2", content: big },
+    { role: "assistant" as const, content: null, tool_calls: [call("3", "t3", {})] },
+    { role: "tool" as const, tool_call_id: "3", content: big },
+  ];
+  const compacted = compactMessagesForNextStep(msgs);
+  assert.ok((compacted[3] as { content: string }).content.includes("ĐÃ RÚT GỌN"));
+  assert.equal((compacted[5] as { content: string }).content, big);
+  assert.equal((compacted[7] as { content: string }).content, big);
 });

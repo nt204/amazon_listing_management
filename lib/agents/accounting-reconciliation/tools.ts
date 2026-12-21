@@ -1153,6 +1153,8 @@ const queryPayoutDisbursementsTool: Tool<{
 
 const getReconciliationLinkTool: Tool<{
   page: "overview" | "financials_day" | "financials_week" | "financials_month" | "kqkd" | "import" | "inventory" | "kpi" | "payout";
+  subtab?: string;
+  channel?: "FBA" | "FBM";
   storeName?: string;
   year?: number;
   skus?: string[];
@@ -1161,12 +1163,20 @@ const getReconciliationLinkTool: Tool<{
   name: "get_reconciliation_link",
   label: "Đang tạo link đối soát trên web",
   description:
-    "Tạo đường dẫn (relative URL) mở đúng màn hình đối soát trên NCE Hub và lọc sẵn store / năm / SKU nếu có. Dùng khi người hỏi muốn 'đưa link để đối soát' hoặc cần chỉ chỗ đối chiếu.",
+    "Tạo đường dẫn (relative URL) mở đúng màn hình đối soát trên NCE Hub và lọc sẵn tab con / kênh theo quyền / store / năm / SKU nếu có. Dùng khi người hỏi muốn 'đưa link để đối soát' hoặc cần chỉ chỗ đối chiếu.",
   permission: "read",
   input: z.object({
     page: z
       .enum(["overview", "financials_day", "financials_week", "financials_month", "kqkd", "import", "inventory", "kpi", "payout"])
       .describe("Màn hình cần mở: overview (Dashboard P&L), financials_day/week/month (Báo cáo ngày/tuần/tháng), kqkd (KQKD tháng & SKU Testing), import (Đầu vào Orders/Ads/Returns/Service Fees), inventory (Tồn kho & Bảng mã & Inbound), kpi (KPI tháng), payout (Payout)"),
+    subtab: z
+      .string()
+      .max(50)
+      .optional()
+      .describe(
+        "Tab con cần mở sẵn: inventory ('sku', 'monthly_base_cost', 'inbound', 'check_shipment', 'ton'); kqkd ('overview', 'skus'); import ('orders', 'ads', 'return', 'service_fee'); financials (vd 'sku_monthly', 'fbm_orders', 'returns', 'service_fees', 'weekly', 'fbm_daily').",
+      ),
+    channel: z.enum(["FBA", "FBM"]).optional().describe("Kênh cần lọc sẵn (nếu bỏ trống sẽ tự suy theo quyền của người hỏi)."),
     storeName: z.string().max(100).optional().describe("Tên store cần lọc sẵn"),
     year: z.number().int().min(2020).max(2035).optional().describe("Năm (dùng cho kqkd)"),
     skus: z.array(z.string().max(80)).max(10).optional().describe("Danh sách SKU cần lọc sẵn (dùng cho kqkd)"),
@@ -1184,22 +1194,39 @@ const getReconciliationLinkTool: Tool<{
       resolvedStore = match.name;
       resolvedStoreId = match.id;
     }
+    // Tự suy kênh theo quyền của người hỏi (nếu chỉ xem được 1 kênh FBA hoặc FBM)
+    const allowedChannels = resolvedStoreId
+      ? storeChannelsFor(ctx.scope.access, resolvedStoreId)
+      : [...new Set(ctx.scope.stores.flatMap((s) => storeChannelsFor(ctx.scope.access, s.id)))];
+    const resolvedChannel =
+      input.channel && allowedChannels.includes(input.channel)
+        ? input.channel
+        : allowedChannels.length === 1
+          ? allowedChannels[0]
+          : undefined;
+
     const params = new URLSearchParams({ view: "accounting" });
     if (input.page === "financials_day" || input.page === "financials_week" || input.page === "financials_month") {
       params.set("section", "financials");
-      params.set("subtab", input.page.replace("financials_", ""));
+      params.set("subtab", input.subtab?.trim() || input.page.replace("financials_", ""));
       if (resolvedStore) params.set("store", resolvedStore);
     } else if (input.page === "kqkd") {
       params.set("section", "kqkd");
+      if (input.subtab === "skus" || input.subtab === "overview") params.set("kqkd_tab", input.subtab);
       if (resolvedStoreId) params.set("kqkd_store", resolvedStoreId);
       if (input.year) params.set("kqkd_year", String(input.year));
       if (input.skus?.length) params.set("kqkd_skus", input.skus.map((s) => s.trim()).filter(Boolean).join(","));
       if (input.label?.trim()) params.set("kqkd_label", input.label.trim());
     } else if (input.page === "payout") {
       params.set("section", "reports");
-    } else if (input.page !== "overview") {
-      params.set("section", input.page);
       if (resolvedStore) params.set("store", resolvedStore);
+    } else if (input.page === "overview") {
+      if (resolvedStore) params.set("store", resolvedStore);
+    } else {
+      params.set("section", input.page);
+      if (input.subtab?.trim()) params.set("subtab", input.subtab.trim());
+      if (resolvedStore) params.set("store", resolvedStore);
+      if (resolvedChannel && input.page === "inventory") params.set("channel", resolvedChannel.toLowerCase());
     }
     const url = `/?${params.toString()}`;
     const label = input.label?.trim() || "Mở trang đối soát";

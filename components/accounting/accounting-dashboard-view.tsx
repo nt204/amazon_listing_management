@@ -1853,7 +1853,24 @@ export function AccountingDashboardView() {
     fetch("/api/accounting/stores")
       .then((res) => (res.ok ? res.json() : { stores: [] }))
       .then((payload) => {
-        if (!ignore) setStores(payload.stores || []);
+        if (ignore) return;
+        const list = (payload.stores || []) as Store[];
+        setStores(list);
+        const urlStore = new URL(window.location.href).searchParams.get("store")?.trim() || "";
+        if (urlStore) {
+          const match = list.find((s) => s.id === urlStore || s.name.toLowerCase() === urlStore.toLowerCase());
+          if (match) {
+            setSelectedIds([match.id]);
+            try {
+              localStorage.setItem(STORE_IDS_KEY, JSON.stringify([match.id]));
+            } catch {
+              // ignore
+            }
+          }
+          const url = new URL(window.location.href);
+          url.searchParams.delete("store");
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+        }
       })
       .catch(() => undefined);
     return () => {

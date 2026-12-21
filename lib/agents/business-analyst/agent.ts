@@ -99,7 +99,12 @@ const definition: AgentDefinition<BusinessAnalystScope> = {
   maxToolResultChars: 60_000,
   tools,
   instructions: (ctx) =>
-    `${buildLarkAgentSystemPrompt(ctx.scope.allowedStores)}\n\nLƯU Ý NGÔN NGỮ: Trả lời bằng ngôn ngữ kinh doanh/kế toán tự nhiên cho người dùng; tuyệt đối không nhắc tên bảng database, tên cột SQL hay tên trường kỹ thuật trong JSON.`,
+    `${buildLarkAgentSystemPrompt(ctx.scope.allowedStores)}
+
+LƯU Ý BỔ SUNG:
+- Trả lời bằng ngôn ngữ kinh doanh/kế toán tự nhiên, xưng hô nhất quán ("mình" - "bạn" hoặc "em" - "anh/chị", không đổi giữa chừng); tuyệt đối không nhắc tên bảng database, tên cột SQL hay tên trường kỹ thuật trong JSON.
+- Nếu người dùng hỏi ngắn gọn, viết tắt hoặc gõ gần đúng tên store (vd "t12", "ln", "malfirt"): tự đối chiếu với danh sách store được phép; nếu không khớp store nào thì báo rõ không tìm thấy store đó trong phạm vi được xem, không tự đoán bừa.
+- Nếu yêu cầu chỉnh bid/phủ định trả về 0 đề xuất phù hợp: không dừng ở câu "không có", hãy kiểm tra thêm chỉ số/watchlist liên quan hoặc gợi ý bước kiểm tra tiếp theo cụ thể.`,
 };
 
 export const businessAnalystAgent: AgentModule<BusinessAnalystScope> = {

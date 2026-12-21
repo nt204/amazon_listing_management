@@ -2375,14 +2375,23 @@ function KqkdStats({
 // Link từ tin Lark "SKU cần đánh giá" (lib/accounting/sku-eval-reminder.ts):
 // ?view=accounting&section=kqkd&kqkd_store=<storeId>&kqkd_year=2026&kqkd_skus=A,B&kqkd_label=...
 // → mở SKU Testing đúng store + năm, lọc đúng các SKU đó (như lọc mang từ KPI kinh doanh).
-function readUrlJump(): { storeId: string; year: number; label: string; skus: string[]; from: string } | null {
+function readUrlJump(): { storeId: string; year: number; label: string; skus: string[]; tab?: ViewMode; from: string } | null {
   if (typeof window === "undefined") return null;
   try {
     const p = new URL(window.location.href).searchParams;
     const storeId = p.get("kqkd_store")?.trim();
     const skus = (p.get("kqkd_skus") || "").split(",").map((s) => s.trim()).filter(Boolean);
-    if (!storeId || !skus.length) return null;
-    return { storeId, year: Number(p.get("kqkd_year")), label: p.get("kqkd_label") || "SKU cần đánh giá", skus, from: "Lark" };
+    const rawTab = p.get("kqkd_tab")?.trim();
+    const tab: ViewMode | undefined = rawTab === "skus" || rawTab === "overview" ? rawTab : undefined;
+    if (!storeId && !tab) return null;
+    return {
+      storeId: storeId || "",
+      year: Number(p.get("kqkd_year")),
+      label: p.get("kqkd_label") || "SKU cần đánh giá",
+      skus,
+      tab,
+      from: skus.length ? "Lark" : "AI Kế toán",
+    };
   } catch {
     return null;
   }
@@ -2390,8 +2399,8 @@ function readUrlJump(): { storeId: string; year: number; label: string; skus: st
 function clearUrlJump() {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("kqkd_store")) return;
-    for (const k of ["kqkd_store", "kqkd_year", "kqkd_skus", "kqkd_label"]) url.searchParams.delete(k);
+    if (!url.searchParams.has("kqkd_store") && !url.searchParams.has("kqkd_tab")) return;
+    for (const k of ["kqkd_store", "kqkd_year", "kqkd_skus", "kqkd_label", "kqkd_tab"]) url.searchParams.delete(k);
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   } catch {
     // bỏ qua
@@ -2420,7 +2429,9 @@ export function KqkdView() {
   });
   const [mode, setMode] = useState<ViewMode>(() => {
     if (typeof window === "undefined") return "overview";
-    if (readUrlJump()) return "skus";
+    const jump = readUrlJump();
+    if (jump?.tab) return jump.tab;
+    if (jump?.skus.length) return "skus";
     try {
       const saved = window.sessionStorage.getItem("acc_kqkd_mode");
       return saved === "skus" ? "skus" : "overview";
@@ -2446,7 +2457,7 @@ export function KqkdView() {
   // Lọc mang từ thẻ KPI của Tổng quan sang (bấm thẻ): giữ đúng danh sách SKU của thẻ, có nhãn để bỏ
   // (chỉ áp cho đúng store + năm lúc bấm; đổi store / năm là tự bỏ)
   // Bấm dòng phôi ở tab KPI kinh doanh → mở thẳng SKU Testing lọc đúng các SKU đó (KpiPhoiPicTable ghi acc_kqkd_jump)
-  const [kpiJump] = useState<{ storeId: string; year: number; label: string; skus: string[]; from?: string } | null>(() => {
+  const [kpiJump] = useState<{ storeId: string; year: number; label: string; skus: string[]; tab?: ViewMode; from?: string } | null>(() => {
     if (typeof window === "undefined") return null;
     const fromUrl = readUrlJump();
     if (fromUrl) return fromUrl;
@@ -2469,7 +2480,9 @@ export function KqkdView() {
     clearUrlJump();
   }, []);
   const [kpiPresetState, setKpiPreset] = useState<{ scope: string; label: string; skus: Set<string>; outside: number; from?: string } | null>(() =>
-    kpiJump ? { scope: `${kpiJump.storeId}|${kpiJump.year}`, label: kpiJump.label, skus: new Set(kpiJump.skus), outside: -1, from: kpiJump.from || "KPI kinh doanh" } : null,
+    kpiJump && kpiJump.skus.length
+      ? { scope: `${kpiJump.storeId}|${kpiJump.year}`, label: kpiJump.label, skus: new Set(kpiJump.skus), outside: -1, from: kpiJump.from || "KPI kinh doanh" }
+      : null,
   );
   const kpiPreset = kpiPresetState?.scope === `${selectedStoreId}|${year}` ? kpiPresetState : null;
   const [filterOpen, setFilterOpen] = useState<FilterOpen | null>(null);

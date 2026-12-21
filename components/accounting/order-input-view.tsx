@@ -106,8 +106,16 @@ function getAmazonLatestAvailableDate(): string {
 export type ImportTab = "orders" | "ads" | "return" | "service_fee";
 
 export function OrderInputView() {
+  const [urlStoreQuery] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return new URL(window.location.href).searchParams.get("store")?.trim() || "";
+  });
   const [activeTab, setActiveTab] = useState<ImportTab>(() => {
     if (typeof window !== "undefined") {
+      const urlTab = new URL(window.location.href).searchParams.get("subtab")?.trim() as ImportTab | undefined;
+      if (urlTab && ["orders", "ads", "return", "service_fee"].includes(urlTab)) {
+        return urlTab;
+      }
       const saved = window.sessionStorage.getItem("accounting_import_active_tab") as ImportTab;
       if (saved && ["orders", "ads", "return", "service_fee"].includes(saved)) {
         return saved;
@@ -344,14 +352,29 @@ export function OrderInputView() {
         if (!isMounted) return;
         setStores(list);
         if (list.length > 0) {
-          const savedStore = localStorage.getItem("acc_selected_store_id");
-          if (savedStore && list.some((s) => s.id === savedStore)) {
-            setSelectedStoreId((curr) => curr || savedStore);
+          const urlMatch = urlStoreQuery
+            ? list.find((s) => s.id === urlStoreQuery || s.name.toLowerCase() === urlStoreQuery.toLowerCase())
+            : undefined;
+          if (urlMatch) {
+            setSelectedStoreId(urlMatch.id);
+            localStorage.setItem("acc_selected_store_id", urlMatch.id);
+            window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: urlMatch.id }));
           } else {
-            const limima = list.find((s) => s.name.toLowerCase() === "limima");
-            const targetId = limima ? limima.id : list[0].id;
-            setSelectedStoreId((curr) => curr || targetId);
+            const savedStore = localStorage.getItem("acc_selected_store_id");
+            if (savedStore && list.some((s) => s.id === savedStore)) {
+              setSelectedStoreId((curr) => curr || savedStore);
+            } else {
+              const limima = list.find((s) => s.name.toLowerCase() === "limima");
+              const targetId = limima ? limima.id : list[0].id;
+              setSelectedStoreId((curr) => curr || targetId);
+            }
           }
+        }
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("store") || url.searchParams.has("subtab")) {
+          url.searchParams.delete("store");
+          url.searchParams.delete("subtab");
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
         }
       } catch (err: any) {
         if (isMounted) notify("Lỗi khi tải danh sách Store: " + err.message, "error");

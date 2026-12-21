@@ -55,6 +55,8 @@ export interface AgentDefinition<Scope> {
   modelEnvFallback?: import("@/lib/agent-core/model-gateway").ModelEnvFallback;
   instructions(ctx: AgentContext<Scope>): Promise<string> | string;
   tools: AgentTool<Scope>[];
+  /** Tùy chọn lọc bớt tool theo ngữ cảnh từng lượt (mặc định dùng toàn bộ `tools`). */
+  toolsFor?(ctx: AgentContext<Scope>): AgentTool<Scope>[];
   allowedPermissions: ToolPermission[];
   /** Số vòng gọi model tối đa; vòng cuối không gửi tool để model buộc phải trả lời. */
   maxSteps?: number;

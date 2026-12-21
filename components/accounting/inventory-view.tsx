@@ -1511,14 +1511,20 @@ function InventoryViewInner() {
   const selectedStore = useMemo(() => stores.find((s) => s.id === selectedStoreId), [stores, selectedStoreId]);
   const [loadingStores, setLoadingStores] = useState(true);
 
-  // Giữ nguyên tab Inventory đang mở khi reload trang trong cùng một phiên browser.
+  // Giữ nguyên tab Inventory đang mở khi reload trang trong cùng một phiên browser; ưu tiên ?subtab= từ link điều hướng.
   type InventoryTab = keyof typeof INVENTORY_FRESHNESS_VIEWS;
+  const [urlStoreQuery] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return new URL(window.location.href).searchParams.get("store")?.trim() || "";
+  });
   const [activeTab, setActiveTab] = useState<InventoryTab>(() => {
     if (typeof window === "undefined") return "sku";
+    const urlTab = new URL(window.location.href).searchParams.get("subtab")?.trim();
+    const isValid = (t: string | null | undefined): t is InventoryTab =>
+      t === "sku" || t === "inbound" || t === "check_shipment" || t === "monthly_base_cost" || t === "ton";
+    if (isValid(urlTab)) return urlTab;
     const savedTab = window.sessionStorage.getItem("accounting_inventory_active_tab");
-    return savedTab === "sku" || savedTab === "inbound" || savedTab === "check_shipment" || savedTab === "monthly_base_cost" || savedTab === "ton"
-      ? savedTab
-      : "sku";
+    return isValid(savedTab) ? savedTab : "sku";
   });
 
   useEffect(() => {
@@ -1552,6 +1558,8 @@ function InventoryViewInner() {
   if (!storeCanFba && (activeTab === "inbound" || activeTab === "check_shipment" || activeTab === "ton")) handleTabChange("sku");
   const [skuChannelState, setSkuChannelState] = useState<SkuChannel>(() => {
     if (typeof window === "undefined") return "fba";
+    const urlCh = new URL(window.location.href).searchParams.get("channel")?.trim().toLowerCase();
+    if (urlCh === "fbm" || urlCh === "fba") return urlCh;
     return window.sessionStorage.getItem("accounting_inventory_sku_channel") === "fbm" ? "fbm" : "fba";
   });
   const skuChannel: SkuChannel = !storeCanFba ? "fbm" : loadingStores || storeHasFbm ? skuChannelState : "fba";
@@ -1566,6 +1574,8 @@ function InventoryViewInner() {
   // dùng chung tab Basecost Tháng như cặp Bảng Mã / Bảng Mã FBM.
   const [baseCostChannelState, setBaseCostChannelState] = useState<SkuChannel>(() => {
     if (typeof window === "undefined") return "fba";
+    const urlCh = new URL(window.location.href).searchParams.get("channel")?.trim().toLowerCase();
+    if (urlCh === "fbm" || urlCh === "fba") return urlCh;
     return window.sessionStorage.getItem("accounting_inventory_basecost_channel") === "fbm" ? "fbm" : "fba";
   });
   const baseCostChannel: SkuChannel = !storeCanFba ? "fbm" : loadingStores || storeHasFbm ? baseCostChannelState : "fba";
@@ -2984,18 +2994,38 @@ function InventoryViewInner() {
       const list = data.stores || [];
       setStores(list);
 
-      // Prioritize saved store from localStorage to sync with other accounting functions
-      const savedStore = typeof window !== "undefined" ? localStorage.getItem("acc_selected_store_id") : null;
-      if (savedStore && list.some((s) => s.id === savedStore)) {
-        setSelectedStoreId((curr) => curr || savedStore);
-      } else if (list.length > 0) {
-        if (!selectedStoreId || !list.some((s) => s.id === selectedStoreId)) {
-          const limima = list.find((s) => s.name.toLowerCase() === "limima");
-          const defaultId = limima ? limima.id : list[0].id;
-          setSelectedStoreId(defaultId);
-          if (typeof window !== "undefined") {
-            localStorage.setItem("acc_selected_store_id", defaultId);
+      // Prioritize store from URL link (?store=...), then saved store from localStorage
+      const urlMatch = urlStoreQuery
+        ? list.find((s) => s.id === urlStoreQuery || s.name.toLowerCase() === urlStoreQuery.toLowerCase())
+        : undefined;
+      if (urlMatch) {
+        setSelectedStoreId(urlMatch.id);
+        if (typeof window !== "undefined") {
+          localStorage.setItem("acc_selected_store_id", urlMatch.id);
+          window.dispatchEvent(new CustomEvent("acc_store_changed", { detail: urlMatch.id }));
+        }
+      } else {
+        const savedStore = typeof window !== "undefined" ? localStorage.getItem("acc_selected_store_id") : null;
+        if (savedStore && list.some((s) => s.id === savedStore)) {
+          setSelectedStoreId((curr) => curr || savedStore);
+        } else if (list.length > 0) {
+          if (!selectedStoreId || !list.some((s) => s.id === selectedStoreId)) {
+            const limima = list.find((s) => s.name.toLowerCase() === "limima");
+            const defaultId = limima ? limima.id : list[0].id;
+            setSelectedStoreId(defaultId);
+            if (typeof window !== "undefined") {
+              localStorage.setItem("acc_selected_store_id", defaultId);
+            }
           }
+        }
+      }
+      if (typeof window !== "undefined") {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("store") || url.searchParams.has("subtab") || url.searchParams.has("channel")) {
+          url.searchParams.delete("store");
+          url.searchParams.delete("subtab");
+          url.searchParams.delete("channel");
+          window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
         }
       }
     } catch (err) {
@@ -3003,7 +3033,7 @@ function InventoryViewInner() {
     } finally {
       setLoadingStores(false);
     }
-  }, [selectedStoreId]);
+  }, [selectedStoreId, urlStoreQuery]);
 
   useEffect(() => {
     fetchStores();

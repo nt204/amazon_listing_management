@@ -7,6 +7,8 @@ import { runAgent } from "@/lib/agent-core/runner";
 import { observeAgentRun } from "@/lib/agent-core/run-activity";
 import { failAgentRun, finishAgentRun, loadSessionRows, startAgentRun } from "@/lib/agent-core/run-store";
 import { buildHistoryTurns, stripHistoryMarkers, withHistoryNotes } from "@/lib/agent-core/history";
+import { loadAgentMemories } from "@/lib/agent-core/memory";
+import { extractMemoryScopeKeys } from "@/lib/agent-core/memory-format";
 import { parseUploadedFileToText, type UploadedAgentFile } from "@/lib/agent-core/file-parser";
 import type { AgentActor, AgentEvent, ChatTurn } from "@/lib/agent-core/types";
 import type { AgentModule } from "@/lib/agents/types";
@@ -80,9 +82,14 @@ export async function executeAgentTurn(options: {
   options.emit({ type: "run", runId, contextLabel: context != null ? agentModule.describeContext?.(context) ?? null : null });
 
   try {
-    const [scope, historyRows] = await Promise.all([
+    const [scope, historyRows, memories] = await Promise.all([
       agentModule.createScope(actor, context ?? null),
       options.history ? Promise.resolve([]) : loadSessionRows(agent.name, options.sessionId, agentActor),
+      loadAgentMemories({
+        teamId: actor.teamId,
+        agent: agent.name,
+        scopeKeys: extractMemoryScopeKeys(agentActor, context),
+      }).catch(() => []),
     ]);
     const history = options.history ? { turns: options.history, notes: null } : buildHistoryTurns(historyRows);
     const client =
@@ -101,6 +108,7 @@ export async function executeAgentTurn(options: {
       // Ghi chú "các lượt trước đã tra gì" chỉ gửi model, không lưu vào agent_runs.input
       message: withHistoryNotes(message, history.notes),
       images: options.images,
+      memories: memories.map((m) => m.content),
       ctx: { actor: agentActor, scope, runId, signal: options.signal, emit: observeAgentRun(runId, options.emit) },
     });
     result.answer = stripHistoryMarkers(result.answer);

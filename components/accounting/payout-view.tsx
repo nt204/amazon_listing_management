@@ -51,7 +51,10 @@ function downloadCsv(filename: string, lines: (string | number)[][]) {
 
 export function PayoutView() {
   const [range, setRange] = useState<DateRange>(thisMonthRange);
-  // Mặc định đóng hết, bấm store mới mở danh sách ngày
+  const [urlStore] = useState(() =>
+    typeof window !== "undefined" ? new URL(window.location.href).searchParams.get("store")?.trim() || "" : "",
+  );
+  // Mặc định đóng hết, bấm store mới mở danh sách ngày (nếu mở từ link ?store=... thì tự bung store đó)
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
   const requestKey = `${range.startDate}|${range.endDate}`;
@@ -107,6 +110,19 @@ export function PayoutView() {
         };
       });
   }, [settled.data]);
+
+  useEffect(() => {
+    if (!urlStore || !groups.length) return;
+    const match = groups.find((g) => g.store.toLowerCase() === urlStore.toLowerCase());
+    if (match) {
+      setExpanded((prev) => (prev.has(match.store) ? prev : new Set([...prev, match.store])));
+    }
+    const url = new URL(window.location.href);
+    if (url.searchParams.has("store")) {
+      url.searchParams.delete("store");
+      window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [urlStore, groups]);
 
   const grandTotal = groups.reduce((s, g) => s + g.total, 0);
   const allCollapsed = groups.every((g) => !expanded.has(g.store));
