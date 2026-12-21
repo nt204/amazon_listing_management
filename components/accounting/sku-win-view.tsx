@@ -695,8 +695,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     for (const c of base) {
       if (c.id === "available_now") {
         out.push(
-          { id: "fba_available_now", label: "FBA available now", defaultLabel: "FBA available now", width: 130, align: "right", visible: true },
-          { id: "awd_available_now", label: "AWD available now", defaultLabel: "AWD available now", width: 130, align: "right", visible: true },
+          { id: "fba_available_now", label: "FBA available now", defaultLabel: "FBA available now", width: 155, align: "right", visible: true },
+          { id: "awd_available_now", label: "AWD available now", defaultLabel: "AWD available now", width: 155, align: "right", visible: true },
         );
       }
       out.push(c);
@@ -1167,7 +1167,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           <th
                             key={`grp-${c.id}`}
                             style={f.isFrozen ? { ...f.style, backgroundColor: "#ff9900" } : undefined}
-                            className={`h-6 bg-[#ff9900] border-b border-amber-600/70 ${
+                            className={`py-1.5 bg-[#ff9900] border-b border-amber-600/70 ${
                               f.isBoundary ? "border-r-2 !border-r-amber-700" : "border-r border-amber-600/70"
                             }`}
                           />
@@ -1175,7 +1175,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       })}
                       <th
                         colSpan={3}
-                        className="h-6 py-0.5 px-2 bg-[#ff9900] border-b border-amber-600/70 border-r border-amber-600/70"
+                        className="py-1.5 px-2 bg-[#ff9900] border-b border-amber-600/70 border-r border-amber-600/70"
                       >
                         <div className="flex items-center gap-1">
                           <span className="h-2.5 w-0.5 shrink-0 bg-slate-900 translate-y-0.5" />
@@ -1194,14 +1194,14 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       {after.map((c) => (
                         <th
                           key={`grp-${c.id}`}
-                          className="h-6 bg-[#ff9900] border-b border-amber-600/70 border-r border-amber-600/70"
+                          className="py-1.5 bg-[#ff9900] border-b border-amber-600/70 border-r border-amber-600/70"
                         />
                       ))}
                     </tr>
                   );
                 })()}
                 {/* ROW 1: COLUMN HEADERS */}
-                <tr className="text-[15px] font-bold shadow-xs">
+                <tr className="acc-col-head-row text-[15px] font-bold shadow-xs">
                   {visibleColumns.map((col) => {
                     const f = getCellFreezeProps(col.id, true);
                     const isSorted = sortField === col.id;
