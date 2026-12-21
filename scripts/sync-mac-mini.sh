@@ -19,6 +19,7 @@ ITEMS=(
   "mac-crawler/run_accounting_monthly.sh:run_accounting_monthly.sh"
   # Crawler kế toán ngày 16h10 (gồm tải kèm tồn FBA/AWD real time)
   "mac-crawler/accounting_crawler.ts:accounting_crawler.ts"
+  "mac-crawler/accounting_job_worker.ts:accounting_job_worker.ts"
   # Tồn FBA (Inventory Ledger): thứ 2 hằng tuần + ngày 4 chốt cuối tháng; file rỗng/sai ngày thì thử lại, không nạp
   "mac-crawler/inventory_crawler.ts:inventory_crawler.ts"
   # Tồn AWD (AWD Inventory Ledger): thứ 4 hằng tuần + ngày 4 chốt cuối tháng, ngày 5–6 tải bù store còn thiếu
