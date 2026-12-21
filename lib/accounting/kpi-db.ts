@@ -275,13 +275,15 @@ export async function teamMonthResult(
 ): Promise<{ source: KpiMonthSource; metrics: KpiMetrics; gross: number } | null> {
   const sql = await getDatabaseClient();
   const today = new Date().toISOString().slice(0, 10);
-  const statuses = KPI_GROUPS.map((g) => g.status.toLowerCase());
+  const statuses = [...KPI_GROUPS.map((g) => g.status.toLowerCase()), "hủy", "huỷ"];
   const [master, cur] = await Promise.all([
-    sql<{ sku: string }[]>`
-      SELECT DISTINCT sku FROM accounting_sku_master
+    sql<{ sku: string; status: string | null; thang_danh_gia: string | null }[]>`
+      SELECT DISTINCT ON (sku) sku, status, thang_danh_gia::text AS thang_danh_gia
+      FROM accounting_sku_master
       WHERE store_id = ${storeId} AND deleted_at IS NULL
         AND UPPER(COALESCE(loai, 'FBA')) = 'FBA'
         AND LOWER(TRIM(status)) = ANY(${statuses}::text[])
+      ORDER BY sku, row_order NULLS LAST, updated_at DESC
     `,
     monthActuals(storeId, period, today),
   ]);
@@ -289,6 +291,7 @@ export async function teamMonthResult(
   let metrics = emptyMetrics();
   let found = false;
   for (const r of master) {
+    if (!skuGroupInMonth(r.status, r.thang_danh_gia, period)) continue;
     const m = cur.data.get(String(r.sku));
     if (!m) continue;
     metrics = addMetrics(metrics, m);
