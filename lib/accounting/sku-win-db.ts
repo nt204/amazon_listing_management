@@ -51,6 +51,8 @@ export interface SkuWinItem {
   shipped_qty: number;
   /** Tồn FBA hiện tại (Available now) — cột Tồn FBA của Bảng mã, cập nhật từ Inventory Ledger */
   available_now: number;
+  fba_available_now?: number;
+  awd_available_now?: number;
   inventory_value?: number | null;
   storage_daily_usd?: number | null;
   storage_monthly_usd?: number | null;
@@ -76,6 +78,8 @@ export interface SkuWinStats {
   totalRevenue: number;
   totalQuantity: number;
   totalAvailableNow: number;
+  totalFbaAvailableNow?: number;
+  totalAwdAvailableNow?: number;
   totalBalance?: number;
   totalInventoryValue?: number | null;
   totalStorageDaily?: number | null;
@@ -143,6 +147,8 @@ export async function listSkuWin(
   const limit = options.limit && options.limit > 0 ? options.limit : 50;
   const dailyStock = options.stockSource === "daily";
   const availableNow = dailyStock ? sql`COALESCE(sd.qty, 0)` : sql`COALESCE(asm.ton_kho_fba, 0)`;
+  const fbaAvailableNow = dailyStock ? sql`COALESCE(sd.fba_qty, 0)` : sql`COALESCE(asm.ton_kho_fba, 0)`;
+  const awdAvailableNow = dailyStock ? sql`COALESCE(sd.awd_qty, 0)` : sql`0`;
 
   // Lọc theo trạng thái Bảng mã: SKU Win mặc định 'Phát triển', SKU Test mặc định 'Test'
   const statusCondition = status
@@ -260,7 +266,10 @@ export async function listSkuWin(
       GROUP BY source
     ),
     stock_daily AS (
-      SELECT UPPER(TRIM(d.sku)) AS k, SUM(d.available)::numeric AS qty
+      SELECT UPPER(TRIM(d.sku)) AS k,
+        SUM(d.available)::numeric AS qty,
+        COALESCE(SUM(d.available) FILTER (WHERE d.source = 'FBA'), 0)::numeric AS fba_qty,
+        COALESCE(SUM(d.available) FILTER (WHERE d.source = 'AWD'), 0)::numeric AS awd_qty
       FROM accounting_live_inventory_daily d
       JOIN stock_daily_latest l ON l.source = d.source AND l.d = d.snapshot_date
       WHERE d.store_id = ${storeId}
@@ -334,7 +343,9 @@ export async function listSkuWin(
       COALESCE(r.return_count, 0)::numeric as return_count,
       COALESCE(ato.all_time_qty, 0)::numeric as all_time_quantity,
       COALESCE(inbound.shipped_qty, 0)::numeric as shipped_qty,
-      ${availableNow}::numeric as available_now
+      ${availableNow}::numeric as available_now,
+      ${fbaAvailableNow}::numeric as fba_available_now,
+      ${awdAvailableNow}::numeric as awd_available_now
       ${options.includeSummaryColumns ? sql`,
       CASE
         WHEN ${availableNow} <= 0 THEN 0
@@ -528,6 +539,8 @@ export async function listSkuWin(
       return_rate: returnRate,
       shipped_qty: shippedQty,
       available_now: Number(r.available_now || 0),
+      fba_available_now: Number((r as Record<string, unknown>).fba_available_now || 0),
+      awd_available_now: Number((r as Record<string, unknown>).awd_available_now || 0),
       revenue_target: revenueTarget,
       unit_target: unitTarget,
       spend_target: spendTarget,
@@ -565,6 +578,8 @@ export async function listSkuWin(
   let totalRevenue = 0;
   let totalQuantity = 0;
   let totalAvailableNow = 0;
+  let totalFbaAvailableNow = 0;
+  let totalAwdAvailableNow = 0;
   let totalBalance = 0;
   let totalInventoryValue = 0;
   let hasInventoryValue = false;
@@ -586,6 +601,8 @@ export async function listSkuWin(
     totalRevenue += item.revenue;
     totalQuantity += item.quantity;
     totalAvailableNow += item.available_now;
+    totalFbaAvailableNow += item.fba_available_now ?? 0;
+    totalAwdAvailableNow += item.awd_available_now ?? 0;
     totalBalance += item.balance ?? 0;
     if (item.inventory_value != null) {
       totalInventoryValue += item.inventory_value;
@@ -611,6 +628,8 @@ export async function listSkuWin(
     totalRevenue,
     totalQuantity,
     totalAvailableNow,
+    totalFbaAvailableNow,
+    totalAwdAvailableNow,
     ...(options.includeSummaryColumns ? {
       totalBalance,
       totalInventoryValue: hasInventoryValue || !filteredItems.length ? totalInventoryValue : null,

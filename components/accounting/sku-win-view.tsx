@@ -2,6 +2,7 @@
 "use client";
 
 import { AccountingFreshness } from "./accounting-freshness";
+import { useAvailableBreakdownExpanded } from "./use-available-breakdown";
 import { profitColClass } from "./profit-column";
 import { ColumnHeaderMenu, filterOptionsFor, passesValueFilters, type ValueFilters } from "./column-header-menu";
 import {
@@ -113,6 +114,8 @@ export interface SkuWinItem {
   return_rate: number;
   shipped_qty: number;
   available_now: number;
+  fba_available_now?: number;
+  awd_available_now?: number;
   inventory_value?: number | null;
   storage_daily_usd?: number | null;
   storage_monthly_usd?: number | null;
@@ -136,6 +139,8 @@ export interface SkuWinStats {
   totalRevenue: number;
   totalQuantity: number;
   totalAvailableNow?: number;
+  totalFbaAvailableNow?: number;
+  totalAwdAvailableNow?: number;
   totalBalance?: number;
   totalInventoryValue?: number | null;
   totalStorageDaily?: number | null;
@@ -370,6 +375,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
   } | null>(null);
   const columnMenuRef = useRef<HTMLDivElement>(null);
   const { alertConfig, updateAlertConfig } = useAvailableAlertConfig();
+  const { expanded: availableExpanded, toggle: toggleAvailableExpanded } = useAvailableBreakdownExpanded(!fbm);
   const [alertModalTarget, setAlertModalTarget] = useState<AvailableAlertTarget | null>(null);
 
   // Column Filters
@@ -680,13 +686,23 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
     for (const it of items) w = Math.max(w, measure(it.sku || ""));
     return Math.ceil(w) + 28;
   }, [items]);
-  const visibleColumns = useMemo(
-    () =>
-      columns
-        .filter((c) => c.visible !== false)
-        .map((c) => (c.id === "sku" && typeof c.width === "number" && c.width < skuColWidth ? { ...c, width: skuColWidth } : c)),
-    [columns, skuColWidth]
-  );
+  const visibleColumns = useMemo(() => {
+    const base = columns
+      .filter((c) => c.visible !== false)
+      .map((c) => (c.id === "sku" && typeof c.width === "number" && c.width < skuColWidth ? { ...c, width: skuColWidth } : c));
+    if (fbm || !availableExpanded) return base;
+    const out: ColumnConfig[] = [];
+    for (const c of base) {
+      if (c.id === "available_now") {
+        out.push(
+          { id: "fba_available_now", label: "FBA available now", defaultLabel: "FBA available now", width: 130, align: "right", visible: true },
+          { id: "awd_available_now", label: "AWD available now", defaultLabel: "AWD available now", width: 130, align: "right", visible: true },
+        );
+      }
+      out.push(c);
+    }
+    return out;
+  }, [columns, skuColWidth, fbm, availableExpanded]);
 
   // Pre-calculate freeze metrics for all visible columns (O(1) Map lookup instead of inner loops on every cell)
   const freezeMetrics = useMemo(() => {
@@ -1082,7 +1098,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
           {Object.entries(columnFilters).map(([field, vals]) => {
             const list = Array.from(vals);
             const val = list.slice(0, 3).join(", ") + (list.length > 3 ? ` +${list.length - 3}` : "");
-            const col = columns.find((c) => c.id === field);
+            const col = visibleColumns.find((c) => c.id === field) || columns.find((c) => c.id === field);
             return (
               <span
                 key={field}
@@ -1204,11 +1220,30 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           }`}
                         >
                           {/* Bấm vào tiêu đề → menu sắp xếp / lọc / tuỳ chọn cột */}
+                          {col.id === "available_now" && !fbm && (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleAvailableExpanded();
+                              }}
+                              aria-expanded={availableExpanded}
+                              title={availableExpanded ? "Thu gọn cột FBA / AWD available now" : "Mở rộng 2 cột FBA available now & AWD available now"}
+                              className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
+                            >
+                              {availableExpanded ? <MinusIcon size={9} weight="bold" /> : <PlusIcon size={9} weight="bold" />}
+                            </button>
+                          )}
                           <span
                             className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate"
                             title={
                               col.id === "available_now"
                                 ? "Available now = FBA available + AWD available (chỉ tính hàng sẵn có, không gồm Inbound/Reserved). Bấm để sắp xếp / lọc / đặt ngưỡng cảnh báo"
+                                : col.id === "fba_available_now"
+                                ? "FBA available now = tồn FBA sẵn bán (báo cáo MANAGE_INVENTORY_HEALTH, khớp Seller Central)"
+                                : col.id === "awd_available_now"
+                                ? "AWD available now = tồn AWD sẵn có (báo cáo AWD inventory)"
                                 : `Bấm để sắp xếp / lọc / tuỳ chọn cột ${displayColLabel}`
                             }
                           >
@@ -1241,7 +1276,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                       const profitColor = isProfitCol ? profitBg(stats.totalProfit) : undefined;
                       const bgStyle = profitColor
                         ? { backgroundColor: profitColor }
-                        : col.id === "available_now" || col.id === "inventory_value" || col.id === "storage_daily_usd" || col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd"
+                        : col.id === "available_now" || col.id === "fba_available_now" || col.id === "awd_available_now" || col.id === "inventory_value" || col.id === "storage_daily_usd" || col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd"
                         ? { backgroundColor: STOCK_TINT_TOTAL }
                         : f.isFrozen
                         ? { backgroundColor: "#FFE699" }
@@ -1290,6 +1325,16 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           {col.id === "quantity" && (
                             <span className="font-bold text-slate-950 tabular-nums">
                               {formatInteger(stats.totalQuantity)}
+                            </span>
+                          )}
+                          {col.id === "fba_available_now" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {formatInteger(stats.totalFbaAvailableNow ?? 0)}
+                            </span>
+                          )}
+                          {col.id === "awd_available_now" && (
+                            <span className="font-bold text-slate-950 tabular-nums">
+                              {formatInteger(stats.totalAwdAvailableNow ?? 0)}
                             </span>
                           )}
                           {col.id === "available_now" && (
@@ -1418,6 +1463,8 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             col.id !== "revenue" &&
                             col.id !== "quantity" &&
                             col.id !== "available_now" &&
+                            col.id !== "fba_available_now" &&
+                            col.id !== "awd_available_now" &&
                             col.id !== "inventory_value" &&
                             col.id !== "storage_daily_usd" &&
                             col.id !== "storage_monthly_usd" &&
@@ -1485,7 +1532,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             ? { backgroundColor: profitColor }
                             : isAvailCellAlert
                             ? { backgroundColor: "#ef4444" }
-                            : col.id === "available_now" || col.id === "inventory_value" || col.id === "storage_daily_usd" || col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd"
+                            : col.id === "available_now" || col.id === "fba_available_now" || col.id === "awd_available_now" || col.id === "inventory_value" || col.id === "storage_daily_usd" || col.id === "storage_monthly_usd" || col.id === "storage_next_month_usd"
                             ? { backgroundColor: isEven ? STOCK_TINT : STOCK_TINT_ALT }
                             : f.isFrozen
                             ? { backgroundColor: isEven ? "#ffffff" : "#f8fafc" }
@@ -1602,6 +1649,18 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                               {col.id === "quantity" && (
                                 <span className="font-normal text-slate-900 tabular-nums">
                                   {formatInteger(item.quantity)}
+                                </span>
+                              )}
+
+                              {/* FBA / AWD available now */}
+                              {col.id === "fba_available_now" && (
+                                <span className={`tabular-nums ${(item.fba_available_now ?? 0) > 0 ? "text-slate-900" : "text-slate-400"}`}>
+                                  {formatInteger(item.fba_available_now ?? 0)}
+                                </span>
+                              )}
+                              {col.id === "awd_available_now" && (
+                                <span className={`tabular-nums ${(item.awd_available_now ?? 0) > 0 ? "text-slate-900" : "text-slate-400"}`}>
+                                  {formatInteger(item.awd_available_now ?? 0)}
                                 </span>
                               )}
 
@@ -1829,7 +1888,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
       {/* COLUMN CONTEXT MENU (BẢNG MÃ STANDARD) */}
       {columnContextMenu && (() => {
         const field = columnContextMenu.field;
-        const col = columns.find((c) => c.id === field);
+        const col = visibleColumns.find((c) => c.id === field) || columns.find((c) => c.id === field);
         const colLabel = col?.label || field;
         const isCurrentBoundary = frozenThrough === field;
 
