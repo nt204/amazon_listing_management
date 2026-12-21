@@ -40,7 +40,7 @@ import {
 } from "@/lib/niche-research/classification-cache";
 import { fetchH10SalesDirect, H10_ASINS_PER_REQUEST, H10UnavailableError } from "@/lib/niche-research/h10-sales";
 import { queueH10Backfill } from "@/lib/niche-research/h10-backfill";
-import { attachScanRequestRun, hasWaitingUserRequests, openScanRequestFlags } from "@/lib/niche-research/scan-requests";
+import { attachScanRequestRun, openScanRequestFlags } from "@/lib/niche-research/scan-requests";
 import { getRelevanceExamples } from "@/lib/niche-research/relevance-feedback";
 import { attachStoreRequestRun, claimNextStoreRequest } from "@/lib/niche-research/store-requests";
 import { claimDueNrCategory, completeNrRun, countOtherRunningNr, failNrRun, getNrRunNode } from "@/lib/niche-research/new-releases-store";
@@ -174,10 +174,9 @@ export async function POST(request: Request) {
         await recordScannerHeartbeat(host, `Ngoài khung giờ quét ${settings.startHour}h–${settings.endHour}h`);
         return Response.json({ status: "done", reason: "outside_hours", doneToday });
       }
-      // New Releases (quét hằng tuần theo danh mục) đi TRƯỚC ngách và không tính vào hạn mức ngách/ngày. Cần SellerSprite
-      // tra được + còn ngân sách AI; máy quét bản cũ (không gửi nr) không được giao.
-      // Có yêu cầu quét của người dùng đang chờ → New Releases nhường luồng (yêu cầu người dùng luôn đi trước)
-      if (body.nr === true && !(await hasWaitingUserRequests().catch(() => false)) && !(await activeSellerSpriteBlock())) {
+      // New Releases (quét hằng tuần theo danh mục) đi TRƯỚC ngách và yêu cầu người dùng, không tính vào hạn mức ngách/ngày.
+      // Cần SellerSprite tra được + còn ngân sách AI; máy quét bản cũ (không gửi nr) không được giao.
+      if (body.nr === true && !(await activeSellerSpriteBlock())) {
         const aiOverNr = settings.aiDailyBudgetUsd > 0 && (await aiCostTodayUsd()) >= settings.aiDailyBudgetUsd;
         // Giới hạn số luồng cùng quét New Releases — luồng còn lại quét ngách (kiểm tra trong khoá để không vượt)
         const nrJob = aiOverNr ? null : await withRemoteClaimLock(async () =>

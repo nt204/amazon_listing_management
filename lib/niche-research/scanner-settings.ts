@@ -28,8 +28,8 @@ export interface ScannerSettings {
   /** Ngân sách AI mỗi ngày (USD). 0 = không giới hạn. */
   aiDailyBudgetUsd: number;
   /**
-   * Số luồng tối đa quét New Releases cùng lúc (New Releases đi trước ngách). Luồng còn lại quét ngách — để ngày quét
-   * New Releases (cả buổi sáng) ngách không phải chờ hết. 0 = không quét New Releases.
+   * Số luồng tối đa quét New Releases cùng lúc (New Releases đi trước ngách và yêu cầu người dùng).
+   * 0 = không quét New Releases.
    */
   nrMaxLanes: number;
   /** Số trang search "liên quan" và "mới nhất" mỗi ngách. */
@@ -54,7 +54,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   startHour: 0,
   endHour: 0,
   aiDailyBudgetUsd: 0,
-  nrMaxLanes: 2,
+  nrMaxLanes: 4,
   relevancePages: WATCH_RUN_OPTIONS.pagesBySort.relevance ?? 5,
   newestPages: WATCH_RUN_OPTIONS.pagesBySort.newest ?? 1,
   requestRelevancePages: 7,
