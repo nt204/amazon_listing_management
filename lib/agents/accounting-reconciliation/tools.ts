@@ -1155,6 +1155,8 @@ const getReconciliationLinkTool: Tool<{
   page: "overview" | "financials_day" | "financials_week" | "financials_month" | "kqkd" | "import" | "inventory" | "kpi" | "payout";
   subtab?: string;
   channel?: "FBA" | "FBM";
+  status?: "win" | "loss" | "test";
+  search?: string;
   storeName?: string;
   year?: number;
   skus?: string[];
@@ -1163,7 +1165,7 @@ const getReconciliationLinkTool: Tool<{
   name: "get_reconciliation_link",
   label: "Đang tạo link đối soát trên web",
   description:
-    "Tạo đường dẫn (relative URL) mở đúng màn hình đối soát trên NCE Hub và lọc sẵn tab con / kênh theo quyền / store / năm / SKU nếu có. Dùng khi người hỏi muốn 'đưa link để đối soát' hoặc cần chỉ chỗ đối chiếu.",
+    "Tạo đường dẫn (relative URL) mở đúng màn hình đối soát trên NCE Hub và lọc sẵn tab con / kênh theo quyền / trạng thái (win/loss/test) / từ khóa tìm kiếm / store / năm / SKU nếu có. Dùng khi người hỏi muốn 'đưa link để đối soát' hoặc cần chỉ chỗ đối chiếu.",
   permission: "read",
   input: z.object({
     page: z
@@ -1177,6 +1179,8 @@ const getReconciliationLinkTool: Tool<{
         "Tab con cần mở sẵn: inventory ('sku', 'monthly_base_cost', 'inbound', 'check_shipment', 'ton'); kqkd ('overview', 'skus'); import ('orders', 'ads', 'return', 'service_fee'); financials (vd 'sku_monthly', 'fbm_orders', 'returns', 'service_fees', 'weekly', 'fbm_daily').",
       ),
     channel: z.enum(["FBA", "FBM"]).optional().describe("Kênh cần lọc sẵn (nếu bỏ trống sẽ tự suy theo quyền của người hỏi)."),
+    status: z.enum(["win", "loss", "test"]).optional().describe("Lọc trạng thái SKU (dùng cho kqkd SKU Testing: 'win' = SKU đạt/Phát triển, 'loss' = Hủy, 'test' = Đang test)."),
+    search: z.string().max(100).optional().describe("Từ khóa / mã SKU cần điền sẵn vào ô tìm kiếm trên màn hình."),
     storeName: z.string().max(100).optional().describe("Tên store cần lọc sẵn"),
     year: z.number().int().min(2020).max(2035).optional().describe("Năm (dùng cho kqkd)"),
     skus: z.array(z.string().max(80)).max(10).optional().describe("Danh sách SKU cần lọc sẵn (dùng cho kqkd)"),
@@ -1205,6 +1209,7 @@ const getReconciliationLinkTool: Tool<{
           ? allowedChannels[0]
           : undefined;
 
+    const searchTerm = input.search?.trim() || (input.page !== "kqkd" && input.skus?.length === 1 ? input.skus[0].trim() : "");
     const params = new URLSearchParams({ view: "accounting" });
     if (input.page === "financials_day" || input.page === "financials_week" || input.page === "financials_month") {
       params.set("section", "financials");
@@ -1213,8 +1218,11 @@ const getReconciliationLinkTool: Tool<{
     } else if (input.page === "kqkd") {
       params.set("section", "kqkd");
       if (input.subtab === "skus" || input.subtab === "overview") params.set("kqkd_tab", input.subtab);
+      else if (input.status) params.set("kqkd_tab", "skus");
       if (resolvedStoreId) params.set("kqkd_store", resolvedStoreId);
       if (input.year) params.set("kqkd_year", String(input.year));
+      if (input.status) params.set("kqkd_status", input.status);
+      if (searchTerm) params.set("kqkd_search", searchTerm);
       if (input.skus?.length) params.set("kqkd_skus", input.skus.map((s) => s.trim()).filter(Boolean).join(","));
       if (input.label?.trim()) params.set("kqkd_label", input.label.trim());
     } else if (input.page === "payout") {
@@ -1226,6 +1234,7 @@ const getReconciliationLinkTool: Tool<{
       params.set("section", input.page);
       if (input.subtab?.trim()) params.set("subtab", input.subtab.trim());
       if (resolvedStore) params.set("store", resolvedStore);
+      if (searchTerm) params.set("search", searchTerm);
       if (resolvedChannel && input.page === "inventory") params.set("channel", resolvedChannel.toLowerCase());
     }
     const url = `/?${params.toString()}`;

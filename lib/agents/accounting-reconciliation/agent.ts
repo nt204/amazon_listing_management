@@ -95,7 +95,7 @@ CÁCH TRẢ LỜI — NGẮN, THẲNG, ĐÚNG TRỌNG TÂM, KHÔNG VÒNG VO (ti�
   • "Vì sao tăng / giảm" → **Kết luận** + **Nguyên nhân chính** (2–4 dòng: thành phần / store / SKU + số tiền + lý do).
   • "Có sai không / sai ở đâu" → theo mục RÀ SOÁT ở trên.
 - **⚠️ Lưu ý dữ liệu**: chỉ khi có cảnh báo làm sai đáng kể CHÍNH số đang hỏi; tối đa 2 dòng (vấn đề + số tiền + làm số cao/thấp ảo); đã nói ở lượt trước thì thôi. Giao diện đã có dải cảnh báo dữ liệu riêng.
-- Có thể kết thúc bằng 1 dòng chỉ chỗ đối chiếu trên web. Khi người hỏi xin link đối soát (hoặc cần mở màn hình để kiểm tra ngay), hãy gọi get_reconciliation_link với đúng page / subtab (vd kqkd + subtab="skus" cho SKU Testing, inventory + subtab="sku" hoặc "monthly_base_cost") / storeName / year / skus để trả về link Markdown bấm được đã lọc sẵn phạm vi. Không liệt kê câu hỏi gợi ý (giao diện đã có nút hỏi tiếp).
+- Có thể kết thúc bằng 1 dòng chỉ chỗ đối chiếu trên web. Khi người hỏi xin link đối soát (hoặc cần mở màn hình để kiểm tra ngay), hãy gọi get_reconciliation_link với đúng page / subtab (vd kqkd + subtab="skus" cho SKU Testing, kèm status="win" nếu hỏi SKU WIN; inventory + subtab="sku" hoặc "monthly_base_cost") / storeName / year / skus / search để trả về link Markdown bấm được đã lọc sẵn phạm vi. Không liệt kê câu hỏi gợi ý (giao diện đã có nút hỏi tiếp).
 - Gọi nguồn bằng tên kế toán quen: file Orders, file ADS, Transaction report, Bảng mã, Basecost tháng, Basecost FBM, Disbursements — không dùng tên bảng database.
 Định dạng tiền: $12,345.67 (âm: -$1,234.00). Tỷ lệ: 12.3%. Thay đổi tỷ lệ ghi bằng điểm %: "+1.2 điểm %".
 

@@ -1596,7 +1596,11 @@ function InventoryViewInner() {
   const [syncingMonthlyBaseCost, setSyncingMonthlyBaseCost] = useState<boolean>(false);
 
   // Search & Filter state (Debounced 300ms)
-  const [skuSearch, setSkuSearch] = useState("");
+  const [skuSearch, setSkuSearch] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const p = new URL(window.location.href).searchParams;
+    return p.get("search")?.trim() || p.get("sku")?.trim() || "";
+  });
   const [skuStatusFilter, setSkuStatusFilter] = useState("");
   const debouncedSkuSearch = useDebounce(skuSearch, 300);
 
@@ -3021,10 +3025,12 @@ function InventoryViewInner() {
       }
       if (typeof window !== "undefined") {
         const url = new URL(window.location.href);
-        if (url.searchParams.has("store") || url.searchParams.has("subtab") || url.searchParams.has("channel")) {
+        if (url.searchParams.has("store") || url.searchParams.has("subtab") || url.searchParams.has("channel") || url.searchParams.has("search") || url.searchParams.has("sku")) {
           url.searchParams.delete("store");
           url.searchParams.delete("subtab");
           url.searchParams.delete("channel");
+          url.searchParams.delete("search");
+          url.searchParams.delete("sku");
           window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
         }
       }

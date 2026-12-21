@@ -2375,7 +2375,7 @@ function KqkdStats({
 // Link từ tin Lark "SKU cần đánh giá" (lib/accounting/sku-eval-reminder.ts):
 // ?view=accounting&section=kqkd&kqkd_store=<storeId>&kqkd_year=2026&kqkd_skus=A,B&kqkd_label=...
 // → mở SKU Testing đúng store + năm, lọc đúng các SKU đó (như lọc mang từ KPI kinh doanh).
-function readUrlJump(): { storeId: string; year: number; label: string; skus: string[]; tab?: ViewMode; from: string } | null {
+function readUrlJump(): { storeId: string; year: number; label: string; skus: string[]; tab?: ViewMode; status?: "win" | "loss" | "test"; search?: string; from: string } | null {
   if (typeof window === "undefined") return null;
   try {
     const p = new URL(window.location.href).searchParams;
@@ -2383,13 +2383,18 @@ function readUrlJump(): { storeId: string; year: number; label: string; skus: st
     const skus = (p.get("kqkd_skus") || "").split(",").map((s) => s.trim()).filter(Boolean);
     const rawTab = p.get("kqkd_tab")?.trim();
     const tab: ViewMode | undefined = rawTab === "skus" || rawTab === "overview" ? rawTab : undefined;
-    if (!storeId && !tab) return null;
+    const rawStatus = p.get("kqkd_status")?.trim().toLowerCase();
+    const status = rawStatus === "win" || rawStatus === "loss" || rawStatus === "test" ? rawStatus : undefined;
+    const search = p.get("kqkd_search")?.trim() || undefined;
+    if (!storeId && !tab && !status && !search) return null;
     return {
       storeId: storeId || "",
       year: Number(p.get("kqkd_year")),
       label: p.get("kqkd_label") || "SKU cần đánh giá",
       skus,
-      tab,
+      tab: tab || (status ? "skus" : undefined),
+      status,
+      search,
       from: skus.length ? "Lark" : "AI Kế toán",
     };
   } catch {
@@ -2399,8 +2404,9 @@ function readUrlJump(): { storeId: string; year: number; label: string; skus: st
 function clearUrlJump() {
   try {
     const url = new URL(window.location.href);
-    if (!url.searchParams.has("kqkd_store") && !url.searchParams.has("kqkd_tab")) return;
-    for (const k of ["kqkd_store", "kqkd_year", "kqkd_skus", "kqkd_label", "kqkd_tab"]) url.searchParams.delete(k);
+    const keys = ["kqkd_store", "kqkd_year", "kqkd_skus", "kqkd_label", "kqkd_tab", "kqkd_status", "kqkd_search"];
+    if (!keys.some((k) => url.searchParams.has(k))) return;
+    for (const k of keys) url.searchParams.delete(k);
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   } catch {
     // bỏ qua
@@ -2451,13 +2457,16 @@ export function KqkdView() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savingWin, setSavingWin] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => (typeof window !== "undefined" ? readUrlJump()?.search || "" : ""));
+  const [urlStatusFilter, setUrlStatusFilter] = useState<"win" | "loss" | "test" | null>(() =>
+    typeof window !== "undefined" ? readUrlJump()?.status ?? null : null,
+  );
   // Bảng SKU Testing: lọc kiểu Excel trên từng cột
   const [colFilters, setColFilters] = useState<ColFilters>({});
   // Lọc mang từ thẻ KPI của Tổng quan sang (bấm thẻ): giữ đúng danh sách SKU của thẻ, có nhãn để bỏ
   // (chỉ áp cho đúng store + năm lúc bấm; đổi store / năm là tự bỏ)
   // Bấm dòng phôi ở tab KPI kinh doanh → mở thẳng SKU Testing lọc đúng các SKU đó (KpiPhoiPicTable ghi acc_kqkd_jump)
-  const [kpiJump] = useState<{ storeId: string; year: number; label: string; skus: string[]; tab?: ViewMode; from?: string } | null>(() => {
+  const [kpiJump] = useState<{ storeId: string; year: number; label: string; skus: string[]; tab?: ViewMode; status?: "win" | "loss" | "test"; search?: string; from?: string } | null>(() => {
     if (typeof window === "undefined") return null;
     const fromUrl = readUrlJump();
     if (fromUrl) return fromUrl;
@@ -2780,9 +2789,10 @@ export function KqkdView() {
     [baseSkus, allEvalSkus, fPhoi]
   );
   const deferredSearch = useDeferredValue(search);
-  const activeFilters = (search ? 1 : 0) + Object.keys(colFilters).length + (kpiPreset ? 1 : 0);
+  const activeFilters = (search ? 1 : 0) + (urlStatusFilter ? 1 : 0) + Object.keys(colFilters).length + (kpiPreset ? 1 : 0);
   const clearFilters = () => {
     setSearch("");
+    setUrlStatusFilter(null);
     setColFilters({});
     setKpiPreset(null);
   };
@@ -2791,7 +2801,8 @@ export function KqkdView() {
   // (cột Product Type có bộ lọc riêng).
   const searchedSkus = useMemo(() => {
     const q = deferredSearch.trim().toLowerCase();
-    const pool = kpiPreset ? allSkus.filter((s) => kpiPreset.skus.has(s.sku)) : allSkus;
+    let pool = kpiPreset ? allSkus.filter((s) => kpiPreset.skus.has(s.sku)) : allSkus;
+    if (urlStatusFilter) pool = pool.filter((s) => statusKind(s.status) === urlStatusFilter);
     if (!q) return pool;
     return pool.filter(
       (s) =>
@@ -2801,7 +2812,7 @@ export function KqkdView() {
         (s.niche || "").toLowerCase().includes(q) ||
         (s.pic_idea || "").toLowerCase().includes(q)
     );
-  }, [allSkus, deferredSearch, kpiPreset]);
+  }, [allSkus, deferredSearch, kpiPreset, urlStatusFilter]);
 
   const skus = useMemo(() => {
     const out = searchedSkus.filter((s) => passesColFilters(s, colFilters, year));

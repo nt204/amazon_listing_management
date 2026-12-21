@@ -2695,7 +2695,11 @@ export function KpiView() {
   const [storeParts, setStoreParts] = useState<KpiStorePart[] | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
+  const [search, setSearch] = useState(() => {
+    if (typeof window === "undefined") return "";
+    const p = new URL(window.location.href).searchParams;
+    return p.get("search")?.trim() || p.get("sku")?.trim() || "";
+  });
   const [fType, setFType] = useState("");
   const [onlyActive, setOnlyActive] = useState(false);
   const [openSku, setOpenSku] = useState<string | null>(null);
