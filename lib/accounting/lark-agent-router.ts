@@ -13,6 +13,8 @@ import { GUIDE_SCREENS } from "@/lib/agents/guide/screens";
 import { isGuideScreenId } from "@/lib/agents/guide/types";
 import { getAgentSettings } from "@/lib/agents/settings";
 import { executeAgentTurn } from "@/lib/agents/run";
+import type { OpsRunnerScope } from "@/lib/agents/ops-runner/agent";
+import { sendProposalCards } from "@/lib/ops/crawl-proposals";
 import { classifyLarkMessage, isShortFollowUp, type LarkRoute } from "@/lib/agents/router";
 import { TOUR_MARKER } from "@/lib/guide/types";
 import type { ChatTurn } from "@/lib/agent-core/types";
@@ -49,6 +51,7 @@ async function previousLarkAgent(actor: RequestActor, sessionId: string) {
 
 function routeFromAgent(previous: { agent: string; screen: string | null }): LarkRoute | null {
   if (previous.agent === "accounting-reconciliation") return { kind: "accounting", agent: "accounting-reconciliation", reason: "nối tiếp lượt trước" };
+  if (previous.agent === "ops-runner") return { kind: "ops", agent: "ops-runner", reason: "nối tiếp lượt trước" };
   if (previous.agent === GUIDE_AGENT_NAME) {
     return { kind: "guide", agent: "guide", screen: isGuideScreenId(previous.screen) ? previous.screen : null, reason: "nối tiếp lượt trước" };
   }
@@ -137,13 +140,29 @@ export async function tryAgentCoreRoute(input: {
   const registered = getAgentModule(route.agent);
   if (!registered) return null;
   if (settings?.larkDisabled.includes(route.agent)) return null;
+  // Agent Vận hành ra lệnh crawl: chỉ admin (người khác để bot cũ trả lời như trước).
+  if (route.kind === "ops" && actor.role !== "admin") return null;
   // Quyền tính năng (Listing / PPC / Kế toán…) tính lại mỗi lượt từ tài khoản, giống web.
   const context = route.kind === "guide" ? { screen: route.screen ?? undefined } : undefined;
   const feature = requiredFeature(registered, context ?? null);
   if (feature && !(actor.allowedFeatures || []).includes(feature as SystemFeature)) return null;
   // Agent đọc số liệu chỉ được chạy khi có store Hỏi đáp; agent hướng dẫn không đọc dữ liệu kinh doanh.
   if (route.kind === "accounting" && input.larkStoreNames.length === 0) return null;
-  const agentModule = route.kind === "accounting" ? withLarkStoreLimit(registered, input.larkStoreNames) : registered;
+  // Agent Vận hành: giữ lại phạm vi lượt này để biết agent đã tạo những phiếu nào (gửi thẻ xác nhận sau câu trả lời).
+  let opsScope: OpsRunnerScope | null = null;
+  const agentModule = route.kind === "accounting"
+    ? withLarkStoreLimit(registered, input.larkStoreNames)
+    : route.kind === "ops"
+      ? ({
+        ...registered,
+        async createScope(actorArg, contextArg) {
+          const scope = (await registered.createScope(actorArg, contextArg)) as OpsRunnerScope;
+          scope.sessionId = sessionId;
+          opsScope = scope;
+          return scope;
+        },
+      } satisfies AnyAgentModule)
+      : registered;
 
   try {
     const result = await executeAgentTurn({
@@ -174,6 +193,11 @@ export async function tryAgentCoreRoute(input: {
         larkSent = sent.sent;
         larkDetail = { status: sent.sent ? "sent_text_fallback" : "failed", route, runId: result.runId, cardError: String(error) };
       }
+    }
+    // Thẻ xác nhận cho phiếu agent Vận hành vừa tạo (nút bấm mới là thứ chạy lệnh, không phải câu trả lời của model).
+    const proposalIds = (opsScope as OpsRunnerScope | null)?.proposals ?? [];
+    if (proposalIds.length && input.sendToLark && input.recipient) {
+      await sendProposalCards(proposalIds, input.recipient);
     }
     // Ghi cả vào lịch sử bot cũ: câu sau rơi về bot cũ vẫn hiểu ngữ cảnh.
     if (input.sessionId) await saveConversationTurn(input.sessionId, input.message, replyText).catch(() => undefined);

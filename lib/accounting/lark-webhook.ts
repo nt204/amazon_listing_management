@@ -213,6 +213,16 @@ export async function processLarkCardAction(data: LarkCardActionEvent): Promise<
     ].filter((id): id is string => Boolean(id));
     return { status: "response", response: await handleAutoDecreaseCardAction(actionType, batchId, operatorIds) };
   }
+  // Thẻ phiếu của agent Vận hành (lib/ops/crawl-proposals.ts): chỉ admin đã tạo phiếu bấm được; phiếu 10 phút, 1 lần.
+  if (actionType === "OPS_CRAWL_CONFIRM" || actionType === "OPS_CRAWL_CANCEL") {
+    const proposalId = typeof value.proposalId === "string" ? value.proposalId : "";
+    if (!proposalId) return { status: "ignored" };
+    const { handleOpsCrawlCardAction } = await import("@/lib/ops/crawl-proposals");
+    const operatorIds = [
+      data.operator?.open_id, data.operator?.user_id, data.operator?.union_id, data.open_id,
+    ].filter((id): id is string => Boolean(id));
+    return { status: "response", response: await handleOpsCrawlCardAction(actionType, proposalId, operatorIds) };
+  }
   // Card "Mục tiêu team" (lib/accounting/team-targets-service.ts): ai đã liên kết NCE HUB cũng bấm được, ghi tên người bấm.
   if (actionType === "TEAM_TARGET_CONFIRM" || actionType === "TEAM_TARGET_CANCEL") {
     const draftId = typeof value.draftId === "string" ? value.draftId : "";

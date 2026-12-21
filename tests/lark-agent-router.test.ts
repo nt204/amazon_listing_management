@@ -43,3 +43,14 @@ test("câu nối tiếp ngắn", () => {
   assert.equal(isShortFollowUp("tháng trước?"), true);
   assert.equal(isShortFollowUp("doanh thu hôm qua của BOZSPACER"), false);
 });
+
+test("lệnh vận hành crawler → agent Vận hành; câu hỏi số liệu tồn kho vẫn về bot cũ", () => {
+  assert.equal(route("tải kế toán BOZSPACER hôm qua"), "ops-runner");
+  assert.equal(route("crawl kế toán xong chưa"), "ops-runner");
+  assert.equal(route("chạy bù tồn kho AWD"), "ops-runner");
+  assert.equal(route("hủy lệnh crawl đang chạy"), "ops-runner");
+  assert.equal(route("trạng thái crawler sao rồi"), "ops-runner");
+  assert.equal(route("tồn kho LIMIMA bao nhiêu"), "legacy");
+  assert.equal(route("kế toán tháng này lãi bao nhiêu"), "legacy");
+  assert.equal(route("xác nhận"), "legacy");
+});
