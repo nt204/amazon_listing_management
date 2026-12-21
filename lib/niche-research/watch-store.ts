@@ -498,12 +498,6 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       FROM niche_watch_items
       WHERE team_id = ${teamId} AND merged_into IS NOT NULL AND NOT active
       GROUP BY merged_into
-    ),
-    ranked_runs AS (
-      SELECT id, watch_item_id, finished_at, summary,
-             row_number() OVER (PARTITION BY watch_item_id ORDER BY created_at DESC) AS rn
-      FROM niche_research_runs
-      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id IS NOT NULL
     )
     SELECT w.id, w.keyword, w.niche, w.niche_group, w.product_type, w.active,
            vt.variants,
@@ -512,8 +506,21 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
            p.finished_at AS prev_finished_at, p.summary AS prev_summary
     FROM niche_watch_items w
     LEFT JOIN variants_by_target vt ON vt.target_keyword = w.keyword
-    LEFT JOIN ranked_runs r ON r.watch_item_id = w.id AND r.rn = 1
-    LEFT JOIN ranked_runs p ON p.watch_item_id = w.id AND p.rn = 2
+    -- Lấy 2 lượt hoàn tất gần nhất qua idx_niche_research_runs_watch (watch_item_id, created_at DESC), tránh sort toàn bộ lịch sử
+    LEFT JOIN LATERAL (
+      SELECT id, finished_at, summary
+      FROM niche_research_runs
+      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id = w.id
+      ORDER BY created_at DESC
+      LIMIT 1
+    ) r ON true
+    LEFT JOIN LATERAL (
+      SELECT finished_at, summary
+      FROM niche_research_runs
+      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id = w.id
+      ORDER BY created_at DESC
+      OFFSET 1 LIMIT 1
+    ) p ON true
     -- Keyword trùng nghĩa đã gộp vào keyword khác mà còn tắt → ẩn (dòng đích đã đại diện; migration 244)
     WHERE w.team_id = ${teamId} AND (w.active OR w.merged_into IS NULL)
     ORDER BY w.keyword

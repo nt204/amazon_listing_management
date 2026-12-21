@@ -228,18 +228,23 @@ export async function getNrRun(nodeId: string, runId?: string, date?: string): P
   }
   const rows = items.map((i) => i.data);
   if (rows.length > 0) {
-    // Ghép số Xray / nhãn bought mới nhất đã có trong DB (từ các lượt quét ngách/store) để thẻ ngoài khớp với Popup chi tiết
+    // Ghép số Xray / nhãn bought mới nhất đã có trong DB (từ các lượt quét ngách/store) để thẻ ngoài khớp với Popup chi tiết.
+    // Chọn (run_id, asin) mới nhất trước rồi mới JOIN lại lấy i.data, tránh đọc/sort cột JSONB nặng cho toàn bộ lịch sử.
     const asins = rows.map((r) => r.hit.asin);
     const latestRows = await sql<Array<{ asin: string; bought_text: string | null; metrics: AsinMetrics | null }>>`
-      SELECT DISTINCT ON (i.asin)
-        i.asin,
+      SELECT
+        x.asin,
         NULLIF(i.data->'hit'->>'boughtText', '') AS bought_text,
         (i.data->'metrics')::jsonb AS metrics
-      FROM niche_research_items i
-      JOIN niche_research_runs r ON r.id = i.run_id
-      WHERE i.asin = ANY(${asins})
-        AND r.status = 'completed'
-      ORDER BY i.asin, r.finished_at DESC NULLS LAST, r.created_at DESC
+      FROM (
+        SELECT DISTINCT ON (i.asin) i.run_id, i.asin
+        FROM niche_research_items i
+        JOIN niche_research_runs r ON r.id = i.run_id
+        WHERE i.asin = ANY(${asins})
+          AND r.status = 'completed'
+        ORDER BY i.asin, r.finished_at DESC NULLS LAST, r.created_at DESC
+      ) x
+      JOIN niche_research_items i ON i.run_id = x.run_id AND i.asin = x.asin
     `.catch(() => []);
     const byAsin = new Map(latestRows.map((l) => [l.asin, l]));
     for (const row of rows) {
