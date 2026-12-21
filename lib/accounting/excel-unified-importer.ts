@@ -43,7 +43,7 @@ import {
   INBOUND_HEADER_MAP,
   CHECK_SHIPMENT_HEADER_MAP,
 } from "./inventory-db";
-import { buildAsinSkuMap, resolvePortfolioSku } from "@/lib/accounting/ads-portfolio-sku";
+import { buildAsinSkuMap, detectSkuFromPortfolio, resolvePortfolioSku } from "@/lib/accounting/ads-portfolio-sku";
 
 export function extractCellVal(val: any): any {
   if (val == null) return null;
@@ -449,12 +449,7 @@ export async function importUnifiedAccountingExcel(
             let trangThai = String(getColVal(["trạng thái", "trang thai"]) || "").trim();
 
             if (!sku) {
-              for (const [knownSkuKey] of skuMap) {
-                if (portfolio.toUpperCase().includes(knownSkuKey)) {
-                  sku = knownSkuKey;
-                  break;
-                }
-              }
+              sku = detectSkuFromPortfolio(portfolio, skuMap);
               if (!sku) {
                 const tokens = portfolio.split(/\s+/);
                 const lastToken = tokens[tokens.length - 1];

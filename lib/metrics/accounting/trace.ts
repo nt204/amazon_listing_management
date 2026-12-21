@@ -7,7 +7,7 @@ import "server-only";
 import { withAgentReadOnly } from "@/lib/agent-core/db-guard";
 import { excludeSupersededDeferredReturns, monthlyBasecostJoin, returnsEffectiveCte } from "@/lib/accounting/workbook-parity-sql";
 import type { AccountingChannel } from "@/lib/accounting/access";
-import { asinSkuMapSql, portfolioTailSql } from "@/lib/accounting/ads-portfolio-sku";
+import { asinSkuMapSql, portfolioContainsSkuSql, portfolioTailSql } from "@/lib/accounting/ads-portfolio-sku";
 import type { PnlSnapshot } from "@/lib/metrics/accounting/source";
 
 const ORDER_METRICS = ["revenue", "orders", "quantity", "basecost", "amazonFee", "tax", "promotion"] as const;
@@ -117,7 +117,7 @@ export async function traceAccountingSource(snapshot: PnlSnapshot, req: TraceReq
               )
             )`;
       const skuFilter = sku
-        ? tx`AND (UPPER(TRIM(a.sku)) = UPPER(${sku}) OR a.portfolio ILIKE ${"%" + sku}
+        ? tx`AND (UPPER(TRIM(a.sku)) = UPPER(${sku}) OR ${portfolioContainsSkuSql(tx, "a.portfolio", sku)}
             OR ${portfolioTailSql(tx, "a.portfolio")} IN (
               SELECT x.asin_key FROM (${asinSkuMapSql(tx, req.channel === "FBA" ? "fba" : "fbm", [storeId])}) x
               WHERE x.sku_key = UPPER(TRIM(${sku}))

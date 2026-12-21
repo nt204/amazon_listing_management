@@ -10,6 +10,58 @@ type SqlTag = (strings: TemplateStringsArray, ...values: any[]) => any;
 export const ASIN_PATTERN = /^B0[A-Z0-9]{8}$/i;
 const ASIN_REGEX_SQL = "^B0[A-Z0-9]{8}$";
 
+/** Ký tự thuộc phần thân của một SKU token (không phải ranh giới phân tách). */
+const SKU_WORD_CHAR_RE = /[a-z0-9_-]/i;
+
+/**
+ * Kiểm tra `text` có chứa `sku` như một token độc lập (không bị dính tiền tố/hậu tố chữ, số, `_`, `-`).
+ * Ví dụ: `WBPL19052026GP` KHÔNG khớp `... WBPL19052026GPR1`, nhưng vẫn khớp `... WBPL19052026GP (TOS)`.
+ * `text` và `sku` nên cùng case (thường đã lowercase/uppercase sẵn).
+ */
+export function containsExactSkuToken(text: string, sku: string): boolean {
+  const needle = sku.trim();
+  if (!needle) return false;
+  let idx = text.indexOf(needle);
+  while (idx !== -1) {
+    const before = idx === 0 ? "" : text[idx - 1];
+    const afterIdx = idx + needle.length;
+    const after = afterIdx >= text.length ? "" : text[afterIdx];
+    if ((!before || !SKU_WORD_CHAR_RE.test(before)) && (!after || !SKU_WORD_CHAR_RE.test(after))) {
+      return true;
+    }
+    idx = text.indexOf(needle, idx + 1);
+  }
+  return false;
+}
+
+/**
+ * Tìm SKU đã biết trong tên portfolio theo đúng ranh giới token; ưu tiên SKU dài nhất nếu nhiều SKU cùng khớp.
+ */
+export function detectSkuFromPortfolio(portfolio: string, skuMap: ReadonlyMap<string, unknown>): string {
+  const upper = portfolio.toUpperCase();
+  let best = "";
+  for (const [knownSkuKey] of skuMap) {
+    if (knownSkuKey.length > best.length && containsExactSkuToken(upper, knownSkuKey)) {
+      best = knownSkuKey;
+    }
+  }
+  return best;
+}
+
+/**
+ * Điều kiện SQL khớp SKU theo đúng ranh giới token trong cột portfolio (tránh khớp nhầm tiền tố/hậu tố).
+ */
+export function portfolioContainsSkuSql(
+  sql: SqlTag & { unsafe: (s: string) => any },
+  column: string,
+  sku: string,
+) {
+  const escaped = sku.trim().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  if (!escaped) return sql`FALSE`;
+  const pattern = `(^|[^a-z0-9_-])${escaped}([^a-z0-9_-]|$)`;
+  return sql`COALESCE(${sql.unsafe(column)}, '') ~* ${pattern}`;
+}
+
 /** Chữ cuối của portfolio, viết hoa. `column` là tên cột/biểu thức portfolio đã an toàn (không lấy từ input). */
 export function portfolioTailSql(sql: SqlTag & { unsafe: (s: string) => any }, column = "portfolio") {
   return sql`UPPER(substring(COALESCE(${sql.unsafe(column)}, '') from '([^ ]*)$'))`;
@@ -69,9 +121,9 @@ export interface MatchedSkuAdTotals {
 }
 
 /**
- * Khớp portfolio Ads → SKU theo đúng quy tắc SQL cũ:
- * `position(LOWER(sku) in LOWER(portfolio)) > 0 OR tail_key = ANY(asin_keys)`
- * nhưng gom theo portfolio duy nhất và lọc bucket 2 ký tự đầu trong RAM (~15 ms thay vì Nested Loop 15 s trên SQL).
+ * Khớp portfolio Ads → SKU theo ranh giới token chính xác:
+ * `containsExactSkuToken(LOWER(portfolio), LOWER(sku)) OR tail_key = ANY(asin_keys)`
+ * gom theo portfolio duy nhất và lọc bucket 2 ký tự đầu trong RAM (~15 ms thay vì Nested Loop 15 s trên SQL).
  */
 export function matchPortfolioAds(
   masterRows: Array<{ sku: string; asin: string | null }>,
@@ -101,7 +153,8 @@ export function matchPortfolioAds(
   const shortSkus: SkuEntry[] = [];
   const byPrefix2 = new Map<string, SkuEntry[]>();
   for (const sku of uniqueSkus) {
-    const lower = sku.toLowerCase();
+    const lower = sku.trim().toLowerCase();
+    if (!lower) continue;
     const entry = { sku, lower };
     if (lower.length < 2) {
       shortSkus.push(entry);
@@ -126,7 +179,7 @@ export function matchPortfolioAds(
       if (asinHits) for (const s of asinHits) set.add(s);
 
       for (const e of shortSkus) {
-        if (pk.includes(e.lower)) set.add(e.sku);
+        if (containsExactSkuToken(pk, e.lower)) set.add(e.sku);
       }
 
       seenPrefixes.clear();
@@ -137,7 +190,7 @@ export function matchPortfolioAds(
         const bucket = byPrefix2.get(p2);
         if (!bucket) continue;
         for (const e of bucket) {
-          if (pk.includes(e.lower)) set.add(e.sku);
+          if (containsExactSkuToken(pk, e.lower)) set.add(e.sku);
         }
       }
 

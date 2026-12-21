@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 import { getDatabaseClient } from "@/lib/db";
 import ExcelJS from "exceljs";
 import JSZip from "jszip";
-import { buildAsinSkuMap, resolvePortfolioSku } from "@/lib/accounting/ads-portfolio-sku";
+import { buildAsinSkuMap, detectSkuFromPortfolio, resolvePortfolioSku } from "@/lib/accounting/ads-portfolio-sku";
 
 export interface AdsItem {
   id: string;
@@ -458,12 +458,7 @@ export async function parseAdsBuffer(
                   let trangThai = String(getColVal(["trạng thái", "trang thai"]) || "").trim();
 
                   if (!sku) {
-                    for (const [knownSkuKey] of skuMap) {
-                      if (portfolio.toUpperCase().includes(knownSkuKey)) {
-                        sku = knownSkuKey;
-                        break;
-                      }
-                    }
+                    sku = detectSkuFromPortfolio(portfolio, skuMap);
                     if (!sku) {
                       const tokens = portfolio.split(/\s+/);
                       const lastToken = tokens[tokens.length - 1];
@@ -626,12 +621,7 @@ export async function parseAdsBuffer(
       // Intelligent auto-detection if missing in row
       if (!sku) {
         // Try to match from known SKUs in this store
-        for (const [knownSkuKey] of skuMap) {
-          if (portfolio.toUpperCase().includes(knownSkuKey)) {
-            sku = knownSkuKey;
-            break;
-          }
-        }
+        sku = detectSkuFromPortfolio(portfolio, skuMap);
         if (!sku) {
           // Extract last token of portfolio as SKU candidate
           const tokens = portfolio.split(/\s+/);
@@ -768,12 +758,7 @@ export async function parseAdsBuffer(
       let trangThai = getCol(cells, ["trạng thái", "trang thai"]).trim();
 
       if (!sku) {
-        for (const [knownSkuKey] of skuMap) {
-          if (portfolio.toUpperCase().includes(knownSkuKey)) {
-            sku = knownSkuKey;
-            break;
-          }
-        }
+        sku = detectSkuFromPortfolio(portfolio, skuMap);
         if (!sku) {
           const tokens = portfolio.split(/\s+/);
           const lastToken = tokens[tokens.length - 1];
