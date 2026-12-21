@@ -1123,7 +1123,7 @@ function TrendChart({
 
 // ---------- store table ----------
 
-type StoreSortKey = "store" | "revenue" | "profit" | "margin" | "basecost" | "tacos" | "acos" | "units" | "spend" | "stockUnits" | "stock";
+type StoreSortKey = "store" | "revenue" | "profit" | "margin" | "roi" | "basecost" | "tacos" | "acos" | "units" | "spend" | "stockUnits" | "stock";
 
 const STORE_COLUMNS: { key: StoreSortKey; label: string }[] = [
   { key: "store", label: "Store" },
@@ -1132,6 +1132,7 @@ const STORE_COLUMNS: { key: StoreSortKey; label: string }[] = [
   { key: "profit", label: "Profit" },
   { key: "spend", label: "Spend" },
   { key: "margin", label: "Margin" },
+  { key: "roi", label: "ROI" },
   { key: "basecost", label: "Base cost" },
   { key: "tacos", label: "TACOS" },
   { key: "acos", label: "ACOS" },
@@ -1159,6 +1160,8 @@ function storeSortValue(row: DashboardStoreRow, key: StoreSortKey): number | str
       return c.adsFee;
     case "margin":
       return c.revenue > 0 ? c.margin : null;
+    case "roi":
+      return c.basecost > 0 ? c.roi : null;
     case "basecost":
       return c.basecost;
     case "tacos":
@@ -1232,6 +1235,7 @@ function StoreMetricCells({
       <td className={cell}>
         <MarginCell t={t} cls={sub ? "" : "text-slate-900"} />
       </td>
+      {showSpend && <td className={cell}>{ratioOrDash(t.roi, t.basecost)}</td>}
       {showSpend && <td className={cell}>{money(t.basecost)}</td>}
       <td className={hideAcos ? `${cell} pr-4` : cell}>
         <TacosCell t={t} />
@@ -1432,6 +1436,7 @@ function StoresPerformance({
                   <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 pl-[18px] text-xs tabular-nums text-slate-500">
                     <span>Rev {money(c.revenue)}</span>
                     <span>Spend {money(c.adsFee)}</span>
+                    <span>ROI {ratioOrDash(c.roi, c.basecost)}</span>
                     <span>Base cost {money(c.basecost)}</span>
                     <span>
                       TACOS <TacosCell t={c} />
@@ -1548,6 +1553,7 @@ function StoresPerformance({
                 <td className="px-3 py-2.5 text-right text-[15px] !font-bold">{money(total.profit)}</td>
                 <td className="px-3 py-2.5 text-right">{money(total.adsFee)}</td>
                 <td className="px-3 py-2.5 text-right"><MarginCell t={total} /></td>
+                <td className="px-3 py-2.5 text-right">{ratioOrDash(total.roi, total.basecost)}</td>
                 <td className="px-3 py-2.5 text-right">{money(total.basecost)}</td>
                 <td className="px-3 py-2.5 text-right"><TacosCell t={total} /></td>
                 <td className="px-3 py-2.5 pr-4 text-right">{ratioOrDash(total.acos, total.revenueAds)}</td>
