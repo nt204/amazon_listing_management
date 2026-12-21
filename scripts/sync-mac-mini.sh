@@ -65,3 +65,14 @@ for ITEM in "${ITEMS[@]}"; do
   ssh "$MAC_MINI" "cmp -s /dev/stdin '$DEST/$REMOTE'" < "$LOCAL"
   echo "✅ Mac mini đã có $REMOTE (từ $LOCAL) bản $(git log -1 --format=%h -- "$LOCAL" 2>/dev/null || echo 'mới nhất')"
 done
+
+# Worker PPC (com.amazon.ppc.worker) chạy từ thư mục RIÊNG /Users/ad/AmazonPpcCrawler (start_worker.sh), không phải mac-crawler.
+# remote_worker.ts + telegram.ts phải chép cả vào đó, nếu không đợt crawl PPC vẫn chạy bản cũ (và bản cũ thiếu hàm telegram mới).
+# Đổi xong phải khởi động lại worker khi nó rảnh: launchctl kickstart -k gui/$(id -u)/com.amazon.ppc.worker
+PPC_DIR="${MAC_MINI_PPC_DIR:-/Users/ad/AmazonPpcCrawler}"
+for FILE in remote_worker.ts telegram.ts; do
+  ssh -o StrictHostKeyChecking=accept-new "$MAC_MINI" "cp '$PPC_DIR/$FILE' '$PPC_DIR/$FILE.bak-$(date +%Y%m%d-%H%M%S)' 2>/dev/null || true"
+  scp "mac-crawler/$FILE" "$MAC_MINI:$PPC_DIR/$FILE"
+  ssh "$MAC_MINI" "cmp -s /dev/stdin '$PPC_DIR/$FILE'" < "mac-crawler/$FILE"
+  echo "✅ Worker PPC ($PPC_DIR) đã có $FILE"
+done
