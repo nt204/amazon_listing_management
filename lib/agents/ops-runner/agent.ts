@@ -35,18 +35,20 @@ const statusTool: AgentTool<OpsRunnerScope, Record<string, never>> = {
   },
 };
 
-const proposeCrawlTool: AgentTool<OpsRunnerScope, { crawler: (typeof CRAWLER_KEYS)[number]; store?: string | null; date?: string | null }> = {
+const proposeCrawlTool: AgentTool<OpsRunnerScope, { crawler: (typeof CRAWLER_KEYS)[number]; store?: string | null; date?: string | null; mode?: "download_only" | "apply" | null }> = {
   name: "propose_crawl",
   label: "Tạo phiếu chạy crawl",
   description:
     "Tạo PHIẾU đề xuất chạy 1 crawler cho 1 store và 1 ngày (hoặc 1 tháng với accounting_monthly). Chưa chạy gì: người dùng phải bấm nút trên thẻ. " +
     "crawler: accounting_daily | accounting_monthly | inventory_ledger | awd_ledger. store: tên store, bỏ trống = tất cả store. " +
-    "date: YYYY-MM-DD (accounting_monthly: YYYY-MM), bỏ trống = để crawler tự chọn ngày mặc định.",
+    "date: YYYY-MM-DD (accounting_monthly: YYYY-MM), bỏ trống = để crawler tự chọn ngày mặc định. " +
+    "mode: download_only khi người dùng chỉ nói TẢI/DOWNLOAD file; apply khi nói rõ đồng bộ/nạp/cập nhật/tính lại; KHÔNG rõ thì bỏ trống (thẻ sẽ có 2 nút để người bấm chọn).",
   permission: "propose",
   input: z.object({
     crawler: z.enum(CRAWLER_KEYS),
     store: z.string().nullish(),
     date: z.string().nullish(),
+    mode: z.enum(["download_only", "apply"]).nullish(),
   }),
   async run(input, ctx) {
     const result = await proposeCrawl(ctx.scope.actor, ctx.scope.sessionId, input);
@@ -105,6 +107,7 @@ Quy tắc bắt buộc:
   • accounting_monthly: báo cáo kế toán THÁNG (date dạng YYYY-MM). Tải xong sẽ TÍNH LẠI và GHI ĐÈ số tháng đó và tháng trước → luôn nói rõ điều này khi đề xuất.
   • inventory_ledger: tồn kho FBA (Inventory Ledger).
   • awd_ledger: tồn kho kho AWD.
+- Chế độ: "tải file / download" → mode=download_only (chỉ tải về máy Mac, KHÔNG nạp, KHÔNG đổi số liệu). "đồng bộ / nạp / cập nhật / tính lại / chạy crawl" → mode=apply. Mơ hồ → để trống mode, thẻ có 2 nút Chỉ tải về / Tải và nạp. Không bao giờ tự chọn apply khi người dùng chỉ nói tải. File tải về chưa nạp thì CHƯA hỗ trợ nạp sau từ agent.
 - Đổi ngày tự nhiên ("hôm qua", "20/12") sang YYYY-MM-DD dựa vào ngày hôm nay. Không rõ ngày/store thì hỏi lại 1 câu ngắn, không đoán.
 - Mỗi lượt chỉ tạo phiếu cho đúng việc người dùng nêu. Một phiếu = một store + một ngày (hoặc một tháng).
 - CHƯA hỗ trợ: khoảng ngày / nhiều tháng cùng lúc ("từ đầu năm"), crawl PPC, đối soát shipment, báo cáo tiền về, đồng bộ Google Sheet, so sánh số mới với số cũ. Gặp các yêu cầu này: nói thẳng là chưa hỗ trợ, gợi ý làm từng tháng một nếu phù hợp, không tự ghép nhiều phiếu.

@@ -5,7 +5,11 @@ export interface CrawlRequestInput {
   crawler: string;
   store?: string | null;
   date?: string | null;
+  /** download_only = chỉ tải file về máy Mac; apply = tải và nạp vào hệ thống; trống = hỏi người bấm. */
+  mode?: string | null;
 }
+
+export type CrawlMode = "download_only" | "apply" | "ask";
 
 export interface CrawlRequest {
   crawler: string;
@@ -13,6 +17,7 @@ export interface CrawlRequest {
   storeName: string | null;
   /** YYYY-MM-DD (hoặc YYYY-MM với kế toán tháng); null = để crawler tự chọn ngày mặc định. */
   targetDate: string | null;
+  mode: CrawlMode;
 }
 
 export type CrawlValidation = { ok: true; value: CrawlRequest } | { ok: false; message: string };
@@ -58,13 +63,20 @@ export function validateCrawlRequest(
     }
     targetDate = rawDate;
   }
-  return { ok: true, value: { crawler, storeName, targetDate } };
+  const rawMode = String(input.mode ?? "").trim();
+  if (rawMode && rawMode !== "download_only" && rawMode !== "apply") {
+    return { ok: false, message: `Chế độ "${rawMode}" không có. Chỉ có: download_only (chỉ tải về), apply (tải và nạp).` };
+  }
+  const mode: CrawlMode = rawMode === "download_only" || rawMode === "apply" ? rawMode : "ask";
+  return { ok: true, value: { crawler, storeName, targetDate, mode } };
 }
 
 /** Cảnh báo hiện trên thẻ xác nhận, tuỳ loại lệnh. */
 export function crawlWarnings(request: CrawlRequest): string[] {
   const warnings: string[] = [];
-  if (request.crawler === MONTHLY_CRAWLER) {
+  if (request.mode === "download_only") {
+    warnings.push("CHỈ TẢI FILE về máy Mac: không nạp vào hệ thống, không đổi số liệu nào.");
+  } else if (request.crawler === MONTHLY_CRAWLER) {
     warnings.push("Tải xong sẽ TÍNH LẠI và GHI ĐÈ số kế toán của tháng này, đồng thời tính lại cả tháng trước (phí thanh toán muộn, tồn đầu kỳ ảnh hưởng chéo).");
   }
   if (!request.storeName) warnings.push("Chạy TẤT CẢ store, lâu hơn một store.");

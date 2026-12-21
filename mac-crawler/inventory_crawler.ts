@@ -704,6 +704,12 @@ export async function runInventoryLedgerCrawler(): Promise<void> {
             }
           }
 
+          if (process.env.CRAWLER_DOWNLOAD_ONLY === "1") {
+            console.log(`  [Chỉ tải về] Đã tải file ${downloadedFilePath}; không đẩy R2, không nạp vào database.`);
+            okInfo.set(store.store_name, "chỉ tải về, chưa nạp");
+            continue;
+          }
+
           // 1. Upload lên Cloudflare R2
           await uploadFileToR2(downloadedFilePath, store.store_name, targetSaturday.isoDate);
 

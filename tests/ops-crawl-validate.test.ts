@@ -11,7 +11,7 @@ const ctx = {
 
 test("lệnh hợp lệ: khớp store không phân biệt hoa thường, giữ nguyên ngày", () => {
   const r = validateCrawlRequest({ crawler: "accounting_daily", store: "bozspacer", date: "2026-12-20" }, ctx);
-  assert.deepEqual(r, { ok: true, value: { crawler: "accounting_daily", storeName: "BOZSPACER", targetDate: "2026-12-20" } });
+  assert.deepEqual(r, { ok: true, value: { crawler: "accounting_daily", storeName: "BOZSPACER", targetDate: "2026-12-20", mode: "ask" as const } });
 });
 
 test("bỏ trống store / 'tất cả' = mọi store; bỏ trống ngày = để crawler chọn", () => {
@@ -42,10 +42,21 @@ test("kế toán tháng: nhận YYYY-MM, từ chối tháng tương lai và ngà
 });
 
 test("cảnh báo: tháng báo ghi đè, tất cả store báo lâu", () => {
-  const monthly = crawlWarnings({ crawler: "accounting_monthly", storeName: "BOZSPACER", targetDate: "2026-11" });
+  const monthly = crawlWarnings({ crawler: "accounting_monthly", storeName: "BOZSPACER", targetDate: "2026-11", mode: "ask" as const });
   assert.equal(monthly.length, 1);
   assert.match(monthly[0], /GHI ĐÈ/);
-  const all = crawlWarnings({ crawler: "awd_ledger", storeName: null, targetDate: null });
+  const all = crawlWarnings({ crawler: "awd_ledger", storeName: null, targetDate: null, mode: "ask" as const });
   assert.match(all.join(" "), /TẤT CẢ store/);
-  assert.deepEqual(crawlWarnings({ crawler: "awd_ledger", storeName: "HSOSTORE", targetDate: "2026-12-20" }), []);
+  assert.deepEqual(crawlWarnings({ crawler: "awd_ledger", storeName: "HSOSTORE", targetDate: "2026-12-20", mode: "ask" as const }), []);
+});
+
+test("mode: mặc định hỏi người bấm, chỉ nhận download_only/apply", () => {
+  const ok = (mode?: string) => validateCrawlRequest({ crawler: "awd_ledger", mode }, ctx);
+  const r = ok();
+  assert.ok(r.ok && r.value.mode === "ask");
+  const d = ok("download_only");
+  assert.ok(d.ok && d.value.mode === "download_only");
+  assert.equal(ok("whatever").ok, false);
+  const w = crawlWarnings({ crawler: "accounting_monthly", storeName: "A", targetDate: "2026-11", mode: "download_only" });
+  assert.ok(!w.some((x) => x.includes("GHI ĐÈ")));
 });

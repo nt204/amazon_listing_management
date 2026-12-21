@@ -712,7 +712,8 @@ async function main() {
       : null;
 
     // Hỗ trợ cờ auto-ingest: --no-ingest / --skip-ingest, --force / --force-ingest
-    const noIngest = process.argv.includes("--no-ingest") || process.argv.includes("--skip-ingest");
+    const downloadOnly = process.env.CRAWLER_DOWNLOAD_ONLY === "1";
+    const noIngest = downloadOnly || process.argv.includes("--no-ingest") || process.argv.includes("--skip-ingest");
     const forceIngest = process.argv.includes("--force") || process.argv.includes("--force-ingest");
     const shouldAutoIngest = !noIngest && (!reportFilters || process.argv.includes("--ingest") || forceIngest);
 
@@ -891,7 +892,8 @@ async function main() {
     );
 
     // Đồng bộ lên Cloudflare R2
-    await syncMonthlyToR2(targetMonth);
+    if (downloadOnly) console.log("[R2 Sync] Chế độ chỉ tải về: bỏ qua đồng bộ R2.");
+    else await syncMonthlyToR2(targetMonth);
 
     const successStores = summaryResults.filter((r) => r.status === "SUCCESS");
 

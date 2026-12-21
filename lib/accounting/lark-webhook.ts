@@ -221,7 +221,7 @@ export async function processLarkCardAction(data: LarkCardActionEvent): Promise<
     const operatorIds = [
       data.operator?.open_id, data.operator?.user_id, data.operator?.union_id, data.open_id,
     ].filter((id): id is string => Boolean(id));
-    return { status: "response", response: await handleOpsCrawlCardAction(actionType, proposalId, operatorIds) };
+    return { status: "response", response: await handleOpsCrawlCardAction(actionType, proposalId, operatorIds, typeof value.mode === "string" ? value.mode : undefined) };
   }
   // Card "Mục tiêu team" (lib/accounting/team-targets-service.ts): ai đã liên kết NCE HUB cũng bấm được, ghi tên người bấm.
   if (actionType === "TEAM_TARGET_CONFIRM" || actionType === "TEAM_TARGET_CANCEL") {

@@ -11,7 +11,7 @@ import {
   type AccountingCrawler,
 } from "@/lib/accounting/crawler-jobs";
 import { sendLarkCardNotification } from "@/lib/lark-notifications";
-import { crawlWarnings, validateCrawlRequest, type CrawlRequestInput } from "@/lib/ops/crawl-validate";
+import { crawlWarnings, validateCrawlRequest, type CrawlMode, type CrawlRequestInput } from "@/lib/ops/crawl-validate";
 
 // Phiếu đề xuất của agent Vận hành: agent chỉ TẠO phiếu (propose*), người dùng bấm nút trên thẻ Lark mới chạy.
 // Xác nhận KHÔNG do model quyết: nút mang mã phiếu; ở đây kiểm đúng người tạo + admin + còn hạn + chưa dùng.
@@ -21,7 +21,7 @@ export const OPS_CRAWL_CANCEL = "OPS_CRAWL_CANCEL";
 const PROPOSAL_TTL_MINUTES = 10;
 
 type Payload =
-  | { kind: "crawl"; crawler: AccountingCrawler; storeName: string | null; targetDate: string | null }
+  | { kind: "crawl"; crawler: AccountingCrawler; storeName: string | null; targetDate: string | null; mode: CrawlMode }
   | { kind: "cancel"; crawler: AccountingCrawler; jobId: string };
 
 interface ProposalRow {
@@ -50,7 +50,7 @@ function describe(payload: Payload): string {
   if (payload.kind === "cancel") return `Hủy lệnh ${ACCOUNTING_CRAWLERS[payload.crawler].label}`;
   const meta = ACCOUNTING_CRAWLERS[payload.crawler];
   const date = payload.targetDate ?? "mặc định của crawler";
-  return `${meta.label} · ${payload.storeName ?? "TẤT CẢ store"} · ${payload.crawler === "accounting_monthly" ? "tháng" : "ngày"} ${date}`;
+  return `${meta.label} · ${payload.storeName ?? "TẤT CẢ store"} · ${payload.crawler === "accounting_monthly" ? "tháng" : "ngày"} ${date}${payload.mode === "download_only" ? " · CHỈ TẢI VỀ" : payload.mode === "apply" ? " · tải và nạp" : ""}`;
 }
 
 async function insertProposal(actor: OpsActor, sessionId: string | undefined, payload: Payload, warnings: string[]) {
@@ -105,7 +105,7 @@ export async function proposeCrawl(actor: OpsActor, sessionId: string | undefine
   const warnings = crawlWarnings(request);
   if (!status.macOnline) warnings.push("Máy Mac mini đang offline: lệnh sẽ chờ tới khi máy online.");
   const proposal = await insertProposal(actor, sessionId, {
-    kind: "crawl", crawler: request.crawler, storeName: request.storeName, targetDate: request.targetDate,
+    kind: "crawl", crawler: request.crawler, storeName: request.storeName, targetDate: request.targetDate, mode: request.mode,
   }, warnings);
   return { ok: true as const, ...proposal };
 }
@@ -126,7 +126,12 @@ export async function proposeCancel(actor: OpsActor, sessionId: string | undefin
 
 type CardState = { kind: "pending" } | { kind: "confirmed" | "cancelled" | "failed"; by?: string; note?: string };
 
-export function buildProposalCard(proposal: { id: string; summary: string; warnings: string[]; kind: "crawl" | "cancel" }, state: CardState) {
+export function buildProposalCard(proposal: { id: string; summary: string; warnings: string[]; kind: "crawl" | "cancel"; payload?: Payload }, state: CardState) {
+  const ask = proposal.kind === "crawl" && proposal.payload?.kind === "crawl" && proposal.payload.mode === "ask";
+  const btn = (content: string, type: string, value: Record<string, unknown>) => ({
+    tag: "column", width: "weighted", weight: 1,
+    elements: [{ tag: "button", type, width: "fill", text: { tag: "plain_text", content }, value }],
+  });
   const pending = state.kind === "pending";
   const template = pending ? "orange" : state.kind === "confirmed" ? "green" : state.kind === "failed" ? "red" : "grey";
   const title = pending
@@ -143,24 +148,16 @@ export function buildProposalCard(proposal: { id: string; summary: string; warni
     elements.push({
       tag: "column_set",
       flex_mode: "none",
-      columns: [
-        {
-          tag: "column", width: "weighted", weight: 1,
-          elements: [{
-            tag: "button", type: "primary", width: "fill",
-            text: { tag: "plain_text", content: proposal.kind === "cancel" ? "Hủy lệnh" : "Chạy" },
-            value: { action: OPS_CRAWL_CONFIRM, proposalId: proposal.id },
-          }],
-        },
-        {
-          tag: "column", width: "weighted", weight: 1,
-          elements: [{
-            tag: "button", type: "default", width: "fill",
-            text: { tag: "plain_text", content: "Bỏ" },
-            value: { action: OPS_CRAWL_CANCEL, proposalId: proposal.id },
-          }],
-        },
-      ],
+      columns: ask
+        ? [
+            btn("Chỉ tải về", "primary", { action: OPS_CRAWL_CONFIRM, proposalId: proposal.id, mode: "download_only" }),
+            btn("Tải và nạp", "default", { action: OPS_CRAWL_CONFIRM, proposalId: proposal.id, mode: "apply" }),
+            btn("Bỏ", "default", { action: OPS_CRAWL_CANCEL, proposalId: proposal.id }),
+          ]
+        : [
+            btn(proposal.kind === "cancel" ? "Hủy lệnh" : "Chạy", "primary", { action: OPS_CRAWL_CONFIRM, proposalId: proposal.id }),
+            btn("Bỏ", "default", { action: OPS_CRAWL_CANCEL, proposalId: proposal.id }),
+          ],
     });
   } else {
     const detail = [state.by ? `Bởi **${state.by}**.` : "", state.note || ""].filter(Boolean).join(" ");
@@ -200,7 +197,7 @@ export async function sendProposalCards(ids: string[], recipient: { receiveId: s
 type LarkResponse = { toast: { type: string; content: string }; card?: { type: "raw"; data: Record<string, unknown> } };
 const toast = (type: string, content: string): LarkResponse => ({ toast: { type, content } });
 
-export async function handleOpsCrawlCardAction(actionType: string, proposalId: string, operatorIds: string[]): Promise<LarkResponse> {
+export async function handleOpsCrawlCardAction(actionType: string, proposalId: string, operatorIds: string[], chosenMode?: string): Promise<LarkResponse> {
   if (!/^[0-9a-f-]{36}$/i.test(proposalId)) return toast("error", "Phiếu không hợp lệ.");
   const proposal = await loadProposal(proposalId);
   if (!proposal) return toast("error", "Không tìm thấy phiếu.");
@@ -237,10 +234,13 @@ export async function handleOpsCrawlCardAction(actionType: string, proposalId: s
     if (payload.kind === "cancel") {
       await cancelCrawlerJob(payload.jobId);
     } else {
-      await enqueueCrawlerJob(payload.crawler, { storeName: payload.storeName, targetDate: payload.targetDate }, `${who.displayName} (agent Vận hành)`);
+      // Phiếu chưa chọn chế độ: bắt buộc bấm đúng nút; không bao giờ ngầm nạp dữ liệu.
+      const declared = payload.mode ?? "ask";
+      const mode = declared === "ask" ? (chosenMode === "apply" ? "apply" : "download_only") : declared;
+      await enqueueCrawlerJob(payload.crawler, { storeName: payload.storeName, targetDate: payload.targetDate, downloadOnly: mode === "download_only" }, `${who.displayName} (agent Vận hành)`);
     }
     await sql`UPDATE ops_crawl_proposals SET result = ${sql.json({ ok: true } as never)} WHERE id = ${proposalId}::uuid`;
-    const note = payload.kind === "cancel" ? "Đã gửi yêu cầu hủy." : "Máy Mac sẽ nhận lệnh trong vài chục giây; kết quả báo về Telegram.";
+    const note = payload.kind === "cancel" ? "Đã gửi yêu cầu hủy." : (payload.mode === "download_only" || ((payload.mode ?? "ask") === "ask" && chosenMode !== "apply") ? "Chỉ tải file về máy Mac, KHÔNG nạp vào hệ thống. " : "") + "Máy Mac sẽ nhận lệnh trong vài chục giây; kết quả báo về Telegram.";
     return { ...toast("success", payload.kind === "cancel" ? "Đã gửi yêu cầu hủy." : "Đã xếp lệnh."), card: { type: "raw", data: buildProposalCard(proposal, { kind: "confirmed", by: who.displayName, note }) } };
   } catch (error) {
     const message = error instanceof ApiError || error instanceof Error ? error.message : String(error);

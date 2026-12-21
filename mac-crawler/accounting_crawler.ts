@@ -375,7 +375,10 @@ export async function downloadAwdInventoryReport(page: Page, downloadDir: string
 }
 
 /** Gửi file tồn real time lên Web App: FBA = File 06 (FBA Inventory), AWD = AWD inventory report. */
+const DOWNLOAD_ONLY = process.env.CRAWLER_DOWNLOAD_ONLY === "1";
+
 export async function parseAndIngestLiveInventoryFile(filePath: string, store: StoreTarget, source: "FBA" | "AWD"): Promise<void> {
+  if (DOWNLOAD_ONLY) return;
   const webAppUrl = (process.env.WEB_APP_URL || "https://ncehub.net").replace(/\/$/, "");
   const authToken = process.env.WEB_APP_AUTH_TOKEN?.trim();
   if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) return;
@@ -1188,6 +1191,7 @@ export async function downloadFile08DcShipments(page: Page, downloadDir: string,
 // ============================================================================
 
 export async function parseAndIngestShipmentFile(filePath: string, store: StoreTarget): Promise<number> {
+  if (DOWNLOAD_ONLY) return 0;
   const webAppUrl = process.env.WEB_APP_URL || "https://ncehub.net";
   const authToken = process.env.WEB_APP_AUTH_TOKEN?.trim();
   if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) return 0;
@@ -1230,6 +1234,7 @@ export async function parseAndIngestShipmentFile(filePath: string, store: StoreT
 }
 
 export async function parseAndIngestOrderFile(filePath: string, store: StoreTarget): Promise<number> {
+  if (DOWNLOAD_ONLY) return 0;
   const webAppUrl = process.env.WEB_APP_URL || "https://ncehub.net";
   const authToken = process.env.WEB_APP_AUTH_TOKEN?.trim();
   if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) return 0;
@@ -1268,6 +1273,7 @@ export async function parseAndIngestOrderFile(filePath: string, store: StoreTarg
 }
 
 export async function parseAndIngestAdsFile(filePath: string, store: StoreTarget): Promise<number> {
+  if (DOWNLOAD_ONLY) return 0;
   const webAppUrl = process.env.WEB_APP_URL || "https://ncehub.net";
   const authToken = process.env.WEB_APP_AUTH_TOKEN?.trim();
   if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) return 0;
@@ -1309,6 +1315,7 @@ export async function parseAndIngestAdsFile(filePath: string, store: StoreTarget
 }
 
 export async function parseAndIngestReturnsFile(filePath: string, store: StoreTarget): Promise<number> {
+  if (DOWNLOAD_ONLY) return 0;
   const webAppUrl = process.env.WEB_APP_URL || "https://ncehub.net";
   const authToken = process.env.WEB_APP_AUTH_TOKEN?.trim();
   if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) return 0;
@@ -1350,6 +1357,7 @@ export async function parseAndIngestReturnsFile(filePath: string, store: StoreTa
 }
 
 export async function parseAndIngestServiceFeesFile(filePath: string, store: StoreTarget): Promise<number> {
+  if (DOWNLOAD_ONLY) return 0;
   const webAppUrl = process.env.WEB_APP_URL || "https://ncehub.net";
   const authToken = process.env.WEB_APP_AUTH_TOKEN?.trim();
   if (!fs.existsSync(filePath) || fs.statSync(filePath).size === 0) return 0;

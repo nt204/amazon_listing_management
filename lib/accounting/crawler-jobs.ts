@@ -60,6 +60,7 @@ export interface CrawlerJob {
   exit_code: number | null;
   error_message: string | null;
   cancel_requested: boolean;
+  download_only: boolean;
   created_at: string;
   claimed_at: string | null;
   heartbeat_at: string | null;
@@ -82,7 +83,7 @@ const LOG_TAIL_LIMIT = 8_000;
 
 const JOB_COLUMNS = `
   id, crawler, store_name, target_date::text, status, requested_by, worker_id, current_step, log_tail,
-  exit_code, error_message, cancel_requested, created_at::text, claimed_at::text, heartbeat_at::text,
+  exit_code, error_message, cancel_requested, download_only, created_at::text, claimed_at::text, heartbeat_at::text,
   completed_at::text
 `;
 
@@ -143,15 +144,15 @@ export async function getCrawlerOverview() {
 
 export async function enqueueCrawlerJob(
   crawler: AccountingCrawler,
-  options: { storeName?: string | null; targetDate?: string | null },
+  options: { storeName?: string | null; targetDate?: string | null; downloadOnly?: boolean },
   requestedBy: string,
 ): Promise<CrawlerJob> {
   const sql = await getDatabaseClient();
   await failStaleJobs(sql);
   try {
     const [job] = await sql<CrawlerJob[]>`
-      INSERT INTO accounting_crawler_jobs (crawler, store_name, target_date, requested_by, current_step)
-      VALUES (${crawler}, ${options.storeName || null}, ${options.targetDate || null}, ${requestedBy},
+      INSERT INTO accounting_crawler_jobs (crawler, store_name, target_date, requested_by, download_only, current_step)
+      VALUES (${crawler}, ${options.storeName || null}, ${options.targetDate || null}, ${requestedBy}, ${options.downloadOnly === true},
               'Đang chờ máy Mac nhận lệnh...')
       RETURNING ${sql.unsafe(JOB_COLUMNS)}
     `;

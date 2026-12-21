@@ -137,7 +137,9 @@ echo "[Pipeline] Khởi chạy crawler cho ngày chốt sổ: $ACCOUNTING_RUN_DA
 "$TSX_BIN" "$SCRIPT_DIR/accounting_crawler.ts" "${CRAWLER_ARGS[@]}"
 
 # 4. Tự động đồng bộ file kế toán lên Cloudflare R2 để hiển thị trên Web Dashboard
-if [ -f "$SCRIPT_DIR/upload_accounting_r2.ts" ]; then
+if [ "${CRAWLER_DOWNLOAD_ONLY:-}" = "1" ]; then
+  echo ">>> [Chỉ tải về] Bỏ qua đồng bộ R2 và báo cáo KPI."
+elif [ -f "$SCRIPT_DIR/upload_accounting_r2.ts" ]; then
   echo ""
   echo ">>> [Cloudflare R2] Bắt đầu đồng bộ file kế toán lên Cloud Storage..."
   "$TSX_BIN" "$SCRIPT_DIR/upload_accounting_r2.ts" "--date=$ACCOUNTING_RUN_DATE" || echo "⚠️ Đồng bộ R2 gặp lỗi, file vẫn được lưu an toàn tại máy Mac."
@@ -145,7 +147,7 @@ fi
 
 # 5. Báo cáo ngày qua Lark: gọi 1 lần khi mọi file của mọi store đã nạp xong (server tự kiểm tra đủ
 #    100% store và không gửi trùng ngày đã gửi). Lỗi ở bước này không làm hỏng lượt crawl.
-if [ -n "${WEB_APP_AUTH_TOKEN:-}" ]; then
+if [ "${CRAWLER_DOWNLOAD_ONLY:-}" != "1" ] && [ -n "${WEB_APP_AUTH_TOKEN:-}" ]; then
   echo ""
   echo ">>> [Lark] Kiểm tra & gửi Báo cáo KPI ngày $ACCOUNTING_RUN_DATE..."
   curl -sS --max-time 300 -X POST "${WEB_APP_URL:-https://ncehub.net}/api/accounting/financials/report-daily/after-crawl" \

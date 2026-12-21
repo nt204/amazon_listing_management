@@ -43,6 +43,7 @@ const CRAWLER_SCRIPTS: Record<string, string> = {
 };
 
 interface CrawlerJob {
+  download_only?: boolean;
   id: string;
   crawler: string;
   store_name: string | null;
@@ -126,7 +127,7 @@ async function runJob(job: CrawlerJob) {
   const child = spawn("/bin/bash", args, {
     cwd: SCRIPT_DIR,
     detached: true,
-    env: { ...process.env, CRAWLER_JOB_ID: job.id },
+    env: { ...process.env, CRAWLER_JOB_ID: job.id, CRAWLER_DOWNLOAD_ONLY: job.download_only ? "1" : "" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.on("data", (chunk: Buffer) => {
