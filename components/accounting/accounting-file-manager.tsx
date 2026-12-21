@@ -6,7 +6,6 @@ import {
   FolderSimple,
   DownloadSimple,
   ArrowsClockwise,
-  MagnifyingGlass,
   CalendarBlank,
   CalendarCheck,
   Package,
@@ -16,6 +15,7 @@ import {
   FileCsv,
   CircleNotch,
   CaretDown,
+  CaretLeft,
   CaretRight,
   LinkSimple,
   UploadSimple,
@@ -26,6 +26,7 @@ import {
 import type { ManagedAccountingFile, AccountingFileStats, AccountingReportCategory } from "@/lib/accounting/accounting-file-service";
 import { InventorySheetLinksModal } from "./inventory-sheet-links-modal";
 import { AccountingCrawlerModal } from "./accounting-crawler-modal";
+import { AccountingFileDatePicker } from "./accounting-file-date-picker";
 import { StoreSelect } from "./store-select";
 
 export type ReportCategoryTab = "DAILY" | "MONTHLY" | "INVENTORY" | "ALL";
@@ -204,7 +205,9 @@ export function AccountingFileManager() {
   // Filters
   const [selectedStore, setSelectedStore] = useState<string>("ALL");
   const [selectedDate, setSelectedDate] = useState<string>("ALL");
-  const [searchQuery, setSearchQuery] = useState<string>("");
+
+  // Pagination: 1 tháng / trang
+  const [currentPage, setCurrentPage] = useState<number>(1);
 
   // Expanded state: mặc định THU GỌN TẤT CẢ (rỗng)
   const [expandedDates, setExpandedDates] = useState<Set<string>>(new Set());
@@ -268,12 +271,17 @@ export function AccountingFileManager() {
     return Array.from(new Set(categoryFiles.map((f) => f.reportDate))).sort().reverse();
   }, [categoryFiles]);
 
-  // Tự động reset bộ lọc Ngày nếu ngày cũ không thuộc mục mới
+  // Danh sách tháng (YYYY-MM) riêng của mục đang chọn cho bộ lọc Lịch chọn tháng
+  const categoryAvailableMonths = useMemo(() => {
+    return Array.from(new Set(categoryAvailableDates.map((d) => d.slice(0, 7)))).sort().reverse();
+  }, [categoryAvailableDates]);
+
+  // Tự động reset bộ lọc Tháng nếu tháng cũ không thuộc mục mới
   useEffect(() => {
-    if (selectedDate !== "ALL" && !categoryAvailableDates.includes(selectedDate)) {
+    if (selectedDate !== "ALL" && !categoryAvailableMonths.includes(selectedDate)) {
       setSelectedDate("ALL");
     }
-  }, [activeCategory, categoryAvailableDates, selectedDate]);
+  }, [activeCategory, categoryAvailableMonths, selectedDate]);
 
   // Thống kê hiển thị tương ứng với mục đang kích hoạt
   const displayStats = useMemo(() => {
@@ -295,32 +303,16 @@ export function AccountingFileManager() {
     };
   }, [categoryFiles, categoryAvailableDates]);
 
-  // Lọc theo search & selectedDate
+  // Lọc theo Tháng đang chọn
   const filteredFiles = useMemo(() => {
-    return categoryFiles.filter((f) => {
-      if (selectedDate !== "ALL" && f.reportDate !== selectedDate) {
-        return false;
-      }
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim();
-        const matchName = f.fileName.toLowerCase().includes(q);
-        const matchStore = f.storeName.toLowerCase().includes(q);
-        const matchType = f.fileTypeLabel.toLowerCase().includes(q);
-        if (!matchName && !matchStore && !matchType) return false;
-      }
-      return true;
-    });
-  }, [categoryFiles, selectedDate, searchQuery]);
+    if (selectedDate === "ALL") return categoryFiles;
+    return categoryFiles.filter((f) => f.reportDate.slice(0, 7) === selectedDate);
+  }, [categoryFiles, selectedDate]);
 
-  // Tự động mở khi user chọn ngày cụ thể hoặc tìm kiếm
+  // Reset về trang 1 khi đổi tab / bộ lọc
   useEffect(() => {
-    if (selectedDate !== "ALL") {
-      setExpandedDates(new Set([selectedDate]));
-    } else if (searchQuery.trim()) {
-      const matchDates = Array.from(new Set(filteredFiles.map((f) => f.reportDate)));
-      setExpandedDates(new Set(matchDates));
-    }
-  }, [selectedDate, searchQuery, filteredFiles]);
+    setCurrentPage(1);
+  }, [activeCategory, selectedStore, selectedDate]);
 
   // Gom theo Ngày -> theo Store
   const dateGroups = useMemo<DateGroup[]>(() => {
@@ -372,6 +364,19 @@ export function AccountingFileManager() {
 
     return result;
   }, [filteredFiles]);
+
+  const isYearlyPaged = activeCategory === "MONTHLY" || activeCategory === "INVENTORY";
+  const pageKeyLength = isYearlyPaged ? 4 : 7; // MONTHLY & INVENTORY: 1 năm/trang; còn lại: 1 tháng/trang
+  const periodPages = useMemo(() => {
+    return Array.from(new Set(dateGroups.map((g) => g.date.slice(0, pageKeyLength)))).sort().reverse();
+  }, [dateGroups, pageKeyLength]);
+  const totalPages = Math.max(1, periodPages.length);
+  const safePage = Math.min(currentPage, totalPages);
+  const activePeriod = periodPages[safePage - 1] ?? "";
+  const paginatedDateGroups = useMemo(() => {
+    if (!activePeriod) return [];
+    return dateGroups.filter((g) => g.date.slice(0, pageKeyLength) === activePeriod);
+  }, [dateGroups, activePeriod, pageKeyLength]);
 
   const toggleDate = (date: string) => {
     setExpandedDates((prev) => {
@@ -663,48 +668,16 @@ export function AccountingFileManager() {
             />
           </div>
 
-          {/* Date Filter */}
-          <div className="flex items-center gap-1.5 text-xs text-slate-600">
-            <span className="font-semibold text-slate-500">
-              {activeCategory === "MONTHLY"
-                ? "Kỳ/Tháng:"
-                : activeCategory === "INVENTORY"
-                ? "Ngày tồn:"
-                : "Ngày:"}
-            </span>
-            <select
+          {/* Month Filter (Calendar Picker) */}
+          <div className="flex items-center gap-2 text-sm text-slate-600">
+            <span className="font-semibold text-slate-500">Tháng:</span>
+            <AccountingFileDatePicker
               value={selectedDate}
-              onChange={(e) => setSelectedDate(e.target.value)}
-              className="bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500 cursor-pointer"
-            >
-              <option value="ALL">
-                Tất cả {activeCategory === "MONTHLY" ? "các tháng" : "các ngày"}
-              </option>
-              {categoryAvailableDates.map((d) => (
-                <option key={d} value={d}>
-                  {activeCategory === "MONTHLY" && d.length <= 7 ? `Tháng ${d}` : d}
-                </option>
-              ))}
-            </select>
+              onChange={setSelectedDate}
+              availableDates={categoryAvailableMonths}
+              mode="month"
+            />
           </div>
-        </div>
-
-        {/* Search */}
-        <div className="relative w-full sm:w-64">
-          <MagnifyingGlass size={14} className="absolute left-2.5 top-2.5 text-slate-400" />
-          <input
-            type="text"
-            placeholder={
-              activeCategory === "MONTHLY"
-                ? "Tìm file báo cáo tháng..."
-                : activeCategory === "INVENTORY"
-                ? "Tìm file tồn kho..."
-                : "Tìm tên file hoặc store..."
-            }
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full bg-slate-50 border border-slate-200 rounded-lg pl-8 pr-3 py-1.5 text-xs text-slate-800 focus:outline-none focus:ring-1 focus:ring-indigo-500"
-          />
         </div>
       </div>
 
@@ -772,7 +745,7 @@ export function AccountingFileManager() {
         )
       ) : (
         <div className="space-y-4">
-          {dateGroups.map((dateGroup) => {
+          {paginatedDateGroups.map((dateGroup) => {
             const isExpanded = expandedDates.has(dateGroup.date);
 
             return (
@@ -947,6 +920,81 @@ export function AccountingFileManager() {
               </div>
             );
           })}
+
+          {/* Thanh phân trang (Báo cáo tháng & Báo cáo tồn: 1 năm/trang; còn lại: 1 tháng/trang) */}
+          <div className="bg-white rounded-xl border border-slate-200 px-5 py-3.5 shadow-2xs flex flex-wrap items-center justify-between gap-3 text-sm text-slate-600">
+            <span>
+              Đang xem{" "}
+              <strong className="text-slate-900">
+                {isYearlyPaged
+                  ? activePeriod
+                    ? `Năm ${activePeriod}`
+                    : "--"
+                  : activePeriod && /^\d{4}-\d{2}$/.test(activePeriod)
+                  ? `Tháng ${activePeriod.slice(5, 7)}/${activePeriod.slice(0, 4)}`
+                  : activePeriod || "--"}
+              </strong>{" "}
+              ({paginatedDateGroups.length} {activeCategory === "MONTHLY" ? "tháng" : "ngày"} • {periodPages.length}{" "}
+              {isYearlyPaged ? "năm" : "tháng"})
+            </span>
+
+            {totalPages > 1 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={safePage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+                >
+                  <CaretLeft size={14} weight="bold" />
+                  Mới hơn
+                </button>
+
+                {periodPages
+                  .map((period, idx) => ({ period, page: idx + 1 }))
+                  .filter(({ page }) => page === 1 || page === totalPages || Math.abs(page - safePage) <= 1)
+                  .reduce<Array<{ period: string; page: number } | "dots">>((acc, item, idx, arr) => {
+                    if (idx > 0 && item.page - arr[idx - 1].page > 1) acc.push("dots");
+                    acc.push(item);
+                    return acc;
+                  }, [])
+                  .map((item, idx) =>
+                    item === "dots" ? (
+                      <span key={`dots-${idx}`} className="px-2 text-slate-400">
+                        …
+                      </span>
+                    ) : (
+                      <button
+                        key={item.period}
+                        type="button"
+                        onClick={() => setCurrentPage(item.page)}
+                        className={`px-3 py-2 rounded-xl text-xs font-semibold transition cursor-pointer ${
+                          item.page === safePage
+                            ? "bg-indigo-600 text-white shadow-xs"
+                            : "border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
+                        }`}
+                      >
+                        {isYearlyPaged
+                          ? `Năm ${item.period}`
+                          : /^\d{4}-\d{2}$/.test(item.period)
+                          ? `Thg ${item.period.slice(5, 7)}/${item.period.slice(0, 4)}`
+                          : item.period}
+                      </button>
+                    )
+                  )}
+
+                <button
+                  type="button"
+                  disabled={safePage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 font-semibold text-xs disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition"
+                >
+                  Cũ hơn
+                  <CaretRight size={14} weight="bold" />
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       )}
 

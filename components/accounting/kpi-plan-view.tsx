@@ -19,7 +19,10 @@ import {
 // Tab "Plan (Kỳ … )" của KPI kinh doanh — như file "THEO DÕI KẾ HOẠCH CÁC STORE":
 // mỗi tháng của kỳ 2 cột: kế hoạch (T7, T8…) và Result (số chốt sổ tháng, tự điền khi tháng đã tổng kết).
 
-type PlanResponse = StorePlanData & { sheetUrl: string | null };
+const DEFAULT_INITIAL_SHEET_URL =
+  "https://docs.google.com/spreadsheets/d/1HV3asVjMPHGY87snBVd4CH5KMtx7z1hLsr5Yq0YnFDs/edit?gid=0#gid=0";
+
+type PlanResponse = StorePlanData & { sheetUrl: string | null; initialSheetUrl?: string | null };
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const int = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
@@ -61,7 +64,7 @@ export function KpiPlanView({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ period: string; key: PlanKey; text: string } | null>(null);
-  const [showImport, setShowImport] = useState(false);
+  const [importTarget, setImportTarget] = useState<"current" | "initial" | null>(null);
 
   const storeKey = storeIds.join(",");
   const load = useCallback(async () => {
@@ -107,6 +110,7 @@ export function KpiPlanView({
       return {
         period,
         plan: sumPlans(ms.map((m) => m?.plan)),
+        initialPlan: sumPlans(ms.map((m) => m?.initialPlan)),
         result: sumPlans(ms.map((m) => m?.result)),
         // Gộp nhiều store: hiện nguồn "kém chắc chắn" nhất để biết số còn tạm
         resultSource: order.find((o) => sources.includes(o)) ?? null,
@@ -114,8 +118,6 @@ export function KpiPlanView({
     });
   }, [parts, term.year, term.half]);
 
-  const totalPlan = useMemo(() => sumPlans(months.map((m) => m.plan)), [months]);
-  const totalResult = useMemo(() => sumPlans(months.map((m) => m.result)), [months]);
   const editable = canEdit && !aggregate;
 
   const save = async (period: string, key: PlanKey, text: string) => {
@@ -165,7 +167,8 @@ export function KpiPlanView({
   };
 
   return (
-    <div className="flex flex-col gap-3 p-3">
+    <div className="flex flex-col gap-4 p-3">
+      {/* Bảng 1: Kế hoạch thực tế đã điều chỉnh trong năm */}
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 px-3 py-2">
           <div className="flex items-center gap-2">
@@ -179,7 +182,7 @@ export function KpiPlanView({
               </button>
             </div>
             <h3 className="text-sm font-bold text-slate-900">
-              Kế hoạch {halfLabel(term.year, term.half)} {aggregate ? "· Tất cả store" : ""}
+              Thực tế {aggregate ? "· Tất cả store" : ""}
             </h3>
             {loading && <span className="text-[11px] text-slate-400">Đang tải…</span>}
           </div>
@@ -187,7 +190,7 @@ export function KpiPlanView({
             {canEdit && (
               <button
                 type="button"
-                onClick={() => setShowImport(true)}
+                onClick={() => setImportTarget("current")}
                 className="flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
               >
                 <CloudArrowDownIcon size={14} />
@@ -197,100 +200,181 @@ export function KpiPlanView({
           </div>
         </div>
         {error && <div className="border-b border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700">{error}</div>}
-        <div className="overflow-x-auto">
-          <table className="acc-kpi-report-table w-full border-separate border-spacing-0 border-l border-t border-black text-xs">
-            <thead>
-              <tr>
-                <th className={`${hd} sticky left-0 z-10 bg-[#ff9900]`} />
-                <th colSpan={15} className={`${hd} bg-[#fb923c] text-center font-black uppercase tracking-wide`}>
-                  {term.half === 2 ? "Mục tiêu " : ""}
-                  {halfLabel(term.year, term.half).replace(" - ", "/")}
-                </th>
-              </tr>
-              <tr>
-                <th className={`${hd} sticky left-0 z-10 bg-[#ff9900] text-left text-[13.5px] font-black`}>Chỉ số</th>
-                {months.map((m) => (
-                  <MonthHead key={m.period} month={m} />
-                ))}
-                <th className={`${hd} bg-[#fde047] text-right`}>TOTAL</th>
-                <th className={`${hd} bg-blue-100 text-right`}>Result</th>
-                <th className={`${hd} bg-emerald-100 text-right`} title="Result TOTAL ÷ kế hoạch TOTAL">% đạt</th>
-              </tr>
-            </thead>
-            <tbody>
-              {PLAN_ROWS.map((r) => {
-                const profitRow = r.key === "profit";
-                const isRatio = r.kind === "pct";
-                const rowCls = profitRow ? "bg-[#ff9900] font-bold text-black" : "";
-                return (
-                  <tr key={r.key} className={profitRow ? "font-bold" : ""}>
-                    <td className={`${cell} sticky left-0 z-10 bg-[#ff9900] text-left font-bold`}>{r.label}</td>
-                    {months.map((m) => {
-                      const planV = planRowValue(m.plan, r.key);
-                      const resV = planRowValue(m.result, r.key);
-                      const canEditCell = editable && !isRatio;
-                      const isEditing = editing && editing.period === m.period && editing.key === r.key;
-                      return [
-                        <td
-                          key={`${m.period}-p`}
-                          onClick={canEditCell && !isEditing ? () => setEditing({ period: m.period, key: r.key as PlanKey, text: planV == null ? "" : String(Math.round(planV * 100) / 100) }) : undefined}
-                          title={canEditCell ? "Bấm để sửa kế hoạch" : undefined}
-                          className={`${cell} text-right tabular-nums ${rowCls || "bg-amber-50/40"} ${canEditCell ? "cursor-text hover:bg-amber-100" : ""}`}
-                        >
-                          {isEditing ? (
-                            <input
-                              autoFocus
-                              value={editing.text}
-                              onChange={(e) => setEditing({ ...editing, text: e.target.value })}
-                              onBlur={() => void save(m.period, r.key as PlanKey, editing.text)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                                if (e.key === "Escape") setEditing(null);
-                              }}
-                              className="w-24 rounded border border-blue-400 bg-white px-1 text-right text-xs text-black outline-hidden"
-                            />
-                          ) : (
-                            fmt(planV, r.kind)
-                          )}
-                        </td>,
-                        <td key={`${m.period}-r`} className={`${cell} acc-month-end text-right tabular-nums ${rowCls || "bg-blue-50/50"} ${resultTone(r.key, resV, planV)}`}>
-                          {fmt(resV, r.kind)}
-                        </td>,
-                      ];
-                    })}
-                    <td className={`${cell} text-right tabular-nums ${rowCls || "bg-[#fef9c3]"}`}>{fmt(planRowValue(totalPlan, r.key), r.kind)}</td>
-                    <td
-                      className={`${cell} text-right tabular-nums ${rowCls || "bg-blue-100/70"} ${resultTone(r.key, planRowValue(totalResult, r.key), planRowValue(totalPlan, r.key))}`}
-                    >
-                      {fmt(planRowValue(totalResult, r.key), r.kind)}
-                    </td>
-                    {(() => {
-                      // % đạt = Result ÷ kế hoạch (dòng tỷ lệ TACOS / ROI / Margin bỏ trống)
-                      const tp = planRowValue(totalPlan, r.key);
-                      const tr = planRowValue(totalResult, r.key);
-                      const rate = isRatio || tp == null || tr == null || !tp ? null : tr / tp;
-                      const tone = rate == null || !HIGHER_IS_BETTER.has(r.key) ? "" : rate >= 1 ? "text-emerald-700" : "text-rose-600";
-                      return (
-                        <td className={`${cell} text-right tabular-nums ${rowCls || "bg-emerald-50/60"} ${tone}`}>
-                          {rate == null ? "" : `${(rate * 100).toFixed(1)}%`}
-                        </td>
-                      );
-                    })()}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <PlanPeriodTable
+          banner={`${term.half === 2 ? "Mục tiêu " : ""}${halfLabel(term.year, term.half).replace(" - ", "/")} — Thực tế`}
+          months={months}
+          getPlan={(m) => m.plan}
+          editable={editable}
+          editing={editing}
+          onStartEdit={(period, key, text) => setEditing({ period, key, text })}
+          onChangeEdit={(text) => setEditing((prev) => (prev ? { ...prev, text } : prev))}
+          onCommitEdit={(period, key, text) => void save(period, key, text)}
+          onCancelEdit={() => setEditing(null)}
+          resultTone={resultTone}
+        />
       </section>
 
-      {showImport && (
+      {/* Bảng 2: Kế hoạch mục tiêu đầu năm đề ra (nạp từ Google Sheet đầu năm) */}
+      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50/50 px-3 py-2">
+          <div className="flex items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Đề ra đầu năm {aggregate ? "· Tất cả store" : ""}
+            </h3>
+          </div>
+          <div className="flex items-center gap-3 text-[11px] text-slate-500">
+            {canEdit && (
+              <button
+                type="button"
+                onClick={() => setImportTarget("initial")}
+                className="flex h-7 cursor-pointer items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <CloudArrowDownIcon size={14} />
+                Nạp kế hoạch đầu năm
+              </button>
+            )}
+          </div>
+        </div>
+        <PlanPeriodTable
+          banner={`${term.half === 2 ? "Mục tiêu " : ""}${halfLabel(term.year, term.half).replace(" - ", "/")} — Đề ra đầu năm`}
+          months={months}
+          getPlan={(m) => m.initialPlan ?? null}
+          editable={false}
+          editing={null}
+          onStartEdit={() => {}}
+          onChangeEdit={() => {}}
+          onCommitEdit={() => {}}
+          onCancelEdit={() => {}}
+          resultTone={resultTone}
+        />
+      </section>
+
+      {importTarget && (
         <PlanImportModal
-          defaultUrl={parts?.[0]?.sheetUrl ?? ""}
-          onClose={() => setShowImport(false)}
+          target={importTarget}
+          defaultUrl={
+            importTarget === "initial"
+              ? parts?.[0]?.initialSheetUrl || DEFAULT_INITIAL_SHEET_URL
+              : parts?.[0]?.sheetUrl ?? ""
+          }
+          onClose={() => setImportTarget(null)}
           onDone={() => void load()}
         />
       )}
+    </div>
+  );
+}
+
+function PlanPeriodTable({
+  banner,
+  months,
+  getPlan,
+  editable,
+  editing,
+  onStartEdit,
+  onChangeEdit,
+  onCommitEdit,
+  onCancelEdit,
+  resultTone,
+}: {
+  banner: string;
+  months: PlanMonth[];
+  getPlan: (m: PlanMonth) => ReturnType<typeof emptyPlan> | null;
+  editable: boolean;
+  editing: { period: string; key: PlanKey; text: string } | null;
+  onStartEdit: (period: string, key: PlanKey, text: string) => void;
+  onChangeEdit: (text: string) => void;
+  onCommitEdit: (period: string, key: PlanKey, text: string) => void;
+  onCancelEdit: () => void;
+  resultTone: (key: string, result: number | null, plan: number | null) => string;
+}) {
+  const totalPlan = useMemo(() => sumPlans(months.map((m) => getPlan(m))), [months, getPlan]);
+  const totalResult = useMemo(() => sumPlans(months.map((m) => m.result)), [months]);
+
+  return (
+    <div className="overflow-x-auto">
+      <table className="acc-kpi-report-table w-full border-separate border-spacing-0 border-l border-t border-black text-xs">
+        <thead>
+          <tr>
+            <th className={`${hd} sticky left-0 z-10 bg-[#ff9900]`} />
+            <th colSpan={15} className={`${hd} bg-[#fb923c] text-center font-black uppercase tracking-wide`}>
+              {banner}
+            </th>
+          </tr>
+          <tr>
+            <th className={`${hd} sticky left-0 z-10 bg-[#ff9900] text-left text-[13.5px] font-black`}>Chỉ số</th>
+            {months.map((m) => (
+              <MonthHead key={m.period} month={m} />
+            ))}
+            <th className={`${hd} bg-[#fde047] text-right`}>TOTAL</th>
+            <th className={`${hd} bg-blue-100 text-right`}>Result</th>
+            <th className={`${hd} bg-emerald-100 text-right`} title="Result TOTAL ÷ kế hoạch TOTAL">% đạt</th>
+          </tr>
+        </thead>
+        <tbody>
+          {PLAN_ROWS.map((r) => {
+            const profitRow = r.key === "profit";
+            const isRatio = r.kind === "pct";
+            const rowCls = profitRow ? "bg-[#ff9900] font-bold text-black" : "";
+            return (
+              <tr key={r.key} className={profitRow ? "font-bold" : ""}>
+                <td className={`${cell} sticky left-0 z-10 bg-[#ff9900] text-left font-bold`}>{r.label}</td>
+                {months.map((m) => {
+                  const planV = planRowValue(getPlan(m), r.key);
+                  const resV = planRowValue(m.result, r.key);
+                  const canEditCell = editable && !isRatio;
+                  const isEditing = editing && editing.period === m.period && editing.key === r.key;
+                  return [
+                    <td
+                      key={`${m.period}-p`}
+                      onClick={canEditCell && !isEditing ? () => onStartEdit(m.period, r.key as PlanKey, planV == null ? "" : String(Math.round(planV * 100) / 100)) : undefined}
+                      title={canEditCell ? "Bấm để sửa kế hoạch" : undefined}
+                      className={`${cell} text-right tabular-nums ${rowCls || "bg-amber-50/40"} ${canEditCell ? "cursor-text hover:bg-amber-100" : ""}`}
+                    >
+                      {isEditing ? (
+                        <input
+                          autoFocus
+                          value={editing.text}
+                          onChange={(e) => onChangeEdit(e.target.value)}
+                          onBlur={() => onCommitEdit(m.period, r.key as PlanKey, editing.text)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                            if (e.key === "Escape") onCancelEdit();
+                          }}
+                          className="w-24 rounded border border-blue-400 bg-white px-1 text-right text-xs text-black outline-hidden"
+                        />
+                      ) : (
+                        fmt(planV, r.kind)
+                      )}
+                    </td>,
+                    <td key={`${m.period}-r`} className={`${cell} acc-month-end text-right tabular-nums ${rowCls || "bg-blue-50/50"} ${resultTone(r.key, resV, planV)}`}>
+                      {fmt(resV, r.kind)}
+                    </td>,
+                  ];
+                })}
+                <td className={`${cell} text-right tabular-nums ${rowCls || "bg-[#fef9c3]"}`}>{fmt(planRowValue(totalPlan, r.key), r.kind)}</td>
+                <td
+                  className={`${cell} text-right tabular-nums ${rowCls || "bg-blue-100/70"} ${resultTone(r.key, planRowValue(totalResult, r.key), planRowValue(totalPlan, r.key))}`}
+                >
+                  {fmt(planRowValue(totalResult, r.key), r.kind)}
+                </td>
+                {(() => {
+                  // % đạt = Result ÷ kế hoạch (dòng tỷ lệ TACOS / ROI / Margin bỏ trống)
+                  const tp = planRowValue(totalPlan, r.key);
+                  const tr = planRowValue(totalResult, r.key);
+                  const rate = isRatio || tp == null || tr == null || !tp ? null : tr / tp;
+                  const tone = rate == null || !HIGHER_IS_BETTER.has(r.key) ? "" : rate >= 1 ? "text-emerald-700" : "text-rose-600";
+                  return (
+                    <td className={`${cell} text-right tabular-nums ${rowCls || "bg-emerald-50/60"} ${tone}`}>
+                      {rate == null ? "" : `${(rate * 100).toFixed(1)}%`}
+                    </td>
+                  );
+                })()}
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
@@ -326,7 +410,17 @@ interface ImportResult {
   skippedTabs: string[];
 }
 
-function PlanImportModal({ defaultUrl, onClose, onDone }: { defaultUrl: string; onClose: () => void; onDone: () => void }) {
+function PlanImportModal({
+  target,
+  defaultUrl,
+  onClose,
+  onDone,
+}: {
+  target: "current" | "initial";
+  defaultUrl: string;
+  onClose: () => void;
+  onDone: () => void;
+}) {
   const [url, setUrl] = useState(defaultUrl);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -339,7 +433,7 @@ function PlanImportModal({ defaultUrl, onClose, onDone }: { defaultUrl: string; 
       const res = await fetch("/api/accounting/financials/kpi/plan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url }),
+        body: JSON.stringify({ url, target }),
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json?.error || "Không nạp được");
@@ -355,10 +449,14 @@ function PlanImportModal({ defaultUrl, onClose, onDone }: { defaultUrl: string; 
   return createPortal(
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/30 p-4" onClick={onClose}>
       <div className="w-full max-w-lg rounded-xl bg-white p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-1 text-sm font-bold text-slate-900">Nạp Plan từ Google Sheet</div>
+        <div className="mb-1 text-sm font-bold text-slate-900">
+          {target === "initial" ? "Nạp Kế hoạch Mục tiêu đầu năm từ Google Sheet" : "Nạp Plan thực tế từ Google Sheet"}
+        </div>
         <p className="mb-3 text-xs leading-relaxed text-slate-500">
-          Dán link file <b>THEO DÕI KẾ HOẠCH CÁC STORE</b>. Mỗi tab trùng tên store (LIMIMA, MALFIRST…) được đọc theo từng khối kỳ (KỲ I/2026, MỤC TIÊU KỲ II/2026…):
-          cột T1…T12 là kế hoạch, cột Result chỉ dùng cho tháng hệ thống chưa chốt sổ. Nạp lại sẽ ghi đè số kế hoạch các tháng có trong file.
+          Dán link file <b>THEO DÕI KẾ HOẠCH CÁC STORE</b>. Mỗi tab trùng tên store (LIMIMA, MALFIRST…) được đọc theo từng khối kỳ (KỲ I/2026, MỤC TIÊU KỲ II/2026…).
+          {target === "initial"
+            ? " Dữ liệu sẽ nạp vào Bảng 2 (Kế hoạch đầu năm đề ra), không ghi đè kế hoạch đã điều chỉnh ở Bảng 1."
+            : " Nạp lại sẽ ghi đè số kế hoạch các tháng có trong file ở Bảng 1."}
         </p>
         <input
           value={url}

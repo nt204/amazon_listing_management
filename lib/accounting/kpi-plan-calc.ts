@@ -75,6 +75,7 @@ export function planRowValue(m: PlanMetrics | null, key: (typeof PLAN_ROWS)[numb
 export interface PlanMonth {
   period: string;
   plan: PlanMetrics | null;
+  initialPlan?: PlanMetrics | null;
   result: PlanMetrics | null;
   /** closed = số chốt sổ tháng; live = tính từ dữ liệu ngày (chưa chốt sổ); running = tháng đang chạy (tạm tính tới hôm nay);
    *  sheet = cột Result nạp từ sheet (hệ thống không có dữ liệu tháng đó) */

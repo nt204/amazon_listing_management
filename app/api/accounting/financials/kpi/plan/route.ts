@@ -1,7 +1,14 @@
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { canAccessStore, getAccountingAccess, requireStoreAccess } from "@/lib/accounting/access";
 import { listStores } from "@/lib/accounting/accounting-db";
-import { getPlanSheetUrl, getStorePlan, importPlansFromSheet, setStorePlanCell } from "@/lib/accounting/kpi-plan";
+import {
+  getInitialPlanSheetUrl,
+  getPlanSheetUrl,
+  getStorePlan,
+  importPlansFromSheet,
+  setStorePlanCell,
+  type PlanImportTarget,
+} from "@/lib/accounting/kpi-plan";
 import { PLAN_KEYS, type PlanKey } from "@/lib/accounting/kpi-plan-calc";
 
 export const runtime = "nodejs";
@@ -21,8 +28,12 @@ export async function GET(request: Request) {
       return Response.json({ error: "Cần store_id, year và half (1 | 2)." }, { status: 400 });
     }
     await requireStoreAccess(actor, storeId, "FBA");
-    const [plan, sheetUrl] = await Promise.all([getStorePlan(storeId, year, half), getPlanSheetUrl()]);
-    return Response.json({ ...plan, sheetUrl });
+    const [plan, sheetUrl, initialSheetUrl] = await Promise.all([
+      getStorePlan(storeId, year, half),
+      getPlanSheetUrl(),
+      getInitialPlanSheetUrl(),
+    ]);
+    return Response.json({ ...plan, sheetUrl, initialSheetUrl });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được Plan.", 500);
   }
@@ -56,14 +67,15 @@ export async function PUT(request: Request) {
 export async function POST(request: Request) {
   try {
     const actor = await authorize(request, "write", "accounting");
-    const body = (await readJsonBody(request, 4_000)) as { url?: string };
+    const body = (await readJsonBody(request, 4_000)) as { url?: string; target?: PlanImportTarget };
     const url = body?.url?.trim();
+    const target: PlanImportTarget = body?.target === "initial" ? "initial" : "current";
     if (!url) return Response.json({ error: "Cần link Google Sheet." }, { status: 400 });
     const stores = await listStores();
     const access = await getAccountingAccess(actor, stores);
     const allowed = stores.filter((s) => canAccessStore(access, s.id, "FBA", "write"));
     if (!allowed.length) return Response.json({ error: "Bạn không có quyền sửa store nào." }, { status: 403 });
-    const result = await importPlansFromSheet(url, allowed, actor.displayName || actor.userId);
+    const result = await importPlansFromSheet(url, allowed, actor.displayName || actor.userId, target);
     return Response.json(result);
   } catch (error) {
     return routeErrorResponse(error, "Không nạp được Plan từ sheet.", 500);

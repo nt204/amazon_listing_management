@@ -22,6 +22,9 @@ import {
 // (SKU phát triển + SKU test, Profit = Gross Profit của báo cáo tháng), không có dữ liệu thì dùng Result của sheet nếu có.
 
 const PLAN_SHEET_URL_KEY = "accounting:kpi_plan_sheet_url";
+const INITIAL_PLAN_SHEET_URL_KEY = "accounting:kpi_initial_plan_sheet_url";
+export const DEFAULT_INITIAL_PLAN_SHEET_URL =
+  "https://docs.google.com/spreadsheets/d/1HV3asVjMPHGY87snBVd4CH5KMtx7z1hLsr5Yq0YnFDs/edit?gid=0#gid=0";
 
 const n = (v: unknown) => {
   const x = Number(v);
@@ -65,13 +68,21 @@ export async function getPlanSheetUrl(): Promise<string | null> {
   return typeof url === "string" && url ? url : null;
 }
 
+export async function getInitialPlanSheetUrl(): Promise<string> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ value: unknown }[]>`SELECT value FROM app_settings WHERE key = ${INITIAL_PLAN_SHEET_URL_KEY} LIMIT 1`;
+  const v = row?.value;
+  const url = typeof v === "string" ? v : v && typeof v === "object" ? (v as { url?: unknown }).url : null;
+  return typeof url === "string" && url ? url : DEFAULT_INITIAL_PLAN_SHEET_URL;
+}
+
 export async function getStorePlan(storeId: string, year: number, half: PlanHalf): Promise<StorePlanData> {
   const sql = await getDatabaseClient();
   const months = halfMonths(year, half);
   const currentPeriod = new Date().toISOString().slice(0, 7);
   const [plans, teamPlans] = await Promise.all([
-    sql<{ period: string; plan: unknown; sheet_result: unknown; source: string | null; updated_by: string | null; updated_at: Date | null }[]>`
-      SELECT period, plan, sheet_result, source, updated_by, updated_at
+    sql<{ period: string; plan: unknown; initial_plan: unknown; sheet_result: unknown; source: string | null; updated_by: string | null; updated_at: Date | null }[]>`
+      SELECT period, plan, initial_plan, sheet_result, source, updated_by, updated_at
       FROM accounting_kpi_store_plans WHERE store_id = ${storeId} AND period = ANY(${months})
     `,
     teamTargetPlans(storeId, months),
@@ -115,6 +126,7 @@ export async function getStorePlan(storeId: string, year: number, half: PlanHalf
         period,
         // Chưa có kế hoạch kỳ riêng → lấy tổng mục tiêu tháng của team (dev + test)
         plan: readPlan(row?.plan) ?? teamPlans.get(period) ?? null,
+        initialPlan: readPlan(row?.initial_plan),
         result: team?.metrics ?? sheetResult,
         resultSource: team?.source ?? (sheetResult ? "sheet" : null),
       };
@@ -236,14 +248,18 @@ export interface PlanImportResult {
   skippedTabs: string[];
 }
 
+export type PlanImportTarget = "current" | "initial";
+
 /**
  * Nạp kế hoạch mọi store có tab cùng tên trong file. Chỉ ghi các store trong allowedStoreIds.
- * Nạp lại sẽ ghi đè cột kế hoạch + Result sheet của các tháng có trong file; tháng không có trong file giữ nguyên.
+ * target="current": nạp vào cột plan (Bảng 1 — kế hoạch thực tế đã điều chỉnh).
+ * target="initial": nạp vào cột initial_plan (Bảng 2 — kế hoạch mục tiêu đầu năm), không đụng vào plan của Bảng 1.
  */
 export async function importPlansFromSheet(
   url: string,
   stores: { id: string; name: string }[],
   actor: string,
+  target: PlanImportTarget = "current",
 ): Promise<PlanImportResult> {
   const meta = await readSpreadsheetMeta(url);
   const sql = await getDatabaseClient();
@@ -259,24 +275,39 @@ export async function importPlansFromSheet(
     for (const m of months) {
       const plan = Object.keys(m.plan).length ? m.plan : null;
       const sheetResult = Object.keys(m.result).length ? m.result : null;
-      await sql`
-        INSERT INTO accounting_kpi_store_plans (store_id, period, plan, sheet_result, source, updated_by, updated_at)
-        VALUES (${store.id}, ${m.period}, ${sql.json((plan ?? {}) as never)}, ${sheetResult ? sql.json(sheetResult as never) : null},
-                ${meta.title}, ${actor}, NOW())
-        ON CONFLICT (store_id, period) DO UPDATE SET
-          plan = CASE WHEN ${plan != null} THEN EXCLUDED.plan ELSE accounting_kpi_store_plans.plan END,
-          sheet_result = EXCLUDED.sheet_result,
-          source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = NOW()
-      `;
+      if (target === "initial") {
+        await sql`
+          INSERT INTO accounting_kpi_store_plans (store_id, period, plan, initial_plan, sheet_result, initial_source, initial_updated_by, initial_updated_at)
+          VALUES (${store.id}, ${m.period}, ${sql.json({} as never)}, ${plan ? sql.json(plan as never) : null}, ${sheetResult ? sql.json(sheetResult as never) : null},
+                  ${meta.title}, ${actor}, NOW())
+          ON CONFLICT (store_id, period) DO UPDATE SET
+            initial_plan = CASE WHEN ${plan != null} THEN EXCLUDED.initial_plan ELSE accounting_kpi_store_plans.initial_plan END,
+            sheet_result = COALESCE(accounting_kpi_store_plans.sheet_result, EXCLUDED.sheet_result),
+            initial_source = EXCLUDED.initial_source,
+            initial_updated_by = EXCLUDED.initial_updated_by,
+            initial_updated_at = NOW()
+        `;
+      } else {
+        await sql`
+          INSERT INTO accounting_kpi_store_plans (store_id, period, plan, sheet_result, source, updated_by, updated_at)
+          VALUES (${store.id}, ${m.period}, ${sql.json((plan ?? {}) as never)}, ${sheetResult ? sql.json(sheetResult as never) : null},
+                  ${meta.title}, ${actor}, NOW())
+          ON CONFLICT (store_id, period) DO UPDATE SET
+            plan = CASE WHEN ${plan != null} THEN EXCLUDED.plan ELSE accounting_kpi_store_plans.plan END,
+            sheet_result = EXCLUDED.sheet_result,
+            source = EXCLUDED.source, updated_by = EXCLUDED.updated_by, updated_at = NOW()
+        `;
+      }
     }
     result.stores.push({ store: store.name, tab, months: months.length, periods: months.map((m) => m.period) });
   }
   if (!result.stores.length) {
     throw new ApiError(`Không có tab nào trùng tên store bạn được sửa. Các tab trong file: ${meta.tabs.join(", ")}`, 400);
   }
+  const urlKey = target === "initial" ? INITIAL_PLAN_SHEET_URL_KEY : PLAN_SHEET_URL_KEY;
   await sql`
     INSERT INTO app_settings (key, value, updated_at)
-    VALUES (${PLAN_SHEET_URL_KEY}, ${sql.json({ url } as never)}, NOW())
+    VALUES (${urlKey}, ${sql.json({ url } as never)}, NOW())
     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()
   `;
   return result;
