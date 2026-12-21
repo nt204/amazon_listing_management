@@ -1220,21 +1220,6 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                           }`}
                         >
                           {/* Bấm vào tiêu đề → menu sắp xếp / lọc / tuỳ chọn cột */}
-                          {col.id === "available_now" && !fbm && (
-                            <button
-                              type="button"
-                              onMouseDown={(e) => e.stopPropagation()}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toggleAvailableExpanded();
-                              }}
-                              aria-expanded={availableExpanded}
-                              title={availableExpanded ? "Thu gọn cột FBA / AWD available now" : "Mở rộng 2 cột FBA available now & AWD available now"}
-                              className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
-                            >
-                              {availableExpanded ? <MinusIcon size={9} weight="bold" /> : <PlusIcon size={9} weight="bold" />}
-                            </button>
-                          )}
                           <span
                             className="inline-flex min-w-0 cursor-pointer items-center gap-1 truncate"
                             title={
@@ -1260,6 +1245,21 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             )}
                             {columnFilters[col.id] && <FunnelIcon size={11} weight="fill" className="shrink-0 text-slate-900" />}
                           </span>
+                          {col.id === "available_now" && !fbm && (
+                            <button
+                              type="button"
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleAvailableExpanded();
+                              }}
+                              aria-expanded={availableExpanded}
+                              title={availableExpanded ? "Thu gọn cột FBA / AWD available now" : "Mở rộng 2 cột FBA available now & AWD available now"}
+                              className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
+                            >
+                              {availableExpanded ? <MinusIcon size={9} weight="bold" /> : <PlusIcon size={9} weight="bold" />}
+                            </button>
+                          )}
                         </div>
                       </ColumnHeaderCell>
                     );
