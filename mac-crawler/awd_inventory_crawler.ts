@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
-import { sendTelegramMessage } from "./telegram";
+import { sendTelegramMessage, formatRunReport, shortError } from "./telegram";
 import { acquireProfileLock, releaseProfileLock } from "./adspower_profile_lock";
 import { ensureAmazonSession } from "./amazon_auth";
 
@@ -625,6 +625,10 @@ export async function runAwdInventoryLedgerCrawler(): Promise<void> {
     // Store lỗi (trình duyệt bị đóng, AdsPower từ chối...) được thử lại cả lượt sau 3 phút, tối đa 3 lượt
     const MAX_ROUNDS = 3;
     const failed = new Set<string>();
+    const initialStores = [...pending];
+    const okInfo = new Map<string, string>();
+    const noData = new Set<string>();
+    const lastError = new Map<string, string>();
     for (let round = 1; round <= MAX_ROUNDS && pending.length > 0; round++) {
       if (round > 1) {
         console.log(`\n[Thử lại] Lượt ${round}/${MAX_ROUNDS} sau 3 phút cho: ${pending.map((s) => s.store_name).join(", ")}`);
@@ -655,9 +659,7 @@ export async function runAwdInventoryLedgerCrawler(): Promise<void> {
 
           if (!downloadedFilePath) {
             console.warn(`  ⚠️ Store ${store.store_name} không có dữ liệu tải về (No Data Available) cho ngày ${targetSaturday.isoDate}.`);
-            await sendTelegramMessage(
-              `ℹ️ <b>[AWD INVENTORY LEDGER]</b> Store <b>${store.store_name}</b> chưa có dữ liệu ngày <b>${targetSaturday.isoDate}</b> (No Data Available từ Amazon).`
-            );
+            noData.add(store.store_name);
             continue;
           }
 
@@ -676,20 +678,12 @@ export async function runAwdInventoryLedgerCrawler(): Promise<void> {
             `  [Database] ✅ Nạp thành công: ${ingestResult.insertedCount} dòng, cập nhật ${ingestResult.updatedSkuMasterCount} SKU, tổng tồn kho AWD ${ingestResult.totalTonKhoAwd.toLocaleString("en-US")} units!`
           );
 
-          await sendTelegramMessage(
-            `🏬 <b>[AWD INVENTORY LEDGER] TỒN KHO THỨ 7 (${targetSaturday.isoDate})</b>\n` +
-            `🏪 Store: <b>${store.store_name}</b>\n` +
-            `📊 Tổng tồn kho AWD: <b>${ingestResult.totalTonKhoAwd.toLocaleString("en-US")} units</b>\n` +
-            `🏷️ SKU cập nhật trong Bảng Mã: <b>${ingestResult.updatedSkuMasterCount}</b>\n` +
-            `📁 File: <code>${path.basename(downloadedFilePath)}</code>`
-          );
+          okInfo.set(store.store_name, `${ingestResult.totalTonKhoAwd.toLocaleString("en-US")} units`);
+          noData.delete(store.store_name);
         } catch (err: any) {
           console.error(`  ❌ [LỖI] Store ${store.store_name} gặp lỗi khi tải AWD Inventory Ledger:`, err?.message || err);
           failed.add(store.store_name);
-          const errMsg = String(err?.message || err).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          await sendTelegramMessage(
-            `⚠️ <b>[AWD INVENTORY LEDGER LỖI]</b> Store <b>${store.store_name}</b> không tải được báo cáo tồn kho AWD:\n<code>${errMsg.slice(0, 500)}</code>`
-          );
+          lastError.set(store.store_name, String(err?.message || err));
         } finally {
           if (browserContext) {
             try { await browserContext.close(); } catch {}
@@ -700,12 +694,24 @@ export async function runAwdInventoryLedgerCrawler(): Promise<void> {
       pending = pending.filter((s) => failed.has(s.store_name));
     }
 
+    // Báo cáo cuối: mỗi store một trạng thái (xong / chưa có dữ liệu / lỗi).
+    await sendTelegramMessage(
+      formatRunReport({
+        title: "Tồn kho AWD thứ 7",
+        date: targetSaturday.isoDate,
+        listOk: true,
+        results: initialStores.map((store) => {
+          const name = store.store_name;
+          if (okInfo.has(name)) return { store: name, ok: true, note: okInfo.get(name) };
+          if (noData.has(name)) return { store: name, ok: false, note: "Amazon chưa có dữ liệu ngày này" };
+          return { store: name, ok: false, note: shortError(lastError.get(name) || "không xử lý được") };
+        }),
+        footer: failed.size > 0 ? `Chạy lại: <code>--date=${targetSaturday.isoDate} --only-missing</code>` : undefined,
+      }),
+    );
+
     if (failed.size > 0) {
-      const names = [...failed].join(", ");
-      console.error(`\n❌ CÒN STORE LỖI SAU ${MAX_ROUNDS} LƯỢT (ngày ${targetSaturday.isoDate}): ${names}`);
-      await sendTelegramMessage(
-        `🚨 <b>[AWD INVENTORY LEDGER] THIẾU FILE ${targetSaturday.isoDate}</b>\nSau ${MAX_ROUNDS} lượt vẫn lỗi: <b>${names}</b>\nChạy lại: <code>--date=${targetSaturday.isoDate} --only-missing</code>`
-      );
+      console.error(`\n❌ CÒN STORE LỖI SAU ${MAX_ROUNDS} LƯỢT (ngày ${targetSaturday.isoDate}): ${[...failed].join(", ")}`);
       process.exitCode = 1;
       return;
     }

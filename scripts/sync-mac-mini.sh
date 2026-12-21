@@ -45,6 +45,10 @@ ITEMS=(
   # Lịch chạy (đổi lịch phải nạp lại: bash install_shipment_discrepancy_service.sh trên Mac mini)
   "mac-crawler/com.amazon.shipment.discrepancy.plist:com.amazon.shipment.discrepancy.plist"
   "mac-crawler/install_shipment_discrepancy_service.sh:install_shipment_discrepancy_service.sh"
+  # Module gửi Telegram dùng chung (mẫu tin ngắn + báo lỗi từng store): MỌI crawler import file này — phải chép cùng lúc
+  "mac-crawler/telegram.ts:telegram.ts"
+  # Báo cáo tiền về (thứ 2): báo Telegram từng store xong/lỗi
+  "mac-crawler/disbursements_crawler.ts:disbursements_crawler.ts"
   # Brand asset (video SB05): chạy kèm crawl PPC 12:00 (trong crawler.ts, tắt bằng BRAND_ASSET_WITH_CRAWL=0); brand_asset_crawler.ts + run_brand_assets_daily.sh chỉ để chạy tay / tải bù (--store=TÊN)
   "mac-crawler/brand_asset_crawler.ts:brand_asset_crawler.ts"
   "mac-crawler/run_brand_assets_daily.sh:run_brand_assets_daily.sh"

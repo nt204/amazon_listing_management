@@ -11,6 +11,7 @@
  * - Checkpoint / Idempotent: Lưu vào DB thông qua API hoặc SQL, không bao giờ trùng lặp dữ liệu.
  */
 
+import { sendTelegramMessage, formatRunReport, shortError } from "./telegram";
 import { chromium, type Page } from "playwright-core";
 import { ensureAmazonSession } from "./amazon_auth";
 import fs from "node:fs";
@@ -449,11 +450,14 @@ export async function main() {
     const allScraped: DisbursementRecord[] = [];
     let totalInserted = 0;
     let totalUpdated = 0;
+    const storeReport: Array<{ store: string; ok: boolean; note?: string }> = [];
+    const startedAt = Date.now();
 
     for (const store of storesToRun) {
       try {
         const records = await scrapeStoreDisbursements(store.store_name, store.profile_id);
         allScraped.push(...records);
+        storeReport.push({ store: store.store_name, ok: true, note: `${records.length} dòng` });
 
         // Lưu ngay sau mỗi store để đảm bảo checkpoint
         const saveRes = await saveDisbursementsToDatabase(records);
@@ -461,6 +465,9 @@ export async function main() {
         totalUpdated += saveRes.updated;
       } catch (err: any) {
         console.error(`❌ [LỖI] Store ${store.store_name} gặp lỗi khi quét tiền về: ${err.message}`);
+        const done = storeReport.findIndex((r) => r.store === store.store_name);
+        if (done >= 0) storeReport.splice(done, 1);
+        storeReport.push({ store: store.store_name, ok: false, note: shortError(err) });
       }
 
       // Nghỉ 2 giây trước khi sang store tiếp theo
@@ -473,6 +480,17 @@ export async function main() {
     console.log(`### Số bản ghi mới (Inserted): ${totalInserted}`);
     console.log(`### Số bản ghi cập nhật (Updated): ${totalUpdated}`);
     console.log(`======================================================================\n`);
+
+    await sendTelegramMessage(
+      formatRunReport({
+        title: "Báo cáo tiền về",
+        date: new Date().toISOString().slice(0, 10),
+        results: storeReport,
+        stats: [`${totalInserted} mới`, `${totalUpdated} cập nhật`],
+        elapsedMs: Date.now() - startedAt,
+        listOk: true,
+      }),
+    ).catch(() => {});
 
     if (allScraped.length > 0) {
       console.log("=== BẢNG TỔNG HỢP TIỀN VỀ CÁC STORE ===");
@@ -493,8 +511,9 @@ export async function main() {
 }
 
 if (require.main === module) {
-  main().catch((e) => {
+  main().catch(async (e) => {
     console.error("[Fatal Error]", e);
+    await sendTelegramMessage(`💥 <b>Báo cáo tiền về dừng giữa chừng</b>\n${shortError(e, 300)}`).catch(() => {});
     process.exit(1);
   });
 }

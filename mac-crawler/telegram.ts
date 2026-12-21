@@ -43,7 +43,7 @@ export async function answerTelegramCallbackQuery(callbackQueryId: string, text?
   }
 }
 
-export async function sendTelegramMessage(
+async function sendOneTelegramMessage(
   text: string,
   topicIdOverride?: string | number,
   replyMarkup?: any,
@@ -120,7 +120,43 @@ export async function sendTelegramMessage(
   return false;
 }
 
-function escapeHtml(unsafe: string): string {
+const TELEGRAM_MAX_CHARS = 3900; // Telegram giới hạn 4096 ký tự/tin
+
+/** Tách tin dài theo dòng để không bị Telegram từ chối (HTTP 400) và mất cả tin. */
+function splitTelegramText(text: string): string[] {
+  if (text.length <= TELEGRAM_MAX_CHARS) return [text];
+  const chunks: string[] = [];
+  let current = "";
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.length > TELEGRAM_MAX_CHARS ? `${rawLine.slice(0, TELEGRAM_MAX_CHARS - 1)}…` : rawLine;
+    if (current && current.length + line.length + 1 > TELEGRAM_MAX_CHARS) {
+      chunks.push(current);
+      current = line;
+    } else {
+      current = current ? `${current}\n${line}` : line;
+    }
+  }
+  if (current) chunks.push(current);
+  return chunks;
+}
+
+/** Gửi tin (HTML). Tin dài tự tách nhiều phần; trả false nếu có phần không gửi được. */
+export async function sendTelegramMessage(
+  text: string,
+  topicIdOverride?: string | number,
+  replyMarkup?: any,
+): Promise<boolean> {
+  const chunks = splitTelegramText(text);
+  let allOk = true;
+  for (let i = 0; i < chunks.length; i++) {
+    const isLast = i === chunks.length - 1;
+    const ok = await sendOneTelegramMessage(chunks[i], topicIdOverride, isLast ? replyMarkup : undefined);
+    if (!ok) allOk = false;
+  }
+  return allOk;
+}
+
+export function escapeHtml(unsafe: string): string {
   return String(unsafe || "")
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
@@ -129,114 +165,123 @@ function escapeHtml(unsafe: string): string {
     .replace(/'/g, "&#039;");
 }
 
-function formatElapsed(elapsedMs: number): string {
+/** Rút gọn lỗi về 1 dòng ngắn, đã escape HTML — dùng khi ghép vào tin báo. */
+export function shortError(error: unknown, max = 110): string {
+  const raw = error instanceof Error ? error.message : String(error ?? "");
+  const oneLine = raw.replace(/\s+/g, " ").trim();
+  return escapeHtml(oneLine.length > max ? `${oneLine.slice(0, max - 1)}…` : oneLine) || "không rõ lỗi";
+}
+
+export function formatElapsed(elapsedMs: number): string {
   const totalSeconds = Math.floor(elapsedMs / 1000);
   const hours = Math.floor(totalSeconds / 3600);
   const minutes = Math.floor((totalSeconds % 3600) / 60);
   const seconds = totalSeconds % 60;
-  if (hours > 0) {
-    return `${hours}h ${minutes}m ${seconds}s`;
-  }
-  if (minutes > 0) {
-    return `${minutes}m ${seconds}s`;
-  }
+  if (hours > 0) return `${hours}h${minutes}m`;
+  if (minutes > 0) return `${minutes}m${seconds}s`;
   return `${seconds}s`;
 }
 
+export interface RunStoreResult {
+  store: string;
+  ok: boolean;
+  /** Đã escape HTML. Với store OK: thông tin thêm (vd "3.200 units"). Với store lỗi: lý do. */
+  note?: string;
+}
+
 /**
- * 1. Báo bắt đầu ca chạy
+ * Báo cáo kết thúc 1 đợt chạy — MỌI crawler dùng chung để tin nhắn cùng một kiểu:
+ *   ✅ <b>Tên đợt</b> · 2026-12-22
+ *   5/5 store · 38 file · 12m3s
+ *   (store lỗi mỗi store một dòng, store OK gộp một dòng)
  */
+export function formatRunReport(params: {
+  title: string;
+  date?: string;
+  results: RunStoreResult[];
+  /** Hiện trong dòng thứ 2, sau số store (vd "38 file"). */
+  stats?: string[];
+  elapsedMs?: number;
+  /** Dòng thêm cuối tin (đã escape). */
+  footer?: string;
+  /** Store OK có hiện kèm note trên từng dòng riêng (vd số units) thay vì gộp một dòng. */
+  listOk?: boolean;
+}): string {
+  const ok = params.results.filter((r) => r.ok);
+  const bad = params.results.filter((r) => !r.ok);
+  const icon = bad.length === 0 ? "✅" : ok.length === 0 ? "❌" : "⚠️";
+  const head = `${icon} <b>${escapeHtml(params.title)}</b>${params.date ? ` · ${escapeHtml(params.date)}` : ""}`;
+  const summary = [
+    `${ok.length}/${params.results.length} store`,
+    ...(params.stats || []),
+    params.elapsedMs !== undefined ? formatElapsed(params.elapsedMs) : "",
+  ].filter(Boolean).join(" · ");
+
+  const lines = [head, summary];
+  for (const r of bad) {
+    lines.push(`❌ <b>${escapeHtml(r.store)}</b>${r.note ? `: ${r.note}` : ""}`);
+  }
+  if (ok.length > 0) {
+    if (params.listOk) {
+      for (const r of ok) lines.push(`✅ ${escapeHtml(r.store)}${r.note ? `: ${r.note}` : ""}`);
+    } else {
+      lines.push(`✅ ${ok.map((r) => escapeHtml(r.store)).join(", ")}`);
+    }
+  }
+  if (params.footer) lines.push(params.footer);
+  return lines.join("\n");
+}
+
+/** 1. Báo bắt đầu ca chạy (1 dòng). */
 export async function notifyCrawlerStart(params: {
   batchDate: string;
   storeNames: string[];
   workerId?: string;
 }): Promise<void> {
   if (!isTelegramConfigured()) return;
-  const storeListStr = params.storeNames.map((s) => `<code>${escapeHtml(s)}</code>`).join(", ");
-  const text = [
-    `🚀 <b>[PPC CRAWLER] BẮT ĐẦU CA CHẠY MỚI</b>`,
-    `📅 <b>Ngày:</b> <code>${escapeHtml(params.batchDate)}</code>`,
-    `🏪 <b>Số store:</b> ${params.storeNames.length} (${storeListStr})`,
-    params.workerId ? `💻 <b>Máy Mac:</b> <code>${escapeHtml(params.workerId)}</code>` : "",
-    `⏱️ <b>Khởi động lúc:</b> ${new Date().toLocaleTimeString("vi-VN")}`,
-  ].filter(Boolean).join("\n");
-
-  await sendTelegramMessage(text);
+  const stores = params.storeNames.map((s) => escapeHtml(s)).join(", ");
+  await sendTelegramMessage(
+    `🚀 <b>PPC Crawler</b> · ${escapeHtml(params.batchDate)}\nBắt đầu ${params.storeNames.length} store: ${stores}`,
+  );
 }
 
-/**
- * 2. Báo lỗi nghiêm trọng khi một store thất bại
- */
-export async function notifyStoreFailure(params: {
-  storeName: string;
-  error: string;
-  attempt?: number;
-  maxAttempts?: number;
-}): Promise<void> {
-  if (!isTelegramConfigured()) return;
-  const attemptStr = params.attempt && params.maxAttempts ? ` (Lần ${params.attempt}/${params.maxAttempts})` : "";
-  const text = [
-    `⚠️ <b>[PPC CRAWLER] CẢNH BÁO SỰ CỐ STORE</b>`,
-    `🏪 <b>Store:</b> <code>${escapeHtml(params.storeName)}</code>${attemptStr}`,
-    `❌ <b>Chi tiết lỗi:</b>`,
-    `<pre>${escapeHtml(params.error.slice(0, 500))}</pre>`,
-    `🛠️ <i>Hệ thống sẽ thử lại hoặc bỏ qua sang store kế tiếp theo cấu hình.</i>`,
-  ].join("\n");
-
-  await sendTelegramMessage(text);
-}
-
-/**
- * 3. Báo tổng kết hoàn tất toàn bộ ca chạy
- */
+/** 2. Báo kết thúc cả ca chạy: store nào xong, store nào lỗi vì sao. */
 export async function notifyCrawlerSummary(params: {
   batchDate: string;
   successStores: string[];
+  /** Store lỗi; reasons[store] là lý do ngắn (nếu có). */
   failedStores: string[];
+  failureReasons?: Record<string, string>;
   totalFiles: number;
   elapsedMs: number;
   workerId?: string;
   ingestionPending?: boolean;
 }): Promise<void> {
   if (!isTelegramConfigured()) return;
-  const isAllSuccess = params.failedStores.length === 0;
-  const icon = isAllSuccess ? "✅" : "⚠️";
-  const header = isAllSuccess
-    ? (params.ingestionPending
-      ? `<b>[PPC CRAWLER] ĐÃ BÀN GIAO SERVER INGEST!</b>`
-      : `<b>[PPC CRAWLER] HOÀN TẤT XUẤT SẮC CA CHẠY!</b>`)
-    : `<b>[PPC CRAWLER] KẾT THÚC CA CHẠY (CÓ STORE CẦN CHÚ Ý)</b>`;
-
-  const successList = params.successStores.length > 0
-    ? params.successStores.map((s) => `<code>${escapeHtml(s)}</code>`).join(", ")
-    : "Không có";
-
-  const lines = [
-    `${icon} ${header}`,
-    `📅 <b>Ngày:</b> <code>${escapeHtml(params.batchDate)}</code>`,
-    `⏱️ <b>Thời gian xử lý:</b> <b>${formatElapsed(params.elapsedMs)}</b>`,
-    `📊 <b>Kết quả store:</b> ${params.successStores.length}/${params.successStores.length + params.failedStores.length} store thành công`,
-    `🟢 <b>Thành công:</b> ${successList}`,
+  const results: RunStoreResult[] = [
+    ...params.failedStores.map((store) => ({
+      store,
+      ok: false,
+      note: params.failureReasons?.[store] ? shortError(params.failureReasons[store]) : undefined,
+    })),
+    ...params.successStores.map((store) => ({ store, ok: true })),
   ];
-
-  if (params.failedStores.length > 0) {
-    const failedList = params.failedStores.map((s) => `<code>${escapeHtml(s)}</code>`).join(", ");
-    lines.push(`🔴 <b>Thất bại:</b> ${failedList}`);
-  }
-
-  lines.push(params.ingestionPending
-    ? `📁 <b>Tổng số file:</b> <b>${params.totalFiles}</b> file đã đẩy R2; server đang nạp nền.`
-    : `📁 <b>Tổng số file:</b> <b>${params.totalFiles}</b> file đã đẩy R2 & nạp Server.`);
-  if (params.workerId) {
-    lines.push(`💻 <b>Máy Mac:</b> <code>${escapeHtml(params.workerId)}</code>`);
-  }
-
-  await sendTelegramMessage(lines.join("\n"));
+  const allOk = params.failedStores.length === 0;
+  await sendTelegramMessage(
+    formatRunReport({
+      title: "PPC Crawler",
+      date: params.batchDate,
+      results,
+      stats: [`${params.totalFiles} file đã đẩy R2`],
+      elapsedMs: params.elapsedMs,
+      footer: allOk
+        ? params.ingestionPending ? "⏳ Server đang nạp, sẽ báo khi xong." : "📥 Server đã nạp xong."
+        : "⚠️ Chưa nạp server — cần chạy lại store lỗi (checkpoint được giữ).",
+    }),
+  );
 }
 
-/**
- * 4. Báo kết quả Auto Upload Bulksheet (nếu có sử dụng tính năng nạp ngược)
- */
+/** 3. Báo kết quả Auto Upload Bulksheet. */
 export async function notifyBulkUploadResult(params: {
   storeName: string;
   fileName: string;
@@ -246,24 +291,16 @@ export async function notifyBulkUploadResult(params: {
   jobId?: string;
 }): Promise<void> {
   if (!isTelegramConfigured()) return;
-  const isOk = params.status === "SUCCESS";
-  const isUnknown = params.status === "UNKNOWN";
-  const icon = isOk ? "📤 ✅" : isUnknown ? "📤 ⚠️" : "📤 ❌";
-  const title = isOk
-    ? "TẢI LÊN AMAZON BULKSHEET THÀNH CÔNG"
-    : isUnknown
-      ? "ĐÃ GỬI BULKSHEET — CHƯA RÕ KẾT QUẢ"
-      : "TẢI LÊN AMAZON BULKSHEET THẤT BẠI";
-
+  const icon = params.status === "SUCCESS" ? "✅" : params.status === "UNKNOWN" ? "⚠️" : "❌";
+  const title = params.status === "SUCCESS"
+    ? "Upload Bulksheet xong"
+    : params.status === "UNKNOWN"
+      ? "Đã gửi Bulksheet — chưa rõ kết quả, kiểm tra trên Amazon Ads trước khi upload lại"
+      : "Upload Bulksheet lỗi";
   const lines = [
-    `${icon} <b>[PPC AUTO UPLOAD] ${title}</b>`,
-    `🏪 <b>Store:</b> <code>${escapeHtml(params.storeName)}</code>`,
-    `📄 <b>File:</b> <code>${escapeHtml(params.fileName)}</code>`,
+    `${icon} <b>${title}</b>`,
+    `${escapeHtml(params.storeName)} · <code>${escapeHtml(params.fileName)}</code>`,
   ];
-
-  if (!isOk && params.error) {
-    lines.push(`${isUnknown ? "⚠️ <b>Chi tiết:</b>" : "❌ <b>Lỗi:</b>"} <pre>${escapeHtml(params.error.slice(0, 500))}</pre>`);
-  }
-
+  if (params.status !== "SUCCESS" && params.error) lines.push(shortError(params.error, 300));
   await sendTelegramMessage(lines.join("\n"));
 }

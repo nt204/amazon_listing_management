@@ -12,6 +12,7 @@ import { chromium } from "playwright-core";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { sendTelegramMessage, formatRunReport, shortError } from "./telegram";
 import { downloadBrandAssetFile, pushBrandAssetFile, ensureAmazonSession, getStoreList, loadEnv, startAdsPowerProfile, stopAdsPowerProfile } from "./crawler";
 
 loadEnv();
@@ -61,20 +62,28 @@ async function main() {
   if (!stores.length) throw new Error(only ? `Không có store ${only} trong stores.json.` : "Không có store nào.");
   const dateStr = new Date().toISOString().slice(0, 10);
   let failed = 0;
+  const report: Array<{ store: string; ok: boolean; note?: string }> = [];
   for (const store of stores) {
     console.log(`\n[BRAND ASSET] ===== ${store.store_name} =====`);
     try {
       console.log(`[BRAND ASSET] ${store.store_name}: ${await runStore(store, dateStr)}`);
+      report.push({ store: store.store_name, ok: true });
     } catch (err) {
       failed++;
       console.error(`[BRAND ASSET] ${store.store_name} LỖI: ${(err as Error).message}`);
+      report.push({ store: store.store_name, ok: false, note: shortError(err) });
     }
   }
   console.log(`\n[BRAND ASSET] Xong: ${stores.length - failed}/${stores.length} store.`);
-  if (failed) process.exit(1);
+  // Job chạy hằng ngày nên chỉ báo khi có store lỗi (xong hết thì im lặng cho đỡ ồn).
+  if (failed) {
+    await sendTelegramMessage(formatRunReport({ title: "Brand asset (video SB)", date: dateStr, results: report }));
+    process.exit(1);
+  }
 }
 
-main().catch((err) => {
+main().catch(async (err) => {
   console.error("[BRAND ASSET] FATAL:", err);
+  await sendTelegramMessage(`💥 <b>Brand asset dừng giữa chừng</b>\n${shortError(err, 300)}`).catch(() => {});
   process.exit(1);
 });

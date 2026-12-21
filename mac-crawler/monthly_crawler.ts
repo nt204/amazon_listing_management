@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { sendTelegramMessage } from "./telegram";
+import { sendTelegramMessage, formatRunReport, shortError, escapeHtml } from "./telegram";
 import {
   loadEnv,
   getStoreList,
@@ -739,8 +739,9 @@ async function main() {
     const { startSlash, endSlash } = getMonthDateRange(targetMonth);
     const filterInfo = reportFilters ? ` [Lọc báo cáo: ${reportFilters.join(", ")}]` : "";
     const msgStart = `🚀 [BÁO CÁO THÁNG] Bắt đầu tải báo cáo tháng ${targetMonth} (${startSlash} → ${endSlash})${filterInfo} cho ${targetStores.length} store: ${targetStores.map((s) => s.store_name).join(", ")}`;
+    const msgStartHtml = `🚀 <b>Báo cáo tháng</b> · ${escapeHtml(targetMonth)}\nBắt đầu ${targetStores.length} store${reportFilters ? ` (lọc: ${escapeHtml(reportFilters.join(", "))})` : ""}: ${targetStores.map((s) => escapeHtml(s.store_name)).join(", ")}`;
     console.log(`\n${msgStart}\n`);
-    await sendTelegramMessage(msgStart).catch(() => {});
+    await sendTelegramMessage(msgStartHtml).catch(() => {});
 
     const MAX_STORE_RETRIES = 2; // Tối đa 2 lần thử lại cho store lỗi
     const RETRY_DELAY_MS = Number(process.env.RETRY_DELAY_MS) || 10 * 60 * 1000; // 10 phút mặc định
@@ -843,8 +844,9 @@ async function main() {
       if (attempt > 1) {
         const waitMinutes = Math.round(RETRY_DELAY_MS / 60000);
         const retryWaitMsg = `⏳ [THỬ LẠI] Có ${pendingStores.length} store crawl lỗi (${pendingStores.map((s) => s.store_name).join(", ")}). Chờ ${waitMinutes} phút trước khi thử lại lần ${attempt - 1}/${MAX_STORE_RETRIES}...`;
+        const retryWaitHtml = `⏳ <b>Báo cáo tháng</b>: ${pendingStores.map((s) => escapeHtml(s.store_name)).join(", ")} lỗi — thử lại sau ${waitMinutes} phút (lần ${attempt - 1}/${MAX_STORE_RETRIES})`;
         console.log(`\n${retryWaitMsg}\n`);
-        await sendTelegramMessage(retryWaitMsg).catch(() => {});
+        await sendTelegramMessage(retryWaitHtml).catch(() => {});
         await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
       }
 
@@ -861,7 +863,6 @@ async function main() {
           if (attempt > 1) {
             const retrySuccessMsg = `✅ [THỬ LẠI THÀNH CÔNG] Store ${store.store_name} đã hoàn tất crawl ở lần thử lại ${attempt - 1}!`;
             console.log(retrySuccessMsg);
-            await sendTelegramMessage(retrySuccessMsg).catch(() => {});
           }
         } catch (storeError: any) {
           const errMsg = storeError.message || String(storeError);
@@ -969,23 +970,16 @@ async function main() {
     const failedStores = summaryResults.filter((r) => r.status === "FAILED");
     const partialStores = summaryResults.filter((r) => r.status === "PARTIAL");
 
-    let finalReport = `🏁 [HOÀN TẤT BÁO CÁO THÁNG ${targetMonth}]\n`;
-    finalReport += `✅ Tải file thành công: ${successStores.length}/${targetStores.length} store\n`;
-    for (const s of successStores) {
-      finalReport += `  • ${s.store}: ${s.files.join(", ")}\n`;
-    }
-    if (partialStores.length > 0) {
-      finalReport += `⚠️ Lỗi tính toán Auto-Ingest: ${partialStores.length} store\n`;
-      for (const p of partialStores) {
-        finalReport += `  • ${p.store}: ${p.error}\n`;
-      }
-    }
-    if (failedStores.length > 0) {
-      finalReport += `❌ Thất bại tải file: ${failedStores.length} store\n`;
-      for (const f of failedStores) {
-        finalReport += `  • ${f.store}: ${f.error}\n`;
-      }
-    }
+    const reportResults = summaryResults.map((r) => ({
+      store: r.store,
+      ok: r.status === "SUCCESS",
+      note: r.status === "SUCCESS"
+        ? `${r.files.length} file`
+        : r.status === "PARTIAL"
+          ? `đã tải file, tính kế toán lỗi — ${shortError(r.error, 140)}`
+          : `không tải được — ${shortError(r.error, 140)}`,
+    }));
+    let finalReport = formatRunReport({ title: "Báo cáo tháng", date: targetMonth, results: reportResults, listOk: true });
 
     // Truy vấn số liệu tài chính thực tế từ Database để đối soát và báo cáo lên Telegram
     if (shouldAutoIngest && successStores.length > 0) {
@@ -1018,7 +1012,7 @@ except Exception:
 `;
         const { stdout: finOut } = await execFileAsync(pythonBin, ["-c", pySummaryScript]);
         if (finOut && finOut.trim()) {
-          finalReport += `\n${finOut.trim()}\n`;
+          finalReport += `\n\n📊 <b>Kết quả tài chính</b>\n${escapeHtml(finOut.trim().replace(/^\s*📊[^\n]*\n/, ""))}`;
         }
       } catch (sumErr) {
         // Không làm gián đoạn báo cáo chính

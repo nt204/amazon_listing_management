@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import { execSync } from "node:child_process";
 import ExcelJS from "exceljs";
-import { sendTelegramMessage } from "./telegram";
+import { sendTelegramMessage, shortError, escapeHtml } from "./telegram";
 import { ensureAmazonSession } from "./amazon_auth";
 import { syncDiscrepanciesToGoogleSheet } from "./google_sheets_sync";
 
@@ -817,6 +817,7 @@ export async function runShipmentDiscrepancyCrawler(options?: {
 
     const processedStoreNames: string[] = [];
 
+    const failedStoreReasons: Array<{ store: string; reason: string }> = [];
     for (const st of stores) {
       if (st.enabled === false) continue;
       try {
@@ -825,7 +826,14 @@ export async function runShipmentDiscrepancyCrawler(options?: {
         processedStoreNames.push(st.store_name);
       } catch (err: any) {
         console.error(`❌ Lỗi xử lý store ${st.store_name}: ${err.message}`);
+        failedStoreReasons.push({ store: st.store_name, reason: err.message });
       }
+    }
+
+    if (failedStoreReasons.length > 0 && allStoresRows.length === 0 && options?.notify !== false) {
+      await sendTelegramMessage(
+        [`❌ <b>Đối soát shipment</b>: không store nào xử lý được`, ...failedStoreReasons.map((f) => `❌ <b>${escapeHtml(f.store)}</b>: ${shortError(f.reason)}`)].join("\n"),
+      ).catch(() => {});
     }
 
     if (allStoresRows.length > 0) {
@@ -835,25 +843,23 @@ export async function runShipmentDiscrepancyCrawler(options?: {
 
       const allRegisteredStores = stores.map((s) => s.store_name);
       let sheetUrl = "";
+      let sheetError = "";
       try {
         sheetUrl = await syncDiscrepanciesToGoogleSheet(allStoresRows, allRegisteredStores);
       } catch (e: any) {
         console.warn(`[GoogleSheet] Lỗi đồng bộ: ${e.message}`);
+        sheetError = e.message;
       }
 
       const totalLost = allStoresRows.reduce((acc, r) => (r.discrepancy < 0 ? acc + Math.abs(r.discrepancy) : acc), 0);
       const totalOver = allStoresRows.reduce((acc, r) => (r.discrepancy > 0 ? acc + r.discrepancy : acc), 0);
 
       const messageParts = [
-        `🔔 *Báo Cáo Đối Soát Shipment Amazon Discrepancy (ALL STORES)*`,
-        `🏪 Tổng số store: *${processedStoreNames.length}*`,
-        `📋 Tổng số dòng dữ liệu: *${allStoresRows.length}*`,
-        `🔴 Tổng thiếu: *${totalLost}* units`,
-        `🟢 Tổng thừa: *${totalOver}* units`,
+        `${failedStoreReasons.length ? "⚠️" : "✅"} <b>Đối soát shipment</b>`,
+        `${processedStoreNames.length}/${processedStoreNames.length + failedStoreReasons.length} store · ${allStoresRows.length} dòng · 🔴 thiếu ${totalLost} · 🟢 thừa ${totalOver} units`,
+        ...failedStoreReasons.map((f) => `❌ <b>${escapeHtml(f.store)}</b>: ${shortError(f.reason)}`),
+        ...(sheetUrl ? [`🌐 <a href="${escapeHtml(sheetUrl)}">Mở bảng đối soát</a>`] : sheetError ? [`⚠️ Chưa đồng bộ Google Sheet: ${shortError(sheetError)}`] : []),
       ];
-      if (sheetUrl) {
-        messageParts.push(`🌐 Google Sheet: [Mở Bảng Đối Soát Online](${sheetUrl})`);
-      }
 
       if (options?.notify !== false) {
         await sendTelegramMessage(messageParts.join("\n")).catch((e) => console.warn(`Telegram error: ${e.message}`));

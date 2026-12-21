@@ -5,6 +5,7 @@ import {
   claimPpcIngestion, completePpcIngestion, failPpcIngestion, heartbeatPpcIngestion,
 } from "../lib/ppc/ingestion-jobs";
 import { syncPpcReportsFromR2 } from "../lib/ppc/service";
+import { notifyIngestionDone, notifyIngestionFailed } from "../lib/telegram-progress";
 
 const workerId = process.env.PPC_INGESTION_WORKER_ID || `${os.hostname()}:${process.pid}`;
 const pollMs = Math.max(1_000, Number(process.env.PPC_INGESTION_POLL_SECONDS || 5) * 1_000);
@@ -93,6 +94,7 @@ async function main() {
       }
       await completePpcIngestion(job.id, token, result);
       console.log(`[PPC Ingestion Worker] Completed ${job.batch_id}: ${result.filesProcessed} files`);
+      await notifyIngestionDone({ batchDate: job.batch_date, storeNames: job.store_names, files: result.filesProcessed });
 
       // Tự động dọn dẹp các đợt cũ trùng ngày trên R2 nếu đợt mới đã nạp thành công
       try {
@@ -119,6 +121,10 @@ async function main() {
       console.error(`[PPC Ingestion Worker] Failed ${job.batch_id}:`, message);
       await failPpcIngestion(job.id, token, message).catch((updateError) =>
         console.error("[PPC Ingestion Worker] Cannot persist failure:", updateError));
+      // Chỉ báo khi hết lượt retry (lỗi tạm thì job tự thử lại, không làm ồn nhóm).
+      if (job.attempt_count >= job.max_attempts) {
+        await notifyIngestionFailed({ batchDate: job.batch_date, storeNames: job.store_names, error: message, attempts: job.attempt_count });
+      }
     } finally {
       clearInterval(heartbeat);
       if (typeof global.gc === "function") {

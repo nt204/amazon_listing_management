@@ -13,37 +13,24 @@ import { executeRemoteBulkUpload, type RemoteBulkUploadJob } from "./bulk_upload
 import { releaseAllProfileLocksOfThisProcess } from "./adspower_profile_lock";
 import {
   isTelegramConfigured,
+  sendTelegramMessage,
+  shortError,
   notifyCrawlerStart,
-  notifyStoreFailure,
   notifyCrawlerSummary,
   notifyBulkUploadResult,
 } from "./telegram";
-import { startTelegramListener, handleWatchdogError } from "./watchdog_agent";
 
 loadEnv();
-startTelegramListener();
 
 process.on("uncaughtException", async (err) => {
   console.error("[CRITICAL] Uncaught exception:", err);
-  const msg = (err?.message || String(err)).slice(0, 300);
-  await handleWatchdogError({
-    storeName: "System",
-    taskName: "WorkerProcess",
-    error: err,
-    logSnippet: err?.stack?.slice(0, 500) || msg,
-  }).catch(() => {});
+  await sendTelegramMessage(`💥 <b>Worker PPC bị lỗi nghiêm trọng, đang tự khởi động lại</b>\n${shortError(err, 300)}`).catch(() => {});
   process.exit(1);
 });
 
 process.on("unhandledRejection", (reason) => {
   console.error("[CRITICAL] Unhandled rejection:", reason);
-  const msg = reason instanceof Error ? reason.message : String(reason);
-  void handleWatchdogError({
-    storeName: "System",
-    taskName: "AsyncPromise",
-    error: reason,
-    logSnippet: reason instanceof Error ? reason.stack?.slice(0, 500) || msg : msg,
-  });
+  void sendTelegramMessage(`⚠️ <b>Worker PPC gặp lỗi chưa được xử lý</b>\n${shortError(reason, 300)}`).catch(() => {});
 });
 
 const WEB_APP_URL = (process.env.WEB_APP_URL || "http://localhost:2411").replace(/\/+$/, "");
@@ -313,6 +300,7 @@ async function processJob(job: {
   let summarySent = false;
   const successfulStoreNames: string[] = [];
   const storeFailures: string[] = [];
+  const storeFailureReasons: Record<string, string> = {};
   let totalFilesCrawled = 0;
 
   console.log(`\n============================================================`);
@@ -505,16 +493,7 @@ async function processJob(job: {
         const message = error instanceof Error ? error.message : String(error);
         storeFailures.push(`[${store.store_name}] ${message}`);
         console.error(`[Worker] Store [${store.store_name}] hết retry, tiếp tục store kế tiếp: ${message}`);
-        await notifyStoreFailure({
-          storeName: store.store_name,
-          error: message,
-        });
-        await handleWatchdogError({
-          storeName: store.store_name,
-          taskName: "crawlStore",
-          error,
-          logSnippet: message,
-        }).catch((wErr) => console.warn(`[Watchdog] Lỗi xử lý sự cố: ${wErr.message}`));
+        storeFailureReasons[store.store_name] = message;
         await updateJob(jobId, leaseToken, {
           status: "RUNNING",
           stage: "CRAWLING",
@@ -551,7 +530,8 @@ async function processJob(job: {
     await notifyCrawlerSummary({
       batchDate: todayStr,
       successStores: successfulStoreNames,
-      failedStores: storeFailures.map((f) => f.split("] ")[0].replace("[", "")),
+      failedStores: Object.keys(storeFailureReasons),
+      failureReasons: storeFailureReasons,
       totalFiles: totalFilesCrawled,
       elapsedMs: Date.now() - jobStartTime,
       workerId: WORKER_ID,
@@ -572,17 +552,28 @@ async function processJob(job: {
       console.error(`[Worker] Không thể báo lỗi về server: ${msg}`);
     });
 
-    if (!summarySent && storesToCrawlNames.length > 0) {
+    if (!summarySent) {
       summarySent = true;
-      const failedNames = storesToCrawlNames.filter((name) => !successfulStoreNames.includes(name));
-      await notifyCrawlerSummary({
-        batchDate: activeCheckpoint?.batchDate || new Date().toISOString().slice(0, 10),
-        successStores: successfulStoreNames,
-        failedStores: failedNames.length > 0 ? failedNames : [targetStoreName],
-        totalFiles: totalFilesCrawled,
-        elapsedMs: Date.now() - jobStartTime,
-        workerId: WORKER_ID,
-      });
+      if (storesToCrawlNames.length === 0) {
+        // Lỗi xảy ra trước khi bắt đầu crawl store nào (khoá, checkpoint, kết nối server…) — vẫn phải báo.
+        await sendTelegramMessage(`❌ <b>PPC Crawler không bắt đầu được</b> · ${new Date().toISOString().slice(0, 10)}\n${shortError(errorMsg, 300)}`).catch(() => {});
+      } else {
+        const failedNames = storesToCrawlNames.filter((name) => !successfulStoreNames.includes(name));
+        // Mọi store đã crawl xong nhưng bước sau (bàn giao server…) lỗi → báo lỗi chung, không báo "xong".
+        const jobWideError = failedNames.length === 0;
+        await notifyCrawlerSummary({
+          batchDate: activeCheckpoint?.batchDate || new Date().toISOString().slice(0, 10),
+          successStores: successfulStoreNames,
+          failedStores: jobWideError ? ["Bàn giao server"] : failedNames,
+          failureReasons: {
+            ...storeFailureReasons,
+            ...Object.fromEntries((jobWideError ? ["Bàn giao server"] : failedNames).filter((n) => !storeFailureReasons[n]).map((n) => [n, errorMsg])),
+          },
+          totalFiles: totalFilesCrawled,
+          elapsedMs: Date.now() - jobStartTime,
+          workerId: WORKER_ID,
+        });
+      }
     }
   } finally {
     isJobActive = false;

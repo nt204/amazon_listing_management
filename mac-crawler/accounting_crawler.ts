@@ -4,7 +4,7 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
-import { sendTelegramMessage } from "./telegram";
+import { sendTelegramMessage, formatRunReport, shortError, escapeHtml } from "./telegram";
 import { acquireProfileLock, releaseProfileLock } from "./adspower_profile_lock";
 
 // ============================================================================
@@ -1691,11 +1691,8 @@ export async function crawlAccountingForStore(
         else if (isSignInUrl(page.url())) await ensureAmazonSession(page, store.store_name).catch(() => {});
         if (attempt < 3) await page.waitForTimeout(jitter(5000));
         else {
-          // Hỏng hẳn thì báo: cột AWD trên app sẽ đứng ở ảnh cũ (04–08/12/2026 BOZSPACER lỗi mà không ai biết)
-          const msg = String(err?.message || err).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-          await sendTelegramMessage(
-            `⚠️ <b>[TỒN AWD HẰNG NGÀY LỖI]</b> Store <b>${store.store_name}</b> không tải được AWD inventory report — cột AWD trên app đang là số cũ:\n<code>${msg.slice(0, 400)}</code>`
-          ).catch(() => {});
+          // Hỏng hẳn thì ghi vào kết quả store → hiện trong báo cáo cuối (cột AWD trên app sẽ đứng ở số cũ).
+          result.errors.push(`Tồn AWD hằng ngày không tải được: ${String(err?.message || err).replace(/\s+/g, " ").slice(0, 200)}`);
         }
       }
     }
@@ -1739,9 +1736,7 @@ export async function runAccountingPipeline(specificStoreName?: string, customDa
   }
 
   await sendTelegramMessage(
-    `🚀 <b>[Accounting Crawler] Bắt đầu tải báo cáo Kế Toán hàng ngày</b>\n` +
-    `• Ngày: <code>${targetDateStr}</code>\n` +
-    `• Số lượng store: <b>${storesToRun.length}</b> (${storesToRun.map((s) => s.store_name).join(", ")})`
+    `🚀 <b>Kế toán hằng ngày</b> · ${escapeHtml(targetDateStr)}\nBắt đầu ${storesToRun.length} store: ${storesToRun.map((s) => escapeHtml(s.store_name)).join(", ")}`
   );
 
   const overallResults: AccountingFilesResult[] = [];
@@ -1766,26 +1761,29 @@ export async function runAccountingPipeline(specificStoreName?: string, customDa
       await new Promise((r) => setTimeout(r, 3000));
     }
 
-    // Tổng hợp báo cáo Telegram
-    let summaryMsg = `✅ <b>[Accounting Crawler] Hoàn tất tải báo cáo Kế Toán</b>\n• Ngày: <code>${targetDateStr}</code>\n\n`;
-    for (const r of overallResults) {
-      const successCount = Object.values(r.files).filter(Boolean).length;
-      summaryMsg += `🏪 <b>${r.storeName}</b>: ${successCount}/${ACCOUNTING_TASK_COUNT} file thành công\n`;
-      if (r.skipped.length > 0) {
-        summaryMsg += `   ℹ️ Không áp dụng: ${r.skipped.join(", ")}\n`;
-      }
-      if (r.errors.length > 0) {
-        summaryMsg += `  ⚠️ Lỗi: ${r.errors.join("; ")}\n`;
-      }
-    }
-
-    await sendTelegramMessage(summaryMsg);
-    if (overallResults.some((result) => result.errors.length > 0)) {
-      throw new Error("Accounting crawler hoàn tất một phần; xem Telegram/log để biết store hoặc file lỗi.");
-    }
+    // Báo cáo cuối: store nào đủ file, store nào thiếu/lỗi ở đâu.
+    const totalOk = overallResults.reduce((sum, r) => sum + Object.values(r.files).filter(Boolean).length, 0);
+    await sendTelegramMessage(
+      formatRunReport({
+        title: "Kế toán hằng ngày",
+        date: targetDateStr,
+        stats: [`${totalOk} file`],
+        results: overallResults.map((r) => {
+          const count = Object.values(r.files).filter(Boolean).length;
+          const clean = r.errors.length === 0;
+          const notes = [
+            `${count}/${ACCOUNTING_TASK_COUNT} file`,
+            ...(r.skipped.length ? [`không áp dụng: ${escapeHtml(r.skipped.join(", "))}`] : []),
+            ...(clean ? [] : [r.errors.map((e) => shortError(e, 90)).join("; ")]),
+          ];
+          return { store: r.storeName, ok: clean, note: notes.join(" · ") };
+        }),
+        listOk: true,
+      }),
+    );
   } catch (err) {
     console.error(`[CRITICAL] Lỗi nghiêm trọng trong Accounting Pipeline: ${(err as Error).message}`);
-    await sendTelegramMessage(`💥 <b>[Accounting Crawler] Gặp lỗi nghiêm trọng</b>: ${(err as Error).message}`);
+    await sendTelegramMessage(`💥 <b>Kế toán hằng ngày dừng giữa chừng</b>\n${shortError(err, 300)}`);
   } finally {
     releaseLock();
     console.log(`[ACCOUNTING CRAWLER] Đã giải phóng lock và kết thúc phiên làm việc.`);
