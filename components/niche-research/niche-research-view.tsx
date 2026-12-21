@@ -3,8 +3,9 @@
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeftIcon,
+  ChartBarIcon,
   ChartLineUpIcon,
-  EqualsIcon,
+  CurrencyDollarIcon,
   FunnelIcon,
   SpinnerGapIcon,
   SquaresFourIcon,
@@ -17,13 +18,12 @@ import {
   rowProductType,
   summarizeBlanks,
   summarizeKeywords,
-  salesUnits,
   summarizeNiches,
   type NicheSummary,
 } from "@/lib/niche-research/aggregate";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
-import { shownSales } from "@/lib/niche-research/sales-basis";
+import { shownRevenue, shownSales } from "@/lib/niche-research/sales-basis";
 import { excludeReason } from "@/lib/niche-research/filters";
 import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
@@ -72,6 +72,60 @@ const SHORT_COLUMN_LABELS: Partial<Record<ProductColumnId, string>> = {
   note: "Ghi chú",
 };
 
+
+const SORT_LABELS: Record<string, string> = {
+  relevance: "Liên quan",
+  newest: "Mới nhất",
+  bestsellers: "Bán chạy",
+  featured: "Nổi bật",
+  price_asc: "Giá thấp→cao",
+  price_desc: "Giá cao→thấp",
+  reviews: "Đánh giá cao",
+};
+
+function buildCrawlSummaryTooltip(run: NicheRun, currentCount: number): string {
+  const opts = run.options as NicheRun["options"] & { pagesBySort?: Record<string, number> };
+  const sortList = opts.sorts?.length ? opts.sorts : [];
+  const pageDesc = opts.pagesBySort
+    ? Object.entries(opts.pagesBySort)
+        .filter(([, n]) => n > 0)
+        .map(([k, n]) => `${SORT_LABELS[k] ?? k} ${n} trang`)
+        .join(", ")
+    : sortList.length
+      ? `${opts.maxPages} trang × ${sortList.map((s) => SORT_LABELS[s] ?? s).join(", ")}`
+      : `${opts.maxPages} trang`;
+
+  const lines: string[] = [`• Crawl: ${pageDesc}`];
+  let collected: number | null = null;
+  let keptAfterFilter: number | null = null;
+  let excludedDetail = "";
+  let childAdded = 0;
+
+  for (const entry of run.log ?? []) {
+    const mHits = entry.match(/(\d+)\s+lượt hiển thị,\s+(\d+)\s+ASIN khác nhau/);
+    if (mHits) collected = Number(mHits[2]);
+    const mChild = entry.match(/Tìm thêm\s+(\d+)\s+child ASIN/);
+    if (mChild) childAdded += Number(mChild[1]);
+    const mKept = entry.match(/giữ\s+(\d+)\/(\d+)\s+ASIN,\s*(.+)$/);
+    if (mKept) {
+      keptAfterFilter = Number(mKept[1]);
+      if (collected == null) collected = Number(mKept[2]);
+      excludedDetail = mKept[3];
+    }
+  }
+
+  if (collected != null) {
+    lines.push(`• Thu được: ${collected.toLocaleString("en-US")} ASIN${childAdded ? ` (+${childAdded} biến thể con)` : ""}`);
+  }
+  if (keptAfterFilter != null && collected != null) {
+    const totalBeforeFilter = Math.max(collected + childAdded, keptAfterFilter);
+    const removed = Math.max(0, totalBeforeFilter - keptAfterFilter);
+    lines.push(`• Loại: ${removed.toLocaleString("en-US")} ASIN${excludedDetail && excludedDetail !== "không bỏ ASIN nào" ? ` (${excludedDetail.replace(/^đã bỏ\s+/, "")})` : ""}`);
+  }
+  lines.push(`• Còn lại: ${currentCount.toLocaleString("en-US")} ASIN`);
+  lines.push("Bấm để xem tất cả mô hình.");
+  return lines.join("\n");
+}
 
 /**
  * Độ rộng cố định từng cột bảng ASIN (px). Bảng dùng table-layout: fixed — để trình duyệt tự co giãn theo nội dung thì
@@ -775,28 +829,29 @@ export function NicheResearchView({
     [modelFiltered, runProductType],
   );
 
-  // Chỉ số tổng quan của lượt: sales tính mỗi ASIN cha một lần (SellerSprite trả sales cấp cha,
-  // ASIN con cùng cha mang cùng số → cộng theo con sẽ cộng lặp). Theo bộ lọc FBA / FBM đang chọn.
+  // Chỉ số tổng quan của lượt: chỉ cộng các ASIN đã có số riêng (hoặc nhãn "bought" Amazon),
+  // ASIN chỉ có số cả nhóm biến thể thì bỏ qua để không đội số. Theo bộ lọc FBA / FBM đang chọn.
   const stats = useMemo(() => {
     const count = (label: string) => labeled.filter((x) => x.model === label).length;
     const rows = modelFiltered.map((x) => x.row);
     const prices = rows.map((r) => r.metrics?.price).filter((v): v is number => v != null && v > 0);
     const sortedPrices = [...prices].sort((a, b) => a - b);
-    const mid = sortedPrices.length >> 1;
+    const unitList = rows.map((r) => shownSales(r).value).filter((v): v is number => v != null);
+    const revList = rows.map((r) => shownRevenue(r).value).filter((v): v is number => v != null);
+    const units = unitList.length ? unitList.reduce((sum, v) => sum + v, 0) : null;
+    const sales = revList.length ? revList.reduce((sum, v) => sum + v, 0) : null;
     return {
       total: labeled.length,
       pod: labeled.filter((x) => x.model.startsWith("POD")).length,
       podFba: count("POD-FBA"),
       podFbm: count("POD-FBM"),
-      // Số riêng ASIN; ASIN chưa có số riêng thì tính số cả nhóm một lần mỗi nhóm
-      sales: salesUnits(rows).reduce((sum, u) => sum + u.sales, 0),
-
+      units,
+      sales,
+      avgSales: revList.length && sales != null ? Math.round(sales / revList.length) : null,
+      avgUnits: unitList.length && units != null ? Math.round(units / unitList.length) : null,
+      unitsAsinCount: unitList.length,
+      salesAsinCount: revList.length,
       avgPrice: prices.length ? prices.reduce((a, b) => a + b, 0) / prices.length : null,
-      medianPrice: sortedPrices.length
-        ? sortedPrices.length % 2
-          ? sortedPrices[mid]
-          : (sortedPrices[mid - 1] + sortedPrices[mid]) / 2
-        : null,
       priceMin: sortedPrices[0] ?? null,
       priceMax: sortedPrices[sortedPrices.length - 1] ?? null,
     };
@@ -967,10 +1022,15 @@ export function NicheResearchView({
           <MarketOverview
             refreshKey={overviewVersion}
             onDefChange={setHelpDef}
-            onOpenRun={async (runId, fulfillment) => {
+            onOpenRun={async (runId, fulfillment, searchAsin) => {
               setModelFilter(
                 fulfillment === "fba" ? "POD-FBA" : fulfillment === "fbm" ? "POD-FBM" : "all",
               );
+              setSearch(searchAsin ?? "");
+              if (searchAsin) {
+                setTab("products");
+                setListingMonthsFilter("");
+              }
               await goToDetail(runId);
             }}
           />
@@ -1065,10 +1125,11 @@ export function NicheResearchView({
             {selectedDone && (
               <div
                 id="niche-run-summary"
-                className="grid grid-cols-2 gap-3 border-t border-slate-200 bg-slate-50/60 p-4 md:grid-cols-3 xl:grid-cols-6"
+                className="grid grid-cols-2 gap-3 border-t border-slate-200 bg-slate-50/60 p-4 md:grid-cols-4 xl:grid-cols-7"
               >
                 {(() => {
                   const money = (v: number | null) => (items && v != null ? `$${v.toFixed(2)}` : "–");
+                  const moneyInt = (v: number | null) => (items && v != null ? `$${fmt(Math.round(v))}` : "–");
                   const num = (v: number | null) => fmt(items ? v : null);
                   const pctOf = (n: number) => (stats.total ? `${Math.round((100 * n) / stats.total)}% tổng ASIN` : undefined);
                   const filterBy = (filter: ModelFilter) => () => {
@@ -1089,7 +1150,7 @@ export function NicheResearchView({
                           setModelFilter("all");
                           setTab("products");
                         }}
-                        title="Xem tất cả mô hình"
+                        title={buildCrawlSummaryTooltip(selectedRun, stats.total)}
                       />
                       <StatCard
                         tone="sky"
@@ -1099,7 +1160,7 @@ export function NicheResearchView({
                         hint={pctOf(stats.podFba)}
                         active={modelFilter === "POD-FBA"}
                         onClick={filterBy("POD-FBA")}
-                        title="Bấm để chỉ xem ASIN POD giao FBA (bấm lại để bỏ)"
+                        title={`Số ASIN thuộc mô hình POD giao qua kho Amazon (FBA) ÷ Tổng ASIN (${fmt(stats.podFba)}/${fmt(stats.total)}). Bấm để chỉ xem ASIN POD giao FBA (bấm lại để bỏ).`}
                       />
                       <StatCard
                         tone="orange"
@@ -1109,15 +1170,35 @@ export function NicheResearchView({
                         hint={pctOf(stats.podFbm)}
                         active={modelFilter === "POD-FBM"}
                         onClick={filterBy("POD-FBM")}
-                        title="Bấm để chỉ xem ASIN POD tự giao FBM (bấm lại để bỏ)"
+                        title={`Số ASIN thuộc mô hình POD tự giao (FBM) ÷ Tổng ASIN (${fmt(stats.podFbm)}/${fmt(stats.total)}). Bấm để chỉ xem ASIN POD tự giao FBM (bấm lại để bỏ).`}
                       />
                       <StatCard
                         tone="blue"
                         icon={<ChartLineUpIcon weight="bold" />}
+                        label="Units/tháng"
+                        value={num(stats.units)}
+                        hint={stats.unitsAsinCount ? `${fmt(stats.unitsAsinCount)} ASIN có số${scope}` : `chưa có số riêng${scope}`}
+                        title="Cách tính: Tổng số lượng bán được/tháng của các ASIN có số riêng (H10 Xray, số con tra bù, SellerSprite 1 biến thể) hoặc nhãn 'X+ bought' Amazon. ASIN nhiều biến thể chưa có số riêng được bỏ qua."
+                      />
+                      <StatCard
+                        tone="violet"
+                        icon={<CurrencyDollarIcon weight="bold" />}
                         label="Sales/tháng"
-                        value={num(stats.sales)}
-                        hint={`tổng ASIN${scope}`}
-                        title="Cộng số riêng từng ASIN; ASIN chưa có số riêng thì lấy số cả nhóm biến thể (mỗi nhóm một lần)"
+                        value={moneyInt(stats.sales)}
+                        hint={stats.salesAsinCount ? `tiền bán được · ${fmt(stats.salesAsinCount)} ASIN${scope}` : `chưa có số riêng${scope}`}
+                        title="Cách tính: Tổng (Units × Giá) của các ASIN đã có số riêng (hoặc monthlyRevenue từ SellerSprite 1 biến thể). ASIN chưa có số riêng hoặc chưa có giá được bỏ qua."
+                      />
+                      <StatCard
+                        tone="amber"
+                        icon={<ChartBarIcon weight="bold" />}
+                        label="Trung bình sales"
+                        value={moneyInt(stats.avgSales)}
+                        hint={
+                          stats.avgUnits != null
+                            ? `TB ${fmt(stats.avgUnits)} units/ASIN`
+                            : undefined
+                        }
+                        title={`Cách tính: Tổng Sales/tháng ÷ Số ASIN có doanh thu (${fmt(stats.salesAsinCount)} ASIN). Dòng phụ là Tổng Units/tháng ÷ Số ASIN có số bán (${fmt(stats.unitsAsinCount)} ASIN).`}
                       />
                       <StatCard
                         tone="emerald"
@@ -1129,13 +1210,7 @@ export function NicheResearchView({
                             ? `từ $${stats.priceMin.toFixed(2)} đến $${stats.priceMax.toFixed(2)}`
                             : undefined
                         }
-                      />
-                      <StatCard
-                        tone="amber"
-                        icon={<EqualsIcon weight="bold" />}
-                        label="Giá trung vị"
-                        value={money(stats.medianPrice)}
-                        hint="mức giữa của các ASIN"
+                        title="Cách tính: Trung bình cộng giá bán ($) của các ASIN có giá > 0 trong phạm vi đang lọc."
                       />
                     </>
                   );

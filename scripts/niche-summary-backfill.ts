@@ -36,7 +36,7 @@ async function main() {
       FROM niche_research_runs
       WHERE status = 'completed' AND watch_item_id IS NOT NULL
     ) r
-    WHERE n <= 2 AND (${ALL} OR summary IS NULL OR NOT (summary ? 'byAge'))
+    WHERE n <= 2 AND (${ALL} OR summary IS NULL OR NOT (summary ? 'byAge') OR NOT (summary ? 'ownUnits'))
   `;
   if (XRAY) await requeueXray();
   const todo = runs.slice(0, LIMIT);

@@ -32,7 +32,7 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
   • Tab **Cài đặt**: đổi ngưỡng **Cách đếm** (Bán chạy, SP mới) và ngưỡng **Cách chấm Đánh giá**.
 
 # C. CHI TIẾT NGÁCH (KHI BẤM VÀO 1 NGÁCH)
-- Hàng thẻ KPI: **Tổng ASIN**, **POD · FBA**, **POD · FBM**, **Sales/tháng**, **Giá trung bình**, **Giá trung vị**. Bấm thẳng vào thẻ **POD · FBA** hoặc **POD · FBM** để lọc nhanh ASIN theo hình thức giao hàng.
+- Hàng thẻ KPI: **Tổng ASIN**, **POD · FBA**, **POD · FBM**, **Units/tháng** (số lượng bán được), **Sales/tháng** (tiền bán được), **Trung bình sales**, **Giá trung bình**. Bấm thẳng vào thẻ **POD · FBA** hoặc **POD · FBM** để lọc nhanh ASIN theo hình thức giao hàng.
 - Nếu ở ngoài bảng **Khám phá ngách** đang chọn **Chủ yếu FBA** / **Chủ yếu FBM**, khi bấm vào ngách sẽ tự bật sẵn bộ lọc **POD-FBA** / **POD-FBM** bên trong (có thể bấm X trên chip lọc để xem lại tất cả).
 - Chip **Tháng listing < 12 tháng** mặc định bật để ẩn listing lâu năm; bấm X trên chip để xem mọi tuổi listing.
 - Bấm vào 1 ASIN để mở hộp thoại **Chi tiết ASIN** (xem mục E bên dưới). Có nút **Lưới / Bảng** và **Xuất Excel**.

@@ -7,12 +7,12 @@ import { getDatabaseClient } from "@/lib/db";
 import { summarizeRun } from "@/lib/niche-research/aggregate";
 import { getNicheRunItems } from "@/lib/niche-research/store";
 import { listMarketOverview } from "@/lib/niche-research/watch-store";
-import { overviewDataVersion } from "@/lib/niche-research/overview-version";
+import { bumpOverviewDataVersion, overviewDataVersion } from "@/lib/niche-research/overview-version";
 
 export const runtime = "nodejs";
 
-/** Lượt chạy xong trước khi có cột summary → tính bù dần ở nền để không chặn request mở màn. */
-const BACKFILL_PER_REQUEST = 20;
+/** Lượt chạy xong trước khi có trường summary mới → tính bù ở nền theo lô để không chặn request mở màn. */
+const BACKFILL_BATCH = 50;
 const CACHE_MS = 5 * 60 * 1000;
 const cache = new Map<string, { key: string; etag: string; at: number; payload: string }>();
 const backfillingTeams = new Set<string>();
@@ -33,11 +33,18 @@ async function backfillMissingSummaries(teamId: string, runIds: string[]) {
   backfillingTeams.add(teamId);
   try {
     const sql = await getDatabaseClient();
-    for (const runId of runIds) {
-      const summary = summarizeRun(await getNicheRunItems(runId));
-      await sql`UPDATE niche_research_runs SET summary = ${sql.json(JSON.parse(JSON.stringify(summary)))} WHERE id = ${runId}`;
+    for (let i = 0; i < runIds.length; i += BACKFILL_BATCH) {
+      const batch = runIds.slice(i, i + BACKFILL_BATCH);
+      for (const runId of batch) {
+        const summary = summarizeRun(await getNicheRunItems(runId));
+        await sql`UPDATE niche_research_runs SET summary = ${sql.json(JSON.parse(JSON.stringify(summary)))} WHERE id = ${runId}`;
+      }
+      bumpOverviewDataVersion();
+      cache.delete(teamId);
+      if (i + BACKFILL_BATCH < runIds.length) {
+        await new Promise((r) => setTimeout(r, 100));
+      }
     }
-    cache.delete(teamId);
   } catch (error) {
     console.error("[overview] backfill summary failed:", error);
   } finally {
@@ -78,8 +85,7 @@ export async function GET(request: Request) {
     const rows = await listMarketOverview(scope.teamId);
     // Chưa có tóm tắt, hoặc tóm tắt bản cũ → đẩy sang chạy nền sau khi trả response để không làm lag lúc mở trang
     const missingRunIds = rows
-      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined || r.summary.offTopicPct === undefined || r.summary.salesBasis !== "parent" || !r.summary.byAge))
-      .slice(0, BACKFILL_PER_REQUEST)
+      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined || r.summary.offTopicPct === undefined || r.summary.salesBasis !== "parent" || !r.summary.byAge || r.summary.ownUnits === undefined))
       .map((r) => r.lastRunId!);
     if (missingRunIds.length) {
       after(() => backfillMissingSummaries(scope.teamId, missingRunIds));

@@ -311,384 +311,382 @@ export function ScanRequestsPage({
 
   return (
     <NicheChristmasShell>
-    <div className={pageCls}>
-      <PageHeader title="Ngách của tôi" loadedAt={loadedAt} onReload={() => setTick((t) => t + 1)}>
-        <button
-          type="button"
-          onClick={() => setQueueOpen(true)}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-[14px]/[20px] font-semibold text-slate-800 shadow-xs transition-colors hover:border-slate-400 hover:bg-slate-50"
-        >
-          <GearIcon size={17} weight="bold" className="text-slate-600" />
-          <span>Tiến độ &amp; hàng chờ</span>
-          {counts.open > 0 && (
-            <span
-              className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${anyRunning ? "bg-[#2D8952] text-white" : "bg-amber-100 text-amber-800"
-                }`}
-            >
-              {anyRunning && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white" />}
-              {num(counts.open)}
-            </span>
-          )}
-        </button>
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2D8952] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#236E41]"
-        >
-          <PlusIcon size={17} weight="bold" />
-          Thêm yêu cầu quét
-        </button>
-      </PageHeader>
-      <NoticeBar notice={notice} onClose={() => setNotice(null)} />
-      {error && (
-        <p role="alert" className="rounded-lg bg-rose-50 px-4 py-2 text-[13px] text-rose-700">
-          {error}
-        </p>
-      )}
-
-      <section ref={sectionRef} aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
-        <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-          <SearchBox value={query} onChange={setQuery} placeholder={who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
-          <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
-            {(
-              [
-                ["mine", "Của tôi"],
-                ["all", "Mọi người"],
-              ] as const
-            ).map(([key, label]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={who === key}
-                onClick={() => setWho(key)}
-                className={`rounded-md px-2.5 py-1.5 ${who === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
-            {FILTERS.map(([key, label, tone]) => (
-              <button
-                key={key}
-                type="button"
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-                className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 ${filter === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
-              >
-                {label}
-                <span className={`rounded-full px-1.5 text-[12px] tabular-nums ${counts[key] ? tone : "bg-white/70 text-slate-400"}`}>
-                  {num(counts[key])}
-                </span>
-              </button>
-            ))}
-          </div>
-          <select
-            aria-label="Lọc FBA/FBM"
-            value={fulfillment}
-            onChange={(e) => setFulfillment(e.target.value as "" | "fba" | "fbm")}
-            className={`h-9 cursor-pointer rounded-lg border px-2.5 text-[13px] font-semibold ${
-              fulfillment === "fba"
-                ? "border-amber-400 bg-amber-50 text-amber-800"
-                : fulfillment === "fbm"
-                  ? "border-violet-400 bg-violet-50 text-violet-800"
-                  : "border-slate-300 bg-white text-slate-800"
-            }`}
-          >
-            <option value="">Mọi FBA/FBM</option>
-            <option value="fba">Chủ yếu FBA</option>
-            <option value="fbm">Chủ yếu FBM</option>
-          </select>
+      <div className={pageCls}>
+        <PageHeader title="Ngách của tôi" loadedAt={loadedAt} onReload={() => setTick((t) => t + 1)}>
           <button
             type="button"
-            aria-expanded={filtersOpen}
-            aria-label={filterCount ? `Bộ lọc (${filterCount} đang bật)` : "Bộ lọc"}
-            title="Bộ lọc"
-            onClick={() => setFiltersOpen((o) => !o)}
-            className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${
-              filtersOpen || filterCount
-                ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
-                : "border-slate-300 bg-white text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
-            }`}
+            onClick={() => setQueueOpen(true)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-slate-300 bg-white px-3.5 text-[14px]/[20px] font-semibold text-slate-800 shadow-xs transition-colors hover:border-slate-400 hover:bg-slate-50"
           >
-            <FunnelIcon size={16} weight="bold" />
-            {filterCount > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-[#2D8952] px-1 text-[10px] font-bold text-white">
-                {filterCount}
+            <GearIcon size={17} weight="bold" className="text-slate-600" />
+            <span>Tiến độ &amp; hàng chờ</span>
+            {counts.open > 0 && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${anyRunning ? "bg-[#2D8952] text-white" : "bg-amber-100 text-amber-800"
+                  }`}
+              >
+                {anyRunning && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white" />}
+                {num(counts.open)}
               </span>
             )}
           </button>
-          <QueueStatus queue={queue} />
-        </div>
-
-        {filtersOpen && (
-          <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3 text-[12px]">
-            {RANGE_FIELDS.map(({ key, label, prefix }) => (
-              <div key={key} className="space-y-1">
-                <span className="block font-semibold text-slate-600">{label}</span>
-                <div className="flex items-center gap-1">
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    placeholder={prefix ? `${prefix} từ` : "Từ"}
-                    value={ranges[key]?.min ?? ""}
-                    onChange={(e) => setRanges((r) => ({ ...r, [key]: { min: e.target.value, max: r[key]?.max ?? "" } }))}
-                    className="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-[12px] tabular-nums text-slate-900 focus:border-[#2D8952] focus:outline-none"
-                  />
-                  <span className="text-slate-400">–</span>
-                  <input
-                    type="number"
-                    inputMode="decimal"
-                    placeholder={prefix ? `${prefix} đến` : "Đến"}
-                    value={ranges[key]?.max ?? ""}
-                    onChange={(e) => setRanges((r) => ({ ...r, [key]: { min: r[key]?.min ?? "", max: e.target.value } }))}
-                    className="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-[12px] tabular-nums text-slate-900 focus:border-[#2D8952] focus:outline-none"
-                  />
-                </div>
-              </div>
-            ))}
-            {filterCount > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRanges({});
-                  setFulfillment("");
-                }}
-                className="h-8 rounded-md px-2.5 font-semibold text-rose-700 hover:bg-rose-50"
-              >
-                Xoá lọc
-              </button>
-            )}
-            <span className="ml-auto self-center font-semibold tabular-nums text-slate-500">
-              {num(sortedShown.length)} ngách khớp
-            </span>
-          </div>
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#2D8952] px-3.5 text-[14px]/[20px] font-semibold text-white shadow-xs transition-colors hover:bg-[#236E41]"
+          >
+            <PlusIcon size={17} weight="bold" />
+            Thêm yêu cầu quét
+          </button>
+        </PageHeader>
+        <NoticeBar notice={notice} onClose={() => setNotice(null)} />
+        {error && (
+          <p role="alert" className="rounded-lg bg-rose-50 px-4 py-2 text-[13px] text-rose-700">
+            {error}
+          </p>
         )}
 
-        <div className="thin-scrollbar overflow-x-auto">
-          <table className="w-full min-w-[980px] border-collapse text-left">
-            <thead className={theadCls}>
-              <tr>
-                <th className="px-4 py-3">
-                  <button type="button" onClick={() => sortBy("keyword")} className="hover:text-[#D1FAE5]">
-                    Cụm từ{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-28 px-3 py-3 text-right">
-                  <button type="button" onClick={() => sortBy("podSales")} className="hover:text-[#D1FAE5]">
-                    Bán/tháng{sortKey === "podSales" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-24 px-3 py-3 text-right">
-                  <button type="button" onClick={() => sortBy("asinCount")} className="hover:text-[#D1FAE5]">
-                    ASIN{sortKey === "asinCount" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-24 px-3 py-3 text-right">
-                  <button type="button" onClick={() => sortBy("avgReviews")} className="hover:text-[#D1FAE5]">
-                    Review TB{sortKey === "avgReviews" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-24 px-3 py-3 text-right">
-                  <button type="button" onClick={() => sortBy("newWinners")} className="hover:text-[#D1FAE5]">
-                    Mới nổi{sortKey === "newWinners" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-28 px-3 py-3 text-right">
-                  <button type="button" onClick={() => sortBy("medianPrice")} className="hover:text-[#D1FAE5]">
-                    Giá phổ biến{sortKey === "medianPrice" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-48 px-3 py-3">Top bán chạy</th>
-                <th className="w-28 px-3 py-3 text-right">
-                  <button type="button" onClick={() => sortBy("date")} className="hover:text-[#D1FAE5]">
-                    Ngày quét{sortKey === "date" ? (asc ? " ▲" : " ▼") : ""}
-                  </button>
-                </th>
-                <th className="w-24 px-3 py-3 text-right" />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {!data && !error && (
-                <>
+        <section ref={sectionRef} aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
+          <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
+            <SearchBox value={query} onChange={setQuery} placeholder={who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
+            <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
+              {(
+                [
+                  ["mine", "Của tôi"],
+                  ["all", "Mọi người"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={who === key}
+                  onClick={() => setWho(key)}
+                  className={`rounded-md px-2.5 py-1.5 ${who === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
+              {FILTERS.map(([key, label, tone]) => (
+                <button
+                  key={key}
+                  type="button"
+                  aria-pressed={filter === key}
+                  onClick={() => setFilter(key)}
+                  className={`flex items-center gap-1.5 rounded-md px-2.5 py-1.5 ${filter === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {label}
+                  <span className={`rounded-full px-1.5 text-[12px] tabular-nums ${counts[key] ? tone : "bg-white/70 text-slate-400"}`}>
+                    {num(counts[key])}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <select
+              aria-label="Lọc FBA/FBM"
+              value={fulfillment}
+              onChange={(e) => setFulfillment(e.target.value as "" | "fba" | "fbm")}
+              className={`h-9 cursor-pointer rounded-lg border px-2.5 text-[13px] font-semibold ${fulfillment === "fba"
+                  ? "border-amber-400 bg-amber-50 text-amber-800"
+                  : fulfillment === "fbm"
+                    ? "border-violet-400 bg-violet-50 text-violet-800"
+                    : "border-slate-300 bg-white text-slate-800"
+                }`}
+            >
+              <option value="">Mọi FBA/FBM</option>
+              <option value="fba">Chủ yếu FBA</option>
+              <option value="fbm">Chủ yếu FBM</option>
+            </select>
+            <button
+              type="button"
+              aria-expanded={filtersOpen}
+              aria-label={filterCount ? `Bộ lọc (${filterCount} đang bật)` : "Bộ lọc"}
+              title="Bộ lọc"
+              onClick={() => setFiltersOpen((o) => !o)}
+              className={`relative flex size-9 shrink-0 items-center justify-center rounded-lg border transition-colors ${filtersOpen || filterCount
+                  ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
+                  : "border-slate-300 bg-white text-slate-700 hover:border-[#2D8952] hover:text-[#2D8952]"
+                }`}
+            >
+              <FunnelIcon size={16} weight="bold" />
+              {filterCount > 0 && (
+                <span className="absolute -right-1.5 -top-1.5 flex min-w-4 items-center justify-center rounded-full bg-[#2D8952] px-1 text-[10px] font-bold text-white">
+                  {filterCount}
+                </span>
+              )}
+            </button>
+            <QueueStatus queue={queue} />
+          </div>
+
+          {filtersOpen && (
+            <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3 text-[12px]">
+              {RANGE_FIELDS.map(({ key, label, prefix }) => (
+                <div key={key} className="space-y-1">
+                  <span className="block font-semibold text-slate-600">{label}</span>
+                  <div className="flex items-center gap-1">
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      placeholder={prefix ? `${prefix} từ` : "Từ"}
+                      value={ranges[key]?.min ?? ""}
+                      onChange={(e) => setRanges((r) => ({ ...r, [key]: { min: e.target.value, max: r[key]?.max ?? "" } }))}
+                      className="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-[12px] tabular-nums text-slate-900 focus:border-[#2D8952] focus:outline-none"
+                    />
+                    <span className="text-slate-400">–</span>
+                    <input
+                      type="number"
+                      inputMode="decimal"
+                      placeholder={prefix ? `${prefix} đến` : "Đến"}
+                      value={ranges[key]?.max ?? ""}
+                      onChange={(e) => setRanges((r) => ({ ...r, [key]: { min: r[key]?.min ?? "", max: e.target.value } }))}
+                      className="h-8 w-20 rounded-md border border-slate-300 bg-white px-2 text-[12px] tabular-nums text-slate-900 focus:border-[#2D8952] focus:outline-none"
+                    />
+                  </div>
+                </div>
+              ))}
+              {filterCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRanges({});
+                    setFulfillment("");
+                  }}
+                  className="h-8 rounded-md px-2.5 font-semibold text-rose-700 hover:bg-rose-50"
+                >
+                  Xoá lọc
+                </button>
+              )}
+              <span className="ml-auto self-center font-semibold tabular-nums text-slate-500">
+                {num(sortedShown.length)} ngách khớp
+              </span>
+            </div>
+          )}
+
+          <div className="thin-scrollbar overflow-x-auto">
+            <table className="w-full min-w-[980px] border-collapse text-left">
+              <thead className={theadCls}>
+                <tr>
+                  <th className="px-4 py-3">
+                    <button type="button" onClick={() => sortBy("keyword")} className="hover:text-[#D1FAE5]">
+                      Cụm từ{sortKey === "keyword" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-28 px-3 py-3 text-right">
+                    <button type="button" onClick={() => sortBy("podSales")} className="hover:text-[#D1FAE5]">
+                      Bán/tháng{sortKey === "podSales" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-24 px-3 py-3 text-right">
+                    <button type="button" onClick={() => sortBy("asinCount")} className="hover:text-[#D1FAE5]">
+                      ASIN{sortKey === "asinCount" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-24 px-3 py-3 text-right">
+                    <button type="button" onClick={() => sortBy("avgReviews")} className="hover:text-[#D1FAE5]">
+                      Review TB{sortKey === "avgReviews" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-24 px-3 py-3 text-right">
+                    <button type="button" onClick={() => sortBy("newWinners")} className="hover:text-[#D1FAE5]">
+                      Mới nổi{sortKey === "newWinners" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-28 px-3 py-3 text-right">
+                    <button type="button" onClick={() => sortBy("medianPrice")} className="hover:text-[#D1FAE5]">
+                      Giá phổ biến{sortKey === "medianPrice" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-48 px-3 py-3">Top bán chạy</th>
+                  <th className="w-28 px-3 py-3 text-right">
+                    <button type="button" onClick={() => sortBy("date")} className="hover:text-[#D1FAE5]">
+                      Ngày quét{sortKey === "date" ? (asc ? " ▲" : " ▼") : ""}
+                    </button>
+                  </th>
+                  <th className="w-24 px-3 py-3 text-right" />
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {!data && !error && (
+                  <>
+                    <tr>
+                      <td colSpan={9} className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
+                        <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-600">
+                          <SpinnerGapIcon size={16} weight="bold" className="animate-spin text-[#2D8952]" />
+                          <span>Đang tải danh sách ngách của tôi...</span>
+                        </div>
+                      </td>
+                    </tr>
+                    {Array.from({ length: 6 }, (_, i) => (
+                      <tr key={`skeleton-${i}`}>
+                        <td className="px-4 py-3">
+                          <div className="h-4 w-44 rounded bg-slate-200/75 acc-shimmer" />
+                          <div className="mt-1.5 h-3 w-24 rounded bg-slate-200/55 acc-shimmer" />
+                        </td>
+                        <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-14 rounded bg-slate-200/65 acc-shimmer" /></td>
+                        <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
+                        <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
+                        <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
+                        <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-14 rounded bg-slate-200/65 acc-shimmer" /></td>
+                        <td className="px-3 py-3"><div className="h-4 w-28 rounded bg-slate-200/65 acc-shimmer" /></td>
+                        <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-16 rounded bg-slate-200/65 acc-shimmer" /></td>
+                      </tr>
+                    ))}
+                  </>
+                )}
+                {data && shown.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="border-b border-slate-100 bg-slate-50/70 px-4 py-2.5">
-                      <div className="inline-flex items-center gap-2 text-[13px] font-semibold text-slate-600">
-                        <SpinnerGapIcon size={16} weight="bold" className="animate-spin text-[#2D8952]" />
-                        <span>Đang tải danh sách ngách của tôi...</span>
-                      </div>
+                    <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                      {counts.all === 0 ? (
+                        counts.open > 0 ? (
+                          <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
+                            <GearIcon size={15} weight="bold" /> Đang có {num(counts.open)} yêu cầu trong hàng chờ — xem tiến độ
+                          </button>
+                        ) : (
+                          <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
+                            <PlusIcon size={15} weight="bold" /> Thêm yêu cầu quét đầu tiên
+                          </button>
+                        )
+                      ) : (
+                        "Không có yêu cầu khớp bộ lọc."
+                      )}
                     </td>
                   </tr>
-                  {Array.from({ length: 6 }, (_, i) => (
-                    <tr key={`skeleton-${i}`}>
-                      <td className="px-4 py-3">
-                        <div className="h-4 w-44 rounded bg-slate-200/75 acc-shimmer" />
-                        <div className="mt-1.5 h-3 w-24 rounded bg-slate-200/55 acc-shimmer" />
-                      </td>
-                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-14 rounded bg-slate-200/65 acc-shimmer" /></td>
-                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
-                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
-                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-10 rounded bg-slate-200/65 acc-shimmer" /></td>
-                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-14 rounded bg-slate-200/65 acc-shimmer" /></td>
-                      <td className="px-3 py-3"><div className="h-4 w-28 rounded bg-slate-200/65 acc-shimmer" /></td>
-                      <td className="px-3 py-3 text-right"><div className="ml-auto h-4 w-16 rounded bg-slate-200/65 acc-shimmer" /></td>
-                    </tr>
-                  ))}
-                </>
-              )}
-              {data && shown.length === 0 && (
-                <tr>
-                  <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
-                    {counts.all === 0 ? (
-                      counts.open > 0 ? (
-                        <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
-                          <GearIcon size={15} weight="bold" /> Đang có {num(counts.open)} yêu cầu trong hàng chờ — xem tiến độ
-                        </button>
-                      ) : (
-                        <button type="button" onClick={() => setAdding(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
-                          <PlusIcon size={15} weight="bold" /> Thêm yêu cầu quét đầu tiên
-                        </button>
-                      )
-                    ) : (
-                      "Không có yêu cầu khớp bộ lọc."
-                    )}
-                  </td>
-                </tr>
-              )}
+                )}
 
-              {pageRows.map((r) => (
-                <ScannedRow
-                  key={r.id}
-                  r={r}
-                  showWho={who === "all"}
-                  fresh={freshIds.has(r.id)}
-                  busy={busyId === r.id}
-                  onRetry={() =>
-                    act(r.id, async () => json(await sendJson(API, { ids: [r.watchItemId] }), "Không đưa lại vào hàng chờ được."), `↻ ${r.keyword}`)
-                  }
-                  onOpenRun={onOpenRun}
-                />
-              ))}
-            </tbody>
-          </table>
-        </div>
-        {sortedShown.length > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 text-[14px]/[20px] text-slate-700">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>
-                Hiển thị{" "}
-                <b className="tabular-nums text-slate-950">
-                  {num((page - 1) * pageSize + 1)}–{num(Math.min(page * pageSize, sortedShown.length))}
-                </b>{" "}
-                / <b className="tabular-nums text-slate-950">{num(sortedShown.length)}</b> ngách
-              </span>
-              <label className="flex items-center gap-2 border-l border-slate-200 pl-3 font-medium">
-                Dòng/trang
-                <select
-                  aria-label="Dòng mỗi trang"
-                  value={pageSize}
-                  onChange={(e) => setPageSize(Number(e.target.value))}
-                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
-                >
-                  {[25, 50, 100, 200].map((n) => (
-                    <option key={n} value={n}>{n}</option>
-                  ))}
-                </select>
-              </label>
-            </div>
-            <div className="flex flex-wrap items-center gap-2">
-              {(
-                [
-                  { label: "« Đầu", to: 1, disabled: page <= 1, title: "Trang đầu" },
-                  { label: "‹ Trước", to: page - 1, disabled: page <= 1, title: "Trang trước" },
-                ] as const
-              ).map((b) => (
-                <button
-                  key={b.label}
-                  type="button"
-                  title={b.title}
-                  disabled={b.disabled}
-                  onClick={() => goToPage(b.to)}
-                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
-                >
-                  {b.label}
-                </button>
-              ))}
-              <label className="flex items-center gap-1.5 font-medium">
-                Trang
-                <select
-                  aria-label="Trang"
-                  value={page}
-                  disabled={totalPages === 1}
-                  onChange={(e) => goToPage(Number(e.target.value))}
-                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
-                >
-                  {Array.from({ length: totalPages }, (_, i) => (
-                    <option key={i + 1} value={i + 1}>{i + 1}</option>
-                  ))}
-                </select>
-                <span aria-hidden="true">/ {totalPages}</span>
-              </label>
-              {(
-                [
-                  { label: "Sau ›", to: page + 1, disabled: page >= totalPages, title: "Trang sau" },
-                  { label: "Cuối »", to: totalPages, disabled: page >= totalPages, title: "Trang cuối" },
-                ] as const
-              ).map((b) => (
-                <button
-                  key={b.label}
-                  type="button"
-                  title={b.title}
-                  disabled={b.disabled}
-                  onClick={() => goToPage(b.to)}
-                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
-                >
-                  {b.label}
-                </button>
-              ))}
-            </div>
+                {pageRows.map((r) => (
+                  <ScannedRow
+                    key={r.id}
+                    r={r}
+                    showWho={who === "all"}
+                    fresh={freshIds.has(r.id)}
+                    busy={busyId === r.id}
+                    onRetry={() =>
+                      act(r.id, async () => json(await sendJson(API, { ids: [r.watchItemId] }), "Không đưa lại vào hàng chờ được."), `↻ ${r.keyword}`)
+                    }
+                    onOpenRun={onOpenRun}
+                  />
+                ))}
+              </tbody>
+            </table>
           </div>
+          {sortedShown.length > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 text-[14px]/[20px] text-slate-700">
+              <div className="flex flex-wrap items-center gap-3">
+                <span>
+                  Hiển thị{" "}
+                  <b className="tabular-nums text-slate-950">
+                    {num((page - 1) * pageSize + 1)}–{num(Math.min(page * pageSize, sortedShown.length))}
+                  </b>{" "}
+                  / <b className="tabular-nums text-slate-950">{num(sortedShown.length)}</b> ngách
+                </span>
+                <label className="flex items-center gap-2 border-l border-slate-200 pl-3 font-medium">
+                  Dòng/trang
+                  <select
+                    aria-label="Dòng mỗi trang"
+                    value={pageSize}
+                    onChange={(e) => setPageSize(Number(e.target.value))}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                  >
+                    {[25, 50, 100, 200].map((n) => (
+                      <option key={n} value={n}>{n}</option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {(
+                  [
+                    { label: "« Đầu", to: 1, disabled: page <= 1, title: "Trang đầu" },
+                    { label: "‹ Trước", to: page - 1, disabled: page <= 1, title: "Trang trước" },
+                  ] as const
+                ).map((b) => (
+                  <button
+                    key={b.label}
+                    type="button"
+                    title={b.title}
+                    disabled={b.disabled}
+                    onClick={() => goToPage(b.to)}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    {b.label}
+                  </button>
+                ))}
+                <label className="flex items-center gap-1.5 font-medium">
+                  Trang
+                  <select
+                    aria-label="Trang"
+                    value={page}
+                    disabled={totalPages === 1}
+                    onChange={(e) => goToPage(Number(e.target.value))}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                  >
+                    {Array.from({ length: totalPages }, (_, i) => (
+                      <option key={i + 1} value={i + 1}>{i + 1}</option>
+                    ))}
+                  </select>
+                  <span aria-hidden="true">/ {totalPages}</span>
+                </label>
+                {(
+                  [
+                    { label: "Sau ›", to: page + 1, disabled: page >= totalPages, title: "Trang sau" },
+                    { label: "Cuối »", to: totalPages, disabled: page >= totalPages, title: "Trang cuối" },
+                  ] as const
+                ).map((b) => (
+                  <button
+                    key={b.label}
+                    type="button"
+                    title={b.title}
+                    disabled={b.disabled}
+                    onClick={() => goToPage(b.to)}
+                    className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+
+        {queueOpen && (
+          <QueueDialog
+            who={who}
+            openRows={queueRows}
+            waitingIds={queueWaitingIds}
+            mineWaitingCount={waitingIds.length}
+            now={now}
+            busyId={busyId}
+            queue={queue}
+            lark={data?.lark}
+            onToggleLark={(enabled) =>
+              void act("lark", async () => json(await sendJson(API, { larkNotify: enabled }), "Không lưu được cài đặt Lark."), enabled ? "Đã bật thông báo Lark khi hoàn tất." : "Đã tắt thông báo Lark.")
+            }
+            onCancelAll={() => {
+              if (!waitingIds.length || !window.confirm(`Huỷ tất cả ${num(waitingIds.length)} yêu cầu đang chờ?`)) return;
+              void act("cancel-all", async () => json(await fetch(`${API}?allWaiting=1`, { method: "DELETE" }), "Không huỷ được."), "Đã huỷ tất cả yêu cầu đang chờ.");
+            }}
+            onClose={() => setQueueOpen(false)}
+            onMove={(id, move) => void act(id, patch({ id, move }))}
+            onPin={(id, keyword, pin) => void act(id, patch({ id, pin }), pin ? `Đã đưa "${keyword}" lên đầu hàng chờ.` : `Bỏ ưu tiên "${keyword}".`)}
+            onEdit={(id, keyword) => void act(id, patch({ id, keyword }), `Đã sửa thành “${keyword.trim().toLowerCase()}”.`)}
+            onCancel={(id) => void act(id, async () => json(await fetch(`${API}?id=${id}`, { method: "DELETE" }), "Không huỷ được."))}
+          />
         )}
-      </section>
 
-      {queueOpen && (
-        <QueueDialog
-          who={who}
-          openRows={queueRows}
-          waitingIds={queueWaitingIds}
-          mineWaitingCount={waitingIds.length}
-          now={now}
-          busyId={busyId}
-          queue={queue}
-          lark={data?.lark}
-          onToggleLark={(enabled) =>
-            void act("lark", async () => json(await sendJson(API, { larkNotify: enabled }), "Không lưu được cài đặt Lark."), enabled ? "Đã bật thông báo Lark khi hoàn tất." : "Đã tắt thông báo Lark.")
-          }
-          onCancelAll={() => {
-            if (!waitingIds.length || !window.confirm(`Huỷ tất cả ${num(waitingIds.length)} yêu cầu đang chờ?`)) return;
-            void act("cancel-all", async () => json(await fetch(`${API}?allWaiting=1`, { method: "DELETE" }), "Không huỷ được."), "Đã huỷ tất cả yêu cầu đang chờ.");
-          }}
-          onClose={() => setQueueOpen(false)}
-          onMove={(id, move) => void act(id, patch({ id, move }))}
-          onPin={(id, keyword, pin) => void act(id, patch({ id, pin }), pin ? `Đã đưa "${keyword}" lên đầu hàng chờ.` : `Bỏ ưu tiên "${keyword}".`)}
-          onEdit={(id, keyword) => void act(id, patch({ id, keyword }), `Đã sửa thành “${keyword.trim().toLowerCase()}”.`)}
-          onCancel={(id) => void act(id, async () => json(await fetch(`${API}?id=${id}`, { method: "DELETE" }), "Không huỷ được."))}
-        />
-      )}
-
-      {adding && (
-        <AddRequestDialog
-          queue={queue}
-          onClose={() => setAdding(false)}
-          onSent={(text) => {
-            setAdding(false);
-            setFilter("all");
-            setNotice({ tone: "ok", text });
-            setTick((t) => t + 1);
-          }}
-        />
-      )}
-    </div>
+        {adding && (
+          <AddRequestDialog
+            queue={queue}
+            onClose={() => setAdding(false)}
+            onSent={(text) => {
+              setAdding(false);
+              setFilter("all");
+              setNotice({ tone: "ok", text });
+              setTick((t) => t + 1);
+            }}
+          />
+        )}
+      </div>
     </NicheChristmasShell>
   );
 }
@@ -1271,71 +1269,88 @@ function QueueDialog({
         {view === "store" ? (
           <OtherQueueList kind="store" />
         ) : (
-        <>
+          <>
 
-        <div className="thin-scrollbar flex-1 overflow-auto">
-          {openRows.length === 0 ? (
-            <p className="px-4 py-12 text-center text-slate-500">Không có yêu cầu nào đang chờ hoặc đang quét.</p>
-          ) : (
-            <table className="w-full border-collapse text-left">
-              <thead className={theadCls}>
-                <tr>
-                  <th className="w-10 py-2.5 pl-4 pr-1">#</th>
-                  <th className="px-2.5 py-2.5">Cụm từ</th>
-                  <th className="w-32 px-2.5 py-2.5">Trạng thái</th>
-                  <th className="w-48 px-2.5 py-2.5">Tiến độ</th>
-                  <th className="w-16 px-2.5 py-2.5">Gửi lúc</th>
-                  <th className="w-44 px-3 py-2.5 text-right">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {openRows.slice(0, limit).map((r) => {
-                  const wi = waitingIds.indexOf(r.id);
-                  return (
-                    <RequestRow
-                      key={r.id}
-                      r={r}
-                      showWho={who === "all"}
-                      now={now}
-                      fresh={false}
-                      order={wi >= 0 ? wi + 1 : null}
-                      busy={busyId === r.id}
-                      paused={queue?.paused ?? false}
-                      canUp={wi > 0}
-                      canDown={wi >= 0 && wi < waitingIds.length - 1}
-                      onMove={(move) => onMove(r.id, move)}
-                      onPin={(pin) => onPin(r.id, r.keyword, pin)}
-                      onEdit={(keyword) => onEdit(r.id, keyword)}
-                      onCancel={() => onCancel(r.id)}
-                      onRetry={() => { }}
-                      onOpenRun={onClose}
-                    />
-                  );
-                })}
-                {openRows.length > limit && (
-                  <tr className="bg-slate-50/80">
-                    <td colSpan={6} className="px-4 py-2.5 text-center text-[13px] text-slate-600">
-                      <span>Đang hiện {num(limit)} / {num(openRows.length)} yêu cầu đang chờ · </span>
-                      <button type="button" onClick={() => setLimit((n) => n + 100)} className="font-semibold text-[#2D8952] hover:underline">
-                        Xem thêm 100
-                      </button>
-                      <span className="mx-1.5 text-slate-300">|</span>
-                      <button type="button" onClick={() => setLimit(openRows.length)} className="font-semibold text-slate-700 hover:underline">
-                        Hiện tất cả
-                      </button>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          )}
-        </div>
-        </>
+            <div className="thin-scrollbar flex-1 overflow-auto">
+              {openRows.length === 0 ? (
+                <p className="px-4 py-12 text-center text-slate-500">Không có yêu cầu nào đang chờ hoặc đang quét.</p>
+              ) : (
+                <table className="w-full border-collapse text-left">
+                  <thead className={theadCls}>
+                    <tr>
+                      <th className="w-10 py-2.5 pl-4 pr-1">#</th>
+                      <th className="px-2.5 py-2.5">Cụm từ</th>
+                      <th className="w-32 px-2.5 py-2.5">Trạng thái</th>
+                      <th className="w-48 px-2.5 py-2.5">Tiến độ</th>
+                      <th className="w-16 px-2.5 py-2.5">Gửi lúc</th>
+                      <th className="w-44 px-3 py-2.5 text-right">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {openRows.slice(0, limit).map((r) => {
+                      const wi = waitingIds.indexOf(r.id);
+                      return (
+                        <RequestRow
+                          key={r.id}
+                          r={r}
+                          showWho={who === "all"}
+                          now={now}
+                          fresh={false}
+                          order={wi >= 0 ? wi + 1 : null}
+                          busy={busyId === r.id}
+                          paused={queue?.paused ?? false}
+                          canUp={wi > 0}
+                          canDown={wi >= 0 && wi < waitingIds.length - 1}
+                          onMove={(move) => onMove(r.id, move)}
+                          onPin={(pin) => onPin(r.id, r.keyword, pin)}
+                          onEdit={(keyword) => onEdit(r.id, keyword)}
+                          onCancel={() => onCancel(r.id)}
+                          onRetry={() => { }}
+                          onOpenRun={onClose}
+                        />
+                      );
+                    })}
+                    {openRows.length > limit && (
+                      <tr className="bg-slate-50/80">
+                        <td colSpan={6} className="px-4 py-2.5 text-center text-[13px] text-slate-600">
+                          <span>Đang hiện {num(limit)} / {num(openRows.length)} yêu cầu đang chờ · </span>
+                          <button type="button" onClick={() => setLimit((n) => n + 100)} className="font-semibold text-[#2D8952] hover:underline">
+                            Xem thêm 100
+                          </button>
+                          <span className="mx-1.5 text-slate-300">|</span>
+                          <button type="button" onClick={() => setLimit(openRows.length)} className="font-semibold text-slate-700 hover:underline">
+                            Hiện tất cả
+                          </button>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </>
         )}
       </div>
     </div>
   );
 }
+
+type ExistingPreview = {
+  keyword: string;
+  watchItemId: string;
+  existingKeyword: string;
+  lastRunId: string | null;
+  lastFinishedAt: string | null;
+  asinCount: number | null;
+  isFresh: boolean;
+  openBy: string | null;
+};
+
+type KeywordPreviewResult = {
+  freshKeywords: string[];
+  existingKeywords: ExistingPreview[];
+  mergedInBatch: Array<{ keyword: string; into: string }>;
+};
 
 function AddRequestDialog({
   queue,
@@ -1352,6 +1367,10 @@ function AddRequestDialog({
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<KeywordPreviewResult | null>(null);
+  // "history" = load kết quả cũ; "recrawl" = đưa vào hàng chờ quét lại
+  const [choices, setChoices] = useState<Record<string, "history" | "recrawl">>({});
+  const [checked, setChecked] = useState<Set<string>>(() => new Set());
   const keywords = useMemo(() => parseKeywords(text), [text]);
   const tooMany = keywords.length > MAX_KEYWORDS;
 
@@ -1390,40 +1409,71 @@ function AddRequestDialog({
     };
   }, [mode, taxonomy, watchItems]);
 
+  async function finalSubmit(historyIds: string[] = [], recrawlIds: string[] = []) {
+    const res = await json<{
+      created: number;
+      reused?: number;
+      already: number;
+      mergedInBatch?: Array<{ keyword: string; into: string }>;
+      alreadyOpen?: Array<{ keyword: string; existingKeyword: string; requestedByName: string }>;
+    }>(
+      await sendJson(API, { keywords, historyIds, recrawlIds }),
+      "Không gửi được yêu cầu quét.",
+    );
+    const parts = [`+${num(res.created)} cụm vào hàng chờ`];
+    if (res.reused) parts.push(`${num(res.reused)} cụm load lịch sử`);
+    if (res.mergedInBatch?.length) {
+      const sample = res.mergedInBatch.slice(0, 2).map((m) => `“${m.keyword}” → “${m.into}”`).join(", ");
+      const more = res.mergedInBatch.length > 2 ? ` (+${res.mergedInBatch.length - 2})` : "";
+      parts.push(`gộp trùng trong đợt: ${sample}${more}`);
+    }
+    if (res.alreadyOpen?.length) {
+      const sample = res.alreadyOpen
+        .slice(0, 2)
+        .map((a) => (a.keyword === a.existingKeyword ? `“${a.keyword}” (${a.requestedByName})` : `“${a.keyword}” → “${a.existingKeyword}” (${a.requestedByName})`))
+        .join(", ");
+      const more = res.alreadyOpen.length > 2 ? ` (+${res.alreadyOpen.length - 2})` : "";
+      parts.push(`đang chờ trong hàng: ${sample}${more}`);
+    } else if (res.already && !res.mergedInBatch?.length) {
+      parts.push(`${num(res.already)} đã có sẵn`);
+    }
+    if (res.created > 0) parts.push("xong cả lần gửi sẽ nhắn Lark");
+    onSent(parts.join(" · "));
+  }
+
   async function submit() {
     if (!keywords.length || tooMany || sending) return;
     setSending(true);
     setError(null);
     try {
-      const res = await json<{
-        created: number;
-        reused?: number;
-        already: number;
-        mergedInBatch?: Array<{ keyword: string; into: string }>;
-        alreadyOpen?: Array<{ keyword: string; existingKeyword: string; requestedByName: string }>;
-      }>(
-        await sendJson(API, { keywords }),
-        "Không gửi được yêu cầu quét.",
-      );
-      const parts = [`+${num(res.created)} cụm vào hàng chờ`];
-      if (res.reused) parts.push(`${num(res.reused)} cụm dùng kết quả vừa quét (≤ 3 ngày)`);
-      if (res.mergedInBatch?.length) {
-        const sample = res.mergedInBatch.slice(0, 2).map((m) => `“${m.keyword}” → “${m.into}”`).join(", ");
-        const more = res.mergedInBatch.length > 2 ? ` (+${res.mergedInBatch.length - 2})` : "";
-        parts.push(`gộp trùng trong đợt: ${sample}${more}`);
+      if (!preview) {
+        const check = await json<KeywordPreviewResult>(
+          await sendJson(API, { keywords, preview: true }),
+          "Không kiểm tra được danh sách cụm từ.",
+        );
+        if (check.existingKeywords.length > 0) {
+          const initial: Record<string, "history" | "recrawl"> = {};
+          for (const item of check.existingKeywords) {
+            // Có lịch sử thì mặc định chọn Load lịch sử để tránh quét lại trùng lặp
+            initial[item.watchItemId] = item.lastRunId ? "history" : "recrawl";
+          }
+          setChoices(initial);
+          setChecked(new Set());
+          setPreview(check);
+          setSending(false);
+          return;
+        }
+        await finalSubmit();
+        return;
       }
-      if (res.alreadyOpen?.length) {
-        const sample = res.alreadyOpen
-          .slice(0, 2)
-          .map((a) => (a.keyword === a.existingKeyword ? `“${a.keyword}” (${a.requestedByName})` : `“${a.keyword}” → “${a.existingKeyword}” (${a.requestedByName})`))
-          .join(", ");
-        const more = res.alreadyOpen.length > 2 ? ` (+${res.alreadyOpen.length - 2})` : "";
-        parts.push(`đang chờ trong hàng: ${sample}${more}`);
-      } else if (res.already && !res.mergedInBatch?.length) {
-        parts.push(`${num(res.already)} đã có sẵn`);
+      const historyIds: string[] = [];
+      const recrawlIds: string[] = [];
+      for (const item of preview.existingKeywords) {
+        if (!item.lastRunId || item.openBy) continue;
+        if (choices[item.watchItemId] === "recrawl") recrawlIds.push(item.watchItemId);
+        else historyIds.push(item.watchItemId);
       }
-      if (res.created > 0) parts.push("xong cả lần gửi sẽ nhắn Lark");
-      onSent(parts.join(" · "));
+      await finalSubmit(historyIds, recrawlIds);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
       setSending(false);
@@ -1433,8 +1483,8 @@ function AddRequestDialog({
   const minutes = queue && queue.lanes > 0 ? Math.ceil((keywords.length * queue.runMinutes) / queue.lanes) : null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[12vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div role="dialog" aria-modal="true" aria-labelledby="add-request-title" className={`w-full rounded-xl bg-white shadow-2xl ${mode === "combo" ? "max-w-4xl" : "max-w-xl"}`}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 p-4 pt-[7vh]" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div role="dialog" aria-modal="true" aria-labelledby="add-request-title" className={`w-full rounded-xl bg-white shadow-2xl ${mode === "combo" ? "max-w-4xl" : preview && preview.existingKeywords.length > 1 ? "max-w-3xl" : "max-w-2xl"}`}>
         <div className="flex items-center gap-2 rounded-t-xl bg-[#2D8952] px-4 py-3 text-white">
           <PaperPlaneTiltIcon size={18} weight="bold" aria-hidden="true" />
           <h2 id="add-request-title" className="text-[15px] font-bold">
@@ -1479,46 +1529,320 @@ function AddRequestDialog({
               !error && <p className="py-6 text-center text-[13px] text-slate-500">Đang tải danh sách ngách…</p>
             )}
           </div>
-        ) : (
-        <div className="rounded-b-xl p-4">
-          <textarea
-            autoFocus
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
-            }}
-            rows={8}
-            aria-label="Cụm từ cần quét, mỗi dòng một cụm"
-            placeholder={"fishing dad shirt\nnurse christmas ornament\nhummingbird mug"}
-            className="block w-full resize-y rounded-lg border border-slate-300 px-3 py-2 font-mono text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#2D8952] focus:outline-none focus:ring-2 focus:ring-[#BFDBFE]"
-          />
-          {keywords.length > 0 && (
-            <div className="mt-2 flex max-h-24 flex-wrap gap-1 overflow-y-auto" aria-label="Cụm sẽ gửi">
-              {keywords.slice(0, 60).map((k) => (
-                <span key={k} className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[12px] font-medium text-[#1E40AF]">
-                  {k}
-                </span>
-              ))}
-              {keywords.length > 60 && <span className="px-1 text-[12px] text-slate-500">+{num(keywords.length - 60)}</span>}
+        ) : preview && preview.existingKeywords.length === 1 && preview.freshKeywords.length === 0 ? (() => {
+          const item = preview.existingKeywords[0];
+          const dtLabel = item.lastFinishedAt
+            ? new Date(item.lastFinishedAt).toLocaleString("vi-VN", {
+              dateStyle: "short",
+              timeStyle: "short",
+              timeZone: "Asia/Ho_Chi_Minh",
+            })
+            : null;
+          const runSingle = async (action: "history" | "recrawl") => {
+            if (sending) return;
+            setSending(true);
+            setError(null);
+            try {
+              if (action === "history" && item.lastRunId) await finalSubmit([item.watchItemId], []);
+              else await finalSubmit([], [item.watchItemId]);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : String(e));
+              setSending(false);
+            }
+          };
+          return (
+            <div className="rounded-b-xl p-4">
+              <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
+                <div className="min-w-0">
+                  <div className="truncate text-[14px] font-bold text-slate-900">
+                    {item.keyword}
+                    {item.existingKeyword !== item.keyword && (
+                      <span className="ml-1.5 text-[12px] font-normal text-slate-500">→ {item.existingKeyword}</span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] tabular-nums text-slate-500">
+                    {dtLabel ? (
+                      <span>
+                        Quét {dtLabel}
+                        {item.asinCount != null ? ` · ${num(item.asinCount)} ASIN` : ""}
+                      </span>
+                    ) : (
+                      <span>Chưa có kết quả hoàn tất</span>
+                    )}
+                    {item.openBy && (
+                      <span className="font-semibold text-amber-700">· Đang chờ ({item.openBy})</span>
+                    )}
+                  </div>
+                </div>
+                {item.lastRunId && (
+                  <a
+                    href={`/niche-research?run=${item.lastRunId}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="shrink-0 rounded-md border border-slate-200 bg-white px-2.5 py-1 text-[12px] font-semibold text-[#2D8952] hover:border-[#2D8952]"
+                  >
+                    Xem ↗
+                  </a>
+                )}
+              </div>
+              {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-700">{error}</p>}
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreview(null);
+                    setError(null);
+                  }}
+                  disabled={sending}
+                  className="inline-flex min-h-9 items-center rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+                >
+                  Quay lại
+                </button>
+                <div className="ml-auto flex items-center gap-2">
+                  {item.lastRunId && !item.openBy && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => void runSingle("history")}
+                      className="inline-flex min-h-9 items-center rounded-lg bg-[#2D8952] px-3.5 text-[13px] font-semibold text-white hover:bg-[#236E41] disabled:opacity-50"
+                    >
+                      {sending ? "Đang xử lý…" : "Load lịch sử"}
+                    </button>
+                  )}
+                  {!item.openBy && (
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => void runSingle("recrawl")}
+                      className="inline-flex min-h-9 items-center rounded-lg bg-sky-600 px-3.5 text-[13px] font-semibold text-white hover:bg-sky-700 disabled:opacity-50"
+                    >
+                      Quét lại
+                    </button>
+                  )}
+                </div>
+              </div>
             </div>
-          )}
-          {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-700">{error}</p>}
-          <div className="mt-3 flex items-center gap-3">
-            <span className={`text-[13px] tabular-nums ${tooMany ? "font-semibold text-rose-700" : "text-slate-500"}`}>
-              {tooMany ? `${num(keywords.length)}/${MAX_KEYWORDS} — quá nhiều` : keywords.length ? `${num(keywords.length)} cụm${minutes ? ` · ~${shortEta(minutes)}` : ""}` : "Mỗi dòng một cụm · ⌘/Ctrl+Enter"}
-            </span>
-            <button
-              type="button"
-              onClick={() => void submit()}
-              disabled={sending || !keywords.length || tooMany}
-              className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#2D8952] px-4 text-[14px] font-semibold text-white hover:bg-[#236E41] disabled:cursor-not-allowed disabled:bg-slate-300"
-            >
-              <PaperPlaneTiltIcon size={16} weight="bold" aria-hidden="true" />
-              {sending ? "Đang gửi…" : `Gửi${keywords.length ? ` (${num(keywords.length)})` : ""}`}
-            </button>
+          );
+        })() : preview ? (
+          <div className="rounded-b-xl p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[13px] text-amber-950">
+              <span>
+                <b>{num(preview.existingKeywords.length)} cụm đã có</b>
+                {preview.freshKeywords.length > 0 && ` · ${num(preview.freshKeywords.length)} cụm mới`}
+              </span>
+              <span className="text-[12px] text-amber-800">Chọn Load lịch sử hoặc Quét lại</span>
+            </div>
+            {preview.existingKeywords.length > 1 && (() => {
+              const selectableIds = preview.existingKeywords
+                .filter((item) => Boolean(item.lastRunId && !item.openBy))
+                .map((item) => item.watchItemId);
+              const allChecked = selectableIds.length > 0 && selectableIds.every((id) => checked.has(id));
+              const targetIds = checked.size > 0 ? selectableIds.filter((id) => checked.has(id)) : selectableIds;
+              const applyBulk = (nextMode: "history" | "recrawl") => {
+                const next = { ...choices };
+                for (const id of targetIds) next[id] = nextMode;
+                setChoices(next);
+              };
+              return (
+                <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-700">
+                    <input
+                      type="checkbox"
+                      checked={allChecked}
+                      disabled={selectableIds.length === 0}
+                      onChange={(e) => setChecked(e.target.checked ? new Set(selectableIds) : new Set())}
+                      className="size-4 rounded border-slate-300 accent-[#2D8952]"
+                    />
+                    <span>
+                      {checked.size > 0 ? `Đã chọn ${num(checked.size)}/${num(selectableIds.length)}` : `Chọn tất cả (${num(selectableIds.length)})`}
+                    </span>
+                  </label>
+                  <div className="flex gap-1.5">
+                    <button
+                      type="button"
+                      disabled={targetIds.length === 0}
+                      onClick={() => applyBulk("history")}
+                      className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 font-semibold text-emerald-800 hover:bg-emerald-100 disabled:opacity-50"
+                    >
+                      {checked.size > 0 ? `Load lịch sử (${num(targetIds.length)})` : "Tất cả: Load lịch sử"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={targetIds.length === 0}
+                      onClick={() => applyBulk("recrawl")}
+                      className="rounded-md border border-sky-300 bg-sky-50 px-2.5 py-1 font-semibold text-sky-800 hover:bg-sky-100 disabled:opacity-50"
+                    >
+                      {checked.size > 0 ? `Quét lại (${num(targetIds.length)})` : "Tất cả: Quét lại"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })()}
+            <ul className="mt-2 max-h-[55vh] divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200">
+              {preview.existingKeywords.map((item) => {
+                const modeChoice = choices[item.watchItemId] ?? "history";
+                const showCheckbox = preview.existingKeywords.length > 1 && Boolean(item.lastRunId && !item.openBy);
+                const isChecked = checked.has(item.watchItemId);
+                const dateLabel = item.lastFinishedAt
+                  ? new Date(item.lastFinishedAt).toLocaleString("vi-VN", {
+                    dateStyle: "short",
+                    timeStyle: "short",
+                    timeZone: "Asia/Ho_Chi_Minh",
+                  })
+                  : null;
+                return (
+                  <li key={item.watchItemId} className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[13px] ${isChecked ? "bg-emerald-50/40" : ""}`}>
+                    <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                      {showCheckbox && (
+                        <input
+                          type="checkbox"
+                          checked={isChecked}
+                          aria-label={`Chọn ${item.keyword}`}
+                          onChange={(e) =>
+                            setChecked((cur) => {
+                              const next = new Set(cur);
+                              if (e.target.checked) next.add(item.watchItemId);
+                              else next.delete(item.watchItemId);
+                              return next;
+                            })
+                          }
+                          className="mt-0.5 size-4 shrink-0 cursor-pointer rounded border-slate-300 accent-[#2D8952]"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5 font-semibold text-slate-900">
+                          <span>{item.keyword}</span>
+                          {item.existingKeyword !== item.keyword && (
+                            <span className="text-[12px] font-normal text-slate-500">→ {item.existingKeyword}</span>
+                          )}
+                          {item.isFresh && (
+                            <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-800">
+                              Mới (≤ 3 ngày)
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-slate-500">
+                          {dateLabel ? (
+                            <span>
+                              Quét {dateLabel}
+                              {item.asinCount != null ? ` · ${num(item.asinCount)} ASIN` : ""}
+                            </span>
+                          ) : (
+                            <span>Chưa có kết quả hoàn tất</span>
+                          )}
+                          {item.lastRunId && (
+                            <a
+                              href={`/niche-research?run=${item.lastRunId}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="font-semibold text-[#2D8952] hover:underline"
+                            >
+                              Xem
+                            </a>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {item.openBy ? (
+                      <span className="rounded-md bg-amber-100 px-2 py-1 text-[12px] font-semibold text-amber-800">
+                        Đang chờ ({item.openBy})
+                      </span>
+                    ) : item.lastRunId ? (
+                      <div className="inline-flex rounded-lg border border-slate-200 bg-slate-50 p-0.5 text-[12px]" role="group">
+                        <button
+                          type="button"
+                          onClick={() => setChoices((c) => ({ ...c, [item.watchItemId]: "history" }))}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${modeChoice === "history"
+                              ? "bg-[#2D8952] text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                            }`}
+                        >
+                          Load lịch sử
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setChoices((c) => ({ ...c, [item.watchItemId]: "recrawl" }))}
+                          className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${modeChoice === "recrawl"
+                              ? "bg-sky-600 text-white"
+                              : "text-slate-600 hover:text-slate-900"
+                            }`}
+                        >
+                          Quét lại
+                        </button>
+                      </div>
+                    ) : (
+                      <span className="rounded-md bg-slate-100 px-2 py-1 text-[12px] font-medium text-slate-600">
+                        Sẽ quét mới
+                      </span>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+            {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-700">{error}</p>}
+            <div className="mt-3 flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreview(null);
+                  setError(null);
+                }}
+                disabled={sending}
+                className="inline-flex min-h-10 items-center rounded-lg border border-slate-300 bg-white px-3 text-[13px] font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Quay lại sửa
+              </button>
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={sending}
+                className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#2D8952] px-4 text-[14px] font-semibold text-white hover:bg-[#236E41] disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                <PaperPlaneTiltIcon size={16} weight="bold" aria-hidden="true" />
+                {sending ? "Đang gửi…" : "Xác nhận gửi"}
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="rounded-b-xl p-4">
+            <textarea
+              autoFocus
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) void submit();
+              }}
+              rows={8}
+              aria-label="Cụm từ cần quét, mỗi dòng một cụm"
+              placeholder={"fishing dad shirt\nnurse christmas ornament\nhummingbird mug"}
+              className="block w-full resize-y rounded-lg border border-slate-300 px-3 py-2 font-mono text-[13px] text-slate-900 placeholder:text-slate-400 focus:border-[#2D8952] focus:outline-none focus:ring-2 focus:ring-[#BFDBFE]"
+            />
+            {keywords.length > 0 && (
+              <div className="mt-2 flex max-h-24 flex-wrap gap-1 overflow-y-auto" aria-label="Cụm sẽ gửi">
+                {keywords.slice(0, 60).map((k) => (
+                  <span key={k} className="rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[12px] font-medium text-[#1E40AF]">
+                    {k}
+                  </span>
+                ))}
+                {keywords.length > 60 && <span className="px-1 text-[12px] text-slate-500">+{num(keywords.length - 60)}</span>}
+              </div>
+            )}
+            {error && <p role="alert" className="mt-2 text-[13px] font-semibold text-rose-700">{error}</p>}
+            <div className="mt-3 flex items-center gap-3">
+              <span className={`text-[13px] tabular-nums ${tooMany ? "font-semibold text-rose-700" : "text-slate-500"}`}>
+                {tooMany ? `${num(keywords.length)}/${MAX_KEYWORDS} — quá nhiều` : keywords.length ? `${num(keywords.length)} cụm${minutes ? ` · ~${shortEta(minutes)}` : ""}` : "Mỗi dòng một cụm · ⌘/Ctrl+Enter"}
+              </span>
+              <button
+                type="button"
+                onClick={() => void submit()}
+                disabled={sending || !keywords.length || tooMany}
+                className="ml-auto inline-flex min-h-10 items-center gap-1.5 rounded-lg bg-[#2D8952] px-4 text-[14px] font-semibold text-white hover:bg-[#236E41] disabled:cursor-not-allowed disabled:bg-slate-300"
+              >
+                <PaperPlaneTiltIcon size={16} weight="bold" aria-hidden="true" />
+                {sending ? "Đang gửi…" : `Gửi${keywords.length ? ` (${num(keywords.length)})` : ""}`}
+              </button>
+            </div>
+          </div>
         )}
       </div>
     </div>

@@ -118,11 +118,105 @@ export interface AlreadyOpenScanRequest {
   requestedByName: string;
 }
 
+export interface ExistingKeywordPreview {
+  keyword: string;
+  watchItemId: string;
+  existingKeyword: string;
+  lastRunId: string | null;
+  lastFinishedAt: string | null;
+  asinCount: number | null;
+  isFresh: boolean;
+  openBy: string | null;
+}
+
+/**
+ * Kiểm tra trước danh sách cụm từ người dùng nhập: cụm nào chưa có, cụm nào đã có lịch sử / đang chờ trong hàng.
+ * Không ghi DB.
+ */
+export async function previewRequestKeywords(
+  teamId: string,
+  keywords: string[],
+): Promise<{
+  freshKeywords: string[];
+  existingKeywords: ExistingKeywordPreview[];
+  mergedInBatch: Array<{ keyword: string; into: string }>;
+}> {
+  const sql = await getDatabaseClient();
+  const heads = await productHeadsCached();
+  const rows = await sql<
+    Array<{
+      id: string;
+      keyword: string;
+      merged_into: string | null;
+      created_at: Date;
+      run_id: string | null;
+      done_at: Date | null;
+      asin_count: number | null;
+    }>
+  >`
+    SELECT w.id, w.keyword, w.merged_into, w.created_at,
+           CASE WHEN r.status = 'completed' THEN r.id ELSE NULL END AS run_id,
+           CASE WHEN r.status = 'completed' THEN r.finished_at ELSE NULL END AS done_at,
+           CASE WHEN r.status = 'completed' THEN r.asin_count ELSE NULL END AS asin_count
+    FROM niche_watch_items w LEFT JOIN niche_research_runs r ON r.id = w.last_run_id
+    WHERE w.team_id = ${teamId}
+  `;
+  const canonical = pickCanonical(
+    rows.map((r) => ({ id: r.id, keyword: r.keyword, mergedInto: r.merged_into, lastDoneAt: r.done_at, createdAt: r.created_at })),
+    heads,
+  );
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const openRows = await sql<Array<{ watch_item_id: string; requested_by_name: string }>>`
+    SELECT watch_item_id, requested_by_name
+    FROM niche_scan_requests
+    WHERE team_id = ${teamId} AND status = 'open'
+  `;
+  const openByWatch = new Map(openRows.map((o) => [o.watch_item_id, o.requested_by_name]));
+
+  const freshKeywords: string[] = [];
+  const existingKeywords: ExistingKeywordPreview[] = [];
+  const mergedInBatch: Array<{ keyword: string; into: string }> = [];
+  const claimedByWatchId = new Map<string, string>();
+  const freshCutoff = Date.now() - REUSE_FRESH_DAYS * 86_400_000;
+
+  for (const keyword of keywords) {
+    const hit = canonical.get(requestKey(keyword, heads));
+    if (!hit) {
+      freshKeywords.push(keyword);
+      continue;
+    }
+    const prev = claimedByWatchId.get(hit.id);
+    if (prev) {
+      mergedInBatch.push({ keyword, into: prev });
+      continue;
+    }
+    claimedByWatchId.set(hit.id, keyword);
+    const row = byId.get(hit.id);
+    const doneAt = row?.done_at ?? null;
+    existingKeywords.push({
+      keyword,
+      watchItemId: hit.id,
+      existingKeyword: hit.keyword,
+      lastRunId: row?.run_id ?? null,
+      lastFinishedAt: doneAt ? doneAt.toISOString() : null,
+      asinCount: row?.asin_count ?? null,
+      isFresh: Boolean(doneAt && doneAt.getTime() > freshCutoff),
+      openBy: openByWatch.get(hit.id) ?? null,
+    });
+  }
+  return { freshKeywords, existingKeywords, mergedInBatch };
+}
+
 export async function createScanRequests(
   teamId: string,
   items: Array<{ id: string; keyword: string }>,
   actor: { id: string; name: string },
-  options: { expandVariations?: boolean; reuseFreshDays?: number } = {},
+  options: {
+    expandVariations?: boolean;
+    reuseFreshDays?: number;
+    forceReuseItemIds?: Set<string>;
+    forceRecrawlItemIds?: Set<string>;
+  } = {},
 ): Promise<{ created: number; reused: number; batchId: string; alreadyOpen: AlreadyOpenScanRequest[] }> {
   const batchId = randomUUID();
   if (!items.length) return { created: 0, reused: 0, batchId, alreadyOpen: [] };
@@ -132,14 +226,22 @@ export async function createScanRequests(
   await sql`UPDATE niche_watch_items SET active = TRUE WHERE team_id = ${teamId} AND id = ANY(${items.map((i) => i.id)}::uuid[])`;
   // "Lấy cả biến thể con" cần quét thật — không dùng lại
   const fresh = new Map<string, { runId: string; asinCount: number | null }>();
-  if (options.reuseFreshDays && !expandVariations) {
+  if ((options.reuseFreshDays || options.forceReuseItemIds?.size) && !expandVariations) {
+    const forceIds = Array.from(options.forceReuseItemIds ?? []);
     const rows = await sql<Array<{ id: string; run_id: string; asin_count: number | null }>>`
       SELECT w.id, r.id AS run_id, r.asin_count FROM niche_watch_items w
       JOIN niche_research_runs r ON r.id = w.last_run_id
       WHERE w.team_id = ${teamId} AND w.id = ANY(${items.map((i) => i.id)}::uuid[]) AND r.status = 'completed'
-        AND r.finished_at > NOW() - make_interval(days => ${options.reuseFreshDays})
+        AND (
+          w.id = ANY(${forceIds}::uuid[])
+          OR (${options.reuseFreshDays ?? 0} > 0 AND r.finished_at > NOW() - make_interval(days => ${options.reuseFreshDays ?? 0}))
+        )
     `;
-    for (const r of rows) fresh.set(r.id, { runId: r.run_id, asinCount: r.asin_count });
+    for (const r of rows) {
+      if (!options.forceRecrawlItemIds?.has(r.id)) {
+        fresh.set(r.id, { runId: r.run_id, asinCount: r.asin_count });
+      }
+    }
   }
   let created = 0;
   let reused = 0;

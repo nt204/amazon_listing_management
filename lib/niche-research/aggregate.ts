@@ -1,6 +1,6 @@
 // Hàm thuần dùng chung cho Excel và giao diện web: nhãn mô hình bán (POD-FBA…) và tổng hợp theo ngách.
 import { rowListingDays } from "./asin-age";
-import { asinSales, parentSales } from "./sales-basis";
+import { asinSales, parentSales, shownRevenue, shownSales } from "./sales-basis";
 import { detectBusinessModel, normalizeFulfillment, searchVolumeTrend, type NicheResearchRow } from "./types";
 
 /** "POD-FBA", "POD-FBM", "Hãng/xưởng-FBA"… — dùng để lọc nhanh theo mô hình bán. */
@@ -310,6 +310,13 @@ export interface RunSummary {
   top3SharePct: number | null;
   /** % ASIN lạc đề keyword trong số ASIN quét được (bản tóm tắt cũ chưa có — API tính bù). */
   offTopicPct?: number | null;
+  /** Tổng units/tháng, tiền bán được ($), số ASIN có số riêng và trung bình trên các ASIN có số riêng. */
+  ownUnits?: number;
+  ownRevenue?: number;
+  ownUnitsCount?: number;
+  ownRevenueCount?: number;
+  avgUnits?: number | null;
+  avgRevenue?: number | null;
   /** Chất liệu chính, vd "wooden 40, acrylic 22". */
   materials: string;
   top: Array<{ asin: string; sales: number | null; price: number | null; reviews: number | null; image: string; title: string }>;
@@ -356,12 +363,22 @@ function summarizeRows(allRows: NicheResearchRow[]): AgeSummary {
   const pod = rows.filter(isPodRow);
   const withFulfillment = rows.filter((r) => normalizeFulfillment(r.metrics?.fulfillment ?? ""));
   const top3 = bySales.slice(0, 3).reduce((sum, u) => sum + u.sales, 0);
+  const unitValues = rows.map((r) => shownSales(r).value).filter((v): v is number => v != null);
+  const revValues = rows.map((r) => shownRevenue(r).value).filter((v): v is number => v != null);
+  const ownUnits = Math.round(unitValues.reduce((sum, v) => sum + v, 0));
+  const ownRevenue = Math.round(revValues.reduce((sum, v) => sum + v, 0));
   return {
     salesBasis: "parent",
     asinCount: rows.length,
     podCount: pod.length,
     totalSales,
     podSales: sumSales(pod),
+    ownUnits,
+    ownRevenue,
+    ownUnitsCount: unitValues.length,
+    ownRevenueCount: revValues.length,
+    avgUnits: unitValues.length ? Math.round(ownUnits / unitValues.length) : null,
+    avgRevenue: revValues.length ? Math.round(ownRevenue / revValues.length) : null,
     winners: units.filter((u) => u.sales >= 100).length,
     newWinners: units.filter(isNewWinner).length,
     medianPrice: median(rows.map((r) => r.metrics?.price).filter((p): p is number => p != null)),

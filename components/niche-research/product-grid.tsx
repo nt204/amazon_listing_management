@@ -6,7 +6,7 @@ import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownGrowth } from "@/lib/niche-research/sales-basis";
 import { useFavoriteAsins } from "@/lib/niche-research/use-favorite-asins";
 import type { NicheResearchRow } from "@/lib/niche-research/types";
-import { decodeEntities, DESIGN_LABELS, listingMonth, MATERIAL_LABELS, salesDisplay, type ProductColumnId } from "./product-columns";
+import { decodeEntities, listingMonth, salesDisplay, type ProductColumnId } from "./product-columns";
 
 // Chế độ "Lưới" của bảng ASIN trong một ngách: mỗi ASIN một thẻ ảnh lớn để R&D lướt design nhanh (học theo các tool
 // nghiên cứu design kiểu Merch). Bấm thẻ mở popup Chi tiết ASIN (lướt tiếp bằng ‹ › / phím ← →).
@@ -14,6 +14,23 @@ import { decodeEntities, DESIGN_LABELS, listingMonth, MATERIAL_LABELS, salesDisp
 /** Mốc "mới lên kệ" — cùng ngưỡng với chỉ số Mới nổi của ngách. */
 const NEW_LISTING_DAYS = 120;
 const fmt = (n: number | null | undefined) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
+function formatScanDate(iso: string): { date: string; full: string } {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return { date: iso, full: iso };
+  return {
+    date: d.toLocaleDateString("vi-VN", {
+      day: "2-digit",
+      month: "2-digit",
+      year: "2-digit",
+      timeZone: "Asia/Ho_Chi_Minh",
+    }),
+    full: d.toLocaleString("vi-VN", {
+      dateStyle: "short",
+      timeStyle: "short",
+      timeZone: "Asia/Ho_Chi_Minh",
+    }),
+  };
+}
 
 /** Các cách sắp xếp nhanh trên thanh công cụ (dùng chung state sắp xếp với bảng). */
 export const QUICK_SORTS: Array<{ id: ProductColumnId; asc: boolean; label: string; hint: string }> = [
@@ -70,17 +87,15 @@ export function ProductGrid({
   onRemove?: (row: NicheResearchRow) => void;
 }) {
   const { favSet, toggleFavorite } = useFavoriteAsins();
+  const scanInfo = scannedAt ? formatScanDate(scannedAt) : null;
   return (
     <ul className="grid grid-cols-2 gap-3 p-3 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 2xl:grid-cols-6">
       {rows.map((row, index) => {
         const m = row.metrics;
-        const c = row.classification;
         const image = m?.image || row.hit.image;
         const title = decodeEntities(m?.title || row.hit.title || row.hit.asin);
         const age = rowListingDays(row, scannedAt);
         const isNew = age.days != null && age.days <= NEW_LISTING_DAYS;
-        const design = DESIGN_LABELS[c?.designType ?? "unknown"];
-        const material = MATERIAL_LABELS[c?.material ?? "unknown"];
         const { value: growth } = shownGrowth(row);
         const sales = salesDisplay(row);
         const isFav = favSet.has(row.hit.asin);
@@ -137,15 +152,25 @@ export function ProductGrid({
                   )}
                 </div>
                 <p className="line-clamp-2 font-medium text-slate-900">{title}</p>
-                {m?.rating != null && (
-                  <p className="tabular-nums text-slate-600">
-                    <span aria-hidden="true" className="text-amber-400">★</span> {m.rating.toFixed(1)} · {fmt(m.reviews)} review
-                  </p>
+                {(m?.rating != null || scanInfo) && (
+                  <div className="flex items-center justify-between gap-2 tabular-nums">
+                    {m?.rating != null ? (
+                      <p className="text-slate-600">
+                        <span aria-hidden="true" className="text-amber-400">★</span> {m.rating.toFixed(1)} · {fmt(m.reviews)} review
+                      </p>
+                    ) : (
+                      <span />
+                    )}
+                    {scanInfo && (
+                      <span
+                        title={`Thời gian quét: ${scanInfo.full}`}
+                        className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[11px] font-medium text-slate-700"
+                      >
+                        Quét {scanInfo.date}
+                      </span>
+                    )}
+                  </div>
                 )}
-                <p className="flex flex-wrap gap-1">
-                  {material && <span className="rounded bg-slate-100 px-1.5 text-[12px] font-medium text-slate-700">{material}</span>}
-                  {design && <span className="rounded bg-violet-50 px-1.5 text-[12px] font-semibold text-violet-700">{design}</span>}
-                </p>
                 <p className={`mt-auto flex items-center justify-between gap-2 pt-1 text-[12px] text-slate-500 ${onRemove ? "pr-7" : ""}`}>
                   <span className="font-mono">{row.hit.asin}</span>
                   {age.days != null && (

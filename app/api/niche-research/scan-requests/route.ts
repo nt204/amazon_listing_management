@@ -19,6 +19,7 @@ import {
   markScanRequestsSeen,
   moveScanRequest,
   pinScanRequest,
+  previewRequestKeywords,
   resolveRequestKeywords,
   REUSE_FRESH_DAYS,
   ScanRequestError,
@@ -74,7 +75,15 @@ export async function POST(request: Request) {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
     const actorRef = { id: scope.actorId, name: actor.displayName || scope.actorId };
-    const body = (await readJsonBody(request, 250_000)) as { ids?: unknown; keywords?: unknown; seen?: unknown; larkNotify?: unknown };
+    const body = (await readJsonBody(request, 250_000)) as {
+      ids?: unknown;
+      keywords?: unknown;
+      preview?: unknown;
+      historyIds?: unknown;
+      recrawlIds?: unknown;
+      seen?: unknown;
+      larkNotify?: unknown;
+    };
 
     if (typeof body.larkNotify === "boolean") {
       await setNicheLarkSetting(scope.teamId, scope.actorId, body.larkNotify);
@@ -82,6 +91,13 @@ export async function POST(request: Request) {
     }
     if (body.seen === true) {
       return Response.json({ seen: await markScanRequestsSeen(scope.teamId, scope.actorId) });
+    }
+
+    if (body.preview === true && body.keywords !== undefined) {
+      const keywords = parseKeywords(body.keywords);
+      if (keywords.length === 0) throw new ApiError("Nhập ít nhất một cụm từ (từ 3 ký tự).", 400);
+      if (keywords.length > MAX_KEYWORDS) throw new ApiError(`Mỗi lần gửi tối đa ${MAX_KEYWORDS} cụm từ.`, 400);
+      return Response.json(await previewRequestKeywords(scope.teamId, keywords));
     }
 
     let items: Array<{ id: string; keyword: string }>;
@@ -131,9 +147,17 @@ export async function POST(request: Request) {
         return item ? [{ id, keyword: item.keyword }] : [];
       });
     }
+    const historyIds = new Set(
+      Array.isArray(body.historyIds) ? body.historyIds.filter((v): v is string => typeof v === "string" && UUID_RE.test(v)) : [],
+    );
+    const recrawlIds = new Set(
+      Array.isArray(body.recrawlIds) ? body.recrawlIds.filter((v): v is string => typeof v === "string" && UUID_RE.test(v)) : [],
+    );
     const { created, reused, batchId, alreadyOpen } = await createScanRequests(scope.teamId, items, actorRef, {
-      // Gõ cụm từ: keyword vừa quét xong trong 3 ngày thì dùng luôn kết quả. Bấm "Quét lại" (ids) thì quét thật.
+      // Gõ cụm từ: keyword vừa quét xong trong 3 ngày thì dùng luôn kết quả (trừ khi người dùng chọn quét lại). Bấm "Quét lại" (ids) thì quét thật.
       reuseFreshDays: body.keywords !== undefined ? REUSE_FRESH_DAYS : undefined,
+      forceReuseItemIds: historyIds.size ? historyIds : undefined,
+      forceRecrawlItemIds: recrawlIds.size ? recrawlIds : undefined,
     });
     return Response.json({
       created,

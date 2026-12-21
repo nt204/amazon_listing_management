@@ -47,6 +47,10 @@ type SortKey =
   | "podCount"
   | "totalSales"
   | "podSales"
+  | "ownUnits"
+  | "ownRevenue"
+  | "avgUnits"
+  | "avgRevenue"
   | "winners"
   | "newWinners"
   | "medianPrice"
@@ -71,12 +75,14 @@ const COLUMNS: Array<{
   sort?: boolean;
   def: boolean;
 }> = [
-  // Kết luận nhanh — ngay cạnh tên ngách
-  { id: "verdictScore", label: "Đánh giá", sub: "độ dễ vào", sort: true, def: true },
-  // Quy mô
-  { id: "podSales", label: "Bán/tháng", sub: "POD · quy mô ngách", right: true, sort: true, def: true },
-  // Cạnh tranh
+  // Số lượng ASIN
   { id: "podCount", label: "ASIN", sub: "số ASIN thu được", right: true, sort: true, def: true },
+  // Quy mô & doanh số
+  { id: "ownUnits", label: "Units/tháng", sub: "ASIN có số riêng", right: true, sort: true, def: true },
+  { id: "ownRevenue", label: "Sales/tháng", sub: "tiền bán được ($)", right: true, sort: true, def: true },
+  { id: "avgUnits", label: "TB units", sub: "units / ASIN có số", right: true, sort: true, def: true },
+  { id: "avgRevenue", label: "TB sales", sub: "tiền / ASIN có số", right: true, sort: true, def: true },
+  // Cạnh tranh
   { id: "avgReviews", label: "Review TB", sub: "đối thủ mạnh cỡ nào", right: true, sort: true, def: true },
   // Cơ hội
   { id: "newWinners", label: "Mới nổi", sub: "người mới vẫn bán được", right: true, sort: true, def: true },
@@ -84,6 +90,8 @@ const COLUMNS: Array<{
   // Mẫu bán chạy để xem design
   { id: "top", label: "Top bán chạy", sub: "bấm ảnh mở Amazon", def: true },
   // Ẩn mặc định — bật lại ở "Cột"
+  { id: "verdictScore", label: "Đánh giá", sub: "độ dễ vào", sort: true, def: false },
+  { id: "podSales", label: "Bán/tháng (cả nhóm)", sub: "POD · quy mô ngách", right: true, sort: true, def: false },
   { id: "trendPct", label: "Xu hướng", sub: "so lần trước", right: true, sort: true, def: false },
   { id: "winners", label: "Bán tốt", sub: "số ASIN", right: true, sort: true, def: false },
   { id: "fbaPct", label: "% FBA", right: true, sort: true, def: false },
@@ -131,6 +139,10 @@ const DEFAULT_COLUMNS = COLUMNS.filter((c) => c.def).map((c) => c.id);
  */
 const COLUMN_WIDTH: Record<ColumnId, number> = {
   podSales: 140,
+  ownUnits: 120,
+  ownRevenue: 130,
+  avgUnits: 110,
+  avgRevenue: 120,
   podCount: 110,
   avgReviews: 150,
   newWinners: 170,
@@ -161,7 +173,7 @@ function SortArrow({ active, asc }: { active: boolean; asc: boolean }) {
 }
 
 // --- Cột đang hiện: nhớ trong localStorage (tiện riêng mỗi người; lỗi/không có thì dùng mặc định) ---
-const COLUMNS_KEY = "niche-research:market-columns:v3";
+const COLUMNS_KEY = "niche-research:market-columns:v6";
 const COLUMNS_EVENT = "niche-research-market-columns";
 function readColumns(): string {
   try {
@@ -419,6 +431,14 @@ const HELP: Record<string, string> = {
     "Tổng lượt bán/tháng ước tính (SellerSprite) của mọi ASIN trong ngách. ASIN nhiều biến thể có thể bị tính theo cả listing cha nên số hơi cao.",
   podSales:
     "Tổng sales/tháng ước tính của các ASIN POD (mỗi ASIN cha tính 1 lần) — độ lớn phần thị trường mình có thể chen vào. Nhãn Lớn / Vừa / Nhỏ chia theo con số này.",
+  ownUnits:
+    "Tổng số lượng bán được/tháng (units) của các ASIN đã có số riêng (H10 Xray, số con tra bù, SellerSprite 1 biến thể) hoặc nhãn 'X+ bought' Amazon. ASIN nhiều biến thể chưa có số riêng được bỏ qua.",
+  ownRevenue:
+    "Tổng tiền bán được ước tính/tháng ($) = cộng (Units × Giá) của các ASIN đã có số riêng (hoặc monthlyRevenue từ SellerSprite 1 biến thể). ASIN chưa có số riêng hoặc chưa có giá được bỏ qua.",
+  avgUnits:
+    "Trung bình units/tháng trên mỗi ASIN = Tổng Units/tháng ÷ Số ASIN có số bán riêng.",
+  avgRevenue:
+    "Trung bình tiền bán được/tháng ($) trên mỗi ASIN = Tổng Sales/tháng ÷ Số ASIN có doanh thu riêng.",
   avgReviews:
     "Số review trung bình của các ASIN trong ngách (2 trang search đầu). Thấp = đối thủ còn non, dễ vào; cao = ngách đã chín.",
   medianPrice:
@@ -806,6 +826,42 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
       ) : (
         "–"
       );
+    case "ownUnits": {
+      if (s?.ownUnits == null) return <span className="text-slate-400" title="Chưa có dữ liệu tính riêng — hệ thống đang cập nhật bù">–</span>;
+      const tip = `Cách tính: Tổng units/tháng của ${fmt(s.ownUnitsCount)} ASIN có số riêng (H10 Xray / 1 biến thể / nhãn bought Amazon). Bỏ qua ASIN nhiều biến thể chưa có số riêng.`;
+      return (
+        <span title={tip} className="font-medium tabular-nums text-slate-900">
+          {fmt(Math.round(s.ownUnits))}
+        </span>
+      );
+    }
+    case "ownRevenue": {
+      if (s?.ownRevenue == null) return <span className="text-slate-400" title="Chưa có dữ liệu tính riêng — hệ thống đang cập nhật bù">–</span>;
+      const tip = `Cách tính: Tổng (Units × Giá) của ${fmt(s.ownRevenueCount)} ASIN có số riêng và có giá.`;
+      return (
+        <span title={tip} className="font-medium tabular-nums text-slate-900">
+          ${fmt(Math.round(s.ownRevenue))}
+        </span>
+      );
+    }
+    case "avgUnits": {
+      if (s?.avgUnits == null) return <span className="text-slate-400" title="Chưa có ASIN có số riêng để tính trung bình">–</span>;
+      const tip = `Cách tính: ${fmt(Math.round(s.ownUnits ?? 0))} units ÷ ${fmt(s.ownUnitsCount)} ASIN có số = ${fmt(Math.round(s.avgUnits))} units/ASIN`;
+      return (
+        <span title={tip} className="tabular-nums text-slate-800">
+          {fmt(Math.round(s.avgUnits))}
+        </span>
+      );
+    }
+    case "avgRevenue": {
+      if (s?.avgRevenue == null) return <span className="text-slate-400" title="Chưa có ASIN có doanh thu riêng để tính trung bình">–</span>;
+      const tip = `Cách tính: $${fmt(Math.round(s.ownRevenue ?? 0))} ÷ ${fmt(s.ownRevenueCount)} ASIN có doanh thu = $${fmt(Math.round(s.avgRevenue))}/ASIN`;
+      return (
+        <span title={tip} className="tabular-nums text-slate-800">
+          ${fmt(Math.round(s.avgRevenue))}
+        </span>
+      );
+    }
     case "medianPrice":
       return s?.medianPrice != null ? `$${s.medianPrice}` : "–";
     case "fbaPct":
@@ -888,12 +944,20 @@ async function fetchPodAsins(): Promise<Record<string, number[]>> {
   return byRun;
 }
 
+function parseAsinQuery(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const dpMatch = trimmed.match(/\/(?:dp|gp\/product)\/([A-Z0-9]{10})(?:[/?#]|$)/i);
+  const candidate = (dpMatch ? dpMatch[1] : trimmed).toUpperCase();
+  return /^(?=.*\d)[A-Z0-9]{10}$/.test(candidate) ? candidate : null;
+}
+
 export function MarketOverview({
   onOpenRun,
   onDefChange,
   refreshKey,
 }: {
-  onOpenRun: (runId: string, fulfillment?: "" | "fba" | "fbm") => void;
+  onOpenRun: (runId: string, fulfillment?: "" | "fba" | "fbm", searchAsin?: string) => void;
   /** Báo cách đếm Bán tốt / Mới nổi đang áp dụng (cho bảng giải thích ở góc trên trang). */
   onDefChange?: (def: Def) => void;
   refreshKey?: unknown;
@@ -907,13 +971,16 @@ export function MarketOverview({
   const [productType, setProductType] = useState("ornament");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
+  const asinQuery = useMemo(() => parseAsinQuery(deferredQuery), [deferredQuery]);
+  const [asinMatch, setAsinMatch] = useState<{ asin: string; runIds: Set<string> } | null>(null);
+  const asinSearching = Boolean(asinQuery && asinMatch?.asin !== asinQuery);
   // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
   const onlyCrawled = true;
   const [hideZeroAsin, setHideZeroAsin] = useState(false);
   // Tuổi listing tính vào số liệu ngách: ≤ 3 / 6 / 12 tháng hoặc mọi listing (mặc định 12 tháng)
   const [ageWindow, setAgeWindow] = useState<AgeChoice>(DEFAULT_AGE);
   const [draftAge, setDraftAge] = useState<AgeChoice>(DEFAULT_AGE);
-  const [sortKey, setSortKey] = useState<SortKey>("podSales");
+  const [sortKey, setSortKey] = useState<SortKey>("ownUnits");
   const [visibleColumns, setVisibleColumns] = useMarketColumns();
   const shownColumns = COLUMNS.filter((c) => visibleColumns.includes(c.id));
   const tableMinWidth = NICHE_COL_WIDTH + shownColumns.reduce((sum, c) => sum + COLUMN_WIDTH[c.id], 0);
@@ -993,6 +1060,22 @@ export function MarketOverview({
     };
   }, [refreshKey]);
 
+  useEffect(() => {
+    if (!asinQuery) return;
+    let cancelled = false;
+    fetch(`/api/niche-research/overview/find-asin?asin=${encodeURIComponent(asinQuery)}`, { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : { runIds: [] }))
+      .then((body: { runIds?: string[] }) => {
+        if (!cancelled) setAsinMatch({ asin: asinQuery, runIds: new Set(body.runIds ?? []) });
+      })
+      .catch(() => {
+        if (!cancelled) setAsinMatch({ asin: asinQuery, runIds: new Set() });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [asinQuery]);
+
   // Đếm lại Bán tốt / Mới nổi theo định nghĩa đang đặt (từ points lưu trong tóm tắt mỗi lần quét)
   const derivedRows = useMemo(
     () =>
@@ -1056,14 +1139,16 @@ export function MarketOverview({
           (r.summary?.fbaPct != null &&
             (fulfillment === "fba" ? r.summary.fbaPct >= 50 : r.summary.fbaPct < 50))) &&
         (!q ||
-          r.keyword.toLowerCase().includes(q) ||
-          (r.niche ?? "").toLowerCase().includes(q) ||
-          (r.variants ?? []).some((v) => v.toLowerCase().includes(q))) &&
+          (asinQuery
+            ? Boolean(r.lastRunId && asinMatch?.asin === asinQuery && asinMatch.runIds.has(r.lastRunId))
+            : r.keyword.toLowerCase().includes(q) ||
+              (r.niche ?? "").toLowerCase().includes(q) ||
+              (r.variants ?? []).some((v) => v.toLowerCase().includes(q)))) &&
         (!onlyCrawled || r.summary) &&
         (!hideZeroAsin || (r.summary?.podCount ?? 0) > 0) &&
         inRanges(r, ranges),
     );
-  }, [derivedRows, productType, group, fulfillment, deferredQuery, onlyCrawled, hideZeroAsin, ranges]);
+  }, [derivedRows, productType, group, fulfillment, deferredQuery, asinQuery, asinMatch, onlyCrawled, hideZeroAsin, ranges]);
 
   const stats = useMemo(() => {
     const prices: number[] = [];
@@ -1176,10 +1261,16 @@ export function MarketOverview({
             data-tour="niche-search-input"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Tìm ngách"
+            placeholder="Tìm ngách hoặc dán ASIN"
+            title="Nhập tên ngách hoặc dán mã ASIN / link Amazon để tìm các ngách có chứa ASIN đó"
             className="relative z-10 min-h-[40px] w-full rounded-lg border border-slate-300 bg-transparent pl-3 pr-14 focus-visible:outline-2 focus-visible:outline-[#2D8952]"
           />
         </div>
+        {asinQuery && (
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECFDF5] px-2.5 py-1 text-[12px] font-semibold text-[#236E41] ring-1 ring-[#6EE7B7]">
+            {asinSearching ? `Đang tìm ${asinQuery}…` : `Ngách chứa ${asinQuery}`}
+          </span>
+        )}
         <select
           data-tour="niche-group-select"
           aria-label="Lọc theo nhóm ngách"
@@ -1586,7 +1677,7 @@ export function MarketOverview({
                   data-tour={
                     c.id === "verdictScore"
                       ? "niche-col-verdict"
-                      : c.id === "podSales"
+                      : c.id === "ownUnits"
                         ? "niche-col-sales"
                         : c.id === "newWinners"
                           ? "niche-col-new"
@@ -1657,7 +1748,7 @@ export function MarketOverview({
               </>
             )}
             {pageRows.map((r, idx) => {
-              const open = () => r.lastRunId && onOpenRun(r.lastRunId, fulfillment);
+              const open = () => r.lastRunId && onOpenRun(r.lastRunId, fulfillment, asinQuery ?? undefined);
               return (
                 <Fragment key={r.watchItemId}>
                   <tr
