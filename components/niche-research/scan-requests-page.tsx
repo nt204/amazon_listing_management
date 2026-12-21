@@ -37,6 +37,7 @@ import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json,
 
 const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
 const MAX_KEYWORDS = 1000;
+const DEFAULT_PAGE_SIZE = 50;
 const FAST_MS = 5_000;
 const SLOW_MS = 30_000;
 const API = "/api/niche-research/scan-requests";
@@ -129,6 +130,8 @@ export function ScanRequestsPage({
   const [asc, setAsc] = useState(false);
   // Của tôi / Mọi người (yêu cầu quét của cả team 30 ngày, kèm tên người gửi)
   const [who, setWho] = useState<"mine" | "all">("mine");
+  const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
+  const sectionRef = useRef<HTMLElement>(null);
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
   const lastStage = useRef<Map<string, ScanRequestView["stage"]> | null>(null);
@@ -271,6 +274,19 @@ export function ScanRequestsPage({
     if (vb == null) return -1;
     return (va - vb) * dir;
   });
+  const pageKey = useMemo(
+    () => JSON.stringify([who, filter, fulfillment, q, ranges, sortKey, asc, pageSize]),
+    [who, filter, fulfillment, q, ranges, sortKey, asc, pageSize],
+  );
+  const [pageState, setPageState] = useState({ key: pageKey, page: 1 });
+  const totalPages = Math.max(1, Math.ceil(sortedShown.length / pageSize));
+  const page = Math.min(pageState.key === pageKey ? pageState.page : 1, totalPages);
+  const setPage = (p: number) => setPageState({ key: pageKey, page: p });
+  const goToPage = (p: number) => {
+    setPage(p);
+    sectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  const pageRows = sortedShown.slice((page - 1) * pageSize, page * pageSize);
 
   async function act(id: string, run: () => Promise<unknown>, ok?: string) {
     setBusyId(id);
@@ -330,7 +346,7 @@ export function ScanRequestsPage({
         </p>
       )}
 
-      <section aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
+      <section ref={sectionRef} aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
           <SearchBox value={query} onChange={setQuery} placeholder={who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
           <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
@@ -540,7 +556,7 @@ export function ScanRequestsPage({
                 </tr>
               )}
 
-              {sortedShown.map((r) => (
+              {pageRows.map((r) => (
                 <ScannedRow
                   key={r.id}
                   r={r}
@@ -556,6 +572,83 @@ export function ScanRequestsPage({
             </tbody>
           </table>
         </div>
+        {sortedShown.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 text-[14px]/[20px] text-slate-700">
+            <div className="flex flex-wrap items-center gap-3">
+              <span>
+                Hiển thị{" "}
+                <b className="tabular-nums text-slate-950">
+                  {num((page - 1) * pageSize + 1)}–{num(Math.min(page * pageSize, sortedShown.length))}
+                </b>{" "}
+                / <b className="tabular-nums text-slate-950">{num(sortedShown.length)}</b> ngách
+              </span>
+              <label className="flex items-center gap-2 border-l border-slate-200 pl-3 font-medium">
+                Dòng/trang
+                <select
+                  aria-label="Dòng mỗi trang"
+                  value={pageSize}
+                  onChange={(e) => setPageSize(Number(e.target.value))}
+                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                >
+                  {[25, 50, 100, 200].map((n) => (
+                    <option key={n} value={n}>{n}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  { label: "« Đầu", to: 1, disabled: page <= 1, title: "Trang đầu" },
+                  { label: "‹ Trước", to: page - 1, disabled: page <= 1, title: "Trang trước" },
+                ] as const
+              ).map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  title={b.title}
+                  disabled={b.disabled}
+                  onClick={() => goToPage(b.to)}
+                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                >
+                  {b.label}
+                </button>
+              ))}
+              <label className="flex items-center gap-1.5 font-medium">
+                Trang
+                <select
+                  aria-label="Trang"
+                  value={page}
+                  disabled={totalPages === 1}
+                  onChange={(e) => goToPage(Number(e.target.value))}
+                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2 tabular-nums"
+                >
+                  {Array.from({ length: totalPages }, (_, i) => (
+                    <option key={i + 1} value={i + 1}>{i + 1}</option>
+                  ))}
+                </select>
+                <span aria-hidden="true">/ {totalPages}</span>
+              </label>
+              {(
+                [
+                  { label: "Sau ›", to: page + 1, disabled: page >= totalPages, title: "Trang sau" },
+                  { label: "Cuối »", to: totalPages, disabled: page >= totalPages, title: "Trang cuối" },
+                ] as const
+              ).map((b) => (
+                <button
+                  key={b.label}
+                  type="button"
+                  title={b.title}
+                  disabled={b.disabled}
+                  onClick={() => goToPage(b.to)}
+                  className="min-h-[36px] rounded-lg border border-slate-300 bg-white px-2.5 font-semibold hover:bg-slate-50 disabled:opacity-40"
+                >
+                  {b.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
       </section>
 
       {queueOpen && (
