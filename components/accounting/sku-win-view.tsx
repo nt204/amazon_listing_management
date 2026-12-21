@@ -1153,6 +1153,53 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
 
               {/* Header màu cam chuẩn Bảng Mã (#ff9900) với ColumnHeaderCell (drag, resize, auto-fit, context menu) */}
               <thead className="sticky top-0 z-30 select-none bg-[#ff9900] text-slate-950">
+                {!fbm && availableExpanded && visibleColumns.some((c) => c.id === "available_now") && (() => {
+                  const fbaIdx = visibleColumns.findIndex((c) => c.id === "fba_available_now");
+                  const availIdx = visibleColumns.findIndex((c) => c.id === "available_now");
+                  if (fbaIdx < 0 || availIdx !== fbaIdx + 2) return null;
+                  const before = visibleColumns.slice(0, fbaIdx);
+                  const after = visibleColumns.slice(availIdx + 1);
+                  return (
+                    <tr className="bg-[#ff9900] text-slate-950">
+                      {before.map((c) => {
+                        const f = getCellFreezeProps(c.id, true);
+                        return (
+                          <th
+                            key={`grp-${c.id}`}
+                            style={f.isFrozen ? { ...f.style, backgroundColor: "#ff9900" } : undefined}
+                            className={`h-6 bg-[#ff9900] border-b border-amber-600/70 ${
+                              f.isBoundary ? "border-r-2 !border-r-amber-700" : "border-r border-amber-600/70"
+                            }`}
+                          />
+                        );
+                      })}
+                      <th
+                        colSpan={3}
+                        className="h-6 py-0.5 px-2 bg-[#ff9900] border-b border-amber-600/70 border-r border-amber-600/70"
+                      >
+                        <div className="flex items-center gap-1">
+                          <span className="h-2.5 w-0.5 shrink-0 bg-slate-900 translate-y-0.5" />
+                          <span className="h-0.5 flex-1 bg-slate-900" />
+                          <button
+                            type="button"
+                            onClick={toggleAvailableExpanded}
+                            aria-expanded={true}
+                            title="Thu gọn 2 cột FBA available now & AWD available now"
+                            className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
+                          >
+                            <MinusIcon size={9} weight="bold" />
+                          </button>
+                        </div>
+                      </th>
+                      {after.map((c) => (
+                        <th
+                          key={`grp-${c.id}`}
+                          className="h-6 bg-[#ff9900] border-b border-amber-600/70 border-r border-amber-600/70"
+                        />
+                      ))}
+                    </tr>
+                  );
+                })()}
                 {/* ROW 1: COLUMN HEADERS */}
                 <tr className="text-[15px] font-bold shadow-xs">
                   {visibleColumns.map((col) => {
@@ -1245,7 +1292,7 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                             )}
                             {columnFilters[col.id] && <FunnelIcon size={11} weight="fill" className="shrink-0 text-slate-900" />}
                           </span>
-                          {col.id === "available_now" && !fbm && (
+                          {col.id === "available_now" && !fbm && !availableExpanded && (
                             <button
                               type="button"
                               onMouseDown={(e) => e.stopPropagation()}
@@ -1253,11 +1300,11 @@ export function SkuWinView({ variant = "win" }: { variant?: "win" | "fbm_fixed" 
                                 e.stopPropagation();
                                 toggleAvailableExpanded();
                               }}
-                              aria-expanded={availableExpanded}
-                              title={availableExpanded ? "Thu gọn cột FBA / AWD available now" : "Mở rộng 2 cột FBA available now & AWD available now"}
+                              aria-expanded={false}
+                              title="Mở rộng 2 cột FBA available now & AWD available now"
                               className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-[3px] border border-slate-900 bg-white text-slate-900 hover:bg-amber-100"
                             >
-                              {availableExpanded ? <MinusIcon size={9} weight="bold" /> : <PlusIcon size={9} weight="bold" />}
+                              <PlusIcon size={9} weight="bold" />
                             </button>
                           )}
                         </div>
