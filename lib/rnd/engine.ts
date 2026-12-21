@@ -1036,8 +1036,8 @@ export async function loadMarketClusters(teamId: string): Promise<{
     price: number | null;
     created_at: string;
   }>(
-    `SELECT DISTINCT ON (i.asin)
-       COALESCE(NULLIF(TRIM(i.niche), ''), NULLIF(TRIM(i.data->'classification'->>'niche'), ''), NULLIF(TRIM(r.seed_keyword), ''), 'General POD') AS niche,
+    `SELECT
+       COALESCE(NULLIF(TRIM(i.niche), ''), NULLIF(TRIM(i.data->'classification'->>'niche'), ''), NULLIF(TRIM(x.seed_keyword), ''), 'General POD') AS niche,
        LOWER(COALESCE(NULLIF(TRIM(i.data->'classification'->>'productType'), ''), 'other')) AS product_type,
        i.asin,
        NULLIF(TRIM(i.data->'metrics'->>'parentAsin'), '') AS parent_asin,
@@ -1047,12 +1047,16 @@ export async function loadMarketClusters(teamId: string): Promise<{
        NULLIF(i.data->'metrics'->>'bsr', '')::int AS bsr,
        NULLIF(i.data->'metrics'->>'reviews', '')::int AS review_count,
        NULLIF(i.data->'metrics'->>'price', '')::numeric AS price,
-       r.created_at::text AS created_at
-     FROM niche_research_items i
-     JOIN niche_research_runs r ON r.id = i.run_id
-     WHERE r.team_id = $1
-       AND COALESCE(i.monthly_sales, 0) >= 30
-     ORDER BY i.asin, i.monthly_sales DESC NULLS LAST, r.created_at DESC`,
+       x.created_at::text AS created_at
+     FROM (
+       SELECT DISTINCT ON (i.asin) i.run_id, i.asin, r.seed_keyword, r.created_at
+       FROM niche_research_items i
+       JOIN niche_research_runs r ON r.id = i.run_id
+       WHERE r.team_id = $1
+         AND COALESCE(i.monthly_sales, 0) >= 30
+       ORDER BY i.asin, i.monthly_sales DESC NULLS LAST, r.created_at DESC
+     ) x
+     JOIN niche_research_items i ON i.run_id = x.run_id AND i.asin = x.asin`,
     [teamId]
   );
 
@@ -1069,7 +1073,7 @@ export async function loadMarketClusters(teamId: string): Promise<{
     product_type: string | null;
     snapshot_date: string;
   }>(
-    `SELECT DISTINCT ON (i.asin)
+    `SELECT
        i.asin,
        NULLIF(TRIM(i.data->'metrics'->>'parentAsin'), '') AS parent_asin,
        COALESCE(NULLIF(i.data->'metrics'->>'title', ''), NULLIF(i.data->'hit'->>'title', ''), i.asin) AS title,
@@ -1080,11 +1084,15 @@ export async function loadMarketClusters(teamId: string): Promise<{
        NULLIF(i.data->'metrics'->>'price', '')::numeric AS price,
        NULLIF(TRIM(i.data->'classification'->>'niche'), '') AS niche_tag,
        LOWER(COALESCE(NULLIF(TRIM(i.data->'classification'->>'productType'), ''), 'other')) AS product_type,
-       r.started_at::date::text AS snapshot_date
-     FROM nr_items i
-     JOIN nr_runs r ON r.id = i.run_id
-     WHERE r.started_at >= (now() - INTERVAL '14 days')
-     ORDER BY i.asin, r.started_at DESC`,
+       x.started_at::date::text AS snapshot_date
+     FROM (
+       SELECT DISTINCT ON (i.asin) i.run_id, i.asin, r.started_at
+       FROM nr_items i
+       JOIN nr_runs r ON r.id = i.run_id
+       WHERE r.started_at >= (now() - INTERVAL '14 days')
+       ORDER BY i.asin, r.started_at DESC
+     ) x
+     JOIN nr_items i ON i.run_id = x.run_id AND i.asin = x.asin`,
     []
   );
 

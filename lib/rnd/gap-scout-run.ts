@@ -124,7 +124,7 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
     i.data->'metrics'->>'reviews' AS reviews,
     i.data->'metrics'->>'price' AS price,
     i.data->'metrics'->>'availableDays' AS available_days,
-    r.finished_at AS at`;
+    x.at`;
   const where = `
     r.status = 'completed' AND r.finished_at > NOW() - make_interval(days => $1::int)
     AND i.data->'classification'->>'production' = 'pod'
@@ -132,7 +132,14 @@ export async function loadScoutAsins(sql: Sql, days: number): Promise<ScoutAsin[
     AND (COALESCE((i.data->'metrics'->>'monthlySales')::numeric, 0) > 0 OR COALESCE(i.data->'hit'->>'boughtText', '') <> '')`;
   const query = (items: string, runs: string) =>
     sql.unsafe<AsinRow[]>(
-      `SELECT DISTINCT ON (i.asin) ${fields} FROM ${items} i JOIN ${runs} r ON r.id = i.run_id WHERE ${where} ORDER BY i.asin, r.finished_at DESC`,
+      `SELECT ${fields}
+       FROM (
+         SELECT DISTINCT ON (i.asin) i.run_id, i.asin, r.finished_at AS at
+         FROM ${items} i JOIN ${runs} r ON r.id = i.run_id
+         WHERE ${where}
+         ORDER BY i.asin, r.finished_at DESC
+       ) x
+       JOIN ${items} i ON i.run_id = x.run_id AND i.asin = x.asin`,
       [days],
     );
   const niche = await query("niche_research_items", "niche_research_runs");

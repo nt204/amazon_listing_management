@@ -177,92 +177,177 @@ export async function GET(request: Request) {
         })
         : null;
 
-      // 1. Query Summary & Total Count trên TOÀN BỘ tập dữ liệu thỏa mãn bộ lọc
-      const summaryRows = await sql<Array<{
-        sku: string;
-        total_count: number;
-        total_spend: string;
-        total_sales: string;
-        total_orders: number;
-        total_clicks: number;
-        total_impressions: string;
-        exact_count: number;
-        exact_spend: string;
-        exact_sales: string;
-        exact_orders: number;
-        exact_clicks: number;
-        exact_impressions: string;
-      }>>`
-        WITH anchor AS (${anchorCte}),
-        daily_counts AS (
-          SELECT store_id, ad_type, COUNT(*) as cnt
-          FROM ppc_search_terms
-          WHERE report_granularity = 'DAILY'
-            ${storeId ? sql`AND store_id = ${storeId}` : sql``}
-          GROUP BY store_id, ad_type
-        ),
-        latest_range AS (
-          SELECT store_id, ad_type, MAX(report_end_date) as max_end_date
-          FROM ppc_search_terms
-          WHERE report_granularity = 'RANGE'
-            ${storeId ? sql`AND store_id = ${storeId}` : sql``}
-          GROUP BY store_id, ad_type
-        )
+      // Tính phạm vi (DAILY hay fallback RANGE mới nhất) 1 lần cho từng (store_id, ad_type) thay vì quét lại toàn bảng ở cả summary và rows
+      const scopeMeta = await sql<Array<{ store_id: string; ad_type: string; has_daily: boolean; max_end_date: string | null }>>`
         SELECT
-          ${search ? sql`upper(COALESCE(
+          s.id AS store_id,
+          a.ad_type,
+          EXISTS (
+            SELECT 1 FROM ppc_search_terms d
+            WHERE d.store_id = s.id AND d.ad_type = a.ad_type AND d.report_granularity = 'DAILY'
+          ) AS has_daily,
+          (
+            SELECT MAX(r.report_end_date)::text FROM ppc_search_terms r
+            WHERE r.store_id = s.id AND r.ad_type = a.ad_type AND r.report_granularity = 'RANGE'
+          ) AS max_end_date
+        FROM ppc_stores s
+        CROSS JOIN (VALUES ('SP'), ('SB'), ('SD')) AS a(ad_type)
+        WHERE s.team_id = ${scope.teamId}
+          ${storeId ? sql`AND s.id = ${storeId}` : sql``}
+      `;
+      const rangePairs = scopeMeta.filter((m) => !m.has_daily && m.max_end_date);
+      let rangeFallbackCond: ReturnType<typeof sql<Record<string, unknown>[]>> | null = null;
+      for (const m of rangePairs) {
+        const branch = sql`(p.store_id = ${m.store_id} AND p.ad_type = ${m.ad_type} AND p.report_granularity = 'RANGE' AND p.report_end_date = ${m.max_end_date}::date)`;
+        rangeFallbackCond = rangeFallbackCond ? sql`${rangeFallbackCond} OR ${branch}` : branch;
+      }
+      const granularityWhere = rangeFallbackCond
+        ? sql`((p.report_granularity = 'DAILY' AND p.report_date >= ${resolvedStartDate}::date AND p.report_date <= ${resolvedEndDate}::date) OR (${rangeFallbackCond}))`
+        : sql`(p.report_granularity = 'DAILY' AND p.report_date >= ${resolvedStartDate}::date AND p.report_date <= ${resolvedEndDate}::date)`;
+
+      // 1 & 2. Chạy song song Summary & Paginated Items trên cùng phạm vi đã khoanh
+      let orderClause = sql`p.spend DESC, p.orders DESC`;
+      if (sortBy === "sales") {
+        orderClause = sortDir === "ASC" ? sql`p.sales ASC, p.spend ASC` : sql`p.sales DESC, p.spend DESC`;
+      } else if (sortBy === "orders") {
+        orderClause = sortDir === "ASC" ? sql`p.orders ASC, p.sales ASC` : sql`p.orders DESC, p.sales DESC`;
+      } else if (sortBy === "clicks") {
+        orderClause = sortDir === "ASC" ? sql`p.clicks ASC, p.spend ASC` : sql`p.clicks DESC, p.spend DESC`;
+      } else if (sortBy === "impressions") {
+        orderClause = sortDir === "ASC" ? sql`p.impressions ASC, p.clicks ASC` : sql`p.impressions DESC, p.clicks DESC`;
+      } else if (sortBy === "cpc") {
+        orderClause = sortDir === "ASC"
+          ? sql`(CASE WHEN p.clicks > 0 THEN p.spend / p.clicks ELSE 999 END) ASC`
+          : sql`(CASE WHEN p.clicks > 0 THEN p.spend / p.clicks ELSE 0 END) DESC`;
+      } else if (sortBy === "acos") {
+        orderClause = sortDir === "ASC"
+          ? sql`(CASE WHEN p.sales > 0 THEN p.spend / p.sales ELSE 999 END) ASC`
+          : sql`(CASE WHEN p.sales > 0 THEN p.spend / p.sales ELSE 0 END) DESC`;
+      } else if (sortBy === "date") {
+        orderClause = sortDir === "ASC" ? sql`p.report_date ASC, p.id ASC` : sql`p.report_date DESC, p.id DESC`;
+      } else {
+        orderClause = sortDir === "ASC" ? sql`p.spend ASC, p.orders ASC` : sql`p.spend DESC, p.orders DESC`;
+      }
+
+      const offset = (page - 1) * pageSize;
+
+      const [summaryRows, rows] = await Promise.all([
+        sql<Array<{
+          sku: string;
+          total_count: number;
+          total_spend: string;
+          total_sales: string;
+          total_orders: number;
+          total_clicks: number;
+          total_impressions: string;
+          exact_count: number;
+          exact_spend: string;
+          exact_sales: string;
+          exact_orders: number;
+          exact_clicks: number;
+          exact_impressions: string;
+        }>>`
+          SELECT
+            ${search ? sql`upper(COALESCE(
+              NULLIF(trim(p.sku), ''),
+              NULLIF(trim(p.portfolio_name), ''),
+              substring(p.campaign_name from '([A-Za-z]{2,5}[0-9]{4,8}[A-Za-z0-9]*)'),
+              'UNKNOWN_SKU'
+            ))` : sql`'ALL'::text`} AS sku,
+            COUNT(*)::integer AS total_count,
+            COALESCE(SUM(p.spend), 0)::numeric AS total_spend,
+            COALESCE(SUM(p.sales), 0)::numeric AS total_sales,
+            COALESCE(SUM(p.orders), 0)::integer AS total_orders,
+            COALESCE(SUM(p.clicks), 0)::integer AS total_clicks,
+            COALESCE(SUM(p.impressions), 0)::bigint AS total_impressions,
+            COUNT(*) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search})))::integer AS exact_count,
+            COALESCE(SUM(p.spend) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::numeric AS exact_spend,
+            COALESCE(SUM(p.sales) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::numeric AS exact_sales,
+            COALESCE(SUM(p.orders) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::integer AS exact_orders,
+            COALESCE(SUM(p.clicks) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::integer AS exact_clicks,
+            COALESCE(SUM(p.impressions) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::bigint AS exact_impressions
+          FROM ppc_search_terms p
+          JOIN ppc_stores s ON s.id = p.store_id
+          WHERE s.team_id = ${scope.teamId}
+            ${storeId ? sql`AND p.store_id = ${storeId}` : sql``}
+            ${skuFilter}
+            ${searchFilter}
+            ${campaignFilter}
+            ${adGroupFilter}
+            ${clicksFilter}
+            ${ordersFilter}
+            ${acosFilter}
+            ${rangeFilter}
+            ${matchTypeFilterClause}
+            ${performanceFilterClause}
+            AND ${granularityWhere}
+          ${search ? sql`GROUP BY upper(COALESCE(
             NULLIF(trim(p.sku), ''),
             NULLIF(trim(p.portfolio_name), ''),
             substring(p.campaign_name from '([A-Za-z]{2,5}[0-9]{4,8}[A-Za-z0-9]*)'),
             'UNKNOWN_SKU'
-          ))` : sql`'ALL'::text`} AS sku,
-          COUNT(*)::integer AS total_count,
-          COALESCE(SUM(p.spend), 0)::numeric AS total_spend,
-          COALESCE(SUM(p.sales), 0)::numeric AS total_sales,
-          COALESCE(SUM(p.orders), 0)::integer AS total_orders,
-          COALESCE(SUM(p.clicks), 0)::integer AS total_clicks,
-          COALESCE(SUM(p.impressions), 0)::bigint AS total_impressions,
-          COUNT(*) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search})))::integer AS exact_count,
-          COALESCE(SUM(p.spend) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::numeric AS exact_spend,
-          COALESCE(SUM(p.sales) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::numeric AS exact_sales,
-          COALESCE(SUM(p.orders) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::integer AS exact_orders,
-          COALESCE(SUM(p.clicks) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::integer AS exact_clicks,
-          COALESCE(SUM(p.impressions) FILTER (WHERE lower(trim(p.customer_search_term)) = lower(trim(${search}))), 0)::bigint AS exact_impressions
-        FROM ppc_search_terms p
-        JOIN ppc_stores s ON s.id = p.store_id
-        LEFT JOIN daily_counts dc ON dc.store_id = p.store_id AND dc.ad_type = p.ad_type
-        LEFT JOIN latest_range lr ON lr.store_id = p.store_id AND lr.ad_type = p.ad_type
-        WHERE s.team_id = ${scope.teamId}
-          ${storeId ? sql`AND p.store_id = ${storeId}` : sql``}
-          ${skuFilter}
-          ${searchFilter}
-          ${campaignFilter}
-          ${adGroupFilter}
-          ${clicksFilter}
-          ${ordersFilter}
-          ${acosFilter}
-          ${rangeFilter}
-          ${matchTypeFilterClause}
-          ${performanceFilterClause}
-          AND (
-            (
-              p.report_granularity = 'DAILY'
-              AND p.report_date >= ${resolvedStartDate}::date
-              AND p.report_date <= ${resolvedEndDate}::date
-            )
-            OR
-            (
-              p.report_granularity = 'RANGE'
-              AND (dc.cnt IS NULL OR dc.cnt = 0)
-              AND p.report_end_date = lr.max_end_date
-            )
-          )
-        ${search ? sql`GROUP BY upper(COALESCE(
-          NULLIF(trim(p.sku), ''),
-          NULLIF(trim(p.portfolio_name), ''),
-          substring(p.campaign_name from '([A-Za-z]{2,5}[0-9]{4,8}[A-Za-z0-9]*)'),
-          'UNKNOWN_SKU'
-        ))` : sql``}
-      `;
+          ))` : sql``}
+        `,
+        sql<Array<{
+          id: string;
+          store_id: string;
+          store_name: string;
+          campaign_id: string | null;
+          campaign_name: string;
+          ad_group_id: string | null;
+          ad_group_name: string;
+          keyword_id: string | null;
+          target_keyword: string | null;
+          customer_search_term: string;
+          match_type: string;
+          ad_type: string;
+          impressions: number;
+          clicks: number;
+          spend: string;
+          sales: string;
+          orders: number;
+          report_date: string;
+          coverage_days: number;
+        }>>`
+          SELECT
+            p.id,
+            p.store_id,
+            s.name AS store_name,
+            p.campaign_id,
+            p.campaign_name,
+            p.ad_group_id,
+            p.ad_group_name,
+            p.keyword_id,
+            p.target_keyword,
+            p.customer_search_term,
+            p.match_type,
+            p.ad_type,
+            p.impressions::integer AS impressions,
+            p.clicks::integer AS clicks,
+            p.spend::numeric AS spend,
+            p.sales::numeric AS sales,
+            p.orders::integer AS orders,
+            p.report_date::text AS report_date,
+            GREATEST(1, p.report_end_date - p.report_start_date + 1)::integer AS coverage_days
+          FROM ppc_search_terms p
+          JOIN ppc_stores s ON s.id = p.store_id
+          WHERE s.team_id = ${scope.teamId}
+            ${storeId ? sql`AND p.store_id = ${storeId}` : sql``}
+            ${skuFilter}
+            ${searchFilter}
+            ${campaignFilter}
+            ${adGroupFilter}
+            ${clicksFilter}
+            ${ordersFilter}
+            ${acosFilter}
+            ${rangeFilter}
+            ${matchTypeFilterClause}
+            ${performanceFilterClause}
+            AND ${granularityWhere}
+          ORDER BY ${orderClause}
+          LIMIT ${pageSize} OFFSET ${offset}
+        `,
+      ]);
 
       const rawSummary = summaryRows.reduce((totalRow, row) => ({
         sku: "ALL",
@@ -296,121 +381,6 @@ export async function GET(request: Request) {
 
       const total = Number(rawSummary.total_count || 0);
       const totalPages = Math.max(1, Math.ceil(total / pageSize));
-      const offset = (page - 1) * pageSize;
-
-      // 2. Dynamic Order By
-      let orderClause = sql`p.spend DESC, p.orders DESC`;
-      if (sortBy === "sales") {
-        orderClause = sortDir === "ASC" ? sql`p.sales ASC, p.spend ASC` : sql`p.sales DESC, p.spend DESC`;
-      } else if (sortBy === "orders") {
-        orderClause = sortDir === "ASC" ? sql`p.orders ASC, p.sales ASC` : sql`p.orders DESC, p.sales DESC`;
-      } else if (sortBy === "clicks") {
-        orderClause = sortDir === "ASC" ? sql`p.clicks ASC, p.spend ASC` : sql`p.clicks DESC, p.spend DESC`;
-      } else if (sortBy === "impressions") {
-        orderClause = sortDir === "ASC" ? sql`p.impressions ASC, p.clicks ASC` : sql`p.impressions DESC, p.clicks DESC`;
-      } else if (sortBy === "cpc") {
-        orderClause = sortDir === "ASC"
-          ? sql`(CASE WHEN p.clicks > 0 THEN p.spend / p.clicks ELSE 999 END) ASC`
-          : sql`(CASE WHEN p.clicks > 0 THEN p.spend / p.clicks ELSE 0 END) DESC`;
-      } else if (sortBy === "acos") {
-        orderClause = sortDir === "ASC"
-          ? sql`(CASE WHEN p.sales > 0 THEN p.spend / p.sales ELSE 999 END) ASC`
-          : sql`(CASE WHEN p.sales > 0 THEN p.spend / p.sales ELSE 0 END) DESC`;
-      } else if (sortBy === "date") {
-        orderClause = sortDir === "ASC" ? sql`p.report_date ASC, p.id ASC` : sql`p.report_date DESC, p.id DESC`;
-      } else {
-        orderClause = sortDir === "ASC" ? sql`p.spend ASC, p.orders ASC` : sql`p.spend DESC, p.orders DESC`;
-      }
-
-      // 3. Paginated Items
-      const rows = await sql<Array<{
-        id: string;
-        store_id: string;
-        store_name: string;
-        campaign_id: string | null;
-        campaign_name: string;
-        ad_group_id: string | null;
-        ad_group_name: string;
-        keyword_id: string | null;
-        target_keyword: string | null;
-        customer_search_term: string;
-        match_type: string;
-        ad_type: string;
-        impressions: number;
-        clicks: number;
-        spend: string;
-        sales: string;
-        orders: number;
-        report_date: string;
-        coverage_days: number;
-      }>>`
-        WITH anchor AS (${anchorCte}),
-        daily_counts AS (
-          SELECT store_id, ad_type, COUNT(*) as cnt
-          FROM ppc_search_terms
-          WHERE report_granularity = 'DAILY'
-            ${storeId ? sql`AND store_id = ${storeId}` : sql``}
-          GROUP BY store_id, ad_type
-        ),
-        latest_range AS (
-          SELECT store_id, ad_type, MAX(report_end_date) as max_end_date
-          FROM ppc_search_terms
-          WHERE report_granularity = 'RANGE'
-            ${storeId ? sql`AND store_id = ${storeId}` : sql``}
-          GROUP BY store_id, ad_type
-        )
-        SELECT
-          p.id,
-          p.store_id,
-          s.name AS store_name,
-          p.campaign_id,
-          p.campaign_name,
-          p.ad_group_id,
-          p.ad_group_name,
-          p.keyword_id,
-          p.target_keyword,
-          p.customer_search_term,
-          p.match_type,
-          p.ad_type,
-          p.impressions::integer AS impressions,
-          p.clicks::integer AS clicks,
-          p.spend::numeric AS spend,
-          p.sales::numeric AS sales,
-          p.orders::integer AS orders,
-          p.report_date::text AS report_date,
-          GREATEST(1, p.report_end_date - p.report_start_date + 1)::integer AS coverage_days
-        FROM ppc_search_terms p
-        JOIN ppc_stores s ON s.id = p.store_id
-        LEFT JOIN daily_counts dc ON dc.store_id = p.store_id AND dc.ad_type = p.ad_type
-        LEFT JOIN latest_range lr ON lr.store_id = p.store_id AND lr.ad_type = p.ad_type
-        WHERE s.team_id = ${scope.teamId}
-          ${storeId ? sql`AND p.store_id = ${storeId}` : sql``}
-          ${skuFilter}
-          ${searchFilter}
-          ${campaignFilter}
-          ${adGroupFilter}
-          ${clicksFilter}
-          ${ordersFilter}
-          ${acosFilter}
-          ${rangeFilter}
-          ${matchTypeFilterClause}
-          ${performanceFilterClause}
-          AND (
-            (
-              p.report_granularity = 'DAILY'
-              AND p.report_date >= ${resolvedStartDate}::date
-              AND p.report_date <= ${resolvedEndDate}::date
-            )
-            OR
-            (
-              p.report_granularity = 'RANGE'
-              AND (dc.cnt IS NULL OR dc.cnt = 0)
-              AND p.report_end_date = lr.max_end_date
-            )
-          )
-        ORDER BY ${orderClause}
-        LIMIT ${pageSize} OFFSET ${offset}
-      `;
 
       const baseItems = rows.map((r) => {
         const spend = Number(r.spend || 0);
