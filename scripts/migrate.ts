@@ -27,12 +27,19 @@ async function main() {
         if (existing[0].checksum !== checksum) throw new Error(`Applied migration ${name} was modified.`);
         continue;
       }
-      await sql.begin(async (transaction) => {
-        await transaction.unsafe(body);
-        await transaction`
+      if (/^--\s*no-transaction\b/m.test(body)) {
+        await sql.unsafe(body);
+        await sql`
           INSERT INTO schema_migrations (name, checksum) VALUES (${name}, ${checksum})
         `;
-      });
+      } else {
+        await sql.begin(async (transaction) => {
+          await transaction.unsafe(body);
+          await transaction`
+            INSERT INTO schema_migrations (name, checksum) VALUES (${name}, ${checksum})
+          `;
+        });
+      }
       process.stdout.write(`Applied ${name}\n`);
     }
   } finally {
