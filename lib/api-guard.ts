@@ -2,6 +2,7 @@ import "server-only";
 
 import { AuthError, authenticateRequest, type Permission, type RequestActor, type SystemFeature } from "@/lib/auth";
 import { consumeRateLimit, type DataScope } from "@/lib/db";
+import { trackFeatureUsageAsync } from "@/lib/feature-usage";
 import { logEvent } from "@/lib/logger";
 
 export class ApiError extends Error {
@@ -19,7 +20,9 @@ export function dataScope(actor: RequestActor): DataScope {
 }
 
 export async function authorize(request: Request, permission: Permission, feature?: SystemFeature) {
-  return authenticateRequest(request, permission, feature);
+  const actor = await authenticateRequest(request, permission, feature);
+  trackFeatureUsageAsync(request, actor);
+  return actor;
 }
 
 export function enforceRequestSize(request: Request, maxBytes = Number(process.env.MAX_REQUEST_BYTES || 75_000_000)) {
