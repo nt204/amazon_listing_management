@@ -83,7 +83,7 @@ export function PpcH10UpdatedNote() {
         .join("\n")}
     >
       <ClockCounterClockwise size={12} weight="bold" />
-      Helium · {shortLabel(latest)}
+      <span className="max-sm:hidden">Helium ·</span> {shortLabel(latest)}
     </span>
   );
 }

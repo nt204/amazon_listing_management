@@ -3117,7 +3117,7 @@ export function PpcDashboard({
           </div>
 
           {/* Cụm Phải: Chọn Kỳ thời gian (Pills) + Sync time + Thao tác + Bell + AccountMenu */}
-          <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0 ml-auto lg:ml-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0 max-sm:max-w-full max-sm:flex-wrap ml-auto lg:ml-0">
             {/* Thời điểm Helium 10 mới nhất: hiện ở mọi tab PPC */}
             <PpcH10UpdatedNote />
             {/* Lần nạp tồn FBA / AWD mới nhất của store đang chọn */}

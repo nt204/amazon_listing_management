@@ -3002,7 +3002,7 @@ export function KpiView() {
 
           <span className="mx-0.5 hidden h-5 w-px bg-slate-200 sm:block" aria-hidden />
 
-          <div className="relative flex h-8 items-center rounded-lg border border-slate-300 bg-slate-100/90 p-0.5 shadow-2xs">
+          <div className="relative flex h-8 items-center rounded-lg border border-slate-300 bg-slate-100/90 p-0.5 shadow-2xs max-sm:max-w-full max-sm:overflow-x-auto max-sm:overscroll-x-contain max-sm:[scrollbar-width:none]">
             {(
               [
                 { key: "dashboard", label: "Dashboard" },
@@ -3026,7 +3026,7 @@ export function KpiView() {
                   type="button"
                   aria-pressed={isActive}
                   onClick={() => handleMode(o.key)}
-                  className={`relative z-10 cursor-pointer rounded-md px-3.5 py-1 text-xs font-bold select-none transition-colors duration-150 ${isActive ? "text-white" : "text-slate-600 hover:text-slate-900"}`}
+                  className={`relative z-10 cursor-pointer rounded-md px-3.5 py-1 max-sm:shrink-0 max-sm:whitespace-nowrap text-xs font-bold select-none transition-colors duration-150 ${isActive ? "text-white" : "text-slate-600 hover:text-slate-900"}`}
                 >
                   {isActive && <AnimatedTabPill layoutId="kpi-mode-pill" className="bg-blue-600 shadow-xs rounded-md" />}
                   <span className="relative z-10">{o.label.toUpperCase()}</span>

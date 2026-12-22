@@ -497,7 +497,7 @@ function KpiCard({
       {popover && (
         <div
           role="tooltip"
-          className="pointer-events-none invisible absolute left-0 top-full z-40 mt-1.5 w-full min-w-[220px] translate-y-1 rounded-xl border border-slate-200 bg-white p-3 opacity-0 shadow-lg transition-[opacity,transform,visibility] delay-0 duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-hover:delay-[400ms]"
+          className="pointer-events-none invisible absolute left-0 max-sm:group-even:left-auto max-sm:group-even:right-0 top-full z-40 mt-1.5 w-full min-w-[220px] translate-y-1 rounded-xl border border-slate-200 bg-white p-3 opacity-0 shadow-lg transition-[opacity,transform,visibility] delay-0 duration-150 group-hover:visible group-hover:translate-y-0 group-hover:opacity-100 group-hover:delay-[400ms]"
         >
           {popover}
         </div>

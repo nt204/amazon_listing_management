@@ -655,7 +655,7 @@ export function NewReleasesView() {
                   <h2 className="text-[18px]/[24px] font-bold tracking-tight text-slate-900">{current.name}</h2>
                   <p className="text-[13px] text-slate-500">{current.path}</p>
                 </div>
-                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <div className="flex shrink-0 max-sm:shrink flex-wrap items-center gap-2">
                   {showRun && (
                     <span
                       title={fullTime(showRun.finishedAt)}

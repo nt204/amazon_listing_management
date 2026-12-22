@@ -21,7 +21,12 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icon.png",
     shortcut: "/favicon.ico",
-    apple: "/icon.png",
+    apple: { url: "/apple-touch-icon.png", sizes: "180x180" },
+  },
+  appleWebApp: {
+    capable: true,
+    title: "NCE HUB",
+    statusBarStyle: "default",
   },
 };
 

@@ -1472,11 +1472,11 @@ export function OrderInputView() {
         <div className="w-full border-t border-slate-300/80" />
 
         {/* Row 2: Active tab filters on the left, evaluation stats on the right */}
-        <div className="flex items-center gap-3 min-h-[32px] flex-nowrap overflow-visible">
+        <div className="flex items-center gap-3 min-h-[32px] flex-nowrap max-sm:flex-wrap overflow-visible">
 
           {/* Active Tab Filters */}
           {activeTab === "orders" ? (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 max-sm:max-w-full max-sm:flex-wrap">
               <div className="h-4 w-px bg-slate-300 select-none hidden md:block" />
 
               {/* Sort Date Toggle */}
@@ -1557,7 +1557,7 @@ export function OrderInputView() {
               </div>
             </div>
           ) : activeTab === "ads" ? (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 max-sm:max-w-full max-sm:flex-wrap">
               <div className="h-4 w-px bg-slate-300 select-none hidden md:block" />
 
               {/* Sort Date Toggle */}
@@ -1636,7 +1636,7 @@ export function OrderInputView() {
               </div>
             </div>
           ) : activeTab === "return" ? (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 max-sm:max-w-full max-sm:flex-wrap">
               <div className="h-4 w-px bg-slate-300 select-none hidden md:block" />
 
               <button
@@ -1712,7 +1712,7 @@ export function OrderInputView() {
               </div>
             </div>
           ) : (
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0 max-sm:max-w-full max-sm:flex-wrap">
               <div className="h-4 w-px bg-slate-300 select-none hidden md:block" />
 
               <button

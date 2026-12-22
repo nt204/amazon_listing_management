@@ -835,3 +835,21 @@ table tbody tr.weekly-team-gap > td {
     background: #fff;
   }
 }
+
+/* Màn cảm ứng: nút lún nhẹ khi chạm. Đặt ở layer base để class Tailwind sẵn có (active:scale-*, transition) được ưu tiên. */
+@layer base {
+  @media (pointer: coarse) {
+    button,
+    a {
+      -webkit-tap-highlight-color: transparent;
+    }
+  }
+  @media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+    button {
+      transition: scale 120ms ease-out;
+    }
+    button:active:not(:disabled) {
+      scale: 0.97;
+    }
+  }
+}

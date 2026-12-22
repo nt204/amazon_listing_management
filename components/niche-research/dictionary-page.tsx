@@ -298,7 +298,7 @@ export function DictionaryPage() {
 
           <ul className="max-h-[60dvh] divide-y divide-slate-100 overflow-y-auto thin-scrollbar">
             {nicheRows.slice(0, nicheLimit).map((n) => (
-              <li key={n.id} className="flex items-center gap-3 px-4 py-2 hover:bg-[#F8FAFC]">
+              <li key={n.id} className="flex items-center gap-3 max-sm:flex-wrap px-4 py-2 hover:bg-[#F8FAFC]">
                 <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">{n.niche}</span>
                 <span className="hidden truncate text-[12px] text-slate-500 sm:block">{n.group}</span>
                 <SourceBadge custom={Boolean(n.createdBy)}>{n.createdBy ? `Tự thêm · ${n.createdBy}` : "Có sẵn"}</SourceBadge>
@@ -368,7 +368,7 @@ export function DictionaryPage() {
             {typeRows.slice(0, typeLimit).map((t) => {
               const watchCount = watchCountByType.get(t.name.toLowerCase()) ?? 0;
               return (
-                <li key={t.name} className="flex items-center gap-2.5 px-4 py-2 hover:bg-[#F8FAFC]">
+                <li key={t.name} className="flex max-sm:flex-wrap items-center gap-2.5 px-4 py-2 hover:bg-[#F8FAFC]">
                   <span className="min-w-0 flex-1 truncate font-semibold text-slate-900">{t.name}</span>
                   <span
                     className={`inline-flex whitespace-nowrap rounded-full px-2 py-0.5 text-[12px] font-semibold tabular-nums ${

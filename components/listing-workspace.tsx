@@ -35,7 +35,7 @@ import {
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { AccBlackGrid } from "@/components/accounting/acc-black-grid";
 import { financialsGroupOf, type FinancialsGroup } from "@/components/accounting/financials-groups";
 import { AccountMenu } from "@/components/account-menu";
@@ -371,7 +371,7 @@ function WorkspaceSidebar({
       return next;
     });
   return (
-    <div className="relative flex h-full flex-col justify-between">
+    <div className={`relative flex flex-col justify-between ${isMobile ? "min-h-full shrink-0" : "h-full"}`}>
       {/* Ảnh nền Giáng Sinh phía sau vùng logo, giữ nguyên bố cục sidebar */}
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -1421,6 +1421,10 @@ export function ListingWorkspace({
   const [toast, setToast] = useState<string | null>(null);
   const [kanbanPendingCount, setKanbanPendingCount] = useState<number>(0);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const reduceMotion = useReducedMotion();
+  // Menu điện thoại và nền tối chạy cùng nhịp; đóng nhanh hơn mở một chút
+  const navEnter = { duration: reduceMotion ? 0 : 0.25, ease: [0.23, 1, 0.32, 1] as const };
+  const navExit = { ...navEnter, duration: reduceMotion ? 0 : 0.2 };
   const [sidebarDark, setSidebarDark] = useState(initialSidebarDark);
   // Bấm logo NCE: đổi ngay trên giao diện rồi lưu vào tài khoản; lưu lỗi thì trả lại như cũ.
   const toggleSidebarDark = useCallback(() => {
@@ -1904,15 +1908,22 @@ export function ListingWorkspace({
       </aside>
 
       {/* MOBILE SIDEBAR DRAWER OVERLAY (< lg) */}
+      <AnimatePresence>
       {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          <div
-            className="fixed inset-0 bg-slate-900/50 backdrop-blur-xs transition-opacity"
+        <motion.div key="mobile-nav" exit={{ pointerEvents: "none" }} className="fixed inset-0 z-[60] flex lg:hidden">
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: navEnter }}
+            exit={{ opacity: 0, transition: navExit }}
+            className="fixed inset-0 bg-slate-900/50"
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <aside
-            className="bg-white relative flex w-72 max-w-[85vw] flex-col justify-between p-4 shadow-2xl z-10 overflow-y-auto animate-in slide-in-from-left duration-200 select-none"
+          <motion.aside
+            initial={{ transform: "translateX(-100%)" }}
+            animate={{ transform: "translateX(0%)", transition: navEnter }}
+            exit={{ transform: "translateX(-100%)", transition: navExit }}
+            className="bg-white relative flex h-full w-72 max-w-[85vw] flex-col p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] shadow-2xl z-10 overflow-x-hidden overflow-y-auto overscroll-y-contain touch-pan-y [-webkit-overflow-scrolling:touch] select-none"
           >
             <WorkspaceSidebar
               actor={actor}
@@ -1943,15 +1954,21 @@ export function ListingWorkspace({
               settingsTab={activeView === "settings" ? settingsTab : null}
               selectSettingsTab={selectSettingsTab}
             />
-          </aside>
-        </div>
+          </motion.aside>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* MAIN WORKSPACE AREA */}
       <div className="flex flex-1 flex-col min-w-0 overflow-hidden">
         {/* TOP NAVBAR HEADER */}
-        {!(viewMode === "ppc" && !["phoi", "rules"].includes(ppcSection)) && (
-          <header className="flex h-13 shrink-0 items-center justify-between border-b border-slate-200/80 bg-white/95 backdrop-blur-md px-3 sm:px-5 shadow-2xs relative z-50">
+        {/* new_camp: chỉ hiện header dưới lg để có nút mở menu; trên desktop màn này không có header */}
+        {!(viewMode === "ppc" && !["phoi", "rules", "new_camp"].includes(ppcSection)) && (
+          <>
+          {/* iOS 26+ phủ lớp mờ lên mép trên của app mở từ MH chính, trừ khi có phần tử fixed nền đặc sát mép.
+              Vì vậy dưới lg header là fixed, ô trống này giữ chỗ cho nó. */}
+          <div aria-hidden="true" className="h-[calc(var(--spacing)*13+env(safe-area-inset-top))] shrink-0 lg:hidden" />
+          <header className={`flex h-[calc(var(--spacing)*13+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-3 sm:px-5 shadow-2xs z-50 max-lg:fixed max-lg:inset-x-0 max-lg:top-0 lg:relative ${viewMode === "ppc" && ppcSection === "new_camp" ? "lg:hidden" : ""}`}>
             {/* Active View Title & Mobile Hamburger Button */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <button
@@ -2062,6 +2079,7 @@ export function ListingWorkspace({
               )}
             </div>
           </header>
+          </>
         )}
 
         {/* ALERTS AND TOASTS */}

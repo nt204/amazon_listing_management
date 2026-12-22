@@ -959,7 +959,7 @@ export function RndGapView({ onOpenSettings, onOpenHelp }: { onOpenSettings?: ()
             )}
           </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 max-sm:flex-wrap">
           {items.length > 0 && (
             <div className="relative w-52">
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
