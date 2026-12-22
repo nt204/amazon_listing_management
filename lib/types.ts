@@ -378,7 +378,11 @@ export interface AmazonShopSummary {
   updated_at: string;
 }
 
+export type SalesChannel = "FBA" | "FBM";
+
 export interface ListingTemplateMetadata {
+  /** Không có = template nạp trước khi tách FBA / FBM. */
+  sales_channel?: SalesChannel;
   is_blank?: boolean;
   is_ready?: boolean;
   warning_reason?: string;
@@ -417,6 +421,15 @@ export interface ListingTemplateRequiredField {
   input_type: "text" | "select";
   options: string[];
   default_value: string;
+}
+
+/** Ô Amazon đã điền sẵn trong file template (từ Preference Profile). Người nạp chọn giữ hay xoá. */
+export interface ListingTemplatePrefilledField {
+  id: string;
+  label: string;
+  column: string;
+  value: string;
+  keep_by_default: boolean;
 }
 
 export interface ListingTemplateSummary {

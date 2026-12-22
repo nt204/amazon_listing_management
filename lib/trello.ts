@@ -413,7 +413,7 @@ function stripTrelloListMarker(value: string) {
   return line;
 }
 
-const genericKeywordLabelPattern = String.raw`(?:generic|backend)\s*(?:keywords?|search\s*terms?)|search\s*(?:terms?|keywords?)|từ\s*(?:khóa|khoá)(?:\s*(?:chung|tìm\s*kiếm))?|tu\s*khoa(?:\s*(?:chung|tim\s*kiem))?`;
+const genericKeywordLabelPattern = String.raw`kws?|key\s*words?|(?:generic|backend)\s*(?:keywords?|search\s*terms?)|search\s*(?:terms?|keywords?)|từ\s*(?:khóa|khoá)(?:\s*(?:chung|tìm\s*kiếm))?|tu\s*khoa(?:\s*(?:chung|tim\s*kiem))?`;
 const sizeLabelPattern = String.raw`(?:(?:product|item)?\s*(?:size|dimensions?|measurements?)|kích\s*(?:thước(?:\s*(?:3\s*chiều|sản\s*phẩm))?|cỡ)|kich\s*(?:thuoc(?:\s*(?:3\s*chieu|san\s*pham))?|co)|số\s*đo|so\s*do|dung\s*tích|dung\s*tich|capacity|volume)(?:\s*\([^\r\n)]{1,50}\))?`;
 const materialLabelPattern = String.raw`materials?|material\s*types?|material\s*composition|outer\s*materials?|construction\s*materials?|fabric\s*materials?|chất\s*liệu|chat\s*lieu|vật\s*liệu|vat\s*lieu|thành\s*phần\s*chất\s*liệu|thanh\s*phan\s*chat\s*lieu`;
 const colorLabelPattern = String.raw`colors?|colours?|màu(?:\s*sắc)?|mau(?:\s*sac)?`;
@@ -484,6 +484,8 @@ function materialDescriptionValue(rawDesc: string) {
 
 function looksLikeGenericKeywordContinuation(value: string) {
   if (!value || isTrelloDescriptionLabel(value) || value.length > 300) return false;
+  // Dòng kẻ ngăn cách ("//////", "-----") không phải từ khóa.
+  if (!/[\p{L}\p{N}]/u.test(value)) return false;
   if (/[.!?](?:\s|$)/u.test(value)) return false;
   if (/^(?:this|these|those|the\s+product|product\s+details?|description|note|notes?|mô\s*tả|mo\s*ta)\b/iu.test(value)) {
     return false;
@@ -517,7 +519,7 @@ function trelloGenericKeywordText(rawDesc: string): string {
 function trelloGenericKeywordPhrases(rawDesc: string): string[] {
   return trelloGenericKeywordText(rawDesc)
     .split(/[,;|\n]+/)
-    .map((value) => stripTrelloListMarker(value).replace(/^[#\s]+/, "").trim())
+    .map((value) => stripTrelloListMarker(value).replace(/^[#\s]+|[.\s]+$/g, "").trim())
     .filter((value) => value.length > 1 && !/https?:\/\//i.test(value))
     .slice(0, 50);
 }
@@ -582,6 +584,17 @@ export function formatRawTrelloKeywords(rawDesc: string): string {
   const keywords = trelloGenericKeywordPhrases(rawDesc)
     .map((keyword) => keyword.toLocaleLowerCase());
   return keywords.length ? `${keywords.join("; ")};` : "";
+}
+
+/** Giữ các cụm từ khóa đầu tiên cho vừa giới hạn byte của Amazon; bỏ nguyên cụm, không cắt giữa chừng. */
+export function fitKeywordPhrases(formatted: string, maxBytes: number): string {
+  let kept = "";
+  for (const phrase of formatted.split(";").map((value) => value.trim()).filter(Boolean)) {
+    const next = kept ? `${kept} ${phrase};` : `${phrase};`;
+    if (new TextEncoder().encode(next).length > maxBytes) break;
+    kept = next;
+  }
+  return kept;
 }
 
 const TRELLO_BASE_URL = "https://api.trello.com/1";

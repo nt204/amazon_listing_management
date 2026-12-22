@@ -8,6 +8,7 @@ import {
   formatRawTrelloKeywords,
   listingMockupIndexFromAttachmentName,
   parseTrelloCardTitle,
+  fitKeywordPhrases,
   parseTrelloListingDescription,
   prioritizeTrelloCoverAttachment,
   selectMissingTrelloImageDerivatives,
@@ -508,4 +509,19 @@ test("moveTrelloCard sends pos 'top' to place moved card at the top of target co
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("KW and Keywords labels on Trello cards are read as generic keywords", () => {
+  const phrases = "bowling stainless steel tumbler; bowling tumblers; bowling tumbler; bowling water tumbler; bowling tumblers for men and women; personalized bowling tumbler; bowling christmas tumbler";
+  for (const label of ["KW", "kw", "Kws", "Keyword", "Keywords", "Key words"]) {
+    const parsed = parseTrelloListingDescription(`${label}: ${phrases}.\n//////\nAUTO_TITLE:\nTHE_END`);
+    assert.equal(parsed.genericKeywords.length, 7, label);
+    assert.equal(parsed.formattedGenericKeywords, `${phrases};`, label);
+  }
+});
+
+test("card keywords drop whole trailing phrases to fit the Amazon byte limit", () => {
+  assert.equal(fitKeywordPhrases("cat gift; pet decor; cat mug;", 20), "cat gift; pet decor;");
+  assert.equal(fitKeywordPhrases("cat gift; pet decor;", 249), "cat gift; pet decor;");
+  assert.equal(fitKeywordPhrases("", 249), "");
 });

@@ -14,8 +14,9 @@ import {
   DEFAULT_OPENAI_MODEL,
   isCheapKeyTextModel,
 } from "@/lib/models";
-import { listingErrorMessage } from "@/lib/listing-error";
+import { isTemplateShippingError, listingErrorMessage } from "@/lib/listing-error";
 import { fixOrdinals } from "@/lib/listing-sanitizer";
+import { getPolicy } from "@/lib/policies";
 import { listingInputSchema } from "@/lib/schemas";
 import type { StoredListing } from "@/lib/types";
 import { invalidateCachePattern } from "@/lib/redis";
@@ -25,6 +26,7 @@ import {
   type TrelloListingStreamEvent,
 } from "@/lib/trello-listing-progress";
 import {
+  fitKeywordPhrases,
   attachFileToTrelloCard,
   buildTrelloAiProductInformation,
   downloadTrelloAttachment,
@@ -37,9 +39,6 @@ import {
 } from "@/lib/trello";
 import { getTrelloServerCredentials } from "@/lib/trello-server-config";
 import { notifyLarkEventBestEffort } from "@/lib/lark-notifications";
-
-const tinySamplePng =
-  "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nJkAAAAASUVORK5CYII=";
 
 function throwIfListingCancelled(signal?: AbortSignal) {
   if (signal?.aborted) {
@@ -170,12 +169,14 @@ export async function executeSingleTrelloListing(
     }
   }
 
+  // Không có ảnh thì AI không thấy sản phẩm và sẽ viết đoán → dừng trước khi gọi AI.
   if (loadedImages.length === 0) {
-    loadedImages.push({
-      name: `${sku}-mockup-sample.png`,
-      type: "image/png",
-      data_url: tinySamplePng,
-    });
+    throw new ApiError(
+      imageAttachments.length > 0
+        ? "Không tải được ảnh sản phẩm từ Trello. Bấm tạo lại, vẫn lỗi thì tải lại ảnh lên thẻ."
+        : "Thẻ chưa có ảnh sản phẩm. Thêm ảnh vào thẻ rồi tạo lại.",
+      400,
+    );
   }
   emitProgress("image_download", "completed", Date.now() - imageDownloadStartedAt);
 
@@ -219,7 +220,7 @@ export async function executeSingleTrelloListing(
     /\b(custom|personalized|personalise|personalization|customized|customizable|tùy biến|cá nhân hóa|your photo|your name|photo here)\b/i.test(itemName + " " + rawDesc)
   );
   if (isPersonalized && !descriptionFacts.personalization) {
-    descriptionFacts.personalization = "Customizable / Personalized with shopper's photo or text";
+    descriptionFacts.personalization = "Personalized item (personalization options not specified)";
   }
 
   const rawInputPayload = {
@@ -274,7 +275,10 @@ export async function executeSingleTrelloListing(
     ...timings,
     ...result.metadata.stage_timings_ms,
   };
-  const exactCardKeywords = descriptionFacts.formattedGenericKeywords;
+  const exactCardKeywords = fitKeywordPhrases(
+    descriptionFacts.formattedGenericKeywords,
+    getPolicy(input).searchTermsMaxBytes,
+  );
   if (exactCardKeywords) {
     result.listing.backend_search_terms = exactCardKeywords;
   }
@@ -337,6 +341,7 @@ export async function executeSingleTrelloListing(
             mimeType = "application/vnd.ms-excel.sheet.macroEnabled.12";
           }
         } catch (fillErr) {
+          if (isTemplateShippingError(fillErr)) throw fillErr;
           console.error("Lỗi khi điền nội dung AI vào Amazon Template, dùng fallback:", fillErr);
           const res = await createStandardListingExcel([templateItem]);
           excelWorkbook = res.workbook;
@@ -348,6 +353,7 @@ export async function executeSingleTrelloListing(
     });
   } catch (excelError) {
     throwIfListingCancelled(signal);
+    if (isTemplateShippingError(excelError)) throw excelError;
     console.error("Lỗi khi tạo file Listing Excel:", excelError);
     emit({
       type: "warning",

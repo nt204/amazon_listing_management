@@ -34,8 +34,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import type {
   BrandProfile,
+  ListingTemplatePrefilledField,
   ListingTemplateRequiredField,
   ListingTemplateSummary,
+  SalesChannel,
   StoredListing,
 } from "@/lib/types";
 import {
@@ -45,6 +47,7 @@ import {
 import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { LarkListingNotifyButton } from "@/components/lark-listing-notify-button";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
+import { basePhoiKey, channelPhoiKey, templatesForChannel } from "@/lib/listing-channel";
 const AutoMockupGenerator = dynamic(
   () => import("@/components/auto-mockup-generator").then((mod) => mod.AutoMockupGenerator),
   {
@@ -153,6 +156,29 @@ export function TrelloBoardView({
   const [templateId, setTemplateId] = useState("");
   const marketplace = "US" as const;
   const [templates, setTemplates] = useState<ListingTemplateSummary[]>([]);
+  // Mở sẵn theo team kế toán của tài khoản; null = đang tải, chưa chọn template vội.
+  const [salesChannel, setSalesChannel] = useState<SalesChannel | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/listing-channel", { cache: "no-store" })
+      .then(async (res) => (res.ok ? ((await res.json()) as { channel?: SalesChannel }).channel : undefined))
+      .catch(() => undefined)
+      .then((channel) => {
+        if (active) setSalesChannel((current) => current ?? channel ?? "FBA");
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const chooseSalesChannel = (channel: SalesChannel) => {
+    setSalesChannel(channel);
+    void fetch("/api/settings/ui-preferences", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ listingChannel: channel }),
+    }).catch(() => undefined);
+  };
   const [reviewList, setReviewList] = useState<TrelloList | null>(null);
   const [listingList, setListingList] = useState<TrelloList | null>(null);
 
@@ -404,6 +430,9 @@ export function TrelloBoardView({
   const [scanningTemplate, setScanningTemplate] = useState(false);
   const [templateRequiredFields, setTemplateRequiredFields] = useState<ListingTemplateRequiredField[] | null>(null);
   const [templateFieldValues, setTemplateFieldValues] = useState<Record<string, string>>({});
+  // Ô Amazon đã điền sẵn trong file; ô nằm trong clearedTemplateFields sẽ bị xóa khi lưu template.
+  const [templatePrefilledFields, setTemplatePrefilledFields] = useState<ListingTemplatePrefilledField[]>([]);
+  const [clearedTemplateFields, setClearedTemplateFields] = useState<Set<string>>(new Set());
   const [templateScanError, setTemplateScanError] = useState("");
   const [detectedTemplateBrand, setDetectedTemplateBrand] = useState("");
   const templateScanRequestRef = useRef(0);
@@ -413,21 +442,28 @@ export function TrelloBoardView({
     name: selectedBrandName,
   }), [brandProfileId, selectedBrandName]);
   const destinationTemplates = useMemo(
-    () => selectedBrandName ? templatesForBrandCatalog(templates, selectedTemplateBrand) : [],
-    [selectedBrandName, selectedTemplateBrand, templates],
+    () => selectedBrandName && salesChannel
+      ? templatesForChannel(templatesForBrandCatalog(templates, selectedTemplateBrand), salesChannel)
+      : [],
+    [salesChannel, selectedBrandName, selectedTemplateBrand, templates],
   );
   const matchingUploadTemplate = useMemo(() => {
     const phoiKey = normalizePhoiKey(newTemplatePhoiName);
     return phoiKey
-      ? destinationTemplates.find((template) => template.phoi_key === phoiKey) || null
+      ? destinationTemplates.find((template) => template.phoi_key === channelPhoiKey(phoiKey, salesChannel ?? "FBA")) || null
       : null;
-  }, [destinationTemplates, newTemplatePhoiName]);
+  }, [destinationTemplates, newTemplatePhoiName, salesChannel]);
   const templateFieldsComplete = useMemo(
     () => templateRequiredFields !== null && templateRequiredFields.every(
       (field) => Boolean(templateFieldValues[field.id]?.trim()),
     ),
     [templateFieldValues, templateRequiredFields],
   );
+  // Ô đã nằm trong danh sách bắt buộc thì sửa ở đó, không hỏi giữ/xóa lần nữa.
+  const optionalPrefilledFields = useMemo(() => {
+    const requiredIds = new Set(templateRequiredFields?.map((field) => field.id));
+    return templatePrefilledFields.filter((field) => !requiredIds.has(field.id));
+  }, [templatePrefilledFields, templateRequiredFields]);
   const selectedTemplate = templates.find((template) => template.id === templateId) || null;
   const selectedShopName = selectedTemplate?.shop_name || "shop";
 
@@ -492,9 +528,11 @@ export function TrelloBoardView({
     }
     const current = templates.find((template) => template.id === templateId);
     const replacement = current
-      ? destinationTemplates.find((template) =>
-        template.phoi_key === current.phoi_key && isTemplateReady(template),
-      ) || destinationTemplates.find((template) => template.phoi_key === current.phoi_key)
+      ? destinationTemplates.find((template) => template.id === current.id && isTemplateReady(template))
+        // Đổi Brand hoặc đổi FBA/FBM: giữ nguyên phôi, chuyển sang template tương ứng.
+        || destinationTemplates.find((template) =>
+          basePhoiKey(template.phoi_key) === basePhoiKey(current.phoi_key) && isTemplateReady(template),
+        ) || destinationTemplates.find((template) => basePhoiKey(template.phoi_key) === basePhoiKey(current.phoi_key))
       : null;
     const readyFirst = destinationTemplates.find(isTemplateReady) || destinationTemplates[0];
     const next = (replacement && isTemplateReady(replacement)) ? replacement : (readyFirst || destinationTemplates[0]);
@@ -565,6 +603,9 @@ export function TrelloBoardView({
       setTemplateFieldValues(mergedValues);
 
       if (!isReactive) {
+        const prefilled = (data.prefilled_fields || []) as ListingTemplatePrefilledField[];
+        setTemplatePrefilledFields(prefilled);
+        setClearedTemplateFields(new Set(prefilled.filter((field) => !field.keep_by_default).map((field) => field.id)));
         // Auto-detect and select brand/store from the scanned template
         if (data.detected_brand?.id) {
           setBrandProfileId(data.detected_brand.id);
@@ -616,8 +657,10 @@ export function TrelloBoardView({
       const formData = new FormData();
       formData.append("template", newTemplateFile);
       formData.append("mode", "save");
+      formData.append("sales_channel", salesChannel ?? "FBA");
       formData.append("phoi_name", newTemplatePhoiName.trim());
       formData.append("field_values", JSON.stringify(templateFieldValues));
+      formData.append("cleared_fields", JSON.stringify([...clearedTemplateFields]));
       if (brandProfileId) formData.append("brand_profile_id", brandProfileId);
 
       const res = await fetch("/api/templates", {
@@ -1231,6 +1274,27 @@ export function TrelloBoardView({
                   className="fixed inset-0 z-30 cursor-default"
                   onClick={() => setOpenDropdown(null)}
                 />
+              )}
+
+              {/* FBA / FBM: mở sẵn theo team kế toán, đổi lại được */}
+              {activeTab === "listing" && (
+                <div role="radiogroup" aria-label="Kênh bán" className="flex h-11 items-center rounded-2xl border border-slate-200/80 bg-slate-100 p-1">
+                  {(["FBA", "FBM"] as const).map((channel) => (
+                    <button
+                      key={channel}
+                      type="button"
+                      role="radio"
+                      aria-checked={salesChannel === channel}
+                      disabled={!salesChannel}
+                      onClick={() => chooseSalesChannel(channel)}
+                      className={`h-full rounded-xl px-3.5 text-xs font-bold transition-colors duration-150 cursor-pointer disabled:cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 ${
+                        salesChannel === channel ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                      }`}
+                    >
+                      {channel}
+                    </button>
+                  ))}
+                </div>
               )}
 
               {/* AI Model Card Dropdown */}
@@ -2870,7 +2934,7 @@ export function TrelloBoardView({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                 <FileXlsIcon className="h-5 w-5 text-emerald-600" />
-                Quản lý Template Listing Lẻ
+                Quản lý Template Listing Lẻ · {salesChannel ?? "FBA"}
               </h3>
               <button
                 type="button"
@@ -3198,6 +3262,38 @@ export function TrelloBoardView({
                       </div>
                     )}
                   </div>
+                )}
+
+                {templateRequiredFields !== null && !scanningTemplate && optionalPrefilledFields.length > 0 && (
+                  <fieldset className="rounded-xl border border-slate-200 bg-white p-3.5">
+                    <legend className="px-1 text-xs font-extrabold text-slate-800">Dữ liệu có sẵn trong file</legend>
+                    <p className="mb-2 text-[11px] font-medium text-slate-600">
+                      Ô được tích sẽ ghi vào mọi SKU dùng template này. Bỏ tích ô chỉ đúng với một sản phẩm.
+                    </p>
+                    <div className="grid max-h-64 grid-cols-1 gap-x-4 overflow-y-auto pr-1 thin-scrollbar md:grid-cols-2">
+                      {optionalPrefilledFields.map((field) => {
+                        const kept = !clearedTemplateFields.has(field.id);
+                        return (
+                          <label key={field.id} className="flex cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1.5 text-xs hover:bg-slate-50">
+                            <input
+                              type="checkbox"
+                              checked={kept}
+                              onChange={() => setClearedTemplateFields((current) => {
+                                const next = new Set(current);
+                                if (!next.delete(field.id)) next.add(field.id);
+                                return next;
+                              })}
+                              className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
+                            />
+                            <span className="min-w-0 break-words">
+                              <span className="font-semibold text-slate-600">{field.label}: </span>
+                              <span className={kept ? "font-bold text-slate-900" : "text-slate-500 line-through"}>{field.value}</span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </fieldset>
                 )}
               </div>
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">

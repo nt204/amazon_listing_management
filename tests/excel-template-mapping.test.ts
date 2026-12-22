@@ -203,3 +203,66 @@ workbook.save(sys.argv[1])
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("prefilled product details are cleared from a template and a wrong shipping group stops the export", () => {
+  const directory = mkdtempSync(join(tmpdir(), "template-prefilled-test-"));
+  const template = join(directory, "prefilled.xlsx");
+  const payload = join(directory, "payload.json");
+  const prepared = join(directory, "prepared.xlsx");
+  const run = (...args: string[]) => execFileSync("python3", [automationScript, ...args], { encoding: "utf8", stdio: "pipe" });
+  try {
+    execFileSync("python3", ["-c", String.raw`
+import sys
+from openpyxl import Workbook
+from openpyxl.worksheet.datavalidation import DataValidation
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&labelRow=2&dataRow=4&contributorId=amzn1.cr.o.SHOPA&ptds=U0hJUlQ%3D"
+m = "[marketplace_id=ATVPDKIKX0DER]"
+cells = [
+    ("contribution_sku#1.value", None), ("product_type#1.value", "SHIRT"), (f"item_name{m}#1.value", None),
+    (f"product_description{m}#1.value", None), (f"generic_keyword{m}#1.value", None),
+    *[(f"bullet_point{m}#{i}.value", None) for i in range(1, 6)],
+    (f"theme{m}#1.value", "Playing Cards"), (f"shirt_size{m}#1.size", "8X-Large"), (f"shirt_size{m}#1.size_system", "US"),
+    (f"care_instructions{m}#1.value", "Machine Washable"), (f"merchant_shipping_group{m}#1.value", "Standard"),
+    (f"main_product_image_locator{m}#1.media_location", None), (f"brand{m}#1.value", None),
+]
+for column, (header, value) in enumerate(cells, 1):
+    sheet.cell(2, column).value = header.split("[")[0]
+    sheet.cell(3, column).value = header
+    sheet.cell(4, column).value = value
+options = DataValidation(type="list", formula1='"Standard,Expedited"')
+sheet.add_data_validation(options)
+options.add("O4:O100")
+workbook.save(sys.argv[1])
+`, template], { stdio: "pipe" });
+
+    writeFileSync(payload, JSON.stringify({ clear_product_fields: true }));
+    const scan = JSON.parse(run("scan_required_fields", template, payload)) as {
+      prefilled_fields: Array<{ id: string; value: string; keep_by_default: boolean }>;
+    };
+    const cleared = scan.prefilled_fields.filter((field) => !field.keep_by_default);
+    assert.deepEqual(cleared.map((field) => field.value), ["Playing Cards", "8X-Large"]);
+    assert.deepEqual(
+      scan.prefilled_fields.filter((field) => field.keep_by_default).map((field) => field.value),
+      ["US", "Machine Washable", "Standard"],
+    );
+
+    const save = (fieldValues: Record<string, string>) => {
+      writeFileSync(payload, JSON.stringify({ brand_name: "B", field_values: fieldValues, cleared_fields: cleared.map((field) => field.id) }));
+      run("prepare_standalone", template, payload, prepared);
+    };
+    save({});
+    const left = JSON.parse(run("scan_required_fields", prepared)) as typeof scan;
+    assert.deepEqual(left.prefilled_fields.map((field) => field.value), ["US", "Machine Washable", "Standard"]);
+
+    assert.throws(
+      () => save({ "merchant_shipping_group[marketplace_id=ATVPDKIKX0DER]#1.value": "Old Shop Group" }),
+      /Merchant Shipping Group "Old Shop Group"/,
+    );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

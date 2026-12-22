@@ -894,6 +894,45 @@ def extract_valid_options_for_column(
     return options
 
 
+# Ô mô tả riêng từng sản phẩm. Amazon điền sẵn chúng từ Preference Profile (vd Theme "Playing Cards", Size "8X-Large");
+# giữ lại thì mọi SKU dùng template này đều mang dữ liệu của sản phẩm cũ, nên mặc định xoá khi nạp template.
+PRODUCT_SPECIFIC_TEMPLATE_PATTERN = re.compile(
+    r"^(?:(?:color|colour|color_name|theme|pattern|subject_character|special_feature|special_size_type|"
+    r"model_name|model_number|part_number|occasion_type|size|size_name)(?:\[|#|$)"
+    r"|unit_count\b.*#\d+\.value$"
+    r"|\w+_size\[.*#\d+\.size(?:_to)?$)"
+)
+
+
+def prefilled_template_fields(
+    worksheet: Any,
+    target_row: int,
+    label_row: int,
+    columns: dict[str, int],
+) -> list[dict[str, Any]]:
+    fields = []
+    for column_name, column_index in sorted(columns.items(), key=lambda entry: entry[1]):
+        value = cell_text(worksheet.cell(target_row, column_index).value)
+        if not value or is_system_managed_template_column(column_name):
+            continue
+        fields.append({
+            "id": column_name,
+            "label": cell_text(worksheet.cell(label_row, column_index).value) or column_name,
+            "column": get_column_letter(column_index),
+            "value": value,
+            "keep_by_default": not PRODUCT_SPECIFIC_TEMPLATE_PATTERN.match(column_name),
+        })
+    return fields
+
+
+def clear_template_fields(worksheet: Any, target_row: int, columns: dict[str, int], names: Any) -> None:
+    for name in names if isinstance(names, list) else []:
+        if isinstance(name, str) and name in columns and not is_system_managed_template_column(name):
+            cell = worksheet.cell(target_row, columns[name])
+            cell.value = None
+            cell.hyperlink = None
+
+
 def is_system_managed_template_column(column_name: str) -> bool:
     return column_name.startswith(SYSTEM_MANAGED_TEMPLATE_PREFIXES)
 
@@ -1002,6 +1041,14 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
             pass
     include_setup_fields = payload_data.get("include_setup_fields") is True
     show_existing_setup_fields = payload_data.get("show_existing_setup_fields") is True
+
+    prefilled_fields = prefilled_template_fields(worksheet, target_row, label_row, columns)
+    clear_template_fields(worksheet, target_row, columns, payload_data.get("cleared_fields"))
+    if payload_data.get("clear_product_fields") is True:
+        clear_template_fields(
+            worksheet, target_row, columns,
+            [field["id"] for field in prefilled_fields if not field["keep_by_default"]],
+        )
 
     if field_values:
         for column_name, val in field_values.items():
@@ -1402,6 +1449,7 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
         **scan,
         "required_fields": fields,
         "managed_fields_count": managed_count,
+        "prefilled_fields": prefilled_fields,
     }
 
 
@@ -1485,6 +1533,7 @@ def prepare_standalone_template(
     # Only missing red cells are collected by the upload UI, so deleting this
     # row would turn valid non-red defaults into new red cells after saving.
     restore_row(worksheet, target_row, standalone_snapshot)
+    clear_template_fields(worksheet, target_row, columns, payload.get("cleared_fields"))
 
     set_value(worksheet, target_row, columns, "STANDALONE_TEMPLATE", prefix="contribution_sku")
     set_value(worksheet, target_row, columns, scan["product_type"], prefix="product_type")
@@ -1512,6 +1561,7 @@ def prepare_standalone_template(
         column_index = columns.get(column_name)
         if column_index is not None:
             worksheet.cell(target_row, column_index).value = value
+    validate_shipping_for_row(workbook, worksheet, target_row, columns)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(output_path)
@@ -1541,13 +1591,18 @@ def validate_shipping_for_row(workbook: Any, worksheet: Any, row_index: int, col
                 break
     if shipping_col is not None:
         current_val = cell_text(worksheet.cell(row_index, shipping_col).value).strip()
+        if not current_val:
+            return
         options = extract_valid_options_for_column(workbook, worksheet, shipping_col, "merchant_shipping_group_name")
         if options:
             matched = next((opt for opt in options if opt.casefold() == current_val.casefold()), None)
             if matched:
                 worksheet.cell(row_index, shipping_col).value = matched
             else:
-                worksheet.cell(row_index, shipping_col).value = options[0]
+                raise ValueError(
+                    f'Merchant Shipping Group "{current_val}" không có trong danh sách của shop. '
+                    "Hãy nạp lại template và chọn đúng nhóm giao hàng."
+                )
 
 
 def map_template_to_blank(

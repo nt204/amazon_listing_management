@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getAppSetting, setAppSetting } from "@/lib/db";
+import type { SalesChannel } from "@/lib/types";
 
 export type ManualBidChannel = "FBA" | "FBM" | "OTHER";
 
@@ -16,6 +17,8 @@ export interface UiPreferences {
   /** Vị trí nút trợ lý hướng dẫn (kéo thả): mép trái / phải, độ cao (0–1 theo chiều cao màn hình), thu vào mép.
    *  null = mặc định góc dưới phải. */
   guideFab: GuideFabPosition | null;
+  /** Kênh chọn tay gần nhất ở màn Listing; chỉ dùng khi team kế toán không quyết được (lib/listing-channel.ts). */
+  listingChannel: SalesChannel | null;
 }
 
 export interface GuideFabPosition {
@@ -30,6 +33,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   fbaDailyMetricsFolded: false,
   fbmDailyMetricsFolded: false,
   guideFab: null,
+  listingChannel: null,
 };
 
 function parseGuideFab(v: unknown): GuideFabPosition | null {
@@ -54,6 +58,7 @@ export async function getUiPreferences(actor: { teamId: string; userId: string }
     fbaDailyMetricsFolded: saved?.fbaDailyMetricsFolded === true,
     fbmDailyMetricsFolded: saved?.fbmDailyMetricsFolded === true,
     guideFab: parseGuideFab(saved?.guideFab),
+    listingChannel: saved?.listingChannel === "FBA" || saved?.listingChannel === "FBM" ? saved.listingChannel : null,
   };
 }
 

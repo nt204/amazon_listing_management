@@ -201,7 +201,7 @@ Requirements:
   3. Physical specifications (material, size, structure — strictly as verified from description/images).
   4. Versatility, placement & care (where and how to display, use, wear, or care for the item).
   5. Occasion & gifting (thoughtful gift idea for relevant recipients or celebrations).
-  * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process (e.g. EASY CUSTOMIZATION or PERSONALIZED KEEPSAKE: Click "Customize Now" to upload your custom photo, family name, or special date to create a one-of-a-kind treasure). If the product is standard (non-custom), do NOT include "Customize Now".
+  * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process, telling the shopper to click "Customize Now". Name only the options (photo, name, date, text) that the input states or the design clearly shows as customizable; when none are stated or shown, say only that the item can be personalized and never list possible options. If the product is standard (non-custom), do NOT include "Customize Now".
   * Adapt the angles to the product's category, using only supported facts:
     - Apparel and socks: garment type, neckline and sleeve or sock height, fabric, size range, what to wear it with, care if supplied.
     - Drinkware: capacity, material, handle or lid, drinks and places it suits, care if supplied.

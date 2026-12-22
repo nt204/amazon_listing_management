@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import type { AmazonTemplateItem, ExcelImportResult } from "@/lib/excel-batch";
-import type { ListingTemplateMetadata, ListingTemplateRequiredField } from "@/lib/types";
+import type { ListingTemplateMetadata, ListingTemplatePrefilledField, ListingTemplateRequiredField } from "@/lib/types";
 
 const execFileAsync = promisify(execFile);
 const scriptPath = join(process.cwd(), "scripts", "excel-automation.py");
@@ -39,6 +39,7 @@ export interface ListingTemplateScan {
 export interface StandaloneTemplateFieldScan extends ListingTemplateScan {
   required_fields: ListingTemplateRequiredField[];
   managed_fields_count: number;
+  prefilled_fields: ListingTemplatePrefilledField[];
 }
 
 async function runPython(args: string[]) {
@@ -121,7 +122,12 @@ export async function scanStandaloneTemplateFields(
   buffer: Buffer,
   filename: string,
   fieldValues?: Record<string, string>,
-  options: { includeSetupFields?: boolean; showExistingSetupFields?: boolean } = {},
+  options: {
+    includeSetupFields?: boolean;
+    showExistingSetupFields?: boolean;
+    clearProductFields?: boolean;
+    clearedFields?: string[];
+  } = {},
 ): Promise<StandaloneTemplateFieldScan> {
   const extension = extname(filename).toLowerCase();
   if (!supportedExtensions.has(extension)) {
@@ -135,12 +141,16 @@ export async function scanStandaloneTemplateFields(
       (fieldValues && Object.keys(fieldValues).length > 0)
       || options.includeSetupFields
       || options.showExistingSetupFields
+      || options.clearProductFields
+      || options.clearedFields?.length
     ) {
       const payloadPath = join(directory, "field-values.json");
       await writeFile(payloadPath, JSON.stringify({
         field_values: fieldValues || {},
         include_setup_fields: options.includeSetupFields === true,
         show_existing_setup_fields: options.showExistingSetupFields === true,
+        clear_product_fields: options.clearProductFields === true,
+        cleared_fields: options.clearedFields || [],
       }), "utf8");
       args.push(payloadPath);
     }
@@ -152,7 +162,7 @@ export async function scanStandaloneTemplateFields(
 export async function prepareStandaloneListingTemplate(
   buffer: Buffer,
   filename: string,
-  input: { brandName: string; fieldValues: Record<string, string> },
+  input: { brandName: string; fieldValues: Record<string, string>; clearedFields?: string[] },
 ): Promise<{ workbook: Buffer; metadata: ListingTemplateMetadata & { product_type: string } }> {
   const extension = extname(filename).toLowerCase();
   if (!supportedExtensions.has(extension)) {
@@ -167,6 +177,7 @@ export async function prepareStandaloneListingTemplate(
       writeFile(payloadPath, JSON.stringify({
         brand_name: input.brandName,
         field_values: input.fieldValues,
+        cleared_fields: input.clearedFields || [],
         include_setup_fields: true,
         show_existing_setup_fields: false,
       }), "utf8"),

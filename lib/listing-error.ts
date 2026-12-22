@@ -48,6 +48,9 @@ export function aiFailureMessage(errors: unknown[]): string {
   return "AI gặp lỗi khi viết listing. Bấm tạo lại, vẫn lỗi thì nhắn admin.";
 }
 
+/** Nhóm giao hàng trong template sai (scripts/excel-automation.py): phải dừng, không được xuất file Excel thường thay thế. */
+export const isTemplateShippingError = (error: unknown) => text(error).startsWith("Merchant Shipping Group");
+
 const FALLBACK = "Có lỗi khi tạo listing. Bấm tạo lại, vẫn lỗi thì nhắn admin.";
 const VIETNAMESE = /[àáảãạăắằẳẵặâấầẩẫậđèéẻẽẹêếềểễệìíỉĩịòóỏõọôốồổỗộơớờởỡợùúủũụưứừửữựỳýỷỹỵ]/i;
 

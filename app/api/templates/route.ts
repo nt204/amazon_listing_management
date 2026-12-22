@@ -1,6 +1,7 @@
 import { extname } from "node:path";
-import { ApiError, authorize, dataScope, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
+import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { normalizePhoiKey } from "@/lib/amazon-template-catalog";
+import { channelPhoiKey } from "@/lib/listing-channel";
 import { prepareStandaloneListingTemplate, scanStandaloneTemplateFields } from "@/lib/excel-automation";
 import {
   deleteListingTemplate,
@@ -44,6 +45,8 @@ const templateFieldValuesSchema = z.record(
   "File template có quá nhiều trường cần lưu.",
 );
 
+const clearedFieldsSchema = z.array(z.string().min(1).max(500)).max(1000);
+
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorize(request, "read", "listing"));
@@ -56,11 +59,9 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     const scope = dataScope(await authorize(request, "manage_templates", "listing"));
-    enforceRequestSize(request, 15_000_000);
     const formData = await request.formData();
     const template = formData.get("template");
     if (!(template instanceof File)) throw new ApiError("Hãy chọn file template Amazon.", 400);
-    if (template.size > 12_000_000) throw new ApiError("Template vượt quá 12 MB.", 413);
     const extension = extname(template.name).toLowerCase();
     if (![".xlsx", ".xlsm"].includes(extension)) throw new ApiError("Chỉ hỗ trợ .xlsx hoặc .xlsm.", 400);
     const blankWorkbook = Buffer.from(await template.arrayBuffer());
@@ -76,6 +77,14 @@ export async function POST(request: Request) {
         // ignore parsing error in scan mode
       }
     }
+    let clearedFields: string[] = [];
+    if (formData.get("cleared_fields")) {
+      try {
+        clearedFields = clearedFieldsSchema.parse(JSON.parse(String(formData.get("cleared_fields"))));
+      } catch {
+        throw new ApiError("Danh sách ô cần xóa không hợp lệ.", 400);
+      }
+    }
     const mode = String(formData.get("mode") || "save");
     const includeSetupFields = mode === "save" || String(formData.get("include_setup_fields") || "") === "true";
     const showExistingSetupFields = mode === "scan"
@@ -84,12 +93,14 @@ export async function POST(request: Request) {
     const scan = await scanStandaloneTemplateFields(blankWorkbook, template.name, currentFieldValues, {
       includeSetupFields,
       showExistingSetupFields,
+      clearProductFields: showExistingSetupFields,
+      clearedFields,
     }).catch((error: unknown) => {
       console.error("[templates] Không đọc được template:", error);
       throw new ApiError(error instanceof Error ? error.message : "Không đọc được file template Amazon.", 400);
     });
     if (mode === "scan") {
-      const { required_fields, managed_fields_count, ...templateScan } = scan;
+      const { required_fields, managed_fields_count, prefilled_fields, ...templateScan } = scan;
       const detectedStoreName = scan.store_name?.trim() || "";
       const allBrands = await listBrandProfiles(scope);
       let matchedBrand = detectedStoreName
@@ -112,6 +123,7 @@ export async function POST(request: Request) {
         scan: templateScan,
         required_fields,
         managed_fields_count,
+        prefilled_fields,
         detected_brand: matchedBrand,
         detected_shop: matchedShop,
         detected_store_name: detectedStoreName || matchedShop?.name || matchedBrand?.name || "",
@@ -167,7 +179,8 @@ export async function POST(request: Request) {
       throw new ApiError(error instanceof Error ? error.message : "Không thể xác minh tài khoản của Brand.", 409);
     }
     const phoiName = parsedPhoiName.data;
-    const phoiKey = normalizePhoiKey(phoiName);
+    const salesChannel = formData.get("sales_channel") === "FBM" ? "FBM" : "FBA";
+    const phoiKey = channelPhoiKey(normalizePhoiKey(phoiName), salesChannel);
 
     let rawFieldValues: unknown = {};
     try {
@@ -184,6 +197,7 @@ export async function POST(request: Request) {
       prepared = await prepareStandaloneListingTemplate(blankWorkbook, template.name, {
         brandName,
         fieldValues: parsedFieldValues.data,
+        clearedFields,
       });
     } catch (saveError) {
       let errorMsg = saveError instanceof Error ? saveError.message : "Lỗi lưu template.";
@@ -202,6 +216,7 @@ export async function POST(request: Request) {
         : await scanStandaloneTemplateFields(blankWorkbook, template.name, parsedFieldValues.data, {
           includeSetupFields: true,
           showExistingSetupFields: false,
+          clearedFields,
         });
       return Response.json(
         {
@@ -219,9 +234,10 @@ export async function POST(request: Request) {
       is_blank: false,
       is_ready: true,
       listing_mode: "standalone",
+      sales_channel: salesChannel,
     };
 
-    const name = `${shop.name} - ${phoiName}`;
+    const name = `${shop.name} - ${phoiName}${salesChannel === "FBM" ? " (FBM)" : ""}`;
     const saved = await saveListingTemplate(scope, {
       shopId: shop.id,
       brandProfileId: finalBrandProfileId || null,
