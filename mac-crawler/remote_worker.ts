@@ -527,16 +527,20 @@ async function processJob(job: {
     console.log(`[Worker] Đã bàn giao batch cho ingestion job ${ingestionJob.id} (${ingestionJob.status}); tiếp tục hàng đợi Mac.`);
 
     summarySent = true;
-    await notifyCrawlerSummary({
-      batchDate: todayStr,
-      successStores: successfulStoreNames,
-      failedStores: Object.keys(storeFailureReasons),
-      failureReasons: storeFailureReasons,
-      totalFiles: totalFilesCrawled,
-      elapsedMs: Date.now() - jobStartTime,
-      workerId: WORKER_ID,
-      ingestionPending: ingestionJob.status !== "COMPLETED",
-    });
+    // Khi server nạp nền (status !== COMPLETED), ppc-ingestion-worker sẽ tự gửi tin "Server nạp PPC xong"
+    // khi dữ liệu sẵn sàng — không gửi thêm tin trung gian "đang nạp" để nhóm chỉ có 1 tin bắt đầu + 1 tin xong.
+    if (ingestionJob.status === "COMPLETED") {
+      await notifyCrawlerSummary({
+        batchDate: todayStr,
+        successStores: successfulStoreNames,
+        failedStores: Object.keys(storeFailureReasons),
+        failureReasons: storeFailureReasons,
+        totalFiles: totalFilesCrawled,
+        elapsedMs: Date.now() - jobStartTime,
+        workerId: WORKER_ID,
+        ingestionPending: false,
+      });
+    }
 
     console.log(`\n[Worker] => JOB ${jobId} ĐÃ UPLOAD R2 VÀ BÀN GIAO SERVER THÀNH CÔNG!`);
   } catch (err) {
