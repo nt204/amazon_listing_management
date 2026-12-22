@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { AsinRecord } from "@/lib/niche-research/asin-refresh";
-import { asinSales } from "@/lib/niche-research/sales-basis";
+import { dailyPoints, salesPoints, type HistoryPoint } from "@/lib/niche-research/asin-history";
 
 // Biểu đồ lịch sử số liệu của một ASIN trong popup Chi tiết ASIN (bố cục học theo biểu đồ Helium 10:
 // 3-4 tab số liệu, các khoảng thời gian, đường xu hướng, khung giá trị khi rê chuột — không vẽ đường trung bình).
@@ -62,27 +62,13 @@ const RANGES: Array<{ id: string; label: string; days: number | null }> = [
 const MIN_POINTS = 2;
 const DAY_MS = 86_400_000;
 
-interface Point {
-  t: number;
-  value: number;
-  /** Số lần ghi trong ngày của điểm này (chỉ hiện bản mới nhất). */
-  count: number;
+interface Point extends HistoryPoint {
   trend?: number;
 }
 
 const dateOnly = (t: number) => new Date(t).toLocaleDateString("vi-VN", { day: "2-digit", month: "2-digit", timeZone: "Asia/Ho_Chi_Minh" });
-/** Khoá ngày theo giờ VN (yyyy-mm-dd) để gom các lần ghi cùng ngày. */
-const dayKey = (t: number) => new Date(t).toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
 const dateTime = (t: number) =>
   new Date(t).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" });
-
-/** Thời điểm đo của số riêng ASIN từ H10 (Xray / số H10 cũ); không phải số H10 → undefined. */
-function xrayMeasuredAt(r: AsinRecord): string | undefined {
-  const m = r.row.metrics;
-  if (m?.salesSource === "asin_child") return m.asinSalesAt;
-  if (m?.salesSource === "helium10") return r.row.h10?.fetchedAt;
-  return undefined;
-}
 
 /** Đường xu hướng tuyến tính (bình phương tối thiểu) theo thời gian tính bằng ngày. */
 function withTrend(points: Point[]): Point[] {
@@ -108,41 +94,21 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
   const [rangeId, setRangeId] = useState("all");
   // Mốc "bây giờ" cố định lúc mở popup, để các khoảng 30 / 90 ngày không đổi giữa các lần vẽ lại.
   const [now] = useState(() => Date.now());
-  // Sales: chỉ chấm các mốc CÓ số riêng ASIN (Xray số con tại ngày đo, SellerSprite 1 biến thể, nhãn "bought"), có mấy mốc
-  // hiện mấy mốc — kể cả 1 mốc. Không lùi sang số cả nhóm, không chia số theo ngày (15/12/2026).
-  const metric = useMemo(() => {
-    const base = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
-    if (base.id !== "sales") return base;
-    return { ...base, tab: "Sales/tháng (riêng ASIN)", label: "Sales/tháng (riêng ASIN)", pick: (r: AsinRecord) => asinSales(r.row) };
-  }, [metricId]);
-  const salesTabLabel = "Sales/tháng (riêng ASIN)";
-  const minPoints = metric.id === "sales" ? 1 : MIN_POINTS;
   const range = RANGES.find((r) => r.id === rangeId) ?? RANGES[3];
-
-  const points = useMemo(() => {
-    const since = range.days == null ? -Infinity : now - range.days * DAY_MS;
-    // Mỗi ngày (giờ VN) giữ bản ghi mới nhất có số liệu này
-    const byDay = new Map<string, Point>();
-    // Sales theo nhãn Amazon ("200+ bought") chỉ là mức sàn — trộn với số SellerSprite / Helium 10 thì đường tụt giả.
-    // ASIN đã có số từ nguồn thật thì bỏ các lần ghi chỉ có số theo nhãn.
-    const isBadge = (r: AsinRecord) => r.row.metrics?.salesSource === "amazon_badge";
-    const skipBadge = metric.id === "sales" && records.some((r) => !isBadge(r) && asinSales(r.row) != null);
-    for (const record of records) {
-      if (skipBadge && isBadge(record)) continue;
-      const value = metric.pick(record);
-      // Số con H10 Xray được áp vào cả bản ghi cũ / lượt quét sau — đặt đúng thời điểm đo Xray (trùng ngày thì gộp 1 mốc)
-      const measuredAt = metric.id === "sales" ? xrayMeasuredAt(record) : undefined;
-      const t = new Date(measuredAt || record.capturedAt).getTime();
-      if (value == null || value < 0 || !Number.isFinite(t) || t < since) continue;
-      const key = dayKey(t);
-      const cur = byDay.get(key);
-      if (!cur) byDay.set(key, { t, value, count: 1 });
-      // Cùng một lần đo (số Xray chép vào nhiều bản ghi) không tính là nhiều lần ghi
-      else if (t !== cur.t) byDay.set(key, t > cur.t ? { t, value, count: cur.count + 1 } : { ...cur, count: cur.count + 1 });
-    }
-    const daily = Array.from(byDay.values()).sort((a, b) => a.t - b.t);
-    return withTrend(daily);
-  }, [records, metric, range, now]);
+  const since = range.days == null ? -Infinity : now - range.days * DAY_MS;
+  // Sales: một đường, một nguồn (số riêng ASIN hoặc nhãn "bought" của Amazon) — có mấy mốc hiện mấy mốc, kể cả 1 mốc
+  const sales = useMemo(() => salesPoints(records, since), [records, since]);
+  const isBadge = sales.source === "badge";
+  const salesTabLabel = isBadge ? "Sales/tháng (tối thiểu, theo nhãn Amazon)" : "Sales/tháng (riêng ASIN)";
+  const base = METRICS.find((m) => m.id === metricId) ?? METRICS[0];
+  const metric = base.id === "sales" ? { ...base, tab: salesTabLabel, label: salesTabLabel } : base;
+  const minPoints = base.id === "sales" ? 1 : MIN_POINTS;
+  const points = useMemo<Point[]>(
+    () => withTrend(base.id === "sales" ? sales.points : dailyPoints(records, base.pick, since)),
+    [records, base, sales, since],
+  );
+  /** Giá trị khi rê chuột: số theo nhãn Amazon là mức sàn nên thêm "+". */
+  const formatPoint = (value: number) => `${metric.format(value)}${metric.id === "sales" && isBadge ? "+" : ""}`;
 
   const hasTrend = points.some((p) => p.trend != null);
 
@@ -222,12 +188,9 @@ export function AsinHistoryChart({ records, loading }: { records: AsinRecord[]; 
                       return (
                         <div className="rounded-md border border-slate-300 bg-white px-3 py-2 text-[13px]/[18px] shadow-md">
                           <p className="font-semibold tabular-nums">{dateTime(p.t)}</p>
-                          {p.count > 1 && (
-                            <p className="text-[12px] text-slate-500">Bản mới nhất trong {p.count} lần ghi của ngày</p>
-                          )}
                           <p className="tabular-nums">
                             <span aria-hidden="true" className="mr-1.5 inline-block size-2 rounded-full bg-[#2D8952]" />
-                            {metric.tab}: <b>{metric.format(p.value)}</b>
+                            {metric.tab}: <b>{formatPoint(p.value)}</b>
                           </p>
                         </div>
                       );

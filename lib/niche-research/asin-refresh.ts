@@ -135,7 +135,7 @@ async function doRefresh({ teamId, runId, asin, actorId }: { teamId: string; run
   return { row, warnings };
 }
 
-/** Mọi bản ghi của ASIN trong team, mới nhất trước: bản crawl lại + bản gốc lúc quét của mọi lượt có ASIN. */
+/** Lịch sử của ASIN trong team, mới nhất trước: bản crawl lại + bản quét mới nhất mỗi ngày. */
 export async function listAsinRecords(teamId: string, asin: string): Promise<AsinRecord[]> {
   const sql = await getDatabaseClient();
   const [saved, scans] = await Promise.all([
@@ -147,14 +147,21 @@ export async function listAsinRecords(teamId: string, asin: string): Promise<Asi
       ORDER BY a.captured_at DESC
       LIMIT 100
     `,
-    // Lượt chưa crawl lại ASIN này: dòng trong lượt chính là bản gốc lúc quét
+    // Lượt chưa crawl lại ASIN này: dòng trong lượt chính là bản gốc lúc quét. ASIN hot nằm trong hàng chục lượt mỗi
+    // ngày nên mỗi ngày (giờ VN) chỉ lấy bản mới nhất của từng nguồn sales — lấy N lượt gần nhất thì mất các ngày cũ.
+    // Bỏ keywords cho nhẹ: nơi dùng lịch sử chỉ đọc số liệu.
     sql<{ run_id: string; seed_keyword: string; captured_at: Date; data: NicheResearchRow }[]>`
-      SELECT i.run_id, r.seed_keyword, COALESCE(r.started_at, r.created_at) AS captured_at, i.data
-      FROM niche_research_items i
-      JOIN niche_research_runs r ON r.id = i.run_id
-      WHERE i.asin = ${asin} AND r.team_id = ${teamId} AND r.status = 'completed' AND NOT (i.data ? 'refreshedAt')
+      SELECT * FROM (
+        SELECT DISTINCT ON ((COALESCE(r.started_at, r.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, i.data->'metrics'->>'salesSource')
+          i.run_id, r.seed_keyword, COALESCE(r.started_at, r.created_at) AS captured_at, i.data - 'keywords' AS data
+        FROM niche_research_items i
+        JOIN niche_research_runs r ON r.id = i.run_id
+        WHERE i.asin = ${asin} AND r.team_id = ${teamId} AND r.status = 'completed' AND NOT (i.data ? 'refreshedAt')
+        ORDER BY (COALESCE(r.started_at, r.created_at) AT TIME ZONE 'Asia/Ho_Chi_Minh')::date, i.data->'metrics'->>'salesSource',
+          COALESCE(r.started_at, r.created_at) DESC
+      ) d
       ORDER BY captured_at DESC
-      LIMIT 50
+      LIMIT 500
     `,
   ]);
   const records: AsinRecord[] = [
