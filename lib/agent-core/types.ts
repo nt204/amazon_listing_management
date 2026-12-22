@@ -109,6 +109,8 @@ export type GroundingMode = "log" | "enforce";
 /** Kết quả đối chiếu số trong câu trả lời với kết quả tool (lưu ở agent_runs.checks). */
 export interface AgentRunChecks {
   grounding?: { mode: GroundingMode; checked: number; ungrounded: string[]; retried: boolean; redacted: boolean };
+  /** Khoảng ngày câu trả lời nêu nhưng không khớp kỳ tool trả về (lib/agent-core/period-check.ts). */
+  period?: { mismatched: string[]; actual: string };
 }
 
 export interface AgentRunResult {

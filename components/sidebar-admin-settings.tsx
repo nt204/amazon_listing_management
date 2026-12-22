@@ -137,7 +137,7 @@ export function SidebarAdminSettings({
             <button
               type="button"
               onClick={() => go("agent")}
-              title="Bật agent trên bot Lark, xem lượt chạy, tool, lời dặn"
+              title="Bật tắt agent, đặt hạn mức, xem câu trả lời"
               className={activeTab === "agent" ? SUB_ITEM_ACTIVE_CLASS : SUB_ITEM_CLASS}
             >
               <span className="flex min-w-0 items-center gap-2">

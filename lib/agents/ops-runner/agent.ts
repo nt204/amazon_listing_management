@@ -118,9 +118,11 @@ Quy tắc bắt buộc:
 export const opsRunnerAgent: AgentModule<OpsRunnerScope> = {
   definition,
   // Quyền thật: chỉ admin (kiểm ở createScope, router và nút bấm). Không theo quyền tính năng.
-  accessNote: "Chỉ admin. Agent chỉ tạo phiếu; chạy thật khi admin bấm nút trên thẻ Lark (phiếu 10 phút, 1 lần, đúng người tạo).",
+  accessNote: "Chỉ admin, bấm nút xác nhận trên thẻ Lark mới chạy",
+  summary: "Chạy, hủy crawler",
   channels: ["lark"],
   rateLimitPerMinute: 10,
+  dailyTokens: { perUser: 500_000, total: 2_000_000 },
   async createScope(actor) {
     if (actor.role !== "admin") throw new Error("Agent Vận hành chỉ dành cho admin.");
     return {

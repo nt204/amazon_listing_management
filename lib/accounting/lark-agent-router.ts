@@ -194,6 +194,11 @@ export async function tryAgentCoreRoute(input: {
     if (input.sessionId) await saveConversationTurn(input.sessionId, input.message, replyText).catch(() => undefined);
     return { replyText, toolsUsed: [`agent:${route.agent}`, ...result.toolsUsed], larkSent, larkDetail };
   } catch (error) {
+    // Hết hạn mức: báo thẳng, không chuyển sang agent khác hay vòng AI cũ (sẽ thành lách trần).
+    if (error instanceof AgentBudgetError) {
+      const sent = input.sendToLark && input.recipient ? await sendLarkTextNotification(error.message, input.recipient) : { sent: false };
+      return { replyText: error.message, toolsUsed: [], larkSent: sent.sent, larkDetail: { status: "budget", route } };
+    }
     console.error(`[LarkAgentRouter] ${route.agent} lỗi, chuyển bot cũ:`, error instanceof Error ? error.message : error);
     return null;
   }

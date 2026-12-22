@@ -143,16 +143,23 @@ câu vừa "vì sao" vừa có PPC / nhập hàng / nên làm gì thì vào agen
 **Model treo**: `AGENT_FIRST_CHUNK_TIMEOUT_MS` (mặc định 30000). Lần gọi đầu không có phản hồi trong khoảng này, hoặc trả rỗng, thì gọi lại một lần
 (model dự phòng nếu có, không thì cùng model).
 
-## Agent Phân tích kinh doanh — `business-analyst`: chặn bịa số, giới hạn truy vấn, trần token
+## Chặn bịa số, giới hạn truy vấn, trần token
 
 - **Đối chiếu số** (`lib/agent-core/grounding.ts`): mỗi con số trong câu trả lời phải khớp kết quả tool của lượt đó, hoặc tính được
-  từ các số có nguồn trong cùng câu trả lời. Agent bật bằng `grounding()`. `AGENT_BUSINESS_GROUNDING=log` (mặc định, chỉ ghi vào
-  `agent_runs.checks`) · `enforce` (bắt làm lại 1 lần, vẫn sai thì bỏ số đó) · `off`.
+  từ các số có nguồn trong cùng câu trả lời. Agent bật bằng `grounding()`. Đang bật ở Điều phối và Kế toán:
+  `AGENT_BUSINESS_GROUNDING` / `AGENT_ACCOUNTING_GROUNDING` = `enforce` (mặc định: bắt làm lại 1 lần, vẫn sai thì bỏ số đó) ·
+  `log` (chỉ ghi vào `agent_runs.checks`) · `off`. Đọc được cả số kiểu Việt (`$30.227,98`, `49,8%`).
+- **Đối chiếu kỳ** (`lib/agent-core/period-check.ts`): khoảng ngày trong câu trả lời phải khớp kỳ tool trả về. `enforce`: bắt làm lại 1 lần,
+  vẫn sai thì gắn dòng cảnh báo ghi kỳ thật.
 - **Tool đọc chạy qua `runWithAgentReadOnlyDatabase`** (`lib/db.ts`): kết nối riêng, chỉ đọc, tối đa 3 kết nối,
   cắt sau `AGENT_DB_TIMEOUT_MS` (mặc định 20000). Tool mới có ghi DB phải thêm vào `NOT_READ_ONLY`.
-- **Trần token mỗi ngày, giờ VN** (`lib/agent-core/budget.ts`): `AGENT_BUSINESS_DAILY_TOKENS_PER_USER` (2.000.000, khoảng 70 câu),
-  `AGENT_BUSINESS_DAILY_TOKENS_TOTAL` (10.000.000); `0` = không giới hạn. Hết trần thì báo thẳng, không rơi về vòng AI cũ.
+- **Trần token mỗi ngày, giờ VN** (`lib/agent-core/budget.ts`): mọi agent đều có (mỗi người / cả công ty): Điều phối, Kế toán 2 triệu / 10 triệu;
+  Hướng dẫn 0,5 / 5 triệu; Vận hành 0,5 / 2 triệu. Mặc định ở `dailyTokens` của từng agent, đổi bằng `<PREFIX>_DAILY_TOKENS_PER_USER` / `_TOTAL`;
+  `0` = không giới hạn. Hết trần thì báo thẳng, không rơi về vòng AI cũ.
   Token của vòng AI cũ (khi lõi mới lỗi) chưa được tính.
+- **Số câu mỗi phút**: Lark 12 câu / người, chung cho mọi agent và vòng AI cũ (`LARK_QUESTIONS_PER_MINUTE`); web theo `rateLimitPerMinute` từng agent, tính theo người.
+- **Admin chỉnh ở Cài đặt → AI Agent** (`agent_settings`, `lib/agents/settings.ts`): trần token và chế độ đối chiếu số từng agent, ưu tiên hơn `.env`.
+  Lượt chấm điểm và lượt được agent khác giao không theo phần chỉnh này.
 - **Chấm điểm 40 câu** (30 câu một mảng, 10 câu điều phối `dp-`; đáp án tính lại từ DB local): `npm run agents:eval-business -- --mode enforce [--only dp-,cai-]`. Chạy lại mỗi khi đổi prompt, tool, model.
 
 ## Kiểm tra

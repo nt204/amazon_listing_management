@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ApiError, authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { getAgentAdminOverview, getAgentRunForAdmin, getAgentWorkspaceActivity, listAgentRunsForAdmin, renderAgentInstructions } from "@/lib/agents/admin";
 import { getAgentModule } from "@/lib/agents/registry";
-import { getAgentSettings, LARK_ROUTER_MODES, setAgentLarkEnabled, setLarkRouterMode } from "@/lib/agents/settings";
+import { LARK_ROUTER_MODES, setLarkRouterMode, updateAgentSettings } from "@/lib/agents/settings";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,13 +22,12 @@ export async function GET(request: Request) {
       return Response.json(await getAgentWorkspaceActivity(), noStore);
     }
     if (view === "runs") {
-      const feedback = url.searchParams.get("feedback");
+      const issue = url.searchParams.get("issue");
       return Response.json(
         await listAgentRunsForAdmin({
           agent: url.searchParams.get("agent") || undefined,
           channel: url.searchParams.get("channel") || undefined,
-          status: url.searchParams.get("status") || undefined,
-          feedback: feedback === "up" || feedback === "down" ? feedback : undefined,
+          issue: issue === "error" || issue === "down" || issue === "mismatch" ? issue : undefined,
           before: url.searchParams.get("before") || undefined,
           limit: Number(url.searchParams.get("limit")) || undefined,
         }),
@@ -53,7 +52,15 @@ export async function GET(request: Request) {
 
 const patchSchema = z.union([
   z.object({ larkRouterMode: z.enum(LARK_ROUTER_MODES as [string, ...string[]]) }).strict(),
-  z.object({ agent: z.string().min(1).max(80), larkEnabled: z.boolean() }).strict(),
+  z
+    .object({
+      agent: z.string().min(1).max(80),
+      larkEnabled: z.boolean().optional(),
+      tokensPerUser: z.number().int().min(0).max(1_000_000_000).optional(),
+      tokensTotal: z.number().int().min(0).max(1_000_000_000).optional(),
+      numberCheck: z.enum(["log", "enforce"]).optional(),
+    })
+    .strict(),
 ]);
 
 export async function PATCH(request: Request) {
@@ -65,9 +72,10 @@ export async function PATCH(request: Request) {
       await setLarkRouterMode(body.larkRouterMode as (typeof LARK_ROUTER_MODES)[number], actor.userId);
     } else {
       if (!getAgentModule(body.agent)) throw new ApiError("Không có agent này.", 404);
-      await setAgentLarkEnabled(body.agent, body.larkEnabled, actor.userId);
+      const { agent, ...patch } = body;
+      await updateAgentSettings(agent, patch, actor.userId);
     }
-    return Response.json({ settings: await getAgentSettings({ fresh: true }) }, noStore);
+    return Response.json(await getAgentAdminOverview(), noStore);
   } catch (error) {
     return routeErrorResponse(error, "Không lưu được cấu hình AI agent.");
   }

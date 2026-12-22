@@ -39,7 +39,7 @@ import {
 } from "./lark-conversation-memory";
 import { sendLarkCardNotification, sendLarkTextNotification } from "@/lib/lark-notifications";
 import { listActorLarkStores, resolveLarkActorStoreAccess, type PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
-import { getDatabaseClient } from "@/lib/db";
+import { consumeRateLimit, getDatabaseClient } from "@/lib/db";
 import {
   getDailyBusinessReview,
   parseChannelDiagnosisRequest,
@@ -57,6 +57,9 @@ import {
   toAccountingStoreName,
 } from "@/lib/accounting/lark-insight-tools";
 import { buildHelpCard, buildHelpText, isHelpCommand } from "@/lib/accounting/lark-insights-calc";
+
+/** Số câu hỏi AI mỗi người được gửi trong 1 phút trên Lark (web đã có giới hạn riêng ở /api/agents). */
+const LARK_QUESTIONS_PER_MINUTE = 12;
 
 const AUTO_BID_TOOLS = new Set([
   "listBidRecommendations",
@@ -1664,6 +1667,15 @@ Hệ thống đã lưu vào Negative Hub${execResult.bulksheetCreated ? " và x�
 
   // GĐ1: câu "cách dùng" / giải thích số → agent mới (lib/agents), bật bằng LARK_AGENT_ROUTER. Không trả lời được → chạy tiếp bot cũ.
   if (options.larkSenderId && actor) {
+    // Từ đây trở xuống mới tốn tiền AI. Đếm theo người, chung cho mọi agent; nút xác nhận / báo cáo do code dựng ở trên không bị tính.
+    const rate = await consumeRateLimit(actor, `lark-agent:${actor.actorId}`, LARK_QUESTIONS_PER_MINUTE, 60);
+    if (!rate.allowed) {
+      const replyText = `Bạn đang hỏi hơi nhanh. Đợi ${rate.retryAfterSeconds} giây rồi hỏi tiếp nhé.`;
+      const sent = options.sendToLark && targetReceiveId
+        ? await sendLarkTextNotification(replyText, { receiveId: targetReceiveId, receiveIdType: targetReceiveIdType, replyToMessageId: options.replyToMessageId })
+        : { sent: false };
+      return { replyText, toolsUsed: [], larkSent: sent.sent, larkDetail: { status: "rate_limited" } };
+    }
     // Import khi cần: lark-agent-router → lib/agents → business-analyst lại import file này (tránh vòng lặp lúc nạp).
     const { tryAgentCoreRoute } = await import("@/lib/accounting/lark-agent-router");
     const routed = await tryAgentCoreRoute({

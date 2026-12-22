@@ -21,13 +21,18 @@ function metricCatalog(canViewPayout: boolean) {
 
 const definition: AgentDefinition<AccountingRunScope> = {
   name: "accounting-reconciliation",
-  title: "AI đối soát kế toán",
+  title: "Agent Kế toán",
   envPrefix: "AGENT_ACCOUNTING",
   defaultModel: "claude-sonnet-4-6",
   defaultFallbackModel: "gpt-5.4-mini",
   allowedPermissions: ["read"],
   maxSteps: 12,
   temperature: 0.1,
+  // Số không có trong kết quả tool, hoặc ghi sai kỳ: bắt làm lại 1 lần, vẫn sai thì bỏ số / báo kỳ thật. AGENT_ACCOUNTING_GROUNDING=log chỉ ghi lại, off = tắt.
+  grounding() {
+    const mode = (process.env.AGENT_ACCOUNTING_GROUNDING || "enforce").trim().toLowerCase();
+    return mode === "enforce" || mode === "log" ? mode : null;
+  },
   // Câu trả lời có số tiền / % mà lượt này chưa gọi tool nào → số lấy từ lịch sử hoặc bịa: bắt tra lại.
   // Câu trả lời có link Markdown mà chưa gọi tool tạo link → model tự bịa URL: bắt gọi get_reconciliation_link.
   verifyAnswer(answer, toolsUsed) {
@@ -177,8 +182,11 @@ function followUps(ctx: ScreenContext | null, toolsUsed: string[]): string[] {
 
 export const accountingReconciliationAgent: AgentModule<AccountingRunScope, ScreenContext> = {
   definition,
+  summary: "Giải thích và đối soát một con số",
   feature: "accounting",
+  accessNote: "Người có quyền Kế toán; trên Lark chỉ thấy store được tích “Hỏi đáp”",
   rateLimitPerMinute: 12,
+  dailyTokens: { perUser: 2_000_000, total: 10_000_000 },
   contextSchema,
   formatContext,
   describeContext,

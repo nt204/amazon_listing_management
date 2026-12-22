@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { checkGrounding, redactUngrounded } from "@/lib/agent-core/grounding";
+import { checkPeriods, describePeriods, type ToolCallData } from "@/lib/agent-core/period-check";
 import { formatMemoryBlock } from "@/lib/agent-core/memory-format";
 import type { ModelClient, ModelContentPart, ModelMessage, ModelToolCall, ModelToolSpec } from "@/lib/agent-core/model-gateway";
 import type {
@@ -153,6 +154,7 @@ export async function runAgent<Scope>(options: {
   const groundingMode = agent.grounding?.() ?? null;
   // Nguồn số hợp lệ: câu người dùng vừa hỏi + tham số và kết quả tool của lượt này. Không tính lời dặn và lịch sử.
   const sources: unknown[] = [options.message];
+  const toolCalls: ToolCallData[] = [];
   let checks: AgentRunChecks | undefined;
   let groundingRetried = false;
 
@@ -180,11 +182,16 @@ export async function runAgent<Scope>(options: {
         groundingMode === "enforce" && grounding?.ungrounded.length
           ? `Các số sau KHÔNG có trong kết quả tool của lượt này: ${grounding.ungrounded.slice(0, 12).join(", ")}. Viết lại câu trả lời chỉ dùng số tool trả về (chép đúng, chỉ làm tròn); thiếu số thì gọi tool, không có thì nói thẳng là không có dữ liệu.`
           : null;
-      const nudge = agent.verifyAnswer?.(answer, [...new Set(steps.map((s) => s.tool))], ctx) ?? groundingNudge;
+      const period = groundingMode ? checkPeriods(answer, toolCalls) : null;
+      const periodNudge =
+        groundingMode === "enforce" && period?.mismatched.length
+          ? `Khoảng ngày "${period.mismatched.slice(0, 4).join('", "')}" trong câu trả lời KHÔNG khớp kỳ số liệu tool trả về (${describePeriods(period.actual)}). Nếu người dùng hỏi kỳ khác thì gọi lại tool với đúng ngày; nếu không thì ghi đúng kỳ tool trả về.`
+          : null;
+      const nudge = agent.verifyAnswer?.(answer, [...new Set(steps.map((s) => s.tool))], ctx) ?? ([groundingNudge, periodNudge].filter(Boolean).join("\n") || null);
       // Còn ít nhất 1 vòng có tool sau vòng này thì mới bắt làm lại (vòng cuối không gửi tool)
       if (nudge && verifyRetries > 0 && step + 1 < maxSteps - 1) {
         verifyRetries -= 1;
-        if (nudge === groundingNudge) groundingRetried = true;
+        if (groundingNudge && nudge.startsWith(groundingNudge)) groundingRetried = true;
         messages.push({ role: "assistant", content: answer });
         messages.push({ role: "user", content: `[KIỂM TRA TỰ ĐỘNG] ${nudge}` });
         answer = "";
@@ -195,7 +202,12 @@ export async function runAgent<Scope>(options: {
         if (redacted) answer = redactUngrounded(answer, grounding.tokens);
         checks = {
           grounding: { mode: groundingMode, checked: grounding.checked, ungrounded: grounding.ungrounded.slice(0, 30), retried: groundingRetried, redacted },
+          ...(period?.mismatched.length ? { period: { mismatched: period.mismatched.slice(0, 10), actual: describePeriods(period.actual) } } : {}),
         };
+        // Vẫn sai kỳ sau khi đã nhắc: không đoán số nào thuộc kỳ nào, báo thẳng kỳ thật cho người hỏi.
+        if (groundingMode === "enforce" && period?.mismatched.length) {
+          answer += `\n\n⚠️ Khoảng ngày trong câu trả lời có thể chưa đúng. Số liệu lấy được là của: ${describePeriods(period.actual)}.`;
+        }
       }
       break;
     }
@@ -211,7 +223,10 @@ export async function runAgent<Scope>(options: {
         );
     res.toolCalls.forEach((call, i) => {
       steps.push(results[i].log);
-      if (results[i].log.ok) sources.push(results[i].log.input, results[i].output);
+      if (results[i].log.ok) {
+        sources.push(results[i].log.input, results[i].output);
+        toolCalls.push({ input: results[i].log.input, output: results[i].output });
+      }
       messages.push({ role: "tool", tool_call_id: call.id, content: results[i].content });
     });
   }

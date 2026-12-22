@@ -3,7 +3,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { RequestActor } from "@/lib/auth";
 import { createModelClient, resolveModelConfig, type ModelClient } from "@/lib/agent-core/model-gateway";
-import { checkDailyBudget, resolveDailyLimits } from "@/lib/agent-core/budget";
+import { checkDailyBudget } from "@/lib/agent-core/budget";
+import { effectiveDailyLimits, getAgentSettings } from "@/lib/agents/settings";
 import { runAgent } from "@/lib/agent-core/runner";
 import { observeAgentRun } from "@/lib/agent-core/run-activity";
 import { failAgentRun, finishAgentRun, loadSessionRows, startAgentRun } from "@/lib/agent-core/run-store";
@@ -40,7 +41,13 @@ export async function executeAgentTurn(options: {
   parent?: { runId: string; rootAgent: string; depth: number };
 }) {
   const { agentModule, actor } = options;
-  const agent = agentModule.definition;
+  // Lượt chấm điểm (eval) và lượt được agent khác giao (delegate.ts luôn bắt đối chiếu số) không theo phần admin chỉnh.
+  const overrides = options.parent || options.channel === "eval"
+    ? {}
+    : (await getAgentSettings().catch(() => null))?.overrides[agentModule.definition.name] ?? {};
+  const agent = overrides.numberCheck && agentModule.definition.grounding
+    ? { ...agentModule.definition, grounding: () => overrides.numberCheck! }
+    : agentModule.definition;
   const agentActor: AgentActor = { teamId: actor.teamId, userId: actor.userId, displayName: actor.displayName, role: actor.role };
 
   let context: unknown = undefined;
@@ -90,7 +97,7 @@ export async function executeAgentTurn(options: {
     // Lượt chấm điểm (eval) không tính vào hạn mức của người dùng.
     const budget =
       agentModule.dailyTokens && options.channel !== "eval" && !options.parent
-        ? await checkDailyBudget(agent.name, agentActor, resolveDailyLimits(agent.envPrefix, agentModule.dailyTokens))
+        ? await checkDailyBudget(agent.name, agentActor, effectiveDailyLimits(agentModule, overrides)!)
         : null;
     const [scope, historyRows, memories] = await Promise.all([
       agentModule.createScope(actor, context ?? null),

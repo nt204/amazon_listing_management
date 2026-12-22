@@ -134,7 +134,7 @@ GIAO VIỆC CHO AGENT KẾ TOÁN (tool ask_accounting):
 
 const definition: AgentDefinition<BusinessAnalystScope> = {
   name: "business-analyst",
-  title: "Agent Điều phối và phân tích kinh doanh",
+  title: "Agent Điều phối",
   envPrefix: "AGENT_BUSINESS",
   defaultModel: "gemini-3.5-flash-lite",
   // Model chính hay bị nhà cung cấp treo: lần gọi lại dùng model này (giống agent Hướng dẫn).
@@ -148,9 +148,9 @@ const definition: AgentDefinition<BusinessAnalystScope> = {
   maxToolResultChars: 60_000,
   tools: [...tools, askAccounting as AgentTool<BusinessAnalystScope>],
   toolsFor: (ctx) => (canAskAccounting(ctx.scope) ? definition.tools : tools),
-  // Mặc định chỉ ghi lại số không khớp để đo báo nhầm; đặt AGENT_BUSINESS_GROUNDING=enforce để chặn thật (off = tắt).
+  // Giống agent Kế toán: mặc định chặn. AGENT_BUSINESS_GROUNDING=log chỉ ghi lại, off = tắt. Admin đổi ở Cài đặt → AI Agent.
   grounding() {
-    const mode = (process.env.AGENT_BUSINESS_GROUNDING || "log").trim().toLowerCase();
+    const mode = (process.env.AGENT_BUSINESS_GROUNDING || "enforce").trim().toLowerCase();
     return mode === "enforce" || mode === "log" ? mode : null;
   },
   // Có số tiền / % mà lượt này chưa gọi tool nào → lấy từ lịch sử hoặc bịa: luôn bắt tra lại.
@@ -169,9 +169,10 @@ LƯU Ý BỔ SUNG:
 
 export const businessAnalystAgent: AgentModule<BusinessAnalystScope> = {
   definition,
+  summary: "Câu nhiều mảng, số liệu chung, lệnh PPC",
   // Quyền thật là store được tích "Hỏi đáp" (kiểm trong từng tool), không theo quyền tính năng.
   feature: "accounting",
-  accessNote: "Store được tích “Hỏi đáp” trong bảng Phân quyền Store (giống bot cũ), không xét quyền tính năng.",
+  accessNote: "Người được tích “Hỏi đáp” store ở Phân quyền, chỉ thấy store đó",
   channels: ["lark"],
   rateLimitPerMinute: 12,
   dailyTokens: { perUser: 2_000_000, total: 10_000_000 },

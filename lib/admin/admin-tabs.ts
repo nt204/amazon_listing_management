@@ -3,7 +3,7 @@ export const ADMIN_TABS = [
   { id: "quyen", label: "Phân quyền", desc: "Tài khoản, quyền chức năng, quyền store PPC, tài liệu hướng dẫn" },
   { id: "h10", label: "Crawl H10", desc: "" },
   { id: "he-thong", label: "Hệ thống", desc: "Sức khỏe server, lưu trữ ảnh, CheapKey AI" },
-  { id: "agent", label: "AI Agent", desc: "Bật agent trên bot Lark, xem lượt chạy, tool, lời dặn, cấu hình" },
+  { id: "agent", label: "AI Agent", desc: "Bật tắt agent, đặt hạn mức, xem lại câu trả lời" },
 ] as const;
 
 export type AdminTab = (typeof ADMIN_TABS)[number]["id"];

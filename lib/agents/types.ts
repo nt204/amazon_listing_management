@@ -10,6 +10,8 @@ import type { AgentDefinition } from "@/lib/agent-core/types";
  */
 export interface AgentModule<Scope, Context = unknown> {
   definition: AgentDefinition<Scope>;
+  /** Agent làm việc gì, 1 dòng — hiện ở Cài đặt → AI Agent. */
+  summary?: string;
   /** Tính năng người dùng phải được cấp (lib/auth.ts). Bỏ trống khi quyền tùy bối cảnh (xem featureFor). */
   feature?: SystemFeature;
   /**

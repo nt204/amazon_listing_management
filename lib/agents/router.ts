@@ -71,12 +71,12 @@ export function classifyLarkMessage(text: string): LarkRoute {
 
 /** Luật phân loại viết bằng lời cho màn Cài đặt → AI Agent. Sửa luật ở trên thì sửa cả bảng này. */
 export const ROUTING_RULES: Array<{ when: string; examples: string; to: string }> = [
-  { when: "Hỏi cách dùng + có tên màn", examples: "làm sao lên camp Sale KW · cách duyệt negative · hướng dẫn chỉnh bid tay", to: "Agent Hướng dẫn (nạp kiến thức của màn đó)" },
-  { when: "Hỏi cách dùng nhưng không rõ màn", examples: "làm sao để dùng cái này", to: "Agent Hướng dẫn (hỏi lại đang ở màn nào)" },
-  { when: "Lệnh vận hành crawler (chỉ admin)", examples: "tải kế toán BOZSPACER hôm qua · chạy bù tồn kho AWD · hủy lệnh crawl", to: "Agent Vận hành (tạo phiếu, admin bấm nút mới chạy)" },
-  { when: "Lệnh thao tác PPC / xác nhận", examples: "giảm bid cho target… · thêm negative cho… · xác nhận", to: "Bot cũ (giữ thẻ duyệt)" },
-  { when: "Giải thích / đối soát một con số", examples: "profit tính thế nào · vì sao lệch KQKD · phí có đúng không", to: "Agent Kế toán (accounting-reconciliation)" },
-  { when: "Vừa giải thích số vừa cần PPC / việc nên làm", examples: "vì sao profit LIMIMA lệch và nên chỉnh bid thế nào", to: "Agent Điều phối (tự hỏi agent Kế toán)" },
+  { when: "Hỏi cách dùng + có tên màn", examples: "làm sao lên camp Sale KW · cách duyệt negative · hướng dẫn chỉnh bid tay", to: "Agent Hướng dẫn" },
+  { when: "Hỏi cách dùng nhưng không rõ màn", examples: "làm sao để dùng cái này", to: "Agent Hướng dẫn, hỏi lại đang ở màn nào" },
+  { when: "Lệnh vận hành crawler (chỉ admin)", examples: "tải kế toán BOZSPACER hôm qua · chạy bù tồn kho AWD · hủy lệnh crawl", to: "Agent Vận hành, bấm nút xác nhận mới chạy" },
+  { when: "Lệnh thao tác PPC", examples: "giảm bid cho target… · thêm negative cho…", to: "Agent Điều phối, xác nhận mới chạy" },
+  { when: "Giải thích / đối soát một con số", examples: "profit tính thế nào · vì sao lệch KQKD · phí có đúng không", to: "Agent Kế toán" },
+  { when: "Vừa giải thích số vừa cần PPC / việc nên làm", examples: "vì sao profit LIMIMA lệch và nên chỉnh bid thế nào", to: "Agent Điều phối, tự hỏi thêm Agent Kế toán" },
   { when: "Câu nối tiếp ngắn trong 15 phút", examples: "còn LIMIMA thì sao · tháng trước?", to: "Agent của lượt trước" },
-  { when: "Mọi câu khác", examples: "doanh thu hôm qua · store nào cần chú ý · tồn kho", to: "Agent Điều phối và phân tích kinh doanh" },
+  { when: "Mọi câu khác", examples: "doanh thu hôm qua · store nào cần chú ý · tồn kho", to: "Agent Điều phối" },
 ];

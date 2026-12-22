@@ -131,7 +131,7 @@ export async function POST(request: Request, { params }: RouteContext) {
   try {
     const agentModule = await resolveAgent(params);
     let actor = await authorize(request, "read", agentModule.featureFor ? undefined : agentModule.feature);
-    await enforceRateLimit(actor, `agent:${agentModule.definition.name}`, agentModule.rateLimitPerMinute, 60);
+    await enforceRateLimit(actor, `agent:${agentModule.definition.name}:${actor.userId}`, agentModule.rateLimitPerMinute, 60);
     const input = postSchema.parse(await readJsonBody(request, 12_000_000));
     // Quyền theo bối cảnh (vd agent Hướng dẫn: màn PPC cần quyền PPC) — chỉ biết sau khi đọc bối cảnh.
     if (agentModule.featureFor) {

@@ -23,7 +23,10 @@ export interface GroundingResult {
 }
 
 const NUMBER =
-  /(?<![\p{L}\d_./-])([-−+]?\s?)(\$\s?)?([-−]?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?)(\s?(?:%|[kKmM](?![\p{L}\d])))?(?![\p{L}\d_]|[./-]\d)/gu;
+  /(?<![\p{L}\d_./-])([-−+]?\s?)(\$\s?)?([-−]?)(\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d{1,3}(?:\.\d{3}){2,}(?:,\d+)?|\d{1,3}(?:\.\d{3})+,\d{1,2}(?!\d)|\d+,\d{1,2}(?![\d,])|\d+(?:\.\d+)?)(\s?(?:%|[kKmM](?![\p{L}\d])))?(?![\p{L}\d_]|[./-]\d)/gu;
+
+/** "1.234": với tiền là hàng nghìn; với số thường thì chưa rõ là 1234 hay 1,234 (checkGrounding thử cả hai). */
+const THOUSANDS_DOT = /^[1-9]\d{0,2}\.\d{3}$/;
 
 /** Bỏ ngày tháng và link (thay bằng khoảng trắng để giữ nguyên vị trí ký tự). */
 function maskNonMetrics(text: string) {
@@ -41,7 +44,9 @@ function maskNonMetrics(text: string) {
 export function extractNumbers(text: string): NumberToken[] {
   const out: NumberToken[] = [];
   for (const m of maskNonMetrics(text).matchAll(NUMBER)) {
-    const digits = m[4];
+    // Kiểu Việt: "49,8" là số lẻ, "1.234.567" / "30.227,98" / "$30.227" là hàng nghìn → đưa về kiểu Anh trước khi đọc
+    const vietnamese = /^\d+,\d{1,2}$|^\d{1,3}(?:\.\d{3}){2,}|^\d{1,3}(?:\.\d{3})+,\d/.test(m[4]) || (m[2] && THOUSANDS_DOT.test(m[4]));
+    const digits = vietnamese ? m[4].replace(/\./g, "").replace(",", ".") : m[4];
     const suffix = (m[5] ?? "").trim().toLowerCase();
     const scale = suffix === "k" ? 1_000 : suffix === "m" ? 1_000_000 : 1;
     const decimals = digits.split(".")[1]?.length ?? 0;
@@ -108,6 +113,7 @@ export function checkGrounding(answer: string, sources: unknown[]): GroundingRes
   const sorted = collectSourceNumbers(sources);
   const direct = (token: NumberToken) =>
     hasNear(sorted, token.value, token.tolerance) ||
+    (token.kind === "plain" && THOUSANDS_DOT.test(token.raw) && hasNear(sorted, token.value * 1000, 0.5)) ||
     // Tool lưu tỷ lệ dạng 0.245, câu trả lời viết 24.5%
     (token.kind === "percent" && hasNear(sorted, token.value / 100, token.tolerance / 100));
 

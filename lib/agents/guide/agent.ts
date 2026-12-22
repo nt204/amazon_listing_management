@@ -106,9 +106,11 @@ LƯU Ý NGÔN NGỮ: Giải thích bằng ngôn ngữ người dùng dễ hiểu
 export const guideAgent: AgentModule<GuideScope, GuideContext> = {
   definition,
   featureFor: (ctx) => (ctx?.screen ? GUIDE_SCREENS[ctx.screen].feature : null),
-  accessNote: "Theo màn: PPC cần quyền PPC, Mockup cần Mockup, Listing cần Listing, Nghiên cứu ngách cần quyền Nghiên cứu ngách, Dashboard kế toán cần Kế toán.",
+  accessNote: "Người có quyền dùng màn được hỏi",
   historyKey: "screen",
+  summary: "Chỉ cách dùng app",
   rateLimitPerMinute: 20,
+  dailyTokens: { perUser: 500_000, total: 5_000_000 },
   contextSchema: guideContextSchema,
   formatContext: (ctx) => (ctx.screen ? GUIDE_SCREENS[ctx.screen].formatContext(ctx) : ""),
   // Không đặt describeContext: tên cuộc chat trong Lịch sử giữ nguyên câu hỏi đầu tiên.

@@ -4,7 +4,8 @@ import { getDatabaseClient } from "@/lib/db";
 import type { AgentActor } from "@/lib/agent-core/types";
 
 // Trần token mỗi ngày (giờ Việt Nam), tính từ bảng agent_runs. Lượt lỗi vẫn tính token đã dùng.
-// Lượt agent này giao cho agent khác (root_agent) cũng tính vào trần của nó.
+// Lượt được agent khác giao tính vào trần của agent giao việc (root_agent), không tính hai lần.
+// Admin chỉnh trần ở Cài đặt → AI Agent (lib/agents/settings.ts), ưu tiên hơn biến môi trường.
 // Đổi trần không cần sửa code: <PREFIX>_DAILY_TOKENS_PER_USER / <PREFIX>_DAILY_TOKENS_TOTAL trong .env (0 = không giới hạn).
 
 export interface DailyTokenLimits {
@@ -48,7 +49,7 @@ export async function checkDailyBudget(agent: string, actor: AgentActor, limits:
       SELECT actor_id,
         COALESCE((usage->>'promptTokens')::bigint, 0) + COALESCE((usage->>'completionTokens')::bigint, 0) AS tokens
       FROM agent_runs
-      WHERE (agent = ${agent} OR root_agent = ${agent}) AND team_id = ${actor.teamId} AND channel <> 'eval'
+      WHERE COALESCE(root_agent, agent) = ${agent} AND team_id = ${actor.teamId} AND channel <> 'eval'
         AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')
     ) today
   `;

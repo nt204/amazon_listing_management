@@ -5,10 +5,10 @@ import type { RequestActor } from "@/lib/auth";
 import { getDatabaseClient } from "@/lib/db";
 import { resolveModelConfig } from "@/lib/agent-core/model-gateway";
 import { getAgentRunPhases, type AgentRunPhase } from "@/lib/agent-core/run-activity";
-import type { AgentStepLog, AgentUsage } from "@/lib/agent-core/types";
+import type { AgentRunChecks, AgentStepLog, AgentUsage } from "@/lib/agent-core/types";
 import { AGENT_MODULES, getAgentModule } from "@/lib/agents/registry";
 import { ROUTING_RULES } from "@/lib/agents/router";
-import { getAgentSettings } from "@/lib/agents/settings";
+import { effectiveDailyLimits, getAgentSettings, type NumberCheckMode } from "@/lib/agents/settings";
 
 // Dữ liệu cho màn Cài đặt → AI Agent (chỉ admin): danh sách agent + cấu hình + số liệu, lượt chạy, chi tiết lượt.
 // Cách xem lượt chạy tham khảo Langfuse / LightRace: danh sách (thời gian, người hỏi, kênh, trạng thái, độ trễ, token)
@@ -19,7 +19,13 @@ export type AgentGroup = "Hướng dẫn" | "Phân tích";
 export interface AgentOverview {
   name: string;
   title: string;
+  summary: string;
   group: AgentGroup;
+  /** Trần token mỗi ngày đang áp dụng (0 = không giới hạn); null = agent không có trần. */
+  limits: { perUser: number; total: number } | null;
+  /** Đối chiếu số với dữ liệu: chỉ ghi lại hay chặn; null = agent không trả lời số liệu. */
+  numberCheck: NumberCheckMode | null;
+  todayTokens: number;
   feature: string;
   accessNote: string | null;
   envPrefix: string;
@@ -39,20 +45,28 @@ export interface AgentOverview {
     down: number;
     lark: number;
     web: number;
+    delegated: number;
+    /** Lượt có số hoặc kỳ không khớp dữ liệu. */
+    mismatched: number;
     lastRunAt: string | null;
   };
 }
 
 const STATS_DAYS = 7;
 
+type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
+/** Lượt có số không khớp nguồn hoặc ghi sai kỳ (agent_runs.checks). */
+const mismatch = (sql: Sql) =>
+  sql`COALESCE(jsonb_array_length(checks->'grounding'->'ungrounded'), 0) > 0 OR checks->'period' IS NOT NULL`;
+
 export async function getAgentAdminOverview() {
   const sql = await getDatabaseClient();
-  const [settings, statRows] = await Promise.all([
+  const [settings, statRows, todayRows] = await Promise.all([
     getAgentSettings({ fresh: true }),
     sql<
       Array<{
         agent: string; runs: number; errors: number; avg_ms: number | null; prompt_tokens: number; completion_tokens: number;
-        up: number; down: number; lark: number; web: number; last_run_at: Date | null;
+        up: number; down: number; lark: number; web: number; delegated: number; mismatched: number; last_run_at: Date | null;
       }>
     >`
       SELECT agent,
@@ -65,16 +79,28 @@ export async function getAgentAdminOverview() {
         COUNT(*) FILTER (WHERE feedback = -1)::int AS down,
         COUNT(*) FILTER (WHERE channel = 'lark')::int AS lark,
         COUNT(*) FILTER (WHERE channel = 'web')::int AS web,
+        COUNT(*) FILTER (WHERE channel = 'delegate')::int AS delegated,
+        COUNT(*) FILTER (WHERE ${mismatch(sql)})::int AS mismatched,
         MAX(created_at) AS last_run_at
       FROM agent_runs
-      WHERE created_at > NOW() - ${STATS_DAYS} * INTERVAL '1 day'
+      WHERE created_at > NOW() - ${STATS_DAYS} * INTERVAL '1 day' AND channel <> 'eval'
       GROUP BY agent
     `,
+    // Lượt được giao tính cho agent giao việc, giống cách tính trần (lib/agent-core/budget.ts)
+    sql<Array<{ agent: string; tokens: number }>>`
+      SELECT COALESCE(root_agent, agent) AS agent,
+        SUM(COALESCE((usage->>'promptTokens')::bigint, 0) + COALESCE((usage->>'completionTokens')::bigint, 0))::float8 AS tokens
+      FROM agent_runs
+      WHERE channel <> 'eval' AND created_at >= (date_trunc('day', NOW() AT TIME ZONE 'Asia/Ho_Chi_Minh') AT TIME ZONE 'Asia/Ho_Chi_Minh')
+      GROUP BY 1
+    `,
   ]);
+  const today = new Map(todayRows.map((row) => [row.agent, row.tokens]));
   const stats = new Map(statRows.map((row) => [row.agent, row]));
 
   const agents: AgentOverview[] = Object.values(AGENT_MODULES).map((module) => {
     const def = module.definition;
+    const overrides = settings.overrides[def.name] ?? {};
     let model: AgentOverview["model"];
     try {
       const config = resolveModelConfig(def.envPrefix, {
@@ -90,6 +116,10 @@ export async function getAgentAdminOverview() {
     return {
       name: def.name,
       title: def.title,
+      summary: module.summary ?? "",
+      limits: effectiveDailyLimits(module, overrides),
+      numberCheck: def.grounding ? overrides.numberCheck ?? def.grounding() : null,
+      todayTokens: today.get(def.name) ?? 0,
       group: def.name === "guide" ? "Hướng dẫn" : "Phân tích",
       feature: module.feature ?? "theo màn",
       accessNote: module.accessNote ?? null,
@@ -110,6 +140,8 @@ export async function getAgentAdminOverview() {
         down: row?.down ?? 0,
         lark: row?.lark ?? 0,
         web: row?.web ?? 0,
+        delegated: row?.delegated ?? 0,
+        mismatched: row?.mismatched ?? 0,
         lastRunAt: row?.last_run_at ? row.last_run_at.toISOString() : null,
       },
     };
@@ -128,7 +160,7 @@ export interface AgentRunListItem {
   question: string;
   latencyMs: number | null;
   tokens: number | null;
-  tools: string[];
+  mismatched: boolean;
   feedback: number | null;
   createdAt: string;
 }
@@ -166,8 +198,8 @@ export async function getAgentWorkspaceActivity(): Promise<AgentWorkspaceActivit
 export async function listAgentRunsForAdmin(filter: {
   agent?: string;
   channel?: string;
-  status?: string;
-  feedback?: "up" | "down";
+  /** Lọc lượt cần xem: lỗi, bị chê, số không khớp dữ liệu. */
+  issue?: "error" | "down" | "mismatch";
   before?: string;
   limit?: number;
 }) {
@@ -177,19 +209,20 @@ export async function listAgentRunsForAdmin(filter: {
   const rows = await sql<
     Array<{
       id: string; agent: string; channel: string; status: AgentRunListItem["status"]; display_name: string | null; actor_id: string;
-      question: string; latency_ms: number | null; usage: AgentUsage | null; steps: AgentStepLog[] | null; feedback: number | null; created_at: Date;
+      question: string; latency_ms: number | null; usage: AgentUsage | null; mismatched: boolean; feedback: number | null; created_at: Date;
     }>
   >`
-    SELECT r.id, r.agent, r.channel, r.status, u.display_name, r.actor_id,
+    SELECT r.id, r.agent, r.channel, r.status, u.display_name, r.actor_id, (${mismatch(sql)}) AS mismatched,
       LEFT(COALESCE(r.user_message, r.input), 300) AS question,
-      r.latency_ms, r.usage, r.steps, r.feedback, r.created_at
+      r.latency_ms, r.usage, r.feedback, r.created_at
     FROM agent_runs r
     LEFT JOIN app_users u ON u.team_id = r.team_id AND u.user_id = r.actor_id
-    WHERE TRUE
+    WHERE r.channel <> 'eval'
       ${filter.agent ? sql`AND r.agent = ${filter.agent}` : sql``}
       ${filter.channel ? sql`AND r.channel = ${filter.channel}` : sql``}
-      ${filter.status ? sql`AND r.status = ${filter.status}` : sql``}
-      ${filter.feedback ? sql`AND r.feedback = ${filter.feedback === "up" ? 1 : -1}` : sql``}
+      ${filter.issue === "error" ? sql`AND r.status = 'error'` : sql``}
+      ${filter.issue === "down" ? sql`AND r.feedback = -1` : sql``}
+      ${filter.issue === "mismatch" ? sql`AND (${mismatch(sql)})` : sql``}
       ${before ? sql`AND r.created_at < ${before}` : sql``}
     ORDER BY r.created_at DESC
     LIMIT ${limit + 1}
@@ -203,7 +236,7 @@ export async function listAgentRunsForAdmin(filter: {
     question: row.question,
     latencyMs: row.latency_ms,
     tokens: row.usage ? row.usage.promptTokens + row.usage.completionTokens : null,
-    tools: [...new Set((row.steps ?? []).map((step) => step.tool))],
+    mismatched: row.mismatched,
     feedback: row.feedback,
     createdAt: row.created_at.toISOString(),
   }));
@@ -218,10 +251,10 @@ export async function getAgentRunForAdmin(id: string) {
       id: string; agent: string; session_id: string; channel: string; status: string; display_name: string | null; actor_id: string;
       user_message: string | null; input: string; context: unknown; answer: string | null; error: string | null; model: string | null;
       steps: AgentStepLog[] | null; usage: AgentUsage | null; latency_ms: number | null; feedback: number | null; feedback_note: string | null;
-      created_at: Date;
+      created_at: Date; checks: AgentRunChecks | null;
     }>
   >`
-    SELECT r.id, r.agent, r.session_id, r.channel, r.status, u.display_name, r.actor_id, r.user_message, r.input, r.context,
+    SELECT r.checks, r.id, r.agent, r.session_id, r.channel, r.status, u.display_name, r.actor_id, r.user_message, r.input, r.context,
       r.answer, r.error, r.model, r.steps, r.usage, r.latency_ms, r.feedback, r.feedback_note, r.created_at
     FROM agent_runs r
     LEFT JOIN app_users u ON u.team_id = r.team_id AND u.user_id = r.actor_id
@@ -230,6 +263,11 @@ export async function getAgentRunForAdmin(id: string) {
   `;
   const row = rows[0];
   if (!row) return null;
+  const children = await sql<Array<{ id: string; agent: string; question: string; status: string; latency_ms: number | null }>>`
+    SELECT id, agent, COALESCE(user_message, input) AS question, status, latency_ms FROM agent_runs
+    WHERE parent_run_id = ${id} ORDER BY created_at
+  `;
+  const labels = new Map(getAgentModule(row.agent)?.definition.tools.map((tool) => [tool.name, tool.label]) ?? []);
   return {
     id: row.id,
     agent: row.agent,
@@ -245,7 +283,12 @@ export async function getAgentRunForAdmin(id: string) {
     answer: row.answer,
     error: row.error,
     model: row.model,
-    steps: row.steps ?? [],
+    steps: (row.steps ?? []).map((step) => ({ ...step, label: labels.get(step.tool) ?? step.tool })),
+    checks: row.checks,
+    children: children.map((child) => ({
+      id: child.id, agentTitle: getAgentModule(child.agent)?.definition.title ?? child.agent,
+      question: child.question, status: child.status, latencyMs: child.latency_ms,
+    })),
     usage: row.usage,
     latencyMs: row.latency_ms,
     feedback: row.feedback,

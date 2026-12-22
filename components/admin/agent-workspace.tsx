@@ -687,14 +687,8 @@ function AgentWorkspaceDrawer({
                 <dd className="font-mono break-all">{agent.model.main}</dd>
               </div>
               <div>
-                <dt>Tool gần nhất</dt>
-                <dd className="font-mono break-all">
-                  {history?.items[0]?.tools.length
-                    ? history.items[0].tools.join(", ")
-                    : agent.tools.length
-                      ? agent.tools.map((t) => t.name).slice(0, 2).join(", ")
-                      : "Không dùng tool"}
-                </dd>
+                <dt>Hôm nay</dt>
+                <dd>{num(agent.todayTokens)} token</dd>
               </div>
               <div>
                 <dt>7 ngày qua</dt>

@@ -15,7 +15,10 @@ export type RunDetail = {
   answer: string | null;
   error: string | null;
   model: string | null;
-  steps: Array<{ tool: string; input: unknown; ok: boolean; ms: number; outputChars: number; truncated?: boolean; error?: string }>;
+  steps: Array<{ tool: string; label: string; input: unknown; ok: boolean; ms: number; outputChars: number; truncated?: boolean; error?: string }>;
+  checks: { grounding?: { ungrounded: string[] }; period?: { mismatched: string[]; actual: string } } | null;
+  /** Câu agent này giao cho agent khác. */
+  children: Array<{ id: string; agentTitle: string; question: string; status: string; latencyMs: number | null }>;
   usage: { promptTokens: number; completionTokens: number; modelCalls: number } | null;
   latencyMs: number | null;
   feedback: number | null;
@@ -69,7 +72,9 @@ export function AgentRunMetadata({ run }: { run: RunDetail }) {
   );
 }
 
-export function AgentRunDetails({ run }: { run: RunDetail }) {
+export function AgentRunDetails({ run, onOpenRun }: { run: RunDetail; onOpenRun?: (id: string) => void }) {
+  const wrongNumbers = run.checks?.grounding?.ungrounded ?? [];
+  const wrongPeriod = run.checks?.period;
   return (
     <div className="min-w-0 space-y-5 break-words">
       <section>
@@ -93,7 +98,7 @@ export function AgentRunDetails({ run }: { run: RunDetail }) {
                     ) : (
                       <WarningCircleIcon size={15} weight="fill" className="text-rose-600" />
                     )}
-                    <span className="font-mono font-bold text-slate-800">{step.tool}</span>
+                    <span className="font-bold text-slate-800">{step.label}</span>
                     <span className="text-slate-400">{step.ms} ms · {num(step.outputChars)} ký tự{step.truncated ? " · đã cắt" : ""}</span>
                     {step.error ? <span className="basis-full pl-7 text-rose-700">{step.error}</span> : null}
                   </summary>
@@ -107,10 +112,39 @@ export function AgentRunDetails({ run }: { run: RunDetail }) {
         )}
       </section>
 
+      {run.children.length ? (
+        <section>
+          <h3 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Đã hỏi agent khác</h3>
+          <ul className="space-y-1.5">
+            {run.children.map((child) => (
+              <li key={child.id}>
+                <button
+                  type="button"
+                  disabled={!onOpenRun}
+                  onClick={() => onOpenRun?.(child.id)}
+                  className="flex w-full flex-wrap items-center gap-2 rounded-xl border border-slate-200 px-3 py-2 text-left enabled:cursor-pointer enabled:hover:bg-slate-50"
+                >
+                  <span className="font-bold text-slate-800">{child.agentTitle}</span>
+                  <StatusBadge status={child.status} />
+                  <span className="text-slate-400">{seconds(child.latencyMs)}</span>
+                  <span className="basis-full text-slate-600">{child.question}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       <section>
         <h3 className="mb-1.5 text-[11px] font-bold uppercase tracking-wide text-slate-500">Trả lời</h3>
         {run.error ? <p className="mb-2 rounded-xl bg-rose-50 px-3.5 py-2.5 font-semibold text-rose-800">{run.error}</p> : null}
         <p className="whitespace-pre-wrap rounded-xl border border-slate-200 px-3.5 py-2.5 leading-6 text-slate-800">{run.answer ?? "—"}</p>
+        {wrongNumbers.length || wrongPeriod?.mismatched.length ? (
+          <div className="mt-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-amber-900">
+            {wrongNumbers.length ? <p><b>Số không có trong dữ liệu:</b> {wrongNumbers.join(", ")}</p> : null}
+            {wrongPeriod?.mismatched.length ? <p><b>Sai kỳ:</b> {wrongPeriod.mismatched.join(", ")}. Dữ liệu thật là của {wrongPeriod.actual}</p> : null}
+          </div>
+        ) : null}
         {run.feedback ? (
           <p className={`mt-2 font-semibold ${run.feedback === 1 ? "text-emerald-700" : "text-rose-700"}`}>
             {run.feedback === 1 ? "👍 Người hỏi đánh giá tốt" : "👎 Người hỏi đánh giá chưa tốt"}
