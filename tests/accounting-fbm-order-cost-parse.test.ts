@@ -173,9 +173,10 @@ test("file Dreamship Orders.xlsx: reference_id (không phải order_id Dreamship
   assert.equal(parsed.excluded, 2);
 });
 
-test("xưởng theo mẫu file: Order_*.xlsx không đoán, Printway / Printbelle theo cột đặc trưng", () => {
+test("xưởng theo mẫu file: file chung chung không đoán, Flashship / Printway / Printbelle theo cột đặc trưng", () => {
   const sup = (header: string[]) => parseFbmCostTable([header, header.map((_, i) => (i === 0 ? "111-0000000-0000001" : 1))])?.sup;
   assert.equal(sup(["Order ID", "Order Code", "Total Fee", "Status"]), null);
+  assert.equal(sup(["Order ID", "Order Code", "Shipment Method", "Detail", "Total Fee", "Status"]), "Flashship");
   assert.equal(sup(["OrderName", "PWOrderId", "ItemSku", "NetPrice"]), "Printway");
   assert.equal(sup(["Order_Id", "Printbelle_Item_SKU", "Total_price(USD)"]), "Printbelle");
 });

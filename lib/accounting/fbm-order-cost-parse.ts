@@ -1,5 +1,5 @@
 // Đọc file đơn xưởng FBM thành Basecost theo Order ID (dùng chung mọi store FBM).
-// - File Order_*.xlsx: "Order ID" + "Total Fee" — Total Fee là tổng của đơn: Order ID trùng chỉ lấy 1 dòng (dòng đầu).
+// - File Order_*.xlsx (Flashship): "Order ID" + "Total Fee" — Total Fee là tổng của đơn: Order ID trùng chỉ lấy 1 dòng (dòng đầu).
 // - File export Printway: "OrderName" (= Amazon Order ID) + "NetPrice" — NetPrice tính theo từng dòng sản phẩm
 //   (dòng đầu gồm phí ship, dòng sau rẻ hơn) nên cộng các dòng của đơn; dòng lặp lại (cùng PWOrderId + ItemSku) bỏ.
 // - File export_order_info.xlsx (Printbelle): "Order_Id" + "Total_price(USD)" theo từng dòng sản phẩm → cộng các dòng
@@ -38,7 +38,7 @@ export interface FbmCostParseResult {
   skipped: number;
   /** Đơn hủy / hoàn 100% theo cột Status (vẫn lưu, không tính basecost) */
   excluded: number;
-  /** Xưởng nhận ra theo mẫu file (Dreamship / Printway / Printbelle / Merchize); null = không chắc (vd Order_*.xlsx) */
+  /** Xưởng nhận ra theo mẫu file (Dreamship / Printway / Printbelle / Merchize / Flashship); null = không chắc */
   sup: string | null;
 }
 
@@ -77,8 +77,8 @@ const PAYMENT_STATUS_HEADERS = ["paymentstatus"];
 const DREAMSHIP_ORDER = "referenceid";
 const DREAMSHIP_FEE = "totalcost";
 /**
- * Xưởng của file theo các cột đặc trưng của mẫu export. Mẫu Order_*.xlsx (Order ID + Total Fee) dùng chung nhiều xưởng
- * nên không đoán → null (cột Sup của bảng Basecost FBM lấy theo Bảng mã FBM).
+ * Xưởng của file theo các cột đặc trưng của mẫu export. File chỉ có Order ID + Total Fee chung chung thì không đoán → null
+ * (cột Sup của bảng Basecost FBM lấy theo Bảng mã FBM).
  */
 export function detectFactorySup(keys: string[]): string | null {
   const has = (k: string) => keys.includes(k);
@@ -86,6 +86,7 @@ export function detectFactorySup(keys: string[]): string | null {
   if (has("printbelleitemsku") || has("totalpriceusd")) return "Printbelle";
   if (has("pworderid") || has("netprice")) return "Printway";
   if (has("externalnumber") && has("fulfillmentcost")) return "Merchize";
+  if (has("ordercode") && has("shipmentmethod") && has("totalfee")) return "Flashship";
   return null;
 }
 

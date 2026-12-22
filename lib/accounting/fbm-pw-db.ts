@@ -484,6 +484,8 @@ export async function saveFbmOrderCosts(
   let inserted = 0;
   let updated = 0;
   await sql.begin(async (tx) => {
+    // Nhập file: Sup theo xưởng của file mới. Dán tay chỉ sửa phí nên giữ Sup của file đã nhập trước đó.
+    const newSup = meta.source === "manual" ? tx`accounting_fbm_order_costs.factory_sup` : tx`EXCLUDED.factory_sup`;
     for (let i = 0; i < rows.length; i += 2000) {
       const chunk = rows.slice(i, i + 2000);
       const written = await tx<{ inserted: boolean }[]>`
@@ -495,11 +497,12 @@ export async function saveFbmOrderCosts(
           ${chunk.map((r) => r.status ?? "")}::text[]
         ) AS r(order_id, total_fee, factory_status)
         ON CONFLICT (order_id) DO UPDATE SET
-          total_fee = EXCLUDED.total_fee, factory_status = EXCLUDED.factory_status, factory_sup = EXCLUDED.factory_sup,
+          total_fee = EXCLUDED.total_fee, factory_status = EXCLUDED.factory_status,
+          factory_sup = ${newSup},
           source = EXCLUDED.source, file_name = EXCLUDED.file_name, updated_by = EXCLUDED.updated_by, updated_at = EXCLUDED.updated_at
         WHERE accounting_fbm_order_costs.total_fee IS DISTINCT FROM EXCLUDED.total_fee
            OR accounting_fbm_order_costs.factory_status IS DISTINCT FROM EXCLUDED.factory_status
-           OR accounting_fbm_order_costs.factory_sup IS DISTINCT FROM EXCLUDED.factory_sup
+           OR accounting_fbm_order_costs.factory_sup IS DISTINCT FROM ${newSup}
         RETURNING (xmax = 0) AS inserted
       `;
       for (const w of written) {
