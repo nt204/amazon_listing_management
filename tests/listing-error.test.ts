@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { ZodError } from "zod";
 
-import { cheapKeyEmpty, cheapKeyEmptyText } from "../lib/admin/cheapkey-alert";
+import { cheapKeyAlertText, cheapKeyLevel } from "../lib/admin/cheapkey-alert";
 import { aiFailureMessage, listingErrorMessage, retryTemporaryAiError } from "../lib/listing-error";
 
 test("lỗi AI: báo lý do người dùng xử lý được, hết tiền được ưu tiên, không lộ chi tiết kỹ thuật", () => {
@@ -27,13 +27,20 @@ test("lỗi luồng Trello: giữ câu tiếng Việt, bỏ phần kỹ thuật 
   assert.match(listingErrorMessage(new Error("Cannot read properties of undefined")), /^Có lỗi khi tạo listing/);
 });
 
-test("CheapKey: hết tiền khi số dư gần 0 hoặc khoá hết giới hạn; không đọc được số dư thì không báo", () => {
+test("CheapKey: còn ≤ 0,5 USD là sắp hết, gần 0 là hết, tính cả giới hạn riêng của khoá; không đọc được số dư thì không báo", () => {
   const key = { envNames: [], masked: "", keyName: null, used: null, unlimited: true, expiresAt: null, error: null };
-  assert.equal(cheapKeyEmpty({ account: { remaining: -0.0004, used: 9 }, keys: [] }), true);
-  assert.equal(cheapKeyEmpty({ account: { remaining: 0.9, used: 9 }, keys: [{ ...key, remaining: null }] }), false);
-  assert.equal(cheapKeyEmpty({ account: { remaining: 5, used: 9 }, keys: [{ ...key, remaining: 0 }] }), true);
-  assert.equal(cheapKeyEmpty({ account: null, keys: [] }), null);
-  assert.match(cheapKeyEmptyText({ account: { remaining: 0, used: 9 } }), /hết tiền/);
+  const at = (account: number, keyRemaining: number | null = null) =>
+    ({ account: { remaining: account, used: 9 }, keys: [{ ...key, remaining: keyRemaining }] });
+  assert.equal(cheapKeyLevel(at(-0.0004)), "empty");
+  assert.equal(cheapKeyLevel(at(0.05)), "empty");
+  assert.equal(cheapKeyLevel(at(0.5)), "low");
+  assert.equal(cheapKeyLevel(at(0.51)), "ok");
+  assert.equal(cheapKeyLevel(at(5, 0)), "empty");
+  assert.equal(cheapKeyLevel(at(5, 0.3)), "low");
+  assert.equal(cheapKeyLevel({ account: null, keys: [] }), null);
+  assert.match(cheapKeyAlertText(at(0), "empty"), /đã hết tiền/);
+  assert.match(cheapKeyAlertText(at(0.432), "low"), /sắp hết tiền: còn 0,43 USD[^]*nạp tiền/);
+  assert.match(cheapKeyAlertText(at(5, 0.3), "low"), /Một khoá CheapKey sắp hết[^]*tăng giới hạn/);
 });
 
 test("tự gọi lại AI: lỗi tạm thời thì thử tối đa 3 lượt; hết tiền, sai khoá thì dừng ngay; huỷ thì không gọi nữa", async () => {

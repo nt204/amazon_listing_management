@@ -150,10 +150,10 @@ async function main() {
       }, 10 * 60_000)
     : null;
 
-  // CheapKey hết tiền → báo admin qua Lark (mỗi lần hết báo 1 lần)
+  // CheapKey sắp hết / hết tiền → báo admin qua Lark (mỗi mức báo 1 lần)
   const checkBalance = () =>
     void checkCheapKeyBalance()
-      .then((result) => { if (result === "sent") console.info("[LarkAgentWorker] Đã báo admin: CheapKey hết tiền."); })
+      .then((result) => { if (result === "sent") console.info("[LarkAgentWorker] Đã báo admin: CheapKey sắp hết hoặc đã hết tiền."); })
       .catch((error) => console.error("[LarkAgentWorker] Kiểm tra số dư CheapKey lỗi:", error));
   checkBalance();
   const balanceTimer = setInterval(checkBalance, 5 * 60_000);
