@@ -3,6 +3,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import type { RequestActor } from "@/lib/auth";
 import { createModelClient, resolveModelConfig, type ModelClient } from "@/lib/agent-core/model-gateway";
+import { checkDailyBudget, resolveDailyLimits } from "@/lib/agent-core/budget";
 import { runAgent } from "@/lib/agent-core/runner";
 import { observeAgentRun } from "@/lib/agent-core/run-activity";
 import { failAgentRun, finishAgentRun, loadSessionRows, startAgentRun } from "@/lib/agent-core/run-store";
@@ -10,7 +11,7 @@ import { buildHistoryTurns, stripHistoryMarkers, withHistoryNotes } from "@/lib/
 import { loadAgentMemories } from "@/lib/agent-core/memory";
 import { extractMemoryScopeKeys } from "@/lib/agent-core/memory-format";
 import { parseUploadedFileToText, type UploadedAgentFile } from "@/lib/agent-core/file-parser";
-import type { AgentActor, AgentEvent, ChatTurn } from "@/lib/agent-core/types";
+import type { AgentActor, AgentEvent, AgentUsage, ChatTurn } from "@/lib/agent-core/types";
 import type { AgentModule } from "@/lib/agents/types";
 
 /**
@@ -81,7 +82,13 @@ export async function executeAgentTurn(options: {
   });
   options.emit({ type: "run", runId, contextLabel: context != null ? agentModule.describeContext?.(context) ?? null : null });
 
+  let usage: AgentUsage | null = null;
   try {
+    // Lượt chấm điểm (eval) không tính vào hạn mức của người dùng.
+    const budget =
+      agentModule.dailyTokens && options.channel !== "eval"
+        ? await checkDailyBudget(agent.name, agentActor, resolveDailyLimits(agent.envPrefix, agentModule.dailyTokens))
+        : null;
     const [scope, historyRows, memories] = await Promise.all([
       agentModule.createScope(actor, context ?? null),
       options.history ? Promise.resolve([]) : loadSessionRows(agent.name, options.sessionId, agentActor),
@@ -109,9 +116,13 @@ export async function executeAgentTurn(options: {
       message: withHistoryNotes(message, history.notes),
       images: options.images,
       memories: memories.map((m) => m.content),
+      onUsage: (value) => {
+        usage = value;
+      },
       ctx: { actor: agentActor, scope, runId, signal: options.signal, emit: observeAgentRun(runId, options.emit) },
     });
     result.answer = stripHistoryMarkers(result.answer);
+    if (budget?.warning) result.answer += `\n\n_${budget.warning}_`;
     await finishAgentRun(runId, result, Date.now() - started);
     options.emit({
       type: "answer",
@@ -124,7 +135,7 @@ export async function executeAgentTurn(options: {
     return { runId, ...result };
   } catch (error) {
     const text = error instanceof Error ? error.message : "Lỗi chạy agent.";
-    await failAgentRun(runId, text, Date.now() - started).catch(() => undefined);
+    await failAgentRun(runId, text, Date.now() - started, usage).catch(() => undefined);
     options.emit({ type: "error", runId, error: text });
     throw error;
   }

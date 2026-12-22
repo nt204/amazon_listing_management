@@ -12,6 +12,7 @@ import { GUIDE_AGENT_NAME } from "@/lib/agents/guide/agent";
 import { GUIDE_SCREENS } from "@/lib/agents/guide/screens";
 import { isGuideScreenId } from "@/lib/agents/guide/types";
 import { getAgentSettings } from "@/lib/agents/settings";
+import { AgentBudgetError } from "@/lib/agent-core/budget";
 import { executeAgentTurn } from "@/lib/agents/run";
 import type { OpsRunnerScope } from "@/lib/agents/ops-runner/agent";
 import { sendProposalCards } from "@/lib/ops/crawl-proposals";
@@ -262,6 +263,8 @@ export async function tryBusinessAgentTurn(input: {
     });
     return { answer: result.answer, toolsUsed: result.toolsUsed, runId: result.runId };
   } catch (error) {
+    // Hết hạn mức: trả lời thẳng, KHÔNG rơi về vòng AI cũ (vòng cũ không có trần chi phí).
+    if (error instanceof AgentBudgetError) return { answer: error.message, toolsUsed: [], runId: "" };
     console.error("[LarkAgentRouter] business-analyst lỗi, chuyển vòng AI cũ:", error instanceof Error ? error.message : error);
     return null;
   }

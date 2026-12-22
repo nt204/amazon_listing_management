@@ -154,9 +154,10 @@ export async function getDailyMetricsSummary(params: {
         totalReturnCost: Math.round(res.stats.totalReturnCost),
         totalProfit: Math.round(res.stats.totalProfit),
         totalNetProfit: Math.round(res.stats.totalNetProfit),
-        avgAcos: Number(res.stats.avgAcos.toFixed(1)),
-        avgTacos: Number(res.stats.avgTacos.toFixed(1)),
-        avgMargin: Number(res.stats.avgMargin.toFixed(1)),
+        // stats trả tỷ lệ (0.218); đổi ra % (21.8) cho khớp dailyDetails và storeBreakdown
+        avgAcos: Number((res.stats.avgAcos * 100).toFixed(1)),
+        avgTacos: Number((res.stats.avgTacos * 100).toFixed(1)),
+        avgMargin: Number((res.stats.avgMargin * 100).toFixed(1)),
       },
       dailyDetails: days.slice(0, 31), // Giới hạn tối đa 31 ngày chi tiết
     };
@@ -418,6 +419,10 @@ export async function comparePerformancePeriods(params: {
   period1: { startDate: string; endDate: string; label?: string };
   period2: { startDate: string; endDate: string; label?: string };
 }) {
+  // period1 = kỳ gốc (trước), period2 = kỳ này (sau). Model đôi khi truyền ngược → đảo lại để nhãn và dấu % không sai.
+  if (params.period1.startDate > params.period2.startDate) {
+    params = { ...params, period1: params.period2, period2: params.period1 };
+  }
   const latestDbDate = await getLatestAvailableAccountingDate();
 
   // Kẹp period2.endDate không vượt quá ngày có dữ liệu thực tế trong DB
@@ -522,7 +527,8 @@ export async function comparePerformancePeriods(params: {
     : `${p2VnRange} (${p2ActualDays} ngày)`;
 
   const storeName = params.storeQuery ? (p2.store || params.storeQuery) : "Tất cả các store";
-  const headerIntro = `📊 So sánh hiệu quả hoạt động của store ${storeName} giữa tháng này (${p2VnRange}) và tháng trước (${p1VnRange}):`;
+  const isMonthly = params.period1.startDate.endsWith("-01") && params.period2.startDate.endsWith("-01");
+  const headerIntro = `📊 So sánh hiệu quả hoạt động của store ${storeName} giữa ${isMonthly ? "tháng này" : "kỳ này"} (${p2VnRange}) và ${isMonthly ? "tháng trước" : "kỳ trước"} (${p1VnRange}):`;
 
   return {
     store: storeName,
@@ -655,7 +661,7 @@ export async function getInboundShipments(params: {
 }
 
 /**
- * Tra cứu hoặc khởi tạo store PPC theo tên
+ * Tra cứu store PPC theo tên. Chỉ đọc: không có thì trả null, không tự tạo store.
  */
 export async function resolvePpcStore(storeQuery?: string): Promise<{ id: string; name: string; team_id: string } | null> {
   const sql = await getDatabaseClient();
@@ -681,17 +687,6 @@ export async function resolvePpcStore(storeQuery?: string): Promise<{ id: string
     if (accStore) {
       const targetName = canonicalStoreName(accStore.name);
       found = ppcStores.find((s) => s.name.toLowerCase() === targetName.toLowerCase());
-      if (!found) {
-        const inserted = await sql<Array<{ id: string; name: string; team_id: string }>>`
-          INSERT INTO ppc_stores (name, team_id, marketplace)
-          VALUES (${targetName}, 'default', ${accStore.marketplace || 'US'})
-          ON CONFLICT (team_id, name) DO UPDATE SET updated_at = NOW()
-          RETURNING id, name, team_id
-        `;
-        if (inserted.length > 0) {
-          found = inserted[0];
-        }
-      }
     }
   }
 
@@ -711,6 +706,8 @@ export async function listNegativeKeywords(params: {
   let store: { id: string; name: string } | null = null;
   if (params.storeQuery) {
     store = await resolvePpcStore(params.storeQuery);
+    // Không khớp store nào thì dừng, không rơi về danh sách của mọi store.
+    if (!store) return { hasData: false, message: `Không tìm thấy store "${params.storeQuery}".` };
   }
 
   const rows = await sql<Array<{

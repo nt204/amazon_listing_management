@@ -19,6 +19,7 @@
     "ocr:eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/eval-ocr.ts",
     "ai:eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/eval-generation.ts",
     "agents:eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/agents-eval.ts",
+    "agents:eval-business": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/business-analyst-eval.ts",
     "build": "next build --webpack",
     "build:turbo": "next build",
     "start": "NODE_OPTIONS='--max-old-space-size=4096' next start --hostname 0.0.0.0 --port 2411",

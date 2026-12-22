@@ -10,6 +10,7 @@ import {
   SESSION_STATE_TOOLS,
   type ToolTurnState,
 } from "@/lib/accounting/lark-agent-service";
+import { runWithAgentReadOnlyDatabase } from "@/lib/db";
 import { listActorLarkStores, type PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
 
 // Agent Phân tích kinh doanh (bản 1): chạy 26 tool + lời dặn của bot Lark cũ trên lõi agent chung.
@@ -55,6 +56,9 @@ const TOOL_LABELS: Record<string, string> = {
   getListingJobsStatus: "Trạng thái việc listing / mockup",
 };
 
+/** Tool tạo yêu cầu chờ duyệt / gọi AI soát bid: giữ kết nối thường. Mọi tool còn lại chỉ được đọc. */
+const NOT_READ_ONLY = new Set(["requestNegativeKeywordAction", "requestLaunchSaleKwAction", "requestBidAction", "reviewBidWithAi"]);
+
 const anyInput = z.record(z.string(), z.unknown());
 
 const tools: AgentTool<BusinessAnalystScope>[] = LARK_AGENT_TOOLS_SCHEMA.map((spec) => {
@@ -68,14 +72,16 @@ const tools: AgentTool<BusinessAnalystScope>[] = LARK_AGENT_TOOLS_SCHEMA.map((sp
     input: anyInput,
     parameters: spec.function.parameters as Record<string, unknown>,
     async run(input, ctx) {
-      const raw = await executeLarkAgentTool(
-        name,
-        JSON.stringify(input ?? {}),
-        ctx.scope.sessionId,
-        ctx.scope.turn,
-        ctx.scope.allowedStores,
-        ctx.scope.actor,
-      );
+      const execute = () =>
+        executeLarkAgentTool(
+          name,
+          JSON.stringify(input ?? {}),
+          ctx.scope.sessionId,
+          ctx.scope.turn,
+          ctx.scope.allowedStores,
+          ctx.scope.actor,
+        );
+      const raw = await (NOT_READ_ONLY.has(name) ? execute() : runWithAgentReadOnlyDatabase(execute));
       const output = JSON.parse(raw) as unknown;
       // Lỗi / không có quyền → ghi nhận là bước lỗi trong log (model vẫn nhận nội dung lỗi để trả lời).
       if (output && typeof output === "object" && "error" in output && Object.keys(output).length === 1) {
@@ -93,13 +99,24 @@ const definition: AgentDefinition<BusinessAnalystScope> = {
   defaultModel: "gemini-3.5-flash-lite",
   modelEnvFallback: { apiKey: ["LARK_AGENT_KEY"], baseURL: ["LARK_AGENT_BASE_URL"], model: ["LARK_AGENT_MODEL"] },
   allowedPermissions: ["read", "propose"],
-  maxSteps: 4,
+  // 5 vòng gọi tool + 1 vòng trả lời: chừa chỗ cho lần làm lại khi câu trả lời có số không khớp.
+  maxSteps: 6,
   temperature: 0.2,
   // Kết quả tool cũ (danh sách ứng viên, đề xuất bid) có thể dài; bot cũ không cắt.
   maxToolResultChars: 60_000,
   tools,
-  instructions: (ctx) =>
-    `${buildLarkAgentSystemPrompt(ctx.scope.allowedStores)}
+  // Mặc định chỉ ghi lại số không khớp để đo báo nhầm; đặt AGENT_BUSINESS_GROUNDING=enforce để chặn thật (off = tắt).
+  grounding() {
+    const mode = (process.env.AGENT_BUSINESS_GROUNDING || "log").trim().toLowerCase();
+    return mode === "enforce" || mode === "log" ? mode : null;
+  },
+  // Có số tiền / % mà lượt này chưa gọi tool nào → lấy từ lịch sử hoặc bịa: luôn bắt tra lại.
+  verifyAnswer(answer, toolsUsed) {
+    if (toolsUsed.length || !/\$\s?-?\d|-?\d[\d.,]*\s?%/.test(answer)) return null;
+    return "Câu trả lời có số liệu nhưng lượt này chưa gọi tool nào. Số phải lấy từ tool trong CHÍNH lượt này, không lấy từ lịch sử hay ví dụ trong lời dặn. Hãy gọi tool phù hợp rồi trả lời lại.";
+  },
+  instructions: async (ctx) =>
+    `${await buildLarkAgentSystemPrompt(ctx.scope.allowedStores)}
 
 LƯU Ý BỔ SUNG:
 - Trả lời bằng ngôn ngữ kinh doanh/kế toán tự nhiên, xưng hô nhất quán ("mình" - "bạn" hoặc "em" - "anh/chị", không đổi giữa chừng); tuyệt đối không nhắc tên bảng database, tên cột SQL hay tên trường kỹ thuật trong JSON.
@@ -114,6 +131,7 @@ export const businessAnalystAgent: AgentModule<BusinessAnalystScope> = {
   accessNote: "Store được tích “Hỏi đáp” trong bảng Phân quyền Store (giống bot cũ), không xét quyền tính năng.",
   channels: ["lark"],
   rateLimitPerMinute: 12,
+  dailyTokens: { perUser: 2_000_000, total: 10_000_000 },
   async createScope(actor) {
     return {
       allowedStores: await listActorLarkStores(actor.teamId, actor.userId),

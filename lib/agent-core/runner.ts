@@ -2,6 +2,7 @@
 // cho tới khi model trả lời. Không đụng DB / HTTP: lưu nhật ký và stream do lớp gọi (API route) lo.
 
 import { z } from "zod";
+import { checkGrounding, redactUngrounded } from "@/lib/agent-core/grounding";
 import { formatMemoryBlock } from "@/lib/agent-core/memory-format";
 import type { ModelClient, ModelContentPart, ModelMessage, ModelToolCall, ModelToolSpec } from "@/lib/agent-core/model-gateway";
 import type {
@@ -9,7 +10,9 @@ import type {
   AgentDefinition,
   AgentRunResult,
   AgentStepLog,
+  AgentRunChecks,
   AgentTool,
+  AgentUsage,
   ChatTurn,
 } from "@/lib/agent-core/types";
 
@@ -64,7 +67,7 @@ async function runToolCall<Scope>(
   tools: AgentTool<Scope>[],
   call: ModelToolCall,
   ctx: AgentContext<Scope>,
-): Promise<{ content: string; log: AgentStepLog }> {
+): Promise<{ content: string; log: AgentStepLog; output?: unknown }> {
   const started = Date.now();
   const maxChars = agent.maxToolResultChars ?? DEFAULT_MAX_TOOL_RESULT_CHARS;
   const tool = tools.find((t) => t.name === call.function.name);
@@ -97,6 +100,7 @@ async function runToolCall<Scope>(
     const { text, truncated } = truncateToolResult(JSON.stringify(output ?? null), maxChars);
     return {
       content: text,
+      output,
       log: { tool: tool.name, input: parsed.data, ok: true, ms: Date.now() - started, outputChars: text.length, truncated },
     };
   } catch (error) {
@@ -114,6 +118,8 @@ export async function runAgent<Scope>(options: {
   images?: string[];
   /** Các quy ước / kinh nghiệm dài hạn nạp vào cuối system prompt. */
   memories?: string[];
+  /** Gọi sau mỗi lần model trả lời: lớp gọi giữ lại token đã dùng kể cả khi lượt chạy lỗi giữa chừng. */
+  onUsage?: (usage: AgentUsage) => void;
 }): Promise<AgentRunResult> {
   const { agent, ctx, client } = options;
   const activeTools = agent.toolsFor ? agent.toolsFor(ctx) : agent.tools;
@@ -144,6 +150,11 @@ export async function runAgent<Scope>(options: {
   let model = "";
   let answer = "";
   let verifyRetries = 1;
+  const groundingMode = agent.grounding?.() ?? null;
+  // Nguồn số hợp lệ: câu người dùng vừa hỏi + tham số và kết quả tool của lượt này. Không tính lời dặn và lịch sử.
+  const sources: unknown[] = [options.message];
+  let checks: AgentRunChecks | undefined;
+  let groundingRetried = false;
 
   for (let step = 0; step < maxSteps; step++) {
     if (ctx.signal?.aborted) throw new Error("Đã dừng.");
@@ -160,17 +171,31 @@ export async function runAgent<Scope>(options: {
     usage.promptTokens += res.promptTokens;
     usage.completionTokens += res.completionTokens;
     model = res.model;
+    options.onUsage?.({ ...usage });
 
     if (!res.toolCalls.length) {
       answer = res.content.trim();
-      const nudge = agent.verifyAnswer?.(answer, [...new Set(steps.map((s) => s.tool))], ctx) ?? null;
+      const grounding = groundingMode ? checkGrounding(answer, sources) : null;
+      const groundingNudge =
+        groundingMode === "enforce" && grounding?.ungrounded.length
+          ? `Các số sau KHÔNG có trong kết quả tool của lượt này: ${grounding.ungrounded.slice(0, 12).join(", ")}. Viết lại câu trả lời chỉ dùng số tool trả về (chép đúng, chỉ làm tròn); thiếu số thì gọi tool, không có thì nói thẳng là không có dữ liệu.`
+          : null;
+      const nudge = agent.verifyAnswer?.(answer, [...new Set(steps.map((s) => s.tool))], ctx) ?? groundingNudge;
       // Còn ít nhất 1 vòng có tool sau vòng này thì mới bắt làm lại (vòng cuối không gửi tool)
       if (nudge && verifyRetries > 0 && step + 1 < maxSteps - 1) {
         verifyRetries -= 1;
+        if (nudge === groundingNudge) groundingRetried = true;
         messages.push({ role: "assistant", content: answer });
         messages.push({ role: "user", content: `[KIỂM TRA TỰ ĐỘNG] ${nudge}` });
         answer = "";
         continue;
+      }
+      if (groundingMode && grounding) {
+        const redacted = groundingMode === "enforce" && grounding.tokens.length > 0;
+        if (redacted) answer = redactUngrounded(answer, grounding.tokens);
+        checks = {
+          grounding: { mode: groundingMode, checked: grounding.checked, ungrounded: grounding.ungrounded.slice(0, 30), retried: groundingRetried, redacted },
+        };
       }
       break;
     }
@@ -186,6 +211,7 @@ export async function runAgent<Scope>(options: {
         );
     res.toolCalls.forEach((call, i) => {
       steps.push(results[i].log);
+      if (results[i].log.ok) sources.push(results[i].log.input, results[i].output);
       messages.push({ role: "tool", tool_call_id: call.id, content: results[i].content });
     });
   }
@@ -196,5 +222,6 @@ export async function runAgent<Scope>(options: {
     toolsUsed: [...new Set(steps.map((s) => s.tool))],
     steps,
     usage,
+    checks,
   };
 }

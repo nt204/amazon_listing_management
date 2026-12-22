@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { RequestActor, SystemFeature } from "@/lib/auth";
+import type { DailyTokenLimits } from "@/lib/agent-core/budget";
 import type { AgentDefinition } from "@/lib/agent-core/types";
 
 /**
@@ -19,6 +20,8 @@ export interface AgentModule<Scope, Context = unknown> {
   /** Trường bối cảnh tách lịch sử chat (vd "screen": mỗi màn một lịch sử). Web gửi kèm ?<trường>=… khi tải lịch sử. */
   historyKey?: string;
   rateLimitPerMinute: number;
+  /** Trần token mỗi ngày (lib/agent-core/budget.ts); ghi đè bằng <envPrefix>_DAILY_TOKENS_PER_USER / _TOTAL. */
+  dailyTokens?: DailyTokenLimits;
   /** Kênh được dùng; bỏ trống = mọi kênh. Agent chỉ có "lark" không mở qua /api/agents trên web. */
   channels?: Array<"web" | "lark">;
   /** Ghi chú phân quyền riêng hiện ở Cài đặt → AI Agent (khi quyền không theo `feature`). */

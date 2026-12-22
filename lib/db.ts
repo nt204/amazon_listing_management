@@ -1,5 +1,6 @@
 import "server-only";
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import postgres from "postgres";
 import type { TeamRole } from "@/lib/auth";
 import { createHash } from "node:crypto";
@@ -50,6 +51,8 @@ export interface DataScope { teamId: string; actorId: string }
 const globalForDatabase = globalThis as unknown as {
   listingPostgres?: PostgresClient;
   listingPostgresSchema?: Promise<void>;
+  agentReadOnlyPostgres?: PostgresClient;
+  agentReadOnlyScope?: AsyncLocalStorage<true>;
 };
 
 function getDatabase() {
@@ -161,7 +164,37 @@ async function resolveStoredBytes(
 
 export async function getDatabaseClient() {
   await ensureSchema();
+  if (agentReadOnlyScope.getStore()) return getAgentReadOnlyDatabase();
   return getDatabase();
+}
+
+const agentReadOnlyScope = (globalForDatabase.agentReadOnlyScope ??= new AsyncLocalStorage<true>());
+
+/** Kết nối riêng cho tool ĐỌC của agent: chỉ đọc, câu chậm bị cắt, tối đa 3 kết nối nên không chiếm chỗ của web. */
+function getAgentReadOnlyDatabase() {
+  if (!globalForDatabase.agentReadOnlyPostgres) {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) throw new Error("DATABASE_URL is not configured. Add it to the .env file.");
+    globalForDatabase.agentReadOnlyPostgres = postgres(connectionString, {
+      max: 3,
+      idle_timeout: 20,
+      connect_timeout: 10,
+      connection: {
+        application_name: "agent-readonly",
+        default_transaction_read_only: true,
+        statement_timeout: Number(process.env.AGENT_DB_TIMEOUT_MS) || 20_000,
+      },
+    });
+  }
+  return globalForDatabase.agentReadOnlyPostgres;
+}
+
+/**
+ * Mọi getDatabaseClient() gọi bên trong `fn` (kể cả ở các hàm dùng chung với web) đi qua kết nối chỉ đọc của agent.
+ * Dùng cho tool đọc có sẵn mà không phải sửa từng câu truy vấn.
+ */
+export function runWithAgentReadOnlyDatabase<T>(fn: () => Promise<T>): Promise<T> {
+  return agentReadOnlyScope.run(true, fn);
 }
 
 export async function checkDatabaseHealth() {

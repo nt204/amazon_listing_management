@@ -1,7 +1,7 @@
 import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
-import type { AgentActor, AgentRunResult } from "@/lib/agent-core/types";
+import type { AgentActor, AgentRunResult, AgentUsage } from "@/lib/agent-core/types";
 import type { HistoryRow } from "@/lib/agent-core/history";
 
 // Bảng agent_runs (migration 163, 164): nhật ký từng lượt chạy, đồng thời là lịch sử hội thoại.
@@ -43,16 +43,18 @@ export async function finishAgentRun(id: string, result: AgentRunResult, latency
       model = ${result.model},
       steps = ${sql.json(result.steps as never)},
       usage = ${sql.json(result.usage as never)},
+      checks = ${result.checks ? sql.json(result.checks as never) : null},
       latency_ms = ${latencyMs},
       finished_at = NOW()
     WHERE id = ${id}
   `;
 }
 
-export async function failAgentRun(id: string, error: string, latencyMs: number) {
+export async function failAgentRun(id: string, error: string, latencyMs: number, usage?: AgentUsage | null) {
   const sql = await getDatabaseClient();
   await sql`
-    UPDATE agent_runs SET status = 'error', error = ${error.slice(0, 4000)}, latency_ms = ${latencyMs}, finished_at = NOW()
+    UPDATE agent_runs SET status = 'error', error = ${error.slice(0, 4000)},
+      usage = ${usage ? sql.json(usage as never) : null}, latency_ms = ${latencyMs}, finished_at = NOW()
     WHERE id = ${id}
   `;
 }

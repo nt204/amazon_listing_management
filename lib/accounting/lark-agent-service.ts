@@ -306,7 +306,7 @@ export const LARK_AGENT_TOOLS_SCHEMA = [
     type: "function",
     function: {
       name: "getOrderBreakdown",
-      description: "Tra cứu chi tiết số đơn hàng (orders), số lượng sản phẩm (units), doanh thu theo từng SKU và trạng thái đơn hàng.",
+      description: "Tra cứu chi tiết số đơn hàng (orders), số lượng sản phẩm (units), doanh thu theo từng SKU và trạng thái đơn hàng. Danh sách SKU chỉ là TOP, KHÔNG được cộng lại thành tổng store: hỏi TỔNG units / Revenue của store thì dùng getDailyMetricsSummary (totals.totalQuantity).",
       parameters: {
         type: "object",
         properties: {

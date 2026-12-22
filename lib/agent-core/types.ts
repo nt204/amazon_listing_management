@@ -67,6 +67,11 @@ export interface AgentDefinition<Scope> {
    * Kiểm tra câu trả lời trước khi nhận (chống bịa): trả về lời nhắc nếu không đạt (vd có số liệu mà lượt này chưa
    * gọi tool nào) → runner bắt model làm lại 1 lần với lời nhắc đó; null = đạt.
    */
+  /**
+   * Đối chiếu từng con số với kết quả tool của lượt này (lib/agent-core/grounding.ts). "log" = chỉ ghi lại;
+   * "enforce" = bắt làm lại 1 lần, vẫn sai thì bỏ số đó khỏi câu trả lời. Bỏ trống = không kiểm.
+   */
+  grounding?(): GroundingMode | null;
   verifyAnswer?(answer: string, toolsUsedThisTurn: string[], ctx: AgentContext<Scope>): string | null;
 }
 
@@ -95,7 +100,15 @@ export interface AgentUsage {
   modelCalls: number;
 }
 
+export type GroundingMode = "log" | "enforce";
+
+/** Kết quả đối chiếu số trong câu trả lời với kết quả tool (lưu ở agent_runs.checks). */
+export interface AgentRunChecks {
+  grounding?: { mode: GroundingMode; checked: number; ungrounded: string[]; retried: boolean; redacted: boolean };
+}
+
 export interface AgentRunResult {
+  checks?: AgentRunChecks;
   answer: string;
   model: string;
   toolsUsed: string[];
