@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   cleanGeneratedTitle,
+  fixOrdinals,
   repeatedTitleWords,
   trimAtWordBoundary,
   trimDescriptionToTarget,
@@ -34,4 +35,10 @@ test("title cleanup preserves decimal dimensions", () => {
     cleanGeneratedTitle("Acrylic Ornament, 3.5 x 3.5 Inches.Compact Display"),
     "Acrylic Ornament, 3.5 x 3.5 Inches. Compact Display",
   );
+});
+
+test("tiêu đề: giữ dấu phẩy trong số, sửa đuôi số thứ tự", () => {
+  assert.equal(cleanGeneratedTitle("Ornament,6,575 Days Together,Keepsake"), "Ornament, 6,575 Days Together, Keepsake");
+  assert.equal(cleanGeneratedTitle("Size 11,Black"), "Size 11, Black");
+  assert.equal(fixOrdinals("61th, 52th, 53TH, 11th, 112th, 21st, 13rd, 40th"), "61st, 52nd, 53RD, 11th, 112th, 21st, 13th, 40th");
 });

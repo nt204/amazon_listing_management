@@ -15,6 +15,7 @@ import {
   isCheapKeyTextModel,
 } from "@/lib/models";
 import { listingErrorMessage } from "@/lib/listing-error";
+import { fixOrdinals } from "@/lib/listing-sanitizer";
 import { listingInputSchema } from "@/lib/schemas";
 import type { StoredListing } from "@/lib/types";
 import { invalidateCachePattern } from "@/lib/redis";
@@ -143,7 +144,9 @@ export async function executeSingleTrelloListing(
     // 1. Fetch card details & attachments from Trello
     const card = await runStage("card", () => fetchTrelloCardDetail(cardId, apiKey, token, signal));
     cardDetail = card;
-    const { sku, itemName } = parseTrelloCardTitle(card.name);
+    const parsedTitle = parseTrelloCardTitle(card.name);
+    const { sku } = parsedTitle;
+    const itemName = fixOrdinals(parsedTitle.itemName);
 
     // 2. Load the Trello "Make cover" attachment
     const imageAttachments = selectTrelloListingImageAttachments(card);

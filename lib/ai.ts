@@ -8,9 +8,10 @@ import { enrichCompetitorResearch } from "@/lib/competitor";
 import { buildOperatorEvidenceItems, inferEvidenceCategory } from "@/lib/evidence";
 import { enrichListingKeywordResearch } from "@/lib/helium10";
 import { extractLocalOcr } from "@/lib/local-ocr";
-import { aiFailureMessage, isAiOutOfMoney } from "@/lib/listing-error";
+import { aiFailureMessage, isAiOutOfMoney, retryTemporaryAiError } from "@/lib/listing-error";
 import {
   cleanGeneratedTitle,
+  fixOrdinals,
   trimAtWordBoundary,
   trimDescriptionToTarget,
 } from "@/lib/listing-sanitizer";
@@ -185,9 +186,9 @@ Requirements:
 - Title: follow this slot order: [BRAND] [CORE PRODUCT TYPE], [THEME/DESIGN] [PRIMARY SEARCH INTENT] [RECIPIENT], [KEY ATTRIBUTE/USE] [FEATURE], [SIZE/COUNT]. Keep supported slots in this order. Do not output brackets or plus signs.
 - Use the exact supplied brand.
 - CORE PRODUCT TYPE: Accurately identify what the item physically is by examining the attached product mockup images, the card title, and description facts (e.g., Slate Plaque, Ceramic Mug, Pop-Up Card, Wall Art Plaque, Throw Blanket, Wooden Sign, Acrylic Night Light, etc.). Do NOT assume or force any fixed product category. Identify the exact physical product form.
-- PRIMARY SEARCH INTENT must contain operator.main_keyword using the same words in the same order; letter casing may change for natural Title Case. This is required in every title. A distinct relevant measured or related keyword may supplement the main keyword but must never replace it.
+- PRIMARY SEARCH INTENT must contain operator.main_keyword using the same words in the same order; letter casing may change for natural Title Case. This is required in every title. A distinct relevant measured or related keyword may supplement the main keyword but must never replace it. State the product type and any count only once: when the main keyword already names the product, let it serve as the CORE PRODUCT TYPE slot instead of adding a second product name.
 - Relevance outranks search volume. Never use a keyword that changes the product type, placement, recipient, or use. Gift intent must not replace the core product type.
-- RECIPIENT must be a specific target person or relationship (e.g. "for Mom", "for Men", "for Teachers") ONLY when explicitly supported by input data. NEVER write generic filler phrases like "for buyers", "for gift buyers", "for shoppers", "for customers", or "for recipient". If no specific target recipient is specified, omit the recipient slot completely.
+- RECIPIENT must be a specific target person or relationship (e.g. "for Mom", "for Men", "for Teachers") ONLY when supported by input data or by the plain meaning of the design (e.g. Pop Pop means grandpa, a stethoscope design suits nurses, a forecast joke suits meteorologists). NEVER write generic filler phrases like "for buyers", "for gift buyers", "for shoppers", "for customers", or "for recipient". If no specific target recipient is specified, omit the recipient slot completely.
 - Fill every supported slot with distinct information. Omit unsupported slots and their separators; never invent content merely to complete the formula.
 - Write natural Title Case with ordinary punctuation. Do not use quotation marks or the characters ! $ ? _ { } ^ ¬ ¦ unless one appears in the exact supplied brand. Avoid synonym stacking and do not repeat a meaningful word more than twice; grammar words are exempt.
 - Aim for ${titleBlueprint.idealMinimumCharacters}-${titleBlueprint.idealMaximumCharacters} useful characters. The hard limit is ${Math.min(policy.titleMax, titleBlueprint.maxCharacters)} characters. Use the available space for supported shopper information and relevant long-tail intent, but never add filler or redundant phrases to reach the target.
@@ -201,8 +202,17 @@ Requirements:
   4. Versatility, placement & care (where and how to display, use, wear, or care for the item).
   5. Occasion & gifting (thoughtful gift idea for relevant recipients or celebrations).
   * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process (e.g. EASY CUSTOMIZATION or PERSONALIZED KEEPSAKE: Click "Customize Now" to upload your custom photo, family name, or special date to create a one-of-a-kind treasure). If the product is standard (non-custom), do NOT include "Customize Now".
+  * Adapt the angles to the product's category, using only supported facts:
+    - Apparel and socks: garment type, neckline and sleeve or sock height, fabric, size range, what to wear it with, care if supplied.
+    - Drinkware: capacity, material, handle or lid, drinks and places it suits, care if supplied.
+    - Ornaments and hanging decor: shape, material, hanger or ribbon, where it hangs, the milestone or season it marks.
+    - Signs, plaques, canvas, and prints: material, size, stand or hanging method, rooms it suits.
+    - Blankets, pillows, towels, and aprons: fabric, size, coverage or pockets, how it is used at home.
+    - Keychains, jewelry, and bags: material, parts and closures, what it attaches to or carries.
+    - Stickers, cards, notebooks, and desk items: count, material or format, surfaces or tasks it is for.
+    - Anything else: what it is, how it is used, and the details a buyer of that item would check first.
   * If any specific angle lacks verified evidence, replace it with another verified benefit or use case. Keep every bullet distinct.
-- Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action.
+- Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action (the Customize Now step above is the only exception).
 - Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; create a detailed product narrative that opens with the primary purpose, then explains supported design, physical details, use context, audience, and occasions in natural paragraphs. Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
 - Keyword Integration:
   * Actively weave relevant search phrases and keywords from operator.keyword_candidates and operator.preferred_backend_keywords into the title, bullets, and description where they naturally describe the product's verified theme, use, recipient, or setting. Do NOT keyword-stuff; weave them in naturally.
@@ -218,6 +228,9 @@ Requirements:
   * Color: Mention color only if clearly visible in the product mockup images or explicitly stated in operator data.
   * Artwork & Text: Accurately observe visible artwork, printed graphics, or quotes on the product mockup images (supported by OCR text) to describe the visual theme without inventing unprinted wording.
   * Customization: If the card description or title indicates personalized/customizable items (e.g. custom photo, name, date), explain the personalization clearly without inventing options not supported by the product.
+- Third-party names: never write another company's brand, franchise, film, show, game, celebrity, sports league, or team name in any field, including generic keywords, even when it appears in the artwork, the card, or the main keyword. Describe the theme generically instead (e.g. sci-fi space adventure, stock car racing). This overrides the main keyword and artwork wording rules.
+- Quote printed wording exactly as it appears; when a phrase is not fully readable, describe the theme instead.
+- Performance claims such as non-slip, breathable, waterproof, fade resistant, or dishwasher safe need explicit support in the input. Never write process words such as verified, supplied, or supported in the copy.
 - Do not add unsupported quality adjectives such as premium, high-quality, durable, genuine, sturdy, or heavy.
 - Generate the copy and search vocabulary yourself. Use competitor information only to understand context, useful choices, and gaps; do not copy it.
 - Before returning JSON, silently verify the product type, factual support, title length and characters, distinct bullet content, and backend-term relevance. When choosing between shorter and longer copy, prefer the longer version only when every added phrase contributes verified product information, a customer benefit, useful context, recipient or occasion intent, or relevant search vocabulary.
@@ -469,14 +482,14 @@ function cleanListing(
 ) {
   const policy = getPolicy(input);
   const title = trimAtWordBoundary(
-    cleanGeneratedTitle(listing.title),
+    cleanGeneratedTitle(fixOrdinals(listing.title)),
     policy.titleMax,
   );
   const bulletPoints = listing.bullet_points.slice(0, 5).map((bullet) =>
-    trimAtWordBoundary(bullet, policy.bulletMax),
+    trimAtWordBoundary(fixOrdinals(bullet), policy.bulletMax),
   );
   const description = input.configuration.generate_description
-    ? trimDescriptionToTarget(listing.description, policy.descriptionTargetMin, policy.descriptionTargetMax)
+    ? trimDescriptionToTarget(fixOrdinals(listing.description), policy.descriptionTargetMin, policy.descriptionTargetMax)
     : "";
   const base: ListingContent = {
     title,
@@ -538,6 +551,7 @@ export async function generateListing(
   let modelUsed: ListingResult["model_used"] = mock ? "mock" : "gemini";
   let modelName = mock ? "mock-template" : input.configuration.gemini_model;
   let fallbackUsed = false;
+  let retryCount = 0;
   let fallbackReason: string | undefined;
   let providerOutput: ProviderOutput;
 
@@ -561,9 +575,18 @@ export async function generateListing(
         modelUsed = candidate.provider;
         modelName = candidate.model;
         try {
-          return candidate.provider === "gemini"
-            ? await callGemini(input, modelName, prompt, options.signal)
-            : await callOpenAI(input, modelName, prompt, options.signal);
+          return await retryTemporaryAiError(
+            () => candidate.provider === "gemini"
+              ? callGemini(input, candidate.model, prompt, options.signal)
+              : callOpenAI(input, candidate.model, prompt, options.signal),
+            {
+              signal: options.signal,
+              onRetry: (error) => {
+                retryCount += 1;
+                logEvent("warn", "listing.ai_retry", { model: candidate.model, error: error instanceof Error ? error.message : String(error) });
+              },
+            },
+          );
         } catch (error) {
           if (options.signal?.aborted) throw options.signal.reason || error;
           errors.push(error);
@@ -617,7 +640,7 @@ export async function generateListing(
     metadata: {
       processing_time_ms: Date.now() - startedAt,
       stage_timings_ms: stageTimings as Record<string, number>,
-      retry_count: 0,
+      retry_count: retryCount,
       prompt_version: getRuleRegistry().prompt_version,
       policy_version: getPolicy(input).version,
       evidence_version: "simple-ocr-v1",

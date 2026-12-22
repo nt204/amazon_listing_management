@@ -5,6 +5,35 @@ const text = (error: unknown) => (error instanceof Error ? error.message : Strin
 
 export const isAiOutOfMoney = (message: string) => /insufficient.{0,20}(quota|balance|credit)|\b402\b/i.test(message);
 
+/** Lỗi gọi lại có thể qua: quá tải, mạng, bài trả về thiếu. Hết tiền hoặc sai khoá thì gọi lại vô ích. */
+export function isTemporaryAiError(error: unknown): boolean {
+  const message = text(error);
+  if (isAiOutOfMoney(message) || /\b40[13]\b|api.?key|unauthorized|permission/i.test(message)) return false;
+  return error instanceof SyntaxError || (error as Error)?.name === "ZodError"
+    || /\b429\b|rate.?limit|too many requests|overloaded|\b50[0234]\b|timed? ?out|connection error|fetch failed|ECONN|ENOTFOUND|network|empty response/i.test(message);
+}
+
+/** Gọi AI, gặp lỗi tạm thời thì đợi rồi gọi lại (tối đa 3 lượt). Người dùng huỷ thì dừng ngay, kể cả lúc đang đợi. */
+export async function retryTemporaryAiError<T>(
+  operation: () => Promise<T>,
+  { signal, onRetry, waitsMs = [3_000, 10_000] }: { signal?: AbortSignal; onRetry?: (error: unknown) => void; waitsMs?: number[] } = {},
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      if (signal?.aborted || attempt >= waitsMs.length || !isTemporaryAiError(error)) throw error;
+      onRetry?.(error);
+      await new Promise<void>((resolve) => {
+        const done = () => { clearTimeout(timer); signal?.removeEventListener("abort", done); resolve(); };
+        const timer = setTimeout(done, waitsMs[attempt]);
+        signal?.addEventListener("abort", done);
+      });
+      if (signal?.aborted) throw signal.reason || error;
+    }
+  }
+}
+
 /** Mọi model đều hỏng: chọn lý do người dùng xử lý được trước (hết tiền → khoá lỗi → quá tải → mạng → sai mẫu). */
 export function aiFailureMessage(errors: unknown[]): string {
   const all = errors.map(text);

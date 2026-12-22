@@ -6,11 +6,21 @@ function cleanCopy(value: string) {
     .trim();
 }
 
+/** 61th → 61st, 52th → 52nd, 11st → 11th. Thẻ Trello hay ghi sai đuôi số thứ tự nên AI chép theo. */
+export function fixOrdinals(value: string) {
+  return value.replace(/\b(\d+)(st|nd|rd|th)\b/gi, (whole, digits: string, suffix: string) => {
+    const n = Number(digits);
+    const right = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+    return suffix.toLowerCase() === right ? whole : digits + (suffix === suffix.toUpperCase() ? right.toUpperCase() : right);
+  });
+}
+
 export function cleanGeneratedTitle(value: string) {
   return value
     .replace(/\bfor\s+(gift\s+)?(buyers?|shoppers?|customers?|recipients?)\b/gi, "")
     .replace(/\s+([,.;:!?])/g, "$1")
-    .replace(/([,;:!?]|\.(?!\d))(?!\s|$)/g, "$1 ")
+    // Dấu phẩy và hai chấm nằm giữa hai chữ số (6,575 / 16:9) thì giữ nguyên
+    .replace(/((?<!\d)[,:]|[,:](?!\d)|[;!?]|\.(?!\d))(?!\s|$)/g, "$1 ")
     .replace(/\s{2,}/g, " ")
     .replace(/\s*,\s*,/g, ",")
     .replace(/^[\s,;:\-–—]+|[\s,;:\-–—]+$/g, "")

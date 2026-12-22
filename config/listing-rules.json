@@ -1,6 +1,6 @@
 {
   "version": "2026-08-10.content-rich-draft.4",
-  "prompt_version": "amazon-content-rich-v17-generic-keywords",
+  "prompt_version": "amazon-content-rich-v18-category-angles",
   "default_profile": "amazon-pod",
   "profiles": {
     "amazon-pod": {
