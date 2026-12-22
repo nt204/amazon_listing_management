@@ -39,7 +39,9 @@ import {
 } from "./lark-conversation-memory";
 import { sendLarkCardNotification, sendLarkTextNotification } from "@/lib/lark-notifications";
 import { listActorLarkStores, resolveLarkActorStoreAccess, type PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
-import { consumeRateLimit, getDatabaseClient } from "@/lib/db";
+import { consumeRateLimit, getDatabaseClient, recordAuditEvent } from "@/lib/db";
+import { checkPpcActionAccess } from "@/lib/ppc/agent-action-access";
+import { isWithinAgentBidLimit } from "@/lib/ppc/bid-limit";
 import {
   getDailyBusinessReview,
   parseChannelDiagnosisRequest,
@@ -60,6 +62,9 @@ import { buildHelpCard, buildHelpText, isHelpCommand } from "@/lib/accounting/la
 
 /** Số câu hỏi AI mỗi người được gửi trong 1 phút trên Lark (web đã có giới hạn riêng ở /api/agents). */
 const LARK_QUESTIONS_PER_MINUTE = 12;
+
+/** Tool tạo yêu cầu thay đổi quảng cáo: người hỏi phải phụ trách store, quyền "Hỏi đáp" không đủ. */
+const PPC_REQUEST_TOOLS = new Set(["requestNegativeKeywordAction", "requestLaunchSaleKwAction", "requestBidAction"]);
 
 const AUTO_BID_TOOLS = new Set([
   "listBidRecommendations",
@@ -222,23 +227,6 @@ export function sanitizeUniformTypography(text: string): string {
   // 3. Chuẩn hóa các ký tự bullet point con o, •, ◦ thành gạch đầu dòng chuẩn
   clean = clean.replace(/^[ \t]*[•◦o]\s+/gm, "  - ");
   return clean.trim();
-}
-
-interface ToolCall {
-  id: string;
-  type: "function";
-  function: {
-    name: string;
-    arguments: string;
-  };
-}
-
-interface ChatMessage {
-  role: "system" | "user" | "assistant" | "tool";
-  content: string | null;
-  name?: string;
-  tool_call_id?: string;
-  tool_calls?: ToolCall[];
 }
 
 export interface RunAgentOptions {
@@ -817,6 +805,11 @@ export async function executeLarkAgentTool(
         });
       }
     }
+    if (PPC_REQUEST_TOOLS.has(name)) {
+      if (!actor) return JSON.stringify({ error: "Không xác định được tài khoản nên không tạo được yêu cầu PPC." });
+      const access = await checkPpcActionAccess(actor.teamId, actor.actorId, String(args.storeQuery || ""));
+      if (!access.ok) return JSON.stringify({ error: access.message });
+    }
     switch (name) {
       case "getAllStores":
         return JSON.stringify(await getAllStores());
@@ -917,14 +910,56 @@ function confirmButtons(confirmLabel: string, sessionId: string) {
   );
 }
 
+type Approval = { teamId: string; actorId: string; displayName: string };
+
+/**
+ * Chạy thao tác PPC đã được xác nhận và ghi audit_events: ai xác nhận, việc gì, kết quả.
+ * Ghi "đã xác nhận" TRƯỚC khi chạy: yêu cầu chờ trong Redis đã xoá, nên lỗi giữa chừng vẫn còn dấu vết để dò.
+ * Lỗi thì trả về, không ném: worker chạy lại sẽ thành tin "Xác nhận" không có yêu cầu nào đi kèm.
+ */
+async function runConfirmedPpcAction<T>(
+  pending: PendingPpcAction,
+  approval: Approval,
+  run: (by: { approver: string; createdBy: string }) => Promise<T>,
+): Promise<{ ok: true; result: T } | { ok: false; message: string }> {
+  const scope = { teamId: approval.teamId, actorId: approval.actorId };
+  await recordAuditEvent(scope, "ppc.lark_action.confirmed", "ppc_store", pending.storeId, {
+    approver: approval.displayName,
+    request: pending,
+  });
+  const finish = (status: "done" | "failed", detail: Record<string, unknown>) =>
+    recordAuditEvent(scope, `ppc.lark_action.${status}`, "ppc_store", pending.storeId, { type: pending.action, createdAt: pending.createdAt, ...detail })
+      .catch((error) => console.error("[LarkAgent] Không ghi được audit thao tác PPC:", error));
+  try {
+    const result = await run({ approver: approval.displayName, createdBy: approval.actorId });
+    await finish("done", { result: result as unknown });
+    return { ok: true, result };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    console.error("[LarkAgent] Thao tác PPC đã xác nhận bị lỗi:", error);
+    await finish("failed", { error: message });
+    return {
+      ok: false,
+      message: `Chưa thực hiện xong yêu cầu của store ${pending.storeName} do lỗi hệ thống. Hãy xem Lịch sử Auto Upload trên web trước khi tạo lại, để không bị trùng.`,
+    };
+  }
+}
+
 async function confirmAutoBid(
   pending: PendingPpcAction,
+  approval: Approval,
+  reply: (text: string, status: string) => Promise<AgentResult>,
   options: RunAgentOptions,
   targetReceiveId: string,
   targetReceiveIdType: string,
 ): Promise<AgentResult> {
-  const result = await executeConfirmBidAction(pending);
-  await clearPendingAction(options.sessionId!);
+  const overLimit = (pending.bidItems || []).some(
+    (item) => item.finalBid !== null && !isWithinAgentBidLimit(Number(item.recommendation.currentBid || 0), item.finalBid),
+  );
+  if (overLimit) return reply("Yêu cầu có bid đổi quá 20% nên không chạy. Hãy tạo lại yêu cầu.", "bid_over_limit");
+  const executed = await runConfirmedPpcAction(pending, approval, (by) => executeConfirmBidAction(pending, by));
+  if (!executed.ok) return reply(executed.message, "confirm_failed");
+  const result = executed.result;
 
   const items = pending.bidItems || [];
   const lines = items
@@ -940,6 +975,7 @@ async function confirmAutoBid(
   const replyText = result.uploaded
     ? `🟢 **ĐÃ DUYỆT VÀ XẾP HÀNG AUTO UPLOAD BID!**
 - **Store:** ${pending.storeName}
+- **Người xác nhận:** ${approval.displayName}
 - **Số thay đổi:** ${result.actionCount}
 - **File Bulksheet:** ${result.fileName}
 
@@ -1392,6 +1428,23 @@ export async function runAccountingAgent(options: RunAgentOptions): Promise<Agen
       const isConfirm = new RegExp(String.raw`^(?:xác nhận|xac nhan|đồng ý|dong y|ok|đẩy đi|day di|yes|y|confirm|duyệt|duyet|tiến hành|tien hanh)${tail}`, "i").test(trimmed);
       const isCancel = new RegExp(String.raw`^(?:hủy|huy|hủy bỏ|huy bo|cancel|bỏ qua|bo qua|không|khong|stop|dừng|dung)${tail}`, "i").test(trimmed);
 
+      const reply = async (replyText: string, status: string): Promise<AgentResult> => {
+        const sent = options.sendToLark && targetReceiveId
+          ? await sendLarkTextNotification(replyText, { receiveId: targetReceiveId, receiveIdType: targetReceiveIdType, replyToMessageId: options.replyToMessageId })
+          : { sent: false };
+        return { replyText, toolsUsed: [], larkSent: sent.sent, larkDetail: { status } };
+      };
+      // Quyền có thể đổi sau lúc tạo yêu cầu: kiểm lại ngay trước khi chạy.
+      const access = isConfirm
+        ? actor
+          ? await checkPpcActionAccess(actor.teamId, actor.actorId, pending.storeId)
+          : { ok: false as const, message: "Không xác định được người xác nhận nên không thực hiện." }
+        : null;
+      if (access && !access.ok) {
+        await clearPendingAction(options.sessionId);
+        return reply(`${access.message} Yêu cầu chờ đã được hủy.`, "ppc_forbidden");
+      }
+
       // Bấm nút 2 lần / vừa bấm vừa gõ: chỉ lần đầu giành được thao tác chờ mới được thực thi.
       if ((isConfirm || isCancel) && !(await claimPendingAction(options.sessionId))) {
         return {
@@ -1402,14 +1455,16 @@ export async function runAccountingAgent(options: RunAgentOptions): Promise<Agen
         };
       }
 
-      if (isConfirm) {
+      if (isConfirm && actor && access?.ok) {
+        const approval: Approval = { ...actor, displayName: access.displayName };
         if (pending.action === "AUTO_BID") {
-          return confirmAutoBid(pending, options, targetReceiveId, targetReceiveIdType);
+          return confirmAutoBid(pending, approval, reply, options, targetReceiveId, targetReceiveIdType);
         }
 
         if (pending.action === "LAUNCH_SALE_KW") {
-          const execResult = await executeConfirmSaleKwLaunch(pending);
-          await clearPendingAction(options.sessionId);
+          const executed = await runConfirmedPpcAction(pending, approval, (by) => executeConfirmSaleKwLaunch(pending, by));
+          if (!executed.ok) return reply(executed.message, "confirm_failed");
+          const execResult = executed.result;
 
           const triadLines = (pending.campaignTriads || [])
             .map((t, idx) => `${idx + 1}. **SKU: ${t.sku}** (${t.keywordsCount} từ khóa)\n   • Exact: \`${t.exact}\`\n   • Phrase: \`${t.phrase}\`\n   • Broad: \`${t.broad}\``)
@@ -1417,6 +1472,7 @@ export async function runAccountingAgent(options: RunAgentOptions): Promise<Agen
 
           const successText = `🟢 **ĐÃ TẠO VÀ XẾP HÀNG LÊN CAMP SALE KW THÀNH CÔNG!**
 - **Store:** ${pending.storeName}
+- **Người xác nhận:** ${approval.displayName}
 - **Tổng số chiến dịch:** ${execResult.campaignsCount} campaigns
 - **File Bulksheet:** ${execResult.fileName}
 - **Ngân sách:** $${pending.dailyBudget}/ngày mỗi camp (Default bid: $${pending.defaultBid})
@@ -1508,8 +1564,9 @@ Hệ thống đã lưu vào Scale KW Registry và xếp hàng Auto Upload qua Ma
           };
         }
 
-        const execResult = await executeConfirmNegativeKeyword(pending);
-        await clearPendingAction(options.sessionId);
+        const executed = await runConfirmedPpcAction(pending, approval, (by) => executeConfirmNegativeKeyword(pending, by));
+        if (!executed.ok) return reply(executed.message, "confirm_failed");
+        const execResult = executed.result;
 
         const items = pending.items && pending.items.length > 0 
           ? pending.items 
@@ -1521,6 +1578,7 @@ Hệ thống đã lưu vào Scale KW Registry và xếp hàng Auto Upload qua Ma
 
         const successText = `🟢 **ĐÃ AUTO UPLOAD PHỦ ĐỊNH THÀNH CÔNG!**
 - **Store:** ${pending.storeName}
+- **Người xác nhận:** ${approval.displayName}
 - **Số lượng:** ${execResult.count} từ khóa
 ${execResult.fileName ? `- **File Bulksheet:** ${execResult.fileName}\n` : ""}
 **Danh sách từ khóa đã phủ định:**
@@ -1665,7 +1723,7 @@ Hệ thống đã lưu vào Negative Hub${execResult.bulksheetCreated ? " và x�
     }
   }
 
-  // GĐ1: câu "cách dùng" / giải thích số → agent mới (lib/agents), bật bằng LARK_AGENT_ROUTER. Không trả lời được → chạy tiếp bot cũ.
+  // Câu "cách dùng" / giải thích số / lệnh crawler → agent riêng. Không trả lời được → agent Điều phối bên dưới.
   if (options.larkSenderId && actor) {
     // Từ đây trở xuống mới tốn tiền AI. Đếm theo người, chung cho mọi agent; nút xác nhận / báo cáo do code dựng ở trên không bị tính.
     const rate = await consumeRateLimit(actor, `lark-agent:${actor.actorId}`, LARK_QUESTIONS_PER_MINUTE, 60);
@@ -1692,8 +1750,7 @@ Hệ thống đã lưu vào Negative Hub${execResult.bulksheetCreated ? " và x�
     if (routed) return routed;
   }
 
-  // Agent Phân tích kinh doanh trên lõi chung (bật ở Cài đặt → AI Agent): cùng tool, lời dặn, thẻ xác nhận như dưới,
-  // thêm log / đổi model / bật theo người. Chưa bật hoặc lỗi → vòng AI cũ.
+  // Mọi câu còn lại → agent Điều phối trên lõi chung.
   const coreTurn = actor && (options.larkSenderId || options.webActor)
     ? await (async () => {
         const { tryBusinessAgentTurn } = await import("@/lib/accounting/lark-agent-router");
@@ -1709,119 +1766,16 @@ Hệ thống đã lưu vào Negative Hub${execResult.bulksheetCreated ? " và x�
         });
       })()
     : null;
-  const { rawReplyText, toolsUsed } = coreTurn
-    ? { rawReplyText: coreTurn.answer, toolsUsed: coreTurn.toolsUsed }
-    : await runLegacyModelLoop();
-
-  async function runLegacyModelLoop(): Promise<{ rawReplyText: string; toolsUsed: string[] }> {
-    const apiKey = (process.env.LARK_AGENT_KEY || process.env.CHEAPKEYAI_API_KEY || "").trim();
-    const baseUrl = (process.env.LARK_AGENT_BASE_URL || "https://cheapkeyai.shop/v1").replace(/\/+$/, "");
-    const model = (process.env.LARK_AGENT_MODEL || "gemini-3.5-flash-lite").trim();
-
-    if (!apiKey) {
-      throw new Error("Chưa cấu hình LARK_AGENT_KEY trong file .env");
-    }
-
-    const systemPrompt = await buildLarkAgentSystemPrompt(allowedStores);
-
-    // Tải lịch sử hội thoại gần đây (nếu có sessionId)
-    const conversationHistory = options.sessionId
-      ? await getConversationHistory(options.sessionId)
-      : [];
-
-    const messages: ChatMessage[] = [
-      { role: "system", content: systemPrompt },
-      ...conversationHistory.map((h) => ({
-        role: h.role,
-        content: h.content,
-      })),
-      { role: "user", content: options.message },
-    ];
-
-    const toolsUsed: string[] = [];
-    const turnState: ToolTurnState = { skuInsightCalls: 0 };
-
-    async function fetchWithRetry(url: string, init: RequestInit, retries = 3): Promise<Response> {
-      let lastErr: any;
-      for (let i = 0; i < retries; i++) {
-        try {
-          return await fetch(url, {
-            ...init,
-            signal: AbortSignal.timeout(60_000),
-          });
-        } catch (err: any) {
-          lastErr = err;
-          if (i < retries - 1) {
-            await new Promise((r) => setTimeout(r, 1500 * (i + 1)));
-          }
-        }
-      }
-      throw lastErr;
-    }
-
-    // Vòng lặp Function Calling (Tối đa 4 vòng). Vòng cuối không gửi tools để
-    // model buộc phải trả lời, tránh kết thúc bằng "Không có phản hồi."
-    const maxSteps = 4;
-    for (let step = 0; step < maxSteps; step++) {
-      const allowTools = step < maxSteps - 1;
-      const response = await fetchWithRetry(`${baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${apiKey}`,
-        },
-        body: JSON.stringify({
-          model,
-          messages,
-          ...(allowTools ? { tools: LARK_AGENT_TOOLS_SCHEMA, tool_choice: "auto" } : {}),
-          temperature: 0.2,
-        }),
-      });
-
-      if (!response.ok) {
-        const errText = await response.text();
-        throw new Error(`AI API lỗi (${response.status}): ${errText}`);
-      }
-
-      const data = await response.json();
-      const choice = data.choices?.[0];
-      if (!choice) throw new Error("AI không trả về kết quả.");
-
-      const assistantMsg = choice.message;
-      messages.push(assistantMsg);
-
-      // Nếu không cần gọi tool nữa -> đã có câu trả lời cuối cùng
-      if (!assistantMsg.tool_calls || assistantMsg.tool_calls.length === 0) {
-        break;
-      }
-
-      // Tool chỉ đọc chạy song song cho nhanh; tool dùng state phiên (danh sách
-      // candidate -> yêu cầu phủ định) phải chạy tuần tự đúng thứ tự model gọi.
-      const toolCalls: ToolCall[] = assistantMsg.tool_calls;
-      toolsUsed.push(...toolCalls.map((toolCall) => toolCall.function.name));
-      const runTool = (toolCall: ToolCall) =>
-        executeLarkAgentTool(toolCall.function.name, toolCall.function.arguments, options.sessionId, turnState, allowedStores, actor);
-      const hasSessionTool = toolCalls.some((toolCall) => SESSION_STATE_TOOLS.has(toolCall.function.name));
-      const toolResults: string[] = [];
-      if (hasSessionTool) {
-        for (const toolCall of toolCalls) toolResults.push(await runTool(toolCall));
-      } else {
-        toolResults.push(...(await Promise.all(toolCalls.map(runTool))));
-      }
-      toolCalls.forEach((toolCall, index) => {
-        messages.push({
-          role: "tool",
-          tool_call_id: toolCall.id,
-          name: toolCall.function.name,
-          content: toolResults[index],
-        });
-      });
-    }
-
-    const lastMsg = messages[messages.length - 1];
-    const rawReplyText = lastMsg.role === "assistant" && lastMsg.content ? lastMsg.content : "Không có phản hồi.";
-    return { rawReplyText, toolsUsed };
+  // Hết hạn mức, đang tắt hoặc lỗi: báo thẳng. Không có vòng AI dự phòng nào ngoài lõi chung.
+  if (!coreTurn || "unavailable" in coreTurn) {
+    const replyText = coreTurn?.unavailable ?? "Không xác định được tài khoản nên chưa trả lời được.";
+    const sent = options.sendToLark && targetReceiveId
+      ? await sendLarkTextNotification(replyText, { receiveId: targetReceiveId, receiveIdType: targetReceiveIdType, replyToMessageId: options.replyToMessageId })
+      : { sent: false };
+    return { replyText, toolsUsed: [], larkSent: sent.sent, larkDetail: { status: "unavailable" } };
   }
+  const rawReplyText = coreTurn.answer;
+  const toolsUsed = coreTurn.toolsUsed;
   
   // Chuẩn hóa đồng bộ font chữ (loại bỏ inline code backticks và italics gây lệch font trên Lark)
   // Model đôi khi chép lại khối link từ lịch sử hội thoại; bỏ đi vì bên dưới tự gắn link.

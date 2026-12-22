@@ -1097,7 +1097,7 @@ export async function requestNegativeKeywordAction(
 /**
  * 9. Thực thi Auto Upload từ khóa vào bảng Phủ định & Xuất Bulksheet đẩy lên Seller Central
  */
-export async function executeConfirmNegativeKeyword(action: PendingPpcAction) {
+export async function executeConfirmNegativeKeyword(action: PendingPpcAction, by: { approver: string; createdBy: string }) {
   const sql = await getDatabaseClient();
   const storeId = action.storeId;
   const storeName = action.storeName;
@@ -1259,7 +1259,7 @@ export async function executeConfirmNegativeKeyword(action: PendingPpcAction) {
         ) VALUES (
           ${jobId}, 'default', ${storeId}, ${fileName}, ${recommendations.length},
           ${sql.json(distinctCamps)}, 'PENDING', 'FILE_READY',
-          'SUCCESS', 25, ${sql.json([])}, ${sql.json(actionsPayload)}, ${r2Key}, ${sha256}, NOW(), 'Lark Bot AI'
+          'SUCCESS', 25, ${sql.json([])}, ${sql.json(actionsPayload)}, ${r2Key}, ${sha256}, NOW(), ${by.createdBy}
         )
       `;
       bulksheetCreated = true;
@@ -1283,7 +1283,7 @@ export async function executeConfirmNegativeKeyword(action: PendingPpcAction) {
         ${item.campaignId || null}, ${campName}, ${item.adGroupId || null}, ${item.adGroupName || null},
         ${item.keyword}, ${matchType}, ${item.adGroupId ? 'AD_GROUP' : 'CAMPAIGN'},
         'enabled', 'AUTO_UPLOAD', ${jobId}, ${item.clicks || 0}, ${item.spend || 0},
-        ${action.reason || 'Auto Negative qua Lark Bot AI'}, NOW(), NOW()
+        ${`${action.reason || 'Phủ định qua bot Lark'} (${by.approver} xác nhận)`}, NOW(), NOW()
       )
       ON CONFLICT (store_id, campaign_name, keyword_text, match_type) DO UPDATE SET
         updated_at = NOW(),
@@ -1626,7 +1626,7 @@ export async function requestLaunchSaleKwAction(
 /**
  * 10. Thực thi tạo file Bulksheet Sale KW và gửi lên R2 cho Mac mini worker upload
  */
-export async function executeConfirmSaleKwLaunch(action: PendingPpcAction) {
+export async function executeConfirmSaleKwLaunch(action: PendingPpcAction, by: { approver: string; createdBy: string }) {
   const sql = await getDatabaseClient();
   const storeId = action.storeId;
   const storeName = action.storeName;
@@ -1728,7 +1728,7 @@ export async function executeConfirmSaleKwLaunch(action: PendingPpcAction) {
       oldValue: null,
       finalValue: kw.bid || defaultBidVal,
       status: "PENDING",
-      reason: `Lark Bot AI Auto Launch Sale KW: ${kw.customerSearchTerm} (${kw.orders || 1} orders)`,
+      reason: `Sale KW qua bot Lark, ${by.approver} xác nhận: ${kw.customerSearchTerm} (${kw.orders || 1} orders)`,
       estimatedSavings: 0,
     }))
   );
@@ -1740,7 +1740,7 @@ export async function executeConfirmSaleKwLaunch(action: PendingPpcAction) {
     ) VALUES (
       ${jobId}, 'default', ${storeId}, ${fileName}, ${distinctCamps.length},
       ${sql.json(distinctSkus)}, 'PENDING', 'FILE_READY',
-      'SUCCESS', 25, ${sql.json([])}, ${sql.json(actionsPayload)}, ${r2Key}, ${sha256}, NOW(), 'Lark Bot AI'
+      'SUCCESS', 25, ${sql.json([])}, ${sql.json(actionsPayload)}, ${r2Key}, ${sha256}, NOW(), ${by.createdBy}
     )
   `;
 

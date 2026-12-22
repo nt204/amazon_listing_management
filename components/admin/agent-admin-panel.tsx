@@ -56,13 +56,11 @@ const compactTokens = (value: number) =>
       ? `${Math.round(value / 1000)}k`
       : num(value);
 
-/** Ai còn dùng bot bản cũ (không có hạn mức, không đối chiếu số) với cấu hình hiện tại. */
-function oldBotNotice(overview: Overview): string | null {
-  const { mode } = overview.settings.larkRouter;
-  const old = "bot Lark bản cũ, không có hạn mức token và không đối chiếu số";
-  if (mode === "off") return `Mọi người đang dùng ${old}.`;
-  if (overview.settings.larkDisabled.includes("business-analyst")) return `Agent Điều phối đang tắt: câu của nó do ${old} trả lời.`;
-  return mode === "admin" ? `Người không phải admin đang dùng ${old}.` : null;
+/** Cấu hình hiện tại làm câu nào trên Lark không được trả lời. */
+function offNotice(overview: Overview): string | null {
+  if (overview.settings.larkRouter.mode === "off") return "Bot Lark chỉ gửi báo cáo, không trả lời câu hỏi.";
+  if (overview.settings.larkDisabled.includes("business-analyst")) return "Agent Điều phối đang tắt: số liệu chung và lệnh PPC trên Lark không được trả lời.";
+  return null;
 }
 
 function Switch({ on, disabled, onChange, label }: { on: boolean; disabled?: boolean; onChange: (value: boolean) => void; label: string }) {
@@ -133,7 +131,7 @@ export function AgentAdminPanel() {
 
   const selectedAgent = overview?.agents.find((agent) => agent.name === selected) ?? null;
   const router = overview?.settings.larkRouter;
-  const notice = overview ? oldBotNotice(overview) : null;
+  const notice = overview ? offNotice(overview) : null;
 
   return (
     <div className="space-y-5">

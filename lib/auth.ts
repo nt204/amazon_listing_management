@@ -218,6 +218,13 @@ export async function revalidateSessionActor(actor: RequestActor): Promise<Reque
   return user?.status === "approved" ? actorFromUser(user) : null;
 }
 
+/** Vai trò có quyền này không (vai trò tự tạo trong Cài đặt được ưu tiên hơn mặc định trong code). */
+export async function roleHasPermission(role: string, permission: Permission): Promise<boolean> {
+  const roleDef = await getAppRole(role);
+  const allowed = roleDef ? new Set(roleDef.permissions) : (rolePermissions[role] ?? new Set(memberPermissions));
+  return allowed.has(permission);
+}
+
 /**
  * Authenticate every request against the current database record.
  * The signed cookie proves the original login, while this lookup makes account
@@ -265,9 +272,7 @@ export async function authenticateRequest(
   }
 
   if (!actor) throw new AuthError("Authentication required.", 401);
-  const roleDef = await getAppRole(actor.role);
-  const allowedPerms = roleDef ? new Set(roleDef.permissions) : (rolePermissions[actor.role] ?? new Set(memberPermissions));
-  if (!allowedPerms.has(permission)) throw new AuthError("Insufficient permission.", 403);
+  if (!(await roleHasPermission(actor.role, permission))) throw new AuthError("Insufficient permission.", 403);
   if (feature && !(actor.allowedFeatures || []).includes(feature)) {
     throw new AuthError("This feature is not enabled for your account.", 403);
   }

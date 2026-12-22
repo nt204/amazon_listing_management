@@ -155,9 +155,12 @@ câu vừa "vì sao" vừa có PPC / nhập hàng / nên làm gì thì vào agen
   cắt sau `AGENT_DB_TIMEOUT_MS` (mặc định 20000). Tool mới có ghi DB phải thêm vào `NOT_READ_ONLY`.
 - **Trần token mỗi ngày, giờ VN** (`lib/agent-core/budget.ts`): mọi agent đều có (mỗi người / cả công ty): Điều phối, Kế toán 2 triệu / 10 triệu;
   Hướng dẫn 0,5 / 5 triệu; Vận hành 0,5 / 2 triệu. Mặc định ở `dailyTokens` của từng agent, đổi bằng `<PREFIX>_DAILY_TOKENS_PER_USER` / `_TOTAL`;
-  `0` = không giới hạn. Hết trần thì báo thẳng, không rơi về vòng AI cũ.
-  Token của vòng AI cũ (khi lõi mới lỗi) chưa được tính.
-- **Số câu mỗi phút**: Lark 12 câu / người, chung cho mọi agent và vòng AI cũ (`LARK_QUESTIONS_PER_MINUTE`); web theo `rateLimitPerMinute` từng agent, tính theo người.
+  `0` = không giới hạn. Hết trần thì báo thẳng.
+- **Không còn vòng AI cũ**: Điều phối đang tắt, lỗi hoặc hết hạn mức thì bot báo thẳng, không chạy AI nào ngoài lõi.
+- **Thao tác PPC trên Lark** (bid, phủ định, Sale KW): tạo và xác nhận đều qua `checkPpcActionAccess` (`lib/ppc/agent-action-access.ts`), cùng luật với web:
+  quyền sửa + tính năng PPC + phụ trách store. Lệnh ghi đúng tài khoản người xác nhận; `audit_events` có `ppc.lark_action.confirmed` rồi `done` / `failed`.
+  Bid đổi tối đa 20% mỗi lần (`lib/ppc/bid-limit.ts`), kiểm lúc tạo và lúc chạy. Muốn đổi hơn thì làm trên web.
+- **Số câu mỗi phút**: Lark 12 câu / người, chung cho mọi agent (`LARK_QUESTIONS_PER_MINUTE`); web theo `rateLimitPerMinute` từng agent, tính theo người.
 - **Admin chỉnh ở Cài đặt → AI Agent** (`agent_settings`, `lib/agents/settings.ts`): trần token và chế độ đối chiếu số từng agent, ưu tiên hơn `.env`.
   Lượt chấm điểm và lượt được agent khác giao không theo phần chỉnh này.
 - **Chấm điểm 40 câu** (30 câu một mảng, 10 câu điều phối `dp-`; đáp án tính lại từ DB local): `npm run agents:eval-business -- --mode enforce [--only dp-,cai-]`. Chạy lại mỗi khi đổi prompt, tool, model.

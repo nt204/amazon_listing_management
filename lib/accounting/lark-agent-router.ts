@@ -25,12 +25,13 @@ import type { PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
 const businessAnalystName = "business-analyst";
 
 // GĐ1: nối bot Lark Report Hub vào lõi agent chung (lib/agent-core + lib/agents).
-// Câu "cách dùng" → agent Hướng dẫn; câu giải thích / đối soát số → agent kế toán; còn lại → bot cũ như trước.
+// Câu "cách dùng" → agent Hướng dẫn; câu giải thích / đối soát số → agent kế toán; còn lại → agent Điều phối.
 // Bật ở Cài đặt → AI Agent (bảng agent_settings); chưa chỉnh thì theo LARK_AGENT_ROUTER: off (mặc định) | admin | all.
-// Agent mới lỗi / quá giờ → trả null để bot cũ trả lời: người hỏi luôn có câu trả lời.
+// Agent chuyên môn lỗi / quá giờ → chuyển sang agent Điều phối; Điều phối lỗi → báo người hỏi thử lại.
 
 const FOLLOW_UP_WINDOW_MINUTES = 15;
 const TURN_TIMEOUT_MS = 120_000;
+const BUSY_REPLY = "AI đang bận, chưa trả lời được câu này. Bạn hỏi lại sau ít phút nhé.";
 
 type Recipient = { receiveId: string; receiveIdType: string; replyToMessageId?: string };
 
@@ -92,7 +93,7 @@ function answerCard(title: string, text: string) {
 }
 
 /**
- * Thử trả lời bằng agent mới. Trả null khi câu này để bot cũ xử lý (tắt cờ, không phải admin, phân loại "legacy",
+ * Thử trả lời bằng agent mới. Trả null khi câu này để agent Điều phối xử lý (tắt cờ, không phải admin, phân loại "legacy",
  * thiếu quyền tính năng, hoặc agent mới lỗi).
  */
 export async function tryAgentCoreRoute(input: {
@@ -131,7 +132,7 @@ export async function tryAgentCoreRoute(input: {
   const registered = getAgentModule(route.agent);
   if (!registered) return null;
   if (settings?.larkDisabled.includes(route.agent)) return null;
-  // Agent Vận hành ra lệnh crawl: chỉ admin (người khác để bot cũ trả lời như trước).
+  // Agent Vận hành ra lệnh crawl: chỉ admin (người khác: agent Điều phối trả lời).
   if (route.kind === "ops" && actor.role !== "admin") return null;
   // Quyền tính năng (Listing / PPC / Kế toán…) tính lại mỗi lượt từ tài khoản, giống web.
   const context = route.kind === "guide" ? { screen: route.screen ?? undefined } : undefined;
@@ -190,24 +191,23 @@ export async function tryAgentCoreRoute(input: {
     if (proposalIds.length && input.sendToLark && input.recipient) {
       await sendProposalCards(proposalIds, input.recipient);
     }
-    // Ghi cả vào lịch sử bot cũ: câu sau rơi về bot cũ vẫn hiểu ngữ cảnh.
+    // Ghi vào lịch sử chung của cuộc chat: câu sau đi agent Điều phối vẫn hiểu ngữ cảnh.
     if (input.sessionId) await saveConversationTurn(input.sessionId, input.message, replyText).catch(() => undefined);
     return { replyText, toolsUsed: [`agent:${route.agent}`, ...result.toolsUsed], larkSent, larkDetail };
   } catch (error) {
-    // Hết hạn mức: báo thẳng, không chuyển sang agent khác hay vòng AI cũ (sẽ thành lách trần).
+    // Hết hạn mức: báo thẳng, không chuyển sang agent khác (sẽ thành lách trần).
     if (error instanceof AgentBudgetError) {
       const sent = input.sendToLark && input.recipient ? await sendLarkTextNotification(error.message, input.recipient) : { sent: false };
       return { replyText: error.message, toolsUsed: [], larkSent: sent.sent, larkDetail: { status: "budget", route } };
     }
-    console.error(`[LarkAgentRouter] ${route.agent} lỗi, chuyển bot cũ:`, error instanceof Error ? error.message : error);
+    console.error(`[LarkAgentRouter] ${route.agent} lỗi, chuyển agent Điều phối:`, error instanceof Error ? error.message : error);
     return null;
   }
 }
 
 /**
- * Các câu còn lại (số liệu, tồn kho, KPI, thao tác PPC…): chạy agent Phân tích kinh doanh (business-analyst) trên lõi
- * chung thay vòng AI cũ, cùng tool + lời dặn + thẻ xác nhận. Trả null khi chưa bật cho người này / agent bị tắt /
- * lõi lỗi → bot cũ chạy vòng AI cũ như trước. Lịch sử: dùng lịch sử chung của cuộc chat (Redis), gồm cả lượt agent khác.
+ * Các câu còn lại (số liệu, tồn kho, KPI, thao tác PPC…): agent Điều phối (business-analyst). Đang tắt, chưa mở cho
+ * người này, hết hạn mức hoặc lỗi → trả câu báo, không chạy AI nào ngoài lõi. Lịch sử: dùng lịch sử chung của cuộc chat (Redis), gồm cả lượt agent khác.
  */
 export async function tryBusinessAgentTurn(input: {
   message: string;
@@ -217,10 +217,12 @@ export async function tryBusinessAgentTurn(input: {
   allowedStores: PpcStoreAccessStore[];
   history: ChatTurn[];
   channel: "lark" | "web";
-}): Promise<{ answer: string; toolsUsed: string[]; runId: string } | null> {
+}): Promise<{ answer: string; toolsUsed: string[]; runId: string } | { unavailable: string }> {
   const settings = await getAgentSettings().catch(() => null);
   const mode = settings?.larkRouter.mode ?? "off";
-  if (mode === "off" || settings?.larkDisabled.includes(businessAnalystName)) return null;
+  if (mode === "off" || settings?.larkDisabled.includes(businessAnalystName)) {
+    return { unavailable: "Admin đang tắt phần hỏi đáp này trên Lark. Bạn xem số liệu trên NCE Hub nhé." };
+  }
   const actor = await revalidateSessionActor({
     teamId: input.teamId,
     userId: input.actorId,
@@ -228,11 +230,11 @@ export async function tryBusinessAgentTurn(input: {
     role: "editor",
     ruleProfile: "",
   }).catch(() => null);
-  if (!actor) return null;
-  if (mode === "admin" && actor.role !== "admin") return null;
+  if (!actor) return { unavailable: "Tài khoản của bạn không còn hiệu lực trên NCE Hub." };
+  if (mode === "admin" && actor.role !== "admin") return { unavailable: "Phần hỏi đáp trên Lark hiện chỉ mở cho admin." };
 
   const registered = getAgentModule(businessAnalystName);
-  if (!registered) return null;
+  if (!registered) return { unavailable: BUSY_REPLY };
   // Phạm vi lượt này: đúng store bot cũ đã tra cho người hỏi + phiên chat (giữ yêu cầu chờ xác nhận).
   const agentModule: AnyAgentModule = {
     ...registered,
@@ -262,9 +264,8 @@ export async function tryBusinessAgentTurn(input: {
     });
     return { answer: result.answer, toolsUsed: result.toolsUsed, runId: result.runId };
   } catch (error) {
-    // Hết hạn mức: trả lời thẳng, KHÔNG rơi về vòng AI cũ (vòng cũ không có trần chi phí).
-    if (error instanceof AgentBudgetError) return { answer: error.message, toolsUsed: [], runId: "" };
-    console.error("[LarkAgentRouter] business-analyst lỗi, chuyển vòng AI cũ:", error instanceof Error ? error.message : error);
-    return null;
+    if (error instanceof AgentBudgetError) return { unavailable: error.message };
+    console.error("[LarkAgentRouter] business-analyst lỗi:", error instanceof Error ? error.message : error);
+    return { unavailable: BUSY_REPLY };
   }
 }

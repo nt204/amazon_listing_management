@@ -25,9 +25,9 @@ import {
   type PendingBidItem,
   type PendingPpcAction,
 } from "./lark-conversation-memory";
+import { isWithinAgentBidLimit, limitAgentBid } from "@/lib/ppc/bid-limit";
 import { asinSkuMapSql, portfolioContainsSkuSql, portfolioTailSql } from "@/lib/accounting/ads-portfolio-sku";
 
-const LARK_APPROVER = "Lark Bot AI";
 const RECOMMENDATION_CACHE_TTL_SECONDS = RECOMMENDATION_REDIS_TTL_SECONDS;
 const MAX_ITEMS_PER_CONFIRM = 50;
 const MIN_BID = 0.02;
@@ -254,6 +254,7 @@ export async function requestBidAction(
   const problems: string[] = invalid.length
     ? [`Bỏ qua số ${invalid.join(", ")} (danh sách chỉ có từ 1 đến ${listed.length}).`]
     : [];
+  const limitedNotes: string[] = [];
   const bidItems: Array<PendingBidItem & { stt: number }> = [];
 
   for (const stt of indices) {
@@ -280,6 +281,20 @@ export async function requestBidAction(
     if (!(finalBid >= MIN_BID && finalBid <= MAX_BID)) {
       problems.push(`Số ${stt}: bid $${finalBid} ngoài khoảng cho phép ($${MIN_BID} - $${MAX_BID}).`);
       continue;
+    }
+    const currentBid = Number(rec.currentBid || 0);
+    const limit = limitAgentBid(currentBid, finalBid);
+    if (!limit) {
+      problems.push(`Số ${stt}: không có bid hiện tại nên không kiểm được mức đổi. Hãy chỉnh trên web.`);
+      continue;
+    }
+    if (limit.limited) {
+      if (limit.bid < MIN_BID || !isWithinAgentBidLimit(currentBid, limit.bid) || money(limit.bid) === money(currentBid)) {
+        problems.push(`Số ${stt}: muốn đổi $${money(currentBid)} thành $${finalBid}, vượt mức tối đa 20% mỗi lần. Hãy chỉnh trên web.`);
+        continue;
+      }
+      limitedNotes.push(`Số ${stt}: muốn đặt $${finalBid} nhưng mỗi lần chỉ đổi tối đa 20%, nên đặt $${limit.bid}.`);
+      finalBid = limit.bid;
     }
     bidItems.push({ stt, recommendation: rec, finalBid, bidSource });
   }
@@ -311,6 +326,7 @@ export async function requestBidAction(
     totalCount: bidItems.length,
     counts,
     skipped: problems,
+    limitedTo20Percent: limitedNotes,
     items: bidItems.map((it) => ({
       stt: it.stt,
       action: actionLabel(it.recommendation),
@@ -325,7 +341,7 @@ export async function requestBidAction(
 - Store: ${first.storeName}
 - Tổng: ${bidItems.length} thay đổi (${counts.increase} tăng, ${counts.decrease} giảm, ${counts.pause} tạm dừng)
 - Liệt kê từng dòng: [STT]. [action] **[keyword]** (SKU) • $[currentBid] → $[newBid] ([changePct]%) • [bidSource]
-${problems.length ? `- Ghi chú các dòng bị bỏ qua: ${problems.join(" ")}\n` : ""}- Nhắc: bấm [✅ Xác nhận Auto Upload] hoặc nhắn "Xác nhận" để duyệt và đẩy file lên Amazon Ads; nhắn "Hủy" để bỏ qua.
+${limitedNotes.length ? `- BẮT BUỘC nói rõ các dòng bị giới hạn mức đổi: ${limitedNotes.join(" ")}\n` : ""}${problems.length ? `- Ghi chú các dòng bị bỏ qua: ${problems.join(" ")}\n` : ""}- Nhắc: bấm [✅ Xác nhận Auto Upload] hoặc nhắn "Xác nhận" để duyệt và đẩy file lên Amazon Ads; nhắn "Hủy" để bỏ qua.
 TUYỆT ĐỐI KHÔNG báo "đã cập nhật bid" ở bước này.`,
   };
 }
@@ -336,9 +352,9 @@ TUYỆT ĐỐI KHÔNG báo "đã cập nhật bid" ở bước này.`,
 export async function executeConfirmBidAction(
   action: PendingPpcAction,
   // approver: tên ghi vào ppc_actions.approved_by; createdBy: user id ghi vào log upload (worker báo kết quả về Lark người này).
-  options: { approver?: string; createdBy?: string } = {},
+  options: { approver: string; createdBy: string },
 ) {
-  const approver = options.approver || LARK_APPROVER;
+  const approver = options.approver;
   const items = action.bidItems || [];
   if (items.length === 0) throw new Error("Không có đề xuất bid nào để thực thi.");
 
@@ -386,7 +402,7 @@ export async function executeConfirmBidAction(
   try {
     const upload = await executeAutoUploadZeroSpendActions(action.storeId, actionIds, teamId, {
       allowAllSkus: true,
-      createdBy: options.createdBy || LARK_APPROVER,
+      createdBy: options.createdBy,
       approvedBy: approver,
     });
     return {
