@@ -90,3 +90,8 @@ export function routeErrorResponse(error: unknown, fallback: string, fallbackSta
     { status: fallbackStatus },
   );
 }
+
+/** Lỗi đăng nhập / phân quyền → trả đúng mã 401/403/…; lỗi khác → null để route tự xử lý. */
+export function accessErrorResponse(error: unknown) {
+  return error instanceof ApiError || error instanceof AuthError ? routeErrorResponse(error, error.message) : null;
+}

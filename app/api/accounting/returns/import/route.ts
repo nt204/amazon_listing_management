@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
+import { requireStoreAccess } from "@/lib/accounting/access";
 import { parseReturnBuffer, batchUpsertReturns } from "@/lib/accounting/returns-db";
 import { assertRowsInsideCoverage, normalizeImportCoverage } from "@/lib/accounting/import-coverage";
 
@@ -7,6 +9,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    const actor = await authorize(request, "write", "accounting");
     const contentType = request.headers.get("content-type") || "";
 
     // 1. Multipart Form Data (file upload)
@@ -19,6 +22,7 @@ export async function POST(request: NextRequest) {
       if (!storeId) {
         return NextResponse.json({ error: "Missing store_id" }, { status: 400 });
       }
+      await requireStoreAccess(actor, storeId, undefined, "write");
 
       if (!file) {
         return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
@@ -59,6 +63,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    await requireStoreAccess(actor, store_id, undefined, "write");
 
     if (rows.length === 0 && !coverage) {
       return NextResponse.json(
@@ -77,6 +82,8 @@ export async function POST(request: NextRequest) {
       message: `Đã nạp thành công ${result.count} dòng Return & Hoàn tiền vào hệ thống!`,
     });
   } catch (error: any) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("POST /api/accounting/returns/import error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to import return file" },

@@ -11,7 +11,8 @@ import {
   claimAccountingImport,
   executeAccountingImportJob,
 } from "@/lib/accounting/import-jobs";
-import { ApiError, authorize, dataScope, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
+import { requireStoreAccess } from "@/lib/accounting/access";
+import { accessErrorResponse, ApiError, authorize, dataScope, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
 
 export const maxDuration = 300; // Cho phép chạy tối đa 5 phút cho file lớn 50,000 dòng
 export const dynamic = "force-dynamic";
@@ -47,7 +48,8 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   let tempFilePath: string | null = null;
   try {
-    const scope = dataScope(await authorize(request, "write", "accounting"));
+    const actor = await authorize(request, "write", "accounting");
+    const scope = dataScope(actor);
     enforceRequestSize(request);
     const contentType = request.headers.get("content-type") || "";
     if (!contentType.includes("multipart/form-data")) {
@@ -61,6 +63,7 @@ export async function POST(request: NextRequest) {
     if (!storeId) {
       return NextResponse.json({ error: "Thiếu store_id" }, { status: 400 });
     }
+    await requireStoreAccess(actor, storeId, undefined, "write");
 
     if (!file) {
       return NextResponse.json({ error: "Không tìm thấy file tải lên" }, { status: 400 });
@@ -111,6 +114,8 @@ export async function POST(request: NextRequest) {
         console.log(`[UnifiedImportAPI] Đã dọn dẹp file tạm sau lỗi: ${tempFilePath}`);
       } catch {}
     }
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Lỗi khi xử lý file Excel kế toán" },
       { status: 500 }

@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
+import { requireStoreAccess } from "@/lib/accounting/access";
 import { listServiceFees } from "@/lib/accounting/service-fees-db";
 import ExcelJS from "exceljs";
 
 export async function GET(request: NextRequest) {
   try {
+    const actor = await authorize(request, "read", "accounting");
     const { searchParams } = new URL(request.url);
     const storeId = searchParams.get("store_id") || searchParams.get("storeId");
     if (!storeId) {
       return NextResponse.json({ error: "Missing store_id" }, { status: 400 });
     }
+    await requireStoreAccess(actor, storeId, undefined, "read");
 
     const startDate = searchParams.get("startDate") || undefined;
     const endDate = searchParams.get("endDate") || undefined;
@@ -70,6 +74,8 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("GET /api/accounting/service-fees/export error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to export service fees file" },

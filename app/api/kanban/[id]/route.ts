@@ -1,4 +1,4 @@
-import { ApiError, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
+import { ApiError, authorize, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
 import {
   deleteKanbanCard,
   getKanbanCardById,
@@ -12,10 +12,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    await authorize(request, "read");
     const { id } = await params;
     const card = await getKanbanCardById(id);
     if (!card) {
@@ -32,6 +33,7 @@ export async function PATCH(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    await authorize(request, "write");
     enforceRequestSize(request, 15_000_000);
     const { id } = await params;
     const body = (await request.json()) as {
@@ -70,10 +72,11 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    await authorize(request, "write");
     const { id } = await params;
     const deleted = await deleteKanbanCard(id);
     if (!deleted) {

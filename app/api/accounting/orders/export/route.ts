@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
+import { requireStoreAccess } from "@/lib/accounting/access";
 import { getDatabaseClient } from "@/lib/db";
 import ExcelJS from "exceljs";
 
 export async function GET(request: NextRequest) {
   try {
+    const actor = await authorize(request, "read", "accounting");
     const { searchParams } = new URL(request.url);
     const storeId = searchParams.get("store_id");
     if (!storeId) {
       return NextResponse.json({ error: "Missing store_id" }, { status: 400 });
     }
+    await requireStoreAccess(actor, storeId, undefined, "read");
 
     const sql = await getDatabaseClient();
     const rows = await sql`
@@ -166,6 +170,8 @@ export async function GET(request: NextRequest) {
       },
     });
   } catch (error: any) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("GET /api/accounting/orders/export error:", error);
     return NextResponse.json({ error: error.message || "Failed to export orders" }, { status: 500 });
   }

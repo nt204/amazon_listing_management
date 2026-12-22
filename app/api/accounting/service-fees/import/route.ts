@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
+import { requireStoreAccess } from "@/lib/accounting/access";
 import { parseServiceFeeBuffer, batchUpsertServiceFees } from "@/lib/accounting/service-fees-db";
 
 export const maxDuration = 300;
@@ -6,6 +8,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    const actor = await authorize(request, "write", "accounting");
     const contentType = request.headers.get("content-type") || "";
 
     // 1. Multipart Form Data (file upload)
@@ -17,6 +20,7 @@ export async function POST(request: NextRequest) {
       if (!storeId) {
         return NextResponse.json({ error: "Missing store_id" }, { status: 400 });
       }
+      await requireStoreAccess(actor, storeId, undefined, "write");
 
       if (!file) {
         return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
@@ -55,6 +59,7 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
     }
+    await requireStoreAccess(actor, store_id, undefined, "write");
 
     if (rows.length === 0) {
       return NextResponse.json(
@@ -72,6 +77,8 @@ export async function POST(request: NextRequest) {
       message: `Đã nạp thành công ${result.count} dòng Service Fees vào hệ thống!`,
     });
   } catch (error: any) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("POST /api/accounting/service-fees/import error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to import service fee file" },

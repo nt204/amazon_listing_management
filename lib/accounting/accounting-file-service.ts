@@ -11,6 +11,7 @@ import {
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { listStores } from "./accounting-db";
+import { canonicalStoreName } from "./access";
 import { importCheckShipmentsFromCsv } from "./inventory-db";
 import { parseOrdersBuffer, batchUpsertOrders } from "./orders-db";
 import { parseAdsBuffer, batchUpsertAds } from "./ads-db";
@@ -202,6 +203,8 @@ export async function listManagedAccountingFiles(options?: {
   storeName?: string;
   reportDate?: string;
   category?: AccountingReportCategory | "ALL";
+  /** Chỉ lấy file của các store này (phân quyền kế toán). */
+  canUseStore?: (storeName: string) => boolean;
 }): Promise<{
   files: ManagedAccountingFile[];
   stats: AccountingFileStats;
@@ -308,6 +311,10 @@ export async function listManagedAccountingFiles(options?: {
     }
   }
 
+  if (options?.canUseStore) {
+    for (const [id, file] of fileMap) if (!options.canUseStore(file.storeName)) fileMap.delete(id);
+  }
+
   let allFiles = Array.from(fileMap.values());
 
   const dailyFilesCount = allFiles.filter((f) => f.category === "daily").length;
@@ -362,6 +369,15 @@ export async function listManagedAccountingFiles(options?: {
     availableStores,
     availableDates,
   };
+}
+
+/** Tên store trong r2Key (<prefix>/<ngày hoặc tháng>/<STORE>/<file>). Key sai cấu trúc → null. */
+export function storeNameFromR2Key(r2Key: string): string | null {
+  const prefix = `${(process.env.ACCOUNTING_R2_PREFIX || "accounting-reports").replace(/^\/+|\/+$/g, "")}/`;
+  if (!r2Key.startsWith(prefix)) return null;
+  const parts = r2Key.slice(prefix.length).split("/");
+  if (parts.length < 3 || parts.some((p) => !p || p === "." || p === "..")) return null;
+  return /^\d{4}-\d{2}(-\d{2})?$/.test(parts[0]) ? parts[1].toUpperCase() : null;
 }
 
 export async function getAccountingDownloadUrl(r2Key: string, fileName?: string): Promise<string | null> {
@@ -461,7 +477,7 @@ export async function ingestAccountingFile(r2Key: string, storeName: string): Pr
   }
 
   const stores = await listStores();
-  const canonicalName = storeName.toUpperCase() === "HSOSTORE" ? "WARMSTOREY" : storeName.toUpperCase();
+  const canonicalName = canonicalStoreName(storeName);
   const targetStore = stores.find((s) => s.name.toUpperCase() === canonicalName);
   if (!targetStore) {
     throw new Error(`Không tìm thấy Store '${storeName}' trong hệ thống kế toán.`);
@@ -564,10 +580,11 @@ export async function ingestAccountingFile(r2Key: string, storeName: string): Pr
 
 /**
  * Tự động tìm file mới nhất của từng Store (theo ngày báo cáo và thời gian tạo)
- * và nạp dữ liệu vào database cho TẤT CẢ các Store trong hệ thống.
+ * và nạp dữ liệu vào database cho mọi Store mà canUseStore cho phép (mặc định: tất cả).
  */
 export async function syncLatestFilesForAllStores(
-  fileTypeCode: "07_SHIPMENTS" | "02_ALL_ORDERS" | "05_CAMPAIGNS" | "01_PORTFOLIOS" | "03_RETURNS" | "04_SERVICE_FEES" | "09_INVENTORY_LEDGER"
+  fileTypeCode: "07_SHIPMENTS" | "02_ALL_ORDERS" | "05_CAMPAIGNS" | "01_PORTFOLIOS" | "03_RETURNS" | "04_SERVICE_FEES" | "09_INVENTORY_LEDGER",
+  canUseStore: (storeName: string) => boolean = () => true,
 ): Promise<{
   success: boolean;
   fileTypeCode: string;
@@ -584,7 +601,7 @@ export async function syncLatestFilesForAllStores(
   }>;
 }> {
   const { files } = await listManagedAccountingFiles();
-  const matchingFiles = files.filter((f) => f.fileTypeCode === fileTypeCode);
+  const matchingFiles = files.filter((f) => f.fileTypeCode === fileTypeCode && canUseStore(f.storeName));
 
   const getFileEffectiveDate = (f: { fileName: string; reportDate: string }) => {
     const m = f.fileName.match(/(\d{4}-\d{2}-\d{2})/);

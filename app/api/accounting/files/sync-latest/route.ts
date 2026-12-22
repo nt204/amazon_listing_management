@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
+import { storeNameAccess } from "@/lib/accounting/access";
 import { syncLatestFilesForAllStores } from "@/lib/accounting/accounting-file-service";
 
 export async function POST(request: NextRequest) {
   try {
+    const actor = await authorize(request, "write", "accounting");
     const body = await request.json().catch(() => ({}));
     const type = body.type as string;
 
@@ -23,6 +26,8 @@ export async function POST(request: NextRequest) {
 
     const result = await syncLatestFilesForAllStores(
       type as "07_SHIPMENTS" | "02_ALL_ORDERS" | "05_CAMPAIGNS" | "01_PORTFOLIOS" | "03_RETURNS" | "04_SERVICE_FEES",
+      // Người chỉ được phân một số store thì chỉ nạp các store được sửa
+      await storeNameAccess(actor, "write"),
     );
 
     const typeLabel =
@@ -42,6 +47,8 @@ export async function POST(request: NextRequest) {
       message,
     });
   } catch (error: unknown) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("POST /api/accounting/files/sync-latest error:", error);
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Lỗi khi đồng bộ file mới nhất cho các Store" },

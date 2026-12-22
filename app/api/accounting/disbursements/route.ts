@@ -1,14 +1,17 @@
 // app/api/accounting/disbursements/route.ts
 // API quản lý và lưu trữ dữ liệu đối soát tiền về (Disbursements / Payouts) từ Amazon Seller Central
 
-import { authorize, routeErrorResponse, dataScope } from "@/lib/api-guard";
+import { ApiError, authorize, routeErrorResponse, dataScope } from "@/lib/api-guard";
+import { hasFullAccountingAccess } from "@/lib/accounting/access";
 import { getDatabaseClient } from "@/lib/db";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   try {
-    const scope = dataScope(await authorize(request, "read", "accounting"));
+    const actor = await authorize(request, "read", "accounting");
+    if (!hasFullAccountingAccess(actor)) throw new ApiError("Chỉ admin / kế toán được xem dữ liệu tiền về.", 403);
+    const scope = dataScope(actor);
     const url = new URL(request.url);
     const storeName = url.searchParams.get("store_name")?.trim();
     const limit = Math.min(200, Math.max(1, Number(url.searchParams.get("limit") || 50)));
@@ -39,7 +42,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const scope = dataScope(await authorize(request, "write", "accounting"));
+    const actor = await authorize(request, "write", "accounting");
+    if (!hasFullAccountingAccess(actor)) throw new ApiError("Chỉ admin / kế toán được nạp dữ liệu tiền về.", 403);
+    const scope = dataScope(actor);
     const body = await request.json();
     const items = Array.isArray(body?.items) ? body.items : (body ? [body] : []);
 

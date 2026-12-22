@@ -1,22 +1,29 @@
-import { authorize, routeErrorResponse } from "@/lib/api-guard";
+import { ApiError, authorize, routeErrorResponse } from "@/lib/api-guard";
+import { canonicalStoreName, storeNameAccess } from "@/lib/accounting/access";
 import {
   listManagedAccountingFiles,
   ingestAccountingFile,
   uploadAccountingFileToR2,
   detectFileType,
+  storeNameFromR2Key,
 } from "@/lib/accounting/accounting-file-service";
 
 export const runtime = "nodejs";
 
 export async function GET(request: Request) {
   try {
-    await authorize(request, "read", "accounting");
+    const actor = await authorize(request, "read", "accounting");
     const url = new URL(request.url);
     const storeName = url.searchParams.get("storeName") || undefined;
     const reportDate = url.searchParams.get("date") || undefined;
     const category = (url.searchParams.get("category") as any) || undefined;
 
-    const data = await listManagedAccountingFiles({ storeName, reportDate, category });
+    const data = await listManagedAccountingFiles({
+      storeName,
+      reportDate,
+      category,
+      canUseStore: await storeNameAccess(actor, "read"),
+    });
 
     return Response.json({
       success: true,
@@ -29,7 +36,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await authorize(request, "write", "accounting");
+    const actor = await authorize(request, "write", "accounting");
+    const canEditStore = await storeNameAccess(actor, "write");
     const contentType = request.headers.get("content-type") || "";
 
     // 1. Upload file mới từ giao diện người dùng
@@ -43,6 +51,7 @@ export async function POST(request: Request) {
       if (!file || !storeName) {
         return Response.json({ error: "Thiếu file hoặc tên Store." }, { status: 400 });
       }
+      if (!canEditStore(storeName)) throw new ApiError("Bạn không có quyền nạp file cho store này.", 403);
 
       if (!reportDate) {
         reportDate = new Date().toISOString().slice(0, 10);
@@ -110,6 +119,13 @@ export async function POST(request: Request) {
       const { r2Key, storeName } = body;
       if (!r2Key || !storeName) {
         return Response.json({ error: "Thiếu r2Key hoặc storeName." }, { status: 400 });
+      }
+      const fileStore = storeNameFromR2Key(String(r2Key));
+      if (!fileStore) throw new ApiError("Đường dẫn file không hợp lệ.", 400);
+      if (!canEditStore(fileStore)) throw new ApiError("Bạn không có quyền nạp file cho store này.", 403);
+      // Không cho nạp file của store này vào store khác
+      if (canonicalStoreName(String(storeName)) !== canonicalStoreName(fileStore)) {
+        throw new ApiError("File không thuộc store đã chọn.", 400);
       }
 
       const result = await ingestAccountingFile(r2Key, storeName);

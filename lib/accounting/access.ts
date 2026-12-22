@@ -176,6 +176,26 @@ export async function requireStoreAccess(
   assertStoreAccess(await getAccountingAccess(actor), storeId, channel, mode);
 }
 
+/** Tên store trong file báo cáo → tên store trên hệ thống (HSOSTORE là tên cũ của WARMSTOREY). */
+export function canonicalStoreName(storeName: string) {
+  const name = storeName.trim().toUpperCase();
+  return name === "HSOSTORE" ? "WARMSTOREY" : name;
+}
+
+/** Hàm kiểm tra quyền theo TÊN store, dùng cho file báo cáo (R2 lưu theo tên, không theo id). */
+export async function storeNameAccess(
+  actor: RequestActor,
+  mode: AccountingAccessMode = "read",
+): Promise<(storeName: string) => boolean> {
+  if (hasFullAccountingAccess(actor)) return () => true;
+  const stores = await listStores();
+  const access = await getAccountingAccess(actor, stores);
+  const allowed = new Set(
+    stores.filter((s) => canAccessStore(access, s.id, undefined, mode)).map((s) => canonicalStoreName(s.name)),
+  );
+  return (storeName) => allowed.has(canonicalStoreName(storeName));
+}
+
 /** Kênh theo tham số channel=fbm của các route Financials / Inventory (mặc định FBA). */
 export const channelParam = (value: string | null | undefined): AccountingChannel =>
   value === "fbm" ? "FBM" : "FBA";

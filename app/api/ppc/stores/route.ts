@@ -149,7 +149,9 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const scope = dataScope(await authorize(request, "write", "ppc"));
+    const actor = await authorize(request, "write", "ppc");
+    if (actor.role !== "admin") throw new ApiError("Chỉ admin được xóa store PPC.", 403);
+    const scope = dataScope(actor);
     const { searchParams } = new URL(request.url);
     let id = searchParams.get("id")?.trim();
 

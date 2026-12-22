@@ -29,7 +29,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    await authorize(request, "write", "ppc");
+    const actor = await authorize(request, "write", "ppc");
+    // Rule dùng chung cho mọi store
+    if (actor.role !== "admin") throw new ApiError("Chỉ admin được thay bộ rule PPC chung.", 403);
     enforceRequestSize(request, 2_000_000);
     const contentType = request.headers.get("content-type") || "";
     let input: unknown;

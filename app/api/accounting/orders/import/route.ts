@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
+import { requireStoreAccess } from "@/lib/accounting/access";
 import { getDatabaseClient } from "@/lib/db";
 import { parseOrdersBuffer, batchUpsertOrders, normalizeOrderRow } from "@/lib/accounting/orders-db";
 import { assertRowsInsideCoverage, normalizeImportCoverage } from "@/lib/accounting/import-coverage";
@@ -9,6 +11,7 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   try {
+    const actor = await authorize(request, "write", "accounting");
     const contentType = request.headers.get("content-type") || "";
 
     // 1. Multipart Form Data (file upload)
@@ -24,6 +27,7 @@ export async function POST(request: NextRequest) {
       if (!storeId) {
         return NextResponse.json({ error: "Missing store_id" }, { status: 400 });
       }
+      await requireStoreAccess(actor, storeId, undefined, "write");
 
       if (!file) {
         return NextResponse.json({ error: "No file uploaded" }, { status: 400 });
@@ -74,6 +78,7 @@ export async function POST(request: NextRequest) {
     if (!store_id || !Array.isArray(rows)) {
       return NextResponse.json({ error: "Invalid payload: store_id and rows required" }, { status: 400 });
     }
+    await requireStoreAccess(actor, store_id, undefined, "write");
 
     const normalizedRows = rows
       .map((r) => normalizeOrderRow(r, store_id))
@@ -109,6 +114,8 @@ export async function POST(request: NextRequest) {
       message: `Đã cập nhật ${result.count} đơn hàng thành công!`,
     });
   } catch (error: any) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("POST /api/accounting/orders/import error:", error);
     return NextResponse.json(
       { error: error.message || "Failed to import orders" },

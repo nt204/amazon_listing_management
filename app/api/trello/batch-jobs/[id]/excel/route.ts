@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
 import { getListingBatchDetail, generateAndSaveBatchExcel } from "@/lib/trello-listing-batches";
 
 export const runtime = "nodejs";
@@ -9,6 +10,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    await authorize(request, "read");
     const { id: batchId } = await params;
     if (!batchId) {
       return NextResponse.json({ error: "Thiếu mã batch." }, { status: 400 });
@@ -33,10 +35,12 @@ export async function GET(
       headers: {
         "Content-Type": result.contentType,
         "Content-Disposition": `attachment; filename="${result.fileName}"`,
-        "Cache-Control": "public, max-age=3600",
+        "Cache-Control": "private, no-store",
       },
     });
   } catch (error: any) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("Lỗi khi tải file Excel tổng hợp batch:", error);
     return NextResponse.json(
       { error: error?.message || "Không thể tạo file Excel tổng hợp." },

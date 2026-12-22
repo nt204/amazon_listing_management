@@ -6,6 +6,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
+    await authorize(request, "read");
     const url = new URL(request.url);
     if (url.searchParams.get("summary") === "pending") {
       const pendingCount = await countPendingKanbanCards();

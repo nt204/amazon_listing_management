@@ -5,10 +5,11 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
+    await authorize(request, "read");
     const { id } = await params;
     const comments = await listKanbanComments(id);
     return Response.json({ comments }, { headers: { "Cache-Control": "no-store" } });

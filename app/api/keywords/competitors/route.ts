@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { accessErrorResponse, authorize } from "@/lib/api-guard";
 import { searchSellerSpriteCompetitors } from "@/lib/sellersprite";
 import { discoverCompetitors } from "@/lib/competitor-discovery/services/competitor-discovery.service";
 import type { AmazonCompetitorCandidate, AmazonCompetitorSearchResult } from "@/lib/amazon-asin-types";
@@ -10,6 +11,7 @@ export const maxDuration = 120;
 
 export async function POST(request: Request) {
   try {
+    await authorize(request, "read");
     const body = await request.json();
     const query = String(body?.query || "").trim();
     const marketplace = String(body?.marketplace || "US").toUpperCase();
@@ -142,6 +144,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json(result);
   } catch (error) {
+    const denied = accessErrorResponse(error);
+    if (denied) return denied;
     console.error("SellerSprite Competitor Discovery failed:", error);
     return NextResponse.json(
       {
