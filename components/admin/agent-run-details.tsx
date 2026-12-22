@@ -49,7 +49,7 @@ export function StatusBadge({ status }: { status: string }) {
 export function ChannelBadge({ channel }: { channel: string }) {
   return (
     <span className={`inline-flex rounded-md px-1.5 py-0.5 text-[11px] font-bold ${channel === "lark" ? "bg-sky-50 text-sky-700" : "bg-slate-100 text-slate-600"}`}>
-      {channel === "lark" ? "Lark" : channel === "web" ? "Web" : channel}
+      {channel === "lark" ? "Lark" : channel === "web" ? "Web" : channel === "delegate" ? "Agent khác giao" : channel}
     </span>
   );
 }

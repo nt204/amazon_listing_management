@@ -105,7 +105,8 @@ test("trần token: chặn khi hết, cảnh báo từ 80%, 0 = không giới h�
 test("lời dặn agent Phân tích kinh doanh là chữ thật, không phải [object Promise]", { skip: !process.env.DATABASE_URL }, async () => {
   const text = await businessAnalystAgent.definition.instructions({
     actor: { teamId: "default", userId: "test", displayName: "", role: "admin" }, runId: "test", emit: () => undefined,
-    scope: { allowedStores: [{ id: "1", name: "STORE_THU" }] as never, actor: { teamId: "default", actorId: "test" }, turn: { skuInsightCalls: 0 } },
+    scope: { allowedStores: [{ id: "1", name: "STORE_THU" }] as never, actor: { teamId: "default", actorId: "test" }, turn: { skuInsightCalls: 0 },
+      requester: { teamId: "default", userId: "test", displayName: "", role: "admin", ruleProfile: "", allowedFeatures: [] }, delegation: { count: 0 } },
   });
   assert.ok(!text.includes("[object Promise]"));
   assert.match(text, /PHẠM VI STORE ĐƯỢC CẤP QUYỀN: STORE_THU/);

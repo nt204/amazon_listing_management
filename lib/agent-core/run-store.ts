@@ -22,14 +22,16 @@ export async function startAgentRun(input: {
   /** Câu người dùng gõ — hiển thị lại trong khung chat. */
   userMessage: string;
   context: unknown;
+  parent?: { runId: string; rootAgent: string };
 }) {
   const sql = await getDatabaseClient();
   await sql`
-    INSERT INTO agent_runs (id, agent, session_id, team_id, actor_id, channel, input, user_message, context)
+    INSERT INTO agent_runs (id, agent, session_id, team_id, actor_id, channel, input, user_message, context, parent_run_id, root_agent)
     VALUES (
       ${input.id}, ${input.agent}, ${input.sessionId}, ${input.actor.teamId}, ${input.actor.userId},
       ${input.channel}, ${input.message}, ${input.userMessage},
-      ${input.context == null ? null : sql.json(input.context as never)}
+      ${input.context == null ? null : sql.json(input.context as never)},
+      ${input.parent?.runId ?? null}, ${input.parent?.rootAgent ?? null}
     )
   `;
 }
@@ -115,7 +117,7 @@ export async function loadSessionMessages(
   if (!sid) {
     const [latest] = await sql<{ session_id: string }[]>`
       SELECT session_id FROM agent_runs
-      WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND agent = ${agent} AND cleared_at IS NULL
+      WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND agent = ${agent} AND cleared_at IS NULL AND parent_run_id IS NULL
         ${filter ? sql`AND context->>${filter.key} = ${filter.value}` : sql``}
       ORDER BY created_at DESC
       LIMIT 1
@@ -182,7 +184,7 @@ export async function listAgentSessions(
       (array_agg(context ORDER BY created_at))[1] AS first_context,
       COUNT(*)::int AS turns, MIN(created_at) AS started_at, MAX(created_at) AS last_at
     FROM agent_runs
-    WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND agent = ${agent} AND cleared_at IS NULL
+    WHERE team_id = ${actor.teamId} AND actor_id = ${actor.userId} AND agent = ${agent} AND cleared_at IS NULL AND parent_run_id IS NULL
       ${filter ? sql`AND context->>${filter.key} = ${filter.value}` : sql``}
     GROUP BY session_id
     ORDER BY MAX(created_at) DESC

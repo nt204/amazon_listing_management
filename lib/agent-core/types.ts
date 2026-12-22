@@ -25,6 +25,10 @@ export interface AgentContext<Scope> {
   /** Phạm vi dữ liệu người hỏi được xem (store / kênh…), do module agent dựng từ phân quyền. */
   scope: Scope;
   runId: string;
+  /** Agent đang chạy, kênh hỏi và độ sâu giao việc (0 = người dùng hỏi trực tiếp) — lib/agents/delegate.ts dùng. */
+  agentName?: string;
+  channel?: string;
+  depth?: number;
   signal?: AbortSignal;
   emit: (event: AgentEvent) => void;
 }

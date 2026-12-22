@@ -42,9 +42,7 @@ Nguyên tắc:
 
 ## Giao diện (Dashboard kế toán)
 
-> **Đang tạm ẩn** (từ 21/11/2026): nút "Hỏi AI", nút "?" trên thẻ KPI và panel chat chỉ hiện khi đặt
-> `NEXT_PUBLIC_AI_RECONCILIATION=1` trong `.env` rồi build / khởi động lại. API `/api/agents/*` và
-> `/api/accounting/data-checks` vẫn chạy.
+> **Đang bật.** Muốn ẩn nút "Hỏi AI", nút "?" và panel chat: đặt `NEXT_PUBLIC_AI_RECONCILIATION=0` trong `.env` rồi build lại.
 
 - **Panel ghim bên phải, không che màn hình.** Trên màn rộng, Dashboard tự chừa chỗ cho panel.
   Bấm **?** ở thẻ số nào cũng hỏi tiếp trong cuộc chat đang mở. Nếu AI đang bận, câu hỏi xếp hàng chờ.
@@ -128,6 +126,23 @@ Nút chat tròn góc dưới phải tab PPC **Đề xuất & Auto Bid**. Hỏi c
 - Chấm thử: `node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/ppc-autobid-guide-eval.ts [model] [lọc câu hỏi]`
   (chạy bằng tài khoản giả `eval-guide-bot`, tự ẩn lượt chạy sau khi chấm).
 
+## Agent Điều phối — `business-analyst` gọi agent khác
+
+Agent nhận câu hỏi trên Lark, tự dùng tool của mình cho số đơn lẻ, và hỏi agent Kế toán qua tool `ask_accounting` khi cần nguyên nhân
+hoặc đối soát, rồi viết một câu trả lời chung. Câu hướng dẫn và câu thuần kế toán vẫn đi thẳng agent đó (`lib/agents/router.ts`);
+câu vừa "vì sao" vừa có PPC / nhập hàng / nên làm gì thì vào agent điều phối.
+
+- **Các chốt trong code** (`lib/agents/delegate.ts`): agent con không giao việc tiếp; tối đa 3 lần mỗi lượt; mỗi lần 70 giây; chỉ tool đọc;
+  luôn đối chiếu số ở mức `enforce`. Agent con lỗi thì agent điều phối vẫn trả lời phần đã có.
+- **Quyền**: dựng lại từ tài khoản người hỏi, giao với store được tích "Hỏi đáp". Không có quyền kế toán thì không thấy tool.
+- **Nhật ký**: lượt con là một dòng `agent_runs` riêng, `channel = 'delegate'`, có `parent_run_id` và `root_agent` (migration 260). Không hiện trong
+  lịch sử chat của người dùng; token tính vào trần của agent điều phối.
+- **Tắt khẩn cấp**: `AGENT_BUSINESS_DELEGATION=off`. Tắt agent Kế toán trên Lark (Cài đặt → AI Agent) cũng ngừng giao việc.
+- **Thêm agent chuyên môn**: khai báo thêm một `delegateTool` trong `business-analyst/agent.ts` kèm `narrowScope`, thêm câu chấm `dp-`.
+
+**Model treo**: `AGENT_FIRST_CHUNK_TIMEOUT_MS` (mặc định 30000). Lần gọi đầu không có phản hồi trong khoảng này, hoặc trả rỗng, thì gọi lại một lần
+(model dự phòng nếu có, không thì cùng model).
+
 ## Agent Phân tích kinh doanh — `business-analyst`: chặn bịa số, giới hạn truy vấn, trần token
 
 - **Đối chiếu số** (`lib/agent-core/grounding.ts`): mỗi con số trong câu trả lời phải khớp kết quả tool của lượt đó, hoặc tính được
@@ -138,7 +153,7 @@ Nút chat tròn góc dưới phải tab PPC **Đề xuất & Auto Bid**. Hỏi c
 - **Trần token mỗi ngày, giờ VN** (`lib/agent-core/budget.ts`): `AGENT_BUSINESS_DAILY_TOKENS_PER_USER` (2.000.000, khoảng 70 câu),
   `AGENT_BUSINESS_DAILY_TOKENS_TOTAL` (10.000.000); `0` = không giới hạn. Hết trần thì báo thẳng, không rơi về vòng AI cũ.
   Token của vòng AI cũ (khi lõi mới lỗi) chưa được tính.
-- **Chấm điểm 30 câu** (đáp án tính lại từ DB local): `npm run agents:eval-business -- --mode enforce`. Chạy lại mỗi khi đổi prompt, tool, model.
+- **Chấm điểm 40 câu** (30 câu một mảng, 10 câu điều phối `dp-`; đáp án tính lại từ DB local): `npm run agents:eval-business -- --mode enforce [--only dp-,cai-]`. Chạy lại mỗi khi đổi prompt, tool, model.
 
 ## Kiểm tra
 

@@ -83,7 +83,8 @@ export function collectSourceNumbers(sources: unknown[]): number[] {
       for (const item of value) visit(item, depth + 1);
     } else if (typeof value === "object") {
       // "instructions" là lời dặn cách trình bày, có thể chứa số ví dụ → không phải dữ liệu
-      for (const [key, item] of Object.entries(value)) if (key !== "instructions") visit(item, depth + 1);
+      // "question" là câu model tự viết khi giao việc cho agent khác: số trong đó chưa có nguồn.
+      for (const [key, item] of Object.entries(value)) if (key !== "instructions" && key !== "question") visit(item, depth + 1);
     }
   };
   for (const source of sources) visit(source, 0);

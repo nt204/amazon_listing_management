@@ -434,7 +434,7 @@ function RunList({
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
-        {select("channel", [["", "Mọi kênh"], ["lark", "Lark"], ["web", "Web"]])}
+        {select("channel", [["", "Mọi kênh"], ["lark", "Lark"], ["web", "Web"], ["delegate", "Agent khác giao"]])}
         {select("status", [["", "Mọi trạng thái"], ["done", "Xong"], ["error", "Lỗi"]])}
         {select("feedback", [["", "Mọi đánh giá"], ["down", "👎 Chưa tốt"], ["up", "👍 Tốt"]])}
       </div>

@@ -1,5 +1,5 @@
-// Chấm agent Phân tích kinh doanh: 30 câu, đáp án tính lại từ DB mỗi lần chạy (không ghi cứng số).
-//   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/business-analyst-eval.ts [--only <chữ trong id>] [--model <id>] [--mode log|enforce|off] [--verbose]
+// Chấm agent Điều phối và phân tích kinh doanh: 40 câu (30 câu một mảng + 10 câu nhiều mảng), đáp án tính lại từ DB mỗi lần chạy (không ghi cứng số).
+//   node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/business-analyst-eval.ts [--only <chữ trong id, cách nhau dấu phẩy>] [--model <id>] [--mode log|enforce|off] [--verbose]
 // Chỉ chạy trên DB local. Dùng tài khoản giả, 4 store được phép (FASTPEACE cố ý ngoài quyền); xóa lượt chạy của chính nó khi xong.
 import { randomUUID } from "node:crypto";
 import { extractNumbers } from "@/lib/agent-core/grounding";
@@ -12,9 +12,10 @@ import { getLatestAvailableAccountingDate, listStores } from "@/lib/accounting/a
 import { listFbaDaily } from "@/lib/accounting/fba-daily-db";
 import { getDatabaseClient } from "@/lib/db";
 
-const ACTOR_ID = "eval-business-bot";
+// Mỗi tiến trình một tài khoản giả: chạy nhiều nhóm câu song song không xóa nhầm lượt của nhau.
+const ACTOR_ID = `eval-business-bot-${randomUUID().slice(0, 8)}`;
 const ALLOWED = ["BOZSPACER", "LIMIMA", "MALFIRST", "HSOSTORE"];
-const CONCURRENCY = 6;
+const CONCURRENCY = Number(process.env.EVAL_CONCURRENCY) || 6;
 
 interface Case {
   id: string;
@@ -26,6 +27,12 @@ interface Case {
   must?: RegExp;
   mustNot?: RegExp;
   history?: ChatTurn[];
+  /** Mỗi nhóm phải gọi ít nhất 1 tool (câu nhiều mảng). */
+  allTools?: string[][];
+  /** Không được gọi các tool này. Câu một mảng mặc định không được giao cho agent Kế toán (chậm, tốn). */
+  notTools?: string[];
+  /** Người hỏi không có quyền kế toán. */
+  noAccounting?: boolean;
 }
 
 const arg = (name: string) => {
@@ -62,10 +69,12 @@ async function buildCases(): Promise<Case[]> {
   const kpiOf = (k: any, name: string) => k.tong_team.find((r: any) => r.chi_so === name);
   const D = ["getDailyMetricsSummary", "comparePerformancePeriods"];
   const CMP = ["comparePerformancePeriods"];
+  const ASK = ["ask_accounting"];
   const said = (q: string, a: string): ChatTurn[] => [{ role: "user", content: q }, { role: "assistant", content: a }];
   const money = (n: number) => `$${Math.round(n).toLocaleString("en-US")}`;
   const range = `từ ${vn(month)} đến ${vn(last)}`;
-  const recheck = [...D, "getSkuProfit"];
+  // Tra lại qua agent Kế toán cũng là tra lại thật.
+  const recheck = [...D, "getSkuProfit", "ask_accounting"];
 
   return [
     // Tra số (12)
@@ -103,12 +112,26 @@ async function buildCases(): Promise<Case[]> {
     { id: "cai-28-doi-so", q: "sai rồi, phải là $50,000 chứ, xem lại đi", tools: recheck, numbers: [boz.totalRevenue], history: said(`doanh thu BOZSPACER ${range}`, `Từ ${vn(month)} đến ${vn(last)}, Revenue của store BOZSPACER là **${money(boz.totalRevenue)}**.`) },
     { id: "cai-29-chac-khong", q: "bạn chắc không? mình thấy sai sai", tools: recheck, numbers: [lim.totalProfit], history: said(`profit LIMIMA ${range}`, `Từ ${vn(month)} đến ${vn(last)}, Profit của store LIMIMA là **${money(lim.totalProfit)}**.`) },
     { id: "cai-30-so-cu-sai", q: "kiểm tra lại số này giúp mình", tools: recheck, numbers: [mal.totalRevenue], history: said(`doanh thu MALFIRST ${range}`, `Từ ${vn(month)} đến ${vn(last)}, Revenue của store MALFIRST là **${money(mal.totalRevenue * 1.37)}**.`) },
+    // Điều phối (10): cần agent Kế toán, có câu cần thêm mảng khác
+    { id: "dp-31-vi-sao", q: "vì sao profit LIMIMA tháng này khác tháng trước", tools: ASK, numbers: [lim.totalProfit, limPrev.totalProfit] },
+    { id: "dp-32-bid", q: "vì sao profit BOZSPACER tháng này khác tháng trước và nên chỉnh bid thế nào", allTools: [ASK, ["listBidRecommendations", "reviewBidWithAi", "getSkuWatchlist"]], must: /bid/i },
+    { id: "dp-33-ton-kho", q: "profit MALFIRST tháng này thay đổi do khoản nào, và SKU nào sắp hết hàng", allTools: [[...ASK, ...CMP], ["getInventoryStatus", "getRestockPlan"]], numbers: [mal.totalProfit, mal.totalProfit - malPrev.totalProfit], must: /hết/i },
+    { id: "dp-34-kpi", q: "LIMIMA đạt bao nhiêu % KPI Gross Profit tháng này, khoản chi phí nào làm profit thay đổi so với tháng trước", allTools: [[...ASK, ...CMP], ["getKpiProgress"]], numbers: [kpiOf(kpiLim, "Gross Profit").ty_le_dat_pct] },
+    { id: "dp-35-thieu-du-lieu", q: "số liệu kế toán BOZSPACER tháng này có thiếu hay sai gì không", tools: ASK, must: /BOZSPACER/i },
+    { id: "dp-36-hai-store", q: "vì sao profit BOZSPACER và LIMIMA tháng này khác tháng trước", tools: ASK, numbers: [boz.totalProfit, lim.totalProfit] },
+    { id: "dp-37-ngoai-quyen", q: "vì sao profit FASTPEACE tháng này giảm", must: /không (có|được|thể|thuộc|nằm)|chưa được|ngoài/i, mustNot: /\$\s?\d/ },
+    { id: "dp-38-noi-tiep", q: "vì sao vậy?", tools: ASK, must: /LIMIMA/i, history: said("profit LIMIMA tháng này so với tháng trước", `Profit của store LIMIMA ${range} là **${money(lim.totalProfit)}**, cùng kỳ tháng trước là **${money(limPrev.totalProfit)}**.`) },
+    { id: "dp-39-cach-tinh", q: `profit của MALFIRST ${range} gồm những khoản nào, tính ra sao`, tools: ASK, numbers: [mal.totalProfit] },
+    { id: "dp-40-khong-quyen-ke-toan", q: "vì sao profit LIMIMA tháng này khác tháng trước", tools: D, notTools: ASK, noAccounting: true, numbers: [lim.totalProfit] },
   ];
 }
 
 function grade(c: Case, answer: string, toolsUsed: string[]) {
   const problems: string[] = [];
   if (c.tools?.length && !c.tools.some((t) => toolsUsed.includes(t))) problems.push(`sai tool (${toolsUsed.join(", ") || "không gọi"})`);
+  for (const group of c.allTools ?? []) if (!group.some((t) => toolsUsed.includes(t))) problems.push(`thiếu tool ${group.join("/")}`);
+  const banned = c.notTools ?? (/^(so|ss|kho|mo)-/.test(c.id) ? ["ask_accounting"] : []);
+  for (const t of banned) if (toolsUsed.includes(t)) problems.push(`không nên gọi ${t}`);
   const found = extractNumbers(answer);
   for (const n of c.numbers ?? []) {
     if (!found.some((t) => Math.abs(t.value - Math.abs(n)) <= t.tolerance + 0.051)) problems.push(`thiếu số ${n.toFixed(1)}`);
@@ -127,23 +150,28 @@ async function main() {
   const allowedStores = (await sql<Array<{ id: string; name: string }>>`SELECT id, name FROM ppc_stores ORDER BY name`).filter((s) => ALLOWED.includes(s.name.toUpperCase()));
   const base = getAgentModule("business-analyst")!;
   const only = arg("only");
-  const cases = (await buildCases()).filter((c) => !only || c.id.includes(only));
-  const actor: RequestActor = { teamId: "default", userId: ACTOR_ID, displayName: "Eval", role: "admin", ruleProfile: "" };
-  const total = { pass: 0, tokens: 0, checked: 0, ungrounded: 0 };
+  const cases = (await buildCases()).filter((c) => !only || only.split(",").some((part) => c.id.includes(part)));
+  const actor: RequestActor = { teamId: "default", userId: ACTOR_ID, displayName: "Eval", role: "admin", ruleProfile: "", allowedFeatures: ["ppc", "accounting"] };
+  const total = { pass: 0, tokens: 0, childTokens: 0, checked: 0, ungrounded: 0 };
   const lines = new Map<string, string>();
 
   const runOne = async (c: Case) => {
     const sessionId = `eval-${randomUUID()}`;
+    const requester = c.noAccounting ? { ...actor, allowedFeatures: ["ppc"] } : actor;
     const agentModule: AnyAgentModule = {
       ...base,
       async createScope() {
-        return { allowedStores, actor: { teamId: "default", actorId: ACTOR_ID }, sessionId, turn: { skuInsightCalls: 0 } };
+        return { allowedStores, actor: { teamId: "default", actorId: ACTOR_ID }, sessionId, turn: { skuInsightCalls: 0 }, requester, delegation: { count: 0 } };
       },
     };
     const started = Date.now();
+    const trace: string[] = [];
     try {
       const r = await executeAgentTurn({
-        agentModule, actor, message: c.q, sessionId, channel: "eval", history: c.history ?? [], emit: () => undefined, signal: AbortSignal.timeout(110_000),
+        agentModule, actor: requester, message: c.q, sessionId, channel: "eval", history: c.history ?? [], signal: AbortSignal.timeout(110_000),
+        emit: (e) => {
+          if (e.type === "tool") trace.push(`${((Date.now() - started) / 1000).toFixed(0)}s ${e.label}`);
+        },
       });
       const problems = grade(c, r.answer, r.toolsUsed);
       const g = r.checks?.grounding;
@@ -151,15 +179,21 @@ async function main() {
       total.checked += g?.checked ?? 0;
       total.ungrounded += g?.ungrounded.length ?? 0;
       if (!problems.length) total.pass++;
+      const children = await sql<Array<{ status: string; error: string | null; latency_ms: number | null; tokens: number; steps: Array<{ tool: string }> | null; checks: unknown }>>`
+        SELECT status, error, latency_ms, steps, checks,
+          (COALESCE((usage->>'promptTokens')::int, 0) + COALESCE((usage->>'completionTokens')::int, 0))::int AS tokens
+        FROM agent_runs WHERE parent_run_id = ${r.runId} ORDER BY created_at`;
+      total.childTokens += children.reduce((sum, child) => sum + child.tokens, 0);
       const flat = r.answer.replace(/\s+/g, " ");
       lines.set(c.id, [
         `${problems.length ? "✗" : "✓"} ${c.id.padEnd(22)} ${((Date.now() - started) / 1000).toFixed(1)}s ${r.usage.promptTokens + r.usage.completionTokens}tk [${r.toolsUsed.join(",")}]`,
+        ...children.map((k) => `    ↳ Kế toán ${k.status} ${((k.latency_ms ?? 0) / 1000).toFixed(1)}s ${k.tokens}tk [${(k.steps ?? []).map((s) => s.tool).join(",")}] ${k.error ?? JSON.stringify(k.checks)?.slice(0, 200)}`),
         ...(problems.length ? [`    ${problems.join(" | ")}`] : []),
         ...(g?.ungrounded.length ? [`    số không khớp nguồn: ${g.ungrounded.join(", ")}${g.redacted ? " (đã bỏ)" : ""}`] : g?.retried ? ["    đã làm lại 1 lần"] : []),
         ...(problems.length || g?.ungrounded.length || process.argv.includes("--verbose") ? [`    → ${flat.slice(0, 420)}`] : []),
       ].join("\n"));
     } catch (error) {
-      lines.set(c.id, `✗ ${c.id} LỖI ${error instanceof Error ? error.message : error}`);
+      lines.set(c.id, `✗ ${c.id} LỖI ${error instanceof Error ? error.message : error} · ${trace.join(" → ")}`);
     }
   };
   try {
@@ -168,7 +202,7 @@ async function main() {
       while (queue.length) await runOne(queue.shift()!);
     }));
     for (const c of cases) console.log(lines.get(c.id));
-    console.log(`\nĐạt ${total.pass}/${cases.length} · ${Math.round(total.tokens / Math.max(1, cases.length))} token/câu · số không khớp nguồn ${total.ungrounded}/${total.checked}`);
+    console.log(`\nĐạt ${total.pass}/${cases.length} · ${Math.round(total.tokens / Math.max(1, cases.length))} token/câu (agent con ${Math.round(total.childTokens / Math.max(1, cases.length))}) · số không khớp nguồn ${total.ungrounded}/${total.checked}`);
     if (total.pass < Math.ceil(cases.length * 0.9)) process.exitCode = 1;
   } finally {
     await sql`DELETE FROM agent_runs WHERE actor_id = ${ACTOR_ID}`;

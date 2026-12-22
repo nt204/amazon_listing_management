@@ -4,7 +4,7 @@ import { revalidateSessionActor, type RequestActor, type SystemFeature } from "@
 import { getDatabaseClient } from "@/lib/db";
 import { saveConversationTurn } from "@/lib/accounting/lark-conversation-memory";
 import { sendLarkCardNotification, sendLarkTextNotification } from "@/lib/lark-notifications";
-import { toAccountingStoreName } from "@/lib/accounting/lark-insight-tools";
+import { limitAccountingScope } from "@/lib/agents/accounting-reconciliation/store-limit";
 import type { AccountingRunScope } from "@/lib/agents/accounting-reconciliation/tools";
 import { getAgentModule, type AnyAgentModule } from "@/lib/agents/registry";
 import { requiredFeature } from "@/lib/agents/types";
@@ -59,21 +59,11 @@ function routeFromAgent(previous: { agent: string; screen: string | null }): Lar
   return null;
 }
 
-const storeKey = (name: string) => toAccountingStoreName(name).trim().toUpperCase();
-
-/**
- * Bot Lark chỉ được trả lời về store được tích "Hỏi đáp" (ppc_store_user_access.can_ask_lark), giống bot cũ.
- * Agent kế toán tự lọc theo quyền kế toán trên web (có thể rộng hơn) → giao thêm với danh sách Hỏi đáp,
- * và bật limitToScopeStores để câu "mọi store" cũng chỉ gom các store này (kể cả admin / kế toán xem toàn bộ).
- */
 function withLarkStoreLimit(agentModule: AnyAgentModule, larkStoreNames: string[]): AnyAgentModule {
-  const allowed = new Set(larkStoreNames.map(storeKey));
   return {
     ...agentModule,
     async createScope(actor) {
-      const scope = (await agentModule.createScope(actor)) as AccountingRunScope;
-      const stores = scope.stores.filter((store) => allowed.has(storeKey(store.name)));
-      return { ...scope, stores, limitToScopeStores: true } satisfies AccountingRunScope;
+      return limitAccountingScope((await agentModule.createScope(actor)) as AccountingRunScope, larkStoreNames);
     },
   };
 }
@@ -247,6 +237,10 @@ export async function tryBusinessAgentTurn(input: {
         actor: { teamId: actor.teamId, actorId: actor.userId },
         sessionId: input.sessionId,
         turn: { skuInsightCalls: 0 },
+        requester: actor,
+        delegation: { count: 0 },
+        // Admin tắt agent Kế toán trên Lark thì agent điều phối cũng không gọi được nó.
+        disabledAgents: settings?.larkDisabled ?? [],
       } satisfies BusinessAnalystScope;
     },
   };

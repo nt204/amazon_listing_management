@@ -38,6 +38,12 @@ test("câu số liệu chung và lệnh thao tác PPC → bot cũ", () => {
   assert.equal(route("thêm negative cho keyword free"), "legacy");
 });
 
+test("vừa hỏi vì sao vừa cần PPC / việc nên làm → agent điều phối, không đi thẳng agent kế toán", () => {
+  assert.equal(route("vì sao profit LIMIMA giảm và nên chỉnh bid thế nào"), "legacy");
+  assert.equal(route("vì sao lợi nhuận BOZSPACER lệch, cần nhập hàng gì không"), "legacy");
+  assert.equal(route("vì sao lợi nhuận dashboard lệch với KQKD"), "accounting-reconciliation");
+});
+
 test("câu nối tiếp ngắn", () => {
   assert.equal(isShortFollowUp("còn LIMIMA thì sao"), true);
   assert.equal(isShortFollowUp("tháng trước?"), true);

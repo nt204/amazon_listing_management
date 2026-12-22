@@ -36,6 +36,8 @@ export async function executeAgentTurn(options: {
    * Bỏ trống = dựng từ agent_runs của chính agent này.
    */
   history?: ChatTurn[];
+  /** Lượt do agent khác giao (lib/agents/delegate.ts): token tính vào trần của rootAgent. */
+  parent?: { runId: string; rootAgent: string; depth: number };
 }) {
   const { agentModule, actor } = options;
   const agent = agentModule.definition;
@@ -79,6 +81,7 @@ export async function executeAgentTurn(options: {
     message,
     userMessage: displayMessage,
     context,
+    parent: options.parent,
   });
   options.emit({ type: "run", runId, contextLabel: context != null ? agentModule.describeContext?.(context) ?? null : null });
 
@@ -86,7 +89,7 @@ export async function executeAgentTurn(options: {
   try {
     // Lượt chấm điểm (eval) không tính vào hạn mức của người dùng.
     const budget =
-      agentModule.dailyTokens && options.channel !== "eval"
+      agentModule.dailyTokens && options.channel !== "eval" && !options.parent
         ? await checkDailyBudget(agent.name, agentActor, resolveDailyLimits(agent.envPrefix, agentModule.dailyTokens))
         : null;
     const [scope, historyRows, memories] = await Promise.all([
@@ -119,7 +122,16 @@ export async function executeAgentTurn(options: {
       onUsage: (value) => {
         usage = value;
       },
-      ctx: { actor: agentActor, scope, runId, signal: options.signal, emit: observeAgentRun(runId, options.emit) },
+      ctx: {
+        actor: agentActor,
+        scope,
+        runId,
+        agentName: agent.name,
+        channel: options.channel ?? "web",
+        depth: options.parent?.depth ?? 0,
+        signal: options.signal,
+        emit: observeAgentRun(runId, options.emit),
+      },
     });
     result.answer = stripHistoryMarkers(result.answer);
     if (budget?.warning) result.answer += `\n\n_${budget.warning}_`;

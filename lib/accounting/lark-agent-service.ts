@@ -349,7 +349,7 @@ export const LARK_AGENT_TOOLS_SCHEMA = [
           period1: {
             type: "object",
             properties: {
-              startDate: { type: "string", description: "YYYY-MM-DD" },
+              startDate: { type: "string", description: "YYYY-MM-DD. Kỳ TRƯỚC. Tháng này so với tháng trước / cùng kỳ tháng trước = ngày 01 của tháng trước." },
               endDate: { type: "string", description: "YYYY-MM-DD" },
               label: { type: "string", description: "Tên nhãn (VD: 'Tháng 9')" },
             },
@@ -681,13 +681,13 @@ export const LARK_AGENT_TOOLS_SCHEMA = [
         type: "object",
         properties: {
           storeQuery: { type: "string", description: "BẮT BUỘC: Tên store." },
-          startDate: { type: "string", description: "YYYY-MM-DD. Bỏ trống = Thứ Hai tuần này." },
-          endDate: { type: "string", description: "YYYY-MM-DD. Bỏ trống = ngày có dữ liệu mới nhất." },
+          startDate: { type: "string", description: "BẮT BUỘC, YYYY-MM-DD: ngày đầu của kỳ người dùng hỏi (tháng này = ngày 01). Người dùng không nói kỳ = Thứ Hai tuần này." },
+          endDate: { type: "string", description: "BẮT BUỘC, YYYY-MM-DD: ngày cuối của kỳ người dùng hỏi." },
           sort: { type: "string", enum: ["loss", "profit"], description: "loss (mặc định) = chỉ SKU lỗ, lỗ nhiều nhất trước; profit = lãi nhiều nhất trước." },
           sku: { type: "string", description: "Lọc theo mã SKU." },
           limit: { type: "number", description: "Số SKU (mặc định 10)." },
         },
-        required: ["storeQuery"],
+        required: ["storeQuery", "startDate", "endDate"],
       },
     },
   },

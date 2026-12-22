@@ -53,7 +53,12 @@ export interface ModelConfig {
   model: string;
   fallbackModel?: string;
   timeoutMs: number;
+  /** Lần gọi đầu không có phản hồi nào trong khoảng này = nhà cung cấp treo → gọi lại ngay. */
+  firstChunkTimeoutMs?: number;
 }
+
+/** Nhà cung cấp treo hoặc trả rỗng: chưa có chữ nào ra, gọi lại an toàn. */
+class NoReplyError extends Error {}
 
 const DEFAULT_BASE_URL = "https://cheapkeyai.shop/v1";
 
@@ -87,23 +92,40 @@ export function resolveModelConfig(
     model: pick("MODEL") || first(shared?.model) || defaults.model,
     fallbackModel: fallbackModel || undefined,
     timeoutMs: Number(pick("TIMEOUT_MS")) || 90_000,
+    firstChunkTimeoutMs: Number(pick("FIRST_CHUNK_TIMEOUT_MS")) || 30_000,
   };
 }
 
 /**
- * Client OpenAI-compatible có model dự phòng: model chính lỗi / quá thời gian thì thử model dự phòng
- * (không thử lại cùng model để tránh chờ gấp đôi khi nhà cung cấp đang nghẽn).
+ * Client OpenAI-compatible có model dự phòng: model chính lỗi / quá thời gian thì thử model dự phòng.
+ * Không có model dự phòng: chỉ gọi lại cùng model khi bị treo hoặc trả rỗng (đo 22/12/2026: 5/38 câu treo ~90 giây),
+ * lỗi khác thì báo luôn. Lần gọi lại không bị giới hạn chờ mảnh đầu, để model chậm nhưng còn chạy vẫn trả lời được.
  */
 export function createModelClient(config: ModelConfig): ModelClient {
   const client = new OpenAI({ apiKey: config.apiKey, baseURL: config.baseURL, maxRetries: 1 });
 
   // Luôn gọi dạng stream rồi ghép lại: (1) chữ hiện dần trên giao diện; (2) một số gateway OpenAI-compatible
   // (đã gặp với cheapkeyai) làm MẤT ký tự xuống dòng ở phản hồi non-stream nhưng stream thì giữ nguyên.
-  async function call(model: string, request: ModelRequest): Promise<ModelResponse> {
-    const signal = request.signal
-      ? AbortSignal.any([request.signal, AbortSignal.timeout(config.timeoutMs)])
-      : AbortSignal.timeout(config.timeoutMs);
-    const stream = await client.chat.completions.create(
+  async function call(model: string, request: ModelRequest, firstChunkMs?: number): Promise<ModelResponse> {
+    const stall = new AbortController();
+    const timer = firstChunkMs ? setTimeout(() => stall.abort(), firstChunkMs) : undefined;
+    const signal = AbortSignal.any([
+      ...(request.signal ? [request.signal] : []),
+      AbortSignal.timeout(config.timeoutMs),
+      stall.signal,
+    ]);
+    try {
+      return await stream(model, request, signal, () => clearTimeout(timer));
+    } catch (error) {
+      if (stall.signal.aborted && !request.signal?.aborted) throw new NoReplyError(`Model không phản hồi trong ${Math.round(firstChunkMs! / 1000)} giây.`);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async function stream(model: string, request: ModelRequest, signal: AbortSignal, onFirstChunk: () => void): Promise<ModelResponse> {
+    const chunks = await client.chat.completions.create(
       {
         model,
         messages: request.messages as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
@@ -119,7 +141,8 @@ export function createModelClient(config: ModelConfig): ModelClient {
     let promptTokens = 0;
     let completionTokens = 0;
     const calls: { id: string; name: string; arguments: string }[] = [];
-    for await (const chunk of stream) {
+    for await (const chunk of chunks) {
+      onFirstChunk();
       if (chunk.model) resolvedModel = chunk.model;
       if (chunk.usage) {
         promptTokens = chunk.usage.prompt_tokens ?? promptTokens;
@@ -141,18 +164,21 @@ export function createModelClient(config: ModelConfig): ModelClient {
     const toolCalls = calls
       .filter((c) => c && c.name)
       .map((c, i) => ({ id: c.id || `call_${i}`, type: "function" as const, function: { name: c.name, arguments: c.arguments } }));
-    if (!content && !toolCalls.length) throw new Error("Model không trả về kết quả.");
+    if (!content && !toolCalls.length) throw new NoReplyError("Model không trả về kết quả.");
     return { content, toolCalls, model: resolvedModel, promptTokens, completionTokens };
   }
 
   return {
     async complete(request) {
       try {
-        return await call(config.model, request);
+        return await call(config.model, request, config.firstChunkTimeoutMs);
       } catch (error) {
-        if (request.signal?.aborted || !config.fallbackModel || config.fallbackModel === config.model) throw error;
-        console.warn(`[agent] Model ${config.model} lỗi, chuyển sang ${config.fallbackModel}:`, error instanceof Error ? error.message : error);
-        return call(config.fallbackModel, request);
+        if (request.signal?.aborted) throw error;
+        const hasFallback = config.fallbackModel && config.fallbackModel !== config.model;
+        if (!hasFallback && !(error instanceof NoReplyError)) throw error;
+        const next = hasFallback ? config.fallbackModel! : config.model;
+        console.warn(`[agent] Model ${config.model} lỗi, gọi lại bằng ${next}:`, error instanceof Error ? error.message : error);
+        return call(next, request);
       }
     },
   };

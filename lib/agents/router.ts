@@ -33,6 +33,8 @@ const GUIDE_SCREENS: Array<{ screen: GuideScreenId; pattern: RegExp }> = [
 ];
 
 // Câu hỏi giải thích / đối soát một con số → agent kế toán (có danh mục chỉ số + kiểm dữ liệu).
+// Câu vừa hỏi vì sao / đúng sai vừa cần mảng khác (PPC, nhập hàng, nên làm gì) → agent điều phối, nó tự hỏi agent Kế toán.
+const CROSS_DOMAIN = /(\bbid\b|keyword|từ khóa|từ khoá|search term|campaign|\bcamp\b|\bppc\b|nhập hàng|(nên|cần|phải) (làm|xử lý|ưu tiên)( gì| thế nào)?)/;
 const RECONCILE =
   /(tính (thế nào|ra sao|như nào|kiểu gì)|từ đâu ra|công thức|đối soát|sai ở đâu|có đúng không|(số|con số|profit|lãi|lợi nhuận|doanh thu|phí|fee).{0,40}(sai|lệch|không khớp|khác)|(lệch|khác|không khớp).{0,30}(kqkd|payout|dashboard|báo cáo tháng)|thiếu giá vốn|kiểm tra dữ liệu|dữ liệu (thiếu|lỗi|sai))/;
 
@@ -62,6 +64,7 @@ export function classifyLarkMessage(text: string): LarkRoute {
   if (OPS_COMMAND.test(t)) return { kind: "ops", agent: "ops-runner", reason: "lệnh vận hành crawler" };
   if (PPC_ACTION.test(t)) return { kind: "legacy", reason: "lệnh thao tác PPC" };
 
+  if (RECONCILE.test(t) && CROSS_DOMAIN.test(t)) return { kind: "legacy", reason: "câu nhiều mảng" };
   if (RECONCILE.test(t)) return { kind: "accounting", agent: "accounting-reconciliation", reason: "giải thích / đối soát số" };
   return { kind: "legacy", reason: "câu hỏi số liệu chung" };
 }
@@ -73,6 +76,7 @@ export const ROUTING_RULES: Array<{ when: string; examples: string; to: string }
   { when: "Lệnh vận hành crawler (chỉ admin)", examples: "tải kế toán BOZSPACER hôm qua · chạy bù tồn kho AWD · hủy lệnh crawl", to: "Agent Vận hành (tạo phiếu, admin bấm nút mới chạy)" },
   { when: "Lệnh thao tác PPC / xác nhận", examples: "giảm bid cho target… · thêm negative cho… · xác nhận", to: "Bot cũ (giữ thẻ duyệt)" },
   { when: "Giải thích / đối soát một con số", examples: "profit tính thế nào · vì sao lệch KQKD · phí có đúng không", to: "Agent Kế toán (accounting-reconciliation)" },
+  { when: "Vừa giải thích số vừa cần PPC / việc nên làm", examples: "vì sao profit LIMIMA lệch và nên chỉnh bid thế nào", to: "Agent Điều phối (tự hỏi agent Kế toán)" },
   { when: "Câu nối tiếp ngắn trong 15 phút", examples: "còn LIMIMA thì sao · tháng trước?", to: "Agent của lượt trước" },
-  { when: "Mọi câu khác", examples: "doanh thu hôm qua · store nào cần chú ý · tồn kho", to: "Bot cũ" },
+  { when: "Mọi câu khác", examples: "doanh thu hôm qua · store nào cần chú ý · tồn kho", to: "Agent Điều phối và phân tích kinh doanh" },
 ];
