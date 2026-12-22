@@ -26,7 +26,7 @@ SCRIPT_NAME = "Ketoanamz-02-6sheet"
 VN_TZ = pytz.timezone('Asia/Ho_Chi_Minh')
 
 # --- CẤU HÌNH TELEGRAM ---
-BOT_TOKEN = "7319056820:AAGnHjcTzqWlS6QU4OjEiP3mPnXCejGnXqw"
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 GROUP_CHAT_ID = -1002462247213
 TOPIC_ID = 17017
 TELEGRAM_PROXY_URL = "https://nce-telegram-proxy.ntthanhnce.workers.dev"

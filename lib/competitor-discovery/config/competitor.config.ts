@@ -35,7 +35,7 @@ export const competitorConfig: CompetitorConfig = {
     apiKey:
       process.env.KEYWORD_AI_API_KEY ||
       process.env.CHEAPKEYAI_GEMINI_API_KEY ||
-      "sk-wHzuyDAkK3ZXNEHtxdqTOwO1Dh1LExPnMKK0N6au0G01vDVj",
+      "",
     model: "gemini-3.7-flash",
     maxBatchSize: 30,
   },

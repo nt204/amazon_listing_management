@@ -53,7 +53,7 @@ console.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)
 logging.getLogger('').addHandler(console)
 
 # Cấu hình Telegram
-BOT_TOKEN = "7319056820:AAGnHjcTzqWlS6QU4OjEiP3mPnXCejGnXqw"
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 GROUP_CHAT_ID = -1002462247213
 TOPIC_ID = 1153
 TELEGRAM_PROXY_URL = "https://nce-telegram-proxy.ntthanhnce.workers.dev"
@@ -2329,7 +2329,7 @@ if __name__ == "__main__":
         logging.info("Đang gửi thông báo HOÀN TẤT (NAS) đến group FINISH...")
 
         # Thông tin bot và group mới
-        FINISH_BOT_TOKEN = "8126001939:AAEWHvMKQH8ap_vFyqnsBxFSuDSFIXzr1Hc"
+        FINISH_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
         FINISH_GROUP_CHAT_ID = -1002644654888
         FINISH_MESSAGE = "🎉 *Đã bóc xong bulkfile và chuyển thành công vào NAS\\!* 🎉"
         # Sử dụng lại proxy đã có

@@ -37,7 +37,7 @@ logging.basicConfig(
 
 
 # Cấu hình Telegram (LẤY TỪ FILE CỦA BẠN)
-BOT_TOKEN = "7319056820:AAGnHjcTzqWlS6QU4OjEiP3mPnXCejGnXqw"
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 GROUP_CHAT_ID = -1002462247213
 TOPIC_ID = 17022
 TELEGRAM_PROXY_URL = "https://nce-telegram-proxy.ntthanhnce.workers.dev"

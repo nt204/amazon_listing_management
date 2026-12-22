@@ -37,7 +37,7 @@ import {
 const CHEAPKEYAI_KEY = (
   process.env.WATCHDOG_AI_KEY ||
   process.env.CHEAPKEYAI_API_KEY ||
-  "sk-x36p7SPjY3K9q4cqaARJR0TT8LpsHH1wL5AmFaEdfhZbVmAa"
+  ""
 ).trim();
 
 const CHEAPKEYAI_BASE_URL = (

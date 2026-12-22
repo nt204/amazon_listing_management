@@ -76,7 +76,7 @@ console.setFormatter(logging.Formatter('%(asctime)s - %(levelname)s - %(message)
 logging.getLogger('').addHandler(console)
 
 # Cấu hình Telegram
-BOT_TOKEN = "7319056820:AAGnHjcTzqWlS6QU4OjEiP3mPnXCejGnXqw"
+BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 GROUP_CHAT_ID = -1002462247213
 TOPIC_ID = 17016
 TELEGRAM_PROXY_URL = "https://nce-telegram-proxy.ntthanhnce.workers.dev"
