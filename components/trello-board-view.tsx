@@ -43,6 +43,7 @@ import {
   prioritizeTrelloCoverAttachment,
 } from "@/lib/trello";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
+import { LarkListingNotifyButton } from "@/components/lark-listing-notify-button";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
 const AutoMockupGenerator = dynamic(
   () => import("@/components/auto-mockup-generator").then((mod) => mod.AutoMockupGenerator),
@@ -3230,9 +3231,9 @@ export function TrelloBoardView({
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 animate-in fade-in duration-150">
           <div className="w-full max-w-2xl rounded-2xl bg-white shadow-2xl border border-slate-200 flex flex-col max-h-[85vh] overflow-hidden animate-in zoom-in-95 duration-150">
             {/* Modal Header */}
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-4 bg-slate-50">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-100 px-6 py-4 bg-slate-50">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-emerald-600 text-white shadow-xs">
                   <ArchiveIcon size={20} weight="bold" />
                 </span>
                 <div>
@@ -3242,12 +3243,13 @@ export function TrelloBoardView({
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex shrink-0 items-center gap-2">
+                <LarkListingNotifyButton />
                 {batchHistory.length > 0 && (
                   <button
                     type="button"
                     onClick={clearBatchHistory}
-                    className="text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer"
+                    className="whitespace-nowrap text-xs text-rose-600 hover:text-rose-700 hover:bg-rose-50 px-2.5 py-1.5 rounded-lg font-bold transition cursor-pointer"
                   >
                     Xóa lịch sử
                   </button>
