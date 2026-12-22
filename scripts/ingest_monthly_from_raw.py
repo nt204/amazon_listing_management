@@ -46,6 +46,17 @@ USD_VND_RATE = 25000.0  # ô AF1 sheet SKU-monthly
 # Store mà ô AE2 (file TỔNG KẾT) không cộng phí "Service Fee / Subscription" — kế toán chốt theo đúng công thức Excel.
 STORES_EXCLUDE_SUBSCRIPTION_FEE = {'FASTPEACE'}
 
+# Giao dịch cố ý không cộng ở parse_transactions. Loại nào nằm ngoài các danh sách này sẽ được in cảnh báo khi nạp,
+# để Amazon thêm loại phí mới thì biết ngay (22/12/2026: phí coupon/deal/Vine "Amazon Fees" bị bỏ sót 1.070 USD).
+# - Đã lấy từ báo cáo riêng (placement, lưu kho, lưu kho dài hạn, quảng cáo):
+FBA_FEES_FROM_OTHER_REPORTS = ('Inbound Placement', 'Long Term Storage', 'Long-Term Storage')
+SERVICE_FEES_FROM_OTHER_REPORTS = ('Cost of Advertising', 'Refund for Advertiser', 'Inbound Placement')
+# - Chuyển tiền / đối trừ, hoặc chỉ có ở đơn FBM (fbm_monthly_engine.py tính):
+TRANSACTION_TYPES_NOT_IN_FBA_PNL = {
+    'Transfer', 'Debt', 'Order_Retrocharge', 'Refund_Retrocharge', 'A-to-z Guarantee Claim', 'Chargeback Refund',
+    'FBA Inventory Fee', 'FBA Inventory Fee - Correction', 'FBA Inventory Fee - Reversal',
+}
+
 def load_owner_fee_rules(conn):
     """
     Đọc cấu hình phí chủ store từ app_settings (nếu có), fallback về hằng số mặc định.
@@ -510,6 +521,7 @@ def parse_transactions(trans_file, sku_master, asin_to_sku, fnsku_to_sku, baseco
     # Excel cột AC 'VAT/Tax Adjustment': mọi giao dịch có description = "Other" (không cộng vào lợi nhuận)
     vat_tax_adjustment = 0.0
     unmapped_transactions = defaultdict(float)
+    unhandled_fees = defaultdict(float)
 
     if not trans_file or not os.path.exists(trans_file):
         print(f"  ⚠️ Warning: DateRangeTransactions file not found: {trans_file}")
@@ -616,15 +628,35 @@ def parse_transactions(trans_file, sku_master, asin_to_sku, fnsku_to_sku, baseco
                 awd_sub_fees += total
             elif 'FBA Inventory Storage Fee' in desc:
                 fba_storage_fee_trans += total
+            elif 'Inbound Defect Fee' in desc:
+                awd_sub_fees += total
+            elif not any(k in desc for k in FBA_FEES_FROM_OTHER_REPORTS):
+                unhandled_fees[(ttype, desc[:50])] += total
                 
         elif ttype == 'Service Fee':
-            if 'Subscription' in desc and include_subscription_fee:
-                awd_sub_fees += total
+            if 'Subscription' in desc:
+                if include_subscription_fee:
+                    awd_sub_fees += total
+            elif not any(k in desc for k in SERVICE_FEES_FROM_OTHER_REPORTS):
+                unhandled_fees[(ttype, desc[:50])] += total
+
+        elif ttype == 'Amazon Fees':
+            # Phí coupon / deal / Vine: Amazon thu theo chương trình, không gắn SKU → chi phí chung (ô AE2 file TỔNG KẾT)
+            awd_sub_fees += total
+
+        elif ttype not in TRANSACTION_TYPES_NOT_IN_FBA_PNL:
+            unhandled_fees[(ttype, desc[:50])] += total
                 
     if unmapped_transactions:
         print("\n⚠️ [GIAO DỊCH CHỨA MÃ CHƯA MAP ĐƯỢC VỚI BẢNG MÃ]:")
         for (tp, code), amt in unmapped_transactions.items():
             print(f"  • Loại: {tp} | Mã: '{code}' | Số tiền: ${amt:.2f}")
+
+    unhandled_fees = {k: v for k, v in unhandled_fees.items() if abs(v) >= 0.005}
+    if unhandled_fees:
+        print("\n⚠️ [LOẠI GIAO DỊCH LẠ — CHƯA TÍNH VÀO LỢI NHUẬN, cần xem lại parse_transactions]:")
+        for (tp, d), amt in unhandled_fees.items():
+            print(f"  • Loại: {tp} | Mô tả: '{d}' | Số tiền: ${amt:.2f}")
 
     return sku_trans, settled_order_ids, awd_sub_fees, fba_storage_fee_trans, vat_tax_adjustment
 
