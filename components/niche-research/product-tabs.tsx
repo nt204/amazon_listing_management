@@ -130,21 +130,19 @@ export function ProductTabs({
       aria-label="Phôi"
       className="relative flex items-end justify-between gap-2 border-b border-slate-100 px-3 pt-2 text-[14px] font-semibold"
     >
-      {/* Hàng đo kích thước ẩn để tính số tab vừa khung chính xác */}
-      <div
-        ref={measureRef}
-        aria-hidden="true"
-        className="pointer-events-none invisible absolute left-0 top-0 flex gap-1 whitespace-nowrap"
-      >
-        {tabs.map(([key, count]) => (
-          <span
-            key={key}
-            className={`shrink-0 px-3 py-2 ${key === FREE_KEYWORD ? "" : "capitalize"}`}
-          >
-            {tabLabel(key)}
-            <span className="ml-1.5 font-normal">{count.toLocaleString("en-US")}</span>
-          </span>
-        ))}
+      {/* Hàng đo kích thước ẩn để tính số tab vừa khung chính xác; bọc overflow-hidden để không kéo rộng khung trang */}
+      <div aria-hidden="true" className="pointer-events-none invisible absolute inset-x-0 top-0 overflow-hidden">
+        <div ref={measureRef} className="flex w-max gap-1 whitespace-nowrap">
+          {tabs.map(([key, count]) => (
+            <span
+              key={key}
+              className={`shrink-0 px-3 py-2 ${key === FREE_KEYWORD ? "" : "capitalize"}`}
+            >
+              {tabLabel(key)}
+              <span className="ml-1.5 font-normal">{count.toLocaleString("en-US")}</span>
+            </span>
+          ))}
+        </div>
       </div>
 
       {/* Các phôi ưu tiên vừa khung nhìn */}

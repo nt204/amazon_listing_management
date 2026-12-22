@@ -2125,7 +2125,7 @@ export function ListingWorkspace({
                   Quản lý quét chỉ ẩn đi nên quay lại vẫn giữ nguyên bộ lọc / vị trí */}
               <div
                 hidden={!isExploreSection(nicheSection) && !scannerRunOpen}
-                className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
+                className="relative h-full w-full overflow-x-hidden overflow-y-auto bg-slate-50 thin-scrollbar"
               >
                 <NicheResearchView
                   tab="market"
@@ -2174,7 +2174,7 @@ export function ListingWorkspace({
                       nicheSection === "favorites" ||
                       nicheSection === "rnd"
                     }
-                    className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar"
+                    className="relative h-full w-full overflow-x-hidden overflow-y-auto bg-slate-50 thin-scrollbar"
                   >
                     <NicheScanAdmin
                       tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" || nicheSection === "list" ? nicheSection : "scanner"}
