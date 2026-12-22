@@ -59,6 +59,26 @@ export interface SyncSkuMasterSummary {
   updated: number;
   unchanged: number;
   skipped: { sku: string; reason: string }[];
+  inserted_skus: { sku: string; store: string }[];
+  updated_skus: { sku: string; store: string }[];
+}
+
+/** SKU mới tạo từ nguồn ngoài: Loại FBA, % referral 15% (chỉ điền khi nguồn không gửi). */
+const NEW_SKU_DEFAULTS = { loai: "FBA", referral_fee_pct: 0.15, status: "Test" } as const;
+
+/** Trạng thái tiếng Anh của nceglobal.store → trạng thái trên Bảng mã. */
+const STATUS_MAP: Record<string, string> = {
+  test: "Test",
+  active: "Phát triển",
+  "phát triển": "Phát triển",
+  discontinued: "Hủy",
+  paused: "Hủy",
+  "hủy": "Hủy",
+};
+
+/** Trạng thái lạ trả về null để không ghi giá trị ngoài danh sách vào Bảng mã. */
+export function mapExternalStatus(v: string | null | undefined): string | null {
+  return STATUS_MAP[normalizeLookupKey(v)] ?? null;
 }
 
 function cleanText(v: string | null | undefined): string | null {
@@ -177,7 +197,7 @@ export async function syncExternalSkuMaster(
       skipped.push({ sku, reason: "Không xác định được store_id (thiếu store_id/brand khớp store)" });
       continue;
     }
-    const key = `${storeId}::${sku}`;
+    const key = `${storeId}::${sku.toLowerCase()}`;
     const existing = dedupedMap.get(key);
     if (existing) {
       dedupedMap.set(key, { storeId, item: pickPreferredItem(existing.item, raw) });
@@ -197,6 +217,8 @@ export async function syncExternalSkuMaster(
       updated: 0,
       unchanged: 0,
       skipped,
+      inserted_skus: [],
+      updated_skus: [],
     };
   }
 
@@ -204,6 +226,9 @@ export async function syncExternalSkuMaster(
   let inserted = 0;
   let updated = 0;
   let unchanged = 0;
+  const insertedSkus: { sku: string; store: string }[] = [];
+  const updatedSkus: { sku: string; store: string }[] = [];
+  const storeNameById = new Map(stores.map((s) => [s.id, s.name]));
 
   // Nhóm theo storeId để kiểm tra tồn tại nhanh trong 1 query mỗi store
   const byStore = new Map<string, { storeId: string; item: ExternalSkuSyncItem }[]>();
@@ -215,22 +240,40 @@ export async function syncExternalSkuMaster(
 
   for (const [storeId, entries] of byStore) {
     const skuList = entries.map((e) => cleanText(e.item.sku)!);
-    const existingRows = await sql<{ sku: string; deleted_at: string | null }[]>`
-      SELECT sku, deleted_at::text
+    // Tìm ở mọi store, không phân biệt hoa thường: SKU đã thuộc store khác thì không tạo trùng
+    const existingRows = await sql<{ store_id: string; sku: string; deleted_at: string | null }[]>`
+      SELECT store_id::text, sku, deleted_at::text
       FROM accounting_sku_master
-      WHERE store_id = ${storeId} AND sku = ANY(${skuList}::text[])
+      WHERE LOWER(TRIM(sku)) = ANY(${skuList.map((v) => v.toLowerCase())}::text[])
     `;
-    const existingMap = new Map(existingRows.map((r) => [r.sku, r]));
+    const existingMap = new Map(
+      existingRows.filter((r) => r.store_id === storeId).map((r) => [r.sku.trim().toLowerCase(), r]),
+    );
+    const otherStoreMap = new Map(
+      existingRows
+        .filter((r) => r.store_id !== storeId && !r.deleted_at)
+        .map((r) => [r.sku.trim().toLowerCase(), r.store_id]),
+    );
+    const storeName = storeNameById.get(storeId) ?? "";
 
     for (const { item } of entries) {
-      const sku = cleanText(item.sku)!;
-      const hit = existingMap.get(sku);
+      const rawSku = cleanText(item.sku)!;
+      const hit = existingMap.get(rawSku.toLowerCase());
+      const sku = hit?.sku ?? rawSku;
       if (hit?.deleted_at) {
         skipped.push({ sku, reason: "SKU đã bị xoá trên Bảng mã (bỏ qua để không hồi sinh ngoài ý muốn)" });
         continue;
       }
+      const otherStoreId = otherStoreMap.get(rawSku.toLowerCase());
+      if (!hit && otherStoreId) {
+        skipped.push({
+          sku,
+          reason: `SKU đã có ở store ${storeNameById.get(otherStoreId) ?? otherStoreId} (nguồn ghi ${storeName})`,
+        });
+        continue;
+      }
 
-      const brand = cleanText(item.brand);
+      const brand = cleanText(item.brand) ?? (hit ? null : storeName || null);
       const productType = cleanText(item.product_type);
       const mockup = cleanText(item.mockup);
       const mockupUrl = cleanText(item.mockup_url);
@@ -242,7 +285,7 @@ export async function syncExternalSkuMaster(
       const loai = cleanText(item.loai ?? item.loai_fba_fbm);
       const niche = cleanText(item.niche);
       const picIdea = cleanText(item.pic_idea);
-      const status = cleanText(item.status ?? item.trang_thai);
+      const status = mapExternalStatus(item.status ?? item.trang_thai);
       const event = cleanText(item.event);
       const tinhTrang = cleanText(item.tinh_trang);
       const designPic = cleanText(item.design_pic);
@@ -250,13 +293,18 @@ export async function syncExternalSkuMaster(
       const basecostTb = cleanPositiveNumber(item.basecost_tb ?? item.basecost);
 
       if (dryRun) {
-        if (hit) updated += 1;
-        else inserted += 1;
+        if (hit) {
+          updated += 1;
+          updatedSkus.push({ sku, store: storeName });
+        } else {
+          inserted += 1;
+          insertedSkus.push({ sku, store: storeName });
+        }
         continue;
       }
 
       if (!hit) {
-        await sql`
+        const created = await sql<{ id: string }[]>`
           INSERT INTO accounting_sku_master (
             store_id, sku, brand, product_type, mockup, mockup_url,
             asin, fnsku, amazon_fee, referral_fee_pct, pic_mkt,
@@ -264,15 +312,19 @@ export async function syncExternalSkuMaster(
             design_pic, thang_listing, basecost_tb,
             source, last_changed_by, updated_at
           ) VALUES (
-            ${storeId}, ${sku}, ${brand}, ${productType}, ${mockup}, ${mockupUrl},
-            ${asin}, ${fnsku}, ${amazonFee}, ${referralFeePct}, ${picMkt},
-            ${loai}, ${niche}, ${picIdea}, ${status ?? "Active"}, ${event}, ${tinhTrang},
+            ${storeId}, ${sku}, ${brand}, ${productType}, ${mockup ?? mockupUrl}, ${mockupUrl},
+            ${asin}, ${fnsku}, ${amazonFee}, ${referralFeePct ?? NEW_SKU_DEFAULTS.referral_fee_pct}, ${picMkt},
+            ${loai ?? NEW_SKU_DEFAULTS.loai}, ${niche}, ${picIdea}, ${status ?? NEW_SKU_DEFAULTS.status}, ${event}, ${tinhTrang},
             ${designPic}, ${thangListing}, ${basecostTb},
             'h10-sync', ${actor}, NOW()
           )
           ON CONFLICT (store_id, sku) DO NOTHING
+          RETURNING id
         `;
-        inserted += 1;
+        if (created.length > 0) {
+          inserted += 1;
+          insertedSkus.push({ sku, store: storeName });
+        } else unchanged += 1;
         continue;
       }
 
@@ -370,8 +422,10 @@ export async function syncExternalSkuMaster(
               RETURNING t.id
             `;
 
-      if (res.length > 0) updated += 1;
-      else unchanged += 1;
+      if (res.length > 0) {
+        updated += 1;
+        updatedSkus.push({ sku, store: storeName });
+      } else unchanged += 1;
     }
   }
 
@@ -384,6 +438,8 @@ export async function syncExternalSkuMaster(
     updated,
     unchanged,
     skipped,
+    inserted_skus: insertedSkus,
+    updated_skus: updatedSkus,
   };
 }
 
