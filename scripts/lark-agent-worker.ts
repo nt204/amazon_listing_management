@@ -1,5 +1,6 @@
 import os from "node:os";
 import Redis from "ioredis";
+import { checkCheapKeyBalance } from "../lib/admin/cheapkey-alert";
 import { runAccountingAgent } from "../lib/accounting/lark-agent-service";
 import { maybeSendWeeklySummary, weeklySummaryEnabled } from "../lib/accounting/lark-proactive-alerts";
 import {
@@ -149,6 +150,14 @@ async function main() {
       }, 10 * 60_000)
     : null;
 
+  // CheapKey hết tiền → báo admin qua Lark (mỗi lần hết báo 1 lần)
+  const checkBalance = () =>
+    void checkCheapKeyBalance()
+      .then((result) => { if (result === "sent") console.info("[LarkAgentWorker] Đã báo admin: CheapKey hết tiền."); })
+      .catch((error) => console.error("[LarkAgentWorker] Kiểm tra số dư CheapKey lỗi:", error));
+  checkBalance();
+  const balanceTimer = setInterval(checkBalance, 5 * 60_000);
+
   while (!stopping) {
     dispatchPending();
 
@@ -176,6 +185,7 @@ async function main() {
   }
 
   if (weeklyTimer) clearInterval(weeklyTimer);
+  clearInterval(balanceTimer);
   while (activeCount > 0) await sleep(250);
   await redis.quit();
   console.info("[LarkAgentWorker] Stopped");

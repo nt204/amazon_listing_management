@@ -15,6 +15,7 @@ import {
   DEFAULT_OPENAI_MODEL,
   isCheapKeyTextModel,
 } from "@/lib/models";
+import { listingErrorMessage } from "@/lib/listing-error";
 import { listingInputSchema } from "@/lib/schemas";
 import type { StoredListing } from "@/lib/types";
 import { invalidateCachePattern } from "@/lib/redis";
@@ -124,7 +125,7 @@ function streamProcessCard(request: Request) {
           emit({
             type: "error",
             card_id: "",
-            message: error instanceof Error ? error.message : "Không thể xử lý thẻ Trello.",
+            message: listingErrorMessage(error),
           });
         })
         .finally(() => {

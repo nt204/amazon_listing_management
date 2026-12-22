@@ -37,7 +37,7 @@ export async function POST(request: Request) {
     requestKey = idempotencyKey(request);
     const idempotency = await claimIdempotency(scope, endpoint, requestKey);
     if (idempotency.state === "pending") {
-      return NextResponse.json({ error: "A request with this Idempotency-Key is still processing." }, { status: 409 });
+      return NextResponse.json({ error: "Listing này đang được tạo, đợi một chút." }, { status: 409 });
     }
     if (idempotency.state === "complete") {
       const listingId = String(idempotency.response.listing_id || "");
@@ -79,7 +79,7 @@ export async function POST(request: Request) {
     if (error instanceof ZodError) {
       return NextResponse.json(
         {
-          error: "Please check the required fields.",
+          error: "Thiếu hoặc sai thông tin bắt buộc. Kiểm tra lại các ô đã nhập.",
           issues: error.issues.map((issue) => ({
             field: issue.path.join("."),
             message: issue.message,
@@ -88,6 +88,6 @@ export async function POST(request: Request) {
         { status: 400 },
       );
     }
-    return routeErrorResponse(error, "Listing generation failed.", 502);
+    return routeErrorResponse(error, "Chưa tạo được listing. Bấm tạo lại, vẫn lỗi thì nhắn admin.", 502);
   }
 }

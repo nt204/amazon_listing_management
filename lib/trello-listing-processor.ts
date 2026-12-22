@@ -14,6 +14,7 @@ import {
   DEFAULT_OPENAI_MODEL,
   isCheapKeyTextModel,
 } from "@/lib/models";
+import { listingErrorMessage } from "@/lib/listing-error";
 import { listingInputSchema } from "@/lib/schemas";
 import type { StoredListing } from "@/lib/types";
 import { invalidateCachePattern } from "@/lib/redis";
@@ -437,7 +438,7 @@ export async function executeSingleTrelloListing(
     if (!options.skipNotification) {
       await notifyLarkEventBestEffort(scope, "listing", [
         `❌ **Listing thất bại: ${cardDetail?.name || cardId}**`,
-        `• Lỗi: ${error instanceof Error ? error.message : String(error)}`,
+        `• ${listingErrorMessage(error)}`,
       ]).catch(() => {});
     }
     throw error;

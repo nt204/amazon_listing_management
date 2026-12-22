@@ -1,5 +1,6 @@
 import { getDatabaseClient, getLatestListingForTrelloCard, getListingTemplate, type DataScope } from "@/lib/db";
 import { executeSingleTrelloListing } from "@/lib/trello-listing-processor";
+import { listingErrorMessage } from "@/lib/listing-error";
 import { notifyLarkEventBestEffort } from "@/lib/lark-notifications";
 import JSZip from "jszip";
 import { fetchTrelloCardDetail, selectTrelloListingImageAttachments, parseTrelloCardTitle } from "@/lib/trello";
@@ -439,8 +440,8 @@ async function executeBatchItemTask(params: {
       UPDATE trello_listing_batch_items
       SET status = ${isCancelled ? "cancelled" : "failed"},
           progress = ${isCancelled ? 0 : 100},
-          error_message = ${err?.message || "Lỗi xử lý listing"},
-          stage_message = ${isCancelled ? "Đã dừng." : `Lỗi: ${err?.message || "Thất bại"}`},
+          error_message = ${isCancelled ? null : listingErrorMessage(err)},
+          stage_message = ${isCancelled ? "Đã dừng." : "Chưa tạo được."},
           completed_at = NOW(), updated_at = NOW()
       WHERE id = ${item.id};
     `;

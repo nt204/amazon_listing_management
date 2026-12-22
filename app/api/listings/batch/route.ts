@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { generateListing } from "@/lib/ai";
+import { listingErrorMessage } from "@/lib/listing-error";
 import {
   claimIdempotency,
   completeIdempotency,
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     requestKey = idempotencyKey(request);
     const idempotency = await claimIdempotency(scope, endpoint, requestKey);
     if (idempotency.state === "pending") {
-      return NextResponse.json({ error: "A batch with this Idempotency-Key is still processing." }, { status: 409 });
+      return NextResponse.json({ error: "Lô listing này đang được tạo, đợi một chút." }, { status: 409 });
     }
     if (idempotency.state === "complete") {
       const stored = Array.isArray(idempotency.response.results) ? idempotency.response.results : [];
@@ -43,7 +44,7 @@ export async function POST(request: Request) {
         const record = item as { index: number; listing_id?: string; error?: string };
         return record.listing_id
           ? { index: record.index, listing: await getListing(scope!, record.listing_id) }
-          : { index: record.index, error: record.error || "Listing generation failed." };
+          : { index: record.index, error: record.error || "Chưa tạo được listing. Bấm tạo lại." };
       }));
       return NextResponse.json({ results }, { status: 207, headers: { "Idempotent-Replayed": "true" } });
     }
@@ -74,7 +75,7 @@ export async function POST(request: Request) {
         } catch (error) {
           results[index] = {
             index,
-            error: error instanceof Error ? error.message : "Listing generation failed.",
+            error: listingErrorMessage(error),
           };
         }
       }
@@ -89,6 +90,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ results }, { status: 207 });
   } catch (error) {
     if (claimed && scope && requestKey) await releaseIdempotency(scope, endpoint, requestKey).catch(() => undefined);
-    return routeErrorResponse(error, "Could not process the batch.");
+    return routeErrorResponse(error, "Chưa tạo được lô listing. Thử lại, vẫn lỗi thì nhắn admin.");
   }
 }

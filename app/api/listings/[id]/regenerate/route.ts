@@ -39,7 +39,7 @@ export async function POST(request: Request, { params }: RouteContext) {
     requestKey = idempotencyKey(request);
     const idempotency = await claimIdempotency(scope, endpoint, requestKey);
     if (idempotency.state === "pending") {
-      return NextResponse.json({ error: "A regeneration with this Idempotency-Key is still processing." }, { status: 409 });
+      return NextResponse.json({ error: "Phần này đang được viết lại, đợi một chút." }, { status: 409 });
     }
     if (idempotency.state === "complete") {
       const listing = await getListing(scope, String(idempotency.response.listing_id || id));
@@ -95,6 +95,6 @@ export async function POST(request: Request, { params }: RouteContext) {
     if (claimed && scope && endpoint && requestKey) {
       await releaseIdempotency(scope, endpoint, requestKey).catch(() => undefined);
     }
-    return routeErrorResponse(error, "Could not regenerate field.");
+    return routeErrorResponse(error, "Chưa viết lại được. Thử lại, vẫn lỗi thì nhắn admin.");
   }
 }

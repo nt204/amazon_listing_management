@@ -516,7 +516,7 @@ export function GlobalListingBatchBar() {
                           </div>
                         )}
                         {item.error_message && (
-                          <div className="text-[11px] font-semibold text-rose-600 truncate mt-0.5" title={item.error_message}>
+                          <div className="mt-0.5 whitespace-normal text-xs font-semibold text-rose-600">
                             {item.error_message}
                           </div>
                         )}

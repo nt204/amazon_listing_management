@@ -2,15 +2,19 @@ import "server-only";
 
 import { GoogleGenAI } from "@google/genai";
 import OpenAI from "openai";
+import { checkCheapKeyBalance } from "@/lib/admin/cheapkey-alert";
+import { ApiError } from "@/lib/api-guard";
 import { enrichCompetitorResearch } from "@/lib/competitor";
 import { buildOperatorEvidenceItems, inferEvidenceCategory } from "@/lib/evidence";
 import { enrichListingKeywordResearch } from "@/lib/helium10";
 import { extractLocalOcr } from "@/lib/local-ocr";
+import { aiFailureMessage, isAiOutOfMoney } from "@/lib/listing-error";
 import {
   cleanGeneratedTitle,
   trimAtWordBoundary,
   trimDescriptionToTarget,
 } from "@/lib/listing-sanitizer";
+import { logEvent } from "@/lib/logger";
 import { createMockListing } from "@/lib/mock";
 import {
   getListingModelCandidates,
@@ -550,7 +554,7 @@ export async function generateListing(
       hasOpenAI,
     });
 
-    if (!candidates.length) throw new Error("No AI provider is configured.");
+    if (!candidates.length) throw new ApiError("Chưa cấu hình AI cho listing. Nhắn admin kiểm tra.", 503);
     providerOutput = await runStage("ai_writer", async () => {
       const errors: unknown[] = [];
       for (const [index, candidate] of candidates.entries()) {
@@ -570,12 +574,14 @@ export async function generateListing(
       }
 
       fallbackUsed = candidates.length > 1;
-      throw new AggregateError(
-        errors,
-        `All configured AI models failed. ${candidates.map((candidate, index) =>
-          `${candidate.model}: ${errors[index] instanceof Error ? errors[index].message : String(errors[index])}`
-        ).join("; ")}`,
-      );
+      // Người dùng chỉ thấy câu ngắn; lỗi thật của từng model nằm trong log
+      logEvent("error", "listing.ai_failed", {
+        models: candidates.map((candidate, index) => `${candidate.model}: ${errors[index] instanceof Error ? errors[index].message : String(errors[index])}`),
+      });
+      if (errors.some((error) => isAiOutOfMoney(error instanceof Error ? error.message : String(error)))) {
+        void checkCheapKeyBalance().catch((error) => console.warn("[CheapKey] Không báo được admin:", error instanceof Error ? error.message : error));
+      }
+      throw new ApiError(aiFailureMessage(errors), 502);
     });
     fallbackUsed = modelName !== candidates[0].model;
   }
