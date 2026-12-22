@@ -80,9 +80,13 @@ export async function POST(request: Request) {
     const includeSetupFields = mode === "save" || String(formData.get("include_setup_fields") || "") === "true";
     const showExistingSetupFields = mode === "scan"
       && String(formData.get("show_existing_setup_fields") || "") === "true";
+    // Lỗi đọc file phải tới được người tải lên; routeErrorResponse thay lỗi thường bằng câu chung trên production.
     const scan = await scanStandaloneTemplateFields(blankWorkbook, template.name, currentFieldValues, {
       includeSetupFields,
       showExistingSetupFields,
+    }).catch((error: unknown) => {
+      console.error("[templates] Không đọc được template:", error);
+      throw new ApiError(error instanceof Error ? error.message : "Không đọc được file template Amazon.", 400);
     });
     if (mode === "scan") {
       const { required_fields, managed_fields_count, ...templateScan } = scan;

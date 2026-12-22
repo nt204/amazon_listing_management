@@ -102,6 +102,24 @@ IMAGE_HEADERS = {
 }
 
 
+def template_settings_text(worksheet: Any) -> str:
+    """Cấu hình Amazon ở hàng 1. Excel giới hạn 32.767 ký tự/ô nên Amazon cắt thành A1 "settings=…",
+    B1 "settings2=…", C1 "settings3=…"; thứ tự khoá thay đổi theo file, contributorId có thể nằm ở ô cuối."""
+    raw = cell_text(worksheet.cell(1, 1).value)
+    if not raw.startswith("settings="):
+        return raw
+    parts = [raw]
+    index = 2
+    while True:
+        value = worksheet.cell(1, index).value
+        prefix = f"settings{index}="
+        if not isinstance(value, str) or not value.startswith(prefix):
+            return "".join(parts)
+        # Không strip: điểm cắt có thể rơi đúng giữa một giá trị.
+        parts.append(value[len(prefix):])
+        index += 1
+
+
 def header_kind(value: Any) -> str | None:
     text = normalize(value)
     if text in SKU_HEADERS:
@@ -163,7 +181,7 @@ def parse_workbook(source_path: Path) -> dict[str, Any]:
     warnings: list[str] = []
     seen_skus: set[str] = set()
 
-    settings = cell_text(worksheet.cell(1, 1).value)
+    settings = template_settings_text(worksheet)
     if "dataRow=" in settings:
         attribute_row, _, _ = configured_template_rows(worksheet)
         template_columns = technical_columns(worksheet, attribute_row)
@@ -328,7 +346,7 @@ def restore_row(worksheet: Any, row_index: int, snapshot: list[dict[str, Any]]) 
 
 
 def setting_row(worksheet: Any, name: str) -> int | None:
-    settings = cell_text(worksheet.cell(1, 1).value)
+    settings = template_settings_text(worksheet)
     if settings.startswith("settings="):
         settings = settings[len("settings="):]
     match = re.search(rf"(?:^|&){name}=(\d+)(?:&|$)", settings)
@@ -375,7 +393,7 @@ def configured_template_rows(worksheet: Any) -> tuple[int, int, int | None]:
 
 
 def amazon_template_settings(worksheet: Any) -> dict[str, str]:
-    raw = cell_text(worksheet.cell(1, 1).value)
+    raw = template_settings_text(worksheet)
     if raw.startswith("settings="):
         raw = raw[len("settings="):]
     return {key: value for key, value in parse_qsl(raw, keep_blank_values=True)}

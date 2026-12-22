@@ -173,3 +173,33 @@ print(json.dumps({
     rmSync(directory, { recursive: true, force: true });
   }
 });
+
+test("reads Amazon settings split across several row 1 cells", () => {
+  const directory = mkdtempSync(join(tmpdir(), "template-split-settings-test-"));
+  const template = join(directory, "shirt.xlsx");
+  try {
+    // Mã shop bị cắt đôi giữa B1 và C1, labelRow/dataRow nằm ở ô sau — giống template SHIRT của Seller Central.
+    execFileSync("python3", ["-c", String.raw`
+import sys
+from openpyxl import Workbook
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&attributeSettings=AAAA"
+sheet["B1"] = "settings2=BBBB&contributorId=amzn1.cr.o.SHOP"
+sheet["C1"] = "settings3=C12345&dataRow=4&labelRow=2&primaryMarketplaceId=amzn1.mp.o.ATVPDKIKX0DER&ptds=U0hJUlQ%3D"
+headers = ["contribution_sku", "product_type", "item_name[marketplace_id=ATVPDKIKX0DER][language_tag=en_US]"]
+for column, header in enumerate(headers, 1):
+    sheet.cell(2, column).value = f"Label {column}"
+    sheet.cell(3, column).value = header
+workbook.save(sys.argv[1])
+`, template], { stdio: "pipe" });
+    const scan = JSON.parse(execFileSync("python3", [automationScript, "scan_template", template], { encoding: "utf8" }));
+    assert.equal(scan.contributor_id, "amzn1.cr.o.SHOPC12345");
+    assert.equal(scan.marketplace_id, "ATVPDKIKX0DER");
+    assert.equal(scan.product_type, "SHIRT");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
