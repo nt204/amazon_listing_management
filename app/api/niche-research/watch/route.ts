@@ -28,7 +28,7 @@ export const runtime = "nodejs";
 export const maxDuration = 3600;
 
 const MAX_ITEMS_PER_REQUEST = 200;
-const MAX_BULK_IDS = 5000;
+const MAX_BULK_IDS = 50_000;
 const BULK_ACTIONS = ["pause", "resume", "retry", "frequency", "remove"] as const;
 type BulkAction = (typeof BULK_ACTIONS)[number];
 
@@ -61,7 +61,7 @@ export async function POST(request: Request) {
   try {
     const actor = await authorizeNicheResearch(request, "write");
     const scope = dataScope(actor);
-    const body = (await readJsonBody(request, 300_000)) as {
+    const body = (await readJsonBody(request, 2_500_000)) as {
       runNow?: string;
       retryFailed?: boolean;
       bulk?: { ids?: unknown; action?: unknown; frequency?: unknown };
