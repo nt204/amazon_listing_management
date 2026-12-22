@@ -49,7 +49,7 @@ def load_pw_costs(conn, store_id, order_ids):
         return {}
     cur = conn.cursor()
     cur.execute("""
-        -- Đơn xưởng hủy / hoàn 100% không tính; đơn chỉ còn dòng hủy = 0. NULL = chưa có basecost file (tạm tính Bảng mã)
+        -- Đơn xưởng hủy / hoàn toàn bộ không tính; đơn chỉ còn dòng hủy = 0. NULL = chưa có basecost file (tạm tính Bảng mã)
         SELECT regexp_replace(order_id, '^(RS-)+', '', 'i'), CASE
                  WHEN COALESCE(SUM(total_fee) FILTER (WHERE NOT accounting_fbm_cost_excluded(factory_status)), 0) > 0
                       OR bool_or(accounting_fbm_cost_excluded(factory_status))
