@@ -54,18 +54,26 @@ function codexBin(): string {
   return candidates.find((c): c is string => Boolean(c && existsSync(c))) ?? "codex";
 }
 
-function cooldownUntil(): number {
+/** API hết tiền: nghỉ ngắn hơn Codex vì nạp tiền xong là dùng lại được ngay. */
+const API_COOLDOWN_FILE = path.join(tmpdir(), "niche-scanner", "api-cooldown");
+const API_COOLDOWN_MS = 15 * 60_000;
+export const isApiEmptyError = (message: string) => /insufficient.{0,20}(quota|balance|credit)|\b402\b/i.test(message);
+
+function readUntil(file: string): number {
   try {
-    return Number(readFileSync(COOLDOWN_FILE, "utf8")) || 0;
+    return Number(readFileSync(file, "utf8")) || 0;
   } catch {
     return 0;
   }
 }
 
-function setCooldown(ms: number) {
-  mkdirSync(path.dirname(COOLDOWN_FILE), { recursive: true });
-  writeFileSync(COOLDOWN_FILE, String(Date.now() + ms));
+function writeUntil(file: string, ms: number) {
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, String(Date.now() + ms));
 }
+
+const cooldownUntil = () => readUntil(COOLDOWN_FILE);
+const setCooldown = (ms: number) => writeUntil(COOLDOWN_FILE, ms);
 
 /**
  * Codex (agent viết code) trả lời rất dè dặt — tiêu đề hiếm khi ghi chữ "printed" nên nó hay chọn "unknown".
@@ -159,6 +167,8 @@ async function codexThenApi<T>(
   codex: () => Promise<T>,
   api: () => Promise<T>,
   log: (message: string) => void,
+  /** Tên nguồn dự phòng trong nhật ký ("API", hoặc "Claude/API" khi Claude CLI đứng trước API). */
+  backup = "API",
 ): Promise<T> {
   const timed = async (source: string, fn: () => Promise<T>) => {
     const started = Date.now();
@@ -166,7 +176,7 @@ async function codexThenApi<T>(
     log(`${label}: ${source} (${Math.round((Date.now() - started) / 1000)}s)`);
     return result;
   };
-  if (Date.now() < cooldownUntil()) return timed("API", api);
+  if (Date.now() < cooldownUntil()) return timed(backup, api);
   const started = Date.now();
   try {
     return await timed("Codex", codex);
@@ -175,15 +185,15 @@ async function codexThenApi<T>(
     const took = Math.round((Date.now() - started) / 1000);
     if (isLimitError(message)) {
       setCooldown(LIMIT_COOLDOWN_MS);
-      log(`${label}: Codex hết hạn mức sau ${took}s (${message.slice(0, 200)}) → dùng API, 60 phút sau thử lại Codex`);
-      return timed("API", api);
+      log(`${label}: Codex hết hạn mức sau ${took}s (${message.slice(0, 200)}) → dùng ${backup}, 60 phút sau thử lại Codex`);
+      return timed(backup, api);
     }
-    log(`${label}: Codex lỗi sau ${took}s (${message.slice(0, 300)}) → thử API`);
+    log(`${label}: Codex lỗi sau ${took}s (${message.slice(0, 300)}) → thử ${backup}`);
   }
   try {
-    return await timed("API", api);
+    return await timed(backup, api);
   } catch (apiError) {
-    log(`${label}: API lỗi (${(apiError instanceof Error ? apiError.message : String(apiError)).slice(0, 120)}) → thử lại Codex`);
+    log(`${label}: ${backup} lỗi (${(apiError instanceof Error ? apiError.message : String(apiError)).slice(0, 120)}) → thử lại Codex`);
     try {
       return await timed("Codex lần 2", codex);
     } catch {
@@ -216,13 +226,26 @@ export function codexFirstClient(fallback: ModelClient, log: (message: string) =
  * Bước tiêu đề: API trước (gemini flash-lite ~5s/40 tiêu đề, ít token), lỗi thì Codex. Ảnh tốn ~90% token nên để
  * Codex làm trước (codexFirstVision); tiêu đề rẻ mà API nhanh gấp ~5 lần Codex (đo 03/12/2026).
  */
-export function apiFirstClient(api: ModelClient, log: (message: string) => void = () => {}): ModelClient {
-  const codex = codexFirstClient(
+export function apiFirstClient(
+  api: ModelClient,
+  log: (message: string) => void = () => {},
+  /** Chèn nguồn đứng giữa API và Codex (Claude CLI). */
+  beforeCodex: (codex: ModelClient) => ModelClient = (codex) => codex,
+): ModelClient {
+  const codex = beforeCodex(codexFirstClient(
     { complete: () => Promise.reject(new Error("API đã lỗi trước đó")) },
     log,
-  );
+  ));
   return {
     async complete(request: ModelRequest): Promise<ModelResponse> {
+      // API vừa báo hết tiền: đi thẳng nguồn dự phòng; dự phòng cũng hỏng thì mới thử lại API.
+      if (!request.tools?.length && Date.now() < readUntil(API_COOLDOWN_FILE)) {
+        try {
+          return await codex.complete(request);
+        } catch {
+          return api.complete(request);
+        }
+      }
       const started = Date.now();
       try {
         const response = await api.complete(request);
@@ -230,7 +253,10 @@ export function apiFirstClient(api: ModelClient, log: (message: string) => void 
         return response;
       } catch (error) {
         if (request.tools?.length) throw error;
-        log(`AI: API lỗi (${(error instanceof Error ? error.message : String(error)).slice(0, 120)}) → dùng Codex`);
+        const message = error instanceof Error ? error.message : String(error);
+        const empty = isApiEmptyError(message);
+        if (empty) writeUntil(API_COOLDOWN_FILE, API_COOLDOWN_MS);
+        log(`AI: API lỗi (${message.slice(0, 120)}) → dùng nguồn dự phòng${empty ? ", 15 phút sau thử lại API" : ""}`);
         return codex.complete(request);
       }
     },
@@ -270,6 +296,21 @@ async function downloadImages<T extends { image: string }>(
   return { dir, ok: items.flatMap((item, i) => (files[i] ? [{ item, file: files[i] }] : [])) };
 }
 
+/** Tải ảnh về file tạm, chạy `run`, rồi dọn. Dùng chung cho Codex và Claude CLI. */
+export async function withDownloadedImages(
+  items: VisionItem[],
+  toImageUrl: (url: string) => string,
+  run: (ok: VisionItem[], files: string[]) => Promise<string>,
+): Promise<string> {
+  const { dir, ok } = await downloadImages(items, toImageUrl);
+  try {
+    if (ok.length === 0) throw new Error("không tải được ảnh nào");
+    return await run(ok.map((o) => o.item), ok.map((o) => o.file));
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 /**
  * Bước xem ảnh: thử Codex trước (ảnh đính kèm theo đúng thứ tự sản phẩm), lỗi / hết hạn mức thì gọi `fallback` (API).
  * `toImageUrl` đổi link ảnh sang cỡ nhỏ trước khi tải.
@@ -279,20 +320,16 @@ export function codexFirstVision(
   fallback: (items: VisionItem[]) => Promise<string>,
   toImageUrl: (url: string) => string,
   log: (message: string) => void = () => {},
+  backup = "API",
 ): (items: VisionItem[]) => Promise<string> {
-  const viaCodex = async (items: VisionItem[]) => {
-    const { dir, ok } = await downloadImages(items, toImageUrl);
-    try {
-      if (ok.length === 0) throw new Error("không tải được ảnh nào");
+  const viaCodex = (items: VisionItem[]) =>
+    withDownloadedImages(items, toImageUrl, (ok, files) => {
       const text = [
         prompt,
-        `PRODUCTS (image N is attached as the N-th image):\n${ok.map(({ item }, i) => `${i + 1}. ${item.asin} | ${item.title}`).join("\n")}`,
+        `PRODUCTS (image N is attached as the N-th image):\n${ok.map((item, i) => `${i + 1}. ${item.asin} | ${item.title}`).join("\n")}`,
         "Reply with the JSON only. Do not run any commands, do not read or write files.",
       ].join("\n\n");
-      return await runCodex(text, ok.map((o) => o.file));
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  };
-  return (items) => codexThenApi(`AI xem ảnh ${items.length} ASIN`, () => viaCodex(items), () => fallback(items), log);
+      return runCodex(text, files);
+    });
+  return (items) => codexThenApi(`AI xem ảnh ${items.length} ASIN`, () => viaCodex(items), () => fallback(items), log, backup);
 }

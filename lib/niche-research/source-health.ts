@@ -51,7 +51,7 @@ const AMAZON_ERROR_RE = /page\.goto|amazon|captcha|net::ERR|Timeout \d+ms|naviga
 const SS_ERROR_RE = /sellersprite/i;
 /** Lỗi AI: chỉ khớp tên rõ ràng (bản cũ /AI/i khớp cả "waiting" trong log Playwright → đếm nhầm lỗi Amazon thành lỗi AI). */
 const AI_ERROR_RE = /AI phân loại lỗi|CheapKey|\bCodex\b|\bGemini\b|\bOpenAI\b/;
-const AI_LOG_ERROR_RE = /(Codex lỗi|API lỗi|Codex hết hạn mức|AI phân loại lỗi)/;
+const AI_LOG_ERROR_RE = /(Codex lỗi|API lỗi|Claude lỗi|Codex hết hạn mức|AI phân loại lỗi)/;
 
 export async function getSourceHealth(teamId: string): Promise<SourceHealth[]> {
   const sql = await getDatabaseClient();

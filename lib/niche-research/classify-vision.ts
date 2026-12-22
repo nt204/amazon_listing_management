@@ -7,7 +7,8 @@ import { resolveModelConfig } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
 import { normalizeProductType } from "./classify";
-import { codexEnabled, codexFirstVision } from "./codex-client";
+import { claudeCliEnabled, claudeCliVision } from "./claude-cli-client";
+import { codexEnabled, codexFirstVision, withDownloadedImages } from "./codex-client";
 import {
   isBigBrand,
   titleNamesProduct,
@@ -112,7 +113,12 @@ function defaultCaller(productType: string, log: (message: string) => void): Vis
     }
   };
   // Máy quét bật Codex (NICHE_RESEARCH_USE_CODEX=1 hoặc file cờ): xem ảnh bằng Codex trước, lỗi thì API
-  return codexEnabled() ? codexFirstVision(PROMPT, api, (url) => amazonThumbnail(url), log) : api;
+  // Bật Claude CLI thì Claude đứng giữa: Codex → Claude → API
+  if (!codexEnabled()) return api;
+  const small = (url: string) => amazonThumbnail(url);
+  if (!claudeCliEnabled()) return codexFirstVision(PROMPT, api, small, log);
+  const claude = claudeCliVision(PROMPT, api, (items, run) => withDownloadedImages(items, small, run), log);
+  return codexFirstVision(PROMPT, claude, small, log, "Claude/API");
 }
 
 export function parseVisionVerdicts(content: string, asins: string[]): VisionVerdict[] {

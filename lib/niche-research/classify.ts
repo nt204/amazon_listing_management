@@ -3,6 +3,7 @@
 import { createModelClient, resolveModelConfig, type ModelClient } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
+import { claudeCliClient, claudeCliEnabled } from "./claude-cli-client";
 import { apiFirstClient, codexEnabled } from "./codex-client";
 import {
   normalizeNiche,
@@ -93,8 +94,9 @@ export function createClient(log: (message: string) => void): ModelClient {
   const api = createModelClient(
     resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }),
   );
-  // Máy quét bật Codex: tiêu đề vẫn gọi API trước (nhanh, ít token), API lỗi thì Codex; ảnh thì Codex trước
-  return codexEnabled() ? apiFirstClient(api, log) : api;
+  // Máy quét: tiêu đề gọi API trước (nhanh, ít token); API lỗi thì Claude CLI (nếu bật), rồi Codex. Ảnh thì Codex trước.
+  if (!codexEnabled()) return api;
+  return apiFirstClient(api, log, claudeCliEnabled() ? (codex) => claudeCliClient(codex, log) : undefined);
 }
 
 export async function classifyAsins(
