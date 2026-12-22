@@ -512,7 +512,7 @@ export function TrelloBoardView({
         body: JSON.stringify({ name: newBrandName.trim(), guidelines: newBrandGuidelines.trim() }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Không thể tạo thương hiệu.");
+      if (!res.ok) throw new Error(data.error || "Không thể tạo brand.");
       if (data.brand) {
         setAddedBrands((current) => [data.brand, ...current.filter((brand) => brand.id !== data.brand.id)]);
         setBrandProfileId(data.brand.id);
@@ -520,9 +520,9 @@ export function TrelloBoardView({
       setNewBrandName("");
       setNewBrandGuidelines("");
       setShowAddBrandModal(false);
-      setSuccessMsg(`Đã thêm thương hiệu "${newBrandName.trim()}" thành công!`);
+      setSuccessMsg(`Đã thêm brand "${newBrandName.trim()}" thành công!`);
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : "Lỗi thêm thương hiệu.");
+      setError(err instanceof Error ? err.message : "Lỗi thêm brand.");
     } finally {
       setAddingBrand(false);
     }
@@ -1067,20 +1067,20 @@ export function TrelloBoardView({
     if (!idToDelete) return;
     const brandObj = localBrands.find((b) => b.id === idToDelete);
     const brandName = brandObj ? brandObj.name : "này";
-    if (!confirm(`Bạn có chắc chắn muốn xóa thương hiệu "${brandName}" không?`)) return;
+    if (!confirm(`Bạn có chắc chắn muốn xóa brand "${brandName}" không?`)) return;
     try {
       const res = await fetch(`/api/brands?id=${idToDelete}`, { method: "DELETE" });
       if (res.ok) {
         setAddedBrands((current) => current.filter((brand) => brand.id !== idToDelete));
         setDeletedBrandIds((current) => new Set(current).add(idToDelete));
         if (brandProfileId === idToDelete) setBrandProfileId("");
-        setSuccessMsg(`Đã xóa thương hiệu "${brandName}" thành công.`);
+        setSuccessMsg(`Đã xóa brand "${brandName}" thành công.`);
         setError("");
       } else {
-        setError("Không thể xóa thương hiệu.");
+        setError("Không thể xóa brand.");
       }
     } catch {
-      setError("Lỗi khi xóa thương hiệu.");
+      setError("Lỗi khi xóa brand.");
     }
   };
 
@@ -1302,22 +1302,24 @@ export function TrelloBoardView({
 
               {/* Brand Card Dropdown */}
               <div className="relative z-40">
-                <div className="flex items-center gap-1">
+                <div
+                  className={`flex items-center rounded-2xl border pr-2 transition-all duration-150 shadow-2xs ${openDropdown === "brand"
+                    ? "border-blue-400 bg-white ring-2 ring-blue-100 shadow-xs"
+                    : "border-slate-200/80 bg-slate-50/90 hover:border-blue-300 hover:bg-white hover:shadow-xs"
+                    }`}
+                >
                   <button
                     type="button"
                     data-tour="lst-brand-dropdown"
                     data-tour-safe
                     onClick={() => setOpenDropdown((prev) => (prev === "brand" ? null : "brand"))}
-                    className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition-all duration-150 cursor-pointer shadow-2xs ${openDropdown === "brand"
-                      ? "border-blue-400 bg-white ring-2 ring-blue-100 shadow-xs"
-                      : "border-slate-200/80 bg-slate-50/90 hover:border-blue-300 hover:bg-white hover:shadow-xs"
-                      }`}
+                    className="flex items-center gap-2.5 rounded-2xl py-2 pl-3.5 pr-2 text-left cursor-pointer"
                   >
                     <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-blue-100 text-blue-700 shrink-0">
                       <TagIcon className="h-4 w-4" weight="bold" />
                     </div>
                     <div className="min-w-0 pr-1">
-                      <label className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">THƯƠNG HIỆU</label>
+                      <label className="block text-[9px] font-extrabold text-slate-400 uppercase tracking-wider">BRAND</label>
                       <div className="flex items-center gap-1 text-xs font-bold text-slate-900">
                         <span className="truncate max-w-[130px]">
                           {localBrands.find((b) => b.id === brandProfileId)?.name || "Chọn Brand..."}
@@ -1336,8 +1338,9 @@ export function TrelloBoardView({
                     data-tour="lst-btn-add-brand"
                     data-tour-safe
                     onClick={() => setShowAddBrandModal(true)}
-                    className="flex h-9 w-9 items-center justify-center rounded-2xl border border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100 hover:border-blue-300 text-sm font-black transition shrink-0 cursor-pointer shadow-2xs"
-                    title="Thêm thương hiệu mới"
+                    aria-label="Thêm brand mới"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-100 text-sm font-black text-blue-700 transition hover:bg-blue-200 cursor-pointer"
+                    title="Thêm brand mới"
                   >
                     +
                   </button>
@@ -1346,7 +1349,7 @@ export function TrelloBoardView({
                 {openDropdown === "brand" && (
                   <div className="absolute left-0 top-full mt-2 w-64 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-md p-1.5 shadow-xl animate-in fade-in zoom-in-95 duration-150 z-50">
                     <div className="px-3 py-1.5 text-[10px] font-extrabold text-slate-400 uppercase tracking-wider border-b border-slate-100">
-                      Thương Hiệu
+                      Brand
                     </div>
                     <div className="mt-1 space-y-0.5 max-h-56 overflow-y-auto thin-scrollbar">
                       <button
@@ -1393,7 +1396,7 @@ export function TrelloBoardView({
                         }}
                         className="flex w-full items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-bold text-indigo-600 hover:bg-indigo-50 transition cursor-pointer"
                       >
-                        <span>+ Thêm thương hiệu mới...</span>
+                        <span>+ Thêm brand mới...</span>
                       </button>
                     </div>
                   </div>
@@ -1409,13 +1412,8 @@ export function TrelloBoardView({
 
                   return (
                     <>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          data-tour="lst-template-dropdown"
-                          data-tour-safe
-                          onClick={() => setOpenDropdown((prev) => (prev === "template" ? null : "template"))}
-                          className={`flex items-center gap-2.5 rounded-2xl border px-3.5 py-2 text-left transition-all duration-150 cursor-pointer shadow-2xs ${
+                      <div
+                        className={`flex items-center rounded-2xl border pr-2 transition-all duration-150 shadow-2xs ${
                             openDropdown === "template"
                               ? isCurrentReady
                                 ? "border-emerald-400 bg-white ring-2 ring-emerald-100 shadow-xs"
@@ -1425,7 +1423,14 @@ export function TrelloBoardView({
                                 : destinationTemplates.length > 0
                                   ? "border-amber-300 bg-amber-50/80 hover:border-amber-400 hover:bg-amber-100/90 hover:shadow-xs"
                                   : "border-slate-200 bg-slate-50/80 hover:border-slate-300 hover:bg-slate-100/90"
-                          }`}
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          data-tour="lst-template-dropdown"
+                          data-tour-safe
+                          onClick={() => setOpenDropdown((prev) => (prev === "template" ? null : "template"))}
+                          className="flex items-center gap-2.5 rounded-2xl py-2 pl-3.5 pr-2 text-left cursor-pointer"
                         >
                           <div className={`flex h-7 w-7 items-center justify-center rounded-xl shrink-0 ${
                             isCurrentReady
@@ -1475,7 +1480,7 @@ export function TrelloBoardView({
                           data-tour-safe
                           onClick={openAddTemplateModal}
                           aria-label="Quản lý và thêm template"
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-2xl border border-emerald-200 bg-emerald-100 text-xs font-black text-emerald-900 transition hover:bg-emerald-200 cursor-pointer shadow-2xs"
+                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-100 text-sm font-black text-emerald-900 transition hover:bg-emerald-200 cursor-pointer"
                           title="Quản lý và thêm template"
                         >
                           +
@@ -2783,7 +2788,7 @@ export function TrelloBoardView({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
               <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
                 <TagIcon className="h-5 w-5 text-sky-600" />
-                Thêm Thương Hiệu Mới
+                Thêm Brand Mới
               </h3>
               <button
                 type="button"
@@ -2795,7 +2800,7 @@ export function TrelloBoardView({
             </div>
             {localBrands.length > 0 && (
               <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
-                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">Thương hiệu hiện có</label>
+                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider mb-2">Brand hiện có</label>
                 <div className="max-h-32 overflow-y-auto space-y-1.5 pr-1">
                   {localBrands.map((b) => (
                     <div key={b.id} className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 border border-slate-200 text-xs">
@@ -2804,7 +2809,7 @@ export function TrelloBoardView({
                         type="button"
                         onClick={() => handleDeleteBrand(b.id)}
                         className="text-rose-500 hover:text-rose-700 text-xs font-bold px-2 py-0.5 rounded hover:bg-rose-50 transition"
-                        title="Xóa thương hiệu này"
+                        title="Xóa brand này"
                       >
                         <span className="flex items-center gap-1"><XIcon className="h-3 w-3" /> Xóa</span>
                       </button>
@@ -2815,7 +2820,7 @@ export function TrelloBoardView({
             )}
             <form onSubmit={handleAddBrand} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Tên thương hiệu *</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Tên brand *</label>
                 <input
                   type="text"
                   required
@@ -2826,7 +2831,7 @@ export function TrelloBoardView({
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Hướng dẫn thương hiệu (Guidelines)</label>
+                <label className="block text-xs font-bold text-slate-700 mb-1">Hướng dẫn brand (Guidelines)</label>
                 <textarea
                   rows={3}
                   value={newBrandGuidelines}
@@ -2849,7 +2854,7 @@ export function TrelloBoardView({
                   className="rounded-xl bg-sky-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-sky-700 disabled:opacity-50 flex items-center gap-2"
                 >
                   {addingBrand && <SpinnerIcon className="h-4 w-4 animate-spin" />}
-                  Tạo Thương Hiệu
+                  Tạo Brand
                 </button>
               </div>
             </form>
@@ -2885,7 +2890,7 @@ export function TrelloBoardView({
             <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="flex items-center justify-between gap-2 mb-1.5">
                 <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">
-                  Thương hiệu / Brand áp dụng *
+                  Brand áp dụng *
                 </label>
                 {detectedTemplateBrand && (
                   <span className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full">
@@ -2902,7 +2907,7 @@ export function TrelloBoardView({
                   }}
                   className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-500"
                 >
-                  <option value="">-- Chọn Thương Hiệu --</option>
+                  <option value="">-- Chọn Brand --</option>
                   {localBrands.map((b) => (
                     <option key={b.id} value={b.id}>{b.name}</option>
                   ))}
@@ -2918,7 +2923,7 @@ export function TrelloBoardView({
               </div>
             </div>
 
-            {/* Danh sách Template của Thương hiệu đang chọn */}
+            {/* Danh sách Template của Brand đang chọn */}
             <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
@@ -2933,11 +2938,11 @@ export function TrelloBoardView({
 
               {!selectedBrandName ? (
                 <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-400">
-                  Hãy chọn Thương hiệu ở trên để xem danh sách template.
+                  Hãy chọn Brand ở trên để xem danh sách template.
                 </div>
               ) : destinationTemplates.length === 0 ? (
                 <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-400">
-                  Thương hiệu này chưa có template nào. Hãy nhập tên phôi và tải file bên dưới.
+                  Brand này chưa có template nào. Hãy nhập tên phôi và tải file bên dưới.
                 </div>
               ) : (
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 thin-scrollbar">

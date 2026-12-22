@@ -8,8 +8,8 @@ Dùng **Listing** để lấy thẻ sản phẩm từ Trello, tạo nội dung b
 
 1. Chọn **Listing** ở menu bên trái.
 2. Mở **AI Model** để chọn model cho lượt tạo nội dung.
-3. Chọn **Thương hiệu** đúng với sản phẩm. Nút **+** cạnh mục này mở phần quản lý thương hiệu.
-4. Chọn **Template** đúng loại sản phẩm. Nút **+** cạnh mục này mở phần quản lý template.
+3. Chọn **Brand** đúng với sản phẩm. Nút **+** trong ô này mở phần quản lý thương hiệu.
+4. Chọn **Template** đúng loại sản phẩm. Nút **+** trong ô này mở phần quản lý template.
 5. **Cột đầu Listing** hiển thị thẻ chờ xử lý.
 6. **Cột đích Listing** hiển thị thẻ ở cột kết quả trên Trello.
 7. Mở **Lịch Sử Batch** để xem tiến độ hoặc tải kết quả của các lần chạy.
@@ -35,9 +35,9 @@ Nếu kiểm tra thất bại, mở link trong Trello để xác nhận đúng b
 
 ![Hộp thêm thương hiệu với tên, hướng dẫn và nút lưu được đánh số](images/listing/04-thuong-hieu.png)
 
-1. Mở **Thương hiệu** và chọn brand của SKU sắp chạy.
-2. Nếu chưa có brand, bấm **+** cạnh mục **Thương hiệu**, nhập tên (1) và mô tả quy tắc viết (2). Ví dụ, ghi giọng văn, cách viết tiêu đề và cụm từ thương hiệu yêu cầu tránh.
-3. Bấm **Tạo Thương Hiệu** (3) rồi chọn lại brand trên thanh công cụ. Kiểm tra danh sách template đã chuyển sang đúng brand.
+1. Mở **Brand** và chọn brand của SKU sắp chạy.
+2. Nếu chưa có brand, bấm **+** trong ô **Brand**, nhập tên (1) và mô tả quy tắc viết (2). Ví dụ, ghi giọng văn, cách viết tiêu đề và cụm từ thương hiệu yêu cầu tránh.
+3. Bấm **Tạo Brand** (3) rồi chọn lại brand trên thanh công cụ. Kiểm tra danh sách template đã chuyển sang đúng brand.
 
 ### Chọn, thêm hoặc cập nhật template
 
@@ -55,7 +55,7 @@ Nếu kiểm tra thất bại, mở link trong Trello để xác nhận đúng b
 
 1. Trong **Cột đầu Listing**, tìm đúng thẻ. Dùng **Sắp xếp**, phân trang hoặc đổi sang dạng dòng thu gọn để duyệt nhanh hơn.
 2. Đối chiếu tên thẻ, SKU và ảnh mockup với sản phẩm. Bấm ảnh để phóng to khi cần. Nếu thẻ thiếu ảnh hoặc thông tin, bổ sung trên Trello rồi bấm **Làm Mới**.
-3. Kiểm tra **AI Model**, **Thương hiệu** và **Template** đang chọn.
+3. Kiểm tra **AI Model**, **Brand** và **Template** đang chọn.
 4. Bấm **Tạo Listing & Đính Kèm** trên thẻ. Ở dạng dòng thu gọn, dùng **Tạo Listing** (2). Bạn cũng có thể kéo thẻ từ cột đầu sang cột đích để bắt đầu xử lý.
 5. Theo dõi tiến độ. Nếu cần dừng trong lúc xử lý, dùng **Ngắt** trên thẻ. Trước khi chạy lại, kiểm tra file đã có trên thẻ Trello để tránh tạo trùng.
 6. Khi có kết quả, mở **Chi Tiết Listing Đã Sinh** để đối chiếu SKU, tiêu đề, bullet points, mô tả và từ khóa với sản phẩm. Kiểm tra kích thước, chất liệu và các thông tin AI có thể diễn giải sai.
@@ -63,7 +63,7 @@ Nếu kiểm tra thất bại, mở link trong Trello để xác nhận đúng b
 
 ## 5. Chạy nhiều SKU bằng Batch Listing
 
-1. Chọn cùng một **Thương hiệu** và **Template** cho nhóm SKU tương thích. Nếu SKU dùng khác mẫu, chia thành các lượt chạy riêng.
+1. Chọn cùng một **Brand** và **Template** cho nhóm SKU tương thích. Nếu SKU dùng khác mẫu, chia thành các lượt chạy riêng.
 2. Tích chọn các thẻ trong **Cột đầu Listing**. Có nút **Chọn/Bỏ chọn tất cả** (1) ở đầu cột trong ảnh ở mục 4. Đọc lại số thẻ đã chọn trước khi gửi.
 3. Bấm **Batch Tạo Listing Cho … Thẻ** (3) trên thanh thao tác.
 4. Theo dõi thanh tiến độ batch phía trên. Batch chạy ngầm trên server nên có thể chuyển mục sau khi hệ thống xác nhận đã khởi tạo.

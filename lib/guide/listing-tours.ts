@@ -4,7 +4,7 @@ import type { GuideAction, GuideTour } from "@/lib/guide/types";
 // Phần tử trỏ tới bằng data-tour "lst-*" trong components/trello-board-view.tsx và components/listing-workspace.tsx.
 // Logic đối chiếu code 2026-11-28:
 // - Thẻ Trello ở cột đầu (chứa SKU, tên, ảnh, generic keywords) → AI tạo listing → đính kèm file Excel lên thẻ → chuyển thẻ sang cột đích.
-// - Người dùng cần chọn AI Model, Thương hiệu (Brand), và Template (phải ở trạng thái "Sẵn sàng" mới chạy được).
+// - Người dùng cần chọn AI Model, Brand, và Template (phải ở trạng thái "Sẵn sàng" mới chạy được).
 // - Có 2 cách tạo listing:
 //   1. Chạy lẻ từng thẻ: bấm "Tạo Listing" trên thẻ (hoặc kéo thả thẻ từ cột đầu sang cột đích).
 //   2. Chạy Batch: tick chọn các thẻ → thanh bar nổi hiện lên → bấm "Batch Tạo Listing Cho N Thẻ" (chạy song song tối đa 2 thẻ).
@@ -42,7 +42,7 @@ export const LISTING_TOURS: GuideTour[] = [
       },
       {
         target: "lst-brand-dropdown",
-        title: "Chọn Thương hiệu",
+        title: "Chọn Brand",
         body: "Chọn đúng Brand của shop để AI nạp đúng giọng văn và các mẫu câu thương hiệu chuẩn.",
         side: "bottom",
       },
