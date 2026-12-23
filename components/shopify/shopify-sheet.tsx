@@ -47,7 +47,7 @@ export function ratioColumns<R extends RatioBase>(order: ShopifyRatioKey[]): She
     value: (r) => shopifyRatios(r)[id],
     text: (r) => percent(shopifyRatios(r)[id]),
     total: (rows) => {
-      const t: RatioBase = { revenue: 0, adsFee: 0, baseCost: 0, profit: 0 };
+      const t: RatioBase = { revenue: 0, adsFee: 0, adsRevenue: 0, baseCost: 0, profit: 0 };
       for (const r of rows) for (const k of Object.keys(t) as (keyof RatioBase)[]) t[k] += r[k];
       return percent(shopifyRatios(t)[id]);
     },

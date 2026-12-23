@@ -16,7 +16,7 @@ type Sql = Awaited<ReturnType<typeof getDatabaseClient>>;
 export async function listShopifyStores(): Promise<ShopifyStore[]> {
   const sql = await getDatabaseClient();
   return sql<ShopifyStore[]>`SELECT id, name, order_prefix AS "orderPrefix", shop_domain AS "shopDomain",
-    last_synced_at IS NOT NULL AS synced FROM shopify_stores ORDER BY id`;
+    last_synced_at IS NOT NULL AS synced, cardinality(meta_ad_accounts) > 0 AS "adsSynced" FROM shopify_stores ORDER BY id`;
 }
 
 async function requireStore(storeId: number) {
@@ -89,7 +89,7 @@ async function loadRange(filter: RangeFilter) {
       FROM ${allBaseCosts(sql)} c WHERE order_code = ANY(${codes}::text[])
     `,
     sql<AdsInput[]>`
-      SELECT store_id AS "storeId", day::text AS date, campaign, spend::float8 AS spend FROM shopify_ads_daily
+      SELECT store_id AS "storeId", day::text AS date, campaign, spend::float8 AS spend, revenue::float8 AS revenue FROM shopify_ads_daily
       WHERE day BETWEEN ${start}::date AND ${end}::date AND (${storeId}::int IS NULL OR store_id = ${storeId}::int)
     `,
     sql<SkuMapInput[]>`
@@ -171,7 +171,7 @@ export async function listShopifyRaw(tab: RawTab, filter: PageFilter): Promise<P
       ORDER BY x.txn_at DESC, x.id DESC ${page}`;
   } else if (tab === "ads") {
     rows = await sql`
-      SELECT x.id::text, s.name AS store, x.day::text AS at, x.campaign, x.spend::float8, x.source, COUNT(*) OVER ()::int AS full_count
+      SELECT x.id::text, s.name AS store, x.day::text AS at, x.campaign, x.spend::float8, x.revenue::float8, x.source, COUNT(*) OVER ()::int AS full_count
       FROM shopify_ads_daily x JOIN shopify_stores s ON s.id = x.store_id
       WHERE TRUE ${store} ${between(sql`x.day`)} ${like ? sql`AND x.campaign ILIKE ${like}` : sql``}
       ORDER BY x.day DESC, x.spend DESC, x.id ${page}`;
@@ -383,7 +383,10 @@ export async function importShopifyTables(tables: Table[], storeId: number, by: 
     } else if (kind === "ads") {
       const p = parseAds(table);
       errors.push(...p.errors);
-      add(kind, assignStores(p.rows, stores, storeId, errors), (sql, rows) => saveAds(sql, rows, by));
+      const rows = assignStores(p.rows, stores, storeId, errors);
+      const synced = stores.find((s) => s.adsSynced && rows.some((r) => r.storeId === s.id));
+      if (synced) throw new ApiError(`Ads của ${synced.name} đã lấy tự động từ Meta, nhập thêm sẽ bị tính hai lần. Chưa lưu gì.`, 400);
+      add(kind, rows, (sql, list) => saveAds(sql, list, by));
     } else {
       add(kind, assignStores(parseSkuMap(table).rows, stores, storeId, errors), (sql, rows) => saveSkuMap(sql, rows, by));
     }

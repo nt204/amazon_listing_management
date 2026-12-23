@@ -33,6 +33,8 @@ export interface AdsInput {
   date: string;
   campaign: string;
   spend: number;
+  /** Doanh thu Meta ghi nhận cho quảng cáo; ads nhập từ file = 0. */
+  revenue: number;
 }
 export interface SkuMapInput {
   storeId: number;
@@ -98,7 +100,7 @@ export function buildDays(rows: ShopifyFeeRow[], ads: AdsInput[]): ShopifyDay[] 
     let day = days.get(key);
     if (!day) {
       day = {
-        storeId, date, revenue: 0, adsFee: 0, baseCost: 0, shopifyFee: 0, refund: 0, other: 0,
+        storeId, date, revenue: 0, adsFee: 0, adsRevenue: 0, baseCost: 0, shopifyFee: 0, refund: 0, other: 0,
         profit: 0, orders: 0, units: 0, missingCost: 0,
       };
       days.set(key, day);
@@ -116,12 +118,17 @@ export function buildDays(rows: ShopifyFeeRow[], ads: AdsInput[]): ShopifyDay[] 
     if (r.isFirstCharge) d.orders += 1;
     if (r.missingCost) d.missingCost += 1;
   }
-  for (const a of ads) dayOf(a.storeId, a.date).adsFee += a.spend;
+  for (const a of ads) {
+    const d = dayOf(a.storeId, a.date);
+    d.adsFee += a.spend;
+    d.adsRevenue += a.revenue;
+  }
   return [...days.values()]
     .map((d) => ({
       ...d,
       revenue: round2(d.revenue),
       adsFee: round2(d.adsFee),
+      adsRevenue: round2(d.adsRevenue),
       baseCost: round2(d.baseCost),
       shopifyFee: round2(d.shopifyFee),
       refund: round2(d.refund),
@@ -146,7 +153,7 @@ export function buildSkuRows(rows: ShopifyFeeRow[], lines: LineInput[], ads: Ads
       const m = mapBySku.get(key);
       row = {
         storeId, sku, mockup: m?.mockup ?? "", picMkt: m?.picMkt ?? "",
-        revenue: 0, units: 0, adsFee: 0, baseCost: 0, shopifyFee: 0, refund: 0, profit: 0,
+        revenue: 0, units: 0, adsFee: 0, adsRevenue: 0, baseCost: 0, shopifyFee: 0, refund: 0, profit: 0,
       };
       out.set(key, row);
     }
@@ -179,7 +186,9 @@ export function buildSkuRows(rows: ShopifyFeeRow[], lines: LineInput[], ads: Ads
   for (const a of ads) {
     const campaign = a.campaign.toUpperCase();
     const hit = campaign ? known.find((k) => k.storeId === a.storeId && campaign.includes(k.sku.toUpperCase())) : undefined;
-    rowOf(a.storeId, hit?.sku ?? "").adsFee += a.spend;
+    const row = rowOf(a.storeId, hit?.sku ?? "");
+    row.adsFee += a.spend;
+    row.adsRevenue += a.revenue;
   }
   // Không làm tròn từng dòng: cộng các SKU phải ra đúng tổng của kỳ
   return [...out.values()]

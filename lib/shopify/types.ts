@@ -30,6 +30,8 @@ export interface ShopifyStore {
   /** Có = đơn và giao dịch lấy tự động từ Shopify. */
   shopDomain: string | null;
   synced: boolean;
+  /** Ads lấy tự động từ Meta: không nhận nhập tay. */
+  adsSynced: boolean;
 }
 
 /** Số liệu 1 store trong 1 ngày. Các khoản chi là số dương; refund / other giữ dấu của Shopify (âm = trừ tiền). */
@@ -38,6 +40,8 @@ export interface ShopifyDay {
   date: string;
   revenue: number;
   adsFee: number;
+  /** Doanh thu Meta ghi nhận cho quảng cáo (chỉ để tính ACOS). */
+  adsRevenue: number;
   baseCost: number;
   shopifyFee: number;
   refund: number;
@@ -88,6 +92,8 @@ export interface ShopifySkuRow {
   revenue: number;
   units: number;
   adsFee: number;
+  /** Doanh thu Meta ghi nhận cho quảng cáo (chỉ để tính ACOS). */
+  adsRevenue: number;
   baseCost: number;
   shopifyFee: number;
   refund: number;

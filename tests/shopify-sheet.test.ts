@@ -52,7 +52,7 @@ test("giãn cột: chỉ cột chưa khóa / chưa tự chỉnh nhận phần d�
 });
 
 test("tỷ lệ: công thức như Amazon, thiếu số liệu thì để trống", () => {
-  const r = shopifyRatios({ revenue: 200, adsFee: 50, baseCost: 40, profit: 60 });
-  assert.deepEqual(r, { margin: 0.3, roi: 1.5, tacos: 0.25, acos: null });
-  assert.deepEqual(shopifyRatios({ revenue: 0, adsFee: 0, baseCost: 0, profit: -5 }), { margin: null, roi: null, tacos: null, acos: null });
+  const r = shopifyRatios({ revenue: 200, adsFee: 50, adsRevenue: 125, baseCost: 40, profit: 60 });
+  assert.deepEqual(r, { margin: 0.3, roi: 1.5, tacos: 0.25, acos: 0.4 });
+  assert.deepEqual(shopifyRatios({ revenue: 0, adsFee: 0, adsRevenue: 0, baseCost: 0, profit: -5 }), { margin: null, roi: null, tacos: null, acos: null });
 });

@@ -42,7 +42,8 @@ const COLUMNS: Record<TableTab, Col[]> = {
       text: (r) => (r.presentment_amount == null ? "" : `${amount2(r.presentment_amount as number)} ${r.presentment_currency ?? ""}`),
     },
   ],
-  ads: [date("at", "Date", 130), str("store", "Store"), str("campaign", "Campaign", 400), num("spend", "Ads Fee", 120)],
+  ads: [date("at", "Date", 130), str("store", "Store"), str("campaign", "Campaign", 400), num("spend", "Ads Fee", 120),
+    { ...num("revenue", "Ads Revenue", 140), note: "Giá trị đơn hàng Meta ghi nhận cho quảng cáo, dùng để tính ACOS." }],
   basecost: [
     textColumn("raw_code", "Order ID", (r) => `${r.raw_code}${r.is_reship ? ` (gửi lại của ${r.order_code})` : ""}`, { width: 230 }),
     str("store", "Store"), num("cost", "NetPrice", 120),

@@ -116,7 +116,7 @@ export function ShopifyDashboardView({ refreshKey, onRefresh }: { refreshKey: nu
     { id: "profit", note: SHOPIFY_FORMULAS.profit, label: "Profit", accent: "emerald", icon: CoinsIcon, format: money, negativeRed: true, of: (t) => t.profit },
     { id: "margin", note: "Profit ÷ Revenue.", label: "Margin", accent: "teal", icon: PercentIcon, format: pct, negativeRed: true, of: (t) => t.margin },
     { id: "units", note: "Số lượng bán, tính một lần cho mỗi đơn. Không tính Tip.", label: "Units", accent: "amber", icon: ShoppingBagIcon, format: (v) => int.format(Math.round(v)), of: (t) => t.quantity },
-    { id: "ads", note: "Tổng chi phí quảng cáo đã nhập ở Import → Ads.", label: "Ads fee", accent: "rose", icon: MegaphoneIcon, format: money, of: (t) => t.adsFee },
+    { id: "ads", note: "Tổng chi phí quảng cáo lấy từ Meta, xem ở Import → Ads.", label: "Ads fee", accent: "rose", icon: MegaphoneIcon, format: money, of: (t) => t.adsFee },
     { id: "basecost", note: "Tổng NetPrice ở Import → Basecost, ghép theo mã đơn.", label: "Base cost", accent: "indigo", icon: PackageIcon, format: money, of: (t) => t.basecost },
     { id: "fee", note: "Tổng cột Fee của mọi giao dịch.", label: "Shopify fee", accent: "cyan", icon: ReceiptIcon, format: money, of: (t) => t.amazonFee },
     { id: "refund", note: "Tổng tiền hoàn cho khách, tính theo ngày hoàn.", label: "Refund", accent: "rose", icon: ChartPieSliceIcon, format: money, of: (t) => t.returnCost },

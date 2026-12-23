@@ -88,7 +88,7 @@ test("profit theo ngày: trừ base cost một lần, refund vào ngày hoàn, b
     [{ storeId: 1, sku: "a", mockup: "", picMkt: "Thuan" }],
   );
   assert.deepEqual(rows[0].picMkt, ["Thuan"]);
-  const [d1, d2, d3] = buildDays(rows, [{ storeId: 1, date: "2026-12-08", campaign: "", spend: 20 }, { storeId: 1, date: "2026-12-10", campaign: "", spend: 5 }]);
+  const [d1, d2, d3] = buildDays(rows, [{ storeId: 1, date: "2026-12-08", campaign: "", spend: 20, revenue: 0 }, { storeId: 1, date: "2026-12-10", campaign: "", spend: 5, revenue: 0 }]);
   assert.deepEqual(
     [d1.revenue, d1.shopifyFee, d1.baseCost, d1.adsFee, d1.profit, d1.orders, d1.units, d1.missingCost],
     [160, 6, 13.4, 20, 120.6, 2, 3, 1],
@@ -101,8 +101,8 @@ test("theo SKU: chia tiền theo giá trị dòng, tổng không đổi, ads dò
   const lines = [line({ sku: "CAP-1", unitPrice: 30 }), line({ sku: "CAP-10", unitPrice: 10 })];
   const rows = buildFeeRows([txn({})], lines, [{ storeId: 1, orderCode: "rv1", cost: 8 }], []);
   const out = buildSkuRows(rows, lines, [
-    { storeId: 1, date: "2026-12-08", campaign: "test-cap-10-us", spend: 9 },
-    { storeId: 1, date: "2026-12-08", campaign: "khac", spend: 4 },
+    { storeId: 1, date: "2026-12-08", campaign: "test-cap-10-us", spend: 9, revenue: 0 },
+    { storeId: 1, date: "2026-12-08", campaign: "khac", spend: 4, revenue: 0 },
   ], []);
   const by = Object.fromEntries(out.map((r) => [r.sku, r]));
   assert.equal(by["CAP-1"].revenue, 75);

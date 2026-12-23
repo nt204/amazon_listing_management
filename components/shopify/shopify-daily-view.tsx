@@ -7,9 +7,9 @@ import { AccountingModuleSkeleton } from "@/components/accounting/accounting-ske
 import { ErrorNote, StoreSelect, amount2, controlClass, money2, useShopifyJson, viDate } from "./shopify-shared";
 import { ShopifySheet, ratioColumns, type SheetColumn } from "./shopify-sheet";
 
-type Totals = Pick<ShopifyDay, "revenue" | "adsFee" | "baseCost" | "shopifyFee" | "refund" | "other" | "profit" | "missingCost">;
+type Totals = Pick<ShopifyDay, "revenue" | "adsFee" | "adsRevenue" | "baseCost" | "shopifyFee" | "refund" | "other" | "profit" | "missingCost">;
 type DayRow = Totals & { date: string };
-const KEYS = ["revenue", "adsFee", "baseCost", "shopifyFee", "refund", "other", "profit", "missingCost"] as const;
+const KEYS = ["revenue", "adsFee", "adsRevenue", "baseCost", "shopifyFee", "refund", "other", "profit", "missingCost"] as const;
 const sum = (days: Totals[]): Totals => {
   const t = Object.fromEntries(KEYS.map((k) => [k, 0])) as Totals;
   for (const d of days) for (const k of KEYS) t[k] += d[k];
