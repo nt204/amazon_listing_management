@@ -203,9 +203,13 @@ export function ScannerPage({
           </Tile>
           <Tile
             label="ASIN POD"
-            title="Số ASIN POD (FBA + FBM) trong kho, đếm không trùng: một ASIN có ở nhiều ngách hay nhiều lượt quét chỉ tính một lần."
+            title={
+              status.podStats
+                ? `Quét trong kho: ${num(status.podStats.scanned)} ASIN POD (FBA + FBM) duy nhất qua mọi lượt quét. Đã loại: ${num(status.podStats.excluded)} ASIN lạc đề. Còn lại: ${num(status.podStats.onTopic)} đúng chủ đề, trong đó ${num(status.podStats.displayed)} đang hiển thị ở Khám phá ngách (lượt gần nhất của các ngách đang bật; phần còn lại thuộc lượt cũ hoặc ngách tạm dừng).`
+                : "Số ASIN POD (FBA + FBM) trong kho, đếm không trùng: một ASIN có ở nhiều ngách hay nhiều lượt quét chỉ tính một lần."
+            }
           >
-            <p className={tileValue}>{num(status.podAsins ?? 0)}</p>
+            <p className={tileValue}>{num(status.podStats?.scanned ?? status.podAsins ?? 0)}</p>
           </Tile>
           <Tile
             label="Tốc độ"

@@ -601,6 +601,8 @@ export interface ScanStatus {
   speed: { lastHour: number; last24h: number; avgSeconds: number | null; lanes: number };
   /** Số ASIN POD (FBA + FBM) duy nhất trong kho — một ASIN có ở nhiều ngách / nhiều lượt quét chỉ tính một lần. */
   podAsins: number;
+  /** Giải thích chi tiết ASIN POD: đã quét trong kho, đúng chủ đề (bỏ lạc đề), đang hiển thị ở Khám phá ngách. */
+  podStats?: { scanned: number; onTopic: number; excluded: number; displayed: number };
 }
 
 /**
@@ -752,6 +754,56 @@ export async function countResumeHitsStock(): Promise<number> {
   return row?.n ?? 0;
 }
 
+const POD_STATS_CACHE_MS = 3 * 60_000;
+const podStatsCache = new Map<
+  string,
+  { at: number; value: { scanned: number; onTopic: number; excluded: number; displayed: number } }
+>();
+
+/** Đếm ASIN POD (không trùng): trong kho / đúng chủ đề / lạc đề / đang hiển thị ở Khám phá ngách (cache 3 phút). */
+async function getCachedPodAsinStats(teamId: string) {
+  const hit = podStatsCache.get(teamId);
+  if (hit && Date.now() - hit.at < POD_STATS_CACHE_MS) return hit.value;
+  const sql = await getDatabaseClient();
+  // Đọc từ index idx_niche_items_pod_asin và idx_niche_items_pod_ontopic (migration 240; điều kiện WHERE phải khớp index).
+  const [[allRow], [onTopicRow], [displayedRow]] = await Promise.all([
+    sql<{ n: number }[]>`
+      SELECT count(DISTINCT i.asin)::int AS n FROM niche_research_items i
+      JOIN niche_research_runs r ON r.id = i.run_id
+      WHERE r.team_id = ${teamId} AND i.business_model LIKE 'POD%'
+    `,
+    sql<{ n: number }[]>`
+      SELECT count(DISTINCT i.asin)::int AS n FROM niche_research_items i
+      JOIN niche_research_runs r ON r.id = i.run_id
+      WHERE r.team_id = ${teamId}
+        AND i.business_model LIKE 'POD%'
+        AND COALESCE(i.data->>'offTopic', 'false') <> 'true'
+    `,
+    sql<{ n: number }[]>`
+      SELECT count(DISTINCT i.asin)::int AS n FROM niche_research_items i
+      WHERE i.run_id = ANY(
+        SELECT DISTINCT ON (r.watch_item_id) r.id
+        FROM niche_research_runs r
+        JOIN niche_watch_items w ON w.id = r.watch_item_id AND w.team_id = ${teamId} AND w.active
+        WHERE r.team_id = ${teamId} AND r.status = 'completed'
+        ORDER BY r.watch_item_id, r.created_at DESC
+      )
+      AND i.business_model LIKE 'POD%'
+      AND COALESCE(i.data->>'offTopic', 'false') <> 'true'
+    `,
+  ]);
+  const scanned = allRow?.n ?? 0;
+  const onTopic = onTopicRow?.n ?? 0;
+  const value = {
+    scanned,
+    onTopic,
+    excluded: Math.max(0, scanned - onTopic),
+    displayed: displayedRow?.n ?? 0,
+  };
+  podStatsCache.set(teamId, { at: Date.now(), value });
+  return value;
+}
+
 /** Trạng thái máy quét cho màn "Quản lý quét". */
 export async function getScanStatus(teamId: string, dailyLimit: number): Promise<ScanStatus> {
   const sql = await getDatabaseClient();
@@ -797,12 +849,7 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
     WHERE team_id = ${teamId} AND watch_item_id IS NOT NULL AND status = 'completed'
       AND finished_at > NOW() - INTERVAL '24 hours'
   `;
-  // Đọc từ index idx_niche_items_pod_asin (migration 240; điều kiện POD phải khớp index). Trước đó TB 1 s trên prod
-  const [pod] = await sql<{ n: number }[]>`
-    SELECT count(DISTINCT i.asin)::int AS n FROM niche_research_items i
-    JOIN niche_research_runs r ON r.id = i.run_id
-    WHERE r.team_id = ${teamId} AND i.business_model LIKE 'POD%'
-  `;
+  const podStats = await getCachedPodAsinStats(teamId);
   const failures = await sql<{ seed_keyword: string; finished_at: Date | null; error: string | null }[]>`
     SELECT r.seed_keyword, r.finished_at, r.error FROM niche_watch_items w
     JOIN niche_research_runs r ON r.id = w.last_run_id
@@ -829,7 +876,8 @@ export async function getScanStatus(teamId: string, dailyLimit: number): Promise
       avgSeconds: speed?.avg_seconds != null ? Math.round(speed.avg_seconds) : null,
       lanes: speed?.lanes ?? 0,
     },
-    podAsins: pod?.n ?? 0,
+    podAsins: podStats.scanned,
+    podStats,
     recentFailures: failures.map((f) => ({
       keyword: f.seed_keyword,
       at: f.finished_at?.toISOString() ?? null,
