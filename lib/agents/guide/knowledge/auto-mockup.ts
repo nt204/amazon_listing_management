@@ -12,6 +12,7 @@ export const AUTO_MOCKUP_KNOWLEDGE = `
 - Prompt = mô tả bối cảnh tiếng Anh của từng content ("🤖 Mô tả Bối Cảnh AI"). Prompt nằm trong mục sản phẩm, dùng chung cả team.
 1. Bấm "Quản Lý Mẫu SP & Content" (góc phải khu Mục sản phẩm).
 2. "Tạo Mới" để thêm mục (tên + icon), hoặc "Nhân bản mẫu này" ở một mục gần giống rồi sửa.
+- Cách nhanh cho phôi mới: "Tạo Mới" → nhập tên → "AI đề xuất content" → thêm 1–3 ảnh phôi → "Đề xuất content" → (trả lời câu hỏi nếu có) → sửa / đổi / bỏ trong 7 ý tưởng → "Viết prompt" → xem lại → "Lưu cho cả team". Chưa bấm lưu thì team chưa thấy; đóng hộp là mất bản nháp. Muốn dùng ChatGPT thì làm bước 3–4.
 3. "Thêm Hàng Loạt" → "Copy Prompt ChatGPT" (chép câu lệnh mẫu) → dán vào ChatGPT KÈM ẢNH PHÔI sản phẩm → ChatGPT trả về dòng "Loại Sản Phẩm: …" và 7 dòng "Content N | Ảnh N: Tên | Mô tả tiếng Anh".
 4. Dán nguyên kết quả vào ô → "Tự Động Phân Tích & Thêm Ngay". Có dòng Content 1 = thay TRỌN BỘ content cũ của mục; không có = thêm nối vào.
 5. Sửa từng content: tên + ô "🤖 Mô tả Bối Cảnh AI". Xong bấm "Hoàn Tất & Áp Dụng" để đóng hộp và dùng mục đó. Để trống ô này: 7 content chuẩn dùng prompt mặc định của hệ thống; content thêm mới mà để trống thì chỉ dựa vào tên (ảnh kém).

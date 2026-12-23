@@ -43,6 +43,7 @@ import {
   LightningIcon,
   ClockCounterClockwiseIcon,
 } from "@phosphor-icons/react";
+import { PresetAiDialog } from "./preset-ai-dialog";
 import { PresetHistoryDialog } from "./preset-history-dialog";
 
 interface ProductPresetModalProps {
@@ -78,6 +79,8 @@ export function ProductPresetModal({
   const [isCreatingCategory, setIsCreatingCategory] = useState<boolean>(false);
   const [newCategoryLabel, setNewCategoryLabel] = useState<string>("");
   const [createCategoryError, setCreateCategoryError] = useState<string>("");
+  /** Tên phôi đang nhờ AI đề xuất content; null = hộp AI đang đóng. */
+  const [aiLabel, setAiLabel] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const presetsRef = useRef<ProductCategoryPreset[]>([]);
@@ -201,25 +204,50 @@ export function ProductPresetModal({
     setIsCreatingCategory(true);
   };
 
+  const isLabelTaken = (label: string) =>
+    presets.some((p) => p.label.trim().toLowerCase() === label.toLowerCase());
+
+  const addNewPreset = (newP: ProductCategoryPreset) => {
+    handleSaveAll([...presets, newP], newP.id, true);
+    setSelectedId(newP.id);
+    onSelectCategory(newP.id, newP.contents);
+  };
+
+  const handleOpenAiSuggest = () => {
+    const label = newCategoryLabel.trim();
+    if (!label) {
+      setCreateCategoryError("Nhập tên loại sản phẩm trước.");
+      return;
+    }
+    if (isLabelTaken(label)) {
+      setCreateCategoryError(`⚠️ Tên loại sản phẩm "${label}" đã tồn tại! Vui lòng chọn tên khác.`);
+      return;
+    }
+    setIsCreatingCategory(false);
+    setAiLabel(label);
+  };
+
+  const handleSaveAiPreset = (icon: string, contents: MockupContentItem[]) => {
+    if (!aiLabel) return;
+    // Trong lúc làm bản nháp, người khác có thể đã tạo phôi cùng tên.
+    let label = aiLabel;
+    for (let counter = 2; isLabelTaken(label); counter++) label = `${aiLabel} (${counter})`;
+    addNewPreset(createNewPreset(label, icon, contents));
+    setAiLabel(null);
+    setNotice(`Đã tạo loại sản phẩm "${label}" với ${contents.length} content do AI đề xuất.`);
+  };
+
   const handleConfirmCreateCategory = (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     const label = newCategoryLabel.trim() || "Sản phẩm mới";
 
-    // Duplicate name check
-    const isDuplicate = presets.some(
-      (p) => p.label.trim().toLowerCase() === label.toLowerCase(),
-    );
-    if (isDuplicate) {
+    if (isLabelTaken(label)) {
       setCreateCategoryError(`⚠️ Tên loại sản phẩm "${label}" đã tồn tại! Vui lòng chọn tên khác.`);
       return;
     }
 
     setCreateCategoryError("");
-    const newP = createNewPreset(label);
-    const updated = [...presets, newP];
-    handleSaveAll(updated, newP.id, true);
-    setSelectedId(newP.id);
-    onSelectCategory(newP.id, newP.contents);
+    addNewPreset(createNewPreset(label));
     setIsCreatingCategory(false);
     setNotice(
       `🎉 Đã tạo loại sản phẩm "${label}". Dán nội dung từ ChatGPT vào mục '⚡ Thêm Hàng Loạt' để tự động nạp!`,
@@ -905,6 +933,14 @@ export function ProductPresetModal({
                 Hủy
               </button>
               <button
+                type="button"
+                onClick={handleOpenAiSuggest}
+                className="flex items-center gap-1.5 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
+              >
+                <SparkleIcon className="h-4 w-4" weight="fill" />
+                AI đề xuất content
+              </button>
+              <button
                 type="submit"
                 className="rounded-xl bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700 transition shadow-2xs"
               >
@@ -913,6 +949,10 @@ export function ProductPresetModal({
             </div>
           </form>
         </div>
+      )}
+
+      {aiLabel && (
+        <PresetAiDialog label={aiLabel} onClose={() => setAiLabel(null)} onSave={handleSaveAiPreset} />
       )}
 
       {/* Edit Category Meta Modal */}
