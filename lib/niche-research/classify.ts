@@ -3,6 +3,7 @@
 import { createModelClient, resolveModelConfig, type ModelClient } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
+import { agyCliClient, agyCliEnabled } from "./agy-cli-client";
 import { claudeCliClient, claudeCliEnabled } from "./claude-cli-client";
 import { apiFirstClient, codexEnabled } from "./codex-client";
 import {
@@ -94,9 +95,12 @@ export function createClient(log: (message: string) => void): ModelClient {
   const api = createModelClient(
     resolveModelConfig("NICHE_RESEARCH", { model: "gemini-3.5-flash-lite", fallbackModel: "gemini-3.1-flash-lite" }),
   );
-  // Máy quét: tiêu đề gọi API trước (nhanh, ít token); API lỗi thì Claude CLI (nếu bật), rồi Codex. Ảnh thì Codex trước.
+  // Máy quét: tiêu đề gọi API trước (nhanh, ít token); API lỗi thì Antigravity CLI, Claude CLI (nếu bật), rồi Codex. Ảnh thì Codex trước.
   if (!codexEnabled()) return api;
-  return apiFirstClient(api, log, claudeCliEnabled() ? (codex) => claudeCliClient(codex, log) : undefined);
+  return apiFirstClient(api, log, (codex) => {
+    const next = claudeCliEnabled() ? claudeCliClient(codex, log) : codex;
+    return agyCliEnabled() ? agyCliClient(next, log) : next;
+  });
 }
 
 export async function classifyAsins(

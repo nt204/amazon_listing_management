@@ -89,34 +89,38 @@ function runClaude(task: Task, system: string, input: string, images: string[] =
   });
 }
 
-function coolingDown(task: Task) {
+/** Một CLI dự phòng: tên trong nhật ký, file ghi giờ nghỉ, và lỗi nào thì phải nghỉ. */
+export type CliSource = { name: string; cooldownFile: string; isStop: (message: string) => boolean };
+const claudeSource = (task: Task): CliSource => ({ name: "Claude", cooldownFile: cooldownFile(task), isStop: isClaudeStopError });
+
+function coolingDown(file: string) {
   try {
-    return Date.now() < Number(readFileSync(cooldownFile(task), "utf8"));
+    return Date.now() < Number(readFileSync(file, "utf8"));
   } catch {
     return false;
   }
 }
 
-/** Claude CLI trước; lỗi, hết hạn mức hoặc đang tạm nghỉ thì `next`. */
-async function claudeThen<T>(task: Task, label: string, claude: () => Promise<T>, next: () => Promise<T>, log: (message: string) => void, signal?: AbortSignal): Promise<T> {
-  if (coolingDown(task)) {
-    log(`${label}: Claude đang tạm nghỉ (lỗi đăng nhập hoặc hết hạn mức trong 60 phút qua) → thử nguồn sau`);
+/** CLI trước; lỗi, hết hạn mức hoặc đang tạm nghỉ thì `next`. Dùng chung cho Claude và Antigravity. */
+export async function cliThen<T>(source: CliSource, label: string, run: () => Promise<T>, next: () => Promise<T>, log: (message: string) => void, signal?: AbortSignal): Promise<T> {
+  if (coolingDown(source.cooldownFile)) {
+    log(`${label}: ${source.name} đang tạm nghỉ (lỗi đăng nhập hoặc hết hạn mức trong 60 phút qua) → thử nguồn sau`);
     return next();
   }
   const started = Date.now();
   try {
-    const result = await claude();
-    log(`${label}: Claude CLI (${Math.round((Date.now() - started) / 1000)}s)`);
+    const result = await run();
+    log(`${label}: ${source.name} CLI (${Math.round((Date.now() - started) / 1000)}s)`);
     return result;
   } catch (error) {
     if (signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
-    const stop = isClaudeStopError(message);
+    const stop = source.isStop(message);
     if (stop) {
       mkdirSync(BASE_DIR, { recursive: true });
-      writeFileSync(cooldownFile(task), String(Date.now() + COOLDOWN_MS));
+      writeFileSync(source.cooldownFile, String(Date.now() + COOLDOWN_MS));
     }
-    log(`${label}: Claude lỗi (${message.slice(0, 200)}) → thử nguồn sau${stop ? ", 60 phút nữa mới dùng lại Claude" : ""}`);
+    log(`${label}: ${source.name} lỗi (${message.slice(0, 200)}) → thử nguồn sau${stop ? `, 60 phút nữa mới dùng lại ${source.name}` : ""}`);
     return next();
   }
 }
@@ -127,8 +131,8 @@ export function claudeCliClient(next: ModelClient, log: (message: string) => voi
       if (request.tools?.length) return next.complete(request);
       const text = (system: boolean) =>
         request.messages.filter((m) => (m.role === "system") === system).map((m) => String(m.content ?? "")).join("\n\n");
-      return claudeThen<ModelResponse>(
-        TEXT,
+      return cliThen<ModelResponse>(
+        claudeSource(TEXT),
         "AI",
         async () => ({ ...(await runClaude(TEXT, `${text(true)}\n\nReply with the JSON only.`, text(false), [], request.signal)), toolCalls: [], model: "claude-cli" }),
         () => next.complete(request),
@@ -152,5 +156,5 @@ export function claudeCliVision(
       const list = ok.map((it, i) => `${i + 1}. ${it.asin} | ${it.title}`).join("\n");
       return (await runClaude(VISION, `${prompt}\n\nReply with the JSON only.`, `PRODUCTS (image N is the N-th image):\n${list}`, files)).content;
     });
-  return (items) => claudeThen(VISION, `AI xem ảnh ${items.length} ASIN`, () => viaClaude(items), () => next(items), log);
+  return (items) => cliThen(claudeSource(VISION), `AI xem ảnh ${items.length} ASIN`, () => viaClaude(items), () => next(items), log);
 }

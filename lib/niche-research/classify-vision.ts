@@ -7,6 +7,7 @@ import { resolveModelConfig } from "../agent-core/model-gateway";
 import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
 import { normalizeProductType } from "./classify";
+import { agyCliEnabled, agyCliVision } from "./agy-cli-client";
 import { claudeCliEnabled, claudeCliVision } from "./claude-cli-client";
 import { codexEnabled, codexFirstVision, withDownloadedImages } from "./codex-client";
 import {
@@ -113,12 +114,21 @@ function defaultCaller(productType: string, log: (message: string) => void): Vis
     }
   };
   // Máy quét bật Codex (NICHE_RESEARCH_USE_CODEX=1 hoặc file cờ): xem ảnh bằng Codex trước, lỗi thì API
-  // Bật Claude CLI thì Claude đứng giữa: Codex → Claude → API
+  // Bật thêm CLI thì đứng giữa: Codex → Antigravity → Claude → API
   if (!codexEnabled()) return api;
   const small = (url: string) => amazonThumbnail(url);
-  if (!claudeCliEnabled()) return codexFirstVision(PROMPT, api, small, log);
-  const claude = claudeCliVision(PROMPT, api, (items, run) => withDownloadedImages(items, small, run), log);
-  return codexFirstVision(PROMPT, claude, small, log, "Claude/API");
+  const withImages: Parameters<typeof claudeCliVision>[2] = (items, run) => withDownloadedImages(items, small, run);
+  let next = api;
+  let backup = "API";
+  if (claudeCliEnabled()) {
+    next = claudeCliVision(PROMPT, next, withImages, log);
+    backup = `Claude/${backup}`;
+  }
+  if (agyCliEnabled()) {
+    next = agyCliVision(PROMPT, next, withImages, log);
+    backup = `Antigravity/${backup}`;
+  }
+  return codexFirstVision(PROMPT, next, small, log, backup);
 }
 
 export function parseVisionVerdicts(content: string, asins: string[]): VisionVerdict[] {

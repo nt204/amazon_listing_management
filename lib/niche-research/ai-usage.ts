@@ -47,11 +47,12 @@ export function parseAiUsage(value: unknown): AiUsage | null {
 /**
  * Giá USD / 1 triệu token [input, output]. Mặc định theo bảng giá Gemini công bố (ước tính — CheapKeyAI có thể
  * rẻ hơn); đặt NICHE_RESEARCH_AI_PRICES='{"gemini-3.5-flash-lite":[0.1,0.4]}' để dùng giá thật.
- * Codex, Claude CLI chạy bằng tài khoản đăng nhập trên máy quét → không tính tiền theo token.
+ * Codex, Claude CLI, Antigravity CLI chạy bằng tài khoản đăng nhập trên máy quét → không tính tiền theo token.
  */
 const DEFAULT_PRICES: Array<[RegExp, [number, number]]> = [
   [/codex/i, [0, 0]],
   [/claude-cli/i, [0, 0]],
+  [/agy-cli/i, [0, 0]],
   [/flash-lite/i, [0.1, 0.4]],
   [/flash/i, [0.3, 2.5]],
   [/pro/i, [1.25, 10]],
