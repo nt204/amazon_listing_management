@@ -29,6 +29,7 @@ export async function POST(request: Request) {
       storeName,
       actorId: scope.actorId,
       force,
+      autoResume: true,
     });
     // Mỗi lượt Helium 10 mất 5–20s → chạy nền, client poll GET để xem tiến độ
     after(execute);

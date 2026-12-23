@@ -6,6 +6,10 @@
 // coi như cũ (khớp chu kỳ hạn mức Cerebro/Magnet, cũng tính theo tháng lịch).
 // ASIN nào cần quét (store, ngưỡng spend 30 ngày, bao lâu kéo lại rank) theo cấu hình ở Admin → H10
 // (lib/ppc/h10-rank-crawl-config.ts).
+import { createHash } from "node:crypto";
+import { readFile, rename, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { ApiError } from "@/lib/api-guard";
 import { getAppSetting, getDatabaseClient, setAppSetting } from "@/lib/db";
 import {
@@ -54,6 +58,12 @@ const MAGNET_PER_RUN = envInt("PPC_SEARCH_VOLUME_MAGNET_PER_RUN", 0);
 const CALL_DELAY_MS = envInt("PPC_SEARCH_VOLUME_CALL_DELAY_MS", 1500);
 // Không có heartbeat trong khoảng này → coi như process đã chết (1 lượt Cerebro chậm nhất ~4 phút)
 const STALE_RUN_MINUTES = envInt("PPC_SEARCH_VOLUME_STALE_MINUTES", 15);
+// Lượt đang chạy tự ghi heartbeat đều đặn, nên im lặng quá RESUME_SILENT_MINUTES là tiến trình cũ đã chết (deploy) → chạy tiếp
+const HEARTBEAT_MS = 30_000;
+const RESUME_SILENT_MINUTES = 3;
+const RESUME_POLL_MS = 30_000;
+/** Tự chạy tiếp tối đa bấy nhiêu lần liền nhau mà không quét thêm được ASIN nào. */
+const MAX_IDLE_RESUMES = 3;
 // ASIN lỗi được thử lại tối đa bấy nhiêu lần trong 1 tháng
 const MAX_ASIN_ATTEMPTS = 4;
 const MAX_CONSECUTIVE_FAILURES = 5;
@@ -365,7 +375,37 @@ function splitMarketKey(key: string) {
 }
 
 /** Keyword (target dạng keyword + search term) của các store, xếp theo spend để ưu tiên lấp volume. */
-async function collectKeywordSpend(sql: Sql, storeIds: string[]) {
+/**
+ * Bước gom này đọc ~10 GB bảng facts (40–47 giây). Mỗi lượt lưu kết quả ra file tạm; lượt tự chạy tiếp sau deploy dùng lại
+ * trong 24 giờ để nhiều lần deploy trong ngày không làm web lag.
+ */
+const KEYWORD_SPEND_CACHE_MS = 24 * 3_600_000;
+const keywordSpendCacheFile = (storeIds: string[]) =>
+  join(tmpdir(), `nce-h10-keyword-spend-${createHash("sha256").update([...storeIds].sort().join(",")).digest("hex").slice(0, 16)}.json`);
+
+async function readKeywordSpendCache(storeIds: string[]) {
+  try {
+    const file = keywordSpendCacheFile(storeIds);
+    if (Date.now() - (await stat(file)).mtimeMs > KEYWORD_SPEND_CACHE_MS) return null;
+    return new Map(JSON.parse(await readFile(file, "utf8")) as Array<[string, number]>);
+  } catch {
+    return null; // chưa có / hỏng → gom lại từ DB
+  }
+}
+
+async function writeKeywordSpendCache(storeIds: string[], spend: Map<string, number>) {
+  const file = keywordSpendCacheFile(storeIds);
+  try {
+    await writeFile(`${file}.tmp`, JSON.stringify([...spend]), { mode: 0o600 });
+    await rename(`${file}.tmp`, file);
+  } catch (error) {
+    console.warn("[Search Volume] Không lưu được kết quả gom keyword:", error instanceof Error ? error.message : String(error));
+  }
+}
+
+async function collectKeywordSpend(sql: Sql, storeIds: string[], reuse = false) {
+  const cached = reuse ? await readKeywordSpendCache(storeIds) : null;
+  if (cached) return cached;
   const rows = await sql<Array<{ keyword: string; spend: string }>>`
     SELECT keyword, SUM(spend)::numeric AS spend FROM (
       SELECT lower(trim(p.target_expression)) AS keyword, p.spend
@@ -388,6 +428,7 @@ async function collectKeywordSpend(sql: Sql, storeIds: string[]) {
     const keyword = normalizeKeyword(row.keyword);
     spendByKeyword.set(keyword, (spendByKeyword.get(keyword) || 0) + Number(row.spend || 0));
   }
+  await writeKeywordSpendCache(storeIds, spendByKeyword);
   return spendByKeyword;
 }
 
@@ -738,12 +779,18 @@ export async function startSearchVolumeSync(input: {
   /** Bỏ trống / "ALL" = theo cấu hình ở Admin → H10; tên store = cấu hình đó nhưng chỉ 1 store. */
   storeName?: string;
   actorId?: string;
+  /** Lượt bấm từ web: app khởi động lại giữa chừng thì tự chạy tiếp. */
+  autoResume?: boolean;
+  /** Dùng khi tự chạy tiếp: mốc "crawl lại từ đầu" của lượt trước. */
+  forcedSince?: Date | null;
+  resumeCount?: number;
 } & SearchVolumeSyncOptions) {
   const mode = input.mode || "full";
   const force = Boolean(input.force);
   const sql = await getDatabaseClient();
   const baseScope = await resolveCrawlScope(sql, input.teamId, input.storeName);
-  const scope: CrawlScope = force ? { ...baseScope, freshSince: new Date() } : baseScope;
+  const forcedSince = input.forcedSince ?? (force ? new Date() : null);
+  const scope: CrawlScope = forcedSince ? { ...baseScope, freshSince: forcedSince } : baseScope;
 
   await markStaleRuns(sql);
   const [running] = await sql`SELECT id FROM ppc_search_volume_sync_runs WHERE status = 'running' LIMIT 1`;
@@ -777,19 +824,24 @@ export async function startSearchVolumeSync(input: {
       `;
 
   const [run] = await sql<Array<{ id: string }>>`
-    INSERT INTO ppc_search_volume_sync_runs (team_id, store_id, scope_label, created_by, message, heartbeat_at, resumed_from)
+    INSERT INTO ppc_search_volume_sync_runs (team_id, store_id, scope_label, created_by, message, heartbeat_at, resumed_from, auto_resume, forced_since, resume_count)
     VALUES (
       ${input.teamId}, ${scope.storeId}, ${scope.label}, ${input.actorId || null},
       ${force ? "Đang gom toàn bộ ASIN để crawl lại từ đầu..." : "Đang gom keyword và ASIN cần quét..."},
       NOW(),
-      ${previous && previous.status !== "completed" ? previous.id : null}
+      ${previous && previous.status !== "completed" ? previous.id : null},
+      ${Boolean(input.autoResume)}, ${forcedSince}, ${input.resumeCount ?? 0}
     )
     RETURNING id
   `;
 
   const execute = async () => {
+    const heartbeat = setInterval(() => {
+      sql`UPDATE ppc_search_volume_sync_runs SET heartbeat_at = NOW() WHERE id = ${run.id} AND status = 'running'`.catch(() => {});
+    }, HEARTBEAT_MS);
+    heartbeat.unref?.();
     try {
-      await runSearchVolumeSync(sql, run.id, scope, usage, { mode, magnetLimit: input.magnetLimit });
+      await runSearchVolumeSync(sql, run.id, scope, usage, { mode, magnetLimit: input.magnetLimit, reuseKeywordSpend: input.resumeCount != null });
     } catch (error) {
       console.error("[Search Volume] Sync failed:", error);
       await sql`
@@ -798,10 +850,75 @@ export async function startSearchVolumeSync(input: {
           message = ${`${error instanceof Error ? error.message : String(error)} (checkpoint đã lưu, có thể chạy tiếp)`}
         WHERE id = ${run.id} AND status = 'running'
       `.catch(() => {});
+    } finally {
+      clearInterval(heartbeat);
     }
   };
 
   return { runId: run.id, execute };
+}
+
+/**
+ * Lượt bấm từ web bị đứt vì app khởi động lại (vẫn 'running' nhưng im lặng) → đóng lượt đó và mở lượt mới quét phần còn lại.
+ * Lượt người dùng bấm dừng, hết lượt H10 hay hỏng phiên đã là 'interrupted' nên không bị đụng tới.
+ * Trả về hàm thực thi, null = không có gì để chạy tiếp.
+ */
+export async function resumeInterruptedSearchVolumeSync() {
+  const sql = await getDatabaseClient();
+  const [dead] = await sql<Array<{
+    id: string; team_id: string; created_by: string | null; forced_since: Date | null; resume_count: number;
+    asins_queried: number; store_name: string | null;
+  }>>`
+    UPDATE ppc_search_volume_sync_runs r
+    SET status = 'interrupted', finished_at = NOW(), message = 'App khởi động lại giữa chừng (deploy), đang tự chạy tiếp phần còn lại.'
+    WHERE r.status = 'running' AND r.auto_resume
+      AND COALESCE(r.heartbeat_at, r.started_at) < NOW() - make_interval(mins => ${RESUME_SILENT_MINUTES})
+    RETURNING r.id, r.team_id, r.created_by, r.forced_since, r.resume_count, r.asins_queried,
+      (SELECT s.name FROM ppc_stores s WHERE s.id = r.store_id) AS store_name
+  `;
+  if (!dead) return null;
+  const fail = (reason: string) => sql`
+    UPDATE ppc_search_volume_sync_runs
+    SET message = ${`App khởi động lại giữa chừng, không tự chạy tiếp được: ${reason} Checkpoint đã lưu, bấm Chạy tiếp để quét phần còn lại.`}
+    WHERE id = ${dead.id}
+  `;
+  const resumeCount = dead.asins_queried > 0 ? 1 : dead.resume_count + 1;
+  if (resumeCount > MAX_IDLE_RESUMES) {
+    await fail(`đã thử ${MAX_IDLE_RESUMES} lần liền mà không quét thêm được ASIN nào.`);
+    return null;
+  }
+  try {
+    const { runId, execute } = await startSearchVolumeSync({
+      teamId: dead.team_id,
+      storeName: dead.store_name ?? undefined,
+      actorId: dead.created_by ?? undefined,
+      autoResume: true,
+      forcedSince: dead.forced_since,
+      resumeCount,
+    });
+    console.info(`[Search Volume] Tự chạy tiếp lượt ${dead.id} → ${runId}`);
+    return execute;
+  } catch (error) {
+    await fail(error instanceof Error ? error.message : String(error));
+    return null;
+  }
+}
+
+/** Chạy trong tiến trình web (instrumentation). Chỉ production: máy dev khởi động lại liên tục, tự chạy sẽ tốn lượt H10. */
+export function startSearchVolumeResumeWorker() {
+  if (process.env.NODE_ENV !== "production") return;
+  const holder = globalThis as typeof globalThis & { __searchVolumeResumeTimer?: ReturnType<typeof setInterval> };
+  if (holder.__searchVolumeResumeTimer) return;
+  let busy = false;
+  holder.__searchVolumeResumeTimer = setInterval(() => {
+    if (busy) return;
+    busy = true;
+    resumeInterruptedSearchVolumeSync()
+      .then((execute) => execute?.())
+      .catch((error) => console.warn("[Search Volume] Tự chạy tiếp lỗi:", error instanceof Error ? error.message : String(error)))
+      .finally(() => { busy = false; });
+  }, RESUME_POLL_MS);
+  holder.__searchVolumeResumeTimer.unref?.();
 }
 
 /** Dừng tiến trình đang chạy. Checkpoint giữ nguyên → lần chạy sau quét tiếp phần còn lại. */
@@ -829,7 +946,7 @@ async function runSearchVolumeSync(
   runId: string,
   scope: CrawlScope,
   usage: { cerebro: number; magnet: number },
-  options: SearchVolumeSyncOptions = {},
+  options: SearchVolumeSyncOptions & { reuseKeywordSpend?: boolean } = {},
 ) {
   const { stores, config, freshSince } = scope;
   const magnetOnly = options.mode === "magnet";
@@ -848,7 +965,7 @@ async function runSearchVolumeSync(
   let asinsTotal = 0;
   let asinsDone = 0;
   for (const [marketplace, storeIds] of groupStoresByMarketplace(stores)) {
-    const spend = await collectKeywordSpend(sql, storeIds);
+    const spend = await collectKeywordSpend(sql, storeIds, options.reuseKeywordSpend);
     const fresh = await findFreshKeywords(sql, Array.from(spend.keys()), marketplace);
     for (const [keyword, value] of spend) {
       const key = marketKey(marketplace, keyword);
