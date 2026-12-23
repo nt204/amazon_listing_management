@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyFeatureFromRequest } from "@/lib/feature-usage";
+import { classifyFeatureFromRequest, userActionMethod } from "@/lib/feature-usage";
 
 test("classifyFeatureFromRequest maps core business features cleanly", () => {
   assert.deepEqual(classifyFeatureFromRequest("/api/ppc/auto-decrease", "GET"), {
@@ -47,4 +47,16 @@ test("classifyFeatureFromRequest ignores passive polling and static image routes
   assert.equal(classifyFeatureFromRequest("/api/trello/mockup-jobs", "GET"), null);
   assert.equal(classifyFeatureFromRequest("/api/trello/cards/123/attachments/456/thumb", "GET"), null);
   assert.equal(classifyFeatureFromRequest("/api/listings/abc/images/0", "GET"), null);
+});
+
+test("userActionMethod counts clicks and downloads, not opening a screen", () => {
+  const at = (path: string) => new URL(path, "https://example.test");
+  assert.equal(userActionMethod(at("/api/kanban"), "GET"), null);
+  assert.equal(userActionMethod(at("/api/ppc/cost-master?storeId=1"), "GET"), null);
+  assert.equal(userActionMethod(at("/api/ppc/new-camp/generate"), "POST"), "POST");
+  assert.equal(userActionMethod(at("/api/kanban/1"), "patch"), "PATCH");
+  assert.equal(userActionMethod(at("/api/accounting/orders/export?store_id=1"), "GET"), "DOWNLOAD");
+  assert.equal(userActionMethod(at("/api/ppc/rules?download=1"), "GET"), "DOWNLOAD");
+  assert.equal(userActionMethod(at("/api/accounting/inventory/fbm-pw-costs?format=xlsx"), "GET"), "DOWNLOAD");
+  assert.equal(classifyFeatureFromRequest("/api/accounting/financials/table-prefs", "PUT"), null);
 });

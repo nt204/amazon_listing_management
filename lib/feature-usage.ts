@@ -9,8 +9,7 @@ export interface FeatureDefinition {
   category: string;
 }
 
-const READ_DEDUPE_MS = 60_000;
-const WRITE_DEDUPE_MS = 2_000;
+const ACTION_DEDUPE_MS = 2_000;
 const MAX_DEDUPE_CACHE_SIZE = 5_000;
 
 const globalForUsage = globalThis as typeof globalThis & {
@@ -40,6 +39,10 @@ const IGNORED_PATH_PATTERNS: RegExp[] = [
   /^\/api\/listings\/[^/]+\/images\//,
   /^\/api\/rnd\/gaps\/images\//,
   /^\/api\/public\//,
+  // Yêu cầu ghi do app/máy tự gửi, không phải người dùng bấm
+  /^\/api\/accounting\/financials\/table-prefs(?:\/|$)/,
+  /^\/api\/accounting\/financials\/report-daily\/after-crawl(?:\/|$)/,
+  /^\/api\/trello\/mockup-jobs\/batch-notify(?:\/|$)/,
 ];
 
 interface FeatureRule {
@@ -162,6 +165,22 @@ export function classifyFeatureFromRequest(pathname: string, method = "GET"): Fe
   return null;
 }
 
+/**
+ * Chỉ tính thao tác người dùng bấm: lưu/chạy/xoá/upload (POST, PUT, PATCH, DELETE) và tải/xuất file.
+ * Mở màn hình (GET thường) trả null. Lượt tải file ghi là "DOWNLOAD" để phân biệt với các dòng GET
+ * (mở màn hình) đã lưu trước khi đổi cách tính.
+ */
+export function userActionMethod(url: URL, method = "GET"): string | null {
+  const upperMethod = method.toUpperCase();
+  if (["POST", "PUT", "PATCH", "DELETE"].includes(upperMethod)) return upperMethod;
+  if (upperMethod !== "GET") return null;
+  const isDownload =
+    /\/(?:export|download|excel|export-[a-z]+|[a-z]+-export|download-card-excel)$/.test(url.pathname) ||
+    url.searchParams.get("download") === "1" ||
+    url.searchParams.get("format") === "xlsx";
+  return isDownload ? "DOWNLOAD" : null;
+}
+
 export function getFeatureCategory(featureKey: string): string {
   return FEATURE_RULES.find((r) => r.key === featureKey)?.category || "Khác";
 }
@@ -172,7 +191,7 @@ function shouldRecordWithDedupe(dedupeKey: string, windowMs: number, now = Date.
     return false;
   }
   if (dedupeMap.size >= MAX_DEDUPE_CACHE_SIZE) {
-    const cutoff = now - READ_DEDUPE_MS;
+    const cutoff = now - ACTION_DEDUPE_MS;
     for (const [k, ts] of dedupeMap.entries()) {
       if (ts < cutoff) dedupeMap.delete(k);
     }
@@ -188,21 +207,23 @@ export function trackFeatureUsageAsync(request: Request, actor: RequestActor): v
   if (process.env.NODE_TEST_CONTEXT) return;
   if (!actor.userId || actor.displayName === "Mockup worker") return;
 
-  let pathname = "";
+  // Bearer token là máy gọi (crawler, worker), người dùng đăng nhập bằng cookie
+  if (/^Bearer\s/i.test(request.headers.get("authorization") || "")) return;
+
+  let url: URL;
   try {
-    pathname = new URL(request.url).pathname;
+    url = new URL(request.url);
   } catch {
     return;
   }
 
-  const method = (request.method || "GET").toUpperCase();
-  const feature = classifyFeatureFromRequest(pathname, method);
+  const method = userActionMethod(url, request.method);
+  if (!method) return;
+  const feature = classifyFeatureFromRequest(url.pathname, request.method);
   if (!feature) return;
 
-  const isRead = method === "GET" || method === "HEAD";
-  const windowMs = isRead ? READ_DEDUPE_MS : WRITE_DEDUPE_MS;
-  const dedupeKey = `${actor.teamId}:${actor.userId}:${feature.key}:${isRead ? "R" : "W"}`;
-  if (!shouldRecordWithDedupe(dedupeKey, windowMs)) return;
+  const dedupeKey = `${actor.teamId}:${actor.userId}:${feature.key}:${method}`;
+  if (!shouldRecordWithDedupe(dedupeKey, ACTION_DEDUPE_MS)) return;
 
   void (async () => {
     try {
@@ -260,6 +281,7 @@ export function currentVietnamDateYmd(now = new Date()): string {
 export async function getDailyFeatureUsageReport(dateYmd = currentVietnamDateYmd()): Promise<DailyFeatureUsageReport> {
   const sql = await getDatabaseClient();
 
+  // Các dòng GET (mở màn hình) và user "admin" (token của máy crawler) chỉ còn trong dữ liệu cũ 22–23/12/2026.
   const featureRows = await sql<Array<{
     feature_key: string;
     feature_label: string;
@@ -273,6 +295,8 @@ export async function getDailyFeatureUsageReport(dateYmd = currentVietnamDateYmd
       COUNT(DISTINCT user_id)::int AS unique_users
     FROM feature_usage_events
     WHERE (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${dateYmd}::date
+      AND method NOT IN ('GET', 'HEAD')
+      AND user_id <> 'admin'
     GROUP BY feature_key
     ORDER BY cnt DESC, feature_label ASC
   `;
@@ -290,6 +314,8 @@ export async function getDailyFeatureUsageReport(dateYmd = currentVietnamDateYmd
       COUNT(*)::int AS cnt
     FROM feature_usage_events
     WHERE (created_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date = ${dateYmd}::date
+      AND method NOT IN ('GET', 'HEAD')
+      AND user_id <> 'admin'
     GROUP BY user_id, feature_key
     ORDER BY cnt DESC
   `;

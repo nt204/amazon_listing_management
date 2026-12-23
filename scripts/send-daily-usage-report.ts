@@ -88,18 +88,18 @@ export function buildSampleUsageReport(dateYmd = currentVietnamDateYmd()): Daily
 
 export function buildUsageReportTelegramHtml(report: DailyFeatureUsageReport, isSample = false): string {
   const header = isSample
-    ? `<b>[MẪU] Báo cáo sử dụng hệ thống — ${escapeHtml(report.date)}</b>`
-    : `<b>Báo cáo sử dụng hệ thống — ${escapeHtml(report.date)}</b>`;
+    ? `<b>[MẪU] Báo cáo thao tác người dùng — ${escapeHtml(report.date)}</b>`
+    : `<b>Báo cáo thao tác người dùng — ${escapeHtml(report.date)}</b>`;
 
   const groups = groupFeaturesByCategory(report.features);
   const featureLines: string[] = [];
   if (!groups.length) {
-    featureLines.push("<i>Chưa ghi nhận lượt sử dụng nào trong ngày.</i>");
+    featureLines.push("<i>Chưa ghi nhận thao tác nào trong ngày.</i>");
   } else {
     for (const g of groups) {
-      featureLines.push(`\n📂 <b>${escapeHtml(g.category)}</b> (${g.totalCount} lượt)`);
+      featureLines.push(`\n📂 <b>${escapeHtml(g.category)}</b> (${g.totalCount} thao tác)`);
       for (const f of g.items) {
-        featureLines.push(`   • ${escapeHtml(f.featureLabel)}: <b>${f.count}</b> lượt (${f.uniqueUsers} người)`);
+        featureLines.push(`   • ${escapeHtml(f.featureLabel)}: <b>${f.count}</b> thao tác (${f.uniqueUsers} người)`);
       }
     }
   }
@@ -111,13 +111,13 @@ export function buildUsageReportTelegramHtml(report: DailyFeatureUsageReport, is
           .map((f) => `${escapeHtml(f.featureLabel)} (${f.count})`)
           .join(", ");
         const extra = u.features.length > 4 ? `, +${u.features.length - 4} khác` : "";
-        return `• <b>${escapeHtml(u.displayName)}</b> — <b>${u.totalCount} lượt</b>: ${top}${extra}`;
+        return `• <b>${escapeHtml(u.displayName)}</b> — <b>${u.totalCount} thao tác</b>: ${top}${extra}`;
       })
     : ["<i>Không có người dùng hoạt động.</i>"];
 
   return [
     header,
-    `Tổng <b>${report.totalEvents}</b> lượt · <b>${report.uniqueUsers}</b> người dùng hoạt động`,
+    `Tổng <b>${report.totalEvents}</b> thao tác · <b>${report.uniqueUsers}</b> người dùng hoạt động`,
     "",
     "<b>1. Thống kê theo nhóm chức năng</b>",
     ...featureLines,
@@ -131,12 +131,12 @@ export function buildUsageReportCard(report: DailyFeatureUsageReport): Record<st
   const groups = groupFeaturesByCategory(report.features);
   const featureLines: string[] = [];
   if (!groups.length) {
-    featureLines.push("_Chưa ghi nhận lượt sử dụng nào trong ngày._");
+    featureLines.push("_Chưa ghi nhận thao tác nào trong ngày._");
   } else {
     for (const g of groups) {
-      featureLines.push(`**${g.category}** (${g.totalCount} lượt)`);
+      featureLines.push(`**${g.category}** (${g.totalCount} thao tác)`);
       for (const f of g.items) {
-        featureLines.push(`• ${f.featureLabel}: **${f.count}** lượt (${f.uniqueUsers} người)`);
+        featureLines.push(`• ${f.featureLabel}: **${f.count}** thao tác (${f.uniqueUsers} người)`);
       }
       featureLines.push("");
     }
@@ -149,7 +149,7 @@ export function buildUsageReportCard(report: DailyFeatureUsageReport): Record<st
           .map((f) => `${f.featureLabel} (${f.count})`)
           .join(", ");
         const extra = u.features.length > 5 ? `, +${u.features.length - 5} khác` : "";
-        return `- **${u.displayName}** — **${u.totalCount} lượt**: ${top}${extra}`;
+        return `- **${u.displayName}** — **${u.totalCount} thao tác**: ${top}${extra}`;
       })
     : ["_Không có người dùng hoạt động._"];
 
@@ -163,11 +163,11 @@ export function buildUsageReportCard(report: DailyFeatureUsageReport): Record<st
       template: "blue",
       title: {
         tag: "plain_text",
-        content: `Báo cáo sử dụng hệ thống — ${report.date}`,
+        content: `Báo cáo thao tác người dùng — ${report.date}`,
       },
       subtitle: {
         tag: "plain_text",
-        content: `Tổng ${report.totalEvents} lượt · ${report.uniqueUsers} người dùng hoạt động`,
+        content: `Tổng ${report.totalEvents} thao tác · ${report.uniqueUsers} người dùng hoạt động`,
       },
     },
     body: {
@@ -188,16 +188,16 @@ export function buildUsageReportCard(report: DailyFeatureUsageReport): Record<st
 
 function printTextReport(report: DailyFeatureUsageReport) {
   console.log(`\n=== BÁO CÁO SỬ DỤNG HỆ THỐNG (${report.date}) ===`);
-  console.log(`Tổng lượt: ${report.totalEvents} | Người dùng hoạt động: ${report.uniqueUsers}\n`);
+  console.log(`Tổng thao tác: ${report.totalEvents} | Người dùng hoạt động: ${report.uniqueUsers}\n`);
   console.log("Theo nhóm chức năng:");
   const groups = groupFeaturesByCategory(report.features);
   if (!groups.length) {
     console.log("  (Chưa có dữ liệu)");
   } else {
     for (const g of groups) {
-      console.log(`  [${g.category}] (${g.totalCount} lượt)`);
+      console.log(`  [${g.category}] (${g.totalCount} thao tác)`);
       for (const f of g.items) {
-        console.log(`    - ${f.featureLabel}: ${f.count} lượt (${f.uniqueUsers} người)`);
+        console.log(`    - ${f.featureLabel}: ${f.count} thao tác (${f.uniqueUsers} người)`);
       }
     }
   }
@@ -207,7 +207,7 @@ function printTextReport(report: DailyFeatureUsageReport) {
   } else {
     for (const u of report.users) {
       const detail = u.features.map((f) => `${f.featureLabel} (${f.count})`).join(", ");
-      console.log(`  - ${u.displayName}: ${u.totalCount} lượt [${detail}]`);
+      console.log(`  - ${u.displayName}: ${u.totalCount} thao tác [${detail}]`);
     }
   }
   console.log("");
