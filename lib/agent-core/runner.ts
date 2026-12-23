@@ -193,7 +193,7 @@ export async function runAgent<Scope>(options: {
         verifyRetries -= 1;
         if (groundingNudge && nudge.startsWith(groundingNudge)) groundingRetried = true;
         messages.push({ role: "assistant", content: answer });
-        messages.push({ role: "user", content: `[KIỂM TRA TỰ ĐỘNG] ${nudge}` });
+        messages.push({ role: "user", content: `[KIỂM TRA TỰ ĐỘNG] ${nudge}\nNgười dùng chưa thấy bản vừa rồi: viết lại TOÀN BỘ câu trả lời từ đầu, đủ mọi mục, không chỉ phần sửa.` });
         answer = "";
         continue;
       }

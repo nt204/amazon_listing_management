@@ -130,7 +130,8 @@ export function createModelClient(config: ModelConfig): ModelClient {
         model,
         messages: request.messages as OpenAI.Chat.Completions.ChatCompletionMessageParam[],
         ...(request.tools?.length ? { tools: request.tools, tool_choice: "auto" as const } : {}),
-        temperature: request.temperature ?? 0.1,
+        // Claude đời mới trả lỗi 400 khi temperature < 1 nên không gửi.
+        ...(/^claude-/.test(model) ? {} : { temperature: request.temperature ?? 0.1 }),
         stream: true,
         stream_options: { include_usage: true },
       },

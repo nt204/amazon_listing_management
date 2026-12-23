@@ -182,6 +182,14 @@ const PpcPerformanceRankingChart = dynamic(
 import { PpcOverviewSkeleton } from "./ppc-overview-skeleton";
 import { PPC_RUN_TYPES, PPC_RUN_TYPE_LABEL, type PpcRunType } from "@/lib/ppc/run-type";
 
+/** Agent PPC trong khung trợ lý của các màn PPC (chỉ xem số, không thao tác). */
+const PPC_DATA_AGENT = {
+  agent: "ppc",
+  title: "Trợ lý số liệu PPC",
+  label: "Số liệu PPC",
+  suggestions: ["Store này nên làm gì trước?", "Target nào nên giảm bid?", "Keyword nào nên phủ định?", "Chỉnh bid vừa rồi có hiệu quả không?"],
+};
+
 function getOptimizedThumbnailUrl(url: string | null | undefined, w = 64): string | null {
   if (!url) return null;
   const trimmed = url.trim();
@@ -6477,6 +6485,7 @@ export function PpcDashboard({
           tours={PPC_AUTOBID_TOURS}
           context={{ page: "PPC · Đề xuất & Auto Bid", store: selectedStore, windowDays: selectedDays }}
           contextChips={[selectedStore === "ALL" ? "Tất cả store" : selectedStore, `${selectedDays}D`]}
+          dataAgent={PPC_DATA_AGENT}
           suggestions={[
             "Làm sao giảm bid cho 1 SKU?",
             "Vì sao SKU của mình không có đề xuất?",
@@ -6493,6 +6502,7 @@ export function PpcDashboard({
           tours={PPC_NEGATIVE_TOURS}
           context={{ page: "PPC · Negative Keyword", store: selectedStore, windowDays: selectedDays }}
           contextChips={[selectedStore === "ALL" ? "Tất cả store" : selectedStore, `${selectedDays}D`]}
+          dataAgent={PPC_DATA_AGENT}
           suggestions={[
             "Quy trình phủ định search term từ đầu đến cuối thế nào?",
             "Phủ định có ảnh hưởng đến các campaign khác không?",
@@ -6509,6 +6519,7 @@ export function PpcDashboard({
           tours={PPC_SALE_KW_TOURS}
           context={{ page: "PPC · Lên Camp Sale KW", store: selectedStore, windowDays: selectedDays }}
           contextChips={[selectedStore === "ALL" ? "Tất cả store" : selectedStore, `${selectedDays}D`]}
+          dataAgent={PPC_DATA_AGENT}
           suggestions={[
             "Quy trình lên camp sale kw từ đầu tới cuối thế nào?",
             "Phủ định ở camp cũ có tác dụng gì?",
@@ -6525,6 +6536,7 @@ export function PpcDashboard({
           tours={PPC_MANUAL_BID_TOURS}
           context={{ page: "PPC · Chỉnh Bid Tay", store: selectedStore, windowDays: selectedDays }}
           contextChips={[selectedStore === "ALL" ? "Tất cả store" : selectedStore, `${selectedDays}D`]}
+          dataAgent={PPC_DATA_AGENT}
           suggestions={[
             "Quy trình chỉnh bid tay từ đầu đến cuối thế nào?",
             "Cách gõ sửa bid trực tiếp trên ô như thế nào?",

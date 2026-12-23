@@ -30,12 +30,23 @@ test("giải thích / đối soát số → agent kế toán", () => {
   assert.equal(route("công thức margin là gì"), "accounting-reconciliation");
 });
 
-test("câu số liệu chung và lệnh thao tác PPC → bot cũ", () => {
+test("câu số liệu chung → agent Điều phối", () => {
   assert.equal(route("doanh thu hôm qua của BOZSPACER"), "legacy");
   assert.equal(route("store nào cần chú ý hôm nay"), "legacy");
   assert.equal(route("xác nhận"), "legacy");
-  assert.equal(route("giảm bid cho target abc 20%"), "legacy");
-  assert.equal(route("thêm negative cho keyword free"), "legacy");
+});
+
+test("xem quảng cáo và lệnh PPC → agent PPC", () => {
+  for (const text of [
+    "giảm bid cho target abc 20%", "thêm negative cho keyword free", "đề xuất bid LIMIMA", "keyword nào nên phủ định",
+    "search term nào đốt tiền ở BOZSPACER", "keyword nào lên được camp Sale KW", "PPC LIMIMA nên làm gì trước",
+    "duyệt số 1", "duyệt tất cả", "số 2 đặt bid 0.65", "AI review số 3", "phủ định số 1, 2", "lên camp số 1",
+  ]) assert.equal(route(text), "ppc", text);
+});
+
+test("câu có cả quảng cáo và mảng khác → agent Điều phối tự hỏi agent PPC", () => {
+  for (const text of ["doanh thu và bid của LIMIMA tuần này", "SKU nào hết hàng mà vẫn chạy ppc", "target KPI tháng này của LIMIMA"])
+    assert.equal(route(text), "legacy", text);
 });
 
 test("vừa hỏi vì sao vừa cần PPC / việc nên làm → agent điều phối, không đi thẳng agent kế toán", () => {
@@ -47,6 +58,8 @@ test("vừa hỏi vì sao vừa cần PPC / việc nên làm → agent điều p
 test("câu nối tiếp ngắn", () => {
   assert.equal(isShortFollowUp("còn LIMIMA thì sao"), true);
   assert.equal(isShortFollowUp("tháng trước?"), true);
+  assert.equal(isShortFollowUp("số 2"), true);
+  assert.equal(isShortFollowUp("xem thêm"), true);
   assert.equal(isShortFollowUp("doanh thu hôm qua của BOZSPACER"), false);
 });
 

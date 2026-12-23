@@ -57,12 +57,12 @@ const STATION_BY_AGENT: Readonly<Record<string, StationBlueprint>> = {
   // Cluster 1: Phân tích & Tài chính (Sage rug, prominent central-north leader zone)
   "business-analyst": { art: "analyst", deskCol: 1, facing: "se", gx: 24, gy: 28, zone: "Phân tích & Tài chính", shortLabel: "Phân tích KD", labelDx: 10, labelDy: 29 },
   "accounting-reconciliation": { art: "ledger", deskCol: 0, facing: "se", gx: 20, gy: 62, zone: "Phân tích & Tài chính", shortLabel: "Đối soát KT", labelDx: -10, labelDy: 26 },
+  ppc: { art: "autobid", deskCol: 3, facing: "sw", gx: 82, gy: 74, zone: "PPC Growth", shortLabel: "PPC" },
   // Agent Hướng dẫn: 1 agent cho mọi màn (PPC, Mockup, Listing, Dashboard kế toán)
   guide: { art: "general", deskCol: 10, facing: "sw", gx: 82, gy: 44, zone: "Hướng dẫn & Vận hành", shortLabel: "Hướng dẫn", labelDx: -4, labelDy: 24 },
 };
 
 const FALLBACK_SLOTS: ReadonlyArray<{ gx: number; gy: number; facing: "se" | "sw" }> = [
-  { gx: 82, gy: 74, facing: "se" },
   { gx: 52, gy: 82, facing: "se" },
 ];
 

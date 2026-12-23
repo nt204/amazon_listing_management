@@ -27,8 +27,8 @@ export interface DelegatingScope {
 
 export interface DelegateInput {
   question: string;
-  startDate: string;
-  endDate: string;
+  startDate?: string;
+  endDate?: string;
   compareStartDate?: string;
   compareEndDate?: string;
 }
@@ -37,6 +37,7 @@ const DATE = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Ngày phải dạng YYYY-M
 
 /** Kỳ xem đi thành trường riêng: hai agent so cùng một kỳ, không phụ thuộc agent con hiểu "tháng trước" thế nào. */
 function withPeriod(input: DelegateInput) {
+  if (!input.startDate || !input.endDate) return input.question;
   const compare = input.compareStartDate && input.compareEndDate
     ? `\nKỳ so sánh (dùng đúng các ngày này, không tự chọn kỳ khác): ${input.compareStartDate} đến ${input.compareEndDate}`
     : "";
@@ -51,35 +52,36 @@ export function delegateTool<Scope extends DelegatingScope, ChildScope>(options:
   /** Thu hẹp phạm vi của agent con theo phạm vi lượt này (vd chỉ store được tích "Hỏi đáp"). */
   narrowScope(child: ChildScope, parent: Scope): ChildScope;
   timeoutMs?: number;
+  /** false = không đòi quyền tính năng của agent con; chỉ dùng khi narrowScope đã giới hạn dữ liệu theo quyền của kênh. */
+  requireFeature?: boolean;
+  /** false = agent con tự có kỳ dữ liệu cố định, không cần điền ngày. */
+  withPeriod?: boolean;
   /** Test truyền hàm chạy giả. */
   execute?: typeof executeAgentTurn;
 }): AgentTool<Scope, DelegateInput> {
   const { agentModule } = options;
   const child = agentModule.definition;
+  const question = z.string().trim().min(8).max(1_500).describe("Một câu hỏi trọn vẹn, đọc riêng vẫn hiểu: chỉ số, tên store, kênh FBA/FBM.");
+  const periodInput = z.object({
+    question,
+    startDate: DATE.describe("Ngày đầu kỳ xem, YYYY-MM-DD (tháng này = ngày 01)"),
+    endDate: DATE.describe("Ngày cuối kỳ xem, YYYY-MM-DD, không quá ngày mới nhất có dữ liệu"),
+    compareStartDate: DATE.optional().describe("Bắt buộc khi hỏi tăng / giảm / so sánh. So với tháng trước = ngày 01 tháng trước"),
+    compareEndDate: DATE.optional().describe("Đi cùng compareStartDate. So với tháng trước = cùng số ngày với kỳ xem"),
+  });
   return {
     name: options.name,
     label: options.label,
     description: options.description,
     permission: "read",
-    input: z.object({
-      question: z
-        .string()
-        .trim()
-        .min(8)
-        .max(1_500)
-        .describe("Một câu hỏi trọn vẹn, đọc riêng vẫn hiểu: chỉ số, tên store, kênh FBA/FBM."),
-      startDate: DATE.describe("Ngày đầu kỳ xem, YYYY-MM-DD (tháng này = ngày 01)"),
-      endDate: DATE.describe("Ngày cuối kỳ xem, YYYY-MM-DD, không quá ngày mới nhất có dữ liệu"),
-      compareStartDate: DATE.optional().describe("Bắt buộc khi hỏi tăng / giảm / so sánh. So với tháng trước = ngày 01 tháng trước"),
-      compareEndDate: DATE.optional().describe("Đi cùng compareStartDate. So với tháng trước = cùng số ngày với kỳ xem"),
-    }),
+    input: options.withPeriod === false ? z.object({ question }) : periodInput,
     async run(input, ctx) {
       if ((ctx.depth ?? 0) >= 1) throw new Error("Agent được giao việc không được giao tiếp cho agent khác.");
       const { requester, delegation } = ctx.scope;
       if (requester.userId !== ctx.actor.userId || requester.teamId !== ctx.actor.teamId) {
         throw new Error("Không xác định được người hỏi.");
       }
-      const feature = requiredFeature(agentModule, null);
+      const feature = options.requireFeature === false ? null : requiredFeature(agentModule, null);
       if (feature && !(requester.allowedFeatures ?? []).includes(feature)) {
         throw new Error("Người hỏi chưa được cấp quyền dùng phần này.");
       }

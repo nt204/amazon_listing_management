@@ -86,6 +86,23 @@ const roleSelectStyles: Record<string, string> = {
   reviewer: "border-amber-200 bg-amber-50 text-amber-800",
 };
 
+// Thứ tự gom nhóm trong bảng tài khoản. Vai trò tự tạo đứng sau các nhóm này, Editor (tùy chỉnh) cuối cùng.
+const roleGroupOrder = ["admin", "accountant", "marketing", "rnd", "designer"];
+
+function compareUsersByRole(a: AppUserSummary, b: AppUserSummary) {
+  const rank = (role: string) => {
+    if (role === "editor") return roleGroupOrder.length + 1;
+    const index = roleGroupOrder.indexOf(role);
+    return index === -1 ? roleGroupOrder.length : index;
+  };
+  return (
+    Number(b.status === "pending") - Number(a.status === "pending") ||
+    rank(a.role) - rank(b.role) ||
+    a.role.localeCompare(b.role) ||
+    (a.displayName || a.username).localeCompare(b.displayName || b.username, "vi")
+  );
+}
+
 const avatarPalette = [
   "bg-indigo-100 text-indigo-700",
   "bg-rose-100 text-rose-700",
@@ -355,6 +372,9 @@ export function AdminConsole({
     () => users.filter((user) => user.status === "pending").length,
     [users],
   );
+
+  // Chờ duyệt lên đầu, còn lại gom theo vai trò rồi theo tên.
+  const sortedUsers = useMemo(() => [...users].sort(compareUsersByRole), [users]);
 
   const updateUser = async (user: AppUserSummary, action: UserAction) => {
     const labels: Record<UserAction, string> = {
@@ -774,7 +794,7 @@ export function AdminConsole({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {users.map((user) => {
+                  {sortedUsers.map((user) => {
                     const isSelf = user.userId === actor.userId;
                     const expanded = expandedUserId === user.userId;
                     const access = storeAccess.summaryFor(user.userId);

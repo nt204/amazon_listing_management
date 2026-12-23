@@ -21,10 +21,13 @@ export interface GuideAssistantProps {
   context?: Record<string, unknown> | null;
   contextChips?: string[];
   suggestions?: string[];
+  /** Màn có agent số liệu: hiện thanh chuyển "Cách dùng | Số liệu" trong khung chat. */
+  dataAgent?: { agent: string; title: string; label: string; suggestions: string[] };
 }
 
-export function GuideAssistant({ screen, title, tours, context, contextChips, suggestions }: GuideAssistantProps) {
+export function GuideAssistant({ screen, title, tours, context, contextChips, suggestions, dataAgent }: GuideAssistantProps) {
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState<"guide" | "data">("guide");
   const [running, setRunning] = useState<string | null>(null);
   const [showTours, setShowTours] = useState(false);
   const stopRef = useRef<(() => void) | null>(null);
@@ -181,11 +184,43 @@ export function GuideAssistant({ screen, title, tours, context, contextChips, su
     </div>
   );
 
+  const tabs = dataAgent && (
+    <div role="group" aria-label="Chọn trợ lý" className="flex shrink-0 gap-1 border-b border-slate-100 px-4 pb-2">
+      {([["guide", "Cách dùng"], ["data", dataAgent.label]] as const).map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={mode === value}
+          onClick={() => setMode(value)}
+          className={`flex-1 cursor-pointer rounded-lg px-2.5 py-1.5 text-[12px] font-bold ${mode === value ? "bg-indigo-600 text-white" : "text-slate-600 hover:bg-slate-100"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+
   return (
     <>
-      {open && (
+      {open && dataAgent && mode === "data" && (
         <AgentChatPanel
+          key="data"
+          agent={dataAgent.agent}
+          title={dataAgent.title}
+          variant="floating"
+          tabs={tabs}
+          context={context}
+          contextChips={contextChips}
+          suggestions={dataAgent.suggestions}
+          placeholder="Hỏi về số liệu…"
+          onClose={() => setOpen(false)}
+        />
+      )}
+      {open && !(dataAgent && mode === "data") && (
+        <AgentChatPanel
+          key="guide"
           agent="guide"
+          tabs={tabs}
           historyParams={{ screen }}
           title={title}
           variant="floating"

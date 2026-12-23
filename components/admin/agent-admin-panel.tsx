@@ -59,7 +59,8 @@ const compactTokens = (value: number) =>
 /** Cấu hình hiện tại làm câu nào trên Lark không được trả lời. */
 function offNotice(overview: Overview): string | null {
   if (overview.settings.larkRouter.mode === "off") return "Bot Lark chỉ gửi báo cáo, không trả lời câu hỏi.";
-  if (overview.settings.larkDisabled.includes("business-analyst")) return "Agent Điều phối đang tắt: số liệu chung và lệnh PPC trên Lark không được trả lời.";
+  if (overview.settings.larkDisabled.includes("business-analyst")) return "Agent Điều phối đang tắt: câu hỏi số liệu chung trên Lark không được trả lời.";
+  if (overview.settings.larkDisabled.includes("ppc")) return "Agent PPC đang tắt: câu hỏi và lệnh PPC trên Lark không được trả lời.";
   return null;
 }
 

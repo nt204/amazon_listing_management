@@ -106,7 +106,7 @@ async function loadAiBids(sessionId: string): Promise<Record<string, number>> {
 const RECOMMENDATION_WINDOW_DAYS = 30;
 
 /** Đề xuất Auto Bid 30 ngày, dùng chung cache Redis với tab Auto Bid trên web. */
-async function loadGroupedRecommendations(store: { id: string; name: string; team_id?: string }) {
+export async function loadGroupedRecommendations(store: { id: string; name: string; team_id?: string }) {
   const teamId = store.team_id || "default";
   const days = RECOMMENDATION_WINDOW_DAYS;
   return getCachedOrFetch(
@@ -186,7 +186,7 @@ export async function listBidRecommendations(
     totalMatched: filtered.length,
     shownCount: shown.length,
     instructions:
-      "Trình bày dạng danh sách đánh số gọn (KHÔNG dùng bảng ngang): '[STT]. [action] **[keyword]** (SKU: [sku], [campaignType])' rồi dòng '• Bid: $[currentBid] → $[newBid] ([changePct]%) | Clicks: N | Orders: N | Spend: $X | ACOS: Y%' và dòng '• Lý do: ...'. Đầu danh sách ghi tổng: X tăng, Y giảm, Z tạm dừng. Cuối danh sách nhắc: nhắn 'Duyệt số 1, 2' / 'Duyệt tất cả' / 'Số 3 đặt bid 0.65' / 'AI review số 2'.",
+      "Trình bày dạng danh sách đánh số gọn (KHÔNG dùng bảng ngang): '[STT]. [action] **[keyword]** (SKU: [sku], [campaignType])' rồi dòng '• Bid: $[currentBid] → $[newBid] ([changePct]%) | Clicks: N | Orders: N | Spend: $X | ACOS: Y%' và dòng '• Lý do: ...'. Tạm dừng target (newBid = null) thì chỉ ghi 'Bid hiện tại: $[currentBid]'. Dòng đầu LUÔN ghi: '[storeName], [windowDays] ngày: X tăng, Y giảm, Z tạm dừng.' Cuối danh sách nhắc: nhắn 'Duyệt số 1, 2' / 'Duyệt tất cả' / 'Số 3 đặt bid 0.65' / 'AI review số 2'.",
     items: shown.map((r, idx) => ({
       stt: idx + 1,
       action: actionLabel(r),

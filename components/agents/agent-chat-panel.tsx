@@ -110,6 +110,8 @@ export interface AgentChatPanelProps {
   suggestions?: string[];
   /** Câu hỏi từ màn hình — nối vào cuộc chat đang mở, xếp hàng nếu AI đang bận. */
   request?: AgentChatRequest | null;
+  /** Thanh chuyển giữa các trợ lý của cùng màn hình, luôn hiện dưới tiêu đề. */
+  tabs?: ReactNode;
   /** Khối riêng của agent hiện dưới tiêu đề (vd dải cảnh báo dữ liệu của AI đối soát). */
   banner?: ReactNode;
   /** false = chỉ hiện banner khi đã có hội thoại (lời chào đã chứa cùng nội dung). Mặc định true. */
@@ -203,6 +205,7 @@ export function AgentChatPanel({
   contextChips,
   suggestions = [],
   request,
+  tabs,
   banner,
   bannerWhenEmpty = true,
   footnote,
@@ -565,6 +568,8 @@ export function AgentChatPanel({
           </button>
         </div>
       </div>
+
+      {tabs}
 
       {view === "history" ? (
         <div className="flex-1 overflow-y-auto px-3 py-3">

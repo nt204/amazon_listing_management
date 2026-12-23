@@ -1,103 +1,29 @@
 import "server-only";
 
-import { z } from "zod";
 import type { AgentDefinition, AgentTool } from "@/lib/agent-core/types";
 import type { AgentModule } from "@/lib/agents/types";
 import type { AccountingRunScope } from "@/lib/agents/accounting-reconciliation/tools";
-import {
-  buildLarkAgentSystemPrompt,
-  executeLarkAgentTool,
-  LARK_AGENT_TOOLS_SCHEMA,
-  SESSION_STATE_TOOLS,
-  type ToolTurnState,
-} from "@/lib/accounting/lark-agent-service";
+import { buildLarkAgentSystemPrompt } from "@/lib/accounting/lark-agent-service";
+import { setLastBidRecommendations, setLastListedCandidates, setLastSaleKwCandidates } from "@/lib/accounting/lark-conversation-memory";
+import { larkTools, PPC_ONLY_TOOLS, type LarkToolScope } from "@/lib/agents/lark-tools";
+import { ppcAgent, type PpcAgentScope } from "@/lib/agents/ppc/agent";
 import { delegateTool, MAX_DELEGATIONS, type DelegatingScope } from "@/lib/agents/delegate";
 import { accountingReconciliationAgent } from "@/lib/agents/accounting-reconciliation/agent";
 import { limitAccountingScope } from "@/lib/agents/accounting-reconciliation/store-limit";
-import { runWithAgentReadOnlyDatabase } from "@/lib/db";
-import { listActorLarkStores, type PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
+import { listActorLarkStores } from "@/lib/ppc/store-user-access";
 
-// Agent Điều phối và phân tích kinh doanh: chạy 26 tool + lời dặn của bot Lark cũ trên lõi agent chung,
-// phần "vì sao" / đối soát thì giao cho agent Kế toán qua tool ask_accounting (lib/agents/delegate.ts).
-// Được: log từng lượt (agent_runs), xem trên Cài đặt → AI Agent, đổi model bằng AGENT_BUSINESS_*, bật / tắt từng người.
-// Phân quyền giữ nguyên bot cũ: executeLarkAgentTool chỉ cho đọc / thao tác store được tích "Hỏi đáp".
-// Thao tác PPC (bid / negative / Sale KW) chỉ TẠO yêu cầu chờ; người hỏi bấm Xác nhận trên thẻ Lark mới chạy.
+// Agent Điều phối và phân tích kinh doanh: doanh thu, KPI, tồn kho, nhập hàng bằng tool của mình (lib/agents/lark-tools.ts);
+// phần "vì sao" / đối soát giao cho agent Kế toán (ask_accounting), phần quảng cáo giao cho agent PPC (ask_ppc).
+// Agent này không ra lệnh PPC: lệnh PPC trên Lark đi thẳng agent PPC (lib/accounting/lark-agent-router.ts).
+// Phân quyền: chỉ đọc store được tích "Hỏi đáp" (kiểm trong từng tool).
 
-export interface BusinessAnalystScope extends DelegatingScope {
-  /** Store được tích "Hỏi đáp" (ppc_store_user_access.can_ask_lark). */
-  allowedStores: PpcStoreAccessStore[];
-  actor: { teamId: string; actorId: string };
-  /** Phiên chat Lark: giữ danh sách ứng viên + yêu cầu chờ xác nhận giữa các lượt. */
-  sessionId?: string;
-  turn: ToolTurnState;
+export interface BusinessAnalystScope extends DelegatingScope, LarkToolScope {
   /** Agent admin đã tắt trên Lark: không được giao việc cho agent đó. */
   disabledAgents?: string[];
 }
 
-const TOOL_LABELS: Record<string, string> = {
-  getBusinessReview: "Rà soát kinh doanh",
-  getAllStores: "Xem danh sách store",
-  getDailyMetricsSummary: "Tra doanh thu / lãi theo ngày",
-  getOrderBreakdown: "Tách đơn hàng",
-  getReturnBreakdown: "Tách hoàn hàng",
-  comparePerformancePeriods: "So sánh hai kỳ",
-  getInboundShipments: "Xem hàng đang về",
-  listNegativeKeywords: "Xem keyword đã phủ định",
-  listNegativeCandidates: "Tìm keyword nên phủ định",
-  requestNegativeKeywordAction: "Tạo yêu cầu phủ định (chờ xác nhận)",
-  listSaleKwCandidates: "Tìm keyword lên camp Sale KW",
-  requestLaunchSaleKwAction: "Tạo yêu cầu lên camp Sale KW (chờ xác nhận)",
-  listBidRecommendations: "Xem đề xuất bid",
-  requestBidAction: "Tạo yêu cầu đổi bid (chờ xác nhận)",
-  reviewBidWithAi: "AI soát đề xuất bid",
-  getBidQueueStatus: "Xem hàng đợi bid",
-  getBidOutcomes: "Xem kết quả đổi bid",
-  getSkuInsight: "Phân tích SKU",
-  getSkuWatchlist: "SKU cần theo dõi",
-  getTargetBidHistory: "Lịch sử bid target",
-  getKpiProgress: "Tiến độ KPI",
-  getInventoryStatus: "Xem tồn kho",
-  getOverstockRanking: "Xếp hạng tồn dư",
-  getSkuProfit: "Lãi từng SKU",
-  getRestockPlan: "Gợi ý nhập hàng",
-  getListingJobsStatus: "Trạng thái việc listing / mockup",
-};
-
-/** Tool tạo yêu cầu chờ duyệt / gọi AI soát bid: giữ kết nối thường. Mọi tool còn lại chỉ được đọc. */
-const NOT_READ_ONLY = new Set(["requestNegativeKeywordAction", "requestLaunchSaleKwAction", "requestBidAction", "reviewBidWithAi"]);
-
-const anyInput = z.record(z.string(), z.unknown());
-
-const tools: AgentTool<BusinessAnalystScope>[] = LARK_AGENT_TOOLS_SCHEMA.map((spec) => {
-  const name = spec.function.name;
-  return {
-    name,
-    label: TOOL_LABELS[name] ?? name,
-    description: spec.function.description,
-    // Tool giữ trạng thái phiên (danh sách ứng viên → yêu cầu chờ) phải chạy tuần tự: khai "propose".
-    permission: SESSION_STATE_TOOLS.has(name) ? "propose" : "read",
-    input: anyInput,
-    parameters: spec.function.parameters as Record<string, unknown>,
-    async run(input, ctx) {
-      const execute = () =>
-        executeLarkAgentTool(
-          name,
-          JSON.stringify(input ?? {}),
-          ctx.scope.sessionId,
-          ctx.scope.turn,
-          ctx.scope.allowedStores,
-          ctx.scope.actor,
-        );
-      const raw = await (NOT_READ_ONLY.has(name) ? execute() : runWithAgentReadOnlyDatabase(execute));
-      const output = JSON.parse(raw) as unknown;
-      // Lỗi / không có quyền → ghi nhận là bước lỗi trong log (model vẫn nhận nội dung lỗi để trả lời).
-      if (output && typeof output === "object" && "error" in output && Object.keys(output).length === 1) {
-        throw new Error(String((output as { error: unknown }).error));
-      }
-      return output;
-    },
-  } satisfies AgentTool<BusinessAnalystScope>;
-});
+const PPC_ONLY = new Set(PPC_ONLY_TOOLS);
+const tools = larkTools<BusinessAnalystScope>((name) => !PPC_ONLY.has(name));
 
 const askAccounting = delegateTool<BusinessAnalystScope, AccountingRunScope>({
   name: "ask_accounting",
@@ -112,12 +38,59 @@ const askAccounting = delegateTool<BusinessAnalystScope, AccountingRunScope>({
 /** Agent điều phối giao việc được khi: chưa tắt bằng env, admin chưa tắt agent đó, người hỏi có quyền kế toán và có store. */
 function canAskAccounting(scope: BusinessAnalystScope) {
   return (
-    (process.env.AGENT_BUSINESS_DELEGATION || "on").trim().toLowerCase() !== "off" &&
+    delegationOn() &&
     !scope.disabledAgents?.includes(accountingReconciliationAgent.definition.name) &&
     (scope.requester.allowedFeatures ?? []).includes("accounting") &&
     scope.allowedStores.length > 0
   );
 }
+
+const askPpcBase = delegateTool<BusinessAnalystScope, PpcAgentScope>({
+  name: "ask_ppc",
+  label: "Hỏi agent PPC",
+  description:
+    "Giao 1 câu hỏi cho agent PPC: việc PPC nên làm trước, đề xuất tăng / giảm bid, target nên tạm dừng, keyword nên phủ định, keyword lên camp Sale KW, kết quả sau khi chỉnh bid. Chỉ xem, không ra lệnh được.",
+  agentModule: ppcAgent as AgentModule<PpcAgentScope, unknown>,
+  // Phạm vi thật là store được tích "Hỏi đáp" bên dưới, giống khi hỏi thẳng agent PPC trên Lark.
+  requireFeature: false,
+  withPeriod: false,
+  narrowScope: (_child, parent) => ({
+    allowedStores: parent.allowedStores,
+    actor: parent.actor,
+    turn: { skuInsightCalls: 0 },
+    mode: "read",
+    canSeeProfit: true,
+  }),
+});
+
+const askPpc: typeof askPpcBase = {
+  ...askPpcBase,
+  async run(input, ctx) {
+    // Câu trả lời gộp không có số thứ tự để duyệt: xóa danh sách cũ để "duyệt số 1" sau đó không trỏ nhầm.
+    const { sessionId } = ctx.scope;
+    if (sessionId) {
+      await Promise.all([setLastBidRecommendations(sessionId, []), setLastListedCandidates(sessionId, []), setLastSaleKwCandidates(sessionId, [])]);
+    }
+    return askPpcBase.run(input, ctx);
+  },
+};
+
+const delegationOn = () => (process.env.AGENT_BUSINESS_DELEGATION || "on").trim().toLowerCase() !== "off";
+
+function canAskPpc(scope: BusinessAnalystScope) {
+  return delegationOn() && !scope.disabledAgents?.includes(ppcAgent.definition.name) && scope.allowedStores.length > 0;
+}
+
+const PPC_PROMPT = `
+
+QUẢNG CÁO (PPC):
+- Phần bid, phủ định, search term, camp Sale KW, nên làm gì với ads: gọi ask_ppc, ghi rõ tên store. Câu có thêm mảng khác thì gọi ask_ppc CÙNG LÚC với các tool kia.
+- Chép đúng số agent PPC đưa, kèm kỳ dữ liệu của nó. Trình bày bằng gạch đầu dòng, KHÔNG đánh số, KHÔNG mời nhắn "duyệt số 1".
+- Bạn không ra lệnh PPC được. Người dùng muốn làm thì mời nhắn riêng một câu, vd "đề xuất bid LIMIMA", để nhận danh sách đánh số rồi duyệt.`;
+
+const NO_PPC_PROMPT = `
+
+QUẢNG CÁO (PPC): hiện không xem được đề xuất bid, phủ định, Sale KW ở đây. Được hỏi thì nói rõ phần này đang tắt và mời xem trên web, không tự đoán.`;
 
 const DELEGATION_PROMPT = `
 
@@ -125,9 +98,9 @@ GIAO VIỆC CHO AGENT KẾ TOÁN (tool ask_accounting):
 - Dùng khi câu hỏi cần NGUYÊN NHÂN hoặc ĐỐI SOÁT: "vì sao profit giảm", "khoản nào làm lãi tụt", "số này có sai / thiếu dữ liệu không", "vì sao khác KQKD".
 - Câu có "vì sao", "tại sao", "do đâu" về Revenue, Profit, chi phí: LUÔN gọi, kể cả khi đã có bảng so sánh hai kỳ (bảng chỉ cho biết khoản nào đổi, không cho biết SKU nào gây ra, dữ liệu có thiếu không).
 - KHÔNG dùng khi chỉ hỏi con số, so sánh hai kỳ, KPI, tồn kho, xếp hạng store, hoặc khi người dùng bảo kiểm tra lại một con số: dùng tool sẵn có.
-- Câu hỏi có nhiều mảng: tự lấy phần PPC, tồn kho, KPI bằng tool sẵn có, chỉ giao phần kế toán. Gọi các tool này CÙNG LÚC trong một bước.
-- Câu giao phải đọc riêng vẫn hiểu: ghi đủ chỉ số, tên store, kênh. Kỳ xem và kỳ so sánh điền vào các trường ngày, đúng bằng kỳ bạn dùng cho tool của mình. Số liệu các tool của bạn là kênh FBA, nên ghi "kênh FBA" trừ khi người dùng hỏi FBM hoặc toàn bộ.
-- Tối đa ${MAX_DELEGATIONS} lần mỗi lượt. Chưa rõ store thì hỏi lại người dùng trước, không giao.
+- Câu hỏi có nhiều mảng: tự lấy phần tồn kho, KPI bằng tool sẵn có, chỉ giao phần kế toán. Gọi các tool này CÙNG LÚC trong một bước.
+- Câu giao phải đọc riêng vẫn hiểu: ghi đủ chỉ số, tên store, kênh. Kỳ xem và kỳ so sánh điền vào các trường ngày, đúng bằng kỳ bạn dùng cho tool của mình. Người dùng không nói so với kỳ nào thì so với cùng số ngày của tháng trước, không lấy năm ngoái. Số liệu các tool của bạn là kênh FBA, nên ghi "kênh FBA" trừ khi người dùng hỏi FBM hoặc toàn bộ.
+- Tối đa ${MAX_DELEGATIONS} lần giao việc mỗi lượt, tính chung mọi agent. Chưa rõ store thì hỏi lại người dùng trước, không giao.
 - Chép đúng số agent Kế toán đưa. Nếu số của nó khác số tool của bạn cho cùng chỉ số, cùng kỳ: nêu cả hai kèm phạm vi (kênh, ngày), không tự chọn hay lấy trung bình.
 - Câu trả lời cuối là MỘT câu trả lời ngắn, có kết luận trước rồi mới tới nguyên nhân và việc cần làm. Không kể lại quá trình hỏi agent nào.
 - Tool báo lỗi hoặc quá giờ: trả lời phần đã có và nói rõ phần nào chưa kiểm được.`;
@@ -146,8 +119,9 @@ const definition: AgentDefinition<BusinessAnalystScope> = {
   temperature: 0.2,
   // Kết quả tool cũ (danh sách ứng viên, đề xuất bid) có thể dài; bot cũ không cắt.
   maxToolResultChars: 60_000,
-  tools: [...tools, askAccounting as AgentTool<BusinessAnalystScope>],
-  toolsFor: (ctx) => (canAskAccounting(ctx.scope) ? definition.tools : tools),
+  tools: [...tools, askAccounting as AgentTool<BusinessAnalystScope>, askPpc as AgentTool<BusinessAnalystScope>],
+  toolsFor: ({ scope }) => definition.tools.filter((tool) =>
+    tool.name === askAccounting.name ? canAskAccounting(scope) : tool.name === askPpc.name ? canAskPpc(scope) : true),
   // Giống agent Kế toán: mặc định chặn. AGENT_BUSINESS_GROUNDING=log chỉ ghi lại, off = tắt. Admin đổi ở Cài đặt → AI Agent.
   grounding() {
     const mode = (process.env.AGENT_BUSINESS_GROUNDING || "enforce").trim().toLowerCase();
@@ -164,12 +138,12 @@ const definition: AgentDefinition<BusinessAnalystScope> = {
 LƯU Ý BỔ SUNG:
 - Trả lời bằng ngôn ngữ kinh doanh/kế toán tự nhiên, xưng hô nhất quán ("mình" - "bạn" hoặc "em" - "anh/chị", không đổi giữa chừng); tuyệt đối không nhắc tên bảng database, tên cột SQL hay tên trường kỹ thuật trong JSON.
 - Nếu người dùng hỏi ngắn gọn, viết tắt hoặc gõ gần đúng tên store (vd "t12", "ln", "malfirt"): tự đối chiếu với danh sách store được phép; nếu không khớp store nào thì báo rõ không tìm thấy store đó trong phạm vi được xem, không tự đoán bừa.
-- Nếu yêu cầu chỉnh bid/phủ định trả về 0 đề xuất phù hợp: không dừng ở câu "không có", hãy kiểm tra thêm chỉ số/watchlist liên quan hoặc gợi ý bước kiểm tra tiếp theo cụ thể.${canAskAccounting(ctx.scope) ? DELEGATION_PROMPT : ""}`,
+${canAskPpc(ctx.scope) ? PPC_PROMPT : NO_PPC_PROMPT}${canAskAccounting(ctx.scope) ? DELEGATION_PROMPT : ""}`,
 };
 
 export const businessAnalystAgent: AgentModule<BusinessAnalystScope> = {
   definition,
-  summary: "Câu nhiều mảng, số liệu chung, lệnh PPC",
+  summary: "Số liệu chung, câu nhiều mảng",
   // Quyền thật là store được tích "Hỏi đáp" (kiểm trong từng tool), không theo quyền tính năng.
   feature: "accounting",
   accessNote: "Người được tích “Hỏi đáp” store ở Phân quyền, chỉ thấy store đó",

@@ -20,12 +20,14 @@ import { classifyLarkMessage, isShortFollowUp, type LarkRoute } from "@/lib/agen
 import { TOUR_MARKER } from "@/lib/guide/types";
 import type { ChatTurn } from "@/lib/agent-core/types";
 import type { BusinessAnalystScope } from "@/lib/agents/business-analyst/agent";
+import type { PpcAgentScope } from "@/lib/agents/ppc/agent";
 import type { PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
 
 const businessAnalystName = "business-analyst";
+const ppcAgentName = "ppc";
 
 // GĐ1: nối bot Lark Report Hub vào lõi agent chung (lib/agent-core + lib/agents).
-// Câu "cách dùng" → agent Hướng dẫn; câu giải thích / đối soát số → agent kế toán; còn lại → agent Điều phối.
+// Câu "cách dùng" → agent Hướng dẫn; câu giải thích / đối soát số → agent kế toán; câu PPC → agent PPC; còn lại → agent Điều phối.
 // Bật ở Cài đặt → AI Agent (bảng agent_settings); chưa chỉnh thì theo LARK_AGENT_ROUTER: off (mặc định) | admin | all.
 // Agent chuyên môn lỗi / quá giờ → chuyển sang agent Điều phối; Điều phối lỗi → báo người hỏi thử lại.
 
@@ -54,10 +56,19 @@ async function previousLarkAgent(actor: RequestActor, sessionId: string) {
 function routeFromAgent(previous: { agent: string; screen: string | null }): LarkRoute | null {
   if (previous.agent === "accounting-reconciliation") return { kind: "accounting", agent: "accounting-reconciliation", reason: "nối tiếp lượt trước" };
   if (previous.agent === "ops-runner") return { kind: "ops", agent: "ops-runner", reason: "nối tiếp lượt trước" };
+  if (previous.agent === ppcAgentName) return { kind: "ppc", agent: "ppc", reason: "nối tiếp lượt trước" };
   if (previous.agent === GUIDE_AGENT_NAME) {
     return { kind: "guide", agent: "guide", screen: isGuideScreenId(previous.screen) ? previous.screen : null, reason: "nối tiếp lượt trước" };
   }
   return null;
+}
+
+/** Phân loại câu hỏi; câu ngắn nối tiếp ("còn LIMIMA thì sao") đi theo agent của lượt trước. */
+async function resolveLarkRoute(message: string, actor: RequestActor, sessionId: string): Promise<LarkRoute> {
+  const route = classifyLarkMessage(message);
+  if (route.kind !== "legacy" || !isShortFollowUp(message)) return route;
+  const previous = await previousLarkAgent(actor, sessionId).catch(() => null);
+  return (previous && routeFromAgent(previous)) || route;
 }
 
 function withLarkStoreLimit(agentModule: AnyAgentModule, larkStoreNames: string[]): AnyAgentModule {
@@ -122,12 +133,9 @@ export async function tryAgentCoreRoute(input: {
   if (mode === "admin" && actor.role !== "admin") return null;
 
   const sessionId = input.sessionId || `lark:${actor.userId}`;
-  let route = classifyLarkMessage(input.message);
-  if (route.kind === "legacy" && isShortFollowUp(input.message)) {
-    const previous = await previousLarkAgent(actor, sessionId).catch(() => null);
-    if (previous) route = routeFromAgent(previous) ?? route;
-  }
-  if (route.kind === "legacy") return null;
+  const route = await resolveLarkRoute(input.message, actor, sessionId);
+  // Câu PPC cần thẻ xác nhận nên đi cùng đường với agent Điều phối (tryBusinessAgentTurn).
+  if (route.kind === "legacy" || route.kind === "ppc") return null;
 
   const registered = getAgentModule(route.agent);
   if (!registered) return null;
@@ -206,7 +214,7 @@ export async function tryAgentCoreRoute(input: {
 }
 
 /**
- * Các câu còn lại (số liệu, tồn kho, KPI, thao tác PPC…): agent Điều phối (business-analyst). Đang tắt, chưa mở cho
+ * Câu PPC → agent PPC; các câu còn lại (số liệu, tồn kho, KPI, nhiều mảng) → agent Điều phối (business-analyst). Đang tắt, chưa mở cho
  * người này, hết hạn mức hoặc lỗi → trả câu báo, không chạy AI nào ngoài lõi. Lịch sử: dùng lịch sử chung của cuộc chat (Redis), gồm cả lượt agent khác.
  */
 export async function tryBusinessAgentTurn(input: {
@@ -220,9 +228,8 @@ export async function tryBusinessAgentTurn(input: {
 }): Promise<{ answer: string; toolsUsed: string[]; runId: string } | { unavailable: string }> {
   const settings = await getAgentSettings().catch(() => null);
   const mode = settings?.larkRouter.mode ?? "off";
-  if (mode === "off" || settings?.larkDisabled.includes(businessAnalystName)) {
-    return { unavailable: "Admin đang tắt phần hỏi đáp này trên Lark. Bạn xem số liệu trên NCE Hub nhé." };
-  }
+  const turnedOff = { unavailable: "Admin đang tắt phần hỏi đáp này trên Lark. Bạn xem số liệu trên NCE Hub nhé." };
+  if (mode === "off") return turnedOff;
   const actor = await revalidateSessionActor({
     teamId: input.teamId,
     userId: input.actorId,
@@ -233,20 +240,28 @@ export async function tryBusinessAgentTurn(input: {
   if (!actor) return { unavailable: "Tài khoản của bạn không còn hiệu lực trên NCE Hub." };
   if (mode === "admin" && actor.role !== "admin") return { unavailable: "Phần hỏi đáp trên Lark hiện chỉ mở cho admin." };
 
-  const registered = getAgentModule(businessAnalystName);
+  const route = await resolveLarkRoute(input.message, actor, input.sessionId || `lark:${actor.userId}`);
+  const agentName = route.kind === "ppc" ? ppcAgentName : businessAnalystName;
+  if (settings?.larkDisabled.includes(agentName)) return turnedOff;
+  const registered = getAgentModule(agentName);
   if (!registered) return { unavailable: BUSY_REPLY };
   // Phạm vi lượt này: đúng store bot cũ đã tra cho người hỏi + phiên chat (giữ yêu cầu chờ xác nhận).
   const agentModule: AnyAgentModule = {
     ...registered,
     async createScope() {
-      return {
+      const base = {
         allowedStores: input.allowedStores,
         actor: { teamId: actor.teamId, actorId: actor.userId },
         sessionId: input.sessionId,
         turn: { skuInsightCalls: 0 },
+      };
+      // Quyền "Hỏi đáp" của store cho xem cả doanh thu / lãi, giống agent Điều phối.
+      if (agentName === ppcAgentName) return { ...base, mode: "lark", canSeeProfit: true } satisfies PpcAgentScope;
+      return {
+        ...base,
         requester: actor,
         delegation: { count: 0 },
-        // Admin tắt agent Kế toán trên Lark thì agent điều phối cũng không gọi được nó.
+        // Admin tắt agent Kế toán / PPC trên Lark thì agent điều phối cũng không gọi được.
         disabledAgents: settings?.larkDisabled ?? [],
       } satisfies BusinessAnalystScope;
     },
@@ -265,7 +280,7 @@ export async function tryBusinessAgentTurn(input: {
     return { answer: result.answer, toolsUsed: result.toolsUsed, runId: result.runId };
   } catch (error) {
     if (error instanceof AgentBudgetError) return { unavailable: error.message };
-    console.error("[LarkAgentRouter] business-analyst lỗi:", error instanceof Error ? error.message : error);
+    console.error(`[LarkAgentRouter] ${agentName} lỗi:`, error instanceof Error ? error.message : error);
     return { unavailable: BUSY_REPLY };
   }
 }

@@ -36,6 +36,9 @@ import {
   clearPendingAction,
   claimPendingAction,
   PendingPpcAction,
+  getLastBidRecommendations,
+  getLastListedCandidates,
+  getLastSaleKwCandidates,
 } from "./lark-conversation-memory";
 import { sendLarkCardNotification, sendLarkTextNotification } from "@/lib/lark-notifications";
 import { listActorLarkStores, resolveLarkActorStoreAccess, type PpcStoreAccessStore } from "@/lib/ppc/store-user-access";
@@ -65,6 +68,9 @@ const LARK_QUESTIONS_PER_MINUTE = 12;
 
 /** Tool tạo yêu cầu thay đổi quảng cáo: người hỏi phải phụ trách store, quyền "Hỏi đáp" không đủ. */
 const PPC_REQUEST_TOOLS = new Set(["requestNegativeKeywordAction", "requestLaunchSaleKwAction", "requestBidAction"]);
+
+/** Tool chọn theo số thứ tự của danh sách đề xuất bid (không có tham số store). */
+const BID_LIST_TOOLS = new Set(["requestBidAction", "reviewBidWithAi"]);
 
 const AUTO_BID_TOOLS = new Set([
   "listBidRecommendations",
@@ -472,8 +478,8 @@ export const LARK_AGENT_TOOLS_SCHEMA = [
             description: "Danh sách một hoặc nhiều từ khóa cần lên camp (nếu nhập tay).",
           },
           sku: { type: "string", description: "Mã SKU gán cho chiến dịch (nếu muốn chỉ định rõ)." },
-          dailyBudget: { type: "number", description: "Ngân sách hàng ngày cho mỗi chiến dịch (mặc định $5.0)." },
-          defaultBid: { type: "number", description: "Default bid ban đầu (mặc định $1.0 hoặc theo CPC trung bình)." },
+          dailyBudget: { type: "number", description: "Ngân sách hàng ngày cho mỗi chiến dịch (mặc định $5, tối đa $20)." },
+          defaultBid: { type: "number", description: "Default bid ban đầu (mặc định $1, tối đa $2)." },
           userName: { type: "string", description: "Tên người tạo campaign trong quy tắc đặt tên (mặc định 'Loan')." },
           negateInSource: { type: "boolean", description: "Tự động phủ định exact từ khóa này ở campaign nguồn hay không (mặc định false)." },
         },
@@ -746,6 +752,24 @@ export interface ToolTurnState {
   skuInsightCalls: number;
 }
 
+/**
+ * "duyệt số 1", "phủ định số 2": store là store của danh sách vừa hiện trong phiên, không phải tên model điền.
+ * null = lệnh không theo số thứ tự (nêu thẳng tên keyword) hoặc không có danh sách.
+ */
+async function listedStore(name: string, args: Record<string, unknown>, sessionId?: string): Promise<PpcStoreAccessStore | null> {
+  if (!sessionId) return null;
+  const byNumber = Array.isArray(args.itemIndices) && args.itemIndices.length > 0;
+  const list: Array<{ storeId?: string; storeName?: string }> = BID_LIST_TOOLS.has(name) || (name === "getTargetBidHistory" && args.stt)
+    ? await getLastBidRecommendations(sessionId)
+    : name === "requestNegativeKeywordAction" && byNumber
+      ? await getLastListedCandidates(sessionId)
+      : name === "requestLaunchSaleKwAction" && byNumber
+        ? await getLastSaleKwCandidates(sessionId)
+        : [];
+  const first = list[0];
+  return first?.storeId && first.storeName ? { id: first.storeId, name: first.storeName } : null;
+}
+
 export async function executeLarkAgentTool(
   name: string,
   rawArgs: string,
@@ -778,6 +802,19 @@ export async function executeLarkAgentTool(
         storeNames: allowedStores?.map((store) => toAccountingStoreName(store.name)),
       }));
     }
+    if (PPC_REQUEST_TOOLS.has(name) && !actor) {
+      return JSON.stringify({ error: "Không xác định được tài khoản nên không tạo được yêu cầu PPC." });
+    }
+    const listed = await listedStore(name, args, sessionId);
+    if (listed) {
+      const wanted = typeof args.storeQuery === "string" ? args.storeQuery.trim().toLowerCase() : "";
+      if (wanted && wanted !== listed.id.toLowerCase() && wanted !== listed.name.toLowerCase()) {
+        return JSON.stringify({ error: `Danh sách đánh số vừa hiện là của store ${listed.name}, không phải "${args.storeQuery}". Hãy xem lại danh sách của store cần làm.` });
+      }
+      args.storeQuery = listed.name;
+    } else if (BID_LIST_TOOLS.has(name)) {
+      return JSON.stringify({ error: "Chưa có danh sách đề xuất bid nào gần đây (hoặc đã hết hạn 15 phút). Hãy xem lại danh sách đề xuất bid của store trước." });
+    }
     if (allowedStores) {
       if (name === "getAllStores") return JSON.stringify(allowedStores);
       if (allowedStores.length === 0) {
@@ -805,8 +842,7 @@ export async function executeLarkAgentTool(
         });
       }
     }
-    if (PPC_REQUEST_TOOLS.has(name)) {
-      if (!actor) return JSON.stringify({ error: "Không xác định được tài khoản nên không tạo được yêu cầu PPC." });
+    if (PPC_REQUEST_TOOLS.has(name) && actor) {
       const access = await checkPpcActionAccess(actor.teamId, actor.actorId, String(args.storeQuery || ""));
       if (!access.ok) return JSON.stringify({ error: access.message });
     }
@@ -1104,7 +1140,7 @@ RÀ SOÁT KINH DOANH (store nào cần chú ý, hôm qua thế nào, có vấn �
 
 QUY TẮC BẮT BUỘC:
 0. BẮT BUỘC PHẢI BIẾT RÕ STORE (TRỪ CÂU HỎI SO SÁNH / TỔNG HỢP CÁC STORE):
-   - Khi người dùng hỏi về PPC (Sale KW, Negative Keywords, Search Terms, Lên Camp) hoặc Kế toán / Doanh thu / Chi phí của một store riêng lẻ:
+   - Khi người dùng hỏi về Kế toán / Doanh thu / Chi phí của một store riêng lẻ:
      * Nếu trong câu hỏi HOẶC trong lịch sử hội thoại gần đây ĐÃ XÁC ĐỊNH RÕ tên store -> Sử dụng đúng store đó.
      * NẾU CẢ CÂU HỎI VÀ LỊCH SỬ HỘI THOẠI CHƯA NHẮC ĐẾN STORE NÀO:
        + TUYỆT ĐỐI KHÔNG ĐƯỢC tự ý chọn bừa một store!
@@ -1167,7 +1203,6 @@ QUY TẮC BẮT BUỘC:
      * Nếu là hôm qua: "Hôm qua ([DD/MM/YYYY]), ..."
      * Nếu là khoảng thời gian (khoảng ngày, tháng này, 7 ngày, 30 ngày):
        "Trong tháng 10/2026 (từ 01/10 đến 23/10/2026, 23 ngày), store bán tốt nhất là **BOZSPACER** với 💰 **Revenue:** $76,561."
-     * Nếu là Sale KW / Negative KW: "Trong 30 ngày qua (cửa sổ 30D), store LIMIMA có 48 search terms tiềm năng..."
 
 3. TOÀN BỘ CHỈ SỐ KẾ TOÁN DÙNG TIẾNG ANH CHUẨN:
    - Doanh thu: "Revenue"
@@ -1203,52 +1238,6 @@ QUY TẮC BẮT BUỘC:
      * Nếu không có đơn hàng cho SKU: "Không có dữ liệu đơn hàng cho SKU này."
    - Không được tự tiện biến việc "chưa có dữ liệu" thành con số $0 khi ngày đó chưa được đối soát hoặc chưa import.
 
-7. QUY TRÌNH TRA CỨU & PHỦ ĐỊNH TỪ KHÓA (NEGATIVE KEYWORDS):
-   - KHI NGƯỜI DÙNG HỎI DANH SÁCH TỪ KHÓA CẦN PHỦ ĐỊNH / LÃNG PHÍ CLICKS / ĐỐT TIỀN:
-     * Nếu hỏi danh sách từ khóa ĐANG phủ định trong Hub -> Gọi tool "listNegativeKeywords".
-     * Nếu hỏi danh sách từ khóa CẦN phủ định / lãng phí -> Gọi tool "listNegativeCandidates" (mặc định lấy 10 từ khóa lãng phí nhất để người dùng lựa chọn, hoặc lấy số lượng theo người dùng yêu cầu).
-     * CÁCH TRÌNH BÀY DANH SÁCH TỪ KHÓA LÃNG PHÍ (GỌN GÀNG, ĐẸP MẮT):
-       - TUYỆT ĐỐI KHÔNG dùng bảng ngang nhiều cột (vì tên Campaign rất dài làm bảng bị tràn và vỡ giao diện trên điện thoại & máy tính).
-       - Trình bày dạng DANH SÁCH ĐÁNH SỐ (1, 2, 3...) GỌN GÀNG theo mẫu sau:
-         [STT]. **[Search Term]** ([Tên Store])
-         • Clicks: [Số clicks] | Lãng phí: $[Số tiền spend] (0 đơn)
-         • Campaign: [Tên campaign]
-       - Phía dưới danh sách có lời nhắc ngắn gọn:
-         "💡 Hướng dẫn tiếp theo:
-         Bạn có thể nhắn số thứ tự (ví dụ: 'Phủ định từ số 1, 2') hoặc gõ trực tiếp tên từ khóa để AI Agent tạo yêu cầu phủ định."
-   - KHI NGƯỜI DÙNG YÊU CẦU PHỦ ĐỊNH (1 HOẶC NHIỀU TỪ KHÓA HOẶC THEO STT):
-     * BẮT BUỘC gọi tool "requestNegativeKeywordAction".
-     * KHI TOOL TRẢ VỀ: Thao tác CHƯA được ghi vào hệ thống ngay. AI Agent BẮT BUỘC hiển thị Thẻ Xác Nhận ĐƠN GIẢN, DỄ NHÌN với thông tin:
-       - Store: [Tên Store]
-       - Số lượng từ khóa: [N] từ
-       - Liệt kê danh sách từng từ khóa kèm Campaign tương ứng.
-       - Hỏi người dùng có xác nhận auto đẩy (tạo Bulksheet & lưu vào Hub) không.
-       - Hướng dẫn bấm nút [Xác nhận đẩy ngay] hoặc nhắn "Xác nhận", hoặc "Hủy" để bỏ qua.
-     * TUYỆT ĐỐI KHÔNG tự tiện báo "Đã phủ định thành công" ở bước này!
-
-8. QUY TRÌNH TRA CỨU & LÊN CAMPAIGN TỪ KHÓA HIỆU QUẢ (SALE KW / SCALE KW):
-   - KHI NGƯỜI DÙNG HỎI DANH SÁCH TỪ KHÓA RA ĐƠN / TỪ KHÓA HIỆU QUẢ / SALE KW / CẦN SCALE:
-     * BẮT BUỘC xác định Store trước (theo Rule 0).
-     * Gọi tool "listSaleKwCandidates" (mặc định lấy 10 từ khóa hiệu quả nhất có orders >= 2, hoặc lấy theo số lượng người dùng yêu cầu).
-     * Báo rõ tổng số từ khóa tiềm năng của store (ví dụ: "Tìm thấy tổng cộng 48 search terms tiềm năng cho store LIMIMA. Dưới đây là top 10 từ khóa hiệu quả nhất:").
-     * CÁCH TRÌNH BÀY DANH SÁCH TỪ KHÓA HIỆU QUẢ (GỌN GÀNG, SÚC TÍCH):
-       - TUYỆT ĐỐI KHÔNG dùng bảng ngang nhiều cột làm tràn giao diện.
-       - Trình bày dạng DANH SÁCH ĐÁNH SỐ (1, 2, 3...) theo mẫu sau:
-         [STT]. **[Search Term]** (SKU: [SKU]) - [Tên Store]
-         • Orders: [N] đơn | Doanh số: $[Sales] | Chi tiêu: $[Spend] | ACOS: [ACOS]%
-       - Phía dưới danh sách có lời nhắc ngắn gọn:
-         "💡 Hướng dẫn tiếp theo:
-         Bạn có thể nhắn số thứ tự (ví dụ: 'Lên camp từ số 1, 2' hoặc 'Lên camp tất cả 10 từ này') để AI Agent tạo bộ 3 chiến dịch (Exact, Phrase, Broad) cho từng SKU. Nếu muốn xem thêm, bạn có thể nhắn 'xem thêm 10 từ nữa'."
-   - KHI NGƯỜI DÙNG YÊU CẦU LÊN CAMP / SCALE KW (THEO STT, TÊN TỪ KHÓA, HOẶC TẤT CẢ):
-     * BẮT BUỘC gọi tool "requestLaunchSaleKwAction".
-     * KHI TOOL TRẢ VỀ: Thao tác CHƯA được ghi vào hệ thống ngay. AI Agent BẮT BUỘC hiển thị Thẻ Xác Nhận ĐƠN GIẢN, DỄ NHÌN với thông tin:
-       - Store: [Tên Store]
-       - Tổng số SKU & chiến dịch triad sẽ tạo (Exact, Phrase, Broad)
-       - Ngân sách hàng ngày ($/ngày mỗi camp) & Default Bid ($)
-       - Danh sách từ khóa và SKU tương ứng
-       - Hướng dẫn bấm nút [🚀 Xác nhận Lên Camp] hoặc nhắn "Xác nhận", hoặc "Hủy" để bỏ qua.
-     * TUYỆT ĐỐI KHÔNG tự tiện báo "Đã lên camp thành công" ở bước này!
-
 9. QUY TẮC SO SÁNH CHU KỲ (LIKE-FOR-LIKE / APPLE-TO-APPLE):
    - KHI SO SÁNH HAI CHU KỲ (VD: Tháng này vs Tháng trước, Tuần này vs Tuần trước, hoặc hỏi "có điểm gì cần chú ý so với tháng trước"):
      * BẮT BUỘC PHẢI GỌI TOOL "comparePerformancePeriods". TUYỆT ĐỐI KHÔNG ĐƯỢC gọi getDailyMetricsSummary nhiều lần để tự tính tay!
@@ -1259,25 +1248,10 @@ QUY TẮC BẮT BUỘC:
      * BẮT BUỘC SỬ DỤNG TRỰC TIẾP các con số tuyệt đối và % chênh lệch trong comparison (diff, pctChange) mà tool đã trả về. TUYỆT ĐỐI KHÔNG tự tiện tính lại!
      * Phân tích điểm chú ý dựa trên số liệu cùng kỳ đã căn chỉnh chính xác (nếu lợi nhuận tăng thì nói tăng, doanh thu đi ngang thì nói đi ngang, tuyệt đối không đưa ra kết luận sai lệch do so sánh thiếu ngày).
 
-10. QUY TRÌNH AUTO BID (ĐỀ XUẤT CHỈNH GIÁ THẦU):
-   - BẮT BUỘC xác định Store trước (theo Rule 0) cho listBidRecommendations và getBidOutcomes.
-   - "đề xuất bid", "auto bid", "cần tăng/giảm bid", "target nào cần tạm dừng" -> gọi "listBidRecommendations" (lọc type INCREASE / DECREASE / PAUSE nếu người dùng nói rõ).
-   - "duyệt số 1, 2", "duyệt tất cả", "số 3 đặt bid 0.65", "duyệt số 2 dùng bid AI" -> gọi "requestBidAction" (itemIndices / all / bidOverrides / useAiBidFor).
-     * Tool CHỈ tạo Thẻ Xác Nhận. Hiển thị ngắn gọn: Store, tổng số thay đổi (tăng / giảm / tạm dừng) và từng dòng "$cũ → $mới".
-     * Nhắc người dùng bấm [✅ Xác nhận Auto Upload] hoặc nhắn "Xác nhận", hoặc "Hủy".
-     * TUYỆT ĐỐI KHÔNG báo "đã cập nhật bid" ở bước này.
-   - "AI review số 2", "AI xem số 2 thế nào" -> gọi "reviewBidWithAi" (mỗi lần 1 STT).
-     * TUYỆT ĐỐI KHÔNG tự viết kết quả AI Review, bid, ACOS hay nhận định nếu chưa gọi tool trong lượt này; không suy ra từ các câu trả lời trước. Câu mơ hồ như "xem số 2" thì hỏi lại: xem lịch sử, AI review hay duyệt số 2.
-   - "hàng đợi bid", "đang chờ upload", "upload bid xong chưa", "job upload lỗi" -> gọi "getBidQueueStatus".
-   - "chỉnh bid có hiệu quả không", "kết quả auto bid / auto upload", "lần chỉnh nào bị xấu" -> gọi "getBidOutcomes".
-     * "target nào tốt/xấu nhất sau khi chỉnh" -> groupBy TARGET, rank BEST/WORST.
-     * "camp nào tốt/xấu nhất sau khi chỉnh" -> groupBy CAMPAIGN, rank BEST/WORST.
-     * "SKU nào chỉnh bid hiệu quả nhất" -> groupBy SKU, rank BEST.
-     * "lần chỉnh nào xấu nhất" -> groupBy ACTION, rank WORST.
-   - "SKU X thế nào", "tình hình SKU X", "trend SKU X", "SKU X nên làm gì" -> gọi "getSkuInsight" (BẮT BUỘC có store và SKU; thiếu thì hỏi lại). Sau đó người dùng nhắn "duyệt số 1" thì gọi requestBidAction như bình thường.
-   - "nên chú ý SKU nào", "SKU nào tiềm năng / lỗ / đang giảm" (nhiều SKU) -> gọi "getSkuWatchlist" MỘT lần. TUYỆT ĐỐI KHÔNG gọi getSkuInsight lần lượt cho nhiều SKU. Chỉ gọi getSkuInsight khi người dùng hỏi đích danh 1 SKU.
-   - "lịch sử bid của số 3", "keyword X đã chỉnh bid mấy lần" -> gọi "getTargetBidHistory".
-   - Trình bày theo đúng "instructions" tool trả về: danh sách đánh số, KHÔNG dùng bảng ngang nhiều cột.
+10. PHÂN TÍCH SKU:
+   - "SKU X thế nào", "tình hình SKU X", "trend SKU X" -> gọi "getSkuInsight" (BẮT BUỘC có store và SKU; thiếu thì hỏi lại).
+   - "nên chú ý SKU nào", "SKU nào tiềm năng / lỗ / đang giảm" (nhiều SKU) -> gọi "getSkuWatchlist" MỘT lần. TUYỆT ĐỐI KHÔNG gọi getSkuInsight lần lượt cho nhiều SKU.
+   - Trình bày theo đúng "instructions" tool trả về: danh sách, KHÔNG dùng bảng ngang nhiều cột.
 
 11. KPI, TỒN KHO, LÃI SKU, TRELLO / MOCKUP:
    - "đạt bao nhiêu % KPI", "có kịp KPI / kế hoạch không", "SKU nào chậm KPI" -> gọi "getKpiProgress" (BẮT BUỘC có store theo Rule 0). Nêu rõ % đạt là so với mục tiêu cả tháng; tháng đang chạy thì nói thêm mục tiêu tới nay và dự kiến cả tháng.
@@ -1750,7 +1724,7 @@ Hệ thống đã lưu vào Negative Hub${execResult.bulksheetCreated ? " và x�
     if (routed) return routed;
   }
 
-  // Mọi câu còn lại → agent Điều phối trên lõi chung.
+  // Câu PPC → agent PPC; mọi câu còn lại → agent Điều phối. Cả hai chạy trên lõi chung.
   const coreTurn = actor && (options.larkSenderId || options.webActor)
     ? await (async () => {
         const { tryBusinessAgentTurn } = await import("@/lib/accounting/lark-agent-router");
@@ -1782,17 +1756,25 @@ Hệ thống đã lưu vào Negative Hub${execResult.bulksheetCreated ? " và x�
   let replyText = sanitizeUniformTypography(rawReplyText)
     .replace(/\n*🔗 \*\*Link đối soát hệ thống:\*\*[\s\S]*$/, "")
     .trimEnd();
+  // Gọi tool tạo yêu cầu mà không có yêu cầu nào đang chờ: nói rõ, vì AI có thể vẫn viết "đã tạo yêu cầu".
+  if (
+    options.sessionId &&
+    toolsUsed.some((tool) => PPC_REQUEST_TOOLS.has(tool)) &&
+    /đã tạo yêu cầu|xác nhận/i.test(replyText) &&
+    !(await getPendingAction(options.sessionId))
+  ) {
+    replyText = `⚠️ **Chưa có yêu cầu nào được tạo**, chưa có gì để xác nhận.\n\n${replyText}`;
+  }
   const cleanReportContent = replyText;
 
   // Xác định các link đối soát phù hợp dựa trên nội dung câu hỏi và tools được gọi
-  const isAwaitingNegativeConfirmation = toolsUsed.includes("requestNegativeKeywordAction");
-  const isAwaitingSaleKwConfirmation = toolsUsed.includes("requestLaunchSaleKwAction");
-  // Chỉ hiện nút xác nhận khi tool thực sự tạo được thao tác chờ (không lỗi STT / hết hạn).
-  const isAwaitingBidConfirmation = Boolean(
-    toolsUsed.includes("requestBidAction") &&
-    options.sessionId &&
-    (await getPendingAction(options.sessionId))?.action === "AUTO_BID"
-  );
+  // Chỉ hiện nút xác nhận khi tool thực sự tạo được thao tác chờ (không lỗi quyền / STT / hết hạn).
+  const waiting = options.sessionId && toolsUsed.some((tool) => PPC_REQUEST_TOOLS.has(tool))
+    ? (await getPendingAction(options.sessionId))?.action
+    : undefined;
+  const isAwaitingNegativeConfirmation = waiting === "NEGATIVE_KEYWORD" && toolsUsed.includes("requestNegativeKeywordAction");
+  const isAwaitingSaleKwConfirmation = waiting === "LAUNCH_SALE_KW" && toolsUsed.includes("requestLaunchSaleKwAction");
+  const isAwaitingBidConfirmation = waiting === "AUTO_BID" && toolsUsed.includes("requestBidAction");
   const recButtons = resolveContextualReconciliationLinks(options.message, toolsUsed, replyText);
 
   // Đính kèm link markdown vào cuối text (cho text notification hoặc API response)

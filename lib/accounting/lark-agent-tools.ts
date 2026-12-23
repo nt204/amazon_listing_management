@@ -1,5 +1,6 @@
 import "server-only";
 
+import { limitAgentSaleKw, saleKwKeywordBid } from "@/lib/ppc/bid-limit";
 import crypto from "node:crypto";
 import { getDatabaseClient } from "@/lib/db";
 import { invalidateCachePattern } from "@/lib/redis";
@@ -1556,8 +1557,9 @@ export async function requestLaunchSaleKwAction(
   const val = (type: Intl.DateTimeFormatPartTypes) => parts.find((part) => part.type === type)?.value || "00";
   const dateStr = `${val("year")}${val("month")}${val("day")}`;
 
-  const defaultDailyBudget = Number(params.dailyBudget) || 5.0;
-  const defaultBidVal = Number(params.defaultBid) || 1.0;
+  const limit = limitAgentSaleKw(Number(params.dailyBudget) || 0, Number(params.defaultBid) || 0);
+  const defaultDailyBudget = limit.budget;
+  const defaultBidVal = limit.bid;
 
   // Nhóm theo SKU
   const skuGroups = new Map<string, PendingSaleKwItem[]>();
@@ -1611,15 +1613,17 @@ export async function requestLaunchSaleKwAction(
     totalCampaigns: campaignTriads.length * 3,
     dailyBudget: defaultDailyBudget,
     defaultBid: defaultBidVal,
+    maxTotalPerDay: campaignTriads.length * 3 * defaultDailyBudget,
+    loweredToLimit: limit.notes,
     triads: campaignTriads,
     keywords: selectedItems.map((k) => ({
       keyword: k.keyword,
       sku: k.sku,
       orders: k.orders,
       sales: `$${Math.round(k.sales)}`,
-      suggestedBid: `$${(k.bid || k.cpc || defaultBidVal).toFixed(2)}`,
+      bid: `$${saleKwKeywordBid(skuGroups.get((params.sku || k.sku || "GENERAL").trim().toUpperCase()) ?? [k], defaultBidVal).toFixed(2)}`,
     })),
-    guide: "Hiển thị Thẻ Xác Nhận Lên Camp với nút bấm 'Xác nhận lên camp' hoặc hướng dẫn người dùng gõ 'Xác nhận' để tiến hành xuất bulksheet và đẩy lên Amazon.",
+    guide: "Ghi rõ trên thẻ: ngân sách / ngày mỗi camp, tổng tối đa / ngày (maxTotalPerDay), bid từng keyword, và nguyên văn loweredToLimit nếu có. Hiển thị Thẻ Xác Nhận Lên Camp với nút bấm 'Xác nhận lên camp' hoặc hướng dẫn người dùng gõ 'Xác nhận' để tiến hành xuất bulksheet và đẩy lên Amazon.",
   };
 }
 
@@ -1636,8 +1640,8 @@ export async function executeConfirmSaleKwLaunch(action: PendingPpcAction, by: {
     throw new Error("Không có từ khóa Sale KW nào để lên camp.");
   }
 
-  const defaultDailyBudget = action.dailyBudget || 5.0;
-  const defaultBidVal = action.defaultBid || 1.0;
+  // Chặn lại lần nữa: yêu cầu chờ có thể được tạo bằng bản code cũ chưa có trần.
+  const { budget: defaultDailyBudget, bid: defaultBidVal } = limitAgentSaleKw(action.dailyBudget || 0, action.defaultBid || 0);
   const activeUser = action.userName || "Loan";
   const dateStr = action.dateStr || normalizeSaleKwDate(new Date().toISOString().slice(0, 10));
 
@@ -1658,9 +1662,7 @@ export async function executeConfirmSaleKwLaunch(action: PendingPpcAction, by: {
       dateStr,
     });
 
-    const totalSpend = skuItems.reduce((s, it) => s + (it.spend || 0), 0);
-    const totalClicks = skuItems.reduce((s, it) => s + (it.clicks || 0), 0);
-    const avgCpc = totalClicks > 0 ? Math.round((totalSpend / totalClicks) * 100) / 100 : defaultBidVal;
+    const keywordBid = saleKwKeywordBid(skuItems, defaultBidVal);
 
     const configs: Array<{ matchTypeLower: "exact" | "phrase" | "broad"; campName: string }> = [
       { matchTypeLower: "exact", campName: triad.exact },
@@ -1686,7 +1688,7 @@ export async function executeConfirmSaleKwLaunch(action: PendingPpcAction, by: {
           customerSearchTerm: it.keyword,
           keyword: it.keyword,
           matchType: cfg.matchTypeLower === "exact" ? "Exact" : (cfg.matchTypeLower === "phrase" ? "Phrase" : "Broad"),
-          bid: avgCpc > 0 ? avgCpc : defaultBidVal,
+          bid: keywordBid,
           orders: it.orders,
           sales: it.sales,
           clicks: it.clicks,

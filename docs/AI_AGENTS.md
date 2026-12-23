@@ -143,17 +143,26 @@ câu vừa "vì sao" vừa có PPC / nhập hàng / nên làm gì thì vào agen
 **Model treo**: `AGENT_FIRST_CHUNK_TIMEOUT_MS` (mặc định 30000). Lần gọi đầu không có phản hồi trong khoảng này, hoặc trả rỗng, thì gọi lại một lần
 (model dự phòng nếu có, không thì cùng model).
 
+## Agent PPC — `ppc`
+
+- **Hai chế độ** (`lib/agents/ppc/agent.ts`): `lark` có đủ tool và tạo được yêu cầu chờ; `read` (web, và khi Điều phối hỏi qua `ask_ppc`) không có tool tạo yêu cầu, không lưu danh sách đánh số.
+- **Tool** dùng lại của bot Lark qua `lib/agents/lark-tools.ts`; `PPC_ONLY_TOOLS` là các tool Điều phối không có. `getPpcPriorities` (`lib/ppc/agent-priorities.ts`) xếp việc theo số tiền.
+- **Store của lệnh theo số thứ tự** lấy từ danh sách đang lưu trong phiên (`listedStore`), không theo tên model điền; vẫn kiểm quyền trên store đó.
+- **Trần**: bid 20% mỗi lần; Sale KW $20/ngày mỗi camp, bid $2 (`lib/ppc/bid-limit.ts`), kiểm lúc tạo và lúc chạy.
+- **Web**: `GuideAssistant` nhận `dataAgent`, hiện nút chuyển Cách dùng / Số liệu PPC.
+- **Chấm điểm 30 câu**: `npm run agents:eval-ppc`.
+
 ## Chặn bịa số, giới hạn truy vấn, trần token
 
 - **Đối chiếu số** (`lib/agent-core/grounding.ts`): mỗi con số trong câu trả lời phải khớp kết quả tool của lượt đó, hoặc tính được
-  từ các số có nguồn trong cùng câu trả lời. Agent bật bằng `grounding()`. Đang bật ở Điều phối và Kế toán:
-  `AGENT_BUSINESS_GROUNDING` / `AGENT_ACCOUNTING_GROUNDING` = `enforce` (mặc định: bắt làm lại 1 lần, vẫn sai thì bỏ số đó) ·
+  từ các số có nguồn trong cùng câu trả lời. Agent bật bằng `grounding()`. Đang bật ở Điều phối, PPC và Kế toán:
+  `AGENT_BUSINESS_GROUNDING` / `AGENT_PPC_GROUNDING` / `AGENT_ACCOUNTING_GROUNDING` = `enforce` (mặc định: bắt làm lại 1 lần, vẫn sai thì bỏ số đó) ·
   `log` (chỉ ghi vào `agent_runs.checks`) · `off`. Đọc được cả số kiểu Việt (`$30.227,98`, `49,8%`).
 - **Đối chiếu kỳ** (`lib/agent-core/period-check.ts`): khoảng ngày trong câu trả lời phải khớp kỳ tool trả về. `enforce`: bắt làm lại 1 lần,
   vẫn sai thì gắn dòng cảnh báo ghi kỳ thật.
 - **Tool đọc chạy qua `runWithAgentReadOnlyDatabase`** (`lib/db.ts`): kết nối riêng, chỉ đọc, tối đa 3 kết nối,
   cắt sau `AGENT_DB_TIMEOUT_MS` (mặc định 20000). Tool mới có ghi DB phải thêm vào `NOT_READ_ONLY`.
-- **Trần token mỗi ngày, giờ VN** (`lib/agent-core/budget.ts`): mọi agent đều có (mỗi người / cả công ty): Điều phối, Kế toán 2 triệu / 10 triệu;
+- **Trần token mỗi ngày, giờ VN** (`lib/agent-core/budget.ts`): mọi agent đều có (mỗi người / cả công ty): Điều phối, PPC, Kế toán 2 triệu / 10 triệu;
   Hướng dẫn 0,5 / 5 triệu; Vận hành 0,5 / 2 triệu. Mặc định ở `dailyTokens` của từng agent, đổi bằng `<PREFIX>_DAILY_TOKENS_PER_USER` / `_TOTAL`;
   `0` = không giới hạn. Hết trần thì báo thẳng.
 - **Không còn vòng AI cũ**: Điều phối đang tắt, lỗi hoặc hết hạn mức thì bot báo thẳng, không chạy AI nào ngoài lõi.

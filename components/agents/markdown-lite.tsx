@@ -63,13 +63,13 @@ function renderInline(text: string): ReactNode[] {
 /** Markdown tối giản (tiêu đề, danh sách, in đậm, link, ảnh) đủ cho câu trả lời của AI — dùng chung cho các khung chat agent. */
 export function MarkdownLite({ text }: { text: string }) {
   const blocks: ReactNode[] = [];
-  let list: { ordered: boolean; items: string[] } | null = null;
+  let list: { ordered: boolean; start: number; items: string[] } | null = null;
   const flush = () => {
     if (!list) return;
     const items = list.items.map((item, idx) => <li key={idx}>{renderInline(item)}</li>);
     blocks.push(
       list.ordered ? (
-        <ol key={blocks.length} className="list-decimal space-y-1 pl-5">
+        <ol key={blocks.length} start={list.start} className="list-decimal space-y-1 pl-5">
           {items}
         </ol>
       ) : (
@@ -85,7 +85,7 @@ export function MarkdownLite({ text }: { text: string }) {
     const line = rawLine.trimEnd();
     const heading = line.match(/^#{1,4}\s+(.*)$/);
     const bullet = line.match(/^\s*[-*•]\s+(.*)$/);
-    const numbered = line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
     if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) {
       flush();
     } else if (heading) {
@@ -98,8 +98,9 @@ export function MarkdownLite({ text }: { text: string }) {
     } else if (bullet || numbered) {
       const ordered = Boolean(numbered);
       if (list && list.ordered !== ordered) flush();
-      list ||= { ordered, items: [] };
-      list.items.push((bullet || numbered)![1]);
+      // Danh sách có gạch đầu dòng xen giữa bị tách thành nhiều <ol>: giữ đúng số gốc.
+      list ||= { ordered, start: Number(numbered?.[1] ?? 1), items: [] };
+      list.items.push(bullet ? bullet[1] : numbered![2]);
     } else if (!line.trim()) {
       flush();
     } else {
