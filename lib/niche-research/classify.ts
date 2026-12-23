@@ -120,11 +120,13 @@ export async function classifyAsins(
   const productType = options.productType?.trim().toLowerCase() || "Christmas ornament";
   const prompt = systemPrompt(productType);
 
-  // Máy quét (có Codex dự phòng): lô 10 chạy song song — API vẫn nhanh, mà khi API lỗi chuyển Codex thì lô nhỏ song song
+  // Máy quét (có Codex dự phòng, không Antigravity): lô 10 chạy song song — API vẫn nhanh, mà khi API lỗi chuyển Codex thì lô nhỏ song song
   // nhanh hơn hẳn (đo 03/12/2026: 40 tiêu đề 1 lô ~28s, 4 lô × 10 ~12s). Lô đầu chạy riêng để các lô sau có KNOWN NICHES.
   // Web app (không Codex) giữ lô 40 chạy lần lượt như cũ.
   const parallel = !options.client && codexEnabled();
-  const batchSize = parallel ? CODEX_BATCH_SIZE : BATCH_SIZE;
+  // Có Antigravity: mỗi lần gọi agy kèm ~12.000 token nền → gộp lô 40 (đo 23/12/2026, 80 tiêu đề: token ít hơn 3,2 lần,
+  // không sót ASIN, mỗi lô 16–23s). Vẫn chạy song song.
+  const batchSize = parallel && !agyCliEnabled() ? CODEX_BATCH_SIZE : BATCH_SIZE;
   const batches: Array<{ index: number; items: Array<{ asin: string; title: string }> }> = [];
   for (let i = 0; i < products.length; i += batchSize) {
     batches.push({ index: batches.length + 1, items: products.slice(i, i + batchSize) });
