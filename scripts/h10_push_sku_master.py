@@ -7,9 +7,10 @@ datahub-nce-store.timer làm mới 2 giờ một lần) rồi gọi
   POST /api/accounting/inventory/sku-master/sync
 
 Chỉ đẩy thẻ có đủ SKU + store và đã tới bước đi hàng FBA (READY_LISTS).
-Thẻ đã xử lý được nhớ trong file state, nên mỗi thẻ chỉ gửi một lần. Đổi SKU / store thì gửi lại.
+File state giữ danh sách thẻ cũ lúc --init, các thẻ này không gửi. Thẻ mới được gửi lại mỗi lượt để điền bù
+thông tin bổ sung sau; server chỉ điền ô trống nên gửi lại không ghi đè gì.
 
-  h10_push_sku_master.py --init      # lần đầu: đánh dấu mọi thẻ đang có là đã xử lý, không gửi gì
+  h10_push_sku_master.py --init      # lần đầu: đánh dấu mọi thẻ đang có là thẻ cũ, không gửi gì
   h10_push_sku_master.py --dry-run   # xem sẽ thêm SKU nào, không ghi gì
   h10_push_sku_master.py --dry-run --all   # như trên, tính cả thẻ cũ đã đánh dấu
   h10_push_sku_master.py             # gửi thật (cron)
@@ -32,6 +33,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 BATCH_SIZE = 500
 
+SITE_URL = "https://nceglobal.store"
+
 # Tên store trên nceglobal.store khác tên trên NCE HUB
 STORE_ALIAS = {"BOSPACE": "BOZSPACER"}
 
@@ -45,10 +48,11 @@ READY_LISTS = {
     "ĐÃ UPMOCKUP",
 }
 
+# Loại sản phẩm lấy từ product_base; cột product_type bên nguồn đang chứa tên team.
 # Không gửi tháng listing: fba_date bên nguồn là tháng xong thẻ, hay lệch tháng listing trên Bảng Mã.
 SQL = """
 SELECT id AS external_id, trello_id, TRIM(sku) AS sku, UPPER(TRIM(store)) AS store_name, current_list,
-       asin, fnsku, product_type, niche, event, trang_thai, loai_fba_fbm,
+       asin, fnsku, product_base AS product_type, niche, event, trang_thai, loai_fba_fbm,
        pic_idea, pic_mkt, design_pic, mockup_url, amazon_fee, referal_pct, basecost,
        created_at, updated_at
 FROM ns_products
@@ -82,6 +86,8 @@ def fetch_ready():
         if " ".join((r.pop("current_list") or "").upper().split()) not in READY_LISTS:
             continue
         r["store_name"] = STORE_ALIAS.get(r["store_name"], r["store_name"])
+        if (r["mockup_url"] or "").startswith("/"):
+            r["mockup_url"] = SITE_URL + r["mockup_url"]
         out.append(r)
     return out
 
@@ -166,9 +172,6 @@ def main():
         batch = items[n : n + BATCH_SIZE]
         res = post(batch, args.dry_run)
         print(stamp, json.dumps(res, ensure_ascii=False))
-        if not args.dry_run:
-            seen.update(key_of(i) for i in batch)
-            save_state(state, seen)
 
 
 if __name__ == "__main__":
