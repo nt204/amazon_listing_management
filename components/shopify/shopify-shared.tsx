@@ -23,8 +23,10 @@ export function useShopifyJson<T>(url: string, refreshKey = 0) {
     const controller = new AbortController();
     fetch(url, { cache: "no-store", signal: controller.signal })
       .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(body.error || `Không tải được dữ liệu (${res.status})`);
+        const body = await res.json().catch(() => null);
+        // Đổi bộ lọc khi đang tải dở: phần thân bị hủy, không được coi là dữ liệu rỗng
+        if (controller.signal.aborted) return;
+        if (!res.ok || !body) throw new Error(body?.error || `Không tải được dữ liệu (${res.status})`);
         setState({ key, data: body as T, error: null });
       })
       .catch((err: unknown) => {

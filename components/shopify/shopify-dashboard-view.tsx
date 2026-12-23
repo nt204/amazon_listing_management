@@ -10,7 +10,6 @@ import {
   TrendChart, aggregateTrend, changeRatio, compareLabel, int, longDate, money, monthBuckets, pct, profitTone, readSavedCompareBases,
   seriesOf, shortDate, type CompareBase, type CompareSlot, type KpiDef,
 } from "@/components/accounting/accounting-dashboard-view";
-import { getAmazonLatestAvailableDate, getThisMonthDateRange } from "@/components/accounting/financials-date-utils";
 import { PpcAmazonDatePicker, type DateRange } from "@/components/ppc/ppc-amazon-date-picker";
 import {
   addDays, dashboardChartGranularity, dashboardCompareMode, dashboardPresetRange, dashboardRangeUnit, inclusiveDayCount,
@@ -32,19 +31,21 @@ const COMPARE_BASES: CompareBase[] = ["prev", "yoy"];
 
 export function ShopifyDashboardView({ refreshKey, onRefresh }: { refreshKey: number; onRefresh: () => void }) {
   const { data, error, loading } = useShopifyJson<ShopifyDailyData>("/api/shopify/daily", refreshKey);
-  const anchor = useMemo(() => getAmazonLatestAvailableDate(), []);
   const [storeId, setStoreId] = useState<number | null>(null);
   const [storeMenuOpen, setStoreMenuOpen] = useState(false);
-  const [dateRange, setDateRange] = useState<DateRange>(() => getThisMonthDateRange(anchor));
+  const [dateRange, setDateRange] = useState<DateRange>({ startDate: "", endDate: "" });
   const [preset, setPreset] = useState<string | null>("this_month");
   const [compareBases, setCompareBases] = useState<CompareBase[]>(readSavedCompareBases);
   const [granularityChoice, setGranularity] = useState<DashboardChartGranularity | null>(null);
 
-  const latest = data?.latestDate || anchor;
+  // Mốc "hôm nay" = ngày mới nhất có giao dịch Shopify (giờ store), không theo lịch trễ của báo cáo Amazon
+  const latest = data?.latestDate || new Date().toISOString().slice(0, 10);
   const firstDate = data?.days[0]?.date ?? latest;
   // "Tất cả thời gian" = từ ngày đầu tiên có dữ liệu
-  const start = dateRange.startDate || firstDate;
-  const end = dateRange.endDate || latest;
+  // Kỳ chọn sẵn tính lại theo ngày mới nhất, để bấm tải lại là thấy luôn ngày vừa có
+  const range = (preset && dashboardPresetRange(preset, latest)) || dateRange;
+  const start = range.startDate || firstDate;
+  const end = range.endDate || latest;
   const granularity = granularityChoice ?? dashboardChartGranularity(dashboardRangeUnit(start, end, preset), start, end);
   const primary = COMPARE_BASES.find((b) => compareBases.includes(b)) ?? null;
 
@@ -169,7 +170,7 @@ export function ShopifyDashboardView({ refreshKey, onRefresh }: { refreshKey: nu
             value={view ? { startDate: view.startDate, endDate: view.endDate } : dateRange}
             onChange={(range, id) => { setDateRange(range); setPreset(id ?? null); setGranularity(null); }}
             maxDate={latest}
-            anchorDate={anchor}
+            anchorDate={latest}
             align="right"
             presets={OVERVIEW_DATE_PRESETS}
             compactOnMobile

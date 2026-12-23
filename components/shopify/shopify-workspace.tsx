@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CalendarBlankIcon, ChartLineUpIcon, PackageIcon, ReceiptIcon, ShoppingCartIcon, TableIcon, WalletIcon, type Icon,
 } from "@phosphor-icons/react";
@@ -17,6 +17,9 @@ const TAB_ICONS: Partial<Record<ShopifySection, Icon>> = {
   daily: CalendarBlankIcon, skus: TableIcon, fees: ReceiptIcon,
   orders: ShoppingCartIcon, transactions: WalletIcon, ads: ChartLineUpIcon, basecost: PackageIcon,
 };
+
+/** Server lấy dữ liệu Shopify mỗi giờ (phút 17); trang đang mở tự đọc lại sau mỗi 5 phút, giữ nguyên bộ lọc. */
+const AUTO_REFRESH_MS = 5 * 60 * 1000;
 
 /** Thanh tab ngang, cùng kiểu Accounting → Financials. */
 function SectionTabs({ section, onChange }: { section: ShopifySection; onChange: (section: ShopifySection) => void }) {
@@ -55,6 +58,22 @@ export function ShopifyWorkspace({ section, onSectionChange }: { section: Shopif
   const [preset, setPreset] = useState<{ value: TablePreset; id: number } | null>(null);
   const { data, error } = useShopifyJson<Pick<ShopifyDailyData, "stores">>("/api/shopify/stores");
   const refresh = () => setRefreshKey((k) => k + 1);
+
+  // Tab đang ẩn thì không tải; quay lại tab mà số đã cũ thì tải ngay
+  useEffect(() => {
+    let last = Date.now();
+    const check = () => {
+      if (document.hidden || Date.now() - last < AUTO_REFRESH_MS) return;
+      last = Date.now();
+      setRefreshKey((k) => k + 1);
+    };
+    const timer = window.setInterval(check, 60_000);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, []);
 
   if (section === "dashboard") return <ShopifyDashboardView refreshKey={refreshKey} onRefresh={refresh} />;
   return (
