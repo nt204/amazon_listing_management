@@ -337,7 +337,7 @@ export function RunLog({
                       ) : null}
                     </td>
                     <td className="px-3 py-2.5 align-top text-[13px] text-slate-600">
-                      {entry.source === "auto" ? "Máy tự quét" : "Bấm tay"}
+                      {entry.sourceName ?? (entry.source === "auto" ? "Máy tự quét" : "Bấm tay")}
                     </td>
                     <td className="px-3 py-2.5 align-top">
                       <span className={`inline-flex whitespace-nowrap rounded-full px-2.5 py-0.5 text-[12px] font-bold ${badge.tone}`}>

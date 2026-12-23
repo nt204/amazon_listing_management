@@ -23,6 +23,8 @@ export interface RunLogEntry {
   asinCount: number;
   /** auto = máy quét / worker tự chạy; manual = người bấm. */
   source: "auto" | "manual";
+  /** Tên người yêu cầu quét; không ai yêu cầu thì người / nhóm đã thêm ngách (vd "Đang bán"). null = không rõ. */
+  sourceName: string | null;
   createdBy: string;
   watchItemId: string | null;
   createdAt: string;
@@ -52,6 +54,7 @@ interface Row {
   error: string | null;
   asin_count: number;
   created_by: string;
+  source_name: string | null;
   watch_item_id: string | null;
   created_at: Date;
   started_at: Date | null;
@@ -118,12 +121,26 @@ export async function listRunLog(
   totals.avgDurationSec = durationCount ? Math.round(durationSum / durationCount) : null;
 
   const rows = await sql<Row[]>`
-    SELECT id, seed_keyword, options, status, progress, error, asin_count, created_by, watch_item_id,
-           created_at, started_at, finished_at, ai_usage
-    FROM niche_research_runs
-    WHERE team_id = ${teamId} AND ${since} AND ${status} AND ${source} AND ${query}
-    ORDER BY created_at DESC
-    LIMIT ${filter.limit} OFFSET ${filter.offset}
+    WITH page AS (
+      SELECT id, seed_keyword, options, status, progress, error, asin_count, created_by, watch_item_id,
+             created_at, started_at, finished_at, ai_usage
+      FROM niche_research_runs
+      WHERE team_id = ${teamId} AND ${since} AND ${status} AND ${source} AND ${query}
+      ORDER BY created_at DESC
+      LIMIT ${filter.limit} OFFSET ${filter.offset}
+    )
+    SELECT p.*, COALESCE(
+      -- Yêu cầu còn mở lúc lượt này bắt đầu (run_id của yêu cầu chỉ giữ lượt gần nhất nên không đủ cho các lượt lỗi trước đó)
+      (SELECT NULLIF(q.requested_by_name, '') FROM niche_scan_requests q
+       WHERE q.team_id = ${teamId} AND q.watch_item_id = p.watch_item_id AND q.created_at <= p.created_at
+         AND (q.finished_at IS NULL OR q.finished_at >= p.created_at)
+       ORDER BY q.created_at DESC LIMIT 1),
+      (SELECT NULLIF(s.requested_by_name, '') FROM niche_store_requests s
+       WHERE s.team_id = ${teamId} AND s.run_id = p.id LIMIT 1),
+      (SELECT NULLIF(array_to_string(w.owner_names, ', '), '') FROM niche_watch_items w WHERE w.id = p.watch_item_id)
+    ) AS source_name
+    FROM page p
+    ORDER BY p.created_at DESC
   `;
   const entries = rows.map((r) => ({
     id: r.id,
@@ -134,6 +151,7 @@ export async function listRunLog(
     error: r.error,
     asinCount: r.asin_count ?? 0,
     source: AUTO_ACTORS.includes(r.created_by) ? ("auto" as const) : ("manual" as const),
+    sourceName: r.source_name,
     createdBy: r.created_by,
     watchItemId: r.watch_item_id,
     createdAt: r.created_at.toISOString(),
