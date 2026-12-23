@@ -963,6 +963,14 @@ PRODUCT_SPECIFIC_TEMPLATE_PATTERN = re.compile(
 PRODUCT_ID_TYPE_PATTERN = re.compile(
     r"^(?:amzn1\.volt\.ca\.product_id_type$|externally_assigned_product_identifier\b.*\.type$)"
 )
+# Team chọn loại mã "GTIN Exempt" nên không bao giờ điền Product Id: không hỏi, không chặn lưu vì ô này.
+PRODUCT_ID_VALUE_PATTERN = re.compile(
+    r"^(?:amzn1\.volt\.ca\.product_id_value$|externally_assigned_product_identifier\b.*\.value$)"
+)
+
+
+def default_product_id_type(options: list[str]) -> str:
+    return next((option for option in options if "exempt" in option.casefold()), "")
 VARIATION_TEMPLATE_PREFIXES = ("parentage_level[", "child_parent_sku_relationship[", "variation_theme")
 
 
@@ -1564,6 +1572,8 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
 
         if column_index not in active_red_columns and not is_blank_setup_field:
             continue
+        if PRODUCT_ID_VALUE_PATTERN.match(column_name):
+            continue
 
         options = extract_valid_options_for_column(
             workbook,
@@ -1580,7 +1590,9 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
             "column": get_column_letter(column_index),
             "input_type": template_input_type(worksheet, column_index, options),
             "options": options,
-            "default_value": existing_value if is_blank_setup_field else "",
+            "default_value": existing_value if is_blank_setup_field else (
+                default_product_id_type(options) if PRODUCT_ID_TYPE_PATTERN.match(column_name) else ""
+            ),
             # Tool hỏi thêm Item Shape, nhưng loại hàng như áo thì Amazon không bắt buộc và không có danh sách.
             "optional": bool(
                 is_blank_setup_field
