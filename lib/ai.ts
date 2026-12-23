@@ -13,7 +13,7 @@ import {
   cleanGeneratedTitle,
   fixOrdinals,
   trimAtWordBoundary,
-  trimDescriptionToTarget,
+  dropDanglingTitleEnd, fitClosingDescription, trimDescriptionToTarget,
 } from "@/lib/listing-sanitizer";
 import { logEvent } from "@/lib/logger";
 import { createMockListing } from "@/lib/mock";
@@ -90,8 +90,14 @@ function listingResponseSchema(input: ListingInput) {
       },
       description: {
         ...generatedListingJsonSchema.properties.description,
-        minLength: input.configuration.generate_description ? policy.descriptionTargetMin : 0,
-        maxLength: input.configuration.generate_description ? policy.descriptionTargetMax : 0,
+        // FBM viết sát trần 2000. Ép độ dài bằng schema làm AI viết chữ rác hoặc đứt câu cuối, nên chỉ dặn trong prompt
+        // và để cleanListing cắt gọn.
+        minLength: input.configuration.generate_description
+          ? (input.configuration.sales_channel === "FBM" ? 1000 : policy.descriptionTargetMin)
+          : 0,
+        maxLength: input.configuration.generate_description
+          ? policy.descriptionTargetMax + (input.configuration.sales_channel === "FBM" ? 500 : 0)
+          : 0,
       },
     },
   } as const;
@@ -177,13 +183,19 @@ function ocrInput(ocr: LocalOcrResult | undefined, brief: ProductBrief | undefin
 const FBA_TITLE_RULES = `- Title: follow this slot order: [BRAND] [CORE PRODUCT TYPE], [THEME/DESIGN] [PRIMARY SEARCH INTENT] [RECIPIENT], [KEY ATTRIBUTE/USE] [FEATURE], [SIZE/COUNT]. Keep supported slots in this order. Do not output brackets or plus signs.
 - Use the exact supplied brand.`;
 
-const FBM_TITLE_RULES = `- Title: write it the way a shopper would describe this exact gift. It should answer: what is it, what makes this design different, who is it for, and when is it given. Choose the order and separators (" - " or commas) that read best for this product; these are shapes to vary, not a template to fill:
-  * Personalized [main keyword] - [different search phrase] - [occasions] Gift For [recipient] - [what is customized] [material] [product]
-  * Personalized [main keyword], [theme or design] [product] For [recipient] - [occasions] Gift - [material or key detail]
-- Begin with "Personalized" (or "Custom") when operator.product_facts.personalization is present, without doubling it if the main keyword already starts that way. Otherwise begin with the main keyword. Do not put the brand in the title.
-- Every segment must add something new. A second search phrase has to bring a new angle (hobby, relationship, style, use), not the main keyword reworded. If there is no good one, leave it out and use the room for the recipient, occasions, or a detail shoppers search for.
-- Say who the gift is for whenever the design, labels, or keywords make it clear (e.g. horse lovers, couples, a hockey coach). Add "From ..." only when the design shows that relationship.
-- Every segment must be a complete phrase that names a real thing: never end on a bare adjective or material. When the product word is already used twice, close with a natural alternative such as Keepsake, Decoration, Cup, Tee, or Decor.`;
+// Các phần cần có trong title lấy từ prompt team FBM dùng trước khi có tool (23/12/2026). Bullet và mô tả giữ cách viết của tool:
+// chấm mù ngày 23/12/2026 thì bản dài 300-500 / 1800-2000 ký tự theo prompt team thua vì lặp ý.
+const FBM_NOTE_RULE = `- SELLER'S NOTE: read operator.product_facts.additional_notes first and look for the line or section labelled "Lưu ý" (also "Luu y", "Note", "Chú ý"). It is the seller's direct instruction for this product, usually in Vietnamese. Follow every point in it across the title, bullets, and description: what the product is, what to stress, what to avoid, who it is for. It overrides the images, the keywords, and the default choices below when they disagree, but not the no-fabrication, third-party name, or length rules. Use the information in natural English; never quote the note or mention that it exists.
+`;
+
+const FBM_TITLE_RULES = `- Title: include these parts: core keyword 1, core keyword 2, occasions, recipient, giver, what stands out about this design, and the product name. The usual order is Personalized [core keyword 1] - [core keyword 2] - [design or advantage] - [occasions] Gift for [recipient] from [giver] - [material or product name], but reorder or merge parts when it reads better. The first 80 characters matter most, since phones cut the rest: they must say what the product is and what makes it special. Separate parts with " - " or commas, and do not use the word "and" between parts.
+- Begin with "Personalized" when operator.product_facts.personalization is present, without doubling it if the main keyword already starts with Personalized or Custom. Otherwise begin with core keyword 1. Do not put the brand in the title.
+- Core keywords 1 and 2 come from the supplied keywords (operator.main_keyword, operator.keyword_candidates, title_blueprint.highIntentKeywordCandidates). Prefer the highest search volume among those that fit this exact product. Core keyword 2 is a phrase from that list with its words kept in order, bringing a new angle (hobby, relationship, use, gift intent, e.g. \"fishing gifts for men\") rather than core keyword 1 reworded. Leave it out only when nothing in the list qualifies.
+- Occasions: name up to 4 real gifting occasions that a shopper would search for with this product, putting the next ones at least three weeks after TODAY first, since made-to-order items need time to arrive (e.g. Christmas, Valentine's Day, Mother's Day, Father's Day, Back to School, Halloween, Thanksgiving), then year-round ones (Birthday, Anniversary, Graduation). The recipient must really be given gifts on that day. Two that truly fit beat four that do not; never pad with vague words such as Milestone or Celebration. Use at most two occasions that contain the word Day.
+- Recipient and giver: choose the people this product is really for and who would give it (e.g. "for Grandpa from Grandkids"). Leave the giver out when the design does not suggest one.
+- Standout advantage: a few words on what makes the product appealing, using supported facts only. If characters remain, add the fixed slogan printed on the product, never sample names or dates.
+- No word may appear more than twice in the title. When core keywords 1 and 2 already both contain the product word, close with a natural alternative such as Keepsake, Decoration, Cup, Tee, or Decor. Count the product word before returning.
+- Stop at or before 190 characters, on a complete phrase, never on a bare adjective, material, or preposition. Drop a minor detail rather than run over.`;
 
 const FBA_BULLET_ANGLES = `- Cover these angles flexibly based on verified product facts:
   1. Primary benefit & aesthetic appeal (visual hook, core emotional or functional value).
@@ -206,6 +218,7 @@ const FBM_BULLET_ANGLES = `- The five bullets together should cover the points b
   * Headers are short and belong to this design, like a line you might print on its gift tag, not a category such as ARTWORK, READY TO HANG, or CUSTOM NAME DETAIL.
   * Flat: "A lighthouse appears above blue waves, surrounded by gulls and a rope border, creating a meaningful coastal keepsake."
   * Natural: "Some people always find their way home. This lighthouse is for them, standing steady over the same blue waves they grew up beside."
+- Never use words for children in the bullets: kid, kids, child, children, youth, student, baby, toddler, or similar.
 - Do not list every object in the picture, and leave out any pose, direction, or detail you are not sure about.
 - Names, dates, photos, and placeholder wording printed in the personalization area are only samples: never write them in any field, and never explain that the pictured text or photo is a sample. Fixed slogans that belong to the design may be quoted.`;
 
@@ -222,10 +235,10 @@ export function buildPrompt(
 ) {
   const policy = getPolicy(input);
   const isFbm = input.configuration.sales_channel === "FBM";
-  return `Create one Amazon ${input.marketplace} listing.
+  return `Create one Amazon ${input.marketplace} listing.${isFbm ? `\nTODAY: ${new Date().toISOString().slice(0, 10)}` : ""}
 
 Requirements:
-${isFbm ? FBM_TITLE_RULES : FBA_TITLE_RULES}
+${isFbm ? FBM_NOTE_RULE + FBM_TITLE_RULES : FBA_TITLE_RULES}
 - CORE PRODUCT TYPE: Accurately identify what the item physically is by examining the attached product mockup images, the card title, and description facts (e.g., Slate Plaque, Ceramic Mug, Pop-Up Card, Wall Art Plaque, Throw Blanket, Wooden Sign, Acrylic Night Light, etc.). Do NOT assume or force any fixed product category. Identify the exact physical product form.
 ${input.main_keyword.trim()
     ? (isFbm ? FBM_KEYWORD_RULE : FBA_KEYWORD_RULE)
@@ -250,8 +263,8 @@ ${isFbm ? FBM_BULLET_ANGLES : FBA_BULLET_ANGLES}
     - Stickers, cards, notebooks, and desk items: count, material or format, surfaces or tasks it is for.
     - Anything else: what it is, how it is used, and the details a buyer of that item would check first.
   * If any specific angle lacks verified evidence, replace it with another verified benefit or use case. Keep every bullet distinct.
-- Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action (the Customize Now step above is the only exception).
-- Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; ${isFbm ? "tell it as a warm story: open with the person, relationship, or moment this exact design celebrates, let the artwork and the stated personalization come in naturally rather than as an inventory, and work in" : "create a detailed product narrative that opens with the primary purpose, then explains"} supported design, physical details, use context, audience, and occasions in natural paragraphs. Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
+- Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action (${isFbm ? "the Customize Now step above and the closing line of the description are the only exceptions" : "the Customize Now step above is the only exception"}).
+- Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; ${isFbm ? "tell it as a warm story: open with the person, relationship, or moment this exact design celebrates, let the artwork and the stated personalization come in naturally rather than as an inventory, and work in" : "create a detailed product narrative that opens with the primary purpose, then explains"} supported design, physical details, use context, audience, and occasions in natural paragraphs. ${isFbm ? "Close with one short, soft invitation that belongs to this product, such as \"Add their names and make it theirs.\"; never write Add to cart or Buy now. " : ""}Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
 - Keyword Integration:
   * Actively weave relevant search phrases and keywords from operator.keyword_candidates and operator.preferred_backend_keywords into the title, bullets, and description where they naturally describe the product's verified theme, use, recipient, or setting. Do NOT keyword-stuff; weave them in naturally.
 - Generic keywords (backend search terms): ${input.configuration.generate_search_terms ? `return one space-separated string in generic_keywords within ${policy.searchTermsMaxBytes} bytes, prioritizing unused high-value terms from operator.preferred_backend_keywords and operator.keyword_candidates that are not already heavily covered in the visible copy, followed by relevant synonyms, audience, and occasion terms` : "return an empty generic_keywords string"}; no punctuation, brands, competitor names, ASINs, filler, subjective claims, or duplicate words.
@@ -519,15 +532,16 @@ function cleanListing(
   brief: ProductBrief,
 ) {
   const policy = getPolicy(input);
-  const title = trimAtWordBoundary(
+  const isFbm = input.configuration.sales_channel === "FBM";
+  const title = dropDanglingTitleEnd(trimAtWordBoundary(
     cleanGeneratedTitle(fixOrdinals(listing.title)),
     policy.titleMax,
-  );
+  ));
   const bulletPoints = listing.bullet_points.slice(0, 5).map((bullet) =>
     trimAtWordBoundary(fixOrdinals(bullet), policy.bulletMax),
   );
   const description = input.configuration.generate_description
-    ? trimDescriptionToTarget(fixOrdinals(listing.description), policy.descriptionTargetMin, policy.descriptionTargetMax)
+    ? (isFbm ? fitClosingDescription : trimDescriptionToTarget)(fixOrdinals(listing.description), policy.descriptionTargetMin, policy.descriptionTargetMax)
     : "";
   const base: ListingContent = {
     title,

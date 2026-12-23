@@ -163,8 +163,10 @@ export interface ListingInput {
     sales_channel?: SalesChannel;
     /** Thẻ thuộc một bộ parent/child. Không có = listing lẻ. */
     variation_set?: boolean;
-    /** SKU parent có sẵn trên Amazon mà biến thể này gắn vào. Không có = tạo parent mới theo phần đầu SKU. */
+    /** SKU parent có sẵn trên Amazon mà biến thể này gắn vào. Không có = tạo parent mới. */
     variation_parent_sku?: string;
+    /** Parent mới của bộ (SKU nhỏ nhất + _MAIN), chốt lúc chạy batch. Listing cũ không có thì theo phần đầu SKU. */
+    variation_new_parent_sku?: string;
     ai_provider: AiProviderPreference;
     gemini_model: string;
     openai_model: string;

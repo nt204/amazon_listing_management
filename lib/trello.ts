@@ -739,6 +739,16 @@ export function fitKeywordPhrases(formatted: string, maxBytes: number): string {
   return kept;
 }
 
+/** Viết thường và bỏ từ đã xuất hiện ở cụm trước: "Cat Gift; cat mug" → "cat gift; mug". */
+export function dedupeKeywordPhrases(formatted: string): string {
+  const seen = new Set<string>();
+  return formatted.toLowerCase().split(";").map((phrase) => phrase.trim().split(/\s+/).filter((word) => {
+    if (!word || seen.has(word)) return false;
+    seen.add(word);
+    return true;
+  }).join(" ")).filter(Boolean).map((phrase) => `${phrase};`).join(" ");
+}
+
 const TRELLO_BASE_URL = "https://api.trello.com/1";
 const TRELLO_RETRYABLE_STATUS = new Set([429, 502, 503, 504]);
 

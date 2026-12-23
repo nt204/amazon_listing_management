@@ -26,6 +26,7 @@ import {
   type TrelloListingStreamEvent,
 } from "@/lib/trello-listing-progress";
 import {
+  dedupeKeywordPhrases,
   fitKeywordPhrases,
   impliedPersonalization,
   mainKeywordFromPhrases,
@@ -69,6 +70,8 @@ export interface SingleTrelloListingOptions {
   inVariationSet?: boolean;
   /** Gắn biến thể vào parent có sẵn trên Amazon thay vì tạo parent mới. */
   parentSku?: string;
+  /** Tên parent mới của bộ khi không gắn vào parent có sẵn. */
+  newParentSku?: string;
   publicOrigin?: string;
   emit?: ProgressEmitter;
   signal?: AbortSignal;
@@ -105,6 +108,7 @@ export async function executeSingleTrelloListing(
     salesChannel,
     inVariationSet,
     parentSku,
+    newParentSku,
     publicOrigin,
     emit = () => undefined,
     signal,
@@ -275,6 +279,7 @@ export async function executeSingleTrelloListing(
       sales_channel: salesChannel || dbTemplate.metadata?.sales_channel || "FBA",
       variation_set: (inVariationSet && Boolean(dbTemplate.metadata.variation)) || undefined,
       variation_parent_sku: parentSku || undefined,
+      variation_new_parent_sku: (inVariationSet && !parentSku && newParentSku) || undefined,
       ai_provider: usesOpenAIAdapter ? "openai" : "gemini",
       gemini_model: selectedModel && !usesOpenAIAdapter ? selectedModel : DEFAULT_GEMINI_MODEL,
       openai_model: usesOpenAIAdapter ? selectedModel : DEFAULT_OPENAI_MODEL,
@@ -303,8 +308,11 @@ export async function executeSingleTrelloListing(
     ...timings,
     ...result.metadata.stage_timings_ms,
   };
+  // Generic keywords lấy từ KW trên thẻ, từ đầu đến sát giới hạn của Amazon. FBM bỏ thêm các từ đã lặp.
   const exactCardKeywords = fitKeywordPhrases(
-    descriptionFacts.formattedGenericKeywords,
+    input.configuration.sales_channel === "FBM"
+      ? dedupeKeywordPhrases(descriptionFacts.formattedGenericKeywords)
+      : descriptionFacts.formattedGenericKeywords,
     getPolicy(input).searchTermsMaxBytes,
   );
   if (exactCardKeywords) {
@@ -351,7 +359,8 @@ export async function executeSingleTrelloListing(
       const templateItem = {
         sku,
         in_variation_set: stored.input.configuration?.variation_set,
-          parent_sku: stored.input.configuration?.variation_parent_sku,
+        parent_sku: stored.input.configuration?.variation_parent_sku,
+        new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
         image_urls: publicImageUrls,
         brand: stored.input.brand,
         listing: stored.current_listing,

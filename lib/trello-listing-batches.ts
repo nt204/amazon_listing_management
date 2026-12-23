@@ -12,7 +12,7 @@ import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-li
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
 import { objectStorageDriver, putStoredObject, r2KeyPrefix } from "@/lib/object-storage";
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
-import { skusInVariationSets, splitVariationSets } from "@/lib/sku-variation";
+import { newVariationParentSku, skusInVariationSets, splitVariationSets } from "@/lib/sku-variation";
 import { invalidateCachePattern } from "@/lib/redis";
 import { listingReviewNote } from "@/lib/validation";
 
@@ -410,8 +410,10 @@ async function executeBatchItemTask(params: {
       SELECT card_name FROM trello_listing_batch_items WHERE batch_id = ${batch.id};
     `;
     const cardSku = (name: string) => parseTrelloCardTitle(name).sku;
+    const batchSkus = batchCards.map((card) => cardSku(card.card_name));
+    const itemSku = cardSku(item.card_name);
     const inVariationSet = batch.variation_mode !== "single"
-      && (Boolean(batch.parent_sku) || skusInVariationSets(batchCards.map((card) => cardSku(card.card_name))).has(cardSku(item.card_name)));
+      && (Boolean(batch.parent_sku) || skusInVariationSets(batchSkus).has(itemSku));
     const result = await executeSingleTrelloListing({
       cardId: item.card_id,
       brandProfileId: batch.brand_profile_id,
@@ -422,6 +424,7 @@ async function executeBatchItemTask(params: {
       salesChannel: batch.sales_channel || undefined,
       inVariationSet,
       parentSku: batch.parent_sku || undefined,
+      newParentSku: newVariationParentSku(itemSku, batchSkus),
       scope,
       publicOrigin,
       signal,
@@ -563,6 +566,7 @@ async function resolveBatchItems(
           sku: stored.input.internal_name || item.sku || "SKU",
           in_variation_set: stored.input.configuration?.variation_set,
           parent_sku: stored.input.configuration?.variation_parent_sku,
+          new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
           image_urls: imageUrls,
           brand: stored.input.brand,
           listing: {

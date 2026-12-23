@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { arrangeVariationItems, skusInVariationSets, skuVariationPrefix } from "../lib/sku-variation";
+import { arrangeVariationItems, newVariationParentSku, skusInVariationSets, skuVariationPrefix } from "../lib/sku-variation";
 
 const automationScript = join(process.cwd(), "scripts", "excel-automation.py");
 
@@ -410,7 +410,7 @@ test("a variation template groups cards by SKU prefix under one parent", () => {
   const fill = (theme: string, skus = ["TSTT1221VT07C", "HOTT1221VT01C", "TSTT1221VT06C"], parentSku?: string) => {
     const sets = skusInVariationSets(skus);
     const items = skus.map((sku) => ({
-      sku, parent_sku: parentSku, in_variation_set: sets.has(sku) || Boolean(parentSku) || theme === "SIZE", brand: "B", image_urls: [`https://x/${sku}.jpg`],
+      sku, parent_sku: parentSku, new_parent_sku: newVariationParentSku(sku, skus), in_variation_set: sets.has(sku) || Boolean(parentSku) || theme === "SIZE", brand: "B", image_urls: [`https://x/${sku}.jpg`],
       listing: { title: `Title ${sku}`, description: "D", bullet_points: ["1", "2", "3", "4", "5"], backend_search_terms: "k" },
     }));
     writeFileSync(payload, JSON.stringify({
@@ -463,14 +463,14 @@ workbook.save(sys.argv[1])
       [sku, "Child", parent, "COLOR", `Title ${sku}`, "Large", "19.99", "Multicolor", sku, `https://x/${sku}.jpg`, "14.99", "Style", ""];
     const parent = (sku: string, first: string) =>
       [sku, "Parent", "", "COLOR", `Title ${first}`, "Large", "19.99", "Multicolor", sku, `https://x/${first}.jpg`, "", "Style_MAIN", ""];
-    const ts = "TSTT1221VT_MAIN";
+    const ts = "TSTT1221VT06C_MAIN";
     assert.deepEqual(fill("COLOR").slice(0, 5), [
       parent(ts, "TSTT1221VT06C"), child("TSTT1221VT06C", ts), child("TSTT1221VT07C", ts),
       ["HOTT1221VT01C", "", "", "", "Title HOTT1221VT01C", "Large", "19.99", "Multicolor", "Red", "", "14.99", "Style", ""],
       Array(13).fill(""),
     ], "bộ có parent lấy nội dung của SKU nhỏ nhất, thẻ đứng một mình là listing lẻ");
-    assert.deepEqual(fill("COLOR", ["TSTT1221VT07C"], "OLD-PARENT").slice(0, 2), [
-      child("TSTT1221VT07C", "OLD-PARENT"), Array(13).fill(""),
+    assert.deepEqual(fill("COLOR", ["TSTT1221VT07C", "TSTT1221VT06C"], "JGJUFKHGHG").slice(0, 3), [
+      child("TSTT1221VT06C", "JGJUFKHGHG"), child("TSTT1221VT07C", "JGJUFKHGHG"), Array(13).fill(""),
     ], "gắn vào parent có sẵn thì không tạo dòng parent");
     const bySize = fill("SIZE", ["TSTT1221VT07C"]);
     assert.deepEqual([bySize[1][5], bySize[1][8], bySize[1][12]], ["", "Red", "solid"], "size không có trên thẻ thì để ô vàng");
@@ -488,5 +488,9 @@ test("variation sets follow the FBM SKU convention", () => {
   assert.equal(skuVariationPrefix("Aott0625f03c"), "AOTT0625F");
   assert.equal(skuVariationPrefix("DCTT04286709C"), "DCTT042867", "mã ngách kết thúc bằng số");
   assert.equal(skuVariationPrefix("TSTT04256B010C"), skuVariationPrefix("TSTT04256B012C"));
+  const batch = ["TSTT1221VT10C", "TSTT1221VT02C", "TSTT1221VT01C", "HOTT1221VT01C"];
+  assert.equal(newVariationParentSku("TSTT1221VT10C", batch), "TSTT1221VT01C_MAIN");
+  assert.equal(newVariationParentSku("TSTT1221VT12C", ["TSTT1221VT12C", "TSTT1221VT11C"]), "TSTT1221VT11C_MAIN", "làm thêm sau không trùng parent cũ");
+  assert.equal(arrangeVariationItems([{ sku: "TSTT1221VT05C", in_variation_set: true }])[0].parent_sku, "TSTT1221VT_MAIN", "listing cũ giữ parent đã up");
   assert.equal(skuVariationPrefix("LOGO"), "LOGO", "SKU không theo quy ước thì đứng một mình");
 });

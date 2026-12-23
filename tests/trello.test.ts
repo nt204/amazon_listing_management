@@ -8,6 +8,7 @@ import {
   formatRawTrelloKeywords,
   listingMockupIndexFromAttachmentName,
   parseTrelloCardTitle,
+  dedupeKeywordPhrases,
   fitKeywordPhrases,
   impliedPersonalization,
   mainKeywordFromPhrases,
@@ -600,6 +601,7 @@ test("card keywords drop whole trailing phrases to fit the Amazon byte limit", (
   assert.equal(fitKeywordPhrases("cat gift; pet decor; cat mug;", 20), "cat gift; pet decor;");
   assert.equal(fitKeywordPhrases("cat gift; pet decor;", 249), "cat gift; pet decor;");
   assert.equal(fitKeywordPhrases("", 249), "");
+  assert.equal(dedupeKeywordPhrases("Cat Gift; pet decor; cat mug; gift;"), "cat gift; pet decor; mug;");
 });
 
 test("the workbook replaces an erased cover with MK0 and keeps every numbered mockup", () => {

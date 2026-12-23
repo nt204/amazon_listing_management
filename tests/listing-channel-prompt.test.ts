@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildPrompt } from "@/lib/ai";
+import { dropDanglingTitleEnd, fitClosingDescription } from "@/lib/listing-sanitizer";
 import { getPolicy } from "@/lib/policies";
 import { getRuleProfile } from "@/lib/rules";
 import { buildTitleBlueprint } from "@/lib/title-strategy";
@@ -40,7 +41,12 @@ test("FBM gets its own title, bullet and description rules while safety rules st
   assert.equal(prompt(), fba);
   assert.match(fba, /\[BRAND\] \[CORE PRODUCT TYPE\]/);
   assert.doesNotMatch(fba, /Do not put the brand in the title|only samples: never write them/);
-  assert.match(fbm, /shapes to vary, not a template to fill/);
+  assert.match(fbm, /include these parts: core keyword 1, core keyword 2, occasions, recipient, giver/);
+  assert.match(fbm, /TODAY: \d{4}-\d{2}-\d{2}/);
+  assert.match(fbm, /Never use words for children in the bullets/);
+  assert.match(fbm, /soft invitation/);
+  assert.match(fbm, /SELLER'S NOTE:.*Lưu ý/);
+  assert.doesNotMatch(fba, /TODAY:|soft invitation|SELLER'S NOTE/);
   assert.match(fbm, /only samples: never write them/);
   assert.match(fbm, /Do not put the brand in the title/);
   assert.doesNotMatch(fbm, /\[BRAND\]|Use the exact supplied brand/);
@@ -53,7 +59,8 @@ test("FBM gets its own title, bullet and description rules while safety rules st
 test("FBM overrides only its own limits and does not require the brand at the start of the title", () => {
   const [fba, fbm] = [getPolicy(input("FBA")), getPolicy(input("FBM"))];
   assert.deepEqual([fba.titleTargetMin, fba.descriptionTargetMax], [150, 1200]);
-  assert.deepEqual([fbm.titleTargetMin, fbm.titleTargetMax, fbm.descriptionTargetMin, fbm.descriptionTargetMax], [130, 170, 1200, 1900]);
+  assert.deepEqual([fbm.titleTargetMin, fbm.titleTargetMax, fbm.descriptionTargetMin, fbm.descriptionTargetMax], [150, 190, 1200, 1900]);
+  assert.deepEqual([fbm.bulletTargetMin, fbm.bulletTargetMax, fbm.bulletMax], [130, 230, fba.bulletMax]);
   assert.equal(fbm.titleMax, fba.titleMax);
   assert.equal(fbm.searchTermsMaxBytes, fba.searchTermsMaxBytes);
   assert.match(getRuleProfile(input("FBM")).generation.field_revision_rules.title, /add no brand/);
@@ -65,4 +72,23 @@ test("FBM overrides only its own limits and does not require the brand at the st
   const codes = (channel: SalesChannel) => analyzeListing(listing, input(channel)).policy_validation.errors.map((error) => error.code);
   assert.ok(codes("FBA").includes("TITLE_BRAND_OPENING"));
   assert.ok(!codes("FBM").includes("TITLE_BRAND_OPENING"));
+});
+
+test("an overlong FBM description is cut at a sentence and keeps its call to action", () => {
+  const sentence = "This horse ornament hangs on the tree every year. ";
+  const result = fitClosingDescription(`${sentence.repeat(43)}\nAdd to cart now!`, 1800, 2000);
+  assert.ok(result.length <= 2000 && result.length >= 1800, String(result.length));
+  assert.match(result, /every year\. Add to cart now!$/);
+  assert.equal(fitClosingDescription("One.\n\nTwo. Get yours today!", 1800, 2000), "One. Two. Get yours today!");
+});
+
+test("a title cut at the limit does not end on a connecting word", () => {
+  assert.equal(dropDanglingTitleEnd("Grandpa Mug - 11oz Ceramic Keepsake for"), "Grandpa Mug - 11oz Ceramic Keepsake");
+  assert.equal(dropDanglingTitleEnd("Grandpa Mug - Gift from the -"), "Grandpa Mug - Gift");
+  assert.equal(dropDanglingTitleEnd("Horse Ornament for Mom"), "Horse Ornament for Mom");
+});
+
+test("a bullet header may contain a percentage", () => {
+  const listing = { title: "Personalized Horse Ornament", bullet_points: Array(5).fill("100% COTTON TEE: Made from cotton."), description: "D", backend_search_terms: "" };
+  assert.ok(!analyzeListing(listing, input("FBM")).policy_validation.errors.some((error) => error.code === "BULLET_FORMAT"));
 });

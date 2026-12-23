@@ -95,7 +95,8 @@ export async function POST(request: Request) {
           item: {
             sku: stored.input.internal_name,
             in_variation_set: stored.input.configuration?.variation_set,
-          parent_sku: stored.input.configuration?.variation_parent_sku,
+            parent_sku: stored.input.configuration?.variation_parent_sku,
+            new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
             image_urls: imageUrls,
             brand: stored.input.brand,
             listing: {

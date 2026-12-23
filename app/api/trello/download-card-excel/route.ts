@@ -45,6 +45,7 @@ export async function GET(request: Request) {
       sku: string;
       in_variation_set?: boolean;
       parent_sku?: string;
+      new_parent_sku?: string;
       image_urls: string[];
       brand: string;
       brand_profile_id?: string;
@@ -87,6 +88,7 @@ export async function GET(request: Request) {
           sku,
           in_variation_set: stored.input.configuration?.variation_set,
           parent_sku: stored.input.configuration?.variation_parent_sku,
+          new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
           image_urls: publicImageUrls,
           brand: stored.input.brand || "",
           brand_profile_id: stored.input.brand_profile_id || undefined,
@@ -159,7 +161,8 @@ export async function GET(request: Request) {
           templateItem = {
             sku,
             in_variation_set: stored.input.configuration?.variation_set,
-          parent_sku: stored.input.configuration?.variation_parent_sku,
+            parent_sku: stored.input.configuration?.variation_parent_sku,
+            new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
             image_urls: imageUrls,
             brand: stored.input.brand || "",
             brand_profile_id: stored.input.brand_profile_id || undefined,

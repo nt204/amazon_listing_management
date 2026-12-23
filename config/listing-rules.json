@@ -1,6 +1,6 @@
 {
   "version": "2026-08-10.content-rich-draft.4",
-  "prompt_version": "amazon-content-rich-v24-fbm-voice",
+  "prompt_version": "amazon-content-rich-v25-fbm-team-prompt",
   "default_profile": "amazon-pod",
   "profiles": {
     "amazon-pod": {
@@ -80,16 +80,17 @@
       "channel_overrides": {
         "FBM": {
           "limits": {
-            "title_target_min": 130,
-            "title_target_max": 170,
+            "title_target_min": 150,
+            "title_target_max": 190,
             "bullet_target_min": 130,
             "bullet_target_max": 230,
             "description_target_min": 1200,
             "description_target_max": 1900
           },
           "field_revision_rules": {
-            "title": "Rewrite the title for a made-to-order listing: what it is, what makes this design different, who it is for, and when it is given, in whatever order reads best. Keep the main keyword, add no brand, let every segment add something new, and end on a complete phrase. About 130-170 characters.",
-            "bullet_points": "Rewrite all five bullets as HEADER IN CAPS: natural sentence, in a warm voice that speaks to the gift giver. Cover the design and its meaning, the stated personalization and where it sits, use and gifting, material, and one useful note, in the order that sells this product best. Never invent details or repeat sample names or dates."
+            "title": "Rewrite the title with these parts in the order that reads best: Personalized, core keyword 1, core keyword 2, what stands out about the design, 2-4 occasions that truly fit, recipient, giver, product name. Say what it is and what makes it special within the first 80 characters, keep the main keyword, add no brand, use no word more than twice, and aim for 150-190 characters.",
+            "bullet_points": "Rewrite all five bullets as HEADER IN CAPS: natural sentence, in a warm voice that speaks to the gift giver. Cover the design and its meaning, the stated personalization and where it sits, use and gifting, material, and one useful note, in the order that sells this product best. Never invent details or repeat sample names or dates.",
+            "description": "Rewrite the description as a warm, natural story about this design and who it is for, ending with a short, soft invitation such as adding their names. Never write Add to cart or Buy now."
           }
         }
       }

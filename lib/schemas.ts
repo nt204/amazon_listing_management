@@ -117,6 +117,7 @@ export const listingInputSchema = z.object({
     sales_channel: z.enum(["FBA", "FBM"]).optional(),
     variation_set: z.boolean().optional(),
     variation_parent_sku: cleanedString.max(40).optional(),
+    variation_new_parent_sku: cleanedString.max(100).optional(),
     ai_provider: z.enum(["auto", "gemini", "openai"]),
     gemini_model: cleanedString.refine(
       (value) => getGeminiModels().some((model) => model.id === value),

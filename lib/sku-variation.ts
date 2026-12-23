@@ -4,8 +4,21 @@ export function skuVariationPrefix(sku: string): string {
   return (match ? match[1] : sku.trim()).toUpperCase();
 }
 
-export function newVariationParentSku(sku: string): string {
+const bySku = (left: string, right: string) => left.localeCompare(right, "en", { numeric: true });
+
+/** Tên parent của các listing tạo trước 23/12/2026: phần đầu SKU + _MAIN. Giữ để tải lại file cũ vẫn ra đúng parent đã up. */
+export function legacyVariationParentSku(sku: string): string {
   return `${skuVariationPrefix(sku)}_MAIN`;
+}
+
+/**
+ * Parent mới của bộ chứa SKU này: SKU nhỏ nhất trong bộ + _MAIN (TSTT1221VT01C_MAIN). SKU con đặt không trùng nên parent
+ * cũng không trùng, kể cả khi sau này làm thêm 11-15 cùng phần đầu SKU. Chốt lúc chạy batch, theo toàn bộ thẻ của batch.
+ */
+export function newVariationParentSku(sku: string, batchSkus: readonly string[]): string {
+  const prefix = skuVariationPrefix(sku);
+  const [first] = [sku, ...batchSkus].filter((other) => skuVariationPrefix(other) === prefix).sort(bySku);
+  return `${first.trim()}_MAIN`;
 }
 
 /** Các SKU thuộc bộ có từ 2 thẻ trở lên trong danh sách: những thẻ này thành parent/child, thẻ còn lại là listing lẻ. */
@@ -18,7 +31,7 @@ export function skusInVariationSets(skus: readonly string[]): Set<string> {
   return new Set([...byPrefix.values()].filter((set) => set.length > 1).flat());
 }
 
-interface VariationSource { sku: string; parent_sku?: string; in_variation_set?: boolean }
+interface VariationSource { sku: string; parent_sku?: string; new_parent_sku?: string; in_variation_set?: boolean }
 /** parent_sku rỗng = listing lẻ, không ghi parent/child. */
 export type VariationItem<T> = T & { parent_sku: string; creates_parent: boolean };
 
@@ -35,7 +48,7 @@ export function arrangeVariationItems<T extends VariationSource>(items: readonly
       continue;
     }
     const existingParent = item.parent_sku?.trim();
-    const parentSku = existingParent || newVariationParentSku(item.sku);
+    const parentSku = existingParent || item.new_parent_sku?.trim() || legacyVariationParentSku(item.sku);
     const group = groups.get(parentSku) ?? [];
     group.push({ ...item, parent_sku: parentSku, creates_parent: !existingParent });
     groups.set(parentSku, group);
@@ -45,7 +58,7 @@ export function arrangeVariationItems<T extends VariationSource>(items: readonly
     const createsParent = group.some((item) => item.creates_parent);
     return group
       .map((item) => ({ ...item, creates_parent: createsParent }))
-      .sort((left, right) => left.sku.localeCompare(right.sku, "en", { numeric: true }));
+      .sort((left, right) => bySku(left.sku, right.sku));
   });
   return [...sets, ...singles];
 }

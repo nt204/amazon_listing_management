@@ -21,6 +21,8 @@ export interface AmazonTemplateItem {
   in_variation_set?: boolean;
   /** Parent có sẵn trên Amazon để gắn vào; bỏ trống thì tạo parent mới. */
   parent_sku?: string;
+  /** Tên parent mới của bộ, đã chốt lúc chạy batch. */
+  new_parent_sku?: string;
   image_urls: string[];
   brand: string;
   listing: StoredListing["current_listing"];

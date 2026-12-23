@@ -595,9 +595,22 @@ export function TrelloBoardView({
   const relistPrefix = relistSkuSets.length === 1 ? relistSkuSets[0].prefix : "";
   const relistsKnownSet = Boolean(relistPrefix)
     && listingCards.filter((card) => skuVariationPrefix(parseTrelloCardTitle(card.name).sku) === relistPrefix).length > 1;
+  // Parent đã dùng ở lần listing trước, đọc từ server. Các thẻ thuộc nhiều parent khác nhau thì để trống cho người dùng gõ.
+  const relistCardKey = batchHasVariations ? [...selectedListingCardIds].sort().join(",") : "";
+  const [relistKnown, setRelistKnown] = useState<{ cardKey: string; parentSkus: string[] }>({ cardKey: "", parentSkus: [] });
+  useEffect(() => {
+    if (!relistCardKey) return;
+    const controller = new AbortController();
+    fetch(`/api/trello/variation-parent?${new URLSearchParams({ cards: relistCardKey })}`, { cache: "no-store", signal: controller.signal })
+      .then((response) => response.ok ? response.json() : { parentSkus: [] })
+      .then((data: { parentSkus?: string[] }) => setRelistKnown({ cardKey: relistCardKey, parentSkus: data.parentSkus ?? [] }))
+      .catch(() => undefined);
+    return () => controller.abort();
+  }, [relistCardKey]);
+  const knownParents = relistKnown.cardKey === relistCardKey ? relistKnown.parentSkus : [];
   const relistParent: ParentChoice = relistParentEdit?.setKey === relistSetKey ? relistParentEdit : {
-    mode: relistsKnownSet ? "existing" : "auto",
-    sku: relistPrefix ? `${relistPrefix}_MAIN` : "",
+    mode: relistsKnownSet || knownParents.length > 0 ? "existing" : "auto",
+    sku: knownParents.length === 1 ? knownParents[0] : "",
   };
   const templateFieldsComplete = useMemo(
     () => templateRequiredFields !== null && templateRequiredFields.every(
@@ -1010,6 +1023,16 @@ export function TrelloBoardView({
     }
     if (mode === "duplicate") requestAnimationFrame(() => document.getElementById("new-template-phoi-name")?.focus());
     void scanTemplate(target);
+  };
+
+  /** Mở form template đang chọn với parent/child bật sẵn. Template dùng chung FBA/FBM thì tạo bản riêng cho FBM, cùng tên phôi. */
+  const enableVariations = (target: ListingTemplateSummary) => {
+    const shared = target.metadata?.sales_channel !== "FBM";
+    setShowAddTemplateModal(true);
+    prepareTemplateUpdate(target, shared ? "duplicate" : "edit");
+    if (shared) setNewTemplatePhoiName(target.phoi_name);
+    // Quét xong mà template không có kiểu COLOR thì scanTemplate tự bỏ chọn.
+    setTemplateVariation({ theme: "COLOR" });
   };
 
   const loadCards = useCallback(
@@ -2137,6 +2160,18 @@ export function TrelloBoardView({
                 {skuSetSummary(selectedSkuSets, batchParent.mode)}
               </span>
               <VariationParentPicker value={batchParent} onChange={setBatchParent} />
+            </div>
+          )}
+          {salesChannel === "FBM" && selectedTemplate && !batchHasVariations && !batchProcessing && (
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs font-semibold">
+              <span>Template này chưa bật parent/child, mỗi thẻ sẽ là 1 listing lẻ.</span>
+              <button
+                type="button"
+                onClick={() => enableVariations(selectedTemplate)}
+                className="cursor-pointer rounded-lg border border-white/70 px-2.5 py-1.5 font-bold text-white transition hover:bg-white/15 focus-visible:ring-2 focus-visible:ring-amber-300"
+              >
+                Bật parent/child
+              </button>
             </div>
           )}
 

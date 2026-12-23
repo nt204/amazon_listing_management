@@ -103,6 +103,7 @@ export async function POST(request: Request) {
           sku,
           in_variation_set: stored.input.configuration?.variation_set,
           parent_sku: stored.input.configuration?.variation_parent_sku,
+          new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
           image_urls: imageUrls,
           brand: stored.input.brand || "",
           brand_profile_id: stored.input.brand_profile_id || undefined,

@@ -170,7 +170,7 @@ export function analyzeListing(
     } else if (bullet.length > policy.bulletMax) {
       errors.push({ field: `bullet_points[${index}]`, code: "BULLET_TOO_LONG", message: `Bullet ${index + 1} exceeds ${policy.bulletMax} characters.` });
     }
-    if (bullet.trim() && !/^[\p{Lu}\p{N}][\p{Lu}\p{N} ,'’&/+-]{1,60}:\s+\S/u.test(bullet)) {
+    if (bullet.trim() && !/^[\p{Lu}\p{N}][\p{Lu}\p{N} ,'’&/+%-]{1,60}:\s+\S/u.test(bullet)) {
       errors.push({ field: `bullet_points[${index}]`, code: "BULLET_FORMAT", message: `Bullet ${index + 1} must use UPPERCASE BENEFIT HEADER: natural sentence.` });
     }
     if (/(?:https?:\/\/|www\.|\b(?:refund|money[- ]back|guarantee|free shipping|discount|sale price)\b|[\p{Extended_Pictographic}])/iu.test(bullet)) {

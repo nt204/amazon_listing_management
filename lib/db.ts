@@ -3,6 +3,7 @@ import "server-only";
 import { AsyncLocalStorage } from "node:async_hooks";
 import postgres from "postgres";
 import type { TeamRole } from "@/lib/auth";
+import { legacyVariationParentSku } from "@/lib/sku-variation";
 import { createHash } from "node:crypto";
 import {
   createStoredImageDerivatives,
@@ -1495,6 +1496,26 @@ export async function getListing(scope: DataScope, id: string): Promise<StoredLi
   }
 
   return listing;
+}
+
+/** Parent mà các thẻ này đã được listing vào (theo lần tạo gần nhất của từng thẻ), để tạo lại thẻ thì gắn đúng parent cũ. */
+export async function getVariationParentSkus(teamId: string, cardIds: string[]): Promise<string[]> {
+  if (!cardIds.length) return [];
+  await ensureSchema();
+  const sql = getDatabase();
+  const rows = await sql<{ sku: string; parent_sku: string | null; new_parent_sku: string | null; variation_set: string | null }[]>`
+    SELECT DISTINCT ON (source_trello_card_id)
+      internal_name AS sku,
+      input_json->'configuration'->>'variation_parent_sku' AS parent_sku,
+      input_json->'configuration'->>'variation_new_parent_sku' AS new_parent_sku,
+      input_json->'configuration'->>'variation_set' AS variation_set
+    FROM listings
+    WHERE team_id = ${teamId} AND source_trello_card_id IN ${sql(cardIds)}
+    ORDER BY source_trello_card_id, created_at DESC
+  `;
+  return [...new Set(rows
+    .filter((row) => row.variation_set === "true")
+    .map((row) => row.parent_sku || row.new_parent_sku || legacyVariationParentSku(row.sku)))];
 }
 
 export async function getLatestListingForTrelloCard(
