@@ -99,7 +99,10 @@ function coolingDown(task: Task) {
 
 /** Claude CLI trước; lỗi, hết hạn mức hoặc đang tạm nghỉ thì `next`. */
 async function claudeThen<T>(task: Task, label: string, claude: () => Promise<T>, next: () => Promise<T>, log: (message: string) => void, signal?: AbortSignal): Promise<T> {
-  if (coolingDown(task)) return next();
+  if (coolingDown(task)) {
+    log(`${label}: Claude đang tạm nghỉ (lỗi đăng nhập hoặc hết hạn mức trong 60 phút qua) → thử nguồn sau`);
+    return next();
+  }
   const started = Date.now();
   try {
     const result = await claude();

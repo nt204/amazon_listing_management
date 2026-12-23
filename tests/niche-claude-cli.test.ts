@@ -61,3 +61,24 @@ test("CheapKey vừa báo hết tiền: các lô sau không gọi lại nó; d�
   assert.equal(isApiEmptyError("Request timed out"), false);
   assert.equal(isApiEmptyError("429 rate limit"), false);
 });
+
+test("Nhật ký máy quét: ghi lỗi mới nhất của từng nguồn AI, bỏ câu nối giữa các nguồn", async () => {
+  const { aiSourceErrors } = await import("../lib/niche-research/ai-source-errors");
+  assert.deepEqual(
+    aiSourceErrors([
+      "[10:00:00] AI: API lỗi (Connection error.) → dùng nguồn dự phòng",
+      "[10:00:01] AI: Claude lỗi (401 token has been revoked) → thử nguồn sau, 60 phút nữa mới dùng lại Claude",
+      "[10:00:02] AI: Codex lỗi sau 3s (401 lần đầu) → thử API",
+      "[10:00:03] AI: API lỗi (API đã lỗi trước đó) → thử lại Codex",
+      "[10:00:04] AI: Claude đang tạm nghỉ (lỗi đăng nhập) → thử nguồn sau",
+      "[10:00:05] AI: Codex lỗi sau 2s (401 lần hai) → thử API",
+      "[10:00:06] Phân loại ngách: 10/10 ASIN",
+    ]),
+    [
+      "API lỗi (Connection error.) → dùng nguồn dự phòng",
+      "Claude đang tạm nghỉ (lỗi đăng nhập) → thử nguồn sau",
+      "Codex lỗi sau 2s (401 lần hai) → thử API",
+    ],
+  );
+  assert.deepEqual(aiSourceErrors(undefined), []);
+});

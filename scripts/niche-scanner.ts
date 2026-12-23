@@ -29,6 +29,7 @@ import { spawn } from "node:child_process";
 import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { hostname, tmpdir } from "node:os";
 import path from "node:path";
+import { aiSourceErrors } from "../lib/niche-research/ai-source-errors";
 import { NETWORK_ERROR_RE } from "../lib/niche-research/watch";
 
 /** Tối đa cho 1 ngách (mặc định 30 phút; đặt NICHE_SCANNER_JOB_TIMEOUT_MS để đổi). */
@@ -794,6 +795,7 @@ async function main() {
       );
       const networkError = !result.stop && NETWORK_ERROR_RE.test(result.error ?? "");
       log(`  LỖI sau ${secs}s: ${result.error}`);
+      if (/AI phân loại lỗi/.test(result.error ?? "")) for (const line of aiSourceErrors(result.log)) log(`    ${line}`);
       if (networkError) {
         // Lỗi mạng không tính vào "3 lỗi liên tiếp → nghỉ 1 giờ": chờ ngắn rồi quét tiếp, ngách này tự quét lại sau ~10 phút
         networkFailsInRow += 1;

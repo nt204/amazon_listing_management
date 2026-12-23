@@ -142,7 +142,7 @@ export async function classifyRows(
   // AI lỗi (hết tiền CheapKeyAI, mất kết nối…) thì mọi ASIN thành "không phải POD" và ngách bị lưu rỗng →
   // báo lỗi để lượt được quét lại, không âm thầm lưu kết quả sai
   if (fresh.length >= 4 && classes.size < fresh.length / 2) {
-    throw new Error(`AI phân loại lỗi: chỉ phân loại được ${classes.size}/${fresh.length} ASIN (kiểm tra số dư CheapKeyAI).`);
+    throw new Error(`AI phân loại lỗi: chỉ phân loại được ${classes.size}/${fresh.length} ASIN (kiểm tra CheapKeyAI, đăng nhập Claude và Codex).`);
   }
   for (const row of fresh) row.classification = classes.get(row.hit.asin) ?? null;
   await refineWithImages(fresh, { onProgress: log, productType: options.productType });
