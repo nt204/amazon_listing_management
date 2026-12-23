@@ -53,6 +53,14 @@ function agyBin(): string {
 }
 
 /**
+ * Đăng nhập qua SSH thì agy lưu token ra file; chạy từ cron (không có biến SSH) nó lại tìm trong keyring của desktop,
+ * không thấy → báo chưa đăng nhập và treo 60 giây. Đặt biến SSH để nó luôn đọc file (đo 23/12/2026, agy 1.6.3).
+ */
+export function agyEnv(env: NodeJS.ProcessEnv = process.env, platform: string = process.platform): NodeJS.ProcessEnv {
+  return platform === "linux" && !env.SSH_CONNECTION ? { ...env, SSH_CONNECTION: "127.0.0.1 1 127.0.0.1 22" } : env;
+}
+
+/**
  * KHÔNG dùng --dangerously-skip-permissions: tiêu đề Amazon là chữ của người lạ, không để nó điều khiển được agent
  * chạy lệnh. Đọc file trong thư mục làm việc (cwd) không cần xin quyền, nên bước ảnh đặt cwd = thư mục ảnh.
  */
@@ -62,7 +70,7 @@ function runAgy(model: string, prompt: string, cwd = WORK_DIR, signal?: AbortSig
     const child = spawn(
       agyBin(),
       ["-p", prompt, "--model", model, "--output-format", "json", "--disable-slash-commands", "--sandbox", "--no-server"],
-      { cwd, stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT_MS, killSignal: "SIGKILL", signal },
+      { cwd, env: agyEnv(), stdio: ["ignore", "pipe", "pipe"], timeout: TIMEOUT_MS, killSignal: "SIGKILL", signal },
     );
     let stdout = "";
     let stderr = "";

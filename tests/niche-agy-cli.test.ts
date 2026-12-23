@@ -46,3 +46,9 @@ test("Antigravity: chạy được thì dùng; lỗi thường sang nguồn sau;
   await client.complete(request);
   assert.match(logs.at(-1)!, /Antigravity đang tạm nghỉ/);
 });
+
+test("Antigravity: chạy từ cron trên Linux vẫn đọc đăng nhập từ file", () => {
+  const bare = {} as NodeJS.ProcessEnv;
+  assert.ok(agy.agyEnv(bare, "linux").SSH_CONNECTION);
+  assert.equal(agy.agyEnv(bare, "darwin").SSH_CONNECTION, undefined);
+});
