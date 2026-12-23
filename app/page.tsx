@@ -8,7 +8,7 @@ import { canUseNicheResearch } from "@/lib/niche-research/access";
 import { getSystemSchedules } from "@/lib/admin/system-schedules";
 import { parseAdminTab } from "@/lib/admin/admin-tabs";
 
-type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill" | "settings";
+type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "shopify" | "kanban" | "fulfill" | "settings";
 
 function resolveAllowedView(
   candidateView: string | string[] | undefined,
@@ -16,7 +16,7 @@ function resolveAllowedView(
   nicheBeta = false,
 ): WorkspaceView | null {
   const candidate = (Array.isArray(candidateView) ? candidateView[0] : candidateView) as WorkspaceView;
-  const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "kanban", "fulfill"];
+  const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "shopify", "kanban", "fulfill"];
 
   // Cho phép view kanban và fulfill cho người dùng được cấp quyền hoặc admin
   if (candidate === "kanban" || candidate === "fulfill") {
@@ -54,7 +54,7 @@ export default async function Home({
   }
 
   const features = actor.allowedFeatures ??
-    (actor.role === "admin" ? ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"] : []);
+    (actor.role === "admin" ? ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "shopify"] : []);
 
   if (features.length === 0) {
     return <AccessStatusScreen status="no_features" email={email} />;

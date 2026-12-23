@@ -137,6 +137,8 @@ const FEATURE_RULES: FeatureRule[] = [
   },
   { pattern: /^\/api\/accounting(?:\/|$)/, key: "accounting_general", label: "Tổng hợp & Đối soát", category: "Kế toán" },
 
+  { pattern: /^\/api\/shopify(?:\/|$)/, key: "shopify_accounting", label: "Kế toán Shopify", category: "Kế toán" },
+
   // Fulfill & Sup
   { pattern: /^\/api\/(?:fulfill|sup)(?:\/|$)/, key: "fulfill", label: "Fulfill & Supplier", category: "Fulfill & Vận hành" },
 

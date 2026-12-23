@@ -16,7 +16,7 @@ export type Permission =
   | "manage_templates"
   | "manage_users"
   | "manage_storage";
-export type SystemFeature = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting";
+export type SystemFeature = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "shopify";
 
 export interface RequestActor {
   teamId: string;
@@ -181,7 +181,7 @@ export function developmentActor(): RequestActor {
     displayName: "Admin (ndtrince)",
     role: "admin",
     ruleProfile: process.env.LISTING_RULE_PROFILE || "",
-    allowedFeatures: ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"],
+    allowedFeatures: ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "shopify"],
     email: "ndtrince@gmail.com",
   };
 }

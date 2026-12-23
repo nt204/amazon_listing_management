@@ -212,7 +212,7 @@ export async function closeDatabaseConnection() {
 
 export type AppUserStatus = "pending" | "approved" | "rejected" | "disabled";
 
-export const ALL_SYSTEM_FEATURES = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"] as const;
+export const ALL_SYSTEM_FEATURES = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "shopify"] as const;
 export type SystemFeature = (typeof ALL_SYSTEM_FEATURES)[number];
 
 export interface AppRoleRecord {

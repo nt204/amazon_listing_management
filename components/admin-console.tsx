@@ -61,6 +61,7 @@ const availableFeatures = [
   { id: "niche", label: "Nghiên cứu ngách", desc: "Phân tích ngách, sản phẩm bán chạy, xu hướng" },
   { id: "ppc", label: "PPC Analytics", desc: "Chiến dịch PPC, Phôi, Rules" },
   { id: "accounting", label: "Accounting", desc: "Store, Inventory và quản lý tài chính" },
+  { id: "shopify", label: "Shopify", desc: "Kế toán Shopify: doanh thu, phí, base cost, ads" },
 ];
 
 const defaultFeatureIds = availableFeatures.map((feature) => feature.id);
@@ -73,6 +74,7 @@ const featureChipStyles: Record<string, string> = {
   niche: "border-amber-200 bg-amber-50 text-amber-800",
   ppc: "border-emerald-200 bg-emerald-50 text-emerald-700",
   accounting: "border-sky-200 bg-sky-50 text-sky-700",
+  shopify: "border-lime-200 bg-lime-50 text-lime-800",
 };
 
 const roleSelectStyles: Record<string, string> = {

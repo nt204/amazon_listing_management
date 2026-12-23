@@ -71,10 +71,10 @@ const STORE_IDS_KEY = "acc_dashboard_store_ids";
 // v3: chỉ giữ các kiểu so sánh có ý nghĩa ở mọi cấp độ ngày / tuần / tháng.
 // v4: lưu kiểu so sánh "prev" (kỳ trước) | "yoy" (cùng kỳ năm trước) | "none"
 /** Các kỳ so sánh đang tick, vd "prev,yoy" ("" = không so sánh). v4 lưu 1 kỳ → đọc để chuyển sang. */
-const COMPARE_KEY = "acc_dashboard_compare_v5";
+export const COMPARE_KEY = "acc_dashboard_compare_v5";
 const COMPARE_KEY_V4 = "acc_dashboard_compare_v4";
 
-const STORE_COLORS = ["#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#6366f1"];
+export const STORE_COLORS = ["#8b5cf6", "#f59e0b", "#10b981", "#ef4444", "#3b82f6", "#ec4899", "#14b8a6", "#6366f1"];
 
 const SERIES = [
   { key: "revenue", label: "Revenue", color: "#3b82f6" },
@@ -89,9 +89,9 @@ const formatSeries = (key: SeriesKey, v: number) => (COUNT_SERIES.has(key) ? int
 // ---------- format ----------
 
 const usd = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 });
-const int = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
+export const int = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 
-function money(v: number): string {
+export function money(v: number): string {
   return usd.format(Math.round(v) || 0);
 }
 
@@ -103,7 +103,7 @@ function compactMoney(v: number): string {
   return `${sign}$${Math.round(abs)}`;
 }
 
-function pct(v: number, digits = 1): string {
+export function pct(v: number, digits = 1): string {
   return `${(v * 100).toFixed(digits)}%`;
 }
 
@@ -117,12 +117,12 @@ const BAD_MARGIN = 0.15;
 const BAD_TACOS = 0.3;
 const BAD_TEXT = "!text-rose-600";
 /** Margin (đỏ khi < 15%); không có doanh thu → "—". */
-function MarginCell({ t, cls = "" }: { t: { margin: number; revenue: number }; cls?: string }) {
+export function MarginCell({ t, cls = "" }: { t: { margin: number; revenue: number }; cls?: string }) {
   if (t.revenue <= 0) return <span className="text-slate-400">—</span>;
   return <span className={t.margin < BAD_MARGIN ? BAD_TEXT : cls}>{pct(t.margin)}</span>;
 }
 /** TACOS (đỏ khi > 30%); không có doanh thu → "—". */
-function TacosCell({ t }: { t: { tacos: number; revenue: number } }) {
+export function TacosCell({ t }: { t: { tacos: number; revenue: number } }) {
   if (t.revenue <= 0) return <span className="text-slate-400">—</span>;
   return <span className={t.tacos > BAD_TACOS ? BAD_TEXT : ""}>{pct(t.tacos)}</span>;
 }
@@ -135,12 +135,12 @@ function addDays(d: string, n: number): string {
 }
 
 // Định dạng ngày kiểu Việt: 1/10, 1/10/2026, T10
-function shortDate(d: string): string {
+export function shortDate(d: string): string {
   const [, m, day] = d.split("-");
   return `${Number(day)}/${Number(m)}`;
 }
 
-function longDate(d: string): string {
+export function longDate(d: string): string {
   return `${shortDate(d)}/${d.slice(0, 4)}`;
 }
 
@@ -149,7 +149,7 @@ function monthLabel(key: string, withYear: boolean): string {
   return withYear ? `T${Number(m)}/${y}` : `T${Number(m)}`;
 }
 
-function changeRatio(cur: number, prev: number | undefined): number | null {
+export function changeRatio(cur: number, prev: number | undefined): number | null {
   if (prev == null || prev === 0) return null;
   return (cur - prev) / Math.abs(prev);
 }
@@ -224,7 +224,7 @@ function AnimatedNumber({ value, format }: { value: number; format: (v: number) 
 
 // ---------- small UI ----------
 
-function Card({
+export function Card({
   children,
   className = "",
   delay = 0,
@@ -281,7 +281,7 @@ function useClickOutside(ref: React.RefObject<HTMLElement | null>, open: boolean
   }, [ref, open, onClose]);
 }
 
-function DropdownShell({
+export function DropdownShell({
   label,
   icon,
   open,
@@ -345,7 +345,7 @@ function DropdownShell({
   );
 }
 
-function MenuItem({
+export function MenuItem({
   active,
   onClick,
   children,
@@ -378,7 +378,7 @@ function MenuItem({
 
 // ---------- KPI ----------
 
-interface KpiDef {
+export interface KpiDef {
   id: string;
   label: string;
   accent: KpiAccent;
@@ -409,7 +409,7 @@ const ACCENTS = {
 };
 type KpiAccent = keyof typeof ACCENTS;
 
-function KpiCard({
+export function KpiCard({
   kpi,
   delay,
   showDelta,
@@ -512,9 +512,9 @@ type ChartPoint = AggregatedChartPoint & Partial<Record<`${"compare" | "compare2
 type ChartGranularity = DashboardChartGranularity;
 
 /** So sánh với: kỳ trước hoặc cùng kỳ năm trước; null = không so sánh. */
-type CompareBase = "prev" | "yoy";
+export type CompareBase = "prev" | "yoy";
 
-function compareLabel(base: CompareBase): string {
+export function compareLabel(base: CompareBase): string {
   return base === "yoy" ? "Năm trước" : "Tháng trước";
 }
 
@@ -556,7 +556,7 @@ function PeriodControls({
 }
 
 /** Một kỳ so sánh đang bật: dữ liệu nằm ở point.compare (kỳ chính, dùng cho KPI / bảng) hoặc point.compare2 (kỳ thêm). */
-interface CompareSlot {
+export interface CompareSlot {
   field: "compare" | "compare2";
   /** Tổng cả kỳ so sánh; null = đang tải. */
   totals: DashboardTotals | null;
@@ -608,7 +608,7 @@ function startOfWeek(date: string): string {
   return value.toISOString().slice(0, 10);
 }
 
-const seriesOf = (key: string, t: Totals): DashboardSeriesPoint => ({
+export const seriesOf = (key: string, t: Totals): DashboardSeriesPoint => ({
   key,
   revenue: t.revenue,
   profit: t.profit,
@@ -621,7 +621,7 @@ const seriesOf = (key: string, t: Totals): DashboardSeriesPoint => ({
  * Theo tháng: mọi tháng từ trendStart (1/1 của năm) đến ngày cuối kỳ; khi so sánh, mỗi tháng so với
  * cùng đoạn lùi monthsBack tháng (1 = tháng trước, 12 = cùng tháng năm trước; 0 = không so sánh).
  */
-function monthBuckets(days: DashboardDay[], trendStart: string, endDate: string, monthsBack: number): AggregatedChartPoint[] {
+export function monthBuckets(days: DashboardDay[], trendStart: string, endDate: string, monthsBack: number): AggregatedChartPoint[] {
   const pad = (n: number) => String(n).padStart(2, "0");
   const points: AggregatedChartPoint[] = [];
   let [y, m] = trendStart.split("-").map(Number);
@@ -653,7 +653,7 @@ function monthBuckets(days: DashboardDay[], trendStart: string, endDate: string,
   return points;
 }
 
-function aggregateTrend(points: DashboardSeriesPoint[], granularity: ChartGranularity): AggregatedChartPoint[] {
+export function aggregateTrend(points: DashboardSeriesPoint[], granularity: ChartGranularity): AggregatedChartPoint[] {
   const groups = new Map<string, AggregatedChartPoint>();
   for (const point of points) {
     const groupKey =
@@ -842,7 +842,7 @@ function CompareStrip({
   );
 }
 
-function TrendChart({
+export function TrendChart({
   data,
   granularity: mode,
   onGranularityChange,
@@ -1141,7 +1141,7 @@ const STORE_COLUMNS: { key: StoreSortKey; label: string }[] = [
 ];
 
 /** Profit: dương xanh, âm đỏ, 0 xám. */
-const profitTone = (v: number) => (v > 0 ? "text-emerald-600" : v < 0 ? "text-rose-600" : "text-slate-500");
+export const profitTone = (v: number) => (v > 0 ? "text-emerald-600" : v < 0 ? "text-rose-600" : "text-slate-500");
 
 /** Dòng bảng Stores Performance: 1 store, hoặc 1 kênh của store chạy cả FBA và FBM. */
 type StorePerfRow = DashboardStoreRow & { rowKey: string };
@@ -1760,7 +1760,7 @@ function TeamPerformance({
 
 // ---------- skeleton ----------
 
-function DashboardSkeleton() {
+export function DashboardSkeleton() {
   return (
     <div className="space-y-4" role="status" aria-label="Loading dashboard">
       <div className="grid grid-cols-2 gap-3 @min-[560px]:grid-cols-4 @min-[1100px]:grid-cols-7">
@@ -1788,7 +1788,7 @@ function readSavedStoreIds(): string[] {
   }
 }
 
-function readSavedCompareBases(): CompareBase[] {
+export function readSavedCompareBases(): CompareBase[] {
   if (typeof window === "undefined") return [];
   try {
     const saved = localStorage.getItem(COMPARE_KEY) ?? localStorage.getItem(COMPARE_KEY_V4) ?? "";
@@ -1799,7 +1799,7 @@ function readSavedCompareBases(): CompareBase[] {
 }
 
 /** Bộ lọc ngày của Overview: bỏ Last 7 / 30 days, Year to date; thêm This year / Last year. */
-const OVERVIEW_DATE_PRESETS = ["all", "today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year", "last_year"];
+export const OVERVIEW_DATE_PRESETS = ["all", "today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year", "last_year"];
 
 /** Kỳ chính / kỳ thêm từ các ô đang tick (xem AccountingDashboardView). */
 function splitCompareBases(bases: CompareBase[]): { primary: CompareBase | null; secondary: CompareBase | null } {

@@ -22,7 +22,6 @@ import {
   SquaresFourIcon,
   StorefrontIcon,
   PackageIcon,
-  ShoppingCartIcon,
   UploadSimpleIcon,
   WalletIcon,
   ChatCircleDotsIcon,
@@ -32,6 +31,7 @@ import {
   CalendarDotsIcon,
   CalendarIcon,
   TruckIcon,
+  ShoppingBagIcon,
 } from "@phosphor-icons/react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
@@ -46,6 +46,7 @@ import type { RequestActor } from "@/lib/auth";
 import type { SystemSchedules } from "@/lib/admin/system-schedules";
 import { ADMIN_TABS, parseAdminTab, type AdminTab } from "@/lib/admin/admin-tabs";
 import { canAccessFulfill } from "@/lib/fulfill/access";
+import { SHOPIFY_GROUPS, SHOPIFY_SECTIONS, isShopifySection, shopifyGroupOf, type ShopifySection } from "@/lib/shopify/types";
 import type { BrandProfile } from "@/lib/types";
 
 function ViewLoading() {
@@ -146,6 +147,10 @@ const AccountingWorkspace = dynamic(
   () => import("@/components/accounting/accounting-workspace").then((module) => module.AccountingWorkspace),
   { loading: ViewLoading },
 );
+const ShopifyWorkspace = dynamic(
+  () => import("@/components/shopify/shopify-workspace").then((module) => module.ShopifyWorkspace),
+  { loading: ViewLoading },
+);
 const KanbanBoard = dynamic(
   () => import("@/components/kanban/kanban-board").then((module) => module.KanbanBoard),
   { loading: ViewLoading },
@@ -184,7 +189,7 @@ const ACCOUNTING_ADMIN_SECTIONS = new Set<string>([
   "admin", "files", "stores", "orders", "import", "reports", "pnl", "settlements", "access",
 ]);
 
-type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "kanban" | "fulfill" | "settings";
+type WorkspaceView = "listing" | "mockups" | "sellersprite" | "niche" | "ppc" | "accounting" | "shopify" | "kanban" | "fulfill" | "settings";
 /**
  * Mục con của Nghiên cứu ngách. Sidebar chỉ có 2 mục: Khám phá ngách (tab Thị trường / Danh sách ngách) và
  * Quản lý quét (tab Theo dõi / Cấu hình / Từ điển); NicheSection = tab đang mở, ghi lên URL ?section=.
@@ -233,6 +238,13 @@ const FINANCIALS_SIDEBAR_ITEMS: { group: FinancialsGroup; label: string; Icon: t
   { group: "week", label: "Week", Icon: CalendarDotsIcon, iconColor: "text-blue-600" },
   { group: "month", label: "Month", Icon: CalendarIcon, iconColor: "text-indigo-600" },
 ];
+
+const SHOPIFY_GROUP_ICONS: Record<(typeof SHOPIFY_GROUPS)[number]["key"], { icon: typeof CalendarBlankIcon; color: string }> = {
+  dashboard: { icon: SquaresFourIcon, color: "text-sky-600" },
+  financials: { icon: WalletIcon, color: "text-emerald-600" },
+  import: { icon: UploadSimpleIcon, color: "text-blue-600" },
+  skumap: { icon: PackageIcon, color: "text-amber-600" },
+};
 
 const SIDEBAR_RED_PILL = "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] shadow-sm shadow-red-600/20";
 const SIDEBAR_RED_SUB_ACTIVE = "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] text-white font-bold shadow-sm shadow-red-600/20";
@@ -310,6 +322,8 @@ interface WorkspaceSidebarProps {
   ppcSection: PpcSection;
   ppcDashboardTab: PpcDashboardTab;
   selectAccountingSection: (s: AccountingSection, subTab?: string) => void;
+  selectShopifySection: (s: ShopifySection) => void;
+  shopifySection: ShopifySection;
   accountingSection: AccountingSection;
   /** Mục con đang mở của section (Financials: day / week / month) */
   accountingSubTab?: string;
@@ -342,6 +356,8 @@ function WorkspaceSidebar({
   ppcSection,
   ppcDashboardTab,
   selectAccountingSection,
+  selectShopifySection,
+  shopifySection,
   accountingSection,
   accountingSubTab,
   kanbanPendingCount,
@@ -1270,6 +1286,72 @@ function WorkspaceSidebar({
             </div>
           )}
 
+          {/* Shopify — kế toán Shopify, các mục như sheet của kế toán */}
+          {(actor?.allowedFeatures?.includes("shopify") ?? true) && (
+            <div className="space-y-1">
+              <motion.button
+                type="button"
+                whileHover={{ x: 2 }}
+                whileTap={{ scale: 0.97 }}
+                transition={{ type: "spring", stiffness: 500, damping: 25 }}
+                aria-expanded={viewMode === "shopify" && !collapsedGroups.has("shopify")}
+                onClick={() => {
+                  if (viewMode === "shopify") {
+                    toggleGroup("shopify");
+                    return;
+                  }
+                  expandGroup("shopify");
+                  selectShopifySection("dashboard");
+                  onClose?.();
+                }}
+                className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "shopify"
+                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
+                  }`}
+              >
+                <div className="relative z-10 flex items-center gap-2.5">
+                  <ShoppingBagIcon
+                    size={17}
+                    weight={viewMode === "shopify" ? "fill" : "duotone"}
+                    className={`shrink-0 ${viewMode === "shopify" ? "text-white" : "text-lime-700"}`}
+                  />
+                  <span>Shopify</span>
+                </div>
+                <CaretDownIcon
+                  size={12}
+                  weight="bold"
+                  className={`relative z-10 shrink-0 transition-transform duration-200 ${viewMode === "shopify" ? "text-white" : "text-slate-400"} ${viewMode === "shopify" && !collapsedGroups.has("shopify") ? "" : "-rotate-90"}`}
+                />
+              </motion.button>
+              <AnimatePresence initial={false}>
+                {viewMode === "shopify" && !collapsedGroups.has("shopify") && (
+                  <motion.div
+                    key="shopify-submenu"
+                    initial={{ opacity: 0, height: 0 }}
+                    animate={{ opacity: 1, height: "auto" }}
+                    exit={{ opacity: 0, height: 0 }}
+                    transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-lime-200 space-y-0.5 pt-1"
+                  >
+                    {SHOPIFY_GROUPS.map((item) => (
+                      <SidebarSubItem
+                        key={item.key}
+                        active={shopifyGroupOf(shopifySection).key === item.key}
+                        onClick={() => {
+                          selectShopifySection(item.sections[0]);
+                          onClose?.();
+                        }}
+                        icon={SHOPIFY_GROUP_ICONS[item.key].icon}
+                        iconColor={SHOPIFY_GROUP_ICONS[item.key].color}
+                        label={item.label}
+                      />
+                    ))}
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </div>
+          )}
+
           {/* Kanban Feedback Tab */}
           <motion.button
             type="button"
@@ -1381,7 +1463,7 @@ export function ListingWorkspace({
 }: ListingWorkspaceProps) {
   const allowedFeatureSet = useMemo(
     () => {
-      const features = (actor?.allowedFeatures as WorkspaceView[] | undefined) ?? ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting"];
+      const features = (actor?.allowedFeatures as WorkspaceView[] | undefined) ?? ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "shopify"];
       return new Set<WorkspaceView>([
         ...features.filter((f) => f !== "niche"),
         ...(features.includes("niche") && canUseNicheResearch(actor) ? (["niche"] as const) : []),
@@ -1405,12 +1487,13 @@ export function ListingWorkspace({
   const [ppcDashboardTab, setPpcDashboardTab] = useState<PpcDashboardTab>("overview");
   const [ppcNavNonce, setPpcNavNonce] = useState(0);
   const [accountingSection, setAccountingSection] = useState<AccountingSection>("overview");
+  const [shopifySection, setShopifySection] = useState<ShopifySection>("dashboard");
   const [accountingSubTab, setAccountingSubTab] = useState<string | undefined>(undefined);
   const [accountingFreshnessTarget, setAccountingFreshnessTarget] = useState<HTMLDivElement | null>(null);
   const [settingsTab, setSettingsTab] = useState<AdminTab>(initialSettingsTab);
   const sidebarTab = activeView === "mockups" ? "mockups" : "trello";
   const viewMode =
-    activeView === "sellersprite" || activeView === "niche" || activeView === "ppc" || activeView === "accounting" || activeView === "kanban" || activeView === "fulfill" || activeView === "settings"
+    activeView === "sellersprite" || activeView === "niche" || activeView === "ppc" || activeView === "accounting" || activeView === "shopify" || activeView === "kanban" || activeView === "fulfill" || activeView === "settings"
       ? activeView
       : "trello";
   const [showTrelloConfigModal, setShowTrelloConfigModal] = useState(false);
@@ -1669,6 +1752,24 @@ export function ListingWorkspace({
     [allowedFeatureSet],
   );
 
+  const selectShopifySection = useCallback(
+    (section: ShopifySection) => {
+      if (!allowedFeatureSet.has("shopify")) return;
+      setActiveView("shopify");
+      setShopifySection(section);
+      try {
+        localStorage.setItem("nce_last_active_view", "shopify");
+        localStorage.setItem("nce_last_shopify_section", section);
+        const url = new URL(window.location.href);
+        url.search = "";
+        url.searchParams.set("view", "shopify");
+        if (section !== "dashboard") url.searchParams.set("section", section);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      } catch { }
+    },
+    [allowedFeatureSet],
+  );
+
   // Các trang Accounting tự chuyển mục (vd bấm dòng phôi ở KPI → KQKD SKU)
   useEffect(() => {
     const go = (e: Event) => {
@@ -1693,7 +1794,7 @@ export function ListingWorkspace({
       const savedTab = localStorage.getItem("nce_ppc_last_tab") as PpcDashboardTab | null;
 
       const effectiveView = urlView || savedView;
-      const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "kanban", "fulfill"];
+      const validViews: WorkspaceView[] = ["listing", "mockups", "sellersprite", "niche", "ppc", "accounting", "shopify", "kanban", "fulfill"];
       const validPpcSections: PpcSection[] = ["dashboard", "negative_keyword", "sale_kw", "new_camp", "auto_bid", "manual_bid", "phoi", "rules"];
       const validDashboardTabs: PpcDashboardTab[] = ["overview", "portfolios", "campaigns", "targets", "search_terms", "skus", "st_campaigns"];
       const validAccountingSections: AccountingSection[] = [
@@ -1742,6 +1843,9 @@ export function ListingWorkspace({
               }
             }
           }
+        } else if (effectiveView === "shopify") {
+          const saved = urlView === "shopify" ? (rawSection ?? "dashboard") : localStorage.getItem("nce_last_shopify_section");
+          if (isShopifySection(saved)) setShopifySection(saved);
         } else if (effectiveView === "accounting") {
           const savedAccSection = localStorage.getItem("nce_last_accounting_section") as AccountingSection | null;
           const savedAccSubTab = localStorage.getItem("nce_last_accounting_subtab") || undefined;
@@ -1895,6 +1999,8 @@ export function ListingWorkspace({
           ppcSection={ppcSection}
           ppcDashboardTab={ppcDashboardTab}
           selectAccountingSection={selectAccountingSection}
+          selectShopifySection={selectShopifySection}
+          shopifySection={shopifySection}
           accountingSection={accountingSection}
           accountingSubTab={accountingSubTab}
           kanbanPendingCount={kanbanPendingCount}
@@ -1942,6 +2048,8 @@ export function ListingWorkspace({
               ppcSection={ppcSection}
               ppcDashboardTab={ppcDashboardTab}
               selectAccountingSection={selectAccountingSection}
+          selectShopifySection={selectShopifySection}
+          shopifySection={shopifySection}
               accountingSection={accountingSection}
               accountingSubTab={accountingSubTab}
               kanbanPendingCount={kanbanPendingCount}
@@ -2016,6 +2124,8 @@ export function ListingWorkspace({
                                                 : ppcDashboardTab === "st_campaigns"
                                                   ? "Amazon PPC - Đối Soát Search Term"
                                                   : "Amazon PPC Dashboard & Analytics"
+                        : viewMode === "shopify"
+                          ? `Shopify - ${SHOPIFY_SECTIONS.find((s) => s.key === shopifySection)?.label ?? ""}`
                         : viewMode === "accounting"
                           ? accountingSection === "stores"
                             ? "Accounting - Quản Lý Store"
@@ -2049,7 +2159,7 @@ export function ListingWorkspace({
             {/* Right Header Items: Trello Config & User Avatar */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {viewMode === "accounting" && <div ref={setAccountingFreshnessTarget} className="empty:hidden" />}
-              {hasTrelloAccess && viewMode !== "ppc" && viewMode !== "accounting" && viewMode !== "niche" && viewMode !== "settings" ? (
+              {hasTrelloAccess && viewMode !== "ppc" && viewMode !== "accounting" && viewMode !== "shopify" && viewMode !== "niche" && viewMode !== "settings" ? (
                 <button
                   type="button"
                   data-tour="lst-btn-trello-config"
@@ -2287,6 +2397,10 @@ export function ListingWorkspace({
                   onSectionChange={(s, tab) => selectAccountingSection(s, tab)}
                 />
               </AccountingFreshnessTarget.Provider>
+            </div>
+          ) : viewMode === "shopify" ? (
+            <div className="font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+              <ShopifyWorkspace section={shopifySection} onSectionChange={selectShopifySection} />
             </div>
           ) : viewMode === "fulfill" ? (
             <div lang="en" className="fulfill-root h-full min-h-0 w-full overflow-y-auto px-4 py-6 lg:px-8">
