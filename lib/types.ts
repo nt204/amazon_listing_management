@@ -159,6 +159,12 @@ export interface ListingInput {
   }>;
   configuration: {
     rule_profile?: string;
+    /** Không có = FBA. FBM dùng công thức title, bullet và độ dài riêng (channel_overrides trong config/listing-rules.json). */
+    sales_channel?: SalesChannel;
+    /** Thẻ thuộc một bộ parent/child. Không có = listing lẻ. */
+    variation_set?: boolean;
+    /** SKU parent có sẵn trên Amazon mà biến thể này gắn vào. Không có = tạo parent mới theo phần đầu SKU. */
+    variation_parent_sku?: string;
     ai_provider: AiProviderPreference;
     gemini_model: string;
     openai_model: string;
@@ -380,9 +386,16 @@ export interface AmazonShopSummary {
 
 export type SalesChannel = "FBA" | "FBM";
 
+/** Kiểu biến thể (cột variation_theme) dùng khi các thẻ cùng bộ SKU được xuất thành parent/child. */
+export interface ListingTemplateVariation {
+  theme: string;
+}
+
 export interface ListingTemplateMetadata {
   /** Không có = template nạp trước khi tách FBA / FBM. */
   sales_channel?: SalesChannel;
+  /** Chỉ dùng cho FBM. Không có = xuất từng dòng lẻ. */
+  variation?: ListingTemplateVariation | null;
   is_blank?: boolean;
   is_ready?: boolean;
   warning_reason?: string;
@@ -421,14 +434,17 @@ export interface ListingTemplateRequiredField {
   input_type: "text" | "select";
   options: string[];
   default_value: string;
+  optional?: boolean;
 }
 
-/** Ô Amazon đã điền sẵn trong file template (từ Preference Profile). Người nạp chọn giữ hay xoá. */
+/** Ô Amazon đã điền sẵn trong file template (từ Preference Profile). Người nạp sửa hoặc xoá được. */
 export interface ListingTemplatePrefilledField {
   id: string;
   label: string;
   column: string;
   value: string;
+  input_type: "text" | "select";
+  options: string[];
   keep_by_default: boolean;
 }
 

@@ -5,6 +5,8 @@ import { isTemplateForShop } from "@/lib/amazon-template-shop";
 import { isTemplateReady } from "@/lib/amazon-template-catalog";
 import { createAmazonTemplate, createStandardListingExcel } from "@/lib/excel-automation";
 import { getLatestListingForTrelloCard, getListing, getListingTemplate } from "@/lib/db";
+import type { AmazonTemplateItem } from "@/lib/excel-batch";
+import { splitVariationSets } from "@/lib/sku-variation";
 import { resolveListingTemplateForBrand } from "@/lib/listing-template-resolver";
 import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-listing-image-publisher";
 import {
@@ -51,6 +53,9 @@ export async function POST(request: Request) {
     const zip = new JSZip();
     const excelResults: SingleCardExcelResult[] = [];
     const errors: Array<{ cardId: string; error: string }> = [];
+    // Listing có biến thể: gom lại, mỗi bộ một file.
+    const variationItems: Array<{ templateId: string; item: AmazonTemplateItem }> = [];
+    const variationTemplates = new Map<string, NonNullable<Awaited<ReturnType<typeof resolveListingTemplateForBrand>>>>();
 
     // Process each card to obtain its Excel workbook
     for (const cardId of cardIds) {
@@ -77,7 +82,7 @@ export async function POST(request: Request) {
 
         let imageUrls: string[] = [];
         if (cardDetail) {
-          const imageAttachments = selectTrelloListingImageAttachments(cardDetail);
+          const imageAttachments = selectTrelloListingImageAttachments(cardDetail, stored.input.configuration?.sales_channel);
           imageUrls = await publishTrelloListingImages({
             scope,
             cardId,
@@ -96,6 +101,8 @@ export async function POST(request: Request) {
 
         const templateItem = {
           sku,
+          in_variation_set: stored.input.configuration?.variation_set,
+          parent_sku: stored.input.configuration?.variation_parent_sku,
           image_urls: imageUrls,
           brand: stored.input.brand || "",
           brand_profile_id: stored.input.brand_profile_id || undefined,
@@ -117,11 +124,17 @@ export async function POST(request: Request) {
             name: templateItem.brand,
           });
 
+          if (resolvedTemplate?.metadata.variation && templateItem.in_variation_set && isTemplateReady(resolvedTemplate)) {
+            variationTemplates.set(resolvedTemplate.id, resolvedTemplate);
+            variationItems.push({ templateId: resolvedTemplate.id, item: templateItem });
+            continue;
+          }
           if (resolvedTemplate && isTemplateReady(resolvedTemplate)) {
             const res = await createAmazonTemplate(
               resolvedTemplate.workbook,
               resolvedTemplate.original_filename,
               [templateItem],
+              resolvedTemplate.metadata.variation,
             );
             excelBuffer = res.workbook;
             const safeShopName = resolvedTemplate.shop_name.replace(/[^A-Za-z0-9_-]/g, "-") || "shop";
@@ -146,6 +159,25 @@ export async function POST(request: Request) {
         errors.push({
           cardId,
           error: cardErr instanceof Error ? cardErr.message : "Không thể tạo file Excel",
+        });
+      }
+    }
+
+    for (const [variationTemplateId, template] of variationTemplates) {
+      const items = variationItems.filter((entry) => entry.templateId === variationTemplateId).map((entry) => entry.item);
+      for (const set of splitVariationSets(items)) {
+        const inSet = new Set(set.items.map((item) => item.sku));
+        const res = await createAmazonTemplate(
+          template.workbook,
+          template.original_filename,
+          items.filter((item) => inSet.has(item.sku)),
+          template.metadata.variation,
+        );
+        excelResults.push({
+          cardId: set.parentSku,
+          sku: set.parentSku,
+          fileName: `${set.parentSku.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-amazon-template${res.extension}`,
+          buffer: res.workbook,
         });
       }
     }

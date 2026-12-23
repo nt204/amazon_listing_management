@@ -2,7 +2,8 @@ import { extname } from "node:path";
 import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { normalizePhoiKey } from "@/lib/amazon-template-catalog";
 import { channelPhoiKey } from "@/lib/listing-channel";
-import { prepareStandaloneListingTemplate, scanStandaloneTemplateFields } from "@/lib/excel-automation";
+import { scanStandaloneTemplateFields } from "@/lib/excel-automation";
+import { clearedFieldsSchema, phoiNameSchema, prepareTemplateForSave, templateFieldValuesSchema, variationSchema } from "@/lib/listing-template-save";
 import {
   deleteListingTemplate,
   getBrandProfile,
@@ -31,21 +32,6 @@ export async function DELETE(request: Request) {
 }
 export const runtime = "nodejs";
 export const maxDuration = 120;
-
-const phoiNameSchema = z.string().trim().min(2).max(120).refine(
-  (value) => Boolean(normalizePhoiKey(value)),
-  "Tên phôi phải có ít nhất một chữ cái hoặc chữ số.",
-);
-
-const templateFieldValuesSchema = z.record(
-  z.string().min(1).max(500),
-  z.string().trim().max(5000),
-).refine(
-  (values) => Object.keys(values).length <= 200,
-  "File template có quá nhiều trường cần lưu.",
-);
-
-const clearedFieldsSchema = z.array(z.string().min(1).max(500)).max(1000);
 
 export async function GET(request: Request) {
   try {
@@ -100,7 +86,10 @@ export async function POST(request: Request) {
       throw new ApiError(error instanceof Error ? error.message : "Không đọc được file template Amazon.", 400);
     });
     if (mode === "scan") {
-      const { required_fields, managed_fields_count, prefilled_fields, ...templateScan } = scan;
+      const {
+        required_fields, managed_fields_count, prefilled_fields, dependent_options, option_controllers,
+        variation_themes, ...templateScan
+      } = scan;
       const detectedStoreName = scan.store_name?.trim() || "";
       const allBrands = await listBrandProfiles(scope);
       let matchedBrand = detectedStoreName
@@ -124,6 +113,9 @@ export async function POST(request: Request) {
         required_fields,
         managed_fields_count,
         prefilled_fields,
+        dependent_options,
+        option_controllers,
+        variation_themes,
         detected_brand: matchedBrand,
         detected_shop: matchedShop,
         detected_store_name: detectedStoreName || matchedShop?.name || matchedBrand?.name || "",
@@ -192,40 +184,21 @@ export async function POST(request: Request) {
     if (!parsedFieldValues.success) {
       throw new ApiError(parsedFieldValues.error.issues[0]?.message || "Dữ liệu các trường template không hợp lệ.", 400);
     }
-    let prepared;
-    try {
-      prepared = await prepareStandaloneListingTemplate(blankWorkbook, template.name, {
-        brandName,
-        fieldValues: parsedFieldValues.data,
-        clearedFields,
-      });
-    } catch (saveError) {
-      let errorMsg = saveError instanceof Error ? saveError.message : "Lỗi lưu template.";
-      let extraRequiredFields: import("@/lib/types").ListingTemplateRequiredField[] = [];
-      if (errorMsg.includes("__REQUIRED_FIELDS_JSON__")) {
-        const parts = errorMsg.split("__REQUIRED_FIELDS_JSON__");
-        errorMsg = parts[0];
-        try {
-          extraRequiredFields = JSON.parse(parts[1]) as import("@/lib/types").ListingTemplateRequiredField[];
-        } catch {
-          // ignore
-        }
+    let variation: z.infer<typeof variationSchema> = null;
+    if (salesChannel === "FBM" && formData.get("variation")) {
+      try {
+        variation = variationSchema.parse(JSON.parse(String(formData.get("variation"))));
+      } catch {
+        throw new ApiError("Cấu hình biến thể không hợp lệ.", 400);
       }
-      const rescan = extraRequiredFields.length > 0
-        ? { required_fields: extraRequiredFields }
-        : await scanStandaloneTemplateFields(blankWorkbook, template.name, parsedFieldValues.data, {
-          includeSetupFields: true,
-          showExistingSetupFields: false,
-          clearedFields,
-        });
-      return Response.json(
-        {
-          error: errorMsg,
-          required_fields: rescan.required_fields || [],
-        },
-        { status: 400 },
-      );
     }
+    const prepared = await prepareTemplateForSave(blankWorkbook, template.name, {
+      brandName,
+      fieldValues: parsedFieldValues.data,
+      clearedFields,
+      variationTheme: variation?.theme,
+    });
+    if ("failure" in prepared) return prepared.failure;
     const workbook = prepared.workbook;
     const { product_type: preparedProductType, ...preparedMetadata } = prepared.metadata;
     const productType = preparedProductType || scan.product_type;
@@ -235,6 +208,7 @@ export async function POST(request: Request) {
       is_ready: true,
       listing_mode: "standalone",
       sales_channel: salesChannel,
+      variation,
     };
 
     const name = `${shop.name} - ${phoiName}${salesChannel === "FBM" ? " (FBM)" : ""}`;

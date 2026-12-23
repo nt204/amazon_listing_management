@@ -169,3 +169,9 @@ test("quality summary reports keyword and supplied fact usage without blocking p
   assert.ok(result.content_quality.unused_facts.includes("Care: Dishwasher safe"));
   assert.equal(result.policy_validation.passed, true);
 });
+
+test("a listing without a main keyword is not failed for missing it", () => {
+  const listing = createMockListing(input);
+  const result = analyzeListing(listing, { ...input, main_keyword: "", related_keywords: [] });
+  assert.equal(result.policy_validation.errors.some((error) => error.code === "MAIN_KEYWORD_MISSING"), false);
+});

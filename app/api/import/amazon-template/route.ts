@@ -31,7 +31,10 @@ export async function POST(request: Request) {
     if (!isTemplateForShop(template, payload.shop_id)) {
       throw new ApiError("Template không thuộc shop đích đã chọn.", 400);
     }
-    const output = await createAmazonTemplate(template.workbook, template.original_filename, payload.items);
+    const output = await createAmazonTemplate(template.workbook, template.original_filename, payload.items.map((item) => ({
+      ...item,
+      image_urls: item.image_urls.slice(0, 7),
+    })));
     const campaign = payload.items[0]?.sku.replace(/[^A-Za-z0-9_-]/g, "-") || "listing";
     const templateName = template.name.replace(/[^A-Za-z0-9_-]/g, "-") || "Amazon-Template";
     const isMacro = output.extension === ".xlsm";

@@ -111,7 +111,7 @@ export async function publishTrelloListingImages(options: {
   if (options.attachments.length === 0) {
     throw new Error("Thẻ Trello chưa có ảnh hợp lệ để đưa vào file Amazon.");
   }
-  return Promise.all(options.attachments.slice(0, 7).map((attachment) => publishOne({
+  return Promise.all(options.attachments.slice(0, 9).map((attachment) => publishOne({
     attachment,
     apiKey: options.apiKey,
     token: options.token,

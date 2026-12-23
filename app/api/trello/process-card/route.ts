@@ -46,6 +46,7 @@ const processCardSchema = z.object({
   model: z.string().optional(),
   shopId: z.uuid("Shop Amazon không hợp lệ."),
   templateId: z.uuid("Template Amazon không hợp lệ."),
+  salesChannel: z.enum(["FBA", "FBM"]).optional(),
 }).strict();
 
 type ProgressEmitter = (event: TrelloListingStreamEvent) => void;
@@ -70,7 +71,7 @@ async function processCardRequest(
   const actor = await authorize(request, "write");
   const scope = dataScope(actor);
   const body = await request.json();
-  const { cardId, brandProfileId, marketplace, productType, model, shopId, templateId } = processCardSchema.parse(body);
+  const { cardId, brandProfileId, marketplace, productType, model, shopId, templateId, salesChannel } = processCardSchema.parse(body);
 
   const result = await executeSingleTrelloListing({
     cardId,
@@ -82,6 +83,7 @@ async function processCardRequest(
     templateId,
     scope,
     actorRuleProfile: actor.ruleProfile || "",
+    salesChannel,
     publicOrigin: publicRequestOrigin(request),
     emit,
     signal,

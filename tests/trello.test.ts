@@ -9,11 +9,16 @@ import {
   listingMockupIndexFromAttachmentName,
   parseTrelloCardTitle,
   fitKeywordPhrases,
+  impliedPersonalization,
+  mainKeywordFromPhrases,
   parseTrelloListingDescription,
   prioritizeTrelloCoverAttachment,
   selectMissingTrelloImageDerivatives,
   selectTrelloImageAttachments,
+  selectTrelloAiImageAttachments,
   selectTrelloListingImageAttachments,
+  trelloOperatorDescription,
+  trelloProductLabels,
   selectLatestTrelloWorkbookAttachment,
   withStoredTrelloImagePreviews,
   type TrelloAttachment,
@@ -35,6 +40,33 @@ test("parseTrelloCardTitle fallback when no delimiter", () => {
   const result = parseTrelloCardTitle("Cowgirl 3D Card Only");
   assert.equal(result.itemName, "Cowgirl 3D Card Only");
   assert.ok(result.sku.length > 0);
+});
+
+test("parseTrelloCardTitle splits SKU/Name and keeps a bare SKU out of the item name", () => {
+  assert.deepEqual(parseTrelloCardTitle("SKU1/Bowling Tumbler"), { sku: "SKU1", itemName: "Bowling Tumbler" });
+  assert.deepEqual(parseTrelloCardTitle("AOTT07284J02C/ Alabama - state"), { sku: "AOTT07284J02C", itemName: "Alabama - state" });
+  for (const name of ["DCTT1222VT05C/", "DCTT1222VT05C", "DCTT1222VT05C/DCTT0509FD03C/", "DCTT1222VT05C/HFTQ03044J02C/HFTQ02274J01C/"]) {
+    assert.deepEqual(parseTrelloCardTitle(name), { sku: "DCTT1222VT05C", itemName: "DCTT1222VT05C" });
+  }
+  assert.equal(parseTrelloCardTitle("Mug/Cup Set").itemName, "Mug/Cup Set");
+  assert.equal(parseTrelloCardTitle("ABC123_Mug/Cup").sku, "ABC123");
+});
+
+test("keywords are read without a KW label only when the first line is clearly a keyword list", () => {
+  assert.equal(formatRawTrelloKeywords("horse ornament; horse gifts; **barn decor**\nLưu ý: acrylic"), "horse ornament; horse gifts; barn decor;");
+  assert.equal(formatRawTrelloKeywords("Material: wood; Size: 10 in; Color: red"), "");
+  assert.equal(formatRawTrelloKeywords("Heart shaped, made of wood, for mom"), "");
+});
+
+test("the main keyword is the first phrase that names the product", () => {
+  assert.equal(mainKeywordFromPhrases(["valentines day custom gifts", "personalized mug"]), "personalized mug");
+  assert.equal(mainKeywordFromPhrases(["dog memorial gifts"]), "dog memorial gifts");
+  assert.equal(mainKeywordFromPhrases([]), "");
+});
+
+test("a repeated KW label is not read as a keyword", () => {
+  assert.equal(formatRawTrelloKeywords("kw: KW: book mug; photo mug"), "book mug; photo mug;");
+  assert.equal(formatRawTrelloKeywords("KW: keychain; kw mug"), "keychain; kw mug;");
 });
 
 test("extractTrelloBoardId extracts shortLink from full Trello board URL", () => {
@@ -341,6 +373,50 @@ test("an unavailable or non-image Trello cover falls back to the source artwork"
   );
 });
 
+test("AI sees MK0 and MK1 instead of the mockup whose personalization was erased", () => {
+  const blanked = attachment({ id: "blanked", name: "mockup custom.png " });
+  const mk0 = attachment({ id: "mk0", name: "mk0.png" });
+  const mk1 = attachment({ id: "mk1", name: "mk1.png" });
+  const select = (attachments: TrelloAttachment[], idAttachmentCover?: string) =>
+    selectTrelloAiImageAttachments({ id: "card-current", idAttachmentCover, attachments }).map((item) => item.id);
+
+  assert.deepEqual(select([blanked, mk1, mk0], "blanked"), ["mk0", "mk1"]);
+  assert.deepEqual(select([mk0, blanked], "blanked"), ["mk0"]);
+  assert.deepEqual(select([blanked], "blanked"), ["blanked"]);
+  assert.deepEqual(select([]), []);
+  // Thẻ không theo kiểu MK0: vẫn một ảnh chính như trước.
+  const cover = attachment({ id: "cover", name: "Hero.png" });
+  assert.deepEqual(select([mk1, cover], "cover"), ["cover"]);
+});
+
+test("product labels keep product, occasion and theme but drop workflow labels", () => {
+  const labels = ["1 điểm", "Acrylic Ornament", "Christmas", "Hobbies Test", "Đã Listing", "FBM", "Kwanzaa ", "", "Christmas"];
+  assert.deepEqual(trelloProductLabels({ labels: labels.map((name) => ({ name })) }), ["Acrylic Ornament", "Christmas", "Kwanzaa"]);
+  assert.deepEqual(trelloProductLabels({}), []);
+});
+
+test("text filled in by bots is not sent back to the AI as product notes", () => {
+  const notes = "KW: book mug\nLưu ý: đây là book mug\ncustom: tên, năm";
+  const log = "### Mockup custom\n- **Thời điểm:** 2026\n- **Nguồn:** mk0.png";
+  assert.equal(trelloOperatorDescription(`${notes}\n//////\nAUTO_TITLE: Old title\nAUTO_DES: Old copy\nBULLET_1: Old\nAUTO_GENKEY: old\nTHE_END\n\n---\n\n${log}`), notes);
+  assert.equal(trelloOperatorDescription(`${notes}\nAUTO_TITLE: Old\nBULLET_1: Old`), notes);
+  assert.equal(trelloOperatorDescription(`AUTO_TITLE: \nTHE_END\n${notes}`), notes);
+  assert.equal(trelloOperatorDescription("Chất liệu: gỗ\n\nSize: 10 in"), "Chất liệu: gỗ\n\nSize: 10 in");
+});
+
+test("without a custom line only options named by the keywords are stated", () => {
+  assert.match(impliedPersonalization("personalized mug; custom photo cup"), /can personalize: photo\. /);
+  assert.match(impliedPersonalization("custom family name ornament with year"), /can personalize: name, date or year\. /);
+  assert.match(impliedPersonalization("personalized shirt; new years party"), /name no option/);
+});
+
+test("the Thông tin custom line is read as personalization options", () => {
+  assert.equal(parseTrelloListingDescription("KW: a mug\nThông tin custom: 2 tên, năm").personalization, "2 tên, năm");
+  assert.equal(parseTrelloListingDescription("KW: custom mug; custom name mug").personalization, "");
+  assert.equal(parseTrelloListingDescription("Lưu ý: đây là mug\ncustom: tên, năm\n//////").personalization, "tên, năm");
+  assert.equal(parseTrelloListingDescription("Lưu ý: đây là mug\ncustom:\n//////\nAUTO_TITLE:").personalization, "");
+});
+
 test("filterPublicTrelloImageAttachments rejects missing or non-image URLs", async () => {
   const valid = attachment({ id: "valid", url: "https://example.test/valid.jpg" });
   const missing = attachment({ id: "missing", url: "https://example.test/missing.jpg" });
@@ -524,4 +600,43 @@ test("card keywords drop whole trailing phrases to fit the Amazon byte limit", (
   assert.equal(fitKeywordPhrases("cat gift; pet decor; cat mug;", 20), "cat gift; pet decor;");
   assert.equal(fitKeywordPhrases("cat gift; pet decor;", 249), "cat gift; pet decor;");
   assert.equal(fitKeywordPhrases("", 249), "");
+});
+
+test("the workbook replaces an erased cover with MK0 and keeps every numbered mockup", () => {
+  const blanked = attachment({ id: "blanked", name: "mockup custom.png" });
+  const files = ["mk0.png", "mk1.png", "mk2.png", "mk3.png", "image.png"].map((name) =>
+    attachment({ id: name.replace(".png", ""), name }));
+  const select = (attachments: TrelloAttachment[], idAttachmentCover?: string) =>
+    selectTrelloListingImageAttachments({ id: "card-current", idAttachmentCover, attachments }).map((item) => item.id);
+
+  assert.deepEqual(select([blanked, ...files], "blanked"), ["mk0", "mk1", "mk2", "mk3"]);
+  assert.deepEqual(select([blanked, ...files], "mk2"), ["mk2", "mk1", "mk3"], "bìa thường vẫn được tôn trọng");
+  assert.deepEqual(select([blanked], "blanked"), ["blanked"]);
+});
+
+test("parseTrelloCardTitle splits a SKU followed only by a space", () => {
+  assert.deepEqual(parseTrelloCardTitle("GOC30092401FFBM Family Ornament"), { sku: "GOC30092401FFBM", itemName: "Family Ornament" });
+  assert.deepEqual(parseTrelloCardTitle("TSL257291T Teacher Sweatshirt - Back To School"), {
+    sku: "TSL257291T", itemName: "Teacher Sweatshirt - Back To School",
+  });
+  assert.deepEqual(parseTrelloCardTitle("SKU12345 - Awesome Mug"), { sku: "SKU12345", itemName: "Awesome Mug" });
+});
+
+test("FBM listings only use images named mk0, mk1, mk2...", () => {
+  const image = (id: string, name: string, date = "2026-11-04T00:00:00Z") =>
+    ({ id, name, date, url: `https://trello.com/1/cards/card-current/attachments/${id}/download/x.png`, mimeType: "image/png", bytes: 1, isUpload: true });
+  const card = {
+    id: "card-current",
+    idAttachmentCover: "custom",
+    attachments: [
+      image("custom", "mockup custom.png"), image("other", "image.png"), image("sub", "mk0.1.jpg"),
+      image("mk10", "mk10.png"), image("mk1", "MK1"), image("mk0", "mk0.png"),
+      image("mk0-new", "mk0.png", "2026-12-01T00:00:00Z"), image("mk2", "mk2.jpg"),
+    ],
+  };
+  const ids = (items: { id: string }[]) => items.map((item) => item.id);
+  assert.deepEqual(ids(selectTrelloListingImageAttachments(card, "FBM")), ["mk0-new", "mk1", "mk2", "mk10"]);
+  assert.deepEqual(ids(selectTrelloListingImageAttachments({ ...card, idAttachmentCover: "mk2" }, "FBM"))[0], "mk0-new", "không theo ảnh bìa");
+  assert.deepEqual(ids(selectTrelloAiImageAttachments(card, "FBM")), ["mk0-new", "mk1"]);
+  assert.deepEqual(selectTrelloListingImageAttachments({ ...card, attachments: [image("other", "image.png")] }, "FBM"), []);
 });

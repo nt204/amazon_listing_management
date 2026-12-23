@@ -16,6 +16,7 @@ from urllib.parse import parse_qsl
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import MergedCell
+from openpyxl.styles import PatternFill
 from openpyxl.utils import column_index_from_string, get_column_letter, range_boundaries
 
 
@@ -781,6 +782,45 @@ def inspect_template(template_path: Path) -> dict[str, Any]:
     }
 
 
+def list_validation_formula(worksheet: Any, column_index: int) -> str:
+    for validation in worksheet.data_validations.dataValidation:
+        if validation.type == "list" and any(
+            cells.min_col <= column_index <= cells.max_col for cells in validation.ranges
+        ):
+            return str(validation.formula1 or "")
+    return ""
+
+
+def option_controller_cells(formula: str) -> list[str]:
+    """Các ô quyết định danh sách lựa chọn, vd size phụ thuộc Size Class, giới tính, độ tuổi."""
+    return re.findall(r"VLOOKUP\((\$?[A-Z]+\$?\d+),", formula)
+
+
+def dependent_option_names(workbook: Any, worksheet: Any, formula: str, product_key: str) -> list[str]:
+    """Tính tên các danh sách phụ thuộc theo đúng thứ tự Excel thử, bỏ tên có ô điều khiển còn trống."""
+    if not option_controller_cells(formula) or "Dropdown Lists" not in workbook.sheetnames:
+        return []
+    lookup = getattr(workbook, "_dropdown_lookup", None)
+    if lookup is None:
+        lookup = {}
+        for row in workbook["Dropdown Lists"].iter_rows(max_col=2, values_only=True):
+            if len(row) == 2 and row[0] is not None and row[1] is not None:
+                lookup.setdefault(cell_text(row[0]).casefold(), cell_text(row[1]))
+        workbook._dropdown_lookup = lookup
+    names = []
+    for expression in re.findall(r'ISERROR\(INDIRECT\((.*?")\)\)\),', formula):
+        # Phần đầu biểu thức luôn là loại sản phẩm đã chuẩn hoá: SUBSTITUTE(SUBSTITUTE(C8,"-","_")," ","").
+        suffix = re.split(r'" ",""\)', expression, maxsplit=1)[-1]
+        parts = [product_key]
+        for literal, cell in re.findall(r'"([^"]*)"|VLOOKUP\((\$?[A-Z]+\$?\d+),', suffix):
+            parts.append(
+                lookup.get(cell_text(worksheet[cell.replace("$", "")].value).casefold(), "") if cell else literal
+            )
+        if all(parts):
+            names.append("".join(parts))
+    return names
+
+
 def extract_valid_options_for_column(
     workbook: Any,
     worksheet: Any,
@@ -798,7 +838,8 @@ def extract_valid_options_for_column(
         for row in cells:
             for cell in row:
                 value = cell_text(cell.value).strip()
-                if value and value not in found and not value.startswith("="):
+                # "Delete Offer..." là lệnh gỡ giá của Amazon, không phải giá trị để chọn.
+                if value and value not in found and not value.startswith(("=", "Delete Offer")):
                     found.append(value)
         return found
 
@@ -839,6 +880,10 @@ def extract_valid_options_for_column(
             product_key = re.sub(r"\s+", "", product_type.replace("-", "_"))
             if product_key[:1].isdigit():
                 product_key = f"_{product_key}"
+            for name in dependent_option_names(workbook, worksheet, formula, product_key):
+                dependent = values_from_defined_name(name)
+                if dependent:
+                    return dependent
             suffix = re.sub(r"[\[\]#=]", "", column_name).replace("-", "_").replace(" ", "")
             computed = values_from_defined_name(f"{product_key}{suffix}")
             if computed:
@@ -894,33 +939,125 @@ def extract_valid_options_for_column(
     return options
 
 
+def template_input_type(worksheet: Any, column_index: int, options: list[str]) -> str:
+    """"select" khi Amazon chỉ nhận giá trị trong danh sách; "text" khi danh sách chỉ là gợi ý (vd giá bán)."""
+    for validation in worksheet.data_validations.dataValidation:
+        if validation.type == "list" and any(
+            cells.min_col <= column_index <= cells.max_col for cells in validation.ranges
+        ):
+            return "select" if options and validation.showErrorMessage else "text"
+    return "select" if options else "text"
+
+
 # Ô mô tả riêng từng sản phẩm. Amazon điền sẵn chúng từ Preference Profile (vd Theme "Playing Cards", Size "8X-Large");
 # giữ lại thì mọi SKU dùng template này đều mang dữ liệu của sản phẩm cũ, nên mặc định xoá khi nạp template.
 PRODUCT_SPECIFIC_TEMPLATE_PATTERN = re.compile(
     r"^(?:(?:color|colour|color_name|theme|pattern|subject_character|special_feature|special_size_type|"
     r"model_name|model_number|part_number|occasion_type|size|size_name)(?:\[|#|$)"
     r"|unit_count\b.*#\d+\.value$"
-    r"|\w+_size\[.*#\d+\.size(?:_to)?$)"
+    r"|\w+_size\[.*#\d+\.size(?:_to)?$"
+    r"|(?:main|other)_offer_image_locator"
+    r"|merchant_suggested_asin"
+    r"|amzn1\.volt\.ca\.product_id_value$|externally_assigned_product_identifier\b.*\.value$)"
 )
+PRODUCT_ID_TYPE_PATTERN = re.compile(
+    r"^(?:amzn1\.volt\.ca\.product_id_type$|externally_assigned_product_identifier\b.*\.type$)"
+)
+VARIATION_TEMPLATE_PREFIXES = ("parentage_level[", "child_parent_sku_relationship[", "variation_theme")
+
+
+# Dòng parent chỉ gom nhóm nên không có mã, giá bán, tồn kho riêng. Danh sách này theo đúng tool cũ của team FBM:
+# list price, kích thước gói hàng... vẫn ghi giống dòng child.
+PARENT_BLANK_PATTERN = re.compile(
+    r"^(?:amzn1\.volt\.ca\.product_id|externally_assigned_product_identifier|merchant_suggested_asin|"
+    r"purchasable_offer|fulfillment_availability|condition_type|merchant_shipping_group|"
+    r"(?:main|other)_offer_image_locator|number_of_items)"
+)
+VARIATION_INPUT_FILL = PatternFill(fill_type="solid", start_color="FFFFF2CC", end_color="FFFFF2CC")
+
+
+def variation_attribute_columns(columns: dict[str, int], theme: str) -> list[int]:
+    """Các cột người dùng phải điền cho từng child theo kiểu biến thể, vd SIZE/COLOR. Rỗng nếu không khớp cột nào."""
+    found: list[int] = []
+    for token in theme.lower().split("/"):
+        names = [
+            name for name in columns
+            if re.match(rf"{re.escape(token)}(?:\[|#|$)", name) and not re.search(r"#(?:[2-9]|\d{2,})\.\w+$", name)
+        ]
+        # Quần áo, giày... tách size thành shirt_size, footwear_size: chỉ cột ".size" là giá trị size.
+        if not names and token == "size":
+            names = [name for name in columns if re.match(r"\w+_size\[.*#1\.size$", name)]
+        if not names:
+            return []
+        found.extend(columns[name] for name in names)
+    return found
+
+
+def variation_theme_options(
+    workbook: Any, worksheet: Any, columns: dict[str, int], product_type: str,
+) -> list[str]:
+    theme_column = optional_column(columns, "variation_theme")
+    if theme_column is None or optional_column(columns, "parentage_level[") is None:
+        return []
+    name = next(name for name, index in columns.items() if index == theme_column)
+    themes = [
+        theme for theme in extract_valid_options_for_column(workbook, worksheet, theme_column, name, product_type)
+        if "deprecated" not in theme.casefold() and variation_attribute_columns(columns, theme)
+    ]
+    common = ["COLOR", "SIZE", "SIZE/COLOR", "COLOR/SIZE"]
+    return sorted(themes, key=lambda theme: (common.index(theme) if theme in common else len(common), theme.count("/"), theme))
+
+
+def is_product_specific_value(column_name: str, value: str) -> bool:
+    # Loại mã "GTIN Exempt" đúng cho mọi SKU; loại UPC/EAN chỉ có nghĩa khi đi cùng mã của sản phẩm cũ.
+    if PRODUCT_ID_TYPE_PATTERN.match(column_name):
+        return "exempt" not in value.casefold()
+    return bool(PRODUCT_SPECIFIC_TEMPLATE_PATTERN.match(column_name))
+
+
+def use_child_row_as_source(worksheet: Any, target_row: int, columns: dict[str, int]) -> None:
+    """Đưa dòng child đầu tiên vào dòng mẫu (dòng parent bỏ trống giá, size...) rồi bỏ dữ liệu parent/child."""
+    parentage_column = optional_column(columns, "parentage_level[")
+    if parentage_column is None:
+        return
+
+    def parentage(row_index: int) -> str:
+        return cell_text(worksheet.cell(row_index, parentage_column).value).casefold()
+
+    if parentage(target_row) == "parent":
+        child_row = next(
+            (row for row in range(target_row + 1, worksheet.max_row + 1) if parentage(row) == "child"),
+            None,
+        )
+        if child_row is not None:
+            restore_row(worksheet, target_row, snapshot_row(worksheet, child_row))
+    for column_name, column_index in columns.items():
+        if column_name.startswith(VARIATION_TEMPLATE_PREFIXES):
+            worksheet.cell(target_row, column_index).value = None
 
 
 def prefilled_template_fields(
+    workbook: Any,
     worksheet: Any,
     target_row: int,
     label_row: int,
     columns: dict[str, int],
+    product_type: str,
 ) -> list[dict[str, Any]]:
     fields = []
     for column_name, column_index in sorted(columns.items(), key=lambda entry: entry[1]):
         value = cell_text(worksheet.cell(target_row, column_index).value)
         if not value or is_system_managed_template_column(column_name):
             continue
+        options = extract_valid_options_for_column(workbook, worksheet, column_index, column_name, product_type)
         fields.append({
             "id": column_name,
             "label": cell_text(worksheet.cell(label_row, column_index).value) or column_name,
             "column": get_column_letter(column_index),
             "value": value,
-            "keep_by_default": not PRODUCT_SPECIFIC_TEMPLATE_PATTERN.match(column_name),
+            "input_type": template_input_type(worksheet, column_index, options),
+            "options": options,
+            "keep_by_default": not is_product_specific_value(column_name, value),
         })
     return fields
 
@@ -1042,7 +1179,10 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
     include_setup_fields = payload_data.get("include_setup_fields") is True
     show_existing_setup_fields = payload_data.get("show_existing_setup_fields") is True
 
-    prefilled_fields = prefilled_template_fields(worksheet, target_row, label_row, columns)
+    use_child_row_as_source(worksheet, target_row, columns)
+    prefilled_fields = prefilled_template_fields(
+        workbook, worksheet, target_row, label_row, columns, scan["product_type"],
+    )
     clear_template_fields(worksheet, target_row, columns, payload_data.get("cleared_fields"))
     if payload_data.get("clear_product_fields") is True:
         clear_template_fields(
@@ -1438,15 +1578,42 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
             "technical_name": column_name,
             "label": setup_field[1] if is_blank_setup_field else raw_label,
             "column": get_column_letter(column_index),
-            "input_type": "select" if options else "text",
+            "input_type": template_input_type(worksheet, column_index, options),
             "options": options,
             "default_value": existing_value if is_blank_setup_field else "",
+            # Tool hỏi thêm Item Shape, nhưng loại hàng như áo thì Amazon không bắt buộc và không có danh sách.
+            "optional": bool(
+                is_blank_setup_field
+                and setup_field[0] == "item_shape"
+                and column_index not in active_red_columns
+                and not options
+            ),
         })
         if is_blank_setup_field and setup_field:
             added_blank_setup_fields.add(setup_field[0])
 
+    # Danh sách của ô phụ thuộc đổi theo ô điều khiển; UI quét lại khi người dùng sửa ô điều khiển.
+    column_names = {index: name for name, index in columns.items()}
+    dependent_options: dict[str, list[str]] = {}
+    option_controllers: set[str] = set()
+    for column_name, column_index in columns.items():
+        controllers = option_controller_cells(list_validation_formula(worksheet, column_index))
+        if not controllers or is_system_managed_template_column(column_name):
+            continue
+        dependent_options[column_name] = extract_valid_options_for_column(
+            workbook, worksheet, column_index, column_name, scan["product_type"],
+        )
+        option_controllers.update(
+            column_names[index]
+            for index in (worksheet[cell.replace("$", "")].column for cell in controllers)
+            if index in column_names
+        )
+
     return {
         **scan,
+        "dependent_options": dependent_options,
+        "option_controllers": sorted(option_controllers),
+        "variation_themes": variation_theme_options(workbook, worksheet, columns, scan["product_type"]),
         "required_fields": fields,
         "managed_fields_count": managed_count,
         "prefilled_fields": prefilled_fields,
@@ -1467,11 +1634,14 @@ def prepare_standalone_template(
     keep_vba = template_path.suffix.lower() == ".xlsm"
     workbook = load_workbook(template_path, read_only=False, data_only=False, keep_vba=keep_vba)
     worksheet = workbook["Template"]
-    attribute_row, _, data_row = configured_template_rows(worksheet)
+    attribute_row = configured_template_rows(worksheet)[0]
     columns = technical_columns(worksheet, attribute_row)
-    target_row = data_row or attribute_row + 1
-    standalone_snapshot = snapshot_row(worksheet, target_row)
     scan = scan_listing_template(template_path)
+    variation_theme = cell_text(payload.get("variation_theme"))
+    if variation_theme and variation_theme not in variation_theme_options(
+        workbook, worksheet, columns, scan["product_type"],
+    ):
+        raise ValueError(f'File này không có kiểu biến thể "{variation_theme}". Hãy chọn kiểu khác.')
 
     # 1. Normalize supplied field values
     normalized_values: dict[str, str] = {}
@@ -1490,7 +1660,7 @@ def prepare_standalone_template(
 
     # 2. Re-scan template with current field_values to check for any remaining red cells
     check_scan = required_template_fields(template_path, payload_path)
-    remaining_missing = check_scan["required_fields"]
+    remaining_missing = [field for field in check_scan["required_fields"] if not field["optional"]]
 
     if remaining_missing:
         missing_labels = [f["label"] for f in remaining_missing]
@@ -1504,6 +1674,7 @@ def prepare_standalone_template(
     attribute_row, _, data_row = configured_template_rows(worksheet)
     columns = technical_columns(worksheet, attribute_row)
     target_row = data_row or attribute_row + 1
+    use_child_row_as_source(worksheet, target_row, columns)
     standalone_snapshot = snapshot_row(worksheet, target_row)
 
     record_action_column = optional_column(columns, "::record_action")
@@ -1560,6 +1731,12 @@ def prepare_standalone_template(
     for column_name, value in normalized_values.items():
         column_index = columns.get(column_name)
         if column_index is not None:
+            # Ô vốn là số thì ghi lại dạng số, không biến giá/kích thước thành chữ.
+            if isinstance(standalone_snapshot[column_index - 1]["value"], (int, float)):
+                try:
+                    value = float(value)
+                except ValueError:
+                    pass
             worksheet.cell(target_row, column_index).value = value
     validate_shipping_for_row(workbook, worksheet, target_row, columns)
 
@@ -1893,12 +2070,12 @@ def fill_listing_fields(
             worksheet.cell(row_index, other_col).value = ""
             worksheet.cell(row_index, other_col).hyperlink = None
 
-    image_urls = list(item.get("image_urls", []))[:7]
+    image_urls = list(item.get("image_urls", []))[:9]
     if image_urls and main_col:
         worksheet.cell(row_index, main_col).value = image_urls[0]
         worksheet.cell(row_index, main_col).hyperlink = image_urls[0] or None
 
-    for image_index, image_url in enumerate(image_urls[1:7], start=1):
+    for image_index, image_url in enumerate(image_urls[1:], start=1):
         other_col = find_image_column(columns, "other", image_index)
         if other_col and image_url:
             worksheet.cell(row_index, other_col).value = image_url
@@ -1983,27 +2160,76 @@ def fill_template(template_path: Path, payload_path: Path, output_path: Path) ->
                 cell.hyperlink = None
                 cell.comment = None
 
-    # Parent/child output is temporarily disabled. Every generated row is an
-    # independent listing, even when the saved legacy template contains a pair.
-    for offset, item in enumerate(items):
-        row_index = target_data_row + offset
-        sku = clean_sku(item.get("sku"))
+    variation = payload.get("variation") if isinstance(payload.get("variation"), dict) else None
+    theme = cell_text(variation.get("theme")) if variation else ""
+    variation_columns = variation_attribute_columns(columns, theme) if theme else []
+    if variation and not variation_columns:
+        raise ValueError(f'Template không hỗ trợ kiểu biến thể "{theme}". Hãy bấm Sửa template và chọn lại.')
+    # Màu của mỗi biến thể là chính SKU đó. Thuộc tính khác (size...) không có trên thẻ nên để ô vàng cho người bán điền.
+    color_columns = {
+        name: index for name, index in columns.items()
+        if index in variation_columns and re.match(r"color(?:_name)?(?:\[|#)", name)
+    }
+    color_value_columns = [index for name, index in color_columns.items() if name.endswith("#1.value")]
+    manual_columns = [index for index in variation_columns if index not in color_columns.values()]
+    swatch_column = find_image_column(columns, "swatch")
+
+    def write_row(row_index: int, item: dict[str, Any], role: str = "") -> None:
+        child_sku = clean_sku(item.get("sku"))
+        parent_sku = cell_text(item.get("parent_sku")) if role else ""
+        sku = parent_sku if role == "Parent" else child_sku
         brand = cell_text(item.get("brand")) or "Generic"
         restore_row(worksheet, row_index, child_snapshot)
         sanitize_restored_row(worksheet, row_index, [source_parent_sku, source_child_sku], sku)
         worksheet.row_dimensions[row_index].height = child_height
         set_value(worksheet, row_index, columns, sku, prefix="contribution_sku")
-        set_optional_value(worksheet, row_index, columns, "", prefix="parentage_level[")
-        set_optional_value(worksheet, row_index, columns, "", prefix="child_parent_sku_relationship[")
-        set_optional_value(worksheet, row_index, columns, "", prefix="variation_theme")
+        set_optional_value(worksheet, row_index, columns, role, prefix="parentage_level[")
+        for name, index in columns.items():
+            if name.startswith("child_parent_sku_relationship["):
+                is_type = name.endswith(".child_relationship_type")
+                worksheet.cell(row_index, index).value = (
+                    ("Variation" if role else "") if is_type else (parent_sku if role == "Child" else "")
+                )
+        set_optional_value(worksheet, row_index, columns, theme if role else "", prefix="variation_theme")
         set_optional_value(worksheet, row_index, columns, brand, prefix="brand[")
         set_optional_value(worksheet, row_index, columns, brand, prefix="manufacturer[")
-        set_optional_value(worksheet, row_index, columns, replace_source_identifier(source_child_model, source_child_sku, sku), prefix="model_number")
-        set_optional_value(worksheet, row_index, columns, replace_source_identifier(source_child_part, source_child_sku, sku), prefix="part_number")
+        model = replace_source_identifier(source_child_model, source_child_sku, child_sku)
+        part = replace_source_identifier(source_child_part, source_child_sku, child_sku)
+        if role == "Parent":
+            model, part = (f"{cell_text(value)}_MAIN" if cell_text(value) else value for value in (model, part))
+        set_optional_value(worksheet, row_index, columns, model, prefix="model_number")
+        set_optional_value(worksheet, row_index, columns, part, prefix="part_number")
         child_color = sku if cell_text(source_child_color).casefold() == source_child_sku.casefold() else source_child_color
         set_optional_value(worksheet, row_index, columns, child_color, prefix="color[")
         validate_shipping_for_row(workbook, worksheet, row_index, columns)
         fill_listing_fields(worksheet, row_index, columns, item)
+        if not role:
+            return
+        for column_index in color_value_columns:
+            worksheet.cell(row_index, column_index).value = sku
+        images = item.get("image_urls") or []
+        if swatch_column and images:
+            worksheet.cell(row_index, swatch_column).value = images[0]
+            worksheet.cell(row_index, swatch_column).hyperlink = images[0] or None
+        for column_index in manual_columns:
+            worksheet.cell(row_index, column_index).value = None
+            if role == "Child":
+                worksheet.cell(row_index, column_index).fill = VARIATION_INPUT_FILL
+        if role == "Parent":
+            for name, column_index in columns.items():
+                if PARENT_BLANK_PATTERN.match(name):
+                    worksheet.cell(row_index, column_index).value = None
+
+    row_index = target_data_row
+    written_parents: set[str] = set()
+    for item in items:
+        # Các biến thể cùng bộ đã được xếp liền nhau (lib/sku-variation.ts); parent lấy nội dung của SKU đầu tiên.
+        if variation and item.get("creates_parent") and item["parent_sku"] not in written_parents:
+            written_parents.add(item["parent_sku"])
+            write_row(row_index, item, "Parent")
+            row_index += 1
+        write_row(row_index, item, "Child" if variation and item.get("parent_sku") else "")
+        row_index += 1
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
     workbook.save(output_path)

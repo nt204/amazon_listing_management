@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { promisify } from "node:util";
 import type { AmazonTemplateItem, ExcelImportResult } from "@/lib/excel-batch";
-import type { ListingTemplateMetadata, ListingTemplatePrefilledField, ListingTemplateRequiredField } from "@/lib/types";
+import { arrangeVariationItems } from "@/lib/sku-variation";
+import type { ListingTemplateMetadata, ListingTemplatePrefilledField, ListingTemplateRequiredField, ListingTemplateVariation } from "@/lib/types";
 
 const execFileAsync = promisify(execFile);
 const scriptPath = join(process.cwd(), "scripts", "excel-automation.py");
@@ -40,6 +41,9 @@ export interface StandaloneTemplateFieldScan extends ListingTemplateScan {
   required_fields: ListingTemplateRequiredField[];
   managed_fields_count: number;
   prefilled_fields: ListingTemplatePrefilledField[];
+  dependent_options: Record<string, string[]>;
+  option_controllers: string[];
+  variation_themes: string[];
 }
 
 async function runPython(args: string[]) {
@@ -162,7 +166,7 @@ export async function scanStandaloneTemplateFields(
 export async function prepareStandaloneListingTemplate(
   buffer: Buffer,
   filename: string,
-  input: { brandName: string; fieldValues: Record<string, string>; clearedFields?: string[] },
+  input: { brandName: string; fieldValues: Record<string, string>; clearedFields?: string[]; variationTheme?: string },
 ): Promise<{ workbook: Buffer; metadata: ListingTemplateMetadata & { product_type: string } }> {
   const extension = extname(filename).toLowerCase();
   if (!supportedExtensions.has(extension)) {
@@ -178,6 +182,7 @@ export async function prepareStandaloneListingTemplate(
         brand_name: input.brandName,
         field_values: input.fieldValues,
         cleared_fields: input.clearedFields || [],
+        variation_theme: input.variationTheme || "",
         include_setup_fields: true,
         show_existing_setup_fields: false,
       }), "utf8"),
@@ -234,6 +239,7 @@ export async function createAmazonTemplate(
   template: Buffer,
   filename: string,
   items: AmazonTemplateItem[],
+  variation?: ListingTemplateVariation | null,
 ) {
   const extension = extname(filename).toLowerCase();
   if (!supportedExtensions.has(extension)) throw new Error("Template đã lưu có định dạng không hợp lệ.");
@@ -242,7 +248,10 @@ export async function createAmazonTemplate(
     const payloadPath = join(directory, "payload.json");
     const outputPath = join(directory, `amazon-listing${extension}`);
     await writeFile(sourceTemplate, template);
-    await writeFile(payloadPath, JSON.stringify({ items }), "utf8");
+    await writeFile(payloadPath, JSON.stringify({
+      items: variation ? arrangeVariationItems(items) : items,
+      variation,
+    }), "utf8");
     await runPython(["fill", sourceTemplate, payloadPath, outputPath]);
     return { workbook: await readFile(outputPath), extension };
   });

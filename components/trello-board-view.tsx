@@ -11,6 +11,7 @@ import {
   DotsThreeIcon,
   DotsThreeVerticalIcon,
   DownloadSimpleIcon,
+  PencilSimpleIcon,
   FileXlsIcon,
   FunnelIcon,
   GearIcon,
@@ -37,13 +38,16 @@ import type {
   ListingTemplatePrefilledField,
   ListingTemplateRequiredField,
   ListingTemplateSummary,
+  ListingTemplateVariation,
   SalesChannel,
   StoredListing,
 } from "@/lib/types";
 import {
   extractTrelloBoardId,
   prioritizeTrelloCoverAttachment,
+  parseTrelloCardTitle,
 } from "@/lib/trello";
+import { skuVariationPrefix } from "@/lib/sku-variation";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { LarkListingNotifyButton } from "@/components/lark-listing-notify-button";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
@@ -92,6 +96,7 @@ interface TrelloList {
 }
 
 interface TrelloAttachment {
+  date?: string;
   id: string;
   name: string;
   url: string;
@@ -136,6 +141,124 @@ interface CardProcessProgress {
   progress: number;
   status: "running" | "listing_ready" | "complete" | "warning" | "error" | "cancelled";
   timings: Record<string, number>;
+}
+
+const CUSTOM_TEMPLATE_VALUE = "__custom__";
+
+/** Có danh sách thì luôn hiện danh sách; ô Amazon cho gõ tự do có thêm mục "Nhập giá trị khác". */
+function TemplateFieldControl({ id, field, options, value, onChange, required = false, className }: {
+  id: string;
+  field: Pick<ListingTemplateRequiredField, "input_type">;
+  options: string[];
+  value: string;
+  onChange: (value: string) => void;
+  required?: boolean;
+  className: string;
+}) {
+  const controlClassName = `w-full rounded-xl border px-3 py-2 text-sm font-semibold text-slate-900 outline-none transition-colors duration-150 motion-reduce:transition-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 ${className}`;
+  const [typing, setTyping] = useState(false);
+  if (options.length > 0 && !typing) {
+    return (
+      <select
+        id={id}
+        required={required}
+        value={value}
+        onChange={(event) => {
+          if (event.target.value !== CUSTOM_TEMPLATE_VALUE) return onChange(event.target.value);
+          setTyping(true);
+          onChange("");
+        }}
+        className={controlClassName}
+      >
+        <option value="">{required ? "Chọn một giá trị" : "Để trống"}</option>
+        {value && !options.includes(value) && <option value={value}>{value}</option>}
+        {options.map((option) => <option key={option} value={option}>{option}</option>)}
+        {field.input_type === "text" && <option value={CUSTOM_TEMPLATE_VALUE}>Nhập giá trị khác…</option>}
+      </select>
+    );
+  }
+  return (
+    <>
+      <input
+        id={id}
+        type="text"
+        required={required}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        autoFocus={typing}
+        className={controlClassName}
+      />
+      {typing && (
+        <button
+          type="button"
+          onClick={() => {
+            setTyping(false);
+            onChange("");
+          }}
+          className="text-xs font-bold text-emerald-700 hover:underline cursor-pointer"
+        >
+          Chọn từ danh sách
+        </button>
+      )}
+    </>
+  );
+}
+
+interface SkuSet { prefix: string; count: number }
+
+function skuSetsOf(cards: TrelloCard[], selectedIds: Set<string>): SkuSet[] {
+  const counts = new Map<string, number>();
+  for (const card of cards) {
+    if (!selectedIds.has(card.id)) continue;
+    const prefix = skuVariationPrefix(parseTrelloCardTitle(card.name).sku);
+    counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+  }
+  return [...counts].map(([prefix, count]) => ({ prefix, count }));
+}
+
+function skuSetSummary(allSets: SkuSet[], mode: ParentMode) {
+  const total = allSets.reduce((sum, set) => sum + set.count, 0);
+  if (mode === "single") return `${total} listing lẻ`;
+  const sets = mode === "existing" ? allSets : allSets.filter((set) => set.count > 1);
+  const shown = sets.slice(0, 3).map((set) => `${set.prefix} (${set.count})`).join(", ");
+  const singles = total - sets.reduce((sum, set) => sum + set.count, 0);
+  return [
+    sets.length > 3 ? `${shown} và ${sets.length - 3} bộ khác` : shown,
+    singles > 0 ? `${singles} listing lẻ` : "",
+  ].filter(Boolean).join(", ");
+}
+
+/** auto: thẻ cùng bộ thành parent/child, thẻ đứng một mình là listing lẻ. single: thẻ nào cũng là listing lẻ. */
+type ParentMode = "auto" | "single" | "existing";
+interface ParentChoice { mode: ParentMode; sku: string }
+const AUTO_PARENT: ParentChoice = { mode: "auto", sku: "" };
+
+function VariationParentPicker({ value, onChange }: { value: ParentChoice; onChange: (value: ParentChoice) => void }) {
+  const fieldClass = "rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-300";
+  return (
+    <>
+      <select
+        aria-label="Parent của các biến thể"
+        value={value.mode}
+        onChange={(event) => onChange({ ...value, mode: event.target.value as ParentMode })}
+        className={fieldClass}
+      >
+        <option value="auto">Tự gộp parent/child theo SKU</option>
+        <option value="single">Không parent/child (1 thẻ 1 listing)</option>
+        <option value="existing">Gắn vào parent có sẵn</option>
+      </select>
+      {value.mode === "existing" && (
+        <input
+          aria-label="SKU parent có sẵn"
+          placeholder="SKU parent trên Amazon"
+          maxLength={40}
+          value={value.sku}
+          onChange={(event) => onChange({ ...value, sku: event.target.value })}
+          className={`w-48 ${fieldClass}`}
+        />
+      )}
+    </>
+  );
 }
 
 export function TrelloBoardView({
@@ -425,14 +548,22 @@ export function TrelloBoardView({
   const [newTemplateFile, setNewTemplateFile] = useState<File | null>(null);
   const [newTemplatePhoiName, setNewTemplatePhoiName] = useState("");
   const [pendingTemplateUpdate, setPendingTemplateUpdate] = useState<ListingTemplateSummary | null>(null);
+  // Nhân bản: mở như sửa nhưng phải đặt tên phôi mới và lưu thành template khác.
+  const [duplicatingTemplate, setDuplicatingTemplate] = useState(false);
+  // Chỉ FBM: mỗi SKU xuất một parent và vài child để người bán tự điền SKU, size/màu.
+  const [templateVariation, setTemplateVariation] = useState<ListingTemplateVariation | null>(null);
+  const [variationThemes, setVariationThemes] = useState<string[]>([]);
   const templateFileInputRef = useRef<HTMLInputElement>(null);
   const [addingTemplate, setAddingTemplate] = useState(false);
   const [scanningTemplate, setScanningTemplate] = useState(false);
   const [templateRequiredFields, setTemplateRequiredFields] = useState<ListingTemplateRequiredField[] | null>(null);
   const [templateFieldValues, setTemplateFieldValues] = useState<Record<string, string>>({});
-  // Ô Amazon đã điền sẵn trong file; ô nằm trong clearedTemplateFields sẽ bị xóa khi lưu template.
+  // Ô đã có giá trị trong file; giá trị đang sửa nằm chung ở templateFieldValues, để trống thì xóa ô khi lưu.
   const [templatePrefilledFields, setTemplatePrefilledFields] = useState<ListingTemplatePrefilledField[]>([]);
-  const [clearedTemplateFields, setClearedTemplateFields] = useState<Set<string>>(new Set());
+  // Danh sách của vài ô (vd size) phụ thuộc ô khác (Size Class, giới tính...), đổi ô đó thì phải lấy lại.
+  const [dependentOptions, setDependentOptions] = useState<Record<string, string[]>>({});
+  const [optionControllers, setOptionControllers] = useState<string[]>([]);
+  const optionRefreshRef = useRef(0);
   const [templateScanError, setTemplateScanError] = useState("");
   const [detectedTemplateBrand, setDetectedTemplateBrand] = useState("");
   const templateScanRequestRef = useRef(0);
@@ -453,13 +584,28 @@ export function TrelloBoardView({
       ? destinationTemplates.find((template) => template.phoi_key === channelPhoiKey(phoiKey, salesChannel ?? "FBA")) || null
       : null;
   }, [destinationTemplates, newTemplatePhoiName, salesChannel]);
+  const batchHasVariations = salesChannel === "FBM"
+    && Boolean(destinationTemplates.find((template) => template.id === templateId)?.metadata?.variation);
+  const [batchParent, setBatchParent] = useState<ParentChoice>(AUTO_PARENT);
+  const selectedSkuSets = useMemo(() => skuSetsOf(reviewCards, selectedCardIds), [reviewCards, selectedCardIds]);
+  // Tạo lại thẻ của một bộ: bộ đó thường đã có parent trên Amazon, nên mặc định gắn vào parent đó để không ghi đè.
+  const relistSkuSets = useMemo(() => skuSetsOf(listingCards, selectedListingCardIds), [listingCards, selectedListingCardIds]);
+  const relistSetKey = relistSkuSets.map((set) => set.prefix).join("|");
+  const [relistParentEdit, setRelistParentEdit] = useState<(ParentChoice & { setKey: string }) | null>(null);
+  const relistPrefix = relistSkuSets.length === 1 ? relistSkuSets[0].prefix : "";
+  const relistsKnownSet = Boolean(relistPrefix)
+    && listingCards.filter((card) => skuVariationPrefix(parseTrelloCardTitle(card.name).sku) === relistPrefix).length > 1;
+  const relistParent: ParentChoice = relistParentEdit?.setKey === relistSetKey ? relistParentEdit : {
+    mode: relistsKnownSet ? "existing" : "auto",
+    sku: relistPrefix ? `${relistPrefix}_MAIN` : "",
+  };
   const templateFieldsComplete = useMemo(
     () => templateRequiredFields !== null && templateRequiredFields.every(
-      (field) => Boolean(templateFieldValues[field.id]?.trim()),
+      (field) => field.optional || Boolean(templateFieldValues[field.id]?.trim()),
     ),
     [templateFieldValues, templateRequiredFields],
   );
-  // Ô đã nằm trong danh sách bắt buộc thì sửa ở đó, không hỏi giữ/xóa lần nữa.
+  // Ô đã nằm trong danh sách bắt buộc thì sửa ở đó, không hiện lần nữa.
   const optionalPrefilledFields = useMemo(() => {
     const requiredIds = new Set(templateRequiredFields?.map((field) => field.id));
     return templatePrefilledFields.filter((field) => !requiredIds.has(field.id));
@@ -567,45 +713,100 @@ export function TrelloBoardView({
     }
   };
 
-  const scanTemplateFile = async (file: File, currentValues?: Record<string, string>, isReactive = false) => {
-    const requestId = ++templateScanRequestRef.current;
-    if (!isReactive) {
-      setScanningTemplate(true);
-      setTemplateScanError("");
-      setTemplateRequiredFields(null);
-      setTemplateFieldValues({});
+  const requestTemplateScan = (
+    source: File | ListingTemplateSummary,
+    fieldValues: Record<string, string> = {},
+    clearedFields: string[] = [],
+  ) => {
+    const edits = { field_values: JSON.stringify(fieldValues), cleared_fields: JSON.stringify(clearedFields) };
+    if (!(source instanceof File)) {
+      return fetch(`/api/templates/${encodeURIComponent(source.id)}?${new URLSearchParams(edits)}`);
     }
+    const formData = new FormData();
+    formData.append("template", source);
+    formData.append("mode", "scan");
+    formData.append("include_setup_fields", "true");
+    formData.append("show_existing_setup_fields", "true");
+    formData.append("field_values", edits.field_values);
+    formData.append("cleared_fields", edits.cleared_fields);
+    return fetch("/api/templates", { method: "POST", body: formData });
+  };
+
+  const changeTemplateField = async (id: string, value: string) => {
+    setTemplateFieldValues((current) => ({ ...current, [id]: value }));
+    const source = newTemplateFile || pendingTemplateUpdate;
+    if (!optionControllers.includes(id) || !source) return;
+    const refreshId = ++optionRefreshRef.current;
+    const scanId = templateScanRequestRef.current;
+    // Chờ gõ xong mới quét, mỗi lần quét là một lượt đọc file Excel.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    if (refreshId !== optionRefreshRef.current) return;
+    const controllers = optionControllers.map((key) => [key, key === id ? value : templateFieldValues[key] || ""]);
     try {
-      const formData = new FormData();
-      formData.append("template", file);
-      formData.append("mode", "scan");
-      formData.append("include_setup_fields", "true");
-      if (!isReactive) formData.append("show_existing_setup_fields", "true");
-      if (currentValues && Object.keys(currentValues).length > 0) {
-        formData.append("field_values", JSON.stringify(currentValues));
-      }
-      const response = await fetch("/api/templates", { method: "POST", body: formData });
+      const response = await requestTemplateScan(
+        source,
+        Object.fromEntries(controllers.filter(([, current]) => current.trim())),
+        controllers.filter(([, current]) => !current.trim()).map(([key]) => key),
+      );
+      if (!response.ok) return;
+      const options = ((await response.json()).dependent_options || {}) as Record<string, string[]>;
+      if (refreshId !== optionRefreshRef.current || scanId !== templateScanRequestRef.current) return;
+      setDependentOptions(options);
+      // Giá trị không còn trong danh sách mới thì bỏ, để không lưu cỡ "Large" cho Size Class dạng số.
+      const selects = [...(templateRequiredFields || []), ...templatePrefilledFields]
+        .filter((field) => field.input_type === "select" && options[field.id]?.length);
+      setTemplateFieldValues((current) => ({
+        ...current,
+        ...Object.fromEntries(selects
+          .filter((field) => current[field.id] && !options[field.id].includes(current[field.id]))
+          .map((field) => [field.id, ""])),
+      }));
+    } catch {
+      // Không lấy được danh sách mới thì giữ danh sách cũ, người dùng vẫn sửa tiếp được.
+    }
+  };
+
+  /** Quét file mới chọn, hoặc đọc giá trị đang lưu khi mở một template có sẵn để sửa. */
+  const scanTemplate = async (source: File | ListingTemplateSummary) => {
+    const requestId = ++templateScanRequestRef.current;
+    setScanningTemplate(true);
+    setTemplateScanError("");
+    setTemplateRequiredFields(null);
+    setTemplateFieldValues({});
+    try {
+      const response = await requestTemplateScan(source);
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Không thể quét các ô bắt buộc trong file.");
       if (requestId !== templateScanRequestRef.current) return;
       const fields = (data.required_fields || []) as ListingTemplateRequiredField[];
-      const mergedValues: Record<string, string> = { ...(currentValues || {}) };
+      const prefilled = (data.prefilled_fields || []) as ListingTemplatePrefilledField[];
+      // File mới: bỏ sẵn dữ liệu riêng của sản phẩm cũ. Template đang lưu: hiện đúng những gì đang có.
+      const mergedValues: Record<string, string> = Object.fromEntries(prefilled.map((field) => [
+        field.id,
+        source instanceof File && !field.keep_by_default ? "" : field.value,
+      ]));
       for (const field of fields) {
-        if (mergedValues[field.id] === undefined) {
-          const defaultValue = field.default_value || "";
-          mergedValues[field.id] = field.options.length === 0
-            || field.options.some((option) => option.localeCompare(defaultValue, undefined, { sensitivity: "accent" }) === 0)
-            ? defaultValue
-            : "";
-        }
+        const defaultValue = field.default_value || "";
+        mergedValues[field.id] = field.input_type === "text"
+          ? defaultValue
+          : field.options.find((option) => option.localeCompare(defaultValue, undefined, { sensitivity: "accent" }) === 0) || "";
       }
       setTemplateRequiredFields(fields);
       setTemplateFieldValues(mergedValues);
 
-      if (!isReactive) {
-        const prefilled = (data.prefilled_fields || []) as ListingTemplatePrefilledField[];
-        setTemplatePrefilledFields(prefilled);
-        setClearedTemplateFields(new Set(prefilled.filter((field) => !field.keep_by_default).map((field) => field.id)));
+      setTemplatePrefilledFields(prefilled);
+      setDependentOptions(data.dependent_options || {});
+      setOptionControllers(data.option_controllers || []);
+      const themes = (data.variation_themes || []) as string[];
+      setVariationThemes(themes);
+      // Template FBM mới: bật sẵn parent/child, lúc chạy thẻ vẫn chọn listing lẻ được. Template đang lưu: giữ nguyên lựa chọn cũ.
+      const startsNew = source instanceof File && salesChannel === "FBM" && themes.length > 0;
+      setTemplateVariation((current) => {
+        if (current && themes.includes(current.theme)) return current;
+        return startsNew ? { theme: themes[0] } : null;
+      });
+
+      if (source instanceof File) {
         // Auto-detect and select brand/store from the scanned template
         if (data.detected_brand?.id) {
           setBrandProfileId(data.detected_brand.id);
@@ -632,7 +833,7 @@ export function TrelloBoardView({
       if (requestId !== templateScanRequestRef.current) return;
       setTemplateScanError(scanError instanceof Error ? scanError.message : "Không thể quét file template.");
     } finally {
-      if (requestId === templateScanRequestRef.current && !isReactive) setScanningTemplate(false);
+      if (requestId === templateScanRequestRef.current) setScanningTemplate(false);
     }
   };
 
@@ -642,7 +843,7 @@ export function TrelloBoardView({
       setError("Hãy chọn Brand trước khi tải template.");
       return;
     }
-    if (!newTemplateFile) return;
+    if (!newTemplateFile && !pendingTemplateUpdate) return;
     if (!newTemplatePhoiName.trim()) {
       setError("Hãy nhập Tên Phôi trước khi lưu template.");
       return;
@@ -654,24 +855,46 @@ export function TrelloBoardView({
     setAddingTemplate(true);
     setError("");
     try {
-      const formData = new FormData();
-      formData.append("template", newTemplateFile);
-      formData.append("mode", "save");
-      formData.append("sales_channel", salesChannel ?? "FBA");
-      formData.append("phoi_name", newTemplatePhoiName.trim());
-      formData.append("field_values", JSON.stringify(templateFieldValues));
-      formData.append("cleared_fields", JSON.stringify([...clearedTemplateFields]));
-      if (brandProfileId) formData.append("brand_profile_id", brandProfileId);
-
-      const res = await fetch("/api/templates", {
-        method: "POST",
-        body: formData,
-      });
+      // Ô có sẵn mà không sửa thì không gửi, để giữ nguyên kiểu số/ngày trong Excel.
+      const savedValues = new Map(templatePrefilledFields.map((field) => [field.id, field.value]));
+      const fieldValues = Object.fromEntries(
+        Object.entries(templateFieldValues).filter(([id, value]) => value.trim() && value !== savedValues.get(id)),
+      );
+      const clearedFields = [...savedValues.keys()].filter((id) => !templateFieldValues[id]?.trim());
+      let res: Response;
+      if (newTemplateFile) {
+        const formData = new FormData();
+        formData.append("template", newTemplateFile);
+        formData.append("mode", "save");
+        formData.append("sales_channel", salesChannel ?? "FBA");
+        formData.append("phoi_name", newTemplatePhoiName.trim());
+        if (templateVariation) formData.append("variation", JSON.stringify(templateVariation));
+        formData.append("field_values", JSON.stringify(fieldValues));
+        formData.append("cleared_fields", JSON.stringify(clearedFields));
+        if (brandProfileId) formData.append("brand_profile_id", brandProfileId);
+        res = await fetch("/api/templates", { method: "POST", body: formData });
+      } else {
+        res = await fetch(`/api/templates/${encodeURIComponent(pendingTemplateUpdate!.id)}`, {
+          method: duplicatingTemplate ? "POST" : "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            field_values: fieldValues,
+            cleared_fields: clearedFields,
+            variation: templateVariation,
+            ...(duplicatingTemplate
+              ? { phoi_name: newTemplatePhoiName.trim(), sales_channel: salesChannel ?? "FBA" }
+              : {}),
+          }),
+        });
+      }
       const data = await res.json();
       if (!res.ok) {
         if (data.required_fields && Array.isArray(data.required_fields) && data.required_fields.length > 0) {
           const nextFields = data.required_fields as ListingTemplateRequiredField[];
-          setTemplateRequiredFields(nextFields);
+          setTemplateRequiredFields((current) => [
+            ...(current || []),
+            ...nextFields.filter((field) => !current?.some((shown) => shown.id === field.id)),
+          ]);
         }
         setTemplateScanError(data.error || "Không thể tải lên template.");
         return;
@@ -690,12 +913,13 @@ export function TrelloBoardView({
       setNewTemplateFile(null);
       setNewTemplatePhoiName("");
       setPendingTemplateUpdate(null);
+      setDuplicatingTemplate(false);
       setTemplateRequiredFields(null);
       setTemplateFieldValues({});
       setTemplateScanError("");
       if (templateFileInputRef.current) templateFileInputRef.current.value = "";
       setShowAddTemplateModal(false);
-      setSuccessMsg(`Đã lưu template listing lẻ "${data.template?.name || newTemplateFile.name}" và có thể sử dụng ngay.`);
+      setSuccessMsg(`Đã lưu template listing lẻ "${data.template?.name || newTemplatePhoiName}" và có thể sử dụng ngay.`);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Lỗi lưu template.";
       setTemplateScanError(msg);
@@ -755,10 +979,13 @@ export function TrelloBoardView({
     setTemplateScanError("");
     if (templateFileInputRef.current) templateFileInputRef.current.value = "";
     setPendingTemplateUpdate(null);
+    setTemplateVariation(null);
+    setDuplicatingTemplate(false);
+    setDetectedTemplateBrand("");
     setShowAddTemplateModal(true);
   };
 
-  const prepareTemplateUpdate = (target: ListingTemplateSummary) => {
+  const prepareTemplateUpdate = (target: ListingTemplateSummary, mode: "edit" | "replace" | "duplicate" = "edit") => {
     templateScanRequestRef.current += 1;
     setScanningTemplate(false);
     const matchingBrandId = target.brand_profile_id
@@ -768,13 +995,21 @@ export function TrelloBoardView({
       || "";
     if (matchingBrandId) setBrandProfileId(matchingBrandId);
     setPendingTemplateUpdate(target);
+    setDuplicatingTemplate(mode === "duplicate");
+    setTemplateVariation(target.metadata?.variation ?? null);
+    setDetectedTemplateBrand("");
     setNewTemplateFile(null);
-    setNewTemplatePhoiName(target.phoi_name);
+    setNewTemplatePhoiName(mode === "duplicate" ? "" : target.phoi_name);
     setTemplateRequiredFields(null);
     setTemplateFieldValues({});
     setTemplateScanError("");
     if (templateFileInputRef.current) templateFileInputRef.current.value = "";
-    templateFileInputRef.current?.click();
+    if (mode === "replace") {
+      templateFileInputRef.current?.click();
+      return;
+    }
+    if (mode === "duplicate") requestAnimationFrame(() => document.getElementById("new-template-phoi-name")?.focus());
+    void scanTemplate(target);
   };
 
   const loadCards = useCallback(
@@ -991,6 +1226,7 @@ export function TrelloBoardView({
           marketplace,
           shopId,
           templateId: templateId || undefined,
+          salesChannel: salesChannel ?? undefined,
           model: selectedModel,
         }),
       });
@@ -1160,8 +1396,8 @@ export function TrelloBoardView({
     }
   };
 
-  const processBatchListings = async () => {
-    if (selectedCardIds.size === 0) return;
+  const submitListingBatch = async (cardsToProcess: TrelloCard[], parent: ParentChoice) => {
+    if (cardsToProcess.length === 0) return;
     if (!brandProfileId || !selectedBrandName) {
       setError("Hãy chọn Brand trước khi tạo listing.");
       return;
@@ -1170,9 +1406,10 @@ export function TrelloBoardView({
       setError(`Hãy tải blank template của ${selectedBrandName} trước khi tạo listing.`);
       return;
     }
-
-    const cardsToProcess = reviewCards.filter((c) => selectedCardIds.has(c.id));
-    if (cardsToProcess.length === 0) return;
+    if (batchHasVariations && parent.mode === "existing" && !parent.sku.trim()) {
+      setError("Hãy nhập SKU parent có sẵn trên Amazon, hoặc chọn “Tự gộp parent/child theo SKU”.");
+      return;
+    }
 
     setSubmittingBatch(true);
     setError("");
@@ -1192,6 +1429,9 @@ export function TrelloBoardView({
           brandProfileId: brandProfileId || undefined,
           brandName: selectedBrandName || undefined,
           marketplace,
+          salesChannel: salesChannel ?? undefined,
+          parentSku: batchHasVariations && parent.mode === "existing" ? parent.sku.trim() : undefined,
+          variationMode: batchHasVariations && parent.mode === "single" ? "single" : undefined,
           model: selectedModel,
           concurrency: 2,
         }),
@@ -1202,8 +1442,14 @@ export function TrelloBoardView({
         throw new Error(data.error || "Không thể khởi tạo batch listing.");
       }
 
-      // Xóa selection để người dùng tiếp tục làm việc
-      setSelectedCardIds(new Set());
+      // Batch sau thường thuộc parent khác, không giữ lại parent vừa nhập.
+      setBatchParent(AUTO_PARENT);
+      setRelistParentEdit(null);
+      // Bỏ chọn các thẻ vừa gửi để người dùng tiếp tục làm việc
+      const submitted = new Set(cardsToProcess.map((card) => card.id));
+      const withoutSubmitted = (current: Set<string>) => new Set([...current].filter((id) => !submitted.has(id)));
+      setSelectedCardIds(withoutSubmitted);
+      setSelectedListingCardIds(withoutSubmitted);
       setSuccessMsg(
         `🚀 Đã khởi tạo Batch Listing (${cardsToProcess.length} thẻ) chạy ngầm trên server! Bạn có thể thoải mái chuyển sang các tab khác (Accounting, PPC...) hoặc đóng tab, thanh tiến độ ở trên cùng sẽ cập nhật tự động.`
       );
@@ -1885,6 +2131,15 @@ export function TrelloBoardView({
             )}
           </div>
 
+          {batchHasVariations && !batchProcessing && (
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs font-semibold">
+              <span className="min-w-0 truncate" title={selectedSkuSets.map((set) => `${set.prefix}: ${set.count} thẻ`).join("\n")}>
+                {skuSetSummary(selectedSkuSets, batchParent.mode)}
+              </span>
+              <VariationParentPicker value={batchParent} onChange={setBatchParent} />
+            </div>
+          )}
+
           <div className="flex items-center justify-end gap-2 sm:gap-3 flex-wrap">
             <button
               onClick={() => setSelectedCardIds(new Set())}
@@ -1905,7 +2160,10 @@ export function TrelloBoardView({
             ) : (
               <button
                 data-tour="lst-btn-batch-run"
-                onClick={processBatchListings}
+                onClick={() => submitListingBatch(
+                  reviewCards.filter((card) => selectedCardIds.has(card.id)),
+                  batchParent,
+                )}
                 disabled={!shopId || !templateId || submittingBatch}
                 title={!shopId || !templateId ? "Hãy chọn shop và blank template trước" : undefined}
                 className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 sm:px-4 sm:py-2 text-xs font-bold text-slate-900 shadow hover:bg-amber-300 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
@@ -2682,6 +2940,30 @@ export function TrelloBoardView({
               </div>
             )}
 
+            {relistSkuSets.length > 0 && (
+              <div className="mb-2.5 flex flex-wrap items-center gap-2 px-1">
+                {batchHasVariations && (
+                  <VariationParentPicker
+                    value={relistParent}
+                    onChange={(choice) => setRelistParentEdit({ ...choice, setKey: relistSetKey })}
+                  />
+                )}
+                <button
+                  type="button"
+                  onClick={() => submitListingBatch(
+                    listingCards.filter((card) => selectedListingCardIds.has(card.id)),
+                    relistParent,
+                  )}
+                  disabled={!shopId || !templateId || submittingBatch}
+                  title={!shopId || !templateId ? "Hãy chọn shop và blank template trước" : "AI viết lại content, thẻ vẫn ở cột này"}
+                  className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-amber-300 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <LightningIcon className="h-4 w-4 shrink-0" />
+                  <span>{submittingBatch ? "Đang gửi..." : `Tạo lại (${selectedListingCardIds.size})`}</span>
+                </button>
+              </div>
+            )}
+
             {/* Cards List */}
             <div className="flex-1 overflow-y-auto space-y-3 pr-1 thin-scrollbar">
               {paginatedListingCards.length === 0 ? (
@@ -2711,7 +2993,11 @@ export function TrelloBoardView({
                     /\.(xlsx|xls|csv)$/i.test(a.name) ||
                     Boolean(a.mimeType && (a.mimeType.includes("spreadsheet") || a.mimeType.includes("excel") || a.mimeType.includes("csv")))
                   );
-                  const latestExcel = excelAttachments.length > 0 ? excelAttachments[excelAttachments.length - 1] : null;
+                  // Tạo lại thì thẻ có nhiều file Excel: tải file mới nhất.
+                  const latestExcel = excelAttachments.reduce<(typeof excelAttachments)[number] | null>(
+                    (latest, file) => !latest || (Date.parse(file.date || "") || 0) >= (Date.parse(latest.date || "") || 0) ? file : latest,
+                    null,
+                  );
                   const isListingSelected = selectedListingCardIds.has(card.id);
 
                   return (
@@ -2930,9 +3216,9 @@ export function TrelloBoardView({
       {/* Quick Add / Manage Template Modal */}
       {showAddTemplateModal && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-xs p-4">
-          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-3xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-2xl animate-in fade-in zoom-in duration-150">
-            <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
-              <h3 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+          <div className="max-h-[calc(100dvh-2rem)] w-full max-w-6xl overflow-y-auto rounded-2xl border border-slate-200 bg-white px-6 pb-0 shadow-2xl animate-in fade-in zoom-in duration-150">
+            <div className="sticky top-0 z-10 -mx-6 mb-4 flex items-center justify-between border-b border-slate-100 bg-white px-6 py-4">
+              <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
                 <FileXlsIcon className="h-5 w-5 text-emerald-600" />
                 Quản lý Template Listing Lẻ · {salesChannel ?? "FBA"}
               </h3>
@@ -2954,11 +3240,11 @@ export function TrelloBoardView({
             {/* Chọn Brand áp dụng */}
             <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="flex items-center justify-between gap-2 mb-1.5">
-                <label className="block text-[10px] font-bold text-slate-500 uppercase tracking-wider">
+                <label className="block text-xs font-bold text-slate-500 uppercase tracking-wider">
                   Brand áp dụng *
                 </label>
                 {detectedTemplateBrand && (
-                  <span className="flex items-center gap-1 text-[10px] font-extrabold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full">
+                  <span className="flex items-center gap-1 text-xs font-extrabold text-emerald-700 bg-emerald-100/80 px-2 py-0.5 rounded-full">
                     ✓ Tự động nhận diện từ file: {detectedTemplateBrand}
                   </span>
                 )}
@@ -2969,8 +3255,10 @@ export function TrelloBoardView({
                   onChange={(e) => {
                     setBrandProfileId(e.target.value);
                     setPendingTemplateUpdate(null);
+                    setDuplicatingTemplate(false);
+                    setDetectedTemplateBrand("");
                   }}
-                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-emerald-500"
+                  className="flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-emerald-500"
                 >
                   <option value="">-- Chọn Brand --</option>
                   {localBrands.map((b) => (
@@ -2980,7 +3268,7 @@ export function TrelloBoardView({
                 <button
                   type="button"
                   onClick={() => setShowAddBrandModal(true)}
-                  className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700 hover:bg-sky-100 transition shrink-0 cursor-pointer shadow-2xs"
+                  className="rounded-xl border border-sky-200 bg-sky-50 px-3 py-2 text-sm font-bold text-sky-700 hover:bg-sky-100 transition shrink-0 cursor-pointer shadow-2xs"
                   title="Tạo Brand mới"
                 >
                   + Thêm Brand
@@ -2991,22 +3279,22 @@ export function TrelloBoardView({
             {/* Danh sách Template của Brand đang chọn */}
             <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 p-3">
               <div className="flex items-center justify-between gap-2 mb-2">
-                <span className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider">
+                <span className="text-xs font-extrabold text-slate-500 uppercase tracking-wider">
                   Danh sách Template {selectedBrandName ? `(${selectedBrandName})` : ""}
                 </span>
                 {destinationTemplates.length > 0 && (
-                  <span className="text-[10px] font-bold text-slate-400">
+                  <span className="text-xs font-bold text-slate-400">
                     {destinationTemplates.length} template
                   </span>
                 )}
               </div>
 
               {!selectedBrandName ? (
-                <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-400">
+                <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-400">
                   Hãy chọn Brand ở trên để xem danh sách template.
                 </div>
               ) : destinationTemplates.length === 0 ? (
-                <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-xs text-slate-400">
+                <div className="rounded-lg border border-dashed border-slate-200 bg-white px-3 py-4 text-center text-sm text-slate-400">
                   Brand này chưa có template nào. Hãy nhập tên phôi và tải file bên dưới.
                 </div>
               ) : (
@@ -3039,27 +3327,55 @@ export function TrelloBoardView({
                                   <WarningCircleIcon className="h-3.5 w-3.5 text-amber-700" weight="fill" />
                                 )}
                               </span>
-                              <p className="truncate text-xs font-bold text-slate-900">{t.name}</p>
+                              <button
+                                type="button"
+                                onClick={() => prepareTemplateUpdate(t)}
+                                title="Sửa giá trị trong template"
+                                className="truncate text-left text-sm font-bold text-slate-900 underline-offset-2 hover:text-emerald-700 hover:underline cursor-pointer"
+                              >
+                                {t.name}
+                              </button>
                             </div>
-                            <p className="mt-0.5 ml-7 text-[10px] font-medium text-slate-500 truncate" title={t.original_filename}>
+                            <p className="mt-0.5 ml-7 text-xs font-medium text-slate-500 truncate" title={t.original_filename}>
                               File: {t.original_filename}
+                              {t.metadata?.variation && ` · Biến thể ${t.metadata.variation.theme}`}
                             </p>
                           </div>
 
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <span
-                              className={`rounded-full px-2 py-0.5 text-[8px] font-black uppercase tracking-wider ${
-                                ready
-                                  ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
-                                  : "bg-amber-100 text-amber-900 border border-amber-300"
-                              }`}
+                            {!active && (
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-black uppercase tracking-wider ${
+                                  ready
+                                    ? "bg-emerald-100 text-emerald-900 border border-emerald-300"
+                                    : "bg-amber-100 text-amber-900 border border-amber-300"
+                                }`}
+                              >
+                                {ready ? "Sẵn sàng" : "Chưa cấu hình"}
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => prepareTemplateUpdate(t)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-emerald-300 bg-emerald-50 px-2 py-1 text-xs font-bold text-emerald-800 hover:bg-emerald-100 transition cursor-pointer"
+                              title="Sửa giá trị đang lưu, không cần nạp lại file"
                             >
-                              {active ? "Đang dùng" : ready ? "Sẵn sàng" : "Chưa cấu hình"}
-                            </span>
+                              <PencilSimpleIcon className="h-3 w-3" weight="bold" />
+                              Sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => prepareTemplateUpdate(t, "duplicate")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
+                              title="Tạo template mới từ các giá trị của template này"
+                            >
+                              <CopyIcon className="h-3 w-3" weight="bold" />
+                              Nhân bản
+                            </button>
                             <a
                               href={`/api/templates/${encodeURIComponent(t.id)}/download`}
                               download
-                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-[10px] font-bold text-indigo-700 hover:bg-indigo-100 transition"
+                              className="inline-flex items-center gap-1 rounded-lg border border-indigo-200 bg-indigo-50 px-2 py-1 text-xs font-bold text-indigo-700 hover:bg-indigo-100 transition"
                               title={`Tải file Excel`}
                             >
                               <DownloadSimpleIcon className="h-3 w-3" weight="bold" />
@@ -3067,8 +3383,8 @@ export function TrelloBoardView({
                             </a>
                             <button
                               type="button"
-                              onClick={() => prepareTemplateUpdate(t)}
-                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
+                              onClick={() => prepareTemplateUpdate(t, "replace")}
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs font-bold text-slate-700 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
                               title="Nạp đè file Excel mới cho template này"
                             >
                               <ArrowsClockwiseIcon className="h-3 w-3" weight="bold" />
@@ -3081,7 +3397,7 @@ export function TrelloBoardView({
                                   selectDestination(t.id);
                                   setShowAddTemplateModal(false);
                                 }}
-                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-[10px] font-bold text-white hover:bg-emerald-700 transition cursor-pointer shadow-2xs"
+                                className="rounded-lg bg-emerald-600 px-2.5 py-1 text-xs font-bold text-white hover:bg-emerald-700 transition cursor-pointer shadow-2xs"
                               >
                                 Chọn dùng
                               </button>
@@ -3089,7 +3405,7 @@ export function TrelloBoardView({
                             <button
                               type="button"
                               onClick={() => void handleDeleteTemplate(t)}
-                              className="rounded-lg bg-rose-50 border border-rose-200 px-2 py-1 text-[10px] font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                              className="rounded-lg bg-rose-50 border border-rose-200 px-2 py-1 text-xs font-bold text-rose-700 hover:bg-rose-100 transition cursor-pointer"
                               title="Xóa template này"
                             >
                               Xóa
@@ -3108,16 +3424,19 @@ export function TrelloBoardView({
                 <div className="rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-blue-700">Đang chuẩn bị cập nhật</p>
-                      <p className="mt-0.5 truncate text-xs font-bold text-slate-900">{pendingTemplateUpdate.name}</p>
-                      <p className="mt-1 text-[10px] font-medium leading-4 text-slate-600">
-                        Chọn file cần cập nhật. Hệ thống sẽ quét lại các ô bắt buộc và danh sách lựa chọn.
+                      <p className="text-xs font-black uppercase tracking-wider text-blue-700">{duplicatingTemplate ? "Nhân bản từ" : "Đang sửa template"}</p>
+                      <p className="mt-0.5 truncate text-sm font-bold text-slate-900">{pendingTemplateUpdate.name}</p>
+                      <p className="mt-1 text-xs font-medium leading-4 text-slate-600">
+                        {duplicatingTemplate
+                          ? "Đặt tên phôi mới, sửa giá trị cần khác rồi lưu. Template gốc giữ nguyên."
+                          : "Sửa giá trị bên dưới rồi lưu. Chỉ áp dụng cho listing tạo sau khi lưu."}
                       </p>
                     </div>
                     <button
                       type="button"
                       onClick={() => {
                         setPendingTemplateUpdate(null);
+                        setDuplicatingTemplate(false);
                         setNewTemplateFile(null);
                         setNewTemplatePhoiName("");
                         setTemplateRequiredFields(null);
@@ -3135,7 +3454,7 @@ export function TrelloBoardView({
               )}
               <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-3">
                 <div>
-                  <label htmlFor="new-template-phoi-name" className="block text-xs font-bold text-slate-700 mb-1">
+                  <label htmlFor="new-template-phoi-name" className="block text-sm font-bold text-slate-700 mb-1">
                     Tên Phôi *
                   </label>
                   <input
@@ -3145,21 +3464,22 @@ export function TrelloBoardView({
                     minLength={2}
                     maxLength={120}
                     value={newTemplatePhoiName}
+                    readOnly={Boolean(pendingTemplateUpdate) && !duplicatingTemplate}
                     onChange={(e) => setNewTemplatePhoiName(e.target.value)}
-                    placeholder="Ví dụ: Glass Ornament hoặc Suncatcher"
-                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    placeholder={duplicatingTemplate ? `Tên mới, ví dụ: ${pendingTemplateUpdate?.phoi_name} 2` : "Ví dụ: Glass Ornament hoặc Suncatcher"}
+                    className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 outline-none read-only:bg-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                   />
                 </div>
 
-                <div>
-                  <label htmlFor="new-template-file" className="block text-xs font-bold text-slate-700 mb-1">
-                    {pendingTemplateUpdate ? "Chọn file cần cập nhật (.xlsx, .xlsm) *" : "Tải lên Blank Template (.xlsx, .xlsm) *"}
+                <div className={duplicatingTemplate ? "hidden" : undefined}>
+                  <label htmlFor="new-template-file" className="block text-sm font-bold text-slate-700 mb-1">
+                    {pendingTemplateUpdate ? "Thay bằng file mới (.xlsx, .xlsm), không bắt buộc" : "Tải lên Blank Template (.xlsx, .xlsm) *"}
                   </label>
                   <input
                     ref={templateFileInputRef}
                     id="new-template-file"
                     type="file"
-                    required
+                    required={!pendingTemplateUpdate}
                     accept=".xlsx,.xlsm"
                     onChange={(e) => {
                       const file = e.target.files?.[0] || null;
@@ -3167,21 +3487,22 @@ export function TrelloBoardView({
                       setTemplateRequiredFields(null);
                       setTemplateFieldValues({});
                       setTemplateScanError("");
-                      if (file) void scanTemplateFile(file);
+                      const source = file || pendingTemplateUpdate;
+                      if (source) void scanTemplate(source);
                     }}
-                    className="w-full text-xs text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:text-xs file:font-bold file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
+                    className="w-full text-sm text-slate-600 file:mr-3 file:rounded-xl file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:text-sm file:font-bold file:text-emerald-700 hover:file:bg-emerald-100 cursor-pointer"
                   />
                 </div>
 
                 {scanningTemplate && (
-                  <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-xs font-semibold text-blue-800" role="status">
+                  <div className="flex items-center gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 text-sm font-semibold text-blue-800" role="status">
                     <SpinnerIcon className="h-4 w-4 animate-spin" />
                     Đang quét ô viền đỏ và danh sách lựa chọn trong file Excel...
                   </div>
                 )}
 
                 {templateScanError && (
-                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700" role="alert">
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-sm font-semibold text-rose-700" role="alert">
                     {templateScanError}
                   </p>
                 )}
@@ -3189,13 +3510,13 @@ export function TrelloBoardView({
                 {templateRequiredFields !== null && !scanningTemplate && (
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
                     {templateRequiredFields.length > 0 && templateRequiredFields.every((f) => Boolean(f.default_value && f.default_value.trim())) ? (
-                      <div className="mb-3 flex items-center gap-2 text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-200">
+                      <div className="mb-3 flex items-center gap-2 text-sm font-bold text-emerald-700 bg-emerald-50 px-3 py-2 rounded-xl border border-emerald-200">
                         <CheckIcon className="h-4 w-4 text-emerald-600 shrink-0" weight="bold" />
                         <span>Đã nạp sẵn {templateRequiredFields.length} giá trị. Bạn có thể sửa hoặc xác nhận.</span>
                       </div>
                     ) : (
                       <div className="mb-3">
-                        <p className="text-xs font-extrabold text-slate-800">
+                        <p className="text-sm font-extrabold text-slate-800">
                           {templateRequiredFields.length > 0
                             ? `Cấu hình ${templateRequiredFields.length} trường bắt buộc:`
                             : "Không có trường nào cần điền thêm"}
@@ -3204,7 +3525,7 @@ export function TrelloBoardView({
                     )}
 
                     {templateRequiredFields.length > 0 && (
-                      <div className="grid max-h-80 grid-cols-1 gap-3 overflow-y-auto pr-1 thin-scrollbar md:grid-cols-2">
+                      <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 md:grid-cols-2 lg:grid-cols-3">
                         {templateRequiredFields.map((field) => {
                           const fieldValue = templateFieldValues[field.id] || "";
                           const hasValue = Boolean(fieldValue.trim());
@@ -3216,10 +3537,13 @@ export function TrelloBoardView({
                             <div key={field.id} className="space-y-1">
                               <label
                                 htmlFor={`template-field-${field.column}`}
-                                className="flex min-h-4 items-center justify-between gap-2 text-[11px] font-bold text-slate-700"
+                                className="flex min-h-4 items-center justify-between gap-2 text-[13px] font-bold text-slate-700"
                               >
                                 <span>
-                                  {field.label} <span className="font-semibold text-rose-600">*</span>
+                                  {field.label}{" "}
+                                  {field.optional
+                                    ? <span className="font-medium text-slate-500">(không bắt buộc)</span>
+                                    : <span className="font-semibold text-rose-600">*</span>}
                                 </span>
                                 {hasValue && (
                                   <span className="shrink-0 text-emerald-700" title="Đã nhập">
@@ -3227,35 +3551,15 @@ export function TrelloBoardView({
                                   </span>
                                 )}
                               </label>
-                              {field.input_type === "select" ? (
-                                <select
-                                  id={`template-field-${field.column}`}
-                                  required
-                                  value={fieldValue}
-                                  onChange={(event) => {
-                                    const val = event.target.value;
-                                    setTemplateFieldValues({ ...templateFieldValues, [field.id]: val });
-                                  }}
-                                  className={`w-full rounded-xl border px-3 py-2 text-xs font-semibold text-slate-900 outline-none transition-colors duration-150 motion-reduce:transition-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 ${fieldStateClassName}`}
-                                >
-                                  <option value="">Chọn một giá trị</option>
-                                  {field.options.map((option) => (
-                                    <option key={option} value={option}>{option}</option>
-                                  ))}
-                                </select>
-                              ) : (
-                                <input
-                                  id={`template-field-${field.column}`}
-                                  type="text"
-                                  required
-                                  value={fieldValue}
-                                  onChange={(event) => {
-                                    const val = event.target.value;
-                                    setTemplateFieldValues({ ...templateFieldValues, [field.id]: val });
-                                  }}
-                                  className={`w-full rounded-xl border px-3 py-2 text-xs font-semibold text-slate-900 outline-none transition-colors duration-150 motion-reduce:transition-none focus:border-emerald-500 focus:bg-white focus:ring-2 focus:ring-emerald-100 ${fieldStateClassName}`}
-                                />
-                              )}
+                              <TemplateFieldControl
+                                id={`template-field-${field.column}`}
+                                field={field}
+                                options={dependentOptions[field.id]?.length ? dependentOptions[field.id] : field.options}
+                                required={!field.optional}
+                                value={fieldValue}
+                                onChange={(value) => void changeTemplateField(field.id, value)}
+                                className={fieldStateClassName}
+                              />
                             </div>
                           );
                         })}
@@ -3264,39 +3568,78 @@ export function TrelloBoardView({
                   </div>
                 )}
 
+                {templateRequiredFields !== null && !scanningTemplate && salesChannel === "FBM" && variationThemes.length > 0 && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-3.5">
+                    {pendingTemplateUpdate && !newTemplateFile && !duplicatingTemplate && pendingTemplateUpdate.metadata?.sales_channel !== "FBM" ? (
+                      <p className="text-[13px] font-medium text-slate-600">
+                        Template này đang dùng chung cho FBA và FBM nên chưa bật biến thể được. Bấm “Nhân bản” để tạo bản riêng cho FBM.
+                      </p>
+                    ) : (
+                      <>
+                        <label className="flex cursor-pointer items-center gap-2 text-sm font-extrabold text-slate-800">
+                          <input
+                            type="checkbox"
+                            checked={templateVariation !== null}
+                            onChange={(event) => setTemplateVariation(
+                              event.target.checked ? { theme: variationThemes[0] } : null,
+                            )}
+                            className="h-4 w-4 accent-emerald-600"
+                          />
+                          Cho phép listing parent/child
+                        </label>
+                        {templateVariation && (
+                          <>
+                            <label className="mt-3 block max-w-sm space-y-1 text-[13px] font-bold text-slate-700">
+                              <span>Kiểu biến thể</span>
+                              <select
+                                value={templateVariation.theme}
+                                onChange={(event) => setTemplateVariation({ theme: event.target.value })}
+                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                              >
+                                {variationThemes.map((theme) => <option key={theme} value={theme}>{theme}</option>)}
+                              </select>
+                            </label>
+                            <p className="mt-2 text-[13px] font-medium text-slate-600">
+                              Khi chạy, các thẻ cùng phần đầu SKU tự thành một bộ, thẻ đứng một mình là listing lẻ. {/^COLOR(?:_NAME)?$/i.test(templateVariation.theme)
+                                ? "Ô Color tự điền bằng SKU của child."
+                                : `Bạn tự điền ${templateVariation.theme.split("/").filter((token) => !/^COLOR/i.test(token)).join(", ")} ở các ô màu vàng.`}
+                            </p>
+                          </>
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {templateRequiredFields !== null && !scanningTemplate && optionalPrefilledFields.length > 0 && (
-                  <fieldset className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    <legend className="px-1 text-xs font-extrabold text-slate-800">Dữ liệu có sẵn trong file</legend>
-                    <p className="mb-2 text-[11px] font-medium text-slate-600">
-                      Ô được tích sẽ ghi vào mọi SKU dùng template này. Bỏ tích ô chỉ đúng với một sản phẩm.
+                  <details open={Boolean(pendingTemplateUpdate)} className="rounded-xl border border-slate-200 bg-white p-3.5">
+                    <summary className="cursor-pointer text-sm font-extrabold text-slate-800">
+                      Dữ liệu có sẵn trong file ({optionalPrefilledFields.length} ô, không bắt buộc sửa)
+                    </summary>
+                    <p className="mb-3 mt-2 text-[13px] font-medium text-slate-600">
+                      Giá trị ở đây ghi vào mọi SKU dùng template này. Để trống nếu không muốn ghi.
                     </p>
-                    <div className="grid max-h-64 grid-cols-1 gap-x-4 overflow-y-auto pr-1 thin-scrollbar md:grid-cols-2">
-                      {optionalPrefilledFields.map((field) => {
-                        const kept = !clearedTemplateFields.has(field.id);
-                        return (
-                          <label key={field.id} className="flex cursor-pointer items-start gap-2 rounded-lg px-1.5 py-1.5 text-xs hover:bg-slate-50">
-                            <input
-                              type="checkbox"
-                              checked={kept}
-                              onChange={() => setClearedTemplateFields((current) => {
-                                const next = new Set(current);
-                                if (!next.delete(field.id)) next.add(field.id);
-                                return next;
-                              })}
-                              className="mt-0.5 h-4 w-4 shrink-0 accent-emerald-600"
-                            />
-                            <span className="min-w-0 break-words">
-                              <span className="font-semibold text-slate-600">{field.label}: </span>
-                              <span className={kept ? "font-bold text-slate-900" : "text-slate-500 line-through"}>{field.value}</span>
-                            </span>
+                    <div className="grid grid-cols-1 gap-x-4 gap-y-3.5 md:grid-cols-2 lg:grid-cols-3">
+                      {optionalPrefilledFields.map((field) => (
+                        <div key={field.id} className="space-y-1">
+                          <label htmlFor={`template-field-${field.column}`} className="block text-[13px] font-bold text-slate-700">
+                            {field.label}
                           </label>
-                        );
-                      })}
+                          <TemplateFieldControl
+                            id={`template-field-${field.column}`}
+                            field={field}
+                                options={dependentOptions[field.id]?.length ? dependentOptions[field.id] : field.options}
+                            value={templateFieldValues[field.id] ?? ""}
+                            onChange={(value) => void changeTemplateField(field.id, value)}
+                            className="border-slate-300 bg-white hover:border-slate-400"
+                          />
+                        </div>
+                      ))}
                     </div>
-                  </fieldset>
+                  </details>
                 )}
               </div>
-              <div className="flex justify-end gap-2 pt-2 border-t border-slate-100">
+              <div className="sticky bottom-0 z-10 -mx-6 flex justify-end gap-2 border-t border-slate-100 bg-white px-6 py-4">
                 <button
                   type="button"
                   onClick={() => {
@@ -3304,17 +3647,17 @@ export function TrelloBoardView({
                     setScanningTemplate(false);
                     setShowAddTemplateModal(false);
                   }}
-                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-bold text-slate-700 hover:bg-slate-50 cursor-pointer"
                 >
                   Đóng
                 </button>
                 <button
                   type="submit"
-                  disabled={addingTemplate || scanningTemplate || !newTemplateFile || !templateFieldsComplete || newTemplatePhoiName.trim().length < 2}
-                  className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white shadow-xs hover:bg-emerald-700 active:translate-y-px disabled:opacity-50 cursor-pointer"
+                  disabled={addingTemplate || scanningTemplate || !(newTemplateFile || pendingTemplateUpdate) || !templateFieldsComplete || newTemplatePhoiName.trim().length < 2}
+                  className="flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2 text-sm font-bold text-white shadow-xs hover:bg-emerald-700 active:translate-y-px disabled:opacity-50 cursor-pointer"
                 >
                   {addingTemplate && <SpinnerIcon className="h-4 w-4 animate-spin" />}
-                  {pendingTemplateUpdate ? "Cập nhật Template Lẻ" : "Lưu Template Lẻ"}
+                  {duplicatingTemplate ? "Tạo bản sao" : pendingTemplateUpdate ? "Cập nhật Template Lẻ" : "Lưu Template Lẻ"}
                 </button>
               </div>
             </form>

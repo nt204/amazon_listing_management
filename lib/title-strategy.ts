@@ -52,7 +52,7 @@ export function buildTitleBlueprint(input: ListingInput): TitleBlueprint {
   }));
 
   return {
-    brand: input.brand.trim(),
+    brand: input.configuration.sales_channel === "FBM" ? "" : input.brand.trim(),
     productType: input.product_type.trim(),
     designThemeCandidates: unique([
       input.research.usp,

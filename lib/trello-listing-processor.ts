@@ -17,8 +17,8 @@ import {
 import { isTemplateShippingError, listingErrorMessage } from "@/lib/listing-error";
 import { fixOrdinals } from "@/lib/listing-sanitizer";
 import { getPolicy } from "@/lib/policies";
-import { listingInputSchema } from "@/lib/schemas";
-import type { StoredListing } from "@/lib/types";
+import { trelloListingInputSchema } from "@/lib/schemas";
+import type { SalesChannel, StoredListing } from "@/lib/types";
 import { invalidateCachePattern } from "@/lib/redis";
 import {
   TRELLO_LISTING_STAGE_UI,
@@ -27,6 +27,8 @@ import {
 } from "@/lib/trello-listing-progress";
 import {
   fitKeywordPhrases,
+  impliedPersonalization,
+  mainKeywordFromPhrases,
   attachFileToTrelloCard,
   buildTrelloAiProductInformation,
   downloadTrelloAttachment,
@@ -34,7 +36,10 @@ import {
   moveTrelloCard,
   parseTrelloListingDescription,
   parseTrelloCardTitle,
+  selectTrelloAiImageAttachments,
   selectTrelloListingImageAttachments,
+  trelloOperatorDescription,
+  trelloProductLabels,
   type TrelloAttachment,
 } from "@/lib/trello";
 import { getTrelloServerCredentials } from "@/lib/trello-server-config";
@@ -44,10 +49,6 @@ function throwIfListingCancelled(signal?: AbortSignal) {
   if (signal?.aborted) {
     throw signal.reason || new Error("Người dùng đã ngắt quá trình tạo Listing.");
   }
-}
-
-function inferProductType(itemName: string, defaultType = "") {
-  return itemName?.trim() || defaultType;
 }
 
 export type ProgressEmitter = (event: TrelloListingStreamEvent) => void;
@@ -62,10 +63,18 @@ export interface SingleTrelloListingOptions {
   templateId: string;
   scope: DataScope;
   actorRuleProfile?: string;
+  /** Nút FBA/FBM trên màn Listing; không có thì theo kênh của template. */
+  salesChannel?: SalesChannel;
+  /** Thẻ thuộc một bộ parent/child; không có = listing lẻ như FBA. */
+  inVariationSet?: boolean;
+  /** Gắn biến thể vào parent có sẵn trên Amazon thay vì tạo parent mới. */
+  parentSku?: string;
   publicOrigin?: string;
   emit?: ProgressEmitter;
   signal?: AbortSignal;
   skipNotification?: boolean;
+  /** Batch có biến thể tự đính file chung của cả bộ khi chạy xong, nên không đính file lẻ của từng thẻ. */
+  attachesSetFileLater?: boolean;
 }
 
 export interface SingleTrelloListingResult {
@@ -93,6 +102,9 @@ export async function executeSingleTrelloListing(
     templateId,
     scope,
     actorRuleProfile = "",
+    salesChannel,
+    inVariationSet,
+    parentSku,
     publicOrigin,
     emit = () => undefined,
     signal,
@@ -147,41 +159,44 @@ export async function executeSingleTrelloListing(
     const { sku } = parsedTitle;
     const itemName = fixOrdinals(parsedTitle.itemName);
 
-    // 2. Load the Trello "Make cover" attachment
-    const imageAttachments = selectTrelloListingImageAttachments(card);
-  const loadedImages: Array<{ name: string; type: string; data_url: string }> = [];
+    // 2. Load the product images the AI should look at
+    const imageAttachments = selectTrelloAiImageAttachments(card, salesChannel);
+  const downloadedImages: Array<{ name: string; type: string; data_url: string }> = [];
 
   emitProgress("image_download", "started");
   const imageDownloadStartedAt = Date.now();
-  if (imageAttachments.length > 0) {
-    const att = imageAttachments[0];
+  // Ảnh thứ hai chỉ để AI hiểu thêm: lỗi hoặc quá nặng thì bỏ qua, vẫn viết theo ảnh còn lại.
+  await Promise.all(imageAttachments.map(async (att, index) => {
     try {
-      const buffer = await downloadTrelloAttachment(att.url, apiKey, token, 50_000_000, signal);
+      const buffer = await downloadTrelloAttachment(att.url, apiKey, token, index === 0 ? 50_000_000 : 15_000_000, signal);
       const mimeType = detectRasterImageMimeType(buffer);
-      loadedImages.push({
+      downloadedImages[index] = {
         name: att.name || `${sku}-design.png`,
         type: mimeType,
         data_url: `data:${mimeType};base64,${buffer.toString("base64")}`,
-      });
+      };
     } catch (err) {
       throwIfListingCancelled(signal);
       console.warn(`Lỗi khi tải ảnh thiết kế gốc Trello ${att.name}:`, err);
     }
-  }
+  }));
+  const loadedImages = downloadedImages.filter(Boolean);
 
   // Không có ảnh thì AI không thấy sản phẩm và sẽ viết đoán → dừng trước khi gọi AI.
   if (loadedImages.length === 0) {
     throw new ApiError(
       imageAttachments.length > 0
         ? "Không tải được ảnh sản phẩm từ Trello. Bấm tạo lại, vẫn lỗi thì tải lại ảnh lên thẻ."
-        : "Thẻ chưa có ảnh sản phẩm. Thêm ảnh vào thẻ rồi tạo lại.",
+        : salesChannel === "FBM"
+          ? "Thẻ chưa có ảnh tên mk0, mk1, mk2... Đổi tên ảnh cho đúng rồi tạo lại."
+          : "Thẻ chưa có ảnh sản phẩm. Thêm ảnh vào thẻ rồi tạo lại.",
       400,
     );
   }
   emitProgress("image_download", "completed", Date.now() - imageDownloadStartedAt);
 
   // 3. Extract generic keywords from card description
-  const rawDesc = (card.desc || "").trim();
+  const rawDesc = trelloOperatorDescription(card.desc);
   const descriptionFacts = parseTrelloListingDescription(rawDesc);
   const descKeywords = descriptionFacts.genericKeywords;
 
@@ -190,8 +205,6 @@ export async function executeSingleTrelloListing(
   if (!profile) throw new ApiError("Brand không còn tồn tại.", 404);
   const brandName = profile.name;
   const brandGuidelines = profile.guidelines;
-
-  const computedProductType = productType || inferProductType(itemName);
 
   emitProgress("template", "started");
   const templateStartedAt = Date.now();
@@ -212,16 +225,28 @@ export async function executeSingleTrelloListing(
   emitProgress("template", "completed", Date.now() - templateStartedAt);
 
   // 5. Construct Listing Input
+  // Thẻ chỉ ghi SKU thì parseTrelloCardTitle trả itemName = sku; mã này không được thành từ khóa hay loại sản phẩm.
+  const productName = parsedTitle.itemName === sku ? "" : itemName;
+  const mainKeyword = productName || mainKeywordFromPhrases(descKeywords);
+  const computedProductType = productType || productName || dbTemplate.phoi_name || dbTemplate.product_type;
   const selectedModel = model || DEFAULT_OPENAI_MODEL;
   const usesOpenAIAdapter = selectedModel.startsWith("gpt") || isCheapKeyTextModel(selectedModel);
 
-  const isPersonalized = Boolean(
+  // "custom: không" = hàng không cá nhân hoá, dù từ khóa có chữ "custom".
+  const statedNotPersonalized = /^(?:không(?:\s*có)?|khong|ko|no|none)[.\s]*$/iu.test(descriptionFacts.personalization);
+  if (statedNotPersonalized) descriptionFacts.personalization = "";
+  const isPersonalized = !statedNotPersonalized && Boolean(
     descriptionFacts.personalization ||
     /\b(custom|personalized|personalise|personalization|customized|customizable|tùy biến|cá nhân hóa|your photo|your name|photo here)\b/i.test(itemName + " " + rawDesc)
   );
   if (isPersonalized && !descriptionFacts.personalization) {
-    descriptionFacts.personalization = "Personalized item (personalization options not specified)";
+    descriptionFacts.personalization = impliedPersonalization(`${itemName}\n${rawDesc}`);
   }
+
+  const productLabels = trelloProductLabels(card);
+  const productNotes = productLabels.length
+    ? `Trello labels (product type, occasion or theme hints; the images and the notes below win when they disagree): ${productLabels.join(", ")}\n\n${rawDesc}`
+    : rawDesc;
 
   const rawInputPayload = {
     marketplace,
@@ -231,7 +256,7 @@ export async function executeSingleTrelloListing(
     brand_profile_id: brandProfileId || "",
     brand_guidelines: brandGuidelines,
     product_information: buildTrelloAiProductInformation(descriptionFacts),
-    main_keyword: itemName,
+    main_keyword: mainKeyword,
     related_keywords: descKeywords.slice(0, 5),
     backend_keywords: descKeywords,
     research: {
@@ -239,14 +264,17 @@ export async function executeSingleTrelloListing(
       gift_giver: "",
       occasion: descriptionFacts.occasions || [],
       customer_insight: rawDesc,
-      usp: itemName,
+      usp: productName,
       competitor_asins: [],
       competitor_notes: "",
-      notes: rawDesc,
+      notes: productNotes,
     },
     images: loadedImages,
     configuration: {
       rule_profile: actorRuleProfile,
+      sales_channel: salesChannel || dbTemplate.metadata?.sales_channel || "FBA",
+      variation_set: (inVariationSet && Boolean(dbTemplate.metadata.variation)) || undefined,
+      variation_parent_sku: parentSku || undefined,
       ai_provider: usesOpenAIAdapter ? "openai" : "gemini",
       gemini_model: selectedModel && !usesOpenAIAdapter ? selectedModel : DEFAULT_GEMINI_MODEL,
       openai_model: usesOpenAIAdapter ? selectedModel : DEFAULT_OPENAI_MODEL,
@@ -261,7 +289,7 @@ export async function executeSingleTrelloListing(
   };
 
   const input = await runStage("image_prepare", () => prepareListingImagesForAi(
-    listingInputSchema.parse(rawInputPayload),
+    trelloListingInputSchema.parse(rawInputPayload),
   ));
   throwIfListingCancelled(signal);
 
@@ -314,7 +342,7 @@ export async function executeSingleTrelloListing(
       const publicImageUrls = await publishTrelloListingImages({
         scope,
         cardId,
-        attachments: imageAttachments,
+        attachments: selectTrelloListingImageAttachments(card, stored.input.configuration?.sales_channel),
         apiKey,
         token,
         publicOrigin: publicOrigin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:2411",
@@ -322,6 +350,8 @@ export async function executeSingleTrelloListing(
       });
       const templateItem = {
         sku,
+        in_variation_set: stored.input.configuration?.variation_set,
+          parent_sku: stored.input.configuration?.variation_parent_sku,
         image_urls: publicImageUrls,
         brand: stored.input.brand,
         listing: stored.current_listing,
@@ -334,6 +364,7 @@ export async function executeSingleTrelloListing(
             resolvedTemplate.workbook,
             resolvedTemplate.original_filename,
             [templateItem],
+            dbTemplate.metadata.variation,
           );
           excelWorkbook = res.workbook;
           excelFileName = `${sku.toLowerCase()}-amazon-template${res.extension}`;
@@ -369,6 +400,7 @@ export async function executeSingleTrelloListing(
   let attachment: TrelloAttachment | null = null;
   await runStage("trello_upload", async () => {
     if (!excelWorkbook) return;
+    if (options.attachesSetFileLater && stored.input.configuration.variation_set) return;
     try {
       attachment = await attachFileToTrelloCard(
         card.id,

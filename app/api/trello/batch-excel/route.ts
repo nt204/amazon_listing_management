@@ -75,7 +75,7 @@ export async function POST(request: Request) {
           imageUrls = await publishTrelloListingImages({
             scope,
             cardId: card.id,
-            attachments: selectTrelloListingImageAttachments(card),
+            attachments: selectTrelloListingImageAttachments(card, stored.input.configuration?.sales_channel),
             apiKey,
             token,
             publicOrigin: publicRequestOrigin(request),
@@ -94,6 +94,8 @@ export async function POST(request: Request) {
           template: resolvedTemplate,
           item: {
             sku: stored.input.internal_name,
+            in_variation_set: stored.input.configuration?.variation_set,
+          parent_sku: stored.input.configuration?.variation_parent_sku,
             image_urls: imageUrls,
             brand: stored.input.brand,
             listing: {
@@ -128,6 +130,7 @@ export async function POST(request: Request) {
       destination.workbook,
       destination.original_filename,
       successful.map((entry) => entry.item),
+      destination.metadata.variation,
     );
     const safeBatchId = safeFilePart(batchId || new Date().toISOString().replace(/[:.]/g, "-"));
     const fileName = `batch-${safeBatchId || "listings"}-combined${result.extension}`;

@@ -29,6 +29,9 @@ const createBatchSchema = z.object({
   templateName: z.string().optional(),
   marketplace: z.enum(["US", "UK", "DE"]).default("US"),
   model: z.string().optional(),
+  salesChannel: z.enum(["FBA", "FBM"]).optional(),
+  parentSku: z.string().trim().max(40, "SKU parent dài tối đa 40 ký tự.").regex(/^\S*$/, "SKU parent không được có khoảng trắng.").optional(),
+  variationMode: z.literal("single").optional(),
   concurrency: z.number().int().min(1).max(4).default(2),
 });
 
@@ -62,6 +65,9 @@ export async function POST(request: NextRequest) {
       templateName: validated.templateName,
       marketplace: validated.marketplace,
       model: validated.model,
+      salesChannel: validated.salesChannel,
+      parentSku: validated.parentSku,
+      variationMode: validated.variationMode,
       concurrency: validated.concurrency,
       cards: normalizedCards,
       publicOrigin: publicRequestOrigin(request),

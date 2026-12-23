@@ -43,6 +43,8 @@ export async function GET(request: Request) {
 
     let templateItem: {
       sku: string;
+      in_variation_set?: boolean;
+      parent_sku?: string;
       image_urls: string[];
       brand: string;
       brand_profile_id?: string;
@@ -70,7 +72,7 @@ export async function GET(request: Request) {
         if (!stored) {
           throw new ApiError("Không tìm thấy nội dung listing đã lưu cho thẻ này. Hãy tạo listing lại một lần.", 404);
         }
-        const imageAttachments = selectTrelloListingImageAttachments(card);
+        const imageAttachments = selectTrelloListingImageAttachments(card, stored.input.configuration?.sales_channel);
         const publicImageUrls = await publishTrelloListingImages({
           scope,
           cardId: card.id,
@@ -83,6 +85,8 @@ export async function GET(request: Request) {
         const listingContent = stored.current_listing || stored.result.listing;
         templateItem = {
           sku,
+          in_variation_set: stored.input.configuration?.variation_set,
+          parent_sku: stored.input.configuration?.variation_parent_sku,
           image_urls: publicImageUrls,
           brand: stored.input.brand || "",
           brand_profile_id: stored.input.brand_profile_id || undefined,
@@ -120,7 +124,7 @@ export async function GET(request: Request) {
             try {
               const { apiKey, token } = getTrelloServerCredentials();
               const card = await fetchTrelloCardDetail(stored.source_trello_card_id, apiKey, token);
-              const imageAttachments = selectTrelloListingImageAttachments(card);
+              const imageAttachments = selectTrelloListingImageAttachments(card, stored.input.configuration?.sales_channel);
               imageUrls = await publishTrelloListingImages({
                 scope,
                 cardId: card.id,
@@ -154,6 +158,8 @@ export async function GET(request: Request) {
 
           templateItem = {
             sku,
+            in_variation_set: stored.input.configuration?.variation_set,
+          parent_sku: stored.input.configuration?.variation_parent_sku,
             image_urls: imageUrls,
             brand: stored.input.brand || "",
             brand_profile_id: stored.input.brand_profile_id || undefined,
@@ -196,6 +202,7 @@ export async function GET(request: Request) {
       resolvedTemplate.workbook,
       resolvedTemplate.original_filename,
       [templateItem],
+      resolvedTemplate.metadata.variation,
     );
     const excelWorkbook = res.workbook;
     const safeShopName = resolvedTemplate.shop_name.replace(/[^A-Za-z0-9_-]/g, "-") || "shop";

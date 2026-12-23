@@ -428,6 +428,7 @@ export function researchHelium10Keywords(context: KeywordResearchContext, signal
 }
 
 export async function enrichListingKeywordResearch(input: ListingInput, signal?: AbortSignal) {
+  if (!input.main_keyword.trim()) return input;
   const existing = input.research.keyword_research;
   if (
     existing &&

@@ -1,3 +1,4 @@
+import type { SalesChannel } from "@/lib/types";
 import { sortMockupAttachments } from "./mockup-types";
 
 export interface TrelloConfig {
@@ -131,15 +132,61 @@ export function listingMockupIndexFromAttachmentName(name: string): number | nul
   return Number.isInteger(index) && index >= 1 && index <= 20 ? index : null;
 }
 
+/** "mockup custom.png": bản AI đã xoá tên/ảnh cá nhân hoá, không cho thấy khách đổi được chỗ nào. */
+const BLANKED_MOCKUP_PATTERN = /^mockup[\s_-]*custom\b/i;
+
+function withoutBlankedMockups<T extends Pick<TrelloCard, "attachments">>(card: T): T {
+  return {
+    ...card,
+    attachments: (card.attachments || []).filter((item) => !BLANKED_MOCKUP_PATTERN.test(item.name.trim())),
+  };
+}
+
+/** Ảnh MK đúng số, bản tải lên mới nhất. */
+function latestNumberedMk(images: readonly TrelloAttachment[], index: number) {
+  return images
+    .filter((item) => new RegExp(`^mk\\s*${index}(?=[\\s_.-]|$)`, "i").test(item.name.trim()))
+    .sort((left, right) => (Date.parse(right.date || "") || 0) - (Date.parse(left.date || "") || 0))[0];
+}
+
+/** Team FBM đặt tên ảnh listing đúng dạng mk0, mk1, mk2...; mọi tên khác (image.png, mockup custom.png, mk0.1.jpg) là ảnh làm việc. */
+const FBM_LISTING_IMAGE_PATTERN = /^mk(\d+)(?:\.(?:png|jpe?g|webp|gif))?$/i;
+/** Amazon nhận 1 ảnh chính và 8 ảnh phụ. */
+const MAX_FBM_LISTING_IMAGES = 9;
+
+function selectFbmListingImages(card: Pick<TrelloCard, "id" | "attachments">): TrelloAttachment[] {
+  const newestByIndex = new Map<number, TrelloAttachment>();
+  for (const attachment of selectTrelloImageAttachments(card)) {
+    const match = attachment.name.trim().match(FBM_LISTING_IMAGE_PATTERN);
+    if (!match) continue;
+    const current = newestByIndex.get(Number(match[1]));
+    if (!current || (Date.parse(attachment.date || "") || 0) > (Date.parse(current.date || "") || 0)) {
+      newestByIndex.set(Number(match[1]), attachment);
+    }
+  }
+  return [...newestByIndex.entries()]
+    .sort(([left], [right]) => left - right)
+    .slice(0, MAX_FBM_LISTING_IMAGES)
+    .map(([, attachment]) => attachment);
+}
+
 /**
  * Amazon listing images are one main image plus at most six generated
  * mockups. Ignore extra source/reference images so they cannot displace a
- * numbered mockup in the workbook.
+ * numbered mockup in the workbook. A cover whose personalization was erased
+ * is not sellable artwork: MK0 replaces it whenever the card has other images.
+ * FBM ignores the cover: only mk0, mk1, mk2... count, and the lowest number is the main image.
  */
 export function selectTrelloListingImageAttachments(
   card: Pick<TrelloCard, "id" | "idAttachmentCover" | "attachments">,
+  salesChannel?: SalesChannel,
 ) {
-  const images = selectTrelloImageAttachments(card);
+  if (salesChannel === "FBM") return selectFbmListingImages(card);
+  const sellableImages = selectTrelloImageAttachments(withoutBlankedMockups(card));
+  const images = sellableImages.length ? sellableImages : selectTrelloImageAttachments(card);
+  const coverIsBlanked = (card.attachments || []).some(
+    (item) => item.id === card.idAttachmentCover && BLANKED_MOCKUP_PATTERN.test(item.name.trim()),
+  );
   const coverFirstImages = prioritizeTrelloCoverAttachment(
     images,
     card.idAttachmentCover,
@@ -150,6 +197,7 @@ export function selectTrelloListingImageAttachments(
     (coverFirstImages[0]?.id === card.idAttachmentCover
       ? coverFirstImages[0]
       : undefined) ||
+    (coverIsBlanked ? latestNumberedMk(images, 0) : undefined) ||
     images.find(
       (attachment) =>
         listingMockupIndexFromAttachmentName(attachment.name) === null &&
@@ -189,6 +237,34 @@ export function selectTrelloListingImageAttachments(
     .map(([, attachment]) => attachment);
 
   return [mainImage, ...mockups];
+}
+
+/**
+ * Ảnh gửi cho AI viết listing. Mặc định là ảnh chính như trong file Excel. Thẻ theo kiểu FBM (có MK0) thì gửi
+ * MK0 và MK1, không dùng bản đã xoá phần cá nhân hoá trừ khi thẻ không còn ảnh nào khác.
+ */
+export function selectTrelloAiImageAttachments(
+  card: Pick<TrelloCard, "id" | "idAttachmentCover" | "attachments">,
+  salesChannel?: SalesChannel,
+): TrelloAttachment[] {
+  if (salesChannel === "FBM") return selectFbmListingImages(card).slice(0, 2);
+  const main = selectTrelloListingImageAttachments(card)[0];
+  if (!main) return [];
+  const images = selectTrelloImageAttachments(withoutBlankedMockups(card));
+  const mk0 = latestNumberedMk(images, 0);
+  if (!mk0) return [main];
+  const mk1 = latestNumberedMk(images, 1);
+  if (mk1) return [mk0, mk1];
+  return main.id === mk0.id ? [mk0] : [mk0, main];
+}
+
+/** Nhãn dùng để quản lý công việc, không nói gì về sản phẩm. */
+const WORKFLOW_LABEL_PATTERN = /điểm|mockup|listing|\bads\b|\btest$|^fb[am]$|tood/i;
+
+/** Nhãn sản phẩm / dịp / chủ đề trên thẻ, vd "Acrylic Ornament", "Christmas", "Dog Lover". */
+export function trelloProductLabels(card: Pick<TrelloCard, "labels">): string[] {
+  const names = (card.labels || []).map((label) => (label.name || "").trim());
+  return [...new Set(names.filter((name) => name && !WORKFLOW_LABEL_PATTERN.test(name)))];
 }
 
 function sortedAttachmentPreviews(attachment: TrelloAttachment) {
@@ -330,6 +406,7 @@ export interface TrelloCard {
   idList: string;
   idBoard?: string;
   idAttachmentCover?: string | null;
+  labels?: { name?: string | null }[];
   url: string;
   dateLastActivity?: string;
   badges: {
@@ -353,10 +430,28 @@ export interface TrelloBoard {
   url: string;
 }
 
+/** Mã SKU đứng một mình: một từ, chỉ chữ in hoa và số, có ít nhất 3 chữ số. */
+const bareSkuPattern = /^(?=(?:\D*\d){3})[A-Z0-9]{6,}$/;
+
 export function parseTrelloCardTitle(title: string): { sku: string; itemName: string } {
   const trimmed = (title || "").trim();
   if (!trimmed) {
     return { sku: "SKU-UNKNOWN", itemName: "Untitled Product" };
+  }
+
+  // "SKU/", "SKU/Tên sản phẩm", "SKU1/SKU2/". Phần trước "/" phải là một mã liền có số, để "Mug/Cup Set" không bị tách.
+  const matchSlash = trimmed.match(/^([A-Za-z0-9]*\d[A-Za-z0-9]*)\s*\/([\s\S]*)$/);
+  if (matchSlash) {
+    const sku = matchSlash[1].toUpperCase();
+    const parts = matchSlash[2].split("/").map((part) => part.trim());
+    const itemName = parts.filter((part) => part && !bareSkuPattern.test(part)).join("/");
+    return { sku, itemName: itemName || sku };
+  }
+
+  // "SKU Tên sản phẩm": chỉ cách bằng dấu cách, kể cả khi phía sau tên còn có " - " hoặc "_".
+  const [firstWord] = trimmed.split(/\s/, 1);
+  if (firstWord.length < trimmed.length && bareSkuPattern.test(firstWord)) {
+    return { sku: firstWord, itemName: trimmed.slice(firstWord.length).replace(/^[\s_\-–—|:]+/, "") || firstWord };
   }
 
   // Common pattern in product cards: SKU_Item Name or SKU - Item Name
@@ -418,7 +513,7 @@ const sizeLabelPattern = String.raw`(?:(?:product|item)?\s*(?:size|dimensions?|m
 const materialLabelPattern = String.raw`materials?|material\s*types?|material\s*composition|outer\s*materials?|construction\s*materials?|fabric\s*materials?|chất\s*liệu|chat\s*lieu|vật\s*liệu|vat\s*lieu|thành\s*phần\s*chất\s*liệu|thanh\s*phan\s*chat\s*lieu`;
 const colorLabelPattern = String.raw`colors?|colours?|màu(?:\s*sắc)?|mau(?:\s*sac)?`;
 const packageLabelPattern = String.raw`package(?:\s*contents?)?|includes?|bao\s*gồm|bao\s*gom|bộ\s*sản\s*phẩm|bo\s*san\s*pham|phụ\s*kiện|accessories`;
-const personalizationLabelPattern = String.raw`personaliz(?:ation|ed)|customiz(?:ation|ed)|custom|tùy\s*biến|tuy\s*bien|cá\s*nhân\s*hóa|ca\s*nhan\s*hoa`;
+const personalizationLabelPattern = String.raw`(?:thông\s*tin|thong\s*tin|nội\s*dung|noi\s*dung)\s*(?:custom|cá\s*nhân\s*hóa|ca\s*nhan\s*hoa)|personaliz(?:ation|ed)|customiz(?:ation|ed)|custom|tùy\s*biến|tuy\s*bien|cá\s*nhân\s*hóa|ca\s*nhan\s*hoa`;
 const recipientLabelPattern = String.raw`recipients?|target\s*(?:customers?|audience)|gift\s*(?:for|to)|người\s*nhận|nguoi\s*nhan|dành\s*cho|danh\s*cho|đối\s*tượng|doi\s*tuong|quà\s*(?:tặng)?\s*cho|qua\s*(?:tang)?\s*cho`;
 const occasionLabelPattern = String.raw`occasions?|holidays?|events?|dịp(?:\s*lễ)?|dip(?:\s*le)?|ngày\s*lễ|ngay\s*le|sự\s*kiện|su\s*kien`;
 const featuresLabelPattern = String.raw`features?|highlights?|key\s*features?|đặc\s*điểm(?:\s*nổi\s*bật)?|dac\s*diem(?:\s*noi\s*bat)?|tính\s*năng|tinh\s*nang|ưu\s*điểm|uu\s*diem`;
@@ -459,7 +554,8 @@ function labeledDescriptionValue(rawDesc: string, labels: string) {
     if (sameLineValue) return sameLineValue.slice(0, 500);
 
     const nextLine = lines[index + 1] || "";
-    if (nextLine && !isTrelloDescriptionLabel(nextLine)) {
+    // Bỏ qua dòng kẻ "//////" khi nhãn để trống.
+    if (/[\p{L}\p{N}]/u.test(nextLine) && !isTrelloDescriptionLabel(nextLine)) {
       return trimFollowingInlineField(nextLine).slice(0, 500);
     }
     return "";
@@ -500,13 +596,25 @@ function trelloGenericKeywordText(rawDesc: string): string {
   const startIndex = lines.findIndex((line) => Boolean(
     matchTrelloLabeledLine(line, genericKeywordLabelPattern),
   ));
-  if (startIndex === -1) return "";
+  if (startIndex === -1) {
+    // Quên gõ "KW:": nhận dòng đầu tiên nếu nó là danh sách ít nhất 3 cụm ngắn ngăn bằng dấu ";".
+    const firstLine = lines.find(Boolean) || "";
+    const phrases = firstLine.split(";").map((phrase) => phrase.trim()).filter(Boolean);
+    const isKeywordList = phrases.length >= 3
+      && phrases.every((phrase) => phrase.length <= 100 && !/[:=]|https?/i.test(phrase));
+    return isKeywordList ? firstLine : "";
+  }
 
   const startMatch = matchTrelloLabeledLine(
     lines[startIndex],
     genericKeywordLabelPattern,
   );
-  const values = [startMatch?.[1] || ""];
+  // Người dùng hay gõ lặp nhãn: "kw: KW: mug; cup".
+  let firstValue = startMatch?.[1] || "";
+  for (let repeated; (repeated = matchTrelloLabeledLine(firstValue, genericKeywordLabelPattern));) {
+    firstValue = repeated[1];
+  }
+  const values = [firstValue];
   for (let index = startIndex + 1; index < lines.length; index += 1) {
     const line = lines[index];
     if (!looksLikeGenericKeywordContinuation(line)) break;
@@ -519,7 +627,7 @@ function trelloGenericKeywordText(rawDesc: string): string {
 function trelloGenericKeywordPhrases(rawDesc: string): string[] {
   return trelloGenericKeywordText(rawDesc)
     .split(/[,;|\n]+/)
-    .map((value) => stripTrelloListMarker(value).replace(/^[#\s]+|[.\s]+$/g, "").trim())
+    .map((value) => stripTrelloListMarker(value).replace(/^[#*\s]+|[.*\s]+$/g, "").trim())
     .filter((value) => value.length > 1 && !/https?:\/\//i.test(value))
     .slice(0, 50);
 }
@@ -584,6 +692,40 @@ export function formatRawTrelloKeywords(rawDesc: string): string {
   const keywords = trelloGenericKeywordPhrases(rawDesc)
     .map((keyword) => keyword.toLocaleLowerCase());
   return keywords.length ? `${keywords.join("; ")};` : "";
+}
+
+/**
+ * Phần người làm thẻ ghi. Bỏ khung AUTO_… THE_END và nhật ký "### Mockup custom" do bot điền,
+ * để tạo lại listing không bị viết theo bài cũ.
+ */
+export function trelloOperatorDescription(rawDesc: string): string {
+  return (rawDesc || "")
+    .replace(/^[ \t*]*AUTO_[A-Z]+[ \t]*:[\s\S]*?(?:^[ \t*]*THE_END\b.*$|(?=^#{1,6}[ \t]*Mockup custom)|(?![\s\S]))/gim, "")
+    .replace(/^#{1,6}[ \t]*Mockup custom[ \t]*$(?:\r?\n[ \t]*(?:-[ \t]*\*\*.*)?$)*/gim, "")
+    .replace(/^[ \t]*(?:\/{3,}|-{3,})[ \t]*$/gm, "")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/**
+ * Thẻ có chữ personalized/custom nhưng không có dòng "custom:" → chỉ nêu những gì từ khóa và lưu ý gọi tên
+ * ("custom photo mug" → photo), không suy ra từ hình.
+ */
+export function impliedPersonalization(text: string): string {
+  const options = [
+    [/\b(?:photos?|pictures?)\b/i, "photo"],
+    [/\b(?:custom|personali[sz]ed|customized|family|with|your)\s+(?:\w+\s+)?names?\b/i, "name"],
+    [/\b(?:custom|personali[sz]ed|with|your)\s+(?:\w+\s+)?(?:dates?|years?)\b/i, "date or year"],
+    [/\b(?:custom|personali[sz]ed|with|your)\s+(?:\w+\s+)?(?:text|quotes?|messages?)\b/i, "text"],
+  ].filter(([pattern]) => (pattern as RegExp).test(text)).map(([, option]) => option);
+  return options.length
+    ? `Personalized item. The buyer can personalize: ${options.join(", ")}. Mention no other option.`
+    : "Personalized item. Invite the buyer to personalize it, in general words only: name no option, and never write that options are missing or unspecified.";
+}
+
+/** Từ khóa chính khi thẻ chỉ ghi SKU: cụm đầu tiên gọi tên sản phẩm, bỏ qua cụm quà tặng như "valentines day custom gifts". */
+export function mainKeywordFromPhrases(phrases: readonly string[]): string {
+  return phrases.find((phrase) => !/\b(?:gifts?|presents?)\b/i.test(phrase)) || phrases[0] || "";
 }
 
 /** Giữ các cụm từ khóa đầu tiên cho vừa giới hạn byte của Amazon; bỏ nguyên cụm, không cắt giữa chừng. */

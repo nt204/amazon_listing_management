@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { arrangeVariationItems, skusInVariationSets, skuVariationPrefix } from "../lib/sku-variation";
 
 const automationScript = join(process.cwd(), "scripts", "excel-automation.py");
 
@@ -265,4 +266,227 @@ workbook.save(sys.argv[1])
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
+});
+
+test("a parent/child file is saved from its first child row and can be edited again without the file", () => {
+  const directory = mkdtempSync(join(tmpdir(), "template-child-source-test-"));
+  const template = join(directory, "family.xlsx");
+  const payload = join(directory, "payload.json");
+  const prepared = join(directory, "prepared.xlsx");
+  const edited = join(directory, "edited.xlsx");
+  type Scan = { prefilled_fields: Array<{ id: string; value: string; input_type: string; options: string[]; keep_by_default: boolean }> };
+  const run = (...args: string[]) => execFileSync("python3", [automationScript, ...args], { encoding: "utf8", stdio: "pipe" });
+  const values = (file: string) => Object.fromEntries(
+    (JSON.parse(run("scan_required_fields", file)) as Scan).prefilled_fields.map((field) => [field.id.split("[")[0], field.value]),
+  );
+  const save = (source: string, target: string, fieldValues: Record<string, string>, clearedFields: string[]) => {
+    writeFileSync(payload, JSON.stringify({ brand_name: "B", field_values: fieldValues, cleared_fields: clearedFields }));
+    run("prepare_standalone", source, payload, target);
+  };
+  try {
+    execFileSync("python3", ["-c", String.raw`
+import sys
+from openpyxl import Workbook
+from openpyxl.worksheet.datavalidation import DataValidation
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&labelRow=2&dataRow=4&contributorId=amzn1.cr.o.SHOPA&ptds=U0hJUlQ%3D"
+m = "[marketplace_id=ATVPDKIKX0DER]"
+cells = [
+    ("contribution_sku#1.value", "P1", "C1", "C2"), ("product_type#1.value", "SHIRT", "SHIRT", "SHIRT"),
+    (f"parentage_level{m}#1.value", "Parent", "Child", "Child"),
+    (f"child_parent_sku_relationship{m}#1.parent_sku", None, "P1", "P1"),
+    (f"item_name{m}#1.value", "Parent", "One", "Two"), (f"product_description{m}#1.value", None, "One", "Two"),
+    (f"generic_keyword{m}#1.value", None, None, None), *[(f"bullet_point{m}#{i}.value", None, None, None) for i in range(1, 6)],
+    (f"main_product_image_locator{m}#1.media_location", None, None, None), (f"brand{m}#1.value", "B", "B", "B"),
+    ("amzn1.volt.ca.product_id_type", None, "UPC", "UPC"), ("amzn1.volt.ca.product_id_value", None, "111", "222"),
+    (f"main_offer_image_locator{m}#1.media_location", None, "https://old/1.jpg", None),
+    (f"list_price{m}#1.value", None, 19.99, 24.99), (f"fit_type{m}#1.value", None, "Regular", "Slim"),
+]
+for column, (header, *rows) in enumerate(cells, 1):
+    sheet.cell(2, column).value = header.split("[")[0]
+    sheet.cell(3, column).value = header
+    for row, value in enumerate(rows, 4):
+        sheet.cell(row, column).value = value
+options = DataValidation(type="list", formula1='"Regular,Slim"', showErrorMessage=True)
+sheet.add_data_validation(options)
+options.add("S4:S100")
+suggestions = DataValidation(type="list", formula1='"Delete Offer"', showErrorMessage=False)
+sheet.add_data_validation(suggestions)
+suggestions.add("R4:R100")
+workbook.save(sys.argv[1])
+`, template], { stdio: "pipe" });
+
+    const scan = JSON.parse(run("scan_required_fields", template)) as Scan;
+    const dropped = scan.prefilled_fields.filter((field) => !field.keep_by_default);
+    assert.deepEqual(dropped.map((field) => field.value), ["UPC", "111", "https://old/1.jpg"]);
+    assert.deepEqual(scan.prefilled_fields.find((field) => field.value === "Regular")?.options, ["Regular", "Slim"]);
+
+    assert.deepEqual(
+      ["Regular", "19.99"].map((value) => scan.prefilled_fields.find((field) => field.value === value)?.input_type),
+      ["select", "text"],
+      "ô giá có danh sách gợi ý vẫn phải gõ được",
+    );
+
+    save(template, prepared, {}, dropped.map((field) => field.id));
+    assert.deepEqual(values(prepared), { list_price: "19.99", fit_type: "Regular" });
+
+    const id = (prefix: string) => scan.prefilled_fields.find((field) => field.id.startsWith(prefix))!.id;
+    save(prepared, edited, { [id("list_price")]: "21.5" }, [id("fit_type")]);
+    assert.deepEqual(values(edited), { list_price: "21.5" });
+    const cellType = execFileSync("python3", ["-c",
+      "import sys; from openpyxl import load_workbook; print(type(load_workbook(sys.argv[1])['Template']['R4'].value).__name__)",
+      edited], { encoding: "utf8" }).trim();
+    assert.equal(cellType, "float");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a size list follows the chosen size class like Excel does", () => {
+  const directory = mkdtempSync(join(tmpdir(), "template-dependent-options-test-"));
+  const template = join(directory, "sizes.xlsx");
+  const payload = join(directory, "payload.json");
+  const size = "shirt_size[marketplace_id=ATVPDKIKX0DER]#1.size";
+  const sizeClass = "shirt_size[marketplace_id=ATVPDKIKX0DER]#1.size_class";
+  const scan = (fieldValues: Record<string, string>, clearedFields: string[] = []) => {
+    writeFileSync(payload, JSON.stringify({ field_values: fieldValues, cleared_fields: clearedFields }));
+    return JSON.parse(execFileSync("python3", [automationScript, "scan_required_fields", template, payload], { encoding: "utf8" })) as {
+      dependent_options: Record<string, string[]>; option_controllers: string[];
+    };
+  };
+  try {
+    execFileSync("python3", ["-c", String.raw`
+import sys
+from openpyxl import Workbook
+from openpyxl.workbook.defined_name import DefinedName
+from openpyxl.worksheet.datavalidation import DataValidation
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&labelRow=2&dataRow=4&contributorId=amzn1.cr.o.SHOPA&ptds=U0hJUlQ%3D"
+m = "[marketplace_id=ATVPDKIKX0DER]"
+for column, (header, value) in enumerate([
+    ("contribution_sku#1.value", None), ("product_type#1.value", "SHIRT"), (f"item_name{m}#1.value", None),
+    (f"shirt_size{m}#1.size_class", "Alpha"), (f"shirt_size{m}#1.size", "Large"),
+], 1):
+    sheet.cell(2, column).value = header
+    sheet.cell(3, column).value = header
+    sheet.cell(4, column).value = value
+lists = workbook.create_sheet("Dropdown Lists")
+for row, values in enumerate([("Alpha", "Alpha", "Large", "32", "Large"), ("Numeric", "Numeric", None, None, "32")], 1):
+    for column, value in enumerate(values, 1):
+        lists.cell(row, column).value = value
+base = "SHIRTshirt_sizemarketplace_idATVPDKIKX0DER1.size"
+for name, cells in ((base + "_class.Alpha.size", "$C$1"), (base + "_class.Numeric.size", "$D$1"), (base, "$E$1:$E$2")):
+    workbook.defined_names[name] = DefinedName(name, attr_text="'Dropdown Lists'!" + cells)
+prefix = 'IF(ISNUMBER(VALUE(LEFT(B4,1))),"_","")&SUBSTITUTE(SUBSTITUTE(B4,"-","_")," ","")&'
+narrow = prefix + '"shirt_sizemarketplace_idATVPDKIKX0DER1.size_class."&VLOOKUP(D4,\'Dropdown Lists\'!$A$1:$B$16000,2,FALSE)&".size"'
+wide = prefix + '"shirt_sizemarketplace_idATVPDKIKX0DER1.size"'
+sizes = DataValidation(type="list", showErrorMessage=True,
+    formula1=f'IF(NOT(ISERROR(INDIRECT({narrow}))),INDIRECT({narrow}),INDIRECT({wide}))')
+sheet.add_data_validation(sizes)
+sizes.add("E4:E100")
+workbook.save(sys.argv[1])
+`, template], { stdio: "pipe" });
+    assert.deepEqual(scan({}).option_controllers, [sizeClass]);
+    assert.deepEqual(scan({}).dependent_options[size], ["Large"]);
+    assert.deepEqual(scan({ [sizeClass]: "Numeric" }).dependent_options[size], ["32"]);
+    assert.deepEqual(scan({}, [sizeClass]).dependent_options[size], ["Large", "32"], "chưa chọn Size Class thì hiện đủ");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("a variation template groups cards by SKU prefix under one parent", () => {
+  const directory = mkdtempSync(join(tmpdir(), "template-variation-test-"));
+  const template = join(directory, "variation.xlsx");
+  const payload = join(directory, "payload.json");
+  const output = join(directory, "output.xlsx");
+  const run = (...args: string[]) => execFileSync("python3", args, { encoding: "utf8", stdio: "pipe" });
+  const fill = (theme: string, skus = ["TSTT1221VT07C", "HOTT1221VT01C", "TSTT1221VT06C"], parentSku?: string) => {
+    const sets = skusInVariationSets(skus);
+    const items = skus.map((sku) => ({
+      sku, parent_sku: parentSku, in_variation_set: sets.has(sku) || Boolean(parentSku) || theme === "SIZE", brand: "B", image_urls: [`https://x/${sku}.jpg`],
+      listing: { title: `Title ${sku}`, description: "D", bullet_points: ["1", "2", "3", "4", "5"], backend_search_terms: "k" },
+    }));
+    writeFileSync(payload, JSON.stringify({
+      items: theme ? arrangeVariationItems(items) : items,
+      variation: theme ? { theme } : null,
+    }));
+    run(automationScript, "fill", template, payload, output);
+    return JSON.parse(run("-c", String.raw`
+import json, sys
+from openpyxl import load_workbook
+sheet = load_workbook(sys.argv[1])["Template"]
+print(json.dumps([[cell.value or "" for cell in row[:12]] + [row[5].fill.fill_type or ""] for row in sheet.iter_rows(min_row=4, max_row=9)]))
+`, output)) as string[][];
+  };
+  try {
+    run("-c", String.raw`
+import sys
+from openpyxl import Workbook
+from openpyxl.worksheet.datavalidation import DataValidation
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&labelRow=2&dataRow=4&contributorId=amzn1.cr.o.SHOPA&ptds=U0hJUlQ%3D"
+m = "[marketplace_id=ATVPDKIKX0DER]"
+cells = [
+    ("contribution_sku#1.value", "STANDALONE_TEMPLATE"), (f"parentage_level{m}#1.value", None),
+    (f"child_parent_sku_relationship{m}#1.parent_sku", None), ("variation_theme#1.name", None),
+    (f"item_name{m}#1.value", "T"), (f"size{m}#1.value", "Large"), (f"list_price{m}#1.value", "19.99"),
+    (f"color{m}#1.standardized_values#1", "Multicolor"), (f"color{m}#1.value", "Red"),
+    (f"swatch_product_image_locator{m}#1.media_location", None), ("purchasable_offer#1.our_price", "14.99"),
+    (f"model_number{m}#1.value", "Style"), ("product_type#1.value", "SHIRT"), (f"product_description{m}#1.value", "D"),
+    (f"generic_keyword{m}#1.value", None), *[(f"bullet_point{m}#{i}.value", None) for i in range(1, 6)],
+    (f"main_product_image_locator{m}#1.media_location", None), (f"brand{m}#1.value", "B"),
+]
+for column, (header, value) in enumerate(cells, 1):
+    sheet.cell(2, column).value = header.split("[")[0]
+    sheet.cell(3, column).value = header
+    sheet.cell(4, column).value = value
+themes = DataValidation(type="list", formula1='"STYLE,SIZE,COLOR,SIZE_NAME (Deprecated: Do Not Use)"', showErrorMessage=True)
+sheet.add_data_validation(themes)
+themes.add("D4:D100")
+workbook.save(sys.argv[1])
+`, template);
+
+    const scan = JSON.parse(run(automationScript, "scan_required_fields", template)) as { variation_themes: string[] };
+    assert.deepEqual(scan.variation_themes, ["COLOR", "SIZE"], "bỏ kiểu đã ngừng dùng và kiểu không có cột để điền");
+
+    const child = (sku: string, parent: string) =>
+      [sku, "Child", parent, "COLOR", `Title ${sku}`, "Large", "19.99", "Multicolor", sku, `https://x/${sku}.jpg`, "14.99", "Style", ""];
+    const parent = (sku: string, first: string) =>
+      [sku, "Parent", "", "COLOR", `Title ${first}`, "Large", "19.99", "Multicolor", sku, `https://x/${first}.jpg`, "", "Style_MAIN", ""];
+    const ts = "TSTT1221VT_MAIN";
+    assert.deepEqual(fill("COLOR").slice(0, 5), [
+      parent(ts, "TSTT1221VT06C"), child("TSTT1221VT06C", ts), child("TSTT1221VT07C", ts),
+      ["HOTT1221VT01C", "", "", "", "Title HOTT1221VT01C", "Large", "19.99", "Multicolor", "Red", "", "14.99", "Style", ""],
+      Array(13).fill(""),
+    ], "bộ có parent lấy nội dung của SKU nhỏ nhất, thẻ đứng một mình là listing lẻ");
+    assert.deepEqual(fill("COLOR", ["TSTT1221VT07C"], "OLD-PARENT").slice(0, 2), [
+      child("TSTT1221VT07C", "OLD-PARENT"), Array(13).fill(""),
+    ], "gắn vào parent có sẵn thì không tạo dòng parent");
+    const bySize = fill("SIZE", ["TSTT1221VT07C"]);
+    assert.deepEqual([bySize[1][5], bySize[1][8], bySize[1][12]], ["", "Red", "solid"], "size không có trên thẻ thì để ô vàng");
+    const single = fill("");
+    assert.deepEqual(single[0].slice(0, 6), ["TSTT1221VT07C", "", "", "", "Title TSTT1221VT07C", "Large"]);
+    assert.deepEqual([single[0][8], single[0][9], single[3][0]], ["Red", "", ""], "không bật biến thể thì mỗi SKU một dòng");
+    assert.throws(() => fill("STYLE"), /không hỗ trợ kiểu biến thể/);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("variation sets follow the FBM SKU convention", () => {
+  assert.equal(skuVariationPrefix("TSTT1221VT06C"), "TSTT1221VT");
+  assert.equal(skuVariationPrefix("Aott0625f03c"), "AOTT0625F");
+  assert.equal(skuVariationPrefix("DCTT04286709C"), "DCTT042867", "mã ngách kết thúc bằng số");
+  assert.equal(skuVariationPrefix("TSTT04256B010C"), skuVariationPrefix("TSTT04256B012C"));
+  assert.equal(skuVariationPrefix("LOGO"), "LOGO", "SKU không theo quy ước thì đứng một mình");
 });

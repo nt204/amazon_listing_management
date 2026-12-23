@@ -17,6 +17,10 @@ export interface ExcelImportResult {
 
 export interface AmazonTemplateItem {
   sku: string;
+  /** Thuộc bộ parent/child; không có = xuất một dòng lẻ. */
+  in_variation_set?: boolean;
+  /** Parent có sẵn trên Amazon để gắn vào; bỏ trống thì tạo parent mới. */
+  parent_sku?: string;
   image_urls: string[];
   brand: string;
   listing: StoredListing["current_listing"];

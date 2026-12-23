@@ -1,5 +1,5 @@
 import ruleData from "@/config/listing-rules.json";
-import type { ListingInput, Marketplace } from "@/lib/types";
+import type { ListingInput, Marketplace, SalesChannel } from "@/lib/types";
 
 interface OcrRules {
   enabled: boolean;
@@ -52,6 +52,11 @@ interface RuleProfile {
   generation: {
     field_revision_rules: Record<"title" | "bullet_points" | "description" | "backend_search_terms", string>;
   };
+  /** Chỉ ghi phần khác với quy tắc chung; mọi thứ còn lại FBA và FBM dùng chung. */
+  channel_overrides?: Partial<Record<SalesChannel, {
+    limits?: Partial<RuleProfile["limits"]>;
+    field_revision_rules?: Partial<RuleProfile["generation"]["field_revision_rules"]>;
+  }>>;
 }
 
 interface ListingRuleRegistry {
@@ -102,12 +107,22 @@ export function getRuleRegistry() {
   return cachedRegistry;
 }
 
-export function getRuleProfile(input?: { configuration: { rule_profile?: string } }) {
+export function getRuleProfile(input?: { configuration: { rule_profile?: string; sales_channel?: SalesChannel } }): RuleProfile {
   const registry = getRuleRegistry();
   const requested = input?.configuration.rule_profile?.trim() || registry.default_profile;
   const profile = registry.profiles[requested];
   if (!profile) throw new Error(`Unknown listing rule profile '${requested}'.`);
-  return profile;
+  const channel = input?.configuration.sales_channel;
+  const override = channel && profile.channel_overrides?.[channel];
+  if (!override) return profile;
+  return {
+    ...profile,
+    limits: { ...profile.limits, ...override.limits },
+    generation: {
+      ...profile.generation,
+      field_revision_rules: { ...profile.generation.field_revision_rules, ...override.field_revision_rules },
+    },
+  };
 }
 
 export function getMarketplaceRules(input: Pick<ListingInput, "marketplace" | "configuration">) {

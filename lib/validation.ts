@@ -23,6 +23,8 @@ export interface ListingAnalysisContext {
   competitorProfile?: CompetitorProfile;
 }
 
+const INTERNAL_NOTE_PATTERN = /\b(?:card|brief|listing|input|notes?|information)\s+(?:does not|doesn['’]t|do not|don['’]t)\s+(?:specify|state|mention|list|name|say)\b|\bnot\s+(?:specified|stated)\b|\bunspecified\b/i;
+
 function normalize(value: string) {
   return value
     .toLowerCase()
@@ -102,7 +104,8 @@ export function analyzeListing(
       message: `Title contains prohibited characters: ${unique(prohibitedTitleCharacters).join(" ")}.`,
     });
   }
-  const requiredOpening = input.brand.trim();
+  // Title FBM mở bằng "Personalized" / từ khóa chính, không mở bằng brand.
+  const requiredOpening = input.configuration.sales_channel === "FBM" ? "" : input.brand.trim();
   if (
     requiredOpening &&
     !listing.title.toLocaleLowerCase().startsWith(requiredOpening.toLocaleLowerCase())
@@ -113,7 +116,18 @@ export function analyzeListing(
       message: "Title must begin with the supplied brand.",
     });
   }
-  if (!includesPhrase(listing.title, input.main_keyword)) {
+  // FBM bán từng món nên title được đổi số ít/số nhiều của từ khóa ("horse ornaments" → "Horse Ornament"),
+  // hoặc dùng một cụm KW cụ thể hơn trên thẻ.
+  const comparable = input.configuration.sales_channel === "FBM"
+    ? (value: string) => normalize(value).replace(/([a-z]{2,}[^s])s\b/g, "$1")
+    : (value: string) => value;
+  const titleKeywords = input.configuration.sales_channel === "FBM"
+    ? [input.main_keyword, ...[...input.related_keywords, ...input.backend_keywords].filter((keyword) => keyword.trim().includes(" "))]
+    : [input.main_keyword];
+  if (
+    input.main_keyword.trim()
+    && !titleKeywords.some((keyword) => includesPhrase(comparable(listing.title), comparable(keyword)))
+  ) {
     errors.push({
       field: "title",
       code: "MAIN_KEYWORD_MISSING",
@@ -148,6 +162,17 @@ export function analyzeListing(
       errors.push({ field: `bullet_points[${index}]`, code: "BULLET_PROHIBITED_CONTENT", message: `Bullet ${index + 1} contains promotional, guarantee, link, or emoji content.` });
     }
   });
+  // Lời dặn nội bộ (thẻ Trello, dữ liệu còn thiếu) lọt vào bài đăng thì khách đọc được.
+  const texts: Array<[string, string]> = [
+    ["title", listing.title],
+    ...listing.bullet_points.map((bullet, index): [string, string] => [`bullet_points[${index}]`, bullet]),
+    ["description", listing.description],
+  ];
+  for (const [field, text] of texts) {
+    if (INTERNAL_NOTE_PATTERN.test(text)) {
+      errors.push({ field, code: "INTERNAL_NOTE_LEAK", message: "Text mentions the internal brief or missing information. Rewrite it for the shopper." });
+    }
+  }
   if (input.configuration.generate_description && !listing.description.trim()) {
     errors.push({ field: "description", code: "DESCRIPTION_MISSING", message: "Description is required." });
   } else if (listing.description.length > policy.descriptionMax) {

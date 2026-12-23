@@ -114,6 +114,9 @@ export const listingInputSchema = z.object({
     }),
   configuration: z.object({
     rule_profile: cleanedString.max(120).optional().default(""),
+    sales_channel: z.enum(["FBA", "FBM"]).optional(),
+    variation_set: z.boolean().optional(),
+    variation_parent_sku: cleanedString.max(40).optional(),
     ai_provider: z.enum(["auto", "gemini", "openai"]),
     gemini_model: cleanedString.refine(
       (value) => getGeminiModels().some((model) => model.id === value),
@@ -132,6 +135,9 @@ export const listingInputSchema = z.object({
     generate_search_terms: z.boolean(),
   }),
 });
+
+/** Thẻ Trello có thể chỉ ghi SKU, không có từ khóa nào → để trống, AI dựa vào ảnh và mô tả. Form nhập tay vẫn bắt buộc. */
+export const trelloListingInputSchema = listingInputSchema.extend({ main_keyword: cleanedString });
 
 export const keywordResearchRequestSchema = z.object({
   marketplace: z.enum(["US", "UK", "DE"]),

@@ -143,7 +143,7 @@ function operatorInput(input: ListingInput) {
     marketplace: input.marketplace,
     product_type_hint: input.product_type,
     brand: input.brand || undefined,
-    main_keyword: input.main_keyword,
+    main_keyword: input.main_keyword || undefined,
     keyword_candidates: input.related_keywords,
     preferred_backend_keywords: input.backend_keywords,
     target_customer: input.research.target_customer || undefined,
@@ -173,20 +173,63 @@ function ocrInput(ocr: LocalOcrResult | undefined, brief: ProductBrief | undefin
   return (brief?.exact_text || []).map((text) => ({ text }));
 }
 
-function buildPrompt(
+// Phần FBA và FBM viết khác nhau. Mọi quy tắc còn lại trong buildPrompt (không bịa, tên thương hiệu, từ khóa…) dùng chung.
+const FBA_TITLE_RULES = `- Title: follow this slot order: [BRAND] [CORE PRODUCT TYPE], [THEME/DESIGN] [PRIMARY SEARCH INTENT] [RECIPIENT], [KEY ATTRIBUTE/USE] [FEATURE], [SIZE/COUNT]. Keep supported slots in this order. Do not output brackets or plus signs.
+- Use the exact supplied brand.`;
+
+const FBM_TITLE_RULES = `- Title: write it the way a shopper would describe this exact gift. It should answer: what is it, what makes this design different, who is it for, and when is it given. Choose the order and separators (" - " or commas) that read best for this product; these are shapes to vary, not a template to fill:
+  * Personalized [main keyword] - [different search phrase] - [occasions] Gift For [recipient] - [what is customized] [material] [product]
+  * Personalized [main keyword], [theme or design] [product] For [recipient] - [occasions] Gift - [material or key detail]
+- Begin with "Personalized" (or "Custom") when operator.product_facts.personalization is present, without doubling it if the main keyword already starts that way. Otherwise begin with the main keyword. Do not put the brand in the title.
+- Every segment must add something new. A second search phrase has to bring a new angle (hobby, relationship, style, use), not the main keyword reworded. If there is no good one, leave it out and use the room for the recipient, occasions, or a detail shoppers search for.
+- Say who the gift is for whenever the design, labels, or keywords make it clear (e.g. horse lovers, couples, a hockey coach). Add "From ..." only when the design shows that relationship.
+- Every segment must be a complete phrase that names a real thing: never end on a bare adjective or material. When the product word is already used twice, close with a natural alternative such as Keepsake, Decoration, Cup, Tee, or Decor.`;
+
+const FBA_BULLET_ANGLES = `- Cover these angles flexibly based on verified product facts:
+  1. Primary benefit & aesthetic appeal (visual hook, core emotional or functional value).
+  2. Design, artwork & craftsmanship (details clearly visible on mockups or stated in notes).
+  3. Physical specifications (material, size, structure — strictly as verified from description/images).
+  4. Versatility, placement & care (where and how to display, use, wear, or care for the item).
+  5. Occasion & gifting (thoughtful gift idea for relevant recipients or celebrations).`;
+
+const FBM_BULLET_ANGLES = `- The five bullets together should cover the points below. Usually the design comes first and personalization second, but merge, reorder, or swap points when this product sells better another way:
+  * The design and what it means: pick the two to four details that carry the feeling and connect them to the person or memory. A sentence that would fit any other product is wrong here.
+  * Personalization: name every stated option and say where each one sits on the design (e.g. names on the hat bands, year on the lower banner). A photo option is a main selling point, so never leave it out. An option counts as stated when it appears in operator.product_facts.personalization, the notes, or the keywords (e.g. "custom photo mug" states a photo; "custom name ornament" states a name).
+  * Living with it: where it hangs, sits, or gets used, and the people and occasions it suits.
+  * What it is made of: only what the input states or the images clearly show.
+  * Something useful before buying or using it: supplied care, a handling note shown on the images, or a reminder to check the personalization. No seller contact or satisfaction promises.
+- Voice, for bullets and description: write like a real person who makes these gifts and is telling a friend about this one. Plain words, natural rhythm, and nothing you would feel silly saying out loud.
+  * Mix short and longer sentences, and vary how they begin. A contraction or a touch of humor is fine when the design is playful; stay gentle for memorial or faith themes.
+  * Say the concrete thing instead of praising it: a moment, a habit, a place in the house, the look on someone's face.
+  * Avoid stock phrases and padded endings such as "creating a meaningful keepsake", "making it a thoughtful gift", "adds a personal touch", "a testament to", "turns X into a keepsake", "whether you are", "heartfelt", "cherished", "seamlessly", and "elevate". Do not end sentence after sentence with an -ing clause.
+  * Stop when the point is made. A shorter honest line beats a longer one that repeats itself.
+  * Headers are short and belong to this design, like a line you might print on its gift tag, not a category such as ARTWORK, READY TO HANG, or CUSTOM NAME DETAIL.
+  * Flat: "A lighthouse appears above blue waves, surrounded by gulls and a rope border, creating a meaningful coastal keepsake."
+  * Natural: "Some people always find their way home. This lighthouse is for them, standing steady over the same blue waves they grew up beside."
+- Do not list every object in the picture, and leave out any pose, direction, or detail you are not sure about.
+- Names, dates, photos, and placeholder wording printed in the personalization area are only samples: never write them in any field, and never explain that the pictured text or photo is a sample. Fixed slogans that belong to the design may be quoted.`;
+
+const FBA_KEYWORD_RULE = `- PRIMARY SEARCH INTENT must contain operator.main_keyword using the same words in the same order; letter casing may change for natural Title Case. This is required in every title. A distinct relevant measured or related keyword may supplement the main keyword but must never replace it. State the product type and any count only once: when the main keyword already names the product, let it serve as the CORE PRODUCT TYPE slot instead of adding a second product name.`;
+
+const FBM_KEYWORD_RULE = `- The title must contain operator.main_keyword, or a more specific phrase from operator.keyword_candidates that names the same product (e.g. personalized photo mug instead of personalized mug). Keep the words of the phrase in order, but write the product in the singular, since one item is sold: "horse ornaments" becomes "Horse Ornament". When the phrase does not name the product, name the product right after it.`;
+
+/** Export cho test. */
+export function buildPrompt(
   input: ListingInput,
   ocr: LocalOcrResult | undefined,
   options: GenerationOptions,
   titleBlueprint: TitleBlueprint,
 ) {
   const policy = getPolicy(input);
+  const isFbm = input.configuration.sales_channel === "FBM";
   return `Create one Amazon ${input.marketplace} listing.
 
 Requirements:
-- Title: follow this slot order: [BRAND] [CORE PRODUCT TYPE], [THEME/DESIGN] [PRIMARY SEARCH INTENT] [RECIPIENT], [KEY ATTRIBUTE/USE] [FEATURE], [SIZE/COUNT]. Keep supported slots in this order. Do not output brackets or plus signs.
-- Use the exact supplied brand.
+${isFbm ? FBM_TITLE_RULES : FBA_TITLE_RULES}
 - CORE PRODUCT TYPE: Accurately identify what the item physically is by examining the attached product mockup images, the card title, and description facts (e.g., Slate Plaque, Ceramic Mug, Pop-Up Card, Wall Art Plaque, Throw Blanket, Wooden Sign, Acrylic Night Light, etc.). Do NOT assume or force any fixed product category. Identify the exact physical product form.
-- PRIMARY SEARCH INTENT must contain operator.main_keyword using the same words in the same order; letter casing may change for natural Title Case. This is required in every title. A distinct relevant measured or related keyword may supplement the main keyword but must never replace it. State the product type and any count only once: when the main keyword already names the product, let it serve as the CORE PRODUCT TYPE slot instead of adding a second product name.
+${input.main_keyword.trim()
+    ? (isFbm ? FBM_KEYWORD_RULE : FBA_KEYWORD_RULE)
+    : "- PRIMARY SEARCH INTENT: no main keyword was supplied. Use the natural shopper phrase for the exact product visible in the images and stated in the description. Never put an SKU or internal code in the listing."}
 - Relevance outranks search volume. Never use a keyword that changes the product type, placement, recipient, or use. Gift intent must not replace the core product type.
 - RECIPIENT must be a specific target person or relationship (e.g. "for Mom", "for Men", "for Teachers") ONLY when supported by input data or by the plain meaning of the design (e.g. Pop Pop means grandpa, a stethoscope design suits nurses, a forecast joke suits meteorologists). NEVER write generic filler phrases like "for buyers", "for gift buyers", "for shoppers", "for customers", or "for recipient". If no specific target recipient is specified, omit the recipient slot completely.
 - Fill every supported slot with distinct information. Omit unsupported slots and their separators; never invent content merely to complete the formula.
@@ -195,13 +238,8 @@ Requirements:
 - Return the final polished title yourself. The server only cleans spacing and enforces the hard length limit.
 - Bullets: write exactly 5 detailed, information-rich Amazon bullets of about ${policy.bulletTargetMin}-${Math.min(policy.bulletTargetMax, policy.bulletMax)} characters each, as plain text in this exact format: BENEFIT-LED HEADER IN CAPS: Natural sentence.
 - Build each bullet as hook or key benefit + verified feature + customer benefit + relevant use case. Add relevant keywords naturally without keyword stuffing.
-- Cover these angles flexibly based on verified product facts:
-  1. Primary benefit & aesthetic appeal (visual hook, core emotional or functional value).
-  2. Design, artwork & craftsmanship (details clearly visible on mockups or stated in notes).
-  3. Physical specifications (material, size, structure — strictly as verified from description/images).
-  4. Versatility, placement & care (where and how to display, use, wear, or care for the item).
-  5. Occasion & gifting (thoughtful gift idea for relevant recipients or celebrations).
-  * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process, telling the shopper to click "Customize Now". Name only the options (photo, name, date, text) that the input states or the design clearly shows as customizable; when none are stated or shown, say only that the item can be personalized and never list possible options. If the product is standard (non-custom), do NOT include "Customize Now".
+${isFbm ? FBM_BULLET_ANGLES : FBA_BULLET_ANGLES}
+  * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process, telling the shopper to click "Customize Now". Name only the options (photo, name, date, text) that the input states. For each stated option, find it in the attached images and say where it sits (e.g. add two names to the hat bands and a year on the lower banner); if you cannot find it, name the option without a location. Names, dates, photos, and messages printed in the artwork are samples: when the input does not state that they can be changed, say only that the item can be personalized and never list or imply options. If the product is standard (non-custom), do NOT include "Customize Now".
   * Adapt the angles to the product's category, using only supported facts:
     - Apparel and socks: garment type, neckline and sleeve or sock height, fabric, size range, what to wear it with, care if supplied.
     - Drinkware: capacity, material, handle or lid, drinks and places it suits, care if supplied.
@@ -213,7 +251,7 @@ Requirements:
     - Anything else: what it is, how it is used, and the details a buyer of that item would check first.
   * If any specific angle lacks verified evidence, replace it with another verified benefit or use case. Keep every bullet distinct.
 - Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action (the Customize Now step above is the only exception).
-- Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; create a detailed product narrative that opens with the primary purpose, then explains supported design, physical details, use context, audience, and occasions in natural paragraphs. Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
+- Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; ${isFbm ? "tell it as a warm story: open with the person, relationship, or moment this exact design celebrates, let the artwork and the stated personalization come in naturally rather than as an inventory, and work in" : "create a detailed product narrative that opens with the primary purpose, then explains"} supported design, physical details, use context, audience, and occasions in natural paragraphs. Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
 - Keyword Integration:
   * Actively weave relevant search phrases and keywords from operator.keyword_candidates and operator.preferred_backend_keywords into the title, bullets, and description where they naturally describe the product's verified theme, use, recipient, or setting. Do NOT keyword-stuff; weave them in naturally.
 - Generic keywords (backend search terms): ${input.configuration.generate_search_terms ? `return one space-separated string in generic_keywords within ${policy.searchTermsMaxBytes} bytes, prioritizing unused high-value terms from operator.preferred_backend_keywords and operator.keyword_candidates that are not already heavily covered in the visible copy, followed by relevant synonyms, audience, and occasion terms` : "return an empty generic_keywords string"}; no punctuation, brands, competitor names, ASINs, filler, subjective claims, or duplicate words.
