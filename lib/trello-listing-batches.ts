@@ -14,6 +14,7 @@ import { objectStorageDriver, putStoredObject, r2KeyPrefix } from "@/lib/object-
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
 import { skusInVariationSets, splitVariationSets } from "@/lib/sku-variation";
 import { invalidateCachePattern } from "@/lib/redis";
+import { listingReviewNote } from "@/lib/validation";
 
 export interface TrelloListingBatchRecord {
   id: string;
@@ -446,10 +447,11 @@ async function executeBatchItemTask(params: {
     });
 
     // Thành công
+    const reviewNote = listingReviewNote(result.listing.result.policy_validation.errors);
     await sql`
       UPDATE trello_listing_batch_items
       SET status = 'completed', progress = 100, current_stage = 'complete',
-          stage_message = 'Đã hoàn tất listing.',
+          stage_message = ${reviewNote || "Đã hoàn tất listing."},
           listing_id = ${result.listing.id},
           trello_attachment_id = ${result.trelloAttachment?.id || null},
           sku = ${result.sku},
@@ -493,6 +495,7 @@ interface ResolvedBatchItem {
   batchItemId: string;
   cardId: string;
   item: AmazonTemplateItem;
+  reviewNote: string;
   templateId: string;
   template: NonNullable<Awaited<ReturnType<typeof getListingTemplate>>>;
 }
@@ -553,6 +556,7 @@ async function resolveBatchItems(
       resolvedItems[index] = {
         batchItemId: item.id,
         cardId: item.card_id,
+        reviewNote: listingReviewNote(stored.result.policy_validation.errors),
         templateId: resolvedTemplate.id,
         template: resolvedTemplate,
         item: {
@@ -671,7 +675,7 @@ async function attachVariationSetFiles(resolvedItems: ResolvedBatchItem[]): Prom
   if (!template?.metadata.variation) return;
   const { apiKey, token } = getTrelloServerCredentials();
   const sql = await getDatabaseClient();
-  const cards = resolvedItems.map((entry) => ({ ...entry.item, cardId: entry.cardId, batchItemId: entry.batchItemId }));
+  const cards = resolvedItems.map((entry) => ({ ...entry.item, cardId: entry.cardId, batchItemId: entry.batchItemId, reviewNote: entry.reviewNote }));
 
   for (const set of splitVariationSets(cards)) {
     const inSet = new Set(set.items.map((item) => item.batchItemId));
@@ -695,9 +699,9 @@ async function attachVariationSetFiles(resolvedItems: ResolvedBatchItem[]): Prom
         UPDATE trello_listing_batch_items
         SET trello_attachment_id = ${attachment?.id ?? null},
             excel_filename = ${attachment ? fileName : null},
-            stage_message = ${attachment
+            stage_message = ${(item.reviewNote ? `${item.reviewNote} ` : "") + (attachment
               ? `Đã đính file chung của bộ (${set.items.length} biến thể).`
-              : "Listing đã lưu nhưng chưa đính được file lên Trello. Tải file tổng hợp ở Lịch Sử Batch."},
+              : "Listing đã lưu nhưng chưa đính được file lên Trello. Tải file tổng hợp ở Lịch Sử Batch.")},
             updated_at = NOW()
         WHERE id = ${item.batchItemId};
       `;

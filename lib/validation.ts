@@ -62,6 +62,21 @@ function placements(listing: ListingContent, keyword: string): KeywordUsage["pla
   return result;
 }
 
+/** Câu nhắc ngắn cho batch: listing vẫn xuất file nhưng còn chỗ người dùng phải sửa tay. */
+export function listingReviewNote(errors: readonly ValidationIssue[]) {
+  const notes = errors.flatMap((issue) => {
+    if (issue.code === "TITLE_WORD_REPETITION") {
+      return [`tiêu đề lặp từ quá 2 lần (${issue.message.replace(/^.*?: |\.$/g, "")})`];
+    }
+    if (issue.field === "title") return ["tiêu đề"];
+    if (issue.field === "description") return ["mô tả"];
+    const bullet = issue.field.match(/^bullet_points(?:\[(\d+)\])?$/);
+    if (bullet) return [bullet[1] ? `bullet ${Number(bullet[1]) + 1}` : "bullet"];
+    return [];
+  });
+  return notes.length ? `Cần sửa: ${unique(notes).join(", ")}.` : "";
+}
+
 export function analyzeListing(
   listing: ListingContent,
   input: ListingInput,
@@ -155,7 +170,7 @@ export function analyzeListing(
     } else if (bullet.length > policy.bulletMax) {
       errors.push({ field: `bullet_points[${index}]`, code: "BULLET_TOO_LONG", message: `Bullet ${index + 1} exceeds ${policy.bulletMax} characters.` });
     }
-    if (bullet.trim() && !/^[\p{Lu}\p{N}][\p{Lu}\p{N} '&/+-]{1,60}:\s+\S/u.test(bullet)) {
+    if (bullet.trim() && !/^[\p{Lu}\p{N}][\p{Lu}\p{N} ,'’&/+-]{1,60}:\s+\S/u.test(bullet)) {
       errors.push({ field: `bullet_points[${index}]`, code: "BULLET_FORMAT", message: `Bullet ${index + 1} must use UPPERCASE BENEFIT HEADER: natural sentence.` });
     }
     if (/(?:https?:\/\/|www\.|\b(?:refund|money[- ]back|guarantee|free shipping|discount|sale price)\b|[\p{Extended_Pictographic}])/iu.test(bullet)) {

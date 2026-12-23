@@ -647,8 +647,8 @@ export async function generateListing(
     fallbackUsed = modelName !== candidates[0].model;
   }
 
-  const { listing, analysis } = await runStage("validation", () => {
-    const cleanedListing = cleanListing(providerOutput.listing, input, brief);
+  const check = (draft: ListingContent) => {
+    const cleanedListing = cleanListing(draft, input, brief);
     return {
       listing: cleanedListing,
       analysis: analyzeListing(cleanedListing, input, {
@@ -658,6 +658,37 @@ export async function generateListing(
         competitorProfile: input.research.competitor_profile,
       }),
     };
+  };
+  const { listing, analysis } = await runStage("validation", async () => {
+    const first = check(providerOutput.listing);
+    const titleErrors = (result: typeof first) =>
+      result.analysis.policy_validation.errors.filter((issue) => issue.field === "title");
+    const repetition = titleErrors(first).find((issue) => issue.code === "TITLE_WORD_REPETITION");
+    if (mock || !repetition) return first;
+
+    // Amazon không nhận tiêu đề lặp một từ quá 2 lần: nhờ AI viết lại một lần, chỉ lấy tiêu đề mới.
+    try {
+      const retryPrompt = buildPrompt(input, ocr, {
+        ...options,
+        currentListing: first.listing,
+        reviewInstruction: [
+          options.reviewInstruction || options.writingFeedback,
+          `Rewrite only the title. ${repetition.message} Use each of those words at most twice, keep every other fact, and keep the bullets, description, and generic keywords unchanged.`,
+        ].filter(Boolean).join("\n"),
+      }, titleBlueprint);
+      const retry = modelUsed === "gemini"
+        ? await callGemini(input, modelName, retryPrompt, options.signal)
+        : await callOpenAI(input, modelName, retryPrompt, options.signal);
+      retryCount += 1;
+      providerOutput.inputTokens = (providerOutput.inputTokens || 0) + (retry.inputTokens || 0);
+      providerOutput.outputTokens = (providerOutput.outputTokens || 0) + (retry.outputTokens || 0);
+      const second = check({ ...providerOutput.listing, title: retry.listing.title });
+      return titleErrors(second).length < titleErrors(first).length ? second : first;
+    } catch (error) {
+      if (options.signal?.aborted) throw options.signal.reason || error;
+      logEvent("warn", "listing.title_rewrite_failed", { error: error instanceof Error ? error.message : String(error) });
+      return first;
+    }
   });
   return {
     request_id: crypto.randomUUID(),

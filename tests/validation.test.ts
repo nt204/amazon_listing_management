@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createMockListing } from "../lib/mock";
 import type { ListingInput } from "../lib/types";
-import { analyzeListing } from "../lib/validation";
+import { analyzeListing, listingReviewNote } from "../lib/validation";
 
 const input: ListingInput = {
   marketplace: "US",
@@ -174,4 +174,21 @@ test("a listing without a main keyword is not failed for missing it", () => {
   const listing = createMockListing(input);
   const result = analyzeListing(listing, { ...input, main_keyword: "", related_keywords: [] });
   assert.equal(result.policy_validation.errors.some((error) => error.code === "MAIN_KEYWORD_MISSING"), false);
+});
+
+test("a comma in the bullet header is still a valid header", () => {
+  const listing = createMockListing(input);
+  listing.bullet_points[0] = "YARN, FLOWERS, AND STITCHES: Raised relief shows yarn balls and a crochet hook.";
+  listing.bullet_points[1] = "Yarn, flowers, and stitches: Raised relief shows yarn balls.";
+  const fields = analyzeListing(listing, input).policy_validation.errors
+    .filter((issue) => issue.code === "BULLET_FORMAT").map((issue) => issue.field);
+  assert.deepEqual(fields, ["bullet_points[1]"]);
+});
+
+test("the batch note names the repeated title words and stays empty for a clean listing", () => {
+  const listing = createMockListing(input);
+  listing.title = `${input.brand} Mug, Nurse Mug for Mug Lovers`;
+  const { errors } = analyzeListing(listing, input).policy_validation;
+  assert.match(listingReviewNote(errors), /^Cần sửa: .*tiêu đề lặp từ quá 2 lần \(mug\)/);
+  assert.equal(listingReviewNote([]), "");
 });

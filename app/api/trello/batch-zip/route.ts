@@ -69,10 +69,10 @@ export async function POST(request: Request) {
 
         // Always regenerate so old batches also receive durable public image URLs.
         const stored = await getLatestListingForTrelloCard(scope, cardId, skuFromCard)
-          || await getListing(scope, cardId);
+          || (cardDetail ? null : await getListing(scope, cardId));
 
         if (!stored) {
-          errors.push({ cardId, error: "Chưa có listing hoặc file Excel cho thẻ này." });
+          errors.push({ cardId, error: `${skuFromCard || cardId}: tài khoản của bạn chưa có listing đã lưu cho thẻ này. Tạo lại listing, hoặc tải file Excel đính sẵn trên thẻ Trello.` });
           continue;
         }
 
