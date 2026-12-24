@@ -2726,7 +2726,7 @@ export function TrelloBoardView({
                             else void processCardToListing(card);
                           }}
                           disabled={!isProcessing && (loading || batchProcessing || !shopId || !templateId)}
-                          className={`shrink-0 flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 cursor-pointer ${isProcessing ? "border-red-200 text-red-600 hover:bg-red-50" : "border-slate-200 text-blue-700 hover:border-blue-300 hover:bg-blue-50"
+                          className={`shrink-0 flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-white transition disabled:opacity-50 cursor-pointer ${isProcessing ? "bg-red-500 hover:bg-red-600" : "bg-blue-600 hover:bg-blue-700"
                             }`}
                         >
                           {isProcessing ? <XIcon className="h-3.5 w-3.5" weight="bold" /> : <LightningIcon className="h-3.5 w-3.5" weight="fill" />}
@@ -3184,7 +3184,7 @@ export function TrelloBoardView({
                             target="_blank"
                             rel="noreferrer"
                             download={latestExcel.name}
-                            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50 transition duration-150 cursor-pointer"
+                            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition duration-150 cursor-pointer"
                             title={`Tải file: ${latestExcel.name}`}
                           >
                             <DownloadSimpleIcon size={14} weight="bold" />
