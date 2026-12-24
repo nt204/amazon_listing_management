@@ -92,3 +92,10 @@ test("a bullet header may contain a percentage", () => {
   const listing = { title: "Personalized Horse Ornament", bullet_points: Array(5).fill("100% COTTON TEE: Made from cotton."), description: "D", backend_search_terms: "" };
   assert.ok(!analyzeListing(listing, input("FBM")).policy_validation.errors.some((error) => error.code === "BULLET_FORMAT"));
 });
+
+test("an FBM title uses commas instead of the word and", async () => {
+  const { cleanListingForTest } = await import("@/lib/ai");
+  const draft = { title: "Personalized Horse Ornament, Christmas, Birthday and Anniversary Gift", bullet_points: [], description: "", backend_search_terms: "" };
+  assert.equal(cleanListingForTest(draft, input("FBM")).title, "Personalized Horse Ornament, Christmas, Birthday, Anniversary Gift");
+  assert.match(cleanListingForTest(draft, input("FBA")).title, /Birthday and Anniversary/);
+});

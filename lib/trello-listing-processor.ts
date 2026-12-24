@@ -313,9 +313,7 @@ export async function executeSingleTrelloListing(
   };
   // Generic keywords lấy từ KW trên thẻ, từ đầu đến sát giới hạn của Amazon. FBM bỏ thêm các từ đã lặp.
   const exactCardKeywords = fitKeywordPhrases(
-    input.configuration.sales_channel === "FBM"
-      ? dedupeKeywordPhrases(descriptionFacts.formattedGenericKeywords)
-      : descriptionFacts.formattedGenericKeywords,
+    isFbm ? dedupeKeywordPhrases(descriptionFacts.formattedGenericKeywords) : descriptionFacts.formattedGenericKeywords,
     getPolicy(input).searchTermsMaxBytes,
   );
   if (exactCardKeywords) {

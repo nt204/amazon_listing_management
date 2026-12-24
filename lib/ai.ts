@@ -187,14 +187,14 @@ const FBA_TITLE_RULES = `- Title: follow this slot order: [BRAND] [CORE PRODUCT 
 const FBM_NOTE_RULE = `- SELLER'S NOTE: read operator.product_facts.additional_notes first and look for the line or section labelled "Lưu ý" (also "Luu y", "Note", "Chú ý"). It is the seller's direct instruction for this product, usually in Vietnamese. Follow every point in it across the title, bullets, and description: what the product is, what to stress, what to avoid, who it is for. It overrides the images, the keywords, and the default choices below when they disagree, but not the no-fabrication, third-party name, or length rules. Use the information in natural English; never quote the note or mention that it exists.
 `;
 
-const FBM_TITLE_RULES = `- Title: follow this order: Personalized + core keyword 1 + core keyword 2 + occasions + recipient + giver + what stands out about this design + product name. The result must still read as natural English. Separate parts with " - " or commas, and use "-" instead of the word "and".
+const FBM_TITLE_RULES = `- Title: follow this order: Personalized + core keyword 1 + core keyword 2 + occasions + recipient + giver + what stands out about this design + product name. The result must still read as natural English: when a part would sound forced (an odd giver, a vague advantage, an occasion that does not fit), leave it out. Natural wording and correct keywords matter more than filling every part or reaching the length. Separate parts with " - " or commas, and use "-" instead of the word "and".
 - Begin with "Personalized" when operator.product_facts.personalization is present, without doubling it if the main keyword already starts with Personalized or Custom. Otherwise begin with core keyword 1. Do not put the brand in the title.
-- Core keywords 1 and 2 come from the supplied keywords (operator.main_keyword, operator.keyword_candidates, title_blueprint.highIntentKeywordCandidates). Prefer the highest search volume among those that fit this exact product. Core keyword 2 follows core keyword 1 directly, is a phrase from that list with its words kept in order, and brings a new angle (hobby, relationship, use, gift intent) rather than core keyword 1 reworded. Leave it out only when nothing in the list qualifies.
-- Occasions: name 3 to 4 real gifting occasions that fit this product. Put the nearest ones first, counting from at least three weeks after TODAY since made-to-order items need time to arrive (e.g. Christmas, Back to School, Halloween, Thanksgiving, New Year), then year-round ones (Birthday, Anniversary, Graduation, Father's Day). The recipient must really be given gifts on each one.
-- Recipient and giver: choose the people this product is really for and who would give it (e.g. "for Grandpa from Grandkids"). Leave the giver out when the design does not suggest one.
+- Core keywords 1 and 2 are the seller's own keywords, prepared in advance: take them only from operator.main_keyword, operator.keyword_candidates, and operator.preferred_backend_keywords, never from title_blueprint or your own wording. The seller lists them in priority order, so prefer the earliest ones that fit this exact product. Copy each phrase exactly, with its words in the same order and nothing inserted between them; only letter case and singular product form may change. Core keyword 2 follows core keyword 1 directly and brings a new angle (relationship, use, gift intent) rather than core keyword 1 reworded. Leave it out only when nothing in the list qualifies.
+- Occasions: name 3 to 4 real gifting occasions that fit this product; fewer is fine when a fourth would not truly fit. Put the nearest ones first, counting from at least three weeks after TODAY since made-to-order items need time to arrive (e.g. Christmas, Back to School, Halloween, Thanksgiving, New Year), then year-round ones (Birthday, Anniversary, Graduation, Father's Day). The recipient must really be given gifts on each one.
+- Recipient and giver: choose the people this product is really for and who would give it (e.g. "for Grandpa from Grandkids"). Leave the giver out when the design does not suggest one or when it would just mirror the recipient (e.g. "for Couples from Partners").
 - Standout advantage: a few words on what makes the product appealing, using supported facts only. If characters remain, add the fixed slogan printed on the product, never sample names or dates.
 - No word may appear more than twice in the title. When core keywords 1 and 2 already both contain the product word, close with a natural alternative such as Keepsake, Decoration, Cup, Tee, or Decor. Count the product word before returning.
-- Aim for 180-190 characters and never exceed 200. End on a complete phrase, never on a bare adjective, material, or preposition.`;
+- Aim for 180-190 characters and never exceed 200, but never add filler to get there. End on a complete phrase, never on a bare adjective, material, or preposition.`;
 
 const FBA_BULLET_ANGLES = `- Cover these angles flexibly based on verified product facts:
   1. Primary benefit & aesthetic appeal (visual hook, core emotional or functional value).
@@ -210,7 +210,7 @@ const FBM_BULLET_ANGLES = `- Write the five bullets on these five topics, in thi
   4. Material and construction: describe what the input states or the images clearly show, including quality and durability only as far as that supports them. Never invent a material or a performance claim.
   5. Quality commitment: the care behind the order and a promise to help if the item arrives damaged or not as expected, inviting the shopper to send a message. Never state a warranty period, and never write the words perfect, full refund, refund, guarantee, 100%, or fast.
 - Each bullet is at least 300 and at most 500 characters. Reach that length with new concrete detail, never by repeating a point.
-- Weave keywords in naturally, favouring those closest to the title.
+- Weave the seller's keywords (operator.main_keyword, operator.keyword_candidates, operator.preferred_backend_keywords) into the bullets and description naturally, favouring those closest to the title. When you use one, keep its exact words and order.
 - Voice, for bullets and description: write like a real person who makes these gifts and is telling a friend about this one. Plain words, natural rhythm, warm and persuasive, with no fixed sentence template.
   * Mix short and longer sentences, and vary how they begin. A contraction or a touch of humor is fine when the design is playful; stay gentle for memorial or faith themes.
   * Say the concrete thing instead of praising it: a moment, a habit, a place in the house, the look on someone's face.
@@ -224,6 +224,9 @@ const FBM_BULLET_ANGLES = `- Write the five bullets on these five topics, in thi
 const FBA_KEYWORD_RULE = `- PRIMARY SEARCH INTENT must contain operator.main_keyword using the same words in the same order; letter casing may change for natural Title Case. This is required in every title. A distinct relevant measured or related keyword may supplement the main keyword but must never replace it. State the product type and any count only once: when the main keyword already names the product, let it serve as the CORE PRODUCT TYPE slot instead of adding a second product name.`;
 
 const FBM_KEYWORD_RULE = `- The title must contain operator.main_keyword, or a more specific phrase from operator.keyword_candidates that names the same product (e.g. personalized photo mug instead of personalized mug). Keep the words of the phrase in order, but write the product in the singular, since one item is sold: "horse ornaments" becomes "Horse Ornament". When the phrase does not name the product, name the product right after it.`;
+
+// Câu cuối mô tả FBM phải mời mua (Get yours today!, Add to cart now!...).
+const FBM_CALL_TO_ACTION = /\b(?:today|now|cart|order (?:yours|one|it)|get (?:yours|one)|grab|make it (?:yours|theirs))\b/i;
 
 /** Export cho test. */
 export function buildPrompt(
@@ -532,8 +535,10 @@ function cleanListing(
 ) {
   const policy = getPolicy(input);
   const isFbm = input.configuration.sales_channel === "FBM";
+  // Team FBM ngăn các phần title bằng dấu, không dùng "and".
+  const rawTitle = isFbm ? listing.title.replace(/\s+and\s+/gi, ", ") : listing.title;
   const title = dropDanglingTitleEnd(trimAtWordBoundary(
-    cleanGeneratedTitle(fixOrdinals(listing.title)),
+    cleanGeneratedTitle(fixOrdinals(rawTitle)),
     policy.titleMax,
   ));
   const bulletPoints = listing.bullet_points.slice(0, 5).map((bullet) =>
@@ -559,6 +564,11 @@ function cleanListing(
       maxBytes: policy.searchTermsMaxBytes,
     }),
   };
+}
+
+/** Export cho test. */
+export function cleanListingForTest(listing: ListingContent, input: ListingInput) {
+  return cleanListing(listing, input, simpleBrief(input, undefined));
 }
 
 export async function generateListing(
@@ -673,64 +683,66 @@ export async function generateListing(
     };
   };
   const { listing, analysis } = await runStage("validation", async () => {
-    const first = check(providerOutput.listing);
-    const titleErrors = (result: typeof first) =>
-      result.analysis.policy_validation.errors.filter((issue) => issue.field === "title");
-    const repetition = titleErrors(first).find((issue) => issue.code === "TITLE_WORD_REPETITION");
-    const leaks = (result: typeof first) =>
-      result.analysis.policy_validation.errors.filter((issue) => issue.code === "INTERNAL_NOTE_LEAK");
-    const leakedFields = leaks(first).map((issue) => issue.field);
-    if (!mock && leakedFields.length) {
+    let current = check(providerOutput.listing);
+    if (mock) return current;
+    const fbm = input.configuration.sales_channel === "FBM";
+    const titlePolicy = getPolicy(input);
+    const errorsOf = (result: typeof current, test: (issue: { field: string; code: string }) => boolean) =>
+      result.analysis.policy_validation.errors.filter(test);
+    // Gọi AI viết lại vài phần của bản hiện tại; lỗi thì giữ bản cũ.
+    const rewrite = async (instruction: string) => {
       try {
-        const rewrite = await (modelUsed === "gemini" ? callGemini : callOpenAI)(input, modelName, buildPrompt(input, ocr, {
+        const output = await (modelUsed === "gemini" ? callGemini : callOpenAI)(input, modelName, buildPrompt(input, ocr, {
           ...options,
-          currentListing: first.listing,
-          reviewInstruction: `Rewrite only ${leakedFields.join(", ")}: remove every mention of the product images, the information you were given, or what is not stated. Keep everything else unchanged.`,
+          currentListing: current.listing,
+          reviewInstruction: [options.reviewInstruction || options.writingFeedback, instruction].filter(Boolean).join("\n"),
         }, titleBlueprint), options.signal);
         retryCount += 1;
-        providerOutput.inputTokens = (providerOutput.inputTokens || 0) + (rewrite.inputTokens || 0);
-        providerOutput.outputTokens = (providerOutput.outputTokens || 0) + (rewrite.outputTokens || 0);
-        const second = check(rewrite.listing);
-        if (leaks(second).length < leaks(first).length) return second;
+        providerOutput.inputTokens = (providerOutput.inputTokens || 0) + (output.inputTokens || 0);
+        providerOutput.outputTokens = (providerOutput.outputTokens || 0) + (output.outputTokens || 0);
+        return output.listing;
       } catch (error) {
         if (options.signal?.aborted) throw options.signal.reason || error;
-        logEvent("warn", "listing.leak_rewrite_failed", { error: error instanceof Error ? error.message : String(error) });
+        logEvent("warn", "listing.rewrite_failed", { error: error instanceof Error ? error.message : String(error) });
+        return null;
       }
-    }
-    // FBM cần title 180-190 ký tự; AI hay viết hụt nên nhờ viết lại title một lần.
-    const titlePolicy = getPolicy(input);
-    const shortTitle = input.configuration.sales_channel === "FBM" && first.listing.title.length < titlePolicy.titleTargetMin - 5;
-    if (mock || (!repetition && !shortTitle)) return first;
+    };
 
-    // Amazon không nhận tiêu đề lặp một từ quá 2 lần: nhờ AI viết lại một lần, chỉ lấy tiêu đề mới.
-    try {
-      const retryPrompt = buildPrompt(input, ocr, {
-        ...options,
-        currentListing: first.listing,
-        reviewInstruction: [
-          options.reviewInstruction || options.writingFeedback,
-          `Rewrite only the title. ${[
-            repetition ? `${repetition.message} Use each of those words at most twice.` : "",
-            shortTitle ? `It has only ${first.listing.title.length} characters; bring it to ${titlePolicy.titleTargetMin}-${titlePolicy.titleTargetMax} by adding real occasions, the recipient, a standout detail, or the printed slogan, never filler.` : "",
-          ].filter(Boolean).join(" ")} Keep every other fact, and keep the bullets, description, and generic keywords unchanged.`,
-        ].filter(Boolean).join("\n"),
-      }, titleBlueprint);
-      const retry = modelUsed === "gemini"
-        ? await callGemini(input, modelName, retryPrompt, options.signal)
-        : await callOpenAI(input, modelName, retryPrompt, options.signal);
-      retryCount += 1;
-      providerOutput.inputTokens = (providerOutput.inputTokens || 0) + (retry.inputTokens || 0);
-      providerOutput.outputTokens = (providerOutput.outputTokens || 0) + (retry.outputTokens || 0);
-      const second = check({ ...providerOutput.listing, title: retry.listing.title });
-      const closer = (result: typeof first) => Math.abs(titlePolicy.titleTargetMin - Math.min(result.listing.title.length, titlePolicy.titleTargetMin));
-      const better = titleErrors(second).length < titleErrors(first).length
-        || (titleErrors(second).length === titleErrors(first).length && closer(second) < closer(first));
-      return better ? second : first;
-    } catch (error) {
-      if (options.signal?.aborted) throw options.signal.reason || error;
-      logEvent("warn", "listing.title_rewrite_failed", { error: error instanceof Error ? error.message : String(error) });
-      return first;
+    // 1. Câu lộ dữ liệu nội bộ, hoặc mô tả FBM thiếu câu kêu gọi mua ở cuối.
+    const leaks = (result: typeof current) => errorsOf(result, (issue) => issue.code === "INTERNAL_NOTE_LEAK");
+    const missingCta = (result: typeof current) => fbm && Boolean(result.listing.description)
+      && !FBM_CALL_TO_ACTION.test(result.listing.description.split(/(?<=[.!?])\s+/).pop() || "");
+    const bodyIssues = (result: typeof current) => leaks(result).length + (missingCta(result) ? 1 : 0);
+    if (bodyIssues(current)) {
+      const fields = [...new Set([...leaks(current).map((issue) => issue.field), ...(missingCta(current) ? ["description"] : [])])];
+      const draft = await rewrite(`Rewrite only ${fields.join(", ")}. ${[
+        leaks(current).length ? "Remove every mention of the product images, the information you were given, or what is or is not stated." : "",
+        missingCta(current) ? "End the description with a short call to action such as \"Get yours today!\"." : "",
+      ].filter(Boolean).join(" ")} Keep everything else unchanged.`);
+      const second = draft && check(draft);
+      if (second && bodyIssues(second) < bodyIssues(current)) current = second;
     }
+
+    // 2. Title: Amazon không nhận từ lặp quá 2 lần; FBM còn cần đủ dài, ngăn bằng "-" hoặc dấu phẩy, không dùng "and".
+    const titleProblems = (result: typeof current) => {
+      const title = result.listing.title;
+      return [
+        ...errorsOf(result, (issue) => issue.code === "TITLE_WORD_REPETITION").map((issue) => `${issue.message} Use each of those words at most twice.`),
+        fbm && (title.match(/,|\s[-–—]\s/g) || []).length < 2 ? "Separate every part (each keyword, the occasions, the recipient, the design) with \" - \" or commas." : "",
+        fbm && title.length < titlePolicy.titleTargetMin - 15
+          ? `It has only ${title.length} characters; bring it to ${titlePolicy.titleTargetMin}-${titlePolicy.titleTargetMax} by adding another of the seller's keywords, a real occasion, the recipient, or the printed slogan. Keep it natural: a slightly shorter title beats a forced one.`
+          : "",
+      ].filter(Boolean);
+    };
+    const problems = titleProblems(current);
+    if (!problems.length) return current;
+    const draft = await rewrite(`Rewrite only the title. ${problems.join(" ")} Keep every other fact, and keep the bullets, description, and generic keywords unchanged.`);
+    if (!draft) return current;
+    const second = check({ ...current.listing, title: draft.title });
+    const shortfall = (result: typeof current) => Math.max(0, titlePolicy.titleTargetMin - result.listing.title.length);
+    const better = titleProblems(second).length < problems.length
+      || (titleProblems(second).length === problems.length && shortfall(second) < shortfall(current));
+    return better ? second : current;
   });
   return {
     request_id: crypto.randomUUID(),
