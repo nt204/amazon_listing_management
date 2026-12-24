@@ -205,7 +205,8 @@ const FBA_BULLET_ANGLES = `- Cover these angles flexibly based on verified produ
 
 const FBM_BULLET_ANGLES = `- Write the five bullets on these five topics, in this order:
   1. Meaning of the design: the feeling, the story, and why it matters to the person receiving it. A sentence that would fit any other product is wrong here.
-  2. Personalization: every stated option (photo, name, date, quote...), where each one sits on the design, and how much the buyer can change. An option counts as stated when it appears in operator.product_facts.personalization, the notes, or the keywords (e.g. "custom photo mug" states a photo). A photo option is a main selling point, so never leave it out.
+  2. Personalization: every option (photo, name, date, quote...), where each one sits on the design, and how much the buyer can change. Options come from operator.product_facts.personalization, the notes, the keywords (e.g. "custom photo mug" means a photo), and the design itself: a personal name, date, or year printed on it is a sample the buyer can change, unless the notes say it is fixed. Offer only the kinds that are really there: when the design prints a year and no name, offer the year and do not mention a name. A photo option is a main selling point, so never leave it out. A slogan such as Love You Mean It is part of the design, not an option.
+  * Say only what the buyer CAN change. Never write that something cannot be changed, is not included, or is the only option.
   3. Main use: the occasions it suits, the impression it makes when given, and where or how it is used.
   4. Material and construction: describe what the input states or the images clearly show, including quality and durability only as far as that supports them. Never invent a material or a performance claim.
   5. Quality commitment: the care behind the order and a promise to help if the item arrives damaged or not as expected, inviting the shopper to send a message. Never state a warranty period, and never write the words perfect, full refund, refund, guarantee, 100%, or fast.
@@ -221,9 +222,18 @@ const FBM_BULLET_ANGLES = `- Write the five bullets on these five topics, in thi
 - Do not list every object in the picture, and leave out any pose, direction, or detail you are not sure about.
 - Names, dates, photos, and placeholder wording printed in the personalization area are only samples: never write them in any field, and never explain that the pictured text or photo is a sample. Fixed slogans that belong to the design may be quoted.`;
 
+const FBA_OPTION_RULE = `Name only the options (photo, name, date, text) that the input states. For each stated option, find it in the attached images and say where it sits (e.g. add two names to the hat bands and a year on the lower banner); if you cannot find it, name the option without a location. Names, dates, photos, and messages printed in the artwork are samples: when the input does not state that they can be changed, say only that the item can be personalized and never list or imply options.`;
+
+const FBM_OPTION_RULE = `Name each option and say where it sits on the design (e.g. two names above the photo and the year beside them); if you cannot find it, name the option without a location. Speak of names, dates, years, and photos in general words, never with the sample values printed in the artwork.`;
+
 const FBA_KEYWORD_RULE = `- PRIMARY SEARCH INTENT must contain operator.main_keyword using the same words in the same order; letter casing may change for natural Title Case. This is required in every title. A distinct relevant measured or related keyword may supplement the main keyword but must never replace it. State the product type and any count only once: when the main keyword already names the product, let it serve as the CORE PRODUCT TYPE slot instead of adding a second product name.`;
 
 const FBM_KEYWORD_RULE = `- The title must contain operator.main_keyword, or a more specific phrase from operator.keyword_candidates that names the same product (e.g. personalized photo mug instead of personalized mug). Keep the words of the phrase in order, but write the product in the singular, since one item is sold: "horse ornaments" becomes "Horse Ornament". When the phrase does not name the product, name the product right after it.`;
+
+/** Bullet FBM ngắn hơn mức này thì nhờ AI viết lại. */
+const FBM_BULLET_MIN = 300;
+// "No name or date option is included", "photo is the only option": khách tưởng không đổi được tên, năm.
+const FBM_OPTION_DENIAL = /\b(?:no|nor|without)\s+(?:(?:additional|extra|other|custom)\s+)*(?:names?|dates?|years?|text|options?)\b|\bonly\s+(?:the\s+)?(?:photo\b|(?:\w+\s+){0,2}(?:customi[sz]able|personali[sz]\w*|options?|change)\b)/i;
 
 // Câu cuối mô tả FBM phải mời mua (Get yours today!, Add to cart now!...).
 const FBM_CALL_TO_ACTION = /\b(?:today|now|cart|order (?:yours|one|it)|get (?:yours|one)|grab|make it (?:yours|theirs))\b/i;
@@ -254,7 +264,7 @@ ${input.main_keyword.trim()
 - Bullets: write exactly 5 detailed, information-rich Amazon bullets of about ${policy.bulletTargetMin}-${Math.min(policy.bulletTargetMax, policy.bulletMax)} characters each, as plain text in this exact format: BENEFIT-LED HEADER IN CAPS: Natural sentence.
 - Build each bullet as hook or key benefit + verified feature + customer benefit + relevant use case. Add relevant keywords naturally without keyword stuffing.
 ${isFbm ? FBM_BULLET_ANGLES : FBA_BULLET_ANGLES}
-  * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process, telling the shopper to click "Customize Now". Name only the options (photo, name, date, text) that the input states. For each stated option, find it in the attached images and say where it sits (e.g. add two names to the hat bands and a year on the lower banner); if you cannot find it, name the option without a location. Names, dates, photos, and messages printed in the artwork are samples: when the input does not state that they can be changed, say only that the item can be personalized and never list or imply options. If the product is standard (non-custom), do NOT include "Customize Now".
+  * If the product is customizable/personalized (e.g. operator.product_facts.personalization is provided, or title/mockup indicates custom photo/name), dedicate one bullet to the personalization process, telling the shopper to click "Customize Now". ${isFbm ? FBM_OPTION_RULE : FBA_OPTION_RULE} If the product is standard (non-custom), do NOT include "Customize Now".
   * Adapt the angles to the product's category, using only supported facts:
     - Apparel and socks: garment type, neckline and sleeve or sock height, fabric, size range, what to wear it with, care if supplied.
     - Drinkware: capacity, material, handle or lid, drinks and places it suits, care if supplied.
@@ -567,6 +577,9 @@ function cleanListing(
 }
 
 /** Export cho test. */
+export const deniesOptions = (text: string) => FBM_OPTION_DENIAL.test(text);
+
+/** Export cho test. */
 export function cleanListingForTest(listing: ListingContent, input: ListingInput) {
   return cleanListing(listing, input, simpleBrief(input, undefined));
 }
@@ -708,19 +721,41 @@ export async function generateListing(
       }
     };
 
-    // 1. Câu lộ dữ liệu nội bộ, hoặc mô tả FBM thiếu câu kêu gọi mua ở cuối.
-    const leaks = (result: typeof current) => errorsOf(result, (issue) => issue.code === "INTERNAL_NOTE_LEAK");
-    const missingCta = (result: typeof current) => fbm && Boolean(result.listing.description)
-      && !FBM_CALL_TO_ACTION.test(result.listing.description.split(/(?<=[.!?])\s+/).pop() || "");
-    const bodyIssues = (result: typeof current) => leaks(result).length + (missingCta(result) ? 1 : 0);
-    if (bodyIssues(current)) {
-      const fields = [...new Set([...leaks(current).map((issue) => issue.field), ...(missingCta(current) ? ["description"] : [])])];
-      const draft = await rewrite(`Rewrite only ${fields.join(", ")}. ${[
-        leaks(current).length ? "Remove every mention of the product images, the information you were given, or what is or is not stated." : "",
-        missingCta(current) ? "End the description with a short call to action such as \"Get yours today!\"." : "",
-      ].filter(Boolean).join(" ")} Keep everything else unchanged.`);
-      const second = draft && check(draft);
-      if (second && bodyIssues(second) < bodyIssues(current)) current = second;
+    // 1. Bullet và mô tả: câu lộ dữ liệu nội bộ; FBM thêm bullet ngắn, câu phủ nhận tuỳ chọn, mô tả thiếu câu mời mua.
+    const bodyProblems = (result: typeof current) => {
+      const problems = errorsOf(result, (issue) => issue.code === "INTERNAL_NOTE_LEAK").map((issue) => ({
+        field: issue.field,
+        fix: "remove every mention of the product images, the information you were given, or what is or is not stated",
+      }));
+      if (!fbm) return problems;
+      const { bullet_points: bullets, description } = result.listing;
+      const denial = "say only what the buyer can change, and drop every remark about what is not offered or is the only option";
+      bullets.forEach((bullet, index) => {
+        const field = `bullet_points[${index}]`;
+        if (bullet.length < FBM_BULLET_MIN) problems.push({ field, fix: `it has only ${bullet.length} characters; write ${titlePolicy.bulletTargetMin}-${titlePolicy.bulletTargetMax} by adding a new concrete detail` });
+        if (FBM_OPTION_DENIAL.test(bullet)) problems.push({ field, fix: denial });
+      });
+      if (FBM_OPTION_DENIAL.test(description)) problems.push({ field: "description", fix: denial });
+      if (description && !FBM_CALL_TO_ACTION.test(description.split(/(?<=[.!?])\s+/).pop() || "")) {
+        problems.push({ field: "description", fix: "end with a short call to action such as \"Get yours today!\"" });
+      }
+      return problems;
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const problems = bodyProblems(current);
+      if (!problems.length) break;
+      const draft = await rewrite(`Rewrite only these fields and keep everything else unchanged. ${problems.map(({ field, fix }) => `${field}: ${fix}.`).join(" ")}`);
+      if (!draft) break;
+      // Chỉ lấy đúng các phần có lỗi, phần đang tốt giữ nguyên.
+      const wrong = new Set(problems.map(({ field }) => field));
+      const second = check({
+        ...current.listing,
+        title: wrong.has("title") ? draft.title : current.listing.title,
+        description: wrong.has("description") ? draft.description : current.listing.description,
+        bullet_points: current.listing.bullet_points.map((bullet, index) =>
+          wrong.has(`bullet_points[${index}]`) ? draft.bullet_points[index] || bullet : bullet),
+      });
+      if (bodyProblems(second).length < problems.length) current = second;
     }
 
     // 2. Title: Amazon không nhận từ lặp quá 2 lần; FBM còn cần đủ dài, ngăn bằng "-" hoặc dấu phẩy, không dùng "and".

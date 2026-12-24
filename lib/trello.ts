@@ -711,13 +711,17 @@ export function trelloOperatorDescription(rawDesc: string): string {
  * Thẻ có chữ personalized/custom nhưng không có dòng "custom:" → chỉ nêu những gì từ khóa và lưu ý gọi tên
  * ("custom photo mug" → photo), không suy ra từ hình.
  */
-export function impliedPersonalization(text: string): string {
+export function impliedPersonalization(text: string, channel: SalesChannel = "FBA"): string {
   const options = [
     [/\b(?:photos?|pictures?)\b/i, "photo"],
     [/\b(?:custom|personali[sz]ed|customized|family|with|your)\s+(?:\w+\s+)?names?\b/i, "name"],
     [/\b(?:custom|personali[sz]ed|with|your)\s+(?:\w+\s+)?(?:dates?|years?)\b/i, "date or year"],
     [/\b(?:custom|personali[sz]ed|with|your)\s+(?:\w+\s+)?(?:text|quotes?|messages?)\b/i, "text"],
   ].filter(([pattern]) => (pattern as RegExp).test(text)).map(([, option]) => option);
+  // FBM: tên, năm in trên thiết kế là mẫu cho khách đổi, trừ khi thẻ ghi khác. Chỉ nêu "photo" thì AI viết "không đổi được tên".
+  if (channel === "FBM") {
+    return `Personalized item. ${options.length ? `The buyer can personalize: ${options.join(", ")}. ` : ""}Any personal name, date, or year printed on the design is a sample the buyer can change too. Offer only the kinds you can see on this design: a year alone means a year, not a name.`;
+  }
   return options.length
     ? `Personalized item. The buyer can personalize: ${options.join(", ")}. Mention no other option.`
     : "Personalized item. Invite the buyer to personalize it, in general words only: name no option, and never write that options are missing or unspecified.";

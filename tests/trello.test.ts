@@ -408,6 +408,9 @@ test("without a custom line only options named by the keywords are stated", () =
   assert.match(impliedPersonalization("personalized mug; custom photo cup"), /can personalize: photo\. /);
   assert.match(impliedPersonalization("custom family name ornament with year"), /can personalize: name, date or year\. /);
   assert.match(impliedPersonalization("personalized shirt; new years party"), /name no option/);
+  const fbm = impliedPersonalization("personalized photo shirt", "FBM");
+  assert.match(fbm, /can personalize: photo\. .*name, date, or year printed on the design is a sample/);
+  assert.doesNotMatch(fbm, /no other option/);
 });
 
 test("the Thông tin custom line is read as personalization options", () => {

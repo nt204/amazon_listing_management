@@ -235,6 +235,9 @@ export async function executeSingleTrelloListing(
   const selectedModel = model || DEFAULT_OPENAI_MODEL;
   const usesOpenAIAdapter = selectedModel.startsWith("gpt") || isCheapKeyTextModel(selectedModel);
 
+  const channel = salesChannel || dbTemplate.metadata?.sales_channel || "FBA";
+  const isFbm = channel === "FBM";
+
   // "custom: không" = hàng không cá nhân hoá, dù từ khóa có chữ "custom".
   const statedNotPersonalized = /^(?:không(?:\s*có)?|khong|ko|no|none)[.\s]*$/iu.test(descriptionFacts.personalization);
   if (statedNotPersonalized) descriptionFacts.personalization = "";
@@ -243,16 +246,13 @@ export async function executeSingleTrelloListing(
     /\b(custom|personalized|personalise|personalization|customized|customizable|tùy biến|cá nhân hóa|your photo|your name|photo here)\b/i.test(itemName + " " + rawDesc)
   );
   if (isPersonalized && !descriptionFacts.personalization) {
-    descriptionFacts.personalization = impliedPersonalization(`${itemName}\n${rawDesc}`);
+    descriptionFacts.personalization = impliedPersonalization(`${itemName}\n${rawDesc}`, channel);
   }
 
   const productLabels = trelloProductLabels(card);
   const productNotes = productLabels.length
     ? `Trello labels (product type, occasion or theme hints; the images and the notes below win when they disagree): ${productLabels.join(", ")}\n\n${rawDesc}`
     : rawDesc;
-
-  const channel = salesChannel || dbTemplate.metadata?.sales_channel || "FBA";
-  const isFbm = channel === "FBM";
 
   const rawInputPayload = {
     marketplace,

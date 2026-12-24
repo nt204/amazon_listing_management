@@ -50,10 +50,13 @@ test("FBM gets its own title, bullet and description rules while safety rules st
   assert.match(fbm, /only samples: never write them/);
   assert.match(fbm, /Do not put the brand in the title/);
   assert.doesNotMatch(fbm, /\[BRAND\]|Use the exact supplied brand/);
-  for (const shared of ["STRICT NO-FABRICATION RULE", "Third-party names:", "never list or imply options", "exactly 5"]) {
+  for (const shared of ["STRICT NO-FABRICATION RULE", "Third-party names:", "exactly 5"]) {
     assert.ok(fba.includes(shared) && fbm.includes(shared), shared);
   }
   assert.doesNotMatch(fbm, /undefined|\$\{/);
+  assert.match(fba, /never list or imply options/);
+  assert.doesNotMatch(fbm, /never list or imply options/);
+  assert.match(fbm, /Say only what the buyer CAN change/);
 });
 
 test("FBM overrides only its own limits and does not require the brand at the start of the title", () => {
@@ -98,4 +101,19 @@ test("an FBM title uses commas instead of the word and", async () => {
   const draft = { title: "Personalized Horse Ornament, Christmas, Birthday and Anniversary Gift", bullet_points: [], description: "", backend_search_terms: "" };
   assert.equal(cleanListingForTest(draft, input("FBM")).title, "Personalized Horse Ornament, Christmas, Birthday, Anniversary Gift");
   assert.match(cleanListingForTest(draft, input("FBA")).title, /Birthday and Anniversary/);
+});
+
+test("FBM copy that tells the buyer an option is missing is caught", async () => {
+  const { deniesOptions } = await import("@/lib/ai");
+  for (const text of [
+    "with no name, date, or additional text option included",
+    "Photo personalization is the only custom option offered",
+    "Only the photo is customizable",
+    "No name, date, or extra text option is included.",
+  ]) assert.ok(deniesOptions(text), text);
+  for (const text of [
+    "Add your photo, two names, and the year you met.",
+    "It says plenty without needing a long message.",
+    "a story only the two of you can tell",
+  ]) assert.ok(!deniesOptions(text), text);
 });

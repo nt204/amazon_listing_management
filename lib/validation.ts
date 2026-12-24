@@ -23,7 +23,7 @@ export interface ListingAnalysisContext {
   competitorProfile?: CompetitorProfile;
 }
 
-const INTERNAL_NOTE_PATTERN = /\b(?:card|brief|listing|input|notes?|information)\s+(?:does not|doesn['’]t|do not|don['’]t)\s+(?:specify|state|mention|list|name|say)\b|\bnot\s+(?:specified|stated)\b|\bunspecified\b|\b(?:product|listing) (?:images?|photos?)\b|\bshown in the (?:images?|pictures?)\b|\bno other options?\b|\bunsupported\b|\bstated (?:\w+ )?(?:personali[sz]ation|options?)\b|\bunlisted\b/i;
+const INTERNAL_NOTE_PATTERN = /\b(?:card|brief|listing|input|notes?|information)\s+(?:does not|doesn['’]t|do not|don['’]t)\s+(?:specify|state|mention|list|name|say)\b|\bnot\s+(?:specified|stated)\b|\bunspecified\b|\b(?:product|listing) (?:images?|photos?)\b|\bshown in the (?:images?|pictures?)\b|\bno other options?\b|\bunsupported\b|\bstated (?:\w+ )?(?:personali[sz]ation|options?)\b|\bunlisted\b|\bsample (?:personali[sz]ation|names?|dates?|years?|photos?|text|wording)\b/i;
 
 function normalize(value: string) {
   return value
