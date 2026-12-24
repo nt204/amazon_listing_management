@@ -6,6 +6,7 @@
 // PATCH { id, keyword } → sửa cụm từ (chưa bắt đầu quét, chỉ người gửi); { id, move: up|down|first } → xếp lại hàng
 //       riêng; { id, pin: true|false } → đưa lên đầu / bỏ ưu tiên ở hàng chờ chung.
 // DELETE ?id= → huỷ yêu cầu đang chờ.
+import { compressedJson } from "@/lib/compressed-json";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import {
@@ -51,7 +52,8 @@ export async function GET(request: Request) {
       countUnseenScanRequests(scope.teamId, scope.actorId),
       getNicheLarkSetting(scope.teamId, scope.actorId),
     ]);
-    return Response.json({ ...list, unseen, lark });
+    // Trang tự tải lại mỗi 5–30 giây, ~0,9 MB mỗi lần khi xem cả team → nén
+    return compressedJson(request, { ...list, unseen, lark });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được hàng chờ quét.", 500);
   }

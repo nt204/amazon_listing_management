@@ -4,7 +4,7 @@
 // Ngưỡng 08/12/2026 lấy theo phân bố thật trên production (1.315 ngách ornament): Tốt ≈ 1/3 ngách dễ vào nhất,
 // Kém ≈ 1/3 khó nhất. Bản trước (nhu cầu ≥ 500, mới nổi ≥ 2…) gần như ngách nào cũng ra "Tốt".
 // VẪN LÀ GIẢ THUYẾT: cần đối chiếu với các SKU đã WIN / Hủy rồi chỉnh lại.
-import type { RunSummary } from "./aggregate";
+import type { AgeSummary } from "./aggregate";
 
 export type Level = "good" | "ok" | "bad";
 
@@ -112,14 +112,14 @@ function band(value: number, goodAt: number, okAt: number, higherIsBetter: boole
 }
 
 /** % ASIN (tính theo ASIN cha) là hàng mới lên kệ đã bán được — người mới còn chen vào được không. */
-export function freshPct(summary: RunSummary): number | null {
+export function freshPct(summary: AgeSummary): number | null {
   const total = summary.points?.length ?? summary.asinCount;
   if (!total || summary.newWinners == null) return null;
   return Math.round((100 * summary.newWinners) / total);
 }
 
 export function evaluateNiche(
-  summary: RunSummary | null,
+  summary: AgeSummary | null,
   trend: number | null,
   rules: ScoreRules = DEFAULT_SCORE_RULES,
 ): NicheVerdict | null {

@@ -9,3 +9,9 @@ export function overviewDataVersion(): number {
 export function bumpOverviewDataVersion(): void {
   version += 1;
 }
+
+/** If-None-Match khớp ETag, bỏ tiền tố W/ (Cloudflare / nginx đổi ETag mạnh thành yếu khi nén lại). */
+export function etagMatches(request: Request, etag: string): boolean {
+  const bare = (v: string) => v.trim().replace(/^W\//, "");
+  return (request.headers.get("if-none-match") ?? "").split(",").some((v) => bare(v) === bare(etag));
+}

@@ -1,20 +1,26 @@
 // Tổng quan thị trường: mỗi ngách đang theo dõi một dòng, số liệu từ lượt chạy gần nhất (tóm tắt lưu sẵn).
+// ?age=90|180|365|all — chỉ gửi số liệu của mốc tuổi listing đang xem (mặc định 365).
 import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
-import { summarizeRun } from "@/lib/niche-research/aggregate";
+import { compressedJson } from "@/lib/compressed-json";
+import { LISTING_AGE_WINDOWS, summarizeRun } from "@/lib/niche-research/aggregate";
 import { getNicheRunItems } from "@/lib/niche-research/store";
-import { listMarketOverview } from "@/lib/niche-research/watch-store";
-import { bumpOverviewDataVersion, overviewDataVersion } from "@/lib/niche-research/overview-version";
+import { listMarketOverview, type OverviewAge } from "@/lib/niche-research/watch-store";
+import { bumpOverviewDataVersion, etagMatches, overviewDataVersion } from "@/lib/niche-research/overview-version";
 
 export const runtime = "nodejs";
 
 /** Lượt chạy xong trước khi có trường summary mới → tính bù ở nền theo lô để không chặn request mở màn. */
 const BACKFILL_BATCH = 50;
 const CACHE_MS = 5 * 60 * 1000;
-const cache = new Map<string, { key: string; etag: string; at: number; payload: string }>();
+type Cached = { key: string; etag: string; at: number; payload: string };
+/** Khoá: team + mốc tuổi. */
+const cache = new Map<string, Cached>();
+/** Nhiều người mở cùng lúc → dùng chung một lượt truy vấn. */
+const loading = new Map<string, Promise<Cached>>();
 const backfillingTeams = new Set<string>();
 
 function makeEtag(key: string): string {
@@ -40,7 +46,6 @@ async function backfillMissingSummaries(teamId: string, runIds: string[]) {
         await sql`UPDATE niche_research_runs SET summary = ${sql.json(JSON.parse(JSON.stringify(summary)))} WHERE id = ${runId}`;
       }
       bumpOverviewDataVersion();
-      cache.delete(teamId);
       if (i + BACKFILL_BATCH < runIds.length) {
         await new Promise((r) => setTimeout(r, 100));
       }
@@ -64,42 +69,43 @@ async function overviewFingerprint(teamId: string): Promise<string> {
     SELECT count(*)::int AS n, max(finished_at)::text AS f
     FROM niche_research_runs WHERE team_id = ${teamId} AND status = 'completed'
   `;
-  // "g1": đổi cách xếp tab Gifts (24/12/2026) — trình duyệt không dùng lại bản đã lưu theo etag cũ
-  return `g1:${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`;
+  // "g2": chỉ gửi một mốc tuổi (24/12/2026) — trình duyệt không dùng lại bản đã lưu theo etag cũ
+  return `g2:${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`;
+}
+
+async function loadOverview(teamId: string, age: OverviewAge, key: string): Promise<Cached> {
+  const rows = await listMarketOverview(teamId, age);
+  // Chưa có tóm tắt, hoặc tóm tắt bản cũ → đẩy sang chạy nền sau khi trả response để không làm lag lúc mở trang
+  const missingRunIds = rows.filter((r) => r.lastRunId && (!r.summary || r.stale)).map((r) => r.lastRunId!);
+  if (missingRunIds.length) after(() => backfillMissingSummaries(teamId, missingRunIds));
+  // Khoá lấy TRƯỚC khi truy vấn: có lượt quét xong giữa chừng thì lần mở sau khoá đã khác → tải lại, không giữ số cũ
+  const entry = { key, etag: makeEtag(`${age}:${key}`), at: Date.now(), payload: JSON.stringify({ rows }) };
+  cache.set(`${teamId}:${age}`, entry);
+  return entry;
 }
 
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
+    const raw = new URL(request.url).searchParams.get("age");
+    const age: OverviewAge = raw === "all" ? "all" : (LISTING_AGE_WINDOWS.find((w) => w === raw) ?? "365");
     const key = await overviewFingerprint(scope.teamId);
-    const etag = makeEtag(key);
-    const ifNoneMatch = request.headers.get("if-none-match");
-    const hit = cache.get(scope.teamId);
-    if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
-      if (ifNoneMatch === hit.etag) return notModified(hit.etag);
-      return new Response(hit.payload, {
-        headers: { "Content-Type": "application/json", ETag: hit.etag, "Cache-Control": "private, no-cache" },
-      });
-    }
-    if (ifNoneMatch === etag) return notModified(etag);
+    const etag = makeEtag(`${age}:${key}`);
+    if (etagMatches(request, etag)) return notModified(etag);
 
-    const rows = await listMarketOverview(scope.teamId);
-    // Chưa có tóm tắt, hoặc tóm tắt bản cũ → đẩy sang chạy nền sau khi trả response để không làm lag lúc mở trang
-    const missingRunIds = rows
-      .filter((r) => r.lastRunId && (!r.summary?.points || r.summary.avgReviews === undefined || r.summary.offTopicPct === undefined || r.summary.salesBasis !== "parent" || !r.summary.byAge || r.summary.ownUnits === undefined))
-      .map((r) => r.lastRunId!);
-    if (missingRunIds.length) {
-      after(() => backfillMissingSummaries(scope.teamId, missingRunIds));
+    const hit = cache.get(`${scope.teamId}:${age}`);
+    let entry = hit && hit.key === key && Date.now() - hit.at < CACHE_MS ? hit : null;
+    if (!entry) {
+      const loadKey = `${scope.teamId}:${age}:${key}`;
+      let pending = loading.get(loadKey);
+      if (!pending) {
+        pending = loadOverview(scope.teamId, age, key).finally(() => loading.delete(loadKey));
+        loading.set(loadKey, pending);
+      }
+      entry = await pending;
     }
-
-    const payload = JSON.stringify({ rows });
-    const freshKey = await overviewFingerprint(scope.teamId);
-    const freshEtag = makeEtag(freshKey);
-    cache.set(scope.teamId, { key: freshKey, etag: freshEtag, at: Date.now(), payload });
     // ASIN POD từng ngách (đếm không trùng) tải riêng ở /overview/pod-asins — truy vấn ~2 giây, không chặn bảng
-    return new Response(payload, {
-      headers: { "Content-Type": "application/json", ETag: freshEtag, "Cache-Control": "private, no-cache" },
-    });
+    return compressedJson(request, entry.payload, { headers: { ETag: entry.etag, "Cache-Control": "private, no-cache" } });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được tổng quan thị trường.", 500);
   }

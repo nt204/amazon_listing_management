@@ -903,26 +903,22 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
   }
 }
 
-let overviewMemCache: { rows: MarketOverviewRow[]; etag: string | null } | null = null;
+/** Bảng đã tải theo từng mốc tuổi listing (server chỉ gửi số của mốc đang xem). */
+type LoadedOverview = { age: AgeChoice; rows: MarketOverviewRow[]; etag: string | null };
+const overviewMemCache = new Map<AgeChoice, LoadedOverview>();
 let podAsinsMemCache: { byRun: Record<string, number[]>; etag: string | null } | null = null;
 
-async function fetchOverview(): Promise<MarketOverviewRow[]> {
-  const headers: HeadersInit = overviewMemCache?.etag
-    ? { "If-None-Match": overviewMemCache.etag }
-    : {};
-  const res = await fetch("/api/niche-research/overview", {
-    cache: "no-store",
-    headers,
-  });
-  if (res.status === 304 && overviewMemCache) return overviewMemCache.rows;
+async function fetchOverview(age: AgeChoice): Promise<LoadedOverview> {
+  const cached = overviewMemCache.get(age);
+  const headers: HeadersInit = cached?.etag ? { "If-None-Match": cached.etag } : {};
+  const res = await fetch(`/api/niche-research/overview?age=${age}`, { cache: "no-store", headers });
+  if (res.status === 304 && cached) return cached;
   const body = await res.json();
   if (!res.ok)
     throw new Error(body.error || "Không tải được tổng quan thị trường.");
-  overviewMemCache = {
-    rows: body.rows,
-    etag: res.headers.get("etag") ?? overviewMemCache?.etag ?? null,
-  };
-  return body.rows;
+  const loaded: LoadedOverview = { age, rows: body.rows, etag: res.headers.get("etag") };
+  overviewMemCache.set(age, loaded);
+  return loaded;
 }
 
 async function fetchPodAsins(): Promise<Record<string, number[]>> {
@@ -962,7 +958,8 @@ export function MarketOverview({
   onDefChange?: (def: Def) => void;
   refreshKey?: unknown;
 }) {
-  const [rows, setRows] = useState<MarketOverviewRow[] | null>(() => overviewMemCache?.rows ?? null);
+  const [loaded, setLoaded] = useState<LoadedOverview | null>(() => overviewMemCache.get(DEFAULT_AGE) ?? null);
+  const rows = loaded?.rows ?? null;
   // ASIN POD theo lượt quét (mã số) — tải riêng sau bảng vì truy vấn chậm; null = đang tải
   const [podByRun, setPodByRun] = useState<Record<string, number[]> | null>(() => podAsinsMemCache?.byRun ?? null);
   const [error, setError] = useState<string | null>(null);
@@ -1048,9 +1045,20 @@ export function MarketOverview({
 
   useEffect(() => {
     let cancelled = false;
-    fetchOverview()
-      .then((list) => !cancelled && setRows(list))
+    fetchOverview(ageWindow)
+      .then((next) => {
+        if (cancelled) return;
+        setLoaded(next);
+        setError(null);
+      })
       .catch((e) => !cancelled && setError(e.message));
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshKey, ageWindow]);
+
+  useEffect(() => {
+    let cancelled = false;
     // Không chặn bảng: số ASIN POD không trùng điền vào card khi có
     fetchPodAsins()
       .then((byRun) => !cancelled && setPodByRun(byRun))
@@ -1076,6 +1084,8 @@ export function MarketOverview({
     };
   }, [asinQuery]);
 
+  // Đổi mốc tuổi: giữ bảng của mốc cũ tới khi tải xong mốc mới
+  const shownAge = loaded?.age ?? ageWindow;
   // Đếm lại Bán tốt / Mới nổi theo định nghĩa đang đặt (từ points lưu trong tóm tắt mỗi lần quét)
   const derivedRows = useMemo(
     () =>
@@ -1083,12 +1093,12 @@ export function MarketOverview({
         if (!r.summary) return r;
         // Lọc theo tuổi listing: dùng phần byAge của tóm tắt (lượt cũ chưa tính bù thì vẫn hiện số toàn bộ);
         // xu hướng so với cùng mốc của lượt trước (lượt trước chưa có → không so)
-        const aged = ageWindow !== "all" ? r.summary.byAge?.[ageWindow] : undefined;
+        const aged = shownAge !== "all" ? r.summary.byAge?.[shownAge] : undefined;
         // Cột "ASIN" = số ASIN thu được của ngách (như khi bấm vào ngách), không theo tuổi listing
         const summary = aged
           ? { ...aged, podCount: r.summary.asinCount, offTopicPct: r.summary.offTopicPct, unknownAgeCount: r.summary.unknownAgeCount }
           : { ...r.summary, podCount: r.summary.asinCount };
-        const prevAged = aged ? r.previous?.byAge?.[ageWindow] : undefined;
+        const prevAged = aged ? r.previous?.byAge?.[shownAge] : undefined;
         const previous = aged ? (prevAged && r.previous ? { ...r.previous, ...prevAged } : null) : r.previous;
         const points = summary?.points;
         if (!summary || !points) {
@@ -1100,7 +1110,7 @@ export function MarketOverview({
           summary: { ...summary, ...countDefined(points, def) },
         };
       }),
-    [rows, def, ageWindow],
+    [rows, def, shownAge],
   );
 
   const groups = useMemo(
@@ -1329,6 +1339,7 @@ export function MarketOverview({
           title="Ngách đang hiện · đã quét / tổng ngách đang theo dõi"
         >
           {shown.length.toLocaleString("en-US")} ngách
+          {loaded && loaded.age !== ageWindow && !error && " · đang tải mốc tuổi mới…"}
           {rows &&
             ` · ${crawled.toLocaleString("en-US")}/${rows.length.toLocaleString("en-US")} đã quét`}
         </span>

@@ -395,6 +395,11 @@ export async function seedWatchFromTaxonomy(input: {
   return records.length;
 }
 
+type RunSummary = import("./aggregate").RunSummary;
+type AgeSummary = import("./aggregate").AgeSummary;
+export type OverviewAge = import("./aggregate").ListingAgeWindow | "all";
+export type OverviewSummary = Omit<RunSummary, "byAge"> & { byAge?: Partial<NonNullable<RunSummary["byAge"]>> };
+
 export interface MarketOverviewRow {
   watchItemId: string;
   keyword: string;
@@ -407,7 +412,10 @@ export interface MarketOverviewRow {
   lastRunId: string | null;
   lastRunAt: string | null;
   lastStatus: string | null;
-  summary: import("./aggregate").RunSummary | null;
+  /** Đã cắt theo mốc tuổi được hỏi (listMarketOverview): byAge chỉ còn mốc đó, các số ngoài byAge chỉ còn phần màn hình cần. */
+  summary: OverviewSummary | null;
+  /** Tóm tắt bản cũ, thiếu trường mới → API tính bù ở nền. */
+  stale?: true;
   /** Tóm tắt (rút gọn) của lượt quét xong ngay trước lượt gần nhất — để tính xu hướng ngách. */
   previous: {
     runAt: string | null;
@@ -473,8 +481,12 @@ export async function listPodAsinIds(runIds: string[]): Promise<Map<string, numb
   return result;
 }
 
-/** Tổng quan thị trường: mỗi keyword theo dõi một dòng + tóm tắt lượt chạy gần nhất đã xong. */
-export async function listMarketOverview(teamId: string): Promise<MarketOverviewRow[]> {
+/**
+ * Tổng quan thị trường: mỗi keyword theo dõi một dòng + tóm tắt lượt chạy gần nhất đã xong.
+ * Chỉ lấy số liệu của một mốc tuổi listing (`age`): gửi đủ cả 3 mốc + số toàn bộ thì ~7.000 ngách nặng 28 MB
+ * (đo production 24/12/2026). Lượt chưa có mốc đó thì trả số toàn bộ. jsonb_to_record để mỗi summary chỉ giải nén một lần.
+ */
+export async function listMarketOverview(teamId: string, age: OverviewAge): Promise<MarketOverviewRow[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<
     Array<{
@@ -489,9 +501,13 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       last_status: string | null;
       run_id: string | null;
       run_finished_at: Date | null;
-      summary: import("./aggregate").RunSummary | null;
+      summary: OverviewSummary | null;
+      stale: boolean | null;
       prev_finished_at: Date | null;
-      prev_summary: import("./aggregate").RunSummary | null;
+      prev_basis: string | null;
+      prev_pod_sales: number | null;
+      prev_total_sales: number | null;
+      prev_aged: Pick<AgeSummary, "podSales" | "totalSales"> | null;
       variants: string[] | null;
     }>
   >`
@@ -504,8 +520,23 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
     SELECT w.id, w.keyword, w.niche, w.niche_group, w.product_type, w.active,
            vt.variants,
            w.last_run_id, w.last_run_at, w.last_status,
-           r.id AS run_id, r.finished_at AS run_finished_at, r.summary,
-           p.finished_at AS prev_finished_at, p.summary AS prev_summary
+           r.id AS run_id, r.finished_at AS run_finished_at,
+           CASE
+             WHEN r.summary IS NULL THEN NULL
+             WHEN s."byAge"->${age}::text IS NULL THEN r.summary - 'byAge'
+             ELSE jsonb_build_object(
+               'asinCount', s."asinCount", 'podCount', s."podCount", 'offTopicPct', s."offTopicPct",
+               'unknownAgeCount', s."unknownAgeCount", 'byAge', jsonb_build_object(${age}::text, s."byAge"->${age}::text)
+             )
+           END AS summary,
+           r.summary IS NOT NULL AND NOT (
+             r.summary ?& ARRAY['points', 'avgReviews', 'offTopicPct', 'byAge', 'ownUnits'] AND s."salesBasis" IS NOT DISTINCT FROM 'parent'
+           ) AS stale,
+           p.finished_at AS prev_finished_at, ps."salesBasis" AS prev_basis,
+           ps."podSales" AS prev_pod_sales, ps."totalSales" AS prev_total_sales,
+           CASE WHEN ps."byAge"->${age}::text IS NOT NULL THEN jsonb_build_object(
+             'podSales', ps."byAge"->${age}::text->'podSales', 'totalSales', ps."byAge"->${age}::text->'totalSales'
+           ) END AS prev_aged
     FROM niche_watch_items w
     LEFT JOIN variants_by_target vt ON vt.target_keyword = w.keyword
     -- Lấy 2 lượt hoàn tất gần nhất qua idx_niche_research_runs_watch (watch_item_id, created_at DESC), tránh sort toàn bộ lịch sử
@@ -516,6 +547,9 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       ORDER BY created_at DESC
       LIMIT 1
     ) r ON true
+    LEFT JOIN LATERAL jsonb_to_record(r.summary) AS s(
+      "asinCount" jsonb, "podCount" jsonb, "offTopicPct" jsonb, "unknownAgeCount" jsonb, "salesBasis" text, "byAge" jsonb
+    ) ON true
     LEFT JOIN LATERAL (
       SELECT finished_at, summary
       FROM niche_research_runs
@@ -523,6 +557,9 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
       ORDER BY created_at DESC
       OFFSET 1 LIMIT 1
     ) p ON true
+    LEFT JOIN LATERAL jsonb_to_record(p.summary) AS ps(
+      "salesBasis" text, "podSales" float8, "totalSales" float8, "byAge" jsonb
+    ) ON true
     -- Keyword trùng nghĩa đã gộp vào keyword khác mà còn tắt → ẩn (dòng đích đã đại diện; migration 244)
     WHERE w.team_id = ${teamId} AND (w.active OR w.merged_into IS NULL)
     ORDER BY w.keyword
@@ -550,17 +587,14 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
     lastRunAt: r.run_finished_at?.toISOString() ?? null,
     lastStatus: r.last_status,
     summary: r.summary,
+    ...(r.stale ? { stale: true as const } : {}),
     // Tóm tắt cũ cộng sales theo ASIN con (chưa gộp ASIN cha) → không so được, bỏ qua
-    previous: r.prev_summary?.salesBasis === "parent"
+    previous: r.prev_basis === "parent"
       ? {
           runAt: r.prev_finished_at?.toISOString() ?? null,
-          podSales: r.prev_summary.podSales ?? null,
-          totalSales: r.prev_summary.totalSales ?? null,
-          byAge: r.prev_summary.byAge
-            ? Object.fromEntries(
-                Object.entries(r.prev_summary.byAge).map(([w, s]) => [w, { podSales: s.podSales ?? null, totalSales: s.totalSales ?? null }]),
-              )
-            : null,
+          podSales: r.prev_pod_sales,
+          totalSales: r.prev_total_sales,
+          byAge: r.prev_aged ? { [age]: { podSales: r.prev_aged.podSales ?? null, totalSales: r.prev_aged.totalSales ?? null } } : null,
         }
       : null,
   }));

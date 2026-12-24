@@ -53,7 +53,7 @@ const searchNichesTool: AgentTool<
     limit: z.number().int().min(1).max(15).optional().describe("Số lượng ngách trả về (mặc định 8, tối đa 15)"),
   }),
   async run(input, ctx) {
-    const rows = await listMarketOverview(ctx.actor.teamId);
+    const rows = await listMarketOverview(ctx.actor.teamId, "365");
     const q = input.query?.trim().toLowerCase() ?? "";
     const g = input.group?.trim().toLowerCase() ?? "";
     const pt = input.productType?.trim().toLowerCase() ?? "";

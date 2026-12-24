@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { latestCompletedRunIds, listPodAsinIds } from "@/lib/niche-research/watch-store";
-import { overviewDataVersion } from "@/lib/niche-research/overview-version";
+import { compressedJson } from "@/lib/compressed-json";
+import { etagMatches, overviewDataVersion } from "@/lib/niche-research/overview-version";
 
 export const runtime = "nodejs";
 
@@ -18,26 +19,18 @@ export async function GET(request: Request) {
     const runIds = (await latestCompletedRunIds(scope.teamId)).sort();
     const key = createHash("sha1").update(`${runIds.join(",")}:v${overviewDataVersion()}`).digest("hex");
     const etag = `"${key}"`;
-    const ifNoneMatch = request.headers.get("if-none-match");
+    if (etagMatches(request, etag)) {
+      return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": "private, no-cache" } });
+    }
     const hit = cache.get(scope.teamId);
     if (hit && hit.key === key && Date.now() - hit.at < CACHE_MS) {
-      if (ifNoneMatch === hit.etag) {
-        return new Response(null, { status: 304, headers: { ETag: hit.etag, "Cache-Control": "private, no-cache" } });
-      }
-      return new Response(hit.payload, {
-        headers: { "Content-Type": "application/json", ETag: hit.etag, "Cache-Control": "private, no-cache" },
-      });
-    }
-    if (ifNoneMatch === etag) {
-      return new Response(null, { status: 304, headers: { ETag: etag, "Cache-Control": "private, no-cache" } });
+      return compressedJson(request, hit.payload, { headers: { ETag: hit.etag, "Cache-Control": "private, no-cache" } });
     }
     const map = await listPodAsinIds(runIds);
     const byRun = Object.fromEntries(map);
     const payload = JSON.stringify({ byRun });
     cache.set(scope.teamId, { key, etag, at: Date.now(), payload });
-    return new Response(payload, {
-      headers: { "Content-Type": "application/json", ETag: etag, "Cache-Control": "private, no-cache" },
-    });
+    return compressedJson(request, payload, { headers: { ETag: etag, "Cache-Control": "private, no-cache" } });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được danh sách ASIN POD.", 500);
   }
