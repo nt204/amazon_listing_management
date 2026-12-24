@@ -39,5 +39,5 @@ Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mock
 
 3. QUY TRÌNH RA FILE CUỐI CÙNG:
 - Cách 1 (Lẻ): Chọn thẻ → Bấm "Tạo Listing" (hoặc kéo thả sang cột đích) → Đợi AI sinh nội dung và đính kèm file → Sang cột đích bấm "Tải Excel".
-- Cách 2 (Hàng loạt): Tick chọn các thẻ → Bấm "Batch Tạo Listing Cho N Thẻ" → Hệ thống chạy song song 2 thẻ/lần → Vào "Lịch Sử Batch" bấm "Tải 1 File ZIP".
+- Cách 2 (Hàng loạt): Tick chọn các thẻ → Bấm "Batch Tạo Listing Cho N Thẻ" → Hệ thống chạy song song 2 thẻ/lần (từ 5 thẻ trở lên: 4 thẻ/lần) → Vào "Lịch Sử Batch" bấm "Tải 1 File ZIP".
 `;

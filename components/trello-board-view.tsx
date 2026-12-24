@@ -1591,7 +1591,7 @@ export function TrelloBoardView({
             parentSku: batchHasVariations && parent.mode === "existing" ? parent.sku.trim() : undefined,
             variationMode: batchHasVariations && (parent.mode === "single" || parent.mode === "merged") ? parent.mode : undefined,
             model: selectedModel,
-            concurrency: cards.length > 20 ? 4 : 2,
+            concurrency: cards.length > 4 ? 4 : 2,
           }),
         });
 
