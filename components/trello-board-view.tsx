@@ -1025,12 +1025,10 @@ export function TrelloBoardView({
     void scanTemplate(target);
   };
 
-  /** Mở form template đang chọn với parent/child bật sẵn. Template dùng chung FBA/FBM thì tạo bản riêng cho FBM, cùng tên phôi. */
+  /** Mở form template đang chọn với parent/child bật sẵn. */
   const enableVariations = (target: ListingTemplateSummary) => {
-    const shared = target.metadata?.sales_channel !== "FBM";
     setShowAddTemplateModal(true);
-    prepareTemplateUpdate(target, shared ? "duplicate" : "edit");
-    if (shared) setNewTemplatePhoiName(target.phoi_name);
+    prepareTemplateUpdate(target, "edit");
     // Quét xong mà template không có kiểu COLOR thì scanTemplate tự bỏ chọn.
     setTemplateVariation({ theme: "COLOR" });
   };
@@ -3597,42 +3595,34 @@ export function TrelloBoardView({
 
                 {templateRequiredFields !== null && !scanningTemplate && salesChannel === "FBM" && variationThemes.length > 0 && (
                   <div className="rounded-xl border border-slate-200 bg-white p-3.5">
-                    {pendingTemplateUpdate && !newTemplateFile && !duplicatingTemplate && pendingTemplateUpdate.metadata?.sales_channel !== "FBM" ? (
-                      <p className="text-[13px] font-medium text-slate-600">
-                        Template này đang dùng chung cho FBA và FBM nên chưa bật biến thể được. Bấm “Nhân bản” để tạo bản riêng cho FBM.
-                      </p>
-                    ) : (
-                      <>
-                        <label className="flex cursor-pointer items-center gap-2 text-sm font-extrabold text-slate-800">
-                          <input
-                            type="checkbox"
-                            checked={templateVariation !== null}
-                            onChange={(event) => setTemplateVariation(
-                              event.target.checked ? { theme: variationThemes[0] } : null,
-                            )}
-                            className="h-4 w-4 accent-emerald-600"
-                          />
-                          Cho phép listing parent/child
-                        </label>
-                        {templateVariation && (
-                          <>
-                            <label className="mt-3 block max-w-sm space-y-1 text-[13px] font-bold text-slate-700">
-                              <span>Kiểu biến thể</span>
-                              <select
-                                value={templateVariation.theme}
-                                onChange={(event) => setTemplateVariation({ theme: event.target.value })}
-                                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
-                              >
-                                {variationThemes.map((theme) => <option key={theme} value={theme}>{theme}</option>)}
-                              </select>
-                            </label>
-                            <p className="mt-2 text-[13px] font-medium text-slate-600">
-                              Khi chạy, các thẻ cùng phần đầu SKU tự thành một bộ, thẻ đứng một mình là listing lẻ. {/^COLOR(?:_NAME)?$/i.test(templateVariation.theme)
-                                ? "Ô Color tự điền bằng SKU của child."
-                                : `Bạn tự điền ${templateVariation.theme.split("/").filter((token) => !/^COLOR/i.test(token)).join(", ")} ở các ô màu vàng.`}
-                            </p>
-                          </>
+                    <label className="flex cursor-pointer items-center gap-2 text-sm font-extrabold text-slate-800">
+                      <input
+                        type="checkbox"
+                        checked={templateVariation !== null}
+                        onChange={(event) => setTemplateVariation(
+                          event.target.checked ? { theme: variationThemes[0] } : null,
                         )}
+                        className="h-4 w-4 accent-emerald-600"
+                      />
+                      Cho phép listing parent/child
+                    </label>
+                    {templateVariation && (
+                      <>
+                        <label className="mt-3 block max-w-sm space-y-1 text-[13px] font-bold text-slate-700">
+                          <span>Kiểu biến thể</span>
+                          <select
+                            value={templateVariation.theme}
+                            onChange={(event) => setTemplateVariation({ theme: event.target.value })}
+                            className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-100"
+                          >
+                            {variationThemes.map((theme) => <option key={theme} value={theme}>{theme}</option>)}
+                          </select>
+                        </label>
+                        <p className="mt-2 text-[13px] font-medium text-slate-600">
+                          Khi chạy, các thẻ cùng phần đầu SKU tự thành một bộ, thẻ đứng một mình là listing lẻ. {/^COLOR(?:_NAME)?$/i.test(templateVariation.theme)
+                            ? "Ô Color tự điền bằng SKU của child."
+                            : `Bạn tự điền ${templateVariation.theme.split("/").filter((token) => !/^COLOR/i.test(token)).join(", ")} ở các ô màu vàng.`}
+                        </p>
                       </>
                     )}
                   </div>

@@ -252,6 +252,9 @@ export async function executeSingleTrelloListing(
     ? `Trello labels (product type, occasion or theme hints; the images and the notes below win when they disagree): ${productLabels.join(", ")}\n\n${rawDesc}`
     : rawDesc;
 
+  const channel = salesChannel || dbTemplate.metadata?.sales_channel || "FBA";
+  const isFbm = channel === "FBM";
+
   const rawInputPayload = {
     marketplace,
     product_type: computedProductType,
@@ -276,10 +279,10 @@ export async function executeSingleTrelloListing(
     images: loadedImages,
     configuration: {
       rule_profile: actorRuleProfile,
-      sales_channel: salesChannel || dbTemplate.metadata?.sales_channel || "FBA",
-      variation_set: (inVariationSet && Boolean(dbTemplate.metadata.variation)) || undefined,
+      sales_channel: channel,
+      variation_set: (isFbm && inVariationSet && Boolean(dbTemplate.metadata.variation)) || undefined,
       variation_parent_sku: parentSku || undefined,
-      variation_new_parent_sku: (inVariationSet && !parentSku && newParentSku) || undefined,
+      variation_new_parent_sku: (isFbm && inVariationSet && !parentSku && newParentSku) || undefined,
       ai_provider: usesOpenAIAdapter ? "openai" : "gemini",
       gemini_model: selectedModel && !usesOpenAIAdapter ? selectedModel : DEFAULT_GEMINI_MODEL,
       openai_model: usesOpenAIAdapter ? selectedModel : DEFAULT_OPENAI_MODEL,

@@ -82,7 +82,8 @@ async function saveEditedTemplate(
   // Template cũ chưa ghi kênh: bản sao thuộc kênh người dùng đang mở.
   const channel = template.metadata?.sales_channel ?? copy?.channel;
   const requested = payload.variation === undefined ? template.metadata?.variation : payload.variation;
-  const variation = channel === "FBM" ? requested ?? null : null;
+  // Template dùng chung (chưa ghi kênh) cũng lưu được; lúc chạy chỉ thẻ FBM mới thành parent/child.
+  const variation = channel === "FBA" ? null : requested ?? null;
   // Giữ đúng shop + brand + phôi thì saveListingTemplate ghi đè bản ghi cũ và giữ nguyên ID.
   let identity = { phoiName: template.phoi_name, phoiKey: template.phoi_key, name: template.name };
   if (newPhoiName) {
