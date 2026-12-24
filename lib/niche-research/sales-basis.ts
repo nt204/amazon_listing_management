@@ -75,35 +75,34 @@ export function asinGrowth(row: Pick<NicheResearchRow, "metrics">): number | nul
 
 /**
  * Sales của RIÊNG ASIN để hiển thị/lọc/sắp xếp:
- * - Có số riêng (H10 Xray / SellerSprite 1 biến thể): dùng số đó (floor = false).
- * - Chưa có số riêng: lấy số tối thiểu theo nhãn "X+ bought in past month" của Amazon
- *   (từ salesSource="amazon_badge" hoặc từ hit.boughtText) (floor = true).
+ * - Có nhãn "X+ bought in past month" của Amazon: ưu tiên số đó (số thật, tối thiểu, floor = true) — người dùng chốt
+ *   24/12/2026, trước đó ưu tiên số riêng H10 / SellerSprite.
+ * - Không có nhãn: số riêng ASIN (H10 Xray / SellerSprite 1 biến thể) (floor = false).
  * - Không có cả hai: null (KHÔNG lấy số cả nhóm thay vào; số cả nhóm xem ở parentSales()).
  */
 export function shownSales(
   row: Pick<NicheResearchRow, "metrics"> & { hit?: Pick<NicheResearchRow["hit"], "boughtText"> },
 ): { value: number | null; group: boolean; floor: boolean } {
+  const bought = parseBoughtPastMonth(row.hit?.boughtText ?? "");
+  if (bought != null) return { value: bought, group: false, floor: true };
   const basis = salesBasis(row);
   if (basis === "asin") return { value: row.metrics?.monthlySales ?? null, group: false, floor: false };
   if (basis === "floor") return { value: row.metrics?.monthlySales ?? null, group: false, floor: true };
-  const bought = parseBoughtPastMonth(row.hit?.boughtText ?? "");
-  if (bought != null) return { value: bought, group: false, floor: true };
   return { value: null, group: false, floor: false };
 }
 
 /**
- * Doanh thu/tháng của riêng ASIN — cùng thứ tự với Sales ASIN (shownSales): số riêng × giá → nhãn "bought" × giá
- * (floor = số tối thiểu) → null. Không lùi sang doanh thu cả nhóm (15/12/2026: ASIN 16 biến thể hiện $35,161 của cả nhóm).
+ * Doanh thu/tháng của riêng ASIN — cùng thứ tự với Sales ASIN (shownSales): nhãn "bought" × giá (floor = số tối
+ * thiểu) → số riêng × giá → null. Không lùi sang doanh thu cả nhóm (15/12/2026: ASIN 16 biến thể hiện $35,161 của cả nhóm).
  */
 export function shownRevenue(
   row: Pick<NicheResearchRow, "metrics"> & { hit?: Pick<NicheResearchRow["hit"], "boughtText"> },
 ): { value: number | null; floor: boolean } {
-  const own = asinRevenue(row);
-  if (own != null) return { value: own, floor: salesBasis(row) === "floor" };
   const sales = shownSales(row);
   const price = row.metrics?.price;
-  if (sales.value != null && price != null) return { value: Math.round(sales.value * price), floor: sales.floor };
-  return { value: null, floor: false };
+  if (sales.floor && sales.value != null && price != null) return { value: Math.round(sales.value * price), floor: true };
+  const own = asinRevenue(row);
+  return { value: own, floor: own != null && salesBasis(row) === "floor" };
 }
 
 /** Growth MoM của riêng ASIN; không có thì null — không lùi sang tăng trưởng cả nhóm của SellerSprite. */

@@ -508,6 +508,41 @@ test("lọc trước AI: brand lớn / Amazon tự bán bị bỏ là không ph�
   assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), { ...filters, podOnly: false }), null);
 });
 
+test("áo do Amazon bán (Merch on Demand) không bị loại trước AI; đồ gia dụng Amazon bán vẫn loại", async () => {
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const filters = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 3 };
+  const row = (title: string, brand = "Pierogi Fun Gift") =>
+    ({ hit: { asin: "B000000001", title, priceText: "$19.99", boughtText: "" }, seenAt: [], metrics: { title, brand, fulfillment: "AMZ", price: 19.99, monthlySales: 160, monthlyRevenue: 3198 }, classification: null, keywords: [] }) as never;
+  assert.equal(priceExcludeReason(row("Pierogi Squad Pierogi, Perogi, Pierogies Polish T-Shirt"), filters), null);
+  assert.equal(priceExcludeReason(row("Pierogi Queen Pullover Hoodie"), filters), null);
+  assert.equal(priceExcludeReason(row("Mickey T-Shirt", "Disney"), filters), "not_pod");
+  assert.equal(priceExcludeReason(row("Fox Run Pierogi Maker, Press Makes 6 Pierogis"), filters), "not_pod");
+});
+
+test("ưu tiên nhãn bought của Amazon hơn số H10 / SellerSprite; không có nhãn thì dùng số riêng", async () => {
+  const { shownSales, shownRevenue } = await import("@/lib/niche-research/sales-basis");
+  const { rowMonthlyRevenue } = await import("@/lib/niche-research/filters");
+  const row = (boughtText: string, metrics: Record<string, unknown> = {}) =>
+    ({ hit: { asin: "B000000001", boughtText, priceText: "$10.00" }, seenAt: [], metrics: { variations: 1, monthlySales: 97, monthlyRevenue: 970, price: 10, ...metrics }, classification: null, keywords: [] }) as never as import("@/lib/niche-research/types").NicheResearchRow;
+  const badge = row("50+ bought in past month");
+  assert.deepEqual(shownSales(badge), { value: 50, group: false, floor: true });
+  assert.deepEqual(shownRevenue(badge), { value: 500, floor: true });
+  assert.equal(shownSales(row("800+ bought in past month", { salesSource: "asin_child", monthlySales: 346 })).value, 800);
+  assert.deepEqual(shownSales(row("")), { value: 97, group: false, floor: false });
+  assert.deepEqual(shownRevenue(row("")), { value: 970, floor: false });
+  // SellerSprite báo 0 nhưng Amazon hiện 50+ → không bị loại vì doanh thu thấp
+  assert.equal(rowMonthlyRevenue(row("50+ bought in past month", { monthlySales: 0, monthlyRevenue: 0 })), 500);
+});
+
+test("tất: bản lưu 'hàng xưởng' trước khi nhận tất in thì phân loại lại", async () => {
+  const { canReuse } = await import("@/lib/niche-research/classification-cache");
+  const title = "1 Pair Pierogi Socks Polish Food Socks";
+  const saved = (updatedAt: string) => ({ title, updatedAt, classification: { asin: "B000000001", niche: "pierogi", nicheGroup: "food_drink", material: "fabric", form: "flat_2d", personalized: false, production: "manufactured", designType: "art", productType: "sock" } }) as never;
+  const now = Date.parse("2026-12-25T00:00:00Z");
+  assert.equal(canReuse(saved("2026-12-23T00:00:00Z"), title, now), false);
+  assert.equal(canReuse(saved("2026-12-24T12:00:00Z"), title, now), true);
+});
+
 test("POD: có in tên khách là POD, kể cả tượng đúc sẵn; brand lớn thì không", async () => {
   const { detectBusinessModel } = await import("@/lib/niche-research/types");
   assert.equal(detectBusinessModel("", "manufactured", true), "POD");

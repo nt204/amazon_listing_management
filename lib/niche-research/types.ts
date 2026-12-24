@@ -170,6 +170,17 @@ export function normalizeFulfillment(raw: string): "FBA" | "FBM" | "AMZ" | "" {
   return "";
 }
 
+/** Quần áo in hình theo tên sản phẩm (áo Merch on Demand luôn kết thúc bằng "T-Shirt", "Pullover Hoodie", "Tank Top"…). */
+const PRINT_APPAREL_TITLE_RE = /\b(?:t-?shirts?|tees?|hoodies?|sweatshirts?|tank tops?|long sleeve)\b/i;
+
+/**
+ * Amazon tự bán (AMZ) → không phải POD, TRỪ quần áo in hình: áo Merch on Demand là POD nhưng người bán luôn ghi Amazon
+ * (24/12/2026: "pierogi joy" bỏ oan 3 áo 72–309 sales/tháng). Các áo này để AI xét POD + design như ASIN khác.
+ */
+export function isAmazonRetail(fulfillment: string, title: string): boolean {
+  return normalizeFulfillment(fulfillment) === "AMZ" && !PRINT_APPAREL_TITLE_RE.test(title);
+}
+
 export interface KeywordRank {
   asin: string;
   keyword: string;

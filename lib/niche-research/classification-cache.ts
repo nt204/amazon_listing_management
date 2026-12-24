@@ -32,6 +32,9 @@ export function cacheProductType(productType: string | undefined): string {
   return productType?.trim().toLowerCase() ?? "";
 }
 
+/** Từ lúc này tất in được tính là POD (team in được tất) — bản lưu "tất = hàng xưởng" cũ hơn thì phân loại lại. */
+const SOCKS_POD_SINCE = Date.parse("2026-12-24T03:00:00Z");
+
 /** So tiêu đề bỏ qua hoa/thường, dấu câu; chỉ 60 ký tự đầu vì tiêu đề trên trang search hay bị cắt. */
 export function titleKey(title: string): string {
   return title.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 60);
@@ -54,7 +57,9 @@ export function canReuse(cached: CachedClassification | undefined, title: string
   // Tiêu đề không nói sản phẩm là gì mà chưa xem ảnh → loại sản phẩm chỉ là đoán (bản lưu trước 16/12/2026): phân loại lại
   const c = cached.classification;
   if (c.productType && !c.productTypeChecked && !titleNamesProduct(cached.title, c.productType)) return false;
-  const age = now - new Date(cached.updatedAt).getTime();
+  const savedAt = new Date(cached.updatedAt).getTime();
+  if (c.production === "manufactured" && /\bsocks?\b/.test(c.productType ?? "") && savedAt < SOCKS_POD_SINCE) return false;
+  const age = now - savedAt;
   if (!(age >= 0 && age < CLASSIFICATION_MAX_AGE_DAYS * 86_400_000)) return false;
   const a = titleKey(cached.title);
   const b = titleKey(title);

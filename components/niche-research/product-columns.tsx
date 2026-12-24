@@ -308,7 +308,7 @@ function formatBoughtBadge(boughtText: string | undefined, value: number): strin
   return `${fmt(value)}+`;
 }
 
-/** Sales/tháng hiển thị của riêng ASIN (H10 Xray / 1 biến thể, chưa có thì theo nhãn bought dạng "9K+"). */
+/** Sales/tháng hiển thị của riêng ASIN (ưu tiên nhãn bought của Amazon dạng "9K+", không có thì H10 Xray / 1 biến thể). */
 export function salesDisplay(row: NicheResearchRow): { value: string; unit: string; group: boolean; floor: boolean } {
   const { value, group, floor } = shownSales(row);
   if (value == null) return { value: "–", unit: "", group, floor: false };
@@ -390,7 +390,7 @@ export function renderBlankNiche(
 
 /** Giá trị để sắp xếp khi bấm tiêu đề cột; null = cột không sắp xếp được / ô trống (luôn xuống cuối). */
 const SORT_VALUE: Partial<Record<ProductColumnId, (row: NicheResearchRow) => number | null | undefined>> = {
-  // Số riêng ASIN (H10 Xray / 1 biến thể, hoặc tối thiểu theo nhãn bought)
+  // Số riêng ASIN (ưu tiên nhãn bought, không có thì H10 Xray / 1 biến thể)
   sales: (r) => shownSales(r).value,
   parentSales: (r) => parentSales(r),
   revenue: (r) => shownRevenue(r).value,

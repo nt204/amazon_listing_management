@@ -50,8 +50,10 @@ For each product title return:
   licensed character merchandise, a multi-piece ball set, or a famous brand collectible; "unknown" if unclear.
   Clothing/textiles: "pod" ONLY for one design printed on a standard blank (plain t-shirt, hoodie, sweatshirt, tank,
   onesie, tote, pillow cover, blanket); "manufactured" for all-over/3D realistic prints on cut-and-sew garments
-  (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (socks, sweaters, beanies), embroidery,
+  (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (sweaters, beanies), embroidery,
   rhinestones/sequins, masks/balaclavas, costumes and multi-packs.
+  Socks: "pod" for one pair with a themed picture, pattern or saying on it (the seller prints socks); "manufactured" only for
+  plain/basic socks and multi-pair packs.
 - design_type: what is printed/engraved on it. "quote" = a saying, pun or funny phrase (e.g. "Dear Santa, define
   good"); "text" = other words: names, years, "Class of 2026", "Our First Christmas", personalized text;
   "art" = an illustration/graphic/cartoon/character design printed on the blank; "none" = no printed design

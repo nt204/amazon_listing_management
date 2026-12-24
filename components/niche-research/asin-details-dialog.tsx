@@ -358,7 +358,7 @@ export function AsinDetailsDialog({
     ? [
       {
         label: "Sales ASIN",
-        // Số riêng của ASIN (H10 Xray / 1 biến thể, chưa có thì theo nhãn bought)
+        // Số riêng của ASIN (ưu tiên nhãn bought của Amazon, không có thì H10 Xray / 1 biến thể)
         value: salesView.value,
         sub:
           salesView.floor || groupSales != null ? (

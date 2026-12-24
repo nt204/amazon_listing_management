@@ -43,8 +43,10 @@ For each product decide from the IMAGE (title is only a hint):
   or hand-painted glass shape, plush, licensed toy (LEGO etc.) or a set of plain baubles; "unknown" if you cannot tell.
   Clothing/textiles: "pod" ONLY for one design printed on a standard blank (plain t-shirt, hoodie, sweatshirt, tank,
   onesie, tote, pillow cover, blanket); "manufactured" for all-over/3D realistic prints on cut-and-sew garments
-  (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (socks, sweaters, beanies), embroidery,
+  (button-down/hawaiian shirts, pajama pants, leggings), knitted/woven patterns (sweaters, beanies), embroidery,
   rhinestones/sequins, masks/balaclavas, costumes and multi-packs.
+  Socks: "pod" for one pair with a themed picture, pattern or saying on it (the seller prints socks); "manufactured" only for
+  plain/basic socks and multi-pair packs.
 - design_type: "quote" (a saying/pun/funny phrase is printed), "text" (names, years, short words), "art" (an
   illustration/graphic/cartoon printed), "none" (no printed design), "unknown".
 Answer ONLY a JSON array: [{"asin":"...","product_type":"...","material":"...","form":"...","production":"...","design_type":"..."}]`;
