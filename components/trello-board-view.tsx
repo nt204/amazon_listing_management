@@ -2673,21 +2673,21 @@ export function TrelloBoardView({
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-black text-blue-700 border border-blue-100 font-mono">
+                              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-100 font-mono">
                                 SKU: {card.parsed?.sku || "N/A"}
                               </span>
                               {imageAttachments.length > 0 && (
-                                <span className="text-[10px] font-bold text-slate-400">
+                                <span className="text-[10px] font-normal text-slate-400">
                                   {imageAttachments.length} ảnh
                                 </span>
                               )}
                               {card.dateLastActivity && (
-                                <span className="text-[10px] font-semibold text-slate-400">
+                                <span className="text-[10px] font-normal text-slate-400">
                                   • {new Date(card.dateLastActivity).toLocaleDateString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                                 </span>
                               )}
                             </div>
-                            <h4 className="text-xs font-black text-slate-900 truncate leading-tight">
+                            <h4 className="text-xs font-normal text-slate-600 truncate leading-tight">
                               {card.parsed?.itemName || card.name}
                             </h4>
                           </div>
@@ -2700,7 +2700,7 @@ export function TrelloBoardView({
                             else void processCardToListing(card);
                           }}
                           disabled={!isProcessing && (loading || batchProcessing || !shopId || !templateId)}
-                          className={`shrink-0 flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-black text-white shadow-2xs transition disabled:opacity-50 cursor-pointer ${isProcessing ? "bg-red-500 hover:bg-red-600" : "bg-blue-600 hover:bg-blue-700"
+                          className={`shrink-0 flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition disabled:opacity-50 cursor-pointer ${isProcessing ? "bg-red-500 hover:bg-red-600" : "bg-blue-600 hover:bg-blue-700"
                             }`}
                         >
                           {isProcessing ? <XIcon className="h-3.5 w-3.5" weight="bold" /> : <LightningIcon className="h-3.5 w-3.5" weight="fill" />}
@@ -2750,7 +2750,7 @@ export function TrelloBoardView({
                       </div>
 
                       {/* Item Title */}
-                      <h4 className="text-base font-extrabold text-slate-900 leading-snug mb-2.5">
+                      <h4 className="text-sm font-normal text-slate-600 leading-snug mb-2.5">
                         {card.parsed?.itemName || card.name}
                       </h4>
 
@@ -3129,21 +3129,21 @@ export function TrelloBoardView({
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-black text-emerald-700 border border-emerald-100 font-mono">
+                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-100 font-mono">
                               SKU: {card.parsed?.sku || "N/A"}
                             </span>
                             {imageAttachments.length > 0 && (
-                              <span className="text-[10px] font-bold text-slate-400">
+                              <span className="text-[10px] font-normal text-slate-400">
                                 {imageAttachments.length} ảnh
                               </span>
                             )}
                             {card.dateLastActivity && (
-                              <span className="text-[10px] font-semibold text-slate-400">
+                              <span className="text-[10px] font-normal text-slate-400">
                                 • {new Date(card.dateLastActivity).toLocaleDateString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
                               </span>
                             )}
                           </div>
-                          <h4 className="text-xs font-black text-slate-900 truncate leading-tight">
+                          <h4 className="text-xs font-normal text-slate-600 truncate leading-tight">
                             {card.parsed?.itemName || card.name}
                           </h4>
                         </div>
@@ -3158,7 +3158,7 @@ export function TrelloBoardView({
                             target="_blank"
                             rel="noreferrer"
                             download={latestExcel.name}
-                            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-black text-white shadow-2xs transition duration-150 cursor-pointer"
+                            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition duration-150 cursor-pointer"
                             title={`Tải file: ${latestExcel.name}`}
                           >
                             <DownloadSimpleIcon size={14} weight="bold" />
