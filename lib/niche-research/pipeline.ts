@@ -156,6 +156,21 @@ export async function classifyRows(
   );
 }
 
+/**
+ * Ô search không hiện nhãn "bought" nhưng SellerSprite có ghi → điền vào hit.boughtText để mọi chỗ (lọc, hiển thị, Excel)
+ * dùng như nhãn Amazon. Sửa tại chỗ, trả về số dòng đã điền.
+ */
+export function fillBoughtText(rows: NicheResearchRow[]): number {
+  let filled = 0;
+  for (const row of rows) {
+    const bought = row.metrics?.boughtPastMonth;
+    if (row.hit.boughtText || !bought) continue;
+    row.hit = { ...row.hit, boughtText: `${bought >= 1000 && bought % 1000 === 0 ? `${bought / 1000}K` : bought}+ bought in past month` };
+    filled += 1;
+  }
+  return filled;
+}
+
 /** Ngưỡng nghi số SellerSprite sai (đo 10/12/2026: sales ≥ 300 mà BSR > 200k — 63% cao gấp ≥ 3 lần nhãn Amazon). */
 export const IMPLAUSIBLE_SALES_MIN = 300;
 export const IMPLAUSIBLE_SALES_BSR = 200_000;
@@ -255,6 +270,8 @@ async function researchFromHits(
     classification: null,
     keywords: [],
   }));
+  const boughtFilled = fillBoughtText(allRows);
+  if (boughtFilled) log(`→ ${boughtFilled} ASIN: ô search không hiện nhãn "bought", lấy theo SellerSprite`);
   const distrusted = distrustImplausibleSales(allRows);
   if (distrusted) log(`→ ${distrusted} ASIN: số SellerSprite quá cao so với BSR và nhãn Amazon → dùng nhãn "bought" của Amazon`);
 
@@ -308,6 +325,7 @@ async function researchFromHits(
           classification: null,
           keywords: [],
         }));
+        fillBoughtText(extraRows);
         distrustImplausibleSales(extraRows);
         allRows.push(...extraRows);
       }

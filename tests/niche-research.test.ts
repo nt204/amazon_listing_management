@@ -534,6 +534,25 @@ test("ưu tiên nhãn bought của Amazon hơn số H10 / SellerSprite; không c
   assert.equal(rowMonthlyRevenue(row("50+ bought in past month", { monthlySales: 0, monthlyRevenue: 0 })), 500);
 });
 
+test("chỉ có bought (không số SellerSprite / H10, kể cả thiếu giá) vẫn giữ; nhãn trống thì lấy theo SellerSprite", async () => {
+  const { toMetrics } = await import("@/lib/niche-research/sellersprite-batch");
+  const { fillBoughtText } = await import("@/lib/niche-research/pipeline");
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const { shownSales } = await import("@/lib/niche-research/sales-basis");
+  const filters = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 3 };
+  const row = (boughtText: string, metrics: unknown) =>
+    ({ hit: { asin: "B000000001", title: "Dog Ornament", boughtText, priceText: "" }, seenAt: [], metrics, classification: null, keywords: [] }) as never as import("@/lib/niche-research/types").NicheResearchRow;
+  assert.equal(priceExcludeReason(row("50+ bought in past month", null), filters), null);
+  assert.equal(priceExcludeReason(row("", null), filters), "no_sales");
+  const only = row("", toMetrics({ asin: "B000000001", units: -1, month_units: 50, variations: 9, seller_type: "FBA" }));
+  assert.equal(only.metrics?.salesSource, "amazon_badge");
+  assert.equal(fillBoughtText([only]), 1);
+  assert.deepEqual(shownSales(only), { value: 50, group: false, floor: true });
+  assert.equal(priceExcludeReason(only, filters), null);
+  assert.equal(fillBoughtText([row("100+ bought in past month", toMetrics({ asin: "B000000001", units: 230, month_units: 50 }))]), 0);
+  assert.equal(toMetrics({ asin: "B000000001", units: 0, month_units: -1 }).salesSource, undefined);
+});
+
 test("tất: bản lưu 'hàng xưởng' trước khi nhận tất in thì phân loại lại", async () => {
   const { canReuse } = await import("@/lib/niche-research/classification-cache");
   const title = "1 Pair Pierogi Socks Polish Food Socks";

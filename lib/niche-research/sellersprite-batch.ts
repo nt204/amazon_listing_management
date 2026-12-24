@@ -40,8 +40,10 @@ const count = (value: unknown) => {
 const str = (value: unknown) => (value == null ? "" : String(value).trim());
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function toMetrics(item: any): AsinMetrics {
+export function toMetrics(item: any): AsinMetrics {
   const badges: string[] = Array.isArray(item.badges) ? item.badges.map(String) : [];
+  const units = count(item.units);
+  const bought = count(item.month_units) || null;
   return {
     asin: str(item.asin).toUpperCase(),
     parentAsin: str(item.parent) || null,
@@ -49,7 +51,10 @@ function toMetrics(item: any): AsinMetrics {
     brand: str(item.brand),
     image: str(item.image_zoom || item.image),
     price: count(item.price),
-    monthlySales: count(item.units) ?? count(item.month_units),
+    monthlySales: units ?? bought,
+    // Chỉ có nhãn bought (SellerSprite không ước tính được) → số tối thiểu của riêng ASIN, không phải số cả nhóm
+    ...(units == null && bought != null ? { salesSource: "amazon_badge" as const } : {}),
+    boughtPastMonth: bought,
     monthlyRevenue: count(item.amount) ?? count(item.sub_total_amount),
     salesGrowth: num(item.units_growth),
     bsr: num(item.bsr),

@@ -104,7 +104,8 @@ export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilte
     const revenue = rowMonthlyRevenue(row);
     // Đếm riêng "không có số liệu" (SellerSprite, Helium 10, nhãn Amazon đều trống) để biết bị bỏ vì thiếu nguồn
     if (revenue == null) {
-      if (!filters.allowNoSales) return "no_sales";
+      // Có nhãn bought thì chắc chắn bán được — giữ dù thiếu giá hoặc không có số H10 / SellerSprite
+      if (!filters.allowNoSales && parseBoughtPastMonth(row.hit.boughtText ?? "") == null) return "no_sales";
     } else if (revenue < filters.minRevenue) {
       return "low_revenue";
     }

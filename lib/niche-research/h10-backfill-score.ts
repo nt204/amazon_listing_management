@@ -5,7 +5,7 @@
 // Đo 08/12/2026: ~60% ASIN thấy trên search bị bỏ vì không có số liệu bán (~64k lượt/ngày); H10 chỉ tra được
 // ~1.500 ASIN/đêm nếu chạy chậm → phải xếp ưu tiên, mỗi ngách chỉ gửi những con điểm cao nhất.
 import { rowMonthlyRevenue, rowPrice } from "./filters";
-import { isBigBrand, isAmazonRetail, type NicheResearchRow, type SearchHit } from "./types";
+import { isAmazonRetail, isBigBrand, parseBoughtPastMonth, type NicheResearchRow, type SearchHit } from "./types";
 
 export interface H10BackfillCandidate {
   asin: string;
@@ -106,7 +106,7 @@ export function pickBackfillCandidates(
   const topic = topicWords(options.seedKeyword, options.productType);
   const minScore = options.minScore ?? BACKFILL_MIN_SCORE;
   return rows
-    .filter((row) => rowMonthlyRevenue(row) == null)
+    .filter((row) => rowMonthlyRevenue(row) == null && parseBoughtPastMonth(row.hit.boughtText ?? "") == null)
     .filter((row) => {
       const brand = row.metrics?.brand ?? "";
       if (brand && isBigBrand(brand)) return false;

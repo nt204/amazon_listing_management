@@ -59,6 +59,11 @@ export interface AsinMetrics {
    * cùng ra 2,259) nên không coi là số chuẩn.
    */
   salesLevel?: "asin";
+  /**
+   * Nhãn "bought in past month" do SellerSprite ghi lại (month_units; 24/12/2026 so ~80 ASIN: khớp hoặc lệch 1 nấc với
+   * nhãn trên trang search). Dùng khi ô search không hiện nhãn. Lượt cũ không có.
+   */
+  boughtPastMonth?: number | null;
   /** Số cả nhóm biến thể (SellerSprite) — chỉ có sau khi monthlySales được thay bằng số riêng ASIN. */
   parentSales?: number | null;
   /** Lúc tra được số riêng ASIN (ISO). */
