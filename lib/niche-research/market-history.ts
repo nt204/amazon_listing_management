@@ -182,10 +182,22 @@ export function currentVolumeRecords(
 
 const CHUNK = 500;
 
+/**
+ * Xếp theo khoá chính trước khi ghi: nhiều luồng quét ghi cùng lúc các dòng trùng nhau mà khác thứ tự thì khoá chéo
+ * nhau (deadlock, 24/12/2026 mất lịch sử của lượt bị huỷ).
+ */
+function sortedByKey<T>(records: T[], key: (r: T) => string): T[] {
+  return records
+    .map((r) => ({ r, k: key(r) }))
+    .sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0))
+    .map((x) => x.r);
+}
+
 export async function writeAsinSnapshots(sql: Sql, records: AsinSnapshotRecord[]): Promise<number> {
-  for (let i = 0; i < records.length; i += CHUNK) {
+  const sorted = sortedByKey(records, (r) => `${r.asin}|${r.snapshot_date}|${r.source}`);
+  for (let i = 0; i < sorted.length; i += CHUNK) {
     await sql`
-      INSERT INTO market_asin_snapshots ${sql(records.slice(i, i + CHUNK) as never[])}
+      INSERT INTO market_asin_snapshots ${sql(sorted.slice(i, i + CHUNK) as never[])}
       ON CONFLICT (asin, snapshot_date, source) DO UPDATE SET
         monthly_sales = COALESCE(EXCLUDED.monthly_sales, market_asin_snapshots.monthly_sales),
         parent_sales = COALESCE(EXCLUDED.parent_sales, market_asin_snapshots.parent_sales),
@@ -203,9 +215,10 @@ export async function writeAsinSnapshots(sql: Sql, records: AsinSnapshotRecord[]
 }
 
 export async function writeAsinDaily(sql: Sql, records: AsinDailyRecord[]): Promise<number> {
-  for (let i = 0; i < records.length; i += CHUNK) {
+  const sorted = sortedByKey(records, (r) => `${r.asin}|${r.day}`);
+  for (let i = 0; i < sorted.length; i += CHUNK) {
     await sql`
-      INSERT INTO market_asin_daily ${sql(records.slice(i, i + CHUNK) as never[])}
+      INSERT INTO market_asin_daily ${sql(sorted.slice(i, i + CHUNK) as never[])}
       ON CONFLICT (asin, day) DO UPDATE SET
         bsr = COALESCE(EXCLUDED.bsr, market_asin_daily.bsr),
         child_sales = COALESCE(EXCLUDED.child_sales, market_asin_daily.child_sales),
@@ -216,9 +229,10 @@ export async function writeAsinDaily(sql: Sql, records: AsinDailyRecord[]): Prom
 }
 
 export async function writeKeywordMonths(sql: Sql, records: KeywordMonthRecord[]): Promise<number> {
-  for (let i = 0; i < records.length; i += CHUNK) {
+  const sorted = sortedByKey(records, (r) => `${r.marketplace}|${r.keyword_norm}|${r.month}|${r.source}`);
+  for (let i = 0; i < sorted.length; i += CHUNK) {
     await sql`
-      INSERT INTO keyword_volume_monthly ${sql(records.slice(i, i + CHUNK) as never[])}
+      INSERT INTO keyword_volume_monthly ${sql(sorted.slice(i, i + CHUNK) as never[])}
       ON CONFLICT (marketplace, keyword_norm, month, source) DO UPDATE SET
         search_volume = EXCLUDED.search_volume, updated_at = NOW()
     `;
