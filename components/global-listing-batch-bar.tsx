@@ -16,10 +16,13 @@ import {
   CaretUpIcon,
   ListDashesIcon,
 } from "@phosphor-icons/react";
+import { batchFailureReasons } from "@/lib/batch-failures";
 import type {
   TrelloListingBatchRecord,
   TrelloListingBatchItemRecord,
 } from "@/lib/trello-listing-batches";
+
+const batchLabel = (batch: TrelloListingBatchRecord) => batch.template_name || batch.shop_name || "Batch";
 
 export function GlobalListingBatchBar() {
   const [activeBatches, setActiveBatches] = useState<TrelloListingBatchRecord[]>([]);
@@ -117,10 +120,10 @@ export function GlobalListingBatchBar() {
     return visibleBatches.find((b) => b.id === selectedBatchId) || visibleBatches[0] || null;
   }, [visibleBatches, selectedBatchId]);
 
-  // Tự động ẩn thanh thông báo sau 15 giây khi batch đã hoàn tất
+  // Tự động ẩn thanh thông báo sau 15 giây khi batch đã hoàn tất; còn thẻ lỗi thì giữ lại cho người dùng đọc
   useEffect(() => {
     if (!currentBatch) return;
-    if (currentBatch.status === "completed" && !dismissedBatches.has(currentBatch.id)) {
+    if (currentBatch.status === "completed" && !currentBatch.failed_cards && !dismissedBatches.has(currentBatch.id)) {
       const timer = setTimeout(() => {
         handleDismiss(currentBatch.id);
       }, 15000);
@@ -225,7 +228,7 @@ export function GlobalListingBatchBar() {
         >
           <LightningIcon size={16} weight="fill" className={currentBatch.status === "running" ? "animate-pulse" : ""} />
           <span>
-            Batch {currentBatch.shop_name}: {completed}/{total} SKU ({percent}%)
+            {batchLabel(currentBatch)}: {completed}/{total} SKU{failed > 0 ? `, ${failed} lỗi` : ` (${percent}%)`}
           </span>
           <CaretUpIcon size={14} weight="bold" />
         </button>
@@ -245,13 +248,17 @@ export function GlobalListingBatchBar() {
   const isFailed = currentBatch.status === "failed";
   const isPaused = currentBatch.status === "paused";
   const isCancelled = currentBatch.status === "cancelled";
+  const isPartial = isCompleted && failed > 0;
+  const failureReasons = batchFailureReasons(currentBatchItems);
 
   return (
     <>
       <div className="sticky top-0 z-40 w-full animate-in fade-in slide-in-from-top-2 duration-200">
         <div
           className={`border-b px-4 py-2.5 text-white shadow-md transition-colors ${
-            isCompleted
+            isPartial
+              ? "border-amber-700 bg-amber-700"
+              : isCompleted
               ? "border-emerald-600 bg-emerald-600"
               : isFailed
               ? "border-rose-600 bg-rose-600"
@@ -272,15 +279,19 @@ export function GlobalListingBatchBar() {
               <div className="flex-1 min-w-0 space-y-1">
                 <div className="flex items-center gap-2 flex-wrap text-xs">
                   <span className="font-extrabold tracking-tight">
-                    {isCompleted
+                    {isPartial
+                      ? "⚠️ Batch xong, còn thẻ lỗi:"
+                      : isCompleted
                       ? "🎉 Hoàn tất Batch Listing:"
+                      : isFailed
+                      ? "❌ Batch lỗi, chưa tạo được listing nào:"
                       : isPaused
                       ? "⏸️ Batch Listing đang tạm dừng:"
                       : isCancelled
                       ? "⛔ Batch Listing đã hủy:"
                       : "⚡ Đang xử lý Batch Listing (Chạy nền trên Server):"}
                   </span>
-                  <span className="font-bold underline decoration-white/50">{currentBatch.shop_name}</span>
+                  <span className="font-bold underline decoration-white/50">{batchLabel(currentBatch)}</span>
                   <span className="text-white/80 font-mono text-[11px]">
                     ({completed}/{total} SKU hoàn thành{failed > 0 ? `, ${failed} lỗi` : ""})
                   </span>
@@ -290,6 +301,33 @@ export function GlobalListingBatchBar() {
                     </span>
                   )}
                 </div>
+
+                {failureReasons.length > 0 && (
+                  <div role="alert" className="space-y-0.5 text-xs font-semibold text-white">
+                    {failureReasons.slice(0, 2).map((reason) => <p key={reason}>{reason}</p>)}
+                    {failureReasons.length > 2 && <p>Còn {failureReasons.length - 2} loại lỗi khác, bấm Chi tiết để xem.</p>}
+                  </div>
+                )}
+
+                {/* Chạy lẫn nhiều phôi là nhiều batch: bấm để chuyển, batch lỗi không bị batch khác che. */}
+                {visibleBatches.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleBatches.map((batch) => (
+                      <button
+                        key={batch.id}
+                        type="button"
+                        aria-pressed={batch.id === currentBatch.id}
+                        onClick={() => setSelectedBatchId(batch.id)}
+                        className={`cursor-pointer rounded px-2 py-0.5 text-[11px] font-bold transition ${
+                          batch.id === currentBatch.id ? "bg-white text-slate-900" : "bg-black/20 text-white hover:bg-black/30"
+                        }`}
+                      >
+                        {batchLabel(batch)} {batch.completed_cards || 0}/{batch.total_cards}
+                        {batch.failed_cards > 0 ? ` · ${batch.failed_cards} lỗi` : ""}
+                      </button>
+                    ))}
+                  </div>
+                )}
 
                 {/* Progress bar line */}
                 <div className="h-1.5 w-full max-w-xl rounded-full bg-black/20 overflow-hidden">
@@ -329,7 +367,19 @@ export function GlobalListingBatchBar() {
                 </>
               )}
 
-              {!isCompleted && !isCancelled && (
+              {failed > 0 && (isCompleted || isFailed) && (
+                <button
+                  type="button"
+                  onClick={() => handleControl("retry-all-failed")}
+                  disabled={controlling}
+                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg bg-white px-2.5 py-1 text-xs font-bold text-slate-900 transition hover:bg-slate-100 disabled:opacity-50"
+                >
+                  <ArrowClockwiseIcon size={13} weight="bold" />
+                  <span>Thử lại {failed} thẻ lỗi</span>
+                </button>
+              )}
+
+              {!isCompleted && !isCancelled && !isFailed && (
                 <>
                   {isPaused ? (
                     <button

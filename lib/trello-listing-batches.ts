@@ -1,4 +1,5 @@
 import { getDatabaseClient, getLatestListingForTrelloCard, getListingTemplate, type DataScope } from "@/lib/db";
+import { batchFailureReasons } from "@/lib/batch-failures";
 import { executeSingleTrelloListing } from "@/lib/trello-listing-processor";
 import { listingErrorMessage } from "@/lib/listing-error";
 import { notifyLarkEventBestEffort } from "@/lib/lark-notifications";
@@ -770,6 +771,7 @@ async function finalizeBatchCompletion(batchId: string): Promise<void> {
     }
   }
 
+  const failureLines = batchFailureReasons(items).slice(0, 5).map((reason) => `• Lỗi ${reason}`);
   if (completedCount > 0 && failedCount === 0) {
     await notifyLarkEventBestEffort(
       { teamId: batch.team_id, actorId: batch.actor_id },
@@ -789,6 +791,7 @@ async function finalizeBatchCompletion(batchId: string): Promise<void> {
         `⚠️ **Batch Listing hoàn tất một phần: ${completedCount}/${items.length} thẻ thành công, ${failedCount} thẻ thất bại**`,
         batch.shop_name || batch.template_name ? `• Shop: ${batch.shop_name || "Mặc định"} | Template: ${batch.template_name || "Mặc định"}` : "",
         skuList.length > 0 ? `• SKU thành công: ${skuPreview}${remaining}` : "",
+        ...failureLines,
         `• 📥 **Link tải Excel tổng hợp:** ${downloadUrl}`,
       ].filter(Boolean),
     );
@@ -799,6 +802,7 @@ async function finalizeBatchCompletion(batchId: string): Promise<void> {
       [
         `❌ **Batch Listing thất bại toàn bộ: 0/${items.length} thẻ thành công (${failedCount} thẻ lỗi)**`,
         batch.shop_name || batch.template_name ? `• Shop: ${batch.shop_name || "Mặc định"} | Template: ${batch.template_name || "Mặc định"}` : "",
+        ...failureLines,
       ].filter(Boolean),
     );
   }

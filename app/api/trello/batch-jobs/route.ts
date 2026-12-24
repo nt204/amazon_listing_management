@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { batchFailureReasons } from "@/lib/batch-failures";
 import { z } from "zod";
 import { authorize, dataScope } from "@/lib/api-guard";
 import {
@@ -110,7 +111,7 @@ export async function GET(request: NextRequest) {
     // 2. Lấy chi tiết các items của các batch trên để có danh sách SKU và Card IDs
     const batchIds = history.map((b) => b.id);
     const items = await sql<any[]>`
-      SELECT batch_id, card_id, sku, item_name, card_name, status
+      SELECT batch_id, card_id, sku, item_name, card_name, status, error_message, stage_message
       FROM trello_listing_batch_items
       WHERE batch_id IN ${sql(batchIds)}
       ORDER BY created_at ASC;
@@ -149,6 +150,7 @@ export async function GET(request: NextRequest) {
         skus,
         cardIds,
         cardSkus,
+        failureReasons: batchFailureReasons(bItems),
       };
     });
 

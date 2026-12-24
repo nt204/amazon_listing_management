@@ -389,6 +389,7 @@ export function TrelloBoardView({
     cardIds: string[];
     /** SKU của từng thẻ trong cardIds, cùng thứ tự. */
     cardSkus?: string[];
+    failureReasons?: string[];
     shopId?: string;
     templateId?: string;
   }
@@ -3882,6 +3883,9 @@ export function TrelloBoardView({
                         <div className="text-xs font-semibold text-slate-800">
                           Thành công <span className="font-bold text-emerald-600">{batch.successCount}</span> / {batch.total} thẻ
                         </div>
+                        {batch.failureReasons?.map((reason) => (
+                          <p key={reason} className="text-xs font-semibold text-rose-700">{reason}</p>
+                        ))}
 
                         {/* List of SKUs */}
                         <div className="flex flex-wrap gap-1">
