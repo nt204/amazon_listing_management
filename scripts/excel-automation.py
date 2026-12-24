@@ -1632,6 +1632,17 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
     }
 
 
+def clear_data_rows(worksheet: Any, attribute_row: int) -> None:
+    # iter_rows tính max_row/max_column đúng một lần. Gọi worksheet.max_column ở mỗi dòng là quét lại toàn bộ ô:
+    # template có sẵn 1.000 dòng trống được định dạng (Photo Brick, T-shirt) từng mất 45 giây cho mỗi thẻ.
+    for row in worksheet.iter_rows(min_row=attribute_row + 1):
+        for cell in row:
+            if not isinstance(cell, MergedCell):
+                cell.value = None
+                cell.hyperlink = None
+                cell.comment = None
+
+
 def prepare_standalone_template(
     template_path: Path,
     payload_path: Path,
@@ -1710,13 +1721,7 @@ def prepare_standalone_template(
             record_options[0] if record_options else "",
         )
 
-    for row_index in range(attribute_row + 1, worksheet.max_row + 1):
-        for column_index in range(1, worksheet.max_column + 1):
-            cell = worksheet.cell(row_index, column_index)
-            if not isinstance(cell, MergedCell):
-                cell.value = None
-                cell.hyperlink = None
-                cell.comment = None
+    clear_data_rows(worksheet, attribute_row)
 
     # Preserve defaults already configured on the one standalone source row.
     # Only missing red cells are collected by the upload UI, so deleting this
@@ -2176,13 +2181,7 @@ def fill_template(template_path: Path, payload_path: Path, output_path: Path) ->
     target_data_row = data_row or min(source_parent_row, source_child_row)
     if target_data_row <= attribute_row:
         raise ValueError("Dòng bắt đầu dữ liệu của template Amazon không hợp lệ.")
-    for row_index in range(attribute_row + 1, worksheet.max_row + 1):
-        for column_index in range(1, worksheet.max_column + 1):
-            cell = worksheet.cell(row_index, column_index)
-            if not isinstance(cell, MergedCell):
-                cell.value = None
-                cell.hyperlink = None
-                cell.comment = None
+    clear_data_rows(worksheet, attribute_row)
 
     variation = payload.get("variation") if isinstance(payload.get("variation"), dict) else None
     theme = cell_text(variation.get("theme")) if variation else ""
