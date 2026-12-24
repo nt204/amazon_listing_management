@@ -4,7 +4,8 @@ import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-gu
 import { isTemplateForShop } from "@/lib/amazon-template-shop";
 import { isTemplateReady } from "@/lib/amazon-template-catalog";
 import { createAmazonTemplate } from "@/lib/excel-automation";
-import { getLatestListingForTrelloCard, getListing, getListingTemplate } from "@/lib/db";
+import { getDatabaseClient, getLatestListingForTrelloCard, getListing, getListingTemplate, type DataScope } from "@/lib/db";
+import { listingFileName } from "@/lib/listing-file-name";
 import { resolveListingTemplateForBrand } from "@/lib/listing-template-resolver";
 import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-listing-image-publisher";
 import {
@@ -16,6 +17,26 @@ import { getTrelloServerCredentials } from "@/lib/trello-server-config";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
+
+/** Template đã dùng để tạo listing mới nhất của thẻ. Listing cũ chưa lưu template thì tra theo batch đã chạy. */
+async function templateUsedForCard(scope: DataScope, cardId: string) {
+  const stored = await getLatestListingForTrelloCard(scope, cardId);
+  let templateId = stored?.input.configuration?.template_id;
+  if (stored && !templateId) {
+    const sql = await getDatabaseClient();
+    const [row] = await sql<{ template_id: string }[]>`
+      SELECT COALESCE(item.template_id, batch.template_id::text) AS template_id
+      FROM trello_listing_batch_items item
+      JOIN trello_listing_batches batch ON batch.id = item.batch_id
+      WHERE item.card_id = ${cardId} AND item.status = 'completed'
+        AND batch.team_id = ${scope.teamId} AND batch.actor_id = ${scope.actorId}
+      ORDER BY item.completed_at DESC
+      LIMIT 1;
+    `;
+    templateId = row?.template_id;
+  }
+  return templateId ? getListingTemplate(scope, templateId) : null;
+}
 
 export async function GET(request: Request) {
   try {
@@ -30,12 +51,17 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "cardId hoặc listingId là bắt buộc" }, { status: 400 });
     }
 
-    const shopId = searchParams.get("shopId") || "";
-    const templateId = searchParams.get("templateId") || "";
+    // Nút Tải Excel trên thẻ không gửi template: dùng đúng template lúc tạo listing, không theo template đang chọn.
+    const createdWith = searchParams.has("templateId") ? null : await templateUsedForCard(scope, cardId ?? "");
+    if (!searchParams.has("templateId") && !createdWith) {
+      throw new ApiError("Chưa có listing do bạn tạo cho thẻ này, hoặc listing cũ không ghi lại template. Hãy tạo lại listing, hoặc nhờ người đã tạo tải file.", 404);
+    }
+    const shopId = createdWith?.shop_id ?? searchParams.get("shopId") ?? "";
+    const templateId = createdWith?.id ?? searchParams.get("templateId") ?? "";
     if (!z.uuid().safeParse(shopId).success || !z.uuid().safeParse(templateId).success) {
       throw new ApiError("Hãy chọn shop và template đích trước khi xuất.", 400);
     }
-    const selectedTemplate = await getListingTemplate(scope, templateId);
+    const selectedTemplate = createdWith ?? await getListingTemplate(scope, templateId);
     if (!selectedTemplate) throw new ApiError("Template Amazon đã chọn không còn tồn tại.", 404);
     if (!isTemplateForShop(selectedTemplate, shopId)) {
       throw new ApiError("Template không thuộc shop Amazon đã chọn.", 400);
@@ -57,8 +83,6 @@ export async function GET(request: Request) {
       };
       product_information?: NonNullable<Awaited<ReturnType<typeof getListing>>>["input"]["product_information"];
     } | null = null;
-
-    let excelFileName = "amazon-listing.xlsx";
 
     // 1. Try fetching from Trello if cardId is a valid Trello ID (24 hex characters)
     const isTrelloCardId = Boolean(cardId && /^[a-fA-F0-9]{24}$/.test(cardId));
@@ -100,7 +124,6 @@ export async function GET(request: Request) {
           },
           product_information: stored.input.product_information,
         };
-        excelFileName = `${sku.toLowerCase()}-amazon-listing.xlsx`;
       } catch (trelloErr) {
         if (trelloErr instanceof ApiError) throw trelloErr;
         console.warn("Could not publish the private Trello images:", trelloErr);
@@ -174,7 +197,6 @@ export async function GET(request: Request) {
             },
             product_information: stored.input.product_information,
           };
-          excelFileName = `${sku.toLowerCase()}-amazon-listing.xlsx`;
         }
       }
     }
@@ -208,8 +230,7 @@ export async function GET(request: Request) {
       resolvedTemplate.metadata.variation,
     );
     const excelWorkbook = res.workbook;
-    const safeShopName = resolvedTemplate.shop_name.replace(/[^A-Za-z0-9_-]/g, "-") || "shop";
-    excelFileName = `${safeShopName}-${templateItem.sku.toLowerCase()}-amazon-template${res.extension}`;
+    const excelFileName = listingFileName(resolvedTemplate.phoi_name, [templateItem.sku], res.extension);
     const isMacro = res.extension === ".xlsm";
 
     return new Response(new Uint8Array(excelWorkbook), {

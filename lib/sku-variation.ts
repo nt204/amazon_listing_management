@@ -4,7 +4,7 @@ export function skuVariationPrefix(sku: string): string {
   return (match ? match[1] : sku.trim()).toUpperCase();
 }
 
-const bySku = (left: string, right: string) => left.localeCompare(right, "en", { numeric: true });
+export const bySku = (left: string, right: string) => left.localeCompare(right, "en", { numeric: true });
 
 /** Tên parent của các listing tạo trước 23/12/2026: phần đầu SKU + _MAIN. Giữ để tải lại file cũ vẫn ra đúng parent đã up. */
 export function legacyVariationParentSku(sku: string): string {

@@ -3,12 +3,12 @@ import type { GuideAction, GuideTour } from "@/lib/guide/types";
 // Kịch bản hướng dẫn màn "Bảng Trello Kanban & Listing". Viết theo skill .claude/skills/ppc-guided-tour.
 // Phần tử trỏ tới bằng data-tour "lst-*" trong components/trello-board-view.tsx và components/listing-workspace.tsx.
 // Logic đối chiếu code 2026-11-28:
-// - Thẻ Trello ở cột đầu (chứa SKU, tên, ảnh, generic keywords) → AI tạo listing → đính kèm file Excel lên thẻ → chuyển thẻ sang cột đích.
+// - Thẻ Trello ở cột đầu (chứa SKU, tên, ảnh, generic keywords) → AI tạo listing → chuyển thẻ sang cột đích (file Excel không đính lên thẻ).
 // - Người dùng cần chọn AI Model, Brand, và Template (phải ở trạng thái "Sẵn sàng" mới chạy được).
 // - Có 2 cách tạo listing:
 //   1. Chạy lẻ từng thẻ: bấm "Tạo Listing" trên thẻ (hoặc kéo thả thẻ từ cột đầu sang cột đích).
 //   2. Chạy Batch: tick chọn các thẻ → thanh bar nổi hiện lên → bấm "Batch Tạo Listing Cho N Thẻ" (chạy song song tối đa 2 thẻ).
-// - Kết quả cuối: thẻ chuyển sang Cột đích kèm file `.xlsx` được đính kèm. Bấm "Tải Excel" để lấy file, hoặc vào "Lịch Sử Batch" để tải ZIP cả lô.
+// - Kết quả cuối: thẻ chuyển sang Cột đích. Bấm "Tải Excel" để lấy file, hoặc vào "Lịch Sử Batch" để tải ZIP cả lô.
 // KHÔNG tự bấm: Tạo Listing lẻ, Chạy Batch, Tải Excel, Lưu cấu hình. Nút nguy hiểm chỉ được làm sáng.
 
 export const LISTING_GUIDE_PAGE = "listing";
@@ -67,7 +67,7 @@ export const LISTING_TOURS: GuideTour[] = [
       {
         target: "lst-btn-process-single",
         title: "Tạo Listing cho thẻ",
-        body: "Bấm “Tạo Listing” để AI đọc ảnh, viết bullet points, mô tả và điền template. <b>Bấm sẽ gọi AI và đính kèm file</b> lên Trello.",
+        body: "Bấm “Tạo Listing” để AI đọc ảnh, viết bullet points, mô tả và điền template. <b>Bấm sẽ gọi AI</b> và chuyển thẻ sang cột đích. File Excel lấy bằng nút “Tải Excel”.",
         side: "left",
       },
       {
@@ -190,9 +190,9 @@ export const LISTING_TOURS: GuideTour[] = [
       },
       {
         target: "lst-btn-batch-history",
-        title: "Tải trọn gói 1 File ZIP",
+        title: "Tải file của cả lô",
         before: openBatchHistoryModal,
-        body: "Mỗi đợt chạy batch có nút <b>Tải 1 File ZIP</b> giúp bạn tải nhanh toàn bộ file Excel của đợt đó chỉ trong một click.",
+        body: "Mỗi đợt chạy batch có một nút tải ở bên phải. FBM: một phôi là một file Excel, nhiều phôi là một file ZIP.",
         side: "bottom",
       },
     ],

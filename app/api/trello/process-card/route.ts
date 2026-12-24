@@ -25,7 +25,6 @@ import {
   type TrelloListingStreamEvent,
 } from "@/lib/trello-listing-progress";
 import {
-  attachFileToTrelloCard,
   buildTrelloAiProductInformation,
   downloadTrelloAttachment,
   fetchTrelloCardDetail,
@@ -33,7 +32,6 @@ import {
   parseTrelloListingDescription,
   parseTrelloCardTitle,
   selectTrelloListingImageAttachments,
-  type TrelloAttachment,
 } from "@/lib/trello";
 import { getTrelloServerCredentials } from "@/lib/trello-server-config";
 
@@ -56,7 +54,6 @@ interface ProcessCardResult {
   sku: string;
   itemName: string;
   listing: StoredListing;
-  trelloAttachment: TrelloAttachment | null;
   updatedCard: Awaited<ReturnType<typeof fetchTrelloCardDetail>>;
   timings_ms: Record<string, number>;
 }
@@ -115,10 +112,7 @@ function streamProcessCard(request: Request) {
             type: "complete",
             card_id: result.updatedCard.id,
             sku: result.sku,
-            attachment: result.trelloAttachment,
-            message: result.trelloAttachment
-              ? "Đã tạo listing, đính kèm Excel và cập nhật thẻ Trello."
-              : "Đã tạo listing. Cần kiểm tra lại bước đính kèm Excel trên Trello.",
+            message: "Đã tạo listing và cập nhật thẻ Trello.",
             progress: 100,
             timings_ms: result.timings_ms,
           });

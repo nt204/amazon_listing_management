@@ -29,7 +29,6 @@ import {
   fitKeywordPhrases,
   impliedPersonalization,
   mainKeywordFromPhrases,
-  attachFileToTrelloCard,
   buildTrelloAiProductInformation,
   downloadTrelloAttachment,
   fetchTrelloCardDetail,
@@ -40,7 +39,6 @@ import {
   selectTrelloListingImageAttachments,
   trelloOperatorDescription,
   trelloProductLabels,
-  type TrelloAttachment,
 } from "@/lib/trello";
 import { getTrelloServerCredentials } from "@/lib/trello-server-config";
 import { notifyLarkEventBestEffort } from "@/lib/lark-notifications";
@@ -75,8 +73,6 @@ export interface SingleTrelloListingOptions {
   emit?: ProgressEmitter;
   signal?: AbortSignal;
   skipNotification?: boolean;
-  /** Batch có biến thể tự đính file chung của cả bộ khi chạy xong, nên không đính file lẻ của từng thẻ. */
-  attachesSetFileLater?: boolean;
 }
 
 export interface SingleTrelloListingResult {
@@ -84,11 +80,25 @@ export interface SingleTrelloListingResult {
   sku: string;
   itemName: string;
   listing: StoredListing;
-  trelloAttachment: TrelloAttachment | null;
   updatedCard: Awaited<ReturnType<typeof fetchTrelloCardDetail>>;
-  excelWorkbook?: Buffer | null;
-  excelFileName?: string;
   timings_ms: Record<string, number>;
+}
+
+const templateFillChecks = new Map<string, Promise<void>>();
+
+/**
+ * Template sai (vd. nhóm giao hàng không có trong shop) phải báo ngay ở thẻ. Lỗi này nằm ở template chứ không ở thẻ,
+ * nên mỗi bản template chỉ điền thử một lần; điền lại cho từng thẻ là vài giây CPU mỗi thẻ mà không dùng tới file.
+ */
+export function checkTemplateFillsOnce(key: string, fill: () => Promise<void>): Promise<void> {
+  const known = templateFillChecks.get(key);
+  if (known) return known;
+  const check = fill().catch((error) => {
+    templateFillChecks.delete(key);
+    throw error;
+  });
+  templateFillChecks.set(key, check);
+  return check;
 }
 
 export async function executeSingleTrelloListing(
@@ -279,6 +289,7 @@ export async function executeSingleTrelloListing(
     configuration: {
       rule_profile: actorRuleProfile,
       sales_channel: channel,
+      template_id: dbTemplate.id,
       variation_set: (isFbm && inVariationSet && Boolean(dbTemplate.metadata.variation)) || undefined,
       variation_parent_sku: parentSku || undefined,
       variation_new_parent_sku: (isFbm && inVariationSet && !parentSku && newParentSku) || undefined,
@@ -339,14 +350,10 @@ export async function executeSingleTrelloListing(
   });
   throwIfListingCancelled(signal);
 
-  // 7. Resolve corresponding Amazon Excel Template (.xlsx) & Fill AI generated content
-  let excelWorkbook: Buffer | null = null;
-  let excelFileName = `${sku.toLowerCase()}-amazon-listing.xlsx`;
-  let mimeType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
+  // 7. Đưa ảnh lên link công khai cho Amazon và điền thử template. File để tải được dựng từ listing đã lưu
+  //    (nút Tải Excel, Lịch Sử Batch), không đính lên thẻ Trello.
   try {
     await runStage("excel", async () => {
-      const { createAmazonTemplate, createStandardListingExcel } = await import("@/lib/excel-automation");
       const publicImageUrls = await publishTrelloListingImages({
         scope,
         cardId,
@@ -356,45 +363,29 @@ export async function executeSingleTrelloListing(
         publicOrigin: publicOrigin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:2411",
         signal,
       });
-      const templateItem = {
-        sku,
-        in_variation_set: stored.input.configuration?.variation_set,
-        parent_sku: stored.input.configuration?.variation_parent_sku,
-        new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
-        image_urls: publicImageUrls,
-        brand: stored.input.brand,
-        listing: stored.current_listing,
-        product_information: stored.input.product_information,
-      };
-
-      if (resolvedTemplate) {
-        try {
-          const res = await createAmazonTemplate(
-            resolvedTemplate.workbook,
-            resolvedTemplate.original_filename,
-            [templateItem],
-            dbTemplate.metadata.variation,
-          );
-          excelWorkbook = res.workbook;
-          excelFileName = `${sku.toLowerCase()}-amazon-template${res.extension}`;
-          if (res.extension === ".xlsm") {
-            mimeType = "application/vnd.ms-excel.sheet.macroEnabled.12";
-          }
-        } catch (fillErr) {
-          if (isTemplateShippingError(fillErr)) throw fillErr;
-          console.error("Lỗi khi điền nội dung AI vào Amazon Template, dùng fallback:", fillErr);
-          const res = await createStandardListingExcel([templateItem]);
-          excelWorkbook = res.workbook;
-        }
-      } else {
-        const res = await createStandardListingExcel([templateItem]);
-        excelWorkbook = res.workbook;
-      }
+      await checkTemplateFillsOnce(`${dbTemplate.id}:${dbTemplate.updated_at}`, async () => {
+        const { createAmazonTemplate } = await import("@/lib/excel-automation");
+        await createAmazonTemplate(
+          resolvedTemplate.workbook,
+          resolvedTemplate.original_filename,
+          [{
+            sku,
+            in_variation_set: stored.input.configuration?.variation_set,
+            parent_sku: stored.input.configuration?.variation_parent_sku,
+            new_parent_sku: stored.input.configuration?.variation_new_parent_sku,
+            image_urls: publicImageUrls,
+            brand: stored.input.brand,
+            listing: stored.current_listing,
+            product_information: stored.input.product_information,
+          }],
+          dbTemplate.metadata.variation,
+        );
+      });
     });
   } catch (excelError) {
     throwIfListingCancelled(signal);
     if (isTemplateShippingError(excelError)) throw excelError;
-    console.error("Lỗi khi tạo file Listing Excel:", excelError);
+    console.error("Lỗi khi chuẩn bị file Listing Excel:", excelError);
     emit({
       type: "warning",
       card_id: cardId,
@@ -404,36 +395,7 @@ export async function executeSingleTrelloListing(
     });
   }
 
-  // 8. Attach Excel (.xlsx) file back to Trello Card
-  throwIfListingCancelled(signal);
-  let attachment: TrelloAttachment | null = null;
-  await runStage("trello_upload", async () => {
-    if (!excelWorkbook) return;
-    if (options.attachesSetFileLater && stored.input.configuration.variation_set) return;
-    try {
-      attachment = await attachFileToTrelloCard(
-        card.id,
-        excelWorkbook,
-        excelFileName,
-        mimeType,
-        apiKey,
-        token,
-        signal,
-      );
-    } catch (attachErr) {
-      throwIfListingCancelled(signal);
-      console.error("Lỗi khi đính kèm file Listing Excel vào Trello card:", attachErr);
-      emit({
-        type: "warning",
-        card_id: cardId,
-        stage: "trello_upload",
-        message: "Listing đã lưu nhưng chưa thể đính kèm file Excel lên Trello.",
-        timings_ms: { ...timings },
-      });
-    }
-  });
-
-  // 9. Move the Trello card to the user's configured Listing target list.
+  // 8. Move the Trello card to the user's configured Listing target list.
   throwIfListingCancelled(signal);
   let updatedCard = card;
   const finalTargetListId = trelloSettings.listingTargetListId;
@@ -462,8 +424,7 @@ export async function executeSingleTrelloListing(
 
   if (!options.skipNotification) {
     const baseUrl = publicOrigin || process.env.NEXT_PUBLIC_APP_URL || "http://localhost:2411";
-    const uploadedAttachment = attachment as TrelloAttachment | null;
-    const downloadUrl = uploadedAttachment?.url || `${baseUrl}/api/trello/download-card-excel?cardId=${encodeURIComponent(card.id)}&shopId=${encodeURIComponent(shopId)}&templateId=${encodeURIComponent(templateId)}`;
+    const downloadUrl = `${baseUrl}/api/trello/download-card-excel?cardId=${encodeURIComponent(card.id)}&shopId=${encodeURIComponent(shopId)}&templateId=${encodeURIComponent(templateId)}`;
 
     await notifyLarkEventBestEffort(scope, "listing", [
       `🎉 **Listing đã hoàn tất: ${sku}**`,
@@ -478,10 +439,7 @@ export async function executeSingleTrelloListing(
     sku,
     itemName,
     listing: stored,
-    trelloAttachment: attachment,
     updatedCard,
-    excelWorkbook,
-    excelFileName,
     timings_ms: timings,
   };
   } catch (error) {

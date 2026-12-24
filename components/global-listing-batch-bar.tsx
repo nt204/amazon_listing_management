@@ -182,8 +182,8 @@ export function GlobalListingBatchBar() {
       setDownloadingZip(true);
       const done = currentBatchItems.filter((i) => i.status === "completed");
       const cardIds = done.map((i) => i.card_id);
-      // Lô lớn: lấy file server đã dựng sẵn, dựng lại tại chỗ sẽ quá thời gian chờ của trình duyệt.
-      if (currentBatch.sales_channel === "FBM" && done.length > 30) {
+      // Lấy file server đã dựng sẵn. Lô lớn luôn đi đường này vì dựng tại chỗ sẽ quá thời gian chờ của trình duyệt.
+      if (currentBatch.sales_channel === "FBM" && (currentBatch.has_ready_file || done.length > 30)) {
         window.open(`/api/trello/batch-jobs/${currentBatch.id}/excel`, "_blank", "noopener");
         return;
       }
@@ -198,18 +198,18 @@ export function GlobalListingBatchBar() {
           batchId: currentBatch.id,
         }),
       });
-      if (!res.ok) throw new Error("Không thể tải ZIP batch");
+      if (!res.ok) throw new Error("Không thể tải file của batch");
       const blob = await res.blob();
       const url = window.URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Batch_${currentBatch.shop_name || "Shop"}_${new Date().toISOString().slice(0, 10)}.zip`;
+      a.download = (res.headers.get("content-disposition") || "").match(/filename="?([^";]+)"?/)?.[1] || "listings.zip";
       document.body.appendChild(a);
       a.click();
       a.remove();
       window.URL.revokeObjectURL(url);
     } catch (err: any) {
-      alert("Lỗi tải ZIP batch: " + err?.message);
+      alert("Lỗi tải file batch: " + err?.message);
     } finally {
       setDownloadingZip(false);
     }
@@ -352,7 +352,7 @@ export function GlobalListingBatchBar() {
                 <>
                   {currentBatch.sales_channel !== "FBM" && (
                   <a
-                    href={currentBatch.excel_combined_url || `/api/trello/batch-jobs/${currentBatch.id}/excel`}
+                    href={`/api/trello/batch-jobs/${currentBatch.id}/excel`}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-black text-emerald-800 shadow hover:bg-emerald-50 transition cursor-pointer"
@@ -368,10 +368,10 @@ export function GlobalListingBatchBar() {
                     onClick={handleDownloadZip}
                     disabled={downloadingZip}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-white/20 px-3 py-1.5 text-xs font-bold text-white hover:bg-white/30 transition cursor-pointer disabled:opacity-50"
-                    title="Tải toàn bộ file Excel của Batch dưới dạng file ZIP"
+                    title="Tải file của batch: một phôi là một file Excel, nhiều phôi là một file ZIP"
                   >
                     <FileZipIcon size={14} weight="bold" />
-                    <span>{downloadingZip ? "Đang tải ZIP..." : "Tải ZIP Batch"}</span>
+                    <span>{downloadingZip ? "Đang tạo file..." : "Tải File Batch"}</span>
                   </button>
                 </>
               )}

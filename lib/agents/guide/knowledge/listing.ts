@@ -3,7 +3,7 @@
 
 export const LISTING_KNOWLEDGE = `
 MÀN HÌNH BẢNG TRELLO KANBAN & LISTING (Tool Listing Amazon):
-Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mockup/thiết kế, tên phôi, SKU, generic keywords), gọi AI tự động sinh nội dung listing chuẩn SEO Amazon và điền vào Template Excel (.xlsx), sau đó đính kèm file Excel lên thẻ Trello và chuyển thẻ sang cột đích.
+Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mockup/thiết kế, tên phôi, SKU, generic keywords), gọi AI tự động sinh nội dung listing chuẩn SEO Amazon và điền vào Template Excel, rồi chuyển thẻ sang cột đích. File Excel không đính lên thẻ Trello: tải bằng nút "Tải Excel" hoặc ở "Lịch Sử Batch". Tên file là Tên phôi_SKU số 1.
 
 1. BỐ CỤC CHÍNH VÀ CÁC THÀNH PHẦN:
 - Thanh điều khiển trên cùng (Header Controls):
@@ -12,7 +12,7 @@ Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mock
   + Template: Chọn mẫu file Excel theo ngành hàng.
     * Nhãn "Sẵn sàng" (màu xanh): Template đã có đủ ánh xạ các trường bắt buộc, có thể dùng ngay.
     * Nhãn "Cần cấu hình" (màu vàng): Template còn thiếu giá trị bắt buộc, cần bấm nút "+" bên cạnh để cấu hình bổ sung.
-  + Lịch Sử Batch: Xem các đợt chạy hàng loạt trước đó, tỉ lệ thành công, tải file ZIP của đợt chạy. FBM: mỗi phôi một file Excel gộp mọi thẻ; FBA: mỗi thẻ một file Excel, có thêm nút Tải Excel Tổng Hợp.
+  + Lịch Sử Batch: Xem các đợt chạy hàng loạt trước đó, tỉ lệ thành công, tải file của đợt chạy. FBM: mỗi phôi một file Excel gộp mọi thẻ, nhiều phôi thì gói một ZIP; FBA: mỗi thẻ một file Excel, có thêm nút Tải Excel Tổng Hợp.
   + Làm Mới: Quét lại danh sách thẻ từ Trello theo thời gian thực.
   + Cấu hình Trello (nút bánh răng góc phải): Cài đặt Board ID và 2 cột: Cột đầu (nhận việc) và Cột đích (hoàn thành).
 
@@ -28,7 +28,7 @@ Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mock
   + Nút "Bỏ chọn" và nút "Ngắt Batch" khi đang chạy.
 
 - Cột đích Listing (Target Column):
-  + Chứa các thẻ sản phẩm đã xử lý hoàn tất có đính kèm file Excel.
+  + Chứa các thẻ sản phẩm đã tạo xong listing. File Excel không đính lên thẻ Trello, lấy bằng nút "Tải Excel" hoặc ở "Lịch Sử Batch".
   + Nút "Tải Excel": Tải trực tiếp file .xlsx của sản phẩm về máy để nạp lên Seller Central.
   + Có ô tìm kiếm theo SKU/tên sản phẩm và bộ lọc.
 
@@ -38,6 +38,6 @@ Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mock
 - Nếu chưa có Board hoặc Cột: Phải cấu hình Trello trước.
 
 3. QUY TRÌNH RA FILE CUỐI CÙNG:
-- Cách 1 (Lẻ): Chọn thẻ → Bấm "Tạo Listing" (hoặc kéo thả sang cột đích) → Đợi AI sinh nội dung và đính kèm file → Sang cột đích bấm "Tải Excel".
-- Cách 2 (Hàng loạt): Tick chọn các thẻ → Bấm "Batch Tạo Listing Cho N Thẻ" → Hệ thống chạy song song 2 thẻ/lần (từ 5 thẻ trở lên: 4 thẻ/lần) → Vào "Lịch Sử Batch" bấm "Tải 1 File ZIP".
+- Cách 1 (Lẻ): Chọn thẻ → Bấm "Tạo Listing" (hoặc kéo thả sang cột đích) → Đợi AI sinh nội dung → Sang cột đích bấm "Tải Excel".
+- Cách 2 (Hàng loạt): Tick chọn các thẻ → Bấm "Batch Tạo Listing Cho N Thẻ" → Hệ thống chạy song song 2 thẻ/lần (từ 5 thẻ trở lên: 4 thẻ/lần) → Vào "Lịch Sử Batch" bấm nút tải ở bên phải đợt chạy.
 `;

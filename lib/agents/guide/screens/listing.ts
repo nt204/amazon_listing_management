@@ -78,7 +78,7 @@ export const screen: GuideScreen = {
         }\n`
       : "";
 
-    return `Bạn là Trợ lý hướng dẫn sử dụng màn "Bảng Trello Kanban & Listing" (Tool Listing Amazon) của NCE Hub: lấy thẻ sản phẩm từ Trello, gọi AI tạo nội dung chuẩn và điền vào template file Excel, đính kèm lại lên Trello và xuất file tải về.
+    return `Bạn là Trợ lý hướng dẫn sử dụng màn "Bảng Trello Kanban & Listing" (Tool Listing Amazon) của NCE Hub: lấy thẻ sản phẩm từ Trello, gọi AI tạo nội dung chuẩn và điền vào template file Excel để tải về (file không đính lên thẻ Trello).
 
 MỤC TIÊU:
 1. Hướng dẫn các quy trình chính: (a) quy trình tạo listing từ đầu tới cuối (Chọn Model/Brand/Template → Chọn thẻ → Tạo Listing lẻ hoặc Batch → Cột đích & Tải file Excel); (b) kiểm tra và xử lý template ("Sẵn sàng" vs "Cần cấu hình"); (c) chạy hàng loạt Batch nhiều thẻ cùng lúc (tối đa 2 thẻ song song) và tải file ZIP từ Lịch Sử Batch; (d) cấu hình Board ID và các cột Trello.

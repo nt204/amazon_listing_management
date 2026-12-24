@@ -124,6 +124,9 @@ export async function GET(request: NextRequest) {
       itemsByBatch.set(item.batch_id, list);
     }
 
+    const { readyBatchFiles } = await import("@/lib/trello-listing-batches");
+    const readyFiles = await readyBatchFiles(batchIds);
+
     // 3. Chuẩn hóa format trả về cho giao diện Modal Lịch Sử
     const formattedHistory = history.map((b) => {
       const bItems = itemsByBatch.get(b.id) || [];
@@ -153,6 +156,7 @@ export async function GET(request: NextRequest) {
         cardSkus,
         cardTemplateIds: downloadable.map((i) => i.template_id ?? null),
         failureReasons: batchFailureReasons(bItems),
+        hasReadyFile: readyFiles.has(String(b.id)),
       };
     });
 

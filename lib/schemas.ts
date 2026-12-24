@@ -115,6 +115,7 @@ export const listingInputSchema = z.object({
   configuration: z.object({
     rule_profile: cleanedString.max(120).optional().default(""),
     sales_channel: z.enum(["FBA", "FBM"]).optional(),
+    template_id: z.uuid().optional(),
     variation_set: z.boolean().optional(),
     variation_parent_sku: cleanedString.max(40).optional(),
     variation_new_parent_sku: cleanedString.max(100).optional(),

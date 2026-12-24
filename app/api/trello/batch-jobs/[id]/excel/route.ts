@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { accessErrorResponse, authorize } from "@/lib/api-guard";
-import { batchFilesBuilding, getListingBatchDetail, generateAndSaveBatchExcel } from "@/lib/trello-listing-batches";
+import { batchFilesBuilding, getListingBatchDetail, generateAndSaveBatchExcel, readyBatchFiles } from "@/lib/trello-listing-batches";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,12 +28,12 @@ export async function GET(
       });
     }
 
-    // Nếu đã có URL R2 public trực tiếp, chuyển hướng 302 ngay lập tức
-    if (batch.excel_combined_url && batch.excel_combined_url.startsWith("https://") && !batch.excel_combined_url.includes(request.nextUrl.pathname)) {
-      return NextResponse.redirect(batch.excel_combined_url, 302);
-    }
+    const readyUrl = (await readyBatchFiles([batchId])).get(batchId);
+    if (readyUrl) return NextResponse.redirect(readyUrl, 302);
 
-    const result = await generateAndSaveBatchExcel(batchId, request.signal);
+    // Trình duyệt hết giờ chờ thì server vẫn dựng xong và lưu; bấm lại trong lúc đó không dựng trùng.
+    batchFilesBuilding.add(batchId);
+    const result = await generateAndSaveBatchExcel(batchId).finally(() => batchFilesBuilding.delete(batchId));
     if (result.publicUrl && result.publicUrl.startsWith("https://") && !result.publicUrl.includes(request.nextUrl.pathname)) {
       return NextResponse.redirect(result.publicUrl, 302);
     }

@@ -8,6 +8,7 @@ import { getLatestListingForTrelloCard, getListing, getListingTemplate } from "@
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
 import { splitVariationSets } from "@/lib/sku-variation";
+import { listingFileName, listingZipName } from "@/lib/listing-file-name";
 import { resolveListingTemplateForBrand } from "@/lib/listing-template-resolver";
 import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-listing-image-publisher";
 import {
@@ -30,8 +31,8 @@ const batchZipSchema = z.object({
 }).strict();
 
 interface SingleCardExcelResult {
-  cardId: string;
-  sku: string;
+  phoi: string;
+  skus: string[];
   fileName: string;
   buffer: Buffer;
 }
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     const actor = await authorize(request, "read");
     const scope = dataScope(actor);
     const body = await request.json();
-    const { cardIds, shopId, templateId, cardTemplates, batchId } = batchZipSchema.parse(body);
+    const { cardIds, shopId, templateId, cardTemplates } = batchZipSchema.parse(body);
 
     const { apiKey, token } = getTrelloServerCredentials();
 
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     const excelResults: SingleCardExcelResult[] = [];
     const errors: Array<{ cardId: string; error: string }> = [];
     // FBM: gom mọi thẻ cùng template (phôi) vào một file. Kênh khác: thẻ có biến thể gom mỗi bộ một file.
-    const variationItems: Array<{ templateId: string; item: AmazonTemplateItem }> = [];
+    const variationItems: Array<{ cardId: string; templateId: string; item: AmazonTemplateItem }> = [];
     const variationTemplates = new Map<string, NonNullable<Awaited<ReturnType<typeof resolveListingTemplateForBrand>>>>();
 
     const fbmTemplateIds = new Set<string>();
@@ -130,7 +131,8 @@ export async function POST(request: Request) {
         };
 
         let excelBuffer: Buffer;
-        let generatedFileName = `${sku.toLowerCase()}-amazon-listing.xlsx`;
+        let phoi = "Listing";
+        let extension = ".xlsx";
 
         const cardTemplateId = cardTemplates?.[cardId] ?? selectedTemplate?.id;
         if (cardTemplateId && templateItem.brand && templateItem.brand_profile_id) {
@@ -144,7 +146,7 @@ export async function POST(request: Request) {
           if (resolvedTemplate && (isFbm || inVariationSet) && isTemplateReady(resolvedTemplate)) {
             if (isFbm) fbmTemplateIds.add(resolvedTemplate.id);
             variationTemplates.set(resolvedTemplate.id, resolvedTemplate);
-            variationItems.push({ templateId: resolvedTemplate.id, item: templateItem });
+            variationItems.push({ cardId, templateId: resolvedTemplate.id, item: templateItem });
             return;
           }
           if (resolvedTemplate && isTemplateReady(resolvedTemplate)) {
@@ -155,8 +157,8 @@ export async function POST(request: Request) {
               resolvedTemplate.metadata.variation,
             );
             excelBuffer = res.workbook;
-            const safeShopName = resolvedTemplate.shop_name.replace(/[^A-Za-z0-9_-]/g, "-") || "shop";
-            generatedFileName = `${safeShopName}-${sku.toLowerCase()}-amazon-template${res.extension}`;
+            phoi = resolvedTemplate.phoi_name;
+            extension = res.extension;
           } else {
             const res = await createStandardListingExcel([templateItem]);
             excelBuffer = res.workbook;
@@ -167,9 +169,9 @@ export async function POST(request: Request) {
         }
 
         excelResults.push({
-          cardId,
-          sku,
-          fileName: generatedFileName,
+          phoi,
+          skus: [sku],
+          fileName: listingFileName(phoi, [sku], extension),
           buffer: excelBuffer,
         });
       } catch (cardErr) {
@@ -182,14 +184,18 @@ export async function POST(request: Request) {
     });
 
     await runWithConcurrency([...variationTemplates], 3, async ([variationTemplateId, template]) => {
-      const items = variationItems.filter((entry) => entry.templateId === variationTemplateId).map((entry) => entry.item);
+      const items = variationItems
+        .filter((entry) => entry.templateId === variationTemplateId)
+        // Thẻ nào đọc xong trước cũng vào file theo đúng thứ tự đã chọn.
+        .sort((left, right) => cardIds.indexOf(left.cardId) - cardIds.indexOf(right.cardId))
+        .map((entry) => entry.item);
       if (fbmTemplateIds.has(variationTemplateId)) {
         const res = await createAmazonTemplate(template.workbook, template.original_filename, items, template.metadata.variation);
-        const name = [template.shop_name, template.phoi_name, items.length === 1 ? items[0].sku : `${items.length}-sku`].join("-");
+        const skus = items.map((item) => item.sku);
         excelResults.push({
-          cardId: variationTemplateId,
-          sku: template.phoi_name,
-          fileName: `${name.replace(/[^\p{L}\p{N}_-]+/gu, "-")}${res.extension}`,
+          phoi: template.phoi_name,
+          skus,
+          fileName: listingFileName(template.phoi_name, skus, res.extension),
           buffer: res.workbook,
         });
         return;
@@ -203,9 +209,9 @@ export async function POST(request: Request) {
           template.metadata.variation,
         );
         excelResults.push({
-          cardId: set.parentSku,
-          sku: set.parentSku,
-          fileName: `${set.parentSku.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}-amazon-template${res.extension}`,
+          phoi: template.phoi_name,
+          skus: [...inSet],
+          fileName: listingFileName(template.phoi_name, [...inSet], res.extension),
           buffer: res.workbook,
         });
       }
@@ -214,6 +220,23 @@ export async function POST(request: Request) {
     if (excelResults.length === 0) {
       const details = errors.map((e) => e.error).join("; ");
       throw new ApiError(`Không tìm thấy file Excel nào để đóng gói ZIP. Chi tiết: ${details || "Các thẻ chưa có listing."}`, 404);
+    }
+
+    // Chỉ có một file thì trả thẳng file đó, khỏi phải giải nén.
+    if (excelResults.length === 1) {
+      const [file] = excelResults;
+      return new Response(new Uint8Array(file.buffer), {
+        headers: {
+          "Content-Type": file.fileName.endsWith(".xlsm")
+            ? "application/vnd.ms-excel.sheet.macroEnabled.12"
+            : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+          "Content-Disposition": `attachment; filename="${file.fileName}"`,
+          "Content-Length": String(file.buffer.byteLength),
+          "Cache-Control": "private, no-store",
+          "X-Files-Count": "1",
+          "X-Errors-Count": String(errors.length),
+        },
+      });
     }
 
     // Add files to zip with deduplicated filenames
@@ -239,8 +262,7 @@ export async function POST(request: Request) {
       compressionOptions: { level: 6 },
     });
 
-    const nowStr = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-    const zipName = batchId ? `batch-${batchId}-listings.zip` : `batch-listings-${nowStr}.zip`;
+    const zipName = listingZipName(excelResults);
 
     return new Response(new Uint8Array(zipBuffer), {
       headers: {

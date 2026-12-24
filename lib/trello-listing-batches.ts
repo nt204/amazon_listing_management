@@ -5,7 +5,7 @@ import { listingErrorMessage } from "@/lib/listing-error";
 import { notifyLarkEventBestEffort } from "@/lib/lark-notifications";
 import JSZip from "jszip";
 import type { SalesChannel } from "@/lib/types";
-import { attachFileToTrelloCard, fetchTrelloCardDetail, selectTrelloListingImageAttachments, parseTrelloCardTitle } from "@/lib/trello";
+import { fetchTrelloCardDetail, selectTrelloListingImageAttachments, parseTrelloCardTitle } from "@/lib/trello";
 import { resolveListingTemplateForBrand } from "@/lib/listing-template-resolver";
 import { createAmazonTemplate } from "@/lib/excel-automation";
 import { getTrelloServerCredentials } from "@/lib/trello-server-config";
@@ -13,8 +13,8 @@ import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-li
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
 import { objectStorageDriver, putStoredObject, r2KeyPrefix } from "@/lib/object-storage";
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
-import { mergedVariationParentSku, newVariationParentSku, skusInVariationSets, splitVariationSets } from "@/lib/sku-variation";
-import { invalidateCachePattern } from "@/lib/redis";
+import { listingFileName, listingZipName } from "@/lib/listing-file-name";
+import { mergedVariationParentSku, newVariationParentSku, skusInVariationSets } from "@/lib/sku-variation";
 import { listingReviewNote } from "@/lib/validation";
 
 export interface TrelloListingBatchRecord {
@@ -43,6 +43,8 @@ export interface TrelloListingBatchRecord {
   zip_filename: string | null;
   excel_combined_r2_key: string | null;
   excel_combined_url: string | null;
+  /** Có file dựng sẵn còn đúng (readyBatchFiles); chỉ có khi đọc danh sách batch đang theo dõi. */
+  has_ready_file?: boolean;
   error_message: string | null;
   created_at: string;
   updated_at: string;
@@ -202,7 +204,8 @@ export async function getActiveListingBatches(teamId?: string, actorId?: string)
   }
 
   void resumeInterruptedBatches(batches, activeItems).catch((error) => console.error("[Batch Worker] Không chạy tiếp được batch bị ngắt:", error));
-  return { activeBatches: batches, activeItems };
+  const ready = await readyBatchFiles(batches.filter((batch) => batch.status === "completed").map((batch) => batch.id));
+  return { activeBatches: batches.map((batch) => ({ ...batch, has_ready_file: ready.has(batch.id) })), activeItems };
 }
 
 /** Server khởi động lại (deploy) giữa chừng thì worker mất, batch đứng ở "running": đưa thẻ dở về hàng chờ và chạy tiếp. */
@@ -290,14 +293,6 @@ export async function cancelListingBatch(batchId: string): Promise<void> {
     SET status = 'cancelled', completed_at = NOW(), updated_at = NOW()
     WHERE id = ${batchId};
   `;
-
-  // Các thẻ đã viết xong trước khi hủy vẫn cần file của bộ.
-  void (async () => {
-    const { batch, items } = await getListingBatchDetail(batchId);
-    const completedCards = items.filter((item) => item.status === "completed");
-    if (!batch || completedCards.length === 0) return;
-    if (batch.sales_channel === "FBM") await attachVariationSetFiles(await resolveBatchItems(batch, completedCards));
-  })().catch((error) => console.error(`[Batch Worker ${batchId}] Không đính được file sau khi hủy:`, error));
 }
 
 export async function retryBatchItem(itemId: string, publicOrigin?: string): Promise<void> {
@@ -463,7 +458,6 @@ async function executeBatchItemTask(params: {
       publicOrigin,
       signal,
       skipNotification: true,
-      attachesSetFileLater: true,
       emit: (event) => {
         if (event.type === "progress") {
           void sql`
@@ -490,7 +484,6 @@ async function executeBatchItemTask(params: {
       SET status = 'completed', progress = 100, current_stage = 'complete',
           stage_message = ${reviewNote || "Đã hoàn tất listing."},
           listing_id = ${result.listing.id},
-          trello_attachment_id = ${result.trelloAttachment?.id || null},
           sku = ${result.sku},
           item_name = ${result.itemName},
           timings_ms = ${JSON.stringify(result.timings_ms)},
@@ -530,9 +523,7 @@ async function executeBatchItemTask(params: {
 
 interface ResolvedBatchItem {
   batchItemId: string;
-  cardId: string;
   item: AmazonTemplateItem;
-  reviewNote: string;
   templateId: string;
   template: NonNullable<Awaited<ReturnType<typeof getListingTemplate>>>;
 }
@@ -612,8 +603,6 @@ async function resolveBatchItems(
       const listing = stored.current_listing || stored.result.listing;
       resolvedItems[index] = {
         batchItemId: item.id,
-        cardId: item.card_id,
-        reviewNote: listingReviewNote(stored.result.policy_validation.errors),
         templateId: resolvedTemplate.id,
         template: resolvedTemplate,
         item: {
@@ -652,14 +641,48 @@ async function resolveBatchItems(
 }
 
 /**
+ * Batch có file dựng sẵn trên kho còn dùng được, trả về link tải. Không tính khi listing hoặc template đã được sửa
+ * sau lúc dựng (mốc ?v= trong link), khi file thiếu thẻ (không có r2_key), và batch FBM cũ gộp nhiều phôi vào một template.
+ */
+export async function readyBatchFiles(batchIds: readonly string[]): Promise<Map<string, string>> {
+  if (batchIds.length === 0) return new Map();
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ id: string; url: string }[]>`
+    WITH built AS (
+      SELECT id, team_id, actor_id, template_id, sales_channel, excel_combined_url AS url,
+        to_timestamp(substring(excel_combined_url FROM '[?]v=([0-9]+)$')::double precision / 1000) AS built_at
+      FROM trello_listing_batches
+      WHERE id IN ${sql(batchIds)} AND status = 'completed'
+        AND excel_combined_r2_key IS NOT NULL AND excel_combined_url ~ '[?]v=[0-9]+$'
+    )
+    SELECT built.id::text, built.url FROM built
+    WHERE NOT EXISTS (
+      SELECT 1 FROM trello_listing_batch_items item
+      WHERE item.batch_id = built.id AND item.status = 'completed' AND (
+        (built.sales_channel = 'FBM' AND item.template_id IS NULL)
+        OR EXISTS (
+          SELECT 1 FROM listings listing
+          WHERE listing.team_id = built.team_id AND listing.actor_id = built.actor_id
+            AND listing.source_trello_card_id = item.card_id AND listing.updated_at > built.built_at
+        )
+        OR EXISTS (
+          SELECT 1 FROM listing_templates template
+          WHERE template.id::text = COALESCE(item.template_id, built.template_id::text) AND template.updated_at > built.built_at
+        )
+      )
+    );
+  `;
+  return new Map(rows.map((row) => [row.id, row.url]));
+}
+
+/**
  * Tự động tạo file Excel tổng hợp cho Batch và lưu trữ lên Cloudflare R2 (nếu có cấu hình)
  */
-export async function generateAndSaveBatchExcel(batchId: string, signal?: AbortSignal): Promise<{
+export async function generateAndSaveBatchExcel(batchId: string): Promise<{
   fileName: string;
   bytes: Uint8Array;
   contentType: string;
   publicUrl: string;
-  resolvedItems: ResolvedBatchItem[];
 }> {
   const { batch, items } = await getListingBatchDetail(batchId);
   if (!batch) {
@@ -671,9 +694,11 @@ export async function generateAndSaveBatchExcel(batchId: string, signal?: AbortS
     throw new Error("Batch chưa có thẻ nào hoàn tất thành công.");
   }
 
-  const successful = await resolveBatchItems(batch, completedCards, signal);
+  // Lấy mốc trước khi đọc listing: sửa listing trong lúc đang dựng thì file này tính là cũ.
+  const builtFrom = Date.now();
+  const successful = await resolveBatchItems(batch, completedCards);
   const groups = groupByTemplate(successful);
-  const files: Array<{ name: string; workbook: Buffer; extension: string }> = [];
+  const files: Array<{ name: string; phoi: string; skus: string[]; workbook: Buffer; extension: string }> = [];
   await runWithConcurrency(groups, 2, async (entries) => {
     const { template } = entries[0];
     const build = () => createAmazonTemplate(
@@ -693,15 +718,18 @@ export async function generateAndSaveBatchExcel(batchId: string, signal?: AbortS
       `.catch(() => null);
       return;
     }
-    files.push({ name: `${safeFilePart(template.name)}-${entries.length}-sku${file.extension}`, workbook: file.workbook, extension: file.extension });
+    const skus = entries.map((entry) => entry.item.sku);
+    files.push({
+      name: listingFileName(template.phoi_name, skus, file.extension), phoi: template.phoi_name, skus,
+      workbook: file.workbook, extension: file.extension,
+    });
   });
   if (files.length === 0) throw new Error("Không dựng được file Excel nào cho batch.");
   // Nhiều phôi: một file ZIP, mỗi phôi một file Excel vì mỗi phôi là một mẫu Amazon khác nhau.
-  const result = groups.length === 1 ? files[0] : { workbook: await zipFiles(files), extension: ".zip" };
+  const result = groups.length === 1 ? files[0] : { name: listingZipName(files), workbook: await zipFiles(files), extension: ".zip" };
 
   const safeBatchId = safeFilePart(batch.id);
-  const shopPart = safeFilePart(batch.shop_name || "shop");
-  const fileName = `batch-${safeBatchId}-${shopPart}-combined${result.extension}`;
+  const fileName = result.name;
   const isMacro = result.extension === ".xlsm";
   const contentType = result.extension === ".zip" ? "application/zip" : isMacro
     ? "application/vnd.ms-excel.sheet.macroEnabled.12"
@@ -717,7 +745,7 @@ export async function generateAndSaveBatchExcel(batchId: string, signal?: AbortS
     if (objectStorageDriver() === "r2" && process.env.NODE_ENV === "production") {
       const { createHash } = await import("node:crypto");
       const sha256 = createHash("sha256").update(bytes).digest("hex");
-      objectKey = `${r2KeyPrefix()}/public/batch-excels/${safeBatchId}/${fileName}`;
+      objectKey = `${r2KeyPrefix()}/public/batch-excels/${safeBatchId}/${fileName.replace(/\s+/g, "-")}`;
       await putStoredObject({
         key: objectKey,
         bytes,
@@ -729,69 +757,24 @@ export async function generateAndSaveBatchExcel(batchId: string, signal?: AbortS
       const customR2PublicUrl = process.env.R2_PUBLIC_URL?.trim() || process.env.R2_PUBLIC_DEV_URL?.trim();
       if (customR2PublicUrl) {
         // Tên file giữ nguyên khi tạo lại, thêm mốc giờ để không tải trúng bản cũ trong cache.
-        publicUrl = `${customR2PublicUrl.replace(/\/+$/, "")}/${objectKey}?v=${Date.now()}`;
+        publicUrl = `${customR2PublicUrl.replace(/\/+$/, "")}/${objectKey}?v=${builtFrom}`;
       }
     }
   } catch (storageErr) {
     console.error("[Batch Excel] Lỗi khi upload lên R2, fallback về API route:", storageErr);
   }
 
+  const complete = files.length === groups.length && successful.length === completedCards.length;
   const sql = await getDatabaseClient();
   await sql`
     UPDATE trello_listing_batches
-    SET excel_combined_r2_key = ${objectKey},
+    SET excel_combined_r2_key = ${complete ? objectKey : null},
         excel_combined_url = ${publicUrl},
         updated_at = NOW()
     WHERE id = ${batchId};
   `;
 
-  return { fileName, bytes, contentType, publicUrl, resolvedItems: successful };
-}
-
-/** Listing có biến thể: đính cùng một file của cả bộ lên mọi thẻ trong bộ, mở thẻ nào cũng tải được đúng file để up. */
-async function attachVariationSetFiles(resolvedItems: ResolvedBatchItem[]): Promise<void> {
-  for (const group of groupByTemplate(resolvedItems)) await attachTemplateSetFiles(group);
-}
-
-async function attachTemplateSetFiles(resolvedItems: ResolvedBatchItem[]): Promise<void> {
-  const template = resolvedItems[0]?.template;
-  if (!template?.metadata.variation) return;
-  const { apiKey, token } = getTrelloServerCredentials();
-  const sql = await getDatabaseClient();
-  const cards = resolvedItems.map((entry) => ({ ...entry.item, cardId: entry.cardId, batchItemId: entry.batchItemId, reviewNote: entry.reviewNote }));
-
-  for (const set of splitVariationSets(cards)) {
-    const inSet = new Set(set.items.map((item) => item.batchItemId));
-    const file = await createAmazonTemplate(
-      template.workbook,
-      template.original_filename,
-      resolvedItems.filter((entry) => inSet.has(entry.batchItemId)).map((entry) => entry.item),
-      template.metadata.variation,
-    );
-    const fileName = `${safeFilePart(set.parentSku.toLowerCase())}-amazon-template${file.extension}`;
-    const mimeType = file.extension === ".xlsm"
-      ? "application/vnd.ms-excel.sheet.macroEnabled.12"
-      : "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-    await runWithConcurrency(set.items, 3, async (item) => {
-      const attachment = await attachFileToTrelloCard(item.cardId, file.workbook, fileName, mimeType, apiKey, token)
-        .catch((error) => {
-          console.error(`[Batch Excel] Không đính được file của bộ ${set.parentSku} lên thẻ ${item.cardId}:`, error);
-          return null;
-        });
-      await sql`
-        UPDATE trello_listing_batch_items
-        SET trello_attachment_id = ${attachment?.id ?? null},
-            excel_filename = ${attachment ? fileName : null},
-            stage_message = ${(item.reviewNote ? `${item.reviewNote} ` : "") + (attachment
-              ? `Đã đính file chung của bộ (${set.items.length} biến thể).`
-              : "Listing đã lưu nhưng chưa đính được file lên Trello. Tải file tổng hợp ở Lịch Sử Batch.")},
-            updated_at = NOW()
-        WHERE id = ${item.batchItemId};
-      `;
-    });
-  }
-  // Bảng Trello trên web đọc lại thẻ để thấy file vừa đính.
-  await invalidateCachePattern("trello:listing:*").catch(() => null);
+  return { fileName, bytes, contentType, publicUrl };
 }
 
 /**
@@ -843,8 +826,6 @@ async function finalizeBatchCompletion(batchId: string): Promise<void> {
       if (generated?.publicUrl) {
         downloadUrl = generated.publicUrl;
       }
-      batchFilesBuilding.delete(batchId);
-      await attachVariationSetFiles(generated.resolvedItems);
     } catch (excelErr) {
       console.error(`[Batch Worker ${batchId}] Không thể tự động tạo file Excel tổng hợp:`, excelErr);
     } finally {

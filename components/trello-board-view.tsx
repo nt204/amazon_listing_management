@@ -277,9 +277,23 @@ function VariationParentPicker({ value, onChange }: { value: ParentChoice; onCha
   );
 }
 
+/** Lưu file server trả về với đúng tên server đặt. */
+async function saveDownload(res: Response, fallbackName: string) {
+  const fileName = (res.headers.get("content-disposition") || "").match(/filename="?([^";]+)"?/)?.[1] || fallbackName;
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+  return fileName;
+}
+
 interface PhoiFile { templateId: string; name: string; cardIds: string[] }
 
-/** Các file trong ZIP của một batch nhiều phôi: bấm một phôi để tải riêng file đó, khỏi tải lại cả lô. */
+/** Các file của một batch nhiều phôi: bấm một phôi để tải riêng file Excel đó, khỏi tải lại cả lô. */
 function PhoiFileList({ files, disabled, onDownload }: { files: PhoiFile[]; disabled: boolean; onDownload: (file: PhoiFile) => void }) {
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? files : files.slice(0, 8);
@@ -427,6 +441,8 @@ export function TrelloBoardView({
     cardSkus?: string[];
     /** Template của từng thẻ trong cardIds; null = template của batch. */
     cardTemplateIds?: Array<string | null>;
+    /** Có file dựng sẵn còn đúng với listing và template hiện tại. */
+    hasReadyFile?: boolean;
     failureReasons?: string[];
     salesChannel?: SalesChannel | null;
     shopId?: string;
@@ -462,6 +478,7 @@ export function TrelloBoardView({
 
   const [showBatchHistoryModal, setShowBatchHistoryModal] = useState(false);
   const [downloadingZipBatchId, setDownloadingZipBatchId] = useState<string | null>(null);
+  const [downloadingCardId, setDownloadingCardId] = useState<string | null>(null);
   const [downloadingExcelBatchId, setDownloadingExcelBatchId] = useState<string | null>(null);
 
   const saveBatchHistoryRecord = (item: Omit<BatchHistoryItem, "id" | "createdAt">) => {
@@ -490,6 +507,24 @@ export function TrelloBoardView({
     } catch {}
   };
 
+  const downloadCardExcel = async (card: TrelloCard, attachedUrl?: string) => {
+    setError("");
+    setDownloadingCardId(card.id);
+    try {
+      const res = await fetch(`/api/trello/download-card-excel?cardId=${encodeURIComponent(card.id)}`);
+      if (res.status === 404 && attachedUrl) {
+        window.open(attachedUrl, "_blank", "noopener");
+        return;
+      }
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || "Không thể tạo file Excel cho thẻ này.");
+      setSuccessMsg(`Đã tải ${await saveDownload(res, "listing.xlsx")}`);
+    } catch (err) {
+      setError(`${card.parsed?.sku || card.name}: ${err instanceof Error ? err.message : "Không thể tải file Excel."}`);
+    } finally {
+      setDownloadingCardId(null);
+    }
+  };
+
   const downloadBatchZip = async (
     cardIds: string[],
     batchId?: string,
@@ -515,29 +550,16 @@ export function TrelloBoardView({
 
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
-        throw new Error(data.error || "Không thể tải file ZIP cho batch này.");
+        throw new Error(data.error || "Không thể tải file cho batch này.");
       }
 
-      const blob = await res.blob();
-      const disposition = res.headers.get("content-disposition") || "";
-      const match = disposition.match(/filename="?([^"]+)"?/);
-      const fileName = match ? match[1] : `batch-listings-${Date.now()}.zip`;
-
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
-
+      const fileName = await saveDownload(res, "listings.zip");
       const missing = Number(res.headers.get("x-errors-count") || 0);
       if (missing) setError(`Đã tải ${fileName}, nhưng ${missing} thẻ không có trong file vì chưa có listing đã lưu hoặc đọc thẻ bị lỗi.`);
-      else setSuccessMsg(`Đã tải xuống thành công file ZIP: ${fileName}`);
+      else setSuccessMsg(`Đã tải xuống: ${fileName}`);
     } catch (err) {
       console.error("Lỗi tải batch ZIP:", err);
-      setError(err instanceof Error ? err.message : "Đã xảy ra lỗi khi tạo file ZIP cho batch.");
+      setError(err instanceof Error ? err.message : "Đã xảy ra lỗi khi tạo file cho batch.");
     } finally {
       setDownloadingZipBatchId(null);
     }
@@ -573,18 +595,7 @@ export function TrelloBoardView({
         throw new Error(data.error || "Không thể tạo file Excel tổng hợp cho batch này.");
       }
 
-      const blob = await res.blob();
-      const disposition = res.headers.get("content-disposition") || "";
-      const match = disposition.match(/filename="?([^";]+)"?/);
-      const fileName = match ? match[1] : `batch-${batchId}-combined.xlsx`;
-      const blobUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = blobUrl;
-      link.download = fileName;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(blobUrl);
+      const fileName = await saveDownload(res, "listings.xlsx");
       const exportedCount = res.headers.get("x-listings-count") || cardIds.length;
       setSuccessMsg(`Đã tải file Excel tổng hợp ${exportedCount} SKU: ${fileName}`);
     } catch (err) {
@@ -612,7 +623,7 @@ export function TrelloBoardView({
   const reviewSort = options.sort ?? "default";
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [listingSearch, setListingSearch] = useState("");
-  const [listingFilter, setListingFilter] = useState<"all" | "has_attachment" | "has_excel">("all");
+  const [listingFilter, setListingFilter] = useState<"all" | "has_attachment">("all");
   const [isListingFilterOpen, setIsListingFilterOpen] = useState(false);
   const [reviewPage, setReviewPage] = useState(1);
   const reviewPageSize = options.reviewPageSize ?? 20;
@@ -769,10 +780,6 @@ export function TrelloBoardView({
     }
     if (listingFilter === "has_attachment") {
       list = list.filter((c) => Boolean(c.attachments && c.attachments.length > 0));
-    } else if (listingFilter === "has_excel") {
-      list = list.filter((c) =>
-        (c.attachments || []).some((a) => /\.(xlsx|csv|xls)$/i.test(a.name) || a.name.toLowerCase().includes("listing")),
-      );
     }
     return list;
   }, [listingCards, listingSearch, listingFilter]);
@@ -1348,7 +1355,7 @@ export function TrelloBoardView({
       },
     }));
     let readyListing: StoredListing | null = null;
-    let completedAttachment: { id: string; name: string; url: string } | null = null;
+    let warning = "";
 
     try {
       const res = await fetch("/api/trello/process-card", {
@@ -1409,6 +1416,7 @@ export function TrelloBoardView({
         }
 
         if (event.type === "warning") {
+          warning = event.message;
           setCardProcessProgress((current) => ({
             ...current,
             [card.id]: {
@@ -1421,20 +1429,19 @@ export function TrelloBoardView({
           return;
         }
 
-        completedAttachment = event.attachment || null;
         setCardProcessProgress((current) => ({
           ...current,
           [card.id]: {
-            message: event.message,
+            message: warning || event.message,
             progress: 100,
-            status: "complete",
+            status: warning ? "warning" : "complete",
             timings: event.timings_ms,
           },
         }));
       });
 
       if (!readyListing) throw new Error("Server kết thúc nhưng chưa trả về listing.");
-      return { listing: readyListing, attachment: completedAttachment };
+      return { listing: readyListing, warning };
     } catch (requestError) {
       const cancelled = abortController.signal.aborted;
       setCardProcessProgress((current) => ({
@@ -1467,9 +1474,9 @@ export function TrelloBoardView({
     setSuccessMsg("");
     try {
       const completed = await runCardListing(card, true);
-      setSuccessMsg(completed.attachment
-        ? `Đã tạo listing và đính kèm Excel cho SKU ${card.parsed?.sku || card.name}.`
-        : `Đã tạo listing cho SKU ${card.parsed?.sku || card.name}; cần kiểm tra lại file Excel trên Trello.`);
+      setSuccessMsg(completed.warning
+        ? `SKU ${card.parsed?.sku || card.name}: ${completed.warning}`
+        : `Đã tạo listing cho SKU ${card.parsed?.sku || card.name}. Bấm "Tải Excel" ở cột đích để lấy file.`);
 
       await loadCards(boardId);
     } catch (err: unknown) {
@@ -2914,7 +2921,7 @@ export function TrelloBoardView({
                           ) : (
                             <>
                               <LightningIcon className="h-4 w-4 fill-current" />
-                              <span>Tạo Listing & Đính Kèm</span>
+                              <span>Tạo Listing</span>
                             </>
                           )}
                         </button>
@@ -3074,7 +3081,6 @@ export function TrelloBoardView({
                         <div className="mt-1 space-y-0.5">
                           {[
                             { id: "all", label: "Tất cả thẻ" },
-                            { id: "has_excel", label: "Có file Excel Listing" },
                             { id: "has_attachment", label: "Có file đính kèm" },
                           ].map((f) => (
                             <button
@@ -3153,7 +3159,7 @@ export function TrelloBoardView({
                   }`}>
                   <p className="text-xs font-bold">
                     {draggedCardId
-                      ? "✨ Thả thẻ vào đây để tự động tạo Listing & Đính kèm Excel!"
+                      ? "✨ Thả thẻ vào đây để tự động tạo Listing!"
                       : listingSearch || listingFilter !== "all"
                         ? "Không tìm thấy thẻ nào khớp với bộ lọc / tìm kiếm."
                         : `Chưa có thẻ nào trong cột ${listingList?.name || "đích Listing"}. Kéo thẻ từ cột ${reviewList?.name || "đầu Listing"} thả vào đây để xử lý.`}
@@ -3161,9 +3167,6 @@ export function TrelloBoardView({
                 </div>
               ) : (
                 paginatedListingCards.map((card, idx) => {
-                  const cardTemplate = downloadTemplateFor(card);
-                  const fileUrl = `/api/trello/download-card-excel?cardId=${card.id}&shopId=${encodeURIComponent(cardTemplate?.shop_id ?? shopId)}&templateId=${encodeURIComponent(cardTemplate?.id ?? templateId)}`;
-                  const fileName = `${selectedShopName}-${(card.parsed?.sku || "listing").toLowerCase()}.xlsx`;
                   const imageAttachments = prioritizeTrelloCoverAttachment(
                     (card.attachments || []).filter(
                       (a) => a.mimeType?.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(a.url),
@@ -3174,7 +3177,7 @@ export function TrelloBoardView({
                     /\.(xlsx|xls|csv)$/i.test(a.name) ||
                     Boolean(a.mimeType && (a.mimeType.includes("spreadsheet") || a.mimeType.includes("excel") || a.mimeType.includes("csv")))
                   );
-                  // Tạo lại thì thẻ có nhiều file Excel: tải file mới nhất.
+                  // File từng đính trên thẻ từ trước: chỉ dùng khi không còn listing đã lưu để dựng file.
                   const latestExcel = excelAttachments.reduce<(typeof excelAttachments)[number] | null>(
                     (latest, file) => !latest || (Date.parse(file.date || "") || 0) >= (Date.parse(latest.date || "") || 0) ? file : latest,
                     null,
@@ -3239,20 +3242,19 @@ export function TrelloBoardView({
 
                       {/* Right Side Action Buttons */}
                       <div className="flex items-center gap-2 shrink-0">
-                        {latestExcel ? (
-                          <a
-                            data-tour={idx === 0 ? "lst-btn-download-excel" : undefined}
-                            href={latestExcel.url}
-                            target="_blank"
-                            rel="noreferrer"
-                            download={latestExcel.name}
-                            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition duration-150 cursor-pointer"
-                            title={`Tải file: ${latestExcel.name}`}
-                          >
-                            <DownloadSimpleIcon size={14} weight="bold" />
-                            <span>Tải Excel</span>
-                          </a>
-                        ) : null}
+                        <button
+                          type="button"
+                          data-tour={idx === 0 ? "lst-btn-download-excel" : undefined}
+                          disabled={downloadingCardId !== null}
+                          onClick={() => void downloadCardExcel(card, latestExcel?.url)}
+                          className="flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 transition duration-150 cursor-pointer disabled:cursor-default disabled:opacity-50"
+                          title="Tải file Excel của riêng thẻ này. Cả bộ hoặc nhiều thẻ: tải ở Lịch Sử Batch."
+                        >
+                          {downloadingCardId === card.id
+                            ? <SpinnerIcon size={14} className="animate-spin" />
+                            : <DownloadSimpleIcon size={14} weight="bold" />}
+                          <span>{downloadingCardId === card.id ? "Đang tạo file..." : "Tải Excel"}</span>
+                        </button>
 
                         <a
                           href={card.url}
@@ -3851,7 +3853,7 @@ export function TrelloBoardView({
                 <div>
                   <h3 className="text-base font-black text-slate-900">Lịch Sử Batch Listing & Tải File</h3>
                   <p className="text-xs text-slate-500 font-medium">
-                    FBM: file ZIP có một file Excel cho mỗi phôi. FBA: ZIP các file lẻ hoặc một file Excel tổng hợp.
+                    FBM: mỗi phôi một file Excel, nhiều phôi thì gói chung một ZIP. FBA: ZIP các file lẻ hoặc một file Excel tổng hợp.
                   </p>
                 </div>
               </div>
@@ -3910,8 +3912,9 @@ export function TrelloBoardView({
                     };
                   });
                   const isDownloading = Boolean(downloadingZipBatchId || downloadingExcelBatchId);
-                  // Lô lớn: lấy file server đã dựng sẵn lúc chạy xong, dựng lại tại chỗ sẽ quá thời gian chờ của trình duyệt.
-                  const prebuilt = batch.salesChannel === "FBM" && batch.cardIds.length > 30 && Boolean(batch.cardTemplateIds?.some(Boolean));
+                  // Lấy file server đã dựng sẵn lúc chạy xong. Lô lớn luôn đi đường này vì dựng tại chỗ sẽ quá thời gian chờ của trình duyệt.
+                  const prebuilt = batch.salesChannel === "FBM"
+                    && Boolean(batch.hasReadyFile || (batch.cardIds.length > 30 && batch.cardTemplateIds?.some(Boolean)));
                   const nothingToDownload = batch.successCount === 0;
 
                   return (
@@ -3997,7 +4000,7 @@ export function TrelloBoardView({
                           ) : (
                             <ArchiveIcon className="h-4 w-4" weight="bold" />
                           )}
-                          <span>{isDownloadingThis ? "Đang nén ZIP..." : files.length > 1 ? `Tải tất cả (${files.length} file)` : "Tải 1 File ZIP"}</span>
+                          <span>{isDownloadingThis ? "Đang tạo file..." : files.length > 1 ? `Tải tất cả (${files.length} file)` : batch.salesChannel === "FBM" || batch.cardIds.length === 1 ? "Tải File Excel" : "Tải 1 File ZIP"}</span>
                         </button>
                       </div>
                     </div>

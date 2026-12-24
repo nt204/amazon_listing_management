@@ -6,6 +6,7 @@ import { getLatestListingForTrelloCard, getListingTemplate } from "@/lib/db";
 import { createAmazonTemplate } from "@/lib/excel-automation";
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
 import { resolveListingTemplateForBrand } from "@/lib/listing-template-resolver";
+import { listingFileName } from "@/lib/listing-file-name";
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
 import {
   fetchTrelloCardDetail,
@@ -30,15 +31,11 @@ interface ResolvedBatchItem {
   template: NonNullable<Awaited<ReturnType<typeof getListingTemplate>>>;
 }
 
-function safeFilePart(value: string) {
-  return value.replace(/[^A-Za-z0-9_-]/g, "-").replace(/-+/g, "-").replace(/^-|-$/g, "");
-}
-
 export async function POST(request: Request) {
   try {
     const actor = await authorize(request, "read");
     const scope = dataScope(actor);
-    const { cardIds, shopId, templateId, batchId } = batchExcelSchema.parse(await request.json());
+    const { cardIds, shopId, templateId } = batchExcelSchema.parse(await request.json());
 
     const selectedTemplate = await getListingTemplate(scope, templateId);
     if (!selectedTemplate) throw new ApiError("Template Amazon đã chọn không còn tồn tại.", 404);
@@ -133,8 +130,7 @@ export async function POST(request: Request) {
       successful.map((entry) => entry.item),
       destination.metadata.variation,
     );
-    const safeBatchId = safeFilePart(batchId || new Date().toISOString().replace(/[:.]/g, "-"));
-    const fileName = `batch-${safeBatchId || "listings"}-combined${result.extension}`;
+    const fileName = listingFileName(destination.phoi_name, successful.map((entry) => entry.item.sku), result.extension);
     const isMacro = result.extension === ".xlsm";
 
     return new Response(new Uint8Array(result.workbook), {

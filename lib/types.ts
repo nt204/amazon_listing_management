@@ -161,6 +161,8 @@ export interface ListingInput {
     rule_profile?: string;
     /** Không có = FBA. FBM dùng công thức title, bullet và độ dài riêng (channel_overrides trong config/listing-rules.json). */
     sales_channel?: SalesChannel;
+    /** Template đã dùng lúc tạo, để tải lại đúng file phôi. Listing cũ không có. */
+    template_id?: string;
     /** Thẻ thuộc một bộ parent/child. Không có = listing lẻ. */
     variation_set?: boolean;
     /** SKU parent có sẵn trên Amazon mà biến thể này gắn vào. Không có = tạo parent mới. */

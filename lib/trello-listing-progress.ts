@@ -13,7 +13,6 @@ export type TrelloListingStage =
   | "database"
   | "listing_ready"
   | "excel"
-  | "trello_upload"
   | "trello_move"
   | "complete";
 
@@ -51,7 +50,6 @@ export interface TrelloListingCompleteEvent {
   type: "complete";
   card_id: string;
   sku: string;
-  attachment?: { id: string; name: string; url: string } | null;
   message: string;
   progress: 100;
   timings_ms: Record<string, number>;
@@ -85,8 +83,7 @@ export const TRELLO_LISTING_STAGE_UI: Record<
   validation: { started: "Đang kiểm tra nội dung...", completed: "Đã kiểm tra nội dung.", started_progress: 70, progress: 76 },
   database: { started: "Đang lưu listing...", completed: "Đã lưu listing.", started_progress: 76, progress: 81 },
   listing_ready: { started: "Listing đã sẵn sàng.", completed: "Listing đã sẵn sàng.", started_progress: 81, progress: 84 },
-  excel: { started: "Đang tạo file Excel nền...", completed: "Đã tạo file Excel.", started_progress: 84, progress: 90 },
-  trello_upload: { started: "Đang đính kèm Excel lên Trello...", completed: "Đã đính kèm Excel.", started_progress: 90, progress: 96 },
+  excel: { started: "Đang chuẩn bị ảnh và file Excel...", completed: "Đã chuẩn bị file Excel.", started_progress: 84, progress: 96 },
   trello_move: { started: "Đang chuyển thẻ sang cột Listing...", completed: "Đã chuyển thẻ.", started_progress: 96, progress: 99 },
   complete: { started: "Đang hoàn tất...", completed: "Đã hoàn tất.", started_progress: 99, progress: 100 },
 };
@@ -104,7 +101,6 @@ export const TRELLO_LISTING_STAGE_LABELS: Record<TrelloListingStage, string> = {
   database: "Lưu DB",
   listing_ready: "Listing",
   excel: "Excel",
-  trello_upload: "Upload",
   trello_move: "Chuyển cột",
   complete: "Hoàn tất",
 };
