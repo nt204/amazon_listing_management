@@ -130,7 +130,9 @@ export async function GET(request: NextRequest) {
       const skus = bItems
         .map((i) => i.sku || i.item_name || i.card_name)
         .filter(Boolean);
-      const cardIds = (completedItems.length > 0 ? completedItems : bItems).map((i) => i.card_id);
+      const downloadable = completedItems.length > 0 ? completedItems : bItems;
+      const cardIds = downloadable.map((i) => i.card_id);
+      const cardSkus = downloadable.map((i) => i.sku || i.card_name || "");
 
       return {
         id: b.id,
@@ -146,6 +148,7 @@ export async function GET(request: NextRequest) {
         status: b.status,
         skus,
         cardIds,
+        cardSkus,
       };
     });
 

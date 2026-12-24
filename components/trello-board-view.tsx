@@ -70,7 +70,7 @@ const AutoMockupGenerator = dynamic(
 import { downloadOriginalTrelloImage } from "@/lib/trello-image-client";
 import { readNdjsonStream } from "@/lib/read-ndjson-stream";
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
-import { groupCardsByTemplate, hasPhoiLabels, templateForCard } from "@/lib/phoi-template";
+import { batchDownloads, cardsOfOtherProduct, groupCardsByTemplate, hasPhoiLabels, templateForCard } from "@/lib/phoi-template";
 import {
   isTemplateReady,
   normalizePhoiKey,
@@ -387,6 +387,8 @@ export function TrelloBoardView({
     templateName: string;
     skus: string[];
     cardIds: string[];
+    /** SKU của từng thẻ trong cardIds, cùng thứ tự. */
+    cardSkus?: string[];
     shopId?: string;
     templateId?: string;
   }
@@ -502,7 +504,7 @@ export function TrelloBoardView({
     const selected = listingCards.filter((card) => selectedListingCardIds.has(card.id));
     const byTemplate = new Map<string, { shopId: string; cardIds: string[] }>();
     for (const card of selected) {
-      const template = templateFor(card);
+      const template = downloadTemplateFor(card);
       const id = template?.id ?? templateId;
       const group = byTemplate.get(id) ?? { shopId: template?.shop_id ?? shopId, cardIds: [] };
       group.cardIds.push(card.id);
@@ -642,6 +644,21 @@ export function TrelloBoardView({
   const templateFor = (card: TrelloCard) => autoTemplate
     ? templateForCard(card, destinationTemplates)
     : destinationTemplates.find((template) => template.id === templateId) ?? null;
+  const selectedTemplate = templates.find((template) => template.id === templateId) || null;
+  const otherProductCards = (cards: TrelloCard[]) => !autoTemplate && autoTemplateAvailable && selectedTemplate
+    ? cardsOfOtherProduct(cards, selectedTemplate, destinationTemplates)
+    : [];
+  // Tool nhớ template chọn tay, nên lần sau chọn thẻ phôi khác rất dễ lẫn vào template cũ.
+  const acceptsPickedTemplate = (cards: TrelloCard[]) => {
+    const others = otherProductCards(cards);
+    return !others.length || confirm(
+      `${others.length} thẻ là phôi khác với template "${selectedTemplate!.name}" đang chọn: ${others.slice(0, 5).map((card) => card.parsed?.sku || card.name).join(", ")}${others.length > 5 ? "…" : ""}.\n\nBấm Hủy rồi chọn "Tự động theo phôi trên thẻ" ở ô Template để tách đúng file. Vẫn dùng template này cho tất cả?`,
+    );
+  };
+  /** Tải lại file: thẻ khác loại sản phẩm với template chọn tay thì theo phôi của chính nó. */
+  const downloadTemplateFor = (card: TrelloCard) => otherProductCards([card]).length
+    ? templateForCard(card, destinationTemplates)
+    : templateFor(card);
   const batchHasVariations = autoTemplate || salesChannel === "FBM"
     && Boolean(destinationTemplates.find((template) => template.id === templateId)?.metadata?.variation);
   // Gộp chung / Tách lẻ nhớ theo tài khoản; SKU parent thì không, vì batch sau thường thuộc parent khác.
@@ -679,10 +696,9 @@ export function TrelloBoardView({
     const requiredIds = new Set(templateRequiredFields?.map((field) => field.id));
     return templatePrefilledFields.filter((field) => !requiredIds.has(field.id));
   }, [templatePrefilledFields, templateRequiredFields]);
-  const selectedTemplate = templates.find((template) => template.id === templateId) || null;
   const selectedShopName = selectedTemplate?.shop_name || "shop";
   const inspectCard = inspectListing && [...reviewCards, ...listingCards].find((card) => card.id === inspectListing.trelloCardId);
-  const inspectTemplate = inspectCard ? templateFor(inspectCard) : null;
+  const inspectTemplate = inspectCard ? downloadTemplateFor(inspectCard) : null;
 
   const displayReviewCards = useMemo(() => {
     const list = [...reviewCards];
@@ -1409,6 +1425,7 @@ export function TrelloBoardView({
   };
 
   const processCardToListing = async (card: TrelloCard) => {
+    if (!acceptsPickedTemplate([card])) return;
     setError("");
     setSuccessMsg("");
     try {
@@ -1503,6 +1520,8 @@ export function TrelloBoardView({
       setError(`Các thẻ đang chọn thuộc ${groups.length} phôi khác nhau nên không gắn chung vào một parent được. Hãy chọn thẻ của một phôi.`);
       return;
     }
+
+    if (!acceptsPickedTemplate(cardsToProcess)) return;
 
     setSubmittingBatch(true);
     setError("");
@@ -3099,7 +3118,7 @@ export function TrelloBoardView({
                 </div>
               ) : (
                 paginatedListingCards.map((card, idx) => {
-                  const cardTemplate = templateFor(card);
+                  const cardTemplate = downloadTemplateFor(card);
                   const fileUrl = `/api/trello/download-card-excel?cardId=${card.id}&shopId=${encodeURIComponent(cardTemplate?.shop_id ?? shopId)}&templateId=${encodeURIComponent(cardTemplate?.id ?? templateId)}`;
                   const fileName = `${selectedShopName}-${(card.parsed?.sku || "listing").toLowerCase()}.xlsx`;
                   const imageAttachments = prioritizeTrelloCoverAttachment(
@@ -3838,6 +3857,11 @@ export function TrelloBoardView({
                   });
                   const isDownloadingThis = downloadingZipBatchId === batch.id;
                   const isDownloadingExcel = downloadingExcelBatchId === batch.id;
+                  const downloads = batchDownloads(
+                    { ...batch, shopId: batch.shopId || shopId, templateId: batch.templateId || templateId },
+                    templates,
+                  );
+                  const nothingToDownload = batch.successCount === 0;
 
                   return (
                     <div
@@ -3851,7 +3875,7 @@ export function TrelloBoardView({
                           </span>
                           <span className="text-xs text-slate-400 font-semibold">• {dateStr}</span>
                           <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[11px] font-bold text-slate-700">
-                            {batch.shopName}
+                            {batch.templateName || batch.shopName}
                           </span>
                         </div>
 
@@ -3881,13 +3905,10 @@ export function TrelloBoardView({
                       <div className="shrink-0 flex flex-col items-stretch gap-2">
                         <button
                           type="button"
-                          onClick={() => downloadBatchExcel(
-                            batch.cardIds,
-                            batch.id,
-                            batch.shopId || shopId,
-                            batch.templateId || templateId,
-                          )}
-                          disabled={Boolean(downloadingExcelBatchId || downloadingZipBatchId)}
+                          onClick={async () => {
+                            for (const file of downloads) await downloadBatchExcel(file.cardIds, batch.id, file.shopId, file.templateId);
+                          }}
+                          disabled={nothingToDownload || Boolean(downloadingExcelBatchId || downloadingZipBatchId)}
                           className="flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white px-4 py-2.5 text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-50"
                         >
                           {isDownloadingExcel ? (
@@ -3895,17 +3916,14 @@ export function TrelloBoardView({
                           ) : (
                             <FileXlsIcon className="h-4 w-4" weight="bold" />
                           )}
-                          <span>{isDownloadingExcel ? "Đang tạo Excel..." : "Tải Excel Tổng Hợp"}</span>
+                          <span>{isDownloadingExcel ? "Đang tạo Excel..." : downloads.length > 1 ? `Tải ${downloads.length} file Excel theo phôi` : "Tải Excel Tổng Hợp"}</span>
                         </button>
                         <button
                           type="button"
-                          onClick={() => downloadBatchZip(
-                            batch.cardIds,
-                            batch.id,
-                            batch.shopId || shopId,
-                            batch.templateId || templateId,
-                          )}
-                          disabled={Boolean(downloadingZipBatchId || downloadingExcelBatchId)}
+                          onClick={async () => {
+                            for (const file of downloads) await downloadBatchZip(file.cardIds, batch.id, file.shopId, file.templateId);
+                          }}
+                          disabled={nothingToDownload || Boolean(downloadingZipBatchId || downloadingExcelBatchId)}
                           className="flex items-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-2.5 text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-50"
                         >
                           {isDownloadingThis ? (
@@ -3913,7 +3931,7 @@ export function TrelloBoardView({
                           ) : (
                             <ArchiveIcon className="h-4 w-4" weight="bold" />
                           )}
-                          <span>{isDownloadingThis ? "Đang nén ZIP..." : "Tải 1 File ZIP"}</span>
+                          <span>{isDownloadingThis ? "Đang nén ZIP..." : `Tải ${Math.max(1, downloads.length)} File ZIP`}</span>
                         </button>
                       </div>
                     </div>
