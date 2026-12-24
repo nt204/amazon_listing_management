@@ -398,6 +398,14 @@ export interface ListingTemplateMetadata {
   sales_channel?: SalesChannel;
   /** Chỉ dùng cho FBM. Không có = xuất từng dòng lẻ. */
   variation?: ListingTemplateVariation | null;
+  /** Nhãn phôi trên thẻ Trello dùng template này; có thì thẻ tự nhận template. */
+  trello_labels?: string[];
+  /** Ký hiệu phôi ở đầu SKU (TS, PB...), dùng khi thẻ thiếu nhãn. */
+  sku_symbol?: string;
+  /** Nạp từ sheet "link phôi" bằng scripts/import-phoi-templates.ts. */
+  phoi_source?: "link-phoi";
+  /** Ô Amazon tô đỏ mà bảng giá trị phôi không có. */
+  missing_fields?: string[];
   is_blank?: boolean;
   is_ready?: boolean;
   warning_reason?: string;

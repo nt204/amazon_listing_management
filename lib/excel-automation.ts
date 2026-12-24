@@ -166,7 +166,14 @@ export async function scanStandaloneTemplateFields(
 export async function prepareStandaloneListingTemplate(
   buffer: Buffer,
   filename: string,
-  input: { brandName: string; fieldValues: Record<string, string>; clearedFields?: string[]; variationTheme?: string },
+  input: {
+    brandName: string;
+    fieldValues: Record<string, string>;
+    clearedFields?: string[];
+    variationTheme?: string;
+    /** Nạp theo bảng giá trị phôi: ô còn thiếu thì để trống, trả tên ô trong metadata.missing_fields. */
+    allowMissing?: boolean;
+  },
 ): Promise<{ workbook: Buffer; metadata: ListingTemplateMetadata & { product_type: string } }> {
   const extension = extname(filename).toLowerCase();
   if (!supportedExtensions.has(extension)) {
@@ -183,7 +190,8 @@ export async function prepareStandaloneListingTemplate(
         field_values: input.fieldValues,
         cleared_fields: input.clearedFields || [],
         variation_theme: input.variationTheme || "",
-        include_setup_fields: true,
+        include_setup_fields: !input.allowMissing,
+        allow_missing: input.allowMissing || false,
         show_existing_setup_fields: false,
       }), "utf8"),
     ]);

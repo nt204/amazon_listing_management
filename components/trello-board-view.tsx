@@ -69,6 +69,7 @@ const AutoMockupGenerator = dynamic(
 import { downloadOriginalTrelloImage } from "@/lib/trello-image-client";
 import { readNdjsonStream } from "@/lib/read-ndjson-stream";
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
+import { groupCardsByTemplate, hasPhoiLabels, templateForCard } from "@/lib/phoi-template";
 import {
   isTemplateReady,
   normalizePhoiKey,
@@ -113,6 +114,7 @@ interface TrelloCard {
   url: string;
   dateLastActivity?: string;
   attachments?: TrelloAttachment[];
+  labels?: Array<{ name?: string | null }>;
   parsed?: {
     sku: string;
     itemName: string;
@@ -237,6 +239,11 @@ interface ParentChoice { mode: ParentMode; sku: string }
 const AUTO_PARENT: ParentChoice = { mode: "auto", sku: "" };
 
 /** Điền SKU parent thì gắn vào parent đó; bỏ trống thì tự gộp theo SKU. */
+function unknownPhoiMessage(cards: TrelloCard[]) {
+  const names = cards.slice(0, 5).map((card) => card.parsed?.sku || card.name).join(", ");
+  return `Chưa nhận ra phôi của ${cards.length} thẻ: ${names}${cards.length > 5 ? "…" : ""}. Hãy gắn đúng một nhãn phôi trên Trello, hoặc chọn tay template ở ô Template.`;
+}
+
 function VariationParentPicker({ value, onChange }: { value: ParentChoice; onChange: (value: ParentChoice) => void }) {
   const toggles = [
     { mode: "merged", label: "Gộp chung", title: "Mọi thẻ đang chọn thành một parent mới, kể cả khi SKU khác nhau. Chỉ gộp các thẻ cùng loại sản phẩm." },
@@ -470,6 +477,20 @@ export function TrelloBoardView({
     }
   };
 
+  // Mỗi file ZIP dùng một template, nên thẻ khác phôi tải thành từng ZIP; thẻ không rõ phôi theo template đang chọn.
+  const downloadSelectedZip = async () => {
+    const selected = listingCards.filter((card) => selectedListingCardIds.has(card.id));
+    const byTemplate = new Map<string, { shopId: string; cardIds: string[] }>();
+    for (const card of selected) {
+      const template = templateFor(card);
+      const id = template?.id ?? templateId;
+      const group = byTemplate.get(id) ?? { shopId: template?.shop_id ?? shopId, cardIds: [] };
+      group.cardIds.push(card.id);
+      byTemplate.set(id, group);
+    }
+    for (const [id, group] of byTemplate) await downloadBatchZip(group.cardIds, undefined, group.shopId, id);
+  };
+
   const downloadBatchExcel = async (
     cardIds: string[],
     batchId: string,
@@ -592,7 +613,14 @@ export function TrelloBoardView({
       ? destinationTemplates.find((template) => template.phoi_key === channelPhoiKey(phoiKey, salesChannel ?? "FBA")) || null
       : null;
   }, [destinationTemplates, newTemplatePhoiName, salesChannel]);
-  const batchHasVariations = salesChannel === "FBM"
+  // Mặc định thẻ FBM tự nhận template theo phôi (nhãn thẻ / ký hiệu SKU); chọn tay một template thì mọi thẻ dùng template đó.
+  const [pickedTemplate, setPickedTemplate] = useState(false);
+  const autoTemplateAvailable = salesChannel === "FBM" && destinationTemplates.some(hasPhoiLabels);
+  const autoTemplate = autoTemplateAvailable && !pickedTemplate;
+  const templateFor = (card: TrelloCard) => autoTemplate
+    ? templateForCard(card, destinationTemplates)
+    : destinationTemplates.find((template) => template.id === templateId) ?? null;
+  const batchHasVariations = autoTemplate || salesChannel === "FBM"
     && Boolean(destinationTemplates.find((template) => template.id === templateId)?.metadata?.variation);
   const [batchParent, setBatchParent] = useState<ParentChoice>(AUTO_PARENT);
   const selectedSkuSets = useMemo(() => skuSetsOf(reviewCards, selectedCardIds), [reviewCards, selectedCardIds]);
@@ -630,6 +658,8 @@ export function TrelloBoardView({
   }, [templatePrefilledFields, templateRequiredFields]);
   const selectedTemplate = templates.find((template) => template.id === templateId) || null;
   const selectedShopName = selectedTemplate?.shop_name || "shop";
+  const inspectCard = inspectListing && [...reviewCards, ...listingCards].find((card) => card.id === inspectListing.trelloCardId);
+  const inspectTemplate = inspectCard ? templateFor(inspectCard) : null;
 
   const displayReviewCards = useMemo(() => {
     const list = [...reviewCards];
@@ -985,6 +1015,7 @@ export function TrelloBoardView({
     }
     setTemplateId(nextTemplate?.id || "");
     setShopId(nextTemplate?.shop_id || "");
+    setPickedTemplate(true);
   };
 
   const openAddTemplateModal = () => {
@@ -1222,6 +1253,8 @@ export function TrelloBoardView({
     if (!shopId || !templateId) {
       throw new Error(`Hãy tải blank template của ${selectedBrandName} trước khi tạo listing.`);
     }
+    const cardTemplate = templateFor(card);
+    if (!cardTemplate) throw new Error(unknownPhoiMessage([card]));
     listingAbortControllersRef.current.get(card.id)?.abort();
     const abortController = new AbortController();
     listingAbortControllersRef.current.set(card.id, abortController);
@@ -1250,8 +1283,8 @@ export function TrelloBoardView({
           cardId: card.id,
           brandProfileId: brandProfileId || undefined,
           marketplace,
-          shopId,
-          templateId: templateId || undefined,
+          shopId: cardTemplate.shop_id,
+          templateId: cardTemplate.id,
           salesChannel: salesChannel ?? undefined,
           model: selectedModel,
         }),
@@ -1433,57 +1466,72 @@ export function TrelloBoardView({
       return;
     }
 
+    const { groups, unmatched } = autoTemplate
+      ? groupCardsByTemplate(cardsToProcess, destinationTemplates)
+      : { groups: selectedTemplate ? [{ template: selectedTemplate, cards: cardsToProcess }] : [], unmatched: [] };
+    if (unmatched.length) {
+      setError(unknownPhoiMessage(unmatched));
+      return;
+    }
+    if (parent.mode === "existing" && groups.length > 1) {
+      setError(`Các thẻ đang chọn thuộc ${groups.length} phôi khác nhau nên không gắn chung vào một parent được. Hãy chọn thẻ của một phôi.`);
+      return;
+    }
+
     setSubmittingBatch(true);
     setError("");
     setSuccessMsg("");
 
+    const submitted = new Set<string>();
     try {
-      const res = await fetch("/api/trello/batch-jobs", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cards: cardsToProcess.map((c) => ({ id: c.id, name: c.name })),
-          cardIds: cardsToProcess.map((c) => c.id),
-          shopId,
-          shopName: selectedShopName || "Shop",
-          templateId,
-          templateName: destinationTemplates.find((t) => t.id === templateId)?.name || "Template",
-          brandProfileId: brandProfileId || undefined,
-          brandName: selectedBrandName || undefined,
-          marketplace,
-          salesChannel: salesChannel ?? undefined,
-          parentSku: batchHasVariations && parent.mode === "existing" ? parent.sku.trim() : undefined,
-          variationMode: batchHasVariations && (parent.mode === "single" || parent.mode === "merged") ? parent.mode : undefined,
-          model: selectedModel,
-          concurrency: 2,
-        }),
-      });
+      // Mỗi phôi một batch vì mỗi phôi ra một file Amazon riêng.
+      for (const { template, cards } of groups) {
+        const res = await fetch("/api/trello/batch-jobs", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cards: cards.map((c) => ({ id: c.id, name: c.name })),
+            cardIds: cards.map((c) => c.id),
+            shopId: template.shop_id,
+            shopName: template.shop_name || "Shop",
+            templateId: template.id,
+            templateName: template.name,
+            brandProfileId: brandProfileId || undefined,
+            brandName: selectedBrandName || undefined,
+            marketplace,
+            salesChannel: salesChannel ?? undefined,
+            parentSku: batchHasVariations && parent.mode === "existing" ? parent.sku.trim() : undefined,
+            variationMode: batchHasVariations && (parent.mode === "single" || parent.mode === "merged") ? parent.mode : undefined,
+            model: selectedModel,
+            concurrency: groups.length > 1 ? 1 : 2,
+          }),
+        });
 
-      const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; batchId?: string };
-      if (!res.ok || !data.success) {
-        throw new Error(data.error || "Không thể khởi tạo batch listing.");
+        const data = (await res.json().catch(() => ({}))) as { success?: boolean; error?: string; batchId?: string };
+        if (!res.ok || !data.success) {
+          throw new Error(data.error || "Không thể khởi tạo batch listing.");
+        }
+        cards.forEach((card) => submitted.add(card.id));
       }
 
       // Batch sau thường thuộc parent khác, không giữ lại parent vừa nhập.
       setBatchParent(AUTO_PARENT);
       setRelistParentEdit(null);
-      // Bỏ chọn các thẻ vừa gửi để người dùng tiếp tục làm việc
-      const submitted = new Set(cardsToProcess.map((card) => card.id));
-      const withoutSubmitted = (current: Set<string>) => new Set([...current].filter((id) => !submitted.has(id)));
-      setSelectedCardIds(withoutSubmitted);
-      setSelectedListingCardIds(withoutSubmitted);
       setSuccessMsg(
-        `🚀 Đã khởi tạo Batch Listing (${cardsToProcess.length} thẻ) chạy ngầm trên server! Bạn có thể thoải mái chuyển sang các tab khác (Accounting, PPC...) hoặc đóng tab, thanh tiến độ ở trên cùng sẽ cập nhật tự động.`
+        `🚀 Đã khởi tạo Batch Listing (${cardsToProcess.length} thẻ${groups.length > 1 ? `, tách ${groups.length} file theo phôi` : ""}) chạy ngầm trên server! Bạn có thể thoải mái chuyển sang các tab khác (Accounting, PPC...) hoặc đóng tab, thanh tiến độ ở trên cùng sẽ cập nhật tự động.`
       );
-
-      // Kích hoạt thanh GlobalListingBatchBar ngay lập tức
-      if (typeof window !== "undefined") {
-        window.dispatchEvent(new CustomEvent("batch-job-updated"));
-      }
     } catch (err) {
       console.error("Lỗi khởi tạo batch job:", err);
       setError(err instanceof Error ? err.message : "Lỗi khởi tạo batch job.");
     } finally {
+      // Bỏ chọn các thẻ đã gửi, kể cả khi phôi sau bị lỗi, để bấm lại không tạo trùng.
+      if (submitted.size) {
+        const withoutSubmitted = (current: Set<string>) => new Set([...current].filter((id) => !submitted.has(id)));
+        setSelectedCardIds(withoutSubmitted);
+        setSelectedListingCardIds(withoutSubmitted);
+        // Kích hoạt thanh GlobalListingBatchBar ngay lập tức
+        window.dispatchEvent(new CustomEvent("batch-job-updated"));
+      }
       setSubmittingBatch(false);
     }
   };
@@ -1795,7 +1843,7 @@ export function TrelloBoardView({
                             </div>
                             <div className="flex items-center gap-1 text-xs font-bold text-slate-900">
                               <span className="truncate max-w-[170px]">
-                                {selectedTemplate?.name || (destinationTemplates.length === 0 ? "Chưa có template" : "Chọn template...")}
+                                {autoTemplate ? "Tự động theo phôi" : selectedTemplate?.name || (destinationTemplates.length === 0 ? "Chưa có template" : "Chọn template...")}
                               </span>
                               <CaretDownIcon
                                 className={`h-3 w-3 ${isCurrentReady ? "text-emerald-700" : "text-amber-700"} transition-transform duration-200 ${
@@ -1833,6 +1881,24 @@ export function TrelloBoardView({
                               </div>
                             ) : (
                               <>
+                                {autoTemplateAvailable && (
+                                  <button
+                                    type="button"
+                                    title="Mỗi thẻ dùng template của phôi ghi ở nhãn Trello, thiếu nhãn thì theo ký hiệu đầu SKU"
+                                    onClick={() => {
+                                      setPickedTemplate(false);
+                                      setOpenDropdown(null);
+                                    }}
+                                    className={`mb-1 flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
+                                      autoTemplate
+                                        ? "border border-emerald-300 bg-emerald-50 font-extrabold text-emerald-900"
+                                        : "font-semibold text-slate-800 hover:bg-slate-50"
+                                    }`}
+                                  >
+                                    <span>Tự động theo phôi trên thẻ</span>
+                                    {autoTemplate && <CheckIcon className="h-4 w-4 shrink-0 text-emerald-600" weight="bold" />}
+                                  </button>
+                                )}
                                 {/* Sẵn sàng - Đánh dấu xanh */}
                                 {readyTemplates.length > 0 && (
                                   <div>
@@ -1840,7 +1906,7 @@ export function TrelloBoardView({
                                       Sẵn sàng ({readyTemplates.length})
                                     </div>
                                     {readyTemplates.map((t) => {
-                                      const active = t.id === templateId;
+                                      const active = !autoTemplate && t.id === templateId;
                                       return (
                                         <button
                                           key={t.id}
@@ -2264,7 +2330,7 @@ export function TrelloBoardView({
             <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
               {shopId && templateId ? (
                 <a
-                  href={`/api/trello/download-card-excel?cardId=${encodeURIComponent(inspectListing.trelloCardId || "")}&listingId=${inspectListing.id}&shopId=${encodeURIComponent(shopId)}&templateId=${encodeURIComponent(templateId)}`}
+                  href={`/api/trello/download-card-excel?cardId=${encodeURIComponent(inspectListing.trelloCardId || "")}&listingId=${inspectListing.id}&shopId=${encodeURIComponent(inspectTemplate?.shop_id ?? shopId)}&templateId=${encodeURIComponent(inspectTemplate?.id ?? templateId)}`}
                   target="_blank"
                   rel="noreferrer"
                   className="flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-1.5 text-xs font-bold text-white shadow transition hover:bg-emerald-700 active:translate-y-px"
@@ -2879,7 +2945,7 @@ export function TrelloBoardView({
                 {selectedListingCardIds.size > 0 && (
                   <button
                     type="button"
-                    onClick={() => downloadBatchZip(Array.from(selectedListingCardIds), undefined, shopId, templateId)}
+                    onClick={() => void downloadSelectedZip()}
                     disabled={Boolean(downloadingZipBatchId)}
                     className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-50"
                     title={`Tải file ZIP gồm ${selectedListingCardIds.size} file Excel đã chọn`}
@@ -3007,7 +3073,8 @@ export function TrelloBoardView({
                 </div>
               ) : (
                 paginatedListingCards.map((card, idx) => {
-                  const fileUrl = `/api/trello/download-card-excel?cardId=${card.id}&shopId=${encodeURIComponent(shopId)}&templateId=${encodeURIComponent(templateId)}`;
+                  const cardTemplate = templateFor(card);
+                  const fileUrl = `/api/trello/download-card-excel?cardId=${card.id}&shopId=${encodeURIComponent(cardTemplate?.shop_id ?? shopId)}&templateId=${encodeURIComponent(cardTemplate?.id ?? templateId)}`;
                   const fileName = `${selectedShopName}-${(card.parsed?.sku || "listing").toLowerCase()}.xlsx`;
                   const imageAttachments = prioritizeTrelloCoverAttachment(
                     (card.attachments || []).filter(
@@ -3327,7 +3394,7 @@ export function TrelloBoardView({
                 <div className="max-h-60 overflow-y-auto space-y-2 pr-1 thin-scrollbar">
                   {destinationTemplates.map((t) => {
                     const ready = isTemplateReady(t);
-                    const active = t.id === templateId && ready;
+                    const active = !autoTemplate && t.id === templateId && ready;
                     return (
                       <div
                         key={t.id}

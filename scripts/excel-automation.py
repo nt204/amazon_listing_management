@@ -1649,6 +1649,10 @@ def prepare_standalone_template(
     attribute_row = configured_template_rows(worksheet)[0]
     columns = technical_columns(worksheet, attribute_row)
     scan = scan_listing_template(template_path)
+    # File tải cho nhiều loại hàng ghi "A,B,C": lấy đúng loại người nạp chỉ định.
+    chosen_type = next((cell_text(value) for name, value in field_values.items() if name.startswith("product_type")), "")
+    if chosen_type in scan["product_type"].split(","):
+        scan["product_type"] = chosen_type
     variation_theme = cell_text(payload.get("variation_theme"))
     if variation_theme and variation_theme not in variation_theme_options(
         workbook, worksheet, columns, scan["product_type"],
@@ -1673,8 +1677,10 @@ def prepare_standalone_template(
     # 2. Re-scan template with current field_values to check for any remaining red cells
     check_scan = required_template_fields(template_path, payload_path)
     remaining_missing = [field for field in check_scan["required_fields"] if not field["optional"]]
+    # Nạp theo bảng giá trị phôi của team: ô bảng không có thì để trống và trả tên ô về, không chặn lưu.
+    allow_missing = payload.get("allow_missing") is True
 
-    if remaining_missing:
+    if remaining_missing and not allow_missing:
         missing_labels = [f["label"] for f in remaining_missing]
         missing_str = ", ".join(f'"{name}"' for name in missing_labels[:5])
         more = f" và {len(missing_labels) - 5} trường khác" if len(missing_labels) > 5 else ""
@@ -1750,6 +1756,10 @@ def prepare_standalone_template(
                 except ValueError:
                     pass
             worksheet.cell(target_row, column_index).value = value
+    shipping_column = optional_column(columns, "merchant_shipping_group")
+    if allow_missing and shipping_column is not None:
+        # Nhóm ship shop tạo sau khi tải file nên chưa có trong danh sách của file: ghi dấu để lúc xuất listing không chặn.
+        workbook.properties.category = cell_text(worksheet.cell(target_row, shipping_column).value)
     validate_shipping_for_row(workbook, worksheet, target_row, columns)
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -1757,7 +1767,7 @@ def prepare_standalone_template(
 
     # STRICT POST-SAVE VERIFICATION: Scan the saved workbook to verify 0 red cells remain
     post_scan = required_template_fields(output_path)
-    if post_scan.get("required_fields"):
+    if post_scan.get("required_fields") and not allow_missing:
         missing_labels = [f["label"] for f in post_scan["required_fields"]]
         missing_str = ", ".join(f'"{name}"' for name in missing_labels[:5])
         more = f" và {len(missing_labels) - 5} trường khác" if len(missing_labels) > 5 else ""
@@ -1768,6 +1778,8 @@ def prepare_standalone_template(
     inspection["is_blank"] = False
     inspection["is_ready"] = True
     inspection["listing_mode"] = "standalone"
+    if allow_missing:
+        inspection["missing_fields"] = [field["label"] for field in post_scan["required_fields"]]
     return inspection
 
 
@@ -1787,7 +1799,7 @@ def validate_shipping_for_row(workbook: Any, worksheet: Any, row_index: int, col
             matched = next((opt for opt in options if opt.casefold() == current_val.casefold()), None)
             if matched:
                 worksheet.cell(row_index, shipping_col).value = matched
-            else:
+            elif current_val != cell_text(workbook.properties.category):
                 raise ValueError(
                     f'Merchant Shipping Group "{current_val}" không có trong danh sách của shop. '
                     "Hãy nạp lại template và chọn đúng nhóm giao hàng."

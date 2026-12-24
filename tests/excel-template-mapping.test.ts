@@ -263,6 +263,13 @@ workbook.save(sys.argv[1])
       () => save({ "merchant_shipping_group[marketplace_id=ATVPDKIKX0DER]#1.value": "Old Shop Group" }),
       /Merchant Shipping Group "Old Shop Group"/,
     );
+
+    // Nạp theo bảng giá trị phôi: nhóm ship mới hơn file vẫn lưu và xuất listing được.
+    const newGroup = { "merchant_shipping_group[marketplace_id=ATVPDKIKX0DER]#1.value": "New Shop Group" };
+    writeFileSync(payload, JSON.stringify({ brand_name: "B", field_values: newGroup, allow_missing: true }));
+    assert.deepEqual(JSON.parse(run("prepare_standalone", template, payload, prepared)).missing_fields, []);
+    writeFileSync(payload, JSON.stringify({ items: [{ sku: "AB1", brand: "B", listing: { title: "T", description: "D", bullet_points: ["1"], backend_search_terms: "k" } }] }));
+    run("fill", prepared, payload, join(directory, "filled.xlsx"));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
