@@ -18,6 +18,7 @@ import {
   listScanRequests,
   markScanRequestsSeen,
   moveScanRequest,
+  pinOpenRequestsOfItems,
   pinScanRequest,
   previewRequestKeywords,
   resolveRequestKeywords,
@@ -81,6 +82,8 @@ export async function POST(request: Request) {
       preview?: unknown;
       historyIds?: unknown;
       recrawlIds?: unknown;
+      /** Đưa luôn lên đầu hàng chờ (chỉ khi gửi ids). */
+      pin?: unknown;
       seen?: unknown;
       larkNotify?: unknown;
     };
@@ -159,6 +162,10 @@ export async function POST(request: Request) {
       forceReuseItemIds: historyIds.size ? historyIds : undefined,
       forceRecrawlItemIds: recrawlIds.size ? recrawlIds : undefined,
     });
+    // Ngách đã có người khác yêu cầu thì đưa chính yêu cầu đó lên đầu
+    if (body.pin === true && body.keywords === undefined) {
+      await pinOpenRequestsOfItems(scope.teamId, items.map((i) => i.id));
+    }
     return Response.json({
       created,
       reused,

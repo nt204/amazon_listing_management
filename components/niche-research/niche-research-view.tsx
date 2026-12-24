@@ -772,18 +772,18 @@ export function NicheResearchView({
     setOverviewVersion((v) => v + 1);
   }
 
-  /** Đưa ngách đang xem vào hàng chờ quét (như thêm keyword ở Ngách của tôi, nhưng luôn quét thật). */
+  /** Đưa ngách đang xem lên đầu hàng chờ quét (như thêm keyword ở Ngách của tôi, nhưng luôn quét thật). */
   async function rescan(run: NicheRun) {
     const watchItemId = run.watchItemId;
     if (!watchItemId || rescanBusy) return;
-    if (!window.confirm(`Quét lại "${run.seedKeyword}"?\n\nNgách sẽ vào hàng chờ quét, theo dõi tiến độ ở Ngách của tôi.`)) return;
+    if (!window.confirm(`Quét lại "${run.seedKeyword}"?\n\nNgách sẽ lên đầu hàng chờ quét, theo dõi tiến độ ở Ngách của tôi.`)) return;
     setRescanBusy(watchItemId);
     setRescanNotice(null);
     try {
       const res = await fetch("/api/niche-research/scan-requests", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ids: [watchItemId] }),
+        body: JSON.stringify({ ids: [watchItemId], pin: true }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -797,8 +797,8 @@ export function NicheResearchView({
         watchItemId,
         ok: true,
         text: open
-          ? `"${run.seedKeyword}" đã có trong hàng chờ quét${open.requestedByName ? ` (${open.requestedByName} yêu cầu)` : ""}.`
-          : `Đã đưa "${run.seedKeyword}" vào hàng chờ quét. Theo dõi tiến độ ở Ngách của tôi.`,
+          ? `"${run.seedKeyword}" đã có trong hàng chờ${open.requestedByName ? ` (${open.requestedByName} yêu cầu)` : ""}, vừa được đưa lên đầu.`
+          : `Đã đưa "${run.seedKeyword}" lên đầu hàng chờ quét. Theo dõi tiến độ ở Ngách của tôi.`,
       });
     } catch (e) {
       setRescanNotice({ watchItemId, ok: false, text: e instanceof Error ? e.message : String(e) });
