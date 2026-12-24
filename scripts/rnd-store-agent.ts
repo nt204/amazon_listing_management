@@ -22,7 +22,7 @@ import {
   snapshotSales, STRONG_SALES, trackRecord, usualVolume, VERDICT_VI,
   type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow,
 } from "../lib/rnd/store-agent/core";
-import { storeReport, type SavedIdeas } from "../lib/rnd/store-agent/report";
+import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
 const YEAR = Number(process.env.RND_YEAR || 2026);
 const ROOT = join(process.cwd(), "output", "rnd-store");
@@ -389,10 +389,20 @@ async function saveCommand() {
   const { products, pairs, lastMonth } = await loadStore(store);
   const allMarket = loadMarket();
   const errors: string[] = [];
-  const info = new Map((await keywordInfo(input.ideas.flatMap((i) => i.keywords))).map((k) => [k.keyword, k]));
+  // Cặp đang win cần chứng minh còn nhu cầu: chấm cùng cách với ý mới
+  const current: IdeaInput[] = (input.current ?? []).map((c) => ({
+    ...c, direction: "hien_co", basedOn: [{ niche: c.niche, phoi: c.phoi }], plan: [], risk: "",
+  }));
+  if (!current.length && !input.ideas.some((i) => i.direction === "them_mau")) errors.push('Thiếu "current": chứng minh các cặp đang win còn nhu cầu');
+  const inputs = [...current, ...input.ideas];
+  const info = new Map((await keywordInfo(inputs.flatMap((i) => i.keywords))).map((k) => [k.keyword, k]));
   const find = (niche: string, phoi: string) => pairs.find((p) => p.niche === niche.trim().toLowerCase() && p.phoi === phoi.trim().toLowerCase());
-  const ideas = input.ideas.map((idea, index) => {
+  const seen = new Set<string>();
+  const ideas = inputs.map((idea, index) => {
     const at = `Ý tưởng ${index + 1} (${idea.niche} × ${idea.phoi})`;
+    const pairKey = `${idea.niche}|${idea.phoi}`.toLowerCase();
+    if (seen.has(pairKey)) errors.push(`${at}: trùng cặp — cặp đang win chỉ để ở "current" hoặc "them_mau", không để cả hai`);
+    seen.add(pairKey);
     const base: PairResult[] = [];
     for (const b of idea.basedOn) {
       const p = find(b.niche, b.phoi);
@@ -400,10 +410,11 @@ async function saveCommand() {
       else errors.push(`${at}: store không có cặp gốc "${b.niche}" × "${b.phoi}"`);
     }
     const existing = find(idea.niche, idea.phoi);
-    if (existing && idea.direction !== "them_mau") {
+    const own = idea.direction === "them_mau" || idea.direction === "hien_co";
+    if (existing && !own) {
       errors.push(`${at}: store đã làm cặp này (${VERDICT_VI[existing.verdict]}) — bỏ, hoặc đổi direction thành "them_mau" nếu đang win`);
     }
-    if (idea.direction === "them_mau" && existing?.verdict !== "win") errors.push(`${at}: "them_mau" chỉ dùng cho cặp đang WIN`);
+    if (own && existing?.verdict !== "win") errors.push(`${at}: "current" / "them_mau" chỉ dùng cho cặp đang WIN`);
     const ip = ipRiskOf(idea.niche);
     if (ip) errors.push(`${at}: ${ip}`);
     const keywords = idea.keywords.map((k) => info.get(normalizeKeyword(k))).filter((k): k is KeywordInfo => k != null);
@@ -414,12 +425,11 @@ async function saveCommand() {
     for (const field of ["reason", "risk"] as const) {
       if (/\d{3,}|\$\s?\d|\d\s?%/.test(idea[field] ?? "")) errors.push(`${at}: "${field}" có số liệu — bỏ số, report tự điền`);
     }
-    // Report phải chỉ ra được đủ các mẫu đã đếm, nên giữ mọi mẫu bán tốt (ít nhất 10 dòng)
-    const matched = filterMarket(allMarket, idea.market ?? {});
-    const stat = marketStat(matched, Math.max(10, marketStat(matched).strong));
+    // Report phải chỉ ra được đủ các mẫu đã đếm
+    const stat = marketStat(filterMarket(allMarket, idea.market ?? {}), 300);
     const record = { phoi: trackRecord(pairs, "phoi", idea.phoi), niche: trackRecord(pairs, "niche", idea.niche) };
     const expand = idea.direction === "ngach_moi" ? record.phoi : idea.direction === "phoi_moi" ? record.niche : undefined;
-    const gates = { own: ownGate(base, expand, record.phoi.tested > 0), market: marketGate(stat, Boolean(idea.market?.pt)), search: searchGate(keywords) };
+    const gates = { own: ownGate(base, expand, record.phoi), market: marketGate(stat, Boolean(idea.market?.pt)), search: searchGate(keywords) };
     const seasonKeyword = keywords.find((k) => seasonOf(k.months));
     const season = seasonKeyword ? seasonOf(seasonKeyword.months) : null;
     return {
@@ -449,7 +459,7 @@ async function saveCommand() {
   writeFileSync(join(store.dir, "report.html"), storeReport(data, products, pairs, new Map(imgs.map((i) => [i.asin, i.image ?? ""]))));
   console.log(`${store.name}: ${ideas.length} ý tưởng → ${join(store.dir, "report.html")}`);
   for (const i of ideas) {
-    line(i.decision, `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.market.note, i.gates.search.note,
+    line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.market.note, i.gates.search.note,
       i.launch ? `lên kệ trước ${i.launch.by}${i.launch.late ? " (đã trễ)" : ""}` : i.season ? "quanh năm" : "chưa rõ mùa");
   }
 }

@@ -243,9 +243,11 @@ export function trackRecord(pairs: PairResult[], key: "phoi" | "niche", name: st
   return { win: done.filter((p) => p.verdict === "win" || p.verdict === "win_weak").length, tested: done.length };
 }
 /** Kinh doanh của chính store: cặp gốc còn win không, và mở rộng theo hướng này trước đây có ăn không. */
-export function ownGate(base: PairResult[], record?: TrackRecord, madePhoi = true): Gate {
+export function ownGate(base: PairResult[], record?: TrackRecord, phoi?: TrackRecord): Gate {
   if (base.some((p) => p.verdict === "win")) {
-    if (!madePhoi) return { state: "weak", note: "Ngách đang WIN nhưng store chưa có kết quả nào với phôi này" };
+    if (phoi && !phoi.win) {
+      return { state: "weak", note: phoi.tested ? `Ngách đang WIN nhưng phôi này store đã thử ${phoi.tested} cặp, chưa cặp nào win` : "Ngách đang WIN nhưng store chưa có kết quả nào với phôi này" };
+    }
     if (record && record.tested >= 4 && record.win / record.tested < 0.25) {
       return { state: "weak", note: `Cặp gốc đang WIN nhưng mở rộng ít ăn: ${record.win}/${record.tested} cặp win` };
     }

@@ -74,7 +74,9 @@ test("chấm: một cổng fail → chưa đủ căn cứ; cả ba pass → nên
   assert.equal(decide([ownGate([win]), marketGate(market), searchGate(kw(null))]), "Chưa đủ căn cứ");
   assert.equal(ownGate([]).state, "fail");
   assert.equal(ownGate([win], { win: 0, tested: 6 }).state, "weak");
-  assert.equal(ownGate([win], undefined, false).state, "weak");
+  assert.equal(ownGate([win], undefined, { win: 0, tested: 0 }).state, "weak");
+  assert.match(ownGate([win], undefined, { win: 0, tested: 3 }).note, /thử 3 cặp/);
+  assert.equal(ownGate([win], undefined, { win: 1, tested: 3 }).state, "pass");
   assert.equal(marketGate(market, false).state, "weak");
   assert.deepEqual(trackRecord([win], "phoi", "Bullet Tumbler"), { win: 1, tested: 1 });
 });
