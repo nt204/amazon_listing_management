@@ -414,7 +414,7 @@ async function saveCommand() {
     for (const field of ["reason", "risk"] as const) {
       if (/\d{3,}|\$\s?\d|\d\s?%/.test(idea[field] ?? "")) errors.push(`${at}: "${field}" có số liệu — bỏ số, report tự điền`);
     }
-    const stat = marketStat(filterMarket(allMarket, idea.market ?? {}), 6);
+    const stat = marketStat(filterMarket(allMarket, idea.market ?? {}), 10);
     const record = { phoi: trackRecord(pairs, "phoi", idea.phoi), niche: trackRecord(pairs, "niche", idea.niche) };
     const expand = idea.direction === "ngach_moi" ? record.phoi : idea.direction === "phoi_moi" ? record.niche : undefined;
     const gates = { own: ownGate(base, expand, record.phoi.tested > 0), market: marketGate(stat, Boolean(idea.market?.pt)), search: searchGate(keywords) };

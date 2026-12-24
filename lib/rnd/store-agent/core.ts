@@ -179,7 +179,8 @@ export function marketStat(items: MarketAsin[], top = 5): MarketStat {
   };
 }
 
-export interface MarketFilter { pt?: string; material?: string; niche?: string; text?: string }
+/** exclude: ASIN đọc tiêu đề thấy không đúng ngách / phôi (ví dụ "Marine" là tên màu) — không được đếm. */
+export interface MarketFilter { pt?: string; material?: string; niche?: string; text?: string; exclude?: string[] }
 
 /** pt / material: đúng tên crawl, nhiều giá trị cách nhau "|"; niche: khớp tên ngách; text: khớp tiêu đề hoặc ngách. */
 export function filterMarket(all: MarketAsin[], f: MarketFilter): MarketAsin[] {
@@ -187,7 +188,9 @@ export function filterMarket(all: MarketAsin[], f: MarketFilter): MarketAsin[] {
   const mats = f.material ? new Set(f.material.split("|").map((s) => s.trim().toLowerCase())) : null;
   const niche = f.niche ? matcher(f.niche) : null;
   const text = f.text ? matcher(f.text) : null;
+  const out = new Set(f.exclude ?? []);
   return all.filter((a) =>
+    !out.has(a.asin) && !(a.parent && out.has(a.parent)) &&
     (!pts || pts.has(a.pt)) && (!mats || mats.has(a.material)) && (!niche || niche(a.niche)) &&
     (!text || text(`${a.title} ${a.niche}`)));
 }

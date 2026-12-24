@@ -1,6 +1,6 @@
 // Trang kết quả của agent R&D theo store (scripts/rnd-store-agent.ts save). Mọi con số do code điền từ DB; AI chỉ viết lời.
 import {
-  usualVolume, VERDICT_VI, type Gate, type IdeaDecision, type KeywordInfo, type MarketFilter, type MarketStat, type PairResult, type ProductResult, type Season,
+  STRONG_SALES, usualVolume, VERDICT_VI, type Gate, type IdeaDecision, type KeywordInfo, type MarketFilter, type MarketStat, type PairResult, type ProductResult, type Season,
   type TrackRecord,
 } from "./core";
 
@@ -81,9 +81,8 @@ table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:ta
 td,th{padding:5px 12px 5px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 .num td:nth-child(n+3),.num th:nth-child(n+3),.gates td:nth-child(n+2),.gates th:nth-child(n+2){text-align:right}
 .scroll{overflow-x:auto}
-.shots{display:flex;gap:12px;overflow-x:auto;margin:18px 0}.shots a{color:inherit;text-decoration:none;flex:0 0 130px}
-.shots img,.noimg{width:130px;height:130px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff;display:grid;place-items:center;font-size:13px}
-.shots small{display:block}
+.top{margin-top:20px}.samples{margin-bottom:18px}.samples img{width:64px;height:64px;object-fit:contain;display:block}.samples small{display:block}
+.samples a{color:inherit}.samples td:nth-child(n+3),.samples th:nth-child(n+3){text-align:right;white-space:nowrap}.weakrow td{color:var(--mute)}.weakrow img{opacity:.55}.new{color:var(--go)}
 .plan{display:grid;grid-template-columns:2fr 1fr;gap:28px;border-top:1px solid var(--line);padding-top:14px}
 @media(max-width:700px){.plan{grid-template-columns:1fr}}`;
 
@@ -106,12 +105,24 @@ const recordLine = (kind: string, name: string, r: TrackRecord, other: string) =
 const keywordRow = (k: KeywordInfo) =>
   `<tr><td>${esc(k.keyword)}</td><td>${fmt(k.volume)}</td><td>${k.volume == null ? "—" : fmt(usualVolume(k))}</td><td>${fmt(k.competing)}</td><td>${esc(day(k.fetchedAt))}</td></tr>`;
 
-function shot(a: MarketStat["top"][number], images: Map<string, string>): string {
-  const image = images.get(a.asin);
-  const picture = image
-    ? `<img loading="lazy" src="${esc(thumb(image))}" alt="${esc(a.title.slice(0, 80))}">`
-    : `<span class="noimg">${esc(a.asin)}</span>`;
-  return `<a href="https://www.amazon.com/dp/${esc(a.asin)}" target="_blank" rel="noreferrer" title="${esc(a.title)}">${picture}<small>${a.basis === "rough" ? "~" : ""}${fmt(a.sales)}/tháng${a.price ? ` · $${a.price}` : ""}</small></a>`;
+const age = (days: number | null) => (days == null ? "—" : days <= 365 ? `${Math.max(1, Math.round(days / 30))} tháng` : `${(days / 365).toFixed(1)} năm`);
+
+/** Từng mẫu đứng sau con số "N mẫu bán ≥ 50/tháng": mở được trên Amazon, đánh dấu mẫu mới. */
+function samples(i: ScoredIdea, images: Map<string, string>): string {
+  if (!i.stat.top.length) return "";
+  const row = (a: MarketStat["top"][number]) => {
+    const image = images.get(a.asin);
+    const url = `https://www.amazon.com/dp/${esc(a.asin)}`;
+    const picture = image ? `<img loading="lazy" src="${esc(thumb(image))}" alt="">` : "";
+    const strong = a.sales >= STRONG_SALES;
+    const fresh = strong && a.age != null && a.age <= 365;
+    return `<tr${strong ? "" : ' class="weakrow"'}><td>${picture}</td><td><a href="${url}" target="_blank" rel="noreferrer">${esc(a.title.slice(0, 110))}</a><small>${esc(a.asin)}${i.market.pt ? "" : ` · ${esc(a.pt)}`}</small></td><td>${a.basis === "rough" ? "~" : a.basis === "floor" ? "≥ " : ""}${fmt(a.sales)}</td><td>${a.price && a.price > 0 ? usd(a.price, 2) : "—"}</td><td>${fmt(a.reviews)}</td><td>${age(a.age)}${fresh ? ' <b class="new">mới</b>' : ""}</td></tr>`;
+  };
+  const shown = i.stat.top.length;
+  const more = i.stat.listings > shown ? `${shown} mẫu bán nhiều nhất trong ${fmt(i.stat.listings)} listing khớp` : `Cả ${shown} listing khớp`;
+  const dropped = i.market.exclude?.length ? ` Đã bỏ ${i.market.exclude.length} mẫu khớp chữ nhưng không đúng ngách.` : "";
+  return `<h4 class="top">Đó là những mẫu nào</h4><p class="mute">${more}. Dòng mờ là mẫu bán dưới ${STRONG_SALES}/tháng.${dropped}</p>
+<div class="scroll"><table class="samples"><tr><th></th><th>Mẫu trên Amazon</th><th>Bán/tháng</th><th>Giá</th><th>Review</th><th>Tuổi</th></tr>${i.stat.top.map(row).join("")}</table></div>`;
 }
 
 const TAG: Record<IdeaDecision, string> = { "Nên làm": "go", "Test nhỏ": "test", "Chưa đủ căn cứ": "no" };
@@ -123,7 +134,7 @@ function ideaCard(i: ScoredIdea, images: Map<string, string>): string {
 <header><div><h3>${esc(i.niche)} <span>×</span> ${esc(i.phoi)}</h3><p>${DIRECTION_VI[i.direction]}</p></div><b class="tag ${TAG[i.decision]}">${i.decision}</b></header>
 <p class="why">${esc(i.reason)}</p>
 <div class="gates">${gate("Store đang có", i.gates.own, `<ul>${i.base.map(baseLine).join("")}${recordLine("Phôi", i.phoi, i.record.phoi, "ngách")}${recordLine("Ngách", i.niche, i.record.niche, "phôi")}</ul>`)}${gate("Thị trường (crawl Amazon)", i.gates.market, market)}${gate("Khách tìm (Helium 10)", i.gates.search, keywords)}<section><h4><i></i>Mùa vụ (SellerSprite)</h4><p>${esc(seasonText(i))}</p></section></div>
-<div class="shots">${i.stat.top.map((a) => shot(a, images)).join("")}</div>
+${samples(i, images)}
 <div class="plan"><div><h4>Triển khai</h4><ol>${i.plan.map((p) => `<li>${esc(p)}</li>`).join("")}</ol></div><div><h4>Rủi ro</h4><p>${esc(i.risk)}</p></div></div>
 </article>`;
 }

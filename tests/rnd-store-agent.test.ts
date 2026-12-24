@@ -52,6 +52,7 @@ test("thị trường: biến thể cùng listing tính một lần; lọc theo 
   assert.deepEqual([s.listings, s.strong, s.strongFresh], [2, 1, 1]);
   assert.equal(filterMarket([m("X", 1, { title: "Gun Lovers Cup" })], { text: "gun lover|ammo" }).length, 1);
   assert.equal(matcher("gun lover")("lover only"), false);
+  assert.deepEqual(filterMarket([m("X", 1), m("Y", 1)], { text: "hunting", exclude: ["X"] }).map((a) => a.asin), ["Y"]);
 });
 
 test("mùa vụ: đỉnh so với tháng thường, hạn lên kệ trước đỉnh 3 tháng", () => {
