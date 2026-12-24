@@ -64,7 +64,8 @@ async function overviewFingerprint(teamId: string): Promise<string> {
     SELECT count(*)::int AS n, max(finished_at)::text AS f
     FROM niche_research_runs WHERE team_id = ${teamId} AND status = 'completed'
   `;
-  return `${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`;
+  // "g1": đổi cách xếp tab Gifts (24/12/2026) — trình duyệt không dùng lại bản đã lưu theo etag cũ
+  return `g1:${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`;
 }
 
 export async function GET(request: Request) {

@@ -4,7 +4,7 @@
 
 export const NICHE_RESEARCH_KNOWLEDGE = `
 # A. TỔNG QUAN CÁC MỤC TRONG NGHIÊN CỨU NGÁCH
-- **Khám phá ngách**: bảng tổng hợp các ngách đang theo dõi (theo phôi như **Ornament**, hoặc **Keyword tự do**), bấm vào 1 dòng để vào chi tiết từng ASIN trong ngách.
+- **Khám phá ngách**: bảng tổng hợp các ngách đang theo dõi (theo phôi như **Ornament**, hoặc **Keyword tự do**; keyword bạn yêu cầu quét mà không nêu phôi, vd "hockey prayer" hay "nurse gifts", nằm ở tab **Gifts**), bấm vào 1 dòng để vào chi tiết từng ASIN trong ngách.
 - **New Releases**: theo dõi top 100 Amazon Hot New Releases theo danh mục, chỉ lọc giữ ASIN POD có design quote/text/art.
 - **Ngách của tôi**: gửi yêu cầu quét ngách/keyword riêng và theo dõi kết quả các lượt bạn đã yêu cầu.
 - **Khám phá store**: gửi yêu cầu quét toàn bộ sản phẩm của một Store Amazon (dán link store hoặc Seller ID) để soi sản phẩm đối thủ.

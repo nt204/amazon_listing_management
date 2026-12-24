@@ -3,6 +3,8 @@ import "server-only";
 
 import { getAppSetting, getDatabaseClient } from "../db";
 import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
+import { GIFTS_PRODUCT_TYPE, pickGiftsTabIds } from "./gifts-tab";
+import { productHeadsCached } from "./product-heads";
 import type { SearchHit } from "./types";
 import {
   buildWatchKeyword,
@@ -525,12 +527,23 @@ export async function listMarketOverview(teamId: string): Promise<MarketOverview
     WHERE w.team_id = ${teamId} AND (w.active OR w.merged_into IS NULL)
     ORDER BY w.keyword
   `;
+  // Keyword người dùng yêu cầu được search kèm "gifts" → tab Gifts nếu tab đó chưa có ngách cùng nghĩa
+  const giftsIds = pickGiftsTabIds(
+    rows.map((r) => ({
+      id: r.id,
+      keyword: r.keyword,
+      productType: r.product_type,
+      variants: r.variants ?? [],
+      podCount: r.summary?.podCount,
+    })),
+    await productHeadsCached(),
+  );
   return rows.map((r) => ({
     watchItemId: r.id,
     keyword: r.keyword,
     niche: r.niche,
     nicheGroup: r.niche_group,
-    productType: r.product_type,
+    productType: giftsIds.has(r.id) ? GIFTS_PRODUCT_TYPE : r.product_type,
     variants: r.variants ?? [],
     active: r.active,
     lastRunId: r.run_id,
