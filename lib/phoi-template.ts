@@ -56,22 +56,21 @@ export function cardsOfOtherProduct<C extends PhoiCard, T extends PhoiTemplate &
 }
 
 /**
- * Tải lại batch cũ: batch chạy trước khi có tách phôi có thể chứa nhiều phôi, mỗi phôi phải ra file riêng.
- * Thẻ cùng loại sản phẩm với template của batch thì giữ template đó.
+ * Template của từng thẻ khi tải lại batch. Batch mới đã ghi sẵn; batch chạy trước khi có tách phôi thì đoán theo SKU:
+ * lẫn nhiều loại sản phẩm mới tách, còn cả batch một loại là người dùng đã cố ý chọn template đó.
  */
-export function batchDownloads<T extends PhoiTemplate & Pick<ListingTemplateSummary, "product_type" | "shop_id">>(
-  batch: { cardIds: string[]; cardSkus?: string[]; shopId: string; templateId: string }, templates: readonly T[],
-): Array<{ shopId: string; templateId: string; cardIds: string[] }> {
+export function batchCardTemplates<T extends PhoiTemplate & Pick<ListingTemplateSummary, "product_type" | "shop_id">>(
+  batch: { cardIds: string[]; cardSkus?: string[]; cardTemplateIds?: Array<string | null>; templateId: string }, templates: readonly T[],
+): Record<string, string> {
   const own = templates.find((template) => template.id === batch.templateId);
   const sameShop = own?.metadata.sales_channel === "FBM" ? templates.filter((template) => template.shop_id === own.shop_id) : [];
-  const byTemplate = new Map<string, string[]>();
-  batch.cardIds.forEach((id, index) => {
+  const result = Object.fromEntries(batch.cardIds.map((id, index) => {
+    const saved = batch.cardTemplateIds?.[index];
+    if (saved) return [id, saved];
     const sku = batch.cardSkus?.[index] ?? "";
     const phoi = templateForCard({ id, name: sku, parsed: { sku } }, sameShop);
-    const templateId = phoi && phoi.product_type !== own!.product_type ? phoi.id : batch.templateId;
-    byTemplate.set(templateId, [...(byTemplate.get(templateId) ?? []), id]);
-  });
-  // Cả batch một loại thì người dùng đã cố ý chọn template đó, không đổi.
-  if (byTemplate.size < 2) return batch.cardIds.length ? [{ shopId: batch.shopId, templateId: batch.templateId, cardIds: batch.cardIds }] : [];
-  return [...byTemplate].map(([templateId, cardIds]) => ({ shopId: batch.shopId, templateId, cardIds }));
+    return [id, phoi && phoi.product_type !== own!.product_type ? phoi.id : batch.templateId];
+  }));
+  const mixed = new Set(Object.values(result)).size > 1 || batch.cardTemplateIds?.some(Boolean);
+  return mixed ? result : Object.fromEntries(batch.cardIds.map((id) => [id, batch.templateId]));
 }

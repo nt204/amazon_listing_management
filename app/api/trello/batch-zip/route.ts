@@ -6,6 +6,7 @@ import { isTemplateReady } from "@/lib/amazon-template-catalog";
 import { createAmazonTemplate, createStandardListingExcel } from "@/lib/excel-automation";
 import { getLatestListingForTrelloCard, getListing, getListingTemplate } from "@/lib/db";
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
+import { runWithConcurrency } from "@/lib/run-with-concurrency";
 import { splitVariationSets } from "@/lib/sku-variation";
 import { resolveListingTemplateForBrand } from "@/lib/listing-template-resolver";
 import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-listing-image-publisher";
@@ -23,6 +24,8 @@ const batchZipSchema = z.object({
   cardIds: z.array(z.string().min(1)).min(1, "Cần chọn ít nhất 1 thẻ"),
   shopId: z.string().uuid().optional(),
   templateId: z.string().uuid().optional(),
+  /** Thẻ khác phôi trong cùng lần tải: mã thẻ → template. Thiếu thì dùng templateId. */
+  cardTemplates: z.record(z.string(), z.string().uuid()).optional(),
   batchId: z.string().optional(),
 }).strict();
 
@@ -38,7 +41,7 @@ export async function POST(request: Request) {
     const actor = await authorize(request, "read");
     const scope = dataScope(actor);
     const body = await request.json();
-    const { cardIds, shopId, templateId, batchId } = batchZipSchema.parse(body);
+    const { cardIds, shopId, templateId, cardTemplates, batchId } = batchZipSchema.parse(body);
 
     const { apiKey, token } = getTrelloServerCredentials();
 
@@ -59,8 +62,16 @@ export async function POST(request: Request) {
 
     const fbmTemplateIds = new Set<string>();
 
+    const templateCache = new Map<string, ReturnType<typeof resolveListingTemplateForBrand>>();
+    const templateForCard = (selectedId: string, brand: { id: string; name: string }) => {
+      const key = `${selectedId}:${brand.id}`;
+      const cached = templateCache.get(key) ?? resolveListingTemplateForBrand(scope, selectedId, brand);
+      templateCache.set(key, cached);
+      return cached;
+    };
+
     // Process each card to obtain its Excel workbook
-    for (const cardId of cardIds) {
+    await runWithConcurrency(cardIds, 6, async (cardId) => {
       try {
         let cardDetail: Awaited<ReturnType<typeof fetchTrelloCardDetail>> | null = null;
         if (/^[a-fA-F0-9]{24}$/.test(cardId)) {
@@ -75,7 +86,7 @@ export async function POST(request: Request) {
 
         if (!stored) {
           errors.push({ cardId, error: `${skuFromCard || cardId}: tài khoản của bạn chưa có listing đã lưu cho thẻ này. Tạo lại listing, hoặc tải file Excel đính sẵn trên thẻ Trello.` });
-          continue;
+          return;
         }
 
         const rawName = stored.input.internal_name || skuFromCard || "listing";
@@ -121,8 +132,9 @@ export async function POST(request: Request) {
         let excelBuffer: Buffer;
         let generatedFileName = `${sku.toLowerCase()}-amazon-listing.xlsx`;
 
-        if (selectedTemplate && templateItem.brand && templateItem.brand_profile_id) {
-          const resolvedTemplate = await resolveListingTemplateForBrand(scope, selectedTemplate.id, {
+        const cardTemplateId = cardTemplates?.[cardId] ?? selectedTemplate?.id;
+        if (cardTemplateId && templateItem.brand && templateItem.brand_profile_id) {
+          const resolvedTemplate = await templateForCard(cardTemplateId, {
             id: templateItem.brand_profile_id,
             name: templateItem.brand,
           });
@@ -133,7 +145,7 @@ export async function POST(request: Request) {
             if (isFbm) fbmTemplateIds.add(resolvedTemplate.id);
             variationTemplates.set(resolvedTemplate.id, resolvedTemplate);
             variationItems.push({ templateId: resolvedTemplate.id, item: templateItem });
-            continue;
+            return;
           }
           if (resolvedTemplate && isTemplateReady(resolvedTemplate)) {
             const res = await createAmazonTemplate(
@@ -167,9 +179,9 @@ export async function POST(request: Request) {
           error: cardErr instanceof Error ? cardErr.message : "Không thể tạo file Excel",
         });
       }
-    }
+    });
 
-    for (const [variationTemplateId, template] of variationTemplates) {
+    await runWithConcurrency([...variationTemplates], 3, async ([variationTemplateId, template]) => {
       const items = variationItems.filter((entry) => entry.templateId === variationTemplateId).map((entry) => entry.item);
       if (fbmTemplateIds.has(variationTemplateId)) {
         const res = await createAmazonTemplate(template.workbook, template.original_filename, items, template.metadata.variation);
@@ -180,7 +192,7 @@ export async function POST(request: Request) {
           fileName: `${name.replace(/[^\p{L}\p{N}_-]+/gu, "-")}${res.extension}`,
           buffer: res.workbook,
         });
-        continue;
+        return;
       }
       for (const set of splitVariationSets(items)) {
         const inSet = new Set(set.items.map((item) => item.sku));
@@ -197,7 +209,7 @@ export async function POST(request: Request) {
           buffer: res.workbook,
         });
       }
-    }
+    });
 
     if (excelResults.length === 0) {
       const details = errors.map((e) => e.error).join("; ");

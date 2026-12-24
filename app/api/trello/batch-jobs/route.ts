@@ -16,7 +16,7 @@ const createBatchSchema = z.object({
   cards: z
     .array(
       z.union([
-        z.object({ id: z.string().min(1), name: z.string().optional() }),
+        z.object({ id: z.string().min(1), name: z.string().optional(), templateId: z.string().uuid().optional() }),
         z.string().min(1),
       ])
     )
@@ -43,9 +43,9 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const validated = createBatchSchema.parse(body);
 
-    const rawCards = validated.cards || (validated.cardIds ? validated.cardIds.map((id) => ({ id, name: id })) : []);
-    const normalizedCards: Array<{ id: string; name: string }> = rawCards.map((c) =>
-      typeof c === "string" ? { id: c, name: c } : { id: c.id, name: c.name || c.id }
+    const rawCards: NonNullable<typeof validated.cards> = validated.cards || (validated.cardIds ? validated.cardIds.map((id) => ({ id, name: id })) : []);
+    const normalizedCards: Array<{ id: string; name: string; templateId?: string }> = rawCards.map((c) =>
+      typeof c === "string" ? { id: c, name: c } : { id: c.id, name: c.name || c.id, templateId: c.templateId }
     );
 
     if (normalizedCards.length === 0) {
@@ -111,7 +111,7 @@ export async function GET(request: NextRequest) {
     // 2. Lấy chi tiết các items của các batch trên để có danh sách SKU và Card IDs
     const batchIds = history.map((b) => b.id);
     const items = await sql<any[]>`
-      SELECT batch_id, card_id, sku, item_name, card_name, status, error_message, stage_message
+      SELECT batch_id, card_id, sku, item_name, template_id, card_name, status, error_message, stage_message
       FROM trello_listing_batch_items
       WHERE batch_id IN ${sql(batchIds)}
       ORDER BY created_at ASC;
@@ -151,6 +151,7 @@ export async function GET(request: NextRequest) {
         skus,
         cardIds,
         cardSkus,
+        cardTemplateIds: downloadable.map((i) => i.template_id ?? null),
         failureReasons: batchFailureReasons(bItems),
       };
     });

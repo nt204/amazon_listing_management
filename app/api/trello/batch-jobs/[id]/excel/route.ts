@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { accessErrorResponse, authorize } from "@/lib/api-guard";
-import { getListingBatchDetail, generateAndSaveBatchExcel } from "@/lib/trello-listing-batches";
+import { batchFilesBuilding, getListingBatchDetail, generateAndSaveBatchExcel } from "@/lib/trello-listing-batches";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -19,6 +19,13 @@ export async function GET(
     const { batch } = await getListingBatchDetail(batchId);
     if (!batch) {
       return NextResponse.json({ error: "Không tìm thấy batch listing." }, { status: 404 });
+    }
+
+    if (batchFilesBuilding.has(batchId)) {
+      return new Response("File của batch đang được dựng. Đợi vài phút rồi bấm tải lại.", {
+        status: 503,
+        headers: { "Content-Type": "text/plain; charset=utf-8", "Retry-After": "60" },
+      });
     }
 
     // Nếu đã có URL R2 public trực tiếp, chuyển hướng 302 ngay lập tức

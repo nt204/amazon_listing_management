@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batchDownloads, cardsOfOtherProduct, groupCardsByTemplate, templateForCard } from "@/lib/phoi-template";
+import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, templateForCard } from "@/lib/phoi-template";
 import type { ListingTemplateMetadata } from "@/lib/types";
 
 const template = (id: string, label?: string, sku_symbol?: string) => ({
@@ -44,12 +44,17 @@ const store = [
   typed("old-shirt", "SHIRT"), typed("fba", "MUG", undefined, undefined, "FBA"),
 ];
 
-test("an old batch holding two blanks downloads as one file per blank", () => {
-  const batch = { cardIds: ["1", "2", "3"], cardSkus: ["TSTT1221VT06C", "PBTT1223VT01C", "TSTT1221VT07C"], shopId: "shop" };
-  assert.deepEqual(batchDownloads({ ...batch, templateId: "old-shirt" }, store).map((file) => [file.templateId, file.cardIds]),
-    [["old-shirt", ["1", "3"]], ["brick", ["2"]]]);
-  assert.deepEqual(batchDownloads({ ...batch, templateId: "fba" }, store).map((file) => file.templateId), ["fba"]);
-  assert.deepEqual(batchDownloads({ cardIds: ["2"], cardSkus: ["PBTT1223VT01C"], shopId: "shop", templateId: "shirt" }, store).map((file) => file.templateId), ["shirt"]);
+test("an old batch holding two blanks sends each card to its own template", () => {
+  const batch = { cardIds: ["1", "2", "3"], cardSkus: ["TSTT1221VT06C", "PBTT1223VT01C", "TSTT1221VT07C"] };
+  assert.deepEqual(batchCardTemplates({ ...batch, templateId: "old-shirt" }, store), { 1: "old-shirt", 2: "brick", 3: "old-shirt" });
+  assert.deepEqual(batchCardTemplates({ ...batch, templateId: "fba" }, store), { 1: "fba", 2: "fba", 3: "fba" });
+  assert.deepEqual(batchCardTemplates({ cardIds: ["2"], cardSkus: ["PBTT1223VT01C"], templateId: "shirt" }, store), { 2: "shirt" });
+});
+
+test("a new batch downloads with the template saved on each card", () => {
+  assert.deepEqual(batchCardTemplates(
+    { cardIds: ["1", "2"], cardSkus: ["PBTT1223VT01C", "X"], cardTemplateIds: ["shirt", "brick"], templateId: "shirt" }, store,
+  ), { 1: "shirt", 2: "brick" });
 });
 
 test("a hand-picked template flags cards of another product only", () => {

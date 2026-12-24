@@ -180,7 +180,13 @@ export function GlobalListingBatchBar() {
     if (!currentBatch) return;
     try {
       setDownloadingZip(true);
-      const cardIds = currentBatchItems.filter((i) => i.status === "completed").map((i) => i.card_id);
+      const done = currentBatchItems.filter((i) => i.status === "completed");
+      const cardIds = done.map((i) => i.card_id);
+      // Lô lớn: lấy file server đã dựng sẵn, dựng lại tại chỗ sẽ quá thời gian chờ của trình duyệt.
+      if (currentBatch.sales_channel === "FBM" && done.length > 30) {
+        window.open(`/api/trello/batch-jobs/${currentBatch.id}/excel`, "_blank", "noopener");
+        return;
+      }
       const res = await fetch("/api/trello/batch-zip", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -188,6 +194,7 @@ export function GlobalListingBatchBar() {
           cardIds,
           shopId: currentBatch.shop_id,
           templateId: currentBatch.template_id,
+          cardTemplates: Object.fromEntries(done.map((i) => [i.card_id, i.template_id ?? currentBatch.template_id])),
           batchId: currentBatch.id,
         }),
       });
