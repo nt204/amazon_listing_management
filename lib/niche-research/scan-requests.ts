@@ -44,6 +44,7 @@ export interface ScanRequestView {
   watchKeyword: string | null;
   /** Yêu cầu dùng lại kết quả quét trước đó (không quét mới): thời điểm lượt đó xong. */
   reusedRunAt: string | null;
+  requestedById: string;
   requestedByName: string;
   createdAt: string;
   status: ScanRequestStatus;
@@ -716,6 +717,7 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
         watchKeyword: r.watch_keyword && r.watch_keyword !== r.keyword ? r.watch_keyword : null,
         reusedRunAt:
           r.status === "done" && r.run_finished_at && r.run_finished_at < r.created_at ? r.run_finished_at.toISOString() : null,
+        requestedById: r.requested_by,
         requestedByName: r.requested_by_name,
         createdAt: r.created_at.toISOString(),
         status: r.status,
@@ -734,14 +736,16 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
         expandVariations: Boolean(r.expand_variations),
       };
     });
-    // Một keyword một dòng: các yêu cầu đã xong cùng keyword (gõ khác nhau, đã gộp) chỉ giữ yêu cầu mới nhất
+    // Một keyword một dòng: các yêu cầu đã xong cùng keyword (gõ khác nhau, đã gộp) chỉ giữ yêu cầu mới nhất. Kèm người
+    // khác thì giữ theo từng người (thống kê theo người); trình duyệt gộp tiếp khi xem chung (latestPerKeyword)
+    const doneKey = (r: ScanRequestView) => (options.others ? `${r.requestedById}|${r.watchItemId}` : r.watchItemId);
     const latestDone = new Map<string, ScanRequestView>();
     for (const r of requests) {
       if (r.stage !== "done") continue;
-      const cur = latestDone.get(r.watchItemId);
-      if (!cur || r.createdAt > cur.createdAt) latestDone.set(r.watchItemId, r);
+      const cur = latestDone.get(doneKey(r));
+      if (!cur || r.createdAt > cur.createdAt) latestDone.set(doneKey(r), r);
     }
-    return { requests: requests.filter((r) => r.stage !== "done" || latestDone.get(r.watchItemId) === r), queue: info };
+    return { requests: requests.filter((r) => r.stage !== "done" || latestDone.get(doneKey(r)) === r), queue: info };
   }
 
   async function queueInfo(): Promise<ScanQueueInfo> {

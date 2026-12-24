@@ -25,9 +25,11 @@ import {
   ProhibitIcon,
   PushPinIcon,
   SpinnerGapIcon,
+  UsersIcon,
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
+import { latestPerKeyword, periodStart, statsByPerson, type RequestPeriod, type RequestPersonStat } from "@/lib/niche-research/request-people";
 import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
 import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
 import { AddNichePanel } from "./add-niche-panel";
@@ -130,6 +132,10 @@ export function ScanRequestsPage({
   const [asc, setAsc] = useState(false);
   // Của tôi / Mọi người (yêu cầu quét của cả team 30 ngày, kèm tên người gửi)
   const [who, setWho] = useState<"mine" | "all">("mine");
+  // Chỉ khi xem Mọi người: danh sách ngách / bảng thống kê theo người; personId = chỉ xem ngách của một người
+  const [byPerson, setByPerson] = useState(false);
+  const [personId, setPersonId] = useState("");
+  const [period, setPeriod] = useState<RequestPeriod>("30d");
   const [pageSize, setPageSize] = useState(DEFAULT_PAGE_SIZE);
   const sectionRef = useRef<HTMLElement>(null);
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
@@ -201,7 +207,16 @@ export function ScanRequestsPage({
   }, [active, tick]);
 
   const mine = useMemo(() => (data?.requests ?? []).filter((r) => r.mine), [data]);
-  const listed = useMemo(() => (who === "all" ? (data?.requests ?? []) : mine), [who, data, mine]);
+  const since = periodStart(period, now);
+  const people = useMemo(() => statsByPerson(data?.requests ?? [], since), [data, since]);
+  // Ô chọn người lấy cả 30 ngày để người đang chọn không biến mất khi thu hẹp khoảng ngày
+  const allPeople = useMemo(() => statsByPerson(data?.requests ?? [], 0), [data]);
+  const showPeople = who === "all" && byPerson;
+  const listed = useMemo(() => {
+    const all = data?.requests ?? [];
+    const rows = who === "mine" ? mine : personId ? all.filter((r) => r.requestedById === personId) : latestPerKeyword(all);
+    return since ? rows.filter((r) => Date.parse(r.createdAt) >= since) : rows;
+  }, [who, data, mine, personId, since]);
   const allOpenRows = useMemo(
     () =>
       (data?.requests ?? [])
@@ -275,8 +290,8 @@ export function ScanRequestsPage({
     return (va - vb) * dir;
   });
   const pageKey = useMemo(
-    () => JSON.stringify([who, filter, fulfillment, q, ranges, sortKey, asc, pageSize]),
-    [who, filter, fulfillment, q, ranges, sortKey, asc, pageSize],
+    () => JSON.stringify([who, personId, period, filter, fulfillment, q, ranges, sortKey, asc, pageSize]),
+    [who, personId, period, filter, fulfillment, q, ranges, sortKey, asc, pageSize],
   );
   const [pageState, setPageState] = useState({ key: pageKey, page: 1 });
   const totalPages = Math.max(1, Math.ceil(sortedShown.length / pageSize));
@@ -348,7 +363,7 @@ export function ScanRequestsPage({
 
         <section ref={sectionRef} aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-            <SearchBox value={query} onChange={setQuery} placeholder={who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
+            <SearchBox value={query} onChange={setQuery} placeholder={showPeople ? "Tìm người gửi" : who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
             <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
               {(
                 [
@@ -367,6 +382,46 @@ export function ScanRequestsPage({
                 </button>
               ))}
             </div>
+            {who === "all" && (
+              <>
+                <button
+                  type="button"
+                  aria-pressed={byPerson}
+                  onClick={() => setByPerson((v) => !v)}
+                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors ${byPerson
+                      ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
+                      : "border-slate-300 bg-white text-slate-800 hover:border-[#2D8952] hover:text-[#2D8952]"
+                    }`}
+                >
+                  <UsersIcon size={16} weight="bold" aria-hidden="true" />
+                  Theo người
+                </button>
+                {!byPerson && (
+                  <select
+                    aria-label="Lọc theo người gửi"
+                    value={personId}
+                    onChange={(e) => setPersonId(e.target.value)}
+                    className={`h-9 max-w-48 cursor-pointer rounded-lg border px-2.5 text-[13px] font-semibold ${personId ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]" : "border-slate-300 bg-white text-slate-800"}`}
+                  >
+                    <option value="">Mọi người gửi</option>
+                    {allPeople.map((p) => (
+                      <option key={p.id} value={p.id}>{p.name}</option>
+                    ))}
+                  </select>
+                )}
+              </>
+            )}
+            <select
+              aria-label="Khoảng ngày gửi"
+              value={period}
+              onChange={(e) => setPeriod(e.target.value as RequestPeriod)}
+              className={`h-9 cursor-pointer rounded-lg border px-2.5 text-[13px] font-semibold ${period !== "30d" ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]" : "border-slate-300 bg-white text-slate-800"}`}
+            >
+              <option value="today">Gửi hôm nay</option>
+              <option value="7d">Gửi 7 ngày qua</option>
+              <option value="30d">Gửi 30 ngày qua</option>
+            </select>
+            {!showPeople && (<>
             <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
               {FILTERS.map(([key, label, tone]) => (
                 <button
@@ -416,10 +471,11 @@ export function ScanRequestsPage({
                 </span>
               )}
             </button>
+            </>)}
             <QueueStatus queue={queue} />
           </div>
 
-          {filtersOpen && (
+          {filtersOpen && !showPeople && (
             <div className="flex flex-wrap items-end gap-3 border-b border-slate-200 bg-slate-50/70 px-4 py-3 text-[12px]">
               {RANGE_FIELDS.map(({ key, label, prefix }) => (
                 <div key={key} className="space-y-1">
@@ -463,7 +519,17 @@ export function ScanRequestsPage({
             </div>
           )}
 
-          <div className="thin-scrollbar overflow-x-auto">
+          {showPeople && data && (
+            <PeopleTable
+              people={people.filter((p) => !q || p.name.toLowerCase().includes(q))}
+              onPick={(id) => {
+                setPersonId(id);
+                setByPerson(false);
+                setQuery("");
+              }}
+            />
+          )}
+          <div className={`thin-scrollbar overflow-x-auto ${showPeople && data ? "hidden" : ""}`}>
             <table className="w-full min-w-[980px] border-collapse text-left">
               <thead className={theadCls}>
                 <tr>
@@ -537,7 +603,7 @@ export function ScanRequestsPage({
                 {data && shown.length === 0 && (
                   <tr>
                     <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
-                      {counts.all === 0 ? (
+                      {counts.all === 0 && period === "30d" && !(who === "all" && personId) ? (
                         counts.open > 0 ? (
                           <button type="button" onClick={() => setQueueOpen(true)} className="inline-flex items-center gap-1.5 font-semibold text-[#2D8952] hover:underline">
                             <GearIcon size={15} weight="bold" /> Đang có {num(counts.open)} yêu cầu trong hàng chờ — xem tiến độ
@@ -570,7 +636,7 @@ export function ScanRequestsPage({
               </tbody>
             </table>
           </div>
-          {sortedShown.length > 0 && (
+          {sortedShown.length > 0 && !showPeople && (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-4 py-2.5 text-[14px]/[20px] text-slate-700">
               <div className="flex flex-wrap items-center gap-3">
                 <span>
@@ -688,6 +754,73 @@ export function ScanRequestsPage({
         )}
       </div>
     </NicheChristmasShell>
+  );
+}
+
+/** Thống kê theo người gửi; bấm một dòng → danh sách ngách của người đó. */
+function PeopleTable({ people, onPick }: { people: RequestPersonStat[]; onPick: (id: string) => void }) {
+  const [sort, setSort] = useState<{ key: Exclude<keyof RequestPersonStat, "id">; asc: boolean }>({ key: "sent", asc: false });
+  const cols: ReadonlyArray<{ key: typeof sort.key; label: string; title?: string }> = [
+    { key: "name", label: "Người gửi" },
+    { key: "sent", label: "Yêu cầu", title: "Xong + lỗi + đang chờ. Một người gửi lại cùng keyword thì chỉ tính lần xong mới nhất; yêu cầu đã huỷ không tính" },
+    { key: "done", label: "Xong", title: "Ngách hai người cùng gửi được tính cho cả hai" },
+    { key: "failed", label: "Lỗi" },
+    { key: "open", label: "Đang chờ", title: "Đang chờ hoặc đang quét lúc này, không phụ thuộc khoảng ngày" },
+    { key: "avgSales", label: "Bán/tháng TB", title: "Trung bình bán/tháng mỗi ngách đã xong" },
+    { key: "avgAsins", label: "ASIN TB", title: "Trung bình số ASIN mỗi ngách đã xong" },
+    { key: "lastSentAt", label: "Gửi gần nhất" },
+  ];
+  const rows = [...people].sort((a, b) => {
+    const va = a[sort.key];
+    const vb = b[sort.key];
+    if (va == null || vb == null) return va == null && vb == null ? 0 : va == null ? 1 : -1;
+    const d = typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb));
+    return sort.asc ? d : -d;
+  });
+  const cell = "px-3 py-2.5 text-right tabular-nums text-slate-700";
+  return (
+    <div className="thin-scrollbar overflow-x-auto">
+      <table className="w-full min-w-[820px] border-collapse text-left">
+        <thead className={theadCls}>
+          <tr>
+            {cols.map((c) => (
+              <th key={c.key} title={c.title} className={c.key === "name" ? "px-4 py-3" : "px-3 py-3 text-right"}>
+                <button
+                  type="button"
+                  onClick={() => setSort((s) => ({ key: c.key, asc: s.key === c.key ? !s.asc : c.key === "name" }))}
+                  className="hover:text-[#D1FAE5]"
+                >
+                  {c.label}{sort.key === c.key ? (sort.asc ? " ▲" : " ▼") : ""}
+                </button>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {rows.length === 0 && (
+            <tr>
+              <td colSpan={cols.length} className="px-4 py-10 text-center text-slate-500">Không có ai gửi yêu cầu trong khoảng này.</td>
+            </tr>
+          )}
+          {rows.map((p) => (
+            <tr key={p.id} onClick={() => onPick(p.id)} className="cursor-pointer hover:bg-[#F8FAFC]">
+              <td className="px-4 py-2.5">
+                <button type="button" title="Xem ngách của người này" className="text-left font-semibold text-slate-900 hover:text-[#2D8952] hover:underline">
+                  {p.name}
+                </button>
+              </td>
+              <td className={`${cell} font-bold text-slate-900`}>{num(p.sent)}</td>
+              <td className={cell}>{num(p.done)}</td>
+              <td className={`${cell} ${p.failed ? "font-semibold text-rose-700" : ""}`}>{num(p.failed)}</td>
+              <td className={cell}>{num(p.open)}</td>
+              <td className={cell}>{p.avgSales != null ? num(Math.round(p.avgSales)) : "–"}</td>
+              <td className={cell}>{p.avgAsins != null ? num(Math.round(p.avgAsins)) : "–"}</td>
+              <td className={`${cell} whitespace-nowrap text-[12px]`}>{clock(p.lastSentAt)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 
