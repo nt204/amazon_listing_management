@@ -25,6 +25,7 @@ config/helium10-xray-cookies.json
 output/ppc-harness/
 output/niche-research/
 output/rnd-gap-scout/
+output/rnd-store/
 .claude/
 
 # Thư viện Python của scripts/*.py trên server (deploy-server.sh cài từ requirements.txt)

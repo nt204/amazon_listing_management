@@ -1,0 +1,154 @@
+// Trang kết quả của agent R&D theo store (scripts/rnd-store-agent.ts save). Mọi con số do code điền từ DB; AI chỉ viết lời.
+import {
+  usualVolume, VERDICT_VI, type Gate, type IdeaDecision, type KeywordInfo, type MarketFilter, type MarketStat, type PairResult, type ProductResult, type Season,
+  type TrackRecord,
+} from "./core";
+
+/** ngach_moi = giữ phôi, tìm ngách; phoi_moi = giữ ngách, tìm phôi; ghep_win = ngách win × phôi win chưa ghép; them_mau = thêm mẫu cho cặp đang win. */
+export type IdeaDirection = "ngach_moi" | "phoi_moi" | "ghep_win" | "them_mau";
+export const DIRECTION_VI: Record<IdeaDirection, string> = {
+  ngach_moi: "Ngách mới cho phôi đang có", phoi_moi: "Phôi mới cho ngách đang có", ghep_win: "Ghép ngách win với phôi win", them_mau: "Thêm mẫu cho cặp đang win",
+};
+
+export interface IdeaInput {
+  direction: IdeaDirection;
+  niche: string;
+  phoi: string;
+  basedOn: Array<{ niche: string; phoi: string }>;
+  market: MarketFilter;
+  keywords: string[];
+  reason: string;
+  plan: string[];
+  risk: string;
+}
+export interface PhoiPortrait { phoi: string; why: string; fit: string[]; unfit: string[] }
+/** File ideas.json AI viết. */
+export interface SavedIdeas {
+  store: string;
+  phoi: PhoiPortrait[];
+  ideas: IdeaInput[];
+  rejected?: Array<{ niche: string; phoi: string; reason: string }>;
+  notes?: string;
+}
+export interface ScoredIdea extends IdeaInput {
+  base: PairResult[];
+  /** Thành tích trong store của phôi và của ngách này. */
+  record: { phoi: TrackRecord; niche: TrackRecord };
+  stat: MarketStat;
+  keywordInfo: KeywordInfo[];
+  gates: { own: Gate; market: Gate; search: Gate };
+  decision: IdeaDecision;
+  season: Season | null;
+  seasonKeyword: string | null;
+  launch: { by: string; late: boolean } | null;
+}
+export interface ReportData {
+  store: string;
+  year: number;
+  lastMonth: number;
+  generatedAt: string;
+  phoi: PhoiPortrait[];
+  ideas: ScoredIdea[];
+  rejected: Array<{ niche: string; phoi: string; reason: string }>;
+  notes: string;
+}
+
+const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'" };
+const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
+const esc = (s: unknown) =>
+  String(s ?? "").replace(/&(?:amp|quot|#39);/g, (e) => ENTITIES[e]).replace(/[&<>"]/g, (c) => ESCAPES[c]);
+const fmt = (n: number | null | undefined, d = 0) => (n == null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: d }));
+const usd = (n: number, d = 0) => `${n < 0 ? "−" : ""}$${fmt(Math.abs(n), d)}`;
+const thumb = (url: string) => url.replace(/\._[^/]*_\.(jpg|png)$/i, "._AC_UL200_.$1");
+const day = (iso: string | null) => (iso ? iso.slice(5).split("-").reverse().join("/") : "");
+
+const CSS = `
+:root{--ink:#1c2430;--mute:#5d6877;--line:#dfe4ea;--bg:#f5f7f9;--go:#0f7a4f;--test:#9a5b00;--no:#6b7583;--bad:#b3322b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:1080px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:30px;margin:0}h2{font-size:21px;margin:40px 0 12px}h3{font-size:20px;margin:0}h3 span{color:var(--mute);font-weight:400}h4{font-size:15px;margin:0 0 4px}
+p{margin:0 0 6px}.mute,header p,small{color:var(--mute)}
+article,.box{background:#fff;border:1px solid var(--line);border-radius:10px;padding:20px;margin-bottom:16px}
+header{display:flex;justify-content:space-between;gap:16px;align-items:flex-start}
+.tag{white-space:nowrap;color:#fff;border-radius:6px;padding:4px 12px;font-size:15px}.go{background:var(--go)}.test{background:var(--test)}.no{background:var(--no)}
+.why{margin:10px 0 16px;max-width:75ch}
+.gates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:16px 28px}
+.gates i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--no)}
+.gates i.pass{background:var(--go)}.gates i.weak{background:#d08a17}.gates i.fail{background:var(--bad)}
+ul,ol{margin:4px 0;padding-left:20px}
+table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+td,th{padding:5px 12px 5px 0;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.num td:nth-child(n+3),.num th:nth-child(n+3),.gates td:nth-child(n+2),.gates th:nth-child(n+2){text-align:right}
+.scroll{overflow-x:auto}
+.shots{display:flex;gap:12px;overflow-x:auto;margin:18px 0}.shots a{color:inherit;text-decoration:none;flex:0 0 130px}
+.shots img,.noimg{width:130px;height:130px;object-fit:contain;border:1px solid var(--line);border-radius:8px;background:#fff;display:grid;place-items:center;font-size:13px}
+.shots small{display:block}
+.plan{display:grid;grid-template-columns:2fr 1fr;gap:28px;border-top:1px solid var(--line);padding-top:14px}
+@media(max-width:700px){.plan{grid-template-columns:1fr}}`;
+
+function seasonText(i: ScoredIdea): string {
+  if (!i.season) return "Chưa đủ số theo tháng để kết luận mùa.";
+  const s = i.season;
+  const kind = s.seasonal ? "Theo mùa" : "Có người tìm quanh năm";
+  const launch = !i.launch ? "" : i.launch.late ? ` Đã trễ mốc lên kệ ${i.launch.by}.` : ` Lên kệ trước tháng ${i.launch.by}.`;
+  return `${kind}: "${i.seasonKeyword}" đỉnh tháng ${s.peakMonth} (${fmt(s.peak)}), tháng thường ${fmt(s.usual)}.${launch}`;
+}
+
+const gate = (name: string, g: Gate, body: string) => `<section><h4><i class="${g.state}"></i>${name}</h4><p>${esc(g.note)}</p>${body}</section>`;
+
+const baseLine = (p: PairResult) =>
+  `<li>${esc(p.niche)} × ${esc(p.phoi)}: ${VERDICT_VI[p.verdict]}, bán ${fmt(p.totals.q)}, lãi ${usd(p.totals.profit)} (${usd(p.totals.perItem ?? 0, 2)}/cái), 3 tháng gần nhất lãi ${usd(p.totals.recentProfit)}</li>`;
+
+const recordLine = (kind: string, name: string, r: TrackRecord, other: string) =>
+  r.tested ? `<li>${kind} ${esc(name)}: win ${r.win}/${r.tested} ${other} đã thử ở store này</li>` : "";
+
+const keywordRow = (k: KeywordInfo) =>
+  `<tr><td>${esc(k.keyword)}</td><td>${fmt(k.volume)}</td><td>${k.volume == null ? "—" : fmt(usualVolume(k))}</td><td>${fmt(k.competing)}</td><td>${esc(day(k.fetchedAt))}</td></tr>`;
+
+function shot(a: MarketStat["top"][number], images: Map<string, string>): string {
+  const image = images.get(a.asin);
+  const picture = image
+    ? `<img loading="lazy" src="${esc(thumb(image))}" alt="${esc(a.title.slice(0, 80))}">`
+    : `<span class="noimg">${esc(a.asin)}</span>`;
+  return `<a href="https://www.amazon.com/dp/${esc(a.asin)}" target="_blank" rel="noreferrer" title="${esc(a.title)}">${picture}<small>${a.basis === "rough" ? "~" : ""}${fmt(a.sales)}/tháng${a.price ? ` · $${a.price}` : ""}</small></a>`;
+}
+
+const TAG: Record<IdeaDecision, string> = { "Nên làm": "go", "Test nhỏ": "test", "Chưa đủ căn cứ": "no" };
+
+function ideaCard(i: ScoredIdea, images: Map<string, string>): string {
+  const market = `<p>${fmt(i.stat.listings)} listing, mức giữa ${fmt(i.stat.medianSales)} đơn/tháng, giá mẫu bán tốt ${i.stat.medianStrongPrice == null ? "—" : usd(i.stat.medianStrongPrice, 2)}</p>`;
+  const keywords = `<table><tr><th>Keyword</th><th>Lượt tìm lúc tra</th><th>Tháng thường</th><th>Sản phẩm</th><th>Ngày tra</th></tr>${i.keywordInfo.map(keywordRow).join("")}</table>`;
+  return `<article>
+<header><div><h3>${esc(i.niche)} <span>×</span> ${esc(i.phoi)}</h3><p>${DIRECTION_VI[i.direction]}</p></div><b class="tag ${TAG[i.decision]}">${i.decision}</b></header>
+<p class="why">${esc(i.reason)}</p>
+<div class="gates">${gate("Store đang có", i.gates.own, `<ul>${i.base.map(baseLine).join("")}${recordLine("Phôi", i.phoi, i.record.phoi, "ngách")}${recordLine("Ngách", i.niche, i.record.niche, "phôi")}</ul>`)}${gate("Thị trường (crawl Amazon)", i.gates.market, market)}${gate("Khách tìm (Helium 10)", i.gates.search, keywords)}<section><h4><i></i>Mùa vụ (SellerSprite)</h4><p>${esc(seasonText(i))}</p></section></div>
+<div class="shots">${i.stat.top.map((a) => shot(a, images)).join("")}</div>
+<div class="plan"><div><h4>Triển khai</h4><ol>${i.plan.map((p) => `<li>${esc(p)}</li>`).join("")}</ol></div><div><h4>Rủi ro</h4><p>${esc(i.risk)}</p></div></div>
+</article>`;
+}
+
+export function storeReport(d: ReportData, products: ProductResult[], pairs: PairResult[], images: Map<string, string>): string {
+  const wins = pairs.filter((p) => p.verdict === "win");
+  const count = (v: string) => products.filter((p) => p.verdict === v).length;
+  const winRow = (p: PairResult) =>
+    `<tr><td>${esc(p.niche)}</td><td>${esc(p.phoi)}</td><td>${p.winSkus}/${p.tested}</td><td>${fmt(p.totals.q)}</td><td>${usd(p.totals.profit)}</td><td>${usd(p.totals.perItem ?? 0, 2)}</td><td>${p.totals.roi == null ? "—" : `${Math.round(p.totals.roi * 100)}%`}</td><td>${usd(p.totals.recentProfit)}</td></tr>`;
+  const phoiRow = (p: PhoiPortrait) =>
+    `<tr><td><b>${esc(p.phoi)}</b></td><td>${esc(p.why)}</td><td>${esc(p.fit.join(", "))}</td><td>${esc(p.unfit.join(", "))}</td></tr>`;
+  const rejected = d.rejected.length
+    ? `<h2>Đã xét và loại (${d.rejected.length})</h2><div class="box"><ul>${d.rejected.map((r) => `<li><b>${esc(r.niche)} × ${esc(r.phoi)}</b>: ${esc(r.reason)}</li>`).join("")}</ul></div>`
+    : "";
+  return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(d.store)} · Gợi ý R&amp;D</title><style>${CSS}</style></head><body><main>
+<h1>${esc(d.store)}: gợi ý R&amp;D</h1>
+<p class="mute">Chỉ dùng số bán của ${esc(d.store)} (tới T${d.lastMonth}/${d.year}) và dữ liệu thị trường. Lập ngày ${new Date(d.generatedAt).toLocaleDateString("vi-VN")}.</p>
+<p>${fmt(products.length)} SKU: ${count("win")} đang WIN, ${count("win_weak")} win nhưng đang yếu, ${count("profit")} có lãi chưa win, ${count("lose") + count("no_sale")} lỗ hoặc không bán, ${count("new")} mới chưa kết luận.</p>
+${d.notes ? `<p>${esc(d.notes)}</p>` : ""}
+<h2>Gợi ý (${d.ideas.length})</h2>${d.ideas.map((i) => ideaCard(i, images)).join("")}
+<h2>Vì sao phôi bán được, hợp với ai</h2><p class="mute">AI viết nháp từ ảnh và số bán của store. R&amp;D sửa lại chỗ chưa đúng.</p>
+<div class="box scroll"><table><tr><th>Phôi</th><th>Lý do mua</th><th>Hợp</th><th>Không hợp</th></tr>${d.phoi.map(phoiRow).join("")}</table></div>
+<h2>Cặp ngách × phôi đang WIN (${wins.length})</h2>
+<div class="box scroll"><table class="num"><tr><th>Ngách</th><th>Phôi</th><th>SKU win/đã test</th><th>Bán</th><th>Lãi</th><th>Lãi/cái</th><th>ROI</th><th>Lãi 3 tháng</th></tr>${wins.slice(0, 30).map(winRow).join("")}</table></div>
+${rejected}
+<p class="mute">WIN = bán trên 30, ROI trên 50%, lãi trên $50 và 3 tháng gần nhất còn lãi. Dấu ~ là số ước từ cả nhóm biến thể. Lượt tìm lúc tra là số Helium 10 ở ngày ghi bên cạnh. Tháng thường là trung vị 12 tháng của SellerSprite; keyword chưa có số 12 tháng thì lấy số Helium 10 trừ phần tăng 30 ngày qua. Cổng chấm theo tháng thường.</p>
+</main></body></html>`;
+}
