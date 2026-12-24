@@ -6,7 +6,7 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
 # A. TỔNG QUAN CÁC MỤC TRONG NGHIÊN CỨU NGÁCH
 - **Khám phá ngách**: bảng tổng hợp các ngách đang theo dõi (theo phôi như **Ornament**, hoặc **Keyword tự do**; keyword bạn yêu cầu quét mà không nêu phôi, vd "hockey prayer" hay "nurse gifts", nằm ở tab **Gifts**), bấm vào 1 dòng để vào chi tiết từng ASIN trong ngách.
 - **New Releases**: theo dõi top 100 Amazon Hot New Releases theo danh mục, chỉ lọc giữ ASIN POD có design quote/text/art.
-- **Ngách của tôi**: gửi yêu cầu quét ngách/keyword riêng và theo dõi kết quả các lượt bạn đã yêu cầu. Chọn **Mọi người** để xem yêu cầu của cả team trong 30 ngày: nút **Theo người** mở bảng thống kê từng người gửi (số yêu cầu, xong, lỗi, đang chờ, bán/tháng và ASIN trung bình mỗi ngách), bấm một người để xem các ngách của họ; ô khoảng ngày lọc theo ngày gửi (hôm nay / 7 ngày / 30 ngày).
+- **Ngách của tôi**: gửi yêu cầu quét ngách/keyword riêng và theo dõi kết quả các lượt bạn đã yêu cầu. Ô chọn người gửi (cạnh ô tìm) có **Của tôi**, **Mọi người** (cả team, 30 ngày) và từng người kèm số ngách, gõ tên để tìm; dòng **Thống kê theo người** mở bảng từng người gửi (số yêu cầu, xong, lỗi, đang chờ, bán/tháng và ASIN trung bình mỗi ngách), bấm một người để xem các ngách của họ; ô khoảng ngày lọc theo ngày gửi (hôm nay / 7 ngày / 30 ngày).
 - **Khám phá store**: gửi yêu cầu quét toàn bộ sản phẩm của một Store Amazon (dán link store hoặc Seller ID) để soi sản phẩm đối thủ.
 - **Yêu thích**: danh sách ASIN bạn đã bấm biểu tượng trái tim để lưu lại xem sau.
 - **AI R&D**: AI tổng hợp dữ liệu đã quét thành các cơ hội làm sản phẩm (chuyển phôi, đào sâu, ngách mới nổi) kèm ước tính bán và bằng chứng.

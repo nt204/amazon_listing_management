@@ -25,7 +25,6 @@ import {
   ProhibitIcon,
   PushPinIcon,
   SpinnerGapIcon,
-  UsersIcon,
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
@@ -35,6 +34,7 @@ import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
 import { AddNichePanel } from "./add-niche-panel";
 import { OtherQueueList, QueueKindTabs, type QueueKind } from "./other-queue-list";
 import { loadTaxonomyOnce } from "./scan-manager";
+import { PICK_ALL, PICK_MINE, PICK_TABLE, PersonPicker } from "./person-picker";
 import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
 const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
@@ -209,8 +209,27 @@ export function ScanRequestsPage({
   const mine = useMemo(() => (data?.requests ?? []).filter((r) => r.mine), [data]);
   const since = periodStart(period, now);
   const people = useMemo(() => statsByPerson(data?.requests ?? [], since), [data, since]);
-  // Ô chọn người lấy cả 30 ngày để người đang chọn không biến mất khi thu hẹp khoảng ngày
-  const allPeople = useMemo(() => statsByPerson(data?.requests ?? [], 0), [data]);
+  // Ô chọn người: ai gửi trong 30 ngày cũng có tên (kể cả 0 ngách trong khoảng đang chọn), số theo khoảng ngày
+  const myId = mine[0]?.requestedById;
+  const pickPeople = useMemo(() => {
+    const counts = new Map(people.map((p) => [p.id, p.done + p.failed]));
+    return statsByPerson(data?.requests ?? [], 0)
+      .filter((p) => p.id !== myId)
+      .map((p) => ({ id: p.id, name: p.name, count: counts.get(p.id) ?? 0 }))
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  }, [data, people, myId]);
+  const pickCounts = useMemo(() => {
+    const scanned = (rows: ScanRequestView[]) =>
+      rows.filter((r) => (r.stage === "done" || r.stage === "failed") && Date.parse(r.createdAt) >= since).length;
+    return { mine: scanned(mine), all: scanned(latestPerKeyword(data?.requests ?? [])) };
+  }, [data, mine, since]);
+  const pickPerson = (value: string) => {
+    const isMine = value === PICK_MINE || value === myId;
+    setWho(isMine ? "mine" : "all");
+    setByPerson(value === PICK_TABLE);
+    setPersonId(isMine || value === PICK_ALL || value === PICK_TABLE ? "" : value);
+    setQuery("");
+  };
   const showPeople = who === "all" && byPerson;
   const listed = useMemo(() => {
     const all = data?.requests ?? [];
@@ -363,54 +382,14 @@ export function ScanRequestsPage({
 
         <section ref={sectionRef} aria-label="Ngách của tôi" className="overflow-clip rounded-lg border border-slate-200 bg-white">
           <div className="flex flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
-            <SearchBox value={query} onChange={setQuery} placeholder={showPeople ? "Tìm người gửi" : who === "all" ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
-            <div className="flex rounded-lg bg-[#F1F5F9] p-0.5 text-[13px] font-semibold">
-              {(
-                [
-                  ["mine", "Của tôi"],
-                  ["all", "Mọi người"],
-                ] as const
-              ).map(([key, label]) => (
-                <button
-                  key={key}
-                  type="button"
-                  aria-pressed={who === key}
-                  onClick={() => setWho(key)}
-                  className={`rounded-md px-2.5 py-1.5 ${who === key ? "bg-white text-slate-900 shadow-xs" : "text-slate-500 hover:text-slate-800"}`}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
-            {who === "all" && (
-              <>
-                <button
-                  type="button"
-                  aria-pressed={byPerson}
-                  onClick={() => setByPerson((v) => !v)}
-                  className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-semibold transition-colors ${byPerson
-                      ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]"
-                      : "border-slate-300 bg-white text-slate-800 hover:border-[#2D8952] hover:text-[#2D8952]"
-                    }`}
-                >
-                  <UsersIcon size={16} weight="bold" aria-hidden="true" />
-                  Theo người
-                </button>
-                {!byPerson && (
-                  <select
-                    aria-label="Lọc theo người gửi"
-                    value={personId}
-                    onChange={(e) => setPersonId(e.target.value)}
-                    className={`h-9 max-w-48 cursor-pointer rounded-lg border px-2.5 text-[13px] font-semibold ${personId ? "border-[#2D8952] bg-[#D1FAE5] text-[#236E41]" : "border-slate-300 bg-white text-slate-800"}`}
-                  >
-                    <option value="">Mọi người gửi</option>
-                    {allPeople.map((p) => (
-                      <option key={p.id} value={p.id}>{p.name}</option>
-                    ))}
-                  </select>
-                )}
-              </>
-            )}
+            <SearchBox value={query} onChange={setQuery} placeholder={showPeople ? "Tìm người gửi" : who === "all" && !personId ? "Tìm cụm từ hoặc người gửi" : "Tìm cụm từ"} className="w-full sm:w-64" />
+            <PersonPicker
+              value={who === "mine" ? PICK_MINE : byPerson ? PICK_TABLE : personId || PICK_ALL}
+              people={pickPeople}
+              mineCount={pickCounts.mine}
+              allCount={pickCounts.all}
+              onChange={pickPerson}
+            />
             <select
               aria-label="Khoảng ngày gửi"
               value={period}
@@ -522,11 +501,7 @@ export function ScanRequestsPage({
           {showPeople && data && (
             <PeopleTable
               people={people.filter((p) => !q || p.name.toLowerCase().includes(q))}
-              onPick={(id) => {
-                setPersonId(id);
-                setByPerson(false);
-                setQuery("");
-              }}
+              onPick={pickPerson}
             />
           )}
           <div className={`thin-scrollbar overflow-x-auto ${showPeople && data ? "hidden" : ""}`}>
@@ -624,7 +599,7 @@ export function ScanRequestsPage({
                   <ScannedRow
                     key={r.id}
                     r={r}
-                    showWho={who === "all"}
+                    showWho={who === "all" && !personId}
                     fresh={freshIds.has(r.id)}
                     busy={busyId === r.id}
                     onRetry={() =>
