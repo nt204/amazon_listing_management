@@ -101,6 +101,10 @@ test("an FBM title uses commas instead of the word and", async () => {
   const draft = { title: "Personalized Horse Ornament, Christmas, Birthday and Anniversary Gift", bullet_points: [], description: "", backend_search_terms: "" };
   assert.equal(cleanListingForTest(draft, input("FBM")).title, "Personalized Horse Ornament, Christmas, Birthday, Anniversary Gift");
   assert.match(cleanListingForTest(draft, input("FBA")).title, /Birthday and Anniversary/);
+  const fbmTitle = (title: string) => cleanListingForTest({ ...draft, title }, input("FBM")).title;
+  assert.equal(fbmTitle("Photo Shirt for Couples from Partners - Anniversary Tee"), "Photo Shirt for Couples - Anniversary Tee");
+  assert.equal(fbmTitle("Birthday Gifts for Couples From Partners, Custom Tee"), "Birthday Gifts for Couples, Custom Tee");
+  assert.equal(fbmTitle("Mug for Grandpa from Grandkids"), "Mug for Grandpa from Grandkids");
 });
 
 test("FBM copy that tells the buyer an option is missing is caught", async () => {

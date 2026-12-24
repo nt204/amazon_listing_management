@@ -545,8 +545,10 @@ function cleanListing(
 ) {
   const policy = getPolicy(input);
   const isFbm = input.configuration.sales_channel === "FBM";
-  // Team FBM ngăn các phần title bằng dấu, không dùng "and".
-  const rawTitle = isFbm ? listing.title.replace(/\s+and\s+/gi, ", ") : listing.title;
+  // Team FBM ngăn các phần title bằng dấu, không dùng "and"; bỏ "from Partners" vì nghe gượng ("for Couples from Partners").
+  const rawTitle = isFbm
+    ? listing.title.replace(/\s+from\s+(?:(?:a|your|their)\s+)?partners?\b/gi, "").replace(/\s+and\s+/gi, ", ")
+    : listing.title;
   const title = dropDanglingTitleEnd(trimAtWordBoundary(
     cleanGeneratedTitle(fixOrdinals(rawTitle)),
     policy.titleMax,
