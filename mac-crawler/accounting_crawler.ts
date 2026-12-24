@@ -6,6 +6,7 @@ import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { sendTelegramMessage, formatRunReport, shortError, escapeHtml } from "./telegram";
 import { acquireProfileLock, releaseProfileLock } from "./adspower_profile_lock";
+import { exportPortfoliosNewUi, isNewPortfoliosUi } from "./ads_portfolios_new_ui";
 
 // ============================================================================
 // CONFIGURATION & PATH RESOLUTION
@@ -505,6 +506,13 @@ export async function downloadFile01Portfolios(page: Page, downloadDir: string, 
     throw new Error("Trang Amazon Advertising yêu cầu đăng nhập.");
   }
 
+  if (await isNewPortfoliosUi(page)) {
+    const newUiPath = path.join(downloadDir, `01_Portfolios_${targetDateStr}.csv`);
+    await exportPortfoliosNewUi(page, newUiPath, targetDateStr, "File 01 - Portfolios");
+    console.log(`  [File 01 - Portfolios] ✅ Tải thành công: ${path.basename(newUiPath)}`);
+    return newUiPath;
+  }
+
   // Crawler cũ luôn export Portfolios của đúng ngày báo cáo, không dùng date range mặc định.
   const calendarLabel = formatPortfolioCalendarLabel(targetDateStr);
   const datePickerBtn = page.locator('button[data-e2e-id="dateRangePickerButton"]').first();
@@ -926,6 +934,12 @@ async function downloadFile05Campaigns(page: Page, downloadDir: string, targetDa
 
   if (isSignInUrl(page.url())) {
     throw new Error("Trang Amazon Advertising yêu cầu đăng nhập.");
+  }
+
+  if (await isNewPortfoliosUi(page)) {
+    await exportPortfoliosNewUi(page, targetPath, targetDateStr, "File 05 - Ads Portfolios");
+    console.log(`  [File 05 - Ads Portfolios] ✅ Tải thành công chuẩn Portfolios: ${path.basename(targetPath)}`);
+    return targetPath;
   }
 
   // Chọn ngày
