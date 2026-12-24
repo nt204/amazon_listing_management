@@ -1,6 +1,6 @@
 {
   "version": "2026-08-10.content-rich-draft.4",
-  "prompt_version": "amazon-content-rich-v25-fbm-team-prompt",
+  "prompt_version": "amazon-content-rich-v26-fbm-team-structure",
   "default_profile": "amazon-pod",
   "profiles": {
     "amazon-pod": {
@@ -80,17 +80,18 @@
       "channel_overrides": {
         "FBM": {
           "limits": {
-            "title_target_min": 150,
+            "title_target_min": 180,
             "title_target_max": 190,
-            "bullet_target_min": 130,
-            "bullet_target_max": 230,
-            "description_target_min": 1200,
-            "description_target_max": 1900
+            "bullet_max": 500,
+            "bullet_target_min": 320,
+            "bullet_target_max": 450,
+            "description_target_min": 1800,
+            "description_target_max": 2000
           },
           "field_revision_rules": {
-            "title": "Rewrite the title with these parts in the order that reads best: Personalized, core keyword 1, core keyword 2, what stands out about the design, 2-4 occasions that truly fit, recipient, giver, product name. Say what it is and what makes it special within the first 80 characters, keep the main keyword, add no brand, use no word more than twice, and aim for 150-190 characters.",
-            "bullet_points": "Rewrite all five bullets as HEADER IN CAPS: natural sentence, in a warm voice that speaks to the gift giver. Cover the design and its meaning, the stated personalization and where it sits, use and gifting, material, and one useful note, in the order that sells this product best. Never invent details or repeat sample names or dates.",
-            "description": "Rewrite the description as a warm, natural story about this design and who it is for, ending with a short, soft invitation such as adding their names. Never write Add to cart or Buy now."
+            "title": "Rewrite the title in this order: Personalized, core keyword 1, core keyword 2, 3-4 occasions that fit, recipient, giver, what stands out, product name. Keep the main keyword, add no brand, use no word more than twice, and aim for 180-190 characters.",
+            "bullet_points": "Rewrite all five bullets as HEADER IN CAPS: natural sentences, 300-500 characters each: meaning of the design, personalization, main use, material and construction, quality commitment. Never invent details or repeat sample names or dates.",
+            "description": "Rewrite the description as one warm, persuasive paragraph of 1800-2000 characters with no line breaks, ending with a short call to action."
           }
         }
       }

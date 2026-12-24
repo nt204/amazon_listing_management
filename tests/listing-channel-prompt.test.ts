@@ -41,12 +41,12 @@ test("FBM gets its own title, bullet and description rules while safety rules st
   assert.equal(prompt(), fba);
   assert.match(fba, /\[BRAND\] \[CORE PRODUCT TYPE\]/);
   assert.doesNotMatch(fba, /Do not put the brand in the title|only samples: never write them/);
-  assert.match(fbm, /include these parts: core keyword 1, core keyword 2, occasions, recipient, giver/);
+  assert.match(fbm, /Personalized \+ core keyword 1 \+ core keyword 2 \+ occasions/);
   assert.match(fbm, /TODAY: \d{4}-\d{2}-\d{2}/);
   assert.match(fbm, /Never use words for children in the bullets/);
-  assert.match(fbm, /soft invitation/);
+  assert.match(fbm, /Add to cart now!/);
   assert.match(fbm, /SELLER'S NOTE:.*Lưu ý/);
-  assert.doesNotMatch(fba, /TODAY:|soft invitation|SELLER'S NOTE/);
+  assert.doesNotMatch(fba, /TODAY:|Add to cart now|SELLER'S NOTE/);
   assert.match(fbm, /only samples: never write them/);
   assert.match(fbm, /Do not put the brand in the title/);
   assert.doesNotMatch(fbm, /\[BRAND\]|Use the exact supplied brand/);
@@ -59,8 +59,8 @@ test("FBM gets its own title, bullet and description rules while safety rules st
 test("FBM overrides only its own limits and does not require the brand at the start of the title", () => {
   const [fba, fbm] = [getPolicy(input("FBA")), getPolicy(input("FBM"))];
   assert.deepEqual([fba.titleTargetMin, fba.descriptionTargetMax], [150, 1200]);
-  assert.deepEqual([fbm.titleTargetMin, fbm.titleTargetMax, fbm.descriptionTargetMin, fbm.descriptionTargetMax], [150, 190, 1200, 1900]);
-  assert.deepEqual([fbm.bulletTargetMin, fbm.bulletTargetMax, fbm.bulletMax], [130, 230, fba.bulletMax]);
+  assert.deepEqual([fbm.titleTargetMin, fbm.titleTargetMax, fbm.descriptionTargetMin, fbm.descriptionTargetMax], [180, 190, 1800, 2000]);
+  assert.deepEqual([fbm.bulletTargetMin, fbm.bulletTargetMax, fbm.bulletMax], [320, 450, 500]);
   assert.equal(fbm.titleMax, fba.titleMax);
   assert.equal(fbm.searchTermsMaxBytes, fba.searchTermsMaxBytes);
   assert.match(getRuleProfile(input("FBM")).generation.field_revision_rules.title, /add no brand/);

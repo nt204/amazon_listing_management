@@ -183,19 +183,18 @@ function ocrInput(ocr: LocalOcrResult | undefined, brief: ProductBrief | undefin
 const FBA_TITLE_RULES = `- Title: follow this slot order: [BRAND] [CORE PRODUCT TYPE], [THEME/DESIGN] [PRIMARY SEARCH INTENT] [RECIPIENT], [KEY ATTRIBUTE/USE] [FEATURE], [SIZE/COUNT]. Keep supported slots in this order. Do not output brackets or plus signs.
 - Use the exact supplied brand.`;
 
-// Các phần cần có trong title lấy từ prompt team FBM dùng trước khi có tool (23/12/2026). Bullet và mô tả giữ cách viết của tool:
-// chấm mù ngày 23/12/2026 thì bản dài 300-500 / 1800-2000 ký tự theo prompt team thua vì lặp ý.
+// Cấu trúc title, bullet, mô tả theo yêu cầu của team FBM (24/12/2026). Lời văn để tự nhiên, không theo khuôn câu.
 const FBM_NOTE_RULE = `- SELLER'S NOTE: read operator.product_facts.additional_notes first and look for the line or section labelled "Lưu ý" (also "Luu y", "Note", "Chú ý"). It is the seller's direct instruction for this product, usually in Vietnamese. Follow every point in it across the title, bullets, and description: what the product is, what to stress, what to avoid, who it is for. It overrides the images, the keywords, and the default choices below when they disagree, but not the no-fabrication, third-party name, or length rules. Use the information in natural English; never quote the note or mention that it exists.
 `;
 
-const FBM_TITLE_RULES = `- Title: include these parts: core keyword 1, core keyword 2, occasions, recipient, giver, what stands out about this design, and the product name. The usual order is Personalized [core keyword 1] - [core keyword 2] - [design or advantage] - [occasions] Gift for [recipient] from [giver] - [material or product name], but reorder or merge parts when it reads better. The first 80 characters matter most, since phones cut the rest: they must say what the product is and what makes it special. Separate parts with " - " or commas, and do not use the word "and" between parts.
+const FBM_TITLE_RULES = `- Title: follow this order: Personalized + core keyword 1 + core keyword 2 + occasions + recipient + giver + what stands out about this design + product name. The result must still read as natural English. Separate parts with " - " or commas, and use "-" instead of the word "and".
 - Begin with "Personalized" when operator.product_facts.personalization is present, without doubling it if the main keyword already starts with Personalized or Custom. Otherwise begin with core keyword 1. Do not put the brand in the title.
-- Core keywords 1 and 2 come from the supplied keywords (operator.main_keyword, operator.keyword_candidates, title_blueprint.highIntentKeywordCandidates). Prefer the highest search volume among those that fit this exact product. Core keyword 2 is a phrase from that list with its words kept in order, bringing a new angle (hobby, relationship, use, gift intent, e.g. \"fishing gifts for men\") rather than core keyword 1 reworded. Leave it out only when nothing in the list qualifies.
-- Occasions: name up to 4 real gifting occasions that a shopper would search for with this product, putting the next ones at least three weeks after TODAY first, since made-to-order items need time to arrive (e.g. Christmas, Valentine's Day, Mother's Day, Father's Day, Back to School, Halloween, Thanksgiving), then year-round ones (Birthday, Anniversary, Graduation). The recipient must really be given gifts on that day. Two that truly fit beat four that do not; never pad with vague words such as Milestone or Celebration. Use at most two occasions that contain the word Day.
+- Core keywords 1 and 2 come from the supplied keywords (operator.main_keyword, operator.keyword_candidates, title_blueprint.highIntentKeywordCandidates). Prefer the highest search volume among those that fit this exact product. Core keyword 2 follows core keyword 1 directly, is a phrase from that list with its words kept in order, and brings a new angle (hobby, relationship, use, gift intent) rather than core keyword 1 reworded. Leave it out only when nothing in the list qualifies.
+- Occasions: name 3 to 4 real gifting occasions that fit this product. Put the nearest ones first, counting from at least three weeks after TODAY since made-to-order items need time to arrive (e.g. Christmas, Back to School, Halloween, Thanksgiving, New Year), then year-round ones (Birthday, Anniversary, Graduation, Father's Day). The recipient must really be given gifts on each one.
 - Recipient and giver: choose the people this product is really for and who would give it (e.g. "for Grandpa from Grandkids"). Leave the giver out when the design does not suggest one.
 - Standout advantage: a few words on what makes the product appealing, using supported facts only. If characters remain, add the fixed slogan printed on the product, never sample names or dates.
 - No word may appear more than twice in the title. When core keywords 1 and 2 already both contain the product word, close with a natural alternative such as Keepsake, Decoration, Cup, Tee, or Decor. Count the product word before returning.
-- Stop at or before 190 characters, on a complete phrase, never on a bare adjective, material, or preposition. Drop a minor detail rather than run over.`;
+- Aim for 180-190 characters and never exceed 200. End on a complete phrase, never on a bare adjective, material, or preposition.`;
 
 const FBA_BULLET_ANGLES = `- Cover these angles flexibly based on verified product facts:
   1. Primary benefit & aesthetic appeal (visual hook, core emotional or functional value).
@@ -204,20 +203,20 @@ const FBA_BULLET_ANGLES = `- Cover these angles flexibly based on verified produ
   4. Versatility, placement & care (where and how to display, use, wear, or care for the item).
   5. Occasion & gifting (thoughtful gift idea for relevant recipients or celebrations).`;
 
-const FBM_BULLET_ANGLES = `- The five bullets together should cover the points below. Usually the design comes first and personalization second, but merge, reorder, or swap points when this product sells better another way:
-  * The design and what it means: pick the two to four details that carry the feeling and connect them to the person or memory. A sentence that would fit any other product is wrong here.
-  * Personalization: name every stated option and say where each one sits on the design (e.g. names on the hat bands, year on the lower banner). A photo option is a main selling point, so never leave it out. An option counts as stated when it appears in operator.product_facts.personalization, the notes, or the keywords (e.g. "custom photo mug" states a photo; "custom name ornament" states a name).
-  * Living with it: where it hangs, sits, or gets used, and the people and occasions it suits.
-  * What it is made of: only what the input states or the images clearly show.
-  * Something useful before buying or using it: supplied care, a handling note shown on the images, or a reminder to check the personalization. No seller contact or satisfaction promises.
-- Voice, for bullets and description: write like a real person who makes these gifts and is telling a friend about this one. Plain words, natural rhythm, and nothing you would feel silly saying out loud.
+const FBM_BULLET_ANGLES = `- Write the five bullets on these five topics, in this order:
+  1. Meaning of the design: the feeling, the story, and why it matters to the person receiving it. A sentence that would fit any other product is wrong here.
+  2. Personalization: every stated option (photo, name, date, quote...), where each one sits on the design, and how much the buyer can change. An option counts as stated when it appears in operator.product_facts.personalization, the notes, or the keywords (e.g. "custom photo mug" states a photo). A photo option is a main selling point, so never leave it out.
+  3. Main use: the occasions it suits, the impression it makes when given, and where or how it is used.
+  4. Material and construction: describe what the input states or the images clearly show, including quality and durability only as far as that supports them. Never invent a material or a performance claim.
+  5. Quality commitment: the care behind the order and a promise to help if the item arrives damaged or not as expected, inviting the shopper to send a message. Never state a warranty period, and never write the words perfect, full refund, refund, guarantee, 100%, or fast.
+- Each bullet is at least 300 and at most 500 characters. Reach that length with new concrete detail, never by repeating a point.
+- Weave keywords in naturally, favouring those closest to the title.
+- Voice, for bullets and description: write like a real person who makes these gifts and is telling a friend about this one. Plain words, natural rhythm, warm and persuasive, with no fixed sentence template.
   * Mix short and longer sentences, and vary how they begin. A contraction or a touch of humor is fine when the design is playful; stay gentle for memorial or faith themes.
   * Say the concrete thing instead of praising it: a moment, a habit, a place in the house, the look on someone's face.
-  * Avoid stock phrases and padded endings such as "creating a meaningful keepsake", "making it a thoughtful gift", "adds a personal touch", "a testament to", "turns X into a keepsake", "whether you are", "heartfelt", "cherished", "seamlessly", and "elevate". Do not end sentence after sentence with an -ing clause.
-  * Stop when the point is made. A shorter honest line beats a longer one that repeats itself.
-  * Headers are short and belong to this design, like a line you might print on its gift tag, not a category such as ARTWORK, READY TO HANG, or CUSTOM NAME DETAIL.
-  * Flat: "A lighthouse appears above blue waves, surrounded by gulls and a rope border, creating a meaningful coastal keepsake."
-  * Natural: "Some people always find their way home. This lighthouse is for them, standing steady over the same blue waves they grew up beside."
+  * Avoid stock phrases such as "creating a meaningful keepsake", "adds a personal touch", "a testament to", "whether you are", "seamlessly", and "elevate".
+  * Each header is short, IN CAPITALS, and belongs to this design.
+- Write only for the shopper. Never mention the product images, the photos of the listing, what is "shown" or "pictured", the information you were given, or what is not stated.
 - Never use words for children in the bullets: kid, kids, child, children, youth, student, baby, toddler, or similar.
 - Do not list every object in the picture, and leave out any pose, direction, or detail you are not sure about.
 - Names, dates, photos, and placeholder wording printed in the personalization area are only samples: never write them in any field, and never explain that the pictured text or photo is a sample. Fixed slogans that belong to the design may be quoted.`;
@@ -263,8 +262,8 @@ ${isFbm ? FBM_BULLET_ANGLES : FBA_BULLET_ANGLES}
     - Stickers, cards, notebooks, and desk items: count, material or format, surfaces or tasks it is for.
     - Anything else: what it is, how it is used, and the details a buyer of that item would check first.
   * If any specific angle lacks verified evidence, replace it with another verified benefit or use case. Keep every bullet distinct.
-- Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action (${isFbm ? "the Customize Now step above and the closing line of the description are the only exceptions" : "the Customize Now step above is the only exception"}).
-- Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; ${isFbm ? "tell it as a warm story: open with the person, relationship, or moment this exact design celebrates, let the artwork and the stated personalization come in naturally rather than as an inventory, and work in" : "create a detailed product narrative that opens with the primary purpose, then explains"} supported design, physical details, use context, audience, and occasions in natural paragraphs. ${isFbm ? "Close with one short, soft invitation that belongs to this product, such as \"Add their names and make it theirs.\"; never write Add to cart or Buy now. " : ""}Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
+- Do not use numbering, bullet symbols, brackets, Markdown, emojis, price or shipping information, seller details, promotions, guarantees, refunds, or calls to action (${isFbm ? "the Customize Now step, the quality commitment bullet, and the closing call to action of the description are the only exceptions" : "the Customize Now step above is the only exception"}).
+- Description: ${input.configuration.generate_description ? `about ${policy.descriptionTargetMin}-${policy.descriptionTargetMax} characters` : "empty string"}; ${isFbm ? "write one single paragraph with no line breaks, warm and evocative, that makes the shopper want to buy: what the product is, the moments it is used in, and why to get it, with relevant keywords woven in, covering" : "create a detailed product narrative that opens with the primary purpose, then explains"} supported design, physical details, use context, audience, and occasions${isFbm ? "" : " in natural paragraphs"}. ${isFbm ? "End with a short call to action such as \"Get yours today!\" or \"Add to cart now!\". " : ""}Expand on the product instead of repeating the five bullets sentence-for-sentence. Do not include promotional, pricing, shipping, contact, or seller information.
 - Keyword Integration:
   * Actively weave relevant search phrases and keywords from operator.keyword_candidates and operator.preferred_backend_keywords into the title, bullets, and description where they naturally describe the product's verified theme, use, recipient, or setting. Do NOT keyword-stuff; weave them in naturally.
 - Generic keywords (backend search terms): ${input.configuration.generate_search_terms ? `return one space-separated string in generic_keywords within ${policy.searchTermsMaxBytes} bytes, prioritizing unused high-value terms from operator.preferred_backend_keywords and operator.keyword_candidates that are not already heavily covered in the visible copy, followed by relevant synonyms, audience, and occasion terms` : "return an empty generic_keywords string"}; no punctuation, brands, competitor names, ASINs, filler, subjective claims, or duplicate words.
@@ -678,7 +677,30 @@ export async function generateListing(
     const titleErrors = (result: typeof first) =>
       result.analysis.policy_validation.errors.filter((issue) => issue.field === "title");
     const repetition = titleErrors(first).find((issue) => issue.code === "TITLE_WORD_REPETITION");
-    if (mock || !repetition) return first;
+    const leaks = (result: typeof first) =>
+      result.analysis.policy_validation.errors.filter((issue) => issue.code === "INTERNAL_NOTE_LEAK");
+    const leakedFields = leaks(first).map((issue) => issue.field);
+    if (!mock && leakedFields.length) {
+      try {
+        const rewrite = await (modelUsed === "gemini" ? callGemini : callOpenAI)(input, modelName, buildPrompt(input, ocr, {
+          ...options,
+          currentListing: first.listing,
+          reviewInstruction: `Rewrite only ${leakedFields.join(", ")}: remove every mention of the product images, the information you were given, or what is not stated. Keep everything else unchanged.`,
+        }, titleBlueprint), options.signal);
+        retryCount += 1;
+        providerOutput.inputTokens = (providerOutput.inputTokens || 0) + (rewrite.inputTokens || 0);
+        providerOutput.outputTokens = (providerOutput.outputTokens || 0) + (rewrite.outputTokens || 0);
+        const second = check(rewrite.listing);
+        if (leaks(second).length < leaks(first).length) return second;
+      } catch (error) {
+        if (options.signal?.aborted) throw options.signal.reason || error;
+        logEvent("warn", "listing.leak_rewrite_failed", { error: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    // FBM cần title 180-190 ký tự; AI hay viết hụt nên nhờ viết lại title một lần.
+    const titlePolicy = getPolicy(input);
+    const shortTitle = input.configuration.sales_channel === "FBM" && first.listing.title.length < titlePolicy.titleTargetMin - 5;
+    if (mock || (!repetition && !shortTitle)) return first;
 
     // Amazon không nhận tiêu đề lặp một từ quá 2 lần: nhờ AI viết lại một lần, chỉ lấy tiêu đề mới.
     try {
@@ -687,7 +709,10 @@ export async function generateListing(
         currentListing: first.listing,
         reviewInstruction: [
           options.reviewInstruction || options.writingFeedback,
-          `Rewrite only the title. ${repetition.message} Use each of those words at most twice, keep every other fact, and keep the bullets, description, and generic keywords unchanged.`,
+          `Rewrite only the title. ${[
+            repetition ? `${repetition.message} Use each of those words at most twice.` : "",
+            shortTitle ? `It has only ${first.listing.title.length} characters; bring it to ${titlePolicy.titleTargetMin}-${titlePolicy.titleTargetMax} by adding real occasions, the recipient, a standout detail, or the printed slogan, never filler.` : "",
+          ].filter(Boolean).join(" ")} Keep every other fact, and keep the bullets, description, and generic keywords unchanged.`,
         ].filter(Boolean).join("\n"),
       }, titleBlueprint);
       const retry = modelUsed === "gemini"
@@ -697,7 +722,10 @@ export async function generateListing(
       providerOutput.inputTokens = (providerOutput.inputTokens || 0) + (retry.inputTokens || 0);
       providerOutput.outputTokens = (providerOutput.outputTokens || 0) + (retry.outputTokens || 0);
       const second = check({ ...providerOutput.listing, title: retry.listing.title });
-      return titleErrors(second).length < titleErrors(first).length ? second : first;
+      const closer = (result: typeof first) => Math.abs(titlePolicy.titleTargetMin - Math.min(result.listing.title.length, titlePolicy.titleTargetMin));
+      const better = titleErrors(second).length < titleErrors(first).length
+        || (titleErrors(second).length === titleErrors(first).length && closer(second) < closer(first));
+      return better ? second : first;
     } catch (error) {
       if (options.signal?.aborted) throw options.signal.reason || error;
       logEvent("warn", "listing.title_rewrite_failed", { error: error instanceof Error ? error.message : String(error) });
