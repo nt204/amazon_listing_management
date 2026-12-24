@@ -257,8 +257,8 @@ export function ownGate(base: PairResult[], record?: TrackRecord, madePhoi = tru
 /** samePhoi = false: bộ lọc đếm mọi phôi, mới chứng minh ngách có người mua chứ chưa chứng minh phôi này. */
 export function marketGate(m: MarketStat, samePhoi = true): Gate {
   if (!samePhoi && m.strong >= 2) return { state: "weak", note: `${m.strong} mẫu bán ≥ ${STRONG_SALES}/tháng nhưng tính cả phôi khác, chưa có bằng chứng riêng cho phôi này` };
-  if (m.strong >= 5 && m.strongFresh >= 1) return { state: "pass", note: `${m.strong} mẫu bán ≥ ${STRONG_SALES}/tháng, ${m.strongFresh} mẫu mới ≤ 1 năm` };
-  if (m.strong >= 2) return { state: "weak", note: `Chỉ ${m.strong} mẫu bán ≥ ${STRONG_SALES}/tháng, ${m.strongFresh} mẫu mới` };
+  if (m.strong >= 5 && m.strongFresh >= 1) return { state: "pass", note: `${m.strong} mẫu bán từ ${STRONG_SALES} cái/tháng, trong đó ${m.strongFresh} mẫu lên kệ chưa tới 1 năm` };
+  if (m.strong >= 2) return { state: "weak", note: `${m.strong} mẫu bán từ ${STRONG_SALES} cái/tháng, ${m.strongFresh ? `trong đó ${m.strongFresh} mẫu lên kệ chưa tới 1 năm` : "không có mẫu nào dưới 1 năm"}` };
   return { state: "fail", note: `Dữ liệu crawl mới có ${m.strong} mẫu bán ≥ ${STRONG_SALES}/tháng` };
 }
 /**
