@@ -220,10 +220,10 @@ function skuSetSummary(allSets: SkuSet[], mode: ParentMode) {
   const total = allSets.reduce((sum, set) => sum + set.count, 0);
   if (mode === "single") return `${total} listing lẻ`;
   const sets = mode === "existing" ? allSets : allSets.filter((set) => set.count > 1);
-  const shown = sets.slice(0, 3).map((set) => `${set.prefix} (${set.count})`).join(", ");
+  const shown = sets.slice(0, 3).map((set) => `${set.prefix} (${set.count} child)`).join(", ");
   const singles = total - sets.reduce((sum, set) => sum + set.count, 0);
   return [
-    sets.length > 3 ? `${shown} và ${sets.length - 3} bộ khác` : shown,
+    shown && `Parent/child: ${sets.length > 3 ? `${shown} và ${sets.length - 3} bộ khác` : shown}`,
     singles > 0 ? `${singles} listing lẻ` : "",
   ].filter(Boolean).join(", ");
 }
@@ -233,30 +233,30 @@ type ParentMode = "auto" | "single" | "existing";
 interface ParentChoice { mode: ParentMode; sku: string }
 const AUTO_PARENT: ParentChoice = { mode: "auto", sku: "" };
 
+/** Điền SKU parent thì gắn vào parent đó; bỏ trống thì tự gộp theo SKU. */
 function VariationParentPicker({ value, onChange }: { value: ParentChoice; onChange: (value: ParentChoice) => void }) {
-  const fieldClass = "rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-300";
+  const separate = value.mode === "single";
   return (
     <>
-      <select
-        aria-label="Parent của các biến thể"
-        value={value.mode}
-        onChange={(event) => onChange({ ...value, mode: event.target.value as ParentMode })}
-        className={fieldClass}
-      >
-        <option value="auto">Tự gộp parent/child theo SKU</option>
-        <option value="single">Không parent/child (1 thẻ 1 listing)</option>
-        <option value="existing">Gắn vào parent có sẵn</option>
-      </select>
-      {value.mode === "existing" && (
+      <input
+        aria-label="SKU parent có sẵn"
+        title="Điền SKU parent đã có trên Amazon để gắn thẻ vào đó. Bỏ trống thì thẻ cùng bộ tự thành parent/child."
+        placeholder="SKU parent có sẵn (trống = tự gộp)"
+        maxLength={40}
+        disabled={separate}
+        value={value.sku}
+        onChange={(event) => onChange({ mode: event.target.value.trim() ? "existing" : "auto", sku: event.target.value })}
+        className="w-64 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
+      />
+      <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold">
         <input
-          aria-label="SKU parent có sẵn"
-          placeholder="SKU parent trên Amazon"
-          maxLength={40}
-          value={value.sku}
-          onChange={(event) => onChange({ ...value, sku: event.target.value })}
-          className={`w-48 ${fieldClass}`}
+          type="checkbox"
+          checked={separate}
+          onChange={(event) => onChange({ mode: event.target.checked ? "single" : value.sku.trim() ? "existing" : "auto", sku: value.sku })}
+          className="h-3.5 w-3.5 accent-amber-400"
         />
-      )}
+        Tách lẻ
+      </label>
     </>
   );
 }
@@ -592,10 +592,7 @@ export function TrelloBoardView({
   const relistSkuSets = useMemo(() => skuSetsOf(listingCards, selectedListingCardIds), [listingCards, selectedListingCardIds]);
   const relistSetKey = relistSkuSets.map((set) => set.prefix).join("|");
   const [relistParentEdit, setRelistParentEdit] = useState<(ParentChoice & { setKey: string }) | null>(null);
-  const relistPrefix = relistSkuSets.length === 1 ? relistSkuSets[0].prefix : "";
-  const relistsKnownSet = Boolean(relistPrefix)
-    && listingCards.filter((card) => skuVariationPrefix(parseTrelloCardTitle(card.name).sku) === relistPrefix).length > 1;
-  // Parent đã dùng ở lần listing trước, đọc từ server. Các thẻ thuộc nhiều parent khác nhau thì để trống cho người dùng gõ.
+  // Parent đã dùng ở lần listing trước, đọc từ server. Các thẻ thuộc nhiều parent khác nhau thì để trống (tự gộp).
   const relistCardKey = batchHasVariations ? [...selectedListingCardIds].sort().join(",") : "";
   const [relistKnown, setRelistKnown] = useState<{ cardKey: string; parentSkus: string[] }>({ cardKey: "", parentSkus: [] });
   useEffect(() => {
@@ -609,7 +606,7 @@ export function TrelloBoardView({
   }, [relistCardKey]);
   const knownParents = relistKnown.cardKey === relistCardKey ? relistKnown.parentSkus : [];
   const relistParent: ParentChoice = relistParentEdit?.setKey === relistSetKey ? relistParentEdit : {
-    mode: relistsKnownSet || knownParents.length > 0 ? "existing" : "auto",
+    mode: knownParents.length === 1 ? "existing" : "auto",
     sku: knownParents.length === 1 ? knownParents[0] : "",
   };
   const templateFieldsComplete = useMemo(
@@ -1425,10 +1422,6 @@ export function TrelloBoardView({
     }
     if (!shopId || !templateId) {
       setError(`Hãy tải blank template của ${selectedBrandName} trước khi tạo listing.`);
-      return;
-    }
-    if (batchHasVariations && parent.mode === "existing" && !parent.sku.trim()) {
-      setError("Hãy nhập SKU parent có sẵn trên Amazon, hoặc chọn “Tự gộp parent/child theo SKU”.");
       return;
     }
 
