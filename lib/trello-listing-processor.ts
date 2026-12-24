@@ -26,7 +26,6 @@ import {
   type TrelloListingStreamEvent,
 } from "@/lib/trello-listing-progress";
 import {
-  dedupeKeywordPhrases,
   fitKeywordPhrases,
   impliedPersonalization,
   mainKeywordFromPhrases,
@@ -311,9 +310,9 @@ export async function executeSingleTrelloListing(
     ...timings,
     ...result.metadata.stage_timings_ms,
   };
-  // Generic keywords lấy từ KW trên thẻ, từ đầu đến sát giới hạn của Amazon. FBM bỏ thêm các từ đã lặp.
+  // Generic keywords lấy từ KW trên thẻ, từ đầu đến sát giới hạn của Amazon. Giữ nguyên cả cụm người làm thẻ đã chuẩn bị, kể cả từ lặp.
   const exactCardKeywords = fitKeywordPhrases(
-    isFbm ? dedupeKeywordPhrases(descriptionFacts.formattedGenericKeywords) : descriptionFacts.formattedGenericKeywords,
+    descriptionFacts.formattedGenericKeywords,
     getPolicy(input).searchTermsMaxBytes,
   );
   if (exactCardKeywords) {
