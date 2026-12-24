@@ -343,6 +343,7 @@ export function GlobalListingBatchBar() {
             <div className="flex items-center gap-2 shrink-0 self-end md:self-center">
               {isCompleted && (
                 <>
+                  {currentBatch.sales_channel !== "FBM" && (
                   <a
                     href={currentBatch.excel_combined_url || `/api/trello/batch-jobs/${currentBatch.id}/excel`}
                     target="_blank"
@@ -353,6 +354,7 @@ export function GlobalListingBatchBar() {
                     <DownloadSimpleIcon size={14} weight="bold" />
                     <span>Tải Excel Tổng Hợp</span>
                   </a>
+                  )}
 
                   <button
                     type="button"

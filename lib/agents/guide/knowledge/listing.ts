@@ -12,7 +12,7 @@ Mục đích: Lấy các thẻ sản phẩm từ Trello (chứa hình ảnh mock
   + Template: Chọn mẫu file Excel theo ngành hàng.
     * Nhãn "Sẵn sàng" (màu xanh): Template đã có đủ ánh xạ các trường bắt buộc, có thể dùng ngay.
     * Nhãn "Cần cấu hình" (màu vàng): Template còn thiếu giá trị bắt buộc, cần bấm nút "+" bên cạnh để cấu hình bổ sung.
-  + Lịch Sử Batch: Xem các đợt chạy hàng loạt trước đó, tỉ lệ thành công, tải 1 file ZIP gộp tất cả file Excel của đợt chạy.
+  + Lịch Sử Batch: Xem các đợt chạy hàng loạt trước đó, tỉ lệ thành công, tải file ZIP của đợt chạy. FBM: mỗi phôi một file Excel gộp mọi thẻ; FBA: mỗi thẻ một file Excel, có thêm nút Tải Excel Tổng Hợp.
   + Làm Mới: Quét lại danh sách thẻ từ Trello theo thời gian thực.
   + Cấu hình Trello (nút bánh răng góc phải): Cài đặt Board ID và 2 cột: Cột đầu (nhận việc) và Cột đích (hoàn thành).
 

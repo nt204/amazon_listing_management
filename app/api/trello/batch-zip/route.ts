@@ -53,9 +53,11 @@ export async function POST(request: Request) {
     const zip = new JSZip();
     const excelResults: SingleCardExcelResult[] = [];
     const errors: Array<{ cardId: string; error: string }> = [];
-    // Listing có biến thể: gom lại, mỗi bộ một file.
+    // FBM: gom mọi thẻ cùng template (phôi) vào một file. Kênh khác: thẻ có biến thể gom mỗi bộ một file.
     const variationItems: Array<{ templateId: string; item: AmazonTemplateItem }> = [];
     const variationTemplates = new Map<string, NonNullable<Awaited<ReturnType<typeof resolveListingTemplateForBrand>>>>();
+
+    const fbmTemplateIds = new Set<string>();
 
     // Process each card to obtain its Excel workbook
     for (const cardId of cardIds) {
@@ -125,7 +127,10 @@ export async function POST(request: Request) {
             name: templateItem.brand,
           });
 
-          if (resolvedTemplate?.metadata.variation && templateItem.in_variation_set && isTemplateReady(resolvedTemplate)) {
+          const isFbm = stored.input.configuration?.sales_channel === "FBM";
+          const inVariationSet = Boolean(resolvedTemplate?.metadata.variation && templateItem.in_variation_set);
+          if (resolvedTemplate && (isFbm || inVariationSet) && isTemplateReady(resolvedTemplate)) {
+            if (isFbm) fbmTemplateIds.add(resolvedTemplate.id);
             variationTemplates.set(resolvedTemplate.id, resolvedTemplate);
             variationItems.push({ templateId: resolvedTemplate.id, item: templateItem });
             continue;
@@ -166,6 +171,17 @@ export async function POST(request: Request) {
 
     for (const [variationTemplateId, template] of variationTemplates) {
       const items = variationItems.filter((entry) => entry.templateId === variationTemplateId).map((entry) => entry.item);
+      if (fbmTemplateIds.has(variationTemplateId)) {
+        const res = await createAmazonTemplate(template.workbook, template.original_filename, items, template.metadata.variation);
+        const name = [template.shop_name, template.phoi_name, items.length === 1 ? items[0].sku : `${items.length}-sku`].join("-");
+        excelResults.push({
+          cardId: variationTemplateId,
+          sku: template.phoi_name,
+          fileName: `${name.replace(/[^\p{L}\p{N}_-]+/gu, "-")}${res.extension}`,
+          buffer: res.workbook,
+        });
+        continue;
+      }
       for (const set of splitVariationSets(items)) {
         const inSet = new Set(set.items.map((item) => item.sku));
         const res = await createAmazonTemplate(

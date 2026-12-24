@@ -143,6 +143,7 @@ export async function GET(request: NextRequest) {
         templateName: b.template_name || "Template",
         shopId: b.shop_id,
         templateId: b.template_id,
+        salesChannel: b.sales_channel,
         total: b.total_cards,
         successCount: b.completed_cards,
         failedCount: b.failed_cards,

@@ -390,6 +390,7 @@ export function TrelloBoardView({
     /** SKU của từng thẻ trong cardIds, cùng thứ tự. */
     cardSkus?: string[];
     failureReasons?: string[];
+    salesChannel?: SalesChannel | null;
     shopId?: string;
     templateId?: string;
   }
@@ -2994,7 +2995,7 @@ export function TrelloBoardView({
                     onClick={() => void downloadSelectedZip()}
                     disabled={Boolean(downloadingZipBatchId)}
                     className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 text-xs font-black shadow-xs transition cursor-pointer disabled:opacity-50"
-                    title={`Tải file ZIP gồm ${selectedListingCardIds.size} file Excel đã chọn`}
+                    title={salesChannel === "FBM" ? `Tải ZIP của ${selectedListingCardIds.size} thẻ đã chọn, mỗi phôi một file Excel` : `Tải file ZIP gồm ${selectedListingCardIds.size} file Excel đã chọn`}
                   >
                     {downloadingZipBatchId ? (
                       <SpinnerIcon className="h-3.5 w-3.5 animate-spin" />
@@ -3809,7 +3810,7 @@ export function TrelloBoardView({
                 <div>
                   <h3 className="text-base font-black text-slate-900">Lịch Sử Batch Listing & Tải File</h3>
                   <p className="text-xs text-slate-500 font-medium">
-                    Tải ZIP các file lẻ hoặc một file Excel tổng hợp toàn bộ SKU của batch
+                    FBM: file ZIP có một file Excel cho mỗi phôi. FBA: ZIP các file lẻ hoặc một file Excel tổng hợp.
                   </p>
                 </div>
               </div>
@@ -3844,7 +3845,7 @@ export function TrelloBoardView({
                   </div>
                   <p className="text-sm font-bold text-slate-700">Chưa có đợt chạy Batch nào trong lịch sử</p>
                   <p className="text-xs text-slate-400 max-w-sm mt-1">
-                    Khi bạn chọn các thẻ và nhấn <strong>Batch Tạo Listing</strong>, hệ thống sẽ lưu file lẻ trên Trello và cho phép tải ZIP hoặc Excel tổng hợp tại đây.
+                    Khi bạn chọn các thẻ và nhấn <strong>Batch Tạo Listing</strong>, hệ thống sẽ lưu file trên Trello và cho phép tải lại cả batch tại đây.
                   </p>
                 </div>
               ) : (
@@ -3907,6 +3908,8 @@ export function TrelloBoardView({
 
                       {/* Batch download actions */}
                       <div className="shrink-0 flex flex-col items-stretch gap-2">
+                        {/* FBM: ZIP đã gộp mỗi phôi một file. FBA: ZIP là file từng thẻ nên còn cần bản gộp. */}
+                        {batch.salesChannel !== "FBM" && (
                         <button
                           type="button"
                           onClick={async () => {
@@ -3920,8 +3923,9 @@ export function TrelloBoardView({
                           ) : (
                             <FileXlsIcon className="h-4 w-4" weight="bold" />
                           )}
-                          <span>{isDownloadingExcel ? "Đang tạo Excel..." : downloads.length > 1 ? `Tải ${downloads.length} file Excel theo phôi` : "Tải Excel Tổng Hợp"}</span>
+                          <span>{isDownloadingExcel ? "Đang tạo Excel..." : "Tải Excel Tổng Hợp"}</span>
                         </button>
+                        )}
                         <button
                           type="button"
                           onClick={async () => {
