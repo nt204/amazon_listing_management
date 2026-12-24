@@ -47,7 +47,7 @@ import {
   prioritizeTrelloCoverAttachment,
   parseTrelloCardTitle,
 } from "@/lib/trello";
-import { skuVariationPrefix } from "@/lib/sku-variation";
+import { mergedVariationParentSku, skuVariationPrefix } from "@/lib/sku-variation";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { LarkListingNotifyButton } from "@/components/lark-listing-notify-button";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
@@ -204,21 +204,24 @@ function TemplateFieldControl({ id, field, options, value, onChange, required = 
   );
 }
 
-interface SkuSet { prefix: string; count: number }
+interface SkuSet { prefix: string; count: number; skus: string[] }
 
 function skuSetsOf(cards: TrelloCard[], selectedIds: Set<string>): SkuSet[] {
-  const counts = new Map<string, number>();
+  const sets = new Map<string, string[]>();
   for (const card of cards) {
     if (!selectedIds.has(card.id)) continue;
-    const prefix = skuVariationPrefix(parseTrelloCardTitle(card.name).sku);
-    counts.set(prefix, (counts.get(prefix) ?? 0) + 1);
+    const { sku } = parseTrelloCardTitle(card.name);
+    const prefix = skuVariationPrefix(sku);
+    sets.set(prefix, [...(sets.get(prefix) ?? []), sku]);
   }
-  return [...counts].map(([prefix, count]) => ({ prefix, count }));
+  return [...sets].map(([prefix, skus]) => ({ prefix, count: skus.length, skus }));
 }
 
 function skuSetSummary(allSets: SkuSet[], mode: ParentMode) {
   const total = allSets.reduce((sum, set) => sum + set.count, 0);
   if (mode === "single") return `${total} listing lẻ`;
+  const mergedParent = mode === "merged" ? mergedVariationParentSku(allSets.flatMap((set) => set.skus)) : undefined;
+  if (mergedParent) return `Parent/child: ${mergedParent} (${total} child)`;
   const sets = mode === "existing" ? allSets : allSets.filter((set) => set.count > 1);
   const shown = sets.slice(0, 3).map((set) => `${set.prefix} (${set.count} child)`).join(", ");
   const singles = total - sets.reduce((sum, set) => sum + set.count, 0);
@@ -228,14 +231,17 @@ function skuSetSummary(allSets: SkuSet[], mode: ParentMode) {
   ].filter(Boolean).join(", ");
 }
 
-/** auto: thẻ cùng bộ thành parent/child, thẻ đứng một mình là listing lẻ. single: thẻ nào cũng là listing lẻ. */
-type ParentMode = "auto" | "single" | "existing";
+/** auto: thẻ cùng bộ thành parent/child, thẻ đứng một mình là listing lẻ. single: thẻ nào cũng là listing lẻ. merged: mọi thẻ vào một parent mới. */
+type ParentMode = "auto" | "single" | "merged" | "existing";
 interface ParentChoice { mode: ParentMode; sku: string }
 const AUTO_PARENT: ParentChoice = { mode: "auto", sku: "" };
 
 /** Điền SKU parent thì gắn vào parent đó; bỏ trống thì tự gộp theo SKU. */
 function VariationParentPicker({ value, onChange }: { value: ParentChoice; onChange: (value: ParentChoice) => void }) {
-  const separate = value.mode === "single";
+  const toggles = [
+    { mode: "merged", label: "Gộp chung", title: "Mọi thẻ đang chọn thành một parent mới, kể cả khi SKU khác nhau. Chỉ gộp các thẻ cùng loại sản phẩm." },
+    { mode: "single", label: "Tách lẻ", title: "Mỗi thẻ là một listing riêng, không parent/child." },
+  ] as const;
   return (
     <>
       <input
@@ -243,20 +249,22 @@ function VariationParentPicker({ value, onChange }: { value: ParentChoice; onCha
         title="Điền SKU parent đã có trên Amazon để gắn thẻ vào đó. Bỏ trống thì thẻ cùng bộ tự thành parent/child."
         placeholder="SKU parent có sẵn (trống = tự gộp)"
         maxLength={40}
-        disabled={separate}
+        disabled={value.mode === "single" || value.mode === "merged"}
         value={value.sku}
         onChange={(event) => onChange({ mode: event.target.value.trim() ? "existing" : "auto", sku: event.target.value })}
         className="w-64 rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-bold text-slate-900 outline-none focus-visible:ring-2 focus-visible:ring-amber-300 disabled:opacity-50"
       />
-      <label className="flex cursor-pointer items-center gap-1.5 text-xs font-semibold">
-        <input
-          type="checkbox"
-          checked={separate}
-          onChange={(event) => onChange({ mode: event.target.checked ? "single" : value.sku.trim() ? "existing" : "auto", sku: value.sku })}
-          className="h-3.5 w-3.5 accent-amber-400"
-        />
-        Tách lẻ
-      </label>
+      {toggles.map(({ mode, label, title }) => (
+        <label key={mode} title={title} className="flex shrink-0 cursor-pointer items-center gap-1.5 text-xs font-semibold">
+          <input
+            type="checkbox"
+            checked={value.mode === mode}
+            onChange={(event) => onChange({ mode: event.target.checked ? mode : value.sku.trim() ? "existing" : "auto", sku: value.sku })}
+            className="h-3.5 w-3.5 accent-amber-400"
+          />
+          {label}
+        </label>
+      ))}
     </>
   );
 }
@@ -1445,7 +1453,7 @@ export function TrelloBoardView({
           marketplace,
           salesChannel: salesChannel ?? undefined,
           parentSku: batchHasVariations && parent.mode === "existing" ? parent.sku.trim() : undefined,
-          variationMode: batchHasVariations && parent.mode === "single" ? "single" : undefined,
+          variationMode: batchHasVariations && (parent.mode === "single" || parent.mode === "merged") ? parent.mode : undefined,
           model: selectedModel,
           concurrency: 2,
         }),

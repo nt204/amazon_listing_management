@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { arrangeVariationItems, newVariationParentSku, skusInVariationSets, skuVariationPrefix } from "../lib/sku-variation";
+import { arrangeVariationItems, mergedVariationParentSku, newVariationParentSku, skusInVariationSets, skuVariationPrefix } from "../lib/sku-variation";
 
 const automationScript = join(process.cwd(), "scripts", "excel-automation.py");
 
@@ -492,5 +492,15 @@ test("variation sets follow the FBM SKU convention", () => {
   assert.equal(newVariationParentSku("TSTT1221VT10C", batch), "TSTT1221VT01C_MAIN");
   assert.equal(newVariationParentSku("TSTT1221VT12C", ["TSTT1221VT12C", "TSTT1221VT11C"]), "TSTT1221VT11C_MAIN", "làm thêm sau không trùng parent cũ");
   assert.equal(arrangeVariationItems([{ sku: "TSTT1221VT05C", in_variation_set: true }])[0].parent_sku, "TSTT1221VT_MAIN", "listing cũ giữ parent đã up");
+  const mixed = ["TUMBLER20OZ", "HHHHH", "TUMBLER14OZ"];
+  const mergedParent = mergedVariationParentSku(mixed);
+  assert.equal(mergedParent, "HHHHH_MAIN");
+  assert.equal(mergedVariationParentSku(["HHHHH"]), undefined, "một thẻ thì là listing lẻ");
+  assert.deepEqual(
+    arrangeVariationItems(mixed.map((sku) => ({ sku, in_variation_set: true, new_parent_sku: mergedParent })))
+      .map((item) => [item.sku, item.parent_sku, item.creates_parent]),
+    [["HHHHH", "HHHHH_MAIN", true], ["TUMBLER14OZ", "HHHHH_MAIN", true], ["TUMBLER20OZ", "HHHHH_MAIN", true]],
+    "Gộp chung: SKU khác bộ vẫn chung một parent mới",
+  );
   assert.equal(skuVariationPrefix("LOGO"), "LOGO", "SKU không theo quy ước thì đứng một mình");
 });

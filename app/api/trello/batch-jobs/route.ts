@@ -31,7 +31,7 @@ const createBatchSchema = z.object({
   model: z.string().optional(),
   salesChannel: z.enum(["FBA", "FBM"]).optional(),
   parentSku: z.string().trim().max(40, "SKU parent dài tối đa 40 ký tự.").regex(/^\S*$/, "SKU parent không được có khoảng trắng.").optional(),
-  variationMode: z.literal("single").optional(),
+  variationMode: z.enum(["single", "merged"]).optional(),
   concurrency: z.number().int().min(1).max(4).default(2),
 });
 

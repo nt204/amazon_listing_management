@@ -21,6 +21,12 @@ export function newVariationParentSku(sku: string, batchSkus: readonly string[])
   return `${first.trim()}_MAIN`;
 }
 
+/** "Gộp chung": mọi thẻ của batch vào một parent mới dù khác bộ, đặt tên theo SKU nhỏ nhất. Một thẻ thì không có gì để gộp. */
+export function mergedVariationParentSku(batchSkus: readonly string[]): string | undefined {
+  if (batchSkus.length < 2) return undefined;
+  return `${[...batchSkus].sort(bySku)[0].trim()}_MAIN`;
+}
+
 /** Các SKU thuộc bộ có từ 2 thẻ trở lên trong danh sách: những thẻ này thành parent/child, thẻ còn lại là listing lẻ. */
 export function skusInVariationSets(skus: readonly string[]): Set<string> {
   const byPrefix = new Map<string, string[]>();

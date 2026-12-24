@@ -12,7 +12,7 @@ import { publicRequestOrigin, publishTrelloListingImages } from "@/lib/amazon-li
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
 import { objectStorageDriver, putStoredObject, r2KeyPrefix } from "@/lib/object-storage";
 import type { AmazonTemplateItem } from "@/lib/excel-batch";
-import { newVariationParentSku, skusInVariationSets, splitVariationSets } from "@/lib/sku-variation";
+import { mergedVariationParentSku, newVariationParentSku, skusInVariationSets, splitVariationSets } from "@/lib/sku-variation";
 import { invalidateCachePattern } from "@/lib/redis";
 import { listingReviewNote } from "@/lib/validation";
 
@@ -30,8 +30,8 @@ export interface TrelloListingBatchRecord {
   model: string | null;
   sales_channel: SalesChannel | null;
   parent_sku: string | null;
-  /** NULL = tự gộp thẻ cùng bộ thành parent/child. */
-  variation_mode: "single" | null;
+  /** NULL = tự gộp thẻ cùng bộ thành parent/child; merged = mọi thẻ vào một parent mới. */
+  variation_mode: "single" | "merged" | null;
   status: "queued" | "running" | "paused" | "completed" | "cancelled" | "failed";
   total_cards: number;
   completed_cards: number;
@@ -90,7 +90,7 @@ export async function createTrelloListingBatch(params: {
   model?: string;
   salesChannel?: SalesChannel;
   parentSku?: string;
-  variationMode?: "single";
+  variationMode?: "single" | "merged";
   concurrency?: number;
   cards: Array<{ id: string; name: string }>;
   publicOrigin?: string;
@@ -412,8 +412,9 @@ async function executeBatchItemTask(params: {
     const cardSku = (name: string) => parseTrelloCardTitle(name).sku;
     const batchSkus = batchCards.map((card) => cardSku(card.card_name));
     const itemSku = cardSku(item.card_name);
+    const mergedParentSku = batch.variation_mode === "merged" ? mergedVariationParentSku(batchSkus) : undefined;
     const inVariationSet = batch.variation_mode !== "single"
-      && (Boolean(batch.parent_sku) || skusInVariationSets(batchSkus).has(itemSku));
+      && (Boolean(batch.parent_sku || mergedParentSku) || skusInVariationSets(batchSkus).has(itemSku));
     const result = await executeSingleTrelloListing({
       cardId: item.card_id,
       brandProfileId: batch.brand_profile_id,
@@ -424,7 +425,7 @@ async function executeBatchItemTask(params: {
       salesChannel: batch.sales_channel || undefined,
       inVariationSet,
       parentSku: batch.parent_sku || undefined,
-      newParentSku: newVariationParentSku(itemSku, batchSkus),
+      newParentSku: mergedParentSku ?? newVariationParentSku(itemSku, batchSkus),
       scope,
       publicOrigin,
       signal,
