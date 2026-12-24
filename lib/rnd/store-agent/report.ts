@@ -122,6 +122,9 @@ const sold = (a: Sample) => `${a.basis === "rough" ? "~" : a.basis === "floor" ?
 const amazon = (a: Sample) => `https://www.amazon.com/dp/${esc(a.asin)}`;
 const newTag = (a: Sample) => (isFresh(a) ? ' <em class="new">mới</em>' : "");
 
+/** Giá store đang bán đúng phôi này (cặp gốc cùng phôi). */
+const ownPrice = (i: ScoredIdea) => i.base.find((p) => p.phoi === i.phoi.trim().toLowerCase())?.totals.price ?? null;
+
 /** Thị trường: con số nào cũng kèm đúng các mẫu đã đếm — ảnh 10 mẫu bán nhiều nhất, rồi danh sách đủ. */
 function marketSection(i: ScoredIdea, images: Map<string, string>): string {
   const all = i.stat.top;
@@ -137,7 +140,7 @@ function marketSection(i: ScoredIdea, images: Map<string, string>): string {
   const list = all.length
     ? `<div class="grid">${all.slice(0, 10).map(tile).join("")}</div>${all.length > 10 ? `<details><summary>${full}</summary><p class="mute">Dòng mờ là mẫu bán dưới ${STRONG_SALES} cái/tháng.${dropped}</p><div class="scroll"><table class="samples"><tr><th>Mẫu trên Amazon</th><th>Bán/tháng</th><th>Giá</th><th>Review</th><th>Tuổi</th></tr>${all.map(row).join("")}</table></div></details>` : ""}`
     : "";
-  const mine = i.base.find((p) => p.phoi === i.phoi.trim().toLowerCase())?.totals.price;
+  const mine = ownPrice(i);
   const price = i.stat.medianStrongPrice == null ? "" : ` Mẫu bán tốt có giá giữa ${usd(i.stat.medianStrongPrice, 2)}${mine ? `; store đang bán ${esc(i.phoi)} giá ${usd(mine, 2)}` : ""}.`;
   return `<section class="market"><h4><i class="${i.gates.market.state}"></i>Thị trường có nhu cầu không (crawl Amazon)</h4><p>${esc(i.gates.market.note)}.${price}${all.length > 10 ? " Ảnh dưới là 10 mẫu bán nhiều nhất." : ""}</p>${list}</section>`;
 }
@@ -155,7 +158,7 @@ const TAG: Record<IdeaDecision, string> = { "Nên làm": "go", "Test nhỏ": "te
 /** Cặp đang bán không cần quyết "làm hay không" mà cần biết còn đáng đẩy tiếp không. */
 export const decisionLabel = (i: ScoredIdea) =>
   i.direction === "them_mau" && i.decision === "Nên làm" ? "Nên thêm mẫu" : i.direction !== "hien_co" ? i.decision
-    : { "Nên làm": "Còn tiềm năng", "Test nhỏ": "Có nhu cầu, thị trường nhỏ", "Chưa đủ căn cứ": "Chưa chứng minh được nhu cầu" }[i.decision];
+    : { "Nên làm": "Còn tiềm năng", "Test nhỏ": "Có nhu cầu, thị trường nhỏ", "Chưa đủ căn cứ": i.gates.search.state === "fail" ? "Chưa thấy nhu cầu" : "Store bán được, crawl có ít mẫu" }[i.decision];
 
 function ideaCard(i: ScoredIdea, images: Map<string, string>): string {
   const keywords = `<div class="scroll"><table><tr><th>Từ khoá</th><th>Lượt tìm lúc tra</th><th>Tháng thường</th><th>Sản phẩm</th><th>Ngày tra</th></tr>${i.keywordInfo.map(keywordRow).join("")}</table></div>`;
@@ -186,7 +189,8 @@ export function storeReport(d: ReportData, products: ProductResult[], pairs: Pai
   const phoiRow = (p: PhoiPortrait) =>
     `<tr><td><b>${esc(p.phoi)}</b></td><td>${esc(p.why)}</td><td>${esc(p.fit.join(", "))}</td><td>${esc(p.unfit.join(", "))}</td></tr>`;
   const cards = (ideas: ScoredIdea[]) => ideas.map((i) => ideaCard(i, images)).join("");
-  const now = d.ideas.filter((i) => i.direction === "hien_co" || i.direction === "them_mau");
+  const now = d.ideas.filter((i) => i.direction === "hien_co" || i.direction === "them_mau")
+    .sort((a, b) => (b.base[0]?.totals.profit ?? 0) - (a.base[0]?.totals.profit ?? 0));
   const forPhoi = groups(d.ideas.filter((i) => i.direction === "ngach_moi" || i.direction === "ghep_win"), (i) => i.phoi.trim().toLowerCase());
   const forNiche = groups(d.ideas.filter((i) => i.direction === "phoi_moi"), (i) => (i.basedOn[0]?.niche ?? i.niche).trim().toLowerCase());
   const winning = (key: "phoi" | "niche", other: "phoi" | "niche", name: string) => {
@@ -199,7 +203,7 @@ export function storeReport(d: ReportData, products: ProductResult[], pairs: Pai
   };
   const nicheHead = (name: string) => `<div class="group"><h3>Ngách ${esc(name)}</h3><p>${winning("niche", "phoi", name)}</p></div>`;
   const toc = (title: string, ideas: ScoredIdea[]) => ideas.map((i, n) =>
-    `<tr><td>${n ? "" : title}</td><td><a href="#${cardId(i)}">${esc(i.niche)} × ${esc(i.phoi)}</a></td><td>${decisionLabel(i)}</td><td>${fmt(i.stat.strong)}</td><td>${fmt(Math.max(0, ...i.keywordInfo.map(usualVolume)))}</td></tr>`).join("");
+    `<tr><td>${n ? "" : title}</td><td><a href="#${cardId(i)}">${esc(i.niche)} × ${esc(i.phoi)}</a></td><td>${decisionLabel(i)}</td><td>${fmt(i.stat.strong)}</td><td>${i.stat.medianStrongPrice == null ? "—" : usd(i.stat.medianStrongPrice, 2)}</td><td>${ownPrice(i) == null ? "—" : usd(ownPrice(i)!, 2)}</td><td>${fmt(Math.max(0, ...i.keywordInfo.map(usualVolume)))}</td></tr>`).join("");
   const flat = (g: Array<[string, ScoredIdea[]]>) => g.flatMap(([, ideas]) => ideas);
   const rejected = d.rejected.length
     ? `<h2>Đã xét và loại (${d.rejected.length})</h2><div class="box"><ul>${d.rejected.map((r) => `<li><b>${esc(r.niche)} × ${esc(r.phoi)}</b>: ${esc(r.reason)}</li>`).join("")}</ul></div>`
@@ -209,7 +213,7 @@ export function storeReport(d: ReportData, products: ProductResult[], pairs: Pai
 <p class="mute">Chỉ dùng số bán của ${esc(d.store)} (tới T${d.lastMonth}/${d.year}) và dữ liệu thị trường. Lập ngày ${new Date(d.generatedAt).toLocaleDateString("vi-VN")}.</p>
 <p>${fmt(products.length)} SKU: ${count("win")} đang WIN, ${count("win_weak")} win nhưng đang yếu, ${count("profit")} có lãi chưa win, ${count("lose") + count("no_sale")} lỗ hoặc không bán, ${count("new")} mới chưa kết luận.</p>
 ${d.notes ? `<p>${esc(d.notes)}</p>` : ""}
-<h2>Tóm tắt</h2><div class="box scroll"><table class="num toc"><tr><th></th><th>Ngách × phôi</th><th>Kết luận</th><th>Mẫu bán tốt trên Amazon</th><th>Lượt tìm tháng thường</th></tr>${toc("Đang có", now)}${toc("Ngách mới cho phôi", flat(forPhoi))}${toc("Phôi mới cho ngách", flat(forNiche))}</table></div>
+<h2>Tóm tắt</h2><div class="box scroll"><table class="num toc"><tr><th></th><th>Ngách × phôi</th><th>Kết luận</th><th>Mẫu bán tốt</th><th>Giá thị trường</th><th>Giá store</th><th>Lượt tìm tháng thường</th></tr>${toc("Đang có", now)}${toc("Ngách mới cho phôi", flat(forPhoi))}${toc("Phôi mới cho ngách", flat(forNiche))}</table></div>
 <h2>1. Cái bạn đang có: còn tiềm năng không</h2>${cards(now)}
 <h2>2. Ngách mới cho phôi của bạn</h2>${forPhoi.map(([name, ideas]) => phoiHead(name) + cards(ideas)).join("") || "<p>Chưa có ý nào đủ căn cứ.</p>"}
 <h2>3. Phôi mới cho ngách của bạn</h2>${forNiche.map(([name, ideas]) => nicheHead(name) + cards(ideas)).join("") || "<p>Chưa có ý nào đủ căn cứ.</p>"}
