@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getAppSetting, setAppSetting } from "@/lib/db";
+import { mergeListingOptions, parseListingOptions, type ListingOptions } from "@/lib/listing-options";
 import type { SalesChannel } from "@/lib/types";
 
 export type ManualBidChannel = "FBA" | "FBM" | "OTHER";
@@ -17,8 +18,9 @@ export interface UiPreferences {
   /** Vị trí nút trợ lý hướng dẫn (kéo thả): mép trái / phải, độ cao (0–1 theo chiều cao màn hình), thu vào mép.
    *  null = mặc định góc dưới phải. */
   guideFab: GuideFabPosition | null;
-  /** Kênh chọn tay gần nhất ở màn Listing; chỉ dùng khi team kế toán không quyết được (lib/listing-channel.ts). */
+  /** Kênh chọn tay gần nhất ở màn Listing; null thì theo team kế toán (lib/listing-channel.ts). */
   listingChannel: SalesChannel | null;
+  listingOptions: ListingOptions;
 }
 
 export interface GuideFabPosition {
@@ -34,6 +36,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   fbmDailyMetricsFolded: false,
   guideFab: null,
   listingChannel: null,
+  listingOptions: {},
 };
 
 function parseGuideFab(v: unknown): GuideFabPosition | null {
@@ -59,6 +62,7 @@ export async function getUiPreferences(actor: { teamId: string; userId: string }
     fbmDailyMetricsFolded: saved?.fbmDailyMetricsFolded === true,
     guideFab: parseGuideFab(saved?.guideFab),
     listingChannel: saved?.listingChannel === "FBA" || saved?.listingChannel === "FBM" ? saved.listingChannel : null,
+    listingOptions: parseListingOptions(saved?.listingOptions),
   };
 }
 
@@ -66,7 +70,12 @@ export async function saveUiPreferences(
   actor: { teamId: string; userId: string },
   patch: Partial<UiPreferences>,
 ): Promise<UiPreferences> {
-  const next = { ...(await getUiPreferences(actor)), ...patch };
+  const current = await getUiPreferences(actor);
+  const next = {
+    ...current,
+    ...patch,
+    listingOptions: mergeListingOptions(current.listingOptions, patch.listingOptions ?? {}),
+  };
   await setAppSetting(uiPreferencesKey(actor.teamId, actor.userId), next as unknown as Record<string, unknown>);
   return next;
 }

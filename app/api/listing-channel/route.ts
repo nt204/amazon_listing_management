@@ -5,7 +5,7 @@ import { getUiPreferences } from "@/lib/ui-preferences";
 
 export const runtime = "nodejs";
 
-/** Kênh FBA / FBM mở sẵn ở màn Listing. Lần chọn tay lưu qua PUT /api/settings/ui-preferences. */
+/** Kênh FBA / FBM mở sẵn và các lựa chọn đã lưu của tài khoản ở màn Listing. Lần chọn tay lưu qua PUT /api/settings/ui-preferences. */
 export async function GET(request: Request) {
   try {
     const actor = await authorize(request, "read", "listing");
@@ -19,6 +19,7 @@ export async function GET(request: Request) {
     ]);
     return Response.json({
       channel: defaultListingChannel(grants.map((grant) => grant.store_team), preferences.listingChannel),
+      options: preferences.listingOptions,
     });
   } catch (error) {
     return routeErrorResponse(error, "Không thể tải kênh FBA/FBM.", 500);

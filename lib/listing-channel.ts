@@ -3,14 +3,15 @@ import type { ListingTemplateSummary, SalesChannel } from "@/lib/types";
 const FBM_KEY_SUFFIX = "--fbm";
 
 /**
- * Kênh mặc định theo team được phân bên Kế toán (accounting_user_access.store_team: "FBA 1", "FBM"…).
- * Chỉ thuộc một bên → luôn vào bên đó. Thuộc cả hai hoặc chưa phân → theo lần chọn trước, chưa có thì FBA.
+ * Kênh mở sẵn: lần chọn tay gần nhất của tài khoản. Chưa chọn bao giờ thì theo team được phân bên Kế toán
+ * (accounting_user_access.store_team: "FBA 1", "FBM"…); thuộc cả hai hoặc chưa phân → FBA.
  */
 export function defaultListingChannel(teams: string[], lastChoice: SalesChannel | null): SalesChannel {
+  if (lastChoice) return lastChoice;
   const fba = teams.some((team) => /^fba\b/i.test(team.trim()));
   const fbm = teams.some((team) => /^fbm$/i.test(team.trim()));
   if (fba !== fbm) return fbm ? "FBM" : "FBA";
-  return lastChoice ?? "FBA";
+  return "FBA";
 }
 
 /** Cùng một phôi có thể có hai template (FBA và FBM) → khoá phôi của bản FBM mang đuôi riêng để không ghi đè nhau. */

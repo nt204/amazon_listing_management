@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { authorize, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
+import { listingOptionsSchema } from "@/lib/listing-options";
 import { getUiPreferences, saveUiPreferences } from "@/lib/ui-preferences";
 
 export const runtime = "nodejs";
@@ -8,6 +9,7 @@ const patchSchema = z.object({
   sidebarDark: z.boolean().optional(),
   manualBidChannel: z.enum(["FBA", "FBM", "OTHER"]).optional(),
   listingChannel: z.enum(["FBA", "FBM"]).optional(),
+  listingOptions: listingOptionsSchema.optional(),
   fbaDailyMetricsFolded: z.boolean().optional(),
   fbmDailyMetricsFolded: z.boolean().optional(),
   guideFab: z

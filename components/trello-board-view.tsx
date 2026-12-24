@@ -52,6 +52,7 @@ import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { LarkListingNotifyButton } from "@/components/lark-listing-notify-button";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
 import { basePhoiKey, channelPhoiKey, templatesForChannel } from "@/lib/listing-channel";
+import { mergeListingOptions, type ListingOptions } from "@/lib/listing-options";
 const AutoMockupGenerator = dynamic(
   () => import("@/components/auto-mockup-generator").then((mod) => mod.AutoMockupGenerator),
   {
@@ -294,29 +295,48 @@ export function TrelloBoardView({
   const [templateId, setTemplateId] = useState("");
   const marketplace = "US" as const;
   const [templates, setTemplates] = useState<ListingTemplateSummary[]>([]);
-  // Mở sẵn theo team kế toán của tài khoản; null = đang tải, chưa chọn template vội.
+  // Mở sẵn theo lần chọn trước của tài khoản; null = đang tải, chưa chọn template vội.
   const [salesChannel, setSalesChannel] = useState<SalesChannel | null>(null);
+  const [options, setOptions] = useState<ListingOptions>({});
   useEffect(() => {
     let active = true;
     fetch("/api/listing-channel", { cache: "no-store" })
-      .then(async (res) => (res.ok ? ((await res.json()) as { channel?: SalesChannel }).channel : undefined))
+      .then(async (res) => (res.ok ? ((await res.json()) as { channel?: SalesChannel; options?: ListingOptions }) : undefined))
       .catch(() => undefined)
-      .then((channel) => {
-        if (active) setSalesChannel((current) => current ?? channel ?? "FBA");
+      .then((saved) => {
+        if (!active) return;
+        // Thứ người dùng kịp chọn trong lúc đang tải thì giữ, không ghi đè bằng bản đã lưu.
+        setOptions((current) => mergeListingOptions(saved?.options ?? {}, current));
+        setBrandProfileId((current) => current || saved?.options?.brandId || "");
+        setSalesChannel((current) => current ?? saved?.channel ?? "FBA");
       });
     return () => {
       active = false;
     };
   }, []);
 
-  const chooseSalesChannel = (channel: SalesChannel) => {
-    setSalesChannel(channel);
-    void fetch("/api/settings/ui-preferences", {
+  // Lưu lần lượt: server đọc rồi ghi cả cục, gửi cùng lúc thì lựa chọn sau đè mất lựa chọn trước.
+  const preferenceQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const savePreferences = (patch: { listingChannel?: SalesChannel; listingOptions?: ListingOptions }) => {
+    preferenceQueueRef.current = preferenceQueueRef.current.then(() => fetch("/api/settings/ui-preferences", {
       method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ listingChannel: channel }),
-    }).catch(() => undefined);
+      body: JSON.stringify(patch),
+    })).catch(() => undefined);
   };
+  const chooseSalesChannel = (channel: SalesChannel) => {
+    setSalesChannel(channel);
+    savePreferences({ listingChannel: channel });
+  };
+  const chooseOptions = (patch: ListingOptions) => {
+    setOptions((current) => mergeListingOptions(current, patch));
+    savePreferences({ listingOptions: patch });
+  };
+  const chooseBrand = (brandId: string) => {
+    setBrandProfileId(brandId);
+    chooseOptions({ brandId });
+  };
+  const chooseParentMode = ({ mode }: ParentChoice) => chooseOptions({ parentMode: mode === "existing" ? "auto" : mode });
   const [reviewList, setReviewList] = useState<TrelloList | null>(null);
   const [listingList, setListingList] = useState<TrelloList | null>(null);
 
@@ -546,19 +566,19 @@ export function TrelloBoardView({
     { value: "gpt-4o", label: "GPT-4o", tag: "Chất lượng cao", icon: "🤖" },
   ], []);
 
-  const [selectedModel, setSelectedModel] = useState("gpt-5.6-luna");
+  const selectedModel = AI_MODEL_OPTIONS.find((item) => item.value === options.model)?.value ?? "gpt-5.6-luna";
 
   // View Layout, Sort, Search, Filter & Pagination states
-  const [reviewLayout, setReviewLayout] = useState<"cards" | "compact">("compact");
-  const [reviewSort, setReviewSort] = useState<"default" | "sku_asc" | "sku_desc" | "name_asc" | "name_desc">("default");
+  const reviewLayout = options.layout ?? "compact";
+  const reviewSort = options.sort ?? "default";
   const [isSortOpen, setIsSortOpen] = useState(false);
   const [listingSearch, setListingSearch] = useState("");
   const [listingFilter, setListingFilter] = useState<"all" | "has_attachment" | "has_excel">("all");
   const [isListingFilterOpen, setIsListingFilterOpen] = useState(false);
   const [reviewPage, setReviewPage] = useState(1);
-  const [reviewPageSize, setReviewPageSize] = useState(20);
+  const reviewPageSize = options.reviewPageSize ?? 20;
   const [listingPage, setListingPage] = useState(1);
-  const [listingPageSize, setListingPageSize] = useState(20);
+  const listingPageSize = options.listingPageSize ?? 20;
   const [addedBrands, setAddedBrands] = useState<BrandProfile[]>([]);
   const [deletedBrandIds, setDeletedBrandIds] = useState<Set<string>>(new Set());
   const localBrands = useMemo(() => {
@@ -614,15 +634,20 @@ export function TrelloBoardView({
       : null;
   }, [destinationTemplates, newTemplatePhoiName, salesChannel]);
   // Mặc định thẻ FBM tự nhận template theo phôi (nhãn thẻ / ký hiệu SKU); chọn tay một template thì mọi thẻ dùng template đó.
-  const [pickedTemplate, setPickedTemplate] = useState(false);
+  // Template đã lưu mà bị xoá hoặc thuộc Brand khác thì coi như chưa chọn.
+  const pickedTemplateId = destinationTemplates.find((template) =>
+    template.id === options.templateIds?.[salesChannel ?? "FBA"] && isTemplateReady(template))?.id;
   const autoTemplateAvailable = salesChannel === "FBM" && destinationTemplates.some(hasPhoiLabels);
-  const autoTemplate = autoTemplateAvailable && !pickedTemplate;
+  const autoTemplate = autoTemplateAvailable && !pickedTemplateId;
   const templateFor = (card: TrelloCard) => autoTemplate
     ? templateForCard(card, destinationTemplates)
     : destinationTemplates.find((template) => template.id === templateId) ?? null;
   const batchHasVariations = autoTemplate || salesChannel === "FBM"
     && Boolean(destinationTemplates.find((template) => template.id === templateId)?.metadata?.variation);
-  const [batchParent, setBatchParent] = useState<ParentChoice>(AUTO_PARENT);
+  // Gộp chung / Tách lẻ nhớ theo tài khoản; SKU parent thì không, vì batch sau thường thuộc parent khác.
+  const savedParent: ParentChoice = { ...AUTO_PARENT, mode: options.parentMode ?? "auto" };
+  const [batchParentEdit, setBatchParentEdit] = useState<ParentChoice | null>(null);
+  const batchParent = batchParentEdit ?? savedParent;
   const selectedSkuSets = useMemo(() => skuSetsOf(reviewCards, selectedCardIds), [reviewCards, selectedCardIds]);
   // Tạo lại thẻ của một bộ: bộ đó thường đã có parent trên Amazon, nên mặc định gắn vào parent đó để không ghi đè.
   const relistSkuSets = useMemo(() => skuSetsOf(listingCards, selectedListingCardIds), [listingCards, selectedListingCardIds]);
@@ -641,10 +666,8 @@ export function TrelloBoardView({
     return () => controller.abort();
   }, [relistCardKey]);
   const knownParents = relistKnown.cardKey === relistCardKey ? relistKnown.parentSkus : [];
-  const relistParent: ParentChoice = relistParentEdit?.setKey === relistSetKey ? relistParentEdit : {
-    mode: knownParents.length === 1 ? "existing" : "auto",
-    sku: knownParents.length === 1 ? knownParents[0] : "",
-  };
+  const relistParent: ParentChoice = relistParentEdit?.setKey === relistSetKey ? relistParentEdit
+    : knownParents.length === 1 ? { mode: "existing", sku: knownParents[0] } : savedParent;
   const templateFieldsComplete = useMemo(
     () => templateRequiredFields !== null && templateRequiredFields.every(
       (field) => field.optional || Boolean(templateFieldValues[field.id]?.trim()),
@@ -729,10 +752,11 @@ export function TrelloBoardView({
         ) || destinationTemplates.find((template) => basePhoiKey(template.phoi_key) === basePhoiKey(current.phoi_key))
       : null;
     const readyFirst = destinationTemplates.find(isTemplateReady) || destinationTemplates[0];
-    const next = (replacement && isTemplateReady(replacement)) ? replacement : (readyFirst || destinationTemplates[0]);
+    const picked = destinationTemplates.find((template) => template.id === pickedTemplateId);
+    const next = picked || ((replacement && isTemplateReady(replacement)) ? replacement : (readyFirst || destinationTemplates[0]));
     if (next && next.id !== templateId) setTemplateId(next.id);
     if (next && next.shop_id !== shopId) setShopId(next.shop_id);
-  }, [destinationTemplates, shopId, templateId, templates]);
+  }, [destinationTemplates, pickedTemplateId, shopId, templateId, templates]);
 
   const handleAddBrand = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -748,7 +772,7 @@ export function TrelloBoardView({
       if (!res.ok) throw new Error(data.error || "Không thể tạo brand.");
       if (data.brand) {
         setAddedBrands((current) => [data.brand, ...current.filter((brand) => brand.id !== data.brand.id)]);
-        setBrandProfileId(data.brand.id);
+        chooseBrand(data.brand.id);
       }
       setNewBrandName("");
       setNewBrandGuidelines("");
@@ -956,6 +980,8 @@ export function TrelloBoardView({
         setShopId(data.template.shop_id);
         if (data.template.is_ready !== false && !data.is_blank) {
           setTemplateId(data.template.id);
+          // Đang để tự động theo phôi thì giữ tự động; đang chọn tay thì chuyển sang template vừa lưu.
+          if (pickedTemplateId && salesChannel) chooseOptions({ templateIds: { [salesChannel]: data.template.id } });
         }
       }
       setNewTemplateFile(null);
@@ -1015,7 +1041,7 @@ export function TrelloBoardView({
     }
     setTemplateId(nextTemplate?.id || "");
     setShopId(nextTemplate?.shop_id || "");
-    setPickedTemplate(true);
+    if (nextTemplate && salesChannel) chooseOptions({ templateIds: { [salesChannel]: nextTemplate.id } });
   };
 
   const openAddTemplateModal = () => {
@@ -1515,7 +1541,7 @@ export function TrelloBoardView({
       }
 
       // Batch sau thường thuộc parent khác, không giữ lại parent vừa nhập.
-      setBatchParent(AUTO_PARENT);
+      setBatchParentEdit(null);
       setRelistParentEdit(null);
       setSuccessMsg(
         `🚀 Đã khởi tạo Batch Listing (${cardsToProcess.length} thẻ${groups.length > 1 ? `, tách ${groups.length} file theo phôi` : ""}) chạy ngầm trên server! Bạn có thể thoải mái chuyển sang các tab khác (Accounting, PPC...) hoặc đóng tab, thanh tiến độ ở trên cùng sẽ cập nhật tự động.`
@@ -1657,7 +1683,7 @@ export function TrelloBoardView({
                             key={item.value}
                             type="button"
                             onClick={() => {
-                              setSelectedModel(item.value);
+                              chooseOptions({ model: item.value });
                               setOpenDropdown(null);
                             }}
                             className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition cursor-pointer ${active
@@ -1736,7 +1762,7 @@ export function TrelloBoardView({
                       <button
                         type="button"
                         onClick={() => {
-                          setBrandProfileId("");
+                          chooseBrand("");
                           setOpenDropdown(null);
                         }}
                         className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition cursor-pointer ${!brandProfileId
@@ -1754,7 +1780,7 @@ export function TrelloBoardView({
                             key={b.id}
                             type="button"
                             onClick={() => {
-                              setBrandProfileId(b.id);
+                              chooseBrand(b.id);
                               setOpenDropdown(null);
                             }}
                             className={`flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition cursor-pointer ${active
@@ -1886,7 +1912,7 @@ export function TrelloBoardView({
                                     type="button"
                                     title="Mỗi thẻ dùng template của phôi ghi ở nhãn Trello, thiếu nhãn thì theo ký hiệu đầu SKU"
                                     onClick={() => {
-                                      setPickedTemplate(false);
+                                      chooseOptions({ templateIds: { FBM: "auto" } });
                                       setOpenDropdown(null);
                                     }}
                                     className={`mb-1 flex w-full cursor-pointer items-center justify-between rounded-xl px-3 py-2 text-left text-xs transition ${
@@ -2224,7 +2250,7 @@ export function TrelloBoardView({
               <span className="min-w-0 truncate" title={selectedSkuSets.map((set) => `${set.prefix}: ${set.count} thẻ`).join("\n")}>
                 {skuSetSummary(selectedSkuSets, batchParent.mode)}
               </span>
-              <VariationParentPicker value={batchParent} onChange={setBatchParent} />
+              <VariationParentPicker value={batchParent} onChange={(choice) => { setBatchParentEdit(choice); chooseParentMode(choice); }} />
             </div>
           )}
           {salesChannel === "FBM" && selectedTemplate && !batchHasVariations && !batchProcessing && (
@@ -2549,7 +2575,7 @@ export function TrelloBoardView({
                               key={opt.id}
                               type="button"
                               onClick={() => {
-                                setReviewSort(opt.id as typeof reviewSort);
+                                chooseOptions({ sort: opt.id as typeof reviewSort });
                                 setIsSortOpen(false);
                                 setReviewPage(1);
                               }}
@@ -2572,7 +2598,7 @@ export function TrelloBoardView({
                 <div className="flex items-center rounded-xl border border-slate-200 p-0.5 bg-slate-100">
                   <button
                     type="button"
-                    onClick={() => setReviewLayout("cards")}
+                    onClick={() => chooseOptions({ layout: "cards" })}
                     className={`p-1.5 rounded-lg transition cursor-pointer ${reviewLayout === "cards"
                       ? "bg-white text-indigo-700 shadow-2xs font-extrabold ring-1 ring-slate-200/60"
                       : "text-slate-400 hover:text-slate-700"
@@ -2583,7 +2609,7 @@ export function TrelloBoardView({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setReviewLayout("compact")}
+                    onClick={() => chooseOptions({ layout: "compact" })}
                     className={`p-1.5 rounded-lg transition cursor-pointer ${reviewLayout === "compact"
                       ? "bg-white text-indigo-700 shadow-2xs font-extrabold ring-1 ring-slate-200/60"
                       : "text-slate-400 hover:text-slate-700"
@@ -2597,7 +2623,7 @@ export function TrelloBoardView({
             </div>
 
             {/* Cards List */}
-            <div className="flex-1 overflow-y-auto space-y-3.5 pr-1 thin-scrollbar">
+            <div className={`flex-1 overflow-y-auto pr-1 thin-scrollbar ${reviewLayout === "compact" ? "" : "space-y-3.5"}`}>
               {paginatedReviewCards.length === 0 ? (
                 <div className="flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 p-6 text-center">
                   <p className="text-xs font-semibold text-slate-400">
@@ -2638,9 +2664,9 @@ export function TrelloBoardView({
                           e.dataTransfer.setData("text/plain", card.id);
                         }}
                         onDragEnd={() => setDraggedCardId(null)}
-                        className={`group rounded-xl border p-3 transition shadow-2xs hover:shadow-xs flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing ${isSelected
-                          ? "border-blue-500 bg-blue-50/40 ring-2 ring-blue-400/30"
-                          : "border-slate-200 bg-white hover:border-blue-300"
+                        className={`group border-b border-slate-100 px-2 py-3 transition flex items-center justify-between gap-3 cursor-grab active:cursor-grabbing ${isSelected
+                          ? "bg-blue-50/60"
+                          : "bg-white hover:bg-slate-50"
                           } ${isProcessing ? "opacity-75" : ""}`}
                       >
                         <div className="flex items-center gap-3 min-w-0 flex-1">
@@ -2673,8 +2699,8 @@ export function TrelloBoardView({
 
                           <div className="min-w-0 flex-1">
                             <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                              <span className="rounded-md bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-700 border border-blue-100 font-mono">
-                                SKU: {card.parsed?.sku || "N/A"}
+                              <span className="text-[12px] font-semibold text-slate-800 font-mono">
+                                {card.parsed?.sku || "N/A"}
                               </span>
                               {imageAttachments.length > 0 && (
                                 <span className="text-[10px] font-normal text-slate-400">
@@ -2700,7 +2726,7 @@ export function TrelloBoardView({
                             else void processCardToListing(card);
                           }}
                           disabled={!isProcessing && (loading || batchProcessing || !shopId || !templateId)}
-                          className={`shrink-0 flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition disabled:opacity-50 cursor-pointer ${isProcessing ? "bg-red-500 hover:bg-red-600" : "bg-blue-600 hover:bg-blue-700"
+                          className={`shrink-0 flex items-center gap-1.5 rounded-xl border bg-white px-3 py-1.5 text-xs font-medium transition disabled:opacity-50 cursor-pointer ${isProcessing ? "border-red-200 text-red-600 hover:bg-red-50" : "border-slate-200 text-blue-700 hover:border-blue-300 hover:bg-blue-50"
                             }`}
                         >
                           {isProcessing ? <XIcon className="h-3.5 w-3.5" weight="bold" /> : <LightningIcon className="h-3.5 w-3.5" weight="fill" />}
@@ -2866,7 +2892,7 @@ export function TrelloBoardView({
               <select
                 value={reviewPageSize}
                 onChange={(e) => {
-                  setReviewPageSize(Number(e.target.value));
+                  chooseOptions({ reviewPageSize: Number(e.target.value) });
                   setReviewPage(1);
                 }}
                 className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 outline-none cursor-pointer"
@@ -3035,7 +3061,7 @@ export function TrelloBoardView({
                     {batchHasVariations && (
                       <VariationParentPicker
                         value={relistParent}
-                        onChange={(choice) => setRelistParentEdit({ ...choice, setKey: relistSetKey })}
+                        onChange={(choice) => { setRelistParentEdit({ ...choice, setKey: relistSetKey }); chooseParentMode(choice); }}
                       />
                     )}
                     <button
@@ -3057,7 +3083,7 @@ export function TrelloBoardView({
             )}
 
             {/* Cards List */}
-            <div className="flex-1 overflow-y-auto space-y-3 pr-1 thin-scrollbar">
+            <div className="flex-1 overflow-y-auto pr-1 thin-scrollbar">
               {paginatedListingCards.length === 0 ? (
                 <div className={`flex h-48 flex-col items-center justify-center rounded-2xl border border-dashed p-6 text-center transition ${draggedCardId
                   ? "border-emerald-400 bg-emerald-50/50 text-emerald-800"
@@ -3096,10 +3122,10 @@ export function TrelloBoardView({
                   return (
                     <div
                       key={card.id}
-                      className={`group rounded-xl border p-3 shadow-2xs hover:shadow-xs transition flex items-center justify-between gap-3 ${
+                      className={`group border-b border-slate-100 px-2 py-3 transition flex items-center justify-between gap-3 ${
                         isListingSelected
-                          ? "border-emerald-500 bg-emerald-50/40 ring-2 ring-emerald-400/30"
-                          : "border-slate-200 bg-white hover:border-emerald-300"
+                          ? "bg-emerald-50/60"
+                          : "bg-white hover:bg-slate-50"
                       }`}
                     >
                       {/* Left Side: Checkbox + Thumbnail + SKU + Timestamp + Title */}
@@ -3129,8 +3155,8 @@ export function TrelloBoardView({
 
                         <div className="min-w-0 flex-1">
                           <div className="flex items-center gap-2 mb-0.5 flex-wrap">
-                            <span className="rounded-md bg-emerald-50 px-2 py-0.5 text-[11px] font-semibold text-emerald-700 border border-emerald-100 font-mono">
-                              SKU: {card.parsed?.sku || "N/A"}
+                            <span className="text-[12px] font-semibold text-slate-800 font-mono">
+                              {card.parsed?.sku || "N/A"}
                             </span>
                             {imageAttachments.length > 0 && (
                               <span className="text-[10px] font-normal text-slate-400">
@@ -3158,7 +3184,7 @@ export function TrelloBoardView({
                             target="_blank"
                             rel="noreferrer"
                             download={latestExcel.name}
-                            className="flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition duration-150 cursor-pointer"
+                            className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50 transition duration-150 cursor-pointer"
                             title={`Tải file: ${latestExcel.name}`}
                           >
                             <DownloadSimpleIcon size={14} weight="bold" />
@@ -3211,7 +3237,7 @@ export function TrelloBoardView({
               <select
                 value={listingPageSize}
                 onChange={(e) => {
-                  setListingPageSize(Number(e.target.value));
+                  chooseOptions({ listingPageSize: Number(e.target.value) });
                   setListingPage(1);
                 }}
                 className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-bold text-slate-700 outline-none cursor-pointer"
@@ -3346,7 +3372,7 @@ export function TrelloBoardView({
                 <select
                   value={brandProfileId}
                   onChange={(e) => {
-                    setBrandProfileId(e.target.value);
+                    chooseBrand(e.target.value);
                     setPendingTemplateUpdate(null);
                     setDuplicatingTemplate(false);
                     setDetectedTemplateBrand("");

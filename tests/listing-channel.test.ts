@@ -3,9 +3,10 @@ import test from "node:test";
 import { basePhoiKey, channelPhoiKey, defaultListingChannel, templatesForChannel } from "@/lib/listing-channel";
 import type { ListingTemplateMetadata } from "@/lib/types";
 
-test("listing channel follows the accounting team, last choice only decides when the team does not", () => {
-  assert.equal(defaultListingChannel(["FBM"], "FBA"), "FBM");
-  assert.equal(defaultListingChannel(["FBA 1", "fba 2"], "FBM"), "FBA");
+test("listing channel follows the accounting team, until the account picks one itself", () => {
+  assert.equal(defaultListingChannel(["FBM"], null), "FBM");
+  assert.equal(defaultListingChannel(["FBA 1", "fba 2"], null), "FBA");
+  assert.equal(defaultListingChannel(["FBM"], "FBA"), "FBA");
   assert.equal(defaultListingChannel(["FBA 2", "FBM"], "FBM"), "FBM");
   assert.equal(defaultListingChannel([], "FBM"), "FBM");
   assert.equal(defaultListingChannel([], null), "FBA");
