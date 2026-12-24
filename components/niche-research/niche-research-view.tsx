@@ -2,6 +2,7 @@
 
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import {
+  ArrowClockwiseIcon,
   ArrowLeftIcon,
   ChartBarIcon,
   ChartLineUpIcon,
@@ -363,6 +364,9 @@ export function NicheResearchView({
   const [runPanel, setRunPanel] = useState<"history" | null>(null);
   const historyOpen = runPanel === "history";
   const historyButton = useRef<HTMLButtonElement>(null);
+  // Nút quét lại ở tiêu đề trang chi tiết: ngách đang gửi, và kết quả gửi (gắn với ngách để đổi ngách không hiện nhầm)
+  const [rescanBusy, setRescanBusy] = useState<string | null>(null);
+  const [rescanNotice, setRescanNotice] = useState<{ watchItemId: string; ok: boolean; text: string } | null>(null);
 
   // Bộ lọc kết quả
   const [tab, setTab] = useState<"products" | "niches" | "keywords" | "blanks">("products");
@@ -768,6 +772,41 @@ export function NicheResearchView({
     setOverviewVersion((v) => v + 1);
   }
 
+  /** Đưa ngách đang xem vào hàng chờ quét (như thêm keyword ở Ngách của tôi, nhưng luôn quét thật). */
+  async function rescan(run: NicheRun) {
+    const watchItemId = run.watchItemId;
+    if (!watchItemId || rescanBusy) return;
+    if (!window.confirm(`Quét lại "${run.seedKeyword}"?\n\nNgách sẽ vào hàng chờ quét, theo dõi tiến độ ở Ngách của tôi.`)) return;
+    setRescanBusy(watchItemId);
+    setRescanNotice(null);
+    try {
+      const res = await fetch("/api/niche-research/scan-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ids: [watchItemId] }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        created?: number;
+        alreadyOpen?: Array<{ requestedByName: string }>;
+      };
+      if (!res.ok) throw new Error(data.error || "Không đưa vào hàng chờ quét được.");
+      const open = data.alreadyOpen?.[0];
+      if (!data.created && !open) throw new Error("Ngách này không còn trong danh sách quét.");
+      setRescanNotice({
+        watchItemId,
+        ok: true,
+        text: open
+          ? `"${run.seedKeyword}" đã có trong hàng chờ quét${open.requestedByName ? ` (${open.requestedByName} yêu cầu)` : ""}.`
+          : `Đã đưa "${run.seedKeyword}" vào hàng chờ quét. Theo dõi tiến độ ở Ngách của tôi.`,
+      });
+    } catch (e) {
+      setRescanNotice({ watchItemId, ok: false, text: e instanceof Error ? e.message : String(e) });
+    } finally {
+      setRescanBusy(null);
+    }
+  }
+
   // Dữ liệu đã tính sẵn nhãn mô hình
   const labeled = useMemo(
     () => (items ?? []).map((row) => ({ row, model: businessModelLabel(row) })),
@@ -1015,6 +1054,19 @@ export function NicheResearchView({
                 Lịch sử
               </button>
             )}
+            {/* Lượt quét store không gắn ngách theo dõi → không có nút */}
+            {isDetail && selectedRun?.watchItemId && (
+              <button
+                type="button"
+                onClick={() => rescan(selectedRun)}
+                disabled={rescanBusy != null}
+                aria-label={`Quét lại ${selectedRun.seedKeyword}`}
+                title="Quét lại ngách này"
+                className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 bg-white text-slate-700 hover:bg-slate-100 disabled:cursor-wait disabled:opacity-70"
+              >
+                <ArrowClockwiseIcon size={18} weight="bold" className={rescanBusy ? "animate-spin" : ""} />
+              </button>
+            )}
           </div>
         </header>
 
@@ -1037,6 +1089,14 @@ export function NicheResearchView({
         </div>
 
 
+        {isDetail && rescanNotice && rescanNotice.watchItemId === selectedRun?.watchItemId && (
+          <div
+            role={rescanNotice.ok ? "status" : "alert"}
+            className={`rounded-xl border px-4 py-3 text-[14px]/[20px] font-semibold ${rescanNotice.ok ? "border-emerald-200 bg-emerald-50 text-emerald-800" : "border-rose-200 bg-rose-50 text-rose-700"}`}
+          >
+            {rescanNotice.text}
+          </div>
+        )}
         {error && (
           <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-[14px]/[20px] font-semibold text-rose-700">
             {error}
