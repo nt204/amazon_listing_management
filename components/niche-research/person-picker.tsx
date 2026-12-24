@@ -1,6 +1,6 @@
 "use client";
 
-// Ô chọn người gửi yêu cầu (Ngách của tôi): Của tôi / Mọi người / bảng thống kê / từng người kèm số ngách, có ô tìm.
+// Ô chọn người gửi yêu cầu (Ngách của tôi): Của tôi / Mọi người (mục con: từng người kèm số ngách) / bảng thống kê, có ô tìm.
 // Bàn phím: ↑ ↓ di chuyển, Enter chọn, Esc đóng. Vẽ qua portal để không bị cắt trong khung overflow-clip.
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -55,11 +55,12 @@ export function PersonPicker({
   const popRef = useRef<HTMLDivElement>(null);
 
   const q = fold(query.trim());
-  const options: Array<{ id: string; name: string; count: number | null; icon: ReactNode }> = [
+  const options: Array<{ id: string; name: string; count: number | null; icon: ReactNode; child?: boolean }> = [
     { id: PICK_MINE, name: "Của tôi", count: mineCount, icon: <IconBox><UserIcon size={17} weight="bold" /></IconBox> },
     { id: PICK_ALL, name: "Mọi người", count: allCount, icon: <IconBox><UsersIcon size={17} weight="bold" /></IconBox> },
+    // Từng người là mục con của "Mọi người"
+    ...people.map((p) => ({ ...p, child: true, icon: <Avatar name={p.name} /> })),
     { id: PICK_TABLE, name: "Thống kê theo người", count: null, icon: <IconBox><ChartBarIcon size={17} weight="bold" /></IconBox> },
-    ...people.map((p) => ({ ...p, icon: <Avatar name={p.name} /> })),
   ];
   const shown = q ? options.filter((o) => fold(o.name).includes(q)) : options;
   const current = options.find((o) => o.id === value) ?? options[1];
@@ -175,7 +176,7 @@ export function PersonPicker({
                 aria-selected={o.id === value}
                 onMouseMove={() => setActive(i)}
                 onClick={() => choose(o.id)}
-                className={`relative flex cursor-pointer items-center gap-2 rounded-lg px-2 py-2 font-semibold ${!q && i === 3 ? "mt-2.5 before:absolute before:inset-x-2 before:-top-1.5 before:border-t before:border-slate-200" : ""} ${i === active ? "bg-slate-100" : ""} ${o.id === value ? "text-[#236E41]" : o.count === 0 ? "text-slate-400" : "text-slate-800"}`}
+                className={`flex cursor-pointer items-center gap-2 px-2 font-semibold ${o.child ? "ml-5 rounded-r-lg border-l-2 border-slate-200 py-1.5 pl-3" : "rounded-lg py-2"} ${!q && o.id === PICK_TABLE ? "sticky -bottom-1.5 mt-1.5 rounded-t-none border-t border-slate-200" : ""} ${i === active ? "bg-slate-100" : "bg-white"} ${o.id === value ? "text-[#236E41]" : o.count === 0 ? "text-slate-400" : "text-slate-800"}`}
               >
                 {o.icon}
                 <span className="min-w-0 flex-1 truncate" title={o.name}>{o.name}</span>
