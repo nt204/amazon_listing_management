@@ -7,6 +7,7 @@ import { trackAiUsage, type AiUsage } from "./ai-usage";
 import { DEFAULT_FILTERS, describeExcluded, type ResearchFilters } from "./filters";
 import { applyCachedChildSales, enqueueChildSales, lookupBatchChildSalesNow } from "./child-sales";
 import { queueH10Backfill } from "./h10-backfill";
+import { carriedRows } from "./merge-scans";
 import { runNicheResearch, type NicheResearchOptions } from "./pipeline";
 import { NETWORK_ERROR_RE, NETWORK_RETRY_MINUTES } from "./watch";
 import { finishScanRequest } from "./scan-requests";
@@ -279,10 +280,23 @@ export async function startNicheRun(input: {
   return { runId, execute };
 }
 
+/** ASIN của lần quét xong ngay trước đó mà lần này không gặp (kết quả ngách = gộp 2 lần quét gần nhất). */
+export async function rowsFromPreviousScan(watchItemId: string, runId: string, rows: NicheResearchRow[]): Promise<NicheResearchRow[]> {
+  const sql = await getDatabaseClient();
+  const [previous] = await sql<{ id: string; at: Date }[]>`
+    SELECT id, COALESCE(finished_at, created_at) AS at FROM niche_research_runs
+    WHERE id <> ${runId} AND status = 'completed'
+      AND (watch_item_id = ${watchItemId} OR id = (SELECT last_run_id FROM niche_watch_items WHERE id = ${watchItemId}))
+    ORDER BY created_at DESC LIMIT 1
+  `;
+  if (!previous) return [];
+  return carriedRows(rows, await getNicheRunItems(previous.id, { includeOffTopic: true }), previous.at);
+}
+
 /** Lưu kết quả một lượt đã chạy xong (dùng cho cả lượt chạy trên server lẫn máy quét từ xa). */
 export async function completeRun(
   runId: string,
-  rows: NicheResearchRow[],
+  scannedRows: NicheResearchRow[],
   progress: string,
   log: string[],
   watchItemId?: string | null,
@@ -292,7 +306,7 @@ export async function completeRun(
   const sql = await getDatabaseClient();
   // Sales riêng ASIN: số con Xray còn mới thì áp luôn (sửa `rows` tại chỗ), ASIN còn thiếu thì đưa vào hàng chờ sau khi lưu.
   // Lỗi ở đây (vd bảng chưa migrate) không được làm hỏng việc lưu lượt.
-  const applied = await applyCachedChildSales(rows).catch((error) => {
+  const applied = await applyCachedChildSales(scannedRows).catch((error) => {
     console.warn("[Sales riêng ASIN] không áp được số con:", error instanceof Error ? error.message : String(error));
     return 0;
   });
@@ -306,7 +320,7 @@ export async function completeRun(
       ).length > 0
     : true;
   if (isImmediateRequest) {
-    const nowRes = await lookupBatchChildSalesNow(rows, { maxAsins: 50 }).catch((error) => {
+    const nowRes = await lookupBatchChildSalesNow(scannedRows, { maxAsins: 50 }).catch((error) => {
       console.warn("[Sales riêng ASIN] Xray ngay lúc xong yêu cầu lỗi:", error instanceof Error ? error.message : String(error));
       return { checked: 0, applied: 0 };
     });
@@ -314,8 +328,17 @@ export async function completeRun(
       log.push(`Sales riêng ASIN (Yêu cầu): Xray tra ngay ${nowRes.applied}/${nowRes.checked} ASIN`);
     }
   }
+  const carried = watchItemId
+    ? await rowsFromPreviousScan(watchItemId, runId, scannedRows).catch((error) => {
+        console.warn("[Gộp 2 lần quét] lỗi, chỉ lưu lần này:", error instanceof Error ? error.message : String(error));
+        return [];
+      })
+    : [];
+  if (carried.length) log.push(`Gộp lần quét trước: thêm ${carried.length} ASIN lần này không gặp`);
+  const rows = [...scannedRows, ...carried];
   await saveItems(runId, rows);
-  await recordScanHistory(sql, rows).catch(warnHistory("lượt quét ngách"));
+  // Lịch sử theo ngày + hàng chờ Xray chỉ tính ASIN thật sự gặp ở lần quét này
+  await recordScanHistory(sql, scannedRows).catch(warnHistory("lượt quét ngách"));
   await sql`
     UPDATE niche_research_runs
     SET status = 'completed', asin_count = ${rows.filter((r) => !r.offTopic).length}, progress = ${progress},
@@ -327,7 +350,7 @@ export async function completeRun(
   `;
   let fromRequest = false;
   if (watchItemId) {
-    await recordWatchRun(watchItemId, runId, "completed", null, rows.filter((r) => !r.offTopic).length).catch(() => {});
+    await recordWatchRun(watchItemId, runId, "completed", null, scannedRows.filter((r) => !r.offTopic).length).catch(() => {});
     fromRequest = await finishScanRequest(watchItemId, runId, {
       status: "completed",
       asinCount: rows.filter((r) => !r.offTopic).length,
@@ -342,7 +365,7 @@ export async function completeRun(
     }).catch(() => false);
   }
   await enqueueChildSales(
-    rows,
+    scannedRows,
     watchItemId ? { fromRequest } : { fromRequest, maxAsins: 40, minGroupSales: 50 },
   ).catch((error) => {
     console.warn("[Sales riêng ASIN] không đưa vào hàng chờ được:", error instanceof Error ? error.message : String(error));

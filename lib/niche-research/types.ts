@@ -265,6 +265,8 @@ export interface NicheResearchRow {
   relevance?: RelevanceLevel;
   /** Phiên bản bộ luật chấm chủ đề (RELEVANCE_VERSION) — khác bản hiện tại thì quét lại chấm lại. */
   relevanceVersion?: number;
+  /** Lần quét này không gặp, mang sang từ lần quét trước (ISO lúc quét lần đó) — merge-scans.ts. */
+  carriedFromAt?: string;
 }
 
 export type RelevanceLevel = "exact" | "close" | "off";

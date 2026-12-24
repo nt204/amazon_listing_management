@@ -553,6 +553,19 @@ test("chỉ có bought (không số SellerSprite / H10, kể cả thiếu giá) 
   assert.equal(toMetrics({ asin: "B000000001", units: 0, month_units: -1 }).salesSource, undefined);
 });
 
+test("gộp 2 lần quét gần nhất: mang sang con lần này không gặp, số mới thắng, không cộng dồn lần thứ 3", async () => {
+  const { carriedRows } = await import("@/lib/niche-research/merge-scans");
+  const row = (asin: string, extra: Record<string, unknown> = {}) =>
+    ({ hit: { asin }, seenAt: ["relevance p1#1"], metrics: null, classification: null, keywords: [], ...extra }) as never as import("@/lib/niche-research/types").NicheResearchRow;
+  const at = new Date("2026-12-24T01:18:00Z");
+  const previous = [row("B000000001"), row("B000000002", { offTopic: true }), row("B000000003", { carriedFromAt: "2026-12-17T00:00:00Z" })];
+  const carried = carriedRows([row("B000000001")], previous, at);
+  assert.deepEqual(carried.map((r) => r.hit.asin), ["B000000002"]);
+  assert.equal(carried[0].offTopic, true);
+  assert.equal(carried[0].carriedFromAt, at.toISOString());
+  assert.deepEqual(carried[0].seenAt, ["lần quét 24/12:", "relevance p1#1"]);
+});
+
 test("tất: bản lưu 'hàng xưởng' trước khi nhận tất in thì phân loại lại", async () => {
   const { canReuse } = await import("@/lib/niche-research/classification-cache");
   const title = "1 Pair Pierogi Socks Polish Food Socks";
