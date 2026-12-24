@@ -2949,53 +2949,45 @@ export function TrelloBoardView({
               </div>
             </div>
 
-            {/* Quick Actions Bar for Listing Column: Select All */}
+            {/* Ô chọn tất cả nằm cùng dòng với parent + Tạo lại, thẳng cột với ô tích của thẻ */}
             {paginatedListingCards.length > 0 && (
-              <div className="mb-2.5 flex items-center justify-between px-1 text-xs text-slate-500">
-                <label className="flex items-center gap-1.5 cursor-pointer hover:text-slate-800">
+              <div className="mb-2.5 flex flex-wrap items-center gap-2 pl-[13px] pr-1">
+                <label className="flex items-center gap-1.5 cursor-pointer text-xs text-slate-500 hover:text-slate-800">
                   <input
                     type="checkbox"
-                    checked={paginatedListingCards.length > 0 && selectedListingCardIds.size === paginatedListingCards.length}
+                    aria-label="Chọn tất cả thẻ trang này"
+                    title={selectedListingCardIds.size === paginatedListingCards.length ? "Bỏ chọn tất cả trang này" : "Chọn tất cả trang này"}
+                    checked={selectedListingCardIds.size === paginatedListingCards.length}
                     onChange={toggleSelectAllListingCards}
-                    className="h-3.5 w-3.5 rounded accent-emerald-600 cursor-pointer"
+                    className="h-4 w-4 rounded accent-emerald-600 cursor-pointer"
                   />
-                  <span className="font-semibold text-[11px]">
-                    {selectedListingCardIds.size === paginatedListingCards.length ? "Bỏ chọn tất cả trang này" : `Chọn tất cả (${paginatedListingCards.length} thẻ)`}
-                  </span>
-                </label>
-                {selectedListingCardIds.size > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setSelectedListingCardIds(new Set())}
-                    className="text-[11px] font-semibold text-slate-400 hover:text-rose-600 underline"
-                  >
-                    Bỏ chọn ({selectedListingCardIds.size})
-                  </button>
-                )}
-              </div>
-            )}
-
-            {relistSkuSets.length > 0 && (
-              <div className="mb-2.5 flex flex-wrap items-center gap-2 px-1">
-                {batchHasVariations && (
-                  <VariationParentPicker
-                    value={relistParent}
-                    onChange={(choice) => setRelistParentEdit({ ...choice, setKey: relistSetKey })}
-                  />
-                )}
-                <button
-                  type="button"
-                  onClick={() => submitListingBatch(
-                    listingCards.filter((card) => selectedListingCardIds.has(card.id)),
-                    relistParent,
+                  {relistSkuSets.length === 0 && (
+                    <span className="font-semibold text-[11px]">Chọn tất cả ({paginatedListingCards.length} thẻ)</span>
                   )}
-                  disabled={!shopId || !templateId || submittingBatch}
-                  title={!shopId || !templateId ? "Hãy chọn shop và blank template trước" : "AI viết lại content, thẻ vẫn ở cột này"}
-                  className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-amber-300 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  <LightningIcon className="h-4 w-4 shrink-0" />
-                  <span>{submittingBatch ? "Đang gửi..." : `Tạo lại (${selectedListingCardIds.size})`}</span>
-                </button>
+                </label>
+                {relistSkuSets.length > 0 && (
+                  <>
+                    {batchHasVariations && (
+                      <VariationParentPicker
+                        value={relistParent}
+                        onChange={(choice) => setRelistParentEdit({ ...choice, setKey: relistSetKey })}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => submitListingBatch(
+                        listingCards.filter((card) => selectedListingCardIds.has(card.id)),
+                        relistParent,
+                      )}
+                      disabled={!shopId || !templateId || submittingBatch}
+                      title={!shopId || !templateId ? "Hãy chọn shop và blank template trước" : "AI viết lại content, thẻ vẫn ở cột này"}
+                      className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-bold text-slate-900 hover:bg-amber-300 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <LightningIcon className="h-4 w-4 shrink-0" />
+                      <span>{submittingBatch ? "Đang gửi..." : `Tạo lại (${selectedListingCardIds.size})`}</span>
+                    </button>
+                  </>
+                )}
               </div>
             )}
 
