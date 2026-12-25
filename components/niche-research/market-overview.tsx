@@ -75,18 +75,17 @@ const COLUMNS: Array<{
   sort?: boolean;
   def: boolean;
 }> = [
-  // Số lượng ASIN
+  // Quy mô: số ASIN, tổng cả ngách
   { id: "podCount", label: "ASIN", sub: "số ASIN thu được", right: true, sort: true, def: true },
-  // Quy mô & doanh số
-  { id: "ownUnits", label: "Units/tháng", sub: "ASIN có số riêng", right: true, sort: true, def: true },
   { id: "ownRevenue", label: "Sales/tháng", sub: "tiền bán được ($)", right: true, sort: true, def: true },
-  { id: "avgUnits", label: "TB units", sub: "units / ASIN có số", right: true, sort: true, def: true },
+  { id: "ownUnits", label: "Units/tháng", sub: "ASIN có số riêng", right: true, sort: true, def: true },
+  // Trung bình mỗi ASIN, giá
   { id: "avgRevenue", label: "TB sales", sub: "tiền / ASIN có số", right: true, sort: true, def: true },
-  // Cạnh tranh
-  { id: "avgReviews", label: "Review TB", sub: "đối thủ mạnh cỡ nào", right: true, sort: true, def: true },
-  // Cơ hội
-  { id: "newWinners", label: "Mới nổi", sub: "người mới vẫn bán được", right: true, sort: true, def: true },
+  { id: "avgUnits", label: "TB units", sub: "units / ASIN có số", right: true, sort: true, def: true },
   { id: "medianPrice", label: "Giá phổ biến", right: true, sort: true, def: true },
+  // Cạnh tranh & cơ hội cho người mới
+  { id: "avgReviews", label: "Review TB", sub: "đối thủ mạnh cỡ nào", right: true, sort: true, def: true },
+  { id: "newWinners", label: "Mới nổi", sub: "người mới vẫn bán được", right: true, sort: true, def: true },
   // Mẫu bán chạy để xem design
   { id: "top", label: "Top bán chạy", sub: "bấm ảnh mở Amazon", def: true },
   // Ẩn mặc định — bật lại ở "Cột"
@@ -163,10 +162,13 @@ const COLUMN_WIDTH: Record<ColumnId, number> = {
 /** Cột Ngách cố định (tên ngách ngắn — để rộng thì tên và số cách xa nhau); cột Top bán chạy lấy phần còn lại. */
 const NICHE_COL_WIDTH = 240;
 
-/** Mũi tên sắp xếp luôn chiếm chỗ (ẩn khi không phải cột đang sắp xếp) để tiêu đề không đổi độ rộng. */
-function SortArrow({ active, asc }: { active: boolean; asc: boolean }) {
+/**
+ * Mũi tên sắp xếp luôn chiếm chỗ (ẩn khi không phải cột đang sắp xếp) để tiêu đề không đổi độ rộng.
+ * Cột số canh phải đặt mũi tên TRƯỚC chữ (before) để mép phải của tên cột thẳng với số.
+ */
+function SortArrow({ active, asc, before = false }: { active: boolean; asc: boolean; before?: boolean }) {
   return (
-    <span aria-hidden="true" className={`ml-1 inline-block w-3 text-center ${active ? "" : "invisible"}`}>
+    <span aria-hidden="true" className={`${before ? "mr-1" : "ml-1"} inline-block w-3 text-center ${active ? "" : "invisible"}`}>
       {active && asc ? "▲" : "▼"}
     </span>
   );
@@ -871,7 +873,8 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
       return s?.materials || "–";
     case "top":
       return (
-        <div className="flex gap-1.5">
+        // Ảnh nằm giữa ô 52px nên kéo sang trái cho ảnh đầu thẳng với tên cột
+        <div className="-ml-2 flex gap-1.5">
           {(s?.top ?? []).map((t) => (
             <a
               key={t.asin}
@@ -1703,8 +1706,9 @@ export function MarketOverview({
                       onClick={() => sortBy(c.id as SortKey)}
                       className="whitespace-nowrap hover:text-[#D1FAE5]"
                     >
+                      {c.right && <SortArrow active={sortKey === c.id} asc={asc} before />}
                       {c.label}
-                      <SortArrow active={sortKey === c.id} asc={asc} />
+                      {!c.right && <SortArrow active={sortKey === c.id} asc={asc} />}
                     </button>
                   ) : (
                     c.label
