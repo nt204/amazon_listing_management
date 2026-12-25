@@ -30,6 +30,8 @@ import {
   generatedListingJsonSchema,
 } from "@/lib/schemas";
 import { optimizeBackendSearchTerms } from "@/lib/search-terms";
+import { findBannedTitlePhrases } from "@/lib/title-banned-phrases";
+import { loadBannedTitlePhrases } from "@/lib/title-banned-phrases-db";
 import { buildTitleBlueprint, type TitleBlueprint } from "@/lib/title-strategy";
 import { analyzeListing } from "@/lib/validation";
 import type {
@@ -46,6 +48,8 @@ export interface GenerationOptions {
   writingFeedback?: string;
   currentListing?: ListingContent;
   reviewInstruction?: string;
+  /** Cụm không được có trong title; bỏ trống thì đọc danh sách chung của team. */
+  bannedTitlePhrases?: readonly string[];
   signal?: AbortSignal;
   onProgress?: (progress: ListingGenerationProgress) => void;
 }
@@ -231,6 +235,9 @@ const FBA_KEYWORD_RULE = `- PRIMARY SEARCH INTENT must contain operator.main_key
 const FBM_KEYWORD_RULE = `- The title must contain operator.main_keyword, or a more specific phrase from operator.keyword_candidates that names the same product (e.g. personalized photo mug instead of personalized mug). Keep the words of the phrase in order, but write the product in the singular, since one item is sold: "horse ornaments" becomes "Horse Ornament". When the phrase does not name the product, name the product right after it.`;
 
 /** Bullet FBM ngắn hơn mức này thì nhờ AI viết lại. */
+// Tránh cụm bị cấm chỉ được đổi cách nói, không được đổi người nhận hay dịp tặng ("Dad" thành "Hunters" là sai sản phẩm).
+const BANNED_PHRASE_REWORDING = `Say the same thing in other words: reorder them, use the singular, or use a close synonym (e.g. "Gifts For Dad" becomes "Dad Gift" or "Present For Dad"), as long as the result is not another listed phrase. Keep the same recipient and occasion; never swap in a different recipient, hobby, or occasion that the product does not support. If no natural wording is left, drop the phrase.`;
+
 const FBM_BULLET_MIN = 300;
 // "No name or date option is included", "photo is the only option": khách tưởng không đổi được tên, năm.
 const FBM_OPTION_DENIAL = /\b(?:no|nor|without)\s+(?:(?:additional|extra|other|custom)\s+)*(?:names?|dates?|years?|text|options?)\b|\bonly\s+(?:the\s+)?(?:photo\b|(?:\w+\s+){0,2}(?:customi[sz]able|personali[sz]\w*|options?|change)\b)/i;
@@ -255,7 +262,9 @@ ${isFbm ? FBM_NOTE_RULE + FBM_TITLE_RULES : FBA_TITLE_RULES}
 ${input.main_keyword.trim()
     ? (isFbm ? FBM_KEYWORD_RULE : FBA_KEYWORD_RULE)
     : "- PRIMARY SEARCH INTENT: no main keyword was supplied. Use the natural shopper phrase for the exact product visible in the images and stated in the description. Never put an SKU or internal code in the listing."}
-- Relevance outranks search volume. Never use a keyword that changes the product type, placement, recipient, or use. Gift intent must not replace the core product type.
+${options.bannedTitlePhrases?.length
+    ? `- Amazon rejects titles containing any of these exact phrases, in any letter case: ${options.bannedTitlePhrases.map((phrase) => JSON.stringify(phrase)).join(", ")}. Never write one in the title, even when it is part of a keyword; this overrides every keyword rule above. ${BANNED_PHRASE_REWORDING} The phrases are fine in the bullets, description, and generic keywords.\n`
+    : ""}- Relevance outranks search volume. Never use a keyword that changes the product type, placement, recipient, or use. Gift intent must not replace the core product type.
 - RECIPIENT must be a specific target person or relationship (e.g. "for Mom", "for Men", "for Teachers") ONLY when supported by input data or by the plain meaning of the design (e.g. Pop Pop means grandpa, a stethoscope design suits nurses, a forecast joke suits meteorologists). NEVER write generic filler phrases like "for buyers", "for gift buyers", "for shoppers", "for customers", or "for recipient". If no specific target recipient is specified, omit the recipient slot completely.
 - Fill every supported slot with distinct information. Omit unsupported slots and their separators; never invent content merely to complete the formula.
 - Write natural Title Case with ordinary punctuation. Do not use quotation marks or the characters ! $ ? _ { } ^ ¬ ¦ unless one appears in the exact supplied brand. Avoid synonym stacking and do not repeat a meaningful word more than twice; grammar words are exempt.
@@ -588,8 +597,10 @@ export function cleanListingForTest(listing: ListingContent, input: ListingInput
 
 export async function generateListing(
   sourceInput: ListingInput,
-  options: GenerationOptions = {},
+  generationOptions: GenerationOptions = {},
 ): Promise<ListingResult> {
+  const bannedTitlePhrases = generationOptions.bannedTitlePhrases ?? await loadBannedTitlePhrases();
+  const options: GenerationOptions = { ...generationOptions, bannedTitlePhrases };
   const startedAt = Date.now();
   const stageTimings: Partial<Record<ListingGenerationStage, number>> = {};
   const runStage = async <T>(stage: ListingGenerationStage, operation: () => Promise<T> | T) => {
@@ -694,6 +705,7 @@ export async function generateListing(
         suppliedFacts: brief.supplied_facts,
         imageFacts: brief.image_facts,
         competitorProfile: input.research.competitor_profile,
+        bannedTitlePhrases,
       }),
     };
   };
@@ -761,9 +773,12 @@ export async function generateListing(
     }
 
     // 2. Title: Amazon không nhận từ lặp quá 2 lần; FBM còn cần đủ dài, ngăn bằng "-" hoặc dấu phẩy, không dùng "and".
+    const bannedIn = (result: typeof current) => findBannedTitlePhrases(result.listing.title, bannedTitlePhrases);
     const titleProblems = (result: typeof current) => {
       const title = result.listing.title;
+      const banned = bannedIn(result);
       return [
+        banned.length ? `Amazon rejects titles containing the exact phrase ${banned.map((phrase) => JSON.stringify(phrase)).join(", ")}. ${BANNED_PHRASE_REWORDING}` : "",
         ...errorsOf(result, (issue) => issue.code === "TITLE_WORD_REPETITION").map((issue) => `${issue.message} Use each of those words at most twice.`),
         fbm && (title.match(/,|\s[-–—]\s/g) || []).length < 2 ? "Separate every part (each keyword, the occasions, the recipient, the design) with \" - \" or commas." : "",
         fbm && title.length < titlePolicy.titleTargetMin - 15
@@ -771,15 +786,24 @@ export async function generateListing(
           : "",
       ].filter(Boolean);
     };
-    const problems = titleProblems(current);
-    if (!problems.length) return current;
-    const draft = await rewrite(`Rewrite only the title. ${problems.join(" ")} Keep every other fact, and keep the bullets, description, and generic keywords unchanged.`);
-    if (!draft) return current;
-    const second = check({ ...current.listing, title: draft.title });
     const shortfall = (result: typeof current) => Math.max(0, titlePolicy.titleTargetMin - result.listing.title.length);
-    const better = titleProblems(second).length < problems.length
-      || (titleProblems(second).length === problems.length && shortfall(second) < shortfall(current));
-    return better ? second : current;
+    // Bỏ được cụm bị cấm quan trọng hơn mọi lỗi khác: còn cụm đó thì Amazon không nhận title.
+    const isBetter = (next: typeof current) => {
+      const banned = bannedIn(next).length - bannedIn(current).length;
+      if (banned) return banned < 0;
+      const count = titleProblems(next).length - titleProblems(current).length;
+      return count ? count < 0 : shortfall(next) < shortfall(current);
+    };
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const problems = titleProblems(current);
+      // Lần hai chỉ dành cho cụm bị cấm.
+      if (!problems.length || (attempt && !bannedIn(current).length)) break;
+      const draft = await rewrite(`Rewrite only the title. ${problems.join(" ")} Keep every other fact, and keep the bullets, description, and generic keywords unchanged.`);
+      if (!draft) break;
+      const next = check({ ...current.listing, title: draft.title });
+      if (isBetter(next)) current = next;
+    }
+    return current;
   });
   return {
     request_id: crypto.randomUUID(),

@@ -14,6 +14,7 @@ import { analyzeListing } from "@/lib/validation";
 import { buildAnalysisContext } from "@/lib/listing-analysis";
 import { getRuleProfile } from "@/lib/rules";
 import { authorize, dataScope, enforceRateLimit, enforceRequestSize, idempotencyKey, routeErrorResponse } from "@/lib/api-guard";
+import { loadBannedTitlePhrases } from "@/lib/title-banned-phrases-db";
 
 export const runtime = "nodejs";
 export const maxDuration = 150;
@@ -69,10 +70,13 @@ export async function POST(request: Request, { params }: RouteContext) {
       [field]: regenerated.listing[field],
     };
     const brief = regenerated.product_analysis || stored.result.product_analysis;
-    const analysis = analyzeListing(content, enrichedInput, buildAnalysisContext(enrichedInput, {
-      product_analysis: brief,
-      competitor_profile: stored.result.competitor_profile,
-    }));
+    const analysis = analyzeListing(content, enrichedInput, {
+      ...buildAnalysisContext(enrichedInput, {
+        product_analysis: brief,
+        competitor_profile: stored.result.competitor_profile,
+      }),
+      bannedTitlePhrases: await loadBannedTitlePhrases(),
+    });
     const result = {
       ...stored.result,
       model_used: regenerated.model_used,

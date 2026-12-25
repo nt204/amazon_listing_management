@@ -2,6 +2,7 @@ import { getPolicy } from "@/lib/policies";
 import { repeatedTitleWords } from "@/lib/listing-sanitizer";
 import { getMarketplaceRules } from "@/lib/rules";
 import { analyzeBackendSearchTerms } from "@/lib/search-terms";
+import { findBannedTitlePhrases } from "@/lib/title-banned-phrases";
 import type {
   CompetitorProfile,
   KeywordUsage,
@@ -20,6 +21,8 @@ export interface ListingAnalysisContext {
   factsToAvoid?: string[];
   policyRisks?: string[];
   blockedTerms?: string[];
+  /** Cụm Amazon chặn trong title, team tự thêm (lib/title-banned-phrases.ts). */
+  bannedTitlePhrases?: readonly string[];
   competitorProfile?: CompetitorProfile;
 }
 
@@ -68,6 +71,7 @@ export function listingReviewNote(errors: readonly ValidationIssue[]) {
     if (issue.code === "TITLE_WORD_REPETITION") {
       return [`tiêu đề lặp từ quá 2 lần (${issue.message.replace(/^.*?: |\.$/g, "")})`];
     }
+    if (issue.code === "TITLE_BANNED_PHRASE") return [`tiêu đề có cụm bị cấm (${issue.message.replace(/^.*?: |\.$/g, "")})`];
     if (issue.field === "title") return ["tiêu đề"];
     if (issue.field === "description") return ["mô tả"];
     const bullet = issue.field.match(/^bullet_points(?:\[(\d+)\])?$/);
@@ -139,8 +143,19 @@ export function analyzeListing(
   const titleKeywords = input.configuration.sales_channel === "FBM"
     ? [input.main_keyword, ...[...input.related_keywords, ...input.backend_keywords].filter((keyword) => keyword.trim().includes(" "))]
     : [input.main_keyword];
+  const bannedPhrases = context.bannedTitlePhrases ?? [];
+  const bannedInTitle = findBannedTitlePhrases(listing.title, bannedPhrases);
+  if (bannedInTitle.length) {
+    errors.push({
+      field: "title",
+      code: "TITLE_BANNED_PHRASE",
+      message: `Title contains phrases Amazon rejects: ${bannedInTitle.join(", ")}.`,
+    });
+  }
+  // Từ khóa chính có cụm bị cấm thì title không thể chép nguyên từ khóa đó.
   if (
     input.main_keyword.trim()
+    && !findBannedTitlePhrases(input.main_keyword, bannedPhrases).length
     && !titleKeywords.some((keyword) => includesPhrase(comparable(listing.title), comparable(keyword)))
   ) {
     errors.push({

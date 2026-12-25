@@ -29,12 +29,12 @@ export function buildAnalysisContext(
   };
 }
 
-export function revalidateStoredListing(stored: StoredListing) {
+export function revalidateStoredListing(stored: StoredListing, bannedTitlePhrases?: readonly string[]) {
   const input = inputWithResultResearch(stored.input, stored.result);
   const analysis = analyzeListing(
     stored.current_listing,
     input,
-    buildAnalysisContext(input, stored.result),
+    { ...buildAnalysisContext(input, stored.result), bannedTitlePhrases },
   );
   const result: ListingResult = {
     ...stored.result,

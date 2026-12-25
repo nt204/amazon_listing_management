@@ -50,6 +50,7 @@ import {
 import { mergedVariationParentSku, skuVariationPrefix } from "@/lib/sku-variation";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
 import { LarkListingNotifyButton } from "@/components/lark-listing-notify-button";
+import { ListingBannedPhrasesButton } from "@/components/listing-banned-phrases-button";
 import { LISTING_TOURS } from "@/lib/guide/listing-tours";
 import { basePhoiKey, channelPhoiKey, templatesForChannel } from "@/lib/listing-channel";
 import { mergeListingOptions, type ListingOptions } from "@/lib/listing-options";
@@ -2107,6 +2108,8 @@ export function TrelloBoardView({
                   </span>
                 )}
               </button>
+
+              <ListingBannedPhrasesButton />
 
               {/* Refresh / Reload Cards Button */}
               <button

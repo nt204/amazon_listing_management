@@ -4,6 +4,7 @@ import { generatedListingSchema } from "@/lib/schemas";
 import { buildAnalysisContext, inputWithResultResearch, revalidateStoredListing } from "@/lib/listing-analysis";
 import { analyzeListing } from "@/lib/validation";
 import { authorize, dataScope, enforceRequestSize, routeErrorResponse } from "@/lib/api-guard";
+import { loadBannedTitlePhrases } from "@/lib/title-banned-phrases-db";
 
 export const runtime = "nodejs";
 
@@ -15,7 +16,7 @@ export async function GET(request: Request, { params }: RouteContext) {
     const { id } = await params;
     const listing = await getListing(scope, id);
     if (!listing) return NextResponse.json({ error: "Listing not found." }, { status: 404 });
-    const current = revalidateStoredListing(listing);
+    const current = revalidateStoredListing(listing, await loadBannedTitlePhrases());
     return NextResponse.json({ listing: { ...listing, input: current.input, result: current.result } });
   } catch (error) {
     return routeErrorResponse(error, "Could not load listing.", 500);
@@ -31,7 +32,10 @@ export async function PUT(request: Request, { params }: RouteContext) {
     if (!stored) return NextResponse.json({ error: "Listing not found." }, { status: 404 });
     const content = generatedListingSchema.parse((await request.json()).listing);
     const input = inputWithResultResearch(stored.input, stored.result);
-    const analysis = analyzeListing(content, input, buildAnalysisContext(input, stored.result));
+    const analysis = analyzeListing(content, input, {
+      ...buildAnalysisContext(input, stored.result),
+      bannedTitlePhrases: await loadBannedTitlePhrases(),
+    });
     const result = {
       ...stored.result,
       status: analysis.policy_validation.passed ? ("success" as const) : ("needs_review" as const),
