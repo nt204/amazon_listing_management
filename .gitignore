@@ -26,7 +26,11 @@ output/ppc-harness/
 output/niche-research/
 output/rnd-gap-scout/
 output/rnd-store/
-.claude/
+# .claude chỉ đưa lên git skill rnd-store, còn lại để riêng từng máy
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/rnd-store/
 
 # Thư viện Python của scripts/*.py trên server (deploy-server.sh cài từ requirements.txt)
 /.python-deps/
