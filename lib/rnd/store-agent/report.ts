@@ -1,6 +1,6 @@
 // Trang kết quả của agent R&D theo store (scripts/rnd-store-agent.ts save). Mọi con số do code điền từ DB; AI chỉ viết lời.
 import {
-  EDGE_SOURCE, measured, soldText, STRONG_SALES, usualBasis, usualVolume, VERDICT_VI, type Gate, type IdeaDecision, type KeywordInfo, type LikeRecord, type MarketFilter, type MarketStat, type PageOne, type PairResult, type ProductResult, type Season,
+  EDGE_SOURCE, measured, soldText, STRONG_SALES, usualBasis, usualVolume, VERDICT_VI, type Demand, type DemandRule, type Gate, type IdeaDecision, type KeywordInfo, type LikeRecord, type MarketFilter, type MarketStat, type PageOne, type PairResult, type ProductResult, type RefFilter, type RefPicks, type Season,
   type TargetStat, type TrackRecord,
 } from "./core";
 
@@ -31,6 +31,8 @@ export interface IdeaInput {
   similar?: { name: string; skus: string[] };
   /** Câu khách gõ, dùng để mở trang 1 Amazon đếm ô đúng ngách (lệnh trang1 phải chạy trước). */
   page?: string;
+  /** Mẫu tham khảo để redesign: mặc định dùng text của market và trang 1 của page. Ghi thêm khi muốn mở rộng sang ngách sát bên. */
+  ref?: RefFilter;
   edge?: Edge;
 }
 /** Vì sao khách mua của mình khi đã có người bán: viết sau khi xem ảnh mẫu bán chạy và lời khách chê. */
@@ -57,6 +59,8 @@ export interface SavedIdeas {
   nicheKinds?: Record<string, string[]>;
   /** Chữ tìm trên thị trường cho ngách của store, khi tên trong Bảng mã không dùng để tìm được ("slp teacher" → "slp|speech therapist"). */
   nicheText?: Record<string, string>;
+  /** Mức lượt tìm R&D của store đặt; không có thì chấm theo từng từ khoá sát. */
+  demandRule?: DemandRule;
   current?: CurrentInput[];
   ideas: IdeaInput[];
   rejected?: Array<{ niche: string; phoi: string; reason: string }>;
@@ -67,6 +71,10 @@ export interface ScoredIdea extends IdeaInput {
   /** Thành tích trong store của phôi và của ngách này. */
   record: { phoi: TrackRecord; niche: TrackRecord };
   stat: MarketStat;
+  /** Mẫu bán chạy ở chất liệu và phôi khác, chỉ để tham khảo redesign. */
+  refs?: RefPicks | null;
+  /** Cộng cả nhóm từ khoá, chỉ có khi store có demandRule. */
+  demand?: Demand | null;
   keywordInfo: KeywordInfo[];
   /** crowd: ý mới có từ bản 3; cặp đang bán không có. */
   gates: { own: Gate; market: Gate; search: Gate; crowd?: Gate };

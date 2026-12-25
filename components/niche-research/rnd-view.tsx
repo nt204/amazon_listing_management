@@ -2,9 +2,9 @@
 
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
 import { useEffect, useRef, useState } from "react";
-import { CaretLeftIcon, CircleNotchIcon, ListChecksIcon, MagnifyingGlassIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
 import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
-import { EDGE_SOURCE, measured, soldText, STRONG_SALES, VERDICT_VI, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
+import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import type { ReportStore } from "@/lib/rnd/store-agent/report-store";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
@@ -40,7 +40,7 @@ const GATE: Record<Gate["state"], { card: string; pill: string; text: string }> 
 const TONE = {
   plan: "border-emerald-200 bg-emerald-50 text-emerald-900", risk: "border-red-200 bg-red-50 text-red-900",
   store: "border-violet-200 bg-violet-50 text-violet-900", search: "border-sky-200 bg-sky-50 text-sky-900", amazon: "border-orange-200 bg-orange-50 text-orange-900",
-  edge: "border-teal-200 bg-teal-50 text-teal-900",
+  edge: "border-teal-200 bg-teal-50 text-teal-900", ref: "border-indigo-200 bg-indigo-50 text-indigo-900",
 };
 /** Màu tiêu đề ba nhóm ở danh sách ý. */
 const GROUP_TONE = { store: TONE.store, niche: TONE.search, phoi: TONE.amazon };
@@ -58,12 +58,13 @@ const Pill = ({ cls, children }: { cls: string; children: React.ReactNode }) => 
 );
 
 /** Một mục của ý: thanh tiêu đề có màu, kèm kết quả chấm của chính mục đó. */
-const Part = ({ title, icon: Mark, tone, gate, children }: { title: string; icon: Icon; tone: keyof typeof TONE; gate?: Gate; children: React.ReactNode }) => (
+const Part = ({ title, icon: Mark, tone, gate, tag, children }: { title: string; icon: Icon; tone: keyof typeof TONE; gate?: Gate; /** Nhãn xám cho mục không chấm điểm. */ tag?: string; children: React.ReactNode }) => (
   <section className={`${cardCls} min-w-0 overflow-hidden`}>
     <h4 className={`flex items-center gap-2 border-b px-4 py-2.5 text-[15px]/[20px] font-bold sm:px-5 ${TONE[tone]}`}>
       <Mark size={18} aria-hidden="true" className="shrink-0" />
       <span className="min-w-0 flex-1">{title}</span>
       {gate && <Pill cls={GATE[gate.state].pill}>{GATE[gate.state].text}</Pill>}
+      {tag && <Pill cls={NEUTRAL}>{tag}</Pill>}
     </h4>
     <div className="px-4 py-4 sm:px-5">{children}</div>
   </section>
@@ -89,6 +90,11 @@ function NumberTable({ head, rows, minWidth = "" }: { head: string[]; rows: Arra
   );
 }
 
+/** "ornament sứ", "mug sứ"; nến thì chất liệu ghi trong dữ liệu là cái cốc đựng nên bỏ. */
+const itemText = (a: AppSample) => [a.pt, a.pt === "candle" ? null : MATERIAL_VI[a.material ?? ""]].filter(Boolean).join(" ");
+/** Nhãn "50+ bought in past month" của Amazon lên trước vì người đọc đối chiếu được ngay; số quét cao hơn thì ghi kèm. */
+const boughtNote = (a: AppSample) => `theo nhãn Amazon${measured(a) && a.sales > a.bought! ? `, quét được ${n(a.sales)}` : ""}`;
+
 function Samples({ samples }: { samples: AppSample[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? samples : samples.slice(0, 10);
@@ -104,9 +110,11 @@ function Samples({ samples }: { samples: AppSample[] }) {
               ) : (
                 <span className="flex aspect-square w-full items-center justify-center rounded-lg border border-slate-200">{a.asin}</span>
               )}
-              <span className="mt-2 block text-[13px]/[20px] font-bold tabular-nums text-slate-900">{soldText(a)}</span>
-              <span className="block">{a.price == null ? "" : `${money(a.price, 2)}, `}{ageText(a.age)}{measured(a) && a.sales >= STRONG_SALES && a.age != null && a.age <= 365 && <span className="text-[#236E41]"> (mới)</span>}</span>
-              <span className="block">{a.reviews == null ? "chưa rõ review" : `${n(a.reviews)} review`}</span>
+              {a.pt && <span className="mt-2 block font-semibold text-indigo-900">{itemText(a)}</span>}
+              <span className={`${a.pt ? "" : "mt-2 "}block text-[13px]/[20px] font-bold tabular-nums text-slate-900`}>{a.bought ? `${n(a.bought)}+ cái/tháng` : soldText(a)}</span>
+              {a.bought && <span className="block tabular-nums">{boughtNote(a)}</span>}
+              <span className="block">{a.price == null ? "" : `${money(a.price, 2)}${a.pt && a.age == null ? "" : ", "}`}{a.pt && a.age == null ? "" : ageText(a.age)}{measured(a) && a.sales >= STRONG_SALES && a.age != null && a.age <= 365 && <span className="text-[#236E41]"> (mới)</span>}</span>
+              {(a.reviews != null || !a.pt) && <span className="block">{a.reviews == null ? "chưa rõ review" : `${n(a.reviews)} review`}</span>}
               <span className="line-clamp-2 text-slate-900 group-hover:underline">{a.title}</span>
             </a>
           </li>
@@ -143,6 +151,8 @@ function seasonText(i: AppIdea) {
 
 /** Bản 1 không ghi căn cứ (undefined) nên in số như cũ. */
 const usualText = (usual: number, basis?: "nam" | "uoc" | null) => (basis === null ? "chưa đủ 12 tháng" : `${basis === "uoc" ? "~" : ""}${n(usual)}`);
+const yearText = (year?: number | null) => (year == null ? "chưa đủ 12 tháng" : n(year));
+const DEMAND_VI = { pass: { cls: "bg-emerald-100 text-emerald-900", text: "Đạt" }, fail: { cls: "bg-amber-100 text-amber-900", text: "Chưa tới" }, unknown: { cls: NEUTRAL, text: "Chưa đủ số" } };
 const verdictCls = (v: AppIdea["base"][number]["verdict"]) => (v === "win" ? "bg-emerald-100 text-emerald-900" : v === "win_weak" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-900");
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
@@ -156,7 +166,7 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
   ];
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
-  const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? b.usual - a.usual || (b.volume ?? 0) - (a.volume ?? 0) : 0));
+  const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? (b.year ?? b.usual) - (a.year ?? a.usual) || (b.volume ?? 0) - (a.volume ?? 0) : 0));
   const look = DECISION[idea.decision];
   return (
     <article className="space-y-3">
@@ -200,23 +210,32 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
         <GroupLine report={report} idea={idea} kind="niche" />
       </Part>
       <Part title="Lượt tìm của khách" icon={MagnifyingGlassIcon} tone="search" gate={idea.gates.search}>
-        {idea.targets && (
+        {idea.demand && (
           <div className="mb-4">
-            <NumberTable head={["Mẫu nên thêm", "Tháng thường", ...(idea.gates.crowd ? ["Đang có người bán"] : []), `Mẫu bán từ ${STRONG_SALES}`]}
-              rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
+            <NumberTable head={["Cộng cả nhóm từ khóa", "Trung bình năm", "Store cần", "Số từ đã cộng", "Kết quả"]}
+              rows={([["Ngách + tên món", idea.demand.item], ["Ngách + quà (gift, present, decor…)", idea.demand.gift]] as const).map(([name, g]) => ({ key: name, cells: [
+                name, g.known ? n(g.year) : "chưa có số", n(g.min), `${n(g.known)}/${n(g.words)}`, <Pill key="s" cls={DEMAND_VI[g.state].cls}>{DEMAND_VI[g.state].text}</Pill>,
+              ] }))} />
+            <p className="mt-1 font-medium text-slate-900">Đạt một trong hai nhóm là đủ. Từ khóa chưa đủ 12 tháng thì chưa cộng.</p>
           </div>
         )}
-        <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
+        {idea.targets && (
+          <div className="mb-4">
+            <NumberTable head={["Mẫu nên thêm", idea.demand ? "Trung bình năm" : "Tháng thường", ...(idea.gates.crowd ? ["Đang có người bán"] : []), `Mẫu bán từ ${STRONG_SALES}`]}
+              rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, idea.demand ? yearText(t.year) : usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
+          </div>
+        )}
+        <NumberTable head={["Keyword (Helium 10)", idea.demand ? "Trung bình năm" : "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
           rows={keywords.map((k) => ({ key: k.keyword, cells: [
             k.keyword,
-            usualText(k.usual, k.basis), n(k.volume), n(k.competing), shortDay(k.fetchedAt),
+            idea.demand ? yearText(k.year) : usualText(k.usual, k.basis), n(k.volume), n(k.competing), shortDay(k.fetchedAt),
           ] }))} />
         {keywords.some((k) => k.basis === "uoc") && (
           <p className="mb-2 mt-1 text-[12px]/[16px] text-slate-700">Dấu ~ là ước tính.</p>
         )}
         <div className={lineCls}>
           <span className="font-semibold">Mùa (SellerSprite)</span>
-          <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn.</span>}</p>
+          <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> {idea.demand ? "Trung bình năm lấy từ SellerSprite, cột lúc tra lấy từ Helium 10, hai nguồn đếm khác nhau." : "Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn."}</span>}</p>
         </div>
       </Part>
       <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" gate={idea.gates.crowd ?? idea.gates.market}>
@@ -228,6 +247,19 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
         </p>
         <Samples samples={idea.samples} />
       </Part>
+      {idea.refs && idea.refs.same.length + idea.refs.other.length > 0 && (
+        <Part title="Tham khảo để redesign" icon={LightbulbIcon} tone="ref" tag="Không tính điểm">
+          <p>
+            Mẫu bán từ {STRONG_SALES} cái/tháng, để xem có vẽ lại lên {idea.phoi} được không. Giá vốn và lãi khác nên không đưa vào phần chấm ở trên.
+          </p>
+          {[{ title: "Cùng loại món, khác chất liệu hoặc ngách sát bên", list: idea.refs.same }, { title: "Phôi khác, đúng ngách này", list: idea.refs.other }].filter((g) => g.list.length > 0).map((g) => (
+            <div key={g.title} className="mt-4 border-t border-slate-200 pt-3">
+              <h5 className={headCls}>{g.title} <span className="font-medium text-slate-700">({g.list.length} mẫu)</span></h5>
+              <Samples samples={g.list} />
+            </div>
+          ))}
+        </Part>
+      )}
     </article>
   );
 }

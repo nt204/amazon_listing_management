@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
-  ownGate, pageOneOf, pairsOf, phoiPrice, proven, sameDesigns, sameKeywords, sameKind, samePriceClass, searchGate, seasonKeywordOf, seasonOf, snapshotSales, soldText, targetCrowdGate, targetGate, thinSlots, trackRecord, usualVolume,
+  analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandWords, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
+  ownGate, pageOneOf, refPicks, seenOnPages, withBought, pairsOf, phoiPrice, proven, sameDesigns, sameKeywords, sameKind, samePriceClass, searchGate, seasonKeywordOf, seasonOf, snapshotSales, soldText, targetCrowdGate, targetGate, thinSlots, trackRecord, usualVolume,
   type KeywordInfo, type LikeRecord, type MarketAsin, type PageHit, type PageOne, type ProductRow, type TargetStat,
 } from "../lib/rnd/store-agent/core";
 import { appReport, ideaSections } from "../lib/rnd/store-agent/app-report";
@@ -144,6 +144,24 @@ test("thị trường: biến thể chỉ khác con số tính một lần, hàn
   assert.deepEqual(oneProductEach(variants).map((a) => a.asin), ["Y50", "CAT", "MUG"]);
   // Cùng parent luôn là một listing
   assert.equal(oneProductEach([m("A", 5, { parent: "P" }), m("B", 9, { parent: "P" })]).length, 1);
+});
+
+test("mức lượt tìm của store: cộng cả nhóm theo trung bình năm, đạt một nhóm là đủ", () => {
+  // Đúng người nhận, bỏ thẻ quà nhà hàng, bỏ từ có trong "not"
+  assert.deepEqual(demandWords(["godmother gifts", "goddaughter gifts from godmother", "godmother jewelry dish", "aunt gifts"], { pt: "jewelry dish", text: "godmother" }),
+    { item: ["godmother jewelry dish"], gift: ["godmother gifts"] });
+  assert.deepEqual(demandWords(["texas roadhouse gift cards", "texas gifts", "boston terrier gifts"], { pt: "mug", text: "texas|boston", not: "terrier" }), { item: [], gift: ["texas gifts"] });
+  const year = (v: number) => Array.from({ length: 12 }, () => v);
+  const item = demandGroup([{ volume: 900, months: year(100) }], 5000);
+  assert.deepEqual([item.year, item.state], [100, "fail"]);
+  // Hàng mùa: tính trung bình cả năm, không lấy số tháng 12
+  assert.equal(demandGroup([{ volume: 60000, months: [...year(0).slice(1), 60000] }], 5000).year, 5000);
+  // Chưa đủ 12 tháng thì không cộng, và chỉ nói "chưa tới" khi phần thiếu không đổi được kết quả
+  assert.deepEqual([demandGroup([{ volume: 6000, months: [] }], 5000), demandGroup([{ volume: 600, months: [] }], 5000), demandGroup([], 5000)].map((g) => g.state), ["unknown", "fail", "unknown"]);
+  const gift = demandGroup([{ volume: 9000, months: year(12000) }], 10000);
+  assert.equal(demandGate({ item, gift }, { state: "weak", note: "" }).state, "pass");
+  assert.equal(demandGate({ item, gift: demandGroup([], 10000) }, { state: "pass", note: "" }).state, "weak");
+  assert.match(demandGate({ item, gift: demandGroup([], 10000) }, { state: "fail", note: "" }).note, /gọi đúng món 100 lượt\/tháng \(cần 5,000\), tìm quà chưa có từ khoá nào/);
 });
 
 test("từ khoá sát: phải đúng ngách và gọi tên phôi; từ khoá rộng không đủ để đạt", () => {
@@ -303,4 +321,39 @@ test("câu nói quá về mẫu của người khác thì bị chặn, câu có 
   assert.equal(overclaim("Chữ trắng. Toàn trò đùa."), "Toàn");
   assert.equal(overclaim("Gần như không ai vẽ chất liệu của năm đó"), "không ai");
   for (const ok of ["Phần lớn có đàn guitar", "Trong các mẫu đã xem chưa thấy khay ra trường", "Hoàn toàn bằng kính, đóng gói an toàn"]) assert.equal(overclaim(ok), null);
+});
+
+const hit = (asin: string, title: string, bought: number | null, priceText = "$14.95"): PageHit => ({ asin, title, priceText, image: "", sponsored: false, position: 1, bought });
+
+test("nhãn bought của Amazon: thay số cả nhóm và số quét thấp hơn, không kéo số quét cao hơn xuống", () => {
+  const seen = seenOnPages([hit("A", "x", 50), hit("A", "x", 300, "$9.90"), hit("B", "x", 50), hit("C", "x", null), hit("D", "x", 50)]);
+  assert.deepEqual(seen.get("A"), { bought: 300, price: 14.95 });
+  const [a, b, c, d] = withBought([
+    m("A", 26, { basis: "rough", group: { sales: 591, variations: 23 } }), m("B", 86, { basis: "asin" }), m("C", 12, { basis: "asin" }), m("D", 25, { basis: "asin" }),
+  ], seen);
+  assert.deepEqual([a.sales, a.basis, a.group], [300, "floor", undefined]);
+  assert.deepEqual([b.sales, c.sales, d.sales], [86, 12, 50]);
+});
+
+test("mẫu tham khảo: khác phôi thì phải đúng ngách, ngách sát bên thì phải cùng loại món; chỉ mẫu có người mua; bỏ quà ngược chiều và hàng không in được", () => {
+  const orn = (asin: string, sales: number, title: string, extra: Partial<MarketAsin> = {}) => m(asin, sales, { pt: "ornament", material: "ceramic", basis: "asin", title, reviews: null, ...extra });
+  const r = refPicks([
+    orn("KNEE", 60, "New Knee Same Me Ornament"), orn("LEG", 900, "Broken Leg Gingerbread Ornament"), orn("WEAK", 20, "New Knee Snowman Ornament"),
+    orn("GROUP", 80, "New Knee Skeleton Dance Ornament", { basis: "rough", group: { sales: 591, variations: 23 } }),
+    orn("SHOWN", 70, "Knee Brace Crystal Keepsake", { material: "glass" }),
+    ...["one", "two", "three"].map((w, i) => orn(`MUG${i}`, 100 - i, `New knee ${w} coffee cup design number ${w}`, { pt: "mug" })),
+  ], [
+    hit("PAGE", "Knee Replacement Candle for Recovery", 200), hit("NOLABEL", "New Knee Blanket", null), hit("CHILI", "New Knee Chili Seasoning", 900),
+    hit("OLD", "Old World Christmas New Knee Ornament", 400), hit("STOCK", "New Knee Tumbler Import", 400), hit("FAR", "Broken Leg Keychain", 700), hit("BASKET", "New Knee Gift Set", 700),
+  ], new Map([["STOCK", { pt: "tumbler", material: "metal", pod: false }], ["BASKET", { pt: "gift set", material: "other", pod: true }]]),
+  { text: "new knee|knee replacement|knee brace", near: "broken leg", core: "new knee|knee replacement" }, "ornament", new Set(["SHOWN"]));
+  assert.deepEqual(r.same.map((a) => a.asin), ["KNEE", "LEG"]);
+  assert.deepEqual(r.other.map((a) => a.asin), ["PAGE", "MUG0", "MUG1"]);
+  const niece = refPicks([], [hit("TO", "Niece Gifts from Aunt - Ring Dish", 100), hit("BACK", "Aunt Gifts from Niece, Jewelry Dish", 500)], new Map(), { text: "niece" }, "ring dish|jewelry dish", new Set());
+  assert.deepEqual(niece.same.map((a) => [a.asin, a.pt, a.price]), [["TO", "ring dish", 14.95]]);
+});
+
+test("câu chấm thị trường ghi rõ chất liệu đã đếm, không để hiểu là cả Amazon", () => {
+  assert.equal(marketGate(marketStat([]), true, 0, "glass").note, "Chưa có mẫu kính nào đo được bán từ 50 cái/tháng");
+  assert.match(marketGate(marketStat([]), true, 0).note, /^Chưa có mẫu nào đo được/);
 });

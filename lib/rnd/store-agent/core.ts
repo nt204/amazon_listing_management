@@ -141,11 +141,19 @@ export const tokens = (text: string) => (text.toLowerCase().match(/[a-z0-9'’]+
 
 /** "a b|c" → khớp khi chứa đủ (a và b) hoặc c, không phân biệt số nhiều. */
 export function matcher(expr: string) {
+  const match = setMatcher(expr);
+  return (text: string) => match(new Set(tokens(text)));
+}
+function setMatcher(expr: string) {
   const groups = expr.split("|").map((g) => tokens(g)).filter((g) => g.length);
-  return (text: string) => {
-    const set = new Set(tokens(text));
-    return groups.some((g) => g.every((t) => set.has(t)));
-  };
+  return (set: Set<string>) => groups.some((g) => g.every((t) => set.has(t)));
+}
+/** Một lượt save lọc cùng danh sách thị trường hàng trăm lần: tách chữ mỗi mẫu một lần rồi nhớ lại. */
+const wordCache = new WeakMap<object, Record<string, Set<string>>>();
+function wordsOf(a: MarketAsin, field: "title" | "niche" | "both"): Set<string> {
+  let seen = wordCache.get(a);
+  if (!seen) wordCache.set(a, (seen = {}));
+  return (seen[field] ??= new Set(tokens(field === "both" ? `${a.title} ${a.niche}` : a[field])));
 }
 
 /** Tiêu đề giống nhau khi bỏ số: "50th Anniversary Ornament" và "60th Anniversary Ornament" là biến thể của một listing. */
@@ -216,14 +224,14 @@ export interface MarketFilter { pt?: string; material?: string; niche?: string; 
 export function filterMarket(all: MarketAsin[], f: MarketFilter): MarketAsin[] {
   const pts = f.pt ? new Set(f.pt.split("|").map((s) => s.trim().toLowerCase())) : null;
   const mats = f.material ? new Set(f.material.split("|").map((s) => s.trim().toLowerCase())) : null;
-  const niche = f.niche ? matcher(f.niche) : null;
-  const text = f.text ? matcher(f.text) : null;
-  const not = f.not ? matcher(f.not) : null;
+  const niche = f.niche ? setMatcher(f.niche) : null;
+  const text = f.text ? setMatcher(f.text) : null;
+  const not = f.not ? setMatcher(f.not) : null;
   const out = new Set(f.exclude ?? []);
   return all.filter((a) =>
     !out.has(a.asin) && !(a.parent && out.has(a.parent)) &&
-    (!pts || pts.has(a.pt)) && (!mats || mats.has(a.material)) && (!niche || niche(a.niche)) &&
-    (!text || text(`${a.title} ${a.niche}`)) && !not?.(a.title));
+    (!pts || pts.has(a.pt)) && (!mats || mats.has(a.material)) && (!niche || niche(wordsOf(a, "niche"))) &&
+    (!text || text(wordsOf(a, "both"))) && !not?.(wordsOf(a, "title")));
 }
 
 /** Mẫu rẻ hơn nửa giá store là hàng khác hạng (que cắm bánh mỏng so với khối trái tim): có người mua ở giá đó không chứng minh họ mua ở giá store. */
@@ -347,24 +355,28 @@ export function ownGate(base: PairResult[], record?: TrackRecord, phoi?: TrackRe
   if (base.some((p) => p.verdict === "win_weak" || p.verdict === "profit")) return { state: "weak", note: "Cặp gốc có lãi nhưng chưa WIN hoặc đang yếu" };
   return { state: "fail", note: "Store chưa có cặp gốc nào có lãi" };
 }
-/** samePhoi = false: bộ lọc đếm mọi phôi, mới chứng minh ngách có người mua chứ chưa chứng minh phôi này. */
 /** Tên phôi có ghi chất liệu ("glass ornament") → chất liệu đó, để bộ lọc thị trường không đếm lẫn đồ gỗ, nhựa. */
 export function materialOf(phoi: string): string | null {
   return ["glass", "ceramic", "wooden", "acrylic", "metal"].find((w) => tokens(phoi).includes(w)) ?? null;
 }
-/** otherMaterials: số mẫu bán tốt cùng loại sản phẩm nhưng khác chất liệu. Cho biết ngách có người mua, không tính là bằng chứng cho phôi. */
-export function marketGate(m: MarketStat, samePhoi = true, otherMaterials = 0): Gate {
+/**
+ * samePhoi = false: bộ lọc đếm mọi phôi, mới chứng minh ngách có người mua chứ chưa chứng minh phôi này.
+ * otherMaterials: số mẫu bán tốt cùng loại sản phẩm nhưng khác chất liệu. Cho biết ngách có người mua, không tính là bằng chứng cho phôi.
+ * material: bộ lọc chỉ đếm chất liệu này, nên câu in ra phải ghi rõ ("chưa có mẫu kính nào"), không để hiểu thành cả Amazon.
+ */
+export function marketGate(m: MarketStat, samePhoi = true, otherMaterials = 0, material: string | null = null): Gate {
+  const kind = material ? `mẫu ${MATERIAL_VI[material] ?? material}` : "mẫu";
   if (samePhoi && otherMaterials > 0) {
-    const own = marketGate(m);
+    const own = marketGate(m, true, 0, material);
     if (own.state === "fail" && otherMaterials >= 5) {
-      return { state: "weak", note: `${m.strong ? `Mới có ${m.strong} mẫu` : "Chưa có mẫu nào"} đúng chất liệu bán từ ${STRONG_SALES} cái/tháng. ${otherMaterials} mẫu chất liệu khác bán được, chỉ để tham khảo` };
+      return { state: "weak", note: `${m.strong ? `Mới có ${m.strong} ${kind}` : `Chưa có ${kind} nào`} bán từ ${STRONG_SALES} cái/tháng. ${otherMaterials} mẫu chất liệu khác bán được, chỉ để tham khảo` };
     }
     return own;
   }
   if (!samePhoi && m.strong >= 2) return { state: "weak", note: `${m.strong} mẫu bán ≥ ${STRONG_SALES}/tháng nhưng tính cả phôi khác, chưa có bằng chứng riêng cho phôi này` };
-  if (m.strong >= 5 && m.strongFresh >= 1) return { state: "pass", note: `${m.strong} mẫu bán từ ${STRONG_SALES} cái/tháng, trong đó ${m.strongFresh} mẫu lên kệ chưa tới 1 năm` };
-  if (m.strong >= 2) return { state: "weak", note: `${m.strong} mẫu bán từ ${STRONG_SALES} cái/tháng, ${m.strongFresh ? `trong đó ${m.strongFresh} mẫu lên kệ chưa tới 1 năm` : "không có mẫu nào dưới 1 năm"}` };
-  return { state: "fail", note: `${m.strong ? `Mới có ${m.strong} mẫu` : "Chưa có mẫu nào"} đo được bán từ ${STRONG_SALES} cái/tháng` };
+  if (m.strong >= 5 && m.strongFresh >= 1) return { state: "pass", note: `${m.strong} ${kind} bán từ ${STRONG_SALES} cái/tháng, trong đó ${m.strongFresh} mẫu lên kệ chưa tới 1 năm` };
+  if (m.strong >= 2) return { state: "weak", note: `${m.strong} ${kind} bán từ ${STRONG_SALES} cái/tháng, ${m.strongFresh ? `trong đó ${m.strongFresh} mẫu lên kệ chưa tới 1 năm` : "không có mẫu nào dưới 1 năm"}` };
+  return { state: "fail", note: `${m.strong ? `Mới có ${m.strong} ${kind}` : `Chưa có ${kind} nào`} đo được bán từ ${STRONG_SALES} cái/tháng` };
 }
 /**
  * Lượt tìm tháng thường, để số lấy đúng dịp lễ không làm ý tưởng đậu oan: trung vị 12 tháng (SellerSprite), không quá số H10 đang có.
@@ -464,9 +476,69 @@ export function closeSearchGate(close: KeywordInfo[], broad: KeywordInfo[]): Gat
   return wideGate.state === "pass" ? { ...wideGate, state: "weak" } : wideGate;
 }
 
+// ---------- Mức lượt tìm riêng của store: cộng cả nhóm từ khoá ----------
+
+/** Mức R&D đặt cho store: cộng mọi từ khoá "ngách + món" (item) và mọi từ khoá "ngách + quà" (gift). Đạt một trong hai là đủ. */
+export interface DemandRule { item: number; gift: number }
+export interface DemandGroup {
+  min: number;
+  /** Số từ khoá trong nhóm, và số từ đủ lịch sử 12 tháng. */
+  words: number; known: number;
+  /** Lượt tìm trung bình mỗi tháng trong 12 tháng gần nhất (SellerSprite), cộng các từ đủ lịch sử. */
+  year: number;
+  /** Lượt tìm lúc tra (H10) của các từ chưa đủ lịch sử: chỉ để biết phần thiếu có thể đổi kết quả không, không cộng vào year. */
+  rest: number;
+  /** unknown: chưa có từ nào, hoặc phần chưa đủ lịch sử đủ lớn để đổi kết quả. */
+  state: "pass" | "fail" | "unknown";
+}
+export interface Demand { item: DemandGroup; gift: DemandGroup }
+/** Trung bình 12 tháng gần nhất, cần ≥ 10 tháng có dòng số. */
+export function yearAverage(months: number[]): number | null {
+  const last = months.slice(-12);
+  return last.length < 10 ? null : Math.round(last.reduce((s, v) => s + v, 0) / last.length);
+}
+const GIFT_WORDS = ["gift", "present", "decor", "decoration", "keepsake", "souvenir"];
+/** "texas roadhouse gift cards", "art institute gift shop": không phải người đi tìm quà. */
+const NOT_A_GIFT = /\bgift (cards?|shops?|bags?|wrap|wrapping|baskets?|certificates?)\b/i;
+/** Chia từ khoá của ngách ra hai nhóm. "goddaughter gifts from godmother" là quà cho con đỡ đầu nên không tính cho godmother. */
+export function demandWords(keywords: string[], f: MarketFilter): { item: string[]; gift: string[] } {
+  const niche = matcher(f.text ?? f.niche ?? "");
+  const not = f.not ? matcher(f.not) : null;
+  const items = itemWords(f.pt);
+  const out = { item: [] as string[], gift: [] as string[] };
+  for (const k of keywords) {
+    if (!niche(k) || not?.(k) || !niche(receiver(k))) continue;
+    const words = new Set(tokens(k));
+    if (items.some((w) => words.has(w))) out.item.push(k);
+    else if (GIFT_WORDS.some((w) => words.has(stem(w))) && !NOT_A_GIFT.test(k)) out.gift.push(k);
+  }
+  return out;
+}
+export function demandGroup(words: Array<{ volume: number; months: number[] }>, min: number): DemandGroup {
+  let year = 0, known = 0, rest = 0;
+  for (const w of words) {
+    const avg = yearAverage(w.months);
+    if (avg == null) rest += w.volume;
+    else { year += avg; known += 1; }
+  }
+  return { min, words: words.length, known, year, rest, state: year >= min ? "pass" : words.length && year + rest < min ? "fail" : "unknown" };
+}
+/** Chưa tới mức thì chỉ ghi "yếu": mức này là sàn nhu cầu, không đoán được mẫu nào win. */
+export function demandGate(d: Demand, base: Gate): Gate {
+  const n = (v: number) => v.toLocaleString("en-US");
+  const best = d.item.state === "pass" ? { name: "gọi đúng món", g: d.item } : d.gift.state === "pass" ? { name: "tìm quà", g: d.gift } : null;
+  if (best) return { state: "pass", note: `Cộng các từ khoá ${best.name} cho ngách này được ${n(best.g.year)} lượt/tháng, trung bình năm (store cần từ ${n(best.g.min)})` };
+  const part = (name: string, g: DemandGroup) => `${name} ${g.words ? `${n(g.year)} lượt/tháng` : "chưa có từ khoá nào"} (cần ${n(g.min)})`;
+  const short = [d.item, d.gift].reduce((s, g) => s + g.words - g.known, 0);
+  return {
+    state: base.state === "fail" ? "fail" : "weak",
+    note: `Chưa tới mức store cần, tính trung bình năm: ${part("gọi đúng món", d.item)}, ${part("tìm quà", d.gift)}${short ? `. Còn ${short} từ khoá chưa đủ 12 tháng nên chưa cộng` : ""}`,
+  };
+}
+
 /** Một mẫu cụ thể được đề xuất (ví dụ năm 5): từ khoá đúng mẫu đó và số mẫu đang bán trên Amazon. */
 /** close: từ khoá đó có gọi tên phôi không ("5 year anniversary ornament" có, "5th anniversary gifts" không). */
-export interface TargetStat { name: string; keyword: string | null; usual: number; strong: number; listings: number; close?: boolean; basis?: "nam" | "uoc" | null; /** Mọi mẫu cùng loại hàng cho đúng mẫu này, mọi chất liệu. */ crowd?: number }
+export interface TargetStat { name: string; keyword: string | null; usual: number; strong: number; listings: number; close?: boolean; /** Trung bình 12 tháng của từ khoá đó; null = chưa đủ. */ year?: number | null; basis?: "nam" | "uoc" | null; /** Mọi mẫu cùng loại hàng cho đúng mẫu này, mọi chất liệu. */ crowd?: number }
 export function targetGate(targets: TargetStat[]): Gate {
   const ok = targets.filter((t) => t.usual >= CLOSE_VOLUME).length;
   const close = targets.filter((t) => t.usual >= CLOSE_VOLUME && t.close).length;
@@ -486,7 +558,11 @@ export const CROWD_LIMIT = 30;
 export const PAGE_FULL = 0.75;
 /** Kết quả trang 1 Amazon khi khách gõ keyword: bao nhiêu ô (không tính quảng cáo) đúng ngách. */
 export interface PageOne { keyword: string; onNiche: number; total: number; date: string }
-export interface PageHit { asin: string; title: string; priceText: string; image: string; sponsored: boolean; position: number }
+export interface PageHit {
+  asin: string; title: string; priceText: string; image: string; sponsored: boolean; position: number;
+  /** Nhãn "300+ bought in past month" Amazon in trên ô (số tối thiểu). null = ô không có nhãn; thiếu = trang mở trước khi tool biết đọc nhãn. */
+  bought?: number | null;
+}
 export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: MarketFilter): PageOne {
   const text = matcher(f.text ?? f.niche ?? keyword);
   const not = f.not ? matcher(f.not) : null;
@@ -501,6 +577,89 @@ export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: Mar
  * nên không cộng thêm ô của trang 1 vào; trang 1 là phép kiểm riêng (PAGE_FULL).
  */
 export const crowdCount = (all: MarketAsin[], f: MarketFilter): number => oneProductEach(filterMarket(all, { ...f, material: undefined })).length;
+/** Giá in trên ô kết quả ("$14.95") → số. */
+export const priceOf = (text: string): number | null => { const v = Number(text.replace(/[^\d.]/g, "")); return v > 0 ? v : null; };
+export interface PageSeen { bought: number | null; price: number | null }
+/** ASIN → nhãn "300+ bought in past month" và giá đang in trên trang 1 (nhãn lấy số lớn nhất nếu ASIN hiện ở nhiều trang). */
+export function seenOnPages(hits: PageHit[]): Map<string, PageSeen> {
+  const out = new Map<string, PageSeen>();
+  for (const h of hits) {
+    const prev = out.get(h.asin);
+    out.set(h.asin, { bought: Math.max(h.bought ?? 0, prev?.bought ?? 0) || null, price: prev?.price ?? priceOf(h.priceText) });
+  }
+  return out;
+}
+/** Nhãn của Amazon cao hơn số quét (hoặc số quét mới là số cả nhóm) thì lấy nhãn: nó là số tối thiểu của đúng mẫu đó. */
+export const withBought = (all: MarketAsin[], seen: Map<string, PageSeen>): MarketAsin[] => all.map((a) => {
+  const b = seen.get(a.asin)?.bought;
+  return b == null || (measured(a) && a.sales >= b) ? a : { ...a, sales: b, basis: "floor" as const, group: undefined };
+});
+
+/** Tên gọi chất liệu khi in ra cho người đọc. */
+export const MATERIAL_VI: Record<string, string> = { glass: "kính", ceramic: "sứ", wooden: "gỗ", acrylic: "mica", metal: "kim loại", fabric: "vải", paper: "giấy", leather: "da", resin: "nhựa resin", plastic: "nhựa", stone: "đá" };
+
+/**
+ * Lọc mẫu để tham khảo redesign: không khoá chất liệu hay phôi. Mỗi mẫu chỉ được khác MỘT thứ so với ý đang xét: khác phôi thì phải đúng ngách (text),
+ * khác ngách (near: ngách sát bên, cùng người nhận) thì phải cùng loại món. Khác cả hai thì lạc: bút của người làm vật lý trị liệu không giúp vẽ ornament cho người mổ gối.
+ */
+export interface RefFilter { text?: string; near?: string; not?: string; exclude?: string[]; /** Câu khách gõ, đã mở bằng lệnh trang1. */ pages?: string[] }
+/** Phân loại đã có trong DB của một ASIN. pod = false: hàng nhập sẵn, không in theo mẫu được. */
+export interface AsinKind { pt: string | null; material: string | null; pod: boolean }
+export interface RefPicks { same: MarketAsin[]; other: MarketAsin[] }
+/** Tối đa chừng này mẫu cùng loại món, và chừng này mẫu cho MỖI phôi khác (để thấy nhiều loại món thay vì mười cái cốc). */
+export const REF_SAME = 15;
+export const REF_OTHER = 10;
+export const REF_PER_PT = 2;
+/** Món in theo mẫu được, đọc từ tiêu đề khi ASIN chưa có phân loại. Tên cụ thể đứng trước ("jewelry tray with keychain" là khay). */
+const PRINTABLE = ["jewelry dish", "ring dish", "trinket dish", "jewelry tray", "trinket tray", "kitchen towel", "cutting board", "makeup bag", "wine bag", "tote bag", "night light", "mason jar", "picture frame", "wine glass", "keepsake box",
+  "compact mirror", "cake topper", "handkerchief", "suncatcher", "ornament", "tumbler", "mug", "candle", "keychain", "plaque", "blanket", "pillow", "coaster", "magnet", "sweatshirt", "shirt", "necklace", "doormat", "sign", "card"];
+const printableOf = (title: string) => PRINTABLE.find((name) => matcher(name)(title)) ?? null;
+/** Hãng thuỷ tinh thổi, hàng sưu tầm, đồ móc len: không vẽ lại thành mẫu in được. */
+const NOT_PRINT = /old world christmas|kurt adler|hallmark|\bblown\b|crochet|\bplush/i;
+/** Bộ quà nhiều món, bút: không có một hình để vẽ lại. */
+const NO_ARTWORK = new Set(["gift basket", "gift set", "gift box", "pen"]);
+/** "Aunt Gifts from Niece" là quà cho dì: bỏ phần "from …" rồi mới xem tiêu đề có gọi đúng người nhận không. */
+const receiver = (title: string) => title.replace(/\bfrom\b[^,|.–-]*/gi, " ");
+/**
+ * Mẫu bán từ STRONG_SALES cái/tháng để người làm mẫu xem có vẽ lại lên phôi của mình được không: same = cùng loại món (mọi chất liệu, cả ngách sát bên), other = phôi khác nhưng đúng ngách.
+ * Không đưa vào điểm nào: khác phôi thì giá vốn và lãi khác. Nguồn: dữ liệu quét + trang 1 Amazon (chỉ ô có nhãn "bought").
+ * all phải qua withBought trước. core: chữ của đúng ngách, xếp lên trước ngách sát bên. skip: ASIN đã hiện ở khối cạnh tranh.
+ */
+export function refPicks(all: MarketAsin[], hits: PageHit[], kinds: Map<string, AsinKind>, f: RefFilter & { text: string; core?: string }, pt: string | undefined, skip: Set<string>): RefPicks {
+  const scope = [f.text, f.near].filter(Boolean).join("|");
+  const match = matcher(scope);
+  const exact = matcher(f.text);
+  const text = (title: string) => match(receiver(title)) && !NOT_PRINT.test(title);
+  const core = f.core ? matcher(f.core) : () => true;
+  const not = f.not ? matcher(f.not) : null;
+  const out = new Set(f.exclude ?? []);
+  const known = new Set(all.map((a) => a.asin));
+  const onPage = new Map<string, MarketAsin>();
+  for (const h of hits) {
+    const kind = kinds.get(h.asin);
+    const item = kind?.pt || printableOf(h.title);
+    if (!h.bought || !item || known.has(h.asin) || onPage.has(h.asin) || kind?.pod === false || !text(h.title) || not?.(h.title)) continue;
+    onPage.set(h.asin, {
+      asin: h.asin, niche: "", pt: item, material: kind?.material ?? materialOf(h.title) ?? "", form: "", title: h.title,
+      sales: h.bought, basis: "floor", price: priceOf(h.priceText), reviews: null, age: null, parent: null,
+    });
+  }
+  // Nhãn ngách do AI gắn hay rộng quá (túi đựng đồ nam gắn "wedding anniversary") nên ở đây chỉ tin chữ trong tiêu đề
+  const sold = [...filterMarket(all, { text: scope, not: f.not }).filter((a) => text(a.title)), ...onPage.values()].filter((a) => measured(a) && a.sales >= STRONG_SALES && !out.has(a.asin) && !skip.has(a.asin));
+  const every = oneProductEach(sold);
+  const list = [...every.filter((a) => core(a.title)), ...every.filter((a) => !core(a.title))];
+  const pts = new Set((pt ?? "").split("|").map((x) => x.trim().toLowerCase()).filter(Boolean));
+  const perPt = new Map<string, number>();
+  return {
+    same: list.filter((a) => pts.has(a.pt)).slice(0, REF_SAME),
+    other: list.filter((a) => {
+      if (pts.has(a.pt) || NO_ARTWORK.has(a.pt) || !exact(receiver(a.title))) return false;
+      const n = (perPt.get(a.pt) ?? 0) + 1;
+      perPt.set(a.pt, n);
+      return n <= REF_PER_PT;
+    }).slice(0, REF_OTHER),
+  };
+}
 /** Chữ không gọi tên ngách nào: chất liệu, màu, cỡ, "gift", "personalized"… */
 const NOT_NICHE = new Set(["gift", "for", "a", "an", "the", "of", "and", "in", "to", "with", "my", "our", "your", "is", "on", "that", "from", "christmas", "xmas", "tree", "hanging", "holiday", "decoration", "decor", "glass", "crystal", "ceramic", "acrylic", "wooden", "wood", "metal",
   "women", "men", "woman", "man", "her", "him", "unique", "funny", "cute", "best", "set", "large", "small", "mini", "new", "idea", "stuff", "present", "keepsake", "year", "11oz", "20oz", "oz", "pack", "color", "colored", "black", "white", "red", "blue", "green", "pink", "gold", "silver", "window", "outdoor", "indoor"].map(stem));

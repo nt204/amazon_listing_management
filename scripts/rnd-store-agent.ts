@@ -22,10 +22,11 @@ import { join } from "node:path";
 import postgres from "postgres";
 
 import { normalizeKeyword } from "../lib/ppc/search-volume";
+import { parseBoughtPastMonth } from "../lib/niche-research/types";
 import { ipRiskOf } from "../lib/rnd/ip-risk";
 import {
-  analyzeProducts, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven,
-  sameDesigns, sameKeywords, sameKind, seasonOf, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI,
+  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandWords, yearAverage, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
+  sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
@@ -344,10 +345,10 @@ async function pageOneCommand() {
   const date = new Date().toISOString().slice(0, 10);
   const { fetchAmazonSearchFast } = await import("../lib/niche-research/amazon-search");
   await fetchAmazonSearchFast(queries, {
-    pages: 1, concurrency: 1,
+    pages: 1, concurrency: 2,
     onPage: (query, hits) => {
       if (!hits.length) return;
-      pages[query] = { date, hits: hits.map(({ asin, title, priceText, image, sponsored, position }) => ({ asin, title, priceText, image, sponsored, position })) };
+      pages[query] = { date, hits: hits.map(({ asin, title, priceText, image, sponsored, position, boughtText }) => ({ asin, title, priceText, image, sponsored, position, bought: parseBoughtPastMonth(boughtText) })) };
       writeFileSync(PAGE_FILE, JSON.stringify(pages));
     },
   });
@@ -486,8 +487,14 @@ async function saveCommand() {
   const input = JSON.parse(readFileSync(opt("file") ?? join(dir, "ideas.json"), "utf8")) as SavedIdeas;
   if (input.store?.toUpperCase() !== store.name.toUpperCase()) throw new Error(`File ghi store "${input.store}", không phải ${store.name}.`);
   const { products, pairs, lastMonth } = await loadStore(store);
-  const allMarket = loadMarket();
   const pages = loadPages();
+  const freshPage = (kw?: string) => {
+    const page = kw ? pages[normalizeKeyword(kw)] : undefined;
+    return page && (Date.now() - Date.parse(page.date)) / 864e5 <= PAGE_DAYS ? page : undefined;
+  };
+  const seenPages = seenOnPages(Object.keys(pages).flatMap((kw) => freshPage(kw)?.hits ?? []));
+  const allMarket = withBought(loadMarket(), seenPages);
+  const known = new Set(allMarket.map((a) => a.asin));
   const titleOf = new Map([...Object.values(pages).flatMap((p) => p.hits), ...allMarket].map((a) => [a.asin, a.title]));
   const marketDate = existsSync(META_FILE) ? (JSON.parse(readFileSync(META_FILE, "utf8")) as { marketDate: string | null }).marketDate : null;
   const marketMonth = marketDate ? Number(marketDate.slice(5, 7)) : null;
@@ -499,6 +506,20 @@ async function saveCommand() {
   if (!current.length && !input.ideas.some((i) => i.direction === "them_mau")) errors.push('Thiếu "current": chứng minh các cặp đang win còn nhu cầu');
   const inputs = [...current, ...input.ideas];
   const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
+  // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, theo trung bình 12 tháng
+  const rule = input.demandRule;
+  const kwVolume = new Map(rule ? loadKeywords().map((k) => [k[0], k[1]]) : []);
+  const kwAll = Array.from(kwVolume.keys());
+  const kwGroups = inputs.map((i) => {
+    if (!rule) return null;
+    const g = demandWords(kwAll, i.market ?? {});
+    return { item: g.item.filter((k) => !ipRiskOf(k)), gift: g.gift.filter((k) => !ipRiskOf(k)) };
+  });
+  const kwNeed = Array.from(new Set(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : []))));
+  const kwMonths = new Map(kwNeed.length ? (await sql<{ k: string; v: number[] }[]>`
+    SELECT keyword_norm AS k, array_agg(search_volume ORDER BY month) AS v FROM keyword_volume_monthly
+    WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm = ANY(${kwNeed}) GROUP BY 1`).map((r) => [r.k, r.v.map(Number)]) : []);
+  const sumOf = (words: string[], min: number) => demandGroup(words.map((k) => ({ volume: kwVolume.get(k) ?? 0, months: kwMonths.get(k) ?? [] })), min);
   // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
   const kinds = Object.entries(input.nicheKinds ?? {});
   const kindOf = new Map<string, string>();
@@ -512,6 +533,17 @@ async function saveCommand() {
   if (noKind.length) errors.push(`nicheKinds thiếu ${noKind.length} ngách của store: ${noKind.join(", ")}`);
   const skuPair = new Map(products.map((p) => [p.sku, `${p.niche}|${p.phoi}`]));
   const find = (niche: string, phoi: string) => pairs.find((p) => p.niche === niche.trim().toLowerCase() && p.phoi === phoi.trim().toLowerCase());
+  // Ô trang 1 dùng làm mẫu tham khảo: hỏi DB xem là món gì, có in theo mẫu được không, có phải hàng của team không
+  const refPages = (i: IdeaInput) => Array.from(new Set([i.page, ...(i.ref?.pages ?? [])].filter((kw): kw is string => Boolean(kw))));
+  const refHits = Array.from(new Set(inputs.filter((i) => i.direction !== "hien_co").flatMap((i) => refPages(i).flatMap((kw) => freshPage(kw)?.hits ?? [])).filter((h) => h.bought).map((h) => h.asin)));
+  const [kindRows, ourRows] = refHits.length ? await Promise.all([
+    sql<{ asin: string; pt: string | null; material: string | null; production: string | null }[]>`
+      SELECT DISTINCT ON (asin) asin, lower(classification->>'productType') AS pt, classification->>'material' AS material, classification->>'production' AS production
+      FROM niche_asin_classifications WHERE asin = ANY(${refHits}) ORDER BY asin, updated_at DESC`,
+    sql<{ asin: string }[]>`SELECT asin FROM accounting_sku_master WHERE asin = ANY(${refHits}) UNION SELECT asin FROM accounting_sku_master_fbm WHERE asin = ANY(${refHits})`,
+  ]) : [[], []];
+  const kindOfAsin = new Map<string, AsinKind>(kindRows.map((k) => [k.asin, { pt: k.pt, material: k.material, pod: k.production === "pod" }]));
+  const ourAsins = new Set(ourRows.map((o) => o.asin));
   const seen = new Set<string>();
   const ideas = inputs.map((idea, index) => {
     const at = `Ý tưởng ${index + 1} (${idea.niche} × ${idea.phoi})`;
@@ -574,7 +606,7 @@ async function saveCommand() {
       const best = topKeyword(searched) ?? [...searched].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
       if (!best) errors.push(`${at}: ${t.name} chưa có keyword nào có lượt tìm`);
       const mine = marketStat(filterMarket(found, { text: t.text }));
-      return { name: t.name, crowd: crowdCount(allMarket, { ...idea.market, text: t.text }), keyword: best?.keyword ?? null, usual: best ? usualVolume(best) : 0, strong: mine.strong, listings: mine.listings, basis: best ? usualBasis(best) : null,
+      return { name: t.name, crowd: crowdCount(allMarket, { ...idea.market, text: t.text }), keyword: best?.keyword ?? null, usual: best ? usualVolume(best) : 0, strong: mine.strong, listings: mine.listings, basis: best ? usualBasis(best) : null, year: best ? yearAverage(best.months.map((m) => m.volume)) : null,
         close: best ? isClose(best.keyword, { ...idea.market, text: idea.closeText ?? idea.market?.text }) : false };
     });
     const close = keywords.filter((k) => isClose(k.keyword, { ...idea.market, text: idea.closeText ?? idea.market?.text }));
@@ -596,11 +628,14 @@ async function saveCommand() {
     const crowdedNiches = isNew && idea.kind && phoiMade
       ? (input.nicheKinds?.[idea.kind] ?? []).filter((n) => crowdCount(allMarket, { pt: idea.market?.pt, text: input.nicheText?.[n] ?? n }) >= CROWD_LIMIT) : [];
     const crowdedLike = isNew && idea.kind && phoiMade ? sameKind(pairs, idea.kind, crowdedNiches, idea.niche, idea.phoi) : null;
+    const groups = kwGroups[index];
+    const demand = rule && groups ? { item: sumOf(groups.item, rule.item), gift: sumOf(groups.gift, rule.gift) } : null;
+    const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
     const gates = {
       ...(isNew ? { crowd: crowdGate(crowd, pageOne, crowdedLike) } : targetStats ? { crowd: targetCrowdGate(targetStats, like) } : {}),
       own: baseGate.state === "fail" || !like ? baseGate : likeGate(like, idea.similar ? "mẫu" : "ngách"),
-      market: marketGate(stat, Boolean(idea.market?.pt), others),
-      search: targetStats ? targetGate(targetStats) : closeSearchGate(close, broad),
+      market: marketGate(stat, Boolean(idea.market?.pt), others, idea.market?.material ?? null),
+      search: demand ? demandGate(demand, searchBase) : searchBase,
     };
     // Cặp đang win thì chính nó là bằng chứng
     const isProven = idea.direction === "hien_co" || proven(like);
@@ -612,8 +647,15 @@ async function saveCommand() {
     if (season?.seasonal && marketMonth === season.peakMonth && stat.strong) gates.market = { ...gates.market, note: `${gates.market.note}. Số bán lấy đúng tháng cao điểm, ngày thường thấp hơn` };
     const decision = decideIdea(gates, isProven);
     if (isNew && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
+    // Mẫu tham khảo để redesign: mọi chất liệu và phôi, không vào điểm nào ở trên
+    for (const kw of idea.ref?.pages ?? []) if (!freshPage(kw)) errors.push(`${at}: ref.pages "${kw}" chưa mở trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${kw}"`);
+    const refText = idea.ref?.text ?? idea.market?.text ?? idea.market?.niche;
+    const refs = idea.direction === "hien_co" || !refText ? null : refPicks(
+      filterMarket(allMarket, { text: [refText, idea.ref?.near].filter(Boolean).join("|") }).filter((a) => a.sales >= STRONG_SALES && !ipRiskOf(a.title)),
+      refPages(idea).flatMap((kw) => freshPage(kw)?.hits ?? []).filter((h) => h.bought && !known.has(h.asin) && !ourAsins.has(h.asin) && !ipRiskOf(h.title)), kindOfAsin,
+      { ...idea.ref, text: refText, core: idea.market?.text ?? idea.market?.niche, not: idea.ref?.not ?? idea.market?.not }, idea.market?.pt, new Set(stat.top.map((a) => a.asin)));
     return {
-      ...idea, edge, base, record, stat, keywordInfo: keywords, gates, decision, season, ownPrice: price,
+      ...idea, edge, base, record, stat, refs, demand, keywordInfo: keywords, gates, decision, season, ownPrice: price,
       seasonKeyword: seasonKeyword?.keyword ?? null, launch: launchBy(season, new Date()),
       like, targetStats, crowd, pageOne, closeKeywords: close.map((k) => k.keyword),
     };
@@ -626,7 +668,7 @@ async function saveCommand() {
   const order = { "Nên làm": 0, "Test nhỏ": 1, "Chưa đủ căn cứ": 2 };
   ideas.sort((a, b) => order[a.decision] - order[b.decision]);
   // Ảnh mẫu thị trường (tra theo ASIN, có index)
-  const asins = Array.from(new Set(ideas.flatMap((i) => i.stat.top.map((a) => a.asin))));
+  const asins = Array.from(new Set(ideas.flatMap((i) => [...i.stat.top, ...(i.refs?.same ?? []), ...(i.refs?.other ?? [])].map((a) => a.asin))));
   const imgs = asins.length
     ? await sql<{ asin: string; image: string | null }[]>`
         SELECT DISTINCT ON (asin) asin, COALESCE(NULLIF(data->'hit'->>'image', ''), data->'metrics'->>'image') AS image
@@ -638,8 +680,9 @@ async function saveCommand() {
   };
   writeFileSync(join(dir, "result.json"), JSON.stringify(data, null, 1));
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
+  for (const h of Object.values(pages).flatMap((p) => p.hits)) if (h.image && !images.get(h.asin)) images.set(h.asin, h.image);
   writeFileSync(join(dir, "report.html"), storeReport(data, products, pairs, images));
-  writeFileSync(join(dir, "app.json"), JSON.stringify(appReport(data, products, pairs, images, marketDate)));
+  writeFileSync(join(dir, "app.json"), JSON.stringify(appReport(data, products, pairs, images, marketDate, seenPages)));
   console.log(`${store.name}: ${ideas.length} ý tưởng → ${join(dir, "report.html")}`);
   for (const i of ideas) {
     line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.crowd?.note ?? i.gates.market.note, i.gates.search.note,

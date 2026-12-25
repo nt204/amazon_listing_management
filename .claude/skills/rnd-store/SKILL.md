@@ -35,7 +35,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
 | `kw --has="gun gift\|ammo"` | Keyword có sẵn trong kho H10 |
 | `khe --pt="jewelry dish\|trinket dish" [--min=300]` | Ngách nào có người tìm đúng món này mà còn dưới 30 mẫu. Mới là danh sách để nghĩ |
-| `trang1 --kw="a;b" [--text=] [--not=]` | Mở trang 1 Amazon: bao nhiêu ô đúng ngách. Lưu lại 30 ngày cho `save` |
+| `trang1 --kw="a;b" [--text=] [--not=]` | Mở trang 1 Amazon: bao nhiêu ô đúng ngách, kèm nhãn "50+ bought in past month" và giá từng ô. Lưu lại 30 ngày cho `save` |
 | `soi --text= --pt= [--not=] [--page="kw"] --name=ten` | Ghép ảnh mẫu bán chạy của người khác thành một tấm; mở bằng Read |
 | `khen-che --asins=A,B` | Khách khen gì, chê gì ở mẫu bán chạy (mục "Customers say", ai cũng xem được) |
 | `sv --kw="a;b;c" [--magnet=5]` | Lượt tìm lúc tra, tháng thường, mùa vụ. `--magnet` tra thêm từ còn thiếu, mỗi từ một lượt quota; không chạy hai lượt `--magnet` cùng lúc |
@@ -73,6 +73,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 - `market` luôn ghi `pt` của đúng phôi. Chỉ bỏ `pt` khi crawl chưa có phôi đó trong ngách; lúc đó cổng chỉ được tối đa "yếu".
 - So giá: mẫu thị trường rẻ hơn hẳn giá store đang bán phôi đó thì nói thẳng trong `risk`. Tool không đếm mẫu rẻ hơn **nửa giá store** (`CHEAP_RATIO`): que cắm bánh 6 đô không chứng minh khách mua khối trái tim 16 đô.
 - Nhìn cột **tháng thường**, không nhìn số lúc tra: tháng 11–12 phồng vài lần vì Giáng sinh.
+- **Mức của store** (`demandRule`, do R&D đặt; MALFIRST: 5.000 cho "ngách + món", 10.000 cho "ngách + quà", đạt một là đủ). Tool tự cộng mọi keyword trong kho nhắc tới ngách, lấy trung bình 12 tháng. Keyword chưa đủ 12 tháng thì không cộng, chỉ đếm là còn thiếu. Lọc theo `text` và `not` của `market`, nên từ dính nghĩa khác phải nằm trong `not` ("boston terrier gifts" là giống chó). Mức này là sàn nhu cầu, không đoán được mẫu nào win: cặp cũ đạt mức win 55/128, chưa tới mức win 24/56, cùng 43%.
 - Bẫy chữ: "ninja blend boss tumbler" không phải boss, "pokemon 30th anniversary" không phải anniversary, "kpop demon hunters" không phải hunting.
 - Bỏ ý dính thương hiệu, phim, đội thể thao, nhân vật, bài hát.
 
@@ -84,6 +85,12 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 - Chỉ xem được một phần Amazon nên không nói tuyệt đối ("không ai", "không mẫu nào", "mẫu nào cũng", "toàn", "duy nhất"): `save` chặn các chữ này. Viết "phần lớn…", "trong các mẫu đã xem chưa thấy…", và nêu luôn mẫu gần giống đã có người làm.
 - Mẫu định làm mà trang 1 đã có gần y hệt (cùng câu, cùng kiểu trình bày) thì chuyển xuống `rejected`.
 - Lời khách của sản phẩm khác ngách thì câu chữ phải nói rõ là món nào ("khay cùng cỡ gửi con gái bị chê nhỏ"); màn hình tự hiện tên sản phẩm cạnh lời khách.
+
+**5c. Mẫu tham khảo để redesign** (`ref`, mọi ý trong `ideas`). Xem cạnh tranh và tìm ý vẽ là hai việc khác nhau:
+- **Cạnh tranh** chỉ xét mẫu cùng phôi, và có tính điểm.
+- **Tham khảo** lấy mẫu bán từ 50 cái/tháng ở mọi chất liệu và phôi, để người làm mẫu xem có vẽ lại lên phôi của mình được không. Không tính điểm, vì giá vốn và lãi khác.
+
+Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà của ngách ("knee replacement gifts"), món khác ("granddaughter ornament"), ngách sát bên ("broken leg ornament"). Mỗi mẫu chỉ được khác **một thứ**: khác phôi thì phải đúng ngách (`ref.text`, có thể thêm cách gọi khác của chính ngách đó), khác ngách thì phải cùng loại món (`ref.near`, ngách sát bên). Ngách sát bên phải **cùng người nhận**: người gãy chân gần với người mổ gối, còn người làm nghề vật lý trị liệu thì không. `save` tự bỏ hàng của team, hàng dính thương hiệu, thủy tinh thổi, đồ móc len và quà ngược chiều ("Aunt Gifts from Niece" không phải quà cho cháu gái). Sau `save` đọc hết tiêu đề **và mở ảnh** trong `refs`, hỏi từng mẫu "người nhận có phải người trong ngách này không", mẫu lạc thì thêm vào `ref.exclude` hoặc `ref.not`. Số mới có thể làm sai câu đã viết ("chưa thấy mẫu nào bán mạnh"): đọc lại `reason`, `risk`, `edge`.
 
 **6. Viết `output/rnd-store/<STORE>/ideas.json`**, 8–14 ý ngoài `current`. Ít mà chắc hơn là đủ số. Ý đã cân nhắc rồi bỏ thì ghi vào `rejected` kèm lý do.
 
@@ -99,6 +106,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
     "market": { "pt": "tumbler", "text": "gun lover|shotgun|ammo" },
     "keywords": ["gun gifts for men", "shotgun shell tumbler"],
     "page": "gun lover tumbler",
+    "ref": { "text": "gun lover|shotgun|ammo", "near": "hunting", "pages": ["gun gifts for men", "hunting ornament"], "not": "toy", "exclude": [] },
     "kind": "sở thích",
     "edge": { "seen": "…", "gap": "…", "ours": "…", "worth": "…", "quotes": [{ "asin": "B0…", "text": "lời khách, chép nguyên" }] },
     "reason": "Vì sao người này mua đúng món này",
@@ -111,6 +119,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
   }],
   "nicheKinds": { "sở thích": ["hunting", "golf"], "nghề nghiệp": ["police"] },
   "nicheText": { "hunting": "hunting|hunter|deer" },
+  "demandRule": { "item": 5000, "gift": 10000 },
   "rejected": [{ "niche": "golf", "phoi": "bullet tumbler", "reason": "…" }],
   "notes": "Điều người đọc cần biết về độ tin cậy"
 }
@@ -140,7 +149,8 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 |---|---|---|---|
 | Store đang có | Ý mới: từ 4 ngách **cùng kiểu** trên đúng phôi này đã có kết quả và ≥ 3/4 win. Cặp đang bán: đang WIN | Chưa đủ 4 ngách cùng kiểu, hoặc win dưới 3/4; hoặc store chưa làm phôi này | Không có cặp gốc có lãi |
 | Đông hay ít | Dưới 30 mẫu **và** trang 1 kín dưới 3/4. Thêm mẫu cho cặp đang win: ít nhất nửa số mẫu đề xuất dưới 30 | Đã đông nhưng store từng win ≥ 3/4 trong ≥ 4 ngách cùng kiểu cũng đông như vậy: thử một mẫu | Đã đông và store chưa từng thắng ở chỗ như vậy |
-| Khách tìm | Keyword **sát** ≥ 500 vào tháng thường (chỉ tính keyword đủ 12 tháng) | Keyword sát nhỏ hoặc theo mùa, mới có keyword rộng | Gần như không ai tìm |
+| Khách tìm (store có `demandRule`) | Cộng cả nhóm keyword, trung bình 12 tháng: "ngách + món" đạt mức `item` **hoặc** "ngách + quà" đạt mức `gift` | Chưa nhóm nào tới mức | Chưa tới mức và gần như không ai tìm |
+| Khách tìm (store chưa có mức riêng) | Keyword **sát** ≥ 500 vào tháng thường (chỉ tính keyword đủ 12 tháng) | Keyword sát nhỏ hoặc theo mùa, mới có keyword rộng | Gần như không ai tìm |
 
 Cặp đang bán (`current`) không có cổng đông hay ít; thay vào đó là cổng **thị trường**, chấm xem khách còn mua không: đậu khi có từ 5 mẫu bán ≥ 50/tháng và có mẫu mới ≤ 1 năm, yếu khi 2–4 mẫu, rớt khi dưới 2 mẫu (biến thể chỉ khác con số hoặc trùng nguyên tiêu đề tính một lần, không đếm mẫu rẻ hơn nửa giá store). Với ý mới, số này vẫn hiện để tham khảo nhưng không chấm.
 

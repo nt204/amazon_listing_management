@@ -74,6 +74,8 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
 - Danh sách ý bên trái chia 3 phần: **Store đang bán**, **Ngách mới cho phôi của store**, **Thêm phôi cho ngách đang win**. Bấm một cặp để xem chi tiết bên phải (trên điện thoại thì mở ra thay danh sách): kết luận và lý do, bốn ô **Store đã bán được chưa**, **Khách có tìm không**, **Còn ít người bán không**, **Giá**, rồi **Mẫu của mình khác gì**, **Nên làm gì**, **Rủi ro**, cuối cùng là số liệu chứng minh.
 - Kết luận của ý mới: **Nên làm** (store đã bán được kiểu này và còn ít người bán), **Test nhỏ** (có phần yếu, chỉ nên thử một mẫu). Ý chưa đủ căn cứ nằm trong danh sách đã loại, không kèm kế hoạch.
 - **Còn ít người bán** tính theo số mẫu trong dữ liệu quét và trang đầu Amazon; Amazon thật có nhiều hơn số quét được.
+- **Mẫu đang bán trên Amazon**: mẫu cùng phôi với store, dùng để xem cạnh tranh. **Tham khảo để redesign**: mẫu bán từ 50 cái/tháng để xem có vẽ lại lên phôi của mình được không, gồm mẫu cùng loại món (khác chất liệu hoặc ngách sát bên) và mẫu phôi khác nhưng đúng ngách; khối này không tính điểm. Dòng "theo nhãn Amazon" là nhãn "50+ bought in past month" trên trang tìm kiếm.
 - **Mẫu của mình khác gì**: hai ý đầu do AI xem ảnh mẫu trên Amazon và đọc lời khách, hai ý sau là AI đề xuất, chưa bán thử.
 - **Mẫu bán tốt** = số mẫu trên Amazon bán từ 50 cái/tháng. **Lượt tìm tháng thường** = lượt tìm ngoài mùa lễ.
+- **Cộng cả nhóm từ khóa** (store có mức riêng, hiện là MALFIRST): cộng mọi từ khóa "ngách + tên món" và mọi từ khóa "ngách + quà", lấy trung bình 12 tháng. Đạt mức của một trong hai nhóm thì ô **Khách có tìm không** là Đạt. Từ khóa chưa đủ 12 tháng thì chưa cộng.
 `;

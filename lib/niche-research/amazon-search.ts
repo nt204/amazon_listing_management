@@ -477,7 +477,7 @@ export async function fetchAmazonSearchFast(
                   title: (Array.from(el.querySelectorAll("h2")).at(-1)?.textContent || "").replace(/\s+/g, " ").trim(),
                   priceText: (el.querySelector(".a-price .a-offscreen")?.textContent || "").trim(),
                   image: el.querySelector("img.s-image")?.getAttribute("src") || "",
-                  boughtText: "",
+                  boughtText: Array.from(el.querySelectorAll("span")).map((s) => (s.textContent || "").replace(/\s+/g, " ").trim()).find((t) => /^[\d.,]+\s*[kK]?\+? bought in past/i.test(t)) || "",
                   sponsored: el.classList.contains("AdHolder") || Boolean(el.querySelector(".puis-sponsored-label-text")) || /^\s*Sponsored\b/.test(el.textContent || ""),
                   position: index + 1,
                 };

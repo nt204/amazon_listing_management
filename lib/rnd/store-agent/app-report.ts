@@ -1,8 +1,14 @@
 // Bản báo cáo R&D theo store dùng trong app (màn AI R&D): cùng số với report.html, gọn lại để lưu DB. Không đụng DB, dùng được ở client.
-import { STRONG_SALES, usualBasis, usualVolume, type IdeaDecision, type LikeRecord, type MarketAsin, type PageOne, type PairResult, type ProductResult, type Season, type TargetStat, type TrackRecord, type Verdict } from "./core";
+import { STRONG_SALES, usualBasis, usualVolume, yearAverage, type Demand, type IdeaDecision, type LikeRecord, type MarketAsin, type PageOne, type PageSeen, type PairResult, type ProductResult, type Season, type TargetStat, type TrackRecord, type Verdict } from "./core";
 import { decisionLabel, ownPrice, type Edge, type IdeaDirection, type PhoiPortrait, type ReportData, type ScoredIdea } from "./report";
 
-export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" | "basis" | "group" | "price" | "reviews" | "age"> { image: string | null }
+export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" | "basis" | "group" | "price" | "reviews" | "age"> {
+  image: string | null;
+  /** Nhãn "300+ bought in past month" trên trang 1 Amazon; thiếu = chưa thấy nhãn. */
+  bought?: number;
+  /** Chỉ ghi ở mẫu tham khảo, vì ở đó mỗi mẫu một phôi, một chất liệu. */
+  pt?: string; material?: string;
+}
 export interface AppPair {
   niche: string; phoi: string; verdict: Verdict; skus: number; tested: number; winSkus: number;
   q: number; profit: number; perItem: number | null; roi: number | null; price: number | null; recentQ: number; recentProfit: number;
@@ -16,7 +22,7 @@ export interface AppIdea {
   record: { phoi: TrackRecord; niche: TrackRecord };
   /** Tên phôi (hoặc ngách) gốc để gom nhóm. */
   group: string;
-  keywords: Array<{ keyword: string; volume: number | null; usual: number; competing: number | null; fetchedAt: string | null; close?: boolean; basis?: "nam" | "uoc" | null }>;
+  keywords: Array<{ keyword: string; volume: number | null; usual: number; competing: number | null; fetchedAt: string | null; close?: boolean; /** Trung bình 12 tháng (SellerSprite), có từ bản 4; null = chưa đủ 12 tháng. */ year?: number | null; basis?: "nam" | "uoc" | null }>;
   season: Season | null; seasonKeyword: string | null; launch: { by: string; late: boolean } | null;
   listings: number; excluded: number; strong: number; marketPrice: number | null; /** Giá giữa của mọi mẫu tìm thấy, dùng khi chưa có mẫu nào đo được bán tốt. */ anyPrice?: number | null; ownPrice: number | null;
   /** Mọi mẫu bán từ STRONG_SALES cái/tháng đã đếm (ít nhất 10 mẫu đầu). */
@@ -25,6 +31,10 @@ export interface AppIdea {
   like?: LikeRecord | null; targets?: TargetStat[];
   /** Từ bản 3: mọi mẫu cùng loại hàng cho ngách, trang 1 Amazon, và mẫu của store khác gì. */
   crowd?: number; pageOne?: PageOne | null; edge?: Edge;
+  /** Từ bản 4: mẫu bán chạy khác chất liệu (same) và khác phôi (other) để tham khảo redesign, không tính điểm. */
+  refs?: { same: AppSample[]; other: AppSample[] } | null;
+  /** Từ bản 4: cộng cả nhóm từ khoá theo mức R&D của store. */
+  demand?: Demand | null;
 }
 export interface AppReport {
   store: string; year: number; lastMonth: number; generatedAt: string; marketDate: string | null; notes: string;
@@ -43,24 +53,31 @@ const pairOf = (p: PairResult): AppPair => ({
   recentQ: p.totals.recentQ, recentProfit: p.totals.recentProfit,
 });
 
-function ideaOf(i: ScoredIdea, images: Map<string, string>): AppIdea {
+function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, PageSeen>): AppIdea {
+  const sample = (a: MarketAsin): AppSample => {
+    const page = seen.get(a.asin);
+    const price = page?.price ?? a.price;
+    return {
+      asin: a.asin, title: plain(a.title), sales: a.sales, basis: a.basis, group: a.group, price: price != null && price > 0 ? price : null,
+      reviews: a.reviews, age: a.age, image: images.get(a.asin) || null, ...(page?.bought ? { bought: page.bought } : {}),
+    };
+  };
+  const ref = (a: MarketAsin): AppSample => ({ ...sample(a), pt: a.pt, material: a.material });
   return {
     direction: i.direction, niche: i.niche, phoi: i.phoi, decision: i.decision, label: decisionLabel(i),
     reason: i.reason, plan: i.plan, risk: i.risk, gates: i.gates, base: i.base.map(pairOf), record: i.record,
     group: (i.direction === "phoi_moi" || i.direction === "ghep_win" ? i.basedOn[0]?.niche ?? i.niche : i.phoi).trim().toLowerCase(),
-    keywords: i.keywordInfo.map((k) => ({ keyword: k.keyword, volume: k.volume, usual: usualVolume(k), competing: k.competing, fetchedAt: k.fetchedAt, close: i.closeKeywords?.includes(k.keyword), basis: usualBasis(k) })),
+    keywords: i.keywordInfo.map((k) => ({ keyword: k.keyword, volume: k.volume, usual: usualVolume(k), competing: k.competing, fetchedAt: k.fetchedAt, close: i.closeKeywords?.includes(k.keyword), basis: usualBasis(k), ...(i.demand ? { year: yearAverage(k.months.map((m) => m.volume)) } : {}) })),
     season: i.season, seasonKeyword: i.seasonKeyword, launch: i.launch, listings: i.stat.listings, excluded: i.market.exclude?.length ?? 0, strong: i.stat.strong, marketPrice: i.stat.medianStrongPrice, anyPrice: i.stat.medianPrice,
     ownPrice: ownPrice(i),
-    samples: i.stat.top.filter((a, n) => n < 10 || a.sales >= STRONG_SALES).map((a) => ({
-      asin: a.asin, title: plain(a.title), sales: a.sales, basis: a.basis, group: a.group, price: a.price != null && a.price > 0 ? a.price : null,
-      reviews: a.reviews, age: a.age, image: images.get(a.asin) || null,
-    })),
-    like: i.like ?? null, targets: i.targetStats, crowd: i.crowd, pageOne: i.pageOne,
+    samples: i.stat.top.filter((a, n) => n < 10 || a.sales >= STRONG_SALES).map(sample),
+    refs: i.refs && { same: i.refs.same.map(ref), other: i.refs.other.map(ref) },
+    like: i.like ?? null, targets: i.targetStats, crowd: i.crowd, pageOne: i.pageOne, ...(i.demand ? { demand: i.demand } : {}),
     edge: i.edge && { ...i.edge, quotes: i.edge.quotes?.map((q) => ({ ...q, title: q.title && plain(q.title) })) },
   };
 }
 
-export function appReport(d: ReportData, products: ProductResult[], pairs: PairResult[], images: Map<string, string>, marketDate: string | null): AppReport {
+export function appReport(d: ReportData, products: ProductResult[], pairs: PairResult[], images: Map<string, string>, marketDate: string | null, seen: Map<string, PageSeen> = new Map()): AppReport {
   const count = (v: Verdict) => products.filter((p) => p.verdict === v).length;
   return {
     store: d.store, year: d.year, lastMonth: d.lastMonth, generatedAt: d.generatedAt, marketDate, notes: d.notes,
@@ -68,7 +85,7 @@ export function appReport(d: ReportData, products: ProductResult[], pairs: PairR
       total: products.length, win: count("win"), win_weak: count("win_weak"), profit: count("profit"), new: count("new"), lose: count("lose"),
       no_sale: count("no_sale"),
     },
-    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), rejected: d.rejected, stopRule: d.stopRule,
+    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), rejected: d.rejected, stopRule: d.stopRule,
   };
 }
 
