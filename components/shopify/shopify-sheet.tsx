@@ -23,11 +23,16 @@ export interface SheetColumn<R> extends SheetField<R> {
   align?: "left" | "center" | "right";
   render?: (row: R) => ReactNode;
   className?: string;
+  /** Cột lãi/lỗ: trả về số tiền của các dòng, ô (cả dòng tổng) tô nền xanh khi ≥ 0, đỏ khi < 0 */
+  result?: (rows: R[]) => number;
   /** Công thức của cột: hiện khi rê chuột vào tên cột và ở đầu menu cột. */
   note?: string;
   /** Ô ở dòng TOTAL / dòng nhóm; filtered = đang có bộ lọc nên chỉ là tổng của phần đang xem. */
   total?: (rows: R[], filtered: boolean) => ReactNode;
 }
+
+// Cùng màu ô Profit của Accounting → Financials Day (fba-daily-view)
+const resultBg = (v: number) => (v < 0 ? "bg-[#FF0000]" : "bg-[#83C75D]");
 
 /** Cột số tiền, tự cộng ở dòng TOTAL. */
 export function moneyColumn<R>(id: string, label: string, get: (row: R) => number | null, extra: Partial<SheetColumn<R>> = {}): SheetColumn<R> {
@@ -233,7 +238,7 @@ export function ShopifySheet<R>({
       {shown.map((c) => {
         const f = freeze(c);
         return (
-          <td key={c.id} style={f.style} className={`${cellBase} font-bold text-slate-950 ${alignClass[c.def.align ?? "left"]} ${background} ${f.className}`}>
+          <td key={c.id} style={f.style} className={`${cellBase} font-bold ${c.def.result ? "!text-black" : "!text-slate-950"} ${alignClass[c.def.align ?? "left"]} ${c.def.result ? resultBg(c.def.result(list)) : background} ${f.className}`}>
             {c.id === labelId ? label : c.def.total?.(list, filtered)}
           </td>
         );
@@ -253,7 +258,7 @@ export function ShopifySheet<R>({
             key={c.id}
             style={f.style}
             title={c.def.text(row) || undefined}
-            className={`${cellBase} bg-white group-hover:bg-amber-50 ${alignClass[c.def.align ?? "left"]} ${c.def.className ?? ""} ${f.className}`}
+            className={`${cellBase} ${c.def.result ? resultBg(c.def.result([row])) : "bg-white group-hover:bg-amber-50"} ${alignClass[c.def.align ?? "left"]} ${c.def.className ?? ""} ${f.className}`}
           >
             {c.def.render ? c.def.render(row) : c.def.text(row)}
           </td>

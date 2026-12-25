@@ -40,7 +40,7 @@ function dayColumns(openMissing: OpenMissing): SheetColumn<DayRow>[] {
   // Chưa nhập base cost đơn nào thì không hiện 0.00 cho khỏi nhầm là giá vốn bằng 0
   const unknown = (t: Totals) => t.missingCost > 0 && !t.baseCost;
   return [
-    { id: "date", label: "Date", width: 160, align: "center", className: "font-semibold", value: (r) => r.date, text: (r) => viDate(r.date) },
+    { id: "date", label: "Date", width: 160, align: "center", className: "font-bold", value: (r) => r.date, text: (r) => viDate(r.date) },
     money("revenue", "Revenue", (t) => t.revenue, 120),
     money("adsFee", "Ads Fee", (t) => -t.adsFee, 110),
     {
@@ -66,11 +66,11 @@ function dayColumns(openMissing: OpenMissing): SheetColumn<DayRow>[] {
       },
     },
     money("shopifyFee", "Shopify Fee", (t) => -t.shopifyFee, 125),
-    money("refund", "Refund", (t) => t.refund, 110),
+    { ...money("refund", "Refund", (t) => t.refund, 110), className: "!text-black" },
     {
       ...money("profit", "Profit", (t) => t.profit, 120),
-      className: "font-bold",
-      render: (r) => <span className={`font-bold ${r.profit < 0 ? "text-rose-600" : ""}`}>{amount2(r.profit)}</span>,
+      className: "font-bold !text-black",
+      result: (rows) => sum(rows).profit,
     },
     // Thứ tự như bảng theo ngày bên Amazon
     ...ratioColumns<DayRow>(["margin", "roi", "tacos", "acos"]),
