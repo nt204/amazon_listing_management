@@ -25,7 +25,7 @@ import { normalizeKeyword } from "../lib/ppc/search-volume";
 import { parseBoughtPastMonth } from "../lib/niche-research/types";
 import { ipRiskOf } from "../lib/rnd/ip-risk";
 import {
-  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandWords, yearAverage, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
+  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
@@ -506,20 +506,16 @@ async function saveCommand() {
   if (!current.length && !input.ideas.some((i) => i.direction === "them_mau")) errors.push('Thiếu "current": chứng minh các cặp đang win còn nhu cầu');
   const inputs = [...current, ...input.ideas];
   const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
-  // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, theo trung bình 12 tháng
+  // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, số Helium 10 lúc tra
   const rule = input.demandRule;
-  const kwVolume = new Map(rule ? loadKeywords().map((k) => [k[0], k[1]]) : []);
-  const kwAll = Array.from(kwVolume.keys());
+  const kwRow = new Map(rule ? loadKeywords().map((k) => [k[0], { volume: k[1], date: k[4] }]) : []);
+  const kwAll = Array.from(kwRow.keys());
   const kwGroups = inputs.map((i) => {
     if (!rule) return null;
     const g = demandWords(kwAll, i.market ?? {});
     return { item: g.item.filter((k) => !ipRiskOf(k)), gift: g.gift.filter((k) => !ipRiskOf(k)) };
   });
-  const kwNeed = Array.from(new Set(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : []))));
-  const kwMonths = new Map(kwNeed.length ? (await sql<{ k: string; v: number[] }[]>`
-    SELECT keyword_norm AS k, array_agg(search_volume ORDER BY month) AS v FROM keyword_volume_monthly
-    WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm = ANY(${kwNeed}) GROUP BY 1`).map((r) => [r.k, r.v.map(Number)]) : []);
-  const sumOf = (words: string[], min: number) => demandGroup(words.map((k) => ({ volume: kwVolume.get(k) ?? 0, months: kwMonths.get(k) ?? [] })), min);
+  const sumOf = (words: string[], min: number) => demandGroup(words.map((k) => kwRow.get(k)!.volume), min);
   // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
   const kinds = Object.entries(input.nicheKinds ?? {});
   const kindOf = new Map<string, string>();
@@ -606,7 +602,7 @@ async function saveCommand() {
       const best = topKeyword(searched) ?? [...searched].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
       if (!best) errors.push(`${at}: ${t.name} chưa có keyword nào có lượt tìm`);
       const mine = marketStat(filterMarket(found, { text: t.text }));
-      return { name: t.name, crowd: crowdCount(allMarket, { ...idea.market, text: t.text }), keyword: best?.keyword ?? null, usual: best ? usualVolume(best) : 0, strong: mine.strong, listings: mine.listings, basis: best ? usualBasis(best) : null, year: best ? yearAverage(best.months.map((m) => m.volume)) : null,
+      return { name: t.name, crowd: crowdCount(allMarket, { ...idea.market, text: t.text }), keyword: best?.keyword ?? null, usual: best ? usualVolume(best) : 0, strong: mine.strong, listings: mine.listings, basis: best ? usualBasis(best) : null,
         close: best ? isClose(best.keyword, { ...idea.market, text: idea.closeText ?? idea.market?.text }) : false };
     });
     const close = keywords.filter((k) => isClose(k.keyword, { ...idea.market, text: idea.closeText ?? idea.market?.text }));
@@ -629,7 +625,8 @@ async function saveCommand() {
       ? (input.nicheKinds?.[idea.kind] ?? []).filter((n) => crowdCount(allMarket, { pt: idea.market?.pt, text: input.nicheText?.[n] ?? n }) >= CROWD_LIMIT) : [];
     const crowdedLike = isNew && idea.kind && phoiMade ? sameKind(pairs, idea.kind, crowdedNiches, idea.niche, idea.phoi) : null;
     const groups = kwGroups[index];
-    const demand = rule && groups ? { item: sumOf(groups.item, rule.item), gift: sumOf(groups.gift, rule.gift) } : null;
+    const dates = groups ? [...groups.item, ...groups.gift].map((k) => kwRow.get(k)!.date).sort() : [];
+    const demand = rule && groups ? { item: sumOf(groups.item, rule.item), gift: sumOf(groups.gift, rule.gift), from: dates[0] ?? null, to: dates.at(-1) ?? null } : null;
     const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
     const gates = {
       ...(isNew ? { crowd: crowdGate(crowd, pageOne, crowdedLike) } : targetStats ? { crowd: targetCrowdGate(targetStats, like) } : {}),

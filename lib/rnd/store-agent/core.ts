@@ -482,21 +482,13 @@ export function closeSearchGate(close: KeywordInfo[], broad: KeywordInfo[]): Gat
 export interface DemandRule { item: number; gift: number }
 export interface DemandGroup {
   min: number;
-  /** Số từ khoá trong nhóm, và số từ đủ lịch sử 12 tháng. */
-  words: number; known: number;
-  /** Lượt tìm trung bình mỗi tháng trong 12 tháng gần nhất (SellerSprite), cộng các từ đủ lịch sử. */
-  year: number;
-  /** Lượt tìm lúc tra (H10) của các từ chưa đủ lịch sử: chỉ để biết phần thiếu có thể đổi kết quả không, không cộng vào year. */
-  rest: number;
-  /** unknown: chưa có từ nào, hoặc phần chưa đủ lịch sử đủ lớn để đổi kết quả. */
+  /** Số từ khoá trong nhóm, và tổng lượt tìm Helium 10 lúc tra. */
+  words: number; total: number;
+  /** unknown: kho chưa có từ khoá nào của nhóm này. */
   state: "pass" | "fail" | "unknown";
 }
-export interface Demand { item: DemandGroup; gift: DemandGroup }
-/** Trung bình 12 tháng gần nhất, cần ≥ 10 tháng có dòng số. */
-export function yearAverage(months: number[]): number | null {
-  const last = months.slice(-12);
-  return last.length < 10 ? null : Math.round(last.reduce((s, v) => s + v, 0) / last.length);
-}
+/** from, to: ngày tra sớm nhất và muộn nhất. Tra vào mùa lễ thì số cao hơn ngày thường nên phải ghi ngày. */
+export interface Demand { item: DemandGroup; gift: DemandGroup; from: string | null; to: string | null }
 const GIFT_WORDS = ["gift", "present", "decor", "decoration", "keepsake", "souvenir"];
 /** "texas roadhouse gift cards", "art institute gift shop": không phải người đi tìm quà. */
 const NOT_A_GIFT = /\bgift (cards?|shops?|bags?|wrap|wrapping|baskets?|certificates?)\b/i;
@@ -514,37 +506,22 @@ export function demandWords(keywords: string[], f: MarketFilter): { item: string
   }
   return out;
 }
-export function demandGroup(words: Array<{ volume: number; months: number[] }>, min: number): DemandGroup {
-  let year = 0, known = 0, rest = 0;
-  for (const w of words) {
-    const avg = yearAverage(w.months);
-    if (avg == null) rest += w.volume;
-    else { year += avg; known += 1; }
-  }
-  return { min, words: words.length, known, year, rest, state: year >= min ? "pass" : words.length && year + rest < min ? "fail" : "unknown" };
+export function demandGroup(volumes: number[], min: number): DemandGroup {
+  const total = volumes.reduce((s, v) => s + v, 0);
+  return { min, words: volumes.length, total, state: total >= min ? "pass" : volumes.length ? "fail" : "unknown" };
 }
 /** Chưa tới mức thì chỉ ghi "yếu": mức này là sàn nhu cầu, không đoán được mẫu nào win. */
 export function demandGate(d: Demand, base: Gate): Gate {
   const n = (v: number) => v.toLocaleString("en-US");
   const best = d.item.state === "pass" ? { name: "gọi đúng món", g: d.item } : d.gift.state === "pass" ? { name: "tìm quà", g: d.gift } : null;
-  if (best) return { state: "pass", note: `Cộng các từ khoá ${best.name} cho ngách này được ${n(best.g.year)} lượt/tháng, trung bình năm (store cần từ ${n(best.g.min)})` };
-  // Mới cộng được một phần thì phải nói là một phần: "55 lượt" của 1/6 từ khoá không phải lượt tìm của cả nhóm
-  const part = (name: string, g: DemandGroup) => {
-    const need = `(cần ${n(g.min)})`;
-    if (!g.words) return `${name}: kho chưa có từ khoá nào ${need}`;
-    if (!g.known) return `${name}: ${g.words} từ khoá${g.words > 1 ? " đều" : ""} chưa đủ 12 tháng, lúc tra có ${n(g.rest)} lượt ${need}`;
-    if (g.known === g.words) return `${name}: ${n(g.year)} lượt/tháng, trung bình năm ${need}`;
-    return `${name}: mới ${g.known}/${g.words} từ khoá đủ 12 tháng, cộng được ${n(g.year)} lượt/tháng; ${g.words - g.known} từ còn lại lúc tra có ${n(g.rest)} lượt ${need}`;
-  };
-  return {
-    state: base.state === "fail" ? "fail" : "weak",
-    note: `${[d.item, d.gift].some((g) => g.state === "unknown") ? "Chưa đủ số để nói đạt mức store cần" : "Chưa tới mức store cần"}. ${part("Gọi đúng món", d.item)}. ${part("Tìm quà", d.gift)}`,
-  };
+  if (best) return { state: "pass", note: `Cộng ${best.g.words} từ khoá ${best.name} cho ngách này được ${n(best.g.total)} lượt/tháng lúc tra (store cần từ ${n(best.g.min)})` };
+  const part = (name: string, g: DemandGroup) => (g.words ? `${name}: ${g.words} từ khoá, ${n(g.total)} lượt/tháng lúc tra (cần ${n(g.min)})` : `${name}: kho chưa có từ khoá nào (cần ${n(g.min)})`);
+  return { state: base.state === "fail" ? "fail" : "weak", note: `Chưa tới mức store cần. ${part("Gọi đúng món", d.item)}. ${part("Tìm quà", d.gift)}` };
 }
 
 /** Một mẫu cụ thể được đề xuất (ví dụ năm 5): từ khoá đúng mẫu đó và số mẫu đang bán trên Amazon. */
 /** close: từ khoá đó có gọi tên phôi không ("5 year anniversary ornament" có, "5th anniversary gifts" không). */
-export interface TargetStat { name: string; keyword: string | null; usual: number; strong: number; listings: number; close?: boolean; /** Trung bình 12 tháng của từ khoá đó; null = chưa đủ. */ year?: number | null; basis?: "nam" | "uoc" | null; /** Mọi mẫu cùng loại hàng cho đúng mẫu này, mọi chất liệu. */ crowd?: number }
+export interface TargetStat { name: string; keyword: string | null; usual: number; strong: number; listings: number; close?: boolean; basis?: "nam" | "uoc" | null; /** Mọi mẫu cùng loại hàng cho đúng mẫu này, mọi chất liệu. */ crowd?: number }
 export function targetGate(targets: TargetStat[]): Gate {
   const ok = targets.filter((t) => t.usual >= CLOSE_VOLUME).length;
   const close = targets.filter((t) => t.usual >= CLOSE_VOLUME && t.close).length;

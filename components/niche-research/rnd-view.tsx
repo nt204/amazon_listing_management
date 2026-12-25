@@ -151,8 +151,7 @@ function seasonText(i: AppIdea) {
 
 /** Bản 1 không ghi căn cứ (undefined) nên in số như cũ. */
 const usualText = (usual: number, basis?: "nam" | "uoc" | null) => (basis === null ? "chưa đủ 12 tháng" : `${basis === "uoc" ? "~" : ""}${n(usual)}`);
-const yearText = (year?: number | null) => (year == null ? "chưa đủ 12 tháng" : n(year));
-const DEMAND_VI = { pass: { cls: "bg-emerald-100 text-emerald-900", text: "Đạt" }, fail: { cls: "bg-amber-100 text-amber-900", text: "Chưa tới" }, unknown: { cls: NEUTRAL, text: "Chưa đủ số" } };
+const DEMAND_VI = { pass: { cls: "bg-emerald-100 text-emerald-900", text: "Đạt" }, fail: { cls: "bg-amber-100 text-amber-900", text: "Chưa tới" }, unknown: { cls: NEUTRAL, text: "Chưa có số" } };
 const verdictCls = (v: AppIdea["base"][number]["verdict"]) => (v === "win" ? "bg-emerald-100 text-emerald-900" : v === "win_weak" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-900");
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
@@ -166,7 +165,7 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
   ];
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
-  const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? (b.year ?? b.usual) - (a.year ?? a.usual) || (b.volume ?? 0) - (a.volume ?? 0) : 0));
+  const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? b.usual - a.usual || (b.volume ?? 0) - (a.volume ?? 0) : 0));
   const look = DECISION[idea.decision];
   return (
     <article className="space-y-3">
@@ -212,30 +211,30 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
       <Part title="Lượt tìm của khách" icon={MagnifyingGlassIcon} tone="search" gate={idea.gates.search}>
         {idea.demand && (
           <div className="mb-4">
-            <NumberTable head={["Cộng cả nhóm từ khóa", "Trung bình năm", "Số từ đã cộng", "Từ chưa cộng, lúc tra", "Store cần", "Kết quả"]}
+            <NumberTable head={["Cộng cả nhóm từ khóa", "Số từ khóa", "Lượt tìm lúc tra", "Store cần", "Kết quả"]}
               rows={([["Ngách + tên món", idea.demand.item], ["Ngách + quà (gift, present, decor…)", idea.demand.gift]] as const).map(([name, g]) => ({ key: name, cells: [
-                name, g.known ? n(g.year) : "chưa có số", `${n(g.known)}/${n(g.words)}`, g.rest ? n(g.rest) : "không có", n(g.min), <Pill key="s" cls={DEMAND_VI[g.state].cls}>{DEMAND_VI[g.state].text}</Pill>,
+                name, n(g.words), g.words ? n(g.total) : "chưa có", n(g.min), <Pill key="s" cls={DEMAND_VI[g.state].cls}>{DEMAND_VI[g.state].text}</Pill>,
               ] }))} />
-            <p className="mt-1 font-medium text-slate-900">Đạt một trong hai nhóm là đủ. Từ khóa chưa đủ 12 tháng để riêng một cột, không cộng chung, vì số tra vào mùa lễ cao hơn ngày thường.</p>
+            <p className="mt-1 font-medium text-slate-900">Đạt một trong hai nhóm là đủ.{idea.demand.to && ` Số Helium 10 tra từ ${shortDay(idea.demand.from)} tới ${shortDay(idea.demand.to)}; tra vào mùa lễ thì cao hơn ngày thường.`}</p>
           </div>
         )}
         {idea.targets && (
           <div className="mb-4">
-            <NumberTable head={["Mẫu nên thêm", idea.demand ? "Trung bình năm" : "Tháng thường", ...(idea.gates.crowd ? ["Đang có người bán"] : []), `Mẫu bán từ ${STRONG_SALES}`]}
-              rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, idea.demand ? yearText(t.year) : usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
+            <NumberTable head={["Mẫu nên thêm", "Tháng thường", ...(idea.gates.crowd ? ["Đang có người bán"] : []), `Mẫu bán từ ${STRONG_SALES}`]}
+              rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
           </div>
         )}
-        <NumberTable head={["Keyword (Helium 10)", idea.demand ? "Trung bình năm" : "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
+        <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
           rows={keywords.map((k) => ({ key: k.keyword, cells: [
             k.keyword,
-            idea.demand ? yearText(k.year) : usualText(k.usual, k.basis), n(k.volume), n(k.competing), shortDay(k.fetchedAt),
+            usualText(k.usual, k.basis), n(k.volume), n(k.competing), shortDay(k.fetchedAt),
           ] }))} />
         {keywords.some((k) => k.basis === "uoc") && (
           <p className="mb-2 mt-1 text-[12px]/[16px] text-slate-700">Dấu ~ là ước tính.</p>
         )}
         <div className={lineCls}>
           <span className="font-semibold">Mùa (SellerSprite)</span>
-          <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> {idea.demand ? "Trung bình năm lấy từ SellerSprite, cột lúc tra lấy từ Helium 10, hai nguồn đếm khác nhau." : "Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn."}</span>}</p>
+          <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn.</span>}</p>
         </div>
       </Part>
       <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" gate={idea.gates.crowd ?? idea.gates.market}>

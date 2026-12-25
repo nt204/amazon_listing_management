@@ -73,7 +73,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 - `market` luôn ghi `pt` của đúng phôi. Chỉ bỏ `pt` khi crawl chưa có phôi đó trong ngách; lúc đó cổng chỉ được tối đa "yếu".
 - So giá: mẫu thị trường rẻ hơn hẳn giá store đang bán phôi đó thì nói thẳng trong `risk`. Tool không đếm mẫu rẻ hơn **nửa giá store** (`CHEAP_RATIO`): que cắm bánh 6 đô không chứng minh khách mua khối trái tim 16 đô.
 - Nhìn cột **tháng thường**, không nhìn số lúc tra: tháng 11–12 phồng vài lần vì Giáng sinh.
-- **Mức của store** (`demandRule`, do R&D đặt; MALFIRST: 5.000 cho "ngách + món", 10.000 cho "ngách + quà", đạt một là đủ). Tool tự cộng mọi keyword trong kho nhắc tới ngách, lấy trung bình 12 tháng. Keyword chưa đủ 12 tháng thì không cộng, chỉ đếm là còn thiếu. Lọc theo `text` và `not` của `market`, nên từ dính nghĩa khác phải nằm trong `not` ("boston terrier gifts" là giống chó). Mức này là sàn nhu cầu, không đoán được mẫu nào win: cặp cũ đạt mức win 55/128, chưa tới mức win 24/56, cùng 43%.
+- **Mức của store** (`demandRule`, do R&D đặt; MALFIRST: 5.000 cho "ngách + món", 10.000 cho "ngách + quà", đạt một là đủ). Tool tự cộng mọi keyword trong kho nhắc tới ngách, theo số Helium 10 lúc tra (người dùng bỏ cách tính trung bình 12 tháng vì phần lớn keyword chưa đủ lịch sử). Số tra vào tháng 11–12 cao hơn ngày thường, nên đạt mức nhờ hàng Giáng sinh thì nói rõ trong `risk`. Lọc theo `text` và `not` của `market`, nên từ dính nghĩa khác phải nằm trong `not` ("boston terrier gifts" là giống chó). Mức này là sàn nhu cầu, không đoán được mẫu nào win: cặp cũ của MALFIRST đạt mức win 62/153, chưa tới mức win 17/31.
 - Bẫy chữ: "ninja blend boss tumbler" không phải boss, "pokemon 30th anniversary" không phải anniversary, "kpop demon hunters" không phải hunting.
 - Bỏ ý dính thương hiệu, phim, đội thể thao, nhân vật, bài hát.
 
@@ -149,7 +149,7 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 |---|---|---|---|
 | Store đang có | Ý mới: từ 4 ngách **cùng kiểu** trên đúng phôi này đã có kết quả và ≥ 3/4 win. Cặp đang bán: đang WIN | Chưa đủ 4 ngách cùng kiểu, hoặc win dưới 3/4; hoặc store chưa làm phôi này | Không có cặp gốc có lãi |
 | Đông hay ít | Dưới 30 mẫu **và** trang 1 kín dưới 3/4. Thêm mẫu cho cặp đang win: ít nhất nửa số mẫu đề xuất dưới 30 | Đã đông nhưng store từng win ≥ 3/4 trong ≥ 4 ngách cùng kiểu cũng đông như vậy: thử một mẫu | Đã đông và store chưa từng thắng ở chỗ như vậy |
-| Khách tìm (store có `demandRule`) | Cộng cả nhóm keyword, trung bình 12 tháng: "ngách + món" đạt mức `item` **hoặc** "ngách + quà" đạt mức `gift` | Chưa nhóm nào tới mức | Chưa tới mức và gần như không ai tìm |
+| Khách tìm (store có `demandRule`) | Cộng cả nhóm keyword, số Helium 10 lúc tra: "ngách + món" đạt mức `item` **hoặc** "ngách + quà" đạt mức `gift` | Chưa nhóm nào tới mức | Chưa tới mức và gần như không ai tìm |
 | Khách tìm (store chưa có mức riêng) | Keyword **sát** ≥ 500 vào tháng thường (chỉ tính keyword đủ 12 tháng) | Keyword sát nhỏ hoặc theo mùa, mới có keyword rộng | Gần như không ai tìm |
 
 Cặp đang bán (`current`) không có cổng đông hay ít; thay vào đó là cổng **thị trường**, chấm xem khách còn mua không: đậu khi có từ 5 mẫu bán ≥ 50/tháng và có mẫu mới ≤ 1 năm, yếu khi 2–4 mẫu, rớt khi dưới 2 mẫu (biến thể chỉ khác con số hoặc trùng nguyên tiêu đề tính một lần, không đếm mẫu rẻ hơn nửa giá store). Với ý mới, số này vẫn hiện để tham khảo nhưng không chấm.

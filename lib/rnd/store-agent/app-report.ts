@@ -1,5 +1,5 @@
 // Bản báo cáo R&D theo store dùng trong app (màn AI R&D): cùng số với report.html, gọn lại để lưu DB. Không đụng DB, dùng được ở client.
-import { STRONG_SALES, usualBasis, usualVolume, yearAverage, type Demand, type IdeaDecision, type LikeRecord, type MarketAsin, type PageOne, type PageSeen, type PairResult, type ProductResult, type Season, type TargetStat, type TrackRecord, type Verdict } from "./core";
+import { STRONG_SALES, usualBasis, usualVolume, type Demand, type IdeaDecision, type LikeRecord, type MarketAsin, type PageOne, type PageSeen, type PairResult, type ProductResult, type Season, type TargetStat, type TrackRecord, type Verdict } from "./core";
 import { decisionLabel, ownPrice, type Edge, type IdeaDirection, type PhoiPortrait, type ReportData, type ScoredIdea } from "./report";
 
 export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" | "basis" | "group" | "price" | "reviews" | "age"> {
@@ -22,7 +22,7 @@ export interface AppIdea {
   record: { phoi: TrackRecord; niche: TrackRecord };
   /** Tên phôi (hoặc ngách) gốc để gom nhóm. */
   group: string;
-  keywords: Array<{ keyword: string; volume: number | null; usual: number; competing: number | null; fetchedAt: string | null; close?: boolean; /** Trung bình 12 tháng (SellerSprite), có từ bản 4; null = chưa đủ 12 tháng. */ year?: number | null; basis?: "nam" | "uoc" | null }>;
+  keywords: Array<{ keyword: string; volume: number | null; usual: number; competing: number | null; fetchedAt: string | null; close?: boolean; basis?: "nam" | "uoc" | null }>;
   season: Season | null; seasonKeyword: string | null; launch: { by: string; late: boolean } | null;
   listings: number; excluded: number; strong: number; marketPrice: number | null; /** Giá giữa của mọi mẫu tìm thấy, dùng khi chưa có mẫu nào đo được bán tốt. */ anyPrice?: number | null; ownPrice: number | null;
   /** Mọi mẫu bán từ STRONG_SALES cái/tháng đã đếm (ít nhất 10 mẫu đầu). */
@@ -67,7 +67,7 @@ function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, Pa
     direction: i.direction, niche: i.niche, phoi: i.phoi, decision: i.decision, label: decisionLabel(i),
     reason: i.reason, plan: i.plan, risk: i.risk, gates: i.gates, base: i.base.map(pairOf), record: i.record,
     group: (i.direction === "phoi_moi" || i.direction === "ghep_win" ? i.basedOn[0]?.niche ?? i.niche : i.phoi).trim().toLowerCase(),
-    keywords: i.keywordInfo.map((k) => ({ keyword: k.keyword, volume: k.volume, usual: usualVolume(k), competing: k.competing, fetchedAt: k.fetchedAt, close: i.closeKeywords?.includes(k.keyword), basis: usualBasis(k), ...(i.demand ? { year: yearAverage(k.months.map((m) => m.volume)) } : {}) })),
+    keywords: i.keywordInfo.map((k) => ({ keyword: k.keyword, volume: k.volume, usual: usualVolume(k), competing: k.competing, fetchedAt: k.fetchedAt, close: i.closeKeywords?.includes(k.keyword), basis: usualBasis(k) })),
     season: i.season, seasonKeyword: i.seasonKeyword, launch: i.launch, listings: i.stat.listings, excluded: i.market.exclude?.length ?? 0, strong: i.stat.strong, marketPrice: i.stat.medianStrongPrice, anyPrice: i.stat.medianPrice,
     ownPrice: ownPrice(i),
     samples: i.stat.top.filter((a, n) => n < 10 || a.sales >= STRONG_SALES).map(sample),
