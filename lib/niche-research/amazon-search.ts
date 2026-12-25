@@ -237,7 +237,8 @@ async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">
       .map((el, index) => {
         const asin = (el.getAttribute("data-asin") || "").trim();
         if (asin.length !== 10) return null;
-        const title = (el.querySelector("h2")?.textContent || "").replace(/\s+/g, " ").trim();
+        // Có ô ghi tên hãng trong một h2 riêng phía trên, tiêu đề thật là h2 cuối (đo 25/12/2026)
+        const title = (Array.from(el.querySelectorAll("h2")).at(-1)?.textContent || "").replace(/\s+/g, " ").trim();
         const priceText = (el.querySelector(".a-price .a-offscreen")?.textContent || "").trim();
         const image = el.querySelector("img.s-image")?.getAttribute("src") || "";
         const boughtText =
@@ -473,7 +474,7 @@ export async function fetchAmazonSearchFast(
                 if (asin.length !== 10) return null;
                 return {
                   asin,
-                  title: (el.querySelector("h2")?.textContent || "").replace(/\s+/g, " ").trim(),
+                  title: (Array.from(el.querySelectorAll("h2")).at(-1)?.textContent || "").replace(/\s+/g, " ").trim(),
                   priceText: (el.querySelector(".a-price .a-offscreen")?.textContent || "").trim(),
                   image: el.querySelector("img.s-image")?.getAttribute("src") || "",
                   boughtText: "",

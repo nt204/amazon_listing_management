@@ -7,10 +7,16 @@ description: Agent R&D riêng cho từng store Amazon POD — phân tích từng
 
 Một lượt chạy = **một store**. Kết quả: `output/rnd-store/<STORE>/report.html`, rồi `publish` để team xem ở màn **AI R&D** trong app.
 
+## Cách nghĩ
+
+Thấy người ta bán được một phôi cho một ngách thì **chưa nhảy vào**. Chỉ vào khi còn **ít người bán** và **có người tìm**. Đo lại 241 cặp cũ: ngách dưới 30 mẫu thì store win 58%, từ 30 tới 99 mẫu còn 40%, từ 100 mẫu còn 37%; càng nhiều mẫu bán chạy càng khó win. Vì vậy "có người đang bán tốt" chỉ là thông tin tham khảo, không phải lý do để làm.
+
+Mỗi ý phải trả lời được bốn câu, theo đúng thứ tự: store có làm được kiểu này không → còn ít người bán không → khách có tìm không → mẫu của mình khác gì mẫu đang bán chạy.
+
 ## Bốn luật
 
 1. **Không dùng dữ liệu store khác.** Không gõ tên store khác vào lệnh, không mở thư mục `output/rnd-store/` của store khác, không viết "store kia đã win". Dữ liệu dùng chung chỉ có thị trường: crawl Amazon và Helium 10.
-2. **AI không viết số.** `reason` và `risk` chỉ có lời; số do tool tính lại từ DB lúc `save`.
+2. **Số nào in ra cũng phải là số nguồn đưa.** Không ước, không chia đều. Từ khoá chưa đủ lịch sử 12 tháng thì cột tháng thường ghi "chưa đủ 12 tháng" và không dùng để chấm. Mẫu Amazon mà nguồn chỉ có số cả nhóm biến thể thì in số cả nhóm, không đếm là mẫu bán tốt. **AI không viết số:** `reason`, `risk` và `edge` chỉ có lời; số do tool tính lại từ DB lúc `save`.
 3. **Phôi phải hợp người mua.** Trả lời được "vì sao người trong ngách này muốn đúng *món* này, chứ không phải món khác in cùng hình?" thì mới đi tiếp. Ví dụ: bullet tumbler có hình viên đạn nên hợp quân nhân, cựu binh, thợ săn, cảnh sát, người chơi súng; không hợp golf.
 4. **Không gợi ý lại cặp đã thua hoặc đang test.** Xem hai bảng cuối của `pairs`.
 
@@ -28,9 +34,14 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `market --text="a b\|c d" --by=pt` | Ngách này đang bán trên những phôi nào |
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
 | `kw --has="gun gift\|ammo"` | Keyword có sẵn trong kho H10 |
+| `khe --pt="jewelry dish\|trinket dish" [--min=300]` | Ngách nào có người tìm đúng món này mà còn dưới 30 mẫu. Mới là danh sách để nghĩ |
+| `trang1 --kw="a;b" [--text=] [--not=]` | Mở trang 1 Amazon: bao nhiêu ô đúng ngách. Lưu lại 30 ngày cho `save` |
+| `soi --text= --pt= [--not=] [--page="kw"] --name=ten` | Ghép ảnh mẫu bán chạy của người khác thành một tấm; mở bằng Read |
+| `khen-che --asins=A,B` | Khách khen gì, chê gì ở mẫu bán chạy (mục "Customers say", ai cũng xem được) |
 | `sv --kw="a;b;c" [--magnet=5]` | Lượt tìm lúc tra, tháng thường, mùa vụ. `--magnet` tra thêm từ còn thiếu, mỗi từ một lượt quota; không chạy hai lượt `--magnet` cùng lúc |
 | `save --store=X` | Kiểm tra `ideas.json`, chấm điểm, xuất báo cáo |
 | `publish --store=X` | Đưa bản vừa `save` lên màn AI R&D (ghi DB) |
+| `--ban=v2` (thêm vào `save`, `publish`) | Làm trong thư mục con `<STORE>/v2/`, không đè bản đang dùng |
 
 `market` và `kw` đọc bản đã tải về máy nên chạy song song thoải mái. Các lệnh còn lại đọc DB server: chạy tối đa 2 lệnh cùng lúc.
 
@@ -38,24 +49,41 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 **1. Cặp nào win.** Chạy `pairs`. Chọn 2–4 phôi và 3–6 ngách mạnh theo **lãi**, xem cả cột "lãi 3 tháng" (đang lên hay đang tàn) và "SKU win/đã test" (win nhờ một mẫu hay cả dòng). Số liệu mỏng thì ghi rõ trong `notes`.
 
+**1b. Xếp kiểu ngách** (`nicheKinds`). Chia **mọi** ngách của store vào 7–10 kiểu theo ý nghĩa: cột mốc đời người, người trong nhà, địa danh, nghề nghiệp, sở thích… Xếp trước khi nhìn kết quả bán, và không xếp lại sau khi đã thấy số. `save` bắt lỗi nếu thiếu ngách, vì ngách bị quên thường là ngách thua. Nhóm "chủ đề khác" gồm những thứ không giống nhau nên không dùng làm bằng chứng. Phôi đang win không có nghĩa là ngách nào đặt lên cũng win: glass ornament của MALFIRST win 14/18 địa danh nhưng chỉ 6/28 sở thích.
+
 **2. Vì sao win.** Với mỗi phôi mạnh: `images` rồi mở ảnh, và `own-kw`. Nhìn ảnh để biết thật sự đang bán gì, vì nhãn ngách hay quá rộng ("men" có thể là thợ sửa chữa, phi công, coach). Viết chân dung phôi: lý do mua, hợp ai, không hợp ai.
 
 **3. Chứng minh cái đang có** (`current`): 4–8 cặp đang WIN, lãi lớn nhất. Mỗi cặp ghi bộ lọc `market` và keyword như một ý mới để trả lời: Amazon còn nhu cầu không, mẫu nào đang bán, khách có tìm không. Cặp nào đáng thêm mẫu thì để ở `ideas` hướng `them_mau`, không để cả hai chỗ.
 
-**4. Tìm ý tưởng.** Trọng tâm là hai câu hỏi: *phôi của store còn bán được cho ngách nào* (`ngach_moi`, `ghep_win`) và *ngách của store còn bán được phôi nào* (`phoi_moi`). Mỗi phôi mạnh nên có 2–3 ngách mới, mỗi ngách mạnh nên có 1–3 phôi mới, nếu dữ liệu cho phép. Report gom `ngach_moi` theo phôi và `phoi_moi` theo ngách của `basedOn[0]`:
+**4. Tìm ý tưởng.** Bắt đầu từ `khe` cho từng phôi mạnh, không bắt đầu từ danh sách mẫu bán chạy. Trọng tâm là hai câu hỏi: *phôi của store còn bán được cho ngách nào* (`ngach_moi`) và *ngách đang win còn bán được phôi nào* (`phoi_moi`, `ghep_win`). Mỗi phôi mạnh nên có 2–3 ngách mới, mỗi ngách mạnh nên có 1–3 phôi mới, nếu dữ liệu cho phép. Report gom `ngach_moi` theo phôi và `phoi_moi` theo ngách của `basedOn[0]`:
 - `ngach_moi`: giữ phôi win, tìm nhóm người khác cũng có lý do mua đó.
-- `phoi_moi`: giữ ngách win, xem `market --text=<ngách> --by=pt` để tìm phôi đang bán. Ưu tiên phôi store đã từng làm; phôi hoàn toàn mới thì ghi vào `risk` là phải tìm nguồn và tính giá vốn.
-- `ghep_win`: ngách win × phôi win mà store chưa ghép.
-- `them_mau`: cặp đang win nhưng mới có 1–3 mẫu.
+- `phoi_moi`: giữ ngách win, xem `market --text=<ngách> --by=pt` để biết ngách này mua những món nào, rồi chọn món còn ít người bán. Ưu tiên phôi store đã từng làm; phôi hoàn toàn mới thì ghi vào `risk` là phải tìm nguồn và tính giá vốn.
+- `ghep_win`: ngách win × phôi win mà store chưa ghép. Màn hình xếp chung với `phoi_moi` vào nhóm "Thêm phôi cho ngách đang win". Xét loại này trước `phoi_moi`, vì không phải tìm nguồn mới.
+- Cách chọn phôi cho ngách đang win (MALFIRST: ngách đã có phôi win rồi thêm phôi khác thì win 13/20, các cặp còn lại 65/173):
+  1. Phôi mới phải là quà cho **đúng dịp đó**: kỷ niệm cưới từ thiệp sang ornament, sang khối cắm bánh thì win; khăn bếp cho mèo, cho chó thì không.
+  2. Lấy câu chữ, nét vẽ đang win, nhưng phải mở trang 1 trước: câu của ornament có thể đã nằm trên đúng phôi mới của người khác. Trùng thì đổi câu, không đổi được thì bỏ.
+  3. Mỗi cặp một mẫu. Store đã làm phôi đó cho người nhận gần giống mà lãi mỏng thì nói trong `risk`.
+- `them_mau`: cặp đang win nhưng còn thiếu mẫu. Ghi `targets` (từng mẫu thiếu, có từ khoá riêng) và `similar` (mọi SKU cùng kiểu store đã bán, kể cả SKU thua).
 
 **5. Kiểm chứng từng ý.**
+- **Đông hay ít trước.** `trang1` cho từ khoá gọi đúng món, ghi từ khoá đó vào `page`. Tool đếm mọi mẫu cùng loại hàng cho ngách (mọi chất liệu, mọi giá). Từ 30 mẫu, hoặc trang 1 kín từ 3/4 ô: đã đông. Đã đông chỉ được giữ khi chính store từng win ≥ 3/4 trong ≥ 4 ngách cùng kiểu cũng đông như vậy, và lúc đó `plan` chỉ có **một mẫu thử**. Còn lại đưa xuống `rejected`.
+- Chữ trong ngách hay lẫn người nhận: "niece jewelry dish" ra phần lớn là khay tặng dì. Đọc tiêu đề rồi loại bằng `exclude` hoặc `not`, không để số đếm sai.
 - `market` lọc đúng ngách và đúng phôi. Đọc danh sách "Mẫu bán nhiều nhất": nếu phần lớn là hàng khác loại thì siết `text`.
-- `kw` rồi `sv`. Khách mua quà tìm theo người nhận ("marine corps gifts for men") nhiều hơn theo món ("marine tumbler"), nên lấy 2–4 keyword gồm cả hai kiểu.
+- `kw` rồi `sv`. Lấy 3–6 biến thể **sát** khác nghĩa nhau và thêm tối đa 2 keyword **rộng**. Khác nghĩa là khác người nhận, dịp, mốc hoặc tên gọi phôi (jewelry dish, trinket dish); chỉ khác số nhiều, "the", năm hoặc chữ christmas là trùng, tool từ chối. Keyword rộng phải nhắc đúng ngách. Thiếu biến thể sát thì tra `sv --magnet`; vẫn không có thì để trống, không lấy keyword lệch thế vào. Hai kiểu: **sát** (đúng ngách và gọi tên phôi, "marine tumbler") và **rộng** (chỉ có người nhận, "marine corps gifts for men"). Tool tự phân loại và chấm bằng keyword sát. Keyword rộng chỉ cho biết có người mua quà cho ngách, không chứng minh họ muốn phôi này.
 - `market` luôn ghi `pt` của đúng phôi. Chỉ bỏ `pt` khi crawl chưa có phôi đó trong ngách; lúc đó cổng chỉ được tối đa "yếu".
-- So giá: mẫu thị trường rẻ hơn hẳn giá store đang bán phôi đó thì nói thẳng trong `risk`.
+- So giá: mẫu thị trường rẻ hơn hẳn giá store đang bán phôi đó thì nói thẳng trong `risk`. Tool không đếm mẫu rẻ hơn **nửa giá store** (`CHEAP_RATIO`): que cắm bánh 6 đô không chứng minh khách mua khối trái tim 16 đô.
 - Nhìn cột **tháng thường**, không nhìn số lúc tra: tháng 11–12 phồng vài lần vì Giáng sinh.
 - Bẫy chữ: "ninja blend boss tumbler" không phải boss, "pokemon 30th anniversary" không phải anniversary, "kpop demon hunters" không phải hunting.
 - Bỏ ý dính thương hiệu, phim, đội thể thao, nhân vật, bài hát.
+
+**5b. Khác gì mẫu đang bán chạy** (`edge`, bắt buộc với mọi ý trong `ideas`). Chạy `soi` rồi **mở ảnh ra xem**, chạy `khen-che` cho 3–5 mẫu bán chạy nhất. Viết bốn câu: `seen` mẫu đang bán trông thế nào, `gap` còn thiếu gì hoặc bị chê gì, `ours` mẫu của mình khác ở đâu, `worth` vì sao khách trả giá của store. `quotes` chép nguyên lời khách kèm ASIN. Luật:
+- Cái khác phải nhìn ra được trên ảnh hoặc trong câu chữ. "Đẹp hơn", "chất lượng hơn" không phải là khác.
+- Chỉ hứa điều phôi của store làm được. Không chắc thì viết "phải kiểm mẫu xưởng".
+- Amazon gộp review của cả nhóm biến thể, nên lời chê chỉ dùng cho chất liệu, độ bền, đóng gói, không dùng để nói về ngách.
+- `soi` phải kèm `--page`: nhiều mẫu chỉ hiện ở trang 1 Amazon, không có trong dữ liệu quét. Xem hết các tờ ảnh rồi mới viết.
+- Chỉ xem được một phần Amazon nên không nói tuyệt đối ("không ai", "không mẫu nào", "mẫu nào cũng", "toàn", "duy nhất"): `save` chặn các chữ này. Viết "phần lớn…", "trong các mẫu đã xem chưa thấy…", và nêu luôn mẫu gần giống đã có người làm.
+- Mẫu định làm mà trang 1 đã có gần y hệt (cùng câu, cùng kiểu trình bày) thì chuyển xuống `rejected`.
+- Lời khách của sản phẩm khác ngách thì câu chữ phải nói rõ là món nào ("khay cùng cỡ gửi con gái bị chê nhỏ"); màn hình tự hiện tên sản phẩm cạnh lời khách.
 
 **6. Viết `output/rnd-store/<STORE>/ideas.json`**, 8–14 ý ngoài `current`. Ít mà chắc hơn là đủ số. Ý đã cân nhắc rồi bỏ thì ghi vào `rejected` kèm lý do.
 
@@ -70,18 +98,37 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
     "basedOn": [{ "niche": "hunting", "phoi": "bullet tumbler" }],
     "market": { "pt": "tumbler", "text": "gun lover|shotgun|ammo" },
     "keywords": ["gun gifts for men", "shotgun shell tumbler"],
+    "page": "gun lover tumbler",
+    "kind": "sở thích",
+    "edge": { "seen": "…", "gap": "…", "ours": "…", "worth": "…", "quotes": [{ "asin": "B0…", "text": "lời khách, chép nguyên" }] },
     "reason": "Vì sao người này mua đúng món này",
-    "plan": ["Mẫu 1: …", "Mẫu 2: …", "Mốc dừng / nhân thêm"],
+    "plan": ["Mẫu 1: …", "Mẫu 2: …", "Khi nào lên kệ"],
     "risk": "…"
+  }, {
+    "direction": "them_mau", "niche": "wedding anniversary", "phoi": "glass ornament", "…": "như trên",
+    "targets": [{ "name": "Năm 5", "text": "5th anniversary|5 year anniversary", "keywords": ["5 year anniversary gift for him"] }],
+    "similar": { "name": "năm không tròn mốc", "skus": ["SKU1", "SKU2"] }
   }],
+  "nicheKinds": { "sở thích": ["hunting", "golf"], "nghề nghiệp": ["police"] },
+  "nicheText": { "hunting": "hunting|hunter|deer" },
   "rejected": [{ "niche": "golf", "phoi": "bullet tumbler", "reason": "…" }],
   "notes": "Điều người đọc cần biết về độ tin cậy"
 }
 ```
 
-`basedOn` phải là cặp có thật của store (đúng tên trong `pairs`). `market`: `pt`, `material`, `niche`, `text`; phải có `niche` hoặc `text`. Thêm `exclude: ["ASIN"]` để bỏ mẫu sai. Ở mọi trường `|` là "hoặc" (`tumbler|mug`); trong `text` dấu cách là "và". `plan` nói cụ thể: mấy mẫu, mỗi mẫu vẽ gì, khi nào lên kệ, thấy gì thì dừng hoặc nhân thêm.
+`basedOn` phải là cặp có thật của store (đúng tên trong `pairs`). `market`: `pt`, `material`, `niche`, `text`; phải có `niche` hoặc `text`. Phôi ghi rõ chất liệu (glass ornament) thì phải có `material` (`glass`): mẫu gỗ, nhựa bán tốt chỉ là tham khảo, không làm ý đạt. Thêm `exclude: ["ASIN"]` để bỏ mẫu sai, `not: "appendix|teeth"` để bỏ mọi tiêu đề dính chữ đó. `nicheText` ghi cách khách gọi một ngách khi tên ở Bảng mã không phải chữ khách gõ; tool dùng nó để đếm ngách cũ của store đông hay ít. Ở mọi trường `|` là "hoặc" (`tumbler|mug`); trong `text` dấu cách là "và". `plan` nói cụ thể: mấy mẫu, mỗi mẫu vẽ gì, khi nào lên kệ. Không tự đặt ngưỡng dừng trong `plan`: report in quy tắc dừng chung (`STOP_RULE`), đếm từ **đơn đầu tiên**. Đếm từ ngày lên kệ là sai: 72/79 mẫu win của MALFIRST phải 2–3 tháng mới có đơn đầu.
 
-**7. `save`.** Tool từ chối thì sửa đúng lỗi được báo, không lách (đổi tên ngách để né cặp đã làm là lách). Rồi đọc **từng tiêu đề** trong `stat.top` của `result.json`. Mẫu không đúng ngách hoặc không đúng phôi ("Marine" là tên màu cốc, thiệp nhạc lẫn vào thiệp nổi) thì thêm ASIN vào `market.exclude` và lưu lại, lặp tới khi mọi mẫu bán ≥ 50 đều đúng (`stat.top` xếp theo số bán, đọc tới dòng 50 là đủ; danh sách dài thì đọc ít nhất 40 mẫu đầu). Sai quá nhiều thì siết `text`. Report in danh sách này ra cho người đọc bấm kiểm tra.
+**7. `save`.** Tool từ chối thì sửa đúng lỗi được báo, không lách (đổi tên ngách để né cặp đã làm là lách). Ngách ít mẫu thì đọc **hết** các mẫu được đếm, kể cả mẫu không bán được: sai vài mẫu là đổi kết luận. Rồi đọc **từng tiêu đề** trong `stat.top` của `result.json`. Mẫu không đúng ngách hoặc không đúng phôi ("Marine" là tên màu cốc, thiệp nhạc lẫn vào thiệp nổi) thì thêm ASIN vào `market.exclude` và lưu lại, lặp tới khi mọi mẫu bán ≥ 50 đều đúng (`stat.top` xếp theo số bán, đọc tới dòng 50 là đủ; danh sách dài thì đọc ít nhất 40 mẫu đầu). Sai quá nhiều thì siết `text`. Report in danh sách này ra cho người đọc bấm kiểm tra.
+
+**7b. Tự soát logic từng ý.** Đọc lại cả ý như người chưa biết gì, trả lời đủ các câu dưới. Câu nào "không" thì sửa hoặc chuyển ý xuống `rejected`:
+- Lịch lên kệ có khớp dòng mùa mà tool in ra không? Mùa lấy theo từ khoá **gọi đúng món**: "retirement gifts" đỉnh tháng 5 nhưng "retirement ornament" chỉ có người tìm tháng 11–12. Muốn bán ngoài mùa thì ghi rõ là một mẫu thử thêm, và trừ 2–3 tháng chờ đơn đầu.
+- `basedOn` có cùng kiểu với ý không? Không lấy cặp to nhất của store cho đẹp (khay phù dâu không chứng minh khay đồng nghiệp).
+- Mẫu đề xuất có đúng loại đang bán mạnh trong danh sách mẫu không? Nến bán chạy năm 1 và 5 thì không đề xuất năm 25 và 50.
+- Chi tiết của mẫu win có ý nghĩa riêng không? Đôi voi bán ở năm 14 vì đó là năm ngà voi, chép sang năm 5 là vô nghĩa.
+- Lý do bỏ ý này có áp được cho ý khác đang giữ không? Đã bỏ khay cho bạn vì hết bán thì không giữ khay đồng nghiệp.
+- Phôi mới có bị Amazon hạn chế không? Hàng dễ chảy (nến, sô cô la): kho FBA Mỹ không nhận từ 15/4 tới 15/10.
+- `reason`, `edge`, `plan`, `risk` có câu nào chọi nhau, hoặc chọi với số tool in ra không? (viết "gần như chưa ai bán" trong khi tool đếm được vài chục mẫu)
+- Có đang làm chỉ vì thấy người khác bán chạy không? Bỏ câu đó đi mà ý không còn lý do nào thì bỏ ý.
 
 **8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app.
 
@@ -91,8 +138,12 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 | Cổng | Đậu | Yếu | Rớt |
 |---|---|---|---|
-| Store đang có | Cặp gốc WIN | Cặp gốc chỉ có lãi; phôi/ngách mở rộng win dưới 1/4; hoặc store chưa win lần nào với phôi này | Không có cặp gốc có lãi |
-| Thị trường | Từ 5 mẫu bán ≥ 50/tháng, có mẫu mới ≤ 1 năm | 2–4 mẫu, không có mẫu mới, hoặc `market` không lọc `pt` | Dưới 2 mẫu |
-| Khách tìm | Tháng thường ≥ 1.000 | Chỉ cao theo mùa, hoặc 300–999 | Dưới 300 |
+| Store đang có | Ý mới: từ 4 ngách **cùng kiểu** trên đúng phôi này đã có kết quả và ≥ 3/4 win. Cặp đang bán: đang WIN | Chưa đủ 4 ngách cùng kiểu, hoặc win dưới 3/4; hoặc store chưa làm phôi này | Không có cặp gốc có lãi |
+| Đông hay ít | Dưới 30 mẫu **và** trang 1 kín dưới 3/4. Thêm mẫu cho cặp đang win: ít nhất nửa số mẫu đề xuất dưới 30 | Đã đông nhưng store từng win ≥ 3/4 trong ≥ 4 ngách cùng kiểu cũng đông như vậy: thử một mẫu | Đã đông và store chưa từng thắng ở chỗ như vậy |
+| Khách tìm | Keyword **sát** ≥ 500 vào tháng thường (chỉ tính keyword đủ 12 tháng) | Keyword sát nhỏ hoặc theo mùa, mới có keyword rộng | Gần như không ai tìm |
 
-Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**. Người duyệt mới là người quyết.
+Cặp đang bán (`current`) không có cổng đông hay ít; thay vào đó là cổng **thị trường**, chấm xem khách còn mua không: đậu khi có từ 5 mẫu bán ≥ 50/tháng và có mẫu mới ≤ 1 năm, yếu khi 2–4 mẫu, rớt khi dưới 2 mẫu (biến thể chỉ khác con số hoặc trùng nguyên tiêu đề tính một lần, không đếm mẫu rẻ hơn nửa giá store). Với ý mới, số này vẫn hiện để tham khảo nhưng không chấm.
+
+Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**: `save` từ chối, chuyển ý đó xuống `rejected`. Khi cổng store đã đậu bằng bằng chứng cùng kiểu thì keyword sát yếu không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có keyword sát dưới 500. Người duyệt mới là người quyết.
+
+**Giới hạn đã đo trên MALFIRST:** keyword và số mẫu trên Amazon không phân biệt được mẫu sẽ win với mẫu không win (xấp xỉ tung đồng xu). Bằng chứng cùng kiểu và luật "ít người bán" khớp với kết quả cũ hơn, nhưng cả hai chưa được kiểm trên một đợt lên kệ mới. Đừng nói với người dùng là agent "đoán đúng".

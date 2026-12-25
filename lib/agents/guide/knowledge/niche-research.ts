@@ -71,7 +71,9 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
 
 # G. AI R&D
 - Chọn store ở ô góc phải; màn hiện báo cáo mới nhất của store đó. Báo cáo do đội kỹ thuật chạy, trên màn chưa có nút chạy lượt mới.
-- Bảng chia 3 phần: **Cái đang có**, **Ngách mới cho phôi của store**, **Phôi mới cho ngách của store**. Bấm tên một cặp để nhảy tới phần chi tiết bên dưới: lý do, cách triển khai, rủi ro, số bán của store, keyword và các mẫu đang bán trên Amazon.
-- Kết luận của ý mới: **Nên làm** (đạt cả ba phần: số bán của store, thị trường, lượt tìm), **Test nhỏ** (có phần yếu), **Chưa đủ căn cứ** (có phần chưa đạt).
+- Danh sách ý bên trái chia 3 phần: **Store đang bán**, **Ngách mới cho phôi của store**, **Thêm phôi cho ngách đang win**. Bấm một cặp để xem chi tiết bên phải (trên điện thoại thì mở ra thay danh sách): kết luận và lý do, bốn ô **Store đã bán được chưa**, **Khách có tìm không**, **Còn ít người bán không**, **Giá**, rồi **Mẫu của mình khác gì**, **Nên làm gì**, **Rủi ro**, cuối cùng là số liệu chứng minh.
+- Kết luận của ý mới: **Nên làm** (store đã bán được kiểu này và còn ít người bán), **Test nhỏ** (có phần yếu, chỉ nên thử một mẫu). Ý chưa đủ căn cứ nằm trong danh sách đã loại, không kèm kế hoạch.
+- **Còn ít người bán** tính theo số mẫu trong dữ liệu quét và trang đầu Amazon; Amazon thật có nhiều hơn số quét được.
+- **Mẫu của mình khác gì**: hai ý đầu do AI xem ảnh mẫu trên Amazon và đọc lời khách, hai ý sau là AI đề xuất, chưa bán thử.
 - **Mẫu bán tốt** = số mẫu trên Amazon bán từ 50 cái/tháng. **Lượt tìm tháng thường** = lượt tìm ngoài mùa lễ.
 `;

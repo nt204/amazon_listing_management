@@ -10,8 +10,13 @@
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
-//   … save     --store=X [--file=ideas.json]                         kiểm tra, tính lại số, chấm, xuất report.html
-//   … publish  --store=X                                             đưa bản vừa save lên màn AI R&D trong app (ghi DB)
+//   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
+//   … trang1   --kw="a;b" [--text=] [--not=]                          mở trang 1 Amazon (10–30 giây): bao nhiêu ô đúng ngách; lưu lại cho save
+//   … soi      --text= [--pt=] [--not=] [--page="kw"] --name=ten [--limit=15]  ghép ảnh mẫu bán chạy của người khác thành 1 tấm để xem
+//   … khen-che --asins=A,B                                            khách khen gì, chê gì ở mẫu bán chạy (mục "Customers say", ~3 giây/mẫu)
+//   … save     --store=X [--ban=v2]                                  đọc ideas.json, kiểm tra, tính lại số, chấm, xuất report.html
+//   … publish  --store=X [--ban=v2]                                  đưa bản vừa save lên màn AI R&D trong app (ghi DB)
+//   --ban=<tên>: làm trong thư mục con <STORE>/<tên>/ để không đè bản đang dùng
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -19,9 +24,9 @@ import postgres from "postgres";
 import { normalizeKeyword } from "../lib/ppc/search-volume";
 import { ipRiskOf } from "../lib/rnd/ip-risk";
 import {
-  analyzeProducts, decide, filterMarket, launchBy, marketGate, marketStat, matcher, ownGate, pairsOf, searchGate, seasonOf,
-  snapshotSales, STRONG_SALES, trackRecord, usualVolume, VERDICT_VI,
-  type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow,
+  analyzeProducts, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven,
+  sameDesigns, sameKeywords, sameKind, seasonOf, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI,
+  type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
@@ -31,6 +36,12 @@ const ROOT = join(process.cwd(), "output", "rnd-store");
 const MARKET_FILE = join(ROOT, "_market", "market.json");
 const META_FILE = join(ROOT, "_market", "meta.json");
 const KW_FILE = join(ROOT, "_market", "keywords.json");
+/** Trang 1 Amazon đã mở: keyword → ngày mở + các ô. */
+const PAGE_FILE = join(ROOT, "_market", "page1.json");
+type SavedPages = Record<string, { date: string; hits: PageHit[] }>;
+const loadPages = (): SavedPages => (existsSync(PAGE_FILE) ? JSON.parse(readFileSync(PAGE_FILE, "utf8")) as SavedPages : {});
+/** Trang 1 cũ hơn chừng này ngày thì phải mở lại. */
+const PAGE_DAYS = 30;
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -285,6 +296,15 @@ async function imagesCommand() {
   const { products } = await loadStore(store);
   const rows = pick(products).filter((p) => p.image).slice(0, Math.min(40, Number(opt("limit") ?? 20)));
   if (!rows.length) throw new Error("Không có sản phẩm khớp bộ lọc.");
+  const out = join(store.dir, `images-${(opt("name") ?? "xem").replace(/[^a-z0-9-]/gi, "_")}.jpg`);
+  const failed = await contactSheet(rows.map((p) => ({
+    url: p.image!, line1: `${p.sku} · ${p.niche}`, line2: `${VERDICT_VI[p.verdict]} · ${fmt(p.totals.q)} cái · $${fmt(p.totals.profit)}`,
+  })), out);
+  console.log(`${rows.length} sản phẩm (${failed} không tải được ảnh) → ${out}`);
+}
+
+/** Ghép ảnh thành một tấm, mỗi ô hai dòng chữ. Trả về số ảnh không tải được. */
+async function contactSheet(items: Array<{ url: string; line1: string; line2: string }>, out: string): Promise<number> {
   const sharp = (await import("sharp")).default;
   const key = process.env.TRELLO_API_KEY;
   const token = process.env.TRELLO_TOKEN;
@@ -294,17 +314,15 @@ async function imagesCommand() {
   const COLS = 5;
   const xml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   let failed = 0;
-  const cells = await Promise.all(rows.map(async (p, i) => {
+  const cells = await Promise.all(items.map(async (p, i) => {
     const left = (i % COLS) * W;
     const top = Math.floor(i / COLS) * (H + LABEL);
-    const text1 = xml(`${p.sku} · ${p.niche}`.slice(0, 38));
-    const text2 = xml(`${VERDICT_VI[p.verdict]} · ${fmt(p.totals.q)} cái · $${fmt(p.totals.profit)}`);
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${LABEL}"><text x="6" y="18" font-size="12" font-family="Arial">${text1}</text><text x="6" y="36" font-size="12" font-family="Arial" fill="#555">${text2}</text></svg>`;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${LABEL}"><text x="6" y="18" font-size="12" font-family="Arial">${xml(p.line1.slice(0, 38))}</text><text x="6" y="36" font-size="12" font-family="Arial" fill="#555">${xml(p.line2)}</text></svg>`;
     const label = { input: Buffer.from(svg), left, top: top + H };
     try {
-      const trello = /(^|\.)trello\.com$/.test(new URL(p.image!).hostname);
+      const trello = /(^|\.)trello\.com$/.test(new URL(p.url).hostname);
       const headers: Record<string, string> = trello && key && token ? { Authorization: `OAuth oauth_consumer_key="${key}", oauth_token="${token}"` } : {};
-      const res = await fetch(p.image!, { signal: AbortSignal.timeout(20_000), headers });
+      const res = await fetch(p.url, { signal: AbortSignal.timeout(20_000), headers });
       if (!res.ok) throw new Error(String(res.status));
       const input = await sharp(Buffer.from(await res.arrayBuffer())).resize(W - 8, H - 8, { fit: "contain", background: "#fff" }).jpeg().toBuffer();
       return [{ input, left: left + 4, top: top + 4 }, label];
@@ -313,10 +331,65 @@ async function imagesCommand() {
       return [label];
     }
   }));
-  const out = join(store.dir, `images-${(opt("name") ?? "xem").replace(/[^a-z0-9-]/gi, "_")}.jpg`);
-  await sharp({ create: { width: W * COLS, height: Math.ceil(rows.length / COLS) * (H + LABEL), channels: 3, background: "#fff" } })
+  await sharp({ create: { width: W * COLS, height: Math.ceil(items.length / COLS) * (H + LABEL), channels: 3, background: "#fff" } })
     .composite(cells.flat()).jpeg({ quality: 82 }).toFile(out);
-  console.log(`${rows.length} sản phẩm (${failed} không tải được ảnh) → ${out}`);
+  return failed;
+}
+
+/** Mở trang 1 Amazon như khách: ngách này trên trang đầu đã kín chưa. Dữ liệu quét đếm thiếu nên ý "ít người bán" phải qua bước này. */
+async function pageOneCommand() {
+  const queries = Array.from(new Set((opt("kw") ?? "").split(";").map(normalizeKeyword).filter(Boolean)));
+  if (!queries.length) throw new Error('Cần --kw="a;b".');
+  const pages = loadPages();
+  const date = new Date().toISOString().slice(0, 10);
+  const { fetchAmazonSearchFast } = await import("../lib/niche-research/amazon-search");
+  await fetchAmazonSearchFast(queries, {
+    pages: 1, concurrency: 1,
+    onPage: (query, hits) => {
+      if (!hits.length) return;
+      pages[query] = { date, hits: hits.map(({ asin, title, priceText, image, sponsored, position }) => ({ asin, title, priceText, image, sponsored, position })) };
+      writeFileSync(PAGE_FILE, JSON.stringify(pages));
+    },
+  });
+  for (const q of queries) {
+    if (!pages[q]) { line(q, "không đọc được"); continue; }
+    const p = pageOneOf(q, pages[q].date, pages[q].hits, { text: opt("text") ?? q, not: opt("not") });
+    line(q, `${p.onNiche}/${p.total} ô đúng ngách`, pages[q].hits.filter((h) => !h.sponsored).slice(0, 5).map((h) => `${h.priceText} ${h.title.slice(0, 50)}`).join(" ‖ "));
+  }
+}
+
+/** Ảnh mẫu bán chạy của người khác: lấy từ dữ liệu quét, thêm các ô trang 1 (--page) mà dữ liệu quét chưa có. */
+async function lookCommand() {
+  if (!opt("text")) throw new Error("Cần --text.");
+  const filter = { pt: opt("pt"), text: opt("text"), not: opt("not") };
+  const limit = Math.min(30, Number(opt("limit") ?? 15));
+  const top = oneProductEach(filterMarket(loadMarket(), filter)).slice(0, limit);
+  const match = matcher(filter.text!);
+  const hits = opt("page") ? (loadPages()[normalizeKeyword(opt("page")!)]?.hits ?? []).filter((h) => !h.sponsored && match(h.title)) : [];
+  const rows = await sql<{ asin: string; image: string | null }[]>`
+    SELECT DISTINCT ON (asin) asin, COALESCE(NULLIF(data->'hit'->>'image', ''), data->'metrics'->>'image') AS image
+    FROM niche_research_items WHERE asin = ANY(${top.map((a) => a.asin)}) ORDER BY asin`;
+  const image = new Map(rows.map((r) => [r.asin, r.image]));
+  const known = new Set(top.flatMap((a) => [a.asin, a.parent]));
+  const items = [
+    ...top.map((a) => ({ url: image.get(a.asin) ?? "", line1: `${a.asin} · ${a.material}`, line2: `${fmt(a.sales)}/tháng · $${a.price ?? "?"} · ${fmt(a.reviews)} review`, title: a.title })),
+    ...hits.filter((h) => !known.has(h.asin)).slice(0, limit).map((h) => ({ url: h.image, line1: `${h.asin} · trang 1`, line2: `ô ${h.position} · ${h.priceText}`, title: h.title })),
+  ];
+  if (!items.length) throw new Error("Không có mẫu khớp bộ lọc.");
+  const out = join(ROOT, "_market", `soi-${(opt("name") ?? "xem").replace(/[^a-z0-9-]/gi, "_")}.jpg`);
+  const failed = await contactSheet(items, out);
+  for (const i of items) line(i.line1, i.line2, i.title.slice(0, 90));
+  console.log(`${items.length} mẫu (${failed} không tải được ảnh) → ${out}`);
+}
+
+async function praiseCommand() {
+  const asins = list(opt("asins")).slice(0, 25);
+  if (!asins.length) throw new Error("Cần --asins=A,B.");
+  const { readCustomersSay } = await import("../lib/niche-research/amazon-reviews");
+  await readCustomersSay(asins, (c) => {
+    console.log(`\n== ${c.asin} | ${c.price} | ${c.rating} sao | ${c.reviews} | ${c.title.slice(0, 90)}\n${c.summary || "(chưa có mục Customers say)"}`);
+    for (const a of c.aspects) console.log(`  ${a.name}: khen ${a.positive}, chê ${a.negative}${a.negative ? ` — ${a.quotes.map((q) => `“${q}”`).join(" ")}` : ""}`);
+  });
 }
 
 async function ownKeywordsCommand() {
@@ -371,6 +444,16 @@ function keywordCommand() {
   for (const k of rows.slice(0, Number(opt("limit") ?? 40))) line(k[0], fmt(k[1]), k[2] ?? "—", fmt(k[3]), k[4]);
 }
 
+/** Khe: có người tìm mà còn ít người bán. */
+function slotCommand() {
+  if (!opt("pt")) throw new Error("Cần --pt.");
+  const match = opt("has") ? matcher(opt("has")!) : null;
+  const slots = thinSlots(loadMarket(), loadKeywords(), opt("pt")!, Number(opt("min") ?? 400)).filter((s) => (!match || match(s.keyword)) && !ipRiskOf(s.keyword));
+  console.log(`${slots.length} khe dưới ${CROWD_LIMIT} mẫu`);
+  line("câu khách gõ", "lượt tìm lúc tra", "mẫu trên Amazon", `mẫu bán ≥${STRONG_SALES}`);
+  for (const s of slots.slice(0, Number(opt("limit") ?? 80))) line(s.keyword, fmt(s.volume), s.listings, s.strong);
+}
+
 async function volumeCommand() {
   const raw = (opt("kw") ?? "").split(";").map((s) => s.trim()).filter(Boolean);
   let info = await keywordInfo(raw);
@@ -388,12 +471,26 @@ async function volumeCommand() {
   }
 }
 
+/** Thư mục của bản đang làm: --ban=v2 → <STORE>/v2/. */
+function editionDir(storeDir: string): string {
+  const name = opt("ban");
+  if (!name) return storeDir;
+  if (!/^[a-z0-9-]+$/i.test(name)) throw new Error("--ban chỉ gồm chữ, số, gạch ngang.");
+  mkdirSync(join(storeDir, name), { recursive: true });
+  return join(storeDir, name);
+}
+
 async function saveCommand() {
   const store = await storeOf();
-  const input = JSON.parse(readFileSync(opt("file") ?? join(store.dir, "ideas.json"), "utf8")) as SavedIdeas;
+  const dir = editionDir(store.dir);
+  const input = JSON.parse(readFileSync(opt("file") ?? join(dir, "ideas.json"), "utf8")) as SavedIdeas;
   if (input.store?.toUpperCase() !== store.name.toUpperCase()) throw new Error(`File ghi store "${input.store}", không phải ${store.name}.`);
   const { products, pairs, lastMonth } = await loadStore(store);
   const allMarket = loadMarket();
+  const pages = loadPages();
+  const titleOf = new Map([...Object.values(pages).flatMap((p) => p.hits), ...allMarket].map((a) => [a.asin, a.title]));
+  const marketDate = existsSync(META_FILE) ? (JSON.parse(readFileSync(META_FILE, "utf8")) as { marketDate: string | null }).marketDate : null;
+  const marketMonth = marketDate ? Number(marketDate.slice(5, 7)) : null;
   const errors: string[] = [];
   // Cặp đang win cần chứng minh còn nhu cầu: chấm cùng cách với ý mới
   const current: IdeaInput[] = (input.current ?? []).map((c) => ({
@@ -401,7 +498,19 @@ async function saveCommand() {
   }));
   if (!current.length && !input.ideas.some((i) => i.direction === "them_mau")) errors.push('Thiếu "current": chứng minh các cặp đang win còn nhu cầu');
   const inputs = [...current, ...input.ideas];
-  const info = new Map((await keywordInfo(inputs.flatMap((i) => i.keywords))).map((k) => [k.keyword, k]));
+  const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
+  // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
+  const kinds = Object.entries(input.nicheKinds ?? {});
+  const kindOf = new Map<string, string>();
+  for (const [kind, names] of kinds) {
+    for (const n of names) {
+      if (kindOf.has(n)) errors.push(`nicheKinds: "${n}" nằm ở cả "${kindOf.get(n)}" và "${kind}"`);
+      kindOf.set(n, kind);
+    }
+  }
+  const noKind = kinds.length ? Array.from(new Set(pairs.map((p) => p.niche))).filter((n) => !kindOf.has(n)) : [];
+  if (noKind.length) errors.push(`nicheKinds thiếu ${noKind.length} ngách của store: ${noKind.join(", ")}`);
+  const skuPair = new Map(products.map((p) => [p.sku, `${p.niche}|${p.phoi}`]));
   const find = (niche: string, phoi: string) => pairs.find((p) => p.niche === niche.trim().toLowerCase() && p.phoi === phoi.trim().toLowerCase());
   const seen = new Set<string>();
   const ideas = inputs.map((idea, index) => {
@@ -428,19 +537,85 @@ async function saveCommand() {
     if (!keywords.length) errors.push(`${at}: thiếu keyword`);
     if (!idea.market || !(idea.market.niche || idea.market.text)) errors.push(`${at}: market phải lọc theo ngách (niche hoặc text)`);
     // Số liệu do code điền; lời của AI không kèm số
-    for (const field of ["reason", "risk"] as const) {
-      if (/\d{3,}|\$\s?\d|\d\s?%/.test(idea[field] ?? "")) errors.push(`${at}: "${field}" có số liệu — bỏ số, report tự điền`);
+    const said = { reason: idea.reason, risk: idea.risk, "edge.seen": idea.edge?.seen, "edge.gap": idea.edge?.gap, "edge.ours": idea.edge?.ours, "edge.worth": idea.edge?.worth };
+    for (const [field, text] of Object.entries(said)) {
+      if (/\d{3,}|\$\s?\d|\d\s?%/.test((text ?? "").replace(/\b20\d\d\b/g, ""))) errors.push(`${at}: "${field}" có số liệu — bỏ số, report tự điền`);
     }
+    // Chỉ xem được một phần Amazon nên không nói "không ai", "mẫu nào cũng"
+    for (const [field, text] of Object.entries(said)) {
+      const word = field === "risk" ? null : overclaim(text ?? "");
+      if (word) errors.push(`${at}: "${field}" nói quá ("${word}") — mới xem một phần Amazon, viết "phần lớn…" hoặc "trong các mẫu đã xem chưa thấy…"`);
+    }
+    const edge = idea.edge && { ...idea.edge, quotes: idea.edge.quotes?.map((q) => ({ ...q, title: titleOf.get(q.asin) })) };
     // Report phải chỉ ra được đủ các mẫu đã đếm
-    const stat = marketStat(filterMarket(allMarket, idea.market ?? {}), 300);
+    const price = find(idea.niche, idea.phoi)?.totals.price ?? phoiPrice(pairs, idea.phoi);
+    const every = filterMarket(allMarket, idea.market ?? {});
+    const found = samePriceClass(every, price);
+    const stat = marketStat(found, 300);
+    const cheap = marketStat(every).strong - stat.strong;
+    // Phôi ghi rõ chất liệu thì chỉ đếm mẫu đúng chất liệu; chất liệu khác đếm riêng để tham khảo
+    const material = materialOf(idea.phoi);
+    const mixed = stat.top.filter((a) => a.sales >= STRONG_SALES && a.material !== material).length;
+    if (material && idea.market?.pt && !idea.market.material && mixed) errors.push(`${at}: ${mixed} mẫu đã đếm không phải ${material} — thêm "material": "${material}" vào market`);
+    const others = idea.market?.material ? marketStat(samePriceClass(filterMarket(allMarket, { ...idea.market, material: undefined }), price)).strong - stat.strong : 0;
+    for (const p of idea.plan) if (/dừng/i.test(p) && /\d+\s*(ngày|cái)/i.test(p)) errors.push(`${at}: plan tự đặt ngưỡng dừng — bỏ, report in quy tắc dừng chung`);
+    // Kết quả của store ở những thứ cùng kiểu, đếm cả mẫu thua
+    const isNew = !own;
+    const edgeParts = [idea.edge?.seen, idea.edge?.gap, idea.edge?.ours, idea.edge?.worth];
+    if (idea.direction !== "hien_co" && !edgeParts.every((t) => t?.trim())) errors.push(`${at}: thiếu "edge" (seen, gap, ours, worth) — xem ảnh bằng soi, đọc lời chê bằng khen-che, rồi nói mẫu của mình khác gì`);
+    if (isNew && kinds.length && !input.nicheKinds?.[idea.kind ?? ""]) errors.push(`${at}: thiếu "kind" (một trong: ${kinds.map(([k]) => k).join(", ")})`);
+    const phoiMade = pairs.some((p) => p.phoi === idea.phoi.trim().toLowerCase());
+    const like = idea.similar ? sameDesigns(products, idea.similar.name, idea.similar.skus)
+      : isNew && idea.kind && phoiMade ? sameKind(pairs, idea.kind, input.nicheKinds?.[idea.kind] ?? [], idea.niche, idea.phoi) : null;
+    for (const sku of idea.similar?.skus ?? []) if (skuPair.get(sku) !== pairKey) errors.push(`${at}: SKU ${sku} không thuộc cặp này`);
+    const targetStats = idea.targets?.map((t) => {
+      const searched = t.keywords.map((k) => info.get(normalizeKeyword(k))).filter((k): k is KeywordInfo => k?.volume != null);
+      // Chưa từ khoá nào đủ 12 tháng thì vẫn giữ mẫu, nhưng cột tháng thường để trống và mẫu đó không được tính là đủ lượt tìm
+      const best = topKeyword(searched) ?? [...searched].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))[0];
+      if (!best) errors.push(`${at}: ${t.name} chưa có keyword nào có lượt tìm`);
+      const mine = marketStat(filterMarket(found, { text: t.text }));
+      return { name: t.name, crowd: crowdCount(allMarket, { ...idea.market, text: t.text }), keyword: best?.keyword ?? null, usual: best ? usualVolume(best) : 0, strong: mine.strong, listings: mine.listings, basis: best ? usualBasis(best) : null,
+        close: best ? isClose(best.keyword, { ...idea.market, text: idea.closeText ?? idea.market?.text }) : false };
+    });
+    const close = keywords.filter((k) => isClose(k.keyword, { ...idea.market, text: idea.closeText ?? idea.market?.text }));
+    const broad = keywords.filter((k) => !close.includes(k));
+    for (const [k, other] of sameKeywords(idea.keywords)) errors.push(`${at}: keyword "${k}" trùng nghĩa với "${other}" — bỏ một, thay bằng biến thể khác nghĩa`);
+    if (broad.length > MAX_BROAD) errors.push(`${at}: ${broad.length} keyword rộng (${broad.map((k) => k.keyword).join(", ")}) — giữ tối đa ${MAX_BROAD}`);
+    const aboutNiche = matcher([idea.closeText ?? idea.market?.text ?? idea.market?.niche ?? idea.niche, idea.niche].join("|"));
+    for (const k of broad) if (!aboutNiche(k.keyword)) errors.push(`${at}: keyword rộng "${k.keyword}" không nhắc tới ngách — bỏ`);
     const record = { phoi: trackRecord(pairs, "phoi", idea.phoi), niche: trackRecord(pairs, "niche", idea.niche) };
     const expand = idea.direction === "ngach_moi" ? record.phoi : idea.direction === "phoi_moi" ? record.niche : undefined;
-    const gates = { own: ownGate(base, expand, record.phoi), market: marketGate(stat, Boolean(idea.market?.pt)), search: searchGate(keywords) };
-    const seasonKeyword = keywords.find((k) => seasonOf(k.months));
+    const baseGate = ownGate(base, expand, record.phoi);
+    // Đông hay ít: ý mới phải mở trang 1 Amazon; đã đông thì hỏi store từng thắng ở ngách cùng kiểu đông như vậy chưa
+    const crowd = crowdCount(allMarket, idea.market ?? {});
+    const page = idea.page ? pages[normalizeKeyword(idea.page)] : undefined;
+    const pageAge = page ? (Date.now() - Date.parse(page.date)) / 864e5 : Infinity;
+    if (isNew && !idea.page) errors.push(`${at}: thiếu "page" (câu khách gõ để mở trang 1 Amazon)`);
+    else if (isNew && pageAge > PAGE_DAYS) errors.push(`${at}: chưa mở trang 1 Amazon trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${idea.page}"`);
+    const pageOne = page && idea.page ? pageOneOf(idea.page, page.date, page.hits, idea.market) : null;
+    const crowdedNiches = isNew && idea.kind && phoiMade
+      ? (input.nicheKinds?.[idea.kind] ?? []).filter((n) => crowdCount(allMarket, { pt: idea.market?.pt, text: input.nicheText?.[n] ?? n }) >= CROWD_LIMIT) : [];
+    const crowdedLike = isNew && idea.kind && phoiMade ? sameKind(pairs, idea.kind, crowdedNiches, idea.niche, idea.phoi) : null;
+    const gates = {
+      ...(isNew ? { crowd: crowdGate(crowd, pageOne, crowdedLike) } : targetStats ? { crowd: targetCrowdGate(targetStats, like) } : {}),
+      own: baseGate.state === "fail" || !like ? baseGate : likeGate(like, idea.similar ? "mẫu" : "ngách"),
+      market: marketGate(stat, Boolean(idea.market?.pt), others),
+      search: targetStats ? targetGate(targetStats) : closeSearchGate(close, broad),
+    };
+    // Cặp đang win thì chính nó là bằng chứng
+    const isProven = idea.direction === "hien_co" || proven(like);
+    // Thêm mẫu theo năm: khách tìm bằng từ khoá của từng năm, nên mùa cũng lấy theo các từ khoá đó
+    const targetKeywords = (idea.targets ?? []).flatMap((t) => t.keywords).map((k) => info.get(normalizeKeyword(k))).filter((k): k is KeywordInfo => k != null);
+    const seasonKeyword = seasonKeywordOf(targetKeywords.length ? targetKeywords : close, broad);
     const season = seasonKeyword ? seasonOf(seasonKeyword.months) : null;
+    if (cheap > 0) gates.market = { ...gates.market, note: `${gates.market.note}. ${cheap} mẫu khác rẻ hơn nửa giá store nên không tính` };
+    if (season?.seasonal && marketMonth === season.peakMonth && stat.strong) gates.market = { ...gates.market, note: `${gates.market.note}. Số bán lấy đúng tháng cao điểm, ngày thường thấp hơn` };
+    const decision = decideIdea(gates, isProven);
+    if (isNew && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
     return {
-      ...idea, base, record, stat, keywordInfo: keywords, gates, decision: decide(Object.values(gates)), season,
+      ...idea, edge, base, record, stat, keywordInfo: keywords, gates, decision, season, ownPrice: price,
       seasonKeyword: seasonKeyword?.keyword ?? null, launch: launchBy(season, new Date()),
+      like, targetStats, crowd, pageOne, closeKeywords: close.map((k) => k.keyword),
     };
   });
   if (errors.length) {
@@ -459,16 +634,15 @@ async function saveCommand() {
     : [];
   const data = {
     store: store.name, year: YEAR, lastMonth, generatedAt: new Date().toISOString(), phoi: input.phoi, ideas,
-    rejected: input.rejected ?? [], notes: input.notes ?? "",
+    rejected: input.rejected ?? [], notes: input.notes ?? "", stopRule: STOP_RULE,
   };
-  writeFileSync(join(store.dir, "result.json"), JSON.stringify(data, null, 1));
+  writeFileSync(join(dir, "result.json"), JSON.stringify(data, null, 1));
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
-  writeFileSync(join(store.dir, "report.html"), storeReport(data, products, pairs, images));
-  const marketDate = existsSync(META_FILE) ? (JSON.parse(readFileSync(META_FILE, "utf8")) as { marketDate: string | null }).marketDate : null;
-  writeFileSync(join(store.dir, "app.json"), JSON.stringify(appReport(data, products, pairs, images, marketDate)));
-  console.log(`${store.name}: ${ideas.length} ý tưởng → ${join(store.dir, "report.html")}`);
+  writeFileSync(join(dir, "report.html"), storeReport(data, products, pairs, images));
+  writeFileSync(join(dir, "app.json"), JSON.stringify(appReport(data, products, pairs, images, marketDate)));
+  console.log(`${store.name}: ${ideas.length} ý tưởng → ${join(dir, "report.html")}`);
   for (const i of ideas) {
-    line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.market.note, i.gates.search.note,
+    line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.crowd?.note ?? i.gates.market.note, i.gates.search.note,
       i.launch ? `lên kệ trước ${i.launch.by}${i.launch.late ? " (đã trễ)" : ""}` : i.season ? "quanh năm" : "chưa rõ mùa");
   }
 }
@@ -476,9 +650,10 @@ async function saveCommand() {
 /** Ghi thêm một dòng vào rnd_store_reports; app hiện dòng mới nhất. Kết nối riêng vì kết nối chung của tool chỉ đọc. */
 async function publishCommand() {
   const store = await storeOf();
-  const file = join(store.dir, "app.json");
+  const dir = editionDir(store.dir);
+  const file = join(dir, "app.json");
   if (!existsSync(file)) throw new Error("Chưa có báo cáo — chạy save trước.");
-  if (existsSync(join(store.dir, "ideas.json")) && statSync(join(store.dir, "ideas.json")).mtimeMs > statSync(file).mtimeMs) {
+  if (existsSync(join(dir, "ideas.json")) && statSync(join(dir, "ideas.json")).mtimeMs > statSync(file).mtimeMs) {
     throw new Error("ideas.json mới hơn bản đã save — chạy save lại rồi mới publish.");
   }
   const report = JSON.parse(readFileSync(file, "utf8")) as AppReport;
@@ -494,7 +669,7 @@ async function publishCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, market: marketCommand,
-  kw: keywordCommand, sv: volumeCommand, save: saveCommand, publish: publishCommand,
+  khe: slotCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, publish: publishCommand,
 };
 
 async function main() {
