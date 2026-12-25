@@ -24,6 +24,9 @@ MAX_IMPORT_ROWS = 100
 MAX_IMAGES = 10
 URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
 
+IMPORTED_DESIGNATION = "Imported"
+US_ORIGIN_NAMES = {"united states", "united states of america", "usa", "us"}
+
 SYSTEM_MANAGED_TEMPLATE_PREFIXES = (
     "contribution_sku",
     "product_type",
@@ -2142,6 +2145,25 @@ def sanitize_restored_row(
             cell.value = text
 
 
+def import_designation_column(workbook: Any, worksheet: Any, row_index: int, columns: dict[str, int]) -> int | None:
+    """Cột Import Designation nếu loại hàng của template có dùng (áo, mũ, khăn...); loại khác thì không điền."""
+    for name, index in columns.items():
+        if name.startswith("import_designation["):
+            product_type = first_value_with_prefix(worksheet, row_index, columns, "product_type")
+            options = extract_valid_options_for_column(workbook, worksheet, index, name, product_type)
+            return index if IMPORTED_DESIGNATION in options else None
+    return None
+
+
+def fill_import_designation(worksheet: Any, row_index: int, columns: dict[str, int], column_index: int) -> None:
+    # Amazon bắt buộc ô này với hàng may mặc nhưng bảng giá trị phôi không có. Hàng khai xuất xứ ngoài Mỹ luôn là
+    # "Imported". Xuất xứ Mỹ thì để trống cho người bán tự khai, không tự nhận "Made in the USA".
+    country = first_value_with_prefix(worksheet, row_index, columns, "country_of_origin[")
+    cell = worksheet.cell(row_index, column_index)
+    if country and country.casefold() not in US_ORIGIN_NAMES and not cell_text(cell.value):
+        cell.value = IMPORTED_DESIGNATION
+
+
 def clean_sku(raw: Any) -> str:
     s = cell_text(raw).strip()
     if not s:
@@ -2181,6 +2203,7 @@ def fill_template(template_path: Path, payload_path: Path, output_path: Path) ->
     target_data_row = data_row or min(source_parent_row, source_child_row)
     if target_data_row <= attribute_row:
         raise ValueError("Dòng bắt đầu dữ liệu của template Amazon không hợp lệ.")
+    designation_column = import_designation_column(workbook, worksheet, source_child_row, columns)
     clear_data_rows(worksheet, attribute_row)
 
     variation = payload.get("variation") if isinstance(payload.get("variation"), dict) else None
@@ -2226,6 +2249,8 @@ def fill_template(template_path: Path, payload_path: Path, output_path: Path) ->
         set_optional_value(worksheet, row_index, columns, child_color, prefix="color[")
         validate_shipping_for_row(workbook, worksheet, row_index, columns)
         fill_listing_fields(worksheet, row_index, columns, item)
+        if designation_column and role != "Parent":
+            fill_import_designation(worksheet, row_index, columns, designation_column)
         if not role:
             return
         for column_index in color_value_columns:

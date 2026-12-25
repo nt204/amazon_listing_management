@@ -490,6 +490,67 @@ workbook.save(sys.argv[1])
   }
 });
 
+test("apparel made outside the US gets Import Designation filled on child rows", () => {
+  const directory = mkdtempSync(join(tmpdir(), "import-designation-test-"));
+  const template = join(directory, "shirt.xlsx");
+  const payload = join(directory, "payload.json");
+  const output = join(directory, "output.xlsx");
+  const run = (...args: string[]) => execFileSync("python3", args, { encoding: "utf8", stdio: "pipe" });
+  const fill = (country: string, designation = "", options = "Imported,Made in the USA") => {
+    run("-c", String.raw`
+import sys
+from openpyxl import Workbook
+from openpyxl.worksheet.datavalidation import DataValidation
+
+path, country, designation, options = sys.argv[1:]
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&labelRow=2&dataRow=4&contributorId=amzn1.cr.o.SHOPA&ptds=U0hJUlQ%3D"
+m = "[marketplace_id=ATVPDKIKX0DER]"
+cells = [
+    ("contribution_sku#1.value", "STANDALONE_TEMPLATE"), (f"parentage_level{m}#1.value", None),
+    (f"import_designation{m}#1.value", designation or None), (f"country_of_origin{m}#1.value", country or None),
+    (f"child_parent_sku_relationship{m}#1.parent_sku", None), ("variation_theme#1.name", None),
+    (f"color{m}#1.value", "Red"), ("product_type#1.value", "SHIRT"),
+    (f"item_name{m}#1.value", "T"), (f"product_description{m}#1.value", "D"), (f"generic_keyword{m}#1.value", None),
+    *[(f"bullet_point{m}#{i}.value", None) for i in range(1, 6)],
+    (f"main_product_image_locator{m}#1.media_location", None), (f"brand{m}#1.value", "B"),
+]
+for column, (header, value) in enumerate(cells, 1):
+    sheet.cell(2, column).value = header.split("[")[0]
+    sheet.cell(3, column).value = header
+    sheet.cell(4, column).value = value
+if options:
+    validation = DataValidation(type="list", formula1=f'"{options}"')
+    sheet.add_data_validation(validation)
+    validation.add("C4:C100")
+workbook.save(path)
+`, template, country, designation, options);
+    const items = ["TSTT1221VT01C", "TSTT1221VT02C"].map((sku) => ({
+      sku, new_parent_sku: newVariationParentSku(sku, ["TSTT1221VT01C", "TSTT1221VT02C"]), in_variation_set: true, brand: "B", image_urls: [],
+      listing: { title: "T", description: "D", bullet_points: ["1", "2", "3", "4", "5"], backend_search_terms: "k" },
+    }));
+    writeFileSync(payload, JSON.stringify({ items: arrangeVariationItems(items), variation: { theme: "COLOR" } }));
+    run(automationScript, "fill", template, payload, output);
+    return JSON.parse(run("-c", String.raw`
+import json, sys
+from openpyxl import load_workbook
+sheet = load_workbook(sys.argv[1])["Template"]
+print(json.dumps([[sheet.cell(row, column).value or "" for column in (2, 3)] for row in range(4, 7)]))
+`, output)) as string[][];
+  };
+  try {
+    assert.deepEqual(fill("Vietnam"), [["Parent", ""], ["Child", "Imported"], ["Child", "Imported"]]);
+    assert.deepEqual(fill("United States").map((row) => row[1]), ["", "", ""], "hàng Mỹ để người bán tự khai");
+    assert.deepEqual(fill("").map((row) => row[1]), ["", "", ""], "chưa khai xuất xứ thì không đoán");
+    assert.equal(fill("Vietnam", "Made in the USA or Imported")[1][1], "Made in the USA or Imported", "giữ giá trị đã chọn trên template");
+    assert.equal(fill("Vietnam", "", "")[1][1], "", "loại hàng không dùng ô này thì bỏ qua");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("variation sets follow the FBM SKU convention", () => {
   assert.equal(skuVariationPrefix("TSTT1221VT06C"), "TSTT1221VT");
   assert.equal(skuVariationPrefix("Aott0625f03c"), "AOTT0625F");
