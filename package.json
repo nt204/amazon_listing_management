@@ -39,6 +39,7 @@
     "ppc:shadow-decisions": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-shadow-decision-runner.ts",
     "ppc:ai-review": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-ai-reviewer-runner.ts",
     "ppc:harness-eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/ppc-harness-eval.ts",
+    "rnd:train": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/rnd-train.ts",
     "niche:crawl": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-research-crawl.ts",
     "niche:watch": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/niche-watch-run.ts",
     "nr:reclassify": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/nr-reclassify.ts",
