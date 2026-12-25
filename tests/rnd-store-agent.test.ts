@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandWords, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
+  analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
   ownGate, pageOneOf, refPicks, seenOnPages, withBought, pairsOf, phoiPrice, proven, sameDesigns, sameKeywords, sameKind, samePriceClass, searchGate, seasonKeywordOf, seasonOf, snapshotSales, soldText, targetCrowdGate, targetGate, thinSlots, trackRecord, usualVolume,
   type KeywordInfo, type LikeRecord, type MarketAsin, type PageHit, type PageOne, type ProductRow, type TargetStat,
 } from "../lib/rnd/store-agent/core";
@@ -151,9 +151,17 @@ test("mức lượt tìm của store: cộng cả nhóm từ khoá, đạt một
   assert.deepEqual(demandWords(["godmother gifts", "goddaughter gifts from godmother", "godmother jewelry dish", "aunt gifts"], { pt: "jewelry dish", text: "godmother" }),
     { item: ["godmother jewelry dish"], gift: ["godmother gifts"] });
   assert.deepEqual(demandWords(["texas roadhouse gift cards", "texas gifts", "boston terrier gifts"], { pt: "mug", text: "texas|boston", not: "terrier" }), { item: [], gift: ["texas gifts"] });
-  const d = (item: number[], gift: number[]) => ({ item: demandGroup(item, 5000), gift: demandGroup(gift, 10000), from: null, to: null });
-  assert.deepEqual(demandGroup([3000, 2500], 5000), { min: 5000, words: 2, total: 5500, state: "pass" });
-  assert.deepEqual([demandGroup([600], 5000), demandGroup([], 5000)].map((g) => g.state), ["fail", "unknown"]);
+  const words = (volumes: number[]) => volumes.map((volume, i) => ({ keyword: `k${i}`, volume, date: "2026-12-24", products: null }));
+  const terms = demandTerms({ pt: "jewelry dish", text: "boston | cape cod", not: "terrier" });
+  assert.deepEqual([terms.niche, terms.item, terms.not], [["boston", "cape cod"], ["dish", "tray", "holder"], ["terrier"]]);
+  const d = (item: number[], gift: number[]) => ({ item: demandGroup(words(item), 5000), gift: demandGroup(words(gift), 10000), from: null, to: null, terms, other: [] });
+  // Liệt kê đủ từ đã cộng, nhiều lượt trước, và cộng lại phải khớp tổng
+  const sum = demandGroup(words([2500, 3000]), 5000);
+  assert.deepEqual([sum.words, sum.total, sum.state, sum.list.map((w) => w.volume)], [2, 5500, "pass", [3000, 2500]]);
+  // Chỉ ghi cách gọi có từ khoá thật; chưa có từ nào thì ghi mọi cách đã thử
+  const knee = [{ keyword: "knee surgery ornament", volume: 1033, date: null, products: null }];
+  assert.deepEqual([demandGroup(knee, 5000, ["knee surgery", "new knee"]).called, demandGroup([], 5000, ["knee surgery", "new knee"]).called], [["knee surgery"], ["knee surgery", "new knee"]]);
+  assert.deepEqual([demandGroup(words([600]), 5000), demandGroup([], 5000)].map((g) => g.state), ["fail", "unknown"]);
   const weak = { state: "weak", note: "" } as const;
   assert.equal(demandGate(d([100], [6000, 6000]), weak).state, "pass");
   assert.equal(demandGate(d([5000], []), weak).state, "pass");

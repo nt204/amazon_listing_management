@@ -23,7 +23,7 @@ export interface AppIdea {
   /** Tên phôi (hoặc ngách) gốc để gom nhóm. */
   group: string;
   keywords: Array<{ keyword: string; volume: number | null; usual: number; competing: number | null; fetchedAt: string | null; close?: boolean; basis?: "nam" | "uoc" | null }>;
-  season: Season | null; seasonKeyword: string | null; launch: { by: string; late: boolean } | null;
+  season: Season | null; seasonKeyword: string | null; /** Tháng đầu và tháng cuối của 12 tháng dùng để xem mùa, từ bản 4. */ seasonSpan?: [string, string] | null; launch: { by: string; late: boolean } | null;
   listings: number; excluded: number; strong: number; marketPrice: number | null; /** Giá giữa của mọi mẫu tìm thấy, dùng khi chưa có mẫu nào đo được bán tốt. */ anyPrice?: number | null; ownPrice: number | null;
   /** Mọi mẫu bán từ STRONG_SALES cái/tháng đã đếm (ít nhất 10 mẫu đầu). */
   samples: AppSample[];
@@ -53,6 +53,12 @@ const pairOf = (p: PairResult): AppPair => ({
   recentQ: p.totals.recentQ, recentProfit: p.totals.recentProfit,
 });
 
+/** 12 tháng gần nhất của từ khoá dùng để xem mùa, đúng các tháng seasonOf đã tính. */
+function seasonSpan(i: ScoredIdea): [string, string] | null {
+  const months = (i.season && i.keywordInfo.find((k) => k.keyword === i.seasonKeyword)?.months.map((m) => m.month).sort().slice(-12)) || [];
+  return months.length ? [months[0], months.at(-1)!] : null;
+}
+
 function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, PageSeen>): AppIdea {
   const sample = (a: MarketAsin): AppSample => {
     const page = seen.get(a.asin);
@@ -68,7 +74,7 @@ function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, Pa
     reason: i.reason, plan: i.plan, risk: i.risk, gates: i.gates, base: i.base.map(pairOf), record: i.record,
     group: (i.direction === "phoi_moi" || i.direction === "ghep_win" ? i.basedOn[0]?.niche ?? i.niche : i.phoi).trim().toLowerCase(),
     keywords: i.keywordInfo.map((k) => ({ keyword: k.keyword, volume: k.volume, usual: usualVolume(k), competing: k.competing, fetchedAt: k.fetchedAt, close: i.closeKeywords?.includes(k.keyword), basis: usualBasis(k) })),
-    season: i.season, seasonKeyword: i.seasonKeyword, launch: i.launch, listings: i.stat.listings, excluded: i.market.exclude?.length ?? 0, strong: i.stat.strong, marketPrice: i.stat.medianStrongPrice, anyPrice: i.stat.medianPrice,
+    season: i.season, seasonKeyword: i.seasonKeyword, seasonSpan: seasonSpan(i), launch: i.launch, listings: i.stat.listings, excluded: i.market.exclude?.length ?? 0, strong: i.stat.strong, marketPrice: i.stat.medianStrongPrice, anyPrice: i.stat.medianPrice,
     ownPrice: ownPrice(i),
     samples: i.stat.top.filter((a, n) => n < 10 || a.sales >= STRONG_SALES).map(sample),
     refs: i.refs && { same: i.refs.same.map(ref), other: i.refs.other.map(ref) },

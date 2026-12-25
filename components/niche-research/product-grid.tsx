@@ -12,7 +12,7 @@ import { decodeEntities, listingMonth, salesDisplay, type ProductColumnId } from
 // nghiên cứu design kiểu Merch). Bấm thẻ mở popup Chi tiết ASIN (lướt tiếp bằng ‹ › / phím ← →).
 
 /** Mốc "mới lên kệ" — cùng ngưỡng với chỉ số Mới nổi của ngách. */
-const NEW_LISTING_DAYS = 120;
+export const NEW_LISTING_DAYS = 120;
 const fmt = (n: number | null | undefined) => (n == null ? "–" : Math.round(n).toLocaleString("en-US"));
 function formatScanDate(iso: string): { date: string; full: string } {
   const d = new Date(iso);

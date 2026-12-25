@@ -4,8 +4,9 @@
 import { useEffect, useRef, useState } from "react";
 import { CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
 import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
-import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
+import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import type { ReportStore } from "@/lib/rnd/store-agent/report-store";
+import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
 interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null }
@@ -15,10 +16,11 @@ const money = (v: number | null | undefined, digits = 0) =>
   v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { timeZone: TZ });
 const shortDay = (date: string | null) => (date ? date.slice(5).split("-").reverse().join("/") : "–");
+const fullDay = (date: string | null) => (date ? date.split("-").reverse().join("/") : "–");
 const idOf = (i: AppIdea) => `rnd-${`${i.direction}-${i.niche}-${i.phoi}`.replace(/[^a-z0-9]+/gi, "-")}`;
 const ageText = (days: number | null) =>
   days == null ? "chưa rõ tuổi" : days <= 365 ? `${Math.max(1, Math.round(days / 30))} tháng tuổi` : `${(days / 365).toFixed(1)} năm tuổi`;
-const thumb = (url: string) => url.replace(/\._[^/]*_\.(jpg|png)$/i, "._AC_UL200_.$1");
+const thumb = (url: string) => url.replace(/\._[^/]*_\.(jpg|png)$/i, "._AC_UL400_.$1");
 
 /** Màu có nghĩa: xanh = đạt / nên làm, vàng = yếu / test nhỏ, đỏ = chưa đạt / rủi ro, xám = tham khảo. */
 const GOOD = "bg-[#236E41] text-white";
@@ -92,33 +94,51 @@ function NumberTable({ head, rows, minWidth = "" }: { head: string[]; rows: Arra
 
 /** "ornament sứ", "mug sứ"; nến thì chất liệu ghi trong dữ liệu là cái cốc đựng nên bỏ. */
 const itemText = (a: AppSample) => [a.pt, a.pt === "candle" ? null : MATERIAL_VI[a.material ?? ""]].filter(Boolean).join(" ");
-/** Nhãn "50+ bought in past month" của Amazon lên trước vì người đọc đối chiếu được ngay; số quét cao hơn thì ghi kèm. */
-const boughtNote = (a: AppSample) => `theo nhãn Amazon${measured(a) && a.sales > a.bought! ? `, quét được ${n(a.sales)}` : ""}`;
+/** Số to trên thẻ: nhãn "50+ bought" của Amazon lên trước vì người đọc đối chiếu được ngay. Số cả nhóm biến thể thì nói rõ là cả nhóm và không tô xanh. */
+function soldParts(a: AppSample): { value: string; unit: string; note?: string; group?: boolean } {
+  if (a.bought) return { value: `${n(a.bought)}+`, unit: "bought/tháng", note: measured(a) && a.sales > a.bought ? `quét được ${n(a.sales)}` : undefined };
+  if (a.group) return { value: n(a.group.sales), unit: "/tháng", note: (a.group.variations ?? 1) > 1 ? `cả nhóm ${a.group.variations} biến thể` : "số cả nhóm", group: true };
+  return { value: `${a.basis === "rough" ? "~" : ""}${n(a.sales)}${a.basis === "floor" ? "+" : ""}`, unit: "/tháng" };
+}
+
+/** Thẻ mẫu, cùng kiểu với lưới ASIN bên Khám phá ngách (product-grid.tsx). Bấm thẻ mở trang Amazon. */
+function SampleCard({ a }: { a: AppSample }) {
+  const sold = soldParts(a);
+  return (
+    <a href={`https://www.amazon.com/dp/${a.asin}`} target="_blank" rel="noreferrer" title={a.title}
+      className="flex h-full flex-col overflow-hidden rounded-xl border border-slate-200 bg-white transition-colors duration-150 hover:border-[#2D8952] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2D8952]">
+      <div className="relative aspect-square w-full shrink-0 bg-white">
+        {a.image ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={thumb(a.image)} alt="" loading="lazy" className="absolute inset-0 size-full object-contain p-1" />
+        ) : <div className="absolute inset-0 bg-slate-100" />}
+        {a.pt && <span className="absolute left-1.5 top-1.5 rounded-md bg-indigo-100 px-1.5 py-0.5 text-[12px]/[16px] font-semibold text-indigo-900">{itemText(a)}</span>}
+        {a.price != null && <span className="absolute bottom-1.5 left-1.5 rounded-md bg-slate-900/85 px-1.5 py-0.5 text-[13px] font-bold tabular-nums text-white">{money(a.price, 2)}</span>}
+        {a.age != null && a.age <= NEW_LISTING_DAYS && <span className="absolute bottom-1.5 right-1.5 rounded-md bg-emerald-600 px-1.5 py-0.5 text-[11px] font-bold text-white">Mới</span>}
+      </div>
+      <div className="flex flex-1 flex-col gap-1 border-t border-slate-100 p-2.5 text-[13px]/[18px]">
+        <p className="tabular-nums">
+          <span className={`text-[16px]/[22px] font-bold ${sold.group ? "text-slate-900" : "text-[#236E41]"}`}>{sold.value}</span>
+          <span className="ml-1 text-[12px] font-medium text-slate-700">{sold.unit}{sold.note && `, ${sold.note}`}</span>
+        </p>
+        <p className="line-clamp-2 font-medium text-slate-900">{a.title}</p>
+        <p className="tabular-nums text-slate-700">{a.reviews == null ? "Chưa rõ review" : `${n(a.reviews)} review`}</p>
+        <p className="mt-auto flex flex-wrap items-center justify-between gap-x-2 pt-1 text-[12px]/[16px] text-slate-700">
+          <span className="font-mono">{a.asin}</span>
+          <span>{ageText(a.age)}</span>
+        </p>
+      </div>
+    </a>
+  );
+}
 
 function Samples({ samples }: { samples: AppSample[] }) {
   const [all, setAll] = useState(false);
   const shown = all ? samples : samples.slice(0, 10);
   return (
     <>
-      <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-4 text-[12px]/[16px] text-slate-700 sm:grid-cols-5">
-        {shown.map((a) => (
-          <li key={a.asin}>
-            <a href={`https://www.amazon.com/dp/${a.asin}`} target="_blank" rel="noreferrer" title={a.title} className="group block">
-              {a.image ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={thumb(a.image)} alt="" loading="lazy" className="aspect-square w-full rounded-lg border border-slate-200 bg-white object-contain" />
-              ) : (
-                <span className="flex aspect-square w-full items-center justify-center rounded-lg border border-slate-200">{a.asin}</span>
-              )}
-              {a.pt && <span className="mt-2 block font-semibold text-indigo-900">{itemText(a)}</span>}
-              <span className={`${a.pt ? "" : "mt-2 "}block text-[13px]/[20px] font-bold tabular-nums text-slate-900`}>{a.bought ? `${n(a.bought)}+ cái/tháng` : soldText(a)}</span>
-              {a.bought && <span className="block tabular-nums">{boughtNote(a)}</span>}
-              <span className="block">{a.price == null ? "" : `${money(a.price, 2)}${a.pt && a.age == null ? "" : ", "}`}{a.pt && a.age == null ? "" : ageText(a.age)}{measured(a) && a.sales >= STRONG_SALES && a.age != null && a.age <= 365 && <span className="text-[#236E41]"> (mới)</span>}</span>
-              {(a.reviews != null || !a.pt) && <span className="block">{a.reviews == null ? "chưa rõ review" : `${n(a.reviews)} review`}</span>}
-              <span className="line-clamp-2 text-slate-900 group-hover:underline">{a.title}</span>
-            </a>
-          </li>
-        ))}
+      <ul className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-3 md:grid-cols-4 min-[100rem]:grid-cols-5">
+        {shown.map((a) => <li key={a.asin}><SampleCard a={a} /></li>)}
       </ul>
       {samples.length > 10 && (
         <button type="button" onClick={() => setAll(!all)} className="mt-3 font-medium text-[#236E41] hover:underline">
@@ -153,6 +173,74 @@ function seasonText(i: AppIdea) {
 const usualText = (usual: number, basis?: "nam" | "uoc" | null) => (basis === null ? "chưa đủ 12 tháng" : `${basis === "uoc" ? "~" : ""}${n(usual)}`);
 const DEMAND_VI = { pass: { cls: "bg-emerald-100 text-emerald-900", text: "Đạt" }, fail: { cls: "bg-amber-100 text-amber-900", text: "Chưa tới" }, unknown: { cls: NEUTRAL, text: "Chưa có số" } };
 const verdictCls = (v: AppIdea["base"][number]["verdict"]) => (v === "win" ? "bg-emerald-100 text-emerald-900" : v === "win_weak" ? "bg-amber-100 text-amber-900" : "bg-slate-100 text-slate-900");
+
+/** Một nhóm từ khoá: đã tìm chữ gì, từng từ được cộng, ngày tra, dòng cuối là tổng. Thu gọn thì vẫn ghi phần còn lại để cộng khớp. */
+function DemandTable({ title, searched, list, group }: { title: string; searched: string; list: DemandWord[]; group?: DemandGroup }) {
+  const [all, setAll] = useState(false);
+  const shown = all || list.length <= 11 ? list : list.slice(0, 10);
+  const rest = list.slice(shown.length);
+  const cell = "whitespace-nowrap py-1.5 pl-2 text-right sm:pl-4";
+  return (
+    <section className="mt-3 overflow-hidden rounded-lg border border-slate-200">
+      <div className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 ${group ? "bg-sky-50" : "bg-slate-50"}`}>
+        <h5 className={`${headCls} min-w-0 flex-1 basis-40`}>{title}</h5>
+        {group && <span className="font-bold tabular-nums text-slate-900">{group.words ? n(group.total) : "chưa có số"} <span className="font-medium text-slate-700">/ cần {n(group.min)}</span></span>}
+        {group && <Pill cls={DEMAND_VI[group.state].cls}>{DEMAND_VI[group.state].text}</Pill>}
+      </div>
+      <div className="px-3 pb-2 pt-2">
+        <p className="font-medium text-slate-900">{searched}{group && !group.words && <span className="font-bold"> Kho chưa có từ nào như vậy.</span>}</p>
+        {list.length > 0 && (
+          <table className="mt-1 w-full text-[12px]/[20px] font-medium tabular-nums text-slate-900 sm:text-[13px]/[20px]">
+            <thead className="text-[12px]/[16px] text-slate-700">
+              <tr>
+                <th className="py-2 text-left font-semibold">Từ khóa</th>
+                <th className="py-2 pl-2 text-right font-semibold sm:w-32 sm:pl-4">Lượt tìm/tháng</th>
+                <th className="py-2 pl-2 text-right font-semibold sm:w-32 sm:pl-4">Sản phẩm</th>
+                <th className="py-2 pl-2 text-right font-semibold sm:w-28 sm:pl-4">Ngày tra</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map((w) => (
+                <tr key={w.keyword} className="border-t border-slate-100">
+                  <td className="py-1.5 [overflow-wrap:anywhere]">{w.keyword}</td>
+                  <td className={cell}>{n(w.volume)}</td><td className={cell}>{n(w.products || null)}</td><td className={cell}>{fullDay(w.date)}</td>
+                </tr>
+              ))}
+              {rest.length > 0 && (
+                <tr className="border-t border-slate-100">
+                  <td className="py-1.5">{n(rest.length)} từ khóa còn lại</td><td className={cell}>{n(rest.reduce((s, w) => s + w.volume, 0))}</td><td colSpan={2} />
+                </tr>
+              )}
+              {group && (
+                <tr className="border-t-2 border-slate-300 font-bold">
+                  <td className="py-2">Cộng {n(group.words)} từ khóa</td><td className={cell}>{n(group.total)}</td><td colSpan={2} />
+                </tr>
+              )}
+            </tbody>
+          </table>
+        )}
+        {list.length > 11 && (
+          <button type="button" onClick={() => setAll(!all)} className="mt-1 font-medium text-[#236E41] hover:underline">{all ? "Thu gọn" : `Xem đủ ${n(list.length)} từ khóa`}</button>
+        )}
+      </div>
+    </section>
+  );
+}
+const quoted = (words: string[]) => words.map((w) => `“${w}”`).join(", ");
+function DemandBlock({ demand }: { demand: Demand }) {
+  const { item, gift, not } = demand.terms;
+  const searched = (g: DemandGroup, words: string[]) => `Từ khóa có ${g.called.length > 1 ? "một trong các cụm " : ""}${quoted(g.called)}, đi cùng ${words.length > 1 ? "một trong các chữ" : "chữ"} ${quoted(words)}.${not.length ? ` Bỏ từ có ${quoted(not)}.` : ""}`;
+  return (
+    <div className="mb-4">
+      <p className="font-medium text-slate-900">
+        <span className="font-bold">Nguồn:</span> Helium 10{demand.to && `, tra từ ${fullDay(demand.from)} tới ${fullDay(demand.to)}`}. Tra vào mùa lễ thì số cao hơn ngày thường. Đạt một trong hai nhóm là đủ. Cách gọi ngách do AI chọn theo tiêu đề mẫu trên Amazon, chỉ ghi cách gọi có từ khóa thật.
+      </p>
+      <DemandTable title="Ngách + tên món" searched={searched(demand.item, item)} list={demand.item.list} group={demand.item} />
+      <DemandTable title="Ngách + quà" searched={searched(demand.gift, gift)} list={demand.gift.list} group={demand.gift} />
+      {demand.other.length > 0 && <DemandTable title="Đã tra nhưng không cộng" searched="Các từ này thiếu tên ngách, hoặc thiếu chữ gọi món và chữ tìm quà." list={demand.other} />}
+    </div>
+  );
+}
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
 function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
@@ -209,32 +297,24 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
         <GroupLine report={report} idea={idea} kind="niche" />
       </Part>
       <Part title="Lượt tìm của khách" icon={MagnifyingGlassIcon} tone="search" gate={idea.gates.search}>
-        {idea.demand && (
-          <div className="mb-4">
-            <NumberTable head={["Cộng cả nhóm từ khóa", "Số từ khóa", "Lượt tìm lúc tra", "Store cần", "Kết quả"]}
-              rows={([["Ngách + tên món", idea.demand.item], ["Ngách + quà (gift, present, decor…)", idea.demand.gift]] as const).map(([name, g]) => ({ key: name, cells: [
-                name, n(g.words), g.words ? n(g.total) : "chưa có", n(g.min), <Pill key="s" cls={DEMAND_VI[g.state].cls}>{DEMAND_VI[g.state].text}</Pill>,
-              ] }))} />
-            <p className="mt-1 font-medium text-slate-900">Đạt một trong hai nhóm là đủ.{idea.demand.to && ` Số Helium 10 tra từ ${shortDay(idea.demand.from)} tới ${shortDay(idea.demand.to)}; tra vào mùa lễ thì cao hơn ngày thường.`}</p>
-          </div>
-        )}
+        {idea.demand && <DemandBlock demand={idea.demand} />}
         {idea.targets && (
           <div className="mb-4">
             <NumberTable head={["Mẫu nên thêm", "Tháng thường", ...(idea.gates.crowd ? ["Đang có người bán"] : []), `Mẫu bán từ ${STRONG_SALES}`]}
               rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
           </div>
         )}
-        <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
+        {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
           rows={keywords.map((k) => ({ key: k.keyword, cells: [
             k.keyword,
             usualText(k.usual, k.basis), n(k.volume), n(k.competing), shortDay(k.fetchedAt),
-          ] }))} />
-        {keywords.some((k) => k.basis === "uoc") && (
+          ] }))} />}
+        {!idea.demand && keywords.some((k) => k.basis === "uoc") && (
           <p className="mb-2 mt-1 text-[12px]/[16px] text-slate-700">Dấu ~ là ước tính.</p>
         )}
         <div className={lineCls}>
-          <span className="font-semibold">Mùa (SellerSprite)</span>
-          <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn.</span>}</p>
+          <span className="font-semibold">Mùa (SellerSprite{idea.seasonSpan && `, ${idea.seasonSpan.map((m) => m.split("-").reverse().join("/")).join(" tới ")}`})</span>
+          <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> {idea.demand ? "SellerSprite đếm khác Helium 10 nên số không bằng bảng trên." : "Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn."}</span>}</p>
         </div>
       </Part>
       <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" gate={idea.gates.crowd ?? idea.gates.market}>

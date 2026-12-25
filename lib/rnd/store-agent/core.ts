@@ -480,15 +480,27 @@ export function closeSearchGate(close: KeywordInfo[], broad: KeywordInfo[]): Gat
 
 /** Mức R&D đặt cho store: cộng mọi từ khoá "ngách + món" (item) và mọi từ khoá "ngách + quà" (gift). Đạt một trong hai là đủ. */
 export interface DemandRule { item: number; gift: number }
+/** Một từ khoá đã tra: lượt tìm Helium 10, ngày tra, số sản phẩm cạnh tranh. */
+export interface DemandWord { keyword: string; volume: number; date: string | null; products: number | null }
 export interface DemandGroup {
   min: number;
   /** Số từ khoá trong nhóm, và tổng lượt tìm Helium 10 lúc tra. */
   words: number; total: number;
+  /** Mọi từ khoá đã cộng, nhiều lượt tìm trước: người đọc phải cộng lại được. */
+  list: DemandWord[];
+  /** Cách gọi ngách thật sự có từ khoá trong nhóm này; chưa có từ khoá nào thì ghi mọi cách đã thử. */
+  called: string[];
   /** unknown: kho chưa có từ khoá nào của nhóm này. */
   state: "pass" | "fail" | "unknown";
 }
 /** from, to: ngày tra sớm nhất và muộn nhất. Tra vào mùa lễ thì số cao hơn ngày thường nên phải ghi ngày. */
-export interface Demand { item: DemandGroup; gift: DemandGroup; from: string | null; to: string | null }
+export interface Demand {
+  item: DemandGroup; gift: DemandGroup; from: string | null; to: string | null;
+  /** Đã tìm chữ gì trong kho từ khoá: tên ngách, chữ gọi món, chữ tìm quà, và chữ bị bỏ. */
+  terms: { niche: string[]; item: string[]; gift: string[]; not: string[] };
+  /** Từ khoá của ý đã tra nhưng không cộng, vì thiếu tên ngách hoặc thiếu chữ món, chữ quà. */
+  other: DemandWord[];
+}
 const GIFT_WORDS = ["gift", "present", "decor", "decoration", "keepsake", "souvenir"];
 /** "texas roadhouse gift cards", "art institute gift shop": không phải người đi tìm quà. */
 const NOT_A_GIFT = /\bgift (cards?|shops?|bags?|wrap|wrapping|baskets?|certificates?)\b/i;
@@ -506,9 +518,15 @@ export function demandWords(keywords: string[], f: MarketFilter): { item: string
   }
   return out;
 }
-export function demandGroup(volumes: number[], min: number): DemandGroup {
-  const total = volumes.reduce((s, v) => s + v, 0);
-  return { min, words: volumes.length, total, state: total >= min ? "pass" : volumes.length ? "fail" : "unknown" };
+export function demandTerms(f: MarketFilter): Demand["terms"] {
+  const split = (text?: string) => (text ?? "").split("|").map((t) => t.trim()).filter(Boolean);
+  return { niche: split(f.text ?? f.niche), item: itemWords(f.pt), gift: GIFT_WORDS, not: split(f.not) };
+}
+export function demandGroup(words: DemandWord[], min: number, names: string[] = []): DemandGroup {
+  const list = [...words].sort((a, b) => b.volume - a.volume || a.keyword.localeCompare(b.keyword));
+  const total = list.reduce((s, w) => s + w.volume, 0);
+  const hit = names.filter((name) => { const m = matcher(name); return list.some((w) => m(w.keyword)); });
+  return { min, words: list.length, total, list, called: hit.length ? hit : names, state: total >= min ? "pass" : list.length ? "fail" : "unknown" };
 }
 /** Chưa tới mức thì chỉ ghi "yếu": mức này là sàn nhu cầu, không đoán được mẫu nào win. */
 export function demandGate(d: Demand, base: Gate): Gate {

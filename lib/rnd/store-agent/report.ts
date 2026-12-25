@@ -25,6 +25,8 @@ export interface IdeaInput {
   kind?: string;
   /** Chữ gọi ngách trong keyword, khi khác chữ của bộ lọc thị trường ("anniversary candle" không có chữ wedding). */
   closeText?: string;
+  /** Cách khách gọi ĐÚNG ngách này, dùng để cộng lượt tìm, khi bộ lọc thị trường có gộp ngách sát bên (new knee gộp cả khớp háng để đếm người bán). */
+  demandText?: string;
   /** them_mau: từng mẫu đề xuất, mỗi mẫu có bộ lọc và từ khoá riêng. */
   targets?: Array<{ name: string; text: string; keywords: string[] }>;
   /** them_mau: các SKU cùng kiểu với mẫu đề xuất mà store đã bán, kể cả mẫu thua. */

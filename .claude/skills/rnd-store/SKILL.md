@@ -74,6 +74,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 - So giá: mẫu thị trường rẻ hơn hẳn giá store đang bán phôi đó thì nói thẳng trong `risk`. Tool không đếm mẫu rẻ hơn **nửa giá store** (`CHEAP_RATIO`): que cắm bánh 6 đô không chứng minh khách mua khối trái tim 16 đô.
 - Nhìn cột **tháng thường**, không nhìn số lúc tra: tháng 11–12 phồng vài lần vì Giáng sinh.
 - **Mức của store** (`demandRule`, do R&D đặt; MALFIRST: 5.000 cho "ngách + món", 10.000 cho "ngách + quà", đạt một là đủ). Tool tự cộng mọi keyword trong kho nhắc tới ngách, theo số Helium 10 lúc tra (người dùng bỏ cách tính trung bình 12 tháng vì phần lớn keyword chưa đủ lịch sử). Số tra vào tháng 11–12 cao hơn ngày thường, nên đạt mức nhờ hàng Giáng sinh thì nói rõ trong `risk`. Lọc theo `text` và `not` của `market`, nên từ dính nghĩa khác phải nằm trong `not` ("boston terrier gifts" là giống chó). Mức này là sàn nhu cầu, không đoán được mẫu nào win: cặp cũ của MALFIRST đạt mức win 62/153, chưa tới mức win 17/31.
+- **Chữ dùng để cộng lượt tìm phải là cách gọi của đúng ngách.** Mặc định lấy `text` của `market`. Nếu `text` đã gộp ngách sát bên để đếm người bán thì ghi thêm `demandText` chỉ có đúng ngách: new knee dùng `knee`, không cộng thay khớp háng; first job không cộng "new job". Đạt mức nhờ ngách hàng xóm là đạt sai.
 - Bẫy chữ: "ninja blend boss tumbler" không phải boss, "pokemon 30th anniversary" không phải anniversary, "kpop demon hunters" không phải hunting.
 - Bỏ ý dính thương hiệu, phim, đội thể thao, nhân vật, bài hát.
 

@@ -25,7 +25,7 @@ import { normalizeKeyword } from "../lib/ppc/search-volume";
 import { parseBoughtPastMonth } from "../lib/niche-research/types";
 import { ipRiskOf } from "../lib/rnd/ip-risk";
 import {
-  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
+  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
@@ -508,14 +508,15 @@ async function saveCommand() {
   const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
   // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, số Helium 10 lúc tra
   const rule = input.demandRule;
-  const kwRow = new Map(rule ? loadKeywords().map((k) => [k[0], { volume: k[1], date: k[4] }]) : []);
+  const kwRow = new Map(rule ? loadKeywords().map((k) => [k[0], { keyword: k[0], volume: k[1], date: k[4], products: k[3] }]) : []);
   const kwAll = Array.from(kwRow.keys());
+  const askFilter = (i: IdeaInput) => (i.demandText ? { ...i.market, text: i.demandText } : i.market ?? {});
   const kwGroups = inputs.map((i) => {
     if (!rule) return null;
-    const g = demandWords(kwAll, i.market ?? {});
+    const g = demandWords(kwAll, askFilter(i));
     return { item: g.item.filter((k) => !ipRiskOf(k)), gift: g.gift.filter((k) => !ipRiskOf(k)) };
   });
-  const sumOf = (words: string[], min: number) => demandGroup(words.map((k) => kwRow.get(k)!.volume), min);
+  const sumOf = (words: string[], min: number, names: string[]) => demandGroup(words.map((k) => kwRow.get(k)!), min, names);
   // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
   const kinds = Object.entries(input.nicheKinds ?? {});
   const kindOf = new Map<string, string>();
@@ -626,7 +627,12 @@ async function saveCommand() {
     const crowdedLike = isNew && idea.kind && phoiMade ? sameKind(pairs, idea.kind, crowdedNiches, idea.niche, idea.phoi) : null;
     const groups = kwGroups[index];
     const dates = groups ? [...groups.item, ...groups.gift].map((k) => kwRow.get(k)!.date).sort() : [];
-    const demand = rule && groups ? { item: sumOf(groups.item, rule.item), gift: sumOf(groups.gift, rule.gift), from: dates[0] ?? null, to: dates.at(-1) ?? null } : null;
+    const summed = new Set(groups ? [...groups.item, ...groups.gift] : []);
+    const terms = demandTerms(askFilter(idea));
+    const demand = rule && groups ? {
+      item: sumOf(groups.item, rule.item, terms.niche), gift: sumOf(groups.gift, rule.gift, terms.niche), from: dates[0] ?? null, to: dates.at(-1) ?? null, terms,
+      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing })),
+    } : null;
     const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
     const gates = {
       ...(isNew ? { crowd: crowdGate(crowd, pageOne, crowdedLike) } : targetStats ? { crowd: targetCrowdGate(targetStats, like) } : {}),
