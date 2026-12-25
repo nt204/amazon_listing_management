@@ -159,9 +159,13 @@ test("mức lượt tìm của store: cộng cả nhóm theo trung bình năm, �
   // Chưa đủ 12 tháng thì không cộng, và chỉ nói "chưa tới" khi phần thiếu không đổi được kết quả
   assert.deepEqual([demandGroup([{ volume: 6000, months: [] }], 5000), demandGroup([{ volume: 600, months: [] }], 5000), demandGroup([], 5000)].map((g) => g.state), ["unknown", "fail", "unknown"]);
   const gift = demandGroup([{ volume: 9000, months: year(12000) }], 10000);
+  // Mới cộng được một phần nhóm thì câu chấm phải nói rõ là một phần
+  const some = demandGroup([{ volume: 900, months: year(55) }, { volume: 1400, months: [] }], 5000);
+  assert.match(demandGate({ item: some, gift: demandGroup([{ volume: 5, months: year(5) }], 10000) }, { state: "weak", note: "" }).note,
+    /^Chưa tới mức store cần\. Gọi đúng món: mới 1\/2 từ khoá đủ 12 tháng, cộng được 55 lượt\/tháng; 1 từ còn lại lúc tra có 1,400 lượt \(cần 5,000\)/);
   assert.equal(demandGate({ item, gift }, { state: "weak", note: "" }).state, "pass");
   assert.equal(demandGate({ item, gift: demandGroup([], 10000) }, { state: "pass", note: "" }).state, "weak");
-  assert.match(demandGate({ item, gift: demandGroup([], 10000) }, { state: "fail", note: "" }).note, /gọi đúng món 100 lượt\/tháng \(cần 5,000\), tìm quà chưa có từ khoá nào/);
+  assert.match(demandGate({ item, gift: demandGroup([], 10000) }, { state: "fail", note: "" }).note, /^Chưa đủ số.*Gọi đúng món: 100 lượt\/tháng, trung bình năm \(cần 5,000\)\. Tìm quà: kho chưa có từ khoá nào/);
 });
 
 test("từ khoá sát: phải đúng ngách và gọi tên phôi; từ khoá rộng không đủ để đạt", () => {

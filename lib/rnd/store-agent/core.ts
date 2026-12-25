@@ -528,11 +528,17 @@ export function demandGate(d: Demand, base: Gate): Gate {
   const n = (v: number) => v.toLocaleString("en-US");
   const best = d.item.state === "pass" ? { name: "gọi đúng món", g: d.item } : d.gift.state === "pass" ? { name: "tìm quà", g: d.gift } : null;
   if (best) return { state: "pass", note: `Cộng các từ khoá ${best.name} cho ngách này được ${n(best.g.year)} lượt/tháng, trung bình năm (store cần từ ${n(best.g.min)})` };
-  const part = (name: string, g: DemandGroup) => `${name} ${g.words ? `${n(g.year)} lượt/tháng` : "chưa có từ khoá nào"} (cần ${n(g.min)})`;
-  const short = [d.item, d.gift].reduce((s, g) => s + g.words - g.known, 0);
+  // Mới cộng được một phần thì phải nói là một phần: "55 lượt" của 1/6 từ khoá không phải lượt tìm của cả nhóm
+  const part = (name: string, g: DemandGroup) => {
+    const need = `(cần ${n(g.min)})`;
+    if (!g.words) return `${name}: kho chưa có từ khoá nào ${need}`;
+    if (!g.known) return `${name}: ${g.words} từ khoá${g.words > 1 ? " đều" : ""} chưa đủ 12 tháng, lúc tra có ${n(g.rest)} lượt ${need}`;
+    if (g.known === g.words) return `${name}: ${n(g.year)} lượt/tháng, trung bình năm ${need}`;
+    return `${name}: mới ${g.known}/${g.words} từ khoá đủ 12 tháng, cộng được ${n(g.year)} lượt/tháng; ${g.words - g.known} từ còn lại lúc tra có ${n(g.rest)} lượt ${need}`;
+  };
   return {
     state: base.state === "fail" ? "fail" : "weak",
-    note: `Chưa tới mức store cần, tính trung bình năm: ${part("gọi đúng món", d.item)}, ${part("tìm quà", d.gift)}${short ? `. Còn ${short} từ khoá chưa đủ 12 tháng nên chưa cộng` : ""}`,
+    note: `${[d.item, d.gift].some((g) => g.state === "unknown") ? "Chưa đủ số để nói đạt mức store cần" : "Chưa tới mức store cần"}. ${part("Gọi đúng món", d.item)}. ${part("Tìm quà", d.gift)}`,
   };
 }
 

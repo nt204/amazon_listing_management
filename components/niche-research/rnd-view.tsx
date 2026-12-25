@@ -212,11 +212,11 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
       <Part title="Lượt tìm của khách" icon={MagnifyingGlassIcon} tone="search" gate={idea.gates.search}>
         {idea.demand && (
           <div className="mb-4">
-            <NumberTable head={["Cộng cả nhóm từ khóa", "Trung bình năm", "Store cần", "Số từ đã cộng", "Kết quả"]}
+            <NumberTable head={["Cộng cả nhóm từ khóa", "Trung bình năm", "Số từ đã cộng", "Từ chưa cộng, lúc tra", "Store cần", "Kết quả"]}
               rows={([["Ngách + tên món", idea.demand.item], ["Ngách + quà (gift, present, decor…)", idea.demand.gift]] as const).map(([name, g]) => ({ key: name, cells: [
-                name, g.known ? n(g.year) : "chưa có số", n(g.min), `${n(g.known)}/${n(g.words)}`, <Pill key="s" cls={DEMAND_VI[g.state].cls}>{DEMAND_VI[g.state].text}</Pill>,
+                name, g.known ? n(g.year) : "chưa có số", `${n(g.known)}/${n(g.words)}`, g.rest ? n(g.rest) : "không có", n(g.min), <Pill key="s" cls={DEMAND_VI[g.state].cls}>{DEMAND_VI[g.state].text}</Pill>,
               ] }))} />
-            <p className="mt-1 font-medium text-slate-900">Đạt một trong hai nhóm là đủ. Từ khóa chưa đủ 12 tháng thì chưa cộng.</p>
+            <p className="mt-1 font-medium text-slate-900">Đạt một trong hai nhóm là đủ. Từ khóa chưa đủ 12 tháng để riêng một cột, không cộng chung, vì số tra vào mùa lễ cao hơn ngày thường.</p>
           </div>
         )}
         {idea.targets && (
