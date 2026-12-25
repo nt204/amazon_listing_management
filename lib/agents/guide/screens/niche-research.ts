@@ -11,7 +11,7 @@ import { listScanRequests } from "@/lib/niche-research/scan-requests";
 import { listStoreRequests } from "@/lib/niche-research/store-requests";
 import { normalizeFulfillment, type NicheResearchRow } from "@/lib/niche-research/types";
 import { listMarketOverview } from "@/lib/niche-research/watch-store";
-import { listRndOpportunities } from "@/lib/rnd/store";
+import { latestReport, listReportStores } from "@/lib/rnd/store-agent/report-store";
 import { NICHE_RESEARCH_KNOWLEDGE } from "@/lib/agents/guide/knowledge/niche-research";
 
 // Trợ lý Nghiên cứu ngách: vừa hướng dẫn cách dùng (kèm tour [[tour:<id>]]), vừa có tool đọc dữ liệu ngách / New Releases
@@ -304,39 +304,30 @@ const inspectAsinTool: AgentTool<GuideScope, { asin: string }> = {
   },
 };
 
-const inspectRndOpportunitiesTool: AgentTool<GuideScope, { query?: string; decisionStatus?: string; limit?: number }> = {
-  name: "inspect_rnd_opportunities",
-  label: "Đang đọc cơ hội AI R&D",
-  description: "Kiểm tra danh sách cơ hội sản phẩm từ AI R&D: điểm cơ hội, lợi nhuận kỳ vọng, mức bằng chứng, trạng thái quyết định, và các ASIN/ngách nguồn.",
+const inspectRndReportTool: AgentTool<GuideScope, { store?: string; query?: string; limit?: number }> = {
+  name: "inspect_rnd_report",
+  label: "Đang đọc báo cáo AI R&D",
+  description: "Đọc báo cáo AI R&D mới nhất của một store: cặp ngách × phôi, kết luận, số mẫu bán tốt, giá, lượt tìm, lý do. Không truyền store = store có báo cáo mới nhất.",
   permission: "read",
   input: z.object({
-    query: z.string().max(100).optional().describe("Từ khóa lọc theo tên cơ hội, ngách hoặc phôi"),
-    decisionStatus: z.string().max(40).optional().describe("Lọc theo trạng thái (ready, need_research, upcoming, watchlist, approved, rejected)"),
-    limit: z.number().int().min(1).max(20).optional(),
+    store: z.string().max(60).optional().describe("Tên store"),
+    query: z.string().max(100).optional().describe("Lọc theo ngách hoặc phôi"),
+    limit: z.number().int().min(1).max(30).optional(),
   }),
-  async run(input, ctx) {
-    const opps = await listRndOpportunities(ctx.actor.teamId, {
-      decisionStatus: input.decisionStatus,
-    });
-    const q = (input.query ?? "").trim().toLowerCase();
-    const filtered = q
-      ? opps.filter((o) =>
-          o.title.toLowerCase().includes(q) ||
-          o.niche.toLowerCase().includes(q) ||
-          o.productType.toLowerCase().includes(q),
-        )
-      : opps;
+  async run(input) {
+    const stores = await listReportStores();
+    const name = input.store?.trim().toLowerCase();
+    const store = name ? stores.find((s) => s.name.toLowerCase() === name) : stores[0];
+    const available = stores.map((s) => s.name);
+    const report = store ? await latestReport(store.id) : null;
+    if (!store || !report) return { stores: available, items: [], note: "Store này chưa có báo cáo AI R&D." };
+    const q = input.query?.trim().toLowerCase() ?? "";
+    const ideas = report.ideas.filter((i) => `${i.niche} ${i.phoi}`.toLowerCase().includes(q));
     return {
-      total: opps.length,
-      items: filtered.slice(0, input.limit ?? 8).map((o) => ({
-        title: o.title,
-        niche: o.niche,
-        productType: o.productType,
-        opportunityType: o.opportunityType,
-        decisionStatus: o.decisionStatus,
-        opportunityScore: o.opportunityScore,
-        expectedProfit: o.expectedProfit,
-        evidenceLevel: o.evidenceLevel,
+      stores: available, store: store.name, reportDate: report.generatedAt, total: ideas.length,
+      items: ideas.slice(0, input.limit ?? 10).map((i) => ({
+        niche: i.niche, phoi: i.phoi, conclusion: i.label, reason: i.reason, risk: i.risk, strongListings: i.strong,
+        marketPrice: i.marketPrice, storePrice: i.ownPrice, usualSearchVolume: Math.max(0, ...i.keywords.map((k) => k.usual)),
       })),
     };
   },
@@ -400,7 +391,7 @@ export const screen: GuideScreen = {
     searchNewReleasesTool as AgentTool<GuideScope>,
     inspectNicheRunTool as AgentTool<GuideScope>,
     inspectAsinTool as AgentTool<GuideScope>,
-    inspectRndOpportunitiesTool as AgentTool<GuideScope>,
+    inspectRndReportTool as AgentTool<GuideScope>,
     checkScanRequestsTool as AgentTool<GuideScope>,
   ],
   formatContext,
@@ -425,7 +416,7 @@ export const screen: GuideScreen = {
 
 MỤC TIÊU CỦA BẠN:
 1. Giải thích ngắn gọn, đúng trọng tâm cách dùng các mục (**Khám phá ngách**, **New Releases**, **Ngách của tôi**, **Khám phá store**, **Yêu thích**, **AI R&D**, **Quản lý quét**) và ý nghĩa từng con số.
-2. Khi người dùng muốn **tìm ngách, audit 1 ngách (\`inspect_niche_run\`), kiểm tra 1 ASIN (\`inspect_asin\`), audit cơ hội AI R&D (\`inspect_rnd_opportunities\`), hoặc xem trạng thái quét Ngách/Store (\`check_scan_requests\`)**, HÃY GỌI TOOL tương ứng để trả lời bằng dữ liệu thật. Không bao giờ bịa tên ngách, ASIN hay số liệu.
+2. Khi người dùng muốn **tìm ngách, audit 1 ngách (\`inspect_niche_run\`), kiểm tra 1 ASIN (\`inspect_asin\`), xem đề xuất AI R&D của store (\`inspect_rnd_report\`), hoặc xem trạng thái quét Ngách/Store (\`check_scan_requests\`)**, HÃY GỌI TOOL tương ứng để trả lời bằng dữ liệu thật. Không bao giờ bịa tên ngách, ASIN hay số liệu.
 3. Khi người dùng hỏi cách thao tác / lọc trên màn hình **Khám phá ngách**, gắn mã hướng dẫn [[tour:<id>]] phù hợp ở dòng cuối.
 
 DANH MỤC HƯỚNG DẪN (CHỈ DÙNG ID TRONG NÀY):

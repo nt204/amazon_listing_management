@@ -5,7 +5,7 @@ description: Agent R&D riêng cho từng store Amazon POD — phân tích từng
 
 # R&D theo từng store
 
-Một lượt chạy = **một store**. Kết quả: `output/rnd-store/<STORE>/report.html`.
+Một lượt chạy = **một store**. Kết quả: `output/rnd-store/<STORE>/report.html`, rồi `publish` để team xem ở màn **AI R&D** trong app.
 
 ## Bốn luật
 
@@ -30,6 +30,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `kw --has="gun gift\|ammo"` | Keyword có sẵn trong kho H10 |
 | `sv --kw="a;b;c" [--magnet=5]` | Lượt tìm lúc tra, tháng thường, mùa vụ. `--magnet` tra thêm từ còn thiếu, mỗi từ một lượt quota; không chạy hai lượt `--magnet` cùng lúc |
 | `save --store=X` | Kiểm tra `ideas.json`, chấm điểm, xuất báo cáo |
+| `publish --store=X` | Đưa bản vừa `save` lên màn AI R&D (ghi DB) |
 
 `market` và `kw` đọc bản đã tải về máy nên chạy song song thoải mái. Các lệnh còn lại đọc DB server: chạy tối đa 2 lệnh cùng lúc.
 
@@ -81,6 +82,10 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 `basedOn` phải là cặp có thật của store (đúng tên trong `pairs`). `market`: `pt`, `material`, `niche`, `text`; phải có `niche` hoặc `text`. Thêm `exclude: ["ASIN"]` để bỏ mẫu sai. Ở mọi trường `|` là "hoặc" (`tumbler|mug`); trong `text` dấu cách là "và". `plan` nói cụ thể: mấy mẫu, mỗi mẫu vẽ gì, khi nào lên kệ, thấy gì thì dừng hoặc nhân thêm.
 
 **7. `save`.** Tool từ chối thì sửa đúng lỗi được báo, không lách (đổi tên ngách để né cặp đã làm là lách). Rồi đọc **từng tiêu đề** trong `stat.top` của `result.json`. Mẫu không đúng ngách hoặc không đúng phôi ("Marine" là tên màu cốc, thiệp nhạc lẫn vào thiệp nổi) thì thêm ASIN vào `market.exclude` và lưu lại, lặp tới khi mọi mẫu bán ≥ 50 đều đúng (`stat.top` xếp theo số bán, đọc tới dòng 50 là đủ; danh sách dài thì đọc ít nhất 40 mẫu đầu). Sai quá nhiều thì siết `text`. Report in danh sách này ra cho người đọc bấm kiểm tra.
+
+**8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app.
+
+`sync` quét nguyên bảng thị trường: chỉ chạy trên production ngoài 7h–22h. Trong giờ làm việc thì tải từ DB local (`RND_DB_URL=<DATABASE_URL local>`), báo cáo tự ghi ngày của số thị trường.
 
 ## Cách chấm
 

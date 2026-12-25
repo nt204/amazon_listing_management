@@ -9,7 +9,7 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
 - **Ngách của tôi**: gửi yêu cầu quét ngách/keyword riêng và theo dõi kết quả các lượt bạn đã yêu cầu. Ô chọn người gửi (cạnh ô tìm) có **Của tôi**, **Mọi người** (cả team, 30 ngày) và từng người kèm số ngách, gõ tên để tìm; dòng **Thống kê theo người** mở bảng từng người gửi (số yêu cầu, xong, lỗi, đang chờ, bán/tháng và ASIN trung bình mỗi ngách), bấm một người để xem các ngách của họ; ô khoảng ngày lọc theo ngày gửi (hôm nay / 7 ngày / 30 ngày).
 - **Khám phá store**: gửi yêu cầu quét toàn bộ sản phẩm của một Store Amazon (dán link store hoặc Seller ID) để soi sản phẩm đối thủ.
 - **Yêu thích**: danh sách ASIN bạn đã bấm biểu tượng trái tim để lưu lại xem sau.
-- **AI R&D**: AI tổng hợp dữ liệu đã quét thành các cơ hội làm sản phẩm (chuyển phôi, đào sâu, ngách mới nổi) kèm ước tính bán và bằng chứng.
+- **AI R&D**: báo cáo riêng từng store: cặp ngách × phôi đang có còn tiềm năng không, ngách mới cho phôi, phôi mới cho ngách, kèm số bán của store, mẫu trên Amazon và lượt tìm.
 - **Quản lý quét**: thêm ngách/keyword theo dõi định kỳ, xem trạng thái máy quét, hàng chờ, nhật ký quét, từ điển và cài đặt.
 
 # B. KHÁM PHÁ NGÁCH — CÁCH DÙNG & Ý NGHĨA CÁC SỐ
@@ -70,7 +70,8 @@ export const NICHE_RESEARCH_KNOWLEDGE = `
 - **Lọc cho yêu cầu cá nhân (Ngách của tôi & Khám phá store)**: hệ thống nới lọc rộng hơn luồng tự động — chỉ loại các sản phẩm chắc chắn là hàng xưởng/hãng lớn hoặc không có design, còn những mẫu AI phân vân (**unknown**) vẫn được giữ lại để tránh sót mẫu khi bạn tự đi tìm ngách/soi store.
 
 # G. AI R&D
-- Bấm **Chạy lượt mới** để AI phân tích dữ liệu ngách & New Releases thành các đề xuất cơ hội theo 3 hướng: **Chuyển phôi** (ngách bán chạy ở phôi khác mang sang phôi mới), **Đào sâu** (mở rộng biến thể/góc tiếp cận trong ngách đang mạnh) và **Mới nổi** (ngách có sản phẩm mới lên kệ tăng nhanh).
-- Các tab trạng thái giúp phân loại kế hoạch làm hàng: **Tất cả**, **Làm ngay**, **Chuẩn bị mùa**, **Để dành mùa sau**, **Theo dõi**, **Đã chọn làm**, **Đã bỏ**.
-- Bấm **Chi tiết →** trên từng thẻ để xem các ASIN mẫu nguồn, bằng chứng bán hàng và đánh dấu chọn làm hoặc bỏ qua.
+- Chọn store ở ô góc phải; màn hiện báo cáo mới nhất của store đó. Báo cáo do đội kỹ thuật chạy, trên màn chưa có nút chạy lượt mới.
+- Bảng chia 3 phần: **Cái đang có**, **Ngách mới cho phôi của store**, **Phôi mới cho ngách của store**. Bấm tên một cặp để nhảy tới phần chi tiết bên dưới: lý do, cách triển khai, rủi ro, số bán của store, keyword và các mẫu đang bán trên Amazon.
+- Kết luận của ý mới: **Nên làm** (đạt cả ba phần: số bán của store, thị trường, lượt tìm), **Test nhỏ** (có phần yếu), **Chưa đủ căn cứ** (có phần chưa đạt).
+- **Mẫu bán tốt** = số mẫu trên Amazon bán từ 50 cái/tháng. **Lượt tìm tháng thường** = lượt tìm ngoài mùa lễ.
 `;

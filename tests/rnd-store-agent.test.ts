@@ -4,6 +4,9 @@ import {
   analyzeProducts, decide, filterMarket, launchBy, marketGate, marketStat, matcher, oneProductEach, ownGate, pairsOf, searchGate,
   seasonOf, snapshotSales, trackRecord, usualVolume, type MarketAsin, type ProductRow,
 } from "../lib/rnd/store-agent/core";
+import { appReport, ideaSections } from "../lib/rnd/store-agent/app-report";
+import type { ScoredIdea } from "../lib/rnd/store-agent/report";
+import { ipRiskOf } from "../lib/rnd/ip-risk";
 
 const row = (sku: string, extra: Partial<ProductRow> & { cells?: Array<[number, number, number, number]> } = {}): ProductRow => ({
   sku, asin: null, channel: "FBA", niche: "marine", phoi: "bullet tumbler", status: null, listing: "2026-01", image: null,
@@ -90,4 +93,32 @@ test("H10 lấy tháng 12 bị phồng: chấm theo tháng thường", () => {
   assert.equal(searchGate([k]).state, "weak");
   assert.equal(searchGate([{ ...k, months: [] }]).state, "pass");
   assert.match(searchGate([{ ...k, volume: 200 }]).note, /đỉnh tháng 12/);
+});
+
+test("ipRiskOf: chặn đội thể thao / thương hiệu, không chặn chủ đề thường", () => {
+  for (const name of ["milwaukee baseball", "new york knicks", "Disney princess"]) assert.match(ipRiskOf(name) ?? "", /^Bản quyền/);
+  for (const name of ["bald eagle", "baseball mom", "lavender"]) assert.equal(ipRiskOf(name), null);
+});
+
+test("appReport: giữ đủ mẫu đã đếm, bỏ mẫu yếu, chia đúng ba phần", () => {
+  const products = analyzeProducts([row("WIN", { cells: [[5, 40, 200, 100], [10, 20, 60, 50]] })], 2026, 11);
+  const pairs = pairsOf(products, 11);
+  const stat = marketStat([...Array.from({ length: 12 }, (_, i) => m(`S${i}`, 60 + i, { title: `Marine &amp; gift ${i}` })), m("WEAK", 5, { price: -1 })], 300);
+  const pass = { state: "pass" as const, note: "" };
+  const idea = (direction: ScoredIdea["direction"], niche: string): ScoredIdea => ({
+    direction, niche, phoi: "bullet tumbler", basedOn: [], market: {}, keywords: [], reason: "", plan: [], risk: "", base: pairs,
+    record: { phoi: { win: 1, tested: 1 }, niche: { win: 1, tested: 1 } }, stat, keywordInfo: [], gates: { own: pass, market: pass, search: pass },
+    decision: "Nên làm", season: null, seasonKeyword: null, launch: null,
+  });
+  const r = appReport({
+    store: "X", year: 2026, lastMonth: 11, generatedAt: "", phoi: [], rejected: [], notes: "",
+    ideas: [idea("phoi_moi", "a"), idea("ngach_moi", "b"), idea("hien_co", "marine")],
+  }, products, pairs, new Map([["S11", "https://x/i.jpg"]]), "2026-12-16");
+  assert.equal(r.products.win, 1);
+  assert.equal(r.wins.length, 1);
+  assert.equal(r.ideas[0].samples.length, 12);
+  assert.equal(r.ideas[0].strong, 12);
+  assert.deepEqual([r.ideas[0].samples[0].title, r.ideas[0].samples[0].image], ["Marine & gift 11", "https://x/i.jpg"]);
+  assert.equal(r.ideas[0].ownPrice, 20);
+  assert.deepEqual(ideaSections(r.ideas).map((s) => s.ideas[0].niche), ["marine", "b", "a"]);
 });

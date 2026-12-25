@@ -11,6 +11,7 @@
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … save     --store=X [--file=ideas.json]                         kiểm tra, tính lại số, chấm, xuất report.html
+//   … publish  --store=X                                             đưa bản vừa save lên màn AI R&D trong app (ghi DB)
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
@@ -22,11 +23,13 @@ import {
   snapshotSales, STRONG_SALES, trackRecord, usualVolume, VERDICT_VI,
   type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow,
 } from "../lib/rnd/store-agent/core";
+import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
 const YEAR = Number(process.env.RND_YEAR || 2026);
 const ROOT = join(process.cwd(), "output", "rnd-store");
 const MARKET_FILE = join(ROOT, "_market", "market.json");
+const META_FILE = join(ROOT, "_market", "meta.json");
 const KW_FILE = join(ROOT, "_market", "keywords.json");
 
 const args = process.argv.slice(2);
@@ -165,6 +168,9 @@ async function sync() {
     });
   }
   writeFileSync(MARKET_FILE, JSON.stringify(market));
+  // Ngày của số mới nhất, không phải ngày tải: nguồn có thể là DB cũ hơn
+  const newest = snaps.reduce<Date | null>((d, s) => (!d || new Date(s.snapshot_date) > d ? new Date(s.snapshot_date) : d), null);
+  writeFileSync(META_FILE, JSON.stringify({ marketDate: newest ? newest.toLocaleDateString("en-CA") : null }));
   writeFileSync(KW_FILE, JSON.stringify(kws.map((k) => [k.keyword_norm, Number(k.search_volume), num(k.search_volume_trend), num(k.competing_products), k.d])));
   console.log(`Thị trường: ${fmt(market.length)} ASIN POD có số bán (60 ngày), đã bỏ ${fmt(dropped)} ASIN của team · kho H10: ${fmt(kws.length)} keyword`);
 }
@@ -456,7 +462,10 @@ async function saveCommand() {
     rejected: input.rejected ?? [], notes: input.notes ?? "",
   };
   writeFileSync(join(store.dir, "result.json"), JSON.stringify(data, null, 1));
-  writeFileSync(join(store.dir, "report.html"), storeReport(data, products, pairs, new Map(imgs.map((i) => [i.asin, i.image ?? ""]))));
+  const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
+  writeFileSync(join(store.dir, "report.html"), storeReport(data, products, pairs, images));
+  const marketDate = existsSync(META_FILE) ? (JSON.parse(readFileSync(META_FILE, "utf8")) as { marketDate: string | null }).marketDate : null;
+  writeFileSync(join(store.dir, "app.json"), JSON.stringify(appReport(data, products, pairs, images, marketDate)));
   console.log(`${store.name}: ${ideas.length} ý tưởng → ${join(store.dir, "report.html")}`);
   for (const i of ideas) {
     line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.market.note, i.gates.search.note,
@@ -464,9 +473,28 @@ async function saveCommand() {
   }
 }
 
+/** Ghi thêm một dòng vào rnd_store_reports; app hiện dòng mới nhất. Kết nối riêng vì kết nối chung của tool chỉ đọc. */
+async function publishCommand() {
+  const store = await storeOf();
+  const file = join(store.dir, "app.json");
+  if (!existsSync(file)) throw new Error("Chưa có báo cáo — chạy save trước.");
+  if (existsSync(join(store.dir, "ideas.json")) && statSync(join(store.dir, "ideas.json")).mtimeMs > statSync(file).mtimeMs) {
+    throw new Error("ideas.json mới hơn bản đã save — chạy save lại rồi mới publish.");
+  }
+  const report = JSON.parse(readFileSync(file, "utf8")) as AppReport;
+  if (report.store !== store.name) throw new Error(`File của store "${report.store}", không phải ${store.name}.`);
+  const write = postgres(url, { max: 1, connect_timeout: 20 });
+  try {
+    await write`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${write.json(JSON.parse(JSON.stringify(report)))})`;
+  } finally {
+    await write.end({ timeout: 2 });
+  }
+  console.log(`${store.name}: đã đưa ${report.ideas.length} ý lên màn AI R&D`);
+}
+
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, market: marketCommand,
-  kw: keywordCommand, sv: volumeCommand, save: saveCommand,
+  kw: keywordCommand, sv: volumeCommand, save: saveCommand, publish: publishCommand,
 };
 
 async function main() {

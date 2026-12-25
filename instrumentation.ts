@@ -26,7 +26,5 @@ export async function register() {
     startSearchVolumeResumeWorker();
     const { startNicheH10BackfillWorker } = await import("@/lib/niche-research/h10-backfill");
     startNicheH10BackfillWorker();
-    const { startGapScoutScheduler } = await import("@/lib/rnd/gap-store");
-    startGapScoutScheduler();
   }
 }

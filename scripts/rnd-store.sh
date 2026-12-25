@@ -1,5 +1,5 @@
 #!/bin/bash
-# Chạy tool R&D theo store trên dữ liệu DB server (mở đường hầm SSH, tự đóng). Chỉ đọc; riêng "sv --magnet" ghi search volume
+# Chạy tool R&D theo store trên dữ liệu DB server (mở đường hầm SSH, tự đóng). Chỉ đọc; riêng "publish" ghi báo cáo lên app, "sv --magnet" ghi search volume
 # mới tra vào kho keyword chung như mọi lượt Magnet khác.
 #   bash scripts/rnd-store.sh <lệnh> --store=LIMIMA …      (xem scripts/rnd-store-agent.ts)
 set -euo pipefail
