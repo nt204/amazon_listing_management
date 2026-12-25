@@ -3,8 +3,8 @@ import test from "node:test";
 
 import {
   buildLegacyPortfolioCsv,
+  dateRangeLabel,
   parsePageStatus,
-  singleDayLabel,
   toLegacyPortfolioRows,
 } from "../mac-crawler/ads_portfolios_new_ui";
 
@@ -33,5 +33,6 @@ test("thiếu cột chi phí thì báo lỗi, không ghi 0", () => {
 test("đọc số dòng của trang và nhãn ngày", () => {
   assert.deepEqual(parsePageStatus("301-600 of 2,541 results"), { from: 301, to: 600, total: 2541 });
   assert.equal(parsePageStatus("No results"), null);
-  assert.equal(singleDayLabel("2026-12-23"), "Dec 23, 2026");
+  assert.equal(dateRangeLabel({ start: "2026-12-23", end: "2026-12-23" }), "Dec 23, 2026");
+  assert.equal(dateRangeLabel({ start: "2026-11-01", end: "2026-11-30" }), "Nov 1 - Nov 30, 2026");
 });

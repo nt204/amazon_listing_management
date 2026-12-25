@@ -508,7 +508,7 @@ export async function downloadFile01Portfolios(page: Page, downloadDir: string, 
 
   if (await isNewPortfoliosUi(page)) {
     const newUiPath = path.join(downloadDir, `01_Portfolios_${targetDateStr}.csv`);
-    await exportPortfoliosNewUi(page, newUiPath, targetDateStr, "File 01 - Portfolios");
+    await exportPortfoliosNewUi(page, newUiPath, { start: targetDateStr, end: targetDateStr }, "File 01 - Portfolios");
     console.log(`  [File 01 - Portfolios] ✅ Tải thành công: ${path.basename(newUiPath)}`);
     return newUiPath;
   }
@@ -937,7 +937,7 @@ async function downloadFile05Campaigns(page: Page, downloadDir: string, targetDa
   }
 
   if (await isNewPortfoliosUi(page)) {
-    await exportPortfoliosNewUi(page, targetPath, targetDateStr, "File 05 - Ads Portfolios");
+    await exportPortfoliosNewUi(page, targetPath, { start: targetDateStr, end: targetDateStr }, "File 05 - Ads Portfolios");
     console.log(`  [File 05 - Ads Portfolios] ✅ Tải thành công chuẩn Portfolios: ${path.basename(targetPath)}`);
     return targetPath;
   }

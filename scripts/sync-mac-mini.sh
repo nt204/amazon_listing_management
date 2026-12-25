@@ -19,7 +19,7 @@ ITEMS=(
   "mac-crawler/run_accounting_monthly.sh:run_accounting_monthly.sh"
   # Crawler kế toán ngày 16h10 (gồm tải kèm tồn FBA/AWD real time)
   "mac-crawler/accounting_crawler.ts:accounting_crawler.ts"
-  # accounting_crawler.ts import file này (trang Portfolios giao diện mới của Amazon Ads) — phải chép cùng lúc
+  # accounting_crawler.ts + monthly_crawler.ts import file này (trang Portfolios giao diện mới của Amazon Ads) — phải chép cùng lúc
   "mac-crawler/ads_portfolios_new_ui.ts:ads_portfolios_new_ui.ts"
   "mac-crawler/accounting_job_worker.ts:accounting_job_worker.ts"
   # Tồn FBA (Inventory Ledger): thứ 2 hằng tuần + ngày 4 chốt cuối tháng; file rỗng/sai ngày thì thử lại, không nạp

@@ -114,32 +114,45 @@ export function parsePageStatus(text: string): PageStatus | null {
   return m ? { from: Number(m[1]), to: Number(m[2]), total: Number(m[3]) } : null;
 }
 
-/** Nhãn nút ngày khi đang chọn đúng một ngày: "Dec 23, 2026". */
-export function singleDayLabel(dateStr: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", year: "numeric" })
-    .format(new Date(`${dateStr}T00:00:00.000Z`));
+/** Khoảng ngày YYYY-MM-DD, tính cả hai đầu; phải nằm trong cùng một tháng (một ngày hoặc cả tháng). */
+export type DateRange = { start: string; end: string };
+
+/** Nhãn nút ngày: một ngày là "Dec 23, 2026", nhiều ngày là "Nov 1 - Nov 30, 2026". */
+export function dateRangeLabel({ start, end }: DateRange): string {
+  const format = (dateStr: string, options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat("en-US", { timeZone: "UTC", month: "short", day: "numeric", ...options })
+      .format(new Date(`${dateStr}T00:00:00.000Z`));
+  const last = format(end, { year: "numeric" });
+  return start === end ? last : `${format(start, {})} - ${last}`;
 }
 
-async function selectSingleDay(page: Page, dateStr: string): Promise<void> {
+async function selectDateRange(page: Page, range: DateRange): Promise<void> {
   const picker = newUiDatePicker(page);
-  const wanted = singleDayLabel(dateStr);
+  const wanted = dateRangeLabel(range);
   if ((await picker.innerText()).trim() === wanted) return;
 
   await picker.click();
   const box = page.locator(`[data-e2e-id="${PREFIX}dateRangeFilter:container"]`).first();
   await box.waitFor({ state: "visible", timeout: 10000 });
-  const day = box.locator(`button[data-iso-date="${dateStr}"]`).first();
-  for (let i = 0; i < 24 && !(await day.isVisible()); i++) {
-    await box.locator('button[aria-label="go to previous month"]').first().click();
+  const dayButton = (dateStr: string) => box.locator(`button[data-iso-date="${dateStr}"]`).first();
+
+  // Lịch mở ở tháng của lần chọn trước nên có thể phải lùi hoặc tiến: crawler tháng vừa chọn tháng 12 thì crawler
+  // ngày của 01/01 phải tiến. Ngày tương lai không có data-iso-date → tháng không có ngày nào thì lùi.
+  for (let i = 0; i < 36 && !(await dayButton(range.start).isVisible()); i++) {
+    const shownDays = await box.locator("button[data-iso-date]").evaluateAll((els) => els.map((e) => e.getAttribute("data-iso-date") || ""));
+    const shownMonth = shownDays[0]?.slice(0, 7);
+    if (shownMonth === range.start.slice(0, 7)) break;
+    const direction = shownMonth && shownMonth < range.start.slice(0, 7) ? "next" : "previous";
+    await box.locator(`button[aria-label="go to ${direction} month"]`).first().click();
     await page.waitForTimeout(500);
   }
-  // Lịch chọn khoảng: bấm hai lần cùng một ngày = từ ngày đó đến ngày đó
-  await day.click({ timeout: 10000 });
-  await page.waitForTimeout(400);
-  await day.click({ timeout: 10000 });
-  await page.waitForTimeout(400);
+  // Lịch chọn khoảng: bấm ngày đầu rồi ngày cuối; một ngày thì bấm hai lần cùng ngày đó
+  for (const dateStr of [range.start, range.end]) {
+    await dayButton(dateStr).click({ timeout: 10000 });
+    await page.waitForTimeout(400);
+  }
 
-  // Bảng chỉ có số của ngày mới sau khi Amazon trả báo cáo; không thấy thì báo lỗi để không xuất nhầm số ngày cũ
+  // Bảng chỉ có số của kỳ mới sau khi Amazon trả báo cáo; không thấy thì báo lỗi để không xuất nhầm số kỳ cũ
   const reloaded = page.waitForResponse(
     (r) => r.url().includes("/retrieveReport") && (r.request().postData() || "").includes("PortfolioReport") && r.ok(),
     { timeout: 45000 },
@@ -150,11 +163,11 @@ async function selectSingleDay(page: Page, dateStr: string): Promise<void> {
   if (label !== wanted) throw new Error(`Bộ lọc ngày Portfolios đang là "${label}", cần "${wanted}".`);
 }
 
-/** Xuất báo cáo Portfolios của đúng một ngày ở giao diện mới, ghi ra targetPath theo cột của file cũ. */
+/** Xuất báo cáo Portfolios của đúng một ngày hoặc cả tháng ở giao diện mới, ghi ra targetPath theo cột của file cũ. */
 export async function exportPortfoliosNewUi(
   page: Page,
   targetPath: string,
-  dateStr: string,
+  range: DateRange,
   label: string,
   pageSize = Infinity,
 ): Promise<string> {
@@ -178,7 +191,7 @@ export async function exportPortfoliosNewUi(
   await options.nth(sizes.indexOf(Math.max(...sizes.filter((n) => n <= pageSize)))).click();
   await page.waitForTimeout(4000);
 
-  await selectSingleDay(page, dateStr);
+  await selectDateRange(page, range);
   await page.waitForTimeout(8000);
 
   const readStatus = async (): Promise<PageStatus> => {
@@ -220,6 +233,6 @@ export async function exportPortfoliosNewUi(
   if (rows.length !== total) throw new Error(`Portfolios thiếu dòng: xuất được ${rows.length}/${total}.`);
 
   fs.writeFileSync(targetPath, buildLegacyPortfolioCsv(rows), "utf8");
-  console.log(`  [${label}] Đã ghép ${rows.length}/${total} portfolio ngày ${dateStr}.`);
+  console.log(`  [${label}] Đã ghép ${rows.length}/${total} portfolio, kỳ ${dateRangeLabel(range)}.`);
   return targetPath;
 }

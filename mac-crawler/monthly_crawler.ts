@@ -12,6 +12,7 @@ import {
   stopAdsPowerProfile,
 } from "./accounting_crawler";
 import { ensureAmazonSession } from "./amazon_auth";
+import { exportPortfoliosNewUi, isNewPortfoliosUi } from "./ads_portfolios_new_ui";
 
 loadEnv();
 
@@ -186,6 +187,22 @@ async function downloadMonthlyPortfolios(
     }
   }
 
+  // Bản sao 05_Campaigns_${month}.csv đồng bộ chuẩn kế toán
+  const saveFile05Copy = () => {
+    const file05Path = path.join(downloadDir, `05_Campaigns_${targetMonth}.csv`);
+    fs.copyFileSync(targetPath, file05Path);
+    console.log(`  [Ads Chi Phí Tháng] ✅ Đã tạo bản sao: ${path.basename(file05Path)}`);
+  };
+
+  if (await isNewPortfoliosUi(page)) {
+    const { startSlash, endSlash } = getMonthDateRange(targetMonth);
+    const range = { start: startSlash.replace(/\//g, "-"), end: endSlash.replace(/\//g, "-") };
+    await exportPortfoliosNewUi(page, targetPath, range, "Ads Portfolios Tháng");
+    console.log(`  [Ads Portfolios Tháng] ✅ Tải thành công: ${path.basename(targetPath)} (${fs.statSync(targetPath).size} bytes)`);
+    saveFile05Copy();
+    return targetPath;
+  }
+
   const datePickerBtn = page.locator('button[data-e2e-id="dateRangePickerButton"]').first();
   await datePickerBtn.waitFor({ state: "visible", timeout: 15000 });
   const currentRangeText = (await datePickerBtn.textContent()) || "";
@@ -273,11 +290,7 @@ async function downloadMonthlyPortfolios(
   await download.saveAs(targetPath);
   console.log(`  [Ads Portfolios Tháng] ✅ Tải thành công: ${path.basename(targetPath)} (${fs.statSync(targetPath).size} bytes)`);
 
-  // Tạo thêm bản sao 05_Campaigns_${month}.csv đồng bộ chuẩn kế toán
-  const file05Path = path.join(downloadDir, `05_Campaigns_${targetMonth}.csv`);
-  fs.copyFileSync(targetPath, file05Path);
-  console.log(`  [Ads Chi Phí Tháng] ✅ Đã tạo bản sao: ${path.basename(file05Path)}`);
-
+  saveFile05Copy();
   return targetPath;
 }
 
