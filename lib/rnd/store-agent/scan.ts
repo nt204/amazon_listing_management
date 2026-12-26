@@ -1,7 +1,7 @@
 // Quét hết ngách trong dữ liệu thị trường × phôi store đang win, xếp hạng theo lịch sử win của chính store. Tính thuần: không DB, không AI.
 // Kết quả là danh sách để kiểm tiếp (trang 1 Amazon, xem ảnh), chưa phải ý đã duyệt.
 import { ipRiskOf } from "../ip-risk";
-import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, stem, STRONG_SALES, tokens, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
+import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
 import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
 
 /** Phôi ở Bảng mã → loại hàng trong dữ liệu quét, và cách khách gọi món đó khi tìm. */
@@ -83,7 +83,9 @@ function searchFinder(keywords: readonly KeywordRow[]) {
     for (const { k, v, words: set } of rare) {
       if (!niche.every((w) => set.has(w))) continue;
       const receiver = new Set(tokens(receiverOf(k)));
-      if (!niche.every((w) => receiver.has(w))) continue;
+      // "great" nằm trong PLAIN ("great gifts for grandma"), nên bà cố phải loại riêng
+      const own = new Set(tokens(withoutStrayKin(receiverOf(k), niche.join(" "))));
+      if (!niche.every((w) => own.has(w))) continue;
       const thing = say.find((s) => s.every((w) => set.has(w)));
       const extra = Array.from(receiver).filter((w) => !niche.includes(w) && !thing?.includes(w) && !GIFT.has(w) && !PLAIN.has(w) && !/^\d+$/.test(w));
       if (extra.length) continue;

@@ -142,6 +142,19 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 - `reason`, `edge`, `plan`, `risk` có câu nào chọi nhau, hoặc chọi với số tool in ra không? (viết "gần như chưa ai bán" trong khi tool đếm được vài chục mẫu)
 - Có đang làm chỉ vì thấy người khác bán chạy không? Bỏ câu đó đi mà ý không còn lý do nào thì bỏ ý.
 
+- Câu "dùng lại nét vẽ của mẫu đang win" chỉ được viết sau khi **mở ảnh đúng SKU đó** (`images --skus=`). Từng ghi "nét vẽ trắng" trong khi mẫu y tá đang win là hình vẽ màu.
+- Lời khách chê có đúng với chính phôi của store không? Chê "tưởng hình nổi, hoá ra in phẳng" thì mẫu in phẳng của mình cũng dính: phải nói cách chụp ảnh để tránh, không được coi là điểm hơn.
+- Mẫu ghi năm: bản năm mới là **biến thể mới có mã riêng**, không thay hình trên listing cũ (kho còn hàng năm cũ, khách nhận nhầm).
+- Vẽ công trình, tượng, khách sạn, tác phẩm nơi công cộng: ghi vào `plan` là phải hỏi quyền dùng hình, kèm một cảnh thay thế không vướng. Hạt đậu Cloud Gate ở Chicago là tác phẩm có bản quyền.
+
+**7c. `soat`.** `save` và `publish` tự chạy bộ luật ở `lib/rnd/store-agent/review.ts` và từ chối nếu còn mâu thuẫn; `soat --store=X --app` soát bản đang hiện trên app. Luật đang có: đếm lẫn người nhận khác (bà cố, con dâu, mẹ kế, mẹ đỡ đầu), hai lịch trên một thẻ, lên kệ không kịp dịp, "chỉ bán tới tháng X" khi số bán dừng ở tháng X, "nhiều người gõ nhất" sai với số, vừa giữ vừa loại, loại chỉ vì chưa có mẫu bán mạnh, bảo thử món khác mà món đó cũng đã loại.
+
+**Sửa lỗi là sửa luật, không sửa câu.** Người dùng hoặc team chỉ ra một chỗ sai thì làm đủ bốn bước:
+1. Gọi tên lỗi chung ("đếm nhầm người nhận"), không phải lỗi của một ý.
+2. Máy bắt được thì thêm luật vào `review.ts` (hoặc sửa cách đếm ở `core.ts`) kèm test trong `tests/rnd-review.test.ts`. Máy không bắt được (phải nhìn ảnh, phải hỏi xưởng) thì thêm một câu hỏi vào bước 7b.
+3. Luật nào đổi điểm hoặc nhãn thì phải đo trên cặp đã có kết quả của các store trước. Không khớp lịch sử thì bỏ luật, kể cả khi nghe hợp lý.
+4. Chạy lại trên báo cáo cũ có lỗi: luật phải tự bắt được lỗi đó, rồi mới dựng lại báo cáo.
+
 **8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app.
 
 `sync` quét nguyên bảng thị trường: chỉ chạy trên production ngoài 7h–22h. Trong giờ làm việc thì tải từ DB local (`RND_DB_URL=<DATABASE_URL local>`), báo cáo tự ghi ngày của số thị trường.
@@ -157,6 +170,6 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 
 Cặp đang bán (`current`) không có cổng đông hay ít; thay vào đó là cổng **thị trường**, chấm xem khách còn mua không: đậu khi có từ 5 mẫu bán ≥ 50/tháng và có mẫu mới ≤ 1 năm, yếu khi 2–4 mẫu, rớt khi dưới 2 mẫu (biến thể chỉ khác con số hoặc trùng nguyên tiêu đề tính một lần, không đếm mẫu rẻ hơn nửa giá store). Với ý mới, số này vẫn hiện để tham khảo nhưng không chấm.
 
-Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**: `save` từ chối, chuyển ý đó xuống `rejected`. Khi cổng store đã đậu bằng bằng chứng cùng kiểu thì keyword sát yếu không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có keyword sát dưới 500. Người duyệt mới là người quyết.
+Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**: `save` từ chối, chuyển ý đó xuống `rejected`. Khi cổng store đã đậu bằng bằng chứng cùng kiểu thì keyword sát yếu không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có keyword sát dưới 500. Đo lại 26/12/2026 trên 873 cặp đã có kết quả của 7 store: ít người bán + kiểu store hay win thì win 59/66, trong đó cặp vừa thiếu lượt tìm vừa chưa ai bán mạnh vẫn win 22/26. Đừng tự hạ nhãn vì hai lý do này. (Số thị trường lấy ở hiện tại, không phải lúc lên kệ.) Người duyệt mới là người quyết.
 
 **Giới hạn đã đo trên MALFIRST:** keyword và số mẫu trên Amazon không phân biệt được mẫu sẽ win với mẫu không win (xấp xỉ tung đồng xu). Bằng chứng cùng kiểu và luật "ít người bán" khớp với kết quả cũ hơn, nhưng cả hai chưa được kiểm trên một đợt lên kệ mới. Đừng nói với người dùng là agent "đoán đúng".

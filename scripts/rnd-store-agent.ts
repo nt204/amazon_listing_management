@@ -17,6 +17,7 @@
 //   … soi      --text= [--pt=] [--not=] [--page="kw"] --name=ten [--limit=15]  ghép ảnh mẫu bán chạy của người khác thành 1 tấm để xem
 //   … khen-che --asins=A,B                                            khách khen gì, chê gì ở mẫu bán chạy (mục "Customers say", ~3 giây/mẫu)
 //   … save     --store=X [--ban=v2]                                  đọc ideas.json, kiểm tra, tính lại số, chấm, xuất report.html
+//   … soat     --store=X [--ban=v2 | --app]                          soát mâu thuẫn trong bản đã save, hoặc bản đang hiện trên app (--app)
 //   … publish  --store=X [--ban=v2]                                  đưa bản vừa save lên màn AI R&D trong app (ghi DB)
 //   --ban=<tên>: làm trong thư mục con <STORE>/<tên>/ để không đè bản đang dùng
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
@@ -34,6 +35,7 @@ import {
 import { loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, ruleFromWins, scanStore, shortlist } from "../lib/rnd/store-agent/scan";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
+import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport } from "../lib/rnd/store-agent/review";
 import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
 const YEAR = Number(process.env.RND_YEAR || 2026);
@@ -730,6 +732,8 @@ async function saveCommand() {
       market: marketGate(stat, Boolean(idea.market?.pt), others, idea.market?.material ?? null),
       search: demand ? demandGate(demand, searchBase) : searchBase,
     };
+    // Mẫu vẽ cho một dịp hẹp (ra trường, ngày cưới): in riêng lượt tìm có nhắc dịp đó, để không hiểu nhầm cả tổng là của dịp
+    if (demand) gates.search = { ...gates.search, note: gates.search.note + occasionNote(occasionDemand(idea.niche, idea.plan, demand)) };
     // Cặp đang win thì chính nó là bằng chứng
     const isProven = idea.direction === "hien_co" || proven(like);
     // Thêm mẫu theo năm: khách tìm bằng từ khoá của từng năm, nên mùa cũng lấy theo các từ khoá đó
@@ -749,7 +753,7 @@ async function saveCommand() {
       { ...idea.ref, text: refText, core: idea.market?.text ?? idea.market?.niche, not: idea.ref?.not ?? idea.market?.not }, idea.market?.pt, new Set(stat.top.map((a) => a.asin)));
     return {
       ...idea, edge, base, record, stat, refs, demand, keywordInfo: keywords, gates, decision, season, ownPrice: price,
-      seasonKeyword: seasonKeyword?.keyword ?? null, launch: launchBy(season, new Date()),
+      seasonKeyword: seasonKeyword?.keyword ?? null, launch: planLaunchMonth(idea.plan) ? null : launchBy(season, new Date()),
       like, targetStats, crowd, pageOne, closeKeywords: close.map((k) => k.keyword),
     };
   });
@@ -771,16 +775,34 @@ async function saveCommand() {
     store: store.name, year: YEAR, lastMonth, generatedAt: new Date().toISOString(), phoi: input.phoi, ideas,
     rejected: input.rejected ?? [], notes: input.notes ?? "", stopRule: STOP_RULE,
   };
-  writeFileSync(join(dir, "result.json"), JSON.stringify(data, null, 1));
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
   for (const h of Object.values(pages).flatMap((p) => p.hits)) if (h.image && !images.get(h.asin)) images.set(h.asin, h.image);
+  const app = appReport(data, products, pairs, images, marketDate, seenPages);
+  const issues = reviewReport(app);
+  if (issues.length) {
+    console.log(`CHƯA LƯU — ${issues.length} chỗ mâu thuẫn:\n${describeIssues(issues)}`);
+    process.exitCode = 1;
+    return;
+  }
+  writeFileSync(join(dir, "result.json"), JSON.stringify(data, null, 1));
   writeFileSync(join(dir, "report.html"), storeReport(data, products, pairs, images));
-  writeFileSync(join(dir, "app.json"), JSON.stringify(appReport(data, products, pairs, images, marketDate, seenPages)));
+  writeFileSync(join(dir, "app.json"), JSON.stringify(app));
   console.log(`${store.name}: ${ideas.length} ý tưởng → ${join(dir, "report.html")}`);
   for (const i of ideas) {
     line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.crowd?.note ?? i.gates.market.note, i.gates.search.note,
       i.launch ? `lên kệ trước ${i.launch.by}${i.launch.late ? " (đã trễ)" : ""}` : i.season ? "quanh năm" : "chưa rõ mùa");
   }
+}
+
+/** Soát mâu thuẫn trong báo cáo đã có. Chỉ đọc. */
+async function reviewCommand() {
+  const store = await storeOf();
+  const file = join(editionDir(store.dir), "app.json");
+  const [live] = args.includes("--app") ? await sql<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 1` : [];
+  if (!live && !existsSync(file)) throw new Error("Chưa có báo cáo để soát.");
+  const report = live?.data ?? JSON.parse(readFileSync(file, "utf8")) as AppReport;
+  const issues = reviewReport(report);
+  console.log(`${store.name}: ${report.ideas.length} ý, ${issues.length} chỗ mâu thuẫn${issues.length ? `\n${describeIssues(issues)}` : ""}`);
 }
 
 /** Ghi thêm một dòng vào rnd_store_reports; app hiện dòng mới nhất. Kết nối riêng vì kết nối chung của tool chỉ đọc. */
@@ -794,6 +816,8 @@ async function publishCommand() {
   }
   const report = JSON.parse(readFileSync(file, "utf8")) as AppReport;
   if (report.store !== store.name) throw new Error(`File của store "${report.store}", không phải ${store.name}.`);
+  const issues = reviewReport(report);
+  if (issues.length) throw new Error(`Còn ${issues.length} chỗ mâu thuẫn, chưa đưa lên app:\n${describeIssues(issues)}`);
   const write = postgres(url, { max: 1, connect_timeout: 20 });
   try {
     await write`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${write.json(JSON.parse(JSON.stringify(report)))})`;
@@ -805,7 +829,7 @@ async function publishCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, market: marketCommand,
-  khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, publish: publishCommand,
+  khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand,
 };
 
 async function main() {

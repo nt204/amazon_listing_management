@@ -1,0 +1,73 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import type { AppIdea, AppReport } from "../lib/rnd/store-agent/app-report";
+import { demandGroup, demandWords, filterMarket, pageOneOf, strayKin, withoutStrayKin, type Demand, type MarketAsin } from "../lib/rnd/store-agent/core";
+import { easter, missedOccasion, occasionDemand, planLaunchMonth, reviewReport } from "../lib/rnd/store-agent/review";
+
+const NOW = new Date("2026-12-26T00:00:00Z");
+const asin = (id: string, title: string, niche = "grandma"): MarketAsin => ({ asin: id, niche, pt: "jewelry dish", material: "ceramic", form: "", title, sales: 60, basis: "asin", price: 16, reviews: 5, age: 100, parent: null });
+const demand = (item: Array<[string, number]>, gift: Array<[string, number]> = [], niche = ["x"]): Demand => {
+  const group = (l: Array<[string, number]>, min: number) => demandGroup(l.map(([keyword, volume]) => ({ keyword, volume, date: null, products: null })), min);
+  return { item: group(item, 5000), gift: group(gift, 10000), from: null, to: null, terms: { niche, item: [], gift: [], not: [] }, other: [] };
+};
+const idea = (o: Partial<AppIdea>): AppIdea => ({ direction: "ngach_moi", niche: "boston", phoi: "glass ornament", decision: "Nên làm", label: "Nên làm", reason: "", plan: [], risk: "", launch: null, ...o } as AppIdea);
+const report = (ideas: AppIdea[], rejected: AppReport["rejected"] = []): AppReport => ({ store: "X", year: 2026, lastMonth: 11, generatedAt: NOW.toISOString(), ideas, rejected } as unknown as AppReport);
+const problems = (r: AppReport) => reviewReport(r).map((i) => i.problem).join("\n");
+
+test("bà cố, mẹ chồng, mẹ đỡ đầu không được đếm cho bà, mẹ", () => {
+  const f = { pt: "jewelry dish", text: "grandma" };
+  const market = [asin("A", "Great Grandma Gifts Jewelry Dish"), asin("B", "Gifts for Grandma, Great Grandma Jewelry Dish"), asin("C", "New Grandma Ring Dish"), asin("D", "Great Gift for Grandma Ring Dish")];
+  assert.deepEqual(filterMarket(market, f).map((a) => a.asin), ["B", "C", "D"]);
+  assert.deepEqual(demandWords(["great grandma gifts", "great-grandmother gifts", "grandma gifts", "great gifts for grandma"], f).gift, ["grandma gifts", "great gifts for grandma"]);
+  assert.deepEqual(demandWords(["daughter in law wedding gift", "daughter wedding gift", "step daughter wedding gift"], { text: "daughter wedding" }).gift, ["daughter wedding gift"]);
+  const hits = market.map((a, position) => ({ asin: a.asin, title: a.title, priceText: "", image: "", sponsored: false, position }));
+  assert.equal(pageOneOf("grandma jewelry dish", "2026-12-26", hits, f).onNiche, 3);
+});
+
+test("ngách tự nó là người nhận đó thì vẫn đếm đủ", () => {
+  assert.equal(filterMarket([asin("A", "Sister in Law Ring Dish", "sister in law")], { text: "sister in law" }).length, 1);
+  assert.equal(withoutStrayKin("Godmother Gifts", "godmother|god mother"), "Godmother Gifts");
+  // con riêng gọi bằng step hoặc bonus
+  assert.deepEqual(strayKin("stepdaughter|bonus daughter", "bonus daughter"), []);
+  assert.deepEqual(strayKin("new grandma|great grandma", "grandparents"), ["bà cố, ông cố"]);
+});
+
+test("lịch lên kệ phải kịp dịp đã hứa", () => {
+  assert.deepEqual([easter(2026), easter(2027)], [{ month: 4, day: 5 }, { month: 3, day: 28 }]);
+  assert.equal(missedOccasion("Lên kệ tháng 2 để kịp mùa rửa tội dịp Phục sinh và Ngày của Mẹ", NOW), "Phục sinh");
+  assert.equal(missedOccasion("Lên kệ tháng 2 để kịp Ngày của Mẹ", NOW), null);
+  assert.equal(missedOccasion("Lên kệ tháng 4 để kịp mùa ra trường tháng 5 và 6", NOW), "tháng 5");
+  assert.equal(missedOccasion("Lên kệ tháng 3 nếu kịp nguồn", NOW), null);
+  assert.equal(planLaunchMonth(["Làm 1 mẫu", "Đợt 1 lên kệ trong tháng 2"]), 2);
+});
+
+test("soát ra lời văn chọi với số", () => {
+  const like = { name: "địa danh", win: 11, tested: 14 } as AppIdea["like"];
+  const boston = idea({ like, reason: "Nơi nhiều người gõ đúng tên nhất trong nhóm.", demand: demand([["boston ornament", 6463]]) });
+  const chicago = idea({ niche: "chicago", like, demand: demand([["chicago ornament", 17626]]) });
+  assert.match(problems(report([boston, chicago])), /chicago có 17,626/);
+  assert.equal(problems(report([boston, idea({ niche: "nashville", like, demand: demand([["nashville ornament", 5400]]) })])), "");
+  assert.match(problems(report([idea({ risk: "Gần như chỉ bán từ tháng 9 tới tháng 11." })])), /dừng đúng tháng 11/);
+  assert.equal(problems(report([idea({ risk: "Gần như chỉ bán từ tháng 9 tới tháng 10." })])), "");
+  assert.match(problems(report([idea({ plan: ["Lên kệ tháng 2"], launch: { by: "9/2027", late: false } })])), /tháng 2, thẻ lại in mốc 9\/2027/);
+  assert.match(problems(report([idea({ niche: "grandparents", demand: demand([], [["great grandma gifts", 9]], ["new grandma", "great grandma"]) })])), /bà cố/);
+});
+
+test("soát ra ý giữ chọi với danh sách loại", () => {
+  const phoi = "ceramic tray";
+  assert.match(problems(report([idea({ niche: "godmother", phoi })], [{ niche: "god mother", phoi, reason: "Để sau." }])), /vừa nằm trong ý đang giữ/);
+  assert.match(problems(report([], [{ niche: "sobriety", phoi, reason: "Có người mua. Không có mẫu pha lê nào bán mạnh." }])), /không bị chấm theo số đó/);
+  assert.equal(problems(report([], [{ niche: "sobriety", phoi, reason: "Trang đầu đã kín. Không có mẫu nào bán mạnh." }])), "");
+  assert.match(problems(report([], [
+    { niche: "son in law", phoi: "glass ornament", reason: "Thử tumbler trước vì bán quanh năm." }, { niche: "son in law", phoi: "20oz tumbler", reason: "Trang đầu đã kín." },
+  ])), /tumbler cho ngách này cũng đã loại/);
+});
+
+test("mẫu vẽ cho dịp hẹp: tách riêng lượt tìm có nhắc dịp đó", () => {
+  const d = demand([], [["granddaughter gifts", 80000], ["granddaughter graduation gifts", 830]], ["granddaughter"]);
+  assert.deepEqual(occasionDemand("granddaughter", ["Làm 1 mẫu: bà gửi cháu gái ngày ra trường"], d), { vi: "ra trường", volume: 830, total: 80830 });
+  // Dịp chính là ngách, hoặc chỉ nhắc tới mẫu gốc, thì không tách
+  assert.equal(occasionDemand("graduation", ["Mẫu 1: ngày ra trường"], d), null);
+  assert.equal(occasionDemand("first job", ["Mẫu 1: cốc cà phê, cùng kiểu với mẫu ra trường đang win"], d), null);
+});

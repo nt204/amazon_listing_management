@@ -156,6 +156,27 @@ function wordsOf(a: MarketAsin, field: "title" | "niche" | "both"): Set<string> 
   return (seen[field] ??= new Set(tokens(field === "both" ? `${a.title} ${a.niche}` : a[field])));
 }
 
+// ---------- Người nhận khác ----------
+
+/** Cùng chữ "grandma" nhưng là người khác: bà cố, mẹ kế, mẹ đỡ đầu, mẹ chồng. step và bonus là một ("bonus daughter" = con riêng). */
+const KIN: Array<{ name: string; vi: string; test: RegExp }> = [
+  { name: "great", vi: "bà cố, ông cố", test: /\bgreat[- ]*(?:grand\w*|aunt\w*|uncles?|nana|niece|nephew)/gi },
+  { name: "step", vi: "con riêng, cha mẹ kế", test: /\b(?:step|bonus)[- ]?(?:mom|mum|mother|dad|father|parent|son|daughter|sister|brother|kid|child)\w*/gi },
+  { name: "god", vi: "cha mẹ, con đỡ đầu", test: /\bgod[- ]?(?:mother|mom|father|dad|parent|son|daughter|child)\w*/gi },
+  { name: "law", vi: "bên vợ, bên chồng", test: /\b(?:grand)?(?:mother|mom|father|dad|parent|son|daughter|sister|brother)s?[- ]+(?:in[- ]+)?laws?\b/gi },
+];
+const kinIn = (text: string) => KIN.filter((k) => text.search(k.test) >= 0);
+/** Chữ lọc có nhắc người nhận mà tên ngách không nhắc: "great grandma" trong bộ lọc của ngách "grandparents". */
+export const strayKin = (expr: string, niche: string): string[] => {
+  const own = new Set(kinIn(niche).map((k) => k.name));
+  return kinIn(expr).filter((k) => !own.has(k.name)).map((k) => k.vi);
+};
+/** Bỏ các cụm chỉ người nhận khác mà bộ lọc không nhắc tới. "Great Grandma Gifts" → "Gifts"; "Gifts for Grandma, Great Grandma" vẫn còn Grandma. */
+export function withoutStrayKin(text: string, expr: string): string {
+  const own = new Set(kinIn(expr).map((k) => k.name));
+  return KIN.reduce((t, k) => (own.has(k.name) ? t : t.replace(k.test, " ")), text);
+}
+
 /** Tiêu đề giống nhau khi bỏ số: "50th Anniversary Ornament" và "60th Anniversary Ornament" là biến thể của một listing. */
 const titleWords = (title: string) => new Set(tokens(title).filter((w) => !/^\d/.test(w)));
 function sameTitle(a: Set<string>, b: Set<string>): boolean {
@@ -231,7 +252,12 @@ export function filterMarket(all: MarketAsin[], f: MarketFilter): MarketAsin[] {
   return all.filter((a) =>
     !out.has(a.asin) && !(a.parent && out.has(a.parent)) &&
     (!pts || pts.has(a.pt)) && (!mats || mats.has(a.material)) && (!niche || niche(wordsOf(a, "niche"))) &&
-    (!text || text(wordsOf(a, "both"))) && !not?.(wordsOf(a, "title")));
+    (!text || (text(wordsOf(a, "both")) && sameReceiver(a.title, f.text!, text))) && !not?.(wordsOf(a, "title")));
+}
+/** Tiêu đề có nhắc người nhận khác thì phần còn lại vẫn phải đúng ngách. */
+function sameReceiver(title: string, expr: string, match: (set: Set<string>) => boolean): boolean {
+  const rest = withoutStrayKin(title, expr);
+  return rest === title || match(new Set(tokens(rest)));
 }
 
 /** Mẫu rẻ hơn nửa giá store là hàng khác hạng (que cắm bánh mỏng so với khối trái tim): có người mua ở giá đó không chứng minh họ mua ở giá store. */
@@ -511,7 +537,7 @@ export function demandWords(keywords: string[], f: MarketFilter): { item: string
   const items = itemWords(f.pt);
   const out = { item: [] as string[], gift: [] as string[] };
   for (const k of keywords) {
-    if (!niche(k) || not?.(k) || !niche(receiver(k))) continue;
+    if (!niche(k) || not?.(k) || !niche(withoutStrayKin(receiver(k), f.text ?? f.niche ?? ""))) continue;
     const words = new Set(tokens(k));
     if (items.some((w) => words.has(w))) out.item.push(k);
     else if (GIFT_WORDS.some((w) => words.has(stem(w))) && !NOT_A_GIFT.test(k)) out.gift.push(k);
@@ -565,7 +591,9 @@ export interface PageHit {
   bought?: number | null;
 }
 export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: MarketFilter): PageOne {
-  const text = matcher(f.text ?? f.niche ?? keyword);
+  const about = f.text ?? f.niche ?? keyword;
+  const match = matcher(about);
+  const text = (title: string) => match(withoutStrayKin(title, about));
   const not = f.not ? matcher(f.not) : null;
   const out = new Set(f.exclude ?? []);
   const seen = new Set<string>();
@@ -734,6 +762,8 @@ export const STOP_RULE = "Đếm từ đơn đầu tiên, không đếm từ ng�
  * chỉ là thông tin tham khảo, vì thử lại trên các đợt cũ thì càng nhiều mẫu bán chạy càng khó win.
  * Store đã chứng minh (≥ 4 thứ cùng kiểu, ít nhất 3/4 win) thì từ khoá sát nhỏ không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có
  * từ khoá sát dưới 500. Cặp đang bán không có cổng đông/ít: chấm bằng việc thị trường còn mua không.
+ * Đo lại 26/12/2026 trên 873 cặp đã có kết quả của 7 store: ít người bán + kiểu store hay win thì win 59/66; trong đó cặp vừa thiếu lượt tìm
+ * vừa chưa ai bán mạnh vẫn win 22/26. Vì vậy không hạ nhãn vì hai lý do này.
  */
 export function decideIdea(g: { own: Gate; market: Gate; search: Gate; crowd?: Gate }, isProven: boolean): IdeaDecision {
   const room = g.crowd ?? g.market;

@@ -95,3 +95,15 @@ test("kiểu ngách: nhiều năm cưới chỉ tính một ngách; phôi win ch
   assert.deepEqual(kindRecord([...years, pair("graduation", "stone", "lose")]).get("cột mốc đời người"), { win: 1, tested: 2 });
   assert.deepEqual(scanStore({ pairs: [pair("cat", "book nook", "win")], market: [], keywords: [], rule }).unmapped, ["book nook"]);
 });
+
+test("quét: không cộng lượt tìm của người nhận khác cùng họ chữ", () => {
+  const family = ["aunt", "mom", "niece", "cousin"].map((n) => pair(n, "11oz mug", "win"));
+  const [grandma] = scanStore({
+    pairs: family, market: listings("grandma", 6, "mug"), rule,
+    keywords: [["great grandma gifts", 90000], ["great gifts for grandma", 600], ["grandma gifts", 6000]],
+  }).items;
+  assert.equal(grandma.gift, 6600);
+  const [bride] = scanStore({ pairs: family, market: listings("bride", 6, "mug"), rule, keywords: [["mother in law of the bride gifts", 9000], ["bride mug", 1200], ["bride gifts", 7000]] }).items;
+  assert.equal(bride.item, 1200);
+  assert.equal(bride.gift, 7000);
+});

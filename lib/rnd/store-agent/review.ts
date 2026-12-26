@@ -1,0 +1,127 @@
+// Soát mâu thuẫn trong một báo cáo R&D trước khi đưa cho team: lời văn chọi với số, ý này chọi với ý kia. Tính thuần, dùng cho mọi store.
+// Mỗi luật ở đây là một lỗi đã thật sự lọt ra báo cáo. Gặp lỗi mới thì thêm luật và test, không sửa tay từng câu.
+import type { AppReport } from "./app-report";
+import { matcher, strayKin, type Demand } from "./core";
+import { splitNiches } from "./history";
+import { nicheKey } from "./scan";
+
+export interface Issue { at: string; problem: string }
+
+const LAUNCH = /lên kệ[^.;,]*?tháng (\d{1,2})/i;
+/** Kế hoạch đã ghi tháng lên kệ thì thẻ không in thêm mốc tính máy: hai lịch trên một thẻ làm người đọc không biết theo cái nào. */
+export const planLaunchMonth = (plan: string[]): number | null => {
+  const hit = plan.map((p) => LAUNCH.exec(p)).find(Boolean);
+  return hit ? Number(hit[1]) : null;
+};
+
+/** Chủ nhật Phục sinh (thuật toán Gregory). */
+export function easter(year: number): { month: number; day: number } {
+  const a = year % 19; const b = Math.floor(year / 100); const c = year % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const n = h + l - 7 * m + 114;
+  return { month: Math.floor(n / 31), day: (n % 31) + 1 };
+}
+const HOLIDAYS: Array<{ name: RegExp; month: (year: number) => number }> = [
+  { name: /valentine/i, month: () => 2 },
+  { name: /phục sinh|easter/i, month: (y) => easter(y).month },
+  { name: /ngày của mẹ|mother'?s day/i, month: () => 5 },
+  { name: /ngày của (?:bố|cha)|father'?s day/i, month: () => 6 },
+  { name: /halloween/i, month: () => 10 },
+  { name: /lễ tạ ơn|thanksgiving/i, month: () => 11 },
+  { name: /giáng sinh|christmas/i, month: () => 12 },
+];
+/** Đa số mẫu win mất 2–3 tháng mới có đơn đầu, nên dịp phải cách tháng lên kệ ít nhất chừng này tháng. */
+export const FIRST_ORDER_MONTHS = 2;
+/** "Lên kệ tháng 2 để kịp Phục sinh" trong khi Phục sinh rơi vào tháng 3. Trả về dịp không kịp. */
+export function missedOccasion(line: string, now: Date): string | null {
+  const launch = LAUNCH.exec(line);
+  const goal = /kịp ([^.;]*)/i.exec(line)?.[1];
+  if (!launch || !goal) return null;
+  const month = Number(launch[1]);
+  const year = now.getUTCFullYear() + (month < now.getUTCMonth() + 1 ? 1 : 0);
+  const named = HOLIDAYS.filter((h) => h.name.test(goal)).map((h) => ({ name: h.name.exec(goal)![0], month: h.month(year) }));
+  const first = /tháng (\d{1,2})/i.exec(goal);
+  if (first) named.push({ name: `tháng ${first[1]}`, month: Number(first[1]) });
+  return named.find((o) => (o.month - month + 12) % 12 < FIRST_ORDER_MONTHS)?.name ?? null;
+}
+
+/** Mẫu vẽ cho một dịp hẹp hơn ngách: lượt tìm của ngách không phải lượt tìm của dịp đó. */
+const OCCASIONS: Array<{ vi: string; test: RegExp; en: string }> = [
+  { vi: "ngày cưới", test: /ngày cưới|đám cưới|ngày con cưới/i, en: "wedding|bride|bridal" },
+  { vi: "ra trường", test: /ra trường|tốt nghiệp/i, en: "graduation|graduate|grad" },
+  { vi: "rửa tội", test: /rửa tội/i, en: "baptism|christening" },
+  { vi: "nghỉ hưu", test: /nghỉ hưu/i, en: "retirement|retired|retire" },
+];
+/** Trong số lượt tìm đã cộng, bao nhiêu lượt thật sự nhắc tới dịp mà mẫu đầu tiên được vẽ cho. null = mẫu không gắn dịp hẹp. */
+export function occasionDemand(niche: string, plan: string[], demand: Demand | null | undefined): { vi: string; volume: number; total: number } | null {
+  // "cùng kiểu với mẫu ra trường đang win" là nói mẫu gốc, không phải dịp của mẫu mới
+  const first = (plan.find((p) => /mẫu/i.test(p)) ?? "").replace(/(?:như|cùng kiểu với|cùng bộ với)[^,.;]*đang win/gi, " ");
+  const o = OCCASIONS.find((x) => x.test.test(first) && !matcher(x.en)(`${niche} ${demand?.terms.niche.join(" ") ?? ""}`));
+  if (!o || !demand) return null;
+  const list = [...demand.item.list, ...demand.gift.list];
+  const match = matcher(o.en);
+  const sum = (l: typeof list) => l.reduce((s, w) => s + w.volume, 0);
+  return { vi: o.vi, volume: sum(list.filter((w) => match(w.keyword))), total: sum(list) };
+}
+export const occasionNote = (o: { vi: string; volume: number } | null): string =>
+  o ? `. Riêng câu có nhắc ${o.vi}: ${o.volume.toLocaleString("en-US")} lượt` : "";
+
+const pair = (niche: string, phoi: string) => `${nicheKey(niche)}|${phoi.trim().toLowerCase()}`;
+
+export function reviewReport(r: AppReport): Issue[] {
+  const issues: Issue[] = [];
+  const now = new Date(r.generatedAt);
+  const kept = new Map(r.ideas.map((i) => [pair(i.niche, i.phoi), i]));
+  const dropped = r.rejected.flatMap((x) => splitNiches(x.niche).map((niche) => ({ ...x, niche })));
+
+  for (const i of r.ideas) {
+    const at = `${i.niche} × ${i.phoi}`;
+    const say = (problem: string) => issues.push({ at, problem });
+    const text = [i.reason, i.risk, ...i.plan, i.edge?.seen, i.edge?.gap, i.edge?.ours, i.edge?.worth].filter((t): t is string => Boolean(t));
+
+    // Đếm nhầm người nhận
+    const terms = i.demand?.terms.niche.join("|") ?? "";
+    const stray = strayKin(terms, i.niche);
+    if (stray.length) say(`chữ dùng để đếm có cả ${stray.join(", ")} — người nhận khác, bỏ khỏi market.text / demandText`);
+
+    // Một thẻ một lịch, và lịch phải kịp
+    const launch = planLaunchMonth(i.plan);
+    if (launch && i.launch) say(`kế hoạch ghi lên kệ tháng ${launch}, thẻ lại in mốc ${i.launch.by}`);
+    for (const p of i.plan) {
+      const missed = missedOccasion(p, now);
+      if (missed) say(`lên kệ không kịp ${missed}: mẫu mới thường mất 2–3 tháng mới có đơn đầu`);
+    }
+
+    for (const t of text) {
+      // Số bán dừng ở lastMonth nên "chỉ bán tới tháng 11" là dữ liệu hết, không phải khách hết
+      const until = /chỉ bán từ tháng \S+ tới tháng (\d{1,2})/i.exec(t);
+      if (until && Number(until[1]) === r.lastMonth && r.lastMonth < 12) say(`"chỉ bán … tới tháng ${until[1]}": số bán của báo cáo dừng đúng tháng ${r.lastMonth}, chưa biết tháng sau`);
+      // "nhiều người gõ nhất trong nhóm" phải đúng với số đã cộng
+      const most = /nhiều người (?:gõ|tìm)[^.,;]*nhất/i.exec(t);
+      const mine = i.demand?.item.total;
+      if (most && mine != null) {
+        const more = r.ideas.filter((o) => o !== i && o.phoi === i.phoi && o.like?.name === i.like?.name && (o.demand?.item.total ?? 0) > mine)
+          .sort((a, b) => b.demand!.item.total - a.demand!.item.total)[0];
+        if (more) say(`"${most[0]}" sai: ${more.niche} có ${more.demand!.item.total.toLocaleString("en-US")} lượt, ý này ${mine.toLocaleString("en-US")}`);
+      }
+    }
+  }
+
+  for (const x of dropped) {
+    const at = `Loại: ${x.niche} × ${x.phoi}`;
+    if (kept.has(pair(x.niche, x.phoi))) issues.push({ at, problem: "vừa nằm trong ý đang giữ vừa nằm trong danh sách loại" });
+    // Ý mới không bị chấm vì thiếu mẫu bán mạnh, nên đó không thể là lý do loại duy nhất
+    if (/(?:không|chưa)[^.,;]{0,20}mẫu[^.,;]{0,25}bán (?:mạnh|tốt|được)|chỉ có một mẫu/i.test(x.reason) && !/đông|kín|gõ|tìm|đắt|giá/i.test(x.reason)) {
+      issues.push({ at, problem: "loại chỉ vì chưa thấy mẫu bán mạnh, trong khi ý mới không bị chấm theo số đó — xét lại hoặc ghi lý do khác" });
+    }
+    const other = /thử (?:làm )?(\S+) trước/i.exec(x.reason)?.[1]?.toLowerCase();
+    if (other && dropped.some((o) => o !== x && nicheKey(o.niche) === nicheKey(x.niche) && o.phoi.toLowerCase().includes(other))) {
+      issues.push({ at, problem: `bảo thử ${other} trước, nhưng ${other} cho ngách này cũng đã loại` });
+    }
+  }
+  return issues;
+}
+
+export const describeIssues = (issues: Issue[]): string => issues.map((x) => `- ${x.at}: ${x.problem}`).join("\n");
