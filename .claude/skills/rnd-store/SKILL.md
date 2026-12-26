@@ -34,6 +34,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `market --text="a b\|c d" --by=pt` | Ngách này đang bán trên những phôi nào |
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
 | `kw --has="gun gift\|ammo"` | Keyword có sẵn trong kho H10 |
+| `quet --store=X [--item=5000 --gift=10000]` | Quét **mọi** ngách trong dữ liệu × phôi đang win, xếp hạng theo tỷ lệ win của chính store ở từng kiểu ngách. Ra `scan.csv` 100 cặp, khoảng 30% là kiểu store chưa thử đủ. Không tốn AI, không tốn quota |
 | `khe --pt="jewelry dish\|trinket dish" [--min=300]` | Ngách nào có người tìm đúng món này mà còn dưới 30 mẫu. Mới là danh sách để nghĩ |
 | `trang1 --kw="a;b" [--text=] [--not=]` | Mở trang 1 Amazon: bao nhiêu ô đúng ngách, kèm nhãn "50+ bought in past month" và giá từng ô. Lưu lại 30 ngày cho `save` |
 | `soi --text= --pt= [--not=] [--page="kw"] --name=ten` | Ghép ảnh mẫu bán chạy của người khác thành một tấm; mở bằng Read |
@@ -55,7 +56,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 **3. Chứng minh cái đang có** (`current`): 4–8 cặp đang WIN, lãi lớn nhất. Mỗi cặp ghi bộ lọc `market` và keyword như một ý mới để trả lời: Amazon còn nhu cầu không, mẫu nào đang bán, khách có tìm không. Cặp nào đáng thêm mẫu thì để ở `ideas` hướng `them_mau`, không để cả hai chỗ.
 
-**4. Tìm ý tưởng.** Bắt đầu từ `khe` cho từng phôi mạnh, không bắt đầu từ danh sách mẫu bán chạy. Trọng tâm là hai câu hỏi: *phôi của store còn bán được cho ngách nào* (`ngach_moi`) và *ngách đang win còn bán được phôi nào* (`phoi_moi`, `ghep_win`). Mỗi phôi mạnh nên có 2–3 ngách mới, mỗi ngách mạnh nên có 1–3 phôi mới, nếu dữ liệu cho phép. Report gom `ngach_moi` theo phôi và `phoi_moi` theo ngách của `basedOn[0]`:
+**4. Tìm ý tưởng.** Chạy `quet` trước, xét hết danh sách nó đưa ra rồi mới tự nghĩ thêm: tự nghĩ thì chỉ xét được vài chục cặp trong hàng nghìn ngách. `quet` chưa mở trang 1 Amazon và chưa hiểu nghĩa, nên cặp nào cũng phải qua bước 5. Sau đó dùng `khe` cho từng phôi mạnh, không bắt đầu từ danh sách mẫu bán chạy. Trọng tâm là hai câu hỏi: *phôi của store còn bán được cho ngách nào* (`ngach_moi`) và *ngách đang win còn bán được phôi nào* (`phoi_moi`, `ghep_win`). Mỗi phôi mạnh nên có 2–3 ngách mới, mỗi ngách mạnh nên có 1–3 phôi mới, nếu dữ liệu cho phép. Report gom `ngach_moi` theo phôi và `phoi_moi` theo ngách của `basedOn[0]`:
 - `ngach_moi`: giữ phôi win, tìm nhóm người khác cũng có lý do mua đó.
 - `phoi_moi`: giữ ngách win, xem `market --text=<ngách> --by=pt` để biết ngách này mua những món nào, rồi chọn món còn ít người bán. Ưu tiên phôi store đã từng làm; phôi hoàn toàn mới thì ghi vào `risk` là phải tìm nguồn và tính giá vốn.
 - `ghep_win`: ngách win × phôi win mà store chưa ghép. Màn hình xếp chung với `phoi_moi` vào nhóm "Thêm phôi cho ngách đang win". Xét loại này trước `phoi_moi`, vì không phải tìm nguồn mới.
@@ -93,7 +94,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà của ngách ("knee replacement gifts"), món khác ("granddaughter ornament"), ngách sát bên ("broken leg ornament"). Mỗi mẫu chỉ được khác **một thứ**: khác phôi thì phải đúng ngách (`ref.text`, có thể thêm cách gọi khác của chính ngách đó), khác ngách thì phải cùng loại món (`ref.near`, ngách sát bên). Ngách sát bên phải **cùng người nhận**: người gãy chân gần với người mổ gối, còn người làm nghề vật lý trị liệu thì không. `save` tự bỏ hàng của team, hàng dính thương hiệu, thủy tinh thổi, đồ móc len và quà ngược chiều ("Aunt Gifts from Niece" không phải quà cho cháu gái). Sau `save` đọc hết tiêu đề **và mở ảnh** trong `refs`, hỏi từng mẫu "người nhận có phải người trong ngách này không", mẫu lạc thì thêm vào `ref.exclude` hoặc `ref.not`. Số mới có thể làm sai câu đã viết ("chưa thấy mẫu nào bán mạnh"): đọc lại `reason`, `risk`, `edge`.
 
-**6. Viết `output/rnd-store/<STORE>/ideas.json`**, 8–14 ý ngoài `current`. Ít mà chắc hơn là đủ số. Ý đã cân nhắc rồi bỏ thì ghi vào `rejected` kèm lý do.
+**6. Viết `output/rnd-store/<STORE>/ideas.json`**, không giới hạn số ý ngoài `current`: ý nào qua đủ các bước kiểm chứng thì giữ, không độn cho đủ số. Ý đã cân nhắc rồi bỏ thì ghi vào `rejected` kèm lý do.
 
 ```json
 {

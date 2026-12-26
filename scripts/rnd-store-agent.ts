@@ -11,6 +11,7 @@
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
+//   … quet     --store=X [--item=5000 --gift=10000] [--limit=100]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
 //   … trang1   --kw="a;b" [--text=] [--not=]                          mở trang 1 Amazon (10–30 giây): bao nhiêu ô đúng ngách; lưu lại cho save
 //   … soi      --text= [--pt=] [--not=] [--page="kw"] --name=ten [--limit=15]  ghép ảnh mẫu bán chạy của người khác thành 1 tấm để xem
 //   … khen-che --asins=A,B                                            khách khen gì, chê gì ở mẫu bán chạy (mục "Customers say", ~3 giây/mẫu)
@@ -29,6 +30,7 @@ import {
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
+import { scanStore, shortlist } from "../lib/rnd/store-agent/scan";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
@@ -219,6 +221,15 @@ async function keywordInfo(raw: string[]): Promise<KeywordInfo[]> {
   });
 }
 
+/** Số vừa tra ghi luôn vào bản trên máy, để lệnh quet dùng được ngay mà không phải sync lại. */
+function rememberKeywords(found: Array<{ keyword: string; search_volume?: number | null; competing_products?: number | null }>) {
+  if (!existsSync(KW_FILE)) return;
+  const by = new Map(loadKeywords().map((k) => [k[0], k]));
+  const date = new Date().toISOString().slice(0, 10);
+  for (const k of found) if ((k.search_volume ?? 0) > 0) by.set(normalizeKeyword(k.keyword), [normalizeKeyword(k.keyword), k.search_volume!, null, num(k.competing_products), date]);
+  writeFileSync(KW_FILE, JSON.stringify(Array.from(by.values())));
+}
+
 /** Tra Magnet cho keyword chưa có số — mỗi keyword 1 lượt quota, tối đa `limit` lượt; lưu cả keyword liên quan vào kho chung. */
 async function magnet(keywords: string[], limit: number) {
   process.env.DATABASE_URL = url;
@@ -230,6 +241,7 @@ async function magnet(keywords: string[], limit: number) {
     try {
       const res = await mineHelium10Keywords({ account: "xray", keyword, marketplace: "US", limit: 200, directApiOnly: true });
       await upsertVolumes(write, "US", "helium10_magnet", res.keywords);
+      rememberKeywords(res.keywords);
       const near = res.keywords.filter((k) => (k.search_volume ?? 0) >= 300)
         .sort((a, b) => (b.search_volume ?? 0) - (a.search_volume ?? 0)).slice(0, 12)
         .map((k) => `${k.keyword} ${fmt(k.search_volume)}`);
@@ -453,6 +465,32 @@ function slotCommand() {
   console.log(`${slots.length} khe dưới ${CROWD_LIMIT} mẫu`);
   line("câu khách gõ", "lượt tìm lúc tra", "mẫu trên Amazon", `mẫu bán ≥${STRONG_SALES}`);
   for (const s of slots.slice(0, Number(opt("limit") ?? 80))) line(s.keyword, fmt(s.volume), s.listings, s.strong);
+}
+
+/** Quét hết ngách × phôi đang win của store. Đọc file đã tải về, không tốn AI và quota. */
+async function scanCommand() {
+  const store = await storeOf();
+  const { pairs } = await loadStore(store);
+  const file = join(editionDir(store.dir), "ideas.json");
+  const saved = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<SavedIdeas> : {};
+  const rule = { item: Number(opt("item") ?? saved.demandRule?.item), gift: Number(opt("gift") ?? saved.demandRule?.gift) };
+  if (!(rule.item > 0 && rule.gift > 0)) throw new Error("Store chưa có mức lượt tìm riêng — thêm --item=<ngách + món> --gift=<ngách + quà>.");
+  const [last] = await sql<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 1`;
+  const skip = [...(last?.data.ideas ?? []), ...(last?.data.rejected ?? []), ...(saved.rejected ?? [])];
+  const report = scanStore({ pairs, market: loadMarket(), keywords: loadKeywords(), rule, nicheKinds: saved.nicheKinds, skip });
+  const top = shortlist(report.items, Number(opt("limit") ?? 100));
+  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, top }, null, 1));
+  const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
+  writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Từ khoá"],
+    ...top.map((i) => [i.lane === "win" ? "Kiểu store đang win" : "Kiểu thử mới", i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.keywords.join(", ")])]
+    .map((r) => r.map(cell).join(",")).join("\n"));
+  console.log("== Kiểu ngách store đã thử (phôi | kiểu | win/đã có kết quả)");
+  for (const k of report.kinds.filter((x) => x.tested >= 3).sort((a, b) => b.win / b.tested - a.win / a.tested)) line(k.phoi, k.kind, `${k.win}/${k.tested}`);
+  console.log("\n== Rơi ở bước nào (phôi | xét | đã làm hoặc đã cân nhắc | kiểu hay thua | đông | ít người tìm | còn)");
+  for (const s of report.steps) line(s.phoi, s.seen, s.done, s.poorKind, s.crowded, s.noSearch, s.kept);
+  console.log(`\n== ${top.length}/${report.items.length} cặp đầu bảng`);
+  line("nhóm", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "mẫu bán mạnh mọi phôi", "từ khoá");
+  for (const i of top) line(i.lane, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.strong, i.keywords.join(", "));
 }
 
 async function volumeCommand() {
@@ -715,7 +753,7 @@ async function publishCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, market: marketCommand,
-  khe: slotCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, publish: publishCommand,
+  khe: slotCommand, quet: scanCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, publish: publishCommand,
 };
 
 async function main() {
