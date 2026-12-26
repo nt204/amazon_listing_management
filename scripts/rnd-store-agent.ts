@@ -7,6 +7,8 @@
 //   … products --store=X [--phoi=] [--niche=] [--verdict=win,lose]   từng sản phẩm + kết luận
 //   … images   --store=X [--phoi=] [--niche=] [--skus=A,B] [--limit=20] [--name=]  ghép ảnh sản phẩm thành 1 tấm để xem
 //   … own-kw   --store=X [--phoi=] [--niche=] [--skus=A,B]           keyword H10 mà sản phẩm của store đang có hạng
+//   … ra-don   --store=X [--phoi=] [--niche=] [--lac] [--limit=60]   câu khách gõ rồi MUA hàng của store (quảng cáo, 60 ngày); --lac = gõ ngách khác mà vẫn mua
+//   … nhip     --store=X [--phoi=] [--niche=] [--by=niche|phoi|sku]  số bán từng tháng, % quảng cáo, % trả hàng
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
@@ -34,6 +36,7 @@ import {
 } from "../lib/rnd/store-agent/core";
 import { loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, ruleFromWins, scanStore, shortlist } from "../lib/rnd/store-agent/scan";
+import { boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport } from "../lib/rnd/store-agent/review";
 import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
@@ -266,11 +269,18 @@ async function productsCommand() {
   const rows = pick(products);
   const limit = Number(opt("limit") ?? 80);
   console.log(`${store.name} · ${products.length} SKU · số tới T${lastMonth}/${YEAR} · in ${Math.min(limit, rows.length)}/${rows.length}`);
-  line("sku", "kênh", "ngách", "phôi", "kết luận", "trạng thái Bảng mã", "listing", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng");
-  for (const p of rows.slice(0, limit)) {
+  const shown = rows.slice(0, limit);
+  // Mỗi SKU tra một dòng theo chỉ mục (store_id, sku), không quét bảng đơn hàng
+  const titles = new Map((await sql<{ sku: string; title: string | null }[]>`
+    SELECT k.sku, COALESCE(
+      (SELECT l.title FROM accounting_inventory_ledger l WHERE l.store_id = ${store.id} AND l.sku = k.sku AND l.title <> '' LIMIT 1),
+      (SELECT o.product_name FROM accounting_orders o WHERE o.store_id = ${store.id} AND o.sku = k.sku AND o.product_name <> '' LIMIT 1)) AS title
+    FROM unnest(${shown.map((p) => p.sku)}::text[]) AS k(sku)`).map((r) => [r.sku, r.title]));
+  line("sku", "kênh", "ngách (nhãn Bảng mã)", "phôi", "kết luận", "trạng thái Bảng mã", "listing", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng", "tên thật trên Amazon");
+  for (const p of shown) {
     const t = p.totals;
     line(p.sku, p.channel, p.niche, p.phoi, VERDICT_VI[p.verdict], p.status ?? "", p.listing ?? "?", fmt(t.q), fmt(t.profit), fmt(t.perItem, 2), pct(t.roi),
-      fmt(t.price, 1), fmt(t.recentQ), fmt(t.recentProfit));
+      fmt(t.price, 1), fmt(t.recentQ), fmt(t.recentProfit), titles.get(p.sku)?.slice(0, 90) ?? "(chưa có)");
   }
 }
 
@@ -426,6 +436,65 @@ async function ownKeywordsCommand() {
   for (const k of kws) line(k.keyword_norm, fmt(Number(k.volume)), k.rank, k.asins, k.d);
 }
 
+/** Tên store bên quảng cáo khác bên kế toán. */
+const PPC_NAME: Record<string, string> = { WARMSTOREY: "HSOSTORE" };
+const BOUGHT_DAYS = 60;
+/** Bảng tổng hợp sẵn theo store và khung ngày (có index), không quét bảng quảng cáo thô. */
+async function loadBought(store: { name: string }, products: ProductResult[]): Promise<{ terms: BoughtTerm[]; missed: number; to: string | null }> {
+  const rows = await sql<(BoughtRow & { at: string })[]>`
+    SELECT upper(k.sku) AS sku, k.customer_search_term AS term, k.orders::int AS orders, k.clicks::int AS clicks, k.spend::float8 AS spend, k.sales::float8 AS sales, k.updated_at::date::text AS at
+    FROM ppc_sale_kw_summary k JOIN ppc_stores p ON p.id = k.store_id
+    WHERE p.name = ${PPC_NAME[store.name] ?? store.name} AND k.days_window = ${BOUGHT_DAYS} AND k.orders > 0`;
+  return { ...boughtTerms(rows, products), to: rows.map((r) => r.at).sort().at(-1) ?? null };
+}
+
+/** Câu khách gõ rồi mua: bằng chứng mạnh nhất store có, vì người gõ đã trả tiền. */
+async function boughtCommand() {
+  const store = await storeOf();
+  const { products } = await loadStore(store);
+  const { terms, missed, to } = await loadBought(store, pick(products));
+  const all = terms.reduce((s, t) => s + t.orders, 0);
+  const off = args.includes("--lac");
+  const rows: Array<BoughtTerm & { word?: string; said?: string[] }> = off ? otherNiches(terms) : terms;
+  console.log(`${store.name} · ${fmt(all)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày tới ${to ?? "?"} · ${terms.length} câu${missed && !opt("phoi") && !opt("niche") && !opt("skus") ? ` · ${fmt(missed)} đơn của SKU không có trong Bảng mã, không tính` : ""}`);
+  const month = Number(to?.slice(5, 7));
+  if (month >= 11 || month <= 2) console.log("(!) Khung ngày này dính mùa Giáng sinh: câu có ornament, christmas cao hơn ngày thường nhiều lần.");
+  if (off) console.log("Khách gõ chữ khác tên ngách của mẫu mà vẫn mua. Đọc từng dòng: ngách mới, hay chỉ là cách gọi khác của ngách cũ?");
+  line(...(off ? ["chữ lạ", "các câu đã gõ"] : ["câu khách gõ"]), "đơn", "bấm", "tỷ lệ mua", "quảng cáo/doanh số", "phôi", "ngách của mẫu đã mua");
+  for (const t of rows.slice(0, Number(opt("limit") ?? 60))) {
+    line(...(off ? [t.word, `${t.said!.slice(0, 3).join("; ")}${t.said!.length > 3 ? ` (+${t.said!.length - 3} câu)` : ""}`] : [t.term]), t.orders, t.clicks, pct(t.clicks ? t.orders / t.clicks : null), pct(t.sales ? t.spend / t.sales : null), t.phoi, t.niches.slice(0, 3).join(", "));
+  }
+}
+
+/** Nhịp bán từng tháng: đang lên hay tàn, bán quanh năm hay một mùa, lãi có phải nhờ đốt quảng cáo không, khách có trả lại nhiều không. */
+async function rhythmCommand() {
+  const store = await storeOf();
+  const { products, lastMonth } = await loadStore(store);
+  const by = opt("by") ?? "niche";
+  if (by !== "niche" && by !== "phoi" && by !== "sku") throw new Error("--by=niche|phoi|sku");
+  const chosen = pick(products);
+  const money = new Map((await sql<{ sku: string; ads: number; back: number }[]>`
+    SELECT sku, sum(abs(ads_fee))::float8 AS ads, sum(abs(return_amount))::float8 AS back FROM (
+      SELECT sku, ads_fee, return_amount FROM accounting_sku_monthly WHERE store_id = ${store.id} AND year = ${YEAR}
+      UNION ALL SELECT sku, ads_fee, return_amount FROM accounting_fbm_sku_monthly WHERE store_id = ${store.id} AND year = ${YEAR}) x GROUP BY sku`).map((r) => [r.sku, r]));
+  const groups = new Map<string, { q: number[]; revenue: number; profit: number; skus: Set<string>; first: string }>();
+  for (const p of chosen) {
+    const key = by === "sku" ? `${p.sku} (${p.niche} × ${p.phoi})` : by === "phoi" ? p.phoi : `${p.niche} × ${p.phoi}`;
+    const g = groups.get(key) ?? { q: Array<number>(12).fill(0), revenue: 0, profit: 0, skus: new Set<string>(), first: "9999" };
+    for (const m of p.months) { g.q[m.month - 1] += m.q; g.revenue += m.revenue; g.profit += m.profit; }
+    g.skus.add(p.sku);
+    if (p.listing && p.listing < g.first) g.first = p.listing;
+    groups.set(key, g);
+  }
+  const rows = Array.from(groups).filter(([, g]) => g.revenue > 0).sort((a, b) => b[1].profit - a[1].profit);
+  console.log(`${store.name} · số bán T1–T${lastMonth}/${YEAR} · in ${Math.min(rows.length, Number(opt("limit") ?? 40))}/${rows.length}. Tháng trước ngày lên kệ là 0 vì chưa có hàng, không phải vì hết khách.`);
+  line(by === "sku" ? "SKU" : by, "lên kệ sớm nhất", ...Array.from({ length: lastMonth }, (_, i) => `T${i + 1}`), "lãi$", "quảng cáo/doanh thu", "trả hàng/doanh thu");
+  for (const [name, g] of rows.slice(0, Number(opt("limit") ?? 40))) {
+    const sum = (key: "ads" | "back") => Array.from(g.skus).reduce((s, sku) => s + (money.get(sku)?.[key] ?? 0), 0);
+    line(name, g.first === "9999" ? "?" : g.first, ...g.q.slice(0, lastMonth), fmt(g.profit), pct(sum("ads") / g.revenue), pct(sum("back") / g.revenue));
+  }
+}
+
 function marketCommand() {
   const by = (opt("by") ?? "niche") as "niche" | "pt" | "material";
   if (!["niche", "pt", "material"].includes(by)) throw new Error("--by=niche|pt|material");
@@ -489,7 +558,8 @@ async function withHistory<T>(store: { name: string }, run: (db: postgres.Sql, s
 /** Quét hết ngách × phôi đang win của store. Đọc file đã tải về, không tốn AI và quota. */
 async function scanCommand() {
   const store = await storeOf();
-  const { pairs } = await loadStore(store);
+  const { pairs, products } = await loadStore(store);
+  const { terms: bought } = await loadBought(store, products);
   const file = join(editionDir(store.dir), "ideas.json");
   const saved = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as Partial<SavedIdeas> : {};
   const reports = await sql<{ data: AppReport; at: Date }[]>`SELECT data, created_at AS at FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 20`;
@@ -518,8 +588,8 @@ async function scanCommand() {
   const why = (i: (typeof open)[number]) => (first ? "" : need.get(i) ?? "");
   writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, top }, null, 1));
   const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
-  writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Từ khoá", "Vì sao đưa ra"],
-    ...top.map((i) => [i.lane === "win" ? "Kiểu store đang win" : "Kiểu thử mới", i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.keywords.join(", "), why(i)])]
+  writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Khách gõ tên này rồi mua phôi này của store (đơn 60 ngày)", "Từ khoá", "Vì sao đưa ra"],
+    ...top.map((i) => [i.lane === "win" ? "Kiểu store đang win" : "Kiểu thử mới", i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", ordersFor(bought, i.niche, i.phoi), i.keywords.join(", "), why(i)])]
     .map((r) => r.map(cell).join(",")).join("\n"));
   console.log(`${store.name} · mức lượt tìm: món ${fmt(rule.item)}, quà ${fmt(rule.gift)}${rule === set ? "" : " (tự tính từ các cặp đang win)"}`);
   console.log("== Kiểu ngách store đã thử (phôi | kiểu | win/đã có kết quả)");
@@ -530,8 +600,8 @@ async function scanCommand() {
   const count = (w: string) => open.filter((i) => need.get(i) === w).length;
   console.log(`\n== Lịch sử: ${report.items.length - open.length} cặp đã xét nên không đưa lại · mới ${count("mới")} · chưa xét ${count("chưa xét")} · bỏ đã lâu ${count("bỏ đã lâu")} · số đã đổi ${count("số đã đổi")}`);
   console.log(`== ${top.length}/${open.length} cặp đầu bảng`);
-  line("nhóm", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "mẫu bán mạnh mọi phôi", "từ khoá", "vì sao đưa ra");
-  for (const i of top) line(i.lane, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.strong, i.keywords.join(", "), why(i));
+  line("nhóm", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "mẫu bán mạnh mọi phôi", "đơn của store từ câu có tên này", "từ khoá", "vì sao đưa ra");
+  for (const i of top) line(i.lane, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.strong, ordersFor(bought, i.niche, i.phoi), i.keywords.join(", "), why(i));
 }
 
 /** Ghi quyết định cho cặp đã xét, để lần quét sau không đưa lại. */
@@ -828,7 +898,7 @@ async function publishCommand() {
 }
 
 const commands: Record<string, () => unknown> = {
-  sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, market: marketCommand,
+  sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, market: marketCommand,
   khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand,
 };
 

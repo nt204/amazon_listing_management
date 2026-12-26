@@ -1,0 +1,78 @@
+# Bài học R&D
+
+Đọc trước khi phân tích một store. Đây không phải danh sách cấm để dò từng dòng. Mỗi bài ghi một **cách nghĩ sai** đã xảy ra thật, để gặp chuyện khác hẳn vẫn nhận ra mình đang nghĩ sai kiểu đó.
+
+## Năm câu tự hỏi trước khi tin một kết luận
+
+1. **Con số này đang đếm ai?** Mở vài dòng to nhất ra đọc. Vài dòng đầu thường quyết định cả tổng.
+2. **Không thấy là vì không có, hay vì chưa nhìn tới?** Hàng lên kệ khi nào, dữ liệu dừng ở đâu, nhãn do ai ghi và ghi để làm gì?
+3. **Lý do này đã từng đúng chưa?** Lấy các cặp cũ có đặc điểm đó ra xem chúng thua nhiều hơn thật không. Chưa đo được thì gọi nó là phỏng đoán và đừng để nó đổi kết luận.
+4. **Đem lý do này áp cho ý bên cạnh thì sao?** Bỏ ý A vì lý do X mà giữ ý B cũng dính X thì một trong hai kết luận sai.
+5. **Người mua nhận được gì, vào ngày nào?** Đi hết đường từ lúc họ gõ tìm tới lúc mở hộp.
+
+Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách rẻ nhất để biết. **Không gượng ép**: store ít ngách chắc thắng thì báo cáo ít ý, không hạ chuẩn cho đủ số. Một ý phải viện nhiều lý do yếu mới đứng được thường là ý không đứng được.
+
+## Các bài học
+
+### Đếm chữ thay vì đếm người
+- **Sai:** khay "lần đầu làm bà" được 176.421 lượt tìm, hai mẫu bán mạnh. Quá nửa là của bà cố.
+- **Vì sao nghĩ sai:** thấy chữ "grandma" khớp là yên tâm, tổng lại đẹp nên không mở ra xem.
+- **Lần sau:** số càng đẹp càng phải mở mấy dòng to nhất. Hỏi "người này có phải người sẽ nhận món của mình không". Cùng một bẫy: con dâu lẫn vào con gái, chó Boston Terrier lẫn vào thành phố Boston.
+
+### Coi hết dữ liệu là hết khách
+- **Sai:** viết "địa danh chỉ bán từ tháng 9 tới tháng 11".
+- **Vì sao nghĩ sai:** nhìn số 0 mà không hỏi vì sao bằng 0. Các mẫu đó mới lên kệ tháng 6–7, và số bán của báo cáo dừng ở tháng 11.
+- **Lần sau:** trước mọi câu "không bán", "chỉ bán", "không ai tìm", xem ngày lên kệ và ngày cuối của dữ liệu.
+
+### Tin nhãn như tin sự thật
+- **Sai:** đếm thắng thua theo nhãn ngách mà chưa đọc sản phẩm. WARMSTOREY bị kết luận "không có kiểu nào hay thắng", trong khi đọc theo tên thật thì ornament địa danh thắng 4/5.
+- **Vì sao nghĩ sai:** nhãn được ghi để quản lý hàng, không phải để phân tích. EKASPEEK ghi "traveling" cho Ý, Ireland, Jamaica, Costa Rica; ghi "engineer" cho mẫu EMT; ghi "pig" cho mẫu nai sừng tấm.
+- **Lần sau:** trước khi nói store mạnh hay yếu ở đâu, đọc tên sản phẩm và câu khách gõ rồi mua của chính các SKU đó. Nhưng cũng đừng đổ hết cho nhãn: EKASPEEK sửa nhãn xong vẫn chưa rõ kiểu nào hay thắng, vì phần lớn mẫu mới lên kệ, chưa có kết quả.
+
+### Nhầm hình vẽ với ngách
+- **Sai:** cho máy tự đổi nhãn theo tên sản phẩm, nó đổi "mang thai" thành "xe golf" vì hình có xe golf.
+- **Vì sao nghĩ sai:** coi mọi danh từ trong tên là ngách. Đo lại thì cách tự đổi nhãn cũng không giúp chọn đúng hơn (nhóm chắc nhất: 60/67 xuống 61/71), nên đã bỏ.
+- **Lần sau:** ngách là **ai mua và vì sao mua**, không phải trên mẫu vẽ gì. Sửa hàng loạt xong phải đọc lại chỗ đã sửa trước khi tin.
+
+### Lý do nghe hợp lý nhưng chưa từng kiểm
+- **Sai:** hạ năm ý xuống "Test nhỏ" vì ít lượt tìm và chưa ai bán mạnh.
+- **Vì sao nghĩ sai:** lý do nghe rất thận trọng, mà thận trọng thì dễ tưởng là đúng. Đo lại, các cặp cũ có cả hai điểm yếu đó vẫn win 22/26 khi store hợp kiểu ngách và ít người bán.
+- **Lần sau:** thận trọng cũng cần bằng chứng. Bỏ lỡ một ý tốt là mất tiền thật, chỉ là không ai nhìn thấy.
+
+### Đổi thước đo giữa chừng
+- **Sai:** loại ornament cai nghiện vì "chưa có mẫu pha lê bán mạnh", trong khi giữ đầu gối mới, San Diego cũng y như vậy.
+- **Vì sao nghĩ sai:** kết luận trước rồi mới đi tìm lý do.
+- **Lần sau:** viết lý do bỏ xong thì thử áp nó cho các ý đang giữ.
+
+### Tả thứ chưa nhìn
+- **Sai:** bảo dùng lại "nét vẽ trắng của mẫu y tá đang win". Mẫu đó là hình vẽ màu.
+- **Vì sao nghĩ sai:** nhớ kiểu chung của cả dòng rồi suy ra cho một mẫu.
+- **Lần sau:** câu nào nói về hình, màu, chữ thì phải vừa mở đúng ảnh đó ra xem.
+
+### Tính xuôi thay vì tính ngược
+- **Sai:** lên kệ tháng 2 để kịp Phục sinh 28/3; đưa bản 2027 vào listing 2026.
+- **Vì sao nghĩ sai:** nghĩ từ việc mình làm, không nghĩ từ ngày khách nhận hàng.
+- **Lần sau:** bắt đầu từ ngày khách cần món quà, trừ thời gian giao, trừ 2–3 tháng chờ đơn đầu. Tự hỏi khách bấm mua hôm nay thì trong hộp là gì.
+
+### Bê cách thắng của store này sang store khác
+- **Sai:** mặc định store nào cũng thắng ở địa danh, cột mốc, người trong nhà như MALFIRST.
+- **Vì sao nghĩ sai:** vừa làm xong một store nên thấy đâu cũng giống nó.
+- **Lần sau:** mỗi store bắt đầu lại từ câu "store này bán được nhờ cái gì". Ví dụ EKASPEEK, EVERPHANT in tên theo yêu cầu: ý bị loại ở MALFIRST vì "khách muốn in tên" lại có thể là ý tốt ở đây.
+
+### Gọi tên một đằng, tính một nẻo
+- **Sai:** gọi là "mức sàn" lượt tìm mà lấy mức giữa của các mẫu đang win, nên nửa số mẫu win của chính store bị coi là thiếu người tìm.
+- **Vì sao nghĩ sai:** không đem thước mới đo thử vào thứ đã biết đáp án.
+- **Lần sau:** ngưỡng nào cũng thử lên các mẫu đã win trước. Nó gạt bỏ nhiều mẫu win thì ngưỡng sai, không phải mẫu sai.
+
+### Vá kết quả thay vì sửa cách nghĩ
+- **Sai:** sửa tay từng câu trong báo cáo; rồi lại đi sang cực kia, viết danh sách chữ cứng cho máy tự quyết.
+- **Vì sao nghĩ sai:** muốn xong nhanh chỗ đang bị hỏi.
+- **Lần sau:** hỏi "lần tới gặp một thứ khác hẳn, điều này còn giúp được không". Còn thì đó là bài học, không còn thì đó là miếng vá.
+
+## Ghi bài học mới
+
+Ghi khi người dùng, team hoặc kết quả bán chỉ ra một chỗ sai. Viết đủ ba dòng: sai gì, **vì sao lúc đó nghĩ sai**, lần sau nghĩ thế nào. Không tìm ra được dòng thứ hai thì chưa hiểu lỗi, đừng ghi vội.
+
+Lỗi mới cùng gốc với bài cũ thì thêm ví dụ vào bài cũ, không mở bài mới. Bài nào bị kết quả bán thật bác bỏ thì sửa hoặc xoá, kèm số đã bác bỏ nó.
+
+Chỉ thêm luật máy kiểm (`review.ts`) khi máy so được số với số hoặc ý với ý. Việc cần hiểu nghĩa thì để cho người đọc nghĩ.

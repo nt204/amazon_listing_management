@@ -7,6 +7,8 @@ description: Agent R&D riêng cho từng store Amazon POD — phân tích từng
 
 Một lượt chạy = **một store**. Kết quả: `output/rnd-store/<STORE>/report.html`, rồi `publish` để team xem ở màn **AI R&D** trong app.
 
+**Đọc [bai-hoc.md](bai-hoc.md) trước khi bắt đầu.** Tool đưa số, còn hiểu số đó nói gì là việc của bạn. Nghĩ như một người làm R&D lâu năm: nghi ngờ con số đẹp, hỏi vì sao trước khi hỏi bao nhiêu, và nói "chưa đủ căn cứ" khi chưa đủ. Không ép ra ý cho đủ số.
+
 ## Cách nghĩ
 
 Thấy người ta bán được một phôi cho một ngách thì **chưa nhảy vào**. Chỉ vào khi còn **ít người bán** và **có người tìm**. Đo lại 241 cặp cũ: ngách dưới 30 mẫu thì store win 58%, từ 30 tới 99 mẫu còn 40%, từ 100 mẫu còn 37%; càng nhiều mẫu bán chạy càng khó win. Vì vậy "có người đang bán tốt" chỉ là thông tin tham khảo, không phải lý do để làm.
@@ -30,6 +32,9 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `pairs --store=X` | Phôi nào, ngách nào, cặp nào win / yếu / thua / đang test |
 | `products --store=X --phoi=… --verdict=win,lose` | Từng sản phẩm. Verdict: `win, win_weak, profit, new, lose, no_sale` |
 | `images --store=X --phoi=… --limit=30 --name=ten` | Ghép ảnh sản phẩm thành một tấm; mở bằng Read |
+| `ra-don --store=X [--phoi= --niche=]` | Câu khách gõ rồi **mua** hàng của store (quảng cáo, 60 ngày): đơn, tỷ lệ mua, tiền quảng cáo. Người gõ đã trả tiền nên mạnh hơn lượt tìm |
+| `ra-don --store=X --lac` | Khách gõ một thứ khác nhãn ngách mà vẫn mua. Tự đọc: là ngách mới (gõ "goth birthday card" mà mua thiệp Halloween), hay nhãn Bảng mã quá rộng ("traveling" thật ra là Ý, Ireland), hay chỉ là cách gọi khác |
+| `nhip --store=X [--by=niche\|phoi\|sku]` | Số bán từng tháng, quảng cáo/doanh thu, trả hàng/doanh thu: đang lên hay tàn, bán một mùa hay cả năm, lãi có nhờ đốt quảng cáo không |
 | `own-kw --store=X --phoi=…` | Khách tìm từ nào thì ra sản phẩm của store |
 | `market --text="a b\|c d" --by=pt` | Ngách này đang bán trên những phôi nào |
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
@@ -48,6 +53,8 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 `market` và `kw` đọc bản đã tải về máy nên chạy song song thoải mái. Các lệnh còn lại đọc DB server: chạy tối đa 2 lệnh cùng lúc.
 
 ## Các bước
+
+**0. Store này bán được nhờ cái gì.** Chạy `products` cho các SKU bán nhiều nhất và đọc cột tên thật, chạy `ra-don` và `ra-don --lac`, `nhip`. Viết 3–5 câu bằng lời của mình: ai mua, mua vào dịp nào, store hơn người khác ở đâu (in sẵn hay in tên theo yêu cầu, FBA hay FBM). Nhãn ngách ở Bảng mã ghi để quản lý hàng, có thể quá rộng hoặc sai: đọc tên thật rồi mới tin tỷ lệ win theo kiểu ngách. Hiểu chưa ra thì chưa sang bước sau.
 
 **1. Cặp nào win.** Chạy `pairs`. Chọn 2–4 phôi và 3–6 ngách mạnh theo **lãi**, xem cả cột "lãi 3 tháng" (đang lên hay đang tàn) và "SKU win/đã test" (win nhờ một mẫu hay cả dòng). Số liệu mỏng thì ghi rõ trong `notes`.
 
@@ -149,11 +156,10 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 
 **7c. `soat`.** `save` và `publish` tự chạy bộ luật ở `lib/rnd/store-agent/review.ts` và từ chối nếu còn mâu thuẫn; `soat --store=X --app` soát bản đang hiện trên app. Luật đang có: đếm lẫn người nhận khác (bà cố, con dâu, mẹ kế, mẹ đỡ đầu), hai lịch trên một thẻ, lên kệ không kịp dịp, "chỉ bán tới tháng X" khi số bán dừng ở tháng X, "nhiều người gõ nhất" sai với số, vừa giữ vừa loại, loại chỉ vì chưa có mẫu bán mạnh, bảo thử món khác mà món đó cũng đã loại.
 
-**Sửa lỗi là sửa luật, không sửa câu.** Người dùng hoặc team chỉ ra một chỗ sai thì làm đủ bốn bước:
-1. Gọi tên lỗi chung ("đếm nhầm người nhận"), không phải lỗi của một ý.
-2. Máy bắt được thì thêm luật vào `review.ts` (hoặc sửa cách đếm ở `core.ts`) kèm test trong `tests/rnd-review.test.ts`. Máy không bắt được (phải nhìn ảnh, phải hỏi xưởng) thì thêm một câu hỏi vào bước 7b.
-3. Luật nào đổi điểm hoặc nhãn thì phải đo trên cặp đã có kết quả của các store trước. Không khớp lịch sử thì bỏ luật, kể cả khi nghe hợp lý.
-4. Chạy lại trên báo cáo cũ có lỗi: luật phải tự bắt được lỗi đó, rồi mới dựng lại báo cáo.
+**Khi bị chỉ ra một chỗ sai**, đừng sửa câu đó rồi thôi, cũng đừng vội viết luật:
+1. Tìm **vì sao lúc đó mình nghĩ sai**, ghi vào `bai-hoc.md` theo mẫu ở cuối file. Cùng gốc với bài cũ thì thêm ví dụ vào bài cũ.
+2. Soát lại cả báo cáo bằng cách nghĩ mới, vì một cách nghĩ sai thường hỏng nhiều chỗ.
+3. Chỉ khi máy so được số với số, ý với ý thì mới thêm luật vào `review.ts` kèm test. Luật nào đổi điểm hoặc nhãn thì đo trên cặp đã có kết quả trước; không khớp lịch sử thì bỏ, kể cả khi nghe hợp lý.
 
 **8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app.
 

@@ -66,9 +66,9 @@ test("rút gọn: chừa chỗ cho kiểu thử mới", () => {
 
 test("mức lượt tìm tự tính từ cặp win của store; quá ít cặp thì không đoán", () => {
   const keywords = [["paris ornament", 900], ["rome ornament", 1500], ["london ornament", 2500], ["greece ornament", 4000], ["paris gifts", 1000], ["rome gifts", 3000], ["london gifts", 6000], ["greece gifts", 9000]] as const;
-  assert.deepEqual(ruleFromWins(places, keywords), { item: 2500, gift: 6000 });
+  assert.deepEqual(ruleFromWins(places, keywords), { item: 1500, gift: 3000 });
   assert.equal(ruleFromWins(places.slice(0, 2), keywords), null);
-  assert.deepEqual(ruleFromWins(places.map((p, i) => (i ? pair(p.niche, p.phoi, "profit") : p)), keywords), { item: 2500, gift: 6000 });
+  assert.deepEqual(ruleFromWins(places.map((p, i) => (i ? pair(p.niche, p.phoi, "profit") : p)), keywords), { item: 1500, gift: 3000 });
 });
 
 test("lịch sử: cặp đã bỏ chỉ hiện lại khi quá 90 ngày hoặc lượt tìm tăng gấp đôi", () => {

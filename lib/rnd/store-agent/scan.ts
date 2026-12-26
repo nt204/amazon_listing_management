@@ -41,6 +41,14 @@ const FOR_HIM = matcher("dad|daddy|father|grandpa|grandfather|papa|papaw|pawpaw|
 /** Từ khoá "gift from daughter": daughter là người tặng, không phải người nhận. */
 const receiverOf = (keyword: string) => keyword.toLowerCase().split(/\bfrom\b/)[0];
 
+/** Khách gọi cốc, ly bằng nhiều tên: "bullet thermos", "corgi mug" đều mua ly. */
+const DRINKWARE = tokens("mug cup coffee thermos tumbler water bottle insulated travel drinking glasses");
+/** Chữ còn lại của một câu gõ sau khi bỏ tên phôi, chữ tìm quà và chữ chung: "blue jay glass ornament" trên ornament → blue, jay. */
+export function extraWords(term: string, phoi: string): string[] {
+  const thing = new Set([...(phoiMarket(phoi)?.say ?? []).flatMap((s) => tokens(s)), ...tokens(phoi), ...(/mug|tumbler|cup/.test(phoi) ? DRINKWARE : [])]);
+  return Array.from(new Set(tokens(receiverOf(term)))).filter((w) => !thing.has(w) && !GIFT.has(w) && !PLAIN.has(w) && !/^\d+$/.test(w));
+}
+
 export type KeywordRow = readonly [string, number, ...unknown[]];
 export interface ScanItem {
   phoi: string; niche: string; kind: string;
@@ -96,7 +104,10 @@ function searchFinder(keywords: readonly KeywordRow[]) {
   };
 }
 
-/** Store chưa đặt mức lượt tìm: lấy mức giữa của chính các cặp đang win có số (ít win quá thì tính cả cặp có lãi), không mượn mức của store khác. null = chưa đủ 4 cặp để tính. */
+/**
+ * Store chưa đặt mức lượt tìm: lấy mức mà 3/4 số cặp đang win có số đều đạt (ít win quá thì tính cả cặp có lãi), không mượn mức của store khác.
+ * Mức này là sàn nên không lấy mức giữa: lấy mức giữa thì nửa số mẫu win của chính store bị coi là thiếu người tìm. null = chưa đủ 4 cặp để tính.
+ */
 export function ruleFromWins(pairs: PairResult[], keywords: readonly KeywordRow[]): DemandRule | null {
   const searched = searchFinder(keywords);
   const from = (good: (p: PairResult) => boolean) => rule(pairs.filter(good).flatMap((p) => {
@@ -106,9 +117,9 @@ export function ruleFromWins(pairs: PairResult[], keywords: readonly KeywordRow[
     return [{ item: total(f.item), gift: total(f.gift) }];
   }));
   const rule = (sums: DemandRule[]): DemandRule | null => {
-    const middle = (key: "item" | "gift") => { const v = sums.map((x) => x[key]).filter((x) => x > 0).sort((a, b) => a - b); return v.length >= 4 ? v[v.length >> 1] : null; };
-    const item = middle("item");
-    const gift = middle("gift");
+    const floor = (key: "item" | "gift") => { const v = sums.map((x) => x[key]).filter((x) => x > 0).sort((a, b) => a - b); return v.length >= 4 ? v[v.length >> 2] : null; };
+    const item = floor("item");
+    const gift = floor("gift");
     return item && gift ? { item: Math.max(500, item), gift: Math.max(2000, gift) } : null;
   };
   return from(isWin) ?? from((p) => isWin(p) || p.verdict === "profit");
