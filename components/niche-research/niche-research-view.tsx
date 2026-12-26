@@ -30,6 +30,7 @@ import { WATCH_RUN_OPTIONS } from "@/lib/niche-research/watch";
 import type { NicheRun } from "@/lib/niche-research/store";
 import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
+import { NicheHeaderBanner, ThemeImage } from "@/components/ui-theme";
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
 import { AsinKeywordsDialog } from "./asin-keywords-dialog";
@@ -949,30 +950,11 @@ export function NicheResearchView({
 
   return (
     <div className="relative">
-      {/* Banner header Giáng Sinh: chừa đủ phần trời đỏ phía trên để chữ trắng nằm gọn trên nền đỏ, không đè lên mái nhà */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
-      >
-        <picture className="block h-full w-full">
-          <source media="(min-width: 1500px)" srcSet="/niche-christmas-header-wide.webp" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/niche-christmas-header.webp?v=6"
-            alt=""
-            width={1672}
-            height={185}
-            decoding="async"
-            fetchPriority="high"
-            className="h-full w-full object-cover object-bottom"
-          />
-        </picture>
-        <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
-      </div>
+      <NicheHeaderBanner />
 
       <div ref={rootRef} className="relative mx-auto w-full min-w-0 max-w-[1680px] space-y-3.5 px-3 pb-8 pt-2 text-[16px]/[24px] text-slate-800 sm:px-4 sm:pt-2.5 md:px-6">
         <header
-          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]"
+          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white plain:pb-3! plain:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]"
         >
           {isDetail ? (
             <div className="flex min-w-0 items-center gap-3">
@@ -986,12 +968,12 @@ export function NicheResearchView({
               >
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
-              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
-                <span className="font-normal text-white">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : origin === "stores" ? "Khám phá store" : "Khám phá ngách"} / </span>
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
+                <span className="font-normal text-white plain:text-slate-500">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : origin === "stores" ? "Khám phá store" : "Khám phá ngách"} / </span>
                 {selectedRun?.seedKeyword}
               </h1>
               {selectedRun && (
-                <time dateTime={selectedRun.createdAt} className="shrink-0 self-end pb-0.5 text-[14px]/[20px] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] sm:pb-1">
+                <time dateTime={selectedRun.createdAt} className="shrink-0 self-end pb-0.5 text-[14px]/[20px] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] plain:text-slate-500 plain:drop-shadow-none sm:pb-1">
                   {new Date(selectedRun.createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" })}
                 </time>
               )}
@@ -1014,8 +996,8 @@ export function NicheResearchView({
               >
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
-              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
-                <span className="font-normal text-white">Khám phá ngách / </span>
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
+                <span className="font-normal text-white plain:text-slate-500">Khám phá ngách / </span>
                 Thêm &amp; quản lý ngách
               </h1>
             </div>
@@ -1031,12 +1013,12 @@ export function NicheResearchView({
               >
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
-              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
                 {origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : "Khám phá store"}
               </h1>
             </div>
           ) : (
-            <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">Khám phá ngách</h1>
+            <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">Khám phá ngách</h1>
           )}
           <div className="flex items-center gap-2">
             {!isDetail && origin === "explore" && exploreTab === "market" && (
@@ -1305,15 +1287,7 @@ export function NicheResearchView({
                   </div>
                   {tab === "products" && (
                     <div className="relative w-full min-w-0 overflow-hidden rounded-lg bg-white sm:w-64">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src="/search-snow-accent.webp"
-                        alt=""
-                        width={238}
-                        height={120}
-                        decoding="async"
-                        className="pointer-events-none absolute bottom-0 right-1 z-0 h-[30px] w-auto object-contain opacity-65"
-                      />
+                      <ThemeImage slot="searchAccent" className="pointer-events-none absolute bottom-0 right-1 z-0 h-[30px] w-auto object-contain opacity-65" />
                       <input
                         data-tour="niche-detail-search"
                         type="search"

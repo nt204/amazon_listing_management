@@ -9,6 +9,7 @@ import {
   Check,
   X,
 } from "@phosphor-icons/react";
+import { ThemeImage, useUiTheme, useUiThemeAssets } from "@/components/ui-theme";
 
 export interface DateRange {
   startDate: string; // YYYY-MM-DD
@@ -88,6 +89,8 @@ export function PpcAmazonDatePicker({
   fullPeriods = false,
   compactOnMobile = false,
 }: Props) {
+  const theme = useUiTheme();
+  const themeAssets = useUiThemeAssets();
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
@@ -329,33 +332,27 @@ export function PpcAmazonDatePicker({
               : isSelected
               ? "text-white font-black z-10"
               : isInRange
-              ? "text-[#991b1b] font-bold"
-              : `${isWeekend ? "text-[#b91c1c]" : "text-slate-700"} hover:bg-rose-100/60 rounded-lg`
+              ? "text-[var(--ui-accent-hover)] font-bold"
+              : `${isWeekend ? "text-[var(--ui-accent)]" : "text-slate-700"} hover:bg-[var(--ui-accent-soft)]/60 rounded-lg`
           }`}
         >
+          {isSelected && !themeAssets.calendarSelected && (
+            <span aria-hidden="true" className="absolute inset-0.5 rounded-lg bg-[var(--ui-accent)] shadow-xs" />
+          )}
+          {!isSelected && isInRange && !themeAssets.calendarInRange && (
+            <span aria-hidden="true" className="absolute inset-0.5 rounded-lg bg-[var(--ui-accent-soft)]" />
+          )}
           {isSelected && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src="/calendar-christmas/selected-date-santa.webp"
-              alt=""
-              width={107}
-              height={112}
-              decoding="async"
-              className="pointer-events-none absolute -top-2 left-1/2 h-[38px] w-[38px] -translate-x-1/2 object-contain drop-shadow-[0_2px_4px_rgba(185,28,28,0.35)]"
+            <ThemeImage
+              slot="calendarSelected"
+              // Noel: mũ ở trên nên số nằm thấp; đèn lồng Tết: số nằm giữa thân đèn
+              className={`pointer-events-none absolute ${theme === "christmas" ? "-top-2" : "-top-[3px]"} left-1/2 h-[38px] w-[38px] -translate-x-1/2 object-contain drop-shadow-[0_2px_4px_rgba(185,28,28,0.35)]`}
             />
           )}
           {!isSelected && isInRange && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
-              src="/calendar-christmas/pink-date.webp"
-              alt=""
-              width={112}
-              height={112}
-              decoding="async"
-              className="pointer-events-none absolute inset-0.5 m-auto h-7 w-7 object-contain opacity-90"
-            />
+            <ThemeImage slot="calendarInRange" className="pointer-events-none absolute inset-0.5 m-auto h-7 w-7 object-contain opacity-90" />
           )}
-          <span className={`relative z-10 ${isSelected ? "pt-0.5" : ""}`}>{d}</span>
+          <span className={`relative z-10 ${isSelected && theme === "christmas" ? "pt-0.5" : ""}`}>{d}</span>
         </button>
       );
     }
@@ -363,17 +360,17 @@ export function PpcAmazonDatePicker({
     return (
       <div className={`w-[240px] ${compactOnMobile ? "max-sm:w-full" : ""} ${className}`}>
         <div className="text-center text-[13px] mb-2">
-          <span className="font-extrabold text-[#b91c1c]">{MONTH_NAMES[monthIndex]}</span>{" "}
+          <span className="font-extrabold text-[var(--ui-accent)]">{MONTH_NAMES[monthIndex]}</span>{" "}
           <span className="font-semibold text-slate-500">{year}</span>
         </div>
-        <div className="grid grid-cols-7 gap-y-1 gap-x-0.5 rounded-full bg-[#fde8e8]/75 py-1 text-center text-[10px] font-bold text-slate-500 mb-1.5">
-          <div className="text-[#b91c1c]">Su</div>
+        <div className="grid grid-cols-7 gap-y-1 gap-x-0.5 rounded-full bg-[var(--ui-accent-soft)]/75 py-1 text-center text-[10px] font-bold text-slate-500 mb-1.5">
+          <div className="text-[var(--ui-accent)]">Su</div>
           <div>Mo</div>
           <div>Tu</div>
           <div>We</div>
           <div>Th</div>
           <div>Fr</div>
-          <div className="text-[#b91c1c]">Sa</div>
+          <div className="text-[var(--ui-accent)]">Sa</div>
         </div>
         <div className="grid grid-cols-7 gap-y-1 gap-x-0.5">{days}</div>
       </div>
@@ -400,7 +397,7 @@ export function PpcAmazonDatePicker({
         className={`flex items-center gap-2 bg-white border border-slate-300 hover:border-slate-400 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-800 transition cursor-pointer shadow-2xs hover:bg-slate-50 ${compactOnMobile ? "max-sm:min-h-[42px] max-sm:w-full max-sm:justify-between" : ""}`}
         title="Chọn khoảng thời gian báo cáo"
       >
-        <CalendarBlank size={15} weight="bold" className="text-[#b91c1c]" />
+        <CalendarBlank size={15} weight="bold" className="text-[var(--ui-accent)]" />
         {label && <span className="text-slate-500 font-semibold">{label}:</span>}
         <span className="font-mono text-slate-900">{displayLabel}</span>
         {(value.startDate || value.endDate) ? (
@@ -438,7 +435,7 @@ export function PpcAmazonDatePicker({
                     onClick={() => handlePresetClick(p.id)}
                     className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer flex items-center justify-between ${
                       isActive
-                        ? "bg-rose-100 text-[#b91c1c] font-black"
+                        ? "bg-[var(--ui-accent-soft)] text-[var(--ui-accent)] font-black"
                         : "text-slate-700 hover:bg-slate-200/60"
                     }`}
                   >
@@ -454,17 +451,9 @@ export function PpcAmazonDatePicker({
           </div>
 
           {/* Right Panel: Calendar Container */}
-          <div className={`relative flex flex-col justify-between overflow-hidden bg-white px-4 pb-3 pt-[40px] ${compactOnMobile ? "max-sm:px-3 max-sm:pt-[36px]" : ""}`}>
-            {/* Viền tuyết phủ trên cùng */}
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/calendar-christmas/snow-header.webp"
-              alt=""
-              width={960}
-              height={164}
-              decoding="async"
-              className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[40px] w-full object-cover object-top"
-            />
+          <div className={`relative flex flex-col justify-between overflow-hidden bg-white px-4 pb-3 ${themeAssets.calendarHeader ? "pt-[40px]" : "pt-4"} ${compactOnMobile ? `max-sm:px-3 ${themeAssets.calendarHeader ? "max-sm:pt-[36px]" : ""}` : ""}`}>
+            {/* Viền trang trí trên cùng */}
+            <ThemeImage slot="calendarHeader" className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[40px] w-full object-cover object-top" />
 
             {/* Top Month Navigation */}
             <div className="relative z-10 flex items-center justify-between mb-2">
@@ -475,8 +464,8 @@ export function PpcAmazonDatePicker({
                 title="Tháng trước"
                 aria-label="Tháng trước"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/calendar-christmas/previous-month.webp" alt="" width={71} height={72} decoding="async" className="h-7 w-7 object-contain" />
+                <ThemeImage slot="calendarPrev" className="h-7 w-7 object-contain" />
+                {!themeAssets.calendarPrev && <CaretLeft size={16} weight="bold" className="m-1.5 text-[var(--ui-accent)]" />}
               </button>
 
               <div className="text-xs font-semibold text-slate-500">
@@ -496,34 +485,18 @@ export function PpcAmazonDatePicker({
                 title="Tháng sau"
                 aria-label="Tháng sau"
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src="/calendar-christmas/next-month.webp" alt="" width={71} height={72} decoding="async" className="h-7 w-7 object-contain" />
+                <ThemeImage slot="calendarNext" className="h-7 w-7 object-contain" />
+                {!themeAssets.calendarNext && <CaretRight size={16} weight="bold" className="m-1.5 text-[var(--ui-accent)]" />}
               </button>
             </div>
 
             {/* Dual Calendars Side-by-Side */}
-            <div className="relative z-10 flex flex-col sm:flex-row gap-6 items-start pb-10 border-b border-slate-100">
+            <div className={`relative z-10 flex flex-col sm:flex-row gap-6 items-start ${themeAssets.calendarLeft ? "pb-10" : "pb-4"} border-b border-slate-100`}>
               {renderMonth(leftViewYear, leftViewMonth)}
               {renderMonth(rightViewYear, rightViewMonth, compactOnMobile ? "max-sm:hidden" : "")}
-              {/* Quà & cây thông trang trí ở góc dưới lịch */}
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/calendar-christmas/christmas-gifts.webp"
-                alt=""
-                width={279}
-                height={160}
-                decoding="async"
-                className="pointer-events-none absolute -bottom-0.5 -left-2 z-0 h-[44px] w-auto object-contain opacity-95"
-              />
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/calendar-christmas/snowy-trees.webp"
-                alt=""
-                width={204}
-                height={160}
-                decoding="async"
-                className="pointer-events-none absolute -bottom-0.5 -right-2 z-0 h-[44px] w-auto object-contain opacity-95"
-              />
+              {/* Trang trí hai góc dưới lịch */}
+              <ThemeImage slot="calendarLeft" className="pointer-events-none absolute -bottom-0.5 -left-2 z-0 h-[44px] w-auto object-contain opacity-95" />
+              <ThemeImage slot="calendarRight" className="pointer-events-none absolute -bottom-0.5 -right-2 z-0 h-[44px] w-auto object-contain opacity-95" />
             </div>
 
             {/* Bottom Actions Bar */}
@@ -545,7 +518,7 @@ export function PpcAmazonDatePicker({
                 <button
                   type="button"
                   onClick={handleSave}
-                  className="px-4 py-1.5 rounded-lg bg-[#b91c1c] hover:bg-[#991b1b] text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
+                  className="px-4 py-1.5 rounded-lg bg-[var(--ui-accent)] hover:bg-[var(--ui-accent-hover)] text-white text-xs font-extrabold shadow-2xs transition cursor-pointer"
                 >
                   Apply
                 </button>

@@ -5,6 +5,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { H10BackfillOverview } from "@/lib/niche-research/h10-backfill";
 import { ArrowClockwiseIcon, CaretDownIcon, MagnifyingGlassIcon, XIcon } from "@phosphor-icons/react";
 import type { ScanStatus } from "@/lib/niche-research/watch-store";
+import { NicheHeaderBanner, ThemeImage } from "@/components/ui-theme";
 import { CONNECTION_LABEL, scannerConnection } from "@/lib/niche-research/scanner-connection";
 
 export const TZ = "Asia/Ho_Chi_Minh";
@@ -118,28 +119,11 @@ export function MachinePill({ status, loadedAt }: { status: ScanStatusWithPause 
   );
 }
 
+/** Khung chung các trang Ngách, banner theo theme mùa đang chạy (tên cũ từ đợt Noel). */
 export function NicheChristmasShell({ children }: { children: ReactNode }) {
   return (
     <div className="relative">
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[#b91c1c] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
-      >
-        <picture className="block h-full w-full">
-          <source media="(min-width: 1500px)" srcSet="/niche-christmas-header-wide.webp" />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/niche-christmas-header.webp?v=6"
-            alt=""
-            width={1672}
-            height={185}
-            decoding="async"
-            fetchPriority="high"
-            className="h-full w-full object-cover object-bottom"
-          />
-        </picture>
-        <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
-      </div>
+      <NicheHeaderBanner />
       <div className="relative px-3 pt-2 sm:px-4 sm:pt-2.5 md:px-6">{children}</div>
     </div>
   );
@@ -161,24 +145,24 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={`flex flex-wrap items-center justify-between gap-3 ${title ? "px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]" : ""
+      className={`flex flex-wrap items-center justify-between gap-3 ${title ? "px-1 pb-7 pt-0 text-white plain:pb-3! plain:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]" : ""
         }`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {title && (
-          <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">
+          <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
             {title}
           </h1>
         )}
         {badge}
       </div>
-      <div className={`flex items-center gap-2 text-[13px] ${title ? "text-white" : "text-slate-500"}`}>
+      <div className={`flex items-center gap-2 text-[13px] ${title ? "text-white plain:text-slate-500" : "text-slate-500"}`}>
         {children}
         {onReload && (
           <>
             {loadedAt !== undefined && (
               <span
-                className={`tabular-nums ${title ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]" : ""}`}
+                className={`tabular-nums ${title ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)] plain:drop-shadow-none" : ""}`}
                 title="Tự cập nhật mỗi 30 giây"
               >
                 Cập nhật {loadedAt ? clock(new Date(loadedAt).toISOString()) : "–"}
@@ -323,15 +307,7 @@ export function SearchBox({
   return (
     <label className={`relative block overflow-hidden rounded-lg bg-white ${className}`}>
       <span className="sr-only">{placeholder}</span>
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/search-snow-accent.webp"
-        alt=""
-        width={238}
-        height={120}
-        decoding="async"
-        className="pointer-events-none absolute bottom-0 right-1 z-0 h-[30px] w-auto object-contain opacity-65"
-      />
+      <ThemeImage slot="searchAccent" className="pointer-events-none absolute bottom-0 right-1 z-0 h-[30px] w-auto object-contain opacity-65" />
       <MagnifyingGlassIcon size={16} className="pointer-events-none absolute left-3 top-1/2 z-10 -translate-y-1/2 text-slate-400" />
       <input
         type="search"

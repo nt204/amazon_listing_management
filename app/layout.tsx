@@ -2,6 +2,8 @@ import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { H10CrawlToaster } from "@/components/h10-crawl";
+import { UiThemeProvider } from "@/components/ui-theme";
+import { uiThemeForDate } from "@/lib/ui-theme";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin", "vietnamese"],
@@ -31,11 +33,15 @@ export const metadata: Metadata = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // Các trang đều dựng theo từng request nên theme theo mùa đúng ngày ở mỗi lần tải trang
+  const theme = uiThemeForDate(new Date());
   return (
-    <html lang="vi" className={`h-full ${plusJakartaSans.variable}`}>
+    <html lang="vi" data-ui-theme={theme} className={`h-full ${plusJakartaSans.variable}`}>
       <body className="h-full antialiased selection:bg-indigo-500 selection:text-white">
-        {children}
-        <H10CrawlToaster />
+        <UiThemeProvider theme={theme}>
+          {children}
+          <H10CrawlToaster />
+        </UiThemeProvider>
       </body>
     </html>
   );

@@ -2,6 +2,7 @@
 
 import { PpcH10UpdatedNote } from "@/components/ppc/ppc-h10-updated-note";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
+import { ThemeImage, useUiThemeAssets } from "@/components/ui-theme";
 import { NICHE_RESEARCH_TOURS } from "@/lib/guide/niche-research-tours";
 import { canUseNicheResearch } from "@/lib/niche-research/access";
 import {
@@ -246,9 +247,9 @@ const SHOPIFY_GROUP_ICONS: Record<(typeof SHOPIFY_GROUPS)[number]["key"], { icon
   skumap: { icon: PackageIcon, color: "text-amber-600" },
 };
 
-const SIDEBAR_RED_PILL = "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] shadow-sm shadow-red-600/20";
-const SIDEBAR_RED_SUB_ACTIVE = "bg-gradient-to-r from-[#b91c1c] to-[#dc2626] text-white font-bold shadow-sm shadow-red-600/20";
-const SIDEBAR_RED_DOT = "bg-white ring-2 ring-white/40";
+const SIDEBAR_ACCENT_PILL = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] shadow-sm shadow-[var(--ui-accent-2)]/20";
+const SIDEBAR_ACCENT_SUB_ACTIVE = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-bold shadow-sm shadow-[var(--ui-accent-2)]/20";
+const SIDEBAR_ACCENT_DOT = "bg-white ring-2 ring-white/40";
 
 interface SidebarSubItemProps {
   active: boolean;
@@ -276,7 +277,7 @@ function SidebarSubItem({
       onClick={onClick}
       className={`relative flex w-full items-center gap-2.5 rounded-xl text-left acc-sidebar-item cursor-pointer ${indent ? "py-1.5 pl-7 pr-2.5" : "px-2.5 py-2"
         } ${active
-          ? `${SIDEBAR_RED_PILL} text-white font-bold`
+          ? `${SIDEBAR_ACCENT_PILL} text-white font-bold`
           : "text-slate-600 font-medium transition-colors hover:bg-slate-50 hover:text-slate-900"
         }`}
     >
@@ -370,6 +371,7 @@ function WorkspaceSidebar({
   settingsTab,
   selectSettingsTab,
 }: WorkspaceSidebarProps) {
+  const themeAssets = useUiThemeAssets();
   // Nhóm (Nghiên cứu ngách / PPC / Accounting) người dùng đã bấm thu vào.
   const [collapsedGroups, setCollapsedGroups] = useState<ReadonlySet<string>>(() => new Set());
   const toggleGroup = (group: string) =>
@@ -388,33 +390,24 @@ function WorkspaceSidebar({
     });
   return (
     <div className={`relative flex flex-col justify-between ${isMobile ? "min-h-full shrink-0" : "h-full"}`}>
-      {/* Ảnh nền Giáng Sinh phía sau vùng logo, giữ nguyên bố cục sidebar */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/sidebar-header-christmas.webp?v=2"
-        alt=""
-        width={640}
-        height={280}
-        decoding="async"
+      {/* Ảnh nền theo theme mùa phía sau vùng logo; ngày thường để trống */}
+      <ThemeImage
+        slot="sidebarHeader"
         className="pointer-events-none absolute -inset-x-3.5 -top-3.5 z-0 h-[82px] w-[calc(100%+1.75rem)] max-w-none object-cover object-[100%_0%] max-lg:-inset-x-4 max-lg:-top-4 max-lg:w-[calc(100%+2rem)]"
       />
       <div className="relative z-10">
         {/* Logo & App Info */}
         <div className="mb-6 flex items-center justify-between px-1 pt-1.5">
           <div className="flex items-center gap-2.5 rounded-xl">
-            <div className="flex h-10 shrink-0 items-center justify-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/nce-noel-transparent.webp?v=2"
+            <div className={`flex h-10 shrink-0 items-center justify-center ${dark && !themeAssets.sidebarHeader ? "rounded-xl bg-white/95 px-1.5 py-0.5 shadow-xs" : ""}`}>
+              <ThemeImage
+                slot="logo"
                 alt="NCE HUB Logo"
-                width={240}
-                height={118}
-                decoding="async"
                 className="h-9 w-auto object-contain drop-shadow-[0_0_8px_rgba(255,255,255,0.9)]"
               />
             </div>
             <div>
-              <h1 className="text-sm font-black tracking-tight text-white leading-tight drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]">NCE HUB</h1>
+              <h1 className={`text-sm font-black tracking-tight leading-tight ${themeAssets.sidebarHeader ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]" : "text-slate-900"}`}>NCE HUB</h1>
             </div>
           </div>
           {isMobile && onClose && (
@@ -444,7 +437,7 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${sidebarTab === "trello" && viewMode === "trello"
-                ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                 : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
@@ -485,7 +478,7 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${sidebarTab === "mockups" && viewMode === "trello"
-                ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                 : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
@@ -519,7 +512,7 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "sellersprite"
-                ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                 : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
@@ -560,7 +553,7 @@ function WorkspaceSidebar({
                   onClose?.();
                 }}
                 className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "niche"
-                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                   : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
@@ -599,7 +592,7 @@ function WorkspaceSidebar({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-red-200 space-y-0.5 pt-0.5"
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-[var(--ui-accent-line)] space-y-0.5 pt-0.5"
                   >
                     {NICHE_NAV.map(({ key, label, sections }) => {
                       const active = sections.includes(nicheSection);
@@ -620,12 +613,12 @@ function WorkspaceSidebar({
                             onClose?.();
                           }}
                           className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${active
-                            ? SIDEBAR_RED_SUB_ACTIVE
+                            ? SIDEBAR_ACCENT_SUB_ACTIVE
                             : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                             }`}
                         >
                           <span
-                            className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? SIDEBAR_RED_DOT : "bg-slate-300"
+                            className={`h-2 w-2 rounded-full shrink-0 transition-colors ${active ? SIDEBAR_ACCENT_DOT : "bg-slate-300"
                               }`}
                           />
                           <span className="truncate">{label}</span>
@@ -678,7 +671,7 @@ function WorkspaceSidebar({
                   onClose?.();
                 }}
                 className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "ppc"
-                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                   : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
@@ -721,7 +714,7 @@ function WorkspaceSidebar({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-red-200 space-y-0.5 pt-0.5"
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-[var(--ui-accent-line)] space-y-0.5 pt-0.5"
                   >
                     {/* Mục 1: PPC Dashboard */}
                     <button
@@ -732,15 +725,15 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "overview"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : ppcSection === "dashboard"
-                          ? "text-red-700 font-semibold hover:bg-red-50/60"
+                          ? "text-[var(--ui-accent-text)] font-semibold hover:bg-[var(--ui-accent-soft)]/50"
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
-                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "overview" ? SIDEBAR_RED_DOT : ppcSection === "dashboard" ? "bg-red-600 ring-2 ring-red-200" : "bg-slate-300"
+                          className={`h-2 w-2 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "overview" ? SIDEBAR_ACCENT_DOT : ppcSection === "dashboard" ? "bg-[var(--ui-accent-2)] ring-2 ring-[var(--ui-accent-line)]" : "bg-slate-300"
                             }`}
                         />
                         <span className="truncate">PPC Dashboard</span>
@@ -748,12 +741,12 @@ function WorkspaceSidebar({
                       <CaretDownIcon
                         size={11}
                         weight="bold"
-                        className={`rotate-0 shrink-0 ${ppcSection === "dashboard" && ppcDashboardTab === "overview" ? "text-white" : "text-red-500"}`}
+                        className={`rotate-0 shrink-0 ${ppcSection === "dashboard" && ppcDashboardTab === "overview" ? "text-white" : "text-[var(--ui-accent-text)]"}`}
                       />
                     </button>
 
                     {/* Sub-items under PPC Dashboard - giữ cố định mở luôn */}
-                    <div className="ml-2 pl-2 border-l border-red-200/80 space-y-0.5 py-0.5">
+                    <div className="ml-2 pl-2 border-l border-[var(--ui-accent-line)] space-y-0.5 py-0.5">
                       {/* Mục: Portfolio */}
                       <button
                         type="button"
@@ -762,12 +755,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios"
-                          ? SIDEBAR_RED_SUB_ACTIVE
+                          ? SIDEBAR_ACCENT_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios" ? SIDEBAR_RED_DOT : "bg-violet-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "portfolios" ? SIDEBAR_ACCENT_DOT : "bg-violet-300"
                             }`}
                         />
                         <span className="truncate">Portfolio</span>
@@ -781,12 +774,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns"
-                          ? SIDEBAR_RED_SUB_ACTIVE
+                          ? SIDEBAR_ACCENT_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns" ? SIDEBAR_RED_DOT : "bg-blue-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "campaigns" ? SIDEBAR_ACCENT_DOT : "bg-blue-300"
                             }`}
                         />
                         <span className="truncate">Campaign</span>
@@ -800,12 +793,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "targets"
-                          ? SIDEBAR_RED_SUB_ACTIVE
+                          ? SIDEBAR_ACCENT_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "targets" ? SIDEBAR_RED_DOT : "bg-amber-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "targets" ? SIDEBAR_ACCENT_DOT : "bg-amber-300"
                             }`}
                         />
                         <span className="truncate">Target</span>
@@ -819,12 +812,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms"
-                          ? SIDEBAR_RED_SUB_ACTIVE
+                          ? SIDEBAR_ACCENT_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms" ? SIDEBAR_RED_DOT : "bg-emerald-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "search_terms" ? SIDEBAR_ACCENT_DOT : "bg-emerald-300"
                             }`}
                         />
                         <span className="truncate">Search Term</span>
@@ -838,12 +831,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "skus"
-                          ? SIDEBAR_RED_SUB_ACTIVE
+                          ? SIDEBAR_ACCENT_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "skus" ? SIDEBAR_RED_DOT : "bg-pink-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "skus" ? SIDEBAR_ACCENT_DOT : "bg-pink-300"
                             }`}
                         />
                         <span className="truncate">SKU</span>
@@ -857,12 +850,12 @@ function WorkspaceSidebar({
                           onClose?.();
                         }}
                         className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns"
-                          ? SIDEBAR_RED_SUB_ACTIVE
+                          ? SIDEBAR_ACCENT_SUB_ACTIVE
                           : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                           }`}
                       >
                         <span
-                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns" ? SIDEBAR_RED_DOT : "bg-cyan-300"
+                          className={`h-1.5 w-1.5 rounded-full shrink-0 transition-colors ${ppcSection === "dashboard" && ppcDashboardTab === "st_campaigns" ? SIDEBAR_ACCENT_DOT : "bg-cyan-300"
                             }`}
                         />
                         <span className="truncate">Đối Soát ST</span>
@@ -877,12 +870,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "negative_keyword"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "negative_keyword" ? SIDEBAR_RED_DOT : "bg-rose-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "negative_keyword" ? SIDEBAR_ACCENT_DOT : "bg-rose-300"
                           }`}
                       />
                       <span>Negative Keyword</span>
@@ -896,12 +889,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "sale_kw"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "sale_kw" ? SIDEBAR_RED_DOT : "bg-emerald-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "sale_kw" ? SIDEBAR_ACCENT_DOT : "bg-emerald-300"
                           }`}
                       />
                       <span>Lên Camp Sale KW</span>
@@ -915,12 +908,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "new_camp"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "new_camp" ? SIDEBAR_RED_DOT : "bg-teal-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "new_camp" ? SIDEBAR_ACCENT_DOT : "bg-teal-300"
                           }`}
                       />
                       <span>Lên Camp SKU Mới</span>
@@ -934,12 +927,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "auto_bid"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "auto_bid" ? SIDEBAR_RED_DOT : "bg-indigo-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "auto_bid" ? SIDEBAR_ACCENT_DOT : "bg-indigo-300"
                           }`}
                       />
                       <span>Đề Xuất &amp; Auto Bid</span>
@@ -953,12 +946,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "manual_bid"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "manual_bid" ? SIDEBAR_RED_DOT : "bg-blue-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "manual_bid" ? SIDEBAR_ACCENT_DOT : "bg-blue-300"
                           }`}
                       />
                       <span>Manual Bid</span>
@@ -975,12 +968,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "phoi"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "phoi" ? SIDEBAR_RED_DOT : "bg-amber-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "phoi" ? SIDEBAR_ACCENT_DOT : "bg-amber-300"
                           }`}
                       />
                       <span>Quản lý Phôi</span>
@@ -994,12 +987,12 @@ function WorkspaceSidebar({
                         onClose?.();
                       }}
                       className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] transition-all cursor-pointer ${ppcSection === "rules"
-                        ? SIDEBAR_RED_SUB_ACTIVE
+                        ? SIDEBAR_ACCENT_SUB_ACTIVE
                         : "text-slate-600 font-medium hover:bg-slate-100 hover:text-slate-900"
                         }`}
                     >
                       <span
-                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "rules" ? SIDEBAR_RED_DOT : "bg-purple-300"
+                        className={`h-1.5 w-1.5 rounded-full ml-0.5 shrink-0 transition-colors ${ppcSection === "rules" ? SIDEBAR_ACCENT_DOT : "bg-purple-300"
                           }`}
                       />
                       <span>Quản lý Rule</span>
@@ -1029,7 +1022,7 @@ function WorkspaceSidebar({
                   onClose?.();
                 }}
                 className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "accounting"
-                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                   : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
@@ -1125,7 +1118,7 @@ function WorkspaceSidebar({
                         accountingSection === "costs" ||
                         accountingSection === "amazon_fees" ||
                         accountingSection === "ads"
-                        ? "text-red-700 font-bold hover:bg-red-50/60"
+                        ? "text-[var(--ui-accent-text)] font-bold hover:bg-[var(--ui-accent-soft)]/50"
                         : "text-slate-600 font-medium hover:bg-slate-50 hover:text-slate-900"
                         }`}
                     >
@@ -1150,7 +1143,7 @@ function WorkspaceSidebar({
                             accountingSection === "costs" ||
                             accountingSection === "amazon_fees" ||
                             accountingSection === "ads"
-                            ? "text-red-600"
+                            ? "text-[var(--ui-accent-text)]"
                             : "text-emerald-600"
                             }`}
                         />
@@ -1161,7 +1154,7 @@ function WorkspaceSidebar({
                     </motion.button>
 
                     {/* 5.1–5.3 Financials theo kỳ: Day / Week / Month */}
-                    <div className="ml-3 pl-2 border-l border-red-200 space-y-0.5 py-0.5">
+                    <div className="ml-3 pl-2 border-l border-[var(--ui-accent-line)] space-y-0.5 py-0.5">
                       {FINANCIALS_SIDEBAR_ITEMS.map(({ group, label, Icon, iconColor }) => {
                         const active =
                           (accountingSection === "financials" ||
@@ -1305,7 +1298,7 @@ function WorkspaceSidebar({
                   onClose?.();
                 }}
                 className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "shopify"
-                  ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+                  ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
                   : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                   }`}
               >
@@ -1363,7 +1356,7 @@ function WorkspaceSidebar({
               onClose?.();
             }}
             className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${activeView === "kanban"
-              ? `${SIDEBAR_RED_PILL} text-white font-extrabold`
+              ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
               : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
               }`}
           >
@@ -1400,19 +1393,11 @@ function WorkspaceSidebar({
       </div>
 
       {/* SIDEBAR BOTTOM WIDGETS */}
-      <div className="space-y-3 pt-[42px]">
+      <div className={`space-y-3 ${themeAssets.supportTop ? "pt-[42px]" : "pt-4"}`}>
         {/* Need Help Box */}
-        <div className="relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 pb-[34px] pt-[36px] shadow-2xs">
-          {/* Ông già Noel ló đầu trên viền tuyết */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/support-santa-top.webp"
-            alt=""
-            width={480}
-            height={186}
-            decoding="async"
-            className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain"
-          />
+        <div className={`relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 shadow-2xs ${themeAssets.supportTop ? "pb-[34px] pt-[36px]" : "py-3"}`}>
+          {/* Linh vật ló đầu trên mép thẻ */}
+          <ThemeImage slot="supportTop" className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain" />
 
           <div className="relative z-[2]">
             <div className="flex items-center gap-2 mb-1.5">
@@ -1437,16 +1422,8 @@ function WorkspaceSidebar({
             </button>
           </div>
 
-          {/* Cây thông tuyết & hộp quà dưới đáy thẻ */}
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/support-pines-bottom.webp"
-            alt=""
-            width={480}
-            height={90}
-            decoding="async"
-            className="pointer-events-none absolute bottom-0 inset-x-0 z-0 w-full h-auto rounded-b-2xl object-contain"
-          />
+          {/* Trang trí dưới đáy thẻ */}
+          <ThemeImage slot="supportBottom" className="pointer-events-none absolute bottom-0 inset-x-0 z-0 w-full h-auto rounded-b-2xl object-contain" />
         </div>
       </div>
     </div>

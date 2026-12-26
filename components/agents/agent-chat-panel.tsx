@@ -6,7 +6,9 @@ import {
   ChatCircleTextIcon,
   CircleNotchIcon,
   ClockCounterClockwiseIcon,
+  PaperPlaneRightIcon,
   PlusIcon,
+  SparkleIcon,
   StopCircleIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
@@ -15,6 +17,7 @@ import {
 } from "@phosphor-icons/react";
 import { readNdjsonStream } from "@/lib/read-ndjson-stream";
 import { MarkdownLite } from "@/components/agents/markdown-lite";
+import { ThemeImage, useUiThemeAssets } from "@/components/ui-theme";
 
 // Panel chat dùng chung cho mọi agent đăng ký ở lib/agents/registry.ts (POST /api/agents/<agent>).
 // Ghim bên phải, KHÔNG che màn hình: vừa xem số vừa hỏi; bấm "?" ở số khác thì câu hỏi xếp hàng vào cuộc chat đang mở.
@@ -195,7 +198,7 @@ function readImageAsDataUrl(file: File): Promise<string> {
 }
 
 const headerButton =
-  "flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white/90 hover:bg-white/15 hover:text-white disabled:cursor-default disabled:opacity-40";
+  "flex cursor-pointer items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-white/90 hover:bg-white/15 hover:text-white plain:text-slate-500 plain:hover:bg-white plain:hover:text-indigo-700 disabled:cursor-default disabled:opacity-40";
 
 export function AgentChatPanel({
   agent,
@@ -217,6 +220,7 @@ export function AgentChatPanel({
   formatAnswer = (text: string) => text,
   renderAnswerExtras,
 }: AgentChatPanelProps) {
+  const themeAssets = useUiThemeAssets();
   const apiUrl = `/api/agents/${encodeURIComponent(agent)}`;
   const historyQuery = historyParams ? new URLSearchParams(historyParams).toString() : "";
   /** URL đọc / xóa lịch sử: kèm tham số tách lịch sử (nếu có). */
@@ -498,34 +502,23 @@ export function AgentChatPanel({
           : "fixed bottom-2 right-2 top-2 z-[60] flex w-[min(480px,calc(100vw-1rem))] flex-col overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-2xl animate-in fade-in slide-in-from-right-4 duration-150"
       }
     >
-      <div className="relative flex min-h-[108px] items-start justify-between gap-2 overflow-hidden bg-gradient-to-b from-[#b91c1c] from-65% to-white px-4 pb-7 pt-3">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/bot-header-christmas.webp"
-          alt=""
-          width={960}
-          height={320}
-          decoding="async"
-          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[146px] w-full object-cover object-top"
-        />
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-5 bg-gradient-to-b from-transparent to-white" />
+      <div className="relative flex min-h-[108px] items-start justify-between gap-2 overflow-hidden bg-gradient-to-b from-[var(--ui-accent)] from-65% to-white px-4 pb-7 pt-3 plain:min-h-0 plain:border-b plain:border-slate-100 plain:bg-none plain:bg-indigo-50 plain:pb-3">
+        <ThemeImage slot="chatHeader" className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[146px] w-full object-cover object-top" />
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 z-0 h-5 bg-gradient-to-b from-transparent to-white plain:hidden" />
         <div className="relative z-10 flex min-w-0 items-start gap-2.5">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/bot-christmas-icon.webp"
-            alt=""
-            width={192}
-            height={192}
-            decoding="async"
-            className="h-[40px] w-[40px] shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.25)]"
-          />
+          <ThemeImage slot="botIcon" className="h-[40px] w-[40px] shrink-0 object-contain drop-shadow-[0_2px_6px_rgba(0,0,0,0.25)]" />
+          {!themeAssets.botIcon && (
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-indigo-600 text-white">
+              <SparkleIcon size={16} weight="fill" />
+            </div>
+          )}
           <div className="min-w-0">
-            <h3 className="text-sm font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">{title}</h3>
+            <h3 className="text-sm font-black text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)] plain:text-slate-900 plain:drop-shadow-none">{title}</h3>
             {contextChips && contextChips.length > 0 && (
               <div className="mt-1 flex flex-wrap items-center gap-1">
-                <span className="text-[10.5px] text-white/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)]">Đang xem</span>
+                <span className="text-[10.5px] text-white/85 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] plain:text-slate-500 plain:drop-shadow-none">Đang xem</span>
                 {contextChips.map((chip) => (
-                  <span key={chip} className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-white ring-1 ring-white/30 backdrop-blur-xs">
+                  <span key={chip} className="rounded-md bg-white/20 px-1.5 py-0.5 text-[10.5px] font-semibold text-white ring-1 ring-white/30 backdrop-blur-xs plain:bg-white/80 plain:text-indigo-700 plain:ring-indigo-100">
                     {chip}
                   </span>
                 ))}
@@ -563,7 +556,7 @@ export function AgentChatPanel({
               Quay lại
             </button>
           )}
-          <button onClick={onClose} title="Đóng (Esc)" className="cursor-pointer rounded-lg p-1.5 text-white/90 hover:bg-white/15 hover:text-white">
+          <button onClick={onClose} title="Đóng (Esc)" className="cursor-pointer rounded-lg p-1.5 text-white/90 hover:bg-white/15 hover:text-white plain:text-slate-400 plain:hover:bg-white plain:hover:text-slate-600">
             <XIcon size={18} />
           </button>
         </div>
@@ -848,15 +841,12 @@ export function AgentChatPanel({
                   aria-label="Gửi"
                   className="flex h-[34px] w-[34px] shrink-0 cursor-pointer items-center justify-center transition-transform hover:scale-105 active:scale-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:scale-100"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src="/bot-send-christmas.webp"
-                    alt=""
-                    width={160}
-                    height={160}
-                    decoding="async"
-                    className="h-full w-full object-contain"
-                  />
+                  <ThemeImage slot="sendButton" className="h-full w-full object-contain" />
+                  {!themeAssets.sendButton && (
+                    <span className="flex h-full w-full items-center justify-center rounded-xl bg-[var(--ui-accent-2)] text-white">
+                      <PaperPlaneRightIcon size={16} weight="fill" />
+                    </span>
+                  )}
                 </button>
               )}
             </div>

@@ -319,8 +319,8 @@ export function NewReleasesView() {
   return (
     <NicheChristmasShell>
     <div className={pageCls}>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]">
-        <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] sm:text-[27px]/[34px]">New Releases</h1>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white plain:pb-3! plain:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]">
+        <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">New Releases</h1>
         <div className="flex flex-wrap items-center gap-2">
           <div
             data-tour="nr-fulfillment-filter"

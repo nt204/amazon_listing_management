@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { ThemeImage } from "@/components/ui-theme";
 import { ProductTypeInput } from "./product-type-input";
 import type { ListingAgeWindow } from "@/lib/niche-research/aggregate";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
@@ -1261,15 +1262,7 @@ export function MarketOverview({
       />
       <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-[14px]">
         <div className="relative w-56 overflow-hidden rounded-lg bg-white">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/search-snow-accent.webp"
-            alt=""
-            width={240}
-            height={120}
-            decoding="async"
-            className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65"
-          />
+          <ThemeImage slot="searchAccent" className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65" />
           <input
             data-tour="niche-search-input"
             value={query}

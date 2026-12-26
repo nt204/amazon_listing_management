@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { CaretLeftIcon, CaretRightIcon, XIcon } from "@phosphor-icons/react";
+import { CaretLeftIcon, CaretRightIcon, ChatCircleDotsIcon, XIcon } from "@phosphor-icons/react";
+import { ThemeImage, useUiThemeAssets } from "@/components/ui-theme";
 
 // Nút tròn mở trợ lý hướng dẫn — kéo thả được, kiểu "nút nổi" của điện thoại:
 // - Kéo đi đâu cũng được; thả ra thì dạt vào mép trái / phải gần nhất, giữ độ cao.
@@ -51,6 +52,7 @@ function topOf(y: number) {
 }
 
 export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => void }) {
+  const { botIcon } = useUiThemeAssets();
   const [mounted, setMounted] = useState(false);
   const [pos, setPos] = useState<GuideFabPosition>(DEFAULT_POS);
   /** Đang kéo: vị trí tự do theo con trỏ (px) */
@@ -154,7 +156,7 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
       aria-label={label}
       title={tucked ? "Bấm hoặc kéo ra để hiện trợ lý" : "Trợ lý hướng dẫn sử dụng (thử nghiệm) — kéo để đổi chỗ, kéo sát mép để thu vào"}
       style={style}
-      className={`fixed z-[61] flex touch-none select-none items-center justify-center transition-[left,right,top,opacity,transform] duration-200 ${open || tucked
+      className={`fixed z-[61] flex touch-none select-none items-center justify-center transition-[left,right,top,opacity,transform] duration-200 ${open || tucked || !botIcon
           ? "rounded-full bg-indigo-600 text-white shadow-lg shadow-indigo-600/30 hover:bg-indigo-700"
           : "bg-transparent hover:scale-105"
         } ${drag ? "cursor-grabbing scale-105" : tucked ? "cursor-pointer opacity-70 hover:opacity-100" : "cursor-grab active:scale-95"
@@ -168,16 +170,13 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
       ) : open ? (
         <XIcon size={22} weight="bold" />
       ) : (
-        /* eslint-disable-next-line @next/next/no-img-element */
-        <img
-          src="/bot-christmas-icon.webp"
-          alt=""
-          width={192}
-          height={192}
-          decoding="async"
-          draggable={false}
-          className="pointer-events-none h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(79,70,229,0.35)]"
-        />
+        <>
+          <ThemeImage
+            slot="botIcon"
+            className="pointer-events-none h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(79,70,229,0.35)]"
+          />
+          {!botIcon && <ChatCircleDotsIcon size={28} weight="fill" />}
+        </>
       )}
       {!open && !tucked && (
         <span

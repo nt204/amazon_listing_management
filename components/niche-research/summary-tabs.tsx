@@ -4,6 +4,7 @@
 // (loại sản phẩm + chất liệu). Bấm một dòng → lọc tab Sản phẩm theo keyword / phôi đó.
 import { useMemo, useState } from "react";
 import type { BlankSummary, KeywordSummary } from "@/lib/niche-research/aggregate";
+import { ThemeImage } from "@/components/ui-theme";
 import { TrendBadge } from "./asin-keywords-dialog";
 import { MATERIAL_LABELS } from "./product-columns";
 import { ScrollableResultsTable } from "./scrollable-results-table";
@@ -67,15 +68,7 @@ export function KeywordTable({
     <>
       <div className="flex flex-wrap items-center gap-3 border-b border-slate-200 px-4 py-3 text-[14px]/[20px]">
         <div className="relative w-full overflow-hidden rounded-lg bg-white sm:w-64">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/search-snow-accent.webp"
-            alt=""
-            width={238}
-            height={120}
-            decoding="async"
-            className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65"
-          />
+          <ThemeImage slot="searchAccent" className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65" />
           <input
             value={query}
             onChange={(e) => setQuery(e.target.value)}

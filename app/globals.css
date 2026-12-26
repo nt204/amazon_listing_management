@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+/* plain:… = chỉ áp dụng ở theme ngày thường (không có banner lễ nên đầu trang nền sáng, chữ đậm) */
+@custom-variant plain (&:where([data-ui-theme="default"] *));
+
 :root {
   --background: #f8fafc;
   --surface: #ffffff;
@@ -14,6 +17,29 @@
   --primary-glow: rgba(79, 70, 229, 0.15);
   --focus: #6366f1;
   --radius: 12px;
+
+  /* Màu nhấn theo theme mùa (lib/ui-theme.ts); đây là theme ngày thường */
+  --ui-accent: #4338ca;
+  --ui-accent-2: #4f46e5;
+  --ui-accent-hover: #3730a3;
+  --ui-accent-text: #4338ca;
+  --ui-accent-soft: #e0e7ff;
+  --ui-accent-line: #c7d2fe;
+}
+
+[data-ui-theme="christmas"],
+[data-ui-theme="tet"] {
+  --ui-accent: #b91c1c;
+  --ui-accent-2: #dc2626;
+  --ui-accent-hover: #991b1b;
+  --ui-accent-text: #b91c1c;
+  --ui-accent-soft: #fde8e8;
+  --ui-accent-line: #fecaca;
+}
+
+/* Sidebar tối: chữ màu nhấn chàm chìm vào nền xanh đậm */
+[data-ui-theme="default"] .nce-sidebar {
+  --ui-accent-text: #ffffff;
 }
 
 * {

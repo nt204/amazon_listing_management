@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from "react";
 import { Lightning } from "@phosphor-icons/react";
+import { ThemeImage, useUiTheme, useUiThemeAssets } from "@/components/ui-theme";
 
 interface PpcFloatingActionQueueProps {
   onOpen: () => void;
@@ -25,6 +26,8 @@ export function PpcFloatingActionQueue({
   pendingActionCount,
   selectedStore,
 }: PpcFloatingActionQueueProps) {
+  const theme = useUiTheme();
+  const { actionPill } = useUiThemeAssets();
   // Default position: góc dưới bên phải cách mép dưới 84px để không che các nút trong bảng
   const [position, setPosition] = useState<FloatingQueuePosition>({
     right: DEFAULT_RIGHT,
@@ -268,7 +271,7 @@ export function PpcFloatingActionQueue({
             else onOpen();
           }
         }}
-        className={`group relative flex h-[54px] min-w-[168px] items-center justify-center gap-2 px-4 pt-[7px] text-white transition-transform duration-200 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 active:scale-[0.98] cursor-grab active:cursor-grabbing motion-reduce:transition-none ${
+        className={`group relative flex h-[54px] min-w-[168px] items-center justify-center gap-2 px-4 ${theme === "christmas" ? "pt-[7px]" : ""} ${actionPill ? "" : "rounded-full border border-emerald-500/80 bg-emerald-600 shadow-xl shadow-emerald-950/25"} text-white transition-transform duration-200 hover:scale-[1.03] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-300 focus-visible:ring-offset-2 active:scale-[0.98] cursor-grab active:cursor-grabbing motion-reduce:transition-none ${
           isDragging ? "opacity-90" : ""
         }`}
         aria-label={
@@ -283,16 +286,10 @@ export function PpcFloatingActionQueue({
             : `Mở Action Queue${selectedStore && selectedStore !== "ALL" ? ` - Shop: ${selectedStore}` : ""} (Kéo sang phải để ẩn)`
         }
       >
-        {/* Nền nút Action Queue phủ tuyết Giáng Sinh */}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/ppc-action-pill-christmas.webp"
-          alt=""
-          width={560}
-          height={150}
-          decoding="async"
-          draggable={false}
-          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-fill drop-shadow-[0_6px_14px_rgba(6,78,59,0.28)]"
+        {/* Nền nút theo theme mùa */}
+        <ThemeImage
+          slot="actionPill"
+          className="pointer-events-none absolute inset-0 z-0 h-full w-full object-fill drop-shadow-[0_6px_14px_rgba(0,0,0,0.22)]"
         />
 
         {/* Lightning Icon */}
@@ -313,8 +310,10 @@ export function PpcFloatingActionQueue({
         <span
           className={`relative z-10 flex h-6 min-w-6 shrink-0 items-center justify-center rounded-full px-1.5 text-xs font-black transition-colors ${
             pendingActionCount > 0
-              ? "bg-white text-emerald-700 shadow-xs"
-              : "bg-emerald-900/65 text-emerald-100 border border-emerald-400/30"
+              ? `bg-white shadow-xs ${theme === "tet" ? "text-red-700" : "text-emerald-700"}`
+              : theme === "tet"
+                ? "border border-amber-200/40 bg-red-950/50 text-amber-50"
+                : "bg-emerald-900/65 text-emerald-100 border border-emerald-400/30"
           }`}
         >
           {pendingActionCount}
