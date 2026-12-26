@@ -3,7 +3,7 @@
 // theo store_id, kết quả ghi riêng output/rnd-store/<STORE>/. Thị trường (crawl, H10) là dữ liệu chung.
 //
 //   bash scripts/rnd-store.sh sync                                   tải số thị trường về máy (1 lần/ngày): 7h–22h chỉ tải phần mới, ngoài giờ tải lại hết
-//   --moi (thêm vào lệnh nào đọc số store): tính lại tháng chưa chốt sổ và đơn năm trước, không dùng bản đã tải trong ngày
+//   --moi (thêm vào lệnh nào đọc số store): tải lại số của store, không dùng bản đã tải trong ngày (số của store nhớ trên máy 20 giờ)
 //   … pairs    --store=X                                             phôi × ngách: cái nào win / thua / đang test
 //   … products --store=X [--phoi=] [--niche=] [--verdict=win,lose]   từng sản phẩm + kết luận
 //   … images   --store=X [--phoi=] [--niche=] [--skus=A,B] [--limit=20] [--name=]  ghép ảnh sản phẩm thành 1 tấm để xem
@@ -55,6 +55,9 @@ type SavedPages = Record<string, { date: string; hits: PageHit[] }>;
 const loadPages = (): SavedPages => (existsSync(PAGE_FILE) ? JSON.parse(readFileSync(PAGE_FILE, "utf8")) as SavedPages : {});
 /** Trang 1 cũ hơn chừng này ngày thì phải mở lại. */
 const PAGE_DAYS = 30;
+
+// "… | head" đóng ống sớm thì dừng êm, không in lỗi
+process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE") process.exit(0); });
 
 const args = process.argv.slice(2);
 const command = args[0];
@@ -155,14 +158,17 @@ async function loadStore(store: { id: string; name: string; dir: string }) {
       status: r.status, listing: r.listing || null, image: r.image, months: r.months ?? [],
     }));
   };
-  const rows = (await Promise.all([one("FBA"), one("FBM")])).flat();
+  const rows = await daily(join(store.dir, `so-${YEAR}.json`), async () => (await Promise.all([one("FBA"), one("FBM")])).flat());
   const closedMonth = Math.max(1, ...rows.flatMap((r) => r.months.filter((m) => m.q > 0).map((m) => m.month)));
   const lastYear = await loadLastYear(store);
   const old = new Map<string, number>();
   for (const r of lastYear) old.set(r.sku, (old.get(r.sku) ?? 0) + r.q);
   const channels = (["FBA", "FBM"] as const).filter((c) => rows.some((r) => r.channel === c && r.months.some((m) => m.month === closedMonth && m.q > 0)));
   const live = await loadOpenMonth(store, closedMonth, [...channels]);
-  if (live?.stopped) console.log(`(!) Đơn của ${store.name} dừng ở ${live.to || "chưa rõ ngày"}. Chưa biết là chưa nhập đơn hay store ngừng bán: đừng viết "hết khách".`);
+  if (live?.stopped) {
+    const [ads] = await sql<{ n: number }[]>`SELECT COALESCE(sum(k.orders), 0)::int AS n FROM ppc_sale_kw_summary k JOIN ppc_stores p ON p.id = k.store_id WHERE p.name = ${PPC_NAME[store.name] ?? store.name} AND k.days_window = 7`;
+    console.log(`(!) Đơn của ${store.name} trên hệ thống dừng ở ${live.to || "chưa rõ ngày"}. ${ads.n > 0 ? `Quảng cáo 7 ngày gần nhất vẫn ra ${fmt(ads.n)} đơn, nên đây là thiếu dữ liệu đơn, không phải store ngừng bán` : "Quảng cáo cũng không ra đơn: hỏi team xem store còn bán không"}. Đừng viết "hết khách".`);
+  }
   const cells = new Map(Object.entries(live?.channels ?? {}).flatMap(([c, d]) => {
     const book = new Map(rows.filter((r) => r.channel === c).map((r) => [r.sku, r.months.find((m) => m.month === closedMonth)?.profit ?? 0]));
     return Array.from(openMonthCells(live!.month, d.open, d.closed, book), ([sku, cell]) => [`${c}|${sku}`, cell] as const);
@@ -570,11 +576,11 @@ async function ownKeywordsCommand() {
 const PPC_NAME: Record<string, string> = { WARMSTOREY: "HSOSTORE" };
 const BOUGHT_DAYS = 60;
 /** Bảng tổng hợp sẵn theo store và khung ngày (có index), không quét bảng quảng cáo thô. */
-async function loadBought(store: { name: string }, products: ProductResult[]): Promise<{ terms: BoughtTerm[]; missed: number; to: string | null }> {
-  const rows = await sql<(BoughtRow & { at: string })[]>`
+async function loadBought(store: { name: string; dir: string }, products: ProductResult[]): Promise<{ terms: BoughtTerm[]; missed: number; to: string | null }> {
+  const rows = await daily(join(store.dir, `mua-${BOUGHT_DAYS}.json`), async () => (await sql<(BoughtRow & { at: string })[]>`
     SELECT upper(k.sku) AS sku, k.customer_search_term AS term, k.orders::int AS orders, k.clicks::int AS clicks, k.spend::float8 AS spend, k.sales::float8 AS sales, k.updated_at::date::text AS at
     FROM ppc_sale_kw_summary k JOIN ppc_stores p ON p.id = k.store_id
-    WHERE p.name = ${PPC_NAME[store.name] ?? store.name} AND k.days_window = ${BOUGHT_DAYS} AND k.orders > 0`;
+    WHERE p.name = ${PPC_NAME[store.name] ?? store.name} AND k.days_window = ${BOUGHT_DAYS} AND k.orders > 0`).map((r) => ({ ...r })));
   return { ...boughtTerms(rows, products), to: rows.map((r) => r.at).sort().at(-1) ?? null };
 }
 
