@@ -34,7 +34,8 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `market --text="a b\|c d" --by=pt` | Ngách này đang bán trên những phôi nào |
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
 | `kw --has="gun gift\|ammo"` | Keyword có sẵn trong kho H10 |
-| `quet --store=X [--item=5000 --gift=10000]` | Quét **mọi** ngách trong dữ liệu × phôi đang win, xếp hạng theo tỷ lệ win của chính store ở từng kiểu ngách. Ra `scan.csv` 100 cặp, khoảng 30% là kiểu store chưa thử đủ. Không tốn AI, không tốn quota |
+| `quet --store=X [--item=5000 --gift=10000]` | Quét **mọi** ngách trong dữ liệu × phôi đang win, xếp hạng theo tỷ lệ win của chính store ở từng kiểu ngách. Ra `scan.csv` 100 cặp, khoảng 30% là kiểu store chưa thử đủ. Không tốn AI, không tốn quota. Cặp đã bỏ, đã duyệt, đã có trong báo cáo thì không đưa lại (cặp bỏ hiện lại sau 90 ngày hoặc khi lượt tìm gấp đôi). Store chưa có `demandRule` thì mức lượt tìm tự tính từ các cặp đang win của store đó |
+| `danh-dau --store=X --phoi=… --niche="a\|b" --status=approved\|rejected\|new --reason=…` | Ghi quyết định vào lịch sử của store (`rnd_pair_history`, hiện ở DB local). Bỏ cặp nào thì ghi ngay cặp đó kèm lý do |
 | `khe --pt="jewelry dish\|trinket dish" [--min=300]` | Ngách nào có người tìm đúng món này mà còn dưới 30 mẫu. Mới là danh sách để nghĩ |
 | `trang1 --kw="a;b" [--text=] [--not=]` | Mở trang 1 Amazon: bao nhiêu ô đúng ngách, kèm nhãn "50+ bought in past month" và giá từng ô. Lưu lại 30 ngày cho `save` |
 | `soi --text= --pt= [--not=] [--page="kw"] --name=ten` | Ghép ảnh mẫu bán chạy của người khác thành một tấm; mở bằng Read |
