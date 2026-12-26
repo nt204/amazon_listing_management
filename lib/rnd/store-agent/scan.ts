@@ -1,7 +1,7 @@
 // Quét hết ngách trong dữ liệu thị trường × phôi store đang win, xếp hạng theo lịch sử win của chính store. Tính thuần: không DB, không AI.
 // Kết quả là danh sách để kiểm tiếp (trang 1 Amazon, xem ảnh), chưa phải ý đã duyệt.
 import { ipRiskOf } from "../ip-risk";
-import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
+import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, settled, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
 import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
 
 /** Phôi ở Bảng mã → loại hàng trong dữ liệu quét, và cách khách gọi món đó khi tìm. */
@@ -184,7 +184,7 @@ export function scanStore(input: {
     const m = phoiMarket(phoi);
     if (!m) { unmapped.push(phoi); continue; }
     const mine = pairs.filter((p) => p.phoi === phoi);
-    const tested = mine.filter((p) => p.verdict !== "new");
+    const tested = mine.filter((p) => settled(p.verdict));
     // Phôi mới có một hai cặp có kết quả thì một cặp win chưa nói lên gì
     if (tested.length < 3) continue;
     const base = tested.filter(isWin).length / tested.length;

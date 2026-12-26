@@ -3,7 +3,7 @@
 // Nguyên tắc: số của store chỉ lấy từ chính store đó; thị trường (crawl, H10) dùng chung. AI không viết số, code tính.
 import { SKU_WIN_CRITERIA } from "../../accounting/sku-win-criteria";
 
-export interface MonthCell { month: number; q: number; revenue: number; profit: number; basecost: number }
+export interface MonthCell { month: number; q: number; revenue: number; profit: number; basecost: number; /** Tháng chưa chốt sổ: lãi tạm tính. */ open?: boolean }
 
 export interface ProductRow {
   sku: string;
@@ -17,16 +17,21 @@ export interface ProductRow {
   listing: string | null;
   image: string | null;
   months: MonthCell[];
+  /** Số bán năm trước (từ đơn hàng, không có lãi theo SKU). */
+  lastYearQ?: number;
 }
 
 /**
  * win = đạt tiêu chí WIN của team và 3 tháng gần nhất vẫn lãi; win_weak = từng đạt nhưng 3 tháng gần nhất không lãi
  * (đang yếu hoặc hết mùa); profit = có lãi, chưa đạt WIN; new = lên kệ < 4 tháng, chưa kết luận; lose = lỗ;
- * no_sale = đã đủ thời gian test mà không bán.
+ * no_sale = đã đủ thời gian test mà không bán; past = năm trước bán được, năm nay tụt quá nửa và không lãi. Đó là mẫu đã cũ
+ * hoặc hết hàng, không phải ngách không có khách, nên không đếm là thua.
  */
-export type Verdict = "win" | "win_weak" | "profit" | "new" | "lose" | "no_sale";
+export type Verdict = "win" | "win_weak" | "profit" | "new" | "lose" | "no_sale" | "past";
+/** Đã đủ căn cứ để tính vào tỷ lệ win. */
+export const settled = (v: Verdict) => v !== "new" && v !== "past";
 export const VERDICT_VI: Record<Verdict, string> = {
-  win: "WIN", win_weak: "Win nhưng đang yếu", profit: "Có lãi, chưa win", new: "Mới, chưa kết luận", lose: "Lỗ", no_sale: "Không bán",
+  win: "WIN", win_weak: "Win nhưng đang yếu", profit: "Có lãi, chưa win", new: "Mới, chưa kết luận", lose: "Lỗ", no_sale: "Không bán", past: "Năm trước bán được, nay yếu",
 };
 
 export interface Totals {
@@ -56,10 +61,11 @@ export function monthsListed(listing: string | null, year: number, lastMonth: nu
   return m ? (year - Number(m[1])) * 12 + lastMonth - Number(m[2]) : null;
 }
 
-export function verdictOf(t: Totals, age: number | null): Verdict {
+export function verdictOf(t: Totals, age: number | null, lastYearQ = 0): Verdict {
   const win = t.q > SKU_WIN_CRITERIA.minSales && t.profit > SKU_WIN_CRITERIA.minProfit && (t.roi ?? 0) > SKU_WIN_CRITERIA.minRoi;
   if (win) return t.recentProfit > 0 ? "win" : "win_weak";
   if (age != null && age < 3) return "new";
+  if (lastYearQ > SKU_WIN_CRITERIA.minSales && t.q * 2 < lastYearQ && t.profit <= 0) return "past";
   if (t.q <= 0) return "no_sale";
   return t.profit > 0 ? "profit" : "lose";
 }
@@ -71,14 +77,14 @@ export function analyzeProducts(rows: ProductRow[], year: number, lastMonth: num
     .map((r) => {
       const totals = totalsOf(r.months, lastMonth);
       const age = monthsListed(r.listing, year, lastMonth);
-      return { ...r, totals, age, verdict: verdictOf(totals, age) };
+      return { ...r, totals, age, verdict: verdictOf(totals, age, r.lastYearQ) };
     })
     .sort((a, b) => b.totals.profit - a.totals.profit);
 }
 
 export interface PairResult {
   niche: string; phoi: string; channels: string[]; skus: string[];
-  totals: Totals; verdict: Verdict;
+  totals: Totals; verdict: Verdict; lastYearQ?: number;
   /** Số SKU đã đủ thời gian để kết luận, và trong đó bao nhiêu SKU win. */
   tested: number; winSkus: number;
 }
@@ -92,12 +98,13 @@ export function pairsOf(products: ProductResult[], lastMonth: number): PairResul
   return Array.from(groups.values(), (items) => {
     const totals = totalsOf(items.flatMap((i) => i.months), lastMonth);
     const ages = items.map((i) => i.age).filter((a): a is number => a != null);
-    const tested = items.filter((i) => i.verdict !== "new");
+    const tested = items.filter((i) => settled(i.verdict));
+    const lastYearQ = items.reduce((s, i) => s + (i.lastYearQ ?? 0), 0);
     return {
       niche: items[0].niche, phoi: items[0].phoi,
       channels: Array.from(new Set(items.map((i) => i.channel))).sort(),
-      skus: items.map((i) => i.sku), totals,
-      verdict: verdictOf(totals, ages.length ? Math.max(...ages) : null),
+      skus: items.map((i) => i.sku), totals, lastYearQ,
+      verdict: verdictOf(totals, ages.length ? Math.max(...ages) : null, lastYearQ),
       tested: tested.length,
       winSkus: tested.filter((i) => i.verdict === "win" || i.verdict === "win_weak").length,
     };
@@ -325,7 +332,7 @@ export type IdeaDecision = "Nên làm" | "Test nhỏ" | "Chưa đủ căn cứ";
 /** Thành tích của phôi (hoặc ngách) trong chính store: số cặp đã win / số cặp đã có kết luận. */
 export interface TrackRecord { win: number; tested: number }
 export function trackRecord(pairs: PairResult[], key: "phoi" | "niche", name: string): TrackRecord {
-  const done = pairs.filter((p) => p[key] === name.trim().toLowerCase() && p.verdict !== "new");
+  const done = pairs.filter((p) => p[key] === name.trim().toLowerCase() && settled(p.verdict));
   return { win: done.filter((p) => p.verdict === "win" || p.verdict === "win_weak").length, tested: done.length };
 }
 /** Từ chừng này ngách (hoặc mẫu) đã có kết quả thì tỷ lệ win mới đáng tin. */
@@ -338,7 +345,7 @@ export interface LikeRecord extends TrackRecord {
   members: Array<{ name: string; verdict: Verdict; q: number; profit: number }>;
 }
 const likeRecord = (name: string, rows: LikeRecord["members"]): LikeRecord => {
-  const members = rows.filter((r) => r.verdict !== "new").sort((a, b) => b.profit - a.profit);
+  const members = rows.filter((r) => settled(r.verdict)).sort((a, b) => b.profit - a.profit);
   return { name, members, tested: members.length, win: members.filter((r) => r.verdict === "win" || r.verdict === "win_weak").length, medianProfit: median(members.map((r) => r.profit)) };
 };
 /** Mọi ngách cùng kiểu đã làm trên đúng phôi này. kinds: kiểu ngách → danh sách ngách của store. Không tính chính ngách đang xét. */

@@ -28,13 +28,13 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 | Lệnh | Trả lời câu hỏi |
 |---|---|
-| `sync` | Tải số thị trường về máy. Một lần/ngày, dùng chung mọi store |
-| `pairs --store=X` | Phôi nào, ngách nào, cặp nào win / yếu / thua / đang test |
-| `products --store=X --phoi=… --verdict=win,lose` | Từng sản phẩm. Verdict: `win, win_weak, profit, new, lose, no_sale` |
+| `sync` | Tải số thị trường về máy. Một lần/ngày, dùng chung mọi store. Trong 7h–22h tự chỉ tải phần mới theo chỉ mục; ngoài giờ tải lại hết |
+| `pairs --store=X` | Phôi nào, ngách nào, cặp nào win / yếu / thua / đang test; bảng riêng cho cặp năm trước bán được mà nay yếu |
+| `products --store=X --phoi=… --verdict=win,lose` | Từng sản phẩm. Verdict: `win, win_weak, profit, new, lose, no_sale, past` |
 | `images --store=X --phoi=… --limit=30 --name=ten` | Ghép ảnh sản phẩm thành một tấm; mở bằng Read |
 | `ra-don --store=X [--phoi= --niche=]` | Câu khách gõ rồi **mua** hàng của store (quảng cáo, 60 ngày): đơn, tỷ lệ mua, tiền quảng cáo. Người gõ đã trả tiền nên mạnh hơn lượt tìm |
 | `ra-don --store=X --lac` | Khách gõ một thứ khác nhãn ngách mà vẫn mua. Tự đọc: là ngách mới (gõ "goth birthday card" mà mua thiệp Halloween), hay nhãn Bảng mã quá rộng ("traveling" thật ra là Ý, Ireland), hay chỉ là cách gọi khác |
-| `nhip --store=X [--by=niche\|phoi\|sku]` | Số bán từng tháng, quảng cáo/doanh thu, trả hàng/doanh thu: đang lên hay tàn, bán một mùa hay cả năm, lãi có nhờ đốt quảng cáo không |
+| `nhip --store=X [--by=niche\|phoi\|sku]` | Số bán từng tháng năm nay **và năm trước**, quảng cáo/doanh thu, trả hàng/doanh thu: đang lên hay tàn, bán một mùa hay cả năm, lãi có nhờ đốt quảng cáo không |
 | `own-kw --store=X --phoi=…` | Khách tìm từ nào thì ra sản phẩm của store |
 | `market --text="a b\|c d" --by=pt` | Ngách này đang bán trên những phôi nào |
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
@@ -52,6 +52,13 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `--ban=v2` (thêm vào `save`, `publish`) | Làm trong thư mục con `<STORE>/v2/`, không đè bản đang dùng |
 
 `market` và `kw` đọc bản đã tải về máy nên chạy song song thoải mái. Các lệnh còn lại đọc DB server: chạy tối đa 2 lệnh cùng lúc.
+
+**Số bán của store gồm ba phần**, tool tự ghép:
+- Các tháng đã chốt sổ: bảng tháng của kế toán, đủ mọi khoản phí.
+- Tháng chưa chốt: số bán thật tới ngày có đơn gần nhất; lãi là **tạm tính** bằng hàm của màn Kế toán, đã trừ phần phí lưu kho và hàng trả bằng mức tháng trước của chính SKU đó. Trong báo cáo phải nói là tạm tính.
+- Năm trước: chỉ có số bán (từ đơn hàng), **không có lãi theo SKU**. Đừng viết "năm trước lãi". Mẫu năm trước bán được mà nay tụt (`past`) không tính là thua: hỏi vì sao tụt (hết hàng, hình cũ, bị chép, đổi giá) trước khi bỏ ngách.
+
+Tool báo "đơn dừng ở ngày …" thì số 0 sau ngày đó là chưa có dữ liệu.
 
 ## Các bước
 
@@ -164,7 +171,7 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 
 **8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app.
 
-`sync` quét nguyên bảng thị trường: chỉ chạy trên production ngoài 7h–22h. Trong giờ làm việc thì tải từ DB local (`RND_DB_URL=<DATABASE_URL local>`), báo cáo tự ghi ngày của số thị trường.
+DB local trên máy này không có số thị trường và thiếu số bán mới: mọi lệnh đều phải chạy qua `rnd-store.sh` (đọc DB server), không trỏ `RND_DB_URL` về local.
 
 ## Cách chấm
 
@@ -177,6 +184,6 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 
 Cặp đang bán (`current`) không có cổng đông hay ít; thay vào đó là cổng **thị trường**, chấm xem khách còn mua không: đậu khi có từ 5 mẫu bán ≥ 50/tháng và có mẫu mới ≤ 1 năm, yếu khi 2–4 mẫu, rớt khi dưới 2 mẫu (biến thể chỉ khác con số hoặc trùng nguyên tiêu đề tính một lần, không đếm mẫu rẻ hơn nửa giá store). Với ý mới, số này vẫn hiện để tham khảo nhưng không chấm.
 
-Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**: `save` từ chối, chuyển ý đó xuống `rejected`. Khi cổng store đã đậu bằng bằng chứng cùng kiểu thì keyword sát yếu không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có keyword sát dưới 500. Đo lại 26/12/2026 trên 873 cặp đã có kết quả của 7 store: ít người bán + kiểu store hay win thì win 59/66, trong đó cặp vừa thiếu lượt tìm vừa chưa ai bán mạnh vẫn win 22/26. Đừng tự hạ nhãn vì hai lý do này. (Số thị trường lấy ở hiện tại, không phải lúc lên kệ.) Người duyệt mới là người quyết.
+Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**: `save` từ chối, chuyển ý đó xuống `rejected`. Khi cổng store đã đậu bằng bằng chứng cùng kiểu thì keyword sát yếu không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có keyword sát dưới 500. Đo lại 26/12/2026 trên 931 cặp đã có kết quả của 7 store (tính cả tháng 12): ít người bán + kiểu store hay win thì win 86/92, trong đó cặp vừa thiếu lượt tìm vừa chưa ai bán mạnh vẫn win 39/42. Đừng tự hạ nhãn vì hai lý do này. Nhưng cũng đừng khoe con số đó: riêng việc nằm trên đúng phôi mạnh của store đã cho 84%, luật này chỉ thêm khoảng một phần mười. (Số thị trường lấy ở hiện tại, không phải lúc lên kệ.) Người duyệt mới là người quyết.
 
 **Giới hạn đã đo trên MALFIRST:** keyword và số mẫu trên Amazon không phân biệt được mẫu sẽ win với mẫu không win (xấp xỉ tung đồng xu). Bằng chứng cùng kiểu và luật "ít người bán" khớp với kết quả cũ hơn, nhưng cả hai chưa được kiểm trên một đợt lên kệ mới. Đừng nói với người dùng là agent "đoán đúng".

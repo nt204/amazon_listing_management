@@ -38,6 +38,8 @@ export interface AppIdea {
 }
 export interface AppReport {
   store: string; year: number; lastMonth: number; generatedAt: string; marketDate: string | null; notes: string;
+  /** Tháng cuối chưa chốt sổ: số bán thật tới ngày này, lãi tạm tính. */
+  openTo?: string | null;
   products: { total: number } & Record<Verdict, number>;
   phoi: PhoiPortrait[]; ideas: AppIdea[]; wins: AppPair[];
   rejected: Array<{ niche: string; phoi: string; reason: string }>;
@@ -86,10 +88,10 @@ function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, Pa
 export function appReport(d: ReportData, products: ProductResult[], pairs: PairResult[], images: Map<string, string>, marketDate: string | null, seen: Map<string, PageSeen> = new Map()): AppReport {
   const count = (v: Verdict) => products.filter((p) => p.verdict === v).length;
   return {
-    store: d.store, year: d.year, lastMonth: d.lastMonth, generatedAt: d.generatedAt, marketDate, notes: d.notes,
+    store: d.store, year: d.year, lastMonth: d.lastMonth, generatedAt: d.generatedAt, marketDate, notes: d.notes, openTo: d.openTo ?? null,
     products: {
       total: products.length, win: count("win"), win_weak: count("win_weak"), profit: count("profit"), new: count("new"), lose: count("lose"),
-      no_sale: count("no_sale"),
+      no_sale: count("no_sale"), past: count("past"),
     },
     phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), rejected: d.rejected, stopRule: d.stopRule,
   };

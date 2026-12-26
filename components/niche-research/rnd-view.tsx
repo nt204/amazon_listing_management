@@ -458,7 +458,7 @@ const Fold = ({ title, children }: { title: string; children: React.ReactNode })
 function Report({ report, team }: { report: AppReport; team: Choices }) {
   const p = report.products;
   const counts: Array<[string, number]> = [
-    ["Tổng SKU", p.total], ["Đang WIN", p.win], ["Win, đang yếu", p.win_weak], ["Có lãi, chưa win", p.profit], ["Lỗ hoặc không bán", p.lose + p.no_sale], ["Mới", p.new],
+    ["Tổng SKU", p.total], ["Đang WIN", p.win], ["Win, đang yếu", p.win_weak], ["Có lãi, chưa win", p.profit], ["Lỗ hoặc không bán", p.lose + p.no_sale], ...(p.past ? [[`Năm ${report.year - 1} bán được, nay yếu`, p.past] as [string, number]] : []), ["Mới", p.new],
   ];
   const ideas = ideaSections(report.ideas).flatMap((s) => s.ideas);
   // Máy tính luôn mở sẵn ý đầu; điện thoại hiện danh sách trước, bấm mới mở chi tiết
@@ -475,7 +475,7 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
         <div>
           {report.notes && <p className="max-w-[100ch] text-slate-900">{report.notes}</p>}
           <p className="mt-1 text-[12px]/[16px] text-slate-700">
-            Số bán của store tới T{report.lastMonth}/{report.year}, {report.marketDate && `thị trường tới ${shortDay(report.marketDate)}, `}lập ngày {day(report.generatedAt)}
+            Số bán của store tới {report.openTo ? `${fullDay(report.openTo)} (tháng ${report.lastMonth} chưa chốt sổ, lãi tạm tính)` : `T${report.lastMonth}/${report.year}`}, {report.marketDate && `thị trường tới ${shortDay(report.marketDate)}, `}lập ngày {day(report.generatedAt)}
           </p>
         </div>
         <dl className="flex flex-wrap gap-x-6 gap-y-2">

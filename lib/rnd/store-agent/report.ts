@@ -98,6 +98,8 @@ export interface ReportData {
   store: string;
   year: number;
   lastMonth: number;
+  /** Ngày cuối có đơn của tháng chưa chốt sổ. */
+  openTo?: string | null;
   generatedAt: string;
   phoi: PhoiPortrait[];
   ideas: ScoredIdea[];

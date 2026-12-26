@@ -2,7 +2,8 @@
 // Tool chỉ đưa số; suy luận do AI đọc kết quả (hiện là Claude). Mỗi lần chạy đúng MỘT store: mọi truy vấn số của store khoá
 // theo store_id, kết quả ghi riêng output/rnd-store/<STORE>/. Thị trường (crawl, H10) là dữ liệu chung.
 //
-//   bash scripts/rnd-store.sh sync                                   tải lại số thị trường về máy (1 lần/ngày)
+//   bash scripts/rnd-store.sh sync                                   tải số thị trường về máy (1 lần/ngày): 7h–22h chỉ tải phần mới, ngoài giờ tải lại hết
+//   --moi (thêm vào lệnh nào đọc số store): tính lại tháng chưa chốt sổ và đơn năm trước, không dùng bản đã tải trong ngày
 //   … pairs    --store=X                                             phôi × ngách: cái nào win / thua / đang test
 //   … products --store=X [--phoi=] [--niche=] [--verdict=win,lose]   từng sản phẩm + kết luận
 //   … images   --store=X [--phoi=] [--niche=] [--skus=A,B] [--limit=20] [--name=]  ghép ảnh sản phẩm thành 1 tấm để xem
@@ -37,6 +38,7 @@ import {
 } from "../lib/rnd/store-agent/core";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, ruleFromWins, scanStore, shortlist } from "../lib/rnd/store-agent/scan";
+import { openMonthCells, type SkuMoney } from "../lib/rnd/store-agent/open-month";
 import { boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport } from "../lib/rnd/store-agent/review";
@@ -63,6 +65,8 @@ const pct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const line = (...cells: unknown[]) => console.log(cells.join(" | "));
 
+/** Đọc trước khi các hàm của app được trỏ sang RND_DB_URL. */
+const HISTORY_URL = process.env.RND_HISTORY_URL ?? process.env.DATABASE_URL;
 const url = process.env.RND_DB_URL ?? "";
 if (!url) throw new Error("Thiếu RND_DB_URL — chạy qua scripts/rnd-store.sh.");
 const sql = postgres(url, {
@@ -86,6 +90,47 @@ type SkuRow = {
   sku: string; asin: string | null; niche: string | null; phoi: string | null; status: string | null; listing: string | null;
   image: string | null; months: ProductRow["months"] | null;
 };
+
+/** Số đã tải trong ngày thì dùng lại: hàm tính lãi theo đơn của store FBM lớn chạy tới 25 giây trên server. */
+async function daily<T>(file: string, load: () => Promise<T>, hours = 20): Promise<T> {
+  if (!args.includes("--moi") && existsSync(file) && Date.now() - statSync(file).mtimeMs < hours * 36e5) return JSON.parse(readFileSync(file, "utf8")) as T;
+  const data = await load();
+  writeFileSync(file, JSON.stringify(data));
+  return data;
+}
+
+type Channel = "FBA" | "FBM";
+interface OpenMonth { month: number; to: string; stopped?: boolean; channels: Partial<Record<Channel, { closed: SkuMoney[]; open: SkuMoney[] }>> }
+
+/** Tháng chưa chốt sổ, tính bằng đúng hàm của màn Kế toán. null = chưa có đơn nào sau tháng đã chốt. */
+async function loadOpenMonth(store: { id: string; name: string; dir: string }, lastMonth: number, channels: Channel[]): Promise<OpenMonth | null> {
+  if (lastMonth >= 12) return null;
+  const ym = (m: number) => `${YEAR}-${String(m).padStart(2, "0")}`;
+  return daily(join(store.dir, `thang-${ym(lastMonth + 1)}.json`), async () => {
+    const [last] = await sql<{ d: string | null }[]>`SELECT max(date)::text AS d FROM accounting_orders WHERE store_id = ${store.id}`;
+    const from = `${ym(lastMonth + 1)}-01`;
+    if (!last?.d || last.d < from) return { month: lastMonth + 1, to: last?.d ?? "", stopped: true, channels: {} } satisfies OpenMonth;
+    process.env.DATABASE_URL = url;
+    const { listSkuWin } = await import("../lib/accounting/sku-win-db");
+    const { listFbmSkuFixed } = await import("../lib/accounting/fbm-financials-db");
+    const money = async (channel: Channel, startDate: string, endDate: string): Promise<SkuMoney[]> => {
+      const { items } = await (channel === "FBA" ? listSkuWin : listFbmSkuFixed)(store.id, { limit: 1e6, defaultStatus: "all", status: "all", includeAllTime: false, startDate, endDate });
+      return items.filter((i) => i.quantity || i.profit).map((i) => ({ sku: i.sku, q: i.quantity, revenue: i.revenue, profit: i.profit, basecost: Math.abs(i.basecost) }));
+    };
+    const out: OpenMonth = { month: lastMonth + 1, to: last.d, channels: {} };
+    const lastDay = new Date(Date.UTC(YEAR, lastMonth, 0)).toISOString().slice(0, 10);
+    // Lần lượt từng truy vấn, không dồn tải lên server
+    for (const c of channels) out.channels[c] = { closed: await money(c, `${ym(lastMonth)}-01`, lastDay), open: await money(c, from, last.d) };
+    return out;
+  });
+}
+
+/** Số bán từng tháng của năm trước, từ đơn hàng (sổ theo SKU chỉ có từ năm nay). */
+const loadLastYear = (store: { id: string; dir: string }) => daily(join(store.dir, `don-${YEAR - 1}.json`), async () =>
+  (await sql<{ sku: string; month: number; q: number }[]>`
+    SELECT sku, extract(month FROM date)::int AS month, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
+    WHERE store_id = ${store.id} AND date >= ${`${YEAR - 1}-01-01`} AND date < ${`${YEAR}-01-01`} AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
+    GROUP BY 1, 2`).map((r) => ({ ...r })), 24 * 7);
 
 async function loadStore(store: { id: string; name: string; dir: string }) {
   const one = async (channel: "FBA" | "FBM"): Promise<ProductRow[]> => {
@@ -111,11 +156,31 @@ async function loadStore(store: { id: string; name: string; dir: string }) {
     }));
   };
   const rows = (await Promise.all([one("FBA"), one("FBM")])).flat();
-  const lastMonth = Math.max(1, ...rows.flatMap((r) => r.months.filter((m) => m.q > 0).map((m) => m.month)));
+  const closedMonth = Math.max(1, ...rows.flatMap((r) => r.months.filter((m) => m.q > 0).map((m) => m.month)));
+  const lastYear = await loadLastYear(store);
+  const old = new Map<string, number>();
+  for (const r of lastYear) old.set(r.sku, (old.get(r.sku) ?? 0) + r.q);
+  const channels = (["FBA", "FBM"] as const).filter((c) => rows.some((r) => r.channel === c && r.months.some((m) => m.month === closedMonth && m.q > 0)));
+  const live = await loadOpenMonth(store, closedMonth, [...channels]);
+  if (live?.stopped) console.log(`(!) Đơn của ${store.name} dừng ở ${live.to || "chưa rõ ngày"}. Chưa biết là chưa nhập đơn hay store ngừng bán: đừng viết "hết khách".`);
+  const cells = new Map(Object.entries(live?.channels ?? {}).flatMap(([c, d]) => {
+    const book = new Map(rows.filter((r) => r.channel === c).map((r) => [r.sku, r.months.find((m) => m.month === closedMonth)?.profit ?? 0]));
+    return Array.from(openMonthCells(live!.month, d.open, d.closed, book), ([sku, cell]) => [`${c}|${sku}`, cell] as const);
+  }));
+  // Một SKU bán cả hai kênh thì số năm trước chỉ tính một lần, ở kênh đứng trước
+  for (const r of rows) {
+    r.lastYearQ = old.get(r.sku) ?? 0;
+    old.delete(r.sku);
+    const cell = cells.get(`${r.channel}|${r.sku}`);
+    if (cell) r.months = [...r.months, cell];
+  }
+  const openTo = cells.size ? live!.to : null;
+  const lastMonth = openTo ? live!.month : closedMonth;
+  if (openTo) console.log(`(T${lastMonth} chưa chốt sổ: số bán thật tới ${openTo.slice(8, 10)}/${openTo.slice(5, 7)}, lãi tạm tính, đã trừ phần phí lưu kho và hàng trả bằng mức T${closedMonth} của từng SKU)`);
   const products = analyzeProducts(rows, YEAR, lastMonth);
   const pairs = pairsOf(products, lastMonth);
-  writeFileSync(join(store.dir, "products.json"), JSON.stringify({ store: store.name, year: YEAR, lastMonth, products, pairs }));
-  return { products, pairs, lastMonth };
+  writeFileSync(join(store.dir, "products.json"), JSON.stringify({ store: store.name, year: YEAR, lastMonth, openTo, products, pairs }));
+  return { products, pairs, lastMonth, openTo, lastYear };
 }
 
 /** --phoi / --niche: tên trong Bảng mã, khớp nguyên tên, nhiều giá trị cách nhau "|". */
@@ -131,33 +196,26 @@ function pick(products: ProductResult[]) {
 
 // ---------- Thị trường: tải về máy một lần ----------
 
-async function sync() {
-  mkdirSync(join(ROOT, "_market"), { recursive: true });
-  const [cls, snaps, child, kws, ours] = await Promise.all([
-    sql`SELECT asin, lower(classification->>'niche') AS niche, lower(classification->>'productType') AS pt,
-          classification->>'material' AS material, classification->>'form' AS form, left(title, 160) AS title, updated_at
-        FROM niche_asin_classifications WHERE classification->>'production' = 'pod'`,
-    sql`SELECT asin, source, monthly_sales, sales_source, price, reviews, variations, available_days, snapshot_date
-        FROM market_asin_snapshots WHERE snapshot_date > CURRENT_DATE - 60 AND monthly_sales > 0`,
-    sql`SELECT asin, child_sales, parent_asin FROM niche_asin_child_sales WHERE status = 'done' AND child_sales IS NOT NULL`,
-    sql`SELECT keyword_norm, search_volume, search_volume_trend, competing_products, fetched_at::date::text AS d
-        FROM keyword_search_volumes WHERE marketplace = 'US' AND search_volume > 0 AND source LIKE 'helium10%'`,
-    sql`SELECT asin FROM accounting_sku_master WHERE asin <> '' UNION SELECT asin FROM accounting_sku_master_fbm WHERE asin <> ''`,
-  ]);
-  // Mỗi ASIN một dòng: phân loại mới nhất; số bán ưu tiên số riêng của ASIN, rồi mới nhất
-  const latest = new Map<string, (typeof cls)[number]>();
+type ClsRow = { asin: string; niche: string | null; pt: string | null; material: string | null; form: string | null; title: string | null; updated_at: Date };
+type SnapRow = { asin: string; source: string; monthly_sales: unknown; sales_source: string | null; price: unknown; reviews: unknown; variations: unknown; available_days: unknown; snapshot_date: Date };
+type ChildRow = { asin: string; child_sales: unknown; parent_asin: string | null };
+
+/** Mỗi ASIN một dòng: phân loại mới nhất; số bán ưu tiên số riêng của ASIN, rồi mới nhất. */
+function buildMarket(cls: readonly ClsRow[], snaps: readonly SnapRow[], child: readonly ChildRow[], ourAsins: Set<string>, ourParents: Set<string | null>): { market: MarketAsin[]; dropped: number } {
+  const latest = new Map<string, ClsRow>();
   for (const c of cls) {
     const prev = latest.get(c.asin);
     if (!prev || c.updated_at > prev.updated_at) latest.set(c.asin, c);
   }
-  const own = (s: (typeof snaps)[number]) => (s.source === "xray" || s.sales_source === "asin_child" ? 1 : 0);
-  const snapBy = new Map<string, (typeof snaps)[number]>();
+  const own = (s: SnapRow) => (s.source === "xray" || s.sales_source === "asin_child" ? 1 : 0);
+  const snapBy = new Map<string, SnapRow>();
   for (const s of snaps) {
     const prev = snapBy.get(s.asin);
     if (!prev || own(s) > own(prev) || (own(s) === own(prev) && s.snapshot_date > prev.snapshot_date)) snapBy.set(s.asin, s);
   }
   const extra = new Map<string, { reviews: number | null; age: number | null; price: number | null }>();
-  for (const s of snaps) {
+  // Mới trước: review, giá, tuổi lấy của lần quét gần nhất có số
+  for (const s of [...snaps].sort((a, b) => +b.snapshot_date - +a.snapshot_date)) {
     // Dòng Xray thiếu review / tuổi → lấy từ dòng quét
     const e = extra.get(s.asin) ?? { reviews: null, age: null, price: null };
     const days = num(s.available_days);
@@ -167,9 +225,6 @@ async function sync() {
     extra.set(s.asin, e);
   }
   const childBy = new Map(child.map((c) => [c.asin, c]));
-  // Hàng của team (mọi store) không phải bằng chứng thị trường: bỏ cả ASIN lẫn biến thể cùng listing
-  const ourAsins = new Set(ours.map((o) => String(o.asin).trim().toUpperCase()));
-  const ourParents = new Set(child.filter((c) => c.parent_asin && ourAsins.has(c.asin)).map((c) => c.parent_asin));
   let dropped = 0;
   const market: MarketAsin[] = [];
   for (const c of latest.values()) {
@@ -189,12 +244,84 @@ async function sync() {
       price: e?.price ?? null, reviews: e?.reviews ?? null, age: e?.age ?? null, parent: x?.parent_asin ?? null,
     });
   }
+  return { market, dropped };
+}
+
+const newestDay = (snaps: ReadonlyArray<{ snapshot_date: Date }>) => {
+  const newest = snaps.reduce<Date | null>((d, s) => (!d || new Date(s.snapshot_date) > d ? new Date(s.snapshot_date) : d), null);
+  return newest ? newest.toLocaleDateString("en-CA") : null;
+};
+const vnHour = () => Number(new Intl.DateTimeFormat("en-GB", { hour: "2-digit", hourCycle: "h23", timeZone: "Asia/Ho_Chi_Minh" }).format(new Date()));
+
+/** Trong giờ làm việc (7h–22h) chỉ tải phần mới từ lần trước; ngoài giờ thì tải lại hết. */
+async function sync() {
+  mkdirSync(join(ROOT, "_market"), { recursive: true });
+  const busy = vnHour() >= 7 && vnHour() < 22;
+  if (busy && existsSync(MARKET_FILE) && existsSync(KW_FILE)) return syncNew();
+  if (busy && !args.includes("--het")) throw new Error("Máy chưa có số thị trường, mà tải hết thì quét nguyên bảng trên server: chạy ngoài 7h–22h.");
+  const [cls, snaps, child, kws, ours] = await Promise.all([
+    sql<ClsRow[]>`SELECT asin, lower(classification->>'niche') AS niche, lower(classification->>'productType') AS pt,
+          classification->>'material' AS material, classification->>'form' AS form, left(title, 160) AS title, updated_at
+        FROM niche_asin_classifications WHERE classification->>'production' = 'pod'`,
+    sql<SnapRow[]>`SELECT asin, source, monthly_sales, sales_source, price, reviews, variations, available_days, snapshot_date
+        FROM market_asin_snapshots WHERE snapshot_date > CURRENT_DATE - 60 AND monthly_sales > 0`,
+    sql<ChildRow[]>`SELECT asin, child_sales, parent_asin FROM niche_asin_child_sales WHERE status = 'done' AND child_sales IS NOT NULL`,
+    sql`SELECT keyword_norm, search_volume, search_volume_trend, competing_products, fetched_at::date::text AS d
+        FROM keyword_search_volumes WHERE marketplace = 'US' AND search_volume > 0 AND source LIKE 'helium10%'`,
+    ourList(),
+  ]);
+  // Hàng của team (mọi store) không phải bằng chứng thị trường: bỏ cả ASIN lẫn biến thể cùng listing
+  const ourParents = new Set(child.filter((c) => c.parent_asin && ours.has(c.asin)).map((c) => c.parent_asin));
+  const { market, dropped } = buildMarket(cls, snaps, child, ours, ourParents);
   writeFileSync(MARKET_FILE, JSON.stringify(market));
   // Ngày của số mới nhất, không phải ngày tải: nguồn có thể là DB cũ hơn
-  const newest = snaps.reduce<Date | null>((d, s) => (!d || new Date(s.snapshot_date) > d ? new Date(s.snapshot_date) : d), null);
-  writeFileSync(META_FILE, JSON.stringify({ marketDate: newest ? newest.toLocaleDateString("en-CA") : null }));
+  writeFileSync(META_FILE, JSON.stringify({ marketDate: newestDay(snaps) }));
   writeFileSync(KW_FILE, JSON.stringify(kws.map((k) => [k.keyword_norm, Number(k.search_volume), num(k.search_volume_trend), num(k.competing_products), k.d])));
   console.log(`Thị trường: ${fmt(market.length)} ASIN POD có số bán (60 ngày), đã bỏ ${fmt(dropped)} ASIN của team · kho H10: ${fmt(kws.length)} keyword`);
+}
+
+const ourList = async () => new Set((await sql<{ asin: string }[]>`SELECT asin FROM accounting_sku_master WHERE asin <> '' UNION SELECT asin FROM accounting_sku_master_fbm WHERE asin <> ''`)
+  .map((o) => o.asin.trim().toUpperCase()));
+
+/** Tải lại các ASIN và từ khoá có số mới từ lần tải trước, theo chỉ mục, từng 4.000 ASIN: mỗi truy vấn vài trăm ms. */
+async function syncNew() {
+  const meta = existsSync(META_FILE) ? JSON.parse(readFileSync(META_FILE, "utf8")) as { marketDate: string | null } : null;
+  // Lùi một ngày: số của ngày cuối có thể còn được ghi thêm sau lần tải trước
+  const back = (d: Date) => new Date(d.getTime() - 864e5).toISOString().slice(0, 10);
+  const since = back(meta?.marketDate ? new Date(meta.marketDate) : statSync(MARKET_FILE).mtime);
+  const days = await sql<{ asin: string }[]>`SELECT DISTINCT asin FROM market_asin_snapshots WHERE snapshot_date >= ${since}`;
+  const market = new Map(loadMarket().map((a) => [a.asin, a]));
+  const before = market.size;
+  const ours = await ourList();
+  const ourParents = new Set((await sql<{ parent_asin: string }[]>`SELECT DISTINCT parent_asin FROM niche_asin_child_sales WHERE asin = ANY(${Array.from(ours)}) AND parent_asin IS NOT NULL`).map((r) => r.parent_asin as string | null));
+  let newest = meta?.marketDate ?? null;
+  let pod = 0; let sold = 0;
+  for (let i = 0; i < days.length; i += 4000) {
+    const asins = days.slice(i, i + 4000).map((d) => d.asin);
+    const [cls, snaps, child] = await Promise.all([
+      sql<ClsRow[]>`SELECT asin, lower(classification->>'niche') AS niche, lower(classification->>'productType') AS pt,
+          classification->>'material' AS material, classification->>'form' AS form, left(title, 160) AS title, updated_at
+        FROM niche_asin_classifications WHERE asin = ANY(${asins}) AND classification->>'production' = 'pod'`,
+      sql<SnapRow[]>`SELECT asin, source, monthly_sales, sales_source, price, reviews, variations, available_days, snapshot_date
+        FROM market_asin_snapshots WHERE asin = ANY(${asins}) AND snapshot_date > CURRENT_DATE - 60 AND monthly_sales > 0`,
+      sql<ChildRow[]>`SELECT asin, child_sales, parent_asin FROM niche_asin_child_sales WHERE asin = ANY(${asins}) AND status = 'done' AND child_sales IS NOT NULL`,
+    ]);
+    const { market: part } = buildMarket(cls, snaps, child, ours, ourParents);
+    pod += new Set(cls.map((c) => c.asin)).size;
+    sold += part.length;
+    for (const a of asins) market.delete(a);
+    for (const a of part) market.set(a.asin, a);
+    const day = newestDay(snaps);
+    if (day && (!newest || day > newest)) newest = day;
+  }
+  const kws = await sql`SELECT keyword_norm, search_volume, search_volume_trend, competing_products, fetched_at::date::text AS d
+    FROM keyword_search_volumes WHERE fetched_at >= ${since} AND marketplace = 'US' AND search_volume > 0 AND source LIKE 'helium10%'`;
+  const words = new Map(loadKeywords().map((k) => [k[0], k]));
+  for (const k of kws) words.set(k.keyword_norm, [k.keyword_norm, Number(k.search_volume), num(k.search_volume_trend), num(k.competing_products), k.d]);
+  writeFileSync(MARKET_FILE, JSON.stringify(Array.from(market.values())));
+  writeFileSync(META_FILE, JSON.stringify({ marketDate: newest }));
+  writeFileSync(KW_FILE, JSON.stringify(Array.from(words.values())));
+  console.log(`Tải phần mới từ ${since}: ${fmt(days.length)} ASIN có số mới, ${fmt(pod)} là POD, ${fmt(sold)} dùng được · thị trường ${fmt(before)} → ${fmt(market.size)} ASIN, tới ${newest} · kho H10 ${fmt(words.size)} keyword`);
 }
 
 function readCache<T>(file: string): T {
@@ -277,11 +404,11 @@ async function productsCommand() {
       (SELECT l.title FROM accounting_inventory_ledger l WHERE l.store_id = ${store.id} AND l.sku = k.sku AND l.title <> '' LIMIT 1),
       (SELECT o.product_name FROM accounting_orders o WHERE o.store_id = ${store.id} AND o.sku = k.sku AND o.product_name <> '' LIMIT 1)) AS title
     FROM unnest(${shown.map((p) => p.sku)}::text[]) AS k(sku)`).map((r) => [r.sku, r.title]));
-  line("sku", "kênh", "ngách (nhãn Bảng mã)", "phôi", "kết luận", "trạng thái Bảng mã", "listing", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng", "tên thật trên Amazon");
+  line("sku", "kênh", "ngách (nhãn Bảng mã)", "phôi", "kết luận", "trạng thái Bảng mã", "listing", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng", `bán ${YEAR - 1}`, "tên thật trên Amazon");
   for (const p of shown) {
     const t = p.totals;
     line(p.sku, p.channel, p.niche, p.phoi, VERDICT_VI[p.verdict], p.status ?? "", p.listing ?? "?", fmt(t.q), fmt(t.profit), fmt(t.perItem, 2), pct(t.roi),
-      fmt(t.price, 1), fmt(t.recentQ), fmt(t.recentProfit), titles.get(p.sku)?.slice(0, 90) ?? "(chưa có)");
+      fmt(t.price, 1), fmt(t.recentQ), fmt(t.recentProfit), fmt(p.lastYearQ ?? 0), titles.get(p.sku)?.slice(0, 90) ?? "(chưa có)");
   }
 }
 
@@ -303,11 +430,11 @@ async function pairsCommand() {
   }
   const show = (title: string, rows: PairResult[], limit: number) => {
     console.log(`\n== ${title} (${rows.length})`);
-    line("ngách", "phôi", "kênh", "SKU win/đã test", "SKU", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng");
+    line("ngách", "phôi", "kênh", "SKU win/đã test", "SKU", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng", `bán ${YEAR - 1}`);
     for (const p of rows.slice(0, limit)) {
       const t = p.totals;
       line(p.niche, p.phoi, p.channels.join("+"), `${p.winSkus}/${p.tested}`, p.skus.length, fmt(t.q), fmt(t.profit), fmt(t.perItem, 2), pct(t.roi),
-        fmt(t.price, 1), fmt(t.recentQ), fmt(t.recentProfit));
+        fmt(t.price, 1), fmt(t.recentQ), fmt(t.recentProfit), fmt(p.lastYearQ ?? 0));
     }
     if (rows.length > limit) console.log(`… còn ${rows.length - limit}`);
   };
@@ -316,6 +443,7 @@ async function pairsCommand() {
   show("CÓ LÃI, CHƯA WIN", pairs.filter((p) => p.verdict === "profit"), 20);
   show("LỖ / KHÔNG BÁN — đã thử, đừng gợi ý lại",
     pairs.filter((p) => p.verdict === "lose" || p.verdict === "no_sale").sort((a, b) => a.totals.profit - b.totals.profit || b.tested - a.tested), 50);
+  show(`NĂM ${YEAR - 1} BÁN ĐƯỢC, NAY YẾU — khách từng mua: tìm hiểu vì sao tụt trước khi bỏ`, pairs.filter((p) => p.verdict === "past").sort((a, b) => (b.lastYearQ ?? 0) - (a.lastYearQ ?? 0)), 30);
   show("MỚI, CHƯA KẾT LUẬN — đang test", pairs.filter((p) => p.verdict === "new").sort((a, b) => b.totals.q - a.totals.q), 40);
 }
 
@@ -376,7 +504,8 @@ async function pageOneCommand() {
     onPage: (query, hits) => {
       if (!hits.length) return;
       pages[query] = { date, hits: hits.map(({ asin, title, priceText, image, sponsored, position, boughtText }) => ({ asin, title, priceText, image, sponsored, position, bought: parseBoughtPastMonth(boughtText) })) };
-      writeFileSync(PAGE_FILE, JSON.stringify(pages));
+      // Hai agent có thể cùng mở trang 1: đọc lại file rồi mới ghi thêm, không đè mất trang của agent kia
+      writeFileSync(PAGE_FILE, JSON.stringify({ ...loadPages(), [query]: pages[query] }));
     },
   });
   for (const q of queries) {
@@ -470,7 +599,7 @@ async function boughtCommand() {
 /** Nhịp bán từng tháng: đang lên hay tàn, bán quanh năm hay một mùa, lãi có phải nhờ đốt quảng cáo không, khách có trả lại nhiều không. */
 async function rhythmCommand() {
   const store = await storeOf();
-  const { products, lastMonth } = await loadStore(store);
+  const { products, lastMonth, lastYear } = await loadStore(store);
   const by = opt("by") ?? "niche";
   if (by !== "niche" && by !== "phoi" && by !== "sku") throw new Error("--by=niche|phoi|sku");
   const chosen = pick(products);
@@ -478,21 +607,24 @@ async function rhythmCommand() {
     SELECT sku, sum(abs(ads_fee))::float8 AS ads, sum(abs(return_amount))::float8 AS back FROM (
       SELECT sku, ads_fee, return_amount FROM accounting_sku_monthly WHERE store_id = ${store.id} AND year = ${YEAR}
       UNION ALL SELECT sku, ads_fee, return_amount FROM accounting_fbm_sku_monthly WHERE store_id = ${store.id} AND year = ${YEAR}) x GROUP BY sku`).map((r) => [r.sku, r]));
-  const groups = new Map<string, { q: number[]; revenue: number; profit: number; skus: Set<string>; first: string }>();
+  const before = new Map<string, number[]>();
+  for (const r of lastYear) { const m = before.get(r.sku) ?? Array<number>(12).fill(0); m[r.month - 1] += r.q; before.set(r.sku, m); }
+  const groups = new Map<string, { q: number[]; old: number[]; revenue: number; closed: number; profit: number; skus: Set<string>; first: string }>();
   for (const p of chosen) {
     const key = by === "sku" ? `${p.sku} (${p.niche} × ${p.phoi})` : by === "phoi" ? p.phoi : `${p.niche} × ${p.phoi}`;
-    const g = groups.get(key) ?? { q: Array<number>(12).fill(0), revenue: 0, profit: 0, skus: new Set<string>(), first: "9999" };
-    for (const m of p.months) { g.q[m.month - 1] += m.q; g.revenue += m.revenue; g.profit += m.profit; }
+    const g = groups.get(key) ?? { q: Array<number>(12).fill(0), old: Array<number>(12).fill(0), revenue: 0, closed: 0, profit: 0, skus: new Set<string>(), first: "9999" };
+    for (const m of p.months) { g.q[m.month - 1] += m.q; g.revenue += m.revenue; g.closed += m.open ? 0 : m.revenue; g.profit += m.profit; }
+    if (!g.skus.has(p.sku)) before.get(p.sku)?.forEach((q, i) => { g.old[i] += q; });
     g.skus.add(p.sku);
     if (p.listing && p.listing < g.first) g.first = p.listing;
     groups.set(key, g);
   }
-  const rows = Array.from(groups).filter(([, g]) => g.revenue > 0).sort((a, b) => b[1].profit - a[1].profit);
-  console.log(`${store.name} · số bán T1–T${lastMonth}/${YEAR} · in ${Math.min(rows.length, Number(opt("limit") ?? 40))}/${rows.length}. Tháng trước ngày lên kệ là 0 vì chưa có hàng, không phải vì hết khách.`);
-  line(by === "sku" ? "SKU" : by, "lên kệ sớm nhất", ...Array.from({ length: lastMonth }, (_, i) => `T${i + 1}`), "lãi$", "quảng cáo/doanh thu", "trả hàng/doanh thu");
+  const rows = Array.from(groups).filter(([, g]) => g.revenue > 0 || g.old.some((q) => q > 0)).sort((a, b) => b[1].profit - a[1].profit);
+  console.log(`${store.name} · số bán T1–T${lastMonth}/${YEAR} · in ${Math.min(rows.length, Number(opt("limit") ?? 40))}/${rows.length}. Tháng trước ngày lên kệ là 0 vì chưa có hàng, không phải vì hết khách. Quảng cáo và trả hàng chỉ tính các tháng đã chốt sổ.`);
+  line(by === "sku" ? "SKU" : by, "lên kệ sớm nhất", ...Array.from({ length: lastMonth }, (_, i) => `T${i + 1}`), `${YEAR - 1} theo tháng (T1 tới T12)`, "lãi$", "quảng cáo/doanh thu", "trả hàng/doanh thu");
   for (const [name, g] of rows.slice(0, Number(opt("limit") ?? 40))) {
     const sum = (key: "ads" | "back") => Array.from(g.skus).reduce((s, sku) => s + (money.get(sku)?.[key] ?? 0), 0);
-    line(name, g.first === "9999" ? "?" : g.first, ...g.q.slice(0, lastMonth), fmt(g.profit), pct(sum("ads") / g.revenue), pct(sum("back") / g.revenue));
+    line(name, g.first === "9999" ? "?" : g.first, ...g.q.slice(0, lastMonth), g.old.some((q) => q > 0) ? g.old.join(" ") : "chưa bán", fmt(g.profit), pct(g.closed ? sum("ads") / g.closed : null), pct(g.closed ? sum("back") / g.closed : null));
   }
 }
 
@@ -546,7 +678,7 @@ function slotCommand() {
  * Quyết định Làm / Bỏ của team nằm ở DB của app: lệnh quét đọc từ đó (loadDecisions) rồi chép vào đây.
  */
 async function withHistory<T>(store: { name: string }, run: (db: postgres.Sql, storeId: string) => Promise<T>): Promise<T> {
-  const target = process.env.RND_HISTORY_URL ?? process.env.DATABASE_URL;
+  const target = HISTORY_URL;
   if (!target) throw new Error("Thiếu DATABASE_URL để ghi lịch sử.");
   const db = postgres(target, { max: 1, connect_timeout: 20, onnotice: () => undefined });
   try {
@@ -662,7 +794,7 @@ async function saveCommand() {
   const dir = editionDir(store.dir);
   const input = JSON.parse(readFileSync(opt("file") ?? join(dir, "ideas.json"), "utf8")) as SavedIdeas;
   if (input.store?.toUpperCase() !== store.name.toUpperCase()) throw new Error(`File ghi store "${input.store}", không phải ${store.name}.`);
-  const { products, pairs, lastMonth } = await loadStore(store);
+  const { products, pairs, lastMonth, openTo } = await loadStore(store);
   const pages = loadPages();
   const freshPage = (kw?: string) => {
     const page = kw ? pages[normalizeKeyword(kw)] : undefined;
@@ -856,7 +988,7 @@ async function saveCommand() {
         FROM niche_research_items WHERE asin = ANY(${asins}) ORDER BY asin`
     : [];
   const data = {
-    store: store.name, year: YEAR, lastMonth, generatedAt: new Date().toISOString(), phoi: input.phoi, ideas,
+    store: store.name, year: YEAR, lastMonth, openTo, generatedAt: new Date().toISOString(), phoi: input.phoi, ideas,
     rejected: input.rejected ?? [], notes: input.notes ?? "", stopRule: STOP_RULE,
   };
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
@@ -928,6 +1060,8 @@ async function main() {
     process.exitCode = 1;
   } finally {
     await sql.end({ timeout: 2 });
+    // Kết nối của các hàm Kế toán, chỉ mở khi phải tính tháng chưa chốt
+    if (process.env.DATABASE_URL === url) await (await import("../lib/db")).closeDatabaseConnection();
   }
 }
 void main();
