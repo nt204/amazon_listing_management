@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import type { AppIdea, AppReport } from "../lib/rnd/store-agent/app-report";
 import { demandGroup, demandWords, filterMarket, pageOneOf, strayKin, withoutStrayKin, type Demand, type MarketAsin } from "../lib/rnd/store-agent/core";
-import { easter, missedOccasion, occasionDemand, planLaunchMonth, reviewReport } from "../lib/rnd/store-agent/review";
+import { easter, missedOccasion, occasionDemand, planLaunchMonth, reviewReport, staleSources } from "../lib/rnd/store-agent/review";
 
 const NOW = new Date("2026-12-26T00:00:00Z");
 const asin = (id: string, title: string, niche = "grandma"): MarketAsin => ({ asin: id, niche, pt: "jewelry dish", material: "ceramic", form: "", title, sales: 60, basis: "asin", price: 16, reviews: 5, age: 100, parent: null });
@@ -12,7 +12,7 @@ const demand = (item: Array<[string, number]>, gift: Array<[string, number]> = [
   return { item: group(item, 5000), gift: group(gift, 10000), from: null, to: null, terms: { niche, item: [], gift: [], not: [] }, other: [] };
 };
 const idea = (o: Partial<AppIdea>): AppIdea => ({ direction: "ngach_moi", niche: "boston", phoi: "glass ornament", decision: "Nên làm", label: "Nên làm", reason: "", plan: [], risk: "", launch: null, ...o } as AppIdea);
-const report = (ideas: AppIdea[], rejected: AppReport["rejected"] = []): AppReport => ({ store: "X", year: 2026, lastMonth: 11, generatedAt: NOW.toISOString(), ideas, rejected } as unknown as AppReport);
+const report = (ideas: AppIdea[], rejected: AppReport["rejected"] = []): AppReport => ({ store: "X", year: 2026, lastMonth: 11, marketDate: "2026-12-25", notes: "Số bán dừng ở tháng 11.", generatedAt: NOW.toISOString(), ideas, rejected } as unknown as AppReport);
 const problems = (r: AppReport) => reviewReport(r).map((i) => i.problem).join("\n");
 
 test("bà cố, mẹ chồng, mẹ đỡ đầu không được đếm cho bà, mẹ", () => {
@@ -70,4 +70,13 @@ test("mẫu vẽ cho dịp hẹp: tách riêng lượt tìm có nhắc dịp đ�
   // Dịp chính là ngách, hoặc chỉ nhắc tới mẫu gốc, thì không tách
   assert.equal(occasionDemand("graduation", ["Mẫu 1: ngày ra trường"], d), null);
   assert.equal(occasionDemand("first job", ["Mẫu 1: cốc cà phê, cùng kiểu với mẫu ra trường đang win"], d), null);
+});
+
+test("số cũ so với ngày lập thì phải nói ra; có tháng chưa chốt sổ thì tính theo ngày đơn cuối", () => {
+  const base = { year: 2026, lastMonth: 11, openTo: null, marketDate: "2026-12-25", generatedAt: NOW.toISOString(), notes: "" };
+  assert.match(staleSources(base).join(), /dừng trước ngày lập 26 ngày/);
+  assert.deepEqual(staleSources({ ...base, notes: "Số bán của store dừng ở ngày 25/11 vì đơn chưa được nhập." }), []);
+  assert.deepEqual(staleSources({ ...base, lastMonth: 12, openTo: "2026-12-24" }), []);
+  assert.match(staleSources({ ...base, lastMonth: 12, openTo: "2026-12-24", marketDate: "2026-11-20" }).join(), /thị trường cũ 36 ngày/);
+  assert.match(staleSources({ ...base, lastMonth: 12, openTo: "2026-12-24", marketDate: null }).join(), /không rõ số thị trường/);
 });

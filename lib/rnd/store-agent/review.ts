@@ -68,12 +68,27 @@ export function occasionDemand(niche: string, plan: string[], demand: Demand | n
 export const occasionNote = (o: { vi: string; volume: number } | null): string =>
   o ? `. Riêng câu có nhắc ${o.vi}: ${o.volume.toLocaleString("en-US")} lượt` : "";
 
+/** Số cũ hơn chừng này ngày so với ngày lập thì báo cáo phải nói ra. */
+export const STALE_DAYS = 14;
+/** Số bán hoặc số thị trường dừng sớm mà phần ghi chú không nhắc tới. */
+export function staleSources(r: Pick<AppReport, "year" | "lastMonth" | "openTo" | "marketDate" | "generatedAt" | "notes">): string[] {
+  const made = new Date(r.generatedAt).getTime();
+  const old = (date: string | number) => Math.floor((made - (typeof date === "number" ? date : Date.parse(date))) / 864e5);
+  const sales = old(r.openTo ?? Date.UTC(r.year, r.lastMonth, 0));
+  const out: string[] = [];
+  if (sales > STALE_DAYS && !/số bán[^.]*(?:dừng|chỉ (?:có )?tới|thiếu)/i.test(r.notes)) out.push(`số bán của store dừng trước ngày lập ${sales} ngày: tải lại, hoặc ghi rõ trong notes "số bán dừng ở …"`);
+  if (!r.marketDate) out.push("không rõ số thị trường tới ngày nào: chạy sync rồi save lại");
+  else if (old(r.marketDate) > STALE_DAYS && !/thị trường[^.]*(?:dừng|chỉ (?:có )?tới|cũ)/i.test(r.notes)) out.push(`số thị trường cũ ${old(r.marketDate)} ngày: chạy sync, hoặc ghi rõ trong notes`);
+  return out;
+}
+
 const pair = (niche: string, phoi: string) => `${nicheKey(niche)}|${phoi.trim().toLowerCase()}`;
 
 export function reviewReport(r: AppReport): Issue[] {
   const issues: Issue[] = [];
   const now = new Date(r.generatedAt);
   const kept = new Map(r.ideas.map((i) => [pair(i.niche, i.phoi), i]));
+  for (const problem of staleSources(r)) issues.push({ at: "Cả báo cáo", problem });
   const dropped = r.rejected.flatMap((x) => splitNiches(x.niche).map((niche) => ({ ...x, niche })));
 
   for (const i of r.ideas) {

@@ -18,6 +18,7 @@ const BRANDS = [
   "nightmare before christmas", "jack skellington", "christmas vacation", "griswold", "vacation movie", "sonic the hedgehog", "hunger games", "jurassic park", "jurassic world",
   "dolly parton", "dr pepper", "home alone", "polar express", "one piece", "demon hunters", "gta", "dungeons and dragons", "dungeon crawler carl",
   "michael jackson", "the office", "world cup", "wizard of oz", "hallmark", "strawberry shortcake", "texas roadhouse",
+  "lego", "black rifle coffee",
 ];
 
 /** Tên đội / biệt danh riêng (không trùng từ thường). */

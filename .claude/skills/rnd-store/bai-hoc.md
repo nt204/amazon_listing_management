@@ -24,6 +24,16 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 - **Vì sao nghĩ sai:** nhìn số 0 mà không hỏi vì sao bằng 0. Các mẫu đó mới lên kệ tháng 6–7, và số bán của báo cáo dừng ở tháng 11.
 - **Lần sau:** trước mọi câu "không bán", "chỉ bán", "không ai tìm", xem ngày lên kệ và ngày cuối của dữ liệu.
 
+### Có gì dùng nấy, không hỏi còn thiếu gì
+- **Sai:** ngày 26/12 vẫn phân tích bằng số bán dừng ở tháng 11. Tháng 12 chiếm hơn một phần tư số bán cả năm của MALFIRST; 33 cặp đã win bị coi là chưa win. EKASPEEK bị kết luận "chưa rõ mạnh gì" với 16 cặp win, thật ra là 50.
+- **Vì sao nghĩ sai:** bảng tháng của kế toán gọn, đủ mọi khoản phí, tổng cộng khớp từng đồng, nên tưởng là đủ. Khớp chỉ nói phần đang có là đúng, không nói phần đang thiếu.
+- **Lần sau:** trước khi phân tích, liệt kê từng nguồn số kèm **ngày đầu và ngày cuối**, so với hôm nay. Khoảng trống nào rơi đúng mùa bán thì phải lấp trước, không lấp được thì nói ngay ở đầu báo cáo.
+
+### Mẫu ngừng bán không phải ngách thua
+- **Sai:** đếm mẫu "christian × resin" của BOZSPACER, "home × ceramic ornament" của FASTPEACE là thua, trong khi năm trước chúng bán hàng nghìn cái.
+- **Vì sao nghĩ sai:** chỉ nhìn một năm nên thấy số 0 là thấy thua.
+- **Lần sau:** nhìn hai năm. Từng bán được mà tụt thì câu hỏi là "vì sao tụt": hết hàng, hình cũ, bị chép, giá, hay mốt đã qua. Mỗi câu trả lời dẫn tới một việc khác nhau.
+
 ### Tin nhãn như tin sự thật
 - **Sai:** đếm thắng thua theo nhãn ngách mà chưa đọc sản phẩm. WARMSTOREY bị kết luận "không có kiểu nào hay thắng", trong khi đọc theo tên thật thì ornament địa danh thắng 4/5.
 - **Vì sao nghĩ sai:** nhãn được ghi để quản lý hàng, không phải để phân tích. EKASPEEK ghi "traveling" cho Ý, Ireland, Jamaica, Costa Rica; ghi "engineer" cho mẫu EMT; ghi "pig" cho mẫu nai sừng tấm.
@@ -62,7 +72,7 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 ### Gọi tên một đằng, tính một nẻo
 - **Sai:** gọi là "mức sàn" lượt tìm mà lấy mức giữa của các mẫu đang win, nên nửa số mẫu win của chính store bị coi là thiếu người tìm.
 - **Vì sao nghĩ sai:** không đem thước mới đo thử vào thứ đã biết đáp án.
-- **Lần sau:** ngưỡng nào cũng thử lên các mẫu đã win trước. Nó gạt bỏ nhiều mẫu win thì ngưỡng sai, không phải mẫu sai.
+- **Lần sau:** ngưỡng nào cũng thử lên các mẫu đã win trước. Nó gạt bỏ nhiều mẫu win thì ngưỡng sai, không phải mẫu sai. Cách tính mới cũng vậy: lãi tính từ đơn, đem thử lên tháng 11 đã chốt sổ thì cao hơn sổ 31% ở LIMIMA, nên phải trừ phần chênh trước khi dùng cho tháng 12.
 
 ### Vá kết quả thay vì sửa cách nghĩ
 - **Sai:** sửa tay từng câu trong báo cáo; rồi lại đi sang cực kia, viết danh sách chữ cứng cho máy tự quyết.

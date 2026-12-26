@@ -162,7 +162,7 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 - Mẫu ghi năm: bản năm mới là **biến thể mới có mã riêng**, không thay hình trên listing cũ (kho còn hàng năm cũ, khách nhận nhầm).
 - Vẽ công trình, tượng, khách sạn, tác phẩm nơi công cộng: ghi vào `plan` là phải hỏi quyền dùng hình, kèm một cảnh thay thế không vướng. Hạt đậu Cloud Gate ở Chicago là tác phẩm có bản quyền.
 
-**7c. `soat`.** `save` và `publish` tự chạy bộ luật ở `lib/rnd/store-agent/review.ts` và từ chối nếu còn mâu thuẫn; `soat --store=X --app` soát bản đang hiện trên app. Luật đang có: đếm lẫn người nhận khác (bà cố, con dâu, mẹ kế, mẹ đỡ đầu), hai lịch trên một thẻ, lên kệ không kịp dịp, "chỉ bán tới tháng X" khi số bán dừng ở tháng X, "nhiều người gõ nhất" sai với số, vừa giữ vừa loại, loại chỉ vì chưa có mẫu bán mạnh, bảo thử món khác mà món đó cũng đã loại.
+**7c. `soat`.** `save` và `publish` tự chạy bộ luật ở `lib/rnd/store-agent/review.ts` và từ chối nếu còn mâu thuẫn; `soat --store=X --app` soát bản đang hiện trên app. Luật đang có: số bán hoặc số thị trường cũ hơn 14 ngày mà `notes` không nói, đếm lẫn người nhận khác (bà cố, con dâu, mẹ kế, mẹ đỡ đầu), hai lịch trên một thẻ, lên kệ không kịp dịp, "chỉ bán tới tháng X" khi số bán dừng ở tháng X, "nhiều người gõ nhất" sai với số, vừa giữ vừa loại, loại chỉ vì chưa có mẫu bán mạnh, bảo thử món khác mà món đó cũng đã loại.
 
 **Khi bị chỉ ra một chỗ sai**, đừng sửa câu đó rồi thôi, cũng đừng vội viết luật:
 1. Tìm **vì sao lúc đó mình nghĩ sai**, ghi vào `bai-hoc.md` theo mẫu ở cuối file. Cùng gốc với bài cũ thì thêm ví dụ vào bài cũ.
