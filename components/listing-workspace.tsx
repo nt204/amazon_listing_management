@@ -247,9 +247,9 @@ const SHOPIFY_GROUP_ICONS: Record<(typeof SHOPIFY_GROUPS)[number]["key"], { icon
   skumap: { icon: PackageIcon, color: "text-amber-600" },
 };
 
-const SIDEBAR_ACCENT_PILL = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] shadow-sm shadow-[var(--ui-accent-2)]/20";
-const SIDEBAR_ACCENT_SUB_ACTIVE = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-bold shadow-sm shadow-[var(--ui-accent-2)]/20";
-const SIDEBAR_ACCENT_DOT = "bg-white ring-2 ring-white/40";
+const SIDEBAR_ACCENT_PILL = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300";
+const SIDEBAR_ACCENT_SUB_ACTIVE = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-bold shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300";
+const SIDEBAR_ACCENT_DOT = "bg-white ring-2 ring-white/40 tet:bg-amber-300 tet:ring-amber-200/50";
 
 interface SidebarSubItemProps {
   active: boolean;
@@ -283,7 +283,7 @@ function SidebarSubItem({
     >
       {active && (
         <span
-          className={`absolute ${indent ? "left-2.5" : "left-1"} top-2 bottom-2 w-1 rounded-full bg-white/90 shadow-xs z-10`}
+          className={`absolute ${indent ? "left-2.5" : "left-1"} top-2 bottom-2 w-1 rounded-full bg-white/90 shadow-xs z-10 tet:bg-amber-300`}
         />
       )}
       <motion.div
@@ -1063,7 +1063,7 @@ function WorkspaceSidebar({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-200 space-y-0.5 pt-1"
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-200 tet:border-amber-300 space-y-0.5 pt-1"
                   >
                     {/* 1. Dashboard */}
                     <SidebarSubItem
@@ -1222,7 +1222,7 @@ function WorkspaceSidebar({
                         />
 
                         {/* 7.1–7.4 Stores, Import, Payout Amount, Phân quyền (trong System Admin) */}
-                        <div className="ml-3 pl-2 border-l border-indigo-200 space-y-0.5 py-0.5">
+                        <div className="ml-3 pl-2 border-l border-indigo-200 tet:border-amber-300 space-y-0.5 py-0.5">
                           <SidebarSubItem
                             active={accountingSection === "stores"}
                             onClick={() => {
@@ -1324,7 +1324,7 @@ function WorkspaceSidebar({
                     animate={{ opacity: 1, height: "auto" }}
                     exit={{ opacity: 0, height: 0 }}
                     transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-lime-200 space-y-0.5 pt-1"
+                    className="overflow-hidden ml-3 pl-2.5 border-l-2 border-lime-200 tet:border-amber-300 space-y-0.5 pt-1"
                   >
                     {SHOPIFY_GROUPS.map((item) => (
                       <SidebarSubItem
@@ -2053,7 +2053,7 @@ export function ListingWorkspace({
           {/* iOS 26+ phủ lớp mờ lên mép trên của app mở từ MH chính, trừ khi có phần tử fixed nền đặc sát mép.
               Vì vậy dưới lg header là fixed, ô trống này giữ chỗ cho nó. */}
           <div aria-hidden="true" className="h-[calc(var(--spacing)*13+env(safe-area-inset-top))] shrink-0 lg:hidden" />
-          <header className={`flex h-[calc(var(--spacing)*13+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-3 sm:px-5 shadow-2xs z-50 max-lg:fixed max-lg:inset-x-0 max-lg:top-0 lg:relative ${viewMode === "ppc" && ppcSection === "new_camp" ? "lg:hidden" : ""}`}>
+          <header className={`ui-season-strip flex h-[calc(var(--spacing)*13+env(safe-area-inset-top))] pt-[env(safe-area-inset-top)] shrink-0 items-center justify-between border-b border-slate-200/80 bg-white px-3 sm:px-5 shadow-2xs z-50 max-lg:fixed max-lg:inset-x-0 max-lg:top-0 lg:relative ${viewMode === "ppc" && ppcSection === "new_camp" ? "lg:hidden" : ""}`}>
             {/* Active View Title & Mobile Hamburger Button */}
             <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
               <button

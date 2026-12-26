@@ -242,7 +242,7 @@ export function Card({
     <div
       data-tour={dataTour}
       onMouseEnter={onMouseEnter}
-      className={`acc-rise rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}
+      className={`acc-rise rounded-2xl border border-slate-200/70 tet:border-amber-300/60 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}
       style={{ animationDelay: `${delay}ms` }}
     >
       {children}

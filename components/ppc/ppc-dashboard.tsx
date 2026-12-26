@@ -3001,7 +3001,7 @@ export function PpcDashboard({
 
       {/* MASTER TOP CONTROL BAR - UNIFIED 1-ROW HEADER */}
       <div className={`border border-slate-200/90 bg-white/95 backdrop-blur-md shadow-2xs ${isEmbedded
-        ? "sticky -top-3 sm:-top-4 md:-top-6 z-40 -mt-3 sm:-mt-4 md:-mt-6 -mx-3 sm:-mx-4 md:-mx-6 mb-3 sm:mb-4 px-3 sm:px-5 py-2 border-x-0 border-t-0"
+        ? "ui-season-strip sticky -top-3 sm:-top-4 md:-top-6 z-40 -mt-3 sm:-mt-4 md:-mt-6 -mx-3 sm:-mx-4 md:-mx-6 mb-3 sm:mb-4 px-3 sm:px-5 py-2 border-x-0 border-t-0"
         : "rounded-xl p-2.5 mb-4"
         }`}>
         <div className="flex items-center justify-between gap-2 sm:gap-3 flex-wrap lg:flex-nowrap">

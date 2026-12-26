@@ -2,6 +2,7 @@
 
 /* plain:… = chỉ áp dụng ở theme ngày thường (không có banner lễ nên đầu trang nền sáng, chữ đậm) */
 @custom-variant plain (&:where([data-ui-theme="default"] *));
+@custom-variant tet (&:where([data-ui-theme="tet"] *));
 
 :root {
   --background: #f8fafc;
@@ -35,6 +36,18 @@
   --ui-accent-text: #b91c1c;
   --ui-accent-soft: #fde8e8;
   --ui-accent-line: #fecaca;
+}
+
+/* Tết: đỏ đi với vàng đồng tiền và xanh lá dong. Chỉ màu tĩnh, không hiệu ứng động. */
+[data-ui-theme="tet"] {
+  --ui-accent-line: #fcd34d;
+}
+
+[data-ui-theme="tet"] .ui-season-strip {
+  background-image: linear-gradient(90deg, #dc2626, #f59e0b 20%, #fcd34d 40%, #15803d 60%, #fcd34d 80%, #dc2626);
+  background-position: bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 3px;
 }
 
 /* Sidebar tối: chữ màu nhấn chàm chìm vào nền xanh đậm */
