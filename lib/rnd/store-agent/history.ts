@@ -1,5 +1,7 @@
 // Lịch sử các cặp phôi × ngách đã xét của từng store (bảng rnd_pair_history): không đưa lại cặp đã bỏ, chỉ ra cặp mới xuất hiện.
 import type { Sql } from "postgres";
+import type { AppReport } from "./app-report";
+import type { ChoiceInput, IdeaChoice } from "./choice";
 import { nicheKey, type ScanItem } from "./scan";
 
 export type PairStatus = "new" | "proposed" | "approved" | "rejected" | "done";
@@ -46,8 +48,8 @@ export async function saveScan(db: Sql, storeId: string, items: ScanItem[]) {
       reviewed_metrics = CASE WHEN rnd_pair_history.status = 'new' THEN NULL ELSE COALESCE(rnd_pair_history.reviewed_metrics, EXCLUDED.metrics) END`;
 }
 
-/** overwrite = false: chỉ điền cho cặp chưa xét (nhập từ báo cáo cũ), không đè lên quyết định đã có. */
-export async function markPairs(db: Sql, storeId: string, marks: Array<{ phoi: string; niche: string; status: PairStatus; reason?: string | null; at?: string }>, overwrite: boolean): Promise<number> {
+/** overwrite = false: chỉ điền cho cặp chưa xét (nhập từ báo cáo cũ), không đè lên quyết định đã có. "newer": chỉ đè khi quyết định mới hơn. */
+export async function markPairs(db: Sql, storeId: string, marks: Array<{ phoi: string; niche: string; status: PairStatus; reason?: string | null; at?: string }>, overwrite: boolean | "newer"): Promise<number> {
   const rows = unique(marks.map((m) => ({
     phoi: m.phoi.trim().toLowerCase(), niche_key: nicheKey(m.niche), niche: m.niche.trim().toLowerCase(), status: m.status, reason: m.reason ?? null, at: m.at ?? new Date().toISOString(),
   })));
@@ -58,6 +60,35 @@ export async function markPairs(db: Sql, storeId: string, marks: Array<{ phoi: s
     FROM jsonb_to_recordset(${db.json(rows as never)}) AS x(phoi text, niche_key text, niche text, status text, reason text, at timestamptz)
     ON CONFLICT (store_id, phoi, niche_key) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, reviewed_at = EXCLUDED.reviewed_at,
       reviewed_metrics = rnd_pair_history.metrics
-    WHERE ${overwrite} OR rnd_pair_history.status = 'new'`;
+    WHERE ${overwrite === true} OR rnd_pair_history.status = 'new'
+      OR (${overwrite === "newer"} AND (rnd_pair_history.reviewed_at IS NULL OR rnd_pair_history.reviewed_at < EXCLUDED.reviewed_at))`;
   return done.count;
+}
+
+export interface DecisionRow { phoi: string; niche_key: string; niche: string; status: "approved" | "rejected" | "proposed"; reason: string | null; reviewed_by_name: string | null; reviewed_at: Date }
+
+/** Quyết định do người bấm trên app, mới nhất trước. "proposed" = đã rút lại. */
+export async function loadDecisions(db: Sql, storeId: string): Promise<DecisionRow[]> {
+  return db<DecisionRow[]>`
+    SELECT phoi, niche_key, niche, status, reason, reviewed_by_name, reviewed_at FROM rnd_pair_history
+    WHERE store_id = ${storeId} AND reviewed_by IS NOT NULL AND reviewed_at IS NOT NULL AND status IN ('approved', 'rejected', 'proposed')
+    ORDER BY reviewed_at DESC LIMIT 2000`;
+}
+
+/** Gắn quyết định vào đúng ý trong báo cáo, theo tên ngách và phôi viết trong báo cáo. */
+export function choicesOf(ideas: AppReport["ideas"], rows: DecisionRow[]): IdeaChoice[] {
+  const by = new Map(rows.map((r) => [pairId(r.phoi, r.niche_key), r]));
+  return ideas.flatMap((i) => {
+    const r = by.get(pairId(i.phoi, nicheKey(i.niche)));
+    return r && r.status !== "proposed" ? [{ niche: i.niche, phoi: i.phoi, status: r.status, reason: r.reason, by: r.reviewed_by_name, at: r.reviewed_at.toISOString() }] : [];
+  });
+}
+
+export async function saveDecision(db: Sql, choice: ChoiceInput, actor: { userId: string; displayName: string }) {
+  await db`
+    INSERT INTO rnd_pair_history (store_id, phoi, niche_key, niche, status, reason, reviewed_by, reviewed_by_name, reviewed_at)
+    VALUES (${choice.storeId}, ${choice.phoi.trim().toLowerCase()}, ${nicheKey(choice.niche)}, ${choice.niche.trim().toLowerCase()},
+      ${choice.status ?? "proposed"}, ${choice.reason}, ${actor.userId}, ${actor.displayName}, NOW())
+    ON CONFLICT (store_id, phoi, niche_key) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason,
+      reviewed_by = EXCLUDED.reviewed_by, reviewed_by_name = EXCLUDED.reviewed_by_name, reviewed_at = EXCLUDED.reviewed_at, reviewed_metrics = rnd_pair_history.metrics`;
 }

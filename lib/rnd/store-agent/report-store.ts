@@ -1,8 +1,10 @@
-// Đọc báo cáo R&D theo store (bảng rnd_store_reports; ghi bằng scripts/rnd-store.sh publish).
+// Đọc báo cáo R&D theo store (bảng rnd_store_reports; ghi bằng scripts/rnd-store.sh publish) và quyết định Làm / Bỏ của team (rnd_pair_history).
 import "server-only";
 
 import { getDatabaseClient } from "../../db";
 import type { AppReport } from "./app-report";
+import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
+import { choicesOf, loadDecisions, saveDecision } from "./history";
 
 export interface ReportStore { id: string; name: string; createdAt: string }
 
@@ -21,4 +23,16 @@ export async function latestReport(storeId: string): Promise<AppReport | null> {
   const [row] = await sql<{ data: AppReport }[]>`
     SELECT data FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
   return row?.data ?? null;
+}
+
+export async function reportChoices(storeId: string, report: AppReport): Promise<IdeaChoice[]> {
+  return choicesOf(report.ideas, await loadDecisions(await getDatabaseClient(), storeId));
+}
+
+/** Lưu quyết định cho một ý trong báo cáo đang hiện; trả lại mọi quyết định của báo cáo. null = báo cáo không còn ý này. */
+export async function chooseIdea(choice: ChoiceInput, actor: { userId: string; displayName: string }): Promise<IdeaChoice[] | null> {
+  const report = await latestReport(choice.storeId);
+  if (!report?.ideas.some((i) => samePair(i, choice) && canDecide(i))) return null;
+  await saveDecision(await getDatabaseClient(), choice, actor);
+  return reportChoices(choice.storeId, report);
 }

@@ -5,11 +5,16 @@ import { useEffect, useRef, useState } from "react";
 import { CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
 import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
+import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { ReportStore } from "@/lib/rnd/store-agent/report-store";
+import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
-interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null }
+interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[] }
+
+/** Quyết định của team đi kèm báo cáo, và chỗ nhận lại khi vừa lưu. */
+interface Choices { storeId: string; choices: IdeaChoice[]; onSaved: (storeId: string, choices: IdeaChoice[]) => void }
 
 const n = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).toLocaleString("en-US"));
 const money = (v: number | null | undefined, digits = 0) =>
@@ -243,7 +248,7 @@ function DemandBlock({ demand }: { demand: Demand }) {
 }
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
-function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
+function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; team: Choices }) {
   const checks: Array<{ ask: string; icon: Icon; card: string; pill: string; text: string; found: string }> = [
     { ask: "Store đã bán được chưa", icon: StorefrontIcon, ...GATE[idea.gates.own.state], found: idea.gates.own.note },
     { ask: "Khách có tìm không", icon: MagnifyingGlassIcon, ...GATE[idea.gates.search.state], found: idea.gates.search.note },
@@ -263,6 +268,7 @@ function IdeaDetail({ report, idea }: { report: AppReport; idea: AppIdea }) {
           <Pill cls={look.pill}>{idea.label}</Pill>
         </div>
         <p className="mt-2 max-w-[88ch] text-[14px]/[22px] font-medium text-slate-900">{idea.reason}</p>
+        {canDecide(idea) && <DecisionBar storeId={team.storeId} idea={idea} choice={team.choices.find((c) => samePair(c, idea))} onSaved={team.onSaved} />}
       </header>
       <ul aria-label="Vì sao kết luận vậy" className="grid gap-3 sm:grid-cols-2 min-[1800px]:grid-cols-4">
         {checks.map((c) => (
@@ -415,7 +421,7 @@ const FitText = ({ portrait }: { portrait: AppReport["phoi"][number] }) => (
   <p><span className="font-bold text-slate-900">Hợp:</span> {portrait.fit.join(", ")}. <span className="font-bold text-slate-900">Không hợp:</span> {portrait.unfit.join(", ")}.</p>
 );
 
-function IdeaList({ report, current, onOpen }: { report: AppReport; current: string; onOpen: (id: string) => void }) {
+function IdeaList({ report, choices, current, onOpen }: { report: AppReport; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
   return (
     <nav aria-label="Danh sách ý" className="space-y-3 [scrollbar-width:thin] lg:max-h-[calc(100dvh-76px)] lg:overflow-y-auto">
       {ideaSections(report.ideas).map((section) => (
@@ -429,7 +435,7 @@ function IdeaList({ report, current, onOpen }: { report: AppReport; current: str
                 <li key={id}>
                   <button type="button" onClick={() => onOpen(id)} aria-current={active || undefined} title={i.label}
                     className={`flex w-full items-baseline justify-between gap-x-3 px-4 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2D8952] ${active ? "bg-[#ECFDF5]" : "hover:bg-slate-50"}`}>
-                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}>{i.niche} × {i.phoi}</span>
+                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choices.find((c) => samePair(c, i))} />{i.niche} × {i.phoi}</span>
                     <span className={`shrink-0 whitespace-nowrap text-[12px] font-semibold ${DECISION_TEXT[i.decision]}`}>{SHORT_LABEL[i.label] ?? i.label}</span>
                   </button>
                 </li>
@@ -449,7 +455,7 @@ const Fold = ({ title, children }: { title: string; children: React.ReactNode })
   </details>
 );
 
-function Report({ report }: { report: AppReport }) {
+function Report({ report, team }: { report: AppReport; team: Choices }) {
   const p = report.products;
   const counts: Array<[string, number]> = [
     ["Tổng SKU", p.total], ["Đang WIN", p.win], ["Win, đang yếu", p.win_weak], ["Có lãi, chưa win", p.profit], ["Lỗ hoặc không bán", p.lose + p.no_sale], ["Mới", p.new],
@@ -483,12 +489,12 @@ function Report({ report }: { report: AppReport }) {
       </div>
       {idea && (
         <div className="grid items-start gap-3 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[384px_minmax(0,1fr)]">
-          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} current={idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
+          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} choices={team.choices} current={idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
           <div ref={detail} className={`min-w-0 scroll-mt-3 ${listOnPhone ? "hidden lg:block" : ""}`}>
             <button type="button" onClick={() => setListOnPhone(true)} className="mb-2 inline-flex items-center gap-1 py-1 font-medium text-[#236E41] lg:hidden">
               <CaretLeftIcon size={14} aria-hidden="true" /> Danh sách ý
             </button>
-            <IdeaDetail key={idOf(idea)} report={report} idea={idea} />
+            <IdeaDetail key={idOf(idea)} report={report} idea={idea} team={team} />
           </div>
         </div>
       )}
@@ -532,6 +538,7 @@ export function RndView() {
   }, [wanted]);
 
   const storeId = wanted ?? data?.storeId ?? "";
+  const onSaved = (id: string, choices: IdeaChoice[]) => setData((d) => (d?.storeId === id ? { ...d, choices } : d));
   return (
     <NicheChristmasShell>
       <div className={pageCls}>
@@ -542,7 +549,7 @@ export function RndView() {
         </PageHeader>
         {error ? <p role="alert" className={`${cardCls} px-4 py-6 text-red-700`}>{error}</p>
           : !data || (data.report && data.storeId !== storeId) ? <p className={`${cardCls} flex items-center gap-2 px-4 py-6 text-slate-800`}><CircleNotchIcon size={18} className="animate-spin" /> Đang tải báo cáo…</p>
-            : data.report ? <Report key={data.storeId} report={data.report} />
+            : data.report ? <Report key={data.storeId} report={data.report} team={{ storeId, choices: data.choices, onSaved }} />
               : <p className={`${cardCls} px-4 py-6 text-slate-800`}>Chưa có store nào có báo cáo R&D.</p>}
       </div>
     </NicheChristmasShell>

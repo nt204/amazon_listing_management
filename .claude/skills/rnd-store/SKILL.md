@@ -40,7 +40,8 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
 | `kw --has="gun gift\|ammo"` | Keyword có sẵn trong kho H10 |
 | `quet --store=X [--item=5000 --gift=10000]` | Quét **mọi** ngách trong dữ liệu × phôi đang win, xếp hạng theo tỷ lệ win của chính store ở từng kiểu ngách. Ra `scan.csv` 100 cặp, khoảng 30% là kiểu store chưa thử đủ. Không tốn AI, không tốn quota. Cặp đã bỏ, đã duyệt, đã có trong báo cáo thì không đưa lại (cặp bỏ hiện lại sau 90 ngày hoặc khi lượt tìm gấp đôi). Store chưa có `demandRule` thì mức lượt tìm tự tính từ các cặp đang win của store đó |
-| `danh-dau --store=X --phoi=… --niche="a\|b" --status=approved\|rejected\|new --reason=…` | Ghi quyết định vào lịch sử của store (`rnd_pair_history`, hiện ở DB local). Bỏ cặp nào thì ghi ngay cặp đó kèm lý do |
+| `y-kien --store=X` | Team R&D đã bấm **Làm / Bỏ** ý nào trên app, ai bấm, vì sao bỏ. Lệnh `quet` tự đọc các quyết định này nên không đưa lại cặp team đã bỏ |
+| `danh-dau --store=X --phoi=… --niche="a\|b" --status=approved\|rejected\|new --reason=…` | AI tự ghi cặp mình đã xét rồi bỏ (`rnd_pair_history` ở DB local). Bỏ cặp nào thì ghi ngay cặp đó kèm lý do. Không dùng để ghi thay ý kiến của team |
 | `khe --pt="jewelry dish\|trinket dish" [--min=300]` | Ngách nào có người tìm đúng món này mà còn dưới 30 mẫu. Mới là danh sách để nghĩ |
 | `trang1 --kw="a;b" [--text=] [--not=]` | Mở trang 1 Amazon: bao nhiêu ô đúng ngách, kèm nhãn "50+ bought in past month" và giá từng ô. Lưu lại 30 ngày cho `save` |
 | `soi --text= --pt= [--not=] [--page="kw"] --name=ten` | Ghép ảnh mẫu bán chạy của người khác thành một tấm; mở bằng Read |
@@ -54,7 +55,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 ## Các bước
 
-**0. Store này bán được nhờ cái gì.** Chạy `products` cho các SKU bán nhiều nhất và đọc cột tên thật, chạy `ra-don` và `ra-don --lac`, `nhip`. Viết 3–5 câu bằng lời của mình: ai mua, mua vào dịp nào, store hơn người khác ở đâu (in sẵn hay in tên theo yêu cầu, FBA hay FBM). Nhãn ngách ở Bảng mã ghi để quản lý hàng, có thể quá rộng hoặc sai: đọc tên thật rồi mới tin tỷ lệ win theo kiểu ngách. Hiểu chưa ra thì chưa sang bước sau.
+**0. Store này bán được nhờ cái gì.** Store đã có báo cáo thì chạy `y-kien` trước: với từng ý bị bỏ, hỏi lý do đó chỉ đúng cho ý này hay là một cách nghĩ sai lặp lại; nếu lặp lại thì ghi vào [bai-hoc.md](bai-hoc.md) và soát các ý khác cùng kiểu. Rồi chạy `products` cho các SKU bán nhiều nhất và đọc cột tên thật, chạy `ra-don` và `ra-don --lac`, `nhip`. Viết 3–5 câu bằng lời của mình: ai mua, mua vào dịp nào, store hơn người khác ở đâu (in sẵn hay in tên theo yêu cầu, FBA hay FBM). Nhãn ngách ở Bảng mã ghi để quản lý hàng, có thể quá rộng hoặc sai: đọc tên thật rồi mới tin tỷ lệ win theo kiểu ngách. Hiểu chưa ra thì chưa sang bước sau.
 
 **1. Cặp nào win.** Chạy `pairs`. Chọn 2–4 phôi và 3–6 ngách mạnh theo **lãi**, xem cả cột "lãi 3 tháng" (đang lên hay đang tàn) và "SKU win/đã test" (win nhờ một mẫu hay cả dòng). Số liệu mỏng thì ghi rõ trong `notes`.
 
