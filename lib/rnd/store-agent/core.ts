@@ -289,7 +289,7 @@ export interface KeywordInfo {
   /** Helium 10, lượt tìm/tháng lúc tra. null = H10 chưa có số. */
   volume: number | null;
   trend: number | null; competing: number | null; fetchedAt: string | null;
-  /** Điểm IQ của Helium 10. null = lượt tra trước 28/12/2026, khi đó chưa lưu. */
+  /** Điểm IQ của Helium 10: số đã lưu, chưa lưu thì iqOf. */
   iq?: number | null;
   /** SellerSprite 12 tháng gần nhất (thang ước tính khác H10 — chỉ dùng xem mùa). */
   months: Array<{ month: string; volume: number }>;
@@ -299,6 +299,13 @@ export interface Season {
   /** Tháng thường (trung vị 12 tháng) và đỉnh, theo SellerSprite. */
   usual: number; peak: number; peakMonth: number; seasonal: boolean;
 }
+
+/**
+ * IQ của Helium 10 = lượt tìm / số sản phẩm cạnh tranh × 1.000, làm tròn; một trong hai bằng 0 thì IQ là 0.
+ * Đối chiếu ngày 28/12/2026 với 1.000 từ khoá Magnet trả về: khớp hết. Nhờ vậy từ đã tra trước đó có IQ mà không tốn thêm lượt.
+ */
+export const iqOf = (volume: number | null, competing: number | null): number | null =>
+  volume == null || competing == null ? null : competing > 0 ? Math.round((volume / competing) * 1000) : 0;
 
 /** 12 tháng gần nhất, cũ trước mới sau. */
 export const lastYear = (months: KeywordInfo["months"]) => [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);

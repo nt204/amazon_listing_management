@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { iqOf } from "../lib/rnd/store-agent/core";
 import {
   analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
   ownGate, pageOneOf, refPicks, seenOnPages, withBought, pairsOf, phoiPrice, proven, sameDesigns, sameKeywords, sameKind, samePriceClass, searchGate, seasonKeywordOf, seasonOf, snapshotSales, soldText, targetCrowdGate, targetGate, thinSlots, trackRecord, usualVolume,
@@ -363,4 +364,11 @@ test("mẫu tham khảo: khác phôi thì phải đúng ngách, ngách sát bên
 test("câu chấm thị trường ghi rõ chất liệu đã đếm, không để hiểu là cả Amazon", () => {
   assert.equal(marketGate(marketStat([]), true, 0, "glass").note, "Chưa có mẫu kính nào đo được bán từ 50 cái/tháng");
   assert.match(marketGate(marketStat([]), true, 0).note, /^Chưa có mẫu nào đo được/);
+});
+
+test("IQ tính đúng như Helium 10 ghi", () => {
+  assert.equal(iqOf(86633, 20000), 4332);
+  assert.equal(iqOf(505, 0), 0);
+  assert.equal(iqOf(null, 1000), null);
+  assert.equal(iqOf(900, null), null);
 });
