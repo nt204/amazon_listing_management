@@ -1,9 +1,11 @@
 "use client";
 
 import { createContext, useContext, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { parseUiTheme, UI_THEME_ASSETS, type UiTheme, type UiThemeSlot } from "@/lib/ui-theme";
+import { parseUiTheme, uiSceneFor, uiSceneSrc, UI_THEME_ASSETS, type UiTheme, type UiThemeSlot } from "@/lib/ui-theme";
 
 const UiThemeContext = createContext<UiTheme>("default");
+const UiDayContext = createContext(0);
+const UiTabContext = createContext("");
 
 const PREVIEW_KEY = "nce-ui-theme-preview";
 
@@ -24,13 +26,20 @@ function readPreview(): UiTheme | null {
 
 const subscribe = () => () => {};
 
-export function UiThemeProvider({ theme, children }: { theme: UiTheme; children: ReactNode }) {
+export function UiThemeProvider({ theme, day, children }: { theme: UiTheme; day: number; children: ReactNode }) {
   const active = useSyncExternalStore(subscribe, () => readPreview() ?? theme, () => theme);
   useEffect(() => {
     document.documentElement.dataset.uiTheme = active;
   }, [active]);
-  return <UiThemeContext.Provider value={active}>{children}</UiThemeContext.Provider>;
+  return (
+    <UiDayContext.Provider value={day}>
+      <UiThemeContext.Provider value={active}>{children}</UiThemeContext.Provider>
+    </UiDayContext.Provider>
+  );
 }
+
+/** Đặt tên tab cho phần bên trong để banner của nó chọn đúng cảnh (tên tab: SCENE_TABS trong lib/ui-theme.ts). */
+export const UiTab = UiTabContext.Provider;
 
 export const useUiTheme = () => useContext(UiThemeContext);
 
@@ -49,11 +58,12 @@ export function ThemeImage({
   priority?: boolean;
 }) {
   const asset = useUiThemeAssets()[slot];
+  const day = useContext(UiDayContext);
   if (!asset) return null;
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={asset.src}
+      src={asset.byDay ? asset.byDay[day % asset.byDay.length] : asset.src}
       alt={alt}
       width={asset.width}
       height={asset.height}
@@ -69,6 +79,8 @@ export function ThemeImage({
 /** Banner đầu trang của các màn Ngách (bản dài hơn cho màn hình rộng). */
 export function NicheHeaderBanner() {
   const { nicheHeader, nicheHeaderWide } = useUiThemeAssets();
+  const theme = useUiTheme();
+  const scene = uiSceneFor(theme, useContext(UiTabContext), useContext(UiDayContext));
   if (!nicheHeader) return null;
   return (
     <div
@@ -76,9 +88,9 @@ export function NicheHeaderBanner() {
       className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[var(--ui-banner)] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
     >
       <picture className="block h-full w-full">
-        {nicheHeaderWide && <source media="(min-width: 1500px)" srcSet={nicheHeaderWide.src} />}
+        {nicheHeaderWide && <source media="(min-width: 1500px)" srcSet={scene ? uiSceneSrc(theme, `${scene}-wide`) : nicheHeaderWide.src} />}
         <img
-          src={nicheHeader.src}
+          src={scene ? uiSceneSrc(theme, scene) : nicheHeader.src}
           alt=""
           width={nicheHeader.width}
           height={nicheHeader.height}
@@ -89,6 +101,19 @@ export function NicheHeaderBanner() {
         />
       </picture>
       <div className="absolute inset-x-0 bottom-0 h-8 bg-gradient-to-b from-transparent to-slate-50" />
+    </div>
+  );
+}
+
+/** Cảnh nhỏ lấp khoảng trống giữa tiêu đề và cụm nút của thanh trên cùng; hết chỗ thì tự ẩn, không đè lên nút. */
+export function ThemeStripDecor({ tab }: { tab: string }) {
+  const theme = useUiTheme();
+  // Lệch cảnh so với banner của cùng tab để không thấy hai lần một hình
+  const scene = uiSceneFor(theme, tab, useContext(UiDayContext), 4);
+  if (!scene) return null;
+  return (
+    <div aria-hidden="true" className="ui-strip-decor">
+      <div style={{ backgroundImage: `url("${uiSceneSrc(theme, `strip-${scene}`)}")` }} />
     </div>
   );
 }

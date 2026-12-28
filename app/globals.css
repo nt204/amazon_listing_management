@@ -48,27 +48,43 @@
   --ui-banner: #bfe5fb;
 }
 
-/* Thanh trên cùng: vạch màu ở đáy + nền trời nhạt; màn đủ rộng thì thêm đàn dê ở khoảng trống sau tiêu đề */
+/* Thanh trên cùng: vạch màu ở đáy + nền trời nhạt */
 [data-ui-theme="tet"] .ui-season-strip {
-  --strip: linear-gradient(90deg, #15803d, #facc15 25%, #f59e0b 45%, #dc2626 55%, #facc15 75%, #15803d) bottom / 100% 3px no-repeat;
-  --strip-sky: linear-gradient(180deg, #cdeafd, #f3fbff);
-  background: var(--strip), var(--strip-sky);
-
-  @media (min-width: 1280px) {
-    background: var(--strip), url("/themes/tet/topbar.webp") 408px calc(100% - 3px) / 142px 40px no-repeat, var(--strip-sky);
-  }
+  background:
+    linear-gradient(90deg, #15803d, #facc15 25%, #f59e0b 45%, #dc2626 55%, #facc15 75%, #15803d) bottom / 100% 3px no-repeat,
+    linear-gradient(180deg, #cdeafd, #f3fbff);
 }
 
-/* Dải làng quê ở cuối trang (attachment local: nằm ở đáy nội dung, cuộn cùng trang, không lòi ra giữa các thẻ).
-   Chỉ gắn .ui-season-page cho màn cuộn cả trang; màn có bảng chiếm hết chiều cao thì không gắn. */
-@media (min-width: 640px) {
-  [data-ui-theme="tet"] .ui-season-page {
-    padding-bottom: 116px;
-    background-image: url("/themes/tet/page-bottom.webp");
-    background-attachment: local;
-    background-position: bottom;
-    background-repeat: repeat-x;
-    background-size: auto 110px;
+/* Cảnh nhỏ giữa tiêu đề và cụm nút (ThemeStripDecor): tự co theo chỗ trống, hẹp quá thì ẩn */
+.ui-strip-decor {
+  display: none;
+
+  @media (min-width: 1024px) {
+    display: block;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 40px;
+    align-self: flex-end;
+    margin: -8px 10px 3px;
+    container-type: inline-size;
+    pointer-events: none;
+  }
+
+  & > div {
+    height: 100%;
+    background: center bottom / 600px 40px no-repeat;
+    mask-image: linear-gradient(90deg, transparent, #000 20px, #000 calc(100% - 20px), transparent);
+
+    /* Chỗ hẹp (PPC): chỉ hiện hình chính ở giữa ảnh, 92px quanh tâm luôn trống hình khác */
+    @container (max-width: 240px) {
+      width: min(92px, 100%);
+      margin-inline: auto;
+      mask-image: none;
+    }
+
+    @container (max-width: 68px) {
+      display: none;
+    }
   }
 }
 

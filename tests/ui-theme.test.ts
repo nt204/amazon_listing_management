@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import test from "node:test";
-import { parseUiTheme, UI_THEME_ASSETS, UI_THEME_SCHEDULE, uiThemeForDate } from "../lib/ui-theme";
+import { parseUiTheme, uiDayNumber, uiSceneFor, uiSceneSrc, UI_THEME_ASSETS, UI_THEME_SCENES, UI_THEME_SCHEDULE, uiThemeForDate, type UiTheme } from "../lib/ui-theme";
 
 const at = (vn: string) => uiThemeForDate(new Date(`${vn}+07:00`));
 
@@ -27,16 +27,36 @@ test("lịch theme: ngày hợp lệ, không chồng nhau", () => {
 test("mọi ảnh theme đều có file, Tết đủ ảnh như Noel", () => {
   for (const [theme, assets] of Object.entries(UI_THEME_ASSETS)) {
     for (const [slot, asset] of Object.entries(assets)) {
-      assert.ok(existsSync(`public${asset.src.split("?")[0]}`), `${theme}.${slot}: thiếu ${asset.src}`);
+      for (const src of [asset.src, ...(asset.byDay ?? [])]) {
+        assert.ok(existsSync(`public${src.split("?")[0]}`), `${theme}.${slot}: thiếu ${src}`);
+      }
     }
   }
   assert.deepEqual(Object.keys(UI_THEME_ASSETS.tet).sort(), Object.keys(UI_THEME_ASSETS.christmas).sort());
 });
 
-test("ảnh nền theme gọi từ globals.css đều có file", () => {
-  const urls = [...readFileSync("app/globals.css", "utf8").matchAll(/url\("(\/themes\/[^"]+)"\)/g)].map((m) => m[1]);
-  assert.ok(urls.length > 0);
-  for (const url of urls) assert.ok(existsSync(`public${url}`), `thiếu ${url}`);
+test("cảnh theo tab: đủ file, tab cạnh nhau khác cảnh, sang ngày đổi cảnh, banner không trùng thanh trên", () => {
+  for (const [theme, scenes] of Object.entries(UI_THEME_SCENES)) {
+    for (const scene of scenes) {
+      for (const file of [scene, `${scene}-wide`, `strip-${scene}`]) {
+        const src = uiSceneSrc(theme as UiTheme, file);
+        assert.ok(existsSync(`public${src}`), `thiếu ${src}`);
+      }
+    }
+  }
+  const day = uiDayNumber(new Date("2027-01-20T09:00:00+07:00"));
+  const niche = ["explore", "newreleases", "requests", "stores", "favorites", "rnd", "scanner"].map((k) => uiSceneFor("tet", `niche/${k}`, day));
+  assert.equal(new Set(niche).size, niche.length);
+  assert.notEqual(uiSceneFor("tet", "ppc/targets", day), uiSceneFor("tet", "ppc/campaigns", day));
+  assert.notEqual(uiSceneFor("tet", "ppc/targets", day), uiSceneFor("tet", "ppc/targets", day + 1));
+  assert.notEqual(uiSceneFor("tet", "niche/rnd", day), uiSceneFor("tet", "niche/rnd", day, 4));
+  assert.equal(uiSceneFor("christmas", "niche/rnd", day), null);
+});
+
+test("số ngày đổi lúc nửa đêm giờ Việt Nam", () => {
+  const at = (vn: string) => uiDayNumber(new Date(`${vn}+07:00`));
+  assert.equal(at("2027-01-20T00:00:00"), at("2027-01-20T23:59:59"));
+  assert.equal(at("2027-01-21T00:00:00"), at("2027-01-20T23:59:59") + 1);
 });
 
 test("chỉ nhận tên theme có thật", () => {

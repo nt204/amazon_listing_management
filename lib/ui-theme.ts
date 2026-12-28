@@ -17,6 +17,8 @@ export interface UiThemeImage {
   height: number;
   /** object-position khi ảnh bị cắt theo khung (mặc định theo class của component). */
   position?: string;
+  /** Nhiều bản cùng cỡ, mỗi ngày hiện một bản (thay cho src). */
+  byDay?: readonly string[];
 }
 
 export type UiThemeSlot =
@@ -76,10 +78,14 @@ export const UI_THEME_ASSETS: Record<UiTheme, Partial<Record<UiThemeSlot, UiThem
   tet: {
     ...RED_CALENDAR,
     // Neo về bên trái để cảnh vật không chạy ra sau tiêu đề khi màn hình hẹp
-    dashboardHeader: { ...image("/themes/tet/dashboard-header.webp", 2172, 724), position: "8% 0%" },
+    dashboardHeader: {
+      ...image("/themes/tet/dashboard-header.webp", 2172, 724),
+      position: "8% 0%",
+      byDay: ["/themes/tet/dashboard-header.webp", "/themes/tet/dashboard-lan.webp", "/themes/tet/dashboard-thuyen.webp"],
+    },
     // Neo giữa: màn càng rộng ảnh càng cắt đều trên dưới, Thần Tài không bị mất đầu
-    nicheHeader: { ...image("/themes/tet/niche-header.webp", 1672, 185), position: "50% 50%" },
-    nicheHeaderWide: image("/themes/tet/niche-header-wide.webp", 2172, 230),
+    nicheHeader: { ...image("/themes/tet/scenes/lan.webp", 1672, 185), position: "50% 50%" },
+    nicheHeaderWide: image("/themes/tet/scenes/lan-wide.webp", 2172, 230),
     chatHeader: image("/themes/tet/chat-header.webp", 960, 320),
     sidebarHeader: image("/themes/tet/sidebar-header.webp", 640, 257),
     logo: image("/themes/tet/logo.webp", 240, 118),
@@ -96,12 +102,43 @@ export const UI_THEME_ASSETS: Record<UiTheme, Partial<Record<UiThemeSlot, UiThem
   },
 };
 
+/**
+ * Cảnh trang trí thay đổi theo tab. Mỗi cảnh có 3 file trong public/themes/<theme>/scenes:
+ * <cảnh>.webp (banner màn Ngách), <cảnh>-wide.webp (bản màn rộng), strip-<cảnh>.webp (thanh trên cùng).
+ */
+export const UI_THEME_SCENES: Partial<Record<UiTheme, readonly string[]>> = {
+  tet: ["lan", "ongdo", "thuyen", "noibanh", "thieunhi", "dande", "chohoa", "thantai"],
+};
+
+/** Thứ tự tab như trên menu: hai tab cạnh nhau luôn khác cảnh. Tab chưa khai báo dùng cảnh đầu của ngày. */
+const SCENE_TABS = [
+  "listing", "mockups", "sellersprite",
+  "niche/explore", "niche/newreleases", "niche/requests", "niche/stores", "niche/favorites", "niche/rnd", "niche/scanner",
+  "ppc/overview", "ppc/portfolios", "ppc/campaigns", "ppc/targets", "ppc/search_terms", "ppc/skus", "ppc/st_campaigns",
+  "ppc/st_optimization", "ppc/sale_kw", "ppc/new_camp", "ppc/recommendations", "ppc/manual_bid", "ppc/phoi", "ppc/rules",
+  "accounting/dashboard", "accounting/inventory", "accounting/financials", "accounting/kqkd", "accounting/kpi",
+  "accounting/stores", "accounting/import", "accounting/access",
+  "shopify", "kanban", "settings",
+];
+
+/** Cảnh của một tab trong ngày; sang ngày mới cả bộ xoay đi một cảnh. shift: chọn cảnh khác cho chỗ thứ hai trên cùng tab. */
+export function uiSceneFor(theme: UiTheme, tab: string, day: number, shift = 0): string | null {
+  const scenes = UI_THEME_SCENES[theme];
+  if (!scenes) return null;
+  return scenes[(Math.max(0, SCENE_TABS.indexOf(tab)) + day + shift) % scenes.length];
+}
+
+export const uiSceneSrc = (theme: UiTheme, file: string) => `/themes/${theme}/scenes/${file}.webp`;
+
 const VN_DATE = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh", year: "numeric", month: "2-digit", day: "2-digit" });
 
 export function uiThemeForDate(now: Date): UiTheme {
   const today = VN_DATE.format(now);
   return UI_THEME_SCHEDULE.find((s) => today >= s.from && today <= s.to)?.theme ?? "default";
 }
+
+/** Số thứ tự ngày theo giờ Việt Nam, để đổi cảnh mỗi ngày. */
+export const uiDayNumber = (now: Date) => Math.floor(Date.parse(VN_DATE.format(now)) / 86_400_000);
 
 export function parseUiTheme(value: string | null | undefined): UiTheme | null {
   return UI_THEMES.find((t) => t === value) ?? null;

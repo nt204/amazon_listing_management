@@ -3,7 +3,7 @@ import { Plus_Jakarta_Sans } from "next/font/google";
 import "./globals.css";
 import { H10CrawlToaster } from "@/components/h10-crawl";
 import { UiThemeProvider } from "@/components/ui-theme";
-import { parseUiTheme, uiThemeForDate } from "@/lib/ui-theme";
+import { parseUiTheme, uiDayNumber, uiThemeForDate } from "@/lib/ui-theme";
 
 const plusJakartaSans = Plus_Jakarta_Sans({
   subsets: ["latin", "vietnamese"],
@@ -35,11 +35,12 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   // Các trang đều dựng theo từng request nên theme theo mùa đúng ngày ở mỗi lần tải trang
   // UI_THEME (tet / christmas / default) trong .env.local: ép theme để xem thử trên máy dev, server production không đặt
-  const theme = parseUiTheme(process.env.UI_THEME) ?? uiThemeForDate(new Date());
+  const now = new Date();
+  const theme = parseUiTheme(process.env.UI_THEME) ?? uiThemeForDate(now);
   return (
     <html lang="vi" data-ui-theme={theme} className={`h-full ${plusJakartaSans.variable}`}>
       <body className="h-full antialiased selection:bg-indigo-500 selection:text-white">
-        <UiThemeProvider theme={theme}>
+        <UiThemeProvider theme={theme} day={uiDayNumber(now)}>
           {children}
           <H10CrawlToaster />
         </UiThemeProvider>

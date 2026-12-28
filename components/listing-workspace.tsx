@@ -2,7 +2,7 @@
 
 import { PpcH10UpdatedNote } from "@/components/ppc/ppc-h10-updated-note";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
-import { ThemeImage, useUiThemeAssets } from "@/components/ui-theme";
+import { ThemeImage, ThemeStripDecor, UiTab, useUiThemeAssets } from "@/components/ui-theme";
 import { NICHE_RESEARCH_TOURS } from "@/lib/guide/niche-research-tours";
 import { canUseNicheResearch } from "@/lib/niche-research/access";
 import {
@@ -205,6 +205,8 @@ const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: rea
   { key: "rnd", label: "AI R&D", sections: ["rnd"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "list", "nrscan", "runs", "settings", "dictionary"] },
 ];
+/** Mục con của Nghiên cứu ngách → tên tab để chọn cảnh trang trí theo mùa. */
+const nicheSceneTab = (section: NicheSection) => NICHE_NAV.find((n) => n.sections.includes(section))?.key ?? "explore";
 const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "stores", "favorites", "rnd", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
@@ -2133,6 +2135,20 @@ export function ListingWorkspace({
               </h2>
             </div>
 
+            <ThemeStripDecor
+              tab={
+                viewMode === "trello"
+                  ? sidebarTab === "mockups" ? "mockups" : "listing"
+                  : viewMode === "niche"
+                    ? `niche/${nicheSceneTab(nicheSection)}`
+                    : viewMode === "accounting"
+                      ? `accounting/${accountingSection}`
+                      : viewMode === "ppc"
+                        ? `ppc/${ppcSection}`
+                        : viewMode
+              }
+            />
+
             {/* Right Header Items: Trello Config & User Avatar */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
               {viewMode === "accounting" && <div ref={setAccountingFreshnessTarget} className="empty:hidden" />}
@@ -2215,7 +2231,7 @@ export function ListingWorkspace({
               <KanbanBoard currentUser={actor ? { displayName: actor.displayName, email: actor.email } : undefined} />
             </div>
           ) : viewMode === "sellersprite" ? (
-            <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 ui-season-page bg-slate-50 thin-scrollbar">
+            <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
               <SellerSpriteKeywordMiner
                 onImportKeywords={() => {
                   selectView("listing");
@@ -2232,35 +2248,47 @@ export function ListingWorkspace({
                 hidden={!isExploreSection(nicheSection) && !scannerRunOpen}
                 className="relative h-full w-full overflow-x-hidden overflow-y-auto bg-slate-50 thin-scrollbar"
               >
-                <NicheResearchView
-                  tab="market"
-                  onTabChange={() => selectNicheSection("explore")}
-                  origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : nicheSection === "stores" ? "stores" : "scanner"}
-                />
+                <UiTab value="niche/explore">
+                  <NicheResearchView
+                    tab="market"
+                    onTabChange={() => selectNicheSection("explore")}
+                    origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : nicheSection === "stores" ? "stores" : "scanner"}
+                  />
+                </UiTab>
               </div>
               {(nicheSection === "requests" || visitedNicheSections.requests) && (
                 <div hidden={scannerRunOpen || nicheSection !== "requests"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
-                  <ScanRequestsPage active={!scannerRunOpen && nicheSection === "requests"} onOpenRun={openNicheRun} onUnseenChange={setNicheUnseen} />
+                  <UiTab value="niche/requests">
+                    <ScanRequestsPage active={!scannerRunOpen && nicheSection === "requests"} onOpenRun={openNicheRun} onUnseenChange={setNicheUnseen} />
+                  </UiTab>
                 </div>
               )}
               {(nicheSection === "stores" || visitedNicheSections.stores) && (
                 <div hidden={scannerRunOpen || nicheSection !== "stores"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
-                  <StoreRequestsPage onOpenRun={openNicheRun} onUnseenChange={setStoreUnseen} />
+                  <UiTab value="niche/stores">
+                    <StoreRequestsPage onOpenRun={openNicheRun} onUnseenChange={setStoreUnseen} />
+                  </UiTab>
                 </div>
               )}
               {(nicheSection === "favorites" || visitedNicheSections.favorites) && (
                 <div hidden={scannerRunOpen || nicheSection !== "favorites"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
-                  <FavoritesView />
+                  <UiTab value="niche/favorites">
+                    <FavoritesView />
+                  </UiTab>
                 </div>
               )}
               {(nicheSection === "rnd" || visitedNicheSections.rnd) && (
                 <div hidden={scannerRunOpen || nicheSection !== "rnd"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
-                  <RndView />
+                  <UiTab value="niche/rnd">
+                    <RndView />
+                  </UiTab>
                 </div>
               )}
               {(nicheSection === "newreleases" || visitedNicheSections.newreleases) && (
                 <div hidden={scannerRunOpen || nicheSection !== "newreleases"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
-                  <NewReleasesView />
+                  <UiTab value="niche/newreleases">
+                    <NewReleasesView />
+                  </UiTab>
                 </div>
               )}
               {((!isExploreSection(nicheSection) && nicheSection !== "newreleases" && nicheSection !== "requests" && nicheSection !== "stores" && nicheSection !== "favorites" && nicheSection !== "rnd") ||
@@ -2281,11 +2309,13 @@ export function ListingWorkspace({
                     }
                     className="relative h-full w-full overflow-x-hidden overflow-y-auto bg-slate-50 thin-scrollbar"
                   >
-                    <NicheScanAdmin
-                      tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" || nicheSection === "list" ? nicheSection : "scanner"}
-                      onTabChange={selectNicheSection}
-                      onOpenRun={openNicheRun}
-                    />
+                    <UiTab value="niche/scanner">
+                      <NicheScanAdmin
+                        tab={nicheSection === "settings" || nicheSection === "dictionary" || nicheSection === "nrscan" || nicheSection === "list" ? nicheSection : "scanner"}
+                        onTabChange={selectNicheSection}
+                        onOpenRun={openNicheRun}
+                      />
+                    </UiTab>
                   </div>
                 )}
               <GuideAssistant
@@ -2306,7 +2336,7 @@ export function ListingWorkspace({
               />
             </>
           ) : viewMode === "ppc" ? (
-            <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 ui-season-page bg-slate-50 thin-scrollbar">
+            <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
               {/* Các mục PPC không dùng header của PpcDashboard: tự gắn nhãn thời điểm Helium 10 lên trên cùng */}
               {ppcSection === "phoi" || ppcSection === "rules" || ppcSection === "new_camp" ? (
                 <div className="mb-3 flex justify-end">
@@ -2376,7 +2406,7 @@ export function ListingWorkspace({
               </AccountingFreshnessTarget.Provider>
             </div>
           ) : viewMode === "shopify" ? (
-            <div className="font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 ui-season-page bg-slate-50 thin-scrollbar">
+            <div className="font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
               <ShopifyWorkspace section={shopifySection} onSectionChange={selectShopifySection} />
             </div>
           ) : viewMode === "fulfill" ? (
