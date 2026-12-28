@@ -19,7 +19,7 @@ import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { StatCard } from "./stat-card";
-import { SnapshotMonthNotice, SnapshotMonthPicker } from "./snapshot-month-picker";
+import { SnapshotMonthNotice } from "./snapshot-month-picker";
 import { ColumnsIcon, EqualsIcon, FunnelIcon, PackageIcon, SpinnerGapIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import {
   DEFAULT_SCORE_RULES,
@@ -962,14 +962,20 @@ export function MarketOverview({
   onOpenRun,
   onDefChange,
   refreshKey,
+  month,
+  onMonthChange,
+  onFirstMonth,
 }: {
   onOpenRun: (runId: string, fulfillment?: "" | "fba" | "fbm", searchAsin?: string) => void;
   /** Báo cách đếm Bán tốt / Mới nổi đang áp dụng (cho bảng giải thích ở góc trên trang). */
   onDefChange?: (def: Def) => void;
   refreshKey?: unknown;
+  /** Tháng xem lại (ô lịch ở góc trên trang): null = bản quét mới nhất; "2026-12" = lượt quét cuối cùng tính tới hết tháng đó. */
+  month: string | null;
+  onMonthChange: (month: string | null) => void;
+  /** Báo tháng đầu tiên có dữ liệu quét, để ô lịch làm mờ các tháng trước đó. */
+  onFirstMonth: (month: string | null) => void;
 }) {
-  // Tháng xem lại: null = bản quét mới nhất; "2026-12" = mỗi ngách lấy lượt quét cuối cùng tính tới hết tháng đó
-  const [month, setMonth] = useState<string | null>(null);
   const [loaded, setLoaded] = useState<LoadedOverview | null>(() => overviewMemCache.get(overviewCacheKey(DEFAULT_AGE, null)) ?? null);
   const rows = loaded?.rows ?? null;
   // ASIN POD theo lượt quét (mã số) — tải riêng sau bảng vì truy vấn chậm; null = đang tải
@@ -1062,13 +1068,14 @@ export function MarketOverview({
       .then((next) => {
         if (cancelled) return;
         setLoaded(next);
+        onFirstMonth(next.firstMonth);
         setError(null);
       })
       .catch((e) => !cancelled && setError(e.message));
     return () => {
       cancelled = true;
     };
-  }, [refreshKey, ageWindow, month]);
+  }, [refreshKey, ageWindow, month, onFirstMonth]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1270,7 +1277,6 @@ export function MarketOverview({
         onChange={setProductType}
       />
       <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-[14px]">
-        <SnapshotMonthPicker value={month} firstMonth={loaded?.firstMonth ?? null} onChange={setMonth} />
         <div className="relative w-56 overflow-hidden rounded-lg bg-white">
           <ThemeImage slot="searchAccent" className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65" />
           <input
@@ -1376,7 +1382,7 @@ export function MarketOverview({
         </button>
       </div>
 
-      {month && <SnapshotMonthNotice month={month} onReset={() => setMonth(null)} />}
+      {month && <SnapshotMonthNotice month={month} onReset={() => onMonthChange(null)} />}
 
       {rows && baseRows.length > 0 && (
         <div data-tour="niche-kpi-row" className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">

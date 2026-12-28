@@ -33,6 +33,7 @@ import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { NicheHeaderBanner, ThemeImage } from "@/components/ui-theme";
 import { AsinDetailsDialog } from "./asin-details-dialog";
 import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
+import { SnapshotMonthPicker } from "./snapshot-month-picker";
 import { AsinKeywordsDialog } from "./asin-keywords-dialog";
 import {
   ColumnPicker,
@@ -362,6 +363,9 @@ export function NicheResearchView({
   const [panel, setPanel] = useState<Panel>(null);
   // Cách đếm Bán tốt / Mới nổi đang áp dụng ở bảng Thị trường (để bảng giải thích "?" ghi đúng mức)
   const [helpDef, setHelpDef] = useState<Def | undefined>(undefined);
+  // Ô lịch góc trên: tháng đang xem lại ở bảng Khám phá ngách (null = mới nhất) và tháng đầu tiên có dữ liệu
+  const [overviewMonth, setOverviewMonth] = useState<string | null>(null);
+  const [firstMonth, setFirstMonth] = useState<string | null>(null);
   const [runPanel, setRunPanel] = useState<"history" | null>(null);
   const historyOpen = runPanel === "history";
   const historyButton = useRef<HTMLButtonElement>(null);
@@ -1022,7 +1026,10 @@ export function NicheResearchView({
           )}
           <div className="flex items-center gap-2">
             {!isDetail && origin === "explore" && exploreTab === "market" && (
-              <MetricsHelp def={helpDef} />
+              <>
+                <SnapshotMonthPicker value={overviewMonth} firstMonth={firstMonth} onChange={setOverviewMonth} />
+                <MetricsHelp def={helpDef} />
+              </>
             )}
             {isDetail && doneRuns.length > 1 && (
               <button
@@ -1055,6 +1062,9 @@ export function NicheResearchView({
         <div hidden={isDetail || origin !== "explore" || exploreTab !== "market"}>
           <MarketOverview
             refreshKey={overviewVersion}
+            month={overviewMonth}
+            onMonthChange={setOverviewMonth}
+            onFirstMonth={setFirstMonth}
             onDefChange={setHelpDef}
             onOpenRun={async (runId, fulfillment, searchAsin) => {
               setModelFilter(

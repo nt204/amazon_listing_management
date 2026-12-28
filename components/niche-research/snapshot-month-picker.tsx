@@ -48,7 +48,7 @@ export function SnapshotMonthPicker({
     "flex size-9 items-center justify-center rounded-md text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:text-slate-300 disabled:hover:bg-transparent";
 
   return (
-    <div ref={ref} data-tour="niche-month-picker" className={`relative ${open ? "z-[60]" : ""}`}>
+    <div ref={ref} data-tour="niche-month-picker" className={`relative text-[14px]/[20px] ${open ? "z-[60]" : ""}`}>
       <button
         type="button"
         aria-haspopup="dialog"
@@ -60,7 +60,7 @@ export function SnapshotMonthPicker({
           setOpen((v) => !v);
         }}
         className={`flex min-h-[40px] items-center gap-2 whitespace-nowrap rounded-lg border px-3 font-semibold transition-colors ${
-          value ? "border-amber-400 bg-amber-50 text-amber-900" : "border-slate-300 bg-white text-slate-900 hover:border-[#2D8952]"
+          value ? "border-amber-400 bg-amber-50 text-amber-900" : "border-slate-300 bg-white text-slate-900 shadow-xs hover:border-[#2D8952]"
         }`}
       >
         <CalendarBlankIcon aria-hidden="true" size={18} weight="bold" className={value ? "text-amber-600" : "text-[#2D8952]"} />
@@ -72,7 +72,7 @@ export function SnapshotMonthPicker({
         <div
           role="dialog"
           aria-label="Chọn tháng muốn xem lại"
-          className="absolute left-0 top-full mt-1.5 w-[300px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-300 bg-white p-4 shadow-2xl"
+          className="absolute right-0 top-full mt-1.5 w-[300px] max-w-[calc(100vw-2rem)] rounded-xl border border-slate-300 bg-white p-4 shadow-2xl"
         >
           <div className="mb-3 flex items-center justify-between">
             <button type="button" aria-label="Năm trước" disabled={year <= Number(first.slice(0, 4))} onClick={() => setYear(year - 1)} className={yearButton}>
