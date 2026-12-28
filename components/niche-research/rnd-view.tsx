@@ -14,6 +14,7 @@ import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/sto
 import { CostForm } from "./rnd-cost-form";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { NEW_LISTING_DAYS } from "./product-grid";
+import { VolumeSpark } from "./volume-spark";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
 interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[]; fills: PhoiFill[] }
@@ -25,6 +26,7 @@ const n = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).t
 const money = (v: number | null | undefined, digits = 0) =>
   v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { timeZone: TZ });
+const iqText = (iq: number | null | undefined) => (iq == null ? "chưa có" : n(iq));
 const shortDay = (date: string | null) => (date ? date.slice(5).split("-").reverse().join("/") : "–");
 const fullDay = (date: string | null) => (date ? date.split("-").reverse().join("/") : "–");
 const idOf = (i: AppIdea) => `rnd-${`${i.direction}-${i.niche}-${i.phoi}`.replace(/[^a-z0-9]+/gi, "-")}`;
@@ -261,6 +263,7 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
   const [all, setAll] = useState(false);
   const shown = all || list.length <= 11 ? list : list.slice(0, 10);
   const rest = list.slice(shown.length);
+  const charted = list.some((w) => w.months);
   const cell = "whitespace-nowrap py-1.5 pl-2 text-right sm:pl-4";
   return (
     <section className="mt-3 overflow-hidden rounded-lg border border-slate-200">
@@ -277,7 +280,9 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
               <tr>
                 <th className="py-2 text-left font-semibold">Từ khóa</th>
                 <th className="py-2 pl-2 text-right font-semibold sm:w-32 sm:pl-4">Lượt tìm/tháng</th>
+                {charted && <th className="py-2 pl-2 text-right font-semibold sm:w-20 sm:pl-4">IQ</th>}
                 <th className="py-2 pl-2 text-right font-semibold sm:w-32 sm:pl-4">Sản phẩm</th>
+                {charted && <th className="py-2 pl-2 text-right font-semibold sm:w-36 sm:pl-4">12 tháng</th>}
                 <th className="py-2 pl-2 text-right font-semibold sm:w-28 sm:pl-4">Ngày tra</th>
               </tr>
             </thead>
@@ -285,17 +290,17 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
               {shown.map((w) => (
                 <tr key={w.keyword} className="border-t border-slate-100">
                   <td className="py-1.5 [overflow-wrap:anywhere]">{w.keyword}</td>
-                  <td className={cell}>{n(w.volume)}</td><td className={cell}>{n(w.products || null)}</td><td className={cell}>{fullDay(w.date)}</td>
+                  <td className={cell}>{n(w.volume)}</td>{charted && <td className={cell}>{iqText(w.iq)}</td>}<td className={cell}>{n(w.products || null)}</td>{charted && <td className={cell}><VolumeSpark months={w.months} /></td>}<td className={cell}>{fullDay(w.date)}</td>
                 </tr>
               ))}
               {rest.length > 0 && (
                 <tr className="border-t border-slate-100">
-                  <td className="py-1.5">{n(rest.length)} từ khóa còn lại</td><td className={cell}>{n(rest.reduce((s, w) => s + w.volume, 0))}</td><td colSpan={2} />
+                  <td className="py-1.5">{n(rest.length)} từ khóa còn lại</td><td className={cell}>{n(rest.reduce((s, w) => s + w.volume, 0))}</td><td colSpan={charted ? 4 : 2} />
                 </tr>
               )}
               {group && (
                 <tr className="border-t-2 border-slate-300 font-bold">
-                  <td className="py-2">Cộng {n(group.words)} từ khóa</td><td className={cell}>{n(group.total)}</td><td colSpan={2} />
+                  <td className="py-2">Cộng {n(group.words)} từ khóa</td><td className={cell}>{n(group.total)}</td><td colSpan={charted ? 4 : 2} />
                 </tr>
               )}
             </tbody>
@@ -336,6 +341,8 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
   const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? b.usual - a.usual || (b.volume ?? 0) - (a.volume ?? 0) : 0));
+  // Bản lập trước 28/12/2026 không có điểm IQ và số từng tháng: giữ bảng cũ, không thêm cột trống
+  const charted = keywords.some((k) => k.months);
   const look = DECISION[idea.decision];
   return (
     <article className="space-y-3">
@@ -388,10 +395,10 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
               rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
           </div>
         )}
-        {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "Sản phẩm", "Ngày tra"]}
+        {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "IQ", "Sản phẩm", "12 tháng", "Ngày tra"].filter((h) => charted || (h !== "IQ" && h !== "12 tháng"))} minWidth={charted ? "min-w-[640px]" : ""}
           rows={keywords.map((k) => ({ key: k.keyword, cells: [
             k.keyword,
-            usualText(k.usual, k.basis), n(k.volume), n(k.competing), shortDay(k.fetchedAt),
+            usualText(k.usual, k.basis), n(k.volume), ...(charted ? [iqText(k.iq)] : []), n(k.competing), ...(charted ? [<VolumeSpark key="v" months={k.months} />] : []), shortDay(k.fetchedAt),
           ] }))} />}
         {!idea.demand && keywords.some((k) => k.basis === "uoc") && (
           <p className="mb-2 mt-1 text-[12px]/[16px] text-slate-700">Dấu ~ là ước tính.</p>

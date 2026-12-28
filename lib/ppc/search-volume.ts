@@ -591,6 +591,7 @@ export async function upsertVolumes(sql: Sql, marketplace: string, source: strin
     search_volume_trend: item.search_volume_trend ?? null,
     cpc: item.cpc ?? null,
     competing_products: item.competing_products ?? null,
+    iq_score: item.iq_score ?? null,
     source,
   }));
   for (let i = 0; i < rows.length; i += 500) {
@@ -605,6 +606,7 @@ export async function upsertVolumes(sql: Sql, marketplace: string, source: strin
         search_volume_trend = COALESCE(EXCLUDED.search_volume_trend, keyword_search_volumes.search_volume_trend),
         cpc = COALESCE(EXCLUDED.cpc, keyword_search_volumes.cpc),
         competing_products = COALESCE(EXCLUDED.competing_products, keyword_search_volumes.competing_products),
+        iq_score = COALESCE(EXCLUDED.iq_score, keyword_search_volumes.iq_score),
         source = CASE
           WHEN EXCLUDED.search_volume IS NOT NULL AND EXCLUDED.search_volume > 0 THEN EXCLUDED.source
           WHEN keyword_search_volumes.search_volume IS NOT NULL AND keyword_search_volumes.search_volume > 0 THEN keyword_search_volumes.source

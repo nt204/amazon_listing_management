@@ -13,7 +13,7 @@
 //   … nhip     --store=X [--phoi=] [--niche=] [--by=niche|phoi|sku]  số bán từng tháng, % quảng cáo, % trả hàng
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
-//   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
+//   … sv       --kw="a;b;c" [--magnet=5] [--iq]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
 //   … quet     --store=X [--item=5000 --gift=10000] [--limit=100]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
 //   … danh-dau --store=X --phoi= --niche="a|b" --status=approved|rejected|new [--reason=]   ghi quyết định vào lịch sử (DB local)
@@ -35,7 +35,7 @@ import { ipRiskOf, makerOf } from "../lib/rnd/ip-risk";
 import {
   analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
-  type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
+  type DemandWord, lastYear, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, PAID_ENOUGH, ruleFromWins, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
@@ -398,7 +398,8 @@ async function keywordInfo(raw: string[]): Promise<KeywordInfo[]> {
   const norms = Array.from(new Set(raw.map(normalizeKeyword).filter(Boolean)));
   if (!norms.length) return [];
   const [vol, months] = await Promise.all([
-    sql`SELECT keyword_norm, search_volume, search_volume_trend, competing_products, fetched_at::date::text AS d FROM keyword_search_volumes
+    // to_jsonb: DB chưa chạy migration 278 (thiếu cột iq_score) thì ra null chứ không lỗi
+    sql`SELECT keyword_norm, search_volume, search_volume_trend, competing_products, (to_jsonb(v)->>'iq_score')::int AS iq, fetched_at::date::text AS d FROM keyword_search_volumes v
         WHERE marketplace = 'US' AND keyword_norm = ANY(${norms}) AND source LIKE 'helium10%'`,
     sql`SELECT keyword_norm, to_char(month, 'YYYY-MM') AS month, search_volume FROM keyword_volume_monthly
         WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm = ANY(${norms}) ORDER BY month`,
@@ -409,7 +410,7 @@ async function keywordInfo(raw: string[]): Promise<KeywordInfo[]> {
     const volume = num(v?.search_volume);
     return {
       keyword, volume: volume && volume > 0 ? volume : null, trend: num(v?.search_volume_trend), competing: num(v?.competing_products),
-      fetchedAt: v?.d ?? null,
+      fetchedAt: v?.d ?? null, iq: num(v?.iq),
       months: months.filter((m) => m.keyword_norm === keyword).map((m) => ({ month: m.month, volume: Number(m.search_volume) })),
     };
   });
@@ -431,11 +432,18 @@ async function magnet(keywords: string[], limit: number) {
   const { upsertVolumes } = await import("../lib/ppc/search-volume");
   const { getDatabaseClient } = await import("../lib/db");
   const write = await getDatabaseClient();
-  for (const keyword of keywords.slice(0, limit)) {
+  // Mỗi lượt trả về cả từ liên quan: từ nào đã có điểm IQ nhờ lượt trước thì khỏi tốn thêm lượt
+  const scored = new Set<string>();
+  let used = 0;
+  for (const keyword of keywords) {
+    if (used >= limit) break;
+    if (scored.has(normalizeKeyword(keyword))) continue;
+    used++;
     try {
-      const res = await mineHelium10Keywords({ account: "xray", keyword, marketplace: "US", limit: 200, directApiOnly: true });
+      const res = await mineHelium10Keywords({ account: "xray", keyword, marketplace: "US", limit: 1000, directApiOnly: true });
       await upsertVolumes(write, "US", "helium10_magnet", res.keywords);
       rememberKeywords(res.keywords);
+      for (const k of res.keywords) if (k.iq_score != null && (k.search_volume ?? 0) > 0) scored.add(normalizeKeyword(k.keyword));
       const near = res.keywords.filter((k) => (k.search_volume ?? 0) >= 300)
         .sort((a, b) => (b.search_volume ?? 0) - (a.search_volume ?? 0)).slice(0, 12)
         .map((k) => `${k.keyword} ${fmt(k.search_volume)}`);
@@ -929,16 +937,20 @@ async function opinionCommand() {
 async function volumeCommand() {
   const raw = phrases();
   let info = await keywordInfo(raw);
-  const missing = info.filter((k) => k.volume == null).map((k) => k.keyword);
-  const limit = Math.min(15, Number(opt("magnet") ?? 0));
+  // --iq: tra lại cả từ đã có lượt tìm nhưng chưa có điểm IQ (lượt tra trước 28/12/2026 không lưu)
+  const wantIq = args.includes("--iq");
+  const missing = info.filter((k) => k.volume == null || (wantIq && k.iq == null)).map((k) => k.keyword);
+  const limit = Math.min(wantIq ? 80 : 15, Number(opt("magnet") ?? 0));
   if (missing.length && limit > 0) {
-    await magnet(missing, limit);
+    // Từ lớn trước: kết quả của nó hay chứa luôn các từ nhỏ hơn. H10 tính lượt khi tạo tìm kiếm, đọc thêm trang không tốn
+    const size = new Map(info.map((k) => [k.keyword, k.volume ?? 0]));
+    await magnet(missing.sort((a, b) => size.get(b)! - size.get(a)!), limit);
     info = await keywordInfo(raw);
   }
-  line("keyword", "H10 lúc tra", "tháng thường", "đà 30 ngày %", "sản phẩm cạnh tranh", "ngày tra", "mùa vụ (SellerSprite)");
+  line("keyword", "H10 lúc tra", "tháng thường", "đà 30 ngày %", "IQ", "sản phẩm cạnh tranh", "ngày tra", "mùa vụ (SellerSprite)");
   for (const k of info) {
     const s = seasonOf(k.months);
-    line(k.keyword, fmt(k.volume), k.volume == null ? "—" : fmt(usualVolume(k)), k.trend ?? "—", fmt(k.competing), k.fetchedAt ?? "chưa tra",
+    line(k.keyword, fmt(k.volume), k.volume == null ? "—" : fmt(usualVolume(k)), k.trend ?? "—", k.iq == null ? "—" : fmt(k.iq), fmt(k.competing), k.fetchedAt ?? "chưa tra",
       s ? `${s.seasonal ? "THEO MÙA" : "quanh năm"}, đỉnh T${s.peakMonth} ${fmt(s.peak)}, tháng thường ${fmt(s.usual)}` : `chưa đủ số (${k.months.length} tháng)`);
   }
 }
@@ -983,7 +995,7 @@ async function saveCommand() {
   const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
   // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, số Helium 10 lúc tra
   const rule = input.demandRule;
-  const kwRow = new Map(rule ? loadKeywords().map((k) => [k[0], { keyword: k[0], volume: k[1], date: k[4], products: k[3] }]) : []);
+  const kwRow = new Map<string, DemandWord>(rule ? loadKeywords().map((k) => [k[0], { keyword: k[0], volume: k[1], date: k[4], products: k[3] }]) : []);
   const kwAll = Array.from(kwRow.keys());
   const askFilter = (i: IdeaInput) => ({ ...i.market, ...(i.demandText && { text: i.demandText }), ...(i.demandNot && { not: i.demandNot }) });
   const kwGroups = inputs.map((i) => {
@@ -993,6 +1005,8 @@ async function saveCommand() {
     const ours = (k: string) => !ipRiskOf(k) && !makerOf(k);
     return { item: g.item.filter(ours), gift: g.gift.filter(ours) };
   });
+  // Bản từ khoá trên máy không có điểm IQ và số từng tháng: lấy thêm cho đúng các từ sẽ hiện ra
+  for (const k of await keywordInfo(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : [])))) Object.assign(kwRow.get(k.keyword) ?? {}, { iq: k.iq ?? null, months: lastYear(k.months) });
   const sumOf = (words: string[], min: number, names: string[]) => demandGroup(words.map((k) => kwRow.get(k)!), min, names);
   // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
   const kinds = Object.entries(input.nicheKinds ?? {});
@@ -1133,7 +1147,7 @@ async function saveCommand() {
     const terms = demandTerms(askFilter(idea));
     const demand = rule && groups ? {
       item: sumOf(groups.item, rule.item, terms.niche), gift: sumOf(groups.gift, rule.gift, terms.niche), from: dates[0] ?? null, to: dates.at(-1) ?? null, terms,
-      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing })),
+      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing, iq: k.iq ?? null, months: lastYear(k.months) })),
     } : null;
     const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
     const gates = {

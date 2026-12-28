@@ -289,6 +289,8 @@ export interface KeywordInfo {
   /** Helium 10, lượt tìm/tháng lúc tra. null = H10 chưa có số. */
   volume: number | null;
   trend: number | null; competing: number | null; fetchedAt: string | null;
+  /** Điểm IQ của Helium 10. null = lượt tra trước 28/12/2026, khi đó chưa lưu. */
+  iq?: number | null;
   /** SellerSprite 12 tháng gần nhất (thang ước tính khác H10 — chỉ dùng xem mùa). */
   months: Array<{ month: string; volume: number }>;
 }
@@ -298,9 +300,12 @@ export interface Season {
   usual: number; peak: number; peakMonth: number; seasonal: boolean;
 }
 
+/** 12 tháng gần nhất, cũ trước mới sau. */
+export const lastYear = (months: KeywordInfo["months"]) => [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+
 /** Cần ≥ 10 tháng có dòng số; đỉnh ≥ 2,5 lần tháng thường = theo mùa. */
 export function seasonOf(months: Array<{ month: string; volume: number }>): Season | null {
-  const last = [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+  const last = lastYear(months);
   if (last.length < 10) return null;
   const peak = last.reduce((a, b) => (b.volume > a.volume ? b : a));
   if (peak.volume <= 0) return null;
@@ -522,7 +527,8 @@ export function closeSearchGate(close: KeywordInfo[], broad: KeywordInfo[]): Gat
 /** Mức R&D đặt cho store: cộng mọi từ khoá "ngách + món" (item) và mọi từ khoá "ngách + quà" (gift). Đạt một trong hai là đủ. */
 export interface DemandRule { item: number; gift: number }
 /** Một từ khoá đã tra: lượt tìm Helium 10, ngày tra, số sản phẩm cạnh tranh. */
-export interface DemandWord { keyword: string; volume: number; date: string | null; products: number | null }
+/** iq, months: từ 28/12/2026. months là 12 tháng SellerSprite, chỉ để vẽ đường lên xuống. */
+export interface DemandWord { keyword: string; volume: number; date: string | null; products: number | null; iq?: number | null; months?: KeywordInfo["months"] }
 export interface DemandGroup {
   min: number;
   /** Số từ khoá trong nhóm, và tổng lượt tìm Helium 10 lúc tra. */
