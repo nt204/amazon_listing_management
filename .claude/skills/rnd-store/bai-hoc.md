@@ -31,6 +31,13 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 - **Vì sao nghĩ sai:** bảng tháng của kế toán gọn, đủ mọi khoản phí, tổng cộng khớp từng đồng, nên tưởng là đủ. Khớp chỉ nói phần đang có là đúng, không nói phần đang thiếu.
 - **Lần sau:** trước khi phân tích, liệt kê từng nguồn số kèm **ngày đầu và ngày cuối**, so với hôm nay. Khoảng trống nào rơi đúng mùa bán thì phải lấp trước, không lấp được thì nói ngay ở đầu báo cáo.
 
+### Nói "không có số" khi chưa đi tìm
+- **Sai:** viết vào báo cáo "nhiều khả năng hết hàng, tool không có số tồn kho", rồi giao cho team đi kiểm kho. Màn Kế toán của cùng app có tồn từng ngày từ đầu năm.
+- **Vì sao nghĩ sai:** coi những lệnh mình đang có là toàn bộ dữ liệu của công ty. Câu "chưa chắc, cần kiểm" nghe cẩn thận nên không ai, kể cả mình, hỏi tiếp là kiểm ở đâu.
+- **Lần sau:** mỗi lần định viết "có thể", "chưa rõ" về một chuyện công ty chắc chắn có ghi (kho, đơn, quảng cáo, giá vốn), tìm bảng đó trước. Tra xong thì nhiều kết luận đổi hẳn: khay bạn thân của MALFIRST "ngừng bán từ tháng 5" là vì hết hàng từ 28/4; bốn thiệp gỗ "lên kệ tháng 9 mà chưa bán được" thật ra cuối tháng 11 mới có hàng; ornament chim "chỉ bán bốn mươi cái" vì chỉ nhập chừng ấy.
+
+- **Và đừng chia cho nhịp Noel:** lần tính đầu, cốc săn bắn 616 cái "đủ bán 9 ngày" vì chia cho 2.085 cái bán trước Noel. Ngày thường nó bán khoảng 90 cái một tháng. Số ngày còn đủ bán phải tính theo nhịp của **những ngày sắp tới**.
+
 ### Mẫu ngừng bán không phải ngách thua
 - **Sai:** đếm mẫu "christian × resin" của BOZSPACER, "home × ceramic ornament" của FASTPEACE là thua, trong khi năm trước chúng bán hàng nghìn cái.
 - **Vì sao nghĩ sai:** chỉ nhìn một năm nên thấy số 0 là thấy thua.

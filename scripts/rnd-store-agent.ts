@@ -8,6 +8,7 @@
 //   … products --store=X [--phoi=] [--niche=] [--verdict=win,lose]   từng sản phẩm + kết luận
 //   … images   --store=X [--phoi=] [--niche=] [--skus=A,B] [--limit=20] [--name=]  ghép ảnh sản phẩm thành 1 tấm để xem
 //   … own-kw   --store=X [--phoi=] [--niche=] [--skus=A,B]           keyword H10 mà sản phẩm của store đang có hạng
+//   … ton      --store=X [--phoi=] [--niche=] [--skus=]   tồn kho Amazon, mẫu nào hết hàng từ ngày nào, còn đủ bán mấy ngày
 //   … ra-don   --store=X [--phoi=] [--niche=] [--lac] [--limit=60]   câu khách gõ rồi MUA hàng của store (quảng cáo, 60 ngày); --lac = gõ ngách khác mà vẫn mua
 //   … nhip     --store=X [--phoi=] [--niche=] [--by=niche|phoi|sku]  số bán từng tháng, % quảng cáo, % trả hàng
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
@@ -39,6 +40,7 @@ import {
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, ruleFromWins, scanStore, shortlist } from "../lib/rnd/store-agent/scan";
 import { openMonthCells, withoutTransfers, type SkuMoney } from "../lib/rnd/store-agent/open-month";
+import { LOW_DAYS, stockAlerts, stockNote, stockNow, stockState, withPace, type StockDay, type StockNow, type StockPace } from "../lib/rnd/store-agent/stock";
 import { boughtBy, boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
@@ -153,6 +155,26 @@ const loadLastYear = (store: { id: string; dir: string }) => daily(join(store.di
       AND NOT ${transferred()}
     GROUP BY 1, 2`).map((r) => ({ ...r })), 24 * 7);
 
+interface StockFile { first: string | null; ever: string[]; now: StockNow[] }
+/** Tồn từng ngày của màn Kế toán, cả năm: khay bạn thân của MALFIRST ngừng bán từ tháng 5 vì hết hàng từ 29/4, xem vài tháng cuối thì không thấy. Tồn = FBA + AWD, như Bảng mã. */
+const loadStock = (store: { id: string; dir: string }) => daily<StockFile>(join(store.dir, "ton-kho-ngay.json"), async () => {
+  const [span] = await sql<{ first: string | null; last: string | null }[]>`SELECT min(snapshot_date)::text AS first, max(snapshot_date)::text AS last FROM accounting_live_inventory_daily WHERE store_id = ${store.id}`;
+  if (!span?.last) return { first: null, ever: [], now: [] };
+  const ever = await sql<{ sku: string }[]>`SELECT DISTINCT upper(trim(sku)) AS sku FROM accounting_live_inventory_daily WHERE store_id = ${store.id} AND available + reserved > 0`;
+  const days = await sql<(StockDay & { sku: string })[]>`
+    SELECT upper(trim(sku)) AS sku, snapshot_date::text AS d, sum(available)::int AS on, sum(reserved)::int AS held, sum(inbound)::int AS inbound
+    FROM accounting_live_inventory_daily WHERE store_id = ${store.id} AND snapshot_date > ${span.last}::date - 365 GROUP BY 1, 2`;
+  const sold = await sql<{ sku: string; d: string; q: number }[]>`
+    SELECT upper(trim(sku)) AS sku, date::date::text AS d, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
+    WHERE store_id = ${store.id} AND date > ${span.last}::date - 395 AND date <= ${span.last}::date
+      AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled') AND NOT ${transferred()} GROUP BY 1, 2`;
+  const orders = new Map<string, Record<string, number>>();
+  for (const o of sold) orders.set(o.sku, { ...orders.get(o.sku), [o.d]: o.q });
+  const by = new Map<string, StockDay[]>();
+  for (const { sku, ...x } of days) by.set(sku, [...(by.get(sku) ?? []), { ...x }]);
+  return { first: span.first, ever: ever.map((e) => e.sku), now: Array.from(by, ([sku, list]) => stockNow(sku, list, orders.get(sku) ?? {})).filter((x): x is StockNow => x != null) };
+});
+
 async function loadStore(store: { id: string; name: string; dir: string }) {
   const one = async (channel: "FBA" | "FBM"): Promise<ProductRow[]> => {
     const master = channel === "FBA" ? sql`accounting_sku_master` : sql`accounting_sku_master_fbm`;
@@ -198,13 +220,19 @@ async function loadStore(store: { id: string; name: string; dir: string }) {
     const cell = cells.get(`${r.channel}|${r.sku}`);
     if (cell) r.months = [...r.months, cell];
   }
+  const stockFile = await loadStock(store);
+  const ever = new Set(stockFile.ever);
+  // Chỉ kết luận "chưa hề có hàng" khi dữ liệu tồn có từ trước tháng lên kệ
+  for (const r of rows) if (r.channel === "FBA" && stockFile.first && r.listing && stockFile.first.slice(0, 7) <= r.listing) r.stocked = ever.has(r.sku.toUpperCase());
   const openTo = cells.size ? live!.to : null;
   const lastMonth = openTo ? live!.month : closedMonth;
   if (openTo) console.log(`(T${lastMonth} chưa chốt sổ: số bán thật tới ${openTo.slice(8, 10)}/${openTo.slice(5, 7)}, lãi tạm tính, đã trừ phần phí lưu kho và hàng trả bằng mức T${closedMonth} của từng SKU)`);
   const products = analyzeProducts(rows, YEAR, lastMonth);
+  const listed = new Map(products.map((x) => [x.sku.toUpperCase(), x.listing]));
+  const stock = new Map(stockFile.now.map((x) => [x.sku, withPace(x, listed.get(x.sku) ?? null)]));
   const pairs = pairsOf(products, lastMonth);
   writeFileSync(join(store.dir, "products.json"), JSON.stringify({ store: store.name, year: YEAR, lastMonth, openTo, products, pairs }));
-  return { products, pairs, lastMonth, openTo, lastYear };
+  return { products, pairs, lastMonth, openTo, lastYear, stock };
 }
 
 /** --phoi / --niche: tên trong Bảng mã, khớp nguyên tên, nhiều giá trị cách nhau "|". */
@@ -620,6 +648,31 @@ async function boughtCommand() {
   }
 }
 
+/** Tồn kho và mẫu nào hết hàng: hỏi ở đây trước khi viết "ngừng bán", "hết khách" hay "có lẽ hết hàng". */
+async function stockCommand() {
+  const store = await storeOf();
+  const { products, stock } = await loadStore(store);
+  if (!stock.size) return console.log(`${store.name} chưa có dữ liệu tồn kho.`);
+  const cols = (s: StockPace) => [s.on, s.held, s.inbound, s.neverSince ? `chưa có hàng lần nào (số tồn từ ${s.neverSince})` : stockState(s), s.sold30, s.usual ?? "chưa biết", s.gaps.map(([a, b]) => `${a.slice(5)}→${b.slice(5)}`).join(", ")];
+  const head = ["SKU", "ngách × phôi", "kết quả", "bán được ngay", "đang giữ", "đang về", "kho", "bán 30 ngày", "tháng thường", "các đợt hết hàng trước đó"];
+  const vi = new Map(products.map((p) => [p.sku, `${VERDICT_VI[p.verdict]}${/hủy/i.test(p.status ?? "") ? " (ghi Hủy)" : ""}`]));
+  const asOf = [...stock.values()].map((x) => x.asOf).sort().at(-1);
+  console.log(`${store.name} · tồn tới ${asOf} (FBA + AWD). "Bán 30 ngày" của mẫu đã hết là 30 ngày trước khi hết; số ngày còn đủ bán tính theo tháng thường (sau 24/12), không theo nhịp Noel. Dịp một lần đã qua thì đừng nhập lại dù có tên ở đây.`);
+  if (opt("phoi") || opt("niche") || opt("skus")) {
+    const rows = pick(products).flatMap((p) => { const s = stock.get(p.sku.toUpperCase()); return s ? [{ p, s }] : []; }).sort((a, b) => b.s.sold30 - a.s.sold30);
+    line(...head);
+    for (const { p, s } of rows.slice(0, Number(opt("limit") ?? 80))) line(p.sku, `${p.niche} × ${p.phoi}`, vi.get(p.sku), ...cols(s));
+    return;
+  }
+  const alerts = stockAlerts(products, stock);
+  for (const [kind, title] of [["now", `Nên nhập ngay: hết, hoặc còn dưới ${LOW_DAYS} ngày bán`], ["next", "Hết trước Noel, chỉ mới thấy bán cuối năm: mùa sau nhập nhiều hơn"]] as const) {
+    const list = alerts.filter((x) => x.kind === kind);
+    console.log(`\n${title} (${list.length} mẫu)`);
+    line(...head);
+    for (const x of list) line(x.sku, `${x.niche} × ${x.phoi}`, vi.get(x.sku), ...cols(x));
+  }
+}
+
 /** Nhịp bán từng tháng: đang lên hay tàn, bán quanh năm hay một mùa, lãi có phải nhờ đốt quảng cáo không, khách có trả lại nhiều không. */
 async function rhythmCommand() {
   const store = await storeOf();
@@ -818,7 +871,7 @@ async function saveCommand() {
   const dir = editionDir(store.dir);
   const input = JSON.parse(readFileSync(opt("file") ?? join(dir, "ideas.json"), "utf8")) as SavedIdeas;
   if (input.store?.toUpperCase() !== store.name.toUpperCase()) throw new Error(`File ghi store "${input.store}", không phải ${store.name}.`);
-  const { products, pairs, lastMonth, openTo } = await loadStore(store);
+  const { products, pairs, lastMonth, openTo, stock } = await loadStore(store);
   const bought = await loadBought(store, products);
   const pages = loadPages();
   const freshPage = (kw?: string) => {
@@ -999,6 +1052,9 @@ async function saveCommand() {
     const decision = idea.once ? "Chưa đủ căn cứ" : decideIdea(gates, isProven);
     // Khách gõ đúng nhóm này đã trả tiền cho store chưa: in ra để đọc và xếp trước sau trong cùng nhãn, không vào điểm
     const paid = idea.direction === "them_mau" || idea.direction === "ngach_moi" ? boughtBy(bought.terms, idea.phoi, idea.targets?.length ? { ...idea.market, text: idea.targets.map((t) => t.text).join("|") } : askFilter(idea)) : null;
+    // Kho: chỉ nói cho cặp store đang bán
+    const kho = own ? stockNote(products.filter((p) => `${p.niche}|${p.phoi}` === pairKey).map((p) => stock.get(p.sku.toUpperCase())).filter((x): x is StockPace => x != null)) : "";
+    if (kho) gates.own = { ...gates.own, note: `${gates.own.note}. ${kho}` };
     // Bằng 0 thì không in: store chưa bán món đó nên đương nhiên chưa có đơn, không phải không có khách
     if (paid) gates.own = { ...gates.own, note: `${gates.own.note}. Khách gõ đúng nhóm này rồi mua hàng của store trên phôi này: ${fmt(paid)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày` };
     if (isNew && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
@@ -1032,7 +1088,7 @@ async function saveCommand() {
     : [];
   const data = {
     store: store.name, year: YEAR, lastMonth, openTo, generatedAt: new Date().toISOString(), phoi: input.phoi, ideas,
-    rejected: input.rejected ?? [], notes: input.notes ?? "", stopRule: STOP_RULE,
+    rejected: input.rejected ?? [], notes: input.notes ?? "", about: input.about, stopRule: STOP_RULE, stock: stock.size ? stockAlerts(products, stock, new Set((input.current ?? []).filter((c) => c.once).map((c) => c.niche))) : null,
   };
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
   for (const h of Object.values(pages).flatMap((p) => p.hits)) if (h.image && !images.get(h.asin)) images.set(h.asin, h.image);
@@ -1093,7 +1149,7 @@ async function publishCommand() {
 }
 
 const commands: Record<string, () => unknown> = {
-  sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, market: marketCommand,
+  sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
   khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand,
 };
 

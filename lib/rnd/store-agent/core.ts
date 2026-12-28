@@ -19,6 +19,8 @@ export interface ProductRow {
   months: MonthCell[];
   /** Số bán năm trước (từ đơn hàng, không có lãi theo SKU). */
   lastYearQ?: number;
+  /** false = từ lúc lên kệ tới nay kho Amazon chưa hề có hàng; thiếu = không có dữ liệu tồn để biết. */
+  stocked?: boolean;
 }
 
 /**
@@ -61,12 +63,13 @@ export function monthsListed(listing: string | null, year: number, lastMonth: nu
   return m ? (year - Number(m[1])) * 12 + lastMonth - Number(m[2]) : null;
 }
 
-export function verdictOf(t: Totals, age: number | null, lastYearQ = 0): Verdict {
+export function verdictOf(t: Totals, age: number | null, lastYearQ = 0, stocked?: boolean): Verdict {
   const win = t.q > SKU_WIN_CRITERIA.minSales && t.profit > SKU_WIN_CRITERIA.minProfit && (t.roi ?? 0) > SKU_WIN_CRITERIA.minRoi;
   if (win) return t.recentProfit > 0 ? "win" : "win_weak";
   if (age != null && age < 3) return "new";
   if (lastYearQ > SKU_WIN_CRITERIA.minSales && t.q * 2 < lastYearQ && t.profit <= 0) return "past";
-  if (t.q <= 0) return "no_sale";
+  // Hàng chưa tới kho thì chưa ai mua được: chưa thử, không phải thua
+  if (t.q <= 0) return stocked === false ? "new" : "no_sale";
   return t.profit > 0 ? "profit" : "lose";
 }
 
@@ -77,7 +80,7 @@ export function analyzeProducts(rows: ProductRow[], year: number, lastMonth: num
     .map((r) => {
       const totals = totalsOf(r.months, lastMonth);
       const age = monthsListed(r.listing, year, lastMonth);
-      return { ...r, totals, age, verdict: verdictOf(totals, age, r.lastYearQ) };
+      return { ...r, totals, age, verdict: verdictOf(totals, age, r.lastYearQ, r.stocked) };
     })
     .sort((a, b) => b.totals.profit - a.totals.profit);
 }

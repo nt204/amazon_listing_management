@@ -35,6 +35,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `ra-don --store=X [--phoi= --niche=]` | Câu khách gõ rồi **mua** hàng của store (quảng cáo, 60 ngày): đơn, tỷ lệ mua, tiền quảng cáo. Người gõ đã trả tiền nên mạnh hơn lượt tìm |
 | `ra-don --store=X --lac` | Khách gõ một thứ khác nhãn ngách mà vẫn mua. Tự đọc: là ngách mới (gõ "goth birthday card" mà mua thiệp Halloween), hay nhãn Bảng mã quá rộng ("traveling" thật ra là Ý, Ireland), hay chỉ là cách gọi khác |
 | `nhip --store=X [--by=niche\|phoi\|sku]` | Số bán từng tháng năm nay **và năm trước**, quảng cáo/doanh thu, trả hàng/doanh thu: đang lên hay tàn, bán một mùa hay cả năm, lãi có nhờ đốt quảng cáo không |
+| `ton --store=X [--phoi= --niche= --skus=]` | Tồn kho Amazon từng ngày (số của màn Kế toán): mẫu nào hết từ ngày nào, còn đủ bán mấy ngày, các đợt hết hàng trước đó. Không kèm bộ lọc thì ra hai danh sách: nên nhập ngay, và mẫu Noel hết sớm. **Chạy trước khi viết "ngừng bán", "hết khách", "mới bán được vài chục cái"** |
 | `own-kw --store=X --phoi=…` | Khách tìm từ nào thì ra sản phẩm của store |
 | `market --text="a b\|c d" --by=pt` | Ngách này đang bán trên những phôi nào |
 | `market --pt=tumbler --material=metal --by=niche` | Phôi này đang bán ở những ngách nào |
@@ -60,11 +61,13 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 
 Tool báo "đơn dừng ở ngày …" thì số 0 sau ngày đó là chưa có dữ liệu.
 
+**Hàng còn hay hết đi trước ý mới.** Mẫu đang win mà hết hàng thì nhập lại chắc ăn hơn mọi ý mới, nên dòng đầu của `notes` nói việc này. Mẫu có in năm thì nhập bản năm mới. Mẫu chỉ bán dịp cuối năm thì ghi lại cho mùa sau, không nhập ngay. `save` tự in tồn kho lên thẻ và lên mục "Mẫu có lãi mà hết hoặc sắp hết hàng"; `soat` bắt câu đoán về kho.
+
 ## Các bước
 
 **0. Store này bán được nhờ cái gì.** Store đã có báo cáo thì chạy `y-kien` trước: với từng ý bị bỏ, hỏi lý do đó chỉ đúng cho ý này hay là một cách nghĩ sai lặp lại; nếu lặp lại thì ghi vào [bai-hoc.md](bai-hoc.md) và soát các ý khác cùng kiểu. Rồi chạy `products` cho các SKU bán nhiều nhất và đọc cột tên thật, chạy `ra-don` và `ra-don --lac`, `nhip`. Viết 3–5 câu bằng lời của mình: ai mua, mua vào dịp nào, store hơn người khác ở đâu (in sẵn hay in tên theo yêu cầu, FBA hay FBM). Nhãn ngách ở Bảng mã ghi để quản lý hàng, có thể quá rộng hoặc sai: đọc tên thật rồi mới tin tỷ lệ win theo kiểu ngách. Hiểu chưa ra thì chưa sang bước sau.
 
-**1. Cặp nào win.** Chạy `pairs`. Chọn 2–4 phôi và 3–6 ngách mạnh theo **lãi**, xem cả cột "lãi 3 tháng" (đang lên hay đang tàn) và "SKU win/đã test" (win nhờ một mẫu hay cả dòng). Số liệu mỏng thì ghi rõ trong `notes`.
+**1. Cặp nào win.** Chạy `pairs`. Chọn 2–4 phôi và 3–6 ngách mạnh theo **lãi**, xem cả cột "lãi 3 tháng" (đang lên hay đang tàn) và "SKU win/đã test" (win nhờ một mẫu hay cả dòng). Số liệu mỏng thì ghi rõ trong `about`.
 
 **1b. Xếp kiểu ngách** (`nicheKinds`). Chia **mọi** ngách của store vào 7–10 kiểu theo ý nghĩa: cột mốc đời người, người trong nhà, địa danh, nghề nghiệp, sở thích… Xếp trước khi nhìn kết quả bán, và không xếp lại sau khi đã thấy số. `save` bắt lỗi nếu thiếu ngách, vì ngách bị quên thường là ngách thua. Nhóm "chủ đề khác" gồm những thứ không giống nhau nên không dùng làm bằng chứng. Phôi đang win không có nghĩa là ngách nào đặt lên cũng win: glass ornament của MALFIRST win 14/18 địa danh nhưng chỉ 6/28 sở thích.
 
@@ -140,9 +143,12 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
   "nicheText": { "hunting": "hunting|hunter|deer" },
   "demandRule": { "item": 5000, "gift": 10000 },
   "rejected": [{ "niche": "golf", "phoi": "bullet tumbler", "reason": "…" }],
-  "notes": "Điều người đọc cần biết về độ tin cậy"
+  "notes": "Mỗi dòng một việc nên làm, gấp nhất đứng đầu\nViệc thứ hai",
+  "about": "Số liệu lấy từ đâu, tới ngày nào, chỗ nào chưa chắc"
 }
 ```
+
+`notes` là thứ team đọc đầu tiên: tối đa 7 dòng, dòng nào cũng là việc làm được, không giải thích cách tính. Mọi điều về độ tin cậy của số liệu để ở `about` (màn hình đặt ở cuối).
 
 `basedOn` phải là cặp có thật của store (đúng tên trong `pairs`). `market`: `pt`, `material`, `niche`, `text`; phải có `niche` hoặc `text`. Phôi ghi rõ chất liệu (glass ornament) thì phải có `material` (`glass`): mẫu gỗ, nhựa bán tốt chỉ là tham khảo, không làm ý đạt. Thêm `exclude: ["ASIN"]` để bỏ mẫu sai, `not: "appendix|teeth"` để bỏ mọi tiêu đề dính chữ đó. `nicheText` ghi cách khách gọi một ngách khi tên ở Bảng mã không phải chữ khách gõ; tool dùng nó để đếm ngách cũ của store đông hay ít. Ở mọi trường `|` là "hoặc" (`tumbler|mug`); trong `text` dấu cách là "và". `plan` nói cụ thể: mấy mẫu, mỗi mẫu vẽ gì, khi nào lên kệ. Không tự đặt ngưỡng dừng trong `plan`: report in quy tắc dừng chung (`STOP_RULE`), đếm từ **đơn đầu tiên**. Đếm từ ngày lên kệ là sai: 72/79 mẫu win của MALFIRST phải 2–3 tháng mới có đơn đầu.
 
@@ -163,7 +169,7 @@ Mở thêm trang 1 cho 1–4 câu rồi ghi vào `ref.pages`: câu tìm quà c�
 - Mẫu ghi năm: bản năm mới là **biến thể mới có mã riêng**, không thay hình trên listing cũ (kho còn hàng năm cũ, khách nhận nhầm).
 - Vẽ công trình, tượng, khách sạn, tác phẩm nơi công cộng: ghi vào `plan` là phải hỏi quyền dùng hình, kèm một cảnh thay thế không vướng. Hạt đậu Cloud Gate ở Chicago là tác phẩm có bản quyền.
 
-**7c. `soat`.** `save` và `publish` tự chạy bộ luật ở `lib/rnd/store-agent/review.ts` và từ chối nếu còn mâu thuẫn; `soat --store=X --app` soát bản đang hiện trên app. Luật đang có: số bán hoặc số thị trường cũ hơn 14 ngày mà `notes` không nói, đếm lẫn người nhận khác (bà cố, con dâu, mẹ kế, mẹ đỡ đầu), hai lịch trên một thẻ, lên kệ không kịp dịp, "chỉ bán tới tháng X" khi số bán dừng ở tháng X, "nhiều người gõ nhất" sai với số, vừa giữ vừa loại, loại chỉ vì chưa có mẫu bán mạnh, bảo thử món khác mà món đó cũng đã loại.
+**7c. `soat`.** `save` và `publish` tự chạy bộ luật ở `lib/rnd/store-agent/review.ts` và từ chối nếu còn mâu thuẫn; `soat --store=X --app` soát bản đang hiện trên app. Luật đang có: số bán hoặc số thị trường cũ hơn 14 ngày mà `about` không nói, đếm lẫn người nhận khác (bà cố, con dâu, mẹ kế, mẹ đỡ đầu), hai lịch trên một thẻ, lên kệ không kịp dịp, "chỉ bán tới tháng X" khi số bán dừng ở tháng X, "nhiều người gõ nhất" sai với số, vừa giữ vừa loại, loại chỉ vì chưa có mẫu bán mạnh, bảo thử món khác mà món đó cũng đã loại.
 
 **Khi bị chỉ ra một chỗ sai**, đừng sửa câu đó rồi thôi, cũng đừng vội viết luật:
 1. Tìm **vì sao lúc đó mình nghĩ sai**, ghi vào `bai-hoc.md` theo mẫu ở cuối file. Cùng gốc với bài cũ thì thêm ví dụ vào bài cũ.

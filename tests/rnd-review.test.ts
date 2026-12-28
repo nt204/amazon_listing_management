@@ -114,3 +114,13 @@ test("mẫu đề xuất hẹp hơn nhóm đã cộng: tách riêng lượt gọ
   assert.equal(targetShare(undefined, cards), null);
   assert.equal(targetShare([{ text: "son in law" }], demand([["son in law card", 6000], ["anniversary card", 20000]]))?.enough, true);
 });
+
+test("ghi chú là danh sách việc, không phải một khối chữ; câu đoán về kho bị bắt khi store có số tồn", () => {
+  const base = report([]);
+  assert.match(problems({ ...base, notes: `Số bán dừng ở tháng 11. ${"Giải thích thêm. ".repeat(40)}` }), /mỗi dòng một việc/);
+  assert.match(problems({ ...base, notes: Array(9).fill("Một việc.").join("\n"), about: "Số bán dừng ở tháng 11." }), /tối đa 7 dòng/);
+  assert.equal(problems({ ...base, notes: "Nhập lại cốc lục quân.\nLên kệ tháng 3.", about: "Số bán dừng ở tháng 11." }), "");
+  const guess = { ...base, about: "Nhiều khả năng do hết hàng." };
+  assert.match(problems({ ...guess, stock: [] }), /đoán về kho/);
+  assert.doesNotMatch(problems({ ...guess, stock: null }), /đoán về kho/);
+});

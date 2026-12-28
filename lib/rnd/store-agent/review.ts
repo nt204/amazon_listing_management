@@ -84,14 +84,15 @@ export function targetShare(targets: Array<{ text: string }> | undefined, demand
 /** Số cũ hơn chừng này ngày so với ngày lập thì báo cáo phải nói ra. */
 export const STALE_DAYS = 14;
 /** Số bán hoặc số thị trường dừng sớm mà phần ghi chú không nhắc tới. */
-export function staleSources(r: Pick<AppReport, "year" | "lastMonth" | "openTo" | "marketDate" | "generatedAt" | "notes">): string[] {
+export function staleSources(r: Pick<AppReport, "year" | "lastMonth" | "openTo" | "marketDate" | "generatedAt" | "notes" | "about">): string[] {
+  const said = `${r.notes}\n${r.about ?? ""}`;
   const made = new Date(r.generatedAt).getTime();
   const old = (date: string | number) => Math.floor((made - (typeof date === "number" ? date : Date.parse(date))) / 864e5);
   const sales = old(r.openTo ?? Date.UTC(r.year, r.lastMonth, 0));
   const out: string[] = [];
-  if (sales > STALE_DAYS && !/số bán[^.]*(?:dừng|chỉ (?:có )?tới|thiếu)/i.test(r.notes)) out.push(`số bán của store dừng trước ngày lập ${sales} ngày: tải lại, hoặc ghi rõ trong notes "số bán dừng ở …"`);
+  if (sales > STALE_DAYS && !/số bán[^.]*(?:dừng|chỉ (?:có )?tới|thiếu)/i.test(said)) out.push(`số bán của store dừng trước ngày lập ${sales} ngày: tải lại, hoặc ghi rõ trong about "số bán dừng ở …"`);
   if (!r.marketDate) out.push("không rõ số thị trường tới ngày nào: chạy sync rồi save lại");
-  else if (old(r.marketDate) > STALE_DAYS && !/thị trường[^.]*(?:dừng|chỉ (?:có )?tới|cũ)/i.test(r.notes)) out.push(`số thị trường cũ ${old(r.marketDate)} ngày: chạy sync, hoặc ghi rõ trong notes`);
+  else if (old(r.marketDate) > STALE_DAYS && !/thị trường[^.]*(?:dừng|chỉ (?:có )?tới|cũ)/i.test(said)) out.push(`số thị trường cũ ${old(r.marketDate)} ngày: chạy sync, hoặc ghi rõ trong about`);
   return out;
 }
 
@@ -102,6 +103,13 @@ const STOP = /(?:không|đừng|ngừng|thôi) (?:vẽ|làm|ra|thêm) (?:thêm|m
 /** Dịp chỉ có một lần: 250 năm lập quốc Mỹ (4/7/2026), hoặc tên ngách ghi năm đang hết hay đã hết. */
 export const oneTime = (niche: string, now: Date): boolean =>
   /\b250(?:th)?\b|semiquincentennial/i.test(niche) || (niche.match(/\b20\d\d\b/g) ?? []).some((y) => Number(y) <= now.getUTCFullYear());
+
+/** Ghi chú LIMIMA 28/12/2026 là một khối 1.800 ký tự, việc nhập hàng gấp nhất nằm chìm ở giữa. */
+const NOTE_LINE = 330, NOTE_LINES = 7;
+
+/** Đoán về kho: "nhiều khả năng do hết hàng", "chưa kiểm kho". Có tồn từng ngày thì phải tra, không đoán. */
+const GUESS = /(?:(?:nhiều khả năng|có thể|có lẽ|giống như|chưa chắc|nếu)[^.;]{0,50}(?:hết hàng|hết lô|đứt hàng)|(?:chưa|không|cần|phải) (?:rõ|biết|kiểm|có số)[^.;]{0,50}(?:tồn|kho)|(?:^|[.;] )kiểm (?:tồn|kho))(?!\p{L})/iu;
+export const stockGuess = (text: string): string | null => GUESS.exec(text)?.[0] ?? null;
 
 /** Dưới chừng này cái thì lãi mỗi cái chưa đủ để xếp hạng. */
 const RANK_MIN = 30;
@@ -179,6 +187,13 @@ export function reviewReport(r: AppReport, products: ProductResult[] = []): Issu
         if (more) say(`"${most[0]}" sai: ${more.niche} có ${more.demand!.item.total.toLocaleString("en-US")} lượt, ý này ${mine.toLocaleString("en-US")}`);
       }
     }
+  }
+
+  const longest = Math.max(0, ...r.notes.split("\n").map((x) => x.length));
+  if (longest > NOTE_LINE || r.notes.split("\n").length > NOTE_LINES) issues.push({ at: "Ghi chú", problem: `dòng dài nhất ${longest} ký tự: mỗi dòng một việc nên làm, gấp nhất đứng đầu, tối đa ${NOTE_LINES} dòng, mỗi dòng ${NOTE_LINE} ký tự; phần giải thích số liệu để ở "about"` });
+  if (r.stock) {
+    const places = [["Ghi chú", r.notes], ["Số liệu", r.about ?? ""], ...r.ideas.flatMap((i) => [i.reason, i.risk, ...i.plan].map((t) => [`${i.niche} × ${i.phoi}`, t])), ...r.rejected.map((x) => [`Loại: ${x.niche} × ${x.phoi}`, x.reason])];
+    for (const [at, t] of places) { const guess = stockGuess(t); if (guess) issues.push({ at, problem: `đoán về kho ("${guess}"): tồn từng ngày có sẵn, chạy ton rồi ghi điều đã thấy` }); }
   }
 
   for (const x of dropped) {

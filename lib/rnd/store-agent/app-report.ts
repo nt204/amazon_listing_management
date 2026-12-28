@@ -1,6 +1,7 @@
 // Bản báo cáo R&D theo store dùng trong app (màn AI R&D): cùng số với report.html, gọn lại để lưu DB. Không đụng DB, dùng được ở client.
 import { STRONG_SALES, usualBasis, usualVolume, type Demand, type IdeaDecision, type LikeRecord, type MarketAsin, type PageOne, type PageSeen, type PairResult, type ProductResult, type Season, type TargetStat, type TrackRecord, type Verdict } from "./core";
 import { decisionLabel, ownPrice, type Edge, type IdeaDirection, type PhoiPortrait, type ReportData, type ScoredIdea } from "./report";
+import type { StockAlert } from "./stock";
 
 export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" | "basis" | "group" | "price" | "reviews" | "age"> {
   image: string | null;
@@ -44,6 +45,10 @@ export interface AppReport {
   phoi: PhoiPortrait[]; ideas: AppIdea[]; wins: AppPair[];
   rejected: Array<{ niche: string; phoi: string; reason: string }>;
   stopRule?: string;
+  /** Số liệu lấy từ đâu, đọc thế nào. Thiếu ở bản lập trước 28/12/2026, khi đó nằm chung trong notes. */
+  about?: string;
+  /** Mẫu ra tiền mà đã hết hoặc sắp hết hàng. null hoặc thiếu = store chưa có dữ liệu tồn, hay bản lập trước 28/12/2026. */
+  stock?: StockAlert[] | null;
 }
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'" };
@@ -93,7 +98,7 @@ export function appReport(d: ReportData, products: ProductResult[], pairs: PairR
       total: products.length, win: count("win"), win_weak: count("win_weak"), profit: count("profit"), new: count("new"), lose: count("lose"),
       no_sale: count("no_sale"), past: count("past"),
     },
-    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), rejected: d.rejected, stopRule: d.stopRule,
+    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), about: d.about, rejected: d.rejected, stopRule: d.stopRule, stock: d.stock ?? null,
   };
 }
 

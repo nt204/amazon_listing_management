@@ -3,6 +3,7 @@ import {
   EDGE_SOURCE, measured, soldText, STRONG_SALES, usualBasis, usualVolume, VERDICT_VI, type Demand, type DemandRule, type Gate, type IdeaDecision, type KeywordInfo, type LikeRecord, type MarketFilter, type MarketStat, type PageOne, type PairResult, type ProductResult, type RefFilter, type RefPicks, type Season,
   type TargetStat, type TrackRecord,
 } from "./core";
+import { stockState, type StockAlert } from "./stock";
 
 /** hien_co = cặp đang win, chứng minh còn nhu cầu (lấy từ "current"); ngach_moi = giữ phôi, tìm ngách; phoi_moi = giữ ngách, tìm phôi; ghep_win = ngách win × phôi win chưa ghép; them_mau = thêm mẫu cho cặp đang win. */
 export type IdeaDirection = "hien_co" | "ngach_moi" | "phoi_moi" | "ghep_win" | "them_mau";
@@ -68,7 +69,10 @@ export interface SavedIdeas {
   current?: CurrentInput[];
   ideas: IdeaInput[];
   rejected?: Array<{ niche: string; phoi: string; reason: string }>;
+  /** Mỗi dòng một việc nên làm, gấp nhất đứng đầu. */
   notes?: string;
+  /** Số liệu lấy từ đâu, đọc thế nào. */
+  about?: string;
 }
 export interface ScoredIdea extends IdeaInput {
   base: PairResult[];
@@ -98,6 +102,9 @@ export interface ScoredIdea extends IdeaInput {
   /** Từ khoá nói đúng ngách và gọi tên phôi. */
   closeKeywords?: string[];
 }
+/** Ghi chú đầu báo cáo: mỗi dòng một việc. */
+export const noteLines = (notes: string) => notes.split("\n").map((x) => x.trim()).filter(Boolean);
+
 export interface ReportData {
   store: string;
   year: number;
@@ -109,7 +116,10 @@ export interface ReportData {
   ideas: ScoredIdea[];
   rejected: Array<{ niche: string; phoi: string; reason: string }>;
   notes: string;
+  about?: string;
   stopRule?: string;
+  /** Mẫu ra tiền mà hết hoặc sắp hết hàng; null = store chưa có dữ liệu tồn. */
+  stock?: StockAlert[] | null;
 }
 
 const ENTITIES: Record<string, string> = { "&amp;": "&", "&quot;": '"', "&#39;": "'" };
@@ -277,11 +287,15 @@ export function storeReport(d: ReportData, products: ProductResult[], pairs: Pai
   const rejected = d.rejected.length
     ? `<h2>Đã xét và loại (${d.rejected.length})</h2><div class="box"><ul>${d.rejected.map((r) => `<li><b>${esc(r.niche)} × ${esc(r.phoi)}</b>: ${esc(r.reason)}</li>`).join("")}</ul></div>`
     : "";
+  const stock = d.stock?.length
+    ? `<h2>Mẫu đang ra tiền mà hết hoặc sắp hết hàng (${d.stock.length})</h2><div class="box scroll"><table class="num"><tr><th>SKU</th><th>Ngách × phôi</th><th>Việc cần làm</th><th>Kho</th><th>Còn</th><th>Đang về</th><th>Bán 30 ngày</th><th>Lãi/cái</th><th>Tháng thường</th></tr>${d.stock.map((x) => `<tr><td>${esc(x.sku)}</td><td>${esc(x.niche)} × ${esc(x.phoi)}</td><td>${x.kind === "now" ? "Nhập ngay" : "Mùa sau nhập nhiều hơn"}</td><td>${stockState(x)}</td><td>${fmt(x.on + x.held)}</td><td>${fmt(x.inbound)}</td><td>${fmt(x.sold30)}</td><td>${x.perItem == null ? "—" : usd(x.perItem, 2)}</td><td>${x.usual == null ? "—" : fmt(x.usual)}</td></tr>`).join("")}</table></div>`
+    : "";
   return `<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(d.store)} · Gợi ý R&amp;D</title><style>${CSS}</style></head><body><main>
 <h1>${esc(d.store)}: gợi ý R&amp;D</h1>
 <p class="mute">Chỉ dùng số bán của ${esc(d.store)} (tới T${d.lastMonth}/${d.year}) và dữ liệu thị trường. Lập ngày ${new Date(d.generatedAt).toLocaleDateString("vi-VN")}.</p>
 <p>${fmt(products.length)} SKU: ${count("win")} đang WIN, ${count("win_weak")} win nhưng đang yếu, ${count("profit")} có lãi chưa win, ${count("lose") + count("no_sale")} lỗ hoặc không bán, ${count("new")} mới chưa kết luận.</p>
-${d.notes ? `<p>${esc(d.notes)}</p>` : ""}
+${d.notes ? `<ol>${noteLines(d.notes).map((x) => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+${stock}
 <h2>Tóm tắt</h2><div class="box scroll"><table class="num toc"><tr><th></th><th>Ngách × phôi</th><th>Kết luận</th><th>Mẫu bán tốt</th><th>Giá thị trường</th><th>Giá store</th><th>Lượt tìm tháng thường</th></tr>${toc("Đang có", now)}${toc("Ngách mới cho phôi", flat(forPhoi))}${toc("Thêm phôi cho ngách đang win", flat(forNiche))}</table></div>
 <h2>1. Cái bạn đang có: còn tiềm năng không</h2>${cards(now)}
 <h2>2. Ngách mới cho phôi của bạn</h2>${forPhoi.map(([name, ideas]) => phoiHead(name) + cards(ideas)).join("") || "<p>Chưa có ý nào đủ căn cứ.</p>"}
@@ -291,6 +305,7 @@ ${d.notes ? `<p>${esc(d.notes)}</p>` : ""}
 <h2>Mọi cặp ngách × phôi đang WIN (${wins.length})</h2>
 <div class="box scroll"><table class="num"><tr><th>Ngách</th><th>Phôi</th><th>SKU win/đã test</th><th>Bán</th><th>Lãi</th><th>Lãi/cái</th><th>ROI</th><th>Lãi 3 tháng</th></tr>${wins.map(winRow).join("")}</table></div>
 ${rejected}
+${d.about ? `<h2>Số liệu lấy từ đâu, đọc thế nào</h2><p>${esc(d.about)}</p>` : ""}
 <p class="mute">WIN = bán trên 30, ROI trên 50%, lãi trên $50 và 3 tháng gần nhất còn lãi. “Cả nhóm” là số bán của cả nhóm biến thể, nguồn không tách riêng từng mẫu nên không tính là mẫu bán tốt. Số bán trên Amazon là số Helium 10 và SellerSprite đưa ra. Lượt tìm lúc tra là số Helium 10 ở ngày ghi bên cạnh. Tháng thường là trung vị 12 tháng của SellerSprite; keyword chưa đủ 12 tháng thì để trống và không dùng để chấm.</p>
 </main></body></html>`;
 }

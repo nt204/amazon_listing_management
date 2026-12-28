@@ -7,6 +7,8 @@ import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/li
 import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { ReportStore } from "@/lib/rnd/store-agent/report-store";
+import { noteLines } from "@/lib/rnd/store-agent/report";
+import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/stock";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
@@ -455,12 +457,52 @@ const Fold = ({ title, children }: { title: string; children: React.ReactNode })
   </details>
 );
 
+/** Mẫu ra tiền mà hết hoặc sắp hết hàng: nhập lại một mẫu đang win chắc ăn hơn thử một ý mới. */
+function StockFold({ stock }: { stock: StockAlert[] }) {
+  const groups: Array<[string, StockAlert[]]> = [
+    [`Nên nhập ngay: đã hết hoặc còn dưới ${LOW_DAYS} ngày bán`, stock.filter((x) => x.kind === "now")],
+    ["Hết trước Noel, chỉ mới thấy bán cuối năm: mùa sau nhập nhiều hơn", stock.filter((x) => x.kind === "next")],
+  ];
+  return (
+    <Fold title={`Mẫu có lãi mà hết hoặc sắp hết hàng (${stock.length})`}>
+      <div className="space-y-5">
+        {groups.map(([title, list]) => list.length > 0 && (
+          <section key={title}>
+            <h4 className="font-semibold text-slate-900">{title} ({list.length})</h4>
+            <ul className="mt-1 sm:hidden">
+              {list.map((x) => (
+                <li key={x.sku} className="border-t border-slate-100 py-2 text-[12px]/[18px] tabular-nums">
+                  <span className="flex justify-between gap-3 text-[13px]/[20px] font-medium"><span>{x.niche} × {x.phoi}</span><span className="shrink-0">{stockState(x)}</span></span>
+                  <span className="block text-slate-700">{x.sku}{/hủy/i.test(x.status ?? "") && " · Bảng mã ghi Hủy"}</span>
+                  <span className="block text-slate-700">Còn {n(x.on + x.held)}, đang về {n(x.inbound)} · bán 30 ngày {n(x.sold30)}{x.usual != null && `, tháng thường ${n(x.usual)}`}{x.perItem != null && ` · lãi $${x.perItem.toFixed(2)}/cái`}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="hidden sm:block"><NumberTable minWidth="min-w-[760px]" head={["Mẫu", "Kho", "Còn", "Đang về", "Bán 30 ngày", "Tháng thường", "Lãi/cái"]}
+              rows={list.map((x) => ({
+                key: x.sku,
+                cells: [
+                  <><span className="block">{x.niche} × {x.phoi}</span><span className="block text-[12px]/[16px] font-normal text-slate-700">{x.sku}{/hủy/i.test(x.status ?? "") && " · Bảng mã ghi Hủy"}</span></>,
+                  stockState(x), n(x.on + x.held), n(x.inbound), n(x.sold30), n(x.usual), x.perItem == null ? "–" : `$${x.perItem.toFixed(2)}`,
+                ],
+              }))} /></div>
+          </section>
+        ))}
+      </div>
+      <p className="mt-3 max-w-[100ch] text-[12px]/[16px] text-slate-700">
+        Tồn FBA và AWD ngày {shortDay(stock[0].asOf)}, gồm cả hàng Amazon đang giữ. Mẫu đã hết thì &quot;Bán 30 ngày&quot; là 30 ngày trước khi hết. &quot;Tháng thường&quot; là mức giữa của các tháng 3 tới 8 có đủ hàng; dấu – là khi đó chưa lên kệ hoặc không có hàng. Số ngày còn đủ bán tính theo tháng thường, không theo nhịp Noel. Mẫu có in năm thì nhập bản năm mới.
+      </p>
+    </Fold>
+  );
+}
+
 function Report({ report, team }: { report: AppReport; team: Choices }) {
   const p = report.products;
   const counts: Array<[string, number]> = [
     ["Tổng SKU", p.total], ["Đang WIN", p.win], ["Win, đang yếu", p.win_weak], ["Có lãi, chưa win", p.profit], ["Lỗ hoặc không bán", p.lose + p.no_sale], ...(p.past ? [[`Năm ${report.year - 1} bán được, nay yếu`, p.past] as [string, number]] : []), ["Mới", p.new],
   ];
   const ideas = ideaSections(report.ideas).flatMap((s) => s.ideas);
+  const notes = noteLines(report.notes);
   // Máy tính luôn mở sẵn ý đầu; điện thoại hiện danh sách trước, bấm mới mở chi tiết
   const [openId, setOpenId] = useState<string | null>(null);
   const [listOnPhone, setListOnPhone] = useState(true);
@@ -471,14 +513,8 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
   }, [openId, listOnPhone]);
   return (
     <div className="space-y-3 text-[13px]/[20px] text-slate-900">
-      <div className={`${cardCls} grid gap-x-10 gap-y-3 px-4 py-4 sm:px-5 xl:grid-cols-[minmax(0,1fr)_auto]`}>
-        <div>
-          {report.notes && <p className="max-w-[100ch] text-slate-900">{report.notes}</p>}
-          <p className="mt-1 text-[12px]/[16px] text-slate-700">
-            Số bán của store tới {report.openTo ? `${fullDay(report.openTo)} (tháng ${report.lastMonth} chưa chốt sổ, lãi tạm tính)` : `T${report.lastMonth}/${report.year}`}, {report.marketDate && `thị trường tới ${shortDay(report.marketDate)}, `}lập ngày {day(report.generatedAt)}
-          </p>
-        </div>
-        <dl className="flex flex-wrap gap-x-6 gap-y-2">
+      <div className={`${cardCls} space-y-4 px-4 py-4 sm:px-5`}>
+        <dl className="flex flex-wrap gap-x-8 gap-y-2">
           {counts.map(([label, value]) => (
             <div key={label}>
               <dt className="text-[12px]/[16px] text-slate-700">{label}</dt>
@@ -486,7 +522,17 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
             </div>
           ))}
         </dl>
+        {notes.length > 1 ? (
+          <div>
+            <h3 className={headCls}>Nên làm trước</h3>
+            <ol className="mt-2 max-w-[100ch] list-decimal space-y-1.5 pl-5">{notes.map((x) => <li key={x}>{x}</li>)}</ol>
+          </div>
+        ) : notes.length === 1 && <p className="max-w-[100ch]">{notes[0]}</p>}
+        <p className="text-[12px]/[16px] text-slate-700">
+          Số bán của store tới {report.openTo ? `${fullDay(report.openTo)} (tháng ${report.lastMonth} chưa chốt sổ, lãi tạm tính)` : `T${report.lastMonth}/${report.year}`}, {report.marketDate && `thị trường tới ${shortDay(report.marketDate)}, `}lập ngày {day(report.generatedAt)}
+        </p>
       </div>
+      {!!report.stock?.length && <StockFold stock={report.stock} />}
       {idea && (
         <div className="grid items-start gap-3 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[384px_minmax(0,1fr)]">
           <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} choices={team.choices} current={idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
@@ -519,6 +565,7 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
           <ul className="space-y-1.5">{report.rejected.map((r) => <li key={`${r.niche}|${r.phoi}`} className="max-w-[100ch]"><span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}</li>)}</ul>
         </Fold>
       )}
+      {report.about && <Fold title="Số liệu lấy từ đâu, đọc thế nào"><p className="max-w-[100ch]">{report.about}</p></Fold>}
     </div>
   );
 }
