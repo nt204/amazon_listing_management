@@ -1395,11 +1395,11 @@ function WorkspaceSidebar({
       </div>
 
       {/* SIDEBAR BOTTOM WIDGETS */}
-      <div className={`space-y-3 ${themeAssets.supportTop ? "pt-[42px]" : "pt-4"}`}>
+      <div className={`space-y-3 ${themeAssets.supportTop ? "pt-[42px] tet:pt-[58px]" : "pt-4"}`}>
         {/* Need Help Box */}
-        <div className={`relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 shadow-2xs ${themeAssets.supportTop ? "pb-[34px] pt-[36px]" : "py-3"}`}>
+        <div className={`relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 shadow-2xs ${themeAssets.supportTop ? "pb-[34px] pt-[36px] tet:pt-[27px]" : "py-3"}`}>
           {/* Linh vật ló đầu trên mép thẻ */}
-          <ThemeImage slot="supportTop" className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain" />
+          <ThemeImage slot="supportTop" className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain tet:-left-[7px] tet:right-auto tet:-top-[56px] tet:w-[calc(100%+14px)] tet:max-w-none" />
 
           <div className="relative z-[2]">
             <div className="flex items-center gap-2 mb-1.5">
