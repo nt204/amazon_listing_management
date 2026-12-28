@@ -173,18 +173,10 @@ export function GuideFab({ open, onToggle }: { open: boolean; onToggle: () => vo
         <>
           <ThemeImage
             slot="botIcon"
-            className="pointer-events-none h-full w-full object-contain drop-shadow-[0_4px_10px_rgba(79,70,229,0.35)] tet:drop-shadow-[0_3px_6px_rgba(146,84,0,0.35)]"
+            className="pointer-events-none h-full w-full object-contain tet:scale-[1.2] drop-shadow-[0_4px_10px_rgba(79,70,229,0.35)] tet:drop-shadow-[0_3px_6px_rgba(146,84,0,0.35)]"
           />
           {!botIcon && <ChatCircleDotsIcon size={28} weight="fill" />}
         </>
-      )}
-      {!open && !tucked && (
-        <span
-          className={`pointer-events-none absolute -top-1.5 rounded-full bg-amber-400 px-1.5 py-px text-[9px] font-black uppercase tracking-wide text-amber-950 shadow tet:bg-red-700 tet:text-amber-100 ${pos.side === "left" && !drag ? "-right-2" : "-left-2"
-            }`}
-        >
-          Beta
-        </span>
       )}
     </button>
   );
