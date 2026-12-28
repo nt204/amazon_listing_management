@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Deploy lên VPS production an toàn:
 #  - Khoá trên server (flock): mỗi lúc chỉ MỘT người/agent deploy. Người thứ hai bị từ chối ngay, không chạy chồng.
-#  - Build lỗi thì DỪNG, KHÔNG reload app (app cũ vẫn chạy). Chỉ reload khi build thành công.
+#  - Build lỗi thì DỪNG, KHÔNG reload app, và trả lại bản build cũ (next build xoá .next trước khi dựng bản mới).
+#    Chỉ reload khi build thành công.
 #  - npm ci chỉ chạy khi package-lock.json đổi (npm ci xoá node_modules — chạy song song với build sẽ làm build lỗi).
 #  - Restart cả các worker chạy bằng tsx (chúng chỉ đọc code lúc khởi động).
 #  - Thư viện Python của scripts/*.py (requirements.txt) cài vào .python-deps khi file đó đổi (worker tính lại SKU Monthly dùng).
@@ -54,12 +55,27 @@ fi
 npm run db:migrate
 
 echo "🔨 Đang build (log: $BUILD_LOG)..."
-# Bước type check của next build vượt heap mặc định (~2 GB) từ 15/12/2026 → cho 4 GB (VPS 8 GB, ~5 GB trống).
-if ! NODE_OPTIONS="--max-old-space-size=4096" npm run build > "$BUILD_LOG" 2>&1; then
+# Ngày 28/12/2026 build bị tắt giữa chừng, .next mất sạch JS/CSS nên web hỏng dù app vẫn trả 200. Giữ bản cũ để trả lại.
+PREV=/var/tmp/amazon-listing-prev-build
+if [ -f .next/BUILD_ID ]; then mkdir -p "$PREV" && rsync -a --delete --exclude=/cache .next/ "$PREV/"; fi
+restore_build() {
+  if [ -f "$PREV/BUILD_ID" ]; then
+    rsync -a --delete --exclude=/cache "$PREV/" .next/
+    echo "↩️ Đã trả lại bản build cũ ($(cat "$PREV/BUILD_ID")), app đang chạy giữ nguyên."
+  else
+    echo "🚨 Không có bản build cũ để trả lại: web có thể đang mất JS/CSS, cần build lại ngay."
+  fi
+}
+trap 'restore_build; exit 1' HUP INT TERM
+# Bước type check của next build vượt heap mặc định (~2 GB) từ 15/12/2026. 4 GB thì cả tiến trình phình tới 5 GB, hết RAM VPS
+# (8 GB, ~5 GB trống) và bị hệ điều hành tắt → 3 GB.
+if ! NODE_OPTIONS="--max-old-space-size=3072" npm run build > "$BUILD_LOG" 2>&1; then
   tail -40 "$BUILD_LOG"
-  echo "❌ Build LỖI — KHÔNG reload. App đang chạy giữ nguyên. Sửa lỗi rồi deploy lại."
+  restore_build
+  echo "❌ Build LỖI — KHÔNG reload. Sửa lỗi rồi deploy lại."
   exit 1
 fi
+trap - HUP INT TERM
 
 pm2 reload amazon-listing --update-env
 # Restart giữa chừng giết job ingest PPC đang chạy (pm2 chỉ chờ 1,6s; parser Python nhận SIGINT ngay) —

@@ -20,6 +20,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Ẩn nút "N" (Next.js dev indicator) che sidebar; lỗi compile/runtime vẫn được hiển thị.
   devIndicators: false,
+  // VPS 8 GB: ngày 28/12/2026 build phình tới 5 GB và bị hệ điều hành tắt ba lần liền.
+  experimental: { webpackMemoryOptimizations: true },
   serverExternalPackages: ["tesseract.js", "@tesseract.js-data/eng"],
   outputFileTracingIncludes: {
     "/api/template-mockup/generate": [
