@@ -248,7 +248,7 @@ const SHOPIFY_GROUP_ICONS: Record<(typeof SHOPIFY_GROUPS)[number]["key"], { icon
 };
 
 const SIDEBAR_ACCENT_PILL = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300";
-const SIDEBAR_ACCENT_SUB_ACTIVE = "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-bold shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300";
+const SIDEBAR_ACCENT_SUB_ACTIVE = "ui-lixi bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-bold shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300";
 const SIDEBAR_ACCENT_DOT = "bg-white ring-2 ring-white/40 tet:bg-amber-300 tet:ring-amber-200/50";
 
 interface SidebarSubItemProps {
@@ -277,7 +277,7 @@ function SidebarSubItem({
       onClick={onClick}
       className={`relative flex w-full items-center gap-2.5 rounded-xl text-left acc-sidebar-item cursor-pointer ${indent ? "py-1.5 pl-7 pr-2.5" : "px-2.5 py-2"
         } ${active
-          ? `${SIDEBAR_ACCENT_PILL} text-white font-bold`
+          ? `${SIDEBAR_ACCENT_PILL} ui-lixi text-white font-bold`
           : "text-slate-600 font-medium transition-colors hover:bg-slate-50 hover:text-slate-900"
         }`}
     >
@@ -437,7 +437,7 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${sidebarTab === "trello" && viewMode === "trello"
-                ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
+                ? `${SIDEBAR_ACCENT_PILL} ui-lixi text-white font-extrabold`
                 : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
@@ -478,7 +478,7 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${sidebarTab === "mockups" && viewMode === "trello"
-                ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
+                ? `${SIDEBAR_ACCENT_PILL} ui-lixi text-white font-extrabold`
                 : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
@@ -512,7 +512,7 @@ function WorkspaceSidebar({
                 onClose?.();
               }}
               className={`relative flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${viewMode === "sellersprite"
-                ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
+                ? `${SIDEBAR_ACCENT_PILL} ui-lixi text-white font-extrabold`
                 : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
                 }`}
             >
@@ -1356,7 +1356,7 @@ function WorkspaceSidebar({
               onClose?.();
             }}
             className={`relative flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[13px] font-bold cursor-pointer acc-sidebar-item ${activeView === "kanban"
-              ? `${SIDEBAR_ACCENT_PILL} text-white font-extrabold`
+              ? `${SIDEBAR_ACCENT_PILL} ui-lixi text-white font-extrabold`
               : "text-slate-600 transition-colors duration-150 hover:bg-slate-50 hover:text-slate-900"
               }`}
           >

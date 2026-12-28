@@ -19,7 +19,7 @@ import type { AdminTab } from "@/lib/admin/admin-tabs";
 const SUB_ITEM_CLASS =
   "flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-medium text-slate-600 transition-all cursor-pointer hover:bg-slate-100 hover:text-slate-900 disabled:opacity-60";
 const SUB_ITEM_ACTIVE_CLASS =
-  "flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition-all cursor-pointer bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white shadow-sm shadow-[var(--ui-accent-2)]/20";
+  "ui-lixi flex w-full items-center justify-between gap-1.5 rounded-lg px-2.5 py-1.5 text-[13px] font-bold transition-all cursor-pointer bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300";
 
 function PendingBadge({ count }: { count: number }) {
   if (count <= 0) return null;
@@ -72,7 +72,7 @@ export function SidebarAdminSettings({
           }}
           title="Phân quyền cho mọi người"
           className={`relative flex min-w-0 flex-1 items-center justify-between rounded-xl py-2.5 pl-3 pr-9 text-[13px] font-bold transition-colors duration-150 cursor-pointer acc-sidebar-item ${active
-            ? "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-extrabold shadow-sm shadow-[var(--ui-accent-2)]/20"
+            ? "bg-gradient-to-r from-[var(--ui-accent)] to-[var(--ui-accent-2)] text-white font-extrabold shadow-sm shadow-[var(--ui-accent-2)]/20 tet:ring-1 tet:ring-inset tet:ring-amber-300"
             : open ? "text-[var(--ui-accent-text)]" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
             }`}
         >
@@ -103,7 +103,7 @@ export function SidebarAdminSettings({
             animate={{ opacity: 1, height: "auto" }}
             exit={{ opacity: 0, height: 0 }}
             transition={{ duration: 0.22, ease: [0.25, 0.1, 0.25, 1] }}
-            className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 space-y-0.5 pt-0.5"
+            className="overflow-hidden ml-3 pl-2.5 border-l-2 border-indigo-100 tet:border-amber-300 space-y-0.5 pt-0.5"
           >
             <button
               type="button"

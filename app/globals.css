@@ -53,6 +53,31 @@
   background: linear-gradient(180deg, #cdeafd, #f3fbff);
 }
 
+/* Mục menu đang chọn: bao lì xì ở mép phải, bật lên một lần khi bấm vào */
+[data-ui-theme="tet"] .ui-lixi::before {
+  content: "";
+  order: 9;
+  flex-shrink: 0;
+  width: 26px;
+  height: 18px;
+  margin-left: auto;
+  background: url("/themes/tet/lixi.webp") center / contain no-repeat;
+  filter: drop-shadow(0 0 1px #fde68a) drop-shadow(0 1px 1px rgb(80 0 0 / 0.5));
+
+  @media (prefers-reduced-motion: no-preference) {
+    animation: ui-lixi-pop 0.35s ease-out;
+  }
+}
+
+@keyframes ui-lixi-pop {
+  from {
+    transform: scale(0.2) rotate(-25deg);
+  }
+  65% {
+    transform: scale(1.2) rotate(8deg);
+  }
+}
+
 /* Tết: mọi khung thẻ nền trắng viền xám đổi sang viền vàng, khỏi sửa từng màn.
    Đặc hiệu cố ý chỉ bằng 1 class: thắng .border-slate-200, còn viền hover / focus / trạng thái vẫn thắng nó.
    Nút, ô nhập và khung con nền xám giữ nguyên. */
