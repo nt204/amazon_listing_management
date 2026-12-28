@@ -68,14 +68,21 @@ export interface InventoryTonRow extends AisBuckets, AgeUnits {
   aged_surcharge_usd: number | null;
   /** Số cái đã nằm kho trên 180 ngày (dùng để sắp xếp cột Số ngày lưu kho) */
   units_over_180: number | null;
+  /** Phí removal 1 cái theo cân nặng; null khi Amazon chưa có cân nặng */
+  removal_fee_unit: number | null;
   /** Phí removal cho toàn bộ hàng Available; null khi Amazon chưa có cân nặng */
   removal_fee_total: number | null;
+  /** Tiền còn lại khi thanh lý 1 cái (âm = lỗ) */
+  liquidation_fee_unit: number | null;
   /** Tiền còn lại nếu thanh lý toàn bộ hàng Available (âm = lỗ); null khi thiếu cân nặng hoặc giá bán */
   liquidation_fee_total: number | null;
   /** cu.ft / unit */
   item_volume: number | null;
   /** Cân nặng 1 cái (lb) dùng tính removal_fee_total; null khi Amazon chưa có */
   weight_lb: number | null;
+  size_tier: string | null;
+  /** Giá bán trên Amazon của ngày đang xem */
+  your_price: number | null;
   /** Tổng cu.ft theo báo cáo Amazon = Available × item_volume (đối chiếu 882/882 dòng ngày 26/12/2026), không gồm Reserved / Inbound */
   storage_volume: number | null;
   /** Số cái sẵn bán (Available) ở FBA, cùng phạm vi với storage_volume */
@@ -467,10 +474,14 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         ...buckets,
         ...ageUnits,
         units_over_180: sumKnown([ageUnits.age_181_270, ageUnits.age_271_365, ageUnits.age_366_455, ageUnits.age_456_plus]),
+        removal_fee_unit: fees?.removal ?? null,
         removal_fee_total: fees ? fees.removal * available : null,
+        liquidation_fee_unit: liquidation,
         liquidation_fee_total: liquidation == null ? null : liquidation * available,
         item_volume: own?.item_volume ?? null,
         weight_lb: own?.weight_lb ?? null,
+        size_tier: own?.size_tier ?? null,
+        your_price: own?.your_price ?? null,
         storage_volume: sumKnown(sameAsin.map((d) => d.storage_volume)),
         available_units: available,
         fba_storage_rate: stockFbaRate,

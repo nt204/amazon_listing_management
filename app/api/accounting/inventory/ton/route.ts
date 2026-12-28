@@ -73,8 +73,10 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "Số ngày lưu kho (cái)", key: "age_info", width: 17, fill: "FFFFFF00", lines: ageLines },
     { header: "Phí lưu kho tháng (hàng >180 ngày)", key: "aged_fee_info", width: 18, fill: "FFFFFF00", lines: feeLines },
     { header: "Phí lưu kho quá hạn dự kiến", key: "projected_fee_info", width: 18, fill: "FFFFFF00", lines: projectedFeeLines },
-    { header: "Removal fee", key: "removal_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
-    { header: "Tiền thanh lý nhận về", key: "liquidation_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
+    { header: "Removal fee 1 cái", key: "removal_fee_unit", width: 12, fmt: money, fill: "FFFFFF00" },
+    { header: "Removal fee tổng", key: "removal_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
+    { header: "Tiền thanh lý nhận về 1 cái", key: "liquidation_fee_unit", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: "Tiền thanh lý nhận về tổng", key: "liquidation_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: `Tổng phí lưu kho ${m.cur}`, key: "storage_total_usd", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: `Phí lưu kho ${m.next}`, key: "storage_next_month_usd", width: 13, fmt: money, fill: "FFFFFF00" },
   ];

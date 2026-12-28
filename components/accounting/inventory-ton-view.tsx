@@ -3,13 +3,15 @@
 import { forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
+import { CalculatorIcon, CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import type { InventoryTonResult, InventoryTonRow } from "@/lib/accounting/inventory-ton-db";
 import { AGE_BUCKETS, AIS_BUCKETS, sumKnown } from "@/lib/accounting/aged-inventory";
 import { ageLines, feeLines, formatVolume, projectedFeeLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
 import { ColumnNote } from "./column-note";
 import { PaginationBar } from "./pagination-bar";
+import { StorageFeePlanModal } from "./storage-fee-plan-modal";
+import { linesFromStock, type PlanLine } from "@/lib/accounting/storage-fee-plan";
 import { ColumnManagerModal, type ColumnConfig } from "./column-manager-modal";
 
 // Tab TỒN KHO dựa trên tab "TỒN" trong file <STORE> INVENTORY 2026.
@@ -169,7 +171,7 @@ const PROJECTED_FEE_NOTE = (
 const REMOVAL_NOTE = (
   <>
     <p>Phí Amazon thu khi rút hoặc hủy hàng khỏi kho FBA, tính theo cân nặng.</p>
-    <p>= Phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
+    <p>Tổng = phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
   </>
 );
 const LIQUIDATION_NOTE = (
@@ -211,9 +213,9 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
       note: FEE_NOTE },
     { key: "projected_fee_info", label: "Phí lưu kho quá hạn dự kiến", width: 124, fmt: "info", head: YELLOW, align: "left", lines: projectedFeeLines, sortBy: "storage_volume",
       note: PROJECTED_FEE_NOTE },
-    { key: "removal_fee_total", label: "Removal fee", width: 104, fmt: "money", head: YELLOW, align: "right",
+    { key: "removal_fee_total", label: "Removal fee 1 cái / tổng", width: 132, fmt: "money", head: YELLOW, align: "right",
       note: REMOVAL_NOTE },
-    { key: "liquidation_fee_total", label: "Tiền thanh lý nhận về", width: 110, fmt: "money", head: YELLOW, align: "right",
+    { key: "liquidation_fee_total", label: "Tiền thanh lý nhận về 1 cái / tổng", width: 136, fmt: "money", head: YELLOW, align: "right",
       note: LIQUIDATION_NOTE },
     { key: "storage_total_usd", label: `Tổng phí lưu kho T${stockMonth}`, width: 118, fmt: "money", head: YELLOW, bold: true, align: "right",
       note: totalNote(stockMonth) },
@@ -276,6 +278,10 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
   const [noteAt, setNoteAt] = useState<{ key: Key; anchor: DOMRect } | null>(null);
   const closeNote = useCallback(() => setNoteAt(null), []);
   const [showColumnModal, setShowColumnModal] = useState(false);
+  const [showPlan, setShowPlan] = useState(false);
+  // Theo store: đổi store thì bảng dự toán trống lại
+  const [plan, setPlan] = useState<{ storeId: string; lines: PlanLine[] }>({ storeId, lines: [] });
+  const planLines = plan.storeId === storeId ? plan.lines : [];
   const { configs: columnConfigs, shown: columns } = useMemo(() => applyColPrefs(allColumns, colPrefs), [allColumns, colPrefs]);
   const saveColumns = (next: ColumnConfig[] | null) => {
     const prefs = next
@@ -427,6 +433,19 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
           <SlidersHorizontalIcon size={14} className="text-slate-600" />
           <span>Tùy chỉnh cột</span>
         </button>
+        <button
+          type="button"
+          disabled={!query.data}
+          onClick={() => {
+            // Đang tìm ra đúng một SKU thì điền sẵn SKU đó
+            if (!planLines.length && search.trim() && rows.length === 1) setPlan({ storeId, lines: linesFromStock(rows[0]) });
+            setShowPlan(true);
+          }}
+          className="flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+        >
+          <CalculatorIcon size={14} className="text-slate-600" />
+          <span>Dự toán phí</span>
+        </button>
         {/* Ngày xem tồn Amazon: mặc định mới nhất */}
         <div className="ml-auto flex items-center gap-1.5 text-xs font-semibold text-slate-600">
           {awdLagDays(query.data?.stockDate, query.data?.awdDate) > 1 && query.data?.awdDate && (
@@ -543,6 +562,8 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                           </div>
                         ));
                       }
+                      const perUnit = c.key === "removal_fee_total" ? r.removal_fee_unit : c.key === "liquidation_fee_total" ? r.liquidation_fee_unit : null;
+                      if (perUnit != null) content = `${formatValue(perUnit, "money")} / ${formatValue(raw, "money")}`;
                       if (c.key === "mockup_url") {
                         const src = r.mockup_url?.trim();
                         content = src ? (
@@ -585,6 +606,14 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
       {noteAt && noteCol?.note && (
         <ColumnNote anchor={noteAt.anchor} title={noteCol.label} onClose={closeNote}>{noteCol.note}</ColumnNote>
       )}
+      <StorageFeePlanModal
+        isOpen={showPlan}
+        onClose={() => setShowPlan(false)}
+        stock={query.data?.rows ?? []}
+        stockDate={query.data?.stockDate ?? ""}
+        lines={planLines}
+        onLinesChange={(lines) => setPlan({ storeId, lines })}
+      />
       <ColumnManagerModal
         isOpen={showColumnModal}
         onClose={() => setShowColumnModal(false)}
