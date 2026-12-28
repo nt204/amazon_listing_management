@@ -14,10 +14,12 @@ import {
 import { ThemeImage } from "@/components/ui-theme";
 import { ProductTypeInput } from "./product-type-input";
 import type { ListingAgeWindow } from "@/lib/niche-research/aggregate";
+import { trimCache } from "@/lib/niche-research/snapshot-month";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { StatCard } from "./stat-card";
+import { SnapshotMonthNotice, SnapshotMonthPicker } from "./snapshot-month-picker";
 import { ColumnsIcon, EqualsIcon, FunnelIcon, PackageIcon, SpinnerGapIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import {
   DEFAULT_SCORE_RULES,
@@ -907,41 +909,45 @@ function renderCell(id: ColumnId, r: MarketOverviewRow, rules: ScoreRules) {
   }
 }
 
-/** Bảng đã tải theo từng mốc tuổi listing (server chỉ gửi số của mốc đang xem). */
-type LoadedOverview = { age: AgeChoice; rows: MarketOverviewRow[]; etag: string | null };
-const overviewMemCache = new Map<AgeChoice, LoadedOverview>();
-let podAsinsMemCache: { byRun: Record<string, number[]>; etag: string | null } | null = null;
+/** Bảng đã tải theo từng mốc tuổi listing (server chỉ gửi số của mốc đang xem) và tháng xem lại (null = mới nhất). */
+type LoadedOverview = { age: AgeChoice; month: string | null; rows: MarketOverviewRow[]; firstMonth: string | null; etag: string | null };
+type LoadedPodAsins = { month: string | null; byRun: Record<string, number[]>; etag: string | null };
+const overviewMemCache = new Map<string, LoadedOverview>();
+const podAsinsMemCache = new Map<string, LoadedPodAsins>();
+const overviewCacheKey = (age: AgeChoice, month: string | null) => `${age}${month ? `@${month}` : ""}`;
+const monthParam = (month: string | null) => (month ? `month=${month}` : "");
 
-async function fetchOverview(age: AgeChoice): Promise<LoadedOverview> {
-  const cached = overviewMemCache.get(age);
+async function fetchOverview(age: AgeChoice, month: string | null): Promise<LoadedOverview> {
+  const cacheKey = overviewCacheKey(age, month);
+  const cached = overviewMemCache.get(cacheKey);
   const headers: HeadersInit = cached?.etag ? { "If-None-Match": cached.etag } : {};
-  const res = await fetch(`/api/niche-research/overview?age=${age}`, { cache: "no-store", headers });
+  const res = await fetch(`/api/niche-research/overview?age=${age}&${monthParam(month)}`, { cache: "no-store", headers });
   if (res.status === 304 && cached) return cached;
   const body = await res.json();
   if (!res.ok)
     throw new Error(body.error || "Không tải được tổng quan thị trường.");
-  const loaded: LoadedOverview = { age, rows: body.rows, etag: res.headers.get("etag") };
-  overviewMemCache.set(age, loaded);
+  const loaded: LoadedOverview = { age, month, rows: body.rows, firstMonth: body.firstMonth ?? null, etag: res.headers.get("etag") };
+  overviewMemCache.set(cacheKey, loaded);
+  // Mỗi bản ~7.000 ngách: chỉ giữ 1 bản tháng cũ trong trình duyệt
+  trimCache(overviewMemCache, (k) => k.includes("@"), 1);
   return loaded;
 }
 
-async function fetchPodAsins(): Promise<Record<string, number[]>> {
-  const headers: HeadersInit = podAsinsMemCache?.etag
-    ? { "If-None-Match": podAsinsMemCache.etag }
-    : {};
-  const res = await fetch("/api/niche-research/overview/pod-asins", {
+async function fetchPodAsins(month: string | null): Promise<LoadedPodAsins> {
+  const cacheKey = month ? `@${month}` : "";
+  const cached = podAsinsMemCache.get(cacheKey);
+  const headers: HeadersInit = cached?.etag ? { "If-None-Match": cached.etag } : {};
+  const res = await fetch(`/api/niche-research/overview/pod-asins?${monthParam(month)}`, {
     cache: "no-store",
     headers,
   });
-  if (res.status === 304 && podAsinsMemCache) return podAsinsMemCache.byRun;
-  if (!res.ok) return podAsinsMemCache?.byRun ?? {};
+  if (res.status === 304 && cached) return cached;
+  if (!res.ok) return cached ?? { month, byRun: {}, etag: null };
   const body: { byRun?: Record<string, number[]> } = await res.json();
-  const byRun = body.byRun ?? {};
-  podAsinsMemCache = {
-    byRun,
-    etag: res.headers.get("etag") ?? podAsinsMemCache?.etag ?? null,
-  };
-  return byRun;
+  const loaded: LoadedPodAsins = { month, byRun: body.byRun ?? {}, etag: res.headers.get("etag") ?? cached?.etag ?? null };
+  podAsinsMemCache.set(cacheKey, loaded);
+  trimCache(podAsinsMemCache, (k) => k.includes("@"), 1);
+  return loaded;
 }
 
 function parseAsinQuery(raw: string): string | null {
@@ -962,10 +968,13 @@ export function MarketOverview({
   onDefChange?: (def: Def) => void;
   refreshKey?: unknown;
 }) {
-  const [loaded, setLoaded] = useState<LoadedOverview | null>(() => overviewMemCache.get(DEFAULT_AGE) ?? null);
+  // Tháng xem lại: null = bản quét mới nhất; "2026-12" = mỗi ngách lấy lượt quét cuối cùng tính tới hết tháng đó
+  const [month, setMonth] = useState<string | null>(null);
+  const [loaded, setLoaded] = useState<LoadedOverview | null>(() => overviewMemCache.get(overviewCacheKey(DEFAULT_AGE, null)) ?? null);
   const rows = loaded?.rows ?? null;
   // ASIN POD theo lượt quét (mã số) — tải riêng sau bảng vì truy vấn chậm; null = đang tải
-  const [podByRun, setPodByRun] = useState<Record<string, number[]> | null>(() => podAsinsMemCache?.byRun ?? null);
+  const [pod, setPod] = useState<LoadedPodAsins | null>(() => podAsinsMemCache.get("") ?? null);
+  const podByRun = pod && loaded && pod.month === loaded.month ? pod.byRun : null;
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState("");
   const [fulfillment, setFulfillment] = useState<"" | "fba" | "fbm">("");
@@ -973,8 +982,8 @@ export function MarketOverview({
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const asinQuery = useMemo(() => parseAsinQuery(deferredQuery), [deferredQuery]);
-  const [asinMatch, setAsinMatch] = useState<{ asin: string; runIds: Set<string> } | null>(null);
-  const asinSearching = Boolean(asinQuery && asinMatch?.asin !== asinQuery);
+  const [asinMatch, setAsinMatch] = useState<{ asin: string; month: string | null; runIds: Set<string> } | null>(null);
+  const asinSearching = Boolean(asinQuery && (asinMatch?.asin !== asinQuery || asinMatch.month !== month));
   // Luôn chỉ hiện ngách đã có dữ liệu (bỏ ô tích 08/12/2026 — ngách chưa quét toàn số trống)
   const onlyCrawled = true;
   const [hideZeroAsin, setHideZeroAsin] = useState(false);
@@ -1049,7 +1058,7 @@ export function MarketOverview({
 
   useEffect(() => {
     let cancelled = false;
-    fetchOverview(ageWindow)
+    fetchOverview(ageWindow, month)
       .then((next) => {
         if (cancelled) return;
         setLoaded(next);
@@ -1059,34 +1068,34 @@ export function MarketOverview({
     return () => {
       cancelled = true;
     };
-  }, [refreshKey, ageWindow]);
+  }, [refreshKey, ageWindow, month]);
 
   useEffect(() => {
     let cancelled = false;
     // Không chặn bảng: số ASIN POD không trùng điền vào card khi có
-    fetchPodAsins()
-      .then((byRun) => !cancelled && setPodByRun(byRun))
-      .catch(() => !cancelled && setPodByRun((cur) => cur ?? {}));
+    fetchPodAsins(month)
+      .then((next) => !cancelled && setPod(next))
+      .catch(() => !cancelled && setPod((cur) => (cur?.month === month ? cur : { month, byRun: {}, etag: null })));
     return () => {
       cancelled = true;
     };
-  }, [refreshKey]);
+  }, [refreshKey, month]);
 
   useEffect(() => {
     if (!asinQuery) return;
     let cancelled = false;
-    fetch(`/api/niche-research/overview/find-asin?asin=${encodeURIComponent(asinQuery)}`, { cache: "no-store" })
+    fetch(`/api/niche-research/overview/find-asin?asin=${encodeURIComponent(asinQuery)}&${monthParam(month)}`, { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : { runIds: [] }))
       .then((body: { runIds?: string[] }) => {
-        if (!cancelled) setAsinMatch({ asin: asinQuery, runIds: new Set(body.runIds ?? []) });
+        if (!cancelled) setAsinMatch({ asin: asinQuery, month, runIds: new Set(body.runIds ?? []) });
       })
       .catch(() => {
-        if (!cancelled) setAsinMatch({ asin: asinQuery, runIds: new Set() });
+        if (!cancelled) setAsinMatch({ asin: asinQuery, month, runIds: new Set() });
       });
     return () => {
       cancelled = true;
     };
-  }, [asinQuery]);
+  }, [asinQuery, month]);
 
   // Đổi mốc tuổi: giữ bảng của mốc cũ tới khi tải xong mốc mới
   const shownAge = loaded?.age ?? ageWindow;
@@ -1261,6 +1270,7 @@ export function MarketOverview({
         onChange={setProductType}
       />
       <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-[14px]">
+        <SnapshotMonthPicker value={month} firstMonth={loaded?.firstMonth ?? null} onChange={setMonth} />
         <div className="relative w-56 overflow-hidden rounded-lg bg-white">
           <ThemeImage slot="searchAccent" className="pointer-events-none absolute bottom-0 right-1 z-0 h-[34px] w-auto object-contain opacity-65" />
           <input
@@ -1335,7 +1345,9 @@ export function MarketOverview({
           title="Ngách đang hiện · đã quét / tổng ngách đang theo dõi"
         >
           {shown.length.toLocaleString("en-US")} ngách
-          {loaded && loaded.age !== ageWindow && !error && " · đang tải mốc tuổi mới…"}
+          {loaded && loaded.month !== month && !error
+            ? " · đang tải tháng đã chọn…"
+            : loaded && loaded.age !== ageWindow && !error && " · đang tải mốc tuổi mới…"}
           {rows &&
             ` · ${crawled.toLocaleString("en-US")}/${rows.length.toLocaleString("en-US")} đã quét`}
         </span>
@@ -1363,6 +1375,8 @@ export function MarketOverview({
           )}
         </button>
       </div>
+
+      {month && <SnapshotMonthNotice month={month} onReset={() => setMonth(null)} />}
 
       {rows && baseRows.length > 0 && (
         <div data-tour="niche-kpi-row" className="grid grid-cols-1 gap-3 border-t border-slate-100 bg-slate-50/60 px-4 py-4 sm:grid-cols-2 xl:grid-cols-4">

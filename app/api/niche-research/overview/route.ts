@@ -1,5 +1,6 @@
 // Tổng quan thị trường: mỗi ngách đang theo dõi một dòng, số liệu từ lượt chạy gần nhất (tóm tắt lưu sẵn).
 // ?age=90|180|365|all — chỉ gửi số liệu của mốc tuổi listing đang xem (mặc định 365).
+// ?month=YYYY-MM — xem lại bản chụp cuối tháng đó (lượt quét xong cuối cùng tính tới hết tháng); bỏ trống = mới nhất.
 import { createHash } from "node:crypto";
 import { after } from "next/server";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
@@ -10,14 +11,17 @@ import { LISTING_AGE_WINDOWS, summarizeRun } from "@/lib/niche-research/aggregat
 import { getNicheRunItems } from "@/lib/niche-research/store";
 import { listMarketOverview, type OverviewAge } from "@/lib/niche-research/watch-store";
 import { bumpOverviewDataVersion, etagMatches, overviewDataVersion } from "@/lib/niche-research/overview-version";
+import { parseSnapshotMonth, pastCutoff, trimCache, vnMonth } from "@/lib/niche-research/snapshot-month";
 
 export const runtime = "nodejs";
 
 /** Lượt chạy xong trước khi có trường summary mới → tính bù ở nền theo lô để không chặn request mở màn. */
 const BACKFILL_BATCH = 50;
 const CACHE_MS = 5 * 60 * 1000;
+/** Bản chụp tháng cũ giữ trong bộ nhớ server (mỗi bản vài MB) — ít người xem nên chỉ giữ vài bản gần nhất. */
+const PAST_CACHE_MAX = 2;
 type Cached = { key: string; etag: string; at: number; payload: string };
-/** Khoá: team + mốc tuổi. */
+/** Khoá: team + mốc tuổi, thêm "@mốc" khi là bản chụp tháng cũ. */
 const cache = new Map<string, Cached>();
 /** Nhiều người mở cùng lúc → dùng chung một lượt truy vấn. */
 const loading = new Map<string, Promise<Cached>>();
@@ -57,7 +61,7 @@ async function backfillMissingSummaries(teamId: string, runIds: string[]) {
   }
 }
 
-async function overviewFingerprint(teamId: string): Promise<string> {
+async function overviewFingerprint(teamId: string, before: Date | null): Promise<{ key: string; firstMonth: string | null }> {
   const sql = await getDatabaseClient();
   const [w] = await sql<Array<{ n: number; a: number; m: string | null }>>`
     SELECT count(*)::int AS n,
@@ -65,41 +69,54 @@ async function overviewFingerprint(teamId: string): Promise<string> {
            max(last_run_id::text) AS m
     FROM niche_watch_items WHERE team_id = ${teamId}
   `;
-  const [r] = await sql<Array<{ n: number; f: string | null }>>`
-    SELECT count(*)::int AS n, max(finished_at)::text AS f
+  const upTo = before ? sql`FILTER (WHERE finished_at < ${before})` : sql``;
+  const [r] = await sql<Array<{ n: number; f: string | null; first: Date | null }>>`
+    SELECT count(*) ${upTo}::int AS n, (max(finished_at) ${upTo})::text AS f, min(finished_at) AS first
     FROM niche_research_runs WHERE team_id = ${teamId} AND status = 'completed'
   `;
-  // "g2": chỉ gửi một mốc tuổi (24/12/2026) — trình duyệt không dùng lại bản đã lưu theo etag cũ
-  return `g2:${w?.n ?? 0}:${w?.a ?? 0}:${w?.m ?? ""}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`;
+  // Bản chụp tháng cũ không đổi khi có lượt quét mới → bỏ last_run_id khỏi khoá để khỏi tính lại
+  const scope = before ? `@${before.toISOString()}` : (w?.m ?? "");
+  return {
+    // "g3": thêm firstMonth (28/12/2026) — trình duyệt không dùng lại bản đã lưu theo etag cũ
+    key: `g3:${w?.n ?? 0}:${w?.a ?? 0}:${scope}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`,
+    firstMonth: r?.first ? vnMonth(r.first) : null,
+  };
 }
 
-async function loadOverview(teamId: string, age: OverviewAge, key: string): Promise<Cached> {
-  const rows = await listMarketOverview(teamId, age);
+async function loadOverview(
+  teamId: string, age: OverviewAge, before: Date | null, cacheKey: string, key: string, firstMonth: string | null,
+): Promise<Cached> {
+  const rows = await listMarketOverview(teamId, age, before);
   // Chưa có tóm tắt, hoặc tóm tắt bản cũ → đẩy sang chạy nền sau khi trả response để không làm lag lúc mở trang
   const missingRunIds = rows.filter((r) => r.lastRunId && (!r.summary || r.stale)).map((r) => r.lastRunId!);
   if (missingRunIds.length) after(() => backfillMissingSummaries(teamId, missingRunIds));
   // Khoá lấy TRƯỚC khi truy vấn: có lượt quét xong giữa chừng thì lần mở sau khoá đã khác → tải lại, không giữ số cũ
-  const entry = { key, etag: makeEtag(`${age}:${key}`), at: Date.now(), payload: JSON.stringify({ rows }) };
-  cache.set(`${teamId}:${age}`, entry);
+  const entry = { key, etag: makeEtag(`${age}:${key}`), at: Date.now(), payload: JSON.stringify({ rows, firstMonth }) };
+  cache.delete(cacheKey);
+  cache.set(cacheKey, entry);
+  trimCache(cache, (k) => k.includes("@"), PAST_CACHE_MAX);
   return entry;
 }
 
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorizeNicheResearch(request, "read"));
-    const raw = new URL(request.url).searchParams.get("age");
+    const params = new URL(request.url).searchParams;
+    const raw = params.get("age");
     const age: OverviewAge = raw === "all" ? "all" : (LISTING_AGE_WINDOWS.find((w) => w === raw) ?? "365");
-    const key = await overviewFingerprint(scope.teamId);
+    const before = pastCutoff(parseSnapshotMonth(params.get("month")));
+    const { key, firstMonth } = await overviewFingerprint(scope.teamId, before);
     const etag = makeEtag(`${age}:${key}`);
     if (etagMatches(request, etag)) return notModified(etag);
 
-    const hit = cache.get(`${scope.teamId}:${age}`);
+    const cacheKey = `${scope.teamId}:${age}${before ? `@${before.toISOString()}` : ""}`;
+    const hit = cache.get(cacheKey);
     let entry = hit && hit.key === key && Date.now() - hit.at < CACHE_MS ? hit : null;
     if (!entry) {
-      const loadKey = `${scope.teamId}:${age}:${key}`;
+      const loadKey = `${cacheKey}:${key}`;
       let pending = loading.get(loadKey);
       if (!pending) {
-        pending = loadOverview(scope.teamId, age, key).finally(() => loading.delete(loadKey));
+        pending = loadOverview(scope.teamId, age, before, cacheKey, key, firstMonth).finally(() => loading.delete(loadKey));
         loading.set(loadKey, pending);
       }
       entry = await pending;

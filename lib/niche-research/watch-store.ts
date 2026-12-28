@@ -437,14 +437,18 @@ export async function listSearchVariants(teamId: string, keyword: string): Promi
   return rows.map((r) => r.keyword);
 }
 
-/** Id lượt quét xong gần nhất của mỗi ngách theo dõi (cùng cách chọn với listMarketOverview). */
-export async function latestCompletedRunIds(teamId: string): Promise<string[]> {
+/**
+ * Id lượt quét xong gần nhất của mỗi ngách theo dõi (cùng cách chọn với listMarketOverview).
+ * `before`: chỉ tính lượt xong trước mốc này (xem lại bản chụp cuối tháng cũ).
+ */
+export async function latestCompletedRunIds(teamId: string, before: Date | null = null): Promise<string[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<Array<{ id: string }>>`
     SELECT DISTINCT ON (r.watch_item_id) r.id
     FROM niche_research_runs r
     JOIN niche_watch_items w ON w.id = r.watch_item_id AND w.team_id = ${teamId}
     WHERE r.team_id = ${teamId} AND r.status = 'completed'
+      ${before ? sql`AND r.created_at < ${before} AND r.finished_at < ${before}` : sql``}
     ORDER BY r.watch_item_id, r.created_at DESC
   `;
   return rows.map((r) => r.id);
@@ -485,9 +489,12 @@ export async function listPodAsinIds(runIds: string[]): Promise<Map<string, numb
  * Tổng quan thị trường: mỗi keyword theo dõi một dòng + tóm tắt lượt chạy gần nhất đã xong.
  * Chỉ lấy số liệu của một mốc tuổi listing (`age`): gửi đủ cả 3 mốc + số toàn bộ thì ~7.000 ngách nặng 28 MB
  * (đo production 24/12/2026). Lượt chưa có mốc đó thì trả số toàn bộ. jsonb_to_record để mỗi summary chỉ giải nén một lần.
+ * `before`: chỉ tính lượt xong trước mốc này → bảng như cuối tháng đó (snapshot-month.ts). Lọc thêm created_at để đi đúng
+ * khoảng của index, không đọc các lượt quét sau mốc.
  */
-export async function listMarketOverview(teamId: string, age: OverviewAge): Promise<MarketOverviewRow[]> {
+export async function listMarketOverview(teamId: string, age: OverviewAge, before: Date | null = null): Promise<MarketOverviewRow[]> {
   const sql = await getDatabaseClient();
+  const until = before ? sql`AND created_at < ${before} AND finished_at < ${before}` : sql``;
   const rows = await sql<
     Array<{
       id: string;
@@ -543,7 +550,7 @@ export async function listMarketOverview(teamId: string, age: OverviewAge): Prom
     LEFT JOIN LATERAL (
       SELECT id, finished_at, summary
       FROM niche_research_runs
-      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id = w.id
+      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id = w.id ${until}
       ORDER BY created_at DESC
       LIMIT 1
     ) r ON true
@@ -553,7 +560,7 @@ export async function listMarketOverview(teamId: string, age: OverviewAge): Prom
     LEFT JOIN LATERAL (
       SELECT finished_at, summary
       FROM niche_research_runs
-      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id = w.id
+      WHERE team_id = ${teamId} AND status = 'completed' AND watch_item_id = w.id ${until}
       ORDER BY created_at DESC
       OFFSET 1 LIMIT 1
     ) p ON true

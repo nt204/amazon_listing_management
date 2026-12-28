@@ -1,9 +1,11 @@
 // Tìm các ngách (lượt quét mới nhất) có chứa một ASIN cụ thể để lọc nhanh từ màn Khám phá ngách.
+// ?month=YYYY-MM — tìm trong bản chụp cuối tháng đó.
 import { NextResponse } from "next/server";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { dataScope, routeErrorResponse } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { latestCompletedRunIds } from "@/lib/niche-research/watch-store";
+import { parseSnapshotMonth, pastCutoff } from "@/lib/niche-research/snapshot-month";
 
 export const runtime = "nodejs";
 
@@ -17,7 +19,7 @@ export async function GET(request: Request) {
     if (!ASIN_RE.test(asin)) {
       return NextResponse.json({ asin, runIds: [] });
     }
-    const runIds = await latestCompletedRunIds(scope.teamId);
+    const runIds = await latestCompletedRunIds(scope.teamId, pastCutoff(parseSnapshotMonth(url.searchParams.get("month"))));
     if (!runIds.length) {
       return NextResponse.json({ asin, runIds: [] });
     }
