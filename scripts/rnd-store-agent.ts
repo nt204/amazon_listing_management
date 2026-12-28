@@ -14,7 +14,7 @@
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
 //   … lich-su  --store=X [--kw="a;b"]                               lịch sử lượt tìm Helium 10 theo tháng cho từ khoá trong ideas.json (ghi kho chung, không tốn lượt Magnet)
-//   … chup     --store=X                                             chụp biểu đồ Search Volume trên trang Helium 10 cho mọi từ khoá trong báo cáo đã save, đưa lên DB (200 từ một lượt tra; ảnh mới dưới 30 ngày thì bỏ qua)
+//   … chup     --store=X                                             chụp biểu đồ Search Volume trên trang Helium 10 cho từ khoá hiện sẵn trong báo cáo đã save, đưa lên DB (200 từ một lượt tra; ảnh mới dưới 30 ngày thì bỏ qua)
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
 //   … quet     --store=X [--item=5000 --gift=10000] [--limit=100]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
@@ -991,7 +991,7 @@ const SHOT_DAYS = 30;
 async function shotCommand() {
   const store = await storeOf();
   const report = JSON.parse(readFileSync(join(editionDir(store.dir), "app.json"), "utf8")) as AppReport;
-  const all = reportKeywords(report);
+  const all = reportKeywords(report, true);
   mkdirSync(SHOT_DIR, { recursive: true });
   const fileOf = (keyword: string) => join(SHOT_DIR, `${encodeURIComponent(keyword)}.webp`);
   const need = all.filter((k) => !existsSync(fileOf(k)) || Date.now() - statSync(fileOf(k)).mtimeMs > SHOT_DAYS * 86_400_000);

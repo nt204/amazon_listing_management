@@ -3,8 +3,8 @@
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CaretDownIcon, CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
-import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
-import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
+import { firstWords, ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
+import { EDGE_SOURCE, iqOf, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { ReportStore, VolumeShot } from "@/lib/rnd/store-agent/report-store";
 import { factLines, PL_ROWS, planNote, planWhy, type Plan } from "@/lib/rnd/store-agent/phoi-facts";
@@ -28,6 +28,7 @@ const n = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).t
 const money = (v: number | null | undefined, digits = 0) =>
   v == null ? "–" : `${v < 0 ? "−" : ""}$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: digits })}`;
 const day = (iso: string) => new Date(iso).toLocaleDateString("vi-VN", { timeZone: TZ });
+/** Bản lập trước 28/12/2026 chưa ghi sẵn IQ: tính từ lượt tìm và số sản phẩm ngay trong bảng. */
 const iqText = (iq: number | null | undefined) => (iq == null ? "chưa có" : n(iq));
 const shortDay = (date: string | null) => (date ? date.slice(5).split("-").reverse().join("/") : "–");
 const fullDay = (date: string | null) => (date ? date.split("-").reverse().join("/") : "–");
@@ -299,9 +300,8 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
   const [all, setAll] = useState(false);
   const { isOpen, toggle } = useOpenRows();
   const shots = useContext(Shots);
-  const shown = all || list.length <= 11 ? list : list.slice(0, 10);
+  const shown = all ? list : firstWords(list);
   const rest = list.slice(shown.length);
-  const scored = list.some((w) => w.iq !== undefined);
   const cell = "whitespace-nowrap py-1.5 pl-2 text-right sm:pl-4";
   return (
     <section className="mt-3 overflow-hidden rounded-lg border border-slate-200">
@@ -314,12 +314,12 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
         <p className="font-medium text-slate-900">{searched}{group && !group.words && <span className="font-bold"> Kho chưa có từ nào như vậy.</span>}</p>
         {list.length > 0 && (
           <div className={scrollCls}>
-          <table className={`mt-1 w-full ${scored ? "min-w-[520px]" : ""} text-[12px]/[20px] font-medium tabular-nums text-slate-900 sm:text-[13px]/[20px]`}>
+          <table className="mt-1 w-full min-w-[520px] text-[12px]/[20px] font-medium tabular-nums text-slate-900 sm:text-[13px]/[20px]">
             <thead className="text-[12px]/[16px] text-slate-700">
               <tr>
                 <th className="py-2 text-left font-semibold">Từ khóa</th>
                 <th className="py-2 pl-2 text-right font-semibold sm:w-32 sm:pl-4">Lượt tìm/tháng</th>
-                {scored && <th className="py-2 pl-2 text-right font-semibold sm:w-20 sm:pl-4">IQ</th>}
+                <th className="py-2 pl-2 text-right font-semibold sm:w-20 sm:pl-4">IQ</th>
                 <th className="py-2 pl-2 text-right font-semibold sm:w-32 sm:pl-4">Sản phẩm</th>
                 <th className="py-2 pl-2 text-right font-semibold sm:w-28 sm:pl-4">Ngày tra</th>
               </tr>
@@ -329,19 +329,19 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
                 <Fragment key={w.keyword}>
                 <tr className="border-t border-slate-100">
                   <td className="py-1.5 [overflow-wrap:anywhere]">{chart ? <RowToggle open={isOpen(w.keyword)} onClick={() => toggle(w.keyword)}>{w.keyword}</RowToggle> : w.keyword}</td>
-                  <td className={cell}>{n(w.volume)}</td>{scored && <td className={cell}>{iqText(w.iq)}</td>}<td className={cell}>{n(w.products || null)}</td><td className={cell}>{fullDay(w.date)}</td>
+                  <td className={cell}>{n(w.volume)}</td><td className={cell}>{iqText(w.iq ?? iqOf(w.volume, w.products || null))}</td><td className={cell}>{n(w.products || null)}</td><td className={cell}>{fullDay(w.date)}</td>
                 </tr>
-                {chart && isOpen(w.keyword) && <DetailRow span={scored ? 5 : 4}>{chart}</DetailRow>}
+                {chart && isOpen(w.keyword) && <DetailRow span={5}>{chart}</DetailRow>}
                 </Fragment>
               ); })}
               {rest.length > 0 && (
                 <tr className="border-t border-slate-100">
-                  <td className="py-1.5">{n(rest.length)} từ khóa còn lại</td><td className={cell}>{n(rest.reduce((s, w) => s + w.volume, 0))}</td><td colSpan={scored ? 3 : 2} />
+                  <td className="py-1.5">{n(rest.length)} từ khóa còn lại</td><td className={cell}>{n(rest.reduce((s, w) => s + w.volume, 0))}</td><td colSpan={3} />
                 </tr>
               )}
               {group && (
                 <tr className="border-t-2 border-slate-300 font-bold">
-                  <td className="py-2">Cộng {n(group.words)} từ khóa</td><td className={cell}>{n(group.total)}</td><td colSpan={scored ? 3 : 2} />
+                  <td className="py-2">Cộng {n(group.words)} từ khóa</td><td className={cell}>{n(group.total)}</td><td colSpan={3} />
                 </tr>
               )}
             </tbody>
@@ -383,8 +383,6 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
   const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? b.usual - a.usual || (b.volume ?? 0) - (a.volume ?? 0) : 0));
-  // Bản lập trước 28/12/2026 không có điểm IQ: giữ bảng cũ, không thêm cột trống
-  const scored = keywords.some((k) => k.iq !== undefined);
   const shots = useContext(Shots);
   const look = DECISION[idea.decision];
   return (
@@ -438,10 +436,10 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
               rows={idea.targets.map((t) => ({ key: t.name, cells: [<><span className="font-bold">{t.name}:</span> {t.keyword}</>, usualText(t.usual, t.basis), ...(idea.gates.crowd ? [`${n(t.crowd ?? 0)} mẫu`] : []), n(t.strong)] }))} />
           </div>
         )}
-        {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "IQ", "Sản phẩm", "Ngày tra"].filter((h) => scored || h !== "IQ")} minWidth={scored ? "min-w-[560px]" : ""}
+        {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "IQ", "Sản phẩm", "Ngày tra"]} minWidth="min-w-[560px]"
           rows={keywords.map((k) => ({ key: k.keyword, detail: shotOf(shots, k.keyword), cells: [
             k.keyword,
-            usualText(k.usual, k.basis), n(k.volume), ...(scored ? [iqText(k.iq)] : []), n(k.competing), shortDay(k.fetchedAt),
+            usualText(k.usual, k.basis), n(k.volume), iqText(k.iq ?? iqOf(k.volume, k.competing)), n(k.competing), shortDay(k.fetchedAt),
           ] }))} />}
         {!idea.demand && keywords.some((k) => k.basis === "uoc") && (
           <p className="mb-2 mt-1 text-[12px]/[16px] text-slate-700">Dấu ~ là ước tính.</p>

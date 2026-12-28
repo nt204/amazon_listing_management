@@ -110,11 +110,15 @@ export function appReport(d: ReportData, products: ProductResult[], pairs: PairR
   };
 }
 
-/** Mọi từ khoá hiện trong các bảng lượt tìm của báo cáo. */
-export function reportKeywords(report: Pick<AppReport, "ideas">): string[] {
+/** Bảng nhóm từ khoá dài thì chỉ hiện 10 từ đầu, phần còn lại nằm sau nút "Xem đủ". */
+export const firstWords = <T>(list: T[]): T[] => (list.length <= 11 ? list : list.slice(0, 10));
+
+/** Từ khoá trong các bảng lượt tìm của báo cáo. `visible`: chỉ các từ thấy ngay, không tính phần sau nút "Xem đủ". */
+export function reportKeywords(report: Pick<AppReport, "ideas">, visible = false): string[] {
+  const words = (list: Array<{ keyword: string }>) => (visible ? firstWords(list) : list).map((w) => w.keyword);
   return Array.from(new Set(report.ideas.flatMap((i) => [
     ...i.keywords.map((k) => k.keyword),
-    ...(i.demand ? [...i.demand.item.list, ...i.demand.gift.list, ...i.demand.other].map((w) => w.keyword) : []),
+    ...(i.demand ? [i.demand.item.list, i.demand.gift.list, i.demand.other].flatMap(words) : []),
   ])));
 }
 
