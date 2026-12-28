@@ -1,8 +1,8 @@
 "use client";
 
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
-import { useEffect, useId, useRef, useState } from "react";
-import { CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
+import { Fragment, useEffect, useId, useRef, useState } from "react";
+import { CaretDownIcon, CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
 import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
@@ -14,6 +14,7 @@ import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/sto
 import { CostForm } from "./rnd-cost-form";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { NEW_LISTING_DAYS } from "./product-grid";
+import { VolumeChart } from "./volume-chart";
 import { VolumeSpark } from "./volume-spark";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
@@ -85,19 +86,43 @@ const Part = ({ title, icon: Mark, tone, gate, tag, help, children }: { title: s
   </section>
 );
 
-/** Bảng số: cột đầu là tên, các cột sau canh phải. */
-function NumberTable({ head, rows, minWidth = "" }: { head: string[]; rows: Array<{ key: string; cells: React.ReactNode[] }>; minWidth?: string }) {
+/** Các dòng đang mở trong một bảng; bấm lại thì đóng. */
+function useOpenRows() {
+  const [open, setOpen] = useState<string[]>([]);
+  return { isOpen: (key: string) => open.includes(key), toggle: (key: string) => setOpen((now) => (now.includes(key) ? now.filter((k) => k !== key) : [...now, key])) };
+}
+/** Tên ở cột đầu, bấm vào để mở phần chi tiết ngay dưới dòng. */
+const RowToggle = ({ open, onClick, children }: { open: boolean; onClick: () => void; children: React.ReactNode }) => (
+  <button type="button" aria-expanded={open} onClick={onClick} className="group inline-flex items-center gap-1.5 rounded text-left font-medium text-slate-900 hover:text-sky-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">
+    <CaretDownIcon size={14} weight="bold" aria-hidden="true" className={`shrink-0 text-sky-700 transition-transform duration-150 motion-reduce:transition-none ${open ? "" : "-rotate-90"}`} />
+    <span className="underline-offset-2 group-hover:underline">{children}</span>
+  </button>
+);
+/** Phần mở ra rộng bằng khung nhìn thấy chứ không bằng cả bảng, nên trên điện thoại không phải vuốt ngang mới xem hết biểu đồ. */
+const DetailRow = ({ span, children }: { span: number; children: React.ReactNode }) => (
+  <tr><td colSpan={span} className="p-0"><div className="sticky left-0 w-[100cqw]">{children}</div></td></tr>
+);
+const scrollCls = "overflow-x-auto [container-type:inline-size]";
+const volumeChart = (k: { keyword: string; months?: Array<{ month: string; volume: number }>; monthsBy?: "h10" | "sellersprite" }) =>
+  k.months && k.months.length > 1 ? <VolumeChart keyword={k.keyword} months={k.months} by={k.monthsBy} /> : undefined;
+
+/** Bảng số: cột đầu là tên, các cột sau canh phải. Dòng có `detail` thì bấm vào tên để mở. */
+function NumberTable({ head, rows, minWidth = "" }: { head: string[]; rows: Array<{ key: string; cells: React.ReactNode[]; detail?: React.ReactNode }>; minWidth?: string }) {
+  const { isOpen, toggle } = useOpenRows();
   return (
-    <div className="overflow-x-auto">
+    <div className={scrollCls}>
       <table className={`w-full ${minWidth} text-[12px]/[20px] tabular-nums sm:text-[13px]/[20px]`}>
         <thead className="text-[12px]/[16px] text-slate-700">
           <tr>{head.map((h, c) => <th key={h} className={`py-2 font-semibold ${c ? "pl-2 text-right sm:w-28 sm:whitespace-nowrap sm:pl-4" : "text-left"}`}>{h}</th>)}</tr>
         </thead>
         <tbody>
           {rows.map((r) => (
-            <tr key={r.key} className="border-t border-slate-100">
-              {r.cells.map((cell, c) => <td key={head[c]} className={`py-2 ${c ? "whitespace-nowrap pl-2 text-right font-medium text-slate-900 sm:pl-4" : "font-medium text-slate-900"}`}>{cell}</td>)}
-            </tr>
+            <Fragment key={r.key}>
+              <tr className="border-t border-slate-100">
+                {r.cells.map((cell, c) => <td key={head[c]} className={`py-2 ${c ? "whitespace-nowrap pl-2 text-right font-medium text-slate-900 sm:pl-4" : "font-medium text-slate-900"}`}>{!c && r.detail ? <RowToggle open={isOpen(r.key)} onClick={() => toggle(r.key)}>{cell}</RowToggle> : cell}</td>)}
+              </tr>
+              {r.detail && isOpen(r.key) && <DetailRow span={head.length}>{r.detail}</DetailRow>}
+            </Fragment>
           ))}
         </tbody>
       </table>
@@ -261,6 +286,7 @@ const verdictCls = (v: AppIdea["base"][number]["verdict"]) => (v === "win" ? "bg
 /** Một nhóm từ khoá: đã tìm chữ gì, từng từ được cộng, ngày tra, dòng cuối là tổng. Thu gọn thì vẫn ghi phần còn lại để cộng khớp. */
 function DemandTable({ title, searched, list, group }: { title: string; searched: string; list: DemandWord[]; group?: DemandGroup }) {
   const [all, setAll] = useState(false);
+  const { isOpen, toggle } = useOpenRows();
   const shown = all || list.length <= 11 ? list : list.slice(0, 10);
   const rest = list.slice(shown.length);
   const charted = list.some((w) => w.months);
@@ -275,7 +301,8 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
       <div className="px-3 pb-2 pt-2">
         <p className="font-medium text-slate-900">{searched}{group && !group.words && <span className="font-bold"> Kho chưa có từ nào như vậy.</span>}</p>
         {list.length > 0 && (
-          <table className="mt-1 w-full text-[12px]/[20px] font-medium tabular-nums text-slate-900 sm:text-[13px]/[20px]">
+          <div className={scrollCls}>
+          <table className={`mt-1 w-full ${charted ? "min-w-[640px]" : ""} text-[12px]/[20px] font-medium tabular-nums text-slate-900 sm:text-[13px]/[20px]`}>
             <thead className="text-[12px]/[16px] text-slate-700">
               <tr>
                 <th className="py-2 text-left font-semibold">Từ khóa</th>
@@ -287,12 +314,15 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
               </tr>
             </thead>
             <tbody>
-              {shown.map((w) => (
-                <tr key={w.keyword} className="border-t border-slate-100">
-                  <td className="py-1.5 [overflow-wrap:anywhere]">{w.keyword}</td>
+              {shown.map((w) => { const chart = volumeChart(w); return (
+                <Fragment key={w.keyword}>
+                <tr className="border-t border-slate-100">
+                  <td className="py-1.5 [overflow-wrap:anywhere]">{chart ? <RowToggle open={isOpen(w.keyword)} onClick={() => toggle(w.keyword)}>{w.keyword}</RowToggle> : w.keyword}</td>
                   <td className={cell}>{n(w.volume)}</td>{charted && <td className={cell}>{iqText(w.iq)}</td>}<td className={cell}>{n(w.products || null)}</td>{charted && <td className={cell}><VolumeSpark months={w.months} by={w.monthsBy} /></td>}<td className={cell}>{fullDay(w.date)}</td>
                 </tr>
-              ))}
+                {chart && isOpen(w.keyword) && <DetailRow span={6}>{chart}</DetailRow>}
+                </Fragment>
+              ); })}
               {rest.length > 0 && (
                 <tr className="border-t border-slate-100">
                   <td className="py-1.5">{n(rest.length)} từ khóa còn lại</td><td className={cell}>{n(rest.reduce((s, w) => s + w.volume, 0))}</td><td colSpan={charted ? 4 : 2} />
@@ -305,6 +335,7 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
               )}
             </tbody>
           </table>
+          </div>
         )}
         {list.length > 11 && (
           <button type="button" onClick={() => setAll(!all)} className="mt-1 font-medium text-[#236E41] hover:underline">{all ? "Thu gọn" : `Xem đủ ${n(list.length)} từ khóa`}</button>
@@ -396,7 +427,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           </div>
         )}
         {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "IQ", "Sản phẩm", "12 tháng", "Ngày tra"].filter((h) => charted || (h !== "IQ" && h !== "12 tháng"))} minWidth={charted ? "min-w-[640px]" : ""}
-          rows={keywords.map((k) => ({ key: k.keyword, cells: [
+          rows={keywords.map((k) => ({ key: k.keyword, detail: volumeChart(k), cells: [
             k.keyword,
             usualText(k.usual, k.basis), n(k.volume), ...(charted ? [iqText(k.iq)] : []), n(k.competing), ...(charted ? [<VolumeSpark key="v" months={k.months} by={k.monthsBy} />] : []), shortDay(k.fetchedAt),
           ] }))} />}

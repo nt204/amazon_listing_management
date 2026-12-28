@@ -8,8 +8,9 @@ const PAD = 3;
 const label = (month: string) => `T${Number(month.slice(5, 7))}/${month.slice(2, 4)}`;
 
 /** Lượt tìm 12 tháng của một từ khoá. Nguồn khác Helium 10 thì ghi rõ, vì các cột bên cạnh là số Helium 10. Bình thường ghi tháng cao nhất, rê chuột tới tháng nào thì ghi tháng đó. */
-export function VolumeSpark({ months, by }: { months: Array<{ month: string; volume: number }> | undefined; by?: "h10" | "sellersprite" }) {
+export function VolumeSpark({ months: all, by }: { months: Array<{ month: string; volume: number }> | undefined; by?: "h10" | "sellersprite" }) {
   const [at, setAt] = useState<number | null>(null);
+  const months = all?.slice(-12);
   if (!months || months.length < 2) return <span className="text-slate-700">chưa có</span>;
   const max = Math.max(...months.map((m) => m.volume), 1);
   const step = (W - PAD * 2) / (months.length - 1);

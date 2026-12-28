@@ -310,11 +310,12 @@ export const iqOf = (volume: number | null, competing: number | null): number | 
   volume == null || competing == null ? null : competing > 0 ? Math.round((volume / competing) * 1000) : 0;
 
 /** 12 tháng gần nhất, cũ trước mới sau. */
-export const lastYear = (months: KeywordInfo["months"]) => [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
+const lastMonths = (months: KeywordInfo["months"], count: number) => [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-count);
+export const lastYear = (months: KeywordInfo["months"]) => lastMonths(months, 12);
 
-/** Đường lên xuống trong bảng từ khoá: ưu tiên Helium 10 vì cùng nguồn với cột lượt tìm và IQ. */
+/** Lượt tìm từng tháng để vẽ: ưu tiên Helium 10 (tới 3 năm) vì cùng nguồn với cột lượt tìm và IQ. Đường nhỏ trong bảng chỉ lấy 12 tháng cuối. */
 export function trendOf(k: KeywordInfo): { months: KeywordInfo["months"]; monthsBy: "h10" | "sellersprite" } {
-  return k.history && k.history.length > 1 ? { months: lastYear(k.history), monthsBy: "h10" } : { months: lastYear(k.months), monthsBy: "sellersprite" };
+  return k.history && k.history.length > 1 ? { months: lastMonths(k.history, 36), monthsBy: "h10" } : { months: lastYear(k.months), monthsBy: "sellersprite" };
 }
 
 /** Cần ≥ 10 tháng có dòng số; đỉnh ≥ 2,5 lần tháng thường = theo mùa. */
