@@ -136,7 +136,7 @@ const STOCKOUT_NOTE = (
 const AGE_NOTE = <p>Số ngày nằm kho: số cái. Ví dụ “181–270: 31” là 31 cái đã nằm 181–270 ngày.</p>;
 const FEE_NOTE = (
   <>
-    <p>Phí Amazon thu thêm mỗi tháng cho hàng từ 181 ngày = số cái × volume 1 cái × đơn giá:</p>
+    <p>Phí Amazon thu thêm mỗi tháng, chỉ cho hàng nằm kho từ 181 ngày = số cái × volume 1 cái × đơn giá:</p>
     <table className="w-full">
       <tbody>
         {AIS_BUCKETS.map((b) => (
@@ -161,7 +161,7 @@ const LIQUIDATION_NOTE = (
     <p>= Phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
   </>
 );
-const totalNote = (month: number) => <p>Ước tính tháng {month} = phí lưu kho thường (FBA + AWD) + phí lưu kho theo số ngày.</p>;
+const totalNote = (month: number) => <p>Ước tính tháng {month} = phí lưu kho thường (FBA + AWD) + phí hàng trên 180 ngày.</p>;
 
 function buildColumns(year: number, stockMonth: number, nextMonthLabel: string): Col[] {
   return [
@@ -190,7 +190,7 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
     { key: "volume_info", label: "Volume 1 cái / tổng (cu.ft)", width: 112, fmt: "info", head: YELLOW, align: "left", lines: volumeLines, sortBy: "storage_volume", note: VOLUME_NOTE },
     { key: "age_info", label: "Số ngày lưu kho (cái)", width: 108, fmt: "info", head: YELLOW, align: "left", lines: ageLines, sortBy: "units_over_180",
       note: AGE_NOTE },
-    { key: "aged_fee_info", label: "Phí lưu kho theo số ngày", width: 124, fmt: "info", head: YELLOW, align: "left", lines: feeLines, sortBy: "aged_surcharge_usd",
+    { key: "aged_fee_info", label: "Phí lưu kho tháng (hàng >180 ngày)", width: 124, fmt: "info", head: YELLOW, align: "left", lines: feeLines, sortBy: "aged_surcharge_usd",
       note: FEE_NOTE },
     { key: "removal_fee_total", label: "Removal fee", width: 104, fmt: "money", head: YELLOW, align: "right",
       note: REMOVAL_NOTE },
@@ -199,7 +199,7 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
     { key: "storage_total_usd", label: `Tổng phí lưu kho T${stockMonth}`, width: 118, fmt: "money", head: YELLOW, bold: true, align: "right",
       note: totalNote(stockMonth) },
     { key: "storage_next_month_usd", label: `Phí lưu kho ${nextMonthLabel}`, width: 118, fmt: "money", head: YELLOW, align: "right",
-      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó (chưa gồm phí lưu kho theo số ngày)` },
+      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó (chưa gồm phí hàng >180 ngày)` },
     { key: "stockout_date", label: "Ngày dự kiến hết hàng", width: 126, fmt: "text", head: YELLOW, align: "center",
       note: STOCKOUT_NOTE },
   ];

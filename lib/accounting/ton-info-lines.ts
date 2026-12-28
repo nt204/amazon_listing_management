@@ -1,7 +1,7 @@
 import { AGE_BUCKETS, AIS_BUCKETS, bucketLines } from "./aged-inventory";
 import type { InventoryTonRow } from "./inventory-ton-db";
 
-// Nội dung các cột gộp của tab TỒN (Volume, Số ngày lưu kho, Phí lưu kho theo số ngày) — dùng chung cho màn hình và file Excel.
+// Nội dung các cột gộp của tab TỒN (Volume, Số ngày lưu kho, Phí lưu kho tháng của hàng >180 ngày) — dùng chung cho màn hình và file Excel.
 export interface InfoLine {
   label: string;
   value: string;

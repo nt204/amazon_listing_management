@@ -71,7 +71,7 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "Tổng giá trị tồn", key: "gtri_ton", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: "Volume 1 cái / tổng (cu.ft)", key: "volume_info", width: 18, fill: "FFFFFF00", lines: volumeLines },
     { header: "Số ngày lưu kho (cái)", key: "age_info", width: 17, fill: "FFFFFF00", lines: ageLines },
-    { header: "Phí lưu kho theo số ngày", key: "aged_fee_info", width: 18, fill: "FFFFFF00", lines: feeLines },
+    { header: "Phí lưu kho tháng (hàng >180 ngày)", key: "aged_fee_info", width: 18, fill: "FFFFFF00", lines: feeLines },
     { header: "Removal fee", key: "removal_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: "Liquidations fee", key: "liquidation_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: `Tổng phí lưu kho ${m.cur}`, key: "storage_total_usd", width: 14, fmt: money, fill: "FFFFFF00" },
