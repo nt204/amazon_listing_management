@@ -132,6 +132,9 @@ export function wrongTop(text: string, i: Pick<AppReport["ideas"][number], "base
 
 const pair = (niche: string, phoi: string) => `${nicheKey(niche)}|${phoi.trim().toLowerCase()}`;
 
+/** Lời của một cặp chưa quyết được, không phải của cặp bị loại. */
+const NOT_YET = /để sau|để dành|khi nào có|chưa (?:có|tìm được|rõ) (?:nguồn|xưởng|giá vốn)|chờ (?:có|tìm|hỏi|xưởng)/i;
+
 /** products: số từng SKU, để kiểm câu xếp hạng. Không có thì bỏ qua riêng luật đó. */
 export function reviewReport(r: AppReport, products: ProductResult[] = []): Issue[] {
   const issues: Issue[] = [];
@@ -167,6 +170,12 @@ export function reviewReport(r: AppReport, products: ProductResult[] = []): Issu
     // Một thẻ một lịch, và lịch phải kịp
     const launch = planLaunchMonth(i.plan);
     if (launch && i.launch) say(`kế hoạch ghi lên kệ tháng ${launch}, thẻ lại in mốc ${i.launch.by}`);
+    // MALFIRST 28/12/2026: 12 ý ghi lên kệ tháng 2 trong khi khay và ornament mất 56 ngày mới vào kho
+    const order = i.cost?.facts?.order;
+    if (launch && i.direction !== "hien_co" && order?.late === "last" && !/hàng đang có/i.test(i.plan.join(" "))) {
+      const vn = (d: string) => d.split("-").reverse().join("/");
+      say(`lên kệ tháng ${order.launch} không kịp hàng: phải đặt từ ${vn(order.last)}${order.arrive ? `, nay đặt thì ${vn(order.arrive)} mới vào kho` : ""}. Dời tháng lên kệ, hoặc ghi rõ dùng hàng đang có`);
+    }
     for (const p of i.plan) {
       const missed = missedOccasion(p, now);
       if (missed) say(`lên kệ không kịp ${missed}: mẫu mới thường mất 2–3 tháng mới có đơn đầu`);
@@ -196,9 +205,21 @@ export function reviewReport(r: AppReport, products: ProductResult[] = []): Issu
     for (const [at, t] of places) { const guess = stockGuess(t); if (guess) issues.push({ at, problem: `đoán về kho ("${guess}"): tồn từng ngày có sẵn, chạy ton rồi ghi điều đã thấy` }); }
   }
 
+  const later = r.later ?? [];
+  const waiting = new Set(later.map((x) => pair(x.niche, x.phoi)));
+  for (const x of later) {
+    const at = `Để sau: ${x.niche} × ${x.phoi}`;
+    if (kept.has(pair(x.niche, x.phoi))) issues.push({ at, problem: "vừa nằm trong ý đang giữ vừa nằm trong mục để sau" });
+    if (!x.missing?.trim()) issues.push({ at, problem: 'chưa ghi "missing": còn thiếu gì, có rồi thì xét tiếp' });
+    const guess = r.stock ? stockGuess(`${x.reason} ${x.missing ?? ""}`) : null;
+    if (guess) issues.push({ at, problem: `đoán về kho ("${guess}"): tồn từng ngày có sẵn, chạy ton rồi ghi điều đã thấy` });
+  }
   for (const x of dropped) {
     const at = `Loại: ${x.niche} × ${x.phoi}`;
     if (kept.has(pair(x.niche, x.phoi))) issues.push({ at, problem: "vừa nằm trong ý đang giữ vừa nằm trong danh sách loại" });
+    if (waiting.has(pair(x.niche, x.phoi))) issues.push({ at, problem: "vừa nằm trong mục để sau vừa nằm trong danh sách loại" });
+    const notYet = NOT_YET.exec(x.reason)?.[0];
+    if (notYet) issues.push({ at, problem: `lý do "${notYet}" là chưa quyết được, không phải loại: chuyển sang "later" và ghi còn thiếu gì` });
     // Ý mới không bị chấm vì thiếu mẫu bán mạnh, nên đó không thể là lý do loại duy nhất
     if (/(?:không|chưa)[^.,;]{0,20}mẫu[^.,;]{0,25}bán (?:mạnh|tốt|được)|chỉ có một mẫu/i.test(x.reason) && !/đông|kín|gõ|tìm|đắt|giá/i.test(x.reason)) {
       issues.push({ at, problem: "loại chỉ vì chưa thấy mẫu bán mạnh, trong khi ý mới không bị chấm theo số đó — xét lại hoặc ghi lý do khác" });

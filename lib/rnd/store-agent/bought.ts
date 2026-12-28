@@ -71,11 +71,22 @@ function strayWord(t: BoughtTerm): Array<BoughtTerm & { word: string }> {
 
 const wordCache = new WeakMap<BoughtTerm, Set<string>>();
 const wordsOf = (t: BoughtTerm) => { const had = wordCache.get(t) ?? new Set(tokens(t.term)); wordCache.set(t, had); return had; };
-/** Đơn của chính store trên phôi này từ các câu có nhắc ngách đang xét. Chỉ để đọc thêm, không vào điểm: chưa đo được nó có đoán ra mẫu win không. */
+const indexCache = new WeakMap<BoughtTerm[], Map<string, BoughtTerm[]>>();
+/** Câu theo phôi và từng chữ: lệnh quét hỏi hàng nghìn ngách, không lục lại mọi câu mỗi lần. */
+const indexOf = (terms: BoughtTerm[]) => {
+  const had = indexCache.get(terms);
+  if (had) return had;
+  const by = new Map<string, BoughtTerm[]>();
+  for (const t of terms) for (const w of wordsOf(t)) { const key = `${t.phoi}|${w}`; const l = by.get(key); if (l) l.push(t); else by.set(key, [t]); }
+  indexCache.set(terms, by);
+  return by;
+};
+/** Đơn của chính store trên phôi này từ các câu có nhắc ngách đang xét. Không vào điểm (chưa đo được nó có đoán ra mẫu win không), nhưng đủ đơn thì lệnh quét không tự bỏ cặp. */
 export function ordersFor(terms: BoughtTerm[], niche: string, phoi: string): number {
   const want = Array.from(new Set(tokens(niche)));
   if (!want.length) return 0;
-  return terms.filter((t) => t.phoi === phoi).reduce((s, t) => {
+  const rare = want.map((w) => indexOf(terms).get(`${phoi}|${w}`) ?? []).sort((a, b) => a.length - b.length)[0];
+  return rare.reduce((s, t) => {
     if (!want.every((w) => wordsOf(t).has(w))) return s;
     const said = new Set(tokens(withoutStrayKin(t.term.split(/\bfrom\b/)[0], niche)));
     return s + (want.every((w) => said.has(w)) && !ipRiskOf(t.term) ? t.orders : 0);

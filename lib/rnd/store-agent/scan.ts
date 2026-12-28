@@ -1,43 +1,71 @@
 // Quét hết ngách trong dữ liệu thị trường × phôi store đang win, xếp hạng theo lịch sử win của chính store. Tính thuần: không DB, không AI.
 // Kết quả là danh sách để kiểm tiếp (trang 1 Amazon, xem ảnh), chưa phải ý đã duyệt.
-import { ipRiskOf } from "../ip-risk";
+import { ipRiskOf, makerOf } from "../ip-risk";
 import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, settled, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
 import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
 
-/** Phôi ở Bảng mã → loại hàng trong dữ liệu quét, và cách khách gọi món đó khi tìm. */
-export const PHOI_MARKET: Array<{ test: RegExp; pt: string[]; say: string[]; /** Món chỉ hợp người nhận là nữ (khay để nhẫn, khuyên tai). */ forHer?: boolean }> = [
+export interface PhoiFamily {
+  test: RegExp; pt: string[]; say: string[];
+  /** Món chỉ hợp người nhận là nữ (khay để nhẫn, khuyên tai). */
+  forHer?: boolean;
+  /** Tên dùng khi đề xuất cho store chưa làm món này bao giờ. Không ghi = không tự đề xuất. */
+  fresh?: string;
+}
+/** Phôi ở Bảng mã → loại hàng trong dữ liệu quét, và cách khách gọi món đó khi tìm. Phôi lấy dòng khớp đầu tiên, nên dòng mới thêm ở cuối. */
+export const PHOI_MARKET: PhoiFamily[] = [
   // Bảng đá để bàn có chân đỡ (BOZSPACER)
-  { test: /^stone$/, pt: ["plaque", "stone", "desk plaque", "slate plate", "slate stone", "decorative stone"], say: ["plaque", "slate", "stone"] },
-  { test: /blanket hoodie|hoodie blanket/, pt: ["blanket hoodie", "hoodie blanket", "wearable blanket hoodie"], say: ["blanket hoodie", "hoodie blanket", "wearable blanket"] },
-  { test: /car coaster/, pt: ["car coaster"], say: ["car coaster"] },
+  { test: /^stone$/, pt: ["plaque", "stone", "desk plaque", "slate plate", "slate stone", "decorative stone"], say: ["plaque", "slate", "stone"], fresh: "desk plaque" },
+  { test: /blanket hoodie|hoodie blanket/, pt: ["blanket hoodie", "hoodie blanket", "wearable blanket hoodie"], say: ["blanket hoodie", "hoodie blanket", "wearable blanket"], fresh: "blanket hoodie" },
+  { test: /car coaster/, pt: ["car coaster"], say: ["car coaster"], fresh: "car coaster" },
   { test: /bunting/, pt: ["bunting", "bunting banner", "banner"], say: ["bunting", "banner"] },
-  { test: /magnet/, pt: ["magnet", "fridge magnet"], say: ["magnet"] },
-  { test: /wind chime/, pt: ["wind chime", "wind chimes"], say: ["wind chime"] },
-  { test: /handkerchief/, pt: ["handkerchief"], say: ["handkerchief"] },
-  { test: /block/, pt: ["block", "wooden block", "wood block", "block sign", "block decor", "box sign", "plaque"], say: ["block", "plaque", "box sign"] },
-  { test: /plate/, pt: ["plate", "platter"], say: ["plate", "platter"] },
-  { test: /^coin$/, pt: ["coin", "challenge coin"], say: ["coin"] },
-  { test: /bracelet/, pt: ["bracelet"], say: ["bracelet"] },
-  { test: /ornament/, pt: ["ornament"], say: ["ornament"] },
-  { test: /tray/, pt: ["jewelry dish", "trinket dish", "ring dish", "jewelry tray", "trinket tray", "dish", "tray", "ring holder"], say: ["jewelry dish", "trinket dish", "ring dish", "jewelry tray", "trinket tray", "ring holder"], forHer: true },
-  { test: /mug/, pt: ["mug"], say: ["mug", "coffee cup"] },
-  { test: /tumbler/, pt: ["tumbler"], say: ["tumbler"] },
-  { test: /suncatcher/, pt: ["suncatcher"], say: ["suncatcher", "sun catcher"] },
-  { test: /card/, pt: ["card", "greeting card"], say: ["card"] },
-  { test: /cake topper/, pt: ["cake topper"], say: ["cake topper"] },
-  { test: /garden flag/, pt: ["garden flag", "flag"], say: ["garden flag"] },
-  { test: /blanket/, pt: ["blanket"], say: ["blanket", "throw"] },
+  { test: /magnet/, pt: ["magnet", "fridge magnet"], say: ["magnet"], fresh: "magnet" },
+  { test: /wind chime/, pt: ["wind chime", "wind chimes"], say: ["wind chime"], fresh: "wind chime" },
+  { test: /handkerchief/, pt: ["handkerchief"], say: ["handkerchief"], fresh: "handkerchief" },
+  { test: /block/, pt: ["block", "wooden block", "wood block", "block sign", "block decor", "box sign", "plaque"], say: ["block", "plaque", "box sign"], fresh: "wooden block" },
+  { test: /plate/, pt: ["plate", "platter"], say: ["plate", "platter"], fresh: "plate" },
+  { test: /^coin$/, pt: ["coin", "challenge coin"], say: ["coin"], fresh: "coin" },
+  { test: /bracelet/, pt: ["bracelet"], say: ["bracelet"], fresh: "bracelet" },
+  { test: /ornament/, pt: ["ornament"], say: ["ornament"], fresh: "ornament" },
+  { test: /tray/, pt: ["jewelry dish", "trinket dish", "ring dish", "jewelry tray", "trinket tray", "dish", "tray", "ring holder"], say: ["jewelry dish", "trinket dish", "ring dish", "jewelry tray", "trinket tray", "ring holder"], forHer: true, fresh: "jewelry tray" },
+  { test: /mug/, pt: ["mug"], say: ["mug", "coffee cup"], fresh: "mug" },
+  { test: /tumbler/, pt: ["tumbler"], say: ["tumbler"], fresh: "tumbler" },
+  { test: /suncatcher/, pt: ["suncatcher"], say: ["suncatcher", "sun catcher"], fresh: "suncatcher" },
+  { test: /card/, pt: ["card", "greeting card"], say: ["card"], fresh: "card" },
+  { test: /cake topper/, pt: ["cake topper"], say: ["cake topper"], fresh: "cake topper" },
+  { test: /garden flag/, pt: ["garden flag", "flag"], say: ["garden flag"], fresh: "garden flag" },
+  { test: /blanket/, pt: ["blanket"], say: ["blanket", "throw"], fresh: "blanket" },
+  { test: /water bottle/, pt: ["water bottle"], say: ["water bottle"], fresh: "water bottle" },
+  { test: /whiske?y glass/, pt: ["whiskey glass"], say: ["whiskey glass", "whiskey glasses", "bourbon glass", "rocks glass"], fresh: "whiskey glass" },
+  { test: /wine glass/, pt: ["wine glass"], say: ["wine glass", "wine glasses"], fresh: "wine glass" },
+  { test: /shot glass/, pt: ["shot glass"], say: ["shot glass", "shot glasses"], fresh: "shot glass" },
+  { test: /glass cup|glass can/, pt: ["glass cup"], say: ["glass cup", "glass cups", "iced coffee cup"], fresh: "glass cup" },
+  { test: /can cooler|koozie/, pt: ["can cooler"], say: ["can cooler", "koozie"], fresh: "can cooler" },
+  { test: /wallet/, pt: ["wallet"], say: ["wallet"], fresh: "wallet" },
+  { test: /cutting board/, pt: ["cutting board"], say: ["cutting board", "charcuterie board"], fresh: "cutting board" },
+  { test: /night light/, pt: ["night light"], say: ["night light", "lamp"], fresh: "night light" },
+  { test: /keychain/, pt: ["keychain"], say: ["keychain", "key chain"], fresh: "keychain" },
+  { test: /coaster/, pt: ["coaster"], say: ["coaster", "coasters"], fresh: "coaster" },
+  { test: /(kitchen|dish|tea) towel/, pt: ["kitchen towel", "dish towel"], say: ["kitchen towel", "dish towel", "tea towel"], fresh: "kitchen towel" },
+  { test: /(picture|photo) frame/, pt: ["picture frame", "photo frame", "frame"], say: ["picture frame", "photo frame", "frame"], fresh: "picture frame" },
+  { test: /bookmark/, pt: ["bookmark"], say: ["bookmark"], fresh: "bookmark" },
+  { test: /(makeup|cosmetic) bag/, pt: ["makeup bag", "cosmetic bag"], say: ["makeup bag", "cosmetic bag"], fresh: "makeup bag" },
+  { test: /tote/, pt: ["tote bag", "tote"], say: ["tote bag", "tote"], fresh: "tote bag" },
+  { test: /doormat|door mat/, pt: ["doormat"], say: ["doormat", "door mat"], fresh: "doormat" },
+  { test: /pillow/, pt: ["pillow", "pillow cover"], say: ["pillow", "pillow cover", "throw pillow"], fresh: "pillow cover" },
 ];
-export const phoiMarket = (phoi: string) => PHOI_MARKET.find((p) => p.test.test(phoi)) ?? null;
+export const phoiMarket = (phoi: string) => PHOI_MARKET.find((p) => p.test.test(phoi)) ?? PHOI_MARKET.find((p) => p.fresh === phoi) ?? null;
 
 const stems = (text: string) => new Set(text.split(" ").map(stem));
 const GIFT = stems("gift present keepsake decor decoration souvenir");
 /** Chữ được phép đi kèm tên ngách. Có chữ lạ ("dallas COWBOYS ornament", "WHITE elephant gifts") là đang tìm thứ khác, không cộng. */
 const PLAIN = stems("a an the of for to from in on as and or with my your our best funny cute unique cool great good small big new idea ideas christmas xmas holiday tree hanging personalized custom men man women woman him her adult kids girl boy male female lover fan 2024 2025 2026 2027 glass crystal ceramic acrylic wooden wood metal set who love day birthday");
-const NOT_A_GIFT = /\bgift (cards?|shops?|bags?|wrap|wrapping|baskets?|certificates?|box(es)?)\b/i;
+export const NOT_A_GIFT = /\bgift (cards?|shops?|bags?|wrap|wrapping|baskets?|certificates?|box(es)?)\b/i;
 /** Tên ngách chung chung, kiểu dáng, dịp cả nước: không phải một nhóm người mua. */
-const VAGUE = new Set("general|christmas|other|unknown|none|personalized|custom|holiday|family|home decor|decor|gift|party|outdoor|vintage|aesthetic|funny|cute|novelty|santa|tree|christmas tree|winter|snowman|snowflake|reindeer|baby|gag|gag gift|prank|old man|kitchen|office|fashion|pattern|quote|motivational|inspirational|white elephant|mother day|father day|kids christmas|sibling|parents|women|men|girl|boy|kid".split("|").map((n) => tokens(n).sort().join(" ")));
+const VAGUE_NAMES = new Set("general|christmas|other|unknown|none|personalized|custom|holiday|family|home decor|decor|gift|party|outdoor|vintage|aesthetic|funny|cute|novelty|santa|tree|christmas tree|winter|snowman|snowflake|reindeer|baby|gag|gag gift|prank|old man|kitchen|office|fashion|pattern|quote|motivational|inspirational|white elephant|mother day|father day|kids christmas|sibling|parents|women|men|girl|boy|kid".split("|").map((n) => tokens(n).sort().join(" ")));
+export const isVague = (words: string[]) => VAGUE_NAMES.has([...words].sort().join(" "));
 const FOR_HIM = matcher("dad|daddy|father|grandpa|grandfather|papa|papaw|pawpaw|abuelo|opa|brother|son|grandson|nephew|uncle|godfather|godson|stepdad|stepson|husband|boyfriend|fiance|groom|groomsmen|groomsman|best man|men|man|guy|boy");
+/** Khay nữ trang, khuyên tai cho bố thì không ai mua; "sister in law" có chữ law nhưng vẫn là nữ. */
+export const wrongReceiver = (m: PhoiFamily, niche: string) => Boolean(m.forHer) && FOR_HIM(niche) && !/\b(mom|mother|daughter|sister) in law\b/.test(niche);
 /** Từ khoá "gift from daughter": daughter là người tặng, không phải người nhận. */
 const receiverOf = (keyword: string) => keyword.toLowerCase().split(/\bfrom\b/)[0];
 
@@ -50,17 +78,27 @@ export function extraWords(term: string, phoi: string): string[] {
 }
 
 export type KeywordRow = readonly [string, number, ...unknown[]];
+/** Từ chừng này đơn quảng cáo thì cặp phải có người xét, máy không tự bỏ. Một hai đơn có thể là tình cờ. */
+export const PAID_ENOUGH = 5;
+/** Chữ khách gõ rồi mua phôi này của store mà không phải tên ngách nào store đã gắn (bought.ts otherNiches). */
+export interface PaidLead { phoi: string; word: string; orders: number }
 export interface ScanItem {
   phoi: string; niche: string; kind: string;
+  /** ngach_moi: phôi đang win × ngách khác. ghep_win: ngách đang win × phôi đang win chưa ghép. phoi_moi: ngách đang win × phôi store chưa win hoặc chưa làm. */
+  direction: "ngach_moi" | "ghep_win" | "phoi_moi";
   /** Kết quả của store: kiểu này trên đúng phôi này. */
   like: TrackRecord;
   /** Tỷ lệ win ước theo like, ít số thì kéo về mức chung của phôi. */
   rate: number;
   crowd: number; item: number; gift: number; keywords: string[];
-  /** Mẫu bán từ 50/tháng cho ngách này ở mọi phôi. */
-  strong: number;
-  /** strong = kiểu store hay win; thu = kiểu store chưa có đủ kết quả. */
-  lane: "win" | "thu"; enough: boolean; score: number;
+  /** Mẫu bán từ 50/tháng cho ngách này ở mọi phôi. null = chữ khách gõ, dữ liệu thị trường không có ngách tên này. */
+  strong: number | null;
+  /** Đơn quảng cáo 60 ngày của store trên phôi này từ câu có nhắc ngách. */
+  paid: number;
+  /** Hướng thêm phôi: ngách này đang win trên phôi nào, và bao nhiêu mẫu của món này bán từ 50/tháng cho ngách. */
+  winsOn?: string[]; strongHere?: number;
+  /** win = kiểu store hay win; thu = kiểu store chưa có đủ kết quả; mua = khách đã gõ rồi mua, dù đông hay ít người tìm. */
+  lane: "win" | "thu" | "mua"; enough: boolean; score: number;
 }
 export interface ScanReport {
   items: ScanItem[];
@@ -69,21 +107,44 @@ export interface ScanReport {
   kinds: Array<{ phoi: string; kind: string } & TrackRecord>;
   /** Phôi có win mà chưa khai báo trong PHOI_MARKET: chưa quét được, phải báo ra. */
   unmapped: string[];
+  /** Tên hãng và tên store đã bỏ: in ra để thấy ngay nếu bỏ nhầm. */
+  makers: string[];
 }
 
 /** "step dad" = "stepdad", "funny dad" = "dad", "christmas dog" = "dog". */
 const plainName = (niche: string) => niche.toLowerCase().replace(/\b(step|god|grand) (?=(mom|mother|dad|father|son|daughter)\b)/g, "$1").replace(/\bgrandmother\b/g, "grandma").replace(/\bgrandfather\b/g, "grandpa").replace(/\b(funny|cute|best|christmas|lovers?|gifts?|first time|appreciation)\b/g, " ").trim() || niche;
 export const nicheKey = (niche: string) => keywordKey(plainName(niche)) || tokens(niche).sort().join(" ");
-const isWin = (p: PairResult) => p.verdict === "win" || p.verdict === "win_weak";
+/** "20th anniversary", "50th anniversary" là một ngách làm nhiều năm. */
+export const yearless = (niche: string) => nicheKey(niche).split(" ").filter((w) => !/^\d+(st|nd|rd|th)?$/.test(w)).join(" ") || niche;
+export const isWin = (p: PairResult) => p.verdict === "win" || p.verdict === "win_weak";
 const inverted = <T>(rows: T[], words: (row: T) => Iterable<string>) => {
   const by = new Map<string, T[]>();
   for (const r of rows) for (const w of new Set(words(r))) { const l = by.get(w); if (l) l.push(r); else by.set(w, [r]); }
   return by;
 };
 
-const total = (l: Array<[string, number]>) => l.reduce((s, [, v]) => s + v, 0);
+/** Mọi mẫu thuộc một loại hàng, tra được theo chữ. */
+export interface Pool { words: Map<MarketAsin, Set<string>>; by: Map<string, MarketAsin[]> }
+export function poolOf(market: MarketAsin[], pt: string[]): Pool {
+  const want = new Set(pt);
+  const words = new Map<MarketAsin, Set<string>>();
+  for (const a of market) if (want.has(a.pt)) words.set(a, new Set(tokens(`${a.title} ${a.niche}`)));
+  return { words, by: inverted(Array.from(words.keys()), (a) => words.get(a)!) };
+}
+/** Mẫu trong nhóm có đủ các chữ của ngách. */
+export function inPool(pool: Pool, words: string[]): MarketAsin[] {
+  const rare = words.map((w) => pool.by.get(w) ?? []).sort((a, b) => a.length - b.length)[0] ?? [];
+  return rare.filter((a) => words.every((w) => pool.words.get(a)!.has(w)));
+}
+/** Store đã làm ngách này chưa. "mom" đã làm không có nghĩa "step mom" đã làm; với ngách khác thì "dachshund mom" vẫn là dachshund. */
+export function alreadyDone(done: Array<{ key: string; words: string[] }>, n: { key: string; words: string[]; kind: string }): boolean {
+  const exact = n.kind === "người trong nhà" || n.kind === "đám cưới";
+  return done.some((d) => d.key === n.key || (!exact && (d.words.every((w) => n.words.includes(w)) || n.words.every((w) => d.words.includes(w)))));
+}
+
+export const total = (l: Array<[string, number]>) => l.reduce((s, [, v]) => s + v, 0);
 /** Từ khoá nói đúng ngách này: item = có gọi tên món, gift = tìm quà cho họ. */
-function searchFinder(keywords: readonly KeywordRow[]) {
+export function searchFinder(keywords: readonly KeywordRow[]) {
   const by = inverted(keywords.filter(([k]) => !ipRiskOf(k)).map(([k, v]) => ({ k, v, words: new Set(tokens(k)) })), (r) => r.words);
   return (niche: string[], say: string[][]) => {
     const found = { item: [] as Array<[string, number]>, gift: [] as Array<[string, number]> };
@@ -132,7 +193,7 @@ export function ruleFromWins(pairs: PairResult[], keywords: readonly KeywordRow[
 export function kindRecord(tested: PairResult[], nicheKinds: Record<string, string[]> = {}): Map<string, TrackRecord> {
   const groups = new Map<string, { kind: string; win: number; all: number }>();
   for (const p of tested) {
-    const key = nicheKey(p.niche).split(" ").filter((w) => !/^\d+(st|nd|rd|th)?$/.test(w)).join(" ") || p.niche;
+    const key = yearless(p.niche);
     const g = groups.get(key) ?? { kind: kindOf(p.niche, nicheKinds), win: 0, all: 0 };
     groups.set(key, { ...g, win: g.win + (isWin(p) ? 1 : 0), all: g.all + 1 });
   }
@@ -147,8 +208,18 @@ export function kindRecord(tested: PairResult[], nicheKinds: Record<string, stri
 export function scanStore(input: {
   pairs: PairResult[]; market: MarketAsin[]; keywords: readonly KeywordRow[]; rule: DemandRule; nicheKinds?: Record<string, string[]>;
   minListings?: number;
+  /** Đơn quảng cáo của store cho ngách trên phôi, và những chữ khách gõ rồi mua mà chưa phải ngách nào. */
+  paid?: (niche: string, phoi: string) => number; leads?: PaidLead[]; minPaid?: number;
+  /** Tên store: khách gõ tên store thì không phải một ngách. */
+  store?: string;
 }): ScanReport {
-  const { pairs, market, rule, nicheKinds = {}, minListings = 5 } = input;
+  const { pairs, market, rule, nicheKinds = {}, minListings = 5, paid = () => 0, leads = [], minPaid = PAID_ENOUGH } = input;
+  const makers = new Set<string>();
+  const isMaker = (name: string) => {
+    const hit = Boolean(makerOf(name)) || (input.store != null && nicheKey(name) === nicheKey(input.store));
+    if (hit) makers.add(name);
+    return hit;
+  };
   // Ngách trong dữ liệu quét, gộp các tên cùng nghĩa
   const niches = new Map<string, { name: string; words: string[]; items: MarketAsin[] }>();
   for (const a of market) {
@@ -164,22 +235,21 @@ export function scanStore(input: {
     n.words = Array.from(new Set(tokens(n.name)));
   }
   const real = Array.from(niches, ([key, n]) => ({ key, ...n }))
-    .filter((n) => n.words.length > 0 && n.items.length >= minListings && !VAGUE.has([...n.words].sort().join(" ")) && !ipRiskOf(n.name))
+    .filter((n) => n.words.length > 0 && n.items.length >= minListings && !isVague(n.words) && !ipRiskOf(n.name) && !isMaker(n.name))
     .map((n) => { const own = oneProductEach(n.items); return { ...n, kind: kindOf(n.name, nicheKinds), listings: own.length, strong: own.filter((a) => a.sales >= STRONG_SALES).length }; })
     .filter((n) => n.listings >= minListings);
   const searched = searchFinder(input.keywords);
+  const named = new Set(real.map((n) => n.key));
+  const leadsOn = (phoi: string) => leads.filter((l) => l.phoi === phoi && l.orders >= minPaid && !ipRiskOf(l.word) && !isMaker(l.word))
+    .map((l) => ({ key: nicheKey(l.word), name: l.word, words: Array.from(new Set(tokens(l.word))), kind: kindOf(l.word, nicheKinds), strong: null, orders: l.orders }))
+    .filter((l) => l.words.length > 0 && !named.has(l.key) && !isVague(l.words));
 
   const items: ScanItem[] = [];
   const steps: ScanReport["steps"] = [];
   const kinds: ScanReport["kinds"] = [];
   const unmapped: string[] = [];
   // Nhiều phôi cùng loại hàng (glass / acrylic / ceramic ornament) dùng chung một bảng tra
-  const pools = new Map<string, ReturnType<typeof poolOf>>();
-  const poolOf = (pt: string[]) => {
-    const words = new Map<MarketAsin, Set<string>>();
-    for (const a of market) if (pt.includes(a.pt)) words.set(a, new Set(tokens(`${a.title} ${a.niche}`)));
-    return { words, by: inverted(Array.from(words.keys()), (a) => words.get(a)!), crowd: new Map<string, number>() };
-  };
+  const pools = new Map<string, Pool & { crowd: Map<string, number> }>();
   for (const phoi of Array.from(new Set(pairs.filter(isWin).map((p) => p.phoi)))) {
     const m = phoiMarket(phoi);
     if (!m) { unmapped.push(phoi); continue; }
@@ -192,29 +262,29 @@ export function scanStore(input: {
     for (const [kind, r] of record) kinds.push({ phoi, kind, ...r });
     const done = mine.map((p) => ({ key: nicheKey(p.niche), words: Array.from(new Set(tokens(p.niche))) }));
     const poolKey = m.pt.join("|");
-    const pool = pools.get(poolKey) ?? poolOf(m.pt);
+    const pool = pools.get(poolKey) ?? { ...poolOf(market, m.pt), crowd: new Map<string, number>() };
     pools.set(poolKey, pool);
     const say = m.say.map((s) => tokens(s));
     const step = { phoi, seen: 0, done: 0, crowded: 0, noSearch: 0, poorKind: 0, kept: 0 };
-    for (const n of real) {
-      if (m.forHer && FOR_HIM(n.name) && !/\b(mom|mother|daughter|sister) in law\b/.test(n.name)) continue;
+    for (const n of [...real.map((r) => ({ ...r, orders: null })), ...leadsOn(phoi)]) {
+      if (n.orders == null && wrongReceiver(m, n.name)) continue;
       step.seen += 1;
-      // "mom" đã làm không có nghĩa "step mom" đã làm; với ngách khác thì "dachshund mom" vẫn là dachshund
-      const exact = n.kind === "người trong nhà" || n.kind === "đám cưới";
-      if (done.some((d) => d.key === n.key || (!exact && (d.words.every((w) => n.words.includes(w)) || n.words.every((w) => d.words.includes(w)))))) { step.done += 1; continue; }
+      if (alreadyDone(done, n)) { step.done += 1; continue; }
+      const orders = n.orders ?? paid(n.name, phoi);
+      // Người đã trả tiền là bằng chứng mạnh hơn mọi số bên dưới: đông, ít người tìm hay kiểu hay thua thì vẫn đưa cho người xét
+      const buys = orders >= minPaid;
       const like = record.get(n.kind) ?? { win: 0, tested: 0 };
       const rate = (like.win + base * ENOUGH_TESTED) / (like.tested + ENOUGH_TESTED);
       const known = like.tested >= ENOUGH_TESTED && n.kind !== UNKNOWN_KIND;
-      if (known && like.win * 2 < like.tested) { step.poorKind += 1; continue; }
+      if (known && like.win * 2 < like.tested && !buys) { step.poorKind += 1; continue; }
       let crowd = pool.crowd.get(n.key);
       if (crowd == null) {
-        const rare = n.words.map((w) => pool.by.get(w) ?? []).sort((a, b) => a.length - b.length)[0];
-        crowd = oneProductEach(rare.filter((a) => n.words.every((w) => pool.words.get(a)!.has(w)))).length;
+        crowd = oneProductEach(inPool(pool, n.words)).length;
         pool.crowd.set(n.key, crowd);
       }
       const sure = known && like.win * 4 >= like.tested * 3;
       // Đã đông chỉ giữ khi kiểu này store win từ 3/4: thử một mẫu
-      if (crowd >= CROWD_LIMIT && !sure) { step.crowded += 1; continue; }
+      if (crowd >= CROWD_LIMIT && !sure && !buys) { step.crowded += 1; continue; }
       const found = searched(n.words, say);
       const item = total(found.item);
       const gift = total(found.gift);
@@ -222,11 +292,11 @@ export function scanStore(input: {
       const enough = item >= rule.item || (sure && gift >= rule.gift);
       const reach = Math.max(item / rule.item, sure ? gift / rule.gift : 0);
       // Chưa đủ mức vẫn giữ nếu được 1/5: mức là sàn nhu cầu, và kho từ khoá còn thiếu
-      if (reach < 0.2 && !sure) { step.noSearch += 1; continue; }
+      if (reach < 0.2 && !sure && !buys) { step.noSearch += 1; continue; }
       step.kept += 1;
       const best = (!sure || item / rule.item >= gift / rule.gift ? found.item : found.gift).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
       items.push({
-        phoi, niche: n.name, kind: n.kind, like, rate, crowd, item, gift, keywords: best, strong: n.strong, lane: known ? "win" : "thu", enough,
+        phoi, niche: n.name, kind: n.kind, direction: "ngach_moi", like, rate, crowd, item, gift, keywords: best, strong: n.strong, paid: orders, lane: buys ? "mua" : known ? "win" : "thu", enough,
         // Tỷ lệ win của store là chính; nhu cầu và độ thưa chỉ phân thứ tự trong cùng mức
         score: rate * (0.6 + 0.4 * Math.min(1, reach)) * (crowd < CROWD_LIMIT ? 1 : 0.7) * (n.kind === UNKNOWN_KIND ? 0.7 : 1),
       });
@@ -234,10 +304,10 @@ export function scanStore(input: {
     steps.push(step);
   }
   items.sort((a, b) => b.score - a.score || b.item + b.gift - a.item - a.gift);
-  return { items, steps, kinds, unmapped };
+  return { items, steps, kinds, unmapped, makers: Array.from(makers).sort() };
 }
 
-/** Lấy `limit` cặp đầu: phần `explore` dành cho kiểu store chưa có đủ kết quả, và không để một phôi × kiểu chiếm hết. */
+/** Lấy `limit` cặp đầu: cặp khách đã mua đứng trước (tối đa 3/10), phần `explore` của chỗ còn lại dành cho kiểu store chưa có đủ kết quả, và không để một phôi × kiểu chiếm hết. */
 export function shortlist(items: ScanItem[], limit = 100, explore = 0.3, perKind = 30): ScanItem[] {
   const take = (lane: ScanItem["lane"], max: number) => {
     const used = new Map<string, number>();
@@ -249,8 +319,10 @@ export function shortlist(items: ScanItem[], limit = 100, explore = 0.3, perKind
       return n <= (lane === "win" && i.like.win * 4 >= i.like.tested * 3 ? perKind : Math.ceil(perKind / 4));
     }).slice(0, max);
   };
-  const tries = take("thu", Math.round(limit * explore));
-  const wins = take("win", limit - tries.length);
+  const bought = items.filter((i) => i.lane === "mua").sort((a, b) => b.paid - a.paid).slice(0, Math.round(limit * 0.3));
+  const room = limit - bought.length;
+  const tries = take("thu", Math.round(room * explore));
+  const wins = take("win", room - tries.length);
   // Store ít kiểu win thì phần trống dành cho kiểu thử mới
-  return [...wins, ...take("thu", limit - wins.length)];
+  return [...bought, ...wins, ...take("thu", room - wins.length)];
 }

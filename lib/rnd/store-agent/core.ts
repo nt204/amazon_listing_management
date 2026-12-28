@@ -216,7 +216,7 @@ export function oneProductEach(items: MarketAsin[]): MarketAsin[] {
   return out;
 }
 
-const median = (v: number[]) => {
+export const median = (v: number[]) => {
   if (!v.length) return null;
   const s = [...v].sort((a, b) => a - b);
   const m = s.length >> 1;

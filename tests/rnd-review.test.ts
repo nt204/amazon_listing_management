@@ -42,6 +42,14 @@ test("lịch lên kệ phải kịp dịp đã hứa", () => {
   assert.equal(planLaunchMonth(["Làm 1 mẫu", "Đợt 1 lên kệ trong tháng 2"]), 2);
 });
 
+test("lên kệ mà đặt hàng bây giờ cũng không kịp thì phải dời, trừ khi dùng hàng đang có", () => {
+  const order = { launch: "2/2027", safe: "2026-11-03", last: "2026-12-07", late: "last", arrive: "2027-02-22" };
+  const say = (o: Partial<AppIdea>, late = order) => problems(report([idea({ plan: ["Lên kệ tháng 2, bán quanh năm"], cost: { facts: { order: late } } as unknown as AppIdea["cost"], ...o })]));
+  assert.match(say({}), /lên kệ tháng 2\/2027 không kịp hàng: phải đặt từ 07\/12\/2026, nay đặt thì 22\/02\/2027 mới vào kho/);
+  assert.equal(say({ plan: ["Lên kệ tháng 2, dùng hàng đang có"] }), "");
+  assert.equal(say({ direction: "hien_co" }), "");
+  assert.equal(say({}, { ...order, late: "safe" }), "");
+});
 test("soát ra lời văn chọi với số", () => {
   const like = { name: "địa danh", win: 11, tested: 14 } as AppIdea["like"];
   const boston = idea({ like, reason: "Nơi nhiều người gõ đúng tên nhất trong nhóm.", demand: demand([["boston ornament", 6463]]) });

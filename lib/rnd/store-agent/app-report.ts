@@ -1,6 +1,8 @@
 // Bản báo cáo R&D theo store dùng trong app (màn AI R&D): cùng số với report.html, gọn lại để lưu DB. Không đụng DB, dùng được ở client.
 import { STRONG_SALES, usualBasis, usualVolume, type Demand, type IdeaDecision, type LikeRecord, type MarketAsin, type PageOne, type PageSeen, type PairResult, type ProductResult, type Season, type TargetStat, type TrackRecord, type Verdict } from "./core";
-import { decisionLabel, ownPrice, type Edge, type IdeaDirection, type PhoiPortrait, type ReportData, type ScoredIdea } from "./report";
+import { decisionLabel, ownPrice, type Edge, type IdeaDirection, type LaterPair, type PhoiPortrait, type ReportData, type ScoredIdea } from "./report";
+import type { PhoiCost } from "./phoi-cost";
+import type { IdeaPrice } from "./phoi-price";
 import type { StockAlert } from "./stock";
 
 export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" | "basis" | "group" | "price" | "reviews" | "age"> {
@@ -36,6 +38,10 @@ export interface AppIdea {
   refs?: { same: AppSample[]; other: AppSample[] } | null;
   /** Từ bản 4: cộng cả nhóm từ khoá theo mức R&D của store. */
   demand?: Demand | null;
+  /** Sup, giá vốn, MOQ. Thiếu = bản lập trước khi có file sup. */
+  cost?: PhoiCost | null;
+  /** Giá các mẫu đúng phôi đang bán tốt: đúng ngách, hoặc mọi ngách khi ngách chưa đủ mẫu. Thiếu = bản lập trước 28/12/2026, marketPrice khi đó có lẫn phôi khác. */
+  phoiPrice?: IdeaPrice | null;
 }
 export interface AppReport {
   store: string; year: number; lastMonth: number; generatedAt: string; marketDate: string | null; notes: string;
@@ -44,6 +50,8 @@ export interface AppReport {
   products: { total: number } & Record<Verdict, number>;
   phoi: PhoiPortrait[]; ideas: AppIdea[]; wins: AppPair[];
   rejected: Array<{ niche: string; phoi: string; reason: string }>;
+  /** Cặp có căn cứ nhưng còn thiếu một điều. Thiếu trường này = bản lập trước khi có mục "Để sau". */
+  later?: LaterPair[];
   stopRule?: string;
   /** Số liệu lấy từ đâu, đọc thế nào. Thiếu ở bản lập trước 28/12/2026, khi đó nằm chung trong notes. */
   about?: string;
@@ -85,7 +93,7 @@ function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, Pa
     ownPrice: ownPrice(i),
     samples: i.stat.top.filter((a, n) => n < 10 || a.sales >= STRONG_SALES).map(sample),
     refs: i.refs && { same: i.refs.same.map(ref), other: i.refs.other.map(ref) },
-    like: i.like ?? null, targets: i.targetStats, crowd: i.crowd, pageOne: i.pageOne, ...(i.demand ? { demand: i.demand } : {}),
+    like: i.like ?? null, targets: i.targetStats, crowd: i.crowd, pageOne: i.pageOne, ...(i.demand ? { demand: i.demand } : {}), ...(i.cost ? { cost: i.cost } : {}), ...(i.phoiPrice ? { phoiPrice: i.phoiPrice } : {}),
     edge: i.edge && { ...i.edge, quotes: i.edge.quotes?.map((q) => ({ ...q, title: q.title && plain(q.title) })) },
   };
 }
@@ -98,7 +106,7 @@ export function appReport(d: ReportData, products: ProductResult[], pairs: PairR
       total: products.length, win: count("win"), win_weak: count("win_weak"), profit: count("profit"), new: count("new"), lose: count("lose"),
       no_sale: count("no_sale"), past: count("past"),
     },
-    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), about: d.about, rejected: d.rejected, stopRule: d.stopRule, stock: d.stock ?? null,
+    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), about: d.about, rejected: d.rejected, later: d.later ?? [], stopRule: d.stopRule, stock: d.stock ?? null,
   };
 }
 

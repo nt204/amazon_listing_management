@@ -3,6 +3,9 @@ import {
   EDGE_SOURCE, measured, soldText, STRONG_SALES, usualBasis, usualVolume, VERDICT_VI, type Demand, type DemandRule, type Gate, type IdeaDecision, type KeywordInfo, type LikeRecord, type MarketFilter, type MarketStat, type PageOne, type PairResult, type ProductResult, type RefFilter, type RefPicks, type Season,
   type TargetStat, type TrackRecord,
 } from "./core";
+import type { PhoiCost } from "./phoi-cost";
+import type { IdeaPrice } from "./phoi-price";
+import { factLines, PL_ROWS, planNote, type PhoiFacts, type PhoiOptions } from "./phoi-facts";
 import { stockState, type StockAlert } from "./stock";
 
 /** hien_co = cặp đang win, chứng minh còn nhu cầu (lấy từ "current"); ngach_moi = giữ phôi, tìm ngách; phoi_moi = giữ ngách, tìm phôi; ghep_win = ngách win × phôi win chưa ghép; them_mau = thêm mẫu cho cặp đang win. */
@@ -28,6 +31,8 @@ export interface IdeaInput {
   closeText?: string;
   /** Cách khách gọi ĐÚNG ngách này, dùng để cộng lượt tìm, khi bộ lọc thị trường có gộp ngách sát bên (new knee gộp cả khớp háng để đếm người bán). */
   demandText?: string;
+  /** Chữ phải bỏ riêng khi cộng lượt tìm, thay cho not của market ("mothers day card to daughter in law" có đủ chữ mother in law nhưng là thiệp cho con dâu). */
+  demandNot?: string;
   /** them_mau: từng mẫu đề xuất, mỗi mẫu có bộ lọc và từ khoá riêng. */
   targets?: Array<{ name: string; text: string; keywords: string[] }>;
   /** them_mau: các SKU cùng kiểu với mẫu đề xuất mà store đã bán, kể cả mẫu thua. */
@@ -55,11 +60,15 @@ export interface Edge {
 }
 /** Cặp đang win cần chứng minh còn tiềm năng. */
 export interface CurrentInput { niche: string; phoi: string; market: MarketFilter; keywords: string[]; reason: string; once?: string }
+/** Cặp có căn cứ nhưng còn thiếu một điều mới quyết được: khác với cặp đã loại. */
+export interface LaterPair { niche: string; phoi: string; /** Vì sao đáng giữ lại. */ reason: string; /** Còn thiếu gì, có rồi thì xét tiếp. */ missing: string; /** Đơn quảng cáo 60 ngày của store từ câu có nhắc ngách, code tự điền. */ orders?: number }
 export interface PhoiPortrait { phoi: string; why: string; fit: string[]; unfit: string[] }
 /** File ideas.json AI viết. */
 export interface SavedIdeas {
   store: string;
   phoi: PhoiPortrait[];
+  /** Phôi → ba câu của SOP: cá nhân hoá, đóng gói, gộp bộ. Mọi phôi có mặt trong "ideas" đều phải trả lời. */
+  phoiOptions?: Record<string, PhoiOptions>;
   /** Kiểu ngách → các ngách của store. Xếp theo nghĩa, trước khi xem kết quả bán; mọi ngách của store đều phải có kiểu. */
   nicheKinds?: Record<string, string[]>;
   /** Chữ tìm trên thị trường cho ngách của store, khi tên trong Bảng mã không dùng để tìm được ("slp teacher" → "slp|speech therapist"). */
@@ -69,6 +78,7 @@ export interface SavedIdeas {
   current?: CurrentInput[];
   ideas: IdeaInput[];
   rejected?: Array<{ niche: string; phoi: string; reason: string }>;
+  later?: LaterPair[];
   /** Mỗi dòng một việc nên làm, gấp nhất đứng đầu. */
   notes?: string;
   /** Số liệu lấy từ đâu, đọc thế nào. */
@@ -99,9 +109,19 @@ export interface ScoredIdea extends IdeaInput {
   pageOne?: PageOne | null;
   /** Giá store đang bán phôi này, kể cả khi bán ở ngách khác. */
   ownPrice?: number | null;
+  /** Giá các mẫu đúng phôi đang bán tốt trên Amazon: đúng ngách, hoặc mọi ngách khi ngách chưa đủ mẫu. */
+  phoiPrice?: IdeaPrice | null;
   /** Từ khoá nói đúng ngách và gọi tên phôi. */
   closeKeywords?: string[];
+  /** Sup, giá vốn, MOQ của phôi. null = máy chưa đọc file sup. */
+  cost?: PhoiCost | null;
 }
+const vnDate = (d: string) => d.slice(0, 10).split("-").reverse().join("/");
+export const lotText = (l: PhoiCost["lots"][number]) =>
+  `Lô gần nhất ở ${l.sup}${l.date ? ` (${vnDate(l.date)})` : ""}: ${l.qty.toLocaleString("en-US")} cái, giá $${l.price.toFixed(2)}${l.landed != null && l.landed !== l.price ? `, về kho $${l.landed.toFixed(2)}` : ""}/cái`;
+export const trialText = (t: NonNullable<PhoiCost["trial"]>) =>
+  `Lô thử nhỏ nhất: ${t.qty.toLocaleString("en-US")} cái ${t.name} ở ${t.sup}, tiền phôi $${t.money.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+export const laterOrders = (n: number) => `Khách đã gõ rồi mua: ${n.toLocaleString("en-US")} đơn quảng cáo trong 60 ngày.`;
 /** Ghi chú đầu báo cáo: mỗi dòng một việc. */
 export const noteLines = (notes: string) => notes.split("\n").map((x) => x.trim()).filter(Boolean);
 
@@ -115,6 +135,7 @@ export interface ReportData {
   phoi: PhoiPortrait[];
   ideas: ScoredIdea[];
   rejected: Array<{ niche: string; phoi: string; reason: string }>;
+  later?: LaterPair[];
   notes: string;
   about?: string;
   stopRule?: string;
@@ -182,6 +203,17 @@ function likeLine(i: ScoredIdea): string {
   const names = (won: boolean) => r.members.filter((m) => m.verdict.startsWith("win") === won).map((m) => `${esc(m.name)} (${usd(m.profit)})`).join(", ");
   return `<li><b>${esc(r.name)}: win ${r.win}/${r.tested}, lãi giữa ${usd(r.medianProfit ?? 0)}</b>. Win: ${names(true) || "chưa có"}. Không win: ${names(false) || "không có"}</li>`;
 }
+const planTable = (f: PhoiFacts | undefined) => {
+  const note = f && planNote(f.plan);
+  const table = f?.plan.cases.length ? `<div class="scroll"><table class="num"><tr><th>P/L mỗi cái</th>${f.plan.cases.map((c) => `<th>${esc(c.label)}</th>`).join("")}</tr>${PL_ROWS.map((r) => `<tr><td>${r.name}</td>${f.plan.cases.map((c) => `<td>${r.show(c)}</td>`).join("")}</tr>`).join("")}</table></div>` : "";
+  return table + (note ? `<p>${esc(note)}</p>` : "");
+};
+function costSection({ cost }: ScoredIdea): string {
+  if (!cost) return "";
+  const rows = cost.sups.map((s) => `<tr><td>${esc(s.sup)}: ${esc(s.name)}</td><td>${s.price == null ? "—" : usd(s.price, 2)}</td><td>${fmt(s.moq)}</td><td>${esc(s.lead ?? "—")}</td><td>${esc(s.weight ?? "—")}</td><td>${esc(s.size ?? "chưa ghi")}</td></tr>`).join("");
+  const lines = cost.facts ? factLines(cost.facts).map((l) => `<li><b>${esc(l.name)}:</b> ${esc(l.text)}</li>`).join("") : "";
+  return `<section class="market"><h4>Phôi và giá vốn</h4>${planTable(cost.facts)}${rows ? `<div class="scroll"><table class="num"><tr><th>Sup</th><th>Giá vốn/cái</th><th>MOQ</th><th>Thời gian</th><th>Cân nặng</th><th>Kích thước</th></tr>${rows}</table></div>` : "<p>File sup chưa có phôi này.</p>"}<ul>${cost.lots.map((l) => `<li>${esc(lotText(l))}</li>`).join("")}${cost.trial ? `<li>${esc(trialText(cost.trial))}</li>` : ""}${lines}</ul></section>`;
+}
 /** Mẫu của mình khác gì mẫu đang bán chạy, kèm lời khách trên Amazon. */
 const edgeSection = ({ edge }: ScoredIdea) => edge
   ? `<section class="market"><h4>Mẫu của mình khác gì</h4><ul><li><b>Mẫu đang bán:</b> ${esc(edge.seen)}</li><li><b>Còn thiếu hoặc bị chê:</b> ${esc(edge.gap)}</li><li><b>Mẫu của mình:</b> ${esc(edge.ours)}</li><li><b>Vì sao khách trả giá này:</b> ${esc(edge.worth)}</li>${(edge.quotes ?? []).map((q) => `<li>“${esc(q.text)}” <a href="https://www.amazon.com/dp/${esc(q.asin)}" target="_blank" rel="noreferrer">${esc(q.title ?? q.asin)}</a></li>`).join("")}</ul><p>${EDGE_SOURCE}</p></section>` : "";
@@ -201,6 +233,8 @@ const amazon = (a: Sample) => `https://www.amazon.com/dp/${esc(a.asin)}`;
 const newTag = (a: Sample) => (isFresh(a) ? ' <em class="new">mới</em>' : "");
 
 /** Giá store đang bán đúng phôi này (cặp gốc cùng phôi). */
+/** Giá thị trường để so. Bản lập trước 28/12/2026 chỉ có giá theo bộ lọc của ngách, có lẫn phôi khác. */
+const marketPrice = (i: ScoredIdea) => (i.phoiPrice ? i.phoiPrice.mid : i.stat.medianStrongPrice);
 export const ownPrice = (i: ScoredIdea) => i.ownPrice ?? i.base.find((p) => p.phoi === i.phoi.trim().toLowerCase())?.totals.price ?? null;
 
 /** Thị trường: con số nào cũng kèm đúng các mẫu đã đếm — ảnh 10 mẫu bán nhiều nhất, rồi danh sách đủ. */
@@ -219,7 +253,8 @@ function marketSection(i: ScoredIdea, images: Map<string, string>): string {
     ? `<div class="grid">${all.slice(0, 10).map(tile).join("")}</div>${all.length > 10 ? `<details><summary>${full}</summary><p class="mute">Dòng mờ là mẫu bán dưới ${STRONG_SALES} cái/tháng.${dropped}</p><div class="scroll"><table class="samples"><tr><th>Mẫu trên Amazon</th><th>Bán/tháng</th><th>Giá</th><th>Review</th><th>Tuổi</th></tr>${all.map(row).join("")}</table></div></details>` : ""}`
     : "";
   const mine = ownPrice(i);
-  const price = i.stat.medianStrongPrice == null ? "" : ` Mẫu bán tốt có giá giữa ${usd(i.stat.medianStrongPrice, 2)}${mine ? `; store đang bán ${esc(i.phoi)} giá ${usd(mine, 2)}` : ""}.`;
+  const market = marketPrice(i);
+  const price = market == null ? "" : ` ${i.phoiPrice ? `${i.phoiPrice.count} mẫu ${esc(i.phoi)} bán tốt ${i.phoiPrice.scope === "niche" ? "đúng ngách này" : "ở mọi ngách"}` : "Mẫu bán tốt"} có giá giữa ${usd(market, 2)}${mine ? `; store đang bán ${esc(i.phoi)} giá ${usd(mine, 2)}` : ""}.`;
   return `<section class="market"><h4><i class="${i.gates.market.state}"></i>Thị trường có nhu cầu không (crawl Amazon)</h4><p>${esc(i.gates.market.note)}.${price}${all.length > 10 ? " Ảnh dưới là 10 mẫu bán nhiều nhất." : ""}</p>${list}</section>`;
 }
 
@@ -248,6 +283,7 @@ function ideaCard(i: ScoredIdea, images: Map<string, string>, stopRule = ""): st
 <p class="why">${esc(i.reason)}</p>
 ${edgeSection(i)}
 <div class="gates">${gate("Số bán của store", i.gates.own, `<ul>${likeLine(i)}${i.base.map(baseLine).join("")}${roomLine(i)}${recordLine("Phôi", i.phoi, i.record.phoi, "ngách")}${recordLine("Ngách", i.niche, i.record.niche, "phôi")}</ul>`)}${i.gates.crowd ? gate("Còn ít người bán không", i.gates.crowd, "") : ""}${gate("Khách có tìm không (Helium 10)", i.gates.search, `${targetTable(i)}${keywords}<p>${esc(seasonText(i))}</p>`)}</div>
+${costSection(i)}
 ${marketSection(i, images)}
 ${plan}
 </article>`;
@@ -282,10 +318,13 @@ export function storeReport(d: ReportData, products: ProductResult[], pairs: Pai
   };
   const nicheHead = (name: string) => `<div class="group"><h3>Ngách ${esc(name)}</h3><p>${winning("niche", "phoi", name)}</p></div>`;
   const toc = (title: string, ideas: ScoredIdea[]) => ideas.map((i, n) =>
-    `<tr><td>${n ? "" : title}</td><td><a href="#${cardId(i)}">${esc(i.niche)} × ${esc(i.phoi)}</a></td><td>${decisionLabel(i)}</td><td>${fmt(i.stat.strong)}</td><td>${i.stat.medianStrongPrice == null ? "—" : usd(i.stat.medianStrongPrice, 2)}</td><td>${ownPrice(i) == null ? "—" : usd(ownPrice(i)!, 2)}</td><td>${fmt(Math.max(0, ...i.keywordInfo.map(usualVolume)))}</td></tr>`).join("");
+    `<tr><td>${n ? "" : title}</td><td><a href="#${cardId(i)}">${esc(i.niche)} × ${esc(i.phoi)}</a></td><td>${decisionLabel(i)}</td><td>${fmt(i.stat.strong)}</td><td>${marketPrice(i) == null ? "—" : usd(marketPrice(i)!, 2)}</td><td>${ownPrice(i) == null ? "—" : usd(ownPrice(i)!, 2)}</td><td>${fmt(Math.max(0, ...i.keywordInfo.map(usualVolume)))}</td></tr>`).join("");
   const flat = (g: Array<[string, ScoredIdea[]]>) => g.flatMap(([, ideas]) => ideas);
   const rejected = d.rejected.length
     ? `<h2>Đã xét và loại (${d.rejected.length})</h2><div class="box"><ul>${d.rejected.map((r) => `<li><b>${esc(r.niche)} × ${esc(r.phoi)}</b>: ${esc(r.reason)}</li>`).join("")}</ul></div>`
+    : "";
+  const later = d.later?.length
+    ? `<h2>Để sau, còn thiếu thông tin (${d.later.length})</h2><div class="box"><ul>${d.later.map((r) => `<li><b>${esc(r.niche)} × ${esc(r.phoi)}</b>: ${esc(r.reason)}${r.orders ? ` ${laterOrders(r.orders)}` : ""} <b>Còn thiếu:</b> ${esc(r.missing)}</li>`).join("")}</ul></div>`
     : "";
   const stock = d.stock?.length
     ? `<h2>Mẫu đang ra tiền mà hết hoặc sắp hết hàng (${d.stock.length})</h2><div class="box scroll"><table class="num"><tr><th>SKU</th><th>Ngách × phôi</th><th>Việc cần làm</th><th>Kho</th><th>Còn</th><th>Đang về</th><th>Bán 30 ngày</th><th>Lãi/cái</th><th>Tháng thường</th></tr>${d.stock.map((x) => `<tr><td>${esc(x.sku)}</td><td>${esc(x.niche)} × ${esc(x.phoi)}</td><td>${x.kind === "now" ? "Nhập ngay" : "Mùa sau nhập nhiều hơn"}</td><td>${stockState(x)}</td><td>${fmt(x.on + x.held)}</td><td>${fmt(x.inbound)}</td><td>${fmt(x.sold30)}</td><td>${x.perItem == null ? "—" : usd(x.perItem, 2)}</td><td>${x.usual == null ? "—" : fmt(x.usual)}</td></tr>`).join("")}</table></div>`
@@ -304,6 +343,7 @@ ${stock}
 <div class="box scroll"><table><tr><th>Phôi</th><th>Lý do mua</th><th>Hợp</th><th>Không hợp</th></tr>${d.phoi.map(phoiRow).join("")}</table></div>
 <h2>Mọi cặp ngách × phôi đang WIN (${wins.length})</h2>
 <div class="box scroll"><table class="num"><tr><th>Ngách</th><th>Phôi</th><th>SKU win/đã test</th><th>Bán</th><th>Lãi</th><th>Lãi/cái</th><th>ROI</th><th>Lãi 3 tháng</th></tr>${wins.map(winRow).join("")}</table></div>
+${later}
 ${rejected}
 ${d.about ? `<h2>Số liệu lấy từ đâu, đọc thế nào</h2><p>${esc(d.about)}</p>` : ""}
 <p class="mute">WIN = bán trên 30, ROI trên 50%, lãi trên $50 và 3 tháng gần nhất còn lãi. “Cả nhóm” là số bán của cả nhóm biến thể, nguồn không tách riêng từng mẫu nên không tính là mẫu bán tốt. Số bán trên Amazon là số Helium 10 và SellerSprite đưa ra. Lượt tìm lúc tra là số Helium 10 ở ngày ghi bên cạnh. Tháng thường là trung vị 12 tháng của SellerSprite; keyword chưa đủ 12 tháng thì để trống và không dùng để chấm.</p>

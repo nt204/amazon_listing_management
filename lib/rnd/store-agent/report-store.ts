@@ -1,10 +1,12 @@
-// Đọc báo cáo R&D theo store (bảng rnd_store_reports; ghi bằng scripts/rnd-store.sh publish) và quyết định Làm / Bỏ của team (rnd_pair_history).
+// Đọc báo cáo R&D theo store (bảng rnd_store_reports; ghi bằng scripts/rnd-store.sh publish), quyết định Làm / Bỏ của team (rnd_pair_history)
+// và giá vốn, phí FBA team điền cho phôi mới (rnd_phoi_costs).
 import "server-only";
 
 import { getDatabaseClient } from "../../db";
 import type { AppReport } from "./app-report";
 import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
 import { choicesOf, loadDecisions, saveDecision } from "./history";
+import { fillable, phoiKey, type FillInput, type PhoiFill } from "./phoi-fill";
 
 export interface ReportStore { id: string; name: string; createdAt: string }
 
@@ -35,4 +37,24 @@ export async function chooseIdea(choice: ChoiceInput, actor: { userId: string; d
   if (!report?.ideas.some((i) => samePair(i, choice) && canDecide(i))) return null;
   await saveDecision(await getDatabaseClient(), choice, actor);
   return reportChoices(choice.storeId, report);
+}
+
+export async function phoiFills(storeId: string): Promise<PhoiFill[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ phoi: string; base: number | null; fba: number | null; updated_by_name: string; updated_at: Date }[]>`
+    SELECT phoi, base::float8 AS base, fba::float8 AS fba, updated_by_name, updated_at FROM rnd_phoi_costs WHERE store_id = ${storeId}`;
+  return rows.map((r) => ({ phoi: r.phoi, base: r.base, fba: r.fba, by: r.updated_by_name, at: r.updated_at.toISOString() }));
+}
+
+/** Lưu số cho một phôi còn thiếu P/L trong báo cáo đang hiện; trả lại mọi số đã điền của store. null = báo cáo không còn phôi nào cần điền như vậy. */
+export async function savePhoiFill(fill: FillInput, actor: { userId: string; displayName: string }): Promise<PhoiFill[] | null> {
+  const report = await latestReport(fill.storeId);
+  if (!report?.ideas.some((i) => phoiKey(i.phoi) === fill.phoi && fillable(i).length > 0)) return null;
+  const sql = await getDatabaseClient();
+  await sql`
+    INSERT INTO rnd_phoi_costs (store_id, phoi, base, fba, updated_by, updated_by_name)
+    VALUES (${fill.storeId}, ${fill.phoi}, ${fill.base}, ${fill.fba}, ${actor.userId}, ${actor.displayName})
+    ON CONFLICT (store_id, phoi) DO UPDATE SET base = EXCLUDED.base, fba = EXCLUDED.fba,
+      updated_by = EXCLUDED.updated_by, updated_by_name = EXCLUDED.updated_by_name, updated_at = NOW()`;
+  return phoiFills(fill.storeId);
 }

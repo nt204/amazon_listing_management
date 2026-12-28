@@ -1,9 +1,9 @@
-// AI R&D theo từng store. GET → danh sách store đã có báo cáo + báo cáo mới nhất của ?store=<id> (mặc định store mới nhất) + quyết định của team.
+// AI R&D theo từng store. GET → danh sách store đã có báo cáo + báo cáo mới nhất của ?store=<id> (mặc định store mới nhất) + quyết định của team + giá vốn, phí FBA team điền.
 // POST { storeId, niche, phoi, status: "approved" | "rejected" | null, reason } → team chọn Làm / Bỏ (Bỏ phải có lý do) / rút lại; trả { choices }.
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { parseChoice } from "@/lib/rnd/store-agent/choice";
-import { chooseIdea, latestReport, listReportStores, reportChoices } from "@/lib/rnd/store-agent/report-store";
+import { chooseIdea, latestReport, listReportStores, phoiFills, reportChoices } from "@/lib/rnd/store-agent/report-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -16,7 +16,8 @@ export async function GET(request: Request) {
     const store = wanted ? stores.find((s) => s.id === wanted) : stores[0];
     if (wanted && !store) throw new ApiError("Store này chưa có báo cáo R&D.", 404);
     const report = store ? await latestReport(store.id) : null;
-    return Response.json({ stores, storeId: store?.id ?? null, report, choices: store && report ? await reportChoices(store.id, report) : [] });
+    const [choices, fills] = store && report ? await Promise.all([reportChoices(store.id, report), phoiFills(store.id)]) : [[], []];
+    return Response.json({ stores, storeId: store?.id ?? null, report, choices, fills });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được báo cáo R&D.");
   }

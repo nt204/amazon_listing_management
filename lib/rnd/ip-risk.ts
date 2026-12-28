@@ -21,6 +21,15 @@ const BRANDS = [
   "lego", "black rifle coffee",
 ];
 
+/**
+ * Hãng khách gõ đích danh khi đi mua ("yeti tumbler" rồi mua cốc của store): tên hãng, không phải một nhóm người mua.
+ * Để riêng khỏi BRANDS vì tiêu đề hàng POD hay ghi "fits Stanley" mà mẫu đó vẫn dùng tham khảo được. Chỉ ghi tên không trùng từ thường (không ghi apple, coach, target).
+ */
+const MAKERS = [
+  "yeti", "stanley", "owala", "owalla", "hydro flask", "hydroflask", "rtic", "brumate", "contigo", "simple modern", "takeya", "nalgene", "corkcicle", "tervis",
+  "spotify", "zippo", "cricut", "carhartt", "grunt style", "tesla", "honda", "porsche",
+];
+
 /** Tên đội / biệt danh riêng (không trùng từ thường). */
 const TEAMS = [
   "yankees", "red sox", "white sox", "dodgers", "mets", "phillies", "astros", "padres", "mariners", "orioles", "blue jays",
@@ -55,6 +64,12 @@ const SPORT_WORDS = [
 ];
 
 const has = (text: string, phrase: string) => text.includes(` ${phrase} `);
+
+/** Tên hãng có trong câu, null nếu không thấy. "nikola tesla" là nhà khoa học. */
+export function makerOf(text: string): string | null {
+  const t = norm(text).replace(" nikola tesla ", " ");
+  return MAKERS.find((b) => has(t, b)) ?? null;
+}
 
 /** Lý do chặn (tiếng Việt) nếu chủ đề là thương hiệu / đội thể thao / nhân vật có bản quyền; null nếu không thấy. */
 export function ipRiskOf(nicheLabel: string): string | null {

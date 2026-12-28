@@ -327,7 +327,7 @@ const inspectRndReportTool: AgentTool<GuideScope, { store?: string; query?: stri
       stores: available, store: store.name, reportDate: report.generatedAt, total: ideas.length,
       items: ideas.slice(0, input.limit ?? 10).map((i) => ({
         niche: i.niche, phoi: i.phoi, conclusion: i.label, reason: i.reason, risk: i.risk, strongListings: i.strong,
-        marketPrice: i.marketPrice, storePrice: i.ownPrice, usualSearchVolume: Math.max(0, ...i.keywords.map((k) => k.usual)),
+        marketPrice: i.phoiPrice ? i.phoiPrice.mid : i.marketPrice, storePrice: i.ownPrice, usualSearchVolume: Math.max(0, ...i.keywords.map((k) => k.usual)),
       })),
     };
   },

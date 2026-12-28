@@ -1,22 +1,25 @@
 "use client";
 
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
-import { useEffect, useRef, useState } from "react";
-import { CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState } from "react";
+import { CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
 import { ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { ReportStore } from "@/lib/rnd/store-agent/report-store";
-import { noteLines } from "@/lib/rnd/store-agent/report";
+import { factLines, PL_ROWS, planNote, planWhy, type Plan } from "@/lib/rnd/store-agent/phoi-facts";
+import { fillable, filledPlan, phoiKey, type PhoiFill } from "@/lib/rnd/store-agent/phoi-fill";
+import { laterOrders, lotText, noteLines, trialText } from "@/lib/rnd/store-agent/report";
 import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/stock";
+import { CostForm } from "./rnd-cost-form";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
-interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[] }
+interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[]; fills: PhoiFill[] }
 
-/** Quyết định của team đi kèm báo cáo, và chỗ nhận lại khi vừa lưu. */
-interface Choices { storeId: string; choices: IdeaChoice[]; onSaved: (storeId: string, choices: IdeaChoice[]) => void }
+/** Quyết định và số team điền đi kèm báo cáo, và chỗ nhận lại khi vừa lưu. */
+interface Choices { storeId: string; choices: IdeaChoice[]; onSaved: (storeId: string, choices: IdeaChoice[]) => void; fills: PhoiFill[]; onFilled: (storeId: string, fills: PhoiFill[]) => void }
 
 const n = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).toLocaleString("en-US"));
 const money = (v: number | null | undefined, digits = 0) =>
@@ -49,7 +52,7 @@ const GATE: Record<Gate["state"], { card: string; pill: string; text: string }> 
 const TONE = {
   plan: "border-emerald-200 bg-emerald-50 text-emerald-900", risk: "border-red-200 bg-red-50 text-red-900",
   store: "border-violet-200 bg-violet-50 text-violet-900", search: "border-sky-200 bg-sky-50 text-sky-900", amazon: "border-orange-200 bg-orange-50 text-orange-900",
-  edge: "border-teal-200 bg-teal-50 text-teal-900", ref: "border-indigo-200 bg-indigo-50 text-indigo-900",
+  edge: "border-teal-200 bg-teal-50 text-teal-900", ref: "border-indigo-200 bg-indigo-50 text-indigo-900", cost: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-900",
 };
 /** Màu tiêu đề ba nhóm ở danh sách ý. */
 const GROUP_TONE = { store: TONE.store, niche: TONE.search, phoi: TONE.amazon };
@@ -67,14 +70,15 @@ const Pill = ({ cls, children }: { cls: string; children: React.ReactNode }) => 
 );
 
 /** Một mục của ý: thanh tiêu đề có màu, kèm kết quả chấm của chính mục đó. */
-const Part = ({ title, icon: Mark, tone, gate, tag, children }: { title: string; icon: Icon; tone: keyof typeof TONE; gate?: Gate; /** Nhãn xám cho mục không chấm điểm. */ tag?: string; children: React.ReactNode }) => (
-  <section className={`${cardCls} min-w-0 overflow-hidden`}>
-    <h4 className={`flex items-center gap-2 border-b px-4 py-2.5 text-[15px]/[20px] font-bold sm:px-5 ${TONE[tone]}`}>
+const Part = ({ title, icon: Mark, tone, gate, tag, help, children }: { title: string; icon: Icon; tone: keyof typeof TONE; gate?: Gate; /** Nhãn xám cho mục không chấm điểm. */ tag?: string; /** Nút hỏi ở góc phải; bảng giải thích thò ra ngoài khung nên khung không được cắt. */ help?: React.ReactNode; children: React.ReactNode }) => (
+  <section className={`${cardCls} min-w-0 ${help ? "" : "overflow-hidden"}`}>
+    <div className={`relative flex items-center gap-2 rounded-t-[7px] border-b px-4 py-2.5 text-[15px]/[20px] font-bold sm:px-5 ${TONE[tone]}`}>
       <Mark size={18} aria-hidden="true" className="shrink-0" />
-      <span className="min-w-0 flex-1">{title}</span>
+      <h4 className="min-w-0 flex-1">{title}</h4>
       {gate && <Pill cls={GATE[gate.state].pill}>{GATE[gate.state].text}</Pill>}
       {tag && <Pill cls={NEUTRAL}>{tag}</Pill>}
-    </h4>
+      {help}
+    </div>
     <div className="px-4 py-4 sm:px-5">{children}</div>
   </section>
 );
@@ -164,10 +168,81 @@ function roomText(i: AppIdea) {
     ? `Ba tháng gần nhất store bán ${n(own.recentQ / 3)} cái/tháng với ${own.skus} mẫu. Mẫu bán nhiều nhất đo được trên thị trường: ${soldText(lead)}.` : null;
 }
 
+/** Câu ở ô Giá. Bản lập trước 28/12/2026 chưa có giá theo phôi nên vẫn đọc giá theo ngách. */
 function priceText(i: AppIdea) {
-  if (i.marketPrice == null && i.anyPrice != null) return `Giá giữa của các mẫu tìm thấy trên Amazon ${money(i.anyPrice, 2)}, ${i.ownPrice == null ? "chưa có giá store để so" : `store bán ${money(i.ownPrice, 2)}`}`;
-  if (i.marketPrice == null) return i.ownPrice == null ? "Chưa có giá để so" : `Store bán ${money(i.ownPrice, 2)}, chưa có giá thị trường để so`;
-  return `Mẫu bán tốt trên Amazon giá ${money(i.marketPrice, 2)}, ${i.ownPrice == null ? "chưa có giá store để so" : `store bán ${money(i.ownPrice, 2)}`}`;
+  const own = i.ownPrice == null ? "chưa có giá store để so" : `store bán ${money(i.ownPrice, 2)}`;
+  const p = i.phoiPrice;
+  if (p) {
+    if (p.mid == null) return `Mới thấy ${p.count} mẫu ${i.phoi} bán tốt trên Amazon, chưa đủ để so giá; ${own}`;
+    return `${p.scope === "niche" ? `${n(p.count)} mẫu ${i.phoi} cho ${i.niche}` : `Ngách này chưa đủ mẫu để so nên lấy mọi ngách: ${n(p.count)} mẫu ${i.phoi}`} bán tốt trên Amazon ${p.trimmed ? "phần lớn " : ""}từ ${money(p.low, 2)} tới ${money(p.high, 2)}, giá giữa ${money(p.mid, 2)}; ${own}`;
+  }
+  if (i.marketPrice == null && i.anyPrice == null) return i.ownPrice == null ? "Chưa có giá để so" : `Store bán ${money(i.ownPrice, 2)}, chưa có giá thị trường để so`;
+  return `${i.marketPrice == null ? "Giá giữa của các mẫu tìm thấy trên Amazon" : `Giá giữa của ${i.strong} mẫu bán tốt cùng ngách trên Amazon`} ${money(i.marketPrice ?? i.anyPrice, 2)}, ${own}`;
+}
+
+/** Giải thích ô Giá: lấy mẫu nào, tính ra sao, giá store từ đâu. */
+function PriceWhy({ i, year }: { i: AppIdea; year: number }) {
+  const p = i.phoiPrice;
+  const pair = i.base.find((b) => b.niche === i.niche && b.phoi === i.phoi && b.price != null);
+  const old = i.samples.filter((a) => a.price != null && (i.marketPrice == null || (measured(a) && a.sales >= STRONG_SALES)));
+  const list = p ? p.list : old.slice(0, 8).sort((a, b) => a.price! - b.price!);
+  const total = p ? p.count : old.length;
+  return (
+    <>
+      <p className="font-bold">Giá này lấy thế nào</p>
+      <p className="mt-1">
+        {p?.scope === "niche" ? <>Lấy các mẫu <b>{i.phoi}</b> đúng ngách <b>{i.niche}</b>, bán từ {STRONG_SALES} cái/tháng. </>
+          : p ? <>Ngách <b>{i.niche}</b> {p.near.length ? `mới có ${p.near.length} mẫu ${i.phoi}` : `chưa có mẫu ${i.phoi} nào`} bán từ {STRONG_SALES} cái/tháng{p.near.length > 0 && ` (${p.near.map((a) => money(a.price, 2)).join(", ")})`}, nên lấy mẫu <b>{i.phoi}</b> ở mọi ngách. Số này chỉ cho biết mặt bằng giá của phôi. </> : i.marketPrice != null ? <>Lấy các mẫu cùng ngách bán từ {STRONG_SALES} cái/tháng, có lẫn loại khác với phôi của store. </> : <>Chưa có mẫu nào đo được bán từ {STRONG_SALES} cái/tháng, nên lấy mọi mẫu tìm thấy. </>}
+        {p && p.mid == null ? "Cần ít nhất 3 listing khác nhau mới so giá."
+          : "Xếp theo giá rồi lấy số đứng giữa, không phải trung bình cộng, để một mẫu quá đắt hay quá rẻ không kéo lệch."}
+        {p?.mid != null && p.trimmed && " Khoảng giá là của nửa số mẫu nằm giữa."}
+      </p>
+      {list.length > 0 && (
+        <table className="mt-2 w-full tabular-nums">
+          <thead className="text-[12px]/[16px] text-slate-700">
+            <tr><th className="py-1 text-left font-semibold">{total > list.length ? `${list.length} mẫu bán nhiều nhất trong ${n(total)}` : "Mẫu"}</th><th className="py-1 pl-3 text-right font-semibold">Bán/tháng</th><th className="py-1 pl-3 text-right font-semibold">Giá</th></tr>
+          </thead>
+          <tbody>
+            {list.map((a) => (
+              <tr key={a.asin} className="border-t border-slate-100">
+                <td className="w-full max-w-0 truncate py-1"><a href={`https://www.amazon.com/dp/${a.asin}`} target="_blank" rel="noreferrer" title={a.title} className="text-[#236E41] hover:underline">{a.title}</a></td>
+                <td className="whitespace-nowrap py-1 pl-3 text-right">{n(a.sales)}{a.basis === "floor" ? "+" : ""}</td>
+                <td className="whitespace-nowrap py-1 pl-3 text-right font-bold">{money(a.price, 2)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {p && <p className="mt-2">Biến thể cùng listing, cùng giá tính một lần; khác giá thì tính riêng.{p.packs > 0 && ` Đã bỏ ${n(p.packs)} mẫu bán theo bộ nhiều cái.`}{p.cheap > 0 && ` Đã bỏ ${n(p.cheap)} mẫu rẻ hơn nửa giá store.`}</p>}
+      {i.ownPrice != null && <p className="mt-2"><b>Store {money(i.ownPrice, 2)}:</b> doanh thu {year} chia số cái đã bán, {pair ? `đúng cặp này (${n(pair.q)} cái)` : "cộng mọi ngách trên phôi này"}.</p>}
+    </>
+  );
+}
+
+/** Câu có giải thích: di chuột, bấm hoặc Tab tới thì hiện bảng, Esc để đóng. Bảng nằm sát câu nên đưa chuột vào bấm link được. */
+function Explained({ text, corner, children }: { text: React.ReactNode; /** Nút ở góc phải thanh tiêu đề; bảng canh theo thanh đó. */ corner?: boolean; children: React.ReactNode }) {
+  // Mở về phía còn nhiều chỗ hơn, và không cao quá chỗ còn lại
+  const [open, setOpen] = useState<{ up: boolean; room: number } | null>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const id = useId();
+  const show = () => setOpen((now) => {
+    if (now || !button.current) return now;
+    const { top, bottom } = button.current.getBoundingClientRect();
+    const below = window.innerHeight - bottom;
+    const up = below < 420 && top > below;
+    return { up, room: Math.max(160, (up ? top : below) - 24) };
+  });
+  const hide = () => setOpen(null);
+  return (
+    <div className={corner ? "-my-2.5 flex shrink-0 items-center self-stretch" : "relative mt-1.5"} onMouseEnter={show} onMouseLeave={hide}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) hide(); }} onKeyDown={(e) => { if (e.key === "Escape") hide(); }}>
+      <button ref={button} type="button" aria-expanded={open != null} aria-controls={id} onFocus={show} onClick={show}
+        className={`cursor-help focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2D8952] ${corner ? "flex items-center gap-1 py-1 text-[13px]/[20px] font-semibold" : "text-left font-medium text-slate-900 underline decoration-slate-400 decoration-dotted underline-offset-4"}`}>{text}</button>
+      <div id={id} hidden={!open} className={`absolute right-0 z-40 w-full ${corner ? "text-[13px]/[20px] sm:max-w-[640px]" : "sm:min-w-[440px]"} ${open?.up ? "bottom-full pb-2" : "top-full pt-2"}`}>
+        <div style={{ maxHeight: open?.room }} className="overflow-y-auto rounded-lg border border-slate-300 bg-white p-4 font-medium text-slate-900 shadow-lg">{children}</div>
+      </div>
+    </div>
+  );
 }
 
 function seasonText(i: AppIdea) {
@@ -251,12 +326,12 @@ function DemandBlock({ demand }: { demand: Demand }) {
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
 function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; team: Choices }) {
-  const checks: Array<{ ask: string; icon: Icon; card: string; pill: string; text: string; found: string }> = [
+  const checks: Array<{ ask: string; icon: Icon; card: string; pill: string; text: string; found: string; why?: React.ReactNode }> = [
     { ask: "Store đã bán được chưa", icon: StorefrontIcon, ...GATE[idea.gates.own.state], found: idea.gates.own.note },
     { ask: "Khách có tìm không", icon: MagnifyingGlassIcon, ...GATE[idea.gates.search.state], found: idea.gates.search.note },
     idea.gates.crowd ? { ask: "Còn ít người bán không", icon: ShoppingCartIcon, ...GATE[idea.gates.crowd.state], found: idea.gates.crowd.note }
       : { ask: "Amazon có bán chạy không", icon: ShoppingCartIcon, ...GATE[idea.gates.market.state], found: idea.gates.market.note },
-    { ask: "Giá", icon: TagIcon, card: "border-slate-200 bg-white", pill: NEUTRAL, text: "Tham khảo", found: priceText(idea) },
+    { ask: "Giá", icon: TagIcon, card: "border-slate-200 bg-white", pill: NEUTRAL, text: "Tham khảo", found: priceText(idea), why: <PriceWhy i={idea} year={report.year} /> },
   ];
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
@@ -280,7 +355,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
               <span className="min-w-0 flex-1">{c.ask}</span>
               <Pill cls={c.pill}>{c.text}</Pill>
             </p>
-            <p className="mt-1.5 font-medium text-slate-900">{c.found}</p>
+            {c.why ? <Explained key={idOf(idea)} text={c.found}>{c.why}</Explained> : <p className="mt-1.5 font-medium text-slate-900">{c.found}</p>}
           </li>
         ))}
       </ul>
@@ -294,6 +369,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           <Part title="Rủi ro" icon={WarningIcon} tone="risk"><p className="font-medium">{idea.risk}</p></Part>
         </div>
       )}
+      {idea.cost && <CostPart idea={idea} cost={idea.cost} team={team} />}
       <Part title="Số bán của store" icon={StorefrontIcon} tone="store" gate={idea.gates.own}>
         {idea.like && idea.like.tested > 0 && <LikeBlock like={idea.like} />}
         <NumberTable head={["Cặp gốc của store", "Kết quả", "Bán", "Lãi", "Lãi/cái", "Lãi 3 tháng"]}
@@ -348,6 +424,75 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
         </Part>
       )}
     </article>
+  );
+}
+
+/** Giải thích bảng P/L: số từ đâu, từng dòng tính ra sao. */
+function PlanHelp({ plan }: { plan: Plan }) {
+  const why = planWhy(plan);
+  return why && (
+    <Explained corner text={<>Cách tính <QuestionIcon size={18} weight="bold" aria-hidden="true" /></>}>
+      <p>{why.intro}</p>
+      <table className="mt-2 w-full">
+        <thead className="text-[12px]/[16px] text-slate-700">
+          <tr><th className="py-1 text-left font-semibold">Mỗi cái</th>{plan.cases.map((c) => <th key={c.kind} className="py-1 pl-3 text-left font-semibold">{c.label.split(",")[0]}</th>)}</tr>
+        </thead>
+        <tbody>
+          {why.rows.map((r) => (
+            <tr key={r.name} className="border-t border-slate-100 align-top">
+              <th scope="row" className="py-1.5 text-left font-bold">{r.name}</th>
+              {r.how.map((h, i) => <td key={plan.cases[i].kind} className="py-1.5 pl-3 tabular-nums">{h}</td>)}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-2">{why.note}</p>
+    </Explained>
+  );
+}
+
+/** Bảng P/L ít cột: rộng vừa đủ để số nằm sát tên dòng, theo số cột đang có. */
+const PL_WIDTH = ["", "sm:max-w-[400px]", "sm:max-w-[560px]", "sm:max-w-[720px]"];
+/** Mỗi cái lãi bao nhiêu, ai làm được phôi này, đặt trước ngày nào. Số lấy từ sổ kế toán, file sup của team và lô store đã nhập. */
+function CostPart({ idea, cost, team }: { idea: AppIdea; cost: NonNullable<AppIdea["cost"]>; team: Choices }) {
+  const facts = [...cost.lots.map(lotText), ...(cost.trial ? [trialText(cost.trial)] : [])];
+  // Phôi mới chưa có giá vốn hoặc phí FBA thì để ô cho team điền, điền đủ là ra P/L
+  const ask = canDecide(idea) ? fillable(idea) : [];
+  const fill = team.fills.find((f) => f.phoi === phoiKey(idea.phoi));
+  const plan = filledPlan(idea, fill);
+  const cases = plan?.cases ?? [];
+  const note = plan && planNote(plan);
+  return (
+    <Part title="Phôi và giá vốn" icon={PackageIcon} tone="cost" help={cases.length > 0 && <PlanHelp plan={plan!} />}>
+      {ask.length > 0 && <CostForm key={`${fill?.at}`} storeId={team.storeId} phoi={idea.phoi} ask={ask} fill={fill} onSaved={team.onFilled} />}
+      {cases.length > 0 && (
+        <div className={PL_WIDTH[cases.length]}>
+          <NumberTable head={["P/L mỗi cái", ...cases.map((c) => c.label)]}
+            rows={PL_ROWS.map((r) => ({ key: r.name, cells: [r.name, ...cases.map((c) => r.show(c))].map((cell, i) => (r.name === "Lãi mỗi cái" || r.name === "ROI" ? <span key={i} className="font-bold">{cell}</span> : cell)) }))} />
+        </div>
+      )}
+      {note && <p className="mb-3 mt-1 max-w-[100ch] text-slate-700">{note}</p>}
+      {cost.sups.length > 0 ? (
+        <div className={`sm:max-w-[920px] ${cases.length || note ? "mt-3 border-t border-slate-200 pt-2" : ""}`}>
+          <NumberTable minWidth="min-w-[720px]" head={["Sup", "Giá vốn/cái", "MOQ", "Cân nặng", "Kích thước", "Thời gian"]}
+            rows={cost.sups.map((s, i) => ({ key: `${s.sup}|${s.name}|${i}`, cells: [
+              <><span className="font-bold">{s.sup}:</span> {s.name}{s.status && s.status !== "Đang bán" && ` (${s.status.toLowerCase()})`}</>,
+              money(s.price, 2), n(s.moq), s.weight ?? "–", s.size ?? "Chưa ghi", s.lead ?? "–",
+            ] }))} />
+        </div>
+      ) : <p className="font-medium">File sup chưa có phôi này.</p>}
+      {facts.length > 0 && <ul className="mt-2 space-y-1 border-t border-slate-100 pt-2 font-medium">{facts.map((f) => <li key={f}>{f}</li>)}</ul>}
+      {cost.facts && (
+        <dl className="mt-3 space-y-1.5 border-t border-slate-100 pt-3">
+          {factLines(cost.facts).map((l) => (
+            <div key={l.name} className="sm:grid sm:grid-cols-[150px_1fr] sm:gap-3">
+              <dt className="font-bold text-slate-900">{l.name}</dt>
+              <dd className="max-w-[100ch] font-medium text-slate-900">{l.text.charAt(0).toUpperCase() + l.text.slice(1)}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </Part>
   );
 }
 
@@ -560,6 +705,15 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
             `${w.niche} × ${w.phoi}`, `${w.winSkus}/${w.tested}`, n(w.q), money(w.profit), money(w.perItem, 2), w.roi == null ? "–" : `${Math.round(w.roi * 100)}%`, money(w.recentProfit),
           ] }))} />
       </Fold>
+      {!!report.later?.length && (
+        <Fold title={`Để sau, còn thiếu thông tin (${report.later.length})`}>
+          <ul className="space-y-1.5">{report.later.map((r) => (
+            <li key={`${r.niche}|${r.phoi}`} className="max-w-[100ch]">
+              <span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}{r.orders ? ` ${laterOrders(r.orders)}` : ""} <span className="font-bold text-slate-900">Còn thiếu:</span> {r.missing}
+            </li>
+          ))}</ul>
+        </Fold>
+      )}
       {report.rejected.length > 0 && (
         <Fold title={`Đã xét và loại (${report.rejected.length})`}>
           <ul className="space-y-1.5">{report.rejected.map((r) => <li key={`${r.niche}|${r.phoi}`} className="max-w-[100ch]"><span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}</li>)}</ul>
@@ -586,6 +740,7 @@ export function RndView() {
 
   const storeId = wanted ?? data?.storeId ?? "";
   const onSaved = (id: string, choices: IdeaChoice[]) => setData((d) => (d?.storeId === id ? { ...d, choices } : d));
+  const onFilled = (id: string, fills: PhoiFill[]) => setData((d) => (d?.storeId === id ? { ...d, fills } : d));
   return (
     <NicheChristmasShell>
       <div className={pageCls}>
@@ -596,7 +751,7 @@ export function RndView() {
         </PageHeader>
         {error ? <p role="alert" className={`${cardCls} px-4 py-6 text-red-700`}>{error}</p>
           : !data || (data.report && data.storeId !== storeId) ? <p className={`${cardCls} flex items-center gap-2 px-4 py-6 text-slate-800`}><CircleNotchIcon size={18} className="animate-spin" /> Đang tải báo cáo…</p>
-            : data.report ? <Report key={data.storeId} report={data.report} team={{ storeId, choices: data.choices, onSaved }} />
+            : data.report ? <Report key={data.storeId} report={data.report} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled }} />
               : <p className={`${cardCls} px-4 py-6 text-slate-800`}>Chưa có store nào có báo cáo R&D.</p>}
       </div>
     </NicheChristmasShell>
