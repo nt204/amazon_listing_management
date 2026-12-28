@@ -448,7 +448,7 @@ export function KpiCard({
       delay={delay}
       data-tour={dataTour}
       onMouseEnter={onHover}
-      className={`@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 hover:shadow-md @min-[190px]:p-3.5 ${
+      className={`@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 tet:hover:border-amber-400 hover:shadow-md @min-[190px]:p-3.5 ${
         popover ? "relative hover:z-10" : ""
       }`}
     >
