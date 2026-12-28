@@ -790,6 +790,36 @@ def parse_auxiliary_fees(download_dir, sku_master, asin_to_sku, fnsku_to_sku, ba
 
     return sku_placement, sku_longterm, sku_removal, sku_storage
 
+def save_product_weights(conn, store_id, storage_file):
+    """Cân nặng + size tier từ File 14 → accounting_product_weights (phí removal / liquidation ở tab TỒN).
+    Phần phụ: lỗi thì chỉ báo, không làm hỏng số liệu tháng đã ghi."""
+    if not storage_file or not os.path.exists(storage_file):
+        return
+    try:
+        weights = {}
+        with open(storage_file, 'r', encoding='utf-8-sig', errors='replace') as f:
+            for row in csv.DictReader(f):
+                fnsku = (row.get('fnsku') or '').strip()
+                tier = (row.get('product_size_tier') or '').strip()
+                month = (row.get('month_of_charge') or '').strip()[:7]
+                weight = to_float(row.get('weight'))
+                if fnsku and tier and month and weight > 0 and (row.get('weight_units') or '').strip() == 'pounds':
+                    weights[fnsku] = (store_id, fnsku, weight, tier, month)
+        if weights:
+            with conn.cursor() as cur:
+                execute_values(cur, """
+                    INSERT INTO accounting_product_weights (store_id, fnsku, weight_lb, size_tier, month_of_charge)
+                    VALUES %s
+                    ON CONFLICT (store_id, fnsku) DO UPDATE SET weight_lb = EXCLUDED.weight_lb, size_tier = EXCLUDED.size_tier,
+                        month_of_charge = EXCLUDED.month_of_charge, updated_at = NOW()
+                    WHERE accounting_product_weights.month_of_charge <= EXCLUDED.month_of_charge
+                """, list(weights.values()))
+            conn.commit()
+        print(f"⚖️  Cập nhật cân nặng {len(weights)} FNSKU")
+    except Exception as e:
+        conn.rollback()
+        print(f"⚠️ Không cập nhật được cân nặng sản phẩm: {e}")
+
 def ingest_monthly(store_name_or_id, period, raw_dir=None, dry_run=False, force=False):
     year, month = [int(p) for p in period.split('-')]
     
@@ -1197,6 +1227,7 @@ def ingest_monthly(store_name_or_id, period, raw_dir=None, dry_run=False, force=
         print(f"📦 Cập nhật hàng ra kho cho {len(changed)} SKU → Base Cost tự tính lại từ {next_period}")
 
     conn.commit()
+    save_product_weights(conn, store_id, storage_file)
     conn.close()
     print("✅ Monthly ingestion completed successfully!\n")
     return True

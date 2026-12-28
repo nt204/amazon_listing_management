@@ -182,6 +182,11 @@ body {
   border-bottom-color: #000 !important;
 }
 
+/* Tab TỒN KHO: ô nhiều dòng chữ nên kẻ nhạt cho phần giá trị, tiêu đề vẫn kẻ đen. */
+.acc-black-grid .acc-ton-grid tbody td {
+  border-color: #cbd5e1 !important;
+}
+
 /* acc-grid-off: bảng dạng báo cáo (BÁO CÁO TUẦN) — chỉ kẻ ngang nhạt, không vạch dọc, tiêu đề nền trắng,
    màu chữ theo dòng (để làm mờ dòng không có số). */
 .acc-black-grid .acc-grid-off table th,
