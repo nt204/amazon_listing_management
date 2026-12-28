@@ -2,7 +2,7 @@
 
 import { PpcH10UpdatedNote } from "@/components/ppc/ppc-h10-updated-note";
 import { GuideAssistant } from "@/components/guide/guide-assistant";
-import { ThemeImage, ThemeStripDecor, UiTab, useUiThemeAssets } from "@/components/ui-theme";
+import { ThemeImage, UiTab, useUiThemeAssets } from "@/components/ui-theme";
 import { NICHE_RESEARCH_TOURS } from "@/lib/guide/niche-research-tours";
 import { canUseNicheResearch } from "@/lib/niche-research/access";
 import {
@@ -205,8 +205,6 @@ const NICHE_NAV: ReadonlyArray<{ key: NicheSection; label: string; sections: rea
   { key: "rnd", label: "AI R&D", sections: ["rnd"] },
   { key: "scanner", label: "Quản lý quét", sections: ["scanner", "list", "nrscan", "runs", "settings", "dictionary"] },
 ];
-/** Mục con của Nghiên cứu ngách → tên tab để chọn cảnh trang trí theo mùa. */
-const nicheSceneTab = (section: NicheSection) => NICHE_NAV.find((n) => n.sections.includes(section))?.key ?? "explore";
 const NICHE_SECTION_KEYS: readonly NicheSection[] = ["explore", "list", "requests", "stores", "favorites", "rnd", "newreleases", "scanner", "nrscan", "runs", "settings", "dictionary"];
 const toNicheSection = (value: string | null): NicheSection | null =>
   // "manage" = link cũ của trang Danh sách ngách
@@ -2134,20 +2132,6 @@ export function ListingWorkspace({
                             : "Bảng Trello Kanban & Listing"}
               </h2>
             </div>
-
-            <ThemeStripDecor
-              tab={
-                viewMode === "trello"
-                  ? sidebarTab === "mockups" ? "mockups" : "listing"
-                  : viewMode === "niche"
-                    ? `niche/${nicheSceneTab(nicheSection)}`
-                    : viewMode === "accounting"
-                      ? `accounting/${accountingSection}`
-                      : viewMode === "ppc"
-                        ? `ppc/${ppcSection}`
-                        : viewMode
-              }
-            />
 
             {/* Right Header Items: Trello Config & User Avatar */}
             <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">

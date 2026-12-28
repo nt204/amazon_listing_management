@@ -103,8 +103,8 @@ export const UI_THEME_ASSETS: Record<UiTheme, Partial<Record<UiThemeSlot, UiThem
 };
 
 /**
- * Cảnh trang trí thay đổi theo tab. Mỗi cảnh có 3 file trong public/themes/<theme>/scenes:
- * <cảnh>.webp (banner màn Ngách), <cảnh>-wide.webp (bản màn rộng), strip-<cảnh>.webp (thanh trên cùng).
+ * Cảnh trang trí thay đổi theo tab. Mỗi cảnh có 2 file trong public/themes/<theme>/scenes:
+ * <cảnh>.webp (banner màn Ngách), <cảnh>-wide.webp (bản màn rộng).
  */
 export const UI_THEME_SCENES: Partial<Record<UiTheme, readonly string[]>> = {
   tet: ["lan", "ongdo", "thuyen", "noibanh", "thieunhi", "dande", "chohoa", "thantai"],
@@ -112,20 +112,14 @@ export const UI_THEME_SCENES: Partial<Record<UiTheme, readonly string[]>> = {
 
 /** Thứ tự tab như trên menu: hai tab cạnh nhau luôn khác cảnh. Tab chưa khai báo dùng cảnh đầu của ngày. */
 const SCENE_TABS = [
-  "listing", "mockups", "sellersprite",
   "niche/explore", "niche/newreleases", "niche/requests", "niche/stores", "niche/favorites", "niche/rnd", "niche/scanner",
-  "ppc/overview", "ppc/portfolios", "ppc/campaigns", "ppc/targets", "ppc/search_terms", "ppc/skus", "ppc/st_campaigns",
-  "ppc/st_optimization", "ppc/sale_kw", "ppc/new_camp", "ppc/recommendations", "ppc/manual_bid", "ppc/phoi", "ppc/rules",
-  "accounting/dashboard", "accounting/inventory", "accounting/financials", "accounting/kqkd", "accounting/kpi",
-  "accounting/stores", "accounting/import", "accounting/access",
-  "shopify", "kanban", "settings",
 ];
 
-/** Cảnh của một tab trong ngày; sang ngày mới cả bộ xoay đi một cảnh. shift: chọn cảnh khác cho chỗ thứ hai trên cùng tab. */
-export function uiSceneFor(theme: UiTheme, tab: string, day: number, shift = 0): string | null {
+/** Cảnh của một tab trong ngày; sang ngày mới cả bộ xoay đi một cảnh. */
+export function uiSceneFor(theme: UiTheme, tab: string, day: number): string | null {
   const scenes = UI_THEME_SCENES[theme];
   if (!scenes) return null;
-  return scenes[(Math.max(0, SCENE_TABS.indexOf(tab)) + day + shift) % scenes.length];
+  return scenes[(Math.max(0, SCENE_TABS.indexOf(tab)) + day) % scenes.length];
 }
 
 export const uiSceneSrc = (theme: UiTheme, file: string) => `/themes/${theme}/scenes/${file}.webp`;

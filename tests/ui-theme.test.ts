@@ -35,10 +35,10 @@ test("mọi ảnh theme đều có file, Tết đủ ảnh như Noel", () => {
   assert.deepEqual(Object.keys(UI_THEME_ASSETS.tet).sort(), Object.keys(UI_THEME_ASSETS.christmas).sort());
 });
 
-test("cảnh theo tab: đủ file, tab cạnh nhau khác cảnh, sang ngày đổi cảnh, banner không trùng thanh trên", () => {
+test("cảnh theo tab: đủ file, tab cạnh nhau khác cảnh, sang ngày đổi cảnh", () => {
   for (const [theme, scenes] of Object.entries(UI_THEME_SCENES)) {
     for (const scene of scenes) {
-      for (const file of [scene, `${scene}-wide`, `strip-${scene}`]) {
+      for (const file of [scene, `${scene}-wide`]) {
         const src = uiSceneSrc(theme as UiTheme, file);
         assert.ok(existsSync(`public${src}`), `thiếu ${src}`);
       }
@@ -47,9 +47,7 @@ test("cảnh theo tab: đủ file, tab cạnh nhau khác cảnh, sang ngày đ�
   const day = uiDayNumber(new Date("2027-01-20T09:00:00+07:00"));
   const niche = ["explore", "newreleases", "requests", "stores", "favorites", "rnd", "scanner"].map((k) => uiSceneFor("tet", `niche/${k}`, day));
   assert.equal(new Set(niche).size, niche.length);
-  assert.notEqual(uiSceneFor("tet", "ppc/targets", day), uiSceneFor("tet", "ppc/campaigns", day));
-  assert.notEqual(uiSceneFor("tet", "ppc/targets", day), uiSceneFor("tet", "ppc/targets", day + 1));
-  assert.notEqual(uiSceneFor("tet", "niche/rnd", day), uiSceneFor("tet", "niche/rnd", day, 4));
+  assert.notEqual(uiSceneFor("tet", "niche/rnd", day), uiSceneFor("tet", "niche/rnd", day + 1));
   assert.equal(uiSceneFor("christmas", "niche/rnd", day), null);
 });
 

@@ -104,16 +104,3 @@ export function NicheHeaderBanner() {
     </div>
   );
 }
-
-/** Một hình nhỏ theo tab, nép cạnh cụm nút của thanh trên cùng; hết chỗ thì tự ẩn, không đè lên nút. */
-export function ThemeStripDecor({ tab }: { tab: string }) {
-  const theme = useUiTheme();
-  // Lệch cảnh so với banner của cùng tab để không thấy hai lần một hình
-  const scene = uiSceneFor(theme, tab, useContext(UiDayContext), 4);
-  if (!scene) return null;
-  return (
-    <div aria-hidden="true" className="ui-strip-decor">
-      <div style={{ backgroundImage: `url("${uiSceneSrc(theme, `strip-${scene}`)}")` }} />
-    </div>
-  );
-}

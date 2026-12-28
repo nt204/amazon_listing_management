@@ -34,7 +34,6 @@ import {
   List as ListIcon,
 } from "@phosphor-icons/react";
 import { AccountMenu } from "@/components/account-menu";
-import { ThemeStripDecor } from "@/components/ui-theme";
 import { PpcStCampaignRollupView } from "./ppc-st-campaign-rollup-view";
 import { PpcBidOutcomesView } from "./ppc-bid-outcomes-view";
 import { PpcStOptimizationView } from "./ppc-st-optimization-view";
@@ -3124,8 +3123,6 @@ export function PpcDashboard({
               )}
             </div>
           </div>
-
-          {isEmbedded && <ThemeStripDecor tab={`ppc/${activeTab}`} />}
 
           {/* Cụm Phải: Chọn Kỳ thời gian (Pills) + Sync time + Thao tác + Bell + AccountMenu */}
           <div className="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0 max-sm:max-w-full max-sm:flex-wrap ml-auto lg:ml-0">

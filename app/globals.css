@@ -53,33 +53,6 @@
   background: linear-gradient(180deg, #cdeafd, #f3fbff);
 }
 
-/* Một hình nhỏ nép cạnh cụm nút bên phải (ThemeStripDecor); hết chỗ thì ẩn */
-.ui-strip-decor {
-  display: none;
-
-  @media (min-width: 1024px) {
-    display: block;
-    flex: 1 1 0;
-    min-width: 0;
-    height: 40px;
-    align-self: flex-end;
-    margin: -8px 6px 0;
-    container-type: inline-size;
-    pointer-events: none;
-  }
-
-  & > div {
-    width: 92px;
-    height: 100%;
-    margin-left: auto;
-    background: center bottom / 92px 40px no-repeat;
-
-    @container (max-width: 91px) {
-      display: none;
-    }
-  }
-}
-
 /* Tết: mọi khung thẻ nền trắng viền xám đổi sang viền vàng, khỏi sửa từng màn.
    Đặc hiệu cố ý chỉ bằng 1 class: thắng .border-slate-200, còn viền hover / focus / trạng thái vẫn thắng nó.
    Nút, ô nhập và khung con nền xám giữ nguyên. */
