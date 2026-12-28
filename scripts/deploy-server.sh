@@ -67,8 +67,14 @@ restore_build() {
   fi
 }
 trap 'restore_build; exit 1' HUP INT TERM
-# Bước type check của next build vượt heap mặc định (~2 GB) từ 15/12/2026. 4 GB thì cả tiến trình phình tới 5 GB, hết RAM VPS
-# (8 GB, ~5 GB trống) và bị hệ điều hành tắt → 3 GB.
+# Bộ nhớ đệm webpack lớn dần qua từng lần build và được nạp vào RAM (ngoài heap, giới hạn heap không chặn được): ngày 28/12/2026
+# nó tới 5 GB, build bị hệ điều hành tắt bốn lần. Đệm tự sinh lại, bỏ đi chỉ làm lần build đó lâu hơn.
+cache_mb=$(du -sm .next/cache/webpack 2>/dev/null | cut -f1 || true)
+if [ "${cache_mb:-0}" -gt 1500 ]; then
+  echo "🧹 Bộ nhớ đệm webpack ${cache_mb} MB → bỏ, build lại từ đầu"
+  rm -rf .next/cache/webpack
+fi
+# Bước type check của next build vượt heap mặc định (~2 GB) từ 15/12/2026 → 3 GB (VPS 8 GB, ~5 GB trống).
 if ! NODE_OPTIONS="--max-old-space-size=3072" npm run build > "$BUILD_LOG" 2>&1; then
   tail -40 "$BUILD_LOG"
   restore_build
