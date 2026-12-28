@@ -2471,7 +2471,7 @@ export function AccountingDashboardView() {
         {/* Banner theo theme mùa: màu nhấn phủ sau tiêu đề + bộ lọc, chuyển mượt xuống nền trang */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[340px] overflow-hidden plain:hidden bg-gradient-to-b from-[var(--ui-accent)] from-25% via-white/80 via-40% to-slate-50 sm:h-[400px] lg:h-[440px]"
+          className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[340px] overflow-hidden plain:hidden bg-gradient-to-b from-[var(--ui-banner)] from-25% via-white/80 via-40% to-slate-50 sm:h-[400px] lg:h-[440px]"
         >
           <ThemeImage slot="dashboardHeader" priority className="h-full w-full object-cover object-top" />
           <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-b from-transparent to-slate-50" />
@@ -2481,26 +2481,26 @@ export function AccountingDashboardView() {
           {/* HEADER */}
           <div className="acc-rise relative z-20 flex flex-wrap items-center justify-between gap-3 pb-2 sm:pb-5">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] plain:text-slate-900 plain:drop-shadow-none sm:text-[28px]">
+              <h1 className="text-2xl font-bold tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] ink:text-slate-900 ink:drop-shadow-none sm:text-[28px]">
                 {/* Bấm tiêu đề → quay về All Stores (bỏ chọn store/team) */}
                 <button
                   type="button"
                   data-tour="acc-dash-title-reset"
                   onClick={handleSelectAll}
                   title="Về All Stores"
-                  className="cursor-pointer rounded-md transition-colors hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 plain:hover:text-indigo-600 plain:focus-visible:ring-indigo-500"
+                  className="cursor-pointer rounded-md transition-colors hover:text-amber-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 ink:hover:text-indigo-600 ink:focus-visible:ring-indigo-500"
                 >
                   Dashboard
                 </button>
               </h1>
               {data?.period.startDate && (
-                <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] plain:text-slate-600 plain:drop-shadow-none">
+                <p className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-white/90 drop-shadow-[0_1px_2px_rgba(0,0,0,0.35)] plain:text-slate-600 tet:text-slate-700 ink:drop-shadow-none">
                   <span>
                     Showing {shortDate(data.period.startDate)} – {longDate(data.period.endDate)}
                   </span>
                   <span
                     className={`rounded-full px-2 py-0.5 font-medium ring-1 ${
-                      dataClamped ? "bg-amber-400/25 text-amber-50 ring-amber-200/50 plain:bg-amber-50 plain:text-amber-700 plain:ring-amber-200" : "bg-white/20 text-white ring-white/35 plain:bg-slate-100 plain:text-slate-600 plain:ring-slate-200"
+                      dataClamped ? "bg-amber-400/25 text-amber-50 ring-amber-200/50 ink:bg-amber-50 ink:text-amber-700 ink:ring-amber-200" : "bg-white/20 text-white ring-white/35 ink:bg-slate-100 plain:text-slate-600 tet:text-slate-700 ink:ring-slate-200"
                     }`}
                     data-tour="acc-dash-latest-date"
                     title="Ngày mới nhất đã có đủ đơn hàng và ads"

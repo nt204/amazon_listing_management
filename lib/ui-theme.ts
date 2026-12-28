@@ -75,9 +75,10 @@ export const UI_THEME_ASSETS: Record<UiTheme, Partial<Record<UiThemeSlot, UiThem
   },
   tet: {
     ...RED_CALENDAR,
-    // Neo về bên trái để cành mai không chạy ra sau tiêu đề khi màn hình hẹp
+    // Neo về bên trái để cảnh vật không chạy ra sau tiêu đề khi màn hình hẹp
     dashboardHeader: { ...image("/themes/tet/dashboard-header.webp", 2172, 724), position: "8% 0%" },
-    nicheHeader: image("/themes/tet/niche-header.webp", 1672, 185),
+    // Neo giữa: màn càng rộng ảnh càng cắt đều trên dưới, Thần Tài không bị mất đầu
+    nicheHeader: { ...image("/themes/tet/niche-header.webp", 1672, 185), position: "50% 50%" },
     nicheHeaderWide: image("/themes/tet/niche-header-wide.webp", 2172, 230),
     chatHeader: image("/themes/tet/chat-header.webp", 960, 320),
     sidebarHeader: image("/themes/tet/sidebar-header.webp", 640, 257),

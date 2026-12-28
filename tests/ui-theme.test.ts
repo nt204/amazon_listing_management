@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { parseUiTheme, UI_THEME_ASSETS, UI_THEME_SCHEDULE, uiThemeForDate } from "../lib/ui-theme";
 
@@ -31,6 +31,12 @@ test("mọi ảnh theme đều có file, Tết đủ ảnh như Noel", () => {
     }
   }
   assert.deepEqual(Object.keys(UI_THEME_ASSETS.tet).sort(), Object.keys(UI_THEME_ASSETS.christmas).sort());
+});
+
+test("ảnh nền theme gọi từ globals.css đều có file", () => {
+  const urls = [...readFileSync("app/globals.css", "utf8").matchAll(/url\("(\/themes\/[^"]+)"\)/g)].map((m) => m[1]);
+  assert.ok(urls.length > 0);
+  for (const url of urls) assert.ok(existsSync(`public${url}`), `thiếu ${url}`);
 });
 
 test("chỉ nhận tên theme có thật", () => {

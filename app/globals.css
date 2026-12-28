@@ -3,6 +3,8 @@
 /* plain:… = chỉ áp dụng ở theme ngày thường (không có banner lễ nên đầu trang nền sáng, chữ đậm) */
 @custom-variant plain (&:where([data-ui-theme="default"] *));
 @custom-variant tet (&:where([data-ui-theme="tet"] *));
+/* Theme có vùng đầu trang nền sáng → chữ tối (Noel nền đỏ đậm thì chữ trắng) */
+@custom-variant ink (&:where([data-ui-theme="default"] *, [data-ui-theme="tet"] *));
 
 :root {
   --background: #f8fafc;
@@ -26,6 +28,8 @@
   --ui-accent-text: #4338ca;
   --ui-accent-soft: #e0e7ff;
   --ui-accent-line: #c7d2fe;
+  /* Màu lót dưới ảnh banner lúc ảnh chưa tải xong */
+  --ui-banner: var(--ui-accent);
 }
 
 [data-ui-theme="christmas"],
@@ -38,16 +42,34 @@
   --ui-accent-line: #fecaca;
 }
 
-/* Tết: đỏ đi với vàng đồng tiền và xanh lá dong. Chỉ màu tĩnh, không hiệu ứng động. */
+/* Tết: trời xanh, mai vàng, lá dong; đỏ chỉ làm điểm nhấn. Chỉ ảnh và màu tĩnh, không hiệu ứng động. */
 [data-ui-theme="tet"] {
   --ui-accent-line: #fcd34d;
+  --ui-banner: #bfe5fb;
 }
 
+/* Thanh trên cùng: vạch màu ở đáy + nền trời nhạt; màn đủ rộng thì thêm đàn dê ở khoảng trống sau tiêu đề */
 [data-ui-theme="tet"] .ui-season-strip {
-  background-image: linear-gradient(90deg, #dc2626, #f59e0b 20%, #fcd34d 40%, #15803d 60%, #fcd34d 80%, #dc2626);
-  background-position: bottom;
-  background-repeat: no-repeat;
-  background-size: 100% 3px;
+  --strip: linear-gradient(90deg, #15803d, #facc15 25%, #f59e0b 45%, #dc2626 55%, #facc15 75%, #15803d) bottom / 100% 3px no-repeat;
+  --strip-sky: linear-gradient(180deg, #cdeafd, #f3fbff);
+  background: var(--strip), var(--strip-sky);
+
+  @media (min-width: 1280px) {
+    background: var(--strip), url("/themes/tet/topbar.webp") 408px calc(100% - 3px) / 142px 40px no-repeat, var(--strip-sky);
+  }
+}
+
+/* Dải làng quê ở cuối trang (attachment local: nằm ở đáy nội dung, cuộn cùng trang, không lòi ra giữa các thẻ).
+   Chỉ gắn .ui-season-page cho màn cuộn cả trang; màn có bảng chiếm hết chiều cao thì không gắn. */
+@media (min-width: 640px) {
+  [data-ui-theme="tet"] .ui-season-page {
+    padding-bottom: 116px;
+    background-image: url("/themes/tet/page-bottom.webp");
+    background-attachment: local;
+    background-position: bottom;
+    background-repeat: repeat-x;
+    background-size: auto 110px;
+  }
 }
 
 /* Tết: mọi khung thẻ nền trắng viền xám đổi sang viền vàng, khỏi sửa từng màn.

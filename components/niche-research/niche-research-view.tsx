@@ -954,7 +954,7 @@ export function NicheResearchView({
 
       <div ref={rootRef} className="relative mx-auto w-full min-w-0 max-w-[1680px] space-y-3.5 px-3 pb-8 pt-2 text-[16px]/[24px] text-slate-800 sm:px-4 sm:pt-2.5 md:px-6">
         <header
-          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white plain:pb-3! plain:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]"
+          className="flex flex-wrap items-center justify-between gap-3 px-1 pb-7 pt-0 text-white plain:pb-3! ink:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]"
         >
           {isDetail ? (
             <div className="flex min-w-0 items-center gap-3">
@@ -968,12 +968,12 @@ export function NicheResearchView({
               >
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
-              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
-                <span className="font-normal text-white plain:text-slate-500">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : origin === "stores" ? "Khám phá store" : "Khám phá ngách"} / </span>
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] ink:text-slate-900 ink:drop-shadow-none sm:text-[27px]/[34px]">
+                <span className="font-normal text-white plain:text-slate-500 tet:text-slate-700">{origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : origin === "stores" ? "Khám phá store" : "Khám phá ngách"} / </span>
                 {selectedRun?.seedKeyword}
               </h1>
               {selectedRun && (
-                <time dateTime={selectedRun.createdAt} className="shrink-0 self-end pb-0.5 text-[14px]/[20px] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] plain:text-slate-500 plain:drop-shadow-none sm:pb-1">
+                <time dateTime={selectedRun.createdAt} className="shrink-0 self-end pb-0.5 text-[14px]/[20px] text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)] plain:text-slate-500 tet:text-slate-700 ink:drop-shadow-none sm:pb-1">
                   {new Date(selectedRun.createdAt).toLocaleString("vi-VN", { dateStyle: "short", timeStyle: "short", timeZone: "Asia/Ho_Chi_Minh" })}
                 </time>
               )}
@@ -996,8 +996,8 @@ export function NicheResearchView({
               >
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
-              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
-                <span className="font-normal text-white plain:text-slate-500">Khám phá ngách / </span>
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] ink:text-slate-900 ink:drop-shadow-none sm:text-[27px]/[34px]">
+                <span className="font-normal text-white plain:text-slate-500 tet:text-slate-700">Khám phá ngách / </span>
                 Thêm &amp; quản lý ngách
               </h1>
             </div>
@@ -1013,12 +1013,12 @@ export function NicheResearchView({
               >
                 <ArrowLeftIcon size={18} weight="bold" />
               </button>
-              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
+              <h1 className="min-w-0 truncate text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] ink:text-slate-900 ink:drop-shadow-none sm:text-[27px]/[34px]">
                 {origin === "scanner" ? "Quản lý quét" : origin === "requests" ? "Ngách của tôi" : "Khám phá store"}
               </h1>
             </div>
           ) : (
-            <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">Khám phá ngách</h1>
+            <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] ink:text-slate-900 ink:drop-shadow-none sm:text-[27px]/[34px]">Khám phá ngách</h1>
           )}
           <div className="flex items-center gap-2">
             {!isDetail && origin === "explore" && exploreTab === "market" && (

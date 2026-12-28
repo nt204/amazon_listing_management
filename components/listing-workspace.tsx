@@ -407,7 +407,7 @@ function WorkspaceSidebar({
               />
             </div>
             <div>
-              <h1 className={`text-sm font-black tracking-tight leading-tight ${themeAssets.sidebarHeader ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)]" : "text-slate-900"}`}>NCE HUB</h1>
+              <h1 className={`text-sm font-black tracking-tight leading-tight ${themeAssets.sidebarHeader ? "text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.45)] tet:text-[#0f172a] tet:drop-shadow-none" : "text-slate-900"}`}>NCE HUB</h1>
             </div>
           </div>
           {isMobile && onClose && (
@@ -2215,7 +2215,7 @@ export function ListingWorkspace({
               <KanbanBoard currentUser={actor ? { displayName: actor.displayName, email: actor.email } : undefined} />
             </div>
           ) : viewMode === "sellersprite" ? (
-            <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+            <div className="h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 ui-season-page bg-slate-50 thin-scrollbar">
               <SellerSpriteKeywordMiner
                 onImportKeywords={() => {
                   selectView("listing");
@@ -2306,7 +2306,7 @@ export function ListingWorkspace({
               />
             </>
           ) : viewMode === "ppc" ? (
-            <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+            <AccBlackGrid className="acc-grid-soft font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 ui-season-page bg-slate-50 thin-scrollbar">
               {/* Các mục PPC không dùng header của PpcDashboard: tự gắn nhãn thời điểm Helium 10 lên trên cùng */}
               {ppcSection === "phoi" || ppcSection === "rules" || ppcSection === "new_camp" ? (
                 <div className="mb-3 flex justify-end">
@@ -2376,7 +2376,7 @@ export function ListingWorkspace({
               </AccountingFreshnessTarget.Provider>
             </div>
           ) : viewMode === "shopify" ? (
-            <div className="font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 bg-slate-50 thin-scrollbar">
+            <div className="font-accounting-system h-full w-full overflow-y-auto p-3 sm:p-4 md:p-6 ui-season-page bg-slate-50 thin-scrollbar">
               <ShopifyWorkspace section={shopifySection} onSectionChange={selectShopifySection} />
             </div>
           ) : viewMode === "fulfill" ? (

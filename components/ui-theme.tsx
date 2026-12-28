@@ -73,7 +73,7 @@ export function NicheHeaderBanner() {
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[var(--ui-accent)] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
+      className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[120px] overflow-hidden bg-gradient-to-b from-[var(--ui-banner)] from-70% to-slate-50 sm:h-[132px] min-[1500px]:h-[156px]"
     >
       <picture className="block h-full w-full">
         {nicheHeaderWide && <source media="(min-width: 1500px)" srcSet={nicheHeaderWide.src} />}
@@ -84,6 +84,7 @@ export function NicheHeaderBanner() {
           height={nicheHeader.height}
           decoding="async"
           fetchPriority="high"
+          style={nicheHeader.position ? { objectPosition: nicheHeader.position } : undefined}
           className="h-full w-full object-cover object-bottom"
         />
       </picture>

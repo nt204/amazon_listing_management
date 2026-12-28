@@ -145,24 +145,24 @@ export function PageHeader({
 }) {
   return (
     <header
-      className={`flex flex-wrap items-center justify-between gap-3 ${title ? "px-1 pb-7 pt-0 text-white plain:pb-3! plain:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]" : ""
+      className={`flex flex-wrap items-center justify-between gap-3 ${title ? "px-1 pb-7 pt-0 text-white plain:pb-3! ink:text-slate-900 sm:px-0 sm:pb-12 sm:pt-0 min-[1500px]:pb-[82px]" : ""
         }`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-3">
         {title && (
-          <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] plain:text-slate-900 plain:drop-shadow-none sm:text-[27px]/[34px]">
+          <h1 className="text-[22px]/[28px] font-bold tracking-tight text-white drop-shadow-[0_1px_3px_rgba(0,0,0,0.65)] ink:text-slate-900 ink:drop-shadow-none sm:text-[27px]/[34px]">
             {title}
           </h1>
         )}
         {badge}
       </div>
-      <div className={`flex items-center gap-2 text-[13px] ${title ? "text-white plain:text-slate-500" : "text-slate-500"}`}>
+      <div className={`flex items-center gap-2 text-[13px] ${title ? "text-white plain:text-slate-500 tet:text-slate-700" : "text-slate-500"}`}>
         {children}
         {onReload && (
           <>
             {loadedAt !== undefined && (
               <span
-                className={`tabular-nums ${title ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)] plain:drop-shadow-none" : ""}`}
+                className={`tabular-nums ${title ? "drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)] ink:drop-shadow-none" : ""}`}
                 title="Tự cập nhật mỗi 30 giây"
               >
                 Cập nhật {loadedAt ? clock(new Date(loadedAt).toISOString()) : "–"}
