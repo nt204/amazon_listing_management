@@ -999,7 +999,8 @@ async function saveCommand() {
     const decision = idea.once ? "Chưa đủ căn cứ" : decideIdea(gates, isProven);
     // Khách gõ đúng nhóm này đã trả tiền cho store chưa: in ra để đọc và xếp trước sau trong cùng nhãn, không vào điểm
     const paid = idea.direction === "them_mau" || idea.direction === "ngach_moi" ? boughtBy(bought.terms, idea.phoi, idea.targets?.length ? { ...idea.market, text: idea.targets.map((t) => t.text).join("|") } : askFilter(idea)) : null;
-    if (paid != null) gates.own = { ...gates.own, note: `${gates.own.note}. ${paid ? `Khách gõ đúng nhóm này rồi mua hàng của store trên phôi này: ${fmt(paid)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày` : `Chưa có đơn quảng cáo nào từ câu gọi đúng nhóm này trong ${BOUGHT_DAYS} ngày`}` };
+    // Bằng 0 thì không in: store chưa bán món đó nên đương nhiên chưa có đơn, không phải không có khách
+    if (paid) gates.own = { ...gates.own, note: `${gates.own.note}. Khách gõ đúng nhóm này rồi mua hàng của store trên phôi này: ${fmt(paid)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày` };
     if (isNew && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
     // Mẫu tham khảo để redesign: mọi chất liệu và phôi, không vào điểm nào ở trên
     for (const kw of idea.ref?.pages ?? []) if (!freshPage(kw)) errors.push(`${at}: ref.pages "${kw}" chưa mở trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${kw}"`);

@@ -40,4 +40,6 @@ test("đơn của đúng nhóm khách: nhiều cách gọi, bỏ chữ phải lo
   const terms = [t("army veteran gifts for men", 9), t("vietnam vet cup", 4), t("army veteran wife shirt", 3), t("army gifts", 50), t("army veteran mug", 7, "20oz tumbler")];
   assert.equal(boughtBy(terms, "Bullet Tumbler", { text: "army veteran|vietnam vet", not: "wife" }), 13);
   assert.equal(boughtBy(terms, "bullet tumbler", {}), 0);
+  const trays = [t("gifts for aunts from niece", 19, "ceramic tray"), t("niece gifts from aunt", 2, "ceramic tray")];
+  assert.equal(boughtBy(trays, "ceramic tray", { text: "niece" }), 2, "mua tặng dì không phải khách của khay cháu gái");
 });

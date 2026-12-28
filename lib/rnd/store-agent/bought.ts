@@ -82,11 +82,11 @@ export function ordersFor(terms: BoughtTerm[], niche: string, phoi: string): num
   }, 0);
 }
 
-/** Như ordersFor nhưng theo bộ lọc chữ của ý (nhiều cách gọi, có chữ phải loại). Cũng chỉ in ra và xếp thứ tự trong cùng nhãn, không vào điểm. */
+/** Như ordersFor (chữ sau "from" là người tặng, không phải người nhận) nhưng theo bộ lọc chữ của ý (nhiều cách gọi, có chữ phải loại). Cũng chỉ in ra và xếp thứ tự trong cùng nhãn, không vào điểm. */
 export function boughtBy(terms: BoughtTerm[], phoi: string, f: { text?: string; not?: string }): number {
   if (!f.text) return 0;
   const match = matcher(f.text);
   const not = f.not ? matcher(f.not) : () => false;
-  return terms.filter((t) => t.phoi === phoi.trim().toLowerCase() && !not(t.term) && !ipRiskOf(t.term) && match(withoutStrayKin(t.term, f.text!)))
+  return terms.filter((t) => t.phoi === phoi.trim().toLowerCase() && !not(t.term) && !ipRiskOf(t.term) && match(withoutStrayKin(t.term.split(/\bfrom\b/)[0], f.text!)))
     .reduce((s, t) => s + t.orders, 0);
 }
