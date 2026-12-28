@@ -242,7 +242,7 @@ export function Card({
     <div
       data-tour={dataTour}
       onMouseEnter={onMouseEnter}
-      className={`acc-rise rounded-2xl border border-slate-200/70 tet:border-amber-300/60 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}
+      className={`acc-rise rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04),0_8px_24px_-12px_rgba(15,23,42,0.08)] ${className}`}
       style={{ animationDelay: `${delay}ms` }}
     >
       {children}
@@ -448,7 +448,7 @@ export function KpiCard({
       delay={delay}
       data-tour={dataTour}
       onMouseEnter={onHover}
-      className={`@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 tet:hover:border-amber-400 hover:shadow-md @min-[190px]:p-3.5 ${
+      className={`@container group p-3 transition-[box-shadow,border-color] duration-300 hover:border-slate-300/80 hover:shadow-md @min-[190px]:p-3.5 ${
         popover ? "relative hover:z-10" : ""
       }`}
     >

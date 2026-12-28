@@ -50,6 +50,19 @@
   background-size: 100% 3px;
 }
 
+/* Tết: mọi khung thẻ nền trắng viền xám đổi sang viền vàng, khỏi sửa từng màn.
+   Đặc hiệu cố ý chỉ bằng 1 class: thắng .border-slate-200, còn viền hover / focus / trạng thái vẫn thắng nó.
+   Nút, ô nhập và khung con nền xám giữ nguyên. */
+@layer utilities {
+  :where([data-ui-theme="tet"] :is(div, section, article, form, details, figure, aside, dialog, ul):is(.rounded-lg, .rounded-xl, .rounded-2xl, .rounded-3xl):is(.bg-white, .bg-white\/90, .bg-white\/95):is(.border-slate-100, .border-slate-200, .border-slate-200\/60, .border-slate-200\/70, .border-slate-200\/80, .border-slate-200\/90, .border-slate-300)).border {
+    border-color: color-mix(in oklab, var(--color-amber-300) 60%, transparent);
+
+    &:is(.hover\:border-slate-200, .hover\:border-slate-300, .hover\:border-slate-300\/80, .hover\:border-slate-400):hover {
+      border-color: var(--color-amber-400);
+    }
+  }
+}
+
 /* Sidebar tối: chữ màu nhấn chàm chìm vào nền xanh đậm */
 [data-ui-theme="default"] .nce-sidebar {
   --ui-accent-text: #ffffff;
