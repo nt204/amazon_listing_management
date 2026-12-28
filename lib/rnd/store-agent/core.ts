@@ -365,12 +365,17 @@ export function sameDesigns(products: ProductResult[], name: string, skus: strin
  * 4–5 ngách và win quá nửa một chút thì đợt sau chỉ win 4/23.
  */
 export const proven = (r: LikeRecord | null | undefined): boolean => r != null && r.tested >= ENOUGH_TESTED && r.win * 4 >= r.tested * 3;
+/**
+ * Bằng chứng như vậy thì mẫu kế tiếp win mấy phần. Đo 28/12/2026 trên 7 store, chỉ nhìn các mẫu lên kệ trước mẫu đang xét.
+ * Nhãn "Nên làm" ở ngách mới là đáng một mẫu thử, không phải gần như chắc thắng; in ra để người đọc đặt tiền cho đúng mức.
+ */
+const ODDS = { newNiche: "65/105", moreProven: "25/28", moreFew: "35/75" };
 export function likeGate(r: LikeRecord, unit: "ngách" | "mẫu"): Gate {
   const where = unit === "ngách" ? " trên phôi này" : "";
   if (!r.tested) return { state: "weak", note: `Store chưa có ${unit} ${r.name} nào${where}` };
-  if (r.tested < ENOUGH_TESTED) return { state: "weak", note: `Mới có ${r.tested} ${unit} ${r.name}${where}, ${r.win} win: chưa đủ để chắc` };
+  if (r.tested < ENOUGH_TESTED) return { state: "weak", note: `Mới có ${r.tested} ${unit} ${r.name}${where}, ${r.win} win: chưa đủ để chắc${unit === "mẫu" && r.win === r.tested ? ` (đo trên 7 store: thêm mẫu vào cặp như vậy win ${ODDS.moreFew})` : ""}` };
   return proven(r)
-    ? { state: "pass", note: `${r.win}/${r.tested} ${unit} ${r.name}${where} đã win` }
+    ? { state: "pass", note: `${r.win}/${r.tested} ${unit} ${r.name}${where} đã win (đo trên 7 store: ${unit === "ngách" ? `mẫu đầu tiên ở ngách mới như vậy win ${ODDS.newNiche}, làm một mẫu trước` : `thêm mẫu vào cặp như vậy win ${ODDS.moreProven}`})` }
     : { state: "weak", note: `Chỉ ${r.win}/${r.tested} ${unit} ${r.name}${where} win` };
 }
 

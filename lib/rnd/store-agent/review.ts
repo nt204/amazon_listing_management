@@ -1,7 +1,7 @@
 // Soát mâu thuẫn trong một báo cáo R&D trước khi đưa cho team: lời văn chọi với số, ý này chọi với ý kia. Tính thuần, dùng cho mọi store.
 // Mỗi luật ở đây là một lỗi đã thật sự lọt ra báo cáo. Gặp lỗi mới thì thêm luật và test, không sửa tay từng câu.
 import type { AppReport } from "./app-report";
-import { matcher, strayKin, type Demand } from "./core";
+import { matcher, strayKin, type Demand, type ProductResult } from "./core";
 import { splitNiches } from "./history";
 import { nicheKey } from "./scan";
 
@@ -68,6 +68,19 @@ export function occasionDemand(niche: string, plan: string[], demand: Demand | n
 export const occasionNote = (o: { vi: string; volume: number } | null): string =>
   o ? `. Riêng câu có nhắc ${o.vi}: ${o.volume.toLocaleString("en-US")} lượt` : "";
 
+/**
+ * Mẫu đề xuất hẹp hơn nhóm đã cộng lượt tìm: thiệp cho con trai và con dâu mà in 227.084 lượt của mọi thiệp kỷ niệm cưới (thật ra 2.193).
+ * Trả về phần gọi đúng mẫu khi nó chưa tới một nửa; null = hai phần gần như một. enough = riêng phần này đã đạt mức của store chưa.
+ */
+export function targetShare(targets: Array<{ text: string }> | undefined, demand: Demand | null | undefined): { volume: number; total: number; enough: boolean } | null {
+  if (!targets?.length || !demand) return null;
+  const match = matcher(targets.map((t) => t.text).join("|"));
+  const sum = (l: Array<{ keyword: string; volume: number }>, only: boolean) => l.reduce((s, w) => s + (!only || match(w.keyword) ? w.volume : 0), 0);
+  const [item, gift] = [sum(demand.item.list, true), sum(demand.gift.list, true)];
+  const total = sum(demand.item.list, false) + sum(demand.gift.list, false);
+  return (item + gift) * 2 >= total ? null : { volume: item + gift, total, enough: item >= demand.item.min || gift >= demand.gift.min };
+}
+
 /** Số cũ hơn chừng này ngày so với ngày lập thì báo cáo phải nói ra. */
 export const STALE_DAYS = 14;
 /** Số bán hoặc số thị trường dừng sớm mà phần ghi chú không nhắc tới. */
@@ -82,19 +95,61 @@ export function staleSources(r: Pick<AppReport, "year" | "lastMonth" | "openTo" 
   return out;
 }
 
+/** Nhãn khuyên làm tiếp. */
+const GO = new Set(["Còn tiềm năng", "Nên thêm mẫu", "Nên làm"]);
+/** Lời văn bảo ngừng: "bán nốt", "không vẽ thêm", "dịp … đã qua". Không bắt "không vẽ phù hiệu". */
+const STOP = /(?:không|đừng|ngừng|thôi) (?:vẽ|làm|ra|thêm) (?:thêm|mẫu mới|nữa)|bán nốt|dịp[^.;]{0,30}đã qua/i;
+/** Dịp chỉ có một lần: 250 năm lập quốc Mỹ (4/7/2026), hoặc tên ngách ghi năm đang hết hay đã hết. */
+export const oneTime = (niche: string, now: Date): boolean =>
+  /\b250(?:th)?\b|semiquincentennial/i.test(niche) || (niche.match(/\b20\d\d\b/g) ?? []).some((y) => Number(y) <= now.getUTCFullYear());
+
+/** Dưới chừng này cái thì lãi mỗi cái chưa đủ để xếp hạng. */
+const RANK_MIN = 30;
+/** "Lãi mỗi cái cao nhất", "lãi nhất store": câu xếp hạng phải đúng với số từng SKU. Trả về mẫu đứng trên. */
+export function wrongTop(text: string, i: Pick<AppReport["ideas"][number], "base">, wins: AppReport["wins"], products: ProductResult[]): string | null {
+  const own = new Set((i.base ?? []).map((b) => pair(b.niche, b.phoi)));
+  if (!own.size) return null;
+  const each = /[^.;]*lãi mỗi cái[^.,;]{0,12}nhất[^.;]*/i.exec(text)?.[0];
+  if (each && !/thuộc loại|gần như|vào loại/i.test(each)) {
+    const phoi = new Set(i.base.map((b) => b.phoi));
+    const top = products.filter((p) => p.totals.q >= RANK_MIN && p.totals.perItem != null && (/store/i.test(each) || phoi.has(p.phoi))).sort((a, b) => b.totals.perItem! - a.totals.perItem!)[0];
+    if (top && !own.has(pair(top.niche, top.phoi))) return `lãi mỗi cái cao nhất là ${top.sku} (${top.niche} × ${top.phoi}, ${top.totals.perItem!.toFixed(2)}$)`;
+  }
+  if (/cặp lãi nhất (?:của )?store/i.test(text)) {
+    const top = [...wins].sort((a, b) => b.profit - a.profit)[0];
+    if (top && !own.has(pair(top.niche, top.phoi))) return `cặp lãi nhất store là ${top.niche} × ${top.phoi}`;
+  }
+  return null;
+}
+
 const pair = (niche: string, phoi: string) => `${nicheKey(niche)}|${phoi.trim().toLowerCase()}`;
 
-export function reviewReport(r: AppReport): Issue[] {
+/** products: số từng SKU, để kiểm câu xếp hạng. Không có thì bỏ qua riêng luật đó. */
+export function reviewReport(r: AppReport, products: ProductResult[] = []): Issue[] {
   const issues: Issue[] = [];
   const now = new Date(r.generatedAt);
   const kept = new Map(r.ideas.map((i) => [pair(i.niche, i.phoi), i]));
   for (const problem of staleSources(r)) issues.push({ at: "Cả báo cáo", problem });
+  const quoted = new Map<string, string>();
   const dropped = r.rejected.flatMap((x) => splitNiches(x.niche).map((niche) => ({ ...x, niche })));
 
   for (const i of r.ideas) {
     const at = `${i.niche} × ${i.phoi}`;
     const say = (problem: string) => issues.push({ at, problem });
     const text = [i.reason, i.risk, ...i.plan, i.edge?.seen, i.edge?.gap, i.edge?.ours, i.edge?.worth].filter((t): t is string => Boolean(t));
+
+    // Nhãn và lời văn phải cùng một ý
+    const stop = STOP.exec(i.reason)?.[0];
+    if (GO.has(i.label) && stop) say(`nhãn "${i.label}" chọi với câu "${stop}": dịp một lần thì ghi "once" cho cặp này, không thì sửa câu`);
+    else if (GO.has(i.label) && oneTime(i.niche, now)) say(`nhãn "${i.label}" cho dịp chỉ có một lần: ghi "once" (dịp nào, hết ngày nào)`);
+
+    // Lời khách là bằng chứng của riêng một ý; câu nào dán vào đâu cũng được thì không chứng minh được gì
+    for (const q of i.edge?.quotes ?? []) {
+      const key = `${q.asin}|${q.text.trim().toLowerCase()}`;
+      const first = quoted.get(key);
+      if (first) say(`lời khách "${q.text}" đã dùng ở ý ${first}: tìm câu nói đúng về món này, không có thì bỏ trống`);
+      else quoted.set(key, at);
+    }
 
     // Đếm nhầm người nhận
     const terms = i.demand?.terms.niche.join("|") ?? "";
@@ -110,6 +165,8 @@ export function reviewReport(r: AppReport): Issue[] {
     }
 
     for (const t of text) {
+      const above = wrongTop(t, i, r.wins ?? [], products);
+      if (above) say(`câu xếp hạng sai: ${above}`);
       // Số bán dừng ở lastMonth nên "chỉ bán tới tháng 11" là dữ liệu hết, không phải khách hết
       const until = /chỉ bán từ tháng \S+ tới tháng (\d{1,2})/i.exec(t);
       if (until && Number(until[1]) === r.lastMonth && r.lastMonth < 12) say(`"chỉ bán … tới tháng ${until[1]}": số bán của báo cáo dừng đúng tháng ${r.lastMonth}, chưa biết tháng sau`);

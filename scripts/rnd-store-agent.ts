@@ -38,10 +38,10 @@ import {
 } from "../lib/rnd/store-agent/core";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, ruleFromWins, scanStore, shortlist } from "../lib/rnd/store-agent/scan";
-import { openMonthCells, type SkuMoney } from "../lib/rnd/store-agent/open-month";
-import { boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
+import { openMonthCells, withoutTransfers, type SkuMoney } from "../lib/rnd/store-agent/open-month";
+import { boughtBy, boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
-import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport } from "../lib/rnd/store-agent/review";
+import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
 import { decisionLabel, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
 const YEAR = Number(process.env.RND_YEAR || 2026);
@@ -61,7 +61,14 @@ process.stdout.on("error", (e: NodeJS.ErrnoException) => { if (e.code === "EPIPE
 
 const args = process.argv.slice(2);
 const command = args[0];
-const opt = (name: string) => args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
+const asked = new Set<string>();
+const opt = (name: string) => { asked.add(name); return args.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3); };
+/** Nhiều câu cách nhau ";". Dùng dấu phẩy thì cả chuỗi thành một câu không ai gõ, tra ra 0 mà không báo gì. */
+const phrases = () => {
+  const raw = opt("kw") ?? "";
+  if (raw.includes(",")) throw new Error('--kw cách nhau bằng ";", không dùng dấu phẩy.');
+  return raw.split(";").map((s) => s.trim()).filter(Boolean);
+};
 const num = (v: unknown) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
 const fmt = (n: number | null | undefined, d = 0) => (n == null ? "—" : n.toLocaleString("en-US", { maximumFractionDigits: d }));
 const pct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`);
@@ -105,11 +112,14 @@ async function daily<T>(file: string, load: () => Promise<T>, hours = 20): Promi
 type Channel = "FBA" | "FBM";
 interface OpenMonth { month: number; to: string; stopped?: boolean; channels: Partial<Record<Channel, { closed: SkuMoney[]; open: SkuMoney[] }>> }
 
+/** Hàng rút khỏi kho Amazon, không phải khách mua. Cùng điều kiện với lúc chốt sổ (scripts/ingest_monthly_from_raw.py). */
+const transferred = () => sql`(COALESCE(sales_channel, '') = 'Non-Amazon' OR COALESCE(amazon_order_id, '') LIKE 'S01-%')`;
+
 /** Tháng chưa chốt sổ, tính bằng đúng hàm của màn Kế toán. null = chưa có đơn nào sau tháng đã chốt. */
 async function loadOpenMonth(store: { id: string; name: string; dir: string }, lastMonth: number, channels: Channel[]): Promise<OpenMonth | null> {
   if (lastMonth >= 12) return null;
   const ym = (m: number) => `${YEAR}-${String(m).padStart(2, "0")}`;
-  return daily(join(store.dir, `thang-${ym(lastMonth + 1)}.json`), async () => {
+  return daily(join(store.dir, `thang-ban-${ym(lastMonth + 1)}.json`), async () => {
     const [last] = await sql<{ d: string | null }[]>`SELECT max(date)::text AS d FROM accounting_orders WHERE store_id = ${store.id}`;
     const from = `${ym(lastMonth + 1)}-01`;
     if (!last?.d || last.d < from) return { month: lastMonth + 1, to: last?.d ?? "", stopped: true, channels: {} } satisfies OpenMonth;
@@ -118,7 +128,14 @@ async function loadOpenMonth(store: { id: string; name: string; dir: string }, l
     const { listFbmSkuFixed } = await import("../lib/accounting/fbm-financials-db");
     const money = async (channel: Channel, startDate: string, endDate: string): Promise<SkuMoney[]> => {
       const { items } = await (channel === "FBA" ? listSkuWin : listFbmSkuFixed)(store.id, { limit: 1e6, defaultStatus: "all", status: "all", includeAllTime: false, startDate, endDate });
-      return items.filter((i) => i.quantity || i.profit).map((i) => ({ sku: i.sku, q: i.quantity, revenue: i.revenue, profit: i.profit, basecost: Math.abs(i.basecost) }));
+      const rows = items.filter((i) => i.quantity || i.profit).map((i) => ({ sku: i.sku, q: i.quantity, revenue: i.revenue, profit: i.profit, basecost: Math.abs(i.basecost) }));
+      if (channel === "FBM") return rows;
+      const moved = await sql<{ sku: string; q: number }[]>`
+        SELECT sku, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
+        WHERE store_id = ${store.id} AND date >= ${startDate}::date AND date <= ${endDate}::date AND fulfillment_channel = 'Amazon'
+          AND ${transferred()} AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
+        GROUP BY 1`;
+      return withoutTransfers(rows, Object.fromEntries(moved.map((m) => [m.sku, m.q])));
     };
     const out: OpenMonth = { month: lastMonth + 1, to: last.d, channels: {} };
     const lastDay = new Date(Date.UTC(YEAR, lastMonth, 0)).toISOString().slice(0, 10);
@@ -129,10 +146,11 @@ async function loadOpenMonth(store: { id: string; name: string; dir: string }, l
 }
 
 /** Số bán từng tháng của năm trước, từ đơn hàng (sổ theo SKU chỉ có từ năm nay). */
-const loadLastYear = (store: { id: string; dir: string }) => daily(join(store.dir, `don-${YEAR - 1}.json`), async () =>
+const loadLastYear = (store: { id: string; dir: string }) => daily(join(store.dir, `don-ban-${YEAR - 1}.json`), async () =>
   (await sql<{ sku: string; month: number; q: number }[]>`
     SELECT sku, extract(month FROM date)::int AS month, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
     WHERE store_id = ${store.id} AND date >= ${`${YEAR - 1}-01-01`} AND date < ${`${YEAR}-01-01`} AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
+      AND NOT ${transferred()}
     GROUP BY 1, 2`).map((r) => ({ ...r })), 24 * 7);
 
 async function loadStore(store: { id: string; name: string; dir: string }) {
@@ -500,7 +518,7 @@ async function contactSheet(items: Array<{ url: string; line1: string; line2: st
 
 /** Mở trang 1 Amazon như khách: ngách này trên trang đầu đã kín chưa. Dữ liệu quét đếm thiếu nên ý "ít người bán" phải qua bước này. */
 async function pageOneCommand() {
-  const queries = Array.from(new Set((opt("kw") ?? "").split(";").map(normalizeKeyword).filter(Boolean)));
+  const queries = Array.from(new Set(phrases().map(normalizeKeyword).filter(Boolean)));
   if (!queries.length) throw new Error('Cần --kw="a;b".');
   const pages = loadPages();
   const date = new Date().toISOString().slice(0, 10);
@@ -598,7 +616,7 @@ async function boughtCommand() {
   if (off) console.log("Khách gõ chữ khác tên ngách của mẫu mà vẫn mua. Đọc từng dòng: ngách mới, hay chỉ là cách gọi khác của ngách cũ?");
   line(...(off ? ["chữ lạ", "các câu đã gõ"] : ["câu khách gõ"]), "đơn", "bấm", "tỷ lệ mua", "quảng cáo/doanh số", "phôi", "ngách của mẫu đã mua");
   for (const t of rows.slice(0, Number(opt("limit") ?? 60))) {
-    line(...(off ? [t.word, `${t.said!.slice(0, 3).join("; ")}${t.said!.length > 3 ? ` (+${t.said!.length - 3} câu)` : ""}`] : [t.term]), t.orders, t.clicks, pct(t.clicks ? t.orders / t.clicks : null), pct(t.sales ? t.spend / t.sales : null), t.phoi, t.niches.slice(0, 3).join(", "));
+    line(...(off ? [t.word, `${t.said!.slice(0, 3).join("; ")}${t.said!.length > 3 ? ` (+${t.said!.length - 3} câu)` : ""}`] : [t.term]), t.orders, t.clicks, t.orders > t.clicks ? "? (đơn nhiều hơn bấm)" : pct(t.clicks ? t.orders / t.clicks : null), pct(t.sales ? t.spend / t.sales : null), t.phoi, t.niches.slice(0, 3).join(", "));
   }
 }
 
@@ -770,7 +788,7 @@ async function opinionCommand() {
 }
 
 async function volumeCommand() {
-  const raw = (opt("kw") ?? "").split(";").map((s) => s.trim()).filter(Boolean);
+  const raw = phrases();
   let info = await keywordInfo(raw);
   const missing = info.filter((k) => k.volume == null).map((k) => k.keyword);
   const limit = Math.min(15, Number(opt("magnet") ?? 0));
@@ -801,6 +819,7 @@ async function saveCommand() {
   const input = JSON.parse(readFileSync(opt("file") ?? join(dir, "ideas.json"), "utf8")) as SavedIdeas;
   if (input.store?.toUpperCase() !== store.name.toUpperCase()) throw new Error(`File ghi store "${input.store}", không phải ${store.name}.`);
   const { products, pairs, lastMonth, openTo } = await loadStore(store);
+  const bought = await loadBought(store, products);
   const pages = loadPages();
   const freshPage = (kw?: string) => {
     const page = kw ? pages[normalizeKeyword(kw)] : undefined;
@@ -813,6 +832,7 @@ async function saveCommand() {
   const marketDate = existsSync(META_FILE) ? (JSON.parse(readFileSync(META_FILE, "utf8")) as { marketDate: string | null }).marketDate : null;
   const marketMonth = marketDate ? Number(marketDate.slice(5, 7)) : null;
   const errors: string[] = [];
+  const hints: string[] = [];
   // Cặp đang win cần chứng minh còn nhu cầu: chấm cùng cách với ý mới
   const current: IdeaInput[] = (input.current ?? []).map((c) => ({
     ...c, direction: "hien_co", basedOn: [{ niche: c.niche, phoi: c.phoi }], plan: [], risk: "",
@@ -910,7 +930,12 @@ async function saveCommand() {
     const phoiMade = pairs.some((p) => p.phoi === idea.phoi.trim().toLowerCase());
     const like = idea.similar ? sameDesigns(products, idea.similar.name, idea.similar.skus)
       : isNew && idea.kind && phoiMade ? sameKind(pairs, idea.kind, input.nicheKinds?.[idea.kind] ?? [], idea.niche, idea.phoi) : null;
-    for (const sku of idea.similar?.skus ?? []) if (skuPair.get(sku) !== pairKey) errors.push(`${at}: SKU ${sku} không thuộc cặp này`);
+    // Mẫu cùng kiểu có khi được ghi ở ngách khác tên: thiệp nổi cho cặp đôi nằm ở "wedding", không nằm ở "wedding anniversary"
+    for (const sku of idea.similar?.skus ?? []) if (skuPair.get(sku)?.split("|")[1] !== pairKey.split("|")[1]) errors.push(`${at}: SKU ${sku} không cùng phôi với ý này`);
+    if (idea.similar) {
+      const near = products.filter((p) => p.phoi === pairKey.split("|")[1] && p.niche !== idea.niche.toLowerCase() && !idea.similar!.skus.includes(p.sku) && p.verdict !== "new" && matcher(idea.niche.split(/\s+/).join("|"))(p.niche));
+      if (near.length) hints.push(`${at}: cùng phôi, ngách gần tên, chưa có trong "similar": ${near.map((p) => `${p.sku} (${p.niche}, ${VERDICT_VI[p.verdict]})`).join(", ")}. Đọc tên sản phẩm; cùng kiểu thì phải kể vào, nhất là mẫu thua.`);
+    }
     const targetStats = idea.targets?.map((t) => {
       const searched = t.keywords.map((k) => info.get(normalizeKeyword(k))).filter((k): k is KeywordInfo => k?.volume != null);
       // Chưa từ khoá nào đủ 12 tháng thì vẫn giữ mẫu, nhưng cột tháng thường để trống và mẫu đó không được tính là đủ lượt tìm
@@ -956,15 +981,25 @@ async function saveCommand() {
     };
     // Mẫu vẽ cho một dịp hẹp (ra trường, ngày cưới): in riêng lượt tìm có nhắc dịp đó, để không hiểu nhầm cả tổng là của dịp
     if (demand) gates.search = { ...gates.search, note: gates.search.note + occasionNote(occasionDemand(idea.niche, idea.plan, demand)) };
+    // Mẫu đề xuất hẹp hơn nhóm đã cộng: in riêng phần của nó; phần đó chưa đủ người tìm thì không mượn số của cả nhóm để đậu
+    const share = targetShare(idea.targets, demand);
+    if (share) {
+      gates.search = { state: share.enough ? gates.search.state : gates.search.state === "fail" ? "fail" : "weak",
+        note: `Riêng câu gọi đúng mẫu đề xuất: ${fmt(share.volume)} lượt/tháng lúc tra${share.enough ? "" : ", chưa tới mức của store"}. Số của cả nhóm rộng hơn, chỉ để tham khảo: ${gates.search.note}` };
+    }
     // Cặp đang win thì chính nó là bằng chứng
-    const isProven = idea.direction === "hien_co" || proven(like);
+    const isProven = idea.direction === "hien_co" || (proven(like) && share?.enough !== false);
     // Thêm mẫu theo năm: khách tìm bằng từ khoá của từng năm, nên mùa cũng lấy theo các từ khoá đó
     const targetKeywords = (idea.targets ?? []).flatMap((t) => t.keywords).map((k) => info.get(normalizeKeyword(k))).filter((k): k is KeywordInfo => k != null);
     const seasonKeyword = seasonKeywordOf(targetKeywords.length ? targetKeywords : close, broad);
     const season = seasonKeyword ? seasonOf(seasonKeyword.months) : null;
     if (cheap > 0) gates.market = { ...gates.market, note: `${gates.market.note}. ${cheap} mẫu khác rẻ hơn nửa giá store nên không tính` };
     if (season?.seasonal && marketMonth === season.peakMonth && stat.strong) gates.market = { ...gates.market, note: `${gates.market.note}. Số bán lấy đúng tháng cao điểm, ngày thường thấp hơn` };
-    const decision = decideIdea(gates, isProven);
+    if (idea.once && idea.direction !== "hien_co") errors.push(`${at}: "once" chỉ ghi cho cặp đang bán; dịp một lần thì không đề xuất mẫu mới`);
+    const decision = idea.once ? "Chưa đủ căn cứ" : decideIdea(gates, isProven);
+    // Khách gõ đúng nhóm này đã trả tiền cho store chưa: in ra để đọc và xếp trước sau trong cùng nhãn, không vào điểm
+    const paid = idea.direction === "them_mau" || idea.direction === "ngach_moi" ? boughtBy(bought.terms, idea.phoi, idea.targets?.length ? { ...idea.market, text: idea.targets.map((t) => t.text).join("|") } : askFilter(idea)) : null;
+    if (paid != null) gates.own = { ...gates.own, note: `${gates.own.note}. ${paid ? `Khách gõ đúng nhóm này rồi mua hàng của store trên phôi này: ${fmt(paid)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày` : `Chưa có đơn quảng cáo nào từ câu gọi đúng nhóm này trong ${BOUGHT_DAYS} ngày`}` };
     if (isNew && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
     // Mẫu tham khảo để redesign: mọi chất liệu và phôi, không vào điểm nào ở trên
     for (const kw of idea.ref?.pages ?? []) if (!freshPage(kw)) errors.push(`${at}: ref.pages "${kw}" chưa mở trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${kw}"`);
@@ -974,18 +1009,19 @@ async function saveCommand() {
       refPages(idea).flatMap((kw) => freshPage(kw)?.hits ?? []).filter((h) => h.bought && !known.has(h.asin) && !ourAsins.has(h.asin) && !ipRiskOf(h.title)), kindOfAsin,
       { ...idea.ref, text: refText, core: idea.market?.text ?? idea.market?.niche, not: idea.ref?.not ?? idea.market?.not }, idea.market?.pt, new Set(stat.top.map((a) => a.asin)));
     return {
-      ...idea, edge, base, record, stat, refs, demand, keywordInfo: keywords, gates, decision, season, ownPrice: price,
+      ...idea, edge, base, record, stat, refs, demand, keywordInfo: keywords, gates, decision, bought: paid ?? undefined, season, ownPrice: price,
       seasonKeyword: seasonKeyword?.keyword ?? null, launch: planLaunchMonth(idea.plan) ? null : launchBy(season, new Date()),
       like, targetStats, crowd, pageOne, closeKeywords: close.map((k) => k.keyword),
     };
   });
+  for (const h of hints) console.log(`(!) ${h}`);
   if (errors.length) {
     console.log(`CHƯA LƯU — sửa ${errors.length} lỗi:\n- ${errors.join("\n- ")}`);
     process.exitCode = 1;
     return;
   }
   const order = { "Nên làm": 0, "Test nhỏ": 1, "Chưa đủ căn cứ": 2 };
-  ideas.sort((a, b) => order[a.decision] - order[b.decision]);
+  ideas.sort((a, b) => order[a.decision] - order[b.decision] || (b.bought ?? 0) - (a.bought ?? 0));
   // Ảnh mẫu thị trường (tra theo ASIN, có index)
   const asins = Array.from(new Set(ideas.flatMap((i) => [...i.stat.top, ...(i.refs?.same ?? []), ...(i.refs?.other ?? [])].map((a) => a.asin))));
   const imgs = asins.length
@@ -1000,7 +1036,7 @@ async function saveCommand() {
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
   for (const h of Object.values(pages).flatMap((p) => p.hits)) if (h.image && !images.get(h.asin)) images.set(h.asin, h.image);
   const app = appReport(data, products, pairs, images, marketDate, seenPages);
-  const issues = reviewReport(app);
+  const issues = reviewReport(app, products);
   if (issues.length) {
     console.log(`CHƯA LƯU — ${issues.length} chỗ mâu thuẫn:\n${describeIssues(issues)}`);
     process.exitCode = 1;
@@ -1015,9 +1051,12 @@ async function saveCommand() {
   }
   for (const i of ideas) {
     line(decisionLabel(i), `${i.niche} × ${i.phoi}`, i.gates.own.note, i.gates.crowd?.note ?? i.gates.market.note, i.gates.search.note,
-      i.launch ? `lên kệ trước ${i.launch.by}${i.launch.late ? " (đã trễ)" : ""}` : i.season ? "quanh năm" : "chưa rõ mùa");
+      i.launch ? `lên kệ trước ${i.launch.by}${i.launch.late ? " (đã trễ)" : ""}` : planLaunchMonth(i.plan) ? `lên kệ tháng ${planLaunchMonth(i.plan)} theo kế hoạch` : i.season?.seasonal ? "theo mùa" : i.season ? "quanh năm" : "chưa rõ mùa");
   }
 }
+
+const skuNumbers = (dir: string): ProductResult[] =>
+  existsSync(join(dir, "products.json")) ? (JSON.parse(readFileSync(join(dir, "products.json"), "utf8")) as { products: ProductResult[] }).products : [];
 
 /** Soát mâu thuẫn trong báo cáo đã có. Chỉ đọc. */
 async function reviewCommand() {
@@ -1026,7 +1065,7 @@ async function reviewCommand() {
   const [live] = args.includes("--app") ? await sql<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 1` : [];
   if (!live && !existsSync(file)) throw new Error("Chưa có báo cáo để soát.");
   const report = live?.data ?? JSON.parse(readFileSync(file, "utf8")) as AppReport;
-  const issues = reviewReport(report);
+  const issues = reviewReport(report, skuNumbers(store.dir));
   console.log(`${store.name}: ${report.ideas.length} ý, ${issues.length} chỗ mâu thuẫn${issues.length ? `\n${describeIssues(issues)}` : ""}`);
 }
 
@@ -1041,7 +1080,7 @@ async function publishCommand() {
   }
   const report = JSON.parse(readFileSync(file, "utf8")) as AppReport;
   if (report.store !== store.name) throw new Error(`File của store "${report.store}", không phải ${store.name}.`);
-  const issues = reviewReport(report);
+  const issues = reviewReport(report, skuNumbers(store.dir));
   if (issues.length) throw new Error(`Còn ${issues.length} chỗ mâu thuẫn, chưa đưa lên app:\n${describeIssues(issues)}`);
   const write = postgres(url, { max: 1, connect_timeout: 20 });
   try {
@@ -1061,6 +1100,12 @@ async function main() {
   try {
     if (!commands[command]) throw new Error(`Lệnh: ${Object.keys(commands).join(", ")}`);
     await commands[command]();
+    // Cờ gõ nhầm tên bị bỏ qua lặng lẽ thì người đọc tưởng số đã lọc
+    const ignored = args.filter((a) => /^--[a-z-]+=/.test(a)).map((a) => a.slice(2, a.indexOf("="))).filter((name) => !asked.has(name));
+    if (ignored.length) {
+      console.error(`(!) Lệnh ${command} không có cờ --${ignored.join(", --")}: kết quả trên CHƯA lọc theo cờ này.`);
+      process.exitCode = 1;
+    }
   } catch (error) {
     console.error(error instanceof Error ? error.message : error);
     process.exitCode = 1;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { analyzeProducts, pairsOf, type ProductRow } from "../lib/rnd/store-agent/core";
-import { openMonthCells } from "../lib/rnd/store-agent/open-month";
+import { openMonthCells, withoutTransfers } from "../lib/rnd/store-agent/open-month";
 
 const money = (sku: string, q: number, profit: number) => ({ sku, q, revenue: q * 20, profit, basecost: q * 4 });
 
@@ -28,4 +28,13 @@ test("năm trước bán được, năm nay tụt: không tính là thua của n
   const products = analyzeProducts([row("cu", 0, 0, 1487), row("lo", 200, -90, 250), row("it", 0, 0, 12), row("lai", 40, 20, 500)], 2026, 12);
   assert.deepEqual(Object.fromEntries(products.map((p) => [p.sku, p.verdict])), { cu: "past", lo: "lose", it: "no_sale", lai: "profit" });
   assert.equal(pairsOf(products, 12)[0].tested, 3);
+});
+
+test("hàng rút khỏi kho Amazon không phải số bán: trừ số cái, giữ nguyên tiền", () => {
+  const rows = [{ sku: "a", q: 240, revenue: 560, profit: 59, basecost: 65 }, { sku: "b", q: 154, revenue: 0, profit: 0, basecost: 0 }, money("c", 10, 60)];
+  const out = withoutTransfers(rows, { a: 200, b: 154, z: 9 });
+  assert.deepEqual(out.map((r) => r.q), [40, 0, 10]);
+  assert.deepEqual([out[0].revenue, out[0].profit, out[0].basecost], [560, 59, 65]);
+  assert.equal(openMonthCells(12, out, [], new Map()).has("b"), false, "mẫu chỉ chuyển kho thì tháng đó coi như không bán");
+  assert.deepEqual(withoutTransfers([money("a", 5, 1), money("a", 7, 1)], { a: 8 }).map((r) => r.q), [0, 4], "một SKU nhiều dòng thì không trừ hai lần");
 });

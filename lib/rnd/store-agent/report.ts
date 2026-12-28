@@ -36,6 +36,8 @@ export interface IdeaInput {
   /** Mẫu tham khảo để redesign: mặc định dùng text của market và trang 1 của page. Ghi thêm khi muốn mở rộng sang ngách sát bên. */
   ref?: RefFilter;
   edge?: Edge;
+  /** hien_co: dịp chỉ có một lần (250 năm lập quốc, World Cup 2026) thì ghi dịp nào, hết ngày nào. Bán được tới đâu cũng không khuyên thêm mẫu. */
+  once?: string;
 }
 /** Vì sao khách mua của mình khi đã có người bán: viết sau khi xem ảnh mẫu bán chạy và lời khách chê. */
 export interface Edge {
@@ -51,7 +53,7 @@ export interface Edge {
   quotes?: Array<{ asin: string; text: string; /** Tên sản phẩm bị khen chê, code tự điền: có khi là món cùng loại, không đúng ngách đang xét. */ title?: string }>;
 }
 /** Cặp đang win cần chứng minh còn tiềm năng. */
-export interface CurrentInput { niche: string; phoi: string; market: MarketFilter; keywords: string[]; reason: string }
+export interface CurrentInput { niche: string; phoi: string; market: MarketFilter; keywords: string[]; reason: string; once?: string }
 export interface PhoiPortrait { phoi: string; why: string; fit: string[]; unfit: string[] }
 /** File ideas.json AI viết. */
 export interface SavedIdeas {
@@ -81,6 +83,8 @@ export interface ScoredIdea extends IdeaInput {
   /** crowd: ý mới có từ bản 3; cặp đang bán không có. */
   gates: { own: Gate; market: Gate; search: Gate; crowd?: Gate };
   decision: IdeaDecision;
+  /** Đơn từ quảng cáo 60 ngày: khách gõ đúng nhóm này rồi mua hàng của store trên đúng phôi này. */
+  bought?: number;
   season: Season | null;
   seasonKeyword: string | null;
   launch: { by: string; late: boolean } | null;
@@ -221,7 +225,7 @@ const TAG: Record<IdeaDecision, string> = { "Nên làm": "go", "Test nhỏ": "te
 
 /** Cặp đang bán không cần quyết "làm hay không" mà cần biết còn đáng đẩy tiếp không. */
 export const decisionLabel = (i: ScoredIdea) =>
-  i.direction === "them_mau" && i.decision === "Nên làm" ? "Nên thêm mẫu" : i.direction !== "hien_co" ? i.decision
+  i.once ? "Dịp một lần, không thêm mẫu" : i.direction === "them_mau" && i.decision === "Nên làm" ? "Nên thêm mẫu" : i.direction !== "hien_co" ? i.decision
     : { "Nên làm": "Còn tiềm năng", "Test nhỏ": "Có nhu cầu, thị trường nhỏ", "Chưa đủ căn cứ": i.gates.search.state === "fail" ? "Chưa thấy nhu cầu" : "Store bán được, crawl có ít mẫu" }[i.decision];
 
 function ideaCard(i: ScoredIdea, images: Map<string, string>, stopRule = ""): string {

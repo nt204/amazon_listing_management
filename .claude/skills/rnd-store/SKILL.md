@@ -80,7 +80,8 @@ Tool báo "đơn dừng ở ngày …" thì số 0 sau ngày đó là chưa có 
   1. Phôi mới phải là quà cho **đúng dịp đó**: kỷ niệm cưới từ thiệp sang ornament, sang khối cắm bánh thì win; khăn bếp cho mèo, cho chó thì không.
   2. Lấy câu chữ, nét vẽ đang win, nhưng phải mở trang 1 trước: câu của ornament có thể đã nằm trên đúng phôi mới của người khác. Trùng thì đổi câu, không đổi được thì bỏ.
   3. Mỗi cặp một mẫu. Store đã làm phôi đó cho người nhận gần giống mà lãi mỏng thì nói trong `risk`.
-- `them_mau`: cặp đang win nhưng còn thiếu mẫu. Ghi `targets` (từng mẫu thiếu, có từ khoá riêng) và `similar` (mọi SKU cùng kiểu store đã bán, kể cả SKU thua).
+- `them_mau`: cặp đang win nhưng còn thiếu mẫu. Ghi `targets` (từng mẫu thiếu, có từ khoá riêng) và `similar` (mọi SKU **cùng phôi, cùng kiểu** store đã bán, kể cả SKU thua và SKU được ghi ở ngách khác tên). Cùng kiểu là thắng nhờ cùng một điều: thiệp ghi số năm không làm chứng cho thiệp không ghi số năm. `save` in dòng (!) khi còn SKU ngách gần tên chưa kể.
+- `current` có dịp chỉ một lần (250 năm lập quốc, World Cup 2026): ghi `"once": "dịp nào, hết ngày nào"`. Thẻ sẽ ghi "Dịp một lần, không thêm mẫu" dù số đang đẹp. Không đề xuất mẫu mới cho dịp như vậy.
 
 **5. Kiểm chứng từng ý.**
 - **Đông hay ít trước.** `trang1` cho từ khoá gọi đúng món, ghi từ khoá đó vào `page`. Tool đếm mọi mẫu cùng loại hàng cho ngách (mọi chất liệu, mọi giá). Từ 30 mẫu, hoặc trang 1 kín từ 3/4 ô: đã đông. Đã đông chỉ được giữ khi chính store từng win ≥ 3/4 trong ≥ 4 ngách cùng kiểu cũng đông như vậy, và lúc đó `plan` chỉ có **một mẫu thử**. Còn lại đưa xuống `rejected`.
@@ -183,6 +184,8 @@ DB local trên máy này không có số thị trường và thiếu số bán m
 | Khách tìm (store chưa có mức riêng) | Keyword **sát** ≥ 500 vào tháng thường (chỉ tính keyword đủ 12 tháng) | Keyword sát nhỏ hoặc theo mùa, mới có keyword rộng | Gần như không ai tìm |
 
 Cặp đang bán (`current`) không có cổng đông hay ít; thay vào đó là cổng **thị trường**, chấm xem khách còn mua không: đậu khi có từ 5 mẫu bán ≥ 50/tháng và có mẫu mới ≤ 1 năm, yếu khi 2–4 mẫu, rớt khi dưới 2 mẫu (biến thể chỉ khác con số hoặc trùng nguyên tiêu đề tính một lần, không đếm mẫu rẻ hơn nửa giá store). Với ý mới, số này vẫn hiện để tham khảo nhưng không chấm.
+
+**Nên làm không phải là chắc thắng.** Đo 28/12/2026 trên 7 store, chỉ nhìn các mẫu lên kệ trước: mẫu đầu tiên ở ngách mới có đủ bằng chứng win 65/105 (chưa đủ bằng chứng thì 9–15%); thêm mẫu vào cặp có ≥ 4 mẫu và ≥ 3/4 win thì win 25/28; vào cặp mới 1–3 mẫu, win hết thì 35/75. Thẻ in sẵn các tỷ lệ này. Nhãn nói mức chắc chắn, không nói làm cái nào trước: trong cùng nhãn, ý có nhiều khách gõ đúng tên rồi mua hơn đứng trên.
 
 Ba cổng đậu là **Nên làm**; có cổng yếu là **Test nhỏ**; có cổng rớt là **Chưa đủ căn cứ**: `save` từ chối, chuyển ý đó xuống `rejected`. Khi cổng store đã đậu bằng bằng chứng cùng kiểu thì keyword sát yếu không đánh rớt ý: 14/15 cặp khay đang win của MALFIRST có keyword sát dưới 500. Đo lại 26/12/2026 trên 931 cặp đã có kết quả của 7 store (tính cả tháng 12): ít người bán + kiểu store hay win thì win 86/92, trong đó cặp vừa thiếu lượt tìm vừa chưa ai bán mạnh vẫn win 39/42. Đừng tự hạ nhãn vì hai lý do này. Nhưng cũng đừng khoe con số đó: riêng việc nằm trên đúng phôi mạnh của store đã cho 84%, luật này chỉ thêm khoảng một phần mười. (Số thị trường lấy ở hiện tại, không phải lúc lên kệ.) Người duyệt mới là người quyết.
 

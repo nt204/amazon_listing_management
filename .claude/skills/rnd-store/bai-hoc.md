@@ -19,6 +19,8 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 - **Vì sao nghĩ sai:** thấy chữ "grandma" khớp là yên tâm, tổng lại đẹp nên không mở ra xem.
 - **Lần sau:** số càng đẹp càng phải mở mấy dòng to nhất. Hỏi "người này có phải người sẽ nhận món của mình không". Cùng một bẫy: con dâu lẫn vào con gái, chó Boston Terrier lẫn vào thành phố Boston.
 
+- **Gặp lại (LIMIMA, 28/12):** thẻ thiệp cho con trai và con dâu in 227.084 lượt tìm, là lượt của mọi thiệp kỷ niệm cưới; câu gọi đúng người nhận chỉ có 2.193. Số bán cũng vậy: tháng 12 của MALFIRST "tăng" 2.295 cái, thật ra là hàng rút khỏi kho Amazon, tiền bằng 0. Trước khi mừng vì số bán tăng, xem doanh thu có tăng theo không.
+
 ### Coi hết dữ liệu là hết khách
 - **Sai:** viết "địa danh chỉ bán từ tháng 9 tới tháng 11".
 - **Vì sao nghĩ sai:** nhìn số 0 mà không hỏi vì sao bằng 0. Các mẫu đó mới lên kệ tháng 6–7, và số bán của báo cáo dừng ở tháng 11.
@@ -39,6 +41,8 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 - **Vì sao nghĩ sai:** nhãn được ghi để quản lý hàng, không phải để phân tích. EKASPEEK ghi "traveling" cho Ý, Ireland, Jamaica, Costa Rica; ghi "engineer" cho mẫu EMT; ghi "pig" cho mẫu nai sừng tấm.
 - **Lần sau:** trước khi nói store mạnh hay yếu ở đâu, đọc tên sản phẩm và câu khách gõ rồi mua của chính các SKU đó. Nhưng cũng đừng đổ hết cho nhãn: EKASPEEK sửa nhãn xong vẫn chưa rõ kiểu nào hay thắng, vì phần lớn mẫu mới lên kệ, chưa có kết quả.
 
+- **Gặp lại (LIMIMA, 28/12):** lấy 14 thiệp nổi ghi số năm (13 win) làm bằng chứng cho một thiệp không ghi số năm. Store đã làm ba thiệp cho cặp đôi không ghi số năm và lỗ cả ba, nhưng chúng nằm ở ngách "wedding" nên không ai nhắc tới. Trước khi viết `similar`, đọc tên mọi SKU cùng phôi, và hỏi: mẫu cũ thắng nhờ điều gì, mẫu mới có còn điều đó không.
+
 ### Nhầm hình vẽ với ngách
 - **Sai:** cho máy tự đổi nhãn theo tên sản phẩm, nó đổi "mang thai" thành "xe golf" vì hình có xe golf.
 - **Vì sao nghĩ sai:** coi mọi danh từ trong tên là ngách. Đo lại thì cách tự đổi nhãn cũng không giúp chọn đúng hơn (nhóm chắc nhất: 60/67 xuống 61/71), nên đã bỏ.
@@ -48,6 +52,23 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 - **Sai:** hạ năm ý xuống "Test nhỏ" vì ít lượt tìm và chưa ai bán mạnh.
 - **Vì sao nghĩ sai:** lý do nghe rất thận trọng, mà thận trọng thì dễ tưởng là đúng. Đo lại, các cặp cũ có cả hai điểm yếu đó vẫn win 22/26 khi store hợp kiểu ngách và ít người bán.
 - **Lần sau:** thận trọng cũng cần bằng chứng. Bỏ lỡ một ý tốt là mất tiền thật, chỉ là không ai nhìn thấy.
+
+- **Chiều ngược lại cũng phải đo:** thấy mẫu cựu binh nào cũng win nên định nới luật cho "1–3 mẫu, win hết" lên "Nên làm". Đo trên 7 store thì thêm mẫu vào cặp như vậy chỉ win 35/75, nên giữ nguyên. Ý thấy đúng ở một store chưa phải là luật.
+
+### So hai mẫu không cùng tuổi
+- **Sai:** viết "gọi đúng tên binh chủng nên lãi mỗi cái gấp mấy lần mẫu chung", vì Navy Veteran lãi 13$ còn mẫu cựu binh chung 3$.
+- **Vì sao nghĩ sai:** tìm thấy một khác biệt vừa ý thì dừng, không hỏi hai mẫu còn khác nhau chỗ nào nữa. Một mẫu cựu binh **chung** lên kệ cùng lúc cũng lãi 13$. Mẫu mới chỉ 11–19% số bán đến từ quảng cáo, mẫu cũ 62–91%.
+- **Lần sau:** trước khi viết "A hơn B vì X", tìm một mẫu giống A mọi thứ trừ X. Lãi mỗi cái chỉ so giữa các mẫu cùng tuổi và cùng mức quảng cáo.
+
+### Điền cho đủ ô
+- **Sai:** dán câu khen chung "Good quality for the guy who has everything" vào ba ý khác nhau, và câu của người tặng cựu binh vào ý quà đạo.
+- **Vì sao nghĩ sai:** thấy ô lời khách thì muốn điền, quên rằng ô đó để chứng minh.
+- **Lần sau:** thử chuyển câu đó sang ý khác. Vẫn đọc xuôi thì nó không chứng minh gì cả, để trống.
+
+### Nhìn số bán mà quên lịch
+- **Sai:** ghi "Còn tiềm năng" cho cốc 250 năm lập quốc vì cuối năm vẫn bán được; bỏ sót hai mẫu nghỉ hưu đang in chữ "Retired 2026" khi sắp sang 2027.
+- **Vì sao nghĩ sai:** chấm bằng số của tháng này, không hỏi sang năm khách còn lý do mua không.
+- **Lần sau:** với mỗi cặp đang bán, hỏi "dịp này có lặp lại không, trên mẫu có in năm không". Dịp một lần thì ghi `once`; mẫu in năm thì nhắc đổi năm trước khi nhập lô mới.
 
 ### Đổi thước đo giữa chừng
 - **Sai:** loại ornament cai nghiện vì "chưa có mẫu pha lê bán mạnh", trong khi giữ đầu gối mới, San Diego cũng y như vậy.

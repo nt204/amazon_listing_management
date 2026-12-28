@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import type { AppIdea, AppReport } from "../lib/rnd/store-agent/app-report";
-import { demandGroup, demandWords, filterMarket, pageOneOf, strayKin, withoutStrayKin, type Demand, type MarketAsin } from "../lib/rnd/store-agent/core";
-import { easter, missedOccasion, occasionDemand, planLaunchMonth, reviewReport, staleSources } from "../lib/rnd/store-agent/review";
+import { demandGroup, demandWords, filterMarket, pageOneOf, strayKin, withoutStrayKin, type Demand, type MarketAsin, type ProductResult } from "../lib/rnd/store-agent/core";
+import { easter, missedOccasion, occasionDemand, oneTime, planLaunchMonth, reviewReport, staleSources, targetShare, wrongTop } from "../lib/rnd/store-agent/review";
 
 const NOW = new Date("2026-12-26T00:00:00Z");
 const asin = (id: string, title: string, niche = "grandma"): MarketAsin => ({ asin: id, niche, pt: "jewelry dish", material: "ceramic", form: "", title, sales: 60, basis: "asin", price: 16, reviews: 5, age: 100, parent: null });
@@ -79,4 +79,38 @@ test("số cũ so với ngày lập thì phải nói ra; có tháng chưa chốt
   assert.deepEqual(staleSources({ ...base, lastMonth: 12, openTo: "2026-12-24" }), []);
   assert.match(staleSources({ ...base, lastMonth: 12, openTo: "2026-12-24", marketDate: "2026-11-20" }).join(), /thị trường cũ 36 ngày/);
   assert.match(staleSources({ ...base, lastMonth: 12, openTo: "2026-12-24", marketDate: null }).join(), /không rõ số thị trường/);
+});
+
+test("nhãn khuyên làm tiếp không được đi với lời bảo ngừng, hay với dịp chỉ có một lần", () => {
+  const now = idea({ direction: "hien_co", niche: "army", label: "Còn tiềm năng" });
+  assert.match(problems(report([{ ...now, reason: "Bán nốt hàng có năm, không vẽ thêm." }])), /chọi với câu "Bán nốt"/);
+  assert.match(problems(report([{ ...now, niche: "250th anniversary" }])), /dịp chỉ có một lần/);
+  assert.equal(problems(report([{ ...now, niche: "250th anniversary", label: "Dịp một lần, không thêm mẫu", reason: "Không vẽ thêm." }])), "");
+  assert.equal(problems(report([{ ...now, reason: "Chỉ dùng chữ, không vẽ phù hiệu." }])), "");
+  assert.deepEqual(["50th anniversary", "class of 2027", "class of 2026"].map((n) => oneTime(n, NOW)), [false, false, true]);
+});
+
+test("một lời khách chỉ làm bằng chứng cho một ý", () => {
+  const edge = { seen: "", gap: "", ours: "", worth: "", quotes: [{ asin: "B0", text: "Good quality for the guy who has everything" }] };
+  assert.match(problems(report([idea({ niche: "sheriff", edge }), idea({ niche: "national guard", edge })])), /đã dùng ở ý sheriff × glass ornament/);
+  assert.equal(problems(report([idea({ niche: "sheriff", edge })])), "");
+});
+
+test("câu xếp hạng phải đúng với số từng SKU", () => {
+  const sku = (name: string, niche: string, perItem: number, q = 500) => ({ sku: name, niche, phoi: "bullet tumbler", totals: { perItem, q } }) as unknown as ProductResult;
+  const base = [{ niche: "christian", phoi: "bullet tumbler", profit: 10 }] as AppIdea["base"];
+  const skus = [sku("NAVY", "navy", 13.12), sku("GOD", "christian", 12.23), sku("ITBAN", "army", 20, 5)];
+  assert.match(wrongTop("Mẫu Man of God lãi mỗi cái cao nhất trong các cốc viên đạn.", { base }, [], skus) ?? "", /NAVY/);
+  assert.equal(wrongTop("Lãi mỗi cái cao nhất trong các cốc viên đạn.", { base }, [], [skus[1], skus[2]]), null, "mẫu bán vài cái không đem ra xếp hạng");
+  assert.equal(wrongTop("Lãi mỗi cái thuộc loại cao nhất.", { base }, [], skus), null);
+  assert.equal(wrongTop("Khay mẹ cô dâu và mẹ chú rể là hai khay lãi nhất của store.", { base }, [{ niche: "marine", phoi: "bullet tumbler", profit: 99 }] as AppReport["wins"], []), null);
+  assert.match(wrongTop("Cặp lãi nhất store.", { base }, [{ niche: "marine", phoi: "bullet tumbler", profit: 99 }, ...base] as AppReport["wins"], []) ?? "", /marine/);
+});
+
+test("mẫu đề xuất hẹp hơn nhóm đã cộng: tách riêng lượt gọi đúng mẫu", () => {
+  const cards = demand([["anniversary card", 28722], ["anniversary card for husband", 23257], ["anniversary card for son and daughter in law", 740]]);
+  assert.deepEqual(targetShare([{ text: "son and daughter in law anniversary" }], cards), { volume: 740, total: 52719, enough: false });
+  assert.equal(targetShare([{ text: "anniversary card" }], cards), null, "gọi đúng cả nhóm thì không tách");
+  assert.equal(targetShare(undefined, cards), null);
+  assert.equal(targetShare([{ text: "son in law" }], demand([["son in law card", 6000], ["anniversary card", 20000]]))?.enough, true);
 });

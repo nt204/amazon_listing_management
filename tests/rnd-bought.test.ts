@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { boughtTerms, ordersFor, otherNiches, skuFinder, type BoughtRow } from "../lib/rnd/store-agent/bought";
+import { boughtBy, boughtTerms, ordersFor, otherNiches, skuFinder, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import type { ProductResult } from "../lib/rnd/store-agent/core";
 
 const product = (sku: string, niche: string, phoi: string) => ({ sku, niche, phoi }) as ProductResult;
@@ -33,4 +33,11 @@ test("đơn của store cho một ngách: đúng phôi, không lẫn người nh
   const products = [product("T1", "sister", "ceramic tray"), product("A1", "sister", "glass ornament")];
   const { terms } = boughtTerms([row("T1", "grandma gifts", 4), row("T1", "great grandma gifts", 9), row("T1", "gifts from grandma", 7), row("A1", "grandma ornament", 5)], products);
   assert.equal(ordersFor(terms, "grandma", "ceramic tray"), 4);
+});
+
+test("đơn của đúng nhóm khách: nhiều cách gọi, bỏ chữ phải loại, đúng phôi", () => {
+  const t = (term: string, orders: number, phoi = "bullet tumbler"): BoughtTerm => ({ term, phoi, niches: [], skus: [], orders, clicks: 0, spend: 0, sales: 0 });
+  const terms = [t("army veteran gifts for men", 9), t("vietnam vet cup", 4), t("army veteran wife shirt", 3), t("army gifts", 50), t("army veteran mug", 7, "20oz tumbler")];
+  assert.equal(boughtBy(terms, "Bullet Tumbler", { text: "army veteran|vietnam vet", not: "wife" }), 13);
+  assert.equal(boughtBy(terms, "bullet tumbler", {}), 0);
 });
