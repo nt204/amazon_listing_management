@@ -1,7 +1,7 @@
 import { AGE_BUCKETS, AIS_BUCKETS, bucketLines } from "./aged-inventory";
 import type { InventoryTonRow } from "./inventory-ton-db";
 
-// Nội dung các cột gộp của tab TỒN (Volume, Số ngày lưu kho, Phí lưu kho theo số ngày, phí removal / liquidation) — dùng chung cho màn hình và file Excel.
+// Nội dung các cột gộp của tab TỒN (Volume, Số ngày lưu kho, Phí lưu kho theo số ngày) — dùng chung cho màn hình và file Excel.
 export interface InfoLine {
   label: string;
   value: string;
@@ -20,9 +20,5 @@ export function volumeLines(row: InventoryTonRow): InfoLine[] {
   const total = row.storage_volume == null ? "–" : formatVolume(row.storage_volume);
   return [{ label: "", value: `${item} / ${total}` }];
 }
-const feePair = (unit: number | null, total: number | null): InfoLine[] =>
-  unit == null || total == null ? [] : [{ label: "", value: `$${usdFmt.format(unit)} / $${usdFmt.format(total)}` }];
-export const removalLines = (row: InventoryTonRow) => feePair(row.removal_fee_unit, row.removal_fee_total);
-export const liquidationLines = (row: InventoryTonRow) => feePair(row.liquidation_fee_unit, row.liquidation_fee_total);
 export const ageLines = (row: InventoryTonRow): InfoLine[] => bucketLines(AGE_BUCKETS, row, (n) => intFmt.format(n));
 export const feeLines = (row: InventoryTonRow): InfoLine[] => bucketLines(AIS_BUCKETS, row, (n) => `$${usdFmt.format(n)}`);

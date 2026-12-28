@@ -2,7 +2,7 @@
 import ExcelJS from "exceljs";
 import { authorize, routeErrorResponse } from "@/lib/api-guard";
 import { requireStoreAccess } from "@/lib/accounting/access";
-import { ageLines, feeLines, liquidationLines, removalLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
+import { ageLines, feeLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
 import { queryInventoryTon } from "@/lib/accounting/inventory-ton-db";
 import { getDatabaseClient } from "@/lib/db";
 
@@ -72,8 +72,8 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "Volume 1 cái / tổng (cu.ft)", key: "volume_info", width: 18, fill: "FFFFFF00", lines: volumeLines },
     { header: "Số ngày lưu kho (cái)", key: "age_info", width: 17, fill: "FFFFFF00", lines: ageLines },
     { header: "Phí lưu kho theo số ngày", key: "aged_fee_info", width: 18, fill: "FFFFFF00", lines: feeLines },
-    { header: "Removal fee 1 cái / tổng", key: "removal_info", width: 18, fill: "FFFFFF00", lines: removalLines },
-    { header: "Liquidations fee 1 cái / tổng", key: "liquidation_info", width: 18, fill: "FFFFFF00", lines: liquidationLines },
+    { header: "Removal fee", key: "removal_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
+    { header: "Liquidations fee", key: "liquidation_fee_total", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: `Tổng phí lưu kho ${m.cur}`, key: "storage_total_usd", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: `Phí lưu kho ${m.next}`, key: "storage_next_month_usd", width: 13, fmt: money, fill: "FFFFFF00" },
   ];

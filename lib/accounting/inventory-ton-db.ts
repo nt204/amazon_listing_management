@@ -69,9 +69,7 @@ export interface InventoryTonRow extends AisBuckets, AgeUnits {
   /** Số cái đã nằm kho trên 180 ngày (dùng để sắp xếp cột Số ngày lưu kho) */
   units_over_180: number | null;
   /** Phí removal / liquidation cho 1 cái và cho toàn bộ hàng Available; null khi Amazon chưa có cân nặng */
-  removal_fee_unit: number | null;
   removal_fee_total: number | null;
-  liquidation_fee_unit: number | null;
   liquidation_fee_total: number | null;
   /** cu.ft / unit */
   item_volume: number | null;
@@ -460,9 +458,7 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         ...buckets,
         ...ageUnits,
         units_over_180: sumKnown([ageUnits.age_181_270, ageUnits.age_271_365, ageUnits.age_366_455, ageUnits.age_456_plus]),
-        removal_fee_unit: fees?.removal ?? null,
         removal_fee_total: fees ? fees.removal * available : null,
-        liquidation_fee_unit: fees?.liquidation ?? null,
         liquidation_fee_total: fees ? fees.liquidation * available : null,
         item_volume: own?.item_volume ?? null,
         storage_volume: sumKnown(sameAsin.map((d) => d.storage_volume)),

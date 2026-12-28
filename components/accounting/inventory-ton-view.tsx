@@ -6,7 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import type { InventoryTonResult, InventoryTonRow } from "@/lib/accounting/inventory-ton-db";
 import { AGE_BUCKETS, AIS_BUCKETS, sumKnown } from "@/lib/accounting/aged-inventory";
-import { ageLines, feeLines, formatVolume, liquidationLines, removalLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
+import { ageLines, feeLines, formatVolume, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
 import { ColumnNote } from "./column-note";
 import { PaginationBar } from "./pagination-bar";
@@ -28,7 +28,7 @@ interface Props {
 
 type Fmt = "text" | "int" | "dec" | "money" | "info";
 /** Cột gộp nhiều thông tin trong một ô: không phải một trường của dòng, vẽ bằng lines, sắp xếp theo sortBy */
-type InfoKey = "volume_info" | "age_info" | "aged_fee_info" | "removal_info" | "liquidation_info";
+type InfoKey = "volume_info" | "age_info" | "aged_fee_info";
 type Key = keyof InventoryTonRow | InfoKey;
 
 /** Số ngày ảnh AWD cũ hơn ảnh FBA (0 = cùng ngày / không có AWD). Crawler AWD hỏng thì cột AWD lặng lẽ lấy ảnh cũ
@@ -152,13 +152,13 @@ const FEE_NOTE = (
 const REMOVAL_NOTE = (
   <>
     <p>Phí Amazon thu khi rút hoặc hủy hàng khỏi kho FBA, tính theo cân nặng.</p>
-    <p>Tổng = phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
+    <p>= Phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
   </>
 );
 const LIQUIDATION_NOTE = (
   <>
     <p>Phí xử lý khi bán thanh lý qua Amazon, tính theo cân nặng. Chưa gồm 15% Amazon thu trên tiền thu hồi được.</p>
-    <p>Tổng = phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
+    <p>= Phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
   </>
 );
 const totalNote = (month: number) => <p>Ước tính tháng {month} = phí lưu kho thường (FBA + AWD) + phí lưu kho theo số ngày.</p>;
@@ -192,9 +192,9 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
       note: AGE_NOTE },
     { key: "aged_fee_info", label: "Phí lưu kho theo số ngày", width: 124, fmt: "info", head: YELLOW, align: "left", lines: feeLines, sortBy: "aged_surcharge_usd",
       note: FEE_NOTE },
-    { key: "removal_info", label: "Removal fee 1 cái / tổng", width: 124, fmt: "info", head: YELLOW, align: "left", lines: removalLines, sortBy: "removal_fee_total",
+    { key: "removal_fee_total", label: "Removal fee", width: 104, fmt: "money", head: YELLOW, align: "right",
       note: REMOVAL_NOTE },
-    { key: "liquidation_info", label: "Liquidations fee 1 cái / tổng", width: 124, fmt: "info", head: YELLOW, align: "left", lines: liquidationLines, sortBy: "liquidation_fee_total",
+    { key: "liquidation_fee_total", label: "Liquidations fee", width: 110, fmt: "money", head: YELLOW, align: "right",
       note: LIQUIDATION_NOTE },
     { key: "storage_total_usd", label: `Tổng phí lưu kho T${stockMonth}`, width: 118, fmt: "money", head: YELLOW, bold: true, align: "right",
       note: totalNote(stockMonth) },
@@ -301,6 +301,10 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
     for (const key of TOTAL_COLUMNS) {
       sums[key] = rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0);
     }
+    // Không dòng nào có cân nặng thì để trống, không hiện 0
+    for (const key of ["removal_fee_total", "liquidation_fee_total"] as const) {
+      sums[key] = sumKnown(rows.map((row) => row[key])) ?? undefined;
+    }
     return sums;
   }, [rows]);
 
@@ -327,8 +331,6 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
     return {
       volume_info: volume == null ? "" : formatVolume(volume),
       age_info: formatValue(total(AGE_BUCKETS.map((b) => b.key)), "int"),
-      removal_info: formatValue(total(["removal_fee_total"]), "money"),
-      liquidation_info: formatValue(total(["liquidation_fee_total"]), "money"),
       aged_fee_info: formatValue(total(AIS_BUCKETS.map((b) => b.key)), "money"),
     } satisfies Record<InfoKey, string>;
   }, [rows]);
