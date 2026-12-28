@@ -290,7 +290,7 @@ function DemandTable({ title, searched, list, group }: { title: string; searched
               {shown.map((w) => (
                 <tr key={w.keyword} className="border-t border-slate-100">
                   <td className="py-1.5 [overflow-wrap:anywhere]">{w.keyword}</td>
-                  <td className={cell}>{n(w.volume)}</td>{charted && <td className={cell}>{iqText(w.iq)}</td>}<td className={cell}>{n(w.products || null)}</td>{charted && <td className={cell}><VolumeSpark months={w.months} /></td>}<td className={cell}>{fullDay(w.date)}</td>
+                  <td className={cell}>{n(w.volume)}</td>{charted && <td className={cell}>{iqText(w.iq)}</td>}<td className={cell}>{n(w.products || null)}</td>{charted && <td className={cell}><VolumeSpark months={w.months} by={w.monthsBy} /></td>}<td className={cell}>{fullDay(w.date)}</td>
                 </tr>
               ))}
               {rest.length > 0 && (
@@ -398,7 +398,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
         {!idea.demand && <NumberTable head={["Keyword (Helium 10)", "Tháng thường", "Lúc tra", "IQ", "Sản phẩm", "12 tháng", "Ngày tra"].filter((h) => charted || (h !== "IQ" && h !== "12 tháng"))} minWidth={charted ? "min-w-[640px]" : ""}
           rows={keywords.map((k) => ({ key: k.keyword, cells: [
             k.keyword,
-            usualText(k.usual, k.basis), n(k.volume), ...(charted ? [iqText(k.iq)] : []), n(k.competing), ...(charted ? [<VolumeSpark key="v" months={k.months} />] : []), shortDay(k.fetchedAt),
+            usualText(k.usual, k.basis), n(k.volume), ...(charted ? [iqText(k.iq)] : []), n(k.competing), ...(charted ? [<VolumeSpark key="v" months={k.months} by={k.monthsBy} />] : []), shortDay(k.fetchedAt),
           ] }))} />}
         {!idea.demand && keywords.some((k) => k.basis === "uoc") && (
           <p className="mb-2 mt-1 text-[12px]/[16px] text-slate-700">Dấu ~ là ước tính.</p>

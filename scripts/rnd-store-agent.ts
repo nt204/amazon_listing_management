@@ -13,6 +13,7 @@
 //   … nhip     --store=X [--phoi=] [--niche=] [--by=niche|phoi|sku]  số bán từng tháng, % quảng cáo, % trả hàng
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
+//   … lich-su  --store=X [--kw="a;b"]                               lịch sử lượt tìm Helium 10 theo tháng cho từ khoá trong ideas.json (ghi kho chung, không tốn lượt Magnet)
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
 //   … quet     --store=X [--item=5000 --gift=10000] [--limit=100]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
@@ -29,13 +30,15 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { join } from "node:path";
 import postgres from "postgres";
 
+import { fetchVolumeHistory, H10_HISTORY_SOURCE, monthlyVolume } from "../lib/helium10-volume-history";
+import { writeKeywordMonths } from "../lib/niche-research/market-history";
 import { normalizeKeyword } from "../lib/ppc/search-volume";
 import { parseBoughtPastMonth } from "../lib/niche-research/types";
 import { ipRiskOf, makerOf } from "../lib/rnd/ip-risk";
 import {
   analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
-  type DemandWord, iqOf, lastYear, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
+  type DemandWord, iqOf, trendOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, PAID_ENOUGH, ruleFromWins, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
@@ -401,17 +404,18 @@ async function keywordInfo(raw: string[]): Promise<KeywordInfo[]> {
     // to_jsonb: DB chưa chạy migration 278 (thiếu cột iq_score) thì ra null chứ không lỗi
     sql`SELECT keyword_norm, search_volume, search_volume_trend, competing_products, (to_jsonb(v)->>'iq_score')::int AS iq, fetched_at::date::text AS d FROM keyword_search_volumes v
         WHERE marketplace = 'US' AND keyword_norm = ANY(${norms}) AND source LIKE 'helium10%'`,
-    sql`SELECT keyword_norm, to_char(month, 'YYYY-MM') AS month, search_volume FROM keyword_volume_monthly
-        WHERE marketplace = 'US' AND source = 'sellersprite' AND keyword_norm = ANY(${norms}) ORDER BY month`,
+    sql`SELECT keyword_norm, source, to_char(month, 'YYYY-MM') AS month, search_volume FROM keyword_volume_monthly
+        WHERE marketplace = 'US' AND source IN ('sellersprite', ${H10_HISTORY_SOURCE}) AND keyword_norm = ANY(${norms}) ORDER BY month`,
   ]);
   const by = new Map(vol.map((v) => [v.keyword_norm, v]));
+  const series = (keyword: string, source: string) => months.filter((m) => m.keyword_norm === keyword && m.source === source).map((m) => ({ month: m.month as string, volume: Number(m.search_volume) }));
   return norms.map((keyword) => {
     const v = by.get(keyword);
     const volume = num(v?.search_volume);
     return {
       keyword, volume: volume && volume > 0 ? volume : null, trend: num(v?.search_volume_trend), competing: num(v?.competing_products),
       fetchedAt: v?.d ?? null, iq: num(v?.iq) ?? iqOf(volume, num(v?.competing_products)),
-      months: months.filter((m) => m.keyword_norm === keyword).map((m) => ({ month: m.month, volume: Number(m.search_volume) })),
+      months: series(keyword, "sellersprite"), history: series(keyword, H10_HISTORY_SOURCE),
     };
   });
 }
@@ -951,6 +955,30 @@ async function volumeCommand() {
   }
 }
 
+/** Lịch sử lượt tìm Helium 10 cho mọi từ khoá trong ideas.json (hoặc --kw), để vẽ đường lên xuống. Từ đã có số tháng này thì bỏ qua. */
+async function historyCommand() {
+  const store = await storeOf();
+  const input = JSON.parse(readFileSync(join(editionDir(store.dir), "ideas.json"), "utf8")) as SavedIdeas;
+  const all = phrases().length ? phrases() : [...(input.current ?? []), ...input.ideas].flatMap((i) => [...i.keywords, ...((i as IdeaInput).targets ?? []).flatMap((t) => t.keywords)]);
+  const month = new Date().toISOString().slice(0, 7);
+  const info = await keywordInfo(all);
+  const need = info.filter((k) => !k.history?.some((h) => h.month === month)).map((k) => k.keyword);
+  process.env.DATABASE_URL = url;
+  const rows: Parameters<typeof writeKeywordMonths>[1] = [];
+  let got = 0;
+  try {
+    const failed = await fetchVolumeHistory(need, (keyword, points) => {
+      got++;
+      for (const m of monthlyVolume(points)) rows.push({ marketplace: "US", keyword_norm: keyword, month: `${m.month}-01`, source: H10_HISTORY_SOURCE, search_volume: m.volume });
+    });
+    if (failed.length) console.log(`Helium 10 không có lịch sử: ${failed.join("; ")}`);
+  } finally {
+    const write = postgres(url, { max: 1, connect_timeout: 20 });
+    try { await writeKeywordMonths(write, rows); } finally { await write.end({ timeout: 2 }); }
+    console.log(`${store.name}: ${info.length} từ khoá, đã có sẵn ${info.length - need.length}, lấy thêm ${got}/${need.length}, ghi ${fmt(rows.length)} dòng tháng`);
+  }
+}
+
 /** Thư mục của bản đang làm: --ban=v2 → <STORE>/v2/. */
 function editionDir(storeDir: string): string {
   const name = opt("ban");
@@ -1002,7 +1030,7 @@ async function saveCommand() {
     return { item: g.item.filter(ours), gift: g.gift.filter(ours) };
   });
   // Bản từ khoá trên máy không có điểm IQ và số từng tháng: lấy thêm cho đúng các từ sẽ hiện ra
-  for (const k of await keywordInfo(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : [])))) Object.assign(kwRow.get(k.keyword) ?? {}, { iq: k.iq ?? null, months: lastYear(k.months) });
+  for (const k of await keywordInfo(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : [])))) Object.assign(kwRow.get(k.keyword) ?? {}, { iq: k.iq ?? null, ...trendOf(k) });
   const sumOf = (words: string[], min: number, names: string[]) => demandGroup(words.map((k) => kwRow.get(k)!), min, names);
   // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
   const kinds = Object.entries(input.nicheKinds ?? {});
@@ -1143,7 +1171,7 @@ async function saveCommand() {
     const terms = demandTerms(askFilter(idea));
     const demand = rule && groups ? {
       item: sumOf(groups.item, rule.item, terms.niche), gift: sumOf(groups.gift, rule.gift, terms.niche), from: dates[0] ?? null, to: dates.at(-1) ?? null, terms,
-      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing, iq: k.iq ?? null, months: lastYear(k.months) })),
+      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing, iq: k.iq ?? null, ...trendOf(k) })),
     } : null;
     const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
     const gates = {
@@ -1309,7 +1337,7 @@ async function publishCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
-  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand,
+  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand,
 };
 
 async function main() {

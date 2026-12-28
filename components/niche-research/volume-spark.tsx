@@ -7,8 +7,8 @@ const H = 30;
 const PAD = 3;
 const label = (month: string) => `T${Number(month.slice(5, 7))}/${month.slice(2, 4)}`;
 
-/** Lượt tìm 12 tháng (SellerSprite) của một từ khoá. Bình thường ghi tháng cao nhất, rê chuột tới tháng nào thì ghi tháng đó. */
-export function VolumeSpark({ months }: { months: Array<{ month: string; volume: number }> | undefined }) {
+/** Lượt tìm 12 tháng của một từ khoá. Nguồn khác Helium 10 thì ghi rõ, vì các cột bên cạnh là số Helium 10. Bình thường ghi tháng cao nhất, rê chuột tới tháng nào thì ghi tháng đó. */
+export function VolumeSpark({ months, by }: { months: Array<{ month: string; volume: number }> | undefined; by?: "h10" | "sellersprite" }) {
   const [at, setAt] = useState<number | null>(null);
   if (!months || months.length < 2) return <span className="text-slate-700">chưa có</span>;
   const max = Math.max(...months.map((m) => m.volume), 1);
@@ -32,6 +32,7 @@ export function VolumeSpark({ months }: { months: Array<{ month: string; volume:
         <circle cx={points[on].x} cy={points[on].y} r={2.75} fill="#0369a1" />
       </svg>
       <span aria-hidden="true" className="text-[12px]/[16px] text-slate-900">{at == null && "cao nhất "}{text}</span>
+      {by !== "h10" && <span className="text-[12px]/[16px] text-slate-700">SellerSprite</span>}
     </span>
   );
 }
