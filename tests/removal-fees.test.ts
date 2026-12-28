@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { disposalFees } from "../lib/accounting/removal-fees";
+import { disposalFees, liquidationNet } from "../lib/accounting/removal-fees";
 
 test("Standard: đúng từng bậc cân nặng", () => {
   const f = (w: number) => disposalFees(w, "Standard-Size");
@@ -18,4 +18,11 @@ test("Oversize dùng bảng giá riêng", () => {
 test("thiếu cân nặng hoặc size tier → để trống", () => {
   assert.equal(disposalFees(null, "Standard-Size"), null);
   assert.equal(disposalFees(1, null), null);
+});
+
+test("tiền thanh lý còn lại = 5% giá bán − 15% của số đó − phí xử lý; thiếu giá thì trống", () => {
+  assert.equal(liquidationNet(20, 0.3)!.toFixed(4), "0.5500");
+  assert.equal(liquidationNet(6, 0.35)!.toFixed(4), "-0.0950");
+  assert.equal(liquidationNet(null, 0.3), null);
+  assert.equal(liquidationNet(0, 0.3), null);
 });

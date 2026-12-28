@@ -6,7 +6,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import type { InventoryTonResult, InventoryTonRow } from "@/lib/accounting/inventory-ton-db";
 import { AGE_BUCKETS, AIS_BUCKETS, sumKnown } from "@/lib/accounting/aged-inventory";
-import { ageLines, feeLines, formatVolume, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
+import { ageLines, feeLines, formatVolume, projectedFeeLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
 import { ColumnNote } from "./column-note";
 import { PaginationBar } from "./pagination-bar";
@@ -28,7 +28,7 @@ interface Props {
 
 type Fmt = "text" | "int" | "dec" | "money" | "info";
 /** Cột gộp nhiều thông tin trong một ô: không phải một trường của dòng, vẽ bằng lines, sắp xếp theo sortBy */
-type InfoKey = "volume_info" | "age_info" | "aged_fee_info";
+type InfoKey = "volume_info" | "age_info" | "aged_fee_info" | "projected_fee_info";
 type Key = keyof InventoryTonRow | InfoKey;
 
 /** Số ngày ảnh AWD cũ hơn ảnh FBA (0 = cùng ngày / không có AWD). Crawler AWD hỏng thì cột AWD lặng lẽ lấy ảnh cũ
@@ -134,19 +134,29 @@ const STOCKOUT_NOTE = (
   </>
 );
 const AGE_NOTE = <p>Số ngày nằm kho: số cái. Ví dụ “181–270: 31” là 31 cái đã nằm 181–270 ngày.</p>;
+const AIS_RATE_TABLE = (
+  <table className="w-full">
+    <tbody>
+      {AIS_BUCKETS.map((b) => (
+        <tr key={b.key}>
+          <td className="whitespace-nowrap pr-3">{b.label} ngày</td>
+          <td className="whitespace-nowrap">{b.rate}</td>
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
 const FEE_NOTE = (
   <>
     <p>Phí Amazon thu thêm mỗi tháng, chỉ cho hàng nằm kho từ 181 ngày = số cái × volume 1 cái × đơn giá:</p>
-    <table className="w-full">
-      <tbody>
-        {AIS_BUCKETS.map((b) => (
-          <tr key={b.key}>
-            <td className="whitespace-nowrap pr-3">{b.label} ngày</td>
-            <td className="whitespace-nowrap">{b.rate}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    {AIS_RATE_TABLE}
+  </>
+);
+const PROJECTED_FEE_NOTE = (
+  <>
+    <p>Nếu toàn bộ hàng sẵn bán nằm tới mốc đó thì mỗi tháng bị thu bao nhiêu.</p>
+    <p>= Tổng volume × đơn giá lưu kho thường (tháng 1–9 $0.78, tháng 10–12 $2.40 mỗi cu.ft, lấy theo tháng đang xem). Từ 181 ngày cộng thêm:</p>
+    {AIS_RATE_TABLE}
   </>
 );
 const REMOVAL_NOTE = (
@@ -157,8 +167,8 @@ const REMOVAL_NOTE = (
 );
 const LIQUIDATION_NOTE = (
   <>
-    <p>Phí xử lý khi bán thanh lý qua Amazon, tính theo cân nặng. Chưa gồm 15% Amazon thu trên tiền thu hồi được.</p>
-    <p>= Phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
+    <p>Tiền còn lại nếu bán thanh lý hết hàng sẵn bán (Available). Số âm là lỗ.</p>
+    <p>1 cái = 5% giá bán − 15% Amazon thu trên số đó − phí xử lý theo cân nặng. Trống là thiếu giá bán hoặc cân nặng.</p>
   </>
 );
 const totalNote = (month: number) => <p>Ước tính tháng {month} = phí lưu kho thường (FBA + AWD) + phí hàng trên 180 ngày.</p>;
@@ -192,9 +202,11 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
       note: AGE_NOTE },
     { key: "aged_fee_info", label: "Phí lưu kho tháng (hàng >180 ngày)", width: 124, fmt: "info", head: YELLOW, align: "left", lines: feeLines, sortBy: "aged_surcharge_usd",
       note: FEE_NOTE },
+    { key: "projected_fee_info", label: "Phí lưu kho quá hạn dự kiến", width: 124, fmt: "info", head: YELLOW, align: "left", lines: projectedFeeLines, sortBy: "storage_volume",
+      note: PROJECTED_FEE_NOTE },
     { key: "removal_fee_total", label: "Removal fee", width: 104, fmt: "money", head: YELLOW, align: "right",
       note: REMOVAL_NOTE },
-    { key: "liquidation_fee_total", label: "Liquidations fee", width: 110, fmt: "money", head: YELLOW, align: "right",
+    { key: "liquidation_fee_total", label: "Tiền thanh lý nhận về", width: 110, fmt: "money", head: YELLOW, align: "right",
       note: LIQUIDATION_NOTE },
     { key: "storage_total_usd", label: `Tổng phí lưu kho T${stockMonth}`, width: 118, fmt: "money", head: YELLOW, bold: true, align: "right",
       note: totalNote(stockMonth) },
@@ -332,6 +344,8 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
       volume_info: volume == null ? "" : formatVolume(volume),
       age_info: formatValue(total(AGE_BUCKETS.map((b) => b.key)), "int"),
       aged_fee_info: formatValue(total(AIS_BUCKETS.map((b) => b.key)), "money"),
+      // Mỗi mốc là một giả định riêng, không cộng lại với nhau
+      projected_fee_info: "",
     } satisfies Record<InfoKey, string>;
   }, [rows]);
 

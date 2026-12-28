@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { AGE_BUCKETS, AIS_BUCKETS, bucketLines } from "../lib/accounting/aged-inventory";
+import { AGE_BUCKETS, AIS_BUCKETS, bucketLines, projectedStorageFees } from "../lib/accounting/aged-inventory";
 import { parseFbaInventoryReport } from "../lib/accounting/live-inventory";
 
 const header = ["snapshot-date", "sku", "asin", "available", "inbound-quantity", "Total Reserved Quantity", "item-volume", "storage-volume", ...AIS_BUCKETS.map((b) => b.report)];
@@ -37,4 +37,13 @@ test("số cái theo tuổi hàng: chỉ hiện khoảng khác 0, toàn 0 hiện
   assert.deepEqual(lines[0], [{ label: "181–270", value: "5" }, { label: "271–365", value: "41" }]);
   assert.deepEqual(lines[1], [{ label: "", value: "0" }]);
   assert.deepEqual(lines[2], []);
+});
+
+test("phí dự tính: mốc nào cũng có phí lưu kho thường, từ 181 ngày cộng phí tồn lâu, từ 366 ngày không thấp hơn mức theo cái", () => {
+  const fees = (v: number | null, n: number, rate: number) => projectedStorageFees(v, n, rate).map((b) => Number(b.fee.toFixed(2)));
+  assert.deepEqual(projectedStorageFees(10, 100, 0.78).slice(0, 3).map((b) => b.label), ["0–90", "91–180", "181–210"]);
+  assert.deepEqual(fees(10, 100, 0.78), [7.8, 7.8, 12.8, 17.8, 22.8, 62.3, 64.8, 66.8, 76.8, 86.8]);
+  assert.deepEqual(fees(4, 151, 0).slice(-2), [45.3, 52.85]);
+  assert.deepEqual(fees(null, 5, 2.4), []);
+  assert.deepEqual(fees(0, 0, 2.4), []);
 });

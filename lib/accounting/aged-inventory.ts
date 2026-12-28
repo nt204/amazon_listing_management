@@ -10,16 +10,16 @@ export const AGE_BUCKETS = [
   { key: "age_456_plus", report: "inv-age-456-plus-days", label: "456+" },
 ] as const;
 
-/** Phụ phí tồn kho lâu (Aged Inventory Surcharge). rate = bảng giá Amazon từ 16/01/2026, chỉ để chú thích, không dùng để tính. */
+/** Phụ phí tồn kho lâu (Aged Inventory Surcharge). Đơn giá mỗi tháng từ 16/01/2026: perCuFt × volume, từ 366 ngày lấy mức cao hơn giữa đó và perUnit × số cái. */
 export const AIS_BUCKETS = [
-  { key: "ais_181_210", report: "estimated-ais-181-210-days", label: "181–210", rate: "$0.50/cu.ft" },
-  { key: "ais_211_240", report: "estimated-ais-211-240-days", label: "211–240", rate: "$1.00/cu.ft" },
-  { key: "ais_241_270", report: "estimated-ais-241-270-days", label: "241–270", rate: "$1.50/cu.ft" },
-  { key: "ais_271_300", report: "estimated-ais-271-300-days", label: "271–300", rate: "$5.45/cu.ft" },
-  { key: "ais_301_330", report: "estimated-ais-301-330-days", label: "301–330", rate: "$5.70/cu.ft" },
-  { key: "ais_331_365", report: "estimated-ais-331-365-days", label: "331–365", rate: "$5.90/cu.ft" },
-  { key: "ais_366_455", report: "estimated-ais-366-455-days", label: "366–455", rate: "$6.90/cu.ft (ít nhất $0.30/cái)" },
-  { key: "ais_456_plus", report: "estimated-ais-456-plus-days", label: "456+", rate: "$7.90/cu.ft (ít nhất $0.35/cái)" },
+  { key: "ais_181_210", report: "estimated-ais-181-210-days", label: "181–210", perCuFt: 0.5, perUnit: 0, rate: "$0.50/cu.ft" },
+  { key: "ais_211_240", report: "estimated-ais-211-240-days", label: "211–240", perCuFt: 1.0, perUnit: 0, rate: "$1.00/cu.ft" },
+  { key: "ais_241_270", report: "estimated-ais-241-270-days", label: "241–270", perCuFt: 1.5, perUnit: 0, rate: "$1.50/cu.ft" },
+  { key: "ais_271_300", report: "estimated-ais-271-300-days", label: "271–300", perCuFt: 5.45, perUnit: 0, rate: "$5.45/cu.ft" },
+  { key: "ais_301_330", report: "estimated-ais-301-330-days", label: "301–330", perCuFt: 5.7, perUnit: 0, rate: "$5.70/cu.ft" },
+  { key: "ais_331_365", report: "estimated-ais-331-365-days", label: "331–365", perCuFt: 5.9, perUnit: 0, rate: "$5.90/cu.ft" },
+  { key: "ais_366_455", report: "estimated-ais-366-455-days", label: "366–455", perCuFt: 6.9, perUnit: 0.3, rate: "$6.90/cu.ft (ít nhất $0.30/cái)" },
+  { key: "ais_456_plus", report: "estimated-ais-456-plus-days", label: "456+", perCuFt: 7.9, perUnit: 0.35, rate: "$7.90/cu.ft (ít nhất $0.35/cái)" },
 ] as const;
 
 type Bucket = { key: string; report: string; label: string };
@@ -46,4 +46,19 @@ export function bucketLines(buckets: readonly Bucket[], row: object, format: (n:
   if (!known.length) return [];
   const lines = known.filter((b) => values[b.key] !== 0).map((b) => ({ label: b.label, value: format(values[b.key]!) }));
   return lines.length ? lines : [{ label: "", value: format(0) }];
+}
+
+/** Dưới 181 ngày chỉ có phí lưu kho thường */
+const BASE_ONLY = ["0–90", "91–180"].map((label) => ({ label, perCuFt: 0, perUnit: 0 }));
+
+/**
+ * Phí lưu kho mỗi tháng NẾU toàn bộ hàng sẵn bán nằm kho tới từng mốc = phí lưu kho thường (baseRate/cu.ft) + phí tồn lâu của mốc đó.
+ * Thiếu volume hoặc hết hàng → không có dòng nào.
+ */
+export function projectedStorageFees(volume: number | null, units: number, baseRate: number): { label: string; fee: number }[] {
+  if (volume == null || units <= 0) return [];
+  return [...BASE_ONLY, ...AIS_BUCKETS].map((b) => ({
+    label: b.label,
+    fee: volume * baseRate + Math.max(volume * b.perCuFt, units * b.perUnit),
+  }));
 }

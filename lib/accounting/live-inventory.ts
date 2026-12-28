@@ -31,6 +31,8 @@ export interface LiveInventoryRow {
   /** FBA: "item-volume" (cu.ft / unit) và "storage-volume" (cu.ft đang chiếm kho) */
   itemVolume?: number | null;
   storageVolume?: number | null;
+  /** FBA: "your-price" (USD) */
+  yourPrice?: number | null;
 }
 
 export interface ParsedLiveInventory {
@@ -85,6 +87,7 @@ function mergeBySku(rows: LiveInventoryRow[]): LiveInventoryRow[] {
         prev.ageUnits = a ? mapBuckets(AGE_BUCKETS, (key) => sumKnown([a[key], b[key]])) : b;
       }
       prev.itemVolume ??= r.itemVolume;
+      prev.yourPrice ??= r.yourPrice;
       if (r.storageVolume != null) prev.storageVolume = (prev.storageVolume ?? 0) + r.storageVolume;
       prev.fnsku ||= r.fnsku;
       prev.asin ||= r.asin;
@@ -118,6 +121,7 @@ export function parseFbaInventoryReport(content: string): ParsedLiveInventory {
     storageCost: ["estimated-storage-cost-next-month"],
     itemVolume: ["item-volume"],
     storageVolume: ["storage-volume"],
+    yourPrice: ["your-price"],
     ...Object.fromEntries([...AIS_BUCKETS, ...AGE_BUCKETS].map((b) => [b.key, [b.report]])),
   });
   if (c.inbound < 0 || c.reserved < 0) throw new Error("File FBA Inventory thiếu cột inbound-quantity / Total Reserved Quantity.");
@@ -141,6 +145,7 @@ export function parseFbaInventoryReport(content: string): ParsedLiveInventory {
       ageUnits: mapBuckets(AGE_BUCKETS, (key) => (c[key] >= 0 ? toMoney(r[c[key]]) : null)),
       itemVolume: c.itemVolume >= 0 ? toMoney(r[c.itemVolume]) : null,
       storageVolume: c.storageVolume >= 0 ? toMoney(r[c.storageVolume]) : null,
+      yourPrice: c.yourPrice >= 0 ? toMoney(r[c.yourPrice]) : null,
     });
   }
   return { rows: mergeBySku(rows), reportLabel };
@@ -198,6 +203,7 @@ export async function replaceLiveInventory(
     estimated_ais_cost: r.aisCost ?? null,
     item_volume: r.itemVolume ?? null,
     storage_volume: r.storageVolume ?? null,
+    your_price: r.yourPrice ?? null,
     ...mapBuckets(AIS_BUCKETS, (key) => r.aisBuckets?.[key] ?? null),
     ...mapBuckets(AGE_BUCKETS, (key) => r.ageUnits?.[key] ?? null),
     report_label: parsed.reportLabel,
@@ -223,6 +229,7 @@ export async function replaceLiveInventory(
     estimated_ais_cost: r.aisCost ?? null,
     item_volume: r.itemVolume ?? null,
     storage_volume: r.storageVolume ?? null,
+    your_price: r.yourPrice ?? null,
     ...mapBuckets(AIS_BUCKETS, (key) => r.aisBuckets?.[key] ?? null),
     ...mapBuckets(AGE_BUCKETS, (key) => r.ageUnits?.[key] ?? null),
   }));

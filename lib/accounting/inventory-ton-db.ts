@@ -2,7 +2,7 @@ import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
 import { loadStockRows, stockThresholds } from "./lark-insight-tools";
-import { disposalFees } from "./removal-fees";
+import { disposalFees, liquidationNet } from "./removal-fees";
 import { daysUntilStockout, STOCKOUT_HISTORY_DAYS } from "./stockout-forecast";
 import { shiftDate, vnToday } from "./lark-insights-calc";
 import { AGE_BUCKETS, AIS_BUCKETS, mapBuckets, sumKnown, type AgeUnits, type AisBuckets } from "./aged-inventory";
@@ -68,13 +68,18 @@ export interface InventoryTonRow extends AisBuckets, AgeUnits {
   aged_surcharge_usd: number | null;
   /** Số cái đã nằm kho trên 180 ngày (dùng để sắp xếp cột Số ngày lưu kho) */
   units_over_180: number | null;
-  /** Phí removal / liquidation cho 1 cái và cho toàn bộ hàng Available; null khi Amazon chưa có cân nặng */
+  /** Phí removal cho toàn bộ hàng Available; null khi Amazon chưa có cân nặng */
   removal_fee_total: number | null;
+  /** Tiền còn lại nếu thanh lý toàn bộ hàng Available (âm = lỗ); null khi thiếu cân nặng hoặc giá bán */
   liquidation_fee_total: number | null;
   /** cu.ft / unit */
   item_volume: number | null;
   /** Tổng cu.ft theo báo cáo Amazon = Available × item_volume (đối chiếu 882/882 dòng ngày 26/12/2026), không gồm Reserved / Inbound */
   storage_volume: number | null;
+  /** Số cái sẵn bán (Available) ở FBA, cùng phạm vi với storage_volume */
+  available_units: number;
+  /** Đơn giá lưu kho thường FBA (USD / cu.ft / tháng) của tháng đang xem */
+  fba_storage_rate: number;
   /** = storage_monthly_usd + aged_surcharge_usd */
   storage_total_usd: number | null;
   /** Ngày dự kiến hết hàng (YYYY-MM-DD) hoặc "Đã hết" / "Sắp hết" / "Trên 1 năm" / "Không bán" / "Chưa tới kho"; null = hết hàng và 1 năm qua không bán */
@@ -257,8 +262,9 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         AND (available + reserved > 0 OR COALESCE(estimated_storage_cost, 0) > 0)
     `,
     // Thể tích + phụ phí tồn lâu từng khoảng tuổi, của đúng ngày đang xem
-    sql<({ sku: string; asin: string | null; available: number; weight_lb: number | null; size_tier: string | null; item_volume: number | null; storage_volume: number | null; ais_total: number | null } & AisBuckets & AgeUnits)[]>`
+    sql<({ sku: string; asin: string | null; available: number; weight_lb: number | null; size_tier: string | null; your_price: number | null; item_volume: number | null; storage_volume: number | null; ais_total: number | null } & AisBuckets & AgeUnits)[]>`
       SELECT UPPER(TRIM(d.sku)) AS sku, UPPER(TRIM(d.asin)) AS asin, d.available, w.weight_lb::float AS weight_lb, w.size_tier,
+             d.your_price::float AS your_price,
              item_volume::float AS item_volume, storage_volume::float AS storage_volume,
              estimated_ais_cost::float AS ais_total,
              ais_181_210::float AS ais_181_210, ais_211_240::float AS ais_211_240,
@@ -425,6 +431,7 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       const buckets = mapBuckets(AIS_BUCKETS, (key) => sumKnown(sameAsin.map((d) => d[key])));
       const ageUnits = mapBuckets(AGE_BUCKETS, (key) => sumKnown(sameAsin.map((d) => d[key])));
       const fees = own ? disposalFees(own.weight_lb, own.size_tier) : null;
+      const liquidation = own && fees ? liquidationNet(own.your_price, fees.liquidation) : null;
       const available = sameAsin.reduce((s, d) => s + d.available, 0);
       // Ngày nạp trước migration 273 chỉ có số tổng của ngày đó (estimated_ais_cost)
       const agedSurcharge = sumKnown(Object.values(buckets)) ?? sumKnown(sameAsin.map((d) => d.ais_total));
@@ -459,9 +466,11 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         ...ageUnits,
         units_over_180: sumKnown([ageUnits.age_181_270, ageUnits.age_271_365, ageUnits.age_366_455, ageUnits.age_456_plus]),
         removal_fee_total: fees ? fees.removal * available : null,
-        liquidation_fee_total: fees ? fees.liquidation * available : null,
+        liquidation_fee_total: liquidation == null ? null : liquidation * available,
         item_volume: own?.item_volume ?? null,
         storage_volume: sumKnown(sameAsin.map((d) => d.storage_volume)),
+        available_units: available,
+        fba_storage_rate: stockFbaRate,
         storage_total_usd: storageMonthly == null ? null : storageMonthly + (agedSurcharge ?? 0),
         stockout_date: stockoutDates.get(skuUpper) ?? ((total ?? 0) > 0 ? "Chưa tới kho" : null),
       };

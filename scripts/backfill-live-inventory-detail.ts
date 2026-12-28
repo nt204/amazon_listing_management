@@ -1,5 +1,5 @@
 /**
- * Điền thể tích, số cái theo tuổi hàng và phụ phí từng khoảng (migration 273–274) vào ảnh chụp FBA ĐÃ CÓ
+ * Điền thể tích, giá bán, số cái theo tuổi hàng và phụ phí từng khoảng (migration 273–276) vào ảnh chụp FBA ĐÃ CÓ
  * trong accounting_live_inventory_daily, đọc từ file 06_FbaInventory trên R2. Chỉ UPDATE dòng còn trống, không thêm
  * dòng, không đổi số tồn. Ngày ảnh chụp = snapshot-date trong file − 1 (như lib/accounting/live-inventory.ts).
  *
@@ -45,15 +45,17 @@ async function main() {
         available: r.available,
         item_volume: r.itemVolume ?? null,
         storage_volume: r.storageVolume ?? null,
+        your_price: r.yourPrice ?? null,
         ...mapBuckets(AIS_BUCKETS, (key) => r.aisBuckets?.[key] ?? null),
         ...mapBuckets(AGE_BUCKETS, (key) => r.ageUnits?.[key] ?? null),
       }));
-      const columns = ["item_volume", "storage_volume", ...AIS_BUCKETS.map((b) => b.key), ...AGE_BUCKETS.map((b) => b.key)];
+      const columns = ["item_volume", "storage_volume", "your_price", ...AIS_BUCKETS.map((b) => b.key), ...AGE_BUCKETS.map((b) => b.key)];
       // Chỉ khớp dòng cùng số Available: ảnh chụp trên DB phải đúng là của file này
       const values = sql`jsonb_populate_recordset(NULL::accounting_live_inventory_daily, ${sql.json(detail)}) v`;
       const where = sql`
         WHERE d.store_id = ${storeId} AND d.source = ${"FBA"} AND d.snapshot_date = ${snapshotDate}
-          AND d.sku = v.sku AND d.available = v.available AND d.item_volume IS NULL AND d.age_0_90 IS NULL
+          AND d.sku = v.sku AND d.available = v.available
+          AND ((d.item_volume IS NULL AND d.age_0_90 IS NULL) OR (d.your_price IS NULL AND v.your_price IS NOT NULL))
       `;
       const updated = dryRun
         ? (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM accounting_live_inventory_daily d, ${values} ${where}`)[0].n

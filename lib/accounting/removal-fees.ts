@@ -33,7 +33,7 @@ const OVERSIZE: RateCard = {
 
 export interface DisposalFees {
   removal: number;
-  /** Chỉ phí xử lý; Amazon còn thu thêm 15% trên tiền thu hồi được */
+  /** Chỉ phí xử lý; 15% trên tiền thu hồi tính ở liquidationNet */
   liquidation: number;
 }
 
@@ -51,4 +51,15 @@ export function disposalFees(weightLb: number | null, sizeTier: string | null): 
     removal: cents(card.over.removal + card.over.removalPerLb * extra),
     liquidation: cents(card.over.liquidation + card.over.liquidationPerLb * extra),
   };
+}
+
+/** Tiền bán thanh lý ước bằng 5% giá bán (kế toán chốt 28/12/2026; thu hồi thật T1–T11/2026: 5,9% giá bán trên 170 SKU) */
+const LIQUIDATION_RECOVERY_RATE = 0.05;
+/** Amazon thu 15% trên tiền bán thanh lý */
+const LIQUIDATION_REFERRAL_RATE = 0.15;
+
+/** Tiền còn lại khi thanh lý 1 cái = 5% giá bán − 15% của số đó − phí xử lý; âm = lỗ. null khi thiếu giá bán */
+export function liquidationNet(price: number | null, processingFee: number): number | null {
+  if (price == null || !(price > 0)) return null;
+  return price * LIQUIDATION_RECOVERY_RATE * (1 - LIQUIDATION_REFERRAL_RATE) - processingFee;
 }

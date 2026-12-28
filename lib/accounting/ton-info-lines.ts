@@ -1,7 +1,7 @@
-import { AGE_BUCKETS, AIS_BUCKETS, bucketLines } from "./aged-inventory";
+import { AGE_BUCKETS, AIS_BUCKETS, bucketLines, projectedStorageFees } from "./aged-inventory";
 import type { InventoryTonRow } from "./inventory-ton-db";
 
-// Nội dung các cột gộp của tab TỒN (Volume, Số ngày lưu kho, Phí lưu kho tháng của hàng >180 ngày) — dùng chung cho màn hình và file Excel.
+// Nội dung các cột gộp của tab TỒN (Volume, Số ngày lưu kho, Phí lưu kho tháng của hàng >180 ngày, Phí lưu kho quá hạn dự kiến) — dùng chung cho màn hình và file Excel.
 export interface InfoLine {
   label: string;
   value: string;
@@ -21,4 +21,8 @@ export function volumeLines(row: InventoryTonRow): InfoLine[] {
   return [{ label: "", value: `${item} / ${total}` }];
 }
 export const ageLines = (row: InventoryTonRow): InfoLine[] => bucketLines(AGE_BUCKETS, row, (n) => intFmt.format(n));
+/** Phí hiện tại theo báo cáo Amazon */
 export const feeLines = (row: InventoryTonRow): InfoLine[] => bucketLines(AIS_BUCKETS, row, (n) => `$${usdFmt.format(n)}`);
+/** Phí dự kiến nếu toàn bộ hàng nằm tới từng mốc, không phải phí hiện tại */
+export const projectedFeeLines = (row: InventoryTonRow): InfoLine[] =>
+  projectedStorageFees(row.storage_volume, row.available_units, row.fba_storage_rate).map((b) => ({ label: b.label, value: `$${usdFmt.format(b.fee)}` }));
