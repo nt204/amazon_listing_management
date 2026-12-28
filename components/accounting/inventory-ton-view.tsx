@@ -1,11 +1,14 @@
 "use client";
 
-import { forwardRef, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
+import { forwardRef, useCallback, useDeferredValue, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { CaretDownIcon, CaretUpIcon, MagnifyingGlassIcon, SlidersHorizontalIcon, XIcon } from "@phosphor-icons/react";
 import type { InventoryTonResult, InventoryTonRow } from "@/lib/accounting/inventory-ton-db";
+import { AGE_BUCKETS, AIS_BUCKETS, sumKnown } from "@/lib/accounting/aged-inventory";
+import { ageLines, feeLines, formatVolume, liquidationLines, removalLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
 import { getOptimizedThumbnailUrl } from "@/lib/image-client";
+import { ColumnNote } from "./column-note";
 import { PaginationBar } from "./pagination-bar";
 import { ColumnManagerModal, type ColumnConfig } from "./column-manager-modal";
 
@@ -23,8 +26,10 @@ interface Props {
   onStockDateChange: (date: string) => void;
 }
 
-type Fmt = "text" | "int" | "dec" | "money";
-type Key = keyof InventoryTonRow;
+type Fmt = "text" | "int" | "dec" | "money" | "info";
+/** Cột gộp nhiều thông tin trong một ô: không phải một trường của dòng, vẽ bằng lines, sắp xếp theo sortBy */
+type InfoKey = "volume_info" | "age_info" | "aged_fee_info" | "removal_info" | "liquidation_info";
+type Key = keyof InventoryTonRow | InfoKey;
 
 /** Số ngày ảnh AWD cũ hơn ảnh FBA (0 = cùng ngày / không có AWD). Crawler AWD hỏng thì cột AWD lặng lẽ lấy ảnh cũ
  *  (BOZSPACER 04/12/2026: Amazon đổi nút "AWD Reports" → "Reports", app hiện AWD của 02/12) → phải báo trên màn hình. */
@@ -47,6 +52,10 @@ interface Col {
   bold?: boolean;
   align?: "left" | "center" | "right";
   hint?: string;
+  /** Chú thích hiện ngay khi rê chuột vào tiêu đề (thay cho hint) */
+  note?: ReactNode;
+  lines?: (row: InventoryTonRow) => InfoLine[];
+  sortBy?: keyof InventoryTonRow;
 }
 
 const ORANGE = "#ff9900";
@@ -56,10 +65,11 @@ const CREAM = "#fff2cc";
 const GREEN = "#b7e1cd";
 const FROZEN = 4;
 const ROW_HEIGHT = 52;
-const TOTAL_COLUMNS: Key[] = [
+const INFO_LINE_HEIGHT = 17;
+const TOTAL_COLUMNS: (keyof InventoryTonRow)[] = [
   "ton_dau_nam", "gtri_dau_nam", "sl_di_hang", "tien_hang", "luong_ban", "ton",
-  "fba_total", "awd_total", "total_amazon", "gtri_ton", "storage_daily_usd", "storage_monthly_usd", "storage_next_month_usd",
-  "aged_surcharge_usd", "storage_total_usd",
+  "fba_total", "awd_total", "total_amazon", "gtri_ton", "storage_next_month_usd",
+  "storage_total_usd",
 ];
 // Ẩn / hiện / sắp xếp / đổi tên cột (như Kế toán ngày) — lưu trên máy (localStorage)
 const COLUMNS_STORAGE_KEY = "acc_inventory_ton_columns_v1";
@@ -116,6 +126,43 @@ const HEAD_BG: Record<string, string> = {
   [PEACH]: "bg-[#fce5cd]",
 };
 
+const VOLUME_NOTE = <p>Thể tích 1 cái / tổng số hàng sẵn bán (Available) ở FBA, không tính hàng đang gửi tới hoặc đang giữ. 1 cu.ft khoảng 28 lít.</p>;
+const STOCKOUT_NOTE = (
+  <>
+    <p>Hàng trong kho (FBA + AWD) ÷ số bán mỗi ngày của 14 ngày gần nhất, có chỉnh theo mùa năm trước.</p>
+    <p>Không cộng hàng đang gửi tới kho.</p>
+  </>
+);
+const AGE_NOTE = <p>Số ngày nằm kho: số cái. Ví dụ “181–270: 31” là 31 cái đã nằm 181–270 ngày.</p>;
+const FEE_NOTE = (
+  <>
+    <p>Phí Amazon thu thêm mỗi tháng cho hàng từ 181 ngày = số cái × volume 1 cái × đơn giá:</p>
+    <table className="w-full">
+      <tbody>
+        {AIS_BUCKETS.map((b) => (
+          <tr key={b.key}>
+            <td className="whitespace-nowrap pr-3">{b.label} ngày</td>
+            <td className="whitespace-nowrap">{b.rate}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </>
+);
+const REMOVAL_NOTE = (
+  <>
+    <p>Phí Amazon thu khi rút hoặc hủy hàng khỏi kho FBA, tính theo cân nặng.</p>
+    <p>Tổng = phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
+  </>
+);
+const LIQUIDATION_NOTE = (
+  <>
+    <p>Phí xử lý khi bán thanh lý qua Amazon, tính theo cân nặng. Chưa gồm 15% Amazon thu trên tiền thu hồi được.</p>
+    <p>Tổng = phí 1 cái × số hàng sẵn bán (Available). Trống là Amazon chưa có cân nặng.</p>
+  </>
+);
+const totalNote = (month: number) => <p>Ước tính tháng {month} = phí lưu kho thường (FBA + AWD) + phí lưu kho theo số ngày.</p>;
+
 function buildColumns(year: number, stockMonth: number, nextMonthLabel: string): Col[] {
   return [
     { key: "product_type", label: "Product Type", width: 130, fmt: "text", head: ORANGE, align: "center" },
@@ -140,20 +187,21 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
     { key: "total_amazon", label: "Total (AMAZON)", width: 96, fmt: "int", head: YELLOW, cellBg: YELLOW, align: "right",
       hint: "= Inventory (FBA) + AWD" },
     { key: "gtri_ton", label: "Tổng giá trị tồn", width: 104, fmt: "money", head: YELLOW, align: "right", hint: "= Total (AMAZON) × Basecost TB/năm (Tiền hàng ÷ SL đi hàng; chưa đi hàng thì lấy giá 1/1)" },
-    { key: "storage_daily_usd", label: "Phí lưu kho / ngày", width: 114, fmt: "money", head: YELLOW, align: "right",
-      hint: `= Phí lưu kho T${stockMonth} ÷ số ngày trong tháng (chưa gồm phụ phí tồn kho lâu)` },
-    { key: "storage_per_unit_usd", label: `Phí lưu kho / unit T${stockMonth}`, width: 110, fmt: "money", head: YELLOW, align: "right",
-      hint: `= Phí lưu kho T${stockMonth} ÷ số unit đang nằm trong kho (FBA Available + Reserved + AWD) — USD/unit/tháng, chưa gồm phụ phí tồn kho lâu` },
-    { key: "storage_monthly_usd", label: `Phí lưu kho T${stockMonth}`, width: 110, fmt: "money", head: YELLOW, align: "right",
-      hint: `Ước tính phí lưu kho cả tháng ${stockMonth} theo tồn ngày đang xem = FBA trong kho × cu.ft × đơn giá mùa + AWD × cu.ft × $0.48 (chưa gồm phụ phí tồn kho lâu)` },
-    { key: "aged_surcharge_usd", label: "Phụ phí tồn kho lâu", width: 110, fmt: "money", head: YELLOW, align: "right",
-      hint: "Aged Inventory Surcharge ước tính của tháng (hàng nằm kho FBA > 181 ngày) = cột estimated-ais-cost trong báo cáo FBA Inventory của Amazon" },
+    { key: "volume_info", label: "Volume 1 cái / tổng (cu.ft)", width: 112, fmt: "info", head: YELLOW, align: "left", lines: volumeLines, sortBy: "storage_volume", note: VOLUME_NOTE },
+    { key: "age_info", label: "Số ngày lưu kho (cái)", width: 108, fmt: "info", head: YELLOW, align: "left", lines: ageLines, sortBy: "units_over_180",
+      note: AGE_NOTE },
+    { key: "aged_fee_info", label: "Phí lưu kho theo số ngày", width: 124, fmt: "info", head: YELLOW, align: "left", lines: feeLines, sortBy: "aged_surcharge_usd",
+      note: FEE_NOTE },
+    { key: "removal_info", label: "Removal fee 1 cái / tổng", width: 124, fmt: "info", head: YELLOW, align: "left", lines: removalLines, sortBy: "removal_fee_total",
+      note: REMOVAL_NOTE },
+    { key: "liquidation_info", label: "Liquidations fee 1 cái / tổng", width: 124, fmt: "info", head: YELLOW, align: "left", lines: liquidationLines, sortBy: "liquidation_fee_total",
+      note: LIQUIDATION_NOTE },
     { key: "storage_total_usd", label: `Tổng phí lưu kho T${stockMonth}`, width: 118, fmt: "money", head: YELLOW, bold: true, align: "right",
-      hint: `= Phí lưu kho T${stockMonth} + Phụ phí tồn kho lâu` },
+      note: totalNote(stockMonth) },
     { key: "storage_next_month_usd", label: `Phí lưu kho ${nextMonthLabel}`, width: 118, fmt: "money", head: YELLOW, align: "right",
-      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó (chưa gồm phụ phí tồn kho lâu)` },
+      hint: `Dự báo phí lưu kho ${nextMonthLabel} (tháng sau) theo tồn ngày đang xem và đơn giá của tháng đó (chưa gồm phí lưu kho theo số ngày)` },
     { key: "stockout_date", label: "Ngày dự kiến hết hàng", width: 126, fmt: "text", head: YELLOW, align: "center",
-      hint: "Tồn hiện tại (FBA bán được mới nhất − số đã bán sau ngày chụp + AWD mới nhất) ÷ tốc độ bán trung bình 1 năm gần nhất (units FBA 365 ngày ÷ số ngày; SKU bán chưa đủ năm thì ÷ số ngày từ đơn đầu tiên). \"Đã hết\" = tồn hiện tại ≤ 0 mà vẫn đang bán. Chỉ tính trong 365 ngày, chưa cộng hàng đang về." },
+      note: STOCKOUT_NOTE },
   ];
 }
 
@@ -206,6 +254,8 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
   }, [query.data?.stockDate, stockOn]);
   const allColumns = useMemo(() => buildColumns(year, stockMonth, nextMonthLabel), [year, stockMonth, nextMonthLabel]);
   const [colPrefs, setColPrefs] = useState<ColPref[] | null>(loadColPrefs);
+  const [noteAt, setNoteAt] = useState<{ key: Key; anchor: DOMRect } | null>(null);
+  const closeNote = useCallback(() => setNoteAt(null), []);
   const [showColumnModal, setShowColumnModal] = useState(false);
   const { configs: columnConfigs, shown: columns } = useMemo(() => applyColPrefs(allColumns, colPrefs), [allColumns, colPrefs]);
   const saveColumns = (next: ColumnConfig[] | null) => {
@@ -230,7 +280,8 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
       return [r.sku, r.asin, r.product_type, r.brand].some((v) => v?.toLowerCase().includes(term));
     });
     if (sort) {
-      const { key, dir } = sort;
+      const { dir } = sort;
+      const key = (allColumns.find((c) => c.key === sort.key)?.sortBy ?? sort.key) as keyof InventoryTonRow;
       list = [...list].sort((a, b) => {
         const x = a[key];
         const y = b[key];
@@ -239,11 +290,12 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
       });
     }
     return list;
-  }, [query.data, deferredSearch, statusFilter, sort]);
+  }, [query.data, deferredSearch, statusFilter, sort, allColumns]);
 
   const totalPages = Math.max(1, Math.ceil(rows.length / limit));
   const page = pagination?.rows === rows ? Math.min(pagination.page, totalPages) : 1;
   const pageRows = rows.slice((page - 1) * limit, page * limit);
+  const pageRowsKey = pageRows.map((r) => r.id).join();
   const totals = useMemo(() => {
     const sums: Partial<Record<Key, number>> = {};
     for (const key of TOTAL_COLUMNS) {
@@ -262,17 +314,36 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
     return out;
   }, [columns]);
 
+  // Ô gộp nhiều dòng → dòng của bảng cao theo ô dài nhất đang hiện
+  const noteCol = noteAt && columns.find((c) => c.key === noteAt.key);
+  const infoColumns = columns.filter((c) => c.lines);
+  const rowHeight = (row: InventoryTonRow) =>
+    Math.max(ROW_HEIGHT, ...infoColumns.map((c) => c.lines!(row).length * INFO_LINE_HEIGHT + 17));
+  const heightKey = infoColumns.map((c) => c.key).join();
+  // Không dòng nào có số thật thì để trống, không hiện 0
+  const infoTotals = useMemo(() => {
+    const total = (keys: (keyof InventoryTonRow)[]) => sumKnown(rows.flatMap((r) => keys.map((k) => r[k] as number | null)));
+    const volume = total(["storage_volume"]);
+    return {
+      volume_info: volume == null ? "" : formatVolume(volume),
+      age_info: formatValue(total(AGE_BUCKETS.map((b) => b.key)), "int"),
+      removal_info: formatValue(total(["removal_fee_total"]), "money"),
+      liquidation_info: formatValue(total(["liquidation_fee_total"]), "money"),
+      aged_fee_info: formatValue(total(AIS_BUCKETS.map((b) => b.key)), "money"),
+    } satisfies Record<InfoKey, string>;
+  }, [rows]);
+
   const scale = tableZoom / 100;
   // The scroll container measures zoomed pixels, while spacer rows are inside the zoomed table.
   const virtualizer = useVirtualizer({
     count: pageRows.length,
     getScrollElement: () => scrollRef.current,
-    estimateSize: () => ROW_HEIGHT * scale,
+    estimateSize: (index) => rowHeight(pageRows[index]) * scale,
     overscan: 8,
   });
   useEffect(() => {
     virtualizer.measure();
-  }, [scale, virtualizer]);
+  }, [scale, virtualizer, pageRowsKey, heightKey]);
   useEffect(() => {
     if (scrollRef.current) scrollRef.current.scrollTop = 0;
   }, [storeId, deferredSearch, statusFilter, sort, page, limit, stockOn]);
@@ -373,7 +444,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
         <div ref={scrollRef} className="flex-1 min-h-0 overflow-auto [overflow-anchor:none]">
           <table
             aria-rowcount={pageRows.length + (pageRows.length ? 2 : 1)}
-            className="acc-inventory-data-grid border-separate border-spacing-0 text-[13px] text-slate-900"
+            className="acc-inventory-data-grid acc-ton-grid border-separate border-spacing-0 text-[13px] text-slate-900"
             style={{ zoom: scale, tableLayout: "fixed", width: columns.reduce((s, c) => s + c.width, 0) }}
           >
             <colgroup>
@@ -391,6 +462,8 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                       key={c.key}
                       onClick={() => toggleSort(c.key)}
                       title={c.hint}
+                      onMouseEnter={c.note ? (e) => setNoteAt({ key: c.key, anchor: e.currentTarget.getBoundingClientRect() }) : undefined}
+                      onMouseLeave={c.note ? closeNote : undefined}
                       className={`${HEAD_BG[c.head]} h-[72px] cursor-pointer select-none border-b border-r border-slate-400 px-1.5 text-[13px] font-bold leading-tight text-black ${frozen ? "sticky z-30" : ""} ${
                         i === FROZEN - 1 ? "border-r-2 border-r-slate-600" : ""
                       }`}
@@ -412,7 +485,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                       className={`border-b border-r bg-[#fff2cc] px-1.5 py-1.5 font-bold tabular-nums ${index < FROZEN ? "sticky z-10" : ""}`}
                       style={{ left: index < FROZEN ? leftOffsets[index] : undefined, textAlign: col.align }}
                     >
-                      {col.key === "sku" ? "Tổng" : formatValue(totals[col.key], col.fmt)}
+                      {col.key === "sku" ? "Tổng" : col.lines ? infoTotals[col.key as InfoKey] : formatValue(totals[col.key as keyof InventoryTonRow], col.fmt)}
                     </td>
                   ))}
                 </tr>
@@ -434,11 +507,19 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                   <tr key={r.id} aria-rowindex={index + 3} className="group">
                     {columns.map((c, i) => {
                       const frozen = i < FROZEN;
-                      const raw = r[c.key];
+                      const raw = c.lines ? null : r[c.key as keyof InventoryTonRow];
                       const positive = c.bgWhenPositive && Number(raw) > 0;
                       const bg = c.cellBg ?? (positive ? c.bgWhenPositive : "#ffffff");
                       const negative = c.fmt !== "text" && Number(raw) < 0;
                       let content: ReactNode = formatValue(raw, c.fmt);
+                      if (c.lines) {
+                        content = c.lines(r).map((l, n) => (
+                          <div key={n} className="whitespace-nowrap" style={{ lineHeight: `${INFO_LINE_HEIGHT}px` }}>
+                            {l.label && <span className="text-slate-700">{l.label}: </span>}
+                            <span className="font-semibold">{l.value}</span>
+                          </div>
+                        ));
+                      }
                       if (c.key === "mockup_url") {
                         const src = r.mockup_url?.trim();
                         content = src ? (
@@ -446,7 +527,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                             src={getOptimizedThumbnailUrl(src, 96) || src}
                             alt={r.sku}
                             loading="lazy"
-                            className="mx-auto h-11 w-11 rounded object-cover"
+                            className="mx-auto h-9 w-9 rounded object-cover"
                             onError={(e) => {
                               (e.target as HTMLElement).style.display = "none";
                             }}
@@ -456,12 +537,12 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                       return (
                         <td
                           key={c.key}
-                          className={`border-b border-r border-slate-200 px-1.5 group-hover:brightness-95 ${c.bold ? "font-bold" : ""} ${
+                          className={`border-b border-r px-2 py-2 align-top text-black group-hover:brightness-95 ${c.bold ? "font-bold" : "font-medium"} ${
                             frozen ? "sticky z-10" : ""
-                          } ${i === FROZEN - 1 ? "border-r-2 border-r-slate-600" : ""} ${negative ? "text-rose-600" : ""} ${
+                          } ${i === FROZEN - 1 ? "border-r-2 border-r-slate-600" : ""} ${negative ? "text-rose-600!" : ""} ${
                             c.fmt === "text" ? "truncate" : "tabular-nums"
                           }`}
-                          style={{ height: ROW_HEIGHT, background: bg, left: frozen ? leftOffsets[i] : undefined, textAlign: c.align }}
+                          style={{ height: rowHeight(r), background: bg, left: frozen ? leftOffsets[i] : undefined, textAlign: c.align }}
                           title={c.fmt === "text" && typeof raw === "string" ? raw : undefined}
                         >
                           {content}
@@ -477,6 +558,9 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
             </tbody>
           </table>
         </div>
+      )}
+      {noteAt && noteCol?.note && (
+        <ColumnNote anchor={noteAt.anchor} title={noteCol.label} onClose={closeNote}>{noteCol.note}</ColumnNote>
       )}
       <ColumnManagerModal
         isOpen={showColumnModal}

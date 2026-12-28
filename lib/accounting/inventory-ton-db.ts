@@ -2,8 +2,10 @@ import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
 import { loadStockRows, stockThresholds } from "./lark-insight-tools";
+import { disposalFees } from "./removal-fees";
+import { daysUntilStockout, STOCKOUT_HISTORY_DAYS } from "./stockout-forecast";
 import { shiftDate, vnToday } from "./lark-insights-calc";
-import { hasAisColumn } from "./dashboard-storage";
+import { AGE_BUCKETS, AIS_BUCKETS, mapBuckets, sumKnown, type AgeUnits, type AisBuckets } from "./aged-inventory";
 import { AWD_MONTHLY_RATE, daysInMonth, fbaMonthlyRate, inferCuftPerUnit, nextCalendarMonth, parseYmd } from "./dashboard-storage-math";
 
 // Tab TỒN của Inventory — tính giống tab "TỒN" file <STORE> INVENTORY 2026, mỗi cột lấy từ dữ liệu server:
@@ -25,9 +27,12 @@ import { AWD_MONTHLY_RATE, daysInMonth, fbaMonthlyRate, inferCuftPerUnit, nextCa
 //   Phí lưu kho (FBA + AWD, KHÔNG gồm phụ phí tồn lâu) — ước tính từ tồn ngày đang xem × cu.ft × đơn giá tháng:
 //     /ngày = tháng ÷ số ngày trong tháng · /unit = tháng ÷ số unit đang lưu kho (FBA + AWD) · tháng sau = theo đơn giá tháng sau
 //   Phụ phí tồn kho lâu (AIS, hàng > 181 ngày) = estimated-ais-cost của báo cáo FBA Inventory — cột riêng
+//     tách theo 8 khoảng tuổi hàng (ais_*); số cái theo tuổi hàng = 6 cột inv-age-* (age_*); đều theo ngày đang xem;
+//     ngày nạp trước migration 273 / 274 không có số tách → để trống
+//   Item volume / Storage volume = item-volume / storage-volume của báo cáo FBA Inventory
 //   Tổng phí lưu kho tháng = Phí lưu kho tháng + Phụ phí tồn kho lâu
 
-export interface InventoryTonRow {
+export interface InventoryTonRow extends AisBuckets, AgeUnits {
   id: string;
   brand: string | null;
   product_type: string | null;
@@ -61,9 +66,20 @@ export interface InventoryTonRow {
   storage_next_month_usd: number | null;
   /** Phụ phí tồn kho lâu (Aged Inventory Surcharge) ước tính của tháng — estimated-ais-cost; null khi chưa có ảnh chụp */
   aged_surcharge_usd: number | null;
+  /** Số cái đã nằm kho trên 180 ngày (dùng để sắp xếp cột Số ngày lưu kho) */
+  units_over_180: number | null;
+  /** Phí removal / liquidation cho 1 cái và cho toàn bộ hàng Available; null khi Amazon chưa có cân nặng */
+  removal_fee_unit: number | null;
+  removal_fee_total: number | null;
+  liquidation_fee_unit: number | null;
+  liquidation_fee_total: number | null;
+  /** cu.ft / unit */
+  item_volume: number | null;
+  /** Tổng cu.ft theo báo cáo Amazon = Available × item_volume (đối chiếu 882/882 dòng ngày 26/12/2026), không gồm Reserved / Inbound */
+  storage_volume: number | null;
   /** = storage_monthly_usd + aged_surcharge_usd */
   storage_total_usd: number | null;
-  /** Ngày dự kiến hết hàng (YYYY-MM-DD), "Đã hết" khi tồn hiện tại ≤ 0 mà vẫn đang bán; null = không bán / > 365 ngày */
+  /** Ngày dự kiến hết hàng (YYYY-MM-DD) hoặc "Đã hết" / "Sắp hết" / "Trên 1 năm" / "Không bán" / "Chưa tới kho"; null = hết hàng và 1 năm qua không bán */
   stockout_date: string | null;
 }
 
@@ -116,8 +132,7 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
   const awdFromLedger = !!awdLedger && (!awdDaily || awdLedger > awdDaily);
   const awdDate = awdFromLedger ? awdLedger : awdDaily;
   const thresholds = stockThresholds({ velocityDays: 30 });
-  const withAis = await hasAisColumn();
-  const [rows, meta, stock, nowStock, liveFbaRows] = await Promise.all([
+  const [rows, meta, stock, nowStock, liveFbaRows, detailRows] = await Promise.all([
     sql<Record<string, unknown>[]>`
       WITH op AS (
         SELECT UPPER(TRIM(sku)) AS k, SUM(sl_ton_dau_ky)::float AS f, MAX(basecost_dau_ky)::float AS g
@@ -205,18 +220,18 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         ${awdDate != null} AS awd
     `,
     year === Number(vnToday().slice(0, 4)) ? loadStockRows(storeId, thresholds) : null,
-    // Tồn MỚI NHẤT để dự đoán ngày hết hàng (không theo ngày đang chọn): cùng nguồn với cột Inventory (FBA) / AWD —
+    // Tồn MỚI NHẤT để dự đoán ngày hết hàng (không theo ngày đang chọn), chỉ hàng đã ở kho (Available + Reserved, không cộng Inbound) —
     // ảnh chụp từng ngày mới nhất; AWD lấy bản mới hơn giữa ảnh từng ngày và AWD Inventory Ledger
     sql<{ src: string; a: string; qty: number; d: string }[]>`
       WITH fd AS (SELECT MAX(snapshot_date) AS d FROM accounting_live_inventory_daily WHERE store_id = ${storeId} AND source = 'FBA'),
         ad AS (SELECT MAX(snapshot_date) AS d FROM accounting_live_inventory_daily WHERE store_id = ${storeId} AND source = 'AWD'),
         ld AS (SELECT MAX(snapshot_date) AS d FROM accounting_awd_inventory_ledger WHERE store_id = ${storeId})
-      SELECT 'FBA' AS src, UPPER(TRIM(asin)) AS a, SUM(available + inbound + reserved)::float AS qty, MAX(snapshot_date)::text AS d
+      SELECT 'FBA' AS src, UPPER(TRIM(asin)) AS a, SUM(available + reserved)::float AS qty, MAX(snapshot_date)::text AS d
       FROM accounting_live_inventory_daily
       WHERE store_id = ${storeId} AND source = 'FBA' AND snapshot_date = (SELECT d FROM fd) AND COALESCE(asin, '') <> ''
       GROUP BY 2
       UNION ALL
-      SELECT 'AWD', UPPER(TRIM(asin)), SUM(available + inbound + reserved)::float, MAX(snapshot_date)::text
+      SELECT 'AWD', UPPER(TRIM(asin)), SUM(available + reserved)::float, MAX(snapshot_date)::text
       FROM accounting_live_inventory_daily
       WHERE store_id = ${storeId} AND source = 'AWD' AND snapshot_date = (SELECT d FROM ad) AND COALESCE(asin, '') <> ''
         AND ((SELECT d FROM ld) IS NULL OR (SELECT d FROM ad) >= (SELECT d FROM ld))
@@ -233,41 +248,52 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       asin: string | null;
       stored_units: number;
       estimated_storage_cost: string | null;
-      estimated_ais_cost: string | null;
       snapshot_date: string;
     }[]>`
       SELECT UPPER(TRIM(sku)) AS sku, UPPER(TRIM(asin)) AS asin,
              (available + reserved)::int AS stored_units,
              estimated_storage_cost::text,
-             ${withAis ? sql`estimated_ais_cost::text` : sql`NULL::text AS estimated_ais_cost`},
              ((imported_at AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1)::text AS snapshot_date
       FROM accounting_live_inventory
       WHERE store_id = ${storeId} AND source = 'FBA'
         AND (available + reserved > 0 OR COALESCE(estimated_storage_cost, 0) > 0)
     `,
+    // Thể tích + phụ phí tồn lâu từng khoảng tuổi, của đúng ngày đang xem
+    sql<({ sku: string; asin: string | null; available: number; weight_lb: number | null; size_tier: string | null; item_volume: number | null; storage_volume: number | null; ais_total: number | null } & AisBuckets & AgeUnits)[]>`
+      SELECT UPPER(TRIM(d.sku)) AS sku, UPPER(TRIM(d.asin)) AS asin, d.available, w.weight_lb::float AS weight_lb, w.size_tier,
+             item_volume::float AS item_volume, storage_volume::float AS storage_volume,
+             estimated_ais_cost::float AS ais_total,
+             ais_181_210::float AS ais_181_210, ais_211_240::float AS ais_211_240,
+             ais_241_270::float AS ais_241_270, ais_271_300::float AS ais_271_300,
+             ais_301_330::float AS ais_301_330, ais_331_365::float AS ais_331_365,
+             ais_366_455::float AS ais_366_455, ais_456_plus::float AS ais_456_plus,
+             age_0_90, age_91_180, age_181_270, age_271_365, age_366_455, age_456_plus
+      FROM accounting_live_inventory_daily d
+      LEFT JOIN accounting_product_weights w ON w.store_id = d.store_id AND w.fnsku = d.fnsku
+      WHERE d.store_id = ${storeId} AND d.source = 'FBA' AND d.snapshot_date = ${stockDate}
+    `,
   ]);
   const hasFbaStock = !!meta[0]?.fba;
   const hasAwdStock = !!meta[0]?.awd;
   // Ngày dự kiến hết hàng:
-  //   tồn hiện tại = Inventory (FBA) mới nhất (ảnh chụp từng ngày, như cột trong bảng) − số đã bán sau ngày chụp + AWD mới nhất;
-  //   tốc độ bán = trung bình 1 năm gần nhất: units FBA 365 ngày tới ngày có đơn mới nhất ÷ số ngày
-  //   (SKU bán chưa đủ năm thì ÷ số ngày từ đơn đầu tiên); đếm từ ngày có dữ liệu mới nhất. Chưa cộng hàng đang về.
+  //   tồn hiện tại = hàng đã ở kho FBA + AWD mới nhất (không cộng hàng đang về) − số đã bán sau ngày chụp;
+  //   tốc độ bán + mùa vụ: lib/accounting/stockout-forecast.ts. Tồn và số bán đều cộng theo ASIN.
   const stockoutDates = new Map<string, string>();
   const fbaNow = new Map(nowStock.filter((r) => r.src === "FBA").map((r) => [r.a, Number(r.qty) || 0]));
   const awdNow = new Map(nowStock.filter((r) => r.src === "AWD").map((r) => [r.a, Number(r.qty) || 0]));
   const fbaNowDate = nowStock.find((r) => r.src === "FBA")?.d ?? null;
   if (stock?.salesEnd && fbaNowDate) {
     const salesEnd = stock.salesEnd;
-    const yearStart = shiftDate(salesEnd, -364);
-    const [yearSales, afterSnap] = await Promise.all([
-      sql<{ sku: string; units: number; first: string }[]>`
-        SELECT UPPER(TRIM(sku)) AS sku, SUM(COALESCE(quantity, 1))::float AS units, MIN(date)::text AS first
+    const historyStart = shiftDate(salesEnd, 1 - STOCKOUT_HISTORY_DAYS);
+    const [dailySales, afterSnap] = await Promise.all([
+      sql<{ sku: string; age: number; units: number }[]>`
+        SELECT UPPER(TRIM(sku)) AS sku, (${salesEnd}::date - date::date)::int AS age, SUM(COALESCE(quantity, 1))::float AS units
         FROM accounting_orders
         WHERE store_id = ${storeId} AND fulfillment_channel = 'Amazon'
-          AND date BETWEEN ${yearStart}::date AND ${salesEnd}::date
+          AND date BETWEEN ${historyStart}::date AND ${salesEnd}::date
           AND LOWER(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
           AND COALESCE(TRIM(sku), '') <> ''
-        GROUP BY 1
+        GROUP BY 1, 2
       `,
       // Units đã bán sau ngày chụp tồn (theo ASIN, cùng khoá với tồn)
       sql<{ a: string; units: number }[]>`
@@ -282,28 +308,34 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         GROUP BY 1
       `,
     ]);
-    const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86400000);
-    const yearBy = new Map(yearSales.map((y) => [y.sku, y]));
+    const asinBySku = new Map(rows.map((r) => [String(r.sku).trim().toUpperCase(), String(r.asin ?? "").trim().toUpperCase()]));
+    const salesByAsin = new Map<string, Map<number, number>>();
+    for (const d of dailySales) {
+      const asin = asinBySku.get(d.sku);
+      if (!asin) continue;
+      const sales = salesByAsin.get(asin) ?? new Map<number, number>();
+      sales.set(d.age, (sales.get(d.age) ?? 0) + Number(d.units));
+      salesByAsin.set(asin, sales);
+    }
     const soldAfterBy = new Map(afterSnap.map((a) => [a.a, Number(a.units) || 0]));
     const today = vnToday();
     const from = fbaNowDate > salesEnd ? fbaNowDate : salesEnd;
-    for (const r of rows) {
-      const sku = String(r.sku).trim().toUpperCase();
-      const asin = String(r.asin ?? "").trim().toUpperCase();
+    for (const [sku, asin] of asinBySku) {
       if (!asin) continue;
-      const y = yearBy.get(sku);
-      if (!y || !(Number(y.units) > 0)) continue;
-      const perDay = Number(y.units) / (daysBetween(y.first > yearStart ? y.first : yearStart, salesEnd) + 1);
+      const sales = salesByAsin.get(asin) ?? new Map<number, number>();
       const onHand = Math.max(0, (fbaNow.get(asin) ?? 0) - (soldAfterBy.get(asin) ?? 0)) + (awdNow.get(asin) ?? 0);
       if (onHand <= 0) {
-        stockoutDates.set(sku, "Đã hết");
+        if (sales.size) stockoutDates.set(sku, "Đã hết");
         continue;
       }
-      const days = Math.ceil(onHand / perDay);
-      if (days > 365) continue;
-      const date = shiftDate(from, days);
-      // Đơn hàng trễ làm ngày dự kiến rơi vào trước / đúng hôm nay → đã hết
-      stockoutDates.set(sku, date <= today ? "Đã hết" : date);
+      const days = daysUntilStockout(onHand, sales);
+      if (days == null) stockoutDates.set(sku, "Không bán");
+      else if (days === Infinity) stockoutDates.set(sku, "Trên 1 năm");
+      else {
+        const date = shiftDate(from, days);
+        // Còn hàng nhưng ngày dự kiến đã tới / đã qua → chưa hết hẳn
+        stockoutDates.set(sku, date <= today ? "Sắp hết" : date);
+      }
     }
   }
 
@@ -319,18 +351,11 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
   }
   const cuftBySku = new Map<string, number>();
   const cuftByAsin = new Map<string, number>();
-  const aisBySku = new Map<string, number>();
-  const aisByAsin = new Map<string, number>();
   const typeCuft = new Map<string, { sum: number; count: number }>();
   let allCuftSum = 0;
   let allCuftCount = 0;
 
   for (const lf of liveFbaRows) {
-    const ais = lf.estimated_ais_cost != null ? Number(lf.estimated_ais_cost) : 0;
-    if (ais > 0) {
-      aisBySku.set(lf.sku, (aisBySku.get(lf.sku) ?? 0) + ais);
-      if (lf.asin) aisByAsin.set(lf.asin, (aisByAsin.get(lf.asin) ?? 0) + ais);
-    }
     const est = lf.estimated_storage_cost != null ? Number(lf.estimated_storage_cost) : 0;
     const cuft = inferCuftPerUnit(est, lf.stored_units, lf.snapshot_date);
     if (cuft == null) continue;
@@ -345,6 +370,12 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       acc.count += 1;
       typeCuft.set(pt, acc);
     }
+  }
+  const detailBySku = new Map<string, (typeof detailRows)[number]>();
+  const detailByAsin = new Map<string, (typeof detailRows)[number][]>();
+  for (const d of detailRows) {
+    detailBySku.set(d.sku, d);
+    if (d.asin) detailByAsin.set(d.asin, [...(detailByAsin.get(d.asin) ?? []), d]);
   }
   const fallbackCuft = allCuftCount > 0 ? allCuftSum / allCuftCount : 0;
   const stockParts = parseYmd(stockDate);
@@ -387,11 +418,18 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
       const sharedAsin = !!asinUpper && (asinCount.get(asinUpper) ?? 0) > 1;
       const fbaStored = hasFbaStock ? num(sharedAsin ? r.fba_stored_sku : r.fba_stored) : 0;
       const awdStored = hasAwdStock ? num(sharedAsin ? r.awd_stored_sku : r.awd_stored) : 0;
-      const ais = aisBySku.get(skuUpper) ?? (asinUpper && !sharedAsin ? aisByAsin.get(asinUpper) ?? 0 : 0);
       // Phụ phí tồn lâu tách cột riêng; trước đây cộng chung vào phí lưu kho (và mất hẳn khi SKU không suy ra được cu.ft)
       const storageMonthly = hasFbaStock ? (cuft > 0 ? fbaStored * cuft * stockFbaRate + awdStored * cuft * AWD_MONTHLY_RATE : 0) : null;
       const storageNextMonth = hasFbaStock ? (cuft > 0 ? fbaStored * cuft * nextMonthFbaRate + awdStored * cuft * AWD_MONTHLY_RATE : 0) : null;
-      const agedSurcharge = hasFbaStock ? ais : null;
+      // Chỉ dùng số có trong báo cáo của đúng ngày đang xem, cộng theo ASIN như cột Inventory (FBA); thiếu thì để trống
+      const own = detailBySku.get(skuUpper);
+      const sameAsin = asinUpper && !sharedAsin ? detailByAsin.get(asinUpper) ?? [] : own ? [own] : [];
+      const buckets = mapBuckets(AIS_BUCKETS, (key) => sumKnown(sameAsin.map((d) => d[key])));
+      const ageUnits = mapBuckets(AGE_BUCKETS, (key) => sumKnown(sameAsin.map((d) => d[key])));
+      const fees = own ? disposalFees(own.weight_lb, own.size_tier) : null;
+      const available = sameAsin.reduce((s, d) => s + d.available, 0);
+      // Ngày nạp trước migration 273 chỉ có số tổng của ngày đó (estimated_ais_cost)
+      const agedSurcharge = sumKnown(Object.values(buckets)) ?? sumKnown(sameAsin.map((d) => d.ais_total));
       const storedUnits = fbaStored + awdStored;
       return {
         id: String(r.id),
@@ -419,8 +457,17 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         storage_monthly_usd: storageMonthly,
         storage_next_month_usd: storageNextMonth,
         aged_surcharge_usd: agedSurcharge,
+        ...buckets,
+        ...ageUnits,
+        units_over_180: sumKnown([ageUnits.age_181_270, ageUnits.age_271_365, ageUnits.age_366_455, ageUnits.age_456_plus]),
+        removal_fee_unit: fees?.removal ?? null,
+        removal_fee_total: fees ? fees.removal * available : null,
+        liquidation_fee_unit: fees?.liquidation ?? null,
+        liquidation_fee_total: fees ? fees.liquidation * available : null,
+        item_volume: own?.item_volume ?? null,
+        storage_volume: sumKnown(sameAsin.map((d) => d.storage_volume)),
         storage_total_usd: storageMonthly == null ? null : storageMonthly + (agedSurcharge ?? 0),
-        stockout_date: stockoutDates.get(skuUpper) ?? null,
+        stockout_date: stockoutDates.get(skuUpper) ?? ((total ?? 0) > 0 ? "Chưa tới kho" : null),
       };
     }),
   };

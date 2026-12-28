@@ -2,6 +2,7 @@
 import ExcelJS from "exceljs";
 import { authorize, routeErrorResponse } from "@/lib/api-guard";
 import { requireStoreAccess } from "@/lib/accounting/access";
+import { ageLines, feeLines, liquidationLines, removalLines, volumeLines, type InfoLine } from "@/lib/accounting/ton-info-lines";
 import { queryInventoryTon } from "@/lib/accounting/inventory-ton-db";
 import { getDatabaseClient } from "@/lib/db";
 
@@ -52,7 +53,7 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     const mo = Number(d.slice(5, 7));
     return { cur: `T${mo}`, next: mo === 12 ? `T1/${y + 1}` : `T${mo + 1}` };
   })();
-  const cols: { header: string; key: keyof Row; width: number; fmt?: string; fill: string }[] = [
+  const cols: { header: string; key: string; width: number; fmt?: string; fill: string; lines?: (r: Row) => InfoLine[] }[] = [
     { header: "Product Type", key: "product_type", width: 18, fill: "FFFF9900" },
     { header: "Mockup", key: "mockup_url", width: 12, fill: "FFFF9900" },
     { header: "SKU", key: "sku", width: 22, fill: "FFFF9900" },
@@ -68,15 +69,23 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "AWD", key: "awd_total", width: 10, fmt: "#,##0", fill: "FFFFFF00" },
     { header: "Total (AMAZON)", key: "total_amazon", width: 13, fmt: "#,##0", fill: "FFFFFF00" },
     { header: "Tổng giá trị tồn", key: "gtri_ton", width: 14, fmt: money, fill: "FFFFFF00" },
-    { header: "Phí lưu kho / ngày", key: "storage_daily_usd", width: 13, fmt: money, fill: "FFFFFF00" },
-    { header: `Phí lưu kho / unit ${m.cur}`, key: "storage_per_unit_usd", width: 13, fmt: money, fill: "FFFFFF00" },
-    { header: `Phí lưu kho ${m.cur}`, key: "storage_monthly_usd", width: 13, fmt: money, fill: "FFFFFF00" },
-    { header: "Phụ phí tồn kho lâu", key: "aged_surcharge_usd", width: 13, fmt: money, fill: "FFFFFF00" },
+    { header: "Volume 1 cái / tổng (cu.ft)", key: "volume_info", width: 18, fill: "FFFFFF00", lines: volumeLines },
+    { header: "Số ngày lưu kho (cái)", key: "age_info", width: 17, fill: "FFFFFF00", lines: ageLines },
+    { header: "Phí lưu kho theo số ngày", key: "aged_fee_info", width: 18, fill: "FFFFFF00", lines: feeLines },
+    { header: "Removal fee 1 cái / tổng", key: "removal_info", width: 18, fill: "FFFFFF00", lines: removalLines },
+    { header: "Liquidations fee 1 cái / tổng", key: "liquidation_info", width: 18, fill: "FFFFFF00", lines: liquidationLines },
     { header: `Tổng phí lưu kho ${m.cur}`, key: "storage_total_usd", width: 14, fmt: money, fill: "FFFFFF00" },
     { header: `Phí lưu kho ${m.next}`, key: "storage_next_month_usd", width: 13, fmt: money, fill: "FFFFFF00" },
   ];
   ws.columns = cols.map((c) => ({ header: c.header, key: c.key as string, width: c.width }));
-  for (const r of rows) ws.addRow(r);
+  const infoCols = cols.flatMap((c, i) => (c.lines ? [{ index: i + 1, key: c.key, lines: c.lines }] : []));
+  for (const r of rows) {
+    const info = infoCols.map((c) => ({ ...c, text: c.lines(r).map((l) => (l.label ? `${l.label}: ${l.value}` : l.value)) }));
+    const row = ws.addRow({ ...r, ...Object.fromEntries(info.map((c) => [c.key, c.text.join("\n") || null])) });
+    for (const c of info) row.getCell(c.index).alignment = { wrapText: true, vertical: "top" };
+    const lineCount = Math.max(1, ...info.map((c) => c.text.length));
+    if (lineCount > 1) row.height = lineCount * 15;
+  }
   const header = ws.getRow(1);
   header.height = 60;
   cols.forEach((c, i) => {
