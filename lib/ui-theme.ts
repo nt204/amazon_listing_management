@@ -91,7 +91,7 @@ export const UI_THEME_ASSETS: Record<UiTheme, Partial<Record<UiThemeSlot, UiThem
     logo: image("/themes/tet/logo.webp", 240, 118),
     botIcon: image("/themes/tet/bot-icon.webp", 192, 192),
     sendButton: image("/themes/tet/send-button.webp", 160, 160),
-    supportTop: image("/themes/tet/support-top.webp", 480, 186),
+    supportTop: image("/themes/tet/support-top.webp", 480, 230),
     supportBottom: image("/themes/tet/support-bottom.webp", 480, 97),
     calendarHeader: image("/themes/tet/calendar-header.webp", 1080, 80),
     calendarSelected: image("/themes/tet/calendar-selected.webp", 107, 112),

@@ -1393,11 +1393,11 @@ function WorkspaceSidebar({
       </div>
 
       {/* SIDEBAR BOTTOM WIDGETS */}
-      <div className={`space-y-3 ${themeAssets.supportTop ? "pt-[42px] tet:pt-[58px]" : "pt-4"}`}>
+      <div className={`space-y-3 ${themeAssets.supportTop ? "pt-[42px] tet:pt-[56px]" : "pt-4"}`}>
         {/* Need Help Box */}
-        <div className={`relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 shadow-2xs ${themeAssets.supportTop ? "pb-[34px] pt-[36px] tet:pt-[27px]" : "py-3"}`}>
+        <div className={`relative rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50/70 via-white to-indigo-50/60 px-3 shadow-2xs tet:rounded-3xl tet:border-amber-200/70 tet:bg-gradient-to-b tet:from-sky-100 tet:via-white tet:to-amber-50 ${themeAssets.supportTop ? "pb-[34px] pt-[36px] tet:pt-[40px]" : "py-3"}`}>
           {/* Linh vật ló đầu trên mép thẻ */}
-          <ThemeImage slot="supportTop" className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain tet:-left-[7px] tet:right-auto tet:-top-[56px] tet:w-[calc(100%+14px)] tet:max-w-none" />
+          <ThemeImage slot="supportTop" className="pointer-events-none absolute -top-[36px] inset-x-0 z-[1] w-full h-auto object-contain tet:-top-[50px]" />
 
           <div className="relative z-[2]">
             <div className="flex items-center gap-2 mb-1.5">
@@ -1423,7 +1423,7 @@ function WorkspaceSidebar({
           </div>
 
           {/* Trang trí dưới đáy thẻ */}
-          <ThemeImage slot="supportBottom" className="pointer-events-none absolute bottom-0 inset-x-0 z-0 w-full h-auto rounded-b-2xl object-contain" />
+          <ThemeImage slot="supportBottom" className="pointer-events-none absolute bottom-0 inset-x-0 z-0 w-full h-auto rounded-b-2xl object-contain tet:rounded-b-3xl" />
         </div>
       </div>
     </div>
