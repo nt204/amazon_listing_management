@@ -105,7 +105,7 @@ export function NicheHeaderBanner() {
   );
 }
 
-/** Cảnh nhỏ lấp khoảng trống giữa tiêu đề và cụm nút của thanh trên cùng; hết chỗ thì tự ẩn, không đè lên nút. */
+/** Một hình nhỏ theo tab, nép cạnh cụm nút của thanh trên cùng; hết chỗ thì tự ẩn, không đè lên nút. */
 export function ThemeStripDecor({ tab }: { tab: string }) {
   const theme = useUiTheme();
   // Lệch cảnh so với banner của cùng tab để không thấy hai lần một hình
