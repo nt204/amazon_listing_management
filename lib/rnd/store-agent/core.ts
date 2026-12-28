@@ -293,7 +293,7 @@ export interface KeywordInfo {
   iq?: number | null;
   /** SellerSprite 12 tháng gần nhất (thang ước tính khác H10 — chỉ dùng xem mùa). */
   months: Array<{ month: string; volume: number }>;
-  /** Lịch sử của chính Helium 10 theo tháng (lệnh lich-su), chỉ để vẽ đường lên xuống. Thiếu thì vẽ bằng months. */
+  /** Lịch sử của chính Helium 10 theo tháng (lệnh lich-su). Chưa dùng để chấm. */
   history?: Array<{ month: string; volume: number }>;
 }
 
@@ -310,13 +310,7 @@ export const iqOf = (volume: number | null, competing: number | null): number | 
   volume == null || competing == null ? null : competing > 0 ? Math.round((volume / competing) * 1000) : 0;
 
 /** 12 tháng gần nhất, cũ trước mới sau. */
-const lastMonths = (months: KeywordInfo["months"], count: number) => [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-count);
-export const lastYear = (months: KeywordInfo["months"]) => lastMonths(months, 12);
-
-/** Lượt tìm từng tháng để vẽ: ưu tiên Helium 10 (tới 3 năm) vì cùng nguồn với cột lượt tìm và IQ. Đường nhỏ trong bảng chỉ lấy 12 tháng cuối. */
-export function trendOf(k: KeywordInfo): { months: KeywordInfo["months"]; monthsBy: "h10" | "sellersprite" } {
-  return k.history && k.history.length > 1 ? { months: lastMonths(k.history, 36), monthsBy: "h10" } : { months: lastYear(k.months), monthsBy: "sellersprite" };
-}
+export const lastYear = (months: KeywordInfo["months"]) => [...months].sort((a, b) => a.month.localeCompare(b.month)).slice(-12);
 
 /** Cần ≥ 10 tháng có dòng số; đỉnh ≥ 2,5 lần tháng thường = theo mùa. */
 export function seasonOf(months: Array<{ month: string; volume: number }>): Season | null {
@@ -543,7 +537,7 @@ export function closeSearchGate(close: KeywordInfo[], broad: KeywordInfo[]): Gat
 export interface DemandRule { item: number; gift: number }
 /** Một từ khoá đã tra: lượt tìm Helium 10, ngày tra, số sản phẩm cạnh tranh. */
 /** iq, months: từ 28/12/2026. months là 12 tháng SellerSprite, chỉ để vẽ đường lên xuống. */
-export interface DemandWord { keyword: string; volume: number; date: string | null; products: number | null; iq?: number | null; months?: KeywordInfo["months"]; monthsBy?: "h10" | "sellersprite" }
+export interface DemandWord { keyword: string; volume: number; date: string | null; products: number | null; iq?: number | null }
 export interface DemandGroup {
   min: number;
   /** Số từ khoá trong nhóm, và tổng lượt tìm Helium 10 lúc tra. */

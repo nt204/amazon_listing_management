@@ -3,7 +3,7 @@
 import "server-only";
 
 import { getDatabaseClient } from "../../db";
-import type { AppReport } from "./app-report";
+import { reportKeywords, type AppReport } from "./app-report";
 import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
 import { choicesOf, loadDecisions, saveDecision } from "./history";
 import { fillable, phoiKey, type FillInput, type PhoiFill } from "./phoi-fill";
@@ -25,6 +25,23 @@ export async function latestReport(storeId: string): Promise<AppReport | null> {
   const [row] = await sql<{ data: AppReport }[]>`
     SELECT data FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
   return row?.data ?? null;
+}
+
+export interface VolumeShot { at: string; width: number; height: number }
+
+/** Từ khoá nào trong báo cáo đã có ảnh chụp biểu đồ Helium 10. */
+export async function volumeShots(report: AppReport): Promise<Record<string, VolumeShot>> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ keyword_norm: string; width: number; height: number; captured_at: Date }[]>`
+    SELECT keyword_norm, width, height, captured_at FROM keyword_volume_shots
+    WHERE marketplace = 'US' AND keyword_norm = ANY(${reportKeywords(report)})`;
+  return Object.fromEntries(rows.map((r) => [r.keyword_norm, { at: r.captured_at.toISOString(), width: r.width, height: r.height }]));
+}
+
+export async function volumeShotImage(keyword: string): Promise<Buffer | null> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ image: Buffer }[]>`SELECT image FROM keyword_volume_shots WHERE marketplace = 'US' AND keyword_norm = ${keyword}`;
+  return row?.image ?? null;
 }
 
 export async function reportChoices(storeId: string, report: AppReport): Promise<IdeaChoice[]> {

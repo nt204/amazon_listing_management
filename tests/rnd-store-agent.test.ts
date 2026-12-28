@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { iqOf, trendOf } from "../lib/rnd/store-agent/core";
+import { iqOf } from "../lib/rnd/store-agent/core";
 import {
   analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
   ownGate, pageOneOf, refPicks, seenOnPages, withBought, pairsOf, phoiPrice, proven, sameDesigns, sameKeywords, sameKind, samePriceClass, searchGate, seasonKeywordOf, seasonOf, snapshotSales, soldText, targetCrowdGate, targetGate, thinSlots, trackRecord, usualVolume,
@@ -374,11 +374,8 @@ test("IQ tính đúng như Helium 10 ghi", () => {
   assert.equal(iqOf(900, null), null);
 });
 
-test("Lịch sử Helium 10: mỗi tháng lấy điểm cuối, có thì vẽ thay SellerSprite", () => {
+test("Lịch sử Helium 10: mỗi tháng lấy điểm cuối", () => {
   const at = (day: string, exact: number | null) => ({ timestamp: Date.parse(day) / 1000, exact });
   const history = monthlyVolume([at("2026-12-19", 1442), at("2026-11-07", 288), at("2026-12-05", 917), at("2026-11-28", 840), at("2026-12-26", null)]);
   assert.deepEqual(history, [{ month: "2026-11", volume: 840 }, { month: "2026-12", volume: 1442 }]);
-  const k = { ...word("k", 1442), months: [{ month: "2026-11", volume: 5 }] };
-  assert.equal(trendOf({ ...k, history }).monthsBy, "h10");
-  assert.equal(trendOf({ ...k, history: [] }).monthsBy, "sellersprite");
 });

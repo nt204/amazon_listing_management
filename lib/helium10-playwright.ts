@@ -294,7 +294,7 @@ async function getHelium10SingleConfig(): Promise<Helium10Config> {
 }
 
 /** Đúng chuỗi UA lúc đăng nhập (scripts/open-h10-interactive-login-window.ts): gọi bằng UA khác thì H10 xoá phiên. */
-const HELIUM10_SESSION_UA =
+export const HELIUM10_SESSION_UA =
   "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
 
 /** Ghép Set-Cookie H10 trả về vào danh sách cookie đang lưu (theo tên + domain). */

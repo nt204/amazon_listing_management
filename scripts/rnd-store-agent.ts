@@ -14,6 +14,7 @@
 //   … market   [--pt=] [--material=] [--niche=] [--text=] --by=niche|pt|material [--min=3] [--limit=30]
 //   … kw       --has="gun gift|ammo tumbler"                         keyword đã có trong kho H10 chứa đủ các chữ
 //   … lich-su  --store=X [--kw="a;b"]                               lịch sử lượt tìm Helium 10 theo tháng cho từ khoá trong ideas.json (ghi kho chung, không tốn lượt Magnet)
+//   … chup     --store=X                                             chụp biểu đồ Search Volume trên trang Helium 10 cho mọi từ khoá trong báo cáo đã save, đưa lên DB (200 từ một lượt tra; ảnh mới dưới 30 ngày thì bỏ qua)
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
 //   … quet     --store=X [--item=5000 --gift=10000] [--limit=100]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
@@ -25,11 +26,15 @@
 //   … save     --store=X [--ban=v2]                                  đọc ideas.json, kiểm tra, tính lại số, chấm, xuất report.html
 //   … soat     --store=X [--ban=v2 | --app]                          soát mâu thuẫn trong bản đã save, hoặc bản đang hiện trên app (--app)
 //   … publish  --store=X [--ban=v2]                                  đưa bản vừa save lên màn AI R&D trong app (ghi DB)
+//   … quay-lai --store=X [--id=<8 ký tự đầu>]                       xem các bản đã đưa lên app; có --id thì đưa bản đó lên lại
 //   --ban=<tên>: làm trong thư mục con <STORE>/<tên>/ để không đè bản đang dùng
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 
+import sharp from "sharp";
+
+import { captureVolumeCharts } from "../lib/helium10-volume-shots";
 import { fetchVolumeHistory, H10_HISTORY_SOURCE, monthlyVolume } from "../lib/helium10-volume-history";
 import { writeKeywordMonths } from "../lib/niche-research/market-history";
 import { normalizeKeyword } from "../lib/ppc/search-volume";
@@ -38,7 +43,7 @@ import { ipRiskOf, makerOf } from "../lib/rnd/ip-risk";
 import {
   analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
-  type DemandWord, iqOf, trendOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
+  type DemandWord, iqOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, PAID_ENOUGH, ruleFromWins, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
@@ -49,7 +54,7 @@ import { addSold, leadOf, nextMonth, orderBy, plPlan, type PhoiFacts, type Sold 
 import { openMonthCells, withoutTransfers, type SkuMoney } from "../lib/rnd/store-agent/open-month";
 import { LOW_DAYS, stockAlerts, stockNote, stockNow, stockState, withPace, type StockDay, type StockNow, type StockPace } from "../lib/rnd/store-agent/stock";
 import { boughtBy, boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
-import { appReport, type AppReport } from "../lib/rnd/store-agent/app-report";
+import { appReport, reportKeywords, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
 import { decisionLabel, DIRECTION_VI, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
@@ -979,6 +984,48 @@ async function historyCommand() {
   }
 }
 
+const SHOT_DIR = join(ROOT, "_market", "h10-shots");
+const SHOT_DAYS = 30;
+
+/** Ảnh nằm ở máy trước (chụp dở thì lần sau chụp tiếp), rồi đưa lên DB những ảnh DB chưa có hoặc đang giữ bản cũ hơn. */
+async function shotCommand() {
+  const store = await storeOf();
+  const report = JSON.parse(readFileSync(join(editionDir(store.dir), "app.json"), "utf8")) as AppReport;
+  const all = reportKeywords(report);
+  mkdirSync(SHOT_DIR, { recursive: true });
+  const fileOf = (keyword: string) => join(SHOT_DIR, `${encodeURIComponent(keyword)}.webp`);
+  const need = all.filter((k) => !existsSync(fileOf(k)) || Date.now() - statSync(fileOf(k)).mtimeMs > SHOT_DAYS * 86_400_000);
+  process.env.DATABASE_URL = url;
+  if (need.length) {
+    let got = 0;
+    const { failed, searches } = await captureVolumeCharts(need, async (keyword, png) => {
+      writeFileSync(fileOf(keyword), await sharp(png).webp({ quality: 80 }).toBuffer());
+      if (++got % 50 === 0) console.log(`  chụp ${got}/${need.length}`);
+    });
+    console.log(`${store.name}: chụp ${got}/${need.length} ảnh, tốn ${searches} lượt tra Helium 10`);
+    for (const f of failed) console.log(`  chưa có ảnh: ${f.keyword} (${f.reason})`);
+  }
+  const write = postgres(url, { max: 1, connect_timeout: 20 });
+  try {
+    const have = new Map((await write`SELECT keyword_norm, captured_at FROM keyword_volume_shots WHERE marketplace = 'US' AND keyword_norm = ANY(${all})`)
+      .map((r) => [r.keyword_norm as string, (r.captured_at as Date).getTime()]));
+    let sent = 0;
+    for (const keyword of all.filter((k) => existsSync(fileOf(k)))) {
+      const at = Math.floor(statSync(fileOf(keyword)).mtimeMs);
+      if ((have.get(keyword) ?? 0) >= at) continue;
+      const image = readFileSync(fileOf(keyword));
+      const { width, height } = await sharp(image).metadata();
+      await write`INSERT INTO keyword_volume_shots (marketplace, keyword_norm, image, width, height, captured_at)
+        VALUES ('US', ${keyword}, ${image}, ${width!}, ${height!}, ${new Date(at)})
+        ON CONFLICT (marketplace, keyword_norm) DO UPDATE SET image = EXCLUDED.image, width = EXCLUDED.width, height = EXCLUDED.height, captured_at = EXCLUDED.captured_at`;
+      sent++;
+    }
+    console.log(`${store.name}: ${all.length} từ khoá, đưa lên DB ${sent} ảnh, đã có sẵn ${have.size}`);
+  } finally {
+    await write.end({ timeout: 2 });
+  }
+}
+
 /** Thư mục của bản đang làm: --ban=v2 → <STORE>/v2/. */
 function editionDir(storeDir: string): string {
   const name = opt("ban");
@@ -1029,8 +1076,8 @@ async function saveCommand() {
     const ours = (k: string) => !ipRiskOf(k) && !makerOf(k);
     return { item: g.item.filter(ours), gift: g.gift.filter(ours) };
   });
-  // Bản từ khoá trên máy không có điểm IQ và số từng tháng: lấy thêm cho đúng các từ sẽ hiện ra
-  for (const k of await keywordInfo(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : [])))) Object.assign(kwRow.get(k.keyword) ?? {}, { iq: k.iq ?? null, ...trendOf(k) });
+  // Bản từ khoá trên máy không có điểm IQ: lấy thêm cho đúng các từ sẽ hiện ra
+  for (const k of await keywordInfo(kwGroups.flatMap((g) => (g ? [...g.item, ...g.gift] : [])))) Object.assign(kwRow.get(k.keyword) ?? {}, { iq: k.iq ?? null });
   const sumOf = (words: string[], min: number, names: string[]) => demandGroup(words.map((k) => kwRow.get(k)!), min, names);
   // Mọi ngách của store đều phải có kiểu: thiếu ngách nào (thường là ngách thua) thì tỷ lệ win bị đẹp lên
   const kinds = Object.entries(input.nicheKinds ?? {});
@@ -1171,7 +1218,7 @@ async function saveCommand() {
     const terms = demandTerms(askFilter(idea));
     const demand = rule && groups ? {
       item: sumOf(groups.item, rule.item, terms.niche), gift: sumOf(groups.gift, rule.gift, terms.niche), from: dates[0] ?? null, to: dates.at(-1) ?? null, terms,
-      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing, iq: k.iq ?? null, ...trendOf(k) })),
+      other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing, iq: k.iq ?? null })),
     } : null;
     const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
     const gates = {
@@ -1335,9 +1382,30 @@ async function publishCommand() {
   console.log(`${store.name}: đã đưa ${report.ideas.length} ý lên màn AI R&D`);
 }
 
+/** App luôn hiện bản mới nhất, nên quay lại = đưa bản cũ lên thêm một lần. Không xoá bản nào. */
+async function restoreCommand() {
+  const store = await storeOf();
+  const id = opt("id");
+  const rows = await sql`SELECT id::text, to_char(created_at AT TIME ZONE 'Asia/Ho_Chi_Minh', 'DD/MM HH24:MI') AS at, jsonb_array_length(data->'ideas') AS ideas
+    FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 15`;
+  if (!id) {
+    rows.forEach((r, i) => console.log(`${r.id.slice(0, 8)}  ${r.at}  ${r.ideas} ý${i ? "" : "  ← app đang hiện"}`));
+    return;
+  }
+  const found = rows.filter((r) => r.id.startsWith(id));
+  if (id.length < 8 || found.length !== 1) throw new Error(`Không thấy đúng một bản có mã ${id}. Chạy quay-lai không có --id để xem danh sách.`);
+  const write = postgres(url, { max: 1, connect_timeout: 20 });
+  try {
+    await write`INSERT INTO rnd_store_reports (store_id, data) SELECT store_id, data FROM rnd_store_reports WHERE id = ${found[0].id}`;
+  } finally {
+    await write.end({ timeout: 2 });
+  }
+  console.log(`${store.name}: app hiện lại bản ${found[0].at}, ${found[0].ideas} ý`);
+}
+
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
-  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand,
+  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "quay-lai": restoreCommand,
 };
 
 async function main() {
