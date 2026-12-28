@@ -49,8 +49,11 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `soi --text= --pt= [--not=] [--page="kw"] --name=ten` | Ghép ảnh mẫu bán chạy của người khác thành một tấm; mở bằng Read |
 | `khen-che --asins=A,B` | Khách khen gì, chê gì ở mẫu bán chạy (mục "Customers say", ai cũng xem được) |
 | `sv --kw="a;b;c" [--magnet=5]` | Lượt tìm lúc tra, tháng thường, mùa vụ. `--magnet` tra thêm từ còn thiếu, mỗi từ một lượt quota; không chạy hai lượt `--magnet` cùng lúc |
+| `lich-su --store=X` | Lấy lịch sử lượt tìm 3 năm của Helium 10 cho từ khoá trong `ideas.json`, ghi kho chung. Không tốn lượt Magnet. Chưa dùng để chấm |
+| `chup --store=X` | Sau `save`: chụp biểu đồ Search Volume trên trang Helium 10 cho từ khoá thấy ngay trong bảng, đưa lên DB; team bấm vào từ khoá là ảnh mở ra. Không cần `save` hay `publish` lại. 200 từ một lượt tra, khoảng 1 giây một ảnh, ảnh dưới 30 ngày thì bỏ qua. Không chạy cùng lúc với `sv --magnet` |
 | `save --store=X` | Kiểm tra `ideas.json`, chấm điểm, xuất báo cáo |
 | `publish --store=X` | Đưa bản vừa `save` lên màn AI R&D (ghi DB) |
+| `quay-lai --store=X [--id=…]` | Xem các bản đã đưa lên app; có `--id` thì đưa bản cũ đó lên lại. Không bản nào bị xoá |
 | `--ban=v2` (thêm vào `save`, `publish`) | Làm trong thư mục con `<STORE>/v2/`, không đè bản đang dùng |
 
 `market` và `kw` đọc bản đã tải về máy nên chạy song song thoải mái. Các lệnh còn lại đọc DB server: chạy tối đa 2 lệnh cùng lúc.
