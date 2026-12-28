@@ -64,6 +64,8 @@ const PEACH = "#fce5cd";
 const CREAM = "#fff2cc";
 const GREEN = "#b7e1cd";
 const FROZEN = 4;
+/** Vạch ngăn vùng cột khóa: đen 1px như tiêu đề; cần "!" vì luật .acc-ton-grid trong globals.css ép viền phần giá trị thành xám nhạt */
+const FROZEN_DIVIDER = "border-r-black!";
 const ROW_HEIGHT = 52;
 const INFO_LINE_HEIGHT = 17;
 const TOTAL_COLUMNS: (keyof InventoryTonRow)[] = [
@@ -126,7 +128,12 @@ const HEAD_BG: Record<string, string> = {
   [PEACH]: "bg-[#fce5cd]",
 };
 
-const VOLUME_NOTE = <p>Thể tích 1 cái / tổng số hàng sẵn bán (Available) ở FBA, không tính hàng đang gửi tới hoặc đang giữ. 1 cu.ft khoảng 28 lít.</p>;
+const VOLUME_NOTE = (
+  <>
+    <p>Thể tích 1 cái / tổng số hàng sẵn bán (Available) ở FBA, không tính hàng đang gửi tới hoặc đang giữ. 1 cu.ft khoảng 28 lít.</p>
+    <p>Cân nặng 1 cái theo Amazon, dùng để tính Removal fee.</p>
+  </>
+);
 const STOCKOUT_NOTE = (
   <>
     <p>Hàng trong kho (FBA + AWD) ÷ số bán mỗi ngày của 14 ngày gần nhất, có chỉnh theo mùa năm trước.</p>
@@ -197,7 +204,7 @@ function buildColumns(year: number, stockMonth: number, nextMonthLabel: string):
     { key: "total_amazon", label: "Total (AMAZON)", width: 96, fmt: "int", head: YELLOW, cellBg: YELLOW, align: "right",
       hint: "= Inventory (FBA) + AWD" },
     { key: "gtri_ton", label: "Tổng giá trị tồn", width: 104, fmt: "money", head: YELLOW, align: "right", hint: "= Total (AMAZON) × Basecost TB/năm (Tiền hàng ÷ SL đi hàng; chưa đi hàng thì lấy giá 1/1)" },
-    { key: "volume_info", label: "Volume 1 cái / tổng (cu.ft)", width: 112, fmt: "info", head: YELLOW, align: "left", lines: volumeLines, sortBy: "storage_volume", note: VOLUME_NOTE },
+    { key: "volume_info", label: "Volume 1 cái / tổng (cu.ft), cân nặng 1 cái (lb)", width: 112, fmt: "info", head: YELLOW, align: "left", lines: volumeLines, sortBy: "storage_volume", note: VOLUME_NOTE },
     { key: "age_info", label: "Số ngày lưu kho (cái)", width: 108, fmt: "info", head: YELLOW, align: "left", lines: ageLines, sortBy: "units_over_180",
       note: AGE_NOTE },
     { key: "aged_fee_info", label: "Phí lưu kho tháng (hàng >180 ngày)", width: 124, fmt: "info", head: YELLOW, align: "left", lines: feeLines, sortBy: "aged_surcharge_usd",
@@ -481,7 +488,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                       onMouseEnter={c.note ? (e) => setNoteAt({ key: c.key, anchor: e.currentTarget.getBoundingClientRect() }) : undefined}
                       onMouseLeave={c.note ? closeNote : undefined}
                       className={`${HEAD_BG[c.head]} h-[72px] cursor-pointer select-none border-b border-r border-slate-400 px-1.5 text-[13px] font-bold leading-tight text-black ${frozen ? "sticky z-30" : ""} ${
-                        i === FROZEN - 1 ? "border-r-2 border-r-slate-600" : ""
+                        i === FROZEN - 1 ? FROZEN_DIVIDER : ""
                       }`}
                       style={{ left: frozen ? leftOffsets[i] : undefined, textAlign: c.key === "sku" ? "left" : "center" }}
                     >
@@ -498,7 +505,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                   {columns.map((col, index) => (
                     <td
                       key={col.key}
-                      className={`border-b border-r bg-[#fff2cc] px-1.5 py-1.5 font-bold tabular-nums ${index < FROZEN ? "sticky z-10" : ""}`}
+                      className={`border-b border-r bg-[#fff2cc] px-1.5 py-1.5 font-bold tabular-nums ${index < FROZEN ? "sticky z-10" : ""} ${index === FROZEN - 1 ? FROZEN_DIVIDER : ""}`}
                       style={{ left: index < FROZEN ? leftOffsets[index] : undefined, textAlign: col.align }}
                     >
                       {col.key === "sku" ? "Tổng" : col.lines ? infoTotals[col.key as InfoKey] : formatValue(totals[col.key as keyof InventoryTonRow], col.fmt)}
@@ -555,7 +562,7 @@ export const InventoryTonView = forwardRef<InventoryTonViewRef, Props>(function 
                           key={c.key}
                           className={`border-b border-r px-2 py-2 align-top text-black group-hover:brightness-95 ${c.bold ? "font-bold" : "font-medium"} ${
                             frozen ? "sticky z-10" : ""
-                          } ${i === FROZEN - 1 ? "border-r-2 border-r-slate-600" : ""} ${negative ? "text-rose-600!" : ""} ${
+                          } ${i === FROZEN - 1 ? FROZEN_DIVIDER : ""} ${negative ? "text-rose-600!" : ""} ${
                             c.fmt === "text" ? "truncate" : "tabular-nums"
                           }`}
                           style={{ height: rowHeight(r), background: bg, left: frozen ? leftOffsets[i] : undefined, textAlign: c.align }}

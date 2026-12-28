@@ -69,7 +69,7 @@ async function buildWorkbook(rows: Row[], year: number, stockDate: string | null
     { header: "AWD", key: "awd_total", width: 10, fmt: "#,##0", fill: "FFFFFF00" },
     { header: "Total (AMAZON)", key: "total_amazon", width: 13, fmt: "#,##0", fill: "FFFFFF00" },
     { header: "Tổng giá trị tồn", key: "gtri_ton", width: 14, fmt: money, fill: "FFFFFF00" },
-    { header: "Volume 1 cái / tổng (cu.ft)", key: "volume_info", width: 18, fill: "FFFFFF00", lines: volumeLines },
+    { header: "Volume 1 cái / tổng (cu.ft), cân nặng 1 cái (lb)", key: "volume_info", width: 18, fill: "FFFFFF00", lines: volumeLines },
     { header: "Số ngày lưu kho (cái)", key: "age_info", width: 17, fill: "FFFFFF00", lines: ageLines },
     { header: "Phí lưu kho tháng (hàng >180 ngày)", key: "aged_fee_info", width: 18, fill: "FFFFFF00", lines: feeLines },
     { header: "Phí lưu kho quá hạn dự kiến", key: "projected_fee_info", width: 18, fill: "FFFFFF00", lines: projectedFeeLines },

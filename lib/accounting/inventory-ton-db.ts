@@ -74,6 +74,8 @@ export interface InventoryTonRow extends AisBuckets, AgeUnits {
   liquidation_fee_total: number | null;
   /** cu.ft / unit */
   item_volume: number | null;
+  /** Cân nặng 1 cái (lb) dùng tính removal_fee_total; null khi Amazon chưa có */
+  weight_lb: number | null;
   /** Tổng cu.ft theo báo cáo Amazon = Available × item_volume (đối chiếu 882/882 dòng ngày 26/12/2026), không gồm Reserved / Inbound */
   storage_volume: number | null;
   /** Số cái sẵn bán (Available) ở FBA, cùng phạm vi với storage_volume */
@@ -468,6 +470,7 @@ export async function queryInventoryTon(storeId: string, year: number, onDate?: 
         removal_fee_total: fees ? fees.removal * available : null,
         liquidation_fee_total: liquidation == null ? null : liquidation * available,
         item_volume: own?.item_volume ?? null,
+        weight_lb: own?.weight_lb ?? null,
         storage_volume: sumKnown(sameAsin.map((d) => d.storage_volume)),
         available_units: available,
         fba_storage_rate: stockFbaRate,
