@@ -55,6 +55,22 @@ export function planCost(line: PlanLine, start: string, days: number): PlanCost 
     liquidation: net == null ? null : net * units!,
   };
   if (units == null || age == null || volume == null) return out;
+  return { ...out, ...storageCost({ units, age, volume, start, days }) };
+}
+
+interface StorageInput {
+  units: number;
+  age: number;
+  volume: number;
+  start: string;
+  days: number;
+  /** Hàng Bulky / Oversize: giá nền thấp hơn */
+  bulky?: boolean;
+  /** Quần áo, giày, túi, trang sức, đồng hồ: 181–270 ngày được miễn phụ phí (trước 01/02/2027) hoặc giá thấp hơn (sau đó) */
+  lowAged?: boolean;
+}
+
+export function storageCost({ units, age, volume, start, days, bulky, lowAged }: StorageInput): { storage: number; aged: number } {
   const cuft = units * volume;
   let storage = 0;
   let aged = 0;
@@ -62,13 +78,15 @@ export function planCost(line: PlanLine, start: string, days: number): PlanCost 
     const date = addDays(start, d);
     const { year, month, day } = parseYmd(date);
     const monthDays = daysInMonth(year, month);
-    storage += (cuft * fbaMonthlyRate(month)) / monthDays;
+    storage += (cuft * (bulky ? (month >= 10 ? 1.4 : 0.56) : fbaMonthlyRate(month))) / monthDays;
     const unified = date >= UNIFIED_FEE_FROM;
     if (!unified && day !== 15) continue;
     const rate = (unified ? UNIFIED_AGED_RATES : OLD_AGED_RATES).find((r) => age + d >= r.from);
-    if (rate) aged += Math.max(cuft * rate.perCuFt, units * rate.perUnit) / (unified ? monthDays : 1);
+    if (!rate) continue;
+    const perCuFt = lowAged && rate.from < 271 ? (unified ? 1 : 0) : rate.perCuFt;
+    aged += Math.max(cuft * perCuFt, units * rate.perUnit) / (unified ? monthDays : 1);
   }
-  return { ...out, storage, aged };
+  return { storage, aged };
 }
 
 /** Một SKU → mỗi khoảng tuổi hàng một dòng. Amazon chỉ cho khoảng, nên lấy ngày cao nhất của khoảng để dự toán không bị thiếu. */

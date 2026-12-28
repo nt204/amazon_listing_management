@@ -8,7 +8,7 @@ import { GuideFab } from "@/components/guide/guide-fab";
 import { AgentChatPanel } from "@/components/agents/agent-chat-panel";
 
 // Các mục giữ kiểu kẻ bảng mờ cũ (không lưới đen): Overview, Store Management.
-const PLAIN_GRID_SECTIONS = new Set(["overview", "stores", "reports"]);
+const PLAIN_GRID_SECTIONS = new Set(["overview", "stores", "reports", "estimator"]);
 
 const ACCOUNTING_IMPORT_JOB_KEY = "accounting_import_active_job";
 
@@ -198,6 +198,10 @@ const KpiView = dynamic(
   () => import("./kpi-view").then((module) => module.KpiView),
   { loading: AccountingSectionLoading },
 );
+const EstimatorView = dynamic(
+  () => import("./estimator-view").then((module) => module.EstimatorView),
+  { loading: AccountingSectionLoading },
+);
 const AccountingAccessView = dynamic(
   () => import("./accounting-access-view").then((module) => module.AccountingAccessView),
   { loading: AccountingSectionLoading },
@@ -221,6 +225,7 @@ export type AccountingModuleKey =
   | "financials"
   | "kqkd"
   | "kpi"
+  | "estimator"
   | "reports"
   | "admin"
   | "access"
@@ -430,6 +435,15 @@ export function AccountingWorkspace({
     return (
       <AccountingSectionShell sectionKey="kpi">
         <KpiView />
+      </AccountingSectionShell>
+    );
+  }
+
+  // Estimator — ước lượng phí FBA cho một phôi
+  if (effectiveSection === "estimator") {
+    return (
+      <AccountingSectionShell sectionKey="estimator">
+        <EstimatorView />
       </AccountingSectionShell>
     );
   }

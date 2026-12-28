@@ -28,6 +28,7 @@ import {
   ChatCircleDotsIcon,
   FolderSimpleIcon,
   ListIcon,
+  CalculatorIcon,
   CalendarBlankIcon,
   CalendarDotsIcon,
   CalendarIcon,
@@ -223,6 +224,7 @@ type AccountingSection =
   | "financials"
   | "kqkd"
   | "kpi"
+  | "estimator"
   | "reports"
   | "admin"
   | "access"
@@ -1203,6 +1205,18 @@ function WorkspaceSidebar({
                       label="KPI kinh doanh"
                     />
 
+                    {/* 8. Estimator — nhập thông tin phôi, ước lượng phí FBA */}
+                    <SidebarSubItem
+                      active={accountingSection === "estimator"}
+                      onClick={() => {
+                        selectAccountingSection("estimator");
+                        onClose?.();
+                      }}
+                      icon={CalculatorIcon}
+                      iconColor="text-amber-600"
+                      label="Estimator"
+                    />
+
                     {/* System Admin (Stores, Import, Payout, Phân quyền) — chỉ Admin / Kế toán */}
                     {(actor?.role === "admin" || actor?.role === "accountant") && (
                       <>
@@ -1784,6 +1798,7 @@ export function ListingWorkspace({
         "financials",
         "kqkd",
         "kpi",
+        "estimator",
         "reports",
         "admin",
         "access",
@@ -2122,6 +2137,8 @@ export function ListingWorkspace({
                                       ? "Accounting - SKU Testing"
                                       : accountingSection === "kpi"
                                         ? "Accounting - KPI kinh doanh"
+                                        : accountingSection === "estimator"
+                                          ? "Accounting - Estimator"
                                         : accountingSection === "reports" ||
                                           accountingSection === "pnl" ||
                                           accountingSection === "settlements"
