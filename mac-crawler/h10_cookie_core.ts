@@ -43,9 +43,9 @@ export function markAlive(state: AccountState, nowMs: number): AccountState {
   return settled ? { ...NEW_STATE, lastSyncAt: state.lastSyncAt } : { ...state, alerted: false, retryUntil: undefined };
 }
 
-/** Tự thử lỗi thì chỉ nhắn ở lần lỗi đầu và lần dừng hẳn. Bấm nút mà lỗi thì luôn nhắn. */
+/** Tự thử lỗi thì thử âm thầm, chỉ nhắn khi hết lượt (dừng hẳn). Bấm nút mà lỗi thì luôn nhắn. */
 export function shouldAlert(state: AccountState, fromButton: boolean): boolean {
-  return fromButton || !state.alerted || state.nextAutoAt === null;
+  return fromButton || state.nextAutoAt === null;
 }
 
 function decodeXml(value: string): string {

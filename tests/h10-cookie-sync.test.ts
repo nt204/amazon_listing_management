@@ -65,7 +65,7 @@ test("chỉ nhận file có cookie Helium 10", () => {
   assert.equal(hasHelium10Cookies("null"), false);
 });
 
-test("cookie hỏng mãi: chỉ tự thử có hạn, nhắn 2 tin rồi dừng hẳn", () => {
+test("cookie hỏng mãi: thử âm thầm, chỉ nhắn 1 tin khi hết lượt rồi dừng hẳn", () => {
   let state = NEW_STATE;
   let messages = 0;
   const tries: number[] = [];
@@ -79,7 +79,7 @@ test("cookie hỏng mãi: chỉ tự thử có hạn, nhắn 2 tin rồi dừng 
     }
   }
   assert.equal(tries.length, MAX_AUTO_ATTEMPTS);
-  assert.equal(messages, 2);
+  assert.equal(messages, 1);
   assert.equal(state.nextAutoAt, null);
   assert.ok(tries.at(-1)! - tries[0] < 4 * 24 * 3600_000);
 });

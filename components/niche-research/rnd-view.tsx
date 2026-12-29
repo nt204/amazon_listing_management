@@ -627,7 +627,10 @@ function IdeaList({ report, choices, current, onOpen }: { report: AppReport; cho
     <nav aria-label="Danh sách ý" className="space-y-3 [scrollbar-width:thin] lg:max-h-[calc(100dvh-76px)] lg:overflow-y-auto">
       {ideaSections(report.ideas).map((section) => (
         <section key={section.key} className={`${cardCls} overflow-hidden`}>
-          <h2 className={`border-b px-4 py-2 text-[13px]/[20px] font-bold ${GROUP_TONE[section.key]}`}>{section.title}</h2>
+          <h2 className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-[13px]/[20px] font-bold ${GROUP_TONE[section.key]}`}>
+            <span>{section.title}</span>
+            <span className="shrink-0 tabular-nums">{section.ideas.length}</span>
+          </h2>
           <ul className="py-1.5">
             {section.ideas.map((i) => {
               const id = idOf(i);
