@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { kindOf, UNKNOWN_KIND } from "../lib/rnd/store-agent/niche-kinds";
-import { reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
+import { coverageLine, toReview, undecided } from "../lib/rnd/store-agent/coverage";
+import { pairId, reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
 import { kindRecord, nicheKey, ruleFromWins, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
 
 const pair = (niche: string, phoi: string, verdict: Verdict) => ({ niche, phoi, verdict }) as PairResult;
@@ -106,4 +107,38 @@ test("quét: không cộng lượt tìm của người nhận khác cùng họ c
   const [bride] = scanStore({ pairs: family, market: listings("bride", 6, "mug"), rule, keywords: [["mother in law of the bride gifts", 9000], ["bride mug", 1200], ["bride gifts", 7000]] }).items;
   assert.equal(bride.item, 1200);
   assert.equal(bride.gift, 7000);
+});
+
+test("quét: ngách nằm trong nhãn rộng của store thì coi là đã làm", () => {
+  const market = [...listings("jamaica", 6), ...listings("miami", 6)];
+  const keywords = [["jamaica ornament", 9000], ["miami ornament", 9000]] as const;
+  const pairs = [...places, pair("traveling", "glass ornament", "win")];
+  assert.deepEqual(names(scanStore({ pairs, market, keywords, rule })), ["jamaica", "miami"]);
+  assert.deepEqual(names(scanStore({ pairs, market, keywords, rule, nicheText: { traveling: "italy|jamaica" } })), ["miami"]);
+});
+
+test("khép vòng: cặp máy đưa ra phải được giữ, bỏ hoặc để sau", () => {
+  const item = (phoi: string, niche: string, direction: ScanItem["direction"] = "ngach_moi") => ({ phoi, niche, direction }) as ScanItem;
+  const top = [
+    item("glass ornament", "miami"), item("glass ornament", "boston"), item("glass ornament", "chicago"), item("glass ornament", "austin"), item("ceramic ornament", "miami"),
+    item("mug", "pickle", "phoi_moi"), item("keychain", "pickle", "phoi_moi"),
+  ];
+  const report = {
+    ideas: [{ phoi: "glass ornament", niche: "miami" }], later: [{ phoi: "glass ornament", niche: "boston" }],
+    rejected: [{ phoi: "glass ornament", niche: "city (Chicago, Dallas)", reason: "đông" }, { phoi: "11oz ceramic mug", niche: "pickle", reason: "cốc nặn mới bán" }],
+  } as unknown as Parameters<typeof undecided>[1];
+  const row = (status: HistoryRow["status"]) => ({ phoi: "glass ornament", niche_key: nicheKey("austin"), status }) as HistoryRow;
+  const history = (status: HistoryRow["status"]) => new Map([[pairId("glass ornament", nicheKey("austin")), row(status)]]);
+  const left = (status: HistoryRow["status"]) => undecided(top, report, history(status)).map((i) => `${i.niche} × ${i.phoi}`);
+  assert.deepEqual(left("rejected"), ["miami × ceramic ornament", "pickle × keychain"]);
+  assert.deepEqual(left("new"), ["austin × glass ornament", "miami × ceramic ornament", "pickle × keychain"]);
+  assert.equal(coverageLine(undecided(top, report, history("rejected")), top.length), "còn 2/7 cặp máy đưa ra chưa quyết: ngách mới cho phôi đang có 1, thêm phôi cho ngách đang win 1");
+});
+
+test("khép vòng: danh sách phải xét không bị cắt theo số lượng", () => {
+  const item = (niche: string, x: Partial<ScanItem> = {}) => ({ phoi: "glass ornament", niche, lane: "thu", crowd: 5, enough: true, score: 0.5, ...x }) as ScanItem;
+  const items = [item("a"), item("đông", { crowd: 90 }), item("ít người tìm", { enough: false }), item("đông mà khách đã mua", { crowd: 90, lane: "mua" }), item("b", { score: 0.9 }), ...Array.from({ length: 500 }, (_, i) => item(`n${i}`))];
+  const list = toReview(items, [items[0]]);
+  assert.deepEqual(list.slice(0, 3).map((i) => i.niche), ["a", "b", "đông mà khách đã mua"]);
+  assert.equal(list.length, 503);
 });

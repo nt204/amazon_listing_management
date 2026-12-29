@@ -52,6 +52,17 @@ export const PHOI_MARKET: PhoiFamily[] = [
   { test: /tote/, pt: ["tote bag", "tote"], say: ["tote bag", "tote"], fresh: "tote bag" },
   { test: /doormat|door mat/, pt: ["doormat"], say: ["doormat", "door mat"], fresh: "doormat" },
   { test: /pillow/, pt: ["pillow", "pillow cover"], say: ["pillow", "pillow cover", "throw pillow"], fresh: "pillow cover" },
+  // Món nhiều ngách đang win có mua mà trước 29/12/2026 máy chưa quét
+  { test: /sign/, pt: ["sign", "wood sign", "door sign"], say: ["sign"], fresh: "wooden sign" },
+  { test: /candle(?! holder)/, pt: ["candle"], say: ["candle"], fresh: "candle" },
+  { test: /sock/, pt: ["sock", "socks"], say: ["sock"], fresh: "sock" },
+  { test: /notebook|journal/, pt: ["notebook", "journal"], say: ["notebook", "journal"], fresh: "notebook" },
+  { test: /apron/, pt: ["apron"], say: ["apron"], fresh: "apron" },
+  { test: /puzzle/, pt: ["puzzle", "jigsaw puzzle"], say: ["puzzle"], fresh: "puzzle" },
+  { test: /wine bag/, pt: ["wine bag"], say: ["wine bag"], fresh: "wine bag" },
+  { test: /badge reel/, pt: ["badge reel"], say: ["badge reel"], fresh: "badge reel" },
+  { test: /spoon/, pt: ["spoon"], say: ["spoon"], fresh: "spoon" },
+  { test: /\bhat\b/, pt: ["hat", "baseball cap"], say: ["hat"], fresh: "hat" },
 ];
 export const phoiMarket = (phoi: string) => PHOI_MARKET.find((p) => p.test.test(phoi)) ?? PHOI_MARKET.find((p) => p.fresh === phoi) ?? null;
 
@@ -212,8 +223,10 @@ export function scanStore(input: {
   paid?: (niche: string, phoi: string) => number; leads?: PaidLead[]; minPaid?: number;
   /** Tên store: khách gõ tên store thì không phải một ngách. */
   store?: string;
+  /** Nhãn Bảng mã rộng hơn chữ khách gõ: "traveling" → "italy|jamaica". Ngách nằm trong đó là store đã làm. */
+  nicheText?: Record<string, string>;
 }): ScanReport {
-  const { pairs, market, rule, nicheKinds = {}, minListings = 5, paid = () => 0, leads = [], minPaid = PAID_ENOUGH } = input;
+  const { pairs, market, rule, nicheKinds = {}, nicheText = {}, minListings = 5, paid = () => 0, leads = [], minPaid = PAID_ENOUGH } = input;
   const makers = new Set<string>();
   const isMaker = (name: string) => {
     const hit = Boolean(makerOf(name)) || (input.store != null && nicheKey(name) === nicheKey(input.store));
@@ -261,6 +274,7 @@ export function scanStore(input: {
     const record = kindRecord(tested, nicheKinds);
     for (const [kind, r] of record) kinds.push({ phoi, kind, ...r });
     const done = mine.map((p) => ({ key: nicheKey(p.niche), words: Array.from(new Set(tokens(p.niche))) }));
+    const inside = new Set(mine.flatMap((p) => (nicheText[p.niche] ?? "").split("|").filter((t) => t.trim()).map(nicheKey)));
     const poolKey = m.pt.join("|");
     const pool = pools.get(poolKey) ?? { ...poolOf(market, m.pt), crowd: new Map<string, number>() };
     pools.set(poolKey, pool);
@@ -269,7 +283,7 @@ export function scanStore(input: {
     for (const n of [...real.map((r) => ({ ...r, orders: null })), ...leadsOn(phoi)]) {
       if (n.orders == null && wrongReceiver(m, n.name)) continue;
       step.seen += 1;
-      if (alreadyDone(done, n)) { step.done += 1; continue; }
+      if (inside.has(n.key) || alreadyDone(done, n)) { step.done += 1; continue; }
       const orders = n.orders ?? paid(n.name, phoi);
       // Người đã trả tiền là bằng chứng mạnh hơn mọi số bên dưới: đông, ít người tìm hay kiểu hay thua thì vẫn đưa cho người xét
       const buys = orders >= minPaid;

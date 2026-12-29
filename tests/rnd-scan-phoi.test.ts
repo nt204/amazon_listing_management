@@ -59,9 +59,9 @@ test("thêm phôi: nhiều năm cưới là một ngách, tên lấy theo cặp 
 });
 
 test("thêm phôi: dùng cách khách gọi ngách; món chưa khai báo thì báo ra", () => {
-  const r = scanPhoi({ ...base, pairs: [pair("slp teacher", "11oz mug", "win")], nicheText: { "slp teacher": "slp|speech therapist" }, keywords: [["slp keychain", 700], ["speech therapist keychain", 600]], market: listings("slp", 3, "badge reel", 90) });
+  const r = scanPhoi({ ...base, pairs: [pair("slp teacher", "11oz mug", "win")], nicheText: { "slp teacher": "slp|speech therapist" }, keywords: [["slp keychain", 700], ["speech therapist keychain", 600]], market: listings("slp", 3, "air freshener", 90) });
   assert.deepEqual(r.items.map((i) => [i.phoi, i.item]), [["keychain", 1300]]);
-  assert.deepEqual(r.unlisted, [{ pt: "badge reel", niches: ["slp teacher"] }]);
+  assert.deepEqual(r.unlisted, [{ pt: "air freshener", niches: ["slp teacher"] }]);
 });
 
 test("bảng phôi: dòng mới không cướp phôi cũ", () => {
