@@ -122,13 +122,13 @@ export function reportKeywords(report: Pick<AppReport, "ideas">): string[] {
 }
 
 const CHART_WORDS = 3, CHART_MIN = 500;
-/** Từ khoá đáng chụp biểu đồ: mỗi ý tối đa 3 từ chính nhiều người tìm nhất, từ 500 lượt/tháng. Dưới mức đó đường biểu đồ gần như chỉ là nhiễu; ý không có từ nào tới mức thì lấy từ lớn nhất. */
+/** Từ khoá đáng chụp biểu đồ: mỗi ý tối đa 3 từ chính nhiều người tìm nhất, chỉ lấy từ 500 lượt/tháng trở lên. Dưới mức đó đường biểu đồ gần như chỉ là nhiễu nên không chụp. */
 export function chartKeywords(report: Pick<AppReport, "ideas">): string[] {
-  return Array.from(new Set(report.ideas.flatMap((i) => {
-    const byVolume = [...i.keywords].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0));
-    const big = byVolume.filter((k) => (k.volume ?? 0) >= CHART_MIN).slice(0, CHART_WORDS);
-    return (big.length ? big : byVolume.slice(0, 1)).map((k) => k.keyword);
-  })));
+  return Array.from(new Set(report.ideas.flatMap((i) => i.keywords
+    .filter((k) => (k.volume ?? 0) >= CHART_MIN)
+    .sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0))
+    .slice(0, CHART_WORDS)
+    .map((k) => k.keyword))));
 }
 
 /** Ba phần của báo cáo, đúng thứ tự người đọc cần: cái đang có → ngách mới cho phôi → phôi mới cho ngách. */

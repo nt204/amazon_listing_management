@@ -382,7 +382,7 @@ test("Lịch sử Helium 10: mỗi tháng lấy điểm cuối", () => {
   assert.deepEqual(history, [{ month: "2026-11", volume: 840 }, { month: "2026-12", volume: 1442 }]);
 });
 
-test("Chụp biểu đồ: mỗi ý tối đa 3 từ chính từ 500 lượt, không có thì lấy từ lớn nhất", () => {
+test("Chụp biểu đồ: mỗi ý tối đa 3 từ chính, chỉ lấy từ 500 lượt trở lên", () => {
   const idea = (...words: Array<[string, number | null]>) => ({ keywords: words.map(([keyword, volume]) => ({ keyword, volume })) });
   const report = { ideas: [
     idea(["a", 600], ["b", 9000], ["c", 499], ["d", 700], ["e", 800]),
@@ -390,5 +390,5 @@ test("Chụp biểu đồ: mỗi ý tối đa 3 từ chính từ 500 lượt, kh
     idea(["b", 9000]),
     idea(),
   ] } as unknown as Pick<AppReport, "ideas">;
-  assert.deepEqual(chartKeywords(report), ["b", "e", "d", "g"]);
+  assert.deepEqual(chartKeywords(report), ["b", "e", "d"]);
 });
