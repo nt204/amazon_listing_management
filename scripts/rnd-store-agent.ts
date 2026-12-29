@@ -19,6 +19,12 @@
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
 //   … quet     --store=X [--item=5000 --gift=10000] [--don=5]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
 //   … danh-dau --store=X --phoi= --niche="a|b" --status=approved|rejected|new [--reason=]   ghi quyết định vào lịch sử (DB local); --file=x.json ghi nhiều cặp một lần [{phoi, niche, reason}]
+//   … mo-ban   --store=X --ban=<tên> [--tu=<bản cũ>]                  mở bản làm thêm: giữ kiểu ngách và mức lượt tìm, bỏ ý cũ
+//   … lay-dot  --store=X [--ban=] [--cap=150]                         lấy một đợt vừa sức từ danh sách quét; đợt cũ còn dở thì làm tiếp đợt đó
+//   … xem-cap  --store=X [--ban=] [--limit=40] [--niche=|--phoi=]     giá, số bán, tiêu đề mẫu bán chạy của từng cặp chưa quyết; gọi lại để xem tiếp. Phải xem rồi mới ghi được lý do bỏ
+//   … nhap     --store=X --ban=<tên>                                  gộp phần làm thêm vào bản đang dùng, gửi lên app thành BẢN NHÁP chờ người duyệt
+//   … doi-chieu --store=X [--ban=]                                    bản trên app có giống file trên máy không
+//   … trung    --store=X [--ban=]                                    ý nào trùng ngách và món với store khác (cho người duyệt, AI không dùng)
 //   … con-lai  --store=X [--phoi=a|b] [--limit=150] [--ban=v2]         cặp lần quet gần nhất đưa ra mà chưa giữ, chưa bỏ, chưa để sau; còn cặp nào thì publish từ chối
 //   … y-kien   --store=X                                             team R&D đã chọn Làm / Bỏ ý nào trên app, và vì sao bỏ
 //   … trang1   --kw="a;b" [--text=] [--not=]                          mở trang 1 Amazon (10–30 giây): bao nhiêu ô đúng ngách; lưu lại cho save
@@ -29,7 +35,7 @@
 //   … publish  --store=X [--ban=v2]                                  đưa bản vừa save lên màn AI R&D trong app (ghi DB)
 //   … quay-lai --store=X [--id=<8 ký tự đầu>]                       xem các bản đã đưa lên app; có --id thì đưa bản đó lên lại
 //   --ban=<tên>: làm trong thư mục con <STORE>/<tên>/ để không đè bản đang dùng
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 
@@ -42,13 +48,17 @@ import { normalizeKeyword } from "../lib/ppc/search-volume";
 import { parseBoughtPastMonth } from "../lib/niche-research/types";
 import { ipRiskOf, makerOf } from "../lib/rnd/ip-risk";
 import {
-  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
+  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, measured, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type DemandWord, iqOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
 import { byNiche, coverageLine, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
-import { nicheKey, PAID_ENOUGH, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { nicheKey, nicheWords, PAID_ENOUGH, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
+import { openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
+import { joinNotes, type DraftNote } from "../lib/rnd/store-agent/draft";
+import { mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { mergeScans, scanPhoi } from "../lib/rnd/store-agent/scan-phoi";
 import { feeFor, hasSup, phoiCost, phoiMarketFacts, quoteOf, readSupRows, supName, supShort, type FeeRow, type PhoiLot, type SupRow } from "../lib/rnd/store-agent/phoi-cost";
 import { ideaPrice, phoiPriceOf, type PhoiPrice } from "../lib/rnd/store-agent/phoi-price";
@@ -588,8 +598,9 @@ async function pageOneCommand() {
   });
   for (const q of queries) {
     if (!pages[q]) { line(q, "không đọc được"); continue; }
-    const p = pageOneOf(q, pages[q].date, pages[q].hits, { text: opt("text") ?? q, not: opt("not") });
-    line(q, `${p.onNiche}/${p.total} ô đúng ngách`, pages[q].hits.filter((h) => !h.sponsored).slice(0, 5).map((h) => `${h.priceText} ${h.title.slice(0, 50)}`).join(" ‖ "));
+    const about = opt("text") ?? nicheWords(q);
+    const p = pageOneOf(q, pages[q].date, pages[q].hits, { text: about, not: opt("not") });
+    line(q, `${p.onNiche}/${p.total} ô đúng ngách (đếm chữ "${about}")`, pages[q].hits.filter((h) => !h.sponsored).slice(0, 5).map((h) => `${h.priceText} ${h.title.slice(0, 50)}`).join(" ‖ "));
   }
 }
 
@@ -933,6 +944,9 @@ async function markCommand() {
     const marks = rows.map((r) => ({ phoi: r.phoi, niche: r.niche, status: r.status ?? "rejected" as const, reason: r.reason?.trim() || null }));
     const bad = marks.filter((m) => !m.phoi || !m.niche || (m.status === "rejected" && !m.reason));
     if (bad.length) throw new Error(`${bad.length} dòng thiếu phôi, ngách hoặc lý do bỏ: ${bad.slice(0, 5).map((m) => `${m.niche} × ${m.phoi}`).join("; ")}`);
+    const rejects: Reject[] = marks.filter((m) => m.status === "rejected").map((m) => ({ phoi: m.phoi, niche: m.niche, reason: m.reason! }));
+    const wrong = reasonIssues(rejects, reasonFacts(store, editionDir(store.dir)));
+    if (wrong.length) throw new Error(`CHƯA GHI — sửa ${wrong.length} loại lỗi:\n${wrong.map((w) => `- ${w}`).join("\n")}`);
     const n = await withHistory(store, (db, id) => markPairs(db, id, marks, true));
     console.log(`${store.name}: đã ghi ${n} cặp từ ${file}`);
     return;
@@ -996,20 +1010,203 @@ async function historyCommand() {
   }
 }
 
-/** Cặp lần quét gần nhất đưa ra mà chưa giữ, chưa bỏ, chưa để sau. null = store chưa chạy `quet`. */
-async function openPairs(store: { name: string; dir: string }, report: AppReport) {
+type Pair = { phoi: string; niche: string };
+const pairKey = (p: Pair) => pairId(p.phoi, nicheKey(p.niche));
+interface Batch { at: string; pairs: Pair[] }
+const batchFile = (dir: string) => join(dir, "dot.json");
+const loadBatch = (dir: string): Batch | null => (existsSync(batchFile(dir)) ? JSON.parse(readFileSync(batchFile(dir), "utf8")) as Batch : null);
+const seenFile = (dir: string) => join(dir, "da-xem.json");
+const loadSeen = (dir: string): string[] => (existsSync(seenFile(dir)) ? JSON.parse(readFileSync(seenFile(dir), "utf8")) as string[] : []);
+const readReport = (dir: string): AppReport | null => (existsSync(join(dir, "app.json")) ? JSON.parse(readFileSync(join(dir, "app.json"), "utf8")) as AppReport : null);
+const readIdeas = (dir: string): Partial<SavedIdeas> => (existsSync(join(dir, "ideas.json")) ? JSON.parse(readFileSync(join(dir, "ideas.json"), "utf8")) as Partial<SavedIdeas> : {});
+
+/** Ý và cặp bỏ của bản đang hiện trên app. Bản làm thêm (--ban) không chứa phần này nên phải cộng vào, nếu không thì cặp đã có trên app bị đưa ra lại. */
+async function livePairs(storeId: string): Promise<{ ideas: Pair[]; rejected: Pair[] }> {
+  const [row] = await sql<{ ideas: Pair[] | null; rejected: Pair[] | null }[]>`
+    SELECT (SELECT jsonb_agg(jsonb_build_object('niche', i->'niche', 'phoi', i->'phoi')) FROM jsonb_array_elements(data->'ideas') i) AS ideas,
+           (SELECT jsonb_agg(jsonb_build_object('niche', i->'niche', 'phoi', i->'phoi')) FROM jsonb_array_elements(data->'rejected') i) AS rejected
+    FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
+  // Bản nháp chưa duyệt cũng là việc đã làm
+  const draft = await waitingDraft(storeId);
+  return { ideas: [...(row?.ideas ?? []), ...(draft?.data.ideas ?? [])], rejected: [...(row?.rejected ?? []), ...(draft?.data.rejected ?? [])] };
+}
+async function waitingDraft(storeId: string): Promise<{ data: AppReport; note: DraftNote } | null> {
+  // App chưa cập nhật bản có mục duyệt nháp thì chưa có bảng này
+  const [{ ready }] = await sql<{ ready: boolean }[]>`SELECT to_regclass('rnd_store_drafts') IS NOT NULL AS ready`;
+  if (!ready) return null;
+  const [row] = await sql<{ data: AppReport; note: DraftNote }[]>`SELECT data, note FROM rnd_store_drafts WHERE store_id = ${storeId}`;
+  return row ?? null;
+}
+
+/** Cặp lần quét gần nhất đưa ra mà chưa giữ, chưa bỏ, chưa để sau. Đang làm theo đợt thì chỉ tính cặp trong đợt, `rest` là số cặp để đợt sau. null = store chưa chạy `quet`. */
+async function openPairs(store: { id: string; name: string; dir: string }, report: AppReport | null, whole = false) {
   const file = join(store.dir, "scan.json");
   if (!existsSync(file)) return null;
   const { top } = JSON.parse(readFileSync(file, "utf8")) as { top: ScanItem[] };
-  return { open: undecided(top, report, await withHistory(store, loadHistory)), total: top.length };
+  const live = opt("ban") ? await livePairs(store.id) : { ideas: [], rejected: [] };
+  const decided = {
+    ideas: [...(report?.ideas ?? []), ...live.ideas] as AppReport["ideas"], later: report?.later ?? [],
+    rejected: [...(report?.rejected ?? []), ...live.rejected.map((r) => ({ ...r, reason: "" }))],
+  };
+  const open = undecided(top, decided, await withHistory(store, loadHistory));
+  const batch = whole ? null : loadBatch(editionDir(store.dir));
+  if (!batch) return { open, total: top.length, rest: 0 };
+  const mine = new Set(batch.pairs.map(pairKey));
+  const now = open.filter((i) => mine.has(pairKey(i)));
+  return { open: now, total: batch.pairs.length, rest: open.length - now.length };
+}
+const restLine = (rest: number) => (rest ? `. Ngoài đợt này còn ${rest} cặp để đợt sau` : "");
+
+async function batchCommand() {
+  const store = await storeOf();
+  const dir = editionDir(store.dir);
+  const cap = Number(opt("cap") ?? BATCH_PAIRS);
+  if (!(cap > 0)) throw new Error("--cap phải là số cặp lớn hơn 0.");
+  const report = readReport(dir);
+  const now = loadBatch(dir) && await openPairs(store, report);
+  if (now && now.open.length) { console.log(`${store.name}: đợt cũ chưa xong, làm tiếp — ${coverageLine(now.open, now.total)}${restLine(now.rest)}`); return; }
+  const all = await openPairs(store, report, true);
+  if (!all) throw new Error("Store chưa có danh sách quét: chạy quet trước.");
+  const pick = takeBatch(all.open, cap);
+  const batch: Batch = { at: new Date().toISOString(), pairs: pick.map(({ phoi, niche }) => ({ phoi, niche })) };
+  writeFileSync(batchFile(dir), JSON.stringify(batch));
+  console.log(`${store.name}: đợt mới ${pick.length} cặp, ${byNiche(pick).length} ngách${restLine(all.open.length - pick.length)}`);
+}
+
+/** Mở bản làm thêm: giữ cách xếp kiểu ngách, mức lượt tìm của bản cũ, bỏ hết ý cũ để AI chỉ đọc phần của đợt này. */
+async function openEditionCommand() {
+  const store = await storeOf();
+  if (!opt("ban")) throw new Error("Cần --ban=<tên>.");
+  const dir = editionDir(store.dir);
+  if (existsSync(join(dir, "ideas.json"))) { console.log(`${store.name}: bản ${opt("ban")} đã có, làm tiếp`); return; }
+  // Đợt trước có thể đã xếp kiểu cho ngách mới của store nên ưu tiên bản đó
+  const [tu, last] = [opt("tu"), join(dir, "xong")];
+  const from = existsSync(join(last, "ideas.json")) ? last : tu ? join(store.dir, tu) : store.dir;
+  const old = readIdeas(from) as SavedIdeas;
+  if (!old.nicheKinds || !old.demandRule) throw new Error(`${join(from, "ideas.json")} thiếu nicheKinds hoặc demandRule, chọn bản khác bằng --tu=<tên>.`);
+  // save cần ít nhất một cặp đang bán để so
+  const current = (old.current ?? []).slice(0, 1);
+  if (!current.length) throw new Error(`${join(from, "ideas.json")} không có "current".`);
+  const fresh: SavedIdeas = { store: store.name, demandRule: old.demandRule, nicheKinds: old.nicheKinds, nicheText: old.nicheText, phoi: [], phoiOptions: {}, current, ideas: [], later: [], rejected: [], notes: "", about: "" };
+  writeFileSync(join(dir, "ideas.json"), JSON.stringify(fresh, null, 1));
+  console.log(`${store.name}: mở bản ${opt("ban")} từ ${join(from, "ideas.json")}`);
+}
+
+/** Phôi đã biết giá: có trong file sup, hoặc store từng bán. */
+function costKnown(store: { dir: string }): (phoi: string) => boolean {
+  const sups = loadSups();
+  const own = new Set(skuNumbers(store.dir).map((p) => p.phoi.trim().toLowerCase()));
+  return (phoi) => own.has(phoi.trim().toLowerCase()) || Boolean(sups && /\$/.test(supShort(sups, phoi)));
+}
+const freshPages = () => Object.entries(loadPages()).filter(([, p]) => (Date.now() - Date.parse(p.date)) / 864e5 <= PAGE_DAYS).map(([q]) => q);
+
+function reasonFacts(store: { dir: string }, dir: string): ReasonFacts {
+  const ideas = readIdeas(dir);
+  const seen = new Set(loadSeen(dir));
+  const kept = new Set((ideas.ideas ?? []).map((i) => nicheKey(i.niche)));
+  return { seen: (r) => seen.has(pairKey(r)), pages: freshPages(), hasCost: costKnown(store), kept: (n) => kept.has(nicheKey(n)), text: (n) => ideas.nicheText?.[n] };
+}
+
+async function pairSheetCommand() {
+  const store = await storeOf();
+  const dir = editionDir(store.dir);
+  const left = await openPairs(store, readReport(dir));
+  if (!left) throw new Error("Store chưa có danh sách quét: chạy quet trước.");
+  const facts = reasonFacts(store, dir);
+  const seen = new Set(loadSeen(dir));
+  const want = { phoi: opt("phoi")?.split("|"), niche: opt("niche")?.split("|") };
+  const picked = left.open.filter((i) => (!want.phoi || want.phoi.includes(i.phoi)) && (!want.niche || want.niche.includes(i.niche)));
+  const todo = want.phoi || want.niche ? picked : picked.filter((i) => !seen.has(pairKey(i)));
+  const shown = todo.slice(0, Number(opt("limit") ?? 40));
+  if (!shown.length) { console.log(`${store.name}: đã xem hết giá của ${picked.length} cặp chưa quyết${restLine(left.rest)}`); return; }
+  const market = loadMarket();
+  const sups = loadSups();
+  line("ngách × phôi", "store win/đã thử kiểu này", "mẫu đang bán, mẫu bán từ 50/tháng", "giá giữa mẫu bán chạy", "tìm món / tìm quà", "đơn của store", "xưởng", "trang 1", "mẫu bán chạy: giá/số bán tiêu đề");
+  for (const i of shown) {
+    const st = marketStat(filterMarket(market, { pt: (phoiMarket(i.phoi)?.pt ?? [i.phoi]).join("|"), text: facts.text?.(i.niche) ?? i.niche }), 12);
+    const best = st.top.filter((a) => measured(a)).slice(0, 3).map((a) => `$${a.price ?? "?"}/${a.sales} ${a.title.slice(0, 70)}`);
+    line(`${i.niche} × ${i.phoi}`, `${i.like.win}/${i.like.tested}`, `${st.listings}, ${st.strong}`, st.medianStrongPrice == null ? "—" : `$${st.medianStrongPrice.toFixed(0)}`, `${fmt(i.item)} / ${fmt(i.gift)}`, i.paid,
+      sups ? supShort(sups, i.phoi) || "chưa có" : "chưa đọc file", openedFor({ ...i, reason: "" }, facts) ? "đã mở" : "chưa mở", best.join(" ‖ ") || "chưa thấy mẫu nào");
+    seen.add(pairKey(i));
+  }
+  writeFileSync(seenFile(dir), JSON.stringify([...seen]));
+  console.log(todo.length > shown.length ? `Còn ${todo.length - shown.length} cặp chưa xem, gọi lại xem-cap.` : `Đã xem hết ${picked.length} cặp chưa quyết${restLine(left.rest)}`);
+}
+
+async function otherIdeas(storeId: string): Promise<Array<Pair & { store: string }>> {
+  return sql<Array<Pair & { store: string }>>`
+    SELECT r.name AS store, i->>'niche' AS niche, i->>'phoi' AS phoi
+    FROM (SELECT DISTINCT ON (x.store_id) x.store_id, s.name, x.data FROM rnd_store_reports x JOIN stores s ON s.id = x.store_id WHERE x.store_id <> ${storeId} ORDER BY x.store_id, x.created_at DESC) r,
+      jsonb_array_elements(r.data->'ideas') i WHERE i->>'direction' <> 'hien_co'`;
+}
+async function liveReport(storeId: string): Promise<AppReport | null> {
+  const [row] = await sql<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
+  return row?.data ?? null;
+}
+async function duplicateCommand() {
+  const store = await storeOf();
+  const report = readReport(editionDir(store.dir));
+  if (!report) throw new Error("Chưa có báo cáo — chạy save trước.");
+  const same = sameElsewhere(report.ideas.filter((i) => i.direction !== "hien_co"), await otherIdeas(store.id));
+  console.log(`${store.name}: ${same.length} ý trùng ngách và món với store khác`);
+  for (const s of same) line(`${s.niche} × ${s.phoi}`, s.store);
+}
+async function compareCommand() {
+  const store = await storeOf();
+  const [file, live] = [readReport(editionDir(store.dir)), await liveReport(store.id)];
+  if (!file || !live) throw new Error(file ? "App chưa có báo cáo của store này." : "Máy chưa có app.json.");
+  const diff = reportDiff(live, file);
+  console.log(diff.length ? `${store.name}: KHÁC ở ${diff.join(", ")} (app ${live.ideas.length} ý, file ${file.ideas.length} ý)` : `${store.name}: app giống hệt file, ${live.ideas.length} ý`);
+  if (diff.length) process.exitCode = 1;
+}
+
+/** Bản nháp nằm ở bảng riêng: app vẫn hiện bản cũ cho tới khi có người bấm duyệt. */
+async function draftCommand() {
+  const store = await storeOf();
+  if (!opt("ban")) throw new Error("Cần --ban=<tên>: bản nháp là phần làm thêm, gộp vào bản đang dùng.");
+  const dir = editionDir(store.dir);
+  const extra = readReport(dir);
+  if (!extra) throw new Error("Chưa có báo cáo — chạy save trước.");
+  if (extra.store !== store.name) throw new Error(`File của store "${extra.store}", không phải ${store.name}.`);
+  if (statSync(join(dir, "ideas.json")).mtimeMs > statSync(join(dir, "app.json")).mtimeMs) throw new Error("ideas.json mới hơn bản đã save — chạy save lại rồi mới gửi.");
+  const issues = reviewReport(extra, skuNumbers(store.dir));
+  if (issues.length) throw new Error(`Còn ${issues.length} chỗ mâu thuẫn:\n${describeIssues(issues)}`);
+  const left = await openPairs(store, extra);
+  if (left?.open.length) throw new Error(`Đợt này chưa xong, ${coverageLine(left.open, left.total)}.`);
+  const live = await liveReport(store.id);
+  const added = (live ? mergeReports(live, extra).added : extra.ideas.filter((i) => i.direction !== "hien_co")).map(({ niche, phoi }) => ({ niche, phoi }));
+  const mine = new Set(added.map(pairKey));
+  const same = sameElsewhere(added, await otherIdeas(store.id));
+  const rest = restLine(left?.rest ?? 0);
+  if (added.length) {
+    const old = await waitingDraft(store.id);
+    // Chỉ gửi phần ý mới; bản nháp trước chưa ai duyệt thì cộng dồn
+    const part: AppReport = { ...extra, ideas: extra.ideas.filter((i) => mine.has(pairKey(i))) };
+    const data = old ? { ...mergeReports(old.data, part).report, generatedAt: part.generatedAt, notes: part.notes, about: part.about } : part;
+    const note = joinNotes(old?.note ?? null, { added, same, checked: left?.total ?? 0, rest: left?.rest ?? 0 });
+    const write = postgres(url, { max: 1, connect_timeout: 20 });
+    try {
+      await write`INSERT INTO rnd_store_drafts (store_id, data, note) VALUES (${store.id}, ${write.json(JSON.parse(JSON.stringify(data)))}, ${write.json(JSON.parse(JSON.stringify(note)))})
+        ON CONFLICT (store_id) DO UPDATE SET data = EXCLUDED.data, note = EXCLUDED.note, created_at = NOW()`;
+    } finally {
+      await write.end({ timeout: 2 });
+    }
+    console.log(`${store.name}: đã gửi bản nháp ${added.length} ý mới, chờ duyệt trên app${same.length ? `; ${same.length} ý trùng với store khác` : ""}${rest}`);
+  } else console.log(`${store.name}: đợt này không có ý mới, không gửi bản nháp${rest}`);
+  // Cất đợt đã xong để lần sau mở đợt mới, không gửi lại ý cũ
+  const done = join(dir, "xong");
+  const stamp = new Date().toISOString().slice(0, 16).replace(/[-:]/g, "");
+  mkdirSync(done, { recursive: true });
+  for (const name of ["ideas.json", "app.json", "dot.json", "da-xem.json", "bo.json", "result.json", "report.html"]) if (existsSync(join(dir, name))) renameSync(join(dir, name), join(done, `${stamp}-${name}`));
+  writeFileSync(join(done, "ideas.json"), readFileSync(join(done, `${stamp}-ideas.json`)));
 }
 
 /** Còn cặp nào phải quyết. Chỉ đọc. */
 async function openCommand() {
   const store = await storeOf();
-  const left = await openPairs(store, JSON.parse(readFileSync(join(editionDir(store.dir), "app.json"), "utf8")) as AppReport);
+  const left = await openPairs(store, readReport(editionDir(store.dir)));
   if (!left) throw new Error("Store chưa có danh sách quét: chạy quet trước.");
-  console.log(`${store.name}: ${coverageLine(left.open, left.total)}`);
+  console.log(`${store.name}: ${coverageLine(left.open, left.total)}${restLine(left.rest)}`);
   const byPhoi = Object.entries(Object.groupBy(left.open, (i) => i.phoi)).map(([p, l]) => `${p} ${l!.length}`);
   if (left.open.length) console.log(`Theo phôi: ${byPhoi.join(", ")}`);
   const phoi = opt("phoi")?.split("|").map((p) => p.trim());
@@ -1126,6 +1323,9 @@ async function saveCommand() {
     }
   }
   const noKind = kinds.length ? Array.from(new Set(pairs.map((p) => p.niche))).filter((n) => !kindOf.has(n)) : [];
+  // Cặp bỏ ghi trong ideas.json cũng phải có căn cứ như cặp ghi bằng danh-dau
+  const batch = new Set(loadBatch(dir)?.pairs.map(pairKey));
+  errors.push(...reasonIssues((input.rejected ?? []).filter((r) => batch.has(pairKey(r))), reasonFacts(store, dir)));
   if (noKind.length) errors.push(`nicheKinds thiếu ${noKind.length} ngách của store: ${noKind.join(", ")}`);
   const skuPair = new Map(products.map((p) => [p.sku, `${p.niche}|${p.phoi}`]));
   const find = (niche: string, phoi: string) => pairs.find((p) => p.niche === niche.trim().toLowerCase() && p.phoi === phoi.trim().toLowerCase());
@@ -1415,6 +1615,7 @@ async function publishCommand() {
   if (issues.length) throw new Error(`Còn ${issues.length} chỗ mâu thuẫn, chưa đưa lên app:\n${describeIssues(issues)}`);
   const left = await openPairs(store, report);
   if (!left) console.log("(!) Store chưa có danh sách quét trên máy này: chưa kiểm được còn cặp nào bị bỏ sót.");
+  if (opt("ban") && loadBatch(dir)) throw new Error("Bản làm theo đợt chỉ có phần làm thêm, đưa thẳng lên app là mất các ý cũ. Dùng lệnh nhap để gộp và chờ duyệt.");
   if (left?.open.length) throw new Error(`Chưa khép vòng, ${coverageLine(left.open, left.total)}. Chạy con-lai để xem, rồi giữ, để sau hoặc bỏ kèm lý do (danh-dau --file=).`);
   const write = postgres(url, { max: 1, connect_timeout: 20 });
   try {
@@ -1448,7 +1649,7 @@ async function restoreCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
-  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "quay-lai": restoreCommand,
+  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "quay-lai": restoreCommand,
 };
 
 async function main() {

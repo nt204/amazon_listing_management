@@ -50,6 +50,11 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 
 - **Gặp lại (LIMIMA, 28/12):** lấy 14 thiệp nổi ghi số năm (13 win) làm bằng chứng cho một thiệp không ghi số năm. Store đã làm ba thiệp cho cặp đôi không ghi số năm và lỗ cả ba, nhưng chúng nằm ở ngách "wedding" nên không ai nhắc tới. Trước khi viết `similar`, đọc tên mọi SKU cùng phôi, và hỏi: mẫu cũ thắng nhờ điều gì, mẫu mới có còn điều đó không.
 
+### Tưởng ngách mới mà store đã bán rồi
+- **Sai:** coi hộ chiếu là ngách mới của EKASPEEK. Store đã có mẫu, nằm dưới nhãn "traveling".
+- **Vì sao nghĩ sai:** chỉ so tên ngách ở Bảng mã, không đọc tên thật của sản phẩm.
+- **Lần sau:** trước khi giữ một ngách mới, tìm chữ đó trong tên thật của mọi SKU cùng phôi (`products`).
+
 ### Nhầm hình vẽ với ngách
 - **Sai:** cho máy tự đổi nhãn theo tên sản phẩm, nó đổi "mang thai" thành "xe golf" vì hình có xe golf.
 - **Vì sao nghĩ sai:** coi mọi danh từ trong tên là ngách. Đo lại thì cách tự đổi nhãn cũng không giúp chọn đúng hơn (nhóm chắc nhất: 60/67 xuống 61/71), nên đã bỏ.
@@ -81,6 +86,11 @@ Trả lời không được thì viết "chưa đủ căn cứ" và nêu cách r
 - **Sai:** loại ornament cai nghiện vì "chưa có mẫu pha lê bán mạnh", trong khi giữ đầu gối mới, San Diego cũng y như vậy.
 - **Vì sao nghĩ sai:** kết luận trước rồi mới đi tìm lý do.
 - **Lần sau:** viết lý do bỏ xong thì thử áp nó cho các ý đang giữ.
+
+### Một câu chung cho nhiều cặp
+- **Sai:** bỏ hàng trăm cặp của EKASPEEK bằng một câu cho cả phôi ("bình nước hết lãi", "đã mở trang 1"), trong khi phôi chưa có giá xưởng và trang 1 của ngách đó chưa ai mở.
+- **Vì sao nghĩ sai:** muốn `con-lai` về 0 cho nhanh, nên nghĩ về phôi một lần rồi dán cho mọi ngách.
+- **Lần sau:** đọc tên, giá, mẫu bán chạy của đúng cặp (`xem-cap`) rồi mới viết. Câu đó đem sang ngách bên cạnh vẫn đúng nguyên thì chưa phải lý do. Chưa có giá xưởng thì không nói lãi lỗ.
 
 ### Tả thứ chưa nhìn
 - **Sai:** bảo dùng lại "nét vẽ trắng của mẫu y tá đang win". Mẫu đó là hình vẽ màu.

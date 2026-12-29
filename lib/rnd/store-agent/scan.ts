@@ -320,3 +320,14 @@ export function scanStore(input: {
   items.sort((a, b) => b.score - a.score || b.item + b.gift - a.item - a.gift);
   return { items, steps, kinds, unmapped, makers: Array.from(makers).sort() };
 }
+
+const LOOSE = stems("glass ceramic acrylic wooden wood metal steel stainless personalized custom funny cute for the a of women men her him christmas gift gifts gift ideas");
+/** "mahjong water bottle" → "mahjong": chữ gọi ngách trong câu mở trang 1, để đếm ô đúng ngách giống cách `save` đếm. Câu chỉ có tên món thì giữ nguyên. */
+export function nicheWords(query: string): string {
+  const words = tokens(query);
+  const goods = PHOI_MARKET.flatMap((p) => p.say).map((s) => tokens(s)).sort((a, b) => b.length - a.length)
+    .find((s) => words.some((_, at) => s.every((w, k) => words[at + k] === w)));
+  const at = goods ? words.findIndex((_, x) => goods.every((w, k) => words[x + k] === w)) : -1;
+  const left = words.filter((w, x) => !(goods && x >= at && x < at + goods.length) && !LOOSE.has(w));
+  return left.join(" ") || query;
+}

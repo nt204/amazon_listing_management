@@ -1,0 +1,22 @@
+Làm một đợt AI R&D cho store {{STORE}}, bản nháp {{BAN}}. Không có ai ngồi cạnh để hỏi: tự quyết, và ghi lại chỗ chưa chắc.
+
+Đọc trước, theo thứ tự: `.claude/skills/rnd-store/SKILL.md`, `.claude/skills/rnd-store/bai-hoc.md`.
+
+## Khác với hướng dẫn chung
+- Gọi tool bằng `bash scripts/rnd-auto/tool.sh <lệnh> --cờ=…`. Store và bản nháp đã khoá sẵn, không gõ `--store`, `--ban`. Mỗi lần gọi một lệnh, không nối lệnh, không dùng ống. Lệnh đọc DB (pairs, products, ra-don, nhip, ton, xem-cap, save…) chạy từng lệnh một; market, kw chạy song song được.
+- `quet` đã chạy và đợt này đã lấy sẵn. Chỉ xét các cặp trong đợt (`con-lai`), không tự tìm thêm ngoài đợt.
+- Mọi file viết vào `output/rnd-store/{{STORE}}/{{BAN}}/`. `ideas.json` đã có sẵn kiểu ngách, mức lượt tìm và một cặp `current`: giữ nguyên các phần đó, chỉ thêm `phoi`, `phoiOptions`, `ideas`, `later`, `notes`, `about`. Báo cáo này là phần làm thêm, sẽ tự gộp vào bản đang dùng.
+- Không đưa lên app. Lượt chạy kết thúc ở bản nháp, người duyệt quyết.
+
+## Trình tự
+1. `products --verdict=win`, `ra-don` để hiểu store bán được nhờ cái gì.
+2. `con-lai` để thấy cả đợt, rồi gọi `xem-cap` tới khi báo đã xem hết. Đây là bảng giá, số bán, tiêu đề của từng cặp.
+3. Loại nhiễu theo nghĩa: tên có bản quyền (đội bóng, phim, trò chơi, trường, quân chủng), từ khoá mang nghĩa khác, quà ngược chiều (mẫu bán chạy tặng cha đỡ đầu chứ không phải con đỡ đầu), món khách mua vì công năng.
+4. Cặp còn lại có vẻ được: mở `trang1`, rồi `soi` và mở ảnh ra xem, `khen-che`. Cặp ít người bán, có mẫu bán chạy và giá không thấp hơn hàng của store thì phải mở trang 1 rồi mới được bỏ.
+5. Viết ý vào `ideas.json`. Ý phải hợp lý (người trong ngách có lý do mua đúng món đó) và khả thi (phôi in được, không dính bản quyền). Phôi chưa có giá xưởng vẫn là ý bình thường, để trống cho team điền. Phôi đã có giá mà `save` tính ra lỗ khi test thì chuyển sang `later`.
+6. Cặp bỏ: ghi vào `bo.json` dạng `[{"phoi","niche","reason"}]` rồi `danh-dau --file=output/rnd-store/{{STORE}}/{{BAN}}/bo.json`. Mỗi lý do nói đúng điều đã thấy ở cặp đó, viết cho team R&D đọc, không kèm số. Tool từ chối câu chung cho nhiều ngách, câu "không còn lãi" khi chưa có giá xưởng, câu "đã mở trang 1" khi chưa mở: gặp thì xem lại cặp, không đổi chữ để lách.
+7. `save`, sửa tới khi không còn lỗi, đọc lại mẫu và mẫu tham khảo trong `app.json`, rồi `soat`. `con-lai` phải còn 0.
+
+Không độn ý cho đủ số: đợt không ra ý nào cũng là kết quả đúng. Sắp hết lượt thì vẫn ghi lại các cặp đã quyết trước khi dừng, lần sau làm tiếp được.
+
+Tin nhắn cuối, bằng tiếng Việt, tối đa 15 dòng: giữ mấy ý và vì sao, mấy cặp để sau, mấy cặp bỏ, chỗ nào chưa chắc, tool nào thiếu hoặc khó dùng.

@@ -43,6 +43,9 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `quet --store=X [--item=5000 --gift=10000 --don=5]` | Quét **hai chiều**. (1) *Ngách mới cho phôi*: mọi ngách trong dữ liệu × phôi đang win, xếp hạng theo tỷ lệ win của chính store ở từng kiểu ngách. (2) *Thêm phôi cho ngách đang win*: mỗi ngách đang win × phôi store có mà chưa ghép, và × món store chưa làm bao giờ. **Vòng lọc bằng chứng** (`hasEvidence` trong `coverage.ts`): chỉ đưa AI cặp dưới 30 mẫu đang bán và có một trong bốn: kiểu ngách store win từ 3/4 trên ít nhất 4 ngách mà đủ lượt tìm; kiểu ngách store chưa thử đủ 4 ngách mà lượt tìm gọi đúng món đủ mức (để mở rộng, user chốt 29/12/2026; nhãn cao nhất là Test nhỏ, hay lẫn tên phim, đội bóng nên phải đọc nghĩa); khách gõ rồi mua từ 5 đơn; ngách đang win mà món đó có từ 1 mẫu bán chạy. Không cắt theo số lượng; lấy danh sách gộp theo ngách bằng `con-lai`. Cặp có từ 5 đơn quảng cáo trong 60 ngày (`--don`) thì được đưa ra dù ít người tìm hay thuộc kiểu hay thua, miễn còn ít người bán. Ra chung `scan.csv`. Không tốn AI, không tốn quota. Cặp đã bỏ, đã duyệt, đã có trong báo cáo thì không đưa lại (cặp bỏ hiện lại sau 90 ngày hoặc khi lượt tìm gấp đôi). Cặp ở mục `later` của báo cáo gần nhất thì lần nào cũng đưa lại kèm điều còn thiếu. Store chưa có `demandRule` thì mức lượt tìm tự tính từ các cặp đang win của store đó. Dòng (!) "PHOI_MARKET chưa khai báo" là món các ngách đang win có mua mà máy chưa quét: xưởng làm được thì thêm một dòng ở cuối bảng trong `scan.ts` Tên hãng (Yeti, Stanley, Tesla…) và tên store không phải ngách nên bị bỏ, lệnh in ra tên đã bỏ; thêm bớt ở `MAKERS` trong `lib/rnd/ip-risk.ts` |
 | `y-kien --store=X` | Team R&D đã bấm **Làm / Bỏ** ý nào trên app, ai bấm, vì sao bỏ. Lệnh `quet` tự đọc các quyết định này nên không đưa lại cặp team đã bỏ |
 | `con-lai --store=X [--phoi=a\|b] [--limit=150]` | Cặp `quet` đưa ra mà chưa giữ, chưa bỏ, chưa để sau. Lấy từng đợt để xét, tới khi ra 0. Còn cặp nào thì `publish` từ chối |
+| `mo-ban --store=X --ban=<tên> [--tu=<bản cũ>]` | Mở bản làm thêm trong thư mục riêng: giữ kiểu ngách và mức lượt tìm, bỏ ý cũ |
+| `lay-dot --store=X [--ban=] [--cap=150]` | Lấy một đợt vừa sức từ danh sách `quet`, chia đều theo loại bằng chứng, một ngách thì lấy đủ các phôi. Đợt cũ còn dở thì làm tiếp đợt đó |
+| `xem-cap --store=X [--ban=] [--limit=40] [--niche=\|--phoi=]` | Giá, số bán, tiêu đề mẫu bán chạy của từng cặp chưa quyết; gọi lại để xem tiếp. **Phải xem cặp rồi mới ghi được lý do bỏ cặp đó** |
 | `danh-dau --store=X --phoi=… --niche="a\|b" --status=approved\|rejected\|new --reason=…` hoặc `--file=quyet-dinh.json` | AI tự ghi cặp mình đã xét rồi bỏ (`rnd_pair_history` ở DB local). Bỏ cặp nào thì ghi ngay cặp đó kèm lý do; xét cả đợt thì ghi một file `[{"phoi": "…", "niche": "…", "reason": "…"}]`. Không dùng để ghi thay ý kiến của team |
 | `phoi [--file="…/NCE SẢN PHẨM FBA - SUP.xlsx"]` | Sup, giá vốn, MOQ, thời gian, cân nặng của từng phôi, từ file team R&D điền (tab "Sản phẩm & Phôi"). Có `--file` thì đọc lại file về máy; team sửa file thì phải chạy lại. Không kèm gì thì in bản đang có và đếm ô còn thiếu |
 | `khe --pt="jewelry dish\|trinket dish" [--min=300]` | Ngách nào có người tìm đúng món này mà còn dưới 30 mẫu. Mới là danh sách để nghĩ |
@@ -55,6 +58,9 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `save --store=X` | Kiểm tra `ideas.json`, chấm điểm, xuất báo cáo |
 | `publish --store=X` | Đưa bản vừa `save` lên màn AI R&D (ghi DB) |
 | `quay-lai --store=X [--id=…]` | Xem các bản đã đưa lên app; có `--id` thì đưa bản cũ đó lên lại. Không bản nào bị xoá |
+| `nhap --store=X --ban=<tên>` | Gộp phần làm thêm vào bản đang dùng, gửi lên màn AI R&D thành **bản nháp chờ duyệt**. Team vẫn dùng bản cũ tới khi có người bấm duyệt |
+| `doi-chieu --store=X [--ban=]` | Bản đang trên app có giống file trên máy không |
+| `trung --store=X [--ban=]` | Ý nào trùng ngách và món với store khác. Chỉ cho người duyệt xem, không dùng để nghĩ ý (luật 1) |
 | `--ban=v2` (thêm vào `save`, `publish`) | Làm trong thư mục con `<STORE>/v2/`, không đè bản đang dùng |
 
 `market` và `kw` đọc bản đã tải về máy nên chạy song song thoải mái. Các lệnh còn lại đọc DB server: chạy tối đa 2 lệnh cùng lúc.
@@ -194,7 +200,13 @@ Cùng mục đó `save` in thêm các tiêu chí của SOP R&D 2026 (tab "1. NGH
 2. Soát lại cả báo cáo bằng cách nghĩ mới, vì một cách nghĩ sai thường hỏng nhiều chỗ.
 3. Chỉ khi máy so được số với số, ý với ý thì mới thêm luật vào `review.ts` kèm test. Luật nào đổi điểm hoặc nhãn thì đo trên cặp đã có kết quả trước; không khớp lịch sử thì bỏ, kể cả khi nghe hợp lý.
 
-**8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app.
+**8. `publish`.** Chỉ chạy khi bước 7 đã sạch và người dùng đồng ý đưa lên app. Đưa xong chạy `doi-chieu`. Bản làm theo đợt (`lay-dot`) thì `publish` từ chối, dùng `nhap`.
+
+## Làm thêm theo đợt và chạy tự động
+
+Store có cả nghìn cặp chưa xét thì làm từng đợt 150 cặp: `mo-ban` → `quet` → `lay-dot` → `xem-cap` tới hết → kiểm chứng, viết ý, `danh-dau --file=` → `con-lai` ra 0 → `save` → `nhap`. Lần sau `lay-dot` đưa đợt kế.
+
+`bash scripts/rnd-auto/run.sh STORE [--quet] [--gui]` làm cả chuỗi này bằng Claude CLI, không cần người ngồi cạnh. AI chỉ gọi được tool qua `scripts/rnd-auto/tool.sh`: khoá sẵn store và bản, không có `publish`, `quay-lai`, `sync`, `chup`, không tra lượt Helium 10 mới. `--gui` mới gửi bản nháp lên app. Đứt giữa chừng thì chạy lại đúng lệnh cũ. Sửa cách làm của lượt tự động ở `scripts/rnd-auto/prompt.md`.
 
 DB local trên máy này không có số thị trường và thiếu số bán mới: mọi lệnh đều phải chạy qua `rnd-store.sh` (đọc DB server), không trỏ `RND_DB_URL` về local.
 

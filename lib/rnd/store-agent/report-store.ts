@@ -1,21 +1,23 @@
 // Đọc báo cáo R&D theo store (bảng rnd_store_reports; ghi bằng scripts/rnd-store.sh publish), quyết định Làm / Bỏ của team (rnd_pair_history)
-// và giá vốn, phí FBA team điền cho phôi mới (rnd_phoi_costs).
+// giá vốn, phí FBA team điền cho phôi mới (rnd_phoi_costs) và bản nháp chờ duyệt (rnd_store_drafts; ghi bằng lệnh nhap).
 import "server-only";
 
 import { getDatabaseClient } from "../../db";
 import { reportKeywords, type AppReport } from "./app-report";
 import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
 import { choicesOf, loadDecisions, saveDecision } from "./history";
+import type { DraftAction, DraftInfo, DraftNote } from "./draft";
+import { mergeReports } from "./merge";
 import { fillable, phoiKey, type FillInput, type PhoiFill } from "./phoi-fill";
 
 export interface ReportStore { id: string; name: string; createdAt: string }
 
-/** Store đã có báo cáo, mới nhất trước. */
+/** Store đã có báo cáo hoặc bản nháp, mới nhất trước. */
 export async function listReportStores(): Promise<ReportStore[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<{ id: string; name: string; created_at: Date }[]>`
     SELECT s.id, s.name, max(r.created_at) AS created_at
-    FROM rnd_store_reports r JOIN stores s ON s.id = r.store_id
+    FROM (SELECT store_id, created_at FROM rnd_store_reports UNION ALL SELECT store_id, created_at FROM rnd_store_drafts) r JOIN stores s ON s.id = r.store_id
     WHERE s.status = 'active' GROUP BY s.id, s.name ORDER BY max(r.created_at) DESC`;
   return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at.toISOString() }));
 }
@@ -25,6 +27,32 @@ export async function latestReport(storeId: string): Promise<AppReport | null> {
   const [row] = await sql<{ data: AppReport }[]>`
     SELECT data FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
   return row?.data ?? null;
+}
+
+/** Bản nháp chỉ chứa phần làm thêm; duyệt mới gộp vào bản đang dùng. */
+export async function pendingDraft(storeId: string): Promise<(DraftInfo & { report: AppReport }) | null> {
+  const sql = await getDatabaseClient();
+  const [row] = await sql<{ data: AppReport; note: DraftNote; created_at: Date }[]>`SELECT data, note, created_at FROM rnd_store_drafts WHERE store_id = ${storeId}`;
+  return row ? { at: row.created_at.toISOString(), note: row.note, report: row.data } : null;
+}
+
+/** Duyệt hoặc bỏ đúng bản nháp người dùng đang xem. false = bản đó không còn. */
+export async function settleDraft(action: DraftAction, actor: { userId: string; displayName: string }): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  return sql.begin(async (tx) => {
+    // Cột lưu tới phần triệu giây, trình duyệt chỉ giữ tới phần nghìn
+    const [draft] = await tx<{ data: AppReport }[]>`
+      DELETE FROM rnd_store_drafts WHERE store_id = ${action.storeId} AND date_trunc('milliseconds', created_at) = ${action.at} RETURNING data`;
+    if (!draft) return false;
+    if (action.action === "approve") {
+      const [live] = await tx<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${action.storeId} ORDER BY created_at DESC LIMIT 1`;
+      const report = live ? mergeReports(live.data, draft.data).report : draft.data;
+      await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${action.storeId}, ${tx.json(report as never)})`;
+    } else {
+      for (const { niche, phoi } of draft.data.ideas) await saveDecision(tx as never, { storeId: action.storeId, niche, phoi, status: "rejected", reason: action.reason }, actor);
+    }
+    return true;
+  });
 }
 
 export interface VolumeShot { at: string; width: number; height: number }

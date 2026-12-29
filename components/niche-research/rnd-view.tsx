@@ -6,6 +6,7 @@ import { CaretDownIcon, CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListCheck
 import { firstWords, ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, iqOf, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
+import type { DraftInfo } from "@/lib/rnd/store-agent/draft";
 import type { ReportStore, VolumeShot } from "@/lib/rnd/store-agent/report-store";
 import { factLines, PL_ROWS, planNote, planWhy, type Plan } from "@/lib/rnd/store-agent/phoi-facts";
 import { fillable, filledPlan, phoiKey, type PhoiFill } from "@/lib/rnd/store-agent/phoi-fill";
@@ -13,16 +14,17 @@ import { laterOrders, lotText, noteLines, trialText } from "@/lib/rnd/store-agen
 import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/stock";
 import { CostForm } from "./rnd-cost-form";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
+import { DraftBar } from "./rnd-draft";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
-interface RndResponse { stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[]; fills: PhoiFill[]; shots: Record<string, VolumeShot> }
+interface RndResponse { /** Có bản nháp chờ duyệt; isDraft = report đang là phần ý mới của bản nháp đó. */ draft: DraftInfo | null; isDraft: boolean; stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[]; fills: PhoiFill[]; shots: Record<string, VolumeShot> }
 
 /** Từ khoá đã có ảnh chụp biểu đồ Helium 10. */
 const Shots = createContext<Record<string, VolumeShot>>({});
 
 /** Quyết định và số team điền đi kèm báo cáo, và chỗ nhận lại khi vừa lưu. */
-interface Choices { storeId: string; choices: IdeaChoice[]; onSaved: (storeId: string, choices: IdeaChoice[]) => void; fills: PhoiFill[]; onFilled: (storeId: string, fills: PhoiFill[]) => void }
+interface Choices { storeId: string; choices: IdeaChoice[]; onSaved: (storeId: string, choices: IdeaChoice[]) => void; fills: PhoiFill[]; onFilled: (storeId: string, fills: PhoiFill[]) => void; /** Đang xem bản nháp: chưa chọn Làm / Bỏ, chưa điền giá. */ draft?: boolean }
 
 const n = (v: number | null | undefined) => (v == null ? "–" : Math.round(v).toLocaleString("en-US"));
 const money = (v: number | null | undefined, digits = 0) =>
@@ -393,7 +395,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           <Pill cls={look.pill}>{idea.label}</Pill>
         </div>
         <p className="mt-2 max-w-[88ch] text-[14px]/[22px] font-medium text-slate-900">{idea.reason}</p>
-        {canDecide(idea) && <DecisionBar storeId={team.storeId} idea={idea} choice={team.choices.find((c) => samePair(c, idea))} onSaved={team.onSaved} />}
+        {canDecide(idea) && !team.draft && <DecisionBar storeId={team.storeId} idea={idea} choice={team.choices.find((c) => samePair(c, idea))} onSaved={team.onSaved} />}
       </header>
       <ul aria-label="Vì sao kết luận vậy" className="grid gap-3 sm:grid-cols-2 min-[1800px]:grid-cols-4">
         {checks.map((c) => (
@@ -512,7 +514,7 @@ function CostPart({ idea, cost, team }: { idea: AppIdea; cost: NonNullable<AppId
   const note = plan && planNote(plan);
   return (
     <Part title="Phôi và giá vốn" icon={PackageIcon} tone="cost" help={cases.length > 0 && <PlanHelp plan={plan!} />}>
-      {ask.length > 0 && <CostForm key={`${fill?.at}`} storeId={team.storeId} phoi={idea.phoi} ask={ask} fill={fill} onSaved={team.onFilled} />}
+      {ask.length > 0 && !team.draft && <CostForm key={`${fill?.at}`} storeId={team.storeId} phoi={idea.phoi} ask={ask} fill={fill} onSaved={team.onFilled} />}
       {cases.length > 0 && (
         <div className={PL_WIDTH[cases.length]}>
           <NumberTable head={["P/L mỗi cái", ...cases.map((c) => c.label)]}
@@ -774,32 +776,39 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
 
 export function RndView() {
   const [wanted, setWanted] = useState<string | null>(null);
+  const [draft, setDraft] = useState(false);
+  const [reload, setReload] = useState(0);
   const [data, setData] = useState<RndResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     const abort = new AbortController();
-    fetch(`/api/rnd${wanted ? `?store=${wanted}` : ""}`, { cache: "no-store", signal: abort.signal })
+    const query = new URLSearchParams({ ...(wanted && { store: wanted }), ...(draft && { nhap: "1" }) }).toString();
+    fetch(`/api/rnd${query && `?${query}`}`, { cache: "no-store", signal: abort.signal })
       .then((res) => json<RndResponse>(res, "Không tải được báo cáo R&D."))
       .then((next) => { setData(next); setError(null); })
       .catch((e) => { if (!abort.signal.aborted) setError(e instanceof Error ? e.message : "Không tải được báo cáo R&D."); });
     return () => abort.abort();
-  }, [wanted]);
+  }, [wanted, draft, reload]);
 
   const storeId = wanted ?? data?.storeId ?? "";
   const onSaved = (id: string, choices: IdeaChoice[]) => setData((d) => (d?.storeId === id ? { ...d, choices } : d));
   const onFilled = (id: string, fills: PhoiFill[]) => setData((d) => (d?.storeId === id ? { ...d, fills } : d));
+  const ready = data && data.storeId === storeId;
   return (
     <NicheChristmasShell>
       <div className={pageCls}>
         <PageHeader title="AI R&D">
           {data && data.stores.length > 0 && (
-            <FilterSelect label="Chọn store" value={storeId} options={data.stores.map((s) => [s.id, s.name] as const)} onChange={setWanted} className="w-48" />
+            <FilterSelect label="Chọn store" value={storeId} options={data.stores.map((s) => [s.id, s.name] as const)} onChange={(id) => { setWanted(id); setDraft(false); }} className="w-48" />
           )}
         </PageHeader>
+        {!error && ready && data.draft && (
+          <DraftBar key={data.draft.at} storeId={storeId} draft={data.draft} open={data.isDraft} onOpen={setDraft} onSettled={() => { setDraft(false); setReload((k) => k + 1); }} />
+        )}
         {error ? <p role="alert" className={`${cardCls} px-4 py-6 text-red-700`}>{error}</p>
-          : !data || (data.report && data.storeId !== storeId) ? <p className={`${cardCls} flex items-center gap-2 px-4 py-6 text-slate-800`}><CircleNotchIcon size={18} className="animate-spin" /> Đang tải báo cáo…</p>
-            : data.report ? <Shots value={data.shots}><Report key={data.storeId} report={data.report} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled }} /></Shots>
+          : !data || (data.report && !ready) ? <p className={`${cardCls} flex items-center gap-2 px-4 py-6 text-slate-800`}><CircleNotchIcon size={18} className="animate-spin" /> Đang tải báo cáo…</p>
+            : data.report ? <Shots value={data.shots}><Report key={`${data.storeId}${data.isDraft ? data.draft?.at : ""}`} report={data.report} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled, draft: data.isDraft }} /></Shots>
               : <p className={`${cardCls} px-4 py-6 text-slate-800`}>Chưa có store nào có báo cáo R&D.</p>}
       </div>
     </NicheChristmasShell>

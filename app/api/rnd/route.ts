@@ -1,9 +1,10 @@
 // AI R&D theo từng store. GET → danh sách store đã có báo cáo + báo cáo mới nhất của ?store=<id> (mặc định store mới nhất) + quyết định của team + giá vốn, phí FBA team điền + từ khoá nào có ảnh biểu đồ Helium 10.
+// Store có bản nháp chờ duyệt thì kèm draft { at, note }; ?nhap=1 → report là phần ý mới trong bản nháp.
 // POST { storeId, niche, phoi, status: "approved" | "rejected" | null, reason } → team chọn Làm / Bỏ (Bỏ phải có lý do) / rút lại; trả { choices }.
 import { ApiError, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { parseChoice } from "@/lib/rnd/store-agent/choice";
-import { chooseIdea, latestReport, listReportStores, phoiFills, reportChoices, volumeShots } from "@/lib/rnd/store-agent/report-store";
+import { chooseIdea, latestReport, listReportStores, pendingDraft, phoiFills, reportChoices, volumeShots } from "@/lib/rnd/store-agent/report-store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -12,12 +13,16 @@ export async function GET(request: Request) {
   try {
     await authorizeNicheResearch(request, "read");
     const stores = await listReportStores();
-    const wanted = new URL(request.url).searchParams.get("store");
+    const query = new URL(request.url).searchParams;
+    const wanted = query.get("store");
     const store = wanted ? stores.find((s) => s.id === wanted) : stores[0];
     if (wanted && !store) throw new ApiError("Store này chưa có báo cáo R&D.", 404);
-    const report = store ? await latestReport(store.id) : null;
+    const draft = store ? await pendingDraft(store.id) : null;
+    const live = store && !(draft && query.get("nhap")) ? await latestReport(store.id) : null;
+    // Store mới chỉ có bản nháp thì mở luôn bản nháp
+    const report = live ?? draft?.report ?? null;
     const [choices, fills, shots] = store && report ? await Promise.all([reportChoices(store.id, report), phoiFills(store.id), volumeShots(report)]) : [[], [], {}];
-    return Response.json({ stores, storeId: store?.id ?? null, report, choices, fills, shots });
+    return Response.json({ stores, storeId: store?.id ?? null, report, isDraft: !live && !!draft, draft: draft && { at: draft.at, note: draft.note }, choices, fills, shots });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được báo cáo R&D.");
   }

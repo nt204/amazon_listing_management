@@ -8,9 +8,9 @@ import { REASON_MAX, REASON_MIN, type IdeaChoice } from "@/lib/rnd/store-agent/c
 import { json, sendJson, TZ } from "./scan-ui";
 
 const btn = "inline-flex min-h-9 items-center gap-1.5 rounded-md px-3.5 text-[13px]/[20px] font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#2D8952] disabled:cursor-not-allowed disabled:opacity-60";
-const primary = `${btn} bg-[#236E41] text-white hover:bg-[#1B5733]`;
-const danger = `${btn} bg-red-600 text-white hover:bg-red-700`;
-const plain = `${btn} border border-slate-300 bg-white text-slate-900 hover:bg-slate-50`;
+export const primary = `${btn} bg-[#236E41] text-white hover:bg-[#1B5733]`;
+export const danger = `${btn} bg-red-600 text-white hover:bg-red-700`;
+export const plain = `${btn} border border-slate-300 bg-white text-slate-900 hover:bg-slate-50`;
 
 /** Dấu nhỏ cạnh tên ý trong danh sách. */
 export function ChoiceMark({ choice }: { choice: IdeaChoice | undefined }) {
