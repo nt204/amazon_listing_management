@@ -51,6 +51,7 @@ import {
   analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, measured, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type DemandWord, iqOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
+  soldText,
 } from "../lib/rnd/store-agent/core";
 import { byNiche, coverageLine, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
@@ -1124,7 +1125,8 @@ async function pairSheetCommand() {
   line("ngách × phôi", "store win/đã thử kiểu này", "mẫu đang bán, mẫu bán từ 50/tháng", "giá giữa mẫu bán chạy", "tìm món / tìm quà", "đơn của store", "xưởng", "trang 1", "mẫu bán chạy: giá/số bán tiêu đề");
   for (const i of shown) {
     const st = marketStat(filterMarket(market, { pt: (phoiMarket(i.phoi)?.pt ?? [i.phoi]).join("|"), text: facts.text?.(i.niche) ?? i.niche }), 12);
-    const best = st.top.filter((a) => measured(a)).slice(0, 3).map((a) => `$${a.price ?? "?"}/${a.sales} ${a.title.slice(0, 70)}`);
+    // Mẫu chỉ có số cả nhóm vẫn in ra (ghi rõ là số cả nhóm): giấu đi thì cặp nhiều người bán trông như chưa ai bán
+    const best = [...st.top.filter((a) => measured(a)), ...st.top.filter((a) => !measured(a))].slice(0, 3).map((a) => `$${a.price ?? "?"}, ${soldText(a)}: ${a.title.slice(0, 70)}`);
     line(`${i.niche} × ${i.phoi}`, `${i.like.win}/${i.like.tested}`, `${st.listings}, ${st.strong}`, st.medianStrongPrice == null ? "—" : `$${st.medianStrongPrice.toFixed(0)}`, `${fmt(i.item)} / ${fmt(i.gift)}`, i.paid,
       sups ? supShort(sups, i.phoi) || "chưa có" : "chưa đọc file", openedFor({ ...i, reason: "" }, facts) ? "đã mở" : "chưa mở", best.join(" ‖ ") || "chưa thấy mẫu nào");
     seen.add(pairKey(i));
@@ -1522,6 +1524,8 @@ async function saveCommand() {
       }
       const win = facts.plan.cases.find((c) => c.kind === "win") ?? facts.plan.cases.find((c) => c.kind === "real");
       if (isNew && win && win.profit <= 0) hints.push(`${at}: P/L ${win.kind === "real" ? "thật của phôi" : "dự tính khi win"} đang lỗ (${win.profit.toFixed(2)}$/cái). Nói rõ trong "risk", hoặc chuyển sang "later" chờ giá vốn thấp hơn.`);
+      const test = facts.plan.cases.find((c) => c.kind === "test");
+      if (isNew && test && test.profit <= 0 && !(win && win.profit <= 0)) hints.push(`${at}: dự tính khi test đang lỗ (${test.profit.toFixed(2)}$/cái, đã có giá xưởng). Chuyển sang "later" chờ giá vốn thấp hơn, hoặc nói rõ trong "risk" vì sao vẫn đáng thử.`);
     }
     if (isNew && cost && !hasSup(cost)) hints.push(`${at}: chưa có sup nào làm ${idea.phoi} (file sup không có, store chưa nhập lần nào). Vẫn giữ là ý; "plan" phải có bước tìm xưởng, xin mẫu. Màn AI R&D để ô cho team điền giá vốn và phí FBA.`);
     return {

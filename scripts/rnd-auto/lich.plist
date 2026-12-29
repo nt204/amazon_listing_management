@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Lịch mẫu 22:05 mỗi tối. CHƯA BẬT. Bật: chép vào ~/Library/LaunchAgents/com.nce.rnd-dem.plist rồi
+     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nce.rnd-dem.plist
+     Code nằm trong Downloads thì macOS chặn lịch đọc file: phải cấp Full Disk Access cho /bin/bash, hoặc để code ở thư mục khác.
+     Máy đang ngủ lúc 22:05 thì lịch chỉ chạy khi máy thức lại. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.nce.rnd-dem</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/nguyendangtri/Downloads/amazon-listing/scripts/rnd-auto/dem.sh</string>
+    <string>--gui</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>5</integer></dict>
+  <key>StandardOutPath</key><string>/tmp/rnd-dem.log</string>
+  <key>StandardErrorPath</key><string>/tmp/rnd-dem.log</string>
+</dict>
+</plist>

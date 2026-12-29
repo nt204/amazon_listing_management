@@ -208,6 +208,8 @@ Store có cả nghìn cặp chưa xét thì làm từng đợt 150 cặp: `mo-ba
 
 `bash scripts/rnd-auto/run.sh STORE [--quet] [--gui]` làm cả chuỗi này bằng Claude CLI, không cần người ngồi cạnh. AI chỉ gọi được tool qua `scripts/rnd-auto/tool.sh`: khoá sẵn store và bản, không có `publish`, `quay-lai`, `sync`, `chup`, không tra lượt Helium 10 mới. `--gui` mới gửi bản nháp lên app. Đứt giữa chừng thì chạy lại đúng lệnh cũ. Sửa cách làm của lượt tự động ở `scripts/rnd-auto/prompt.md`.
 
+`bash scripts/rnd-auto/dem.sh --gui` là lượt mỗi tối: tải số thị trường, rồi chạy lần lượt 2 store lâu chưa chạy nhất (`--xem` chỉ in tên store). Lịch mẫu `scripts/rnd-auto/lich.plist`, chưa bật.
+
 DB local trên máy này không có số thị trường và thiếu số bán mới: mọi lệnh đều phải chạy qua `rnd-store.sh` (đọc DB server), không trỏ `RND_DB_URL` về local.
 
 ## Cách chấm
