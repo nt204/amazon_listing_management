@@ -7,7 +7,7 @@ import {
   type KeywordInfo, type LikeRecord, type MarketAsin, type PageHit, type PageOne, type ProductRow, type TargetStat,
 } from "../lib/rnd/store-agent/core";
 import { monthlyVolume } from "../lib/helium10-volume-history";
-import { appReport, ideaSections } from "../lib/rnd/store-agent/app-report";
+import { appReport, chartKeywords, ideaSections, type AppReport } from "../lib/rnd/store-agent/app-report";
 import type { ScoredIdea } from "../lib/rnd/store-agent/report";
 import { ipRiskOf } from "../lib/rnd/ip-risk";
 import { parseCustomersSay } from "../lib/niche-research/amazon-reviews";
@@ -380,4 +380,15 @@ test("Lịch sử Helium 10: mỗi tháng lấy điểm cuối", () => {
   const at = (day: string, exact: number | null) => ({ timestamp: Date.parse(day) / 1000, exact });
   const history = monthlyVolume([at("2026-12-19", 1442), at("2026-11-07", 288), at("2026-12-05", 917), at("2026-11-28", 840), at("2026-12-26", null)]);
   assert.deepEqual(history, [{ month: "2026-11", volume: 840 }, { month: "2026-12", volume: 1442 }]);
+});
+
+test("Chụp biểu đồ: mỗi ý tối đa 3 từ chính từ 500 lượt, không có thì lấy từ lớn nhất", () => {
+  const idea = (...words: Array<[string, number | null]>) => ({ keywords: words.map(([keyword, volume]) => ({ keyword, volume })) });
+  const report = { ideas: [
+    idea(["a", 600], ["b", 9000], ["c", 499], ["d", 700], ["e", 800]),
+    idea(["f", 120], ["g", 300], ["h", null]),
+    idea(["b", 9000]),
+    idea(),
+  ] } as unknown as Pick<AppReport, "ideas">;
+  assert.deepEqual(chartKeywords(report), ["b", "e", "d", "g"]);
 });

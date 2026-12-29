@@ -54,7 +54,7 @@ import { addSold, leadOf, nextMonth, orderBy, plPlan, type PhoiFacts, type Sold 
 import { openMonthCells, withoutTransfers, type SkuMoney } from "../lib/rnd/store-agent/open-month";
 import { LOW_DAYS, stockAlerts, stockNote, stockNow, stockState, withPace, type StockDay, type StockNow, type StockPace } from "../lib/rnd/store-agent/stock";
 import { boughtBy, boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
-import { appReport, reportKeywords, type AppReport } from "../lib/rnd/store-agent/app-report";
+import { appReport, chartKeywords, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
 import { decisionLabel, DIRECTION_VI, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
@@ -991,7 +991,7 @@ const SHOT_DAYS = 30;
 async function shotCommand() {
   const store = await storeOf();
   const report = JSON.parse(readFileSync(join(editionDir(store.dir), "app.json"), "utf8")) as AppReport;
-  const all = reportKeywords(report, true);
+  const all = chartKeywords(report);
   mkdirSync(SHOT_DIR, { recursive: true });
   const fileOf = (keyword: string) => join(SHOT_DIR, `${encodeURIComponent(keyword)}.webp`);
   const need = all.filter((k) => !existsSync(fileOf(k)) || Date.now() - statSync(fileOf(k)).mtimeMs > SHOT_DAYS * 86_400_000);

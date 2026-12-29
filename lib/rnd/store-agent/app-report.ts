@@ -113,13 +113,22 @@ export function appReport(d: ReportData, products: ProductResult[], pairs: PairR
 /** Bảng nhóm từ khoá dài thì chỉ hiện 10 từ đầu, phần còn lại nằm sau nút "Xem đủ". */
 export const firstWords = <T>(list: T[]): T[] => (list.length <= 11 ? list : list.slice(0, 10));
 
-/** Từ khoá trong các bảng lượt tìm của báo cáo. `visible`: chỉ các từ thấy ngay, không tính phần sau nút "Xem đủ". */
-export function reportKeywords(report: Pick<AppReport, "ideas">, visible = false): string[] {
-  const words = (list: Array<{ keyword: string }>) => (visible ? firstWords(list) : list).map((w) => w.keyword);
+/** Mọi từ khoá trong các bảng lượt tìm của báo cáo. */
+export function reportKeywords(report: Pick<AppReport, "ideas">): string[] {
   return Array.from(new Set(report.ideas.flatMap((i) => [
-    ...i.keywords.map((k) => k.keyword),
-    ...(i.demand ? [i.demand.item.list, i.demand.gift.list, i.demand.other].flatMap(words) : []),
-  ])));
+    ...i.keywords,
+    ...(i.demand ? [...i.demand.item.list, ...i.demand.gift.list, ...i.demand.other] : []),
+  ].map((k) => k.keyword))));
+}
+
+const CHART_WORDS = 3, CHART_MIN = 500;
+/** Từ khoá đáng chụp biểu đồ: mỗi ý tối đa 3 từ chính nhiều người tìm nhất, từ 500 lượt/tháng. Dưới mức đó đường biểu đồ gần như chỉ là nhiễu; ý không có từ nào tới mức thì lấy từ lớn nhất. */
+export function chartKeywords(report: Pick<AppReport, "ideas">): string[] {
+  return Array.from(new Set(report.ideas.flatMap((i) => {
+    const byVolume = [...i.keywords].sort((a, b) => (b.volume ?? 0) - (a.volume ?? 0));
+    const big = byVolume.filter((k) => (k.volume ?? 0) >= CHART_MIN).slice(0, CHART_WORDS);
+    return (big.length ? big : byVolume.slice(0, 1)).map((k) => k.keyword);
+  })));
 }
 
 /** Ba phần của báo cáo, đúng thứ tự người đọc cần: cái đang có → ngách mới cho phôi → phôi mới cho ngách. */
