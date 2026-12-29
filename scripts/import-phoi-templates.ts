@@ -102,12 +102,15 @@ async function main() {
     readSpreadsheetRange(sheetId, "'headerSpecial'!A1:ZZ"),
   ]);
   const fileOf = new Map(templateRows.map((row) => [key(row[1]), text(row[4]).match(/\/d\/([\w-]{20,})/)?.[1]]));
-  // Mỗi phôi là cặp cột Parent, Child liền nhau cùng tên; cặp lệch tên (vd "Door Bannrt" | "House Flag") bị bỏ.
+  // Mỗi phôi là cặp cột Parent, Child liền nhau cùng tên (chấp nhận lệch số ít/nhiều -s); cặp lệch hẳn tên (vd "Door Bannrt" | "House Flag") bị bỏ.
   const [names, roles] = valueRows;
+  const singular = (k: string) => k.replace(/s$/, "");
   const columnOf = new Map<string, number>();
   names.forEach((name, column) => {
-    if (column > 4 && text(roles[column]) === "Child" && key(name) && key(name) === key(names[column - 1]) && !columnOf.has(key(name))) {
-      columnOf.set(key(name), column);
+    const childKey = key(name);
+    const parentKey = key(names[column - 1]);
+    if (column > 4 && text(roles[column]) === "Child" && childKey && singular(childKey) === singular(parentKey) && !columnOf.has(childKey)) {
+      columnOf.set(childKey, column);
     }
   });
   const valuesOf = (column: number) => {
