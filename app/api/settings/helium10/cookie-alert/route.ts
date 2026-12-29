@@ -14,14 +14,13 @@ export async function POST(request: Request) {
       error?: string;
       note?: string;
       retried?: boolean;
-      notify?: boolean;
     } | null;
 
     if (body?.action === "take-retries") return Response.json({ accounts: await takeH10CookieRetries() });
 
     if (!isH10CookieAccount(body?.account)) return Response.json({ error: "Tài khoản H10 không hợp lệ." }, { status: 400 });
     if (body.action === "ok") {
-      await resolveH10CookieAlert(body.account, body.notify === true);
+      await resolveH10CookieAlert(body.account);
       return Response.json({ ok: true });
     }
     if (body.action === "failed") {

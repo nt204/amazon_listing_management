@@ -85,19 +85,12 @@ export async function sendH10CookieFailure(account: H10CookieAccount, error: str
   return { retryUntil: sentAt + H10_RETRY_TTL_MS };
 }
 
-/** Cookie đã dùng được lại → sửa tin lỗi đang treo; nếu tự nạp thành công âm thầm (chưa có tin lỗi) và `notify` bật thì gửi tin báo xong. */
-export async function resolveH10CookieAlert(account: H10CookieAccount, notify = false) {
+/** Cookie đã dùng được lại → sửa tin lỗi đang treo (không gửi tin mới). */
+export async function resolveH10CookieAlert(account: H10CookieAccount) {
   const record = await readAlert(account);
-  if (record.messages.length) {
-    await saveAlert(account, { messages: [] });
-    await closeMessages(record, `✅ ${title(account)}: cookie đã dùng được lúc ${clock()}`);
-    return;
-  }
-  if (!notify) return;
-  const chatIds = (await getNoticeRecipients("h10_cookie")).map((person) => person.chatId);
-  if (!chatIds.length) return;
-  const html = `✅ ${title(account)}: đã nạp cookie mới thành công lúc ${clock()}`;
-  await Promise.allSettled(chatIds.map((chatId) => sendTelegramHtml(chatId, html)));
+  if (!record.messages.length) return;
+  await saveAlert(account, { messages: [] });
+  await closeMessages(record, `✅ ${title(account)}: cookie đã dùng được lúc ${clock()}`);
 }
 
 /** Mac mini lấy các lượt bấm Thử lại đang chờ; mỗi lượt chỉ được lấy một lần. */

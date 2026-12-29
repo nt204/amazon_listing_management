@@ -226,9 +226,9 @@ function setState(account: H10Account, next: AccountState) {
 
 /* ---------------------------------------------------------------- Vòng chạy */
 
-async function reportOk(account: H10Account, notifyIfNoAlert = false) {
-  if (!state[account].alerted && !notifyIfNoAlert) return;
-  await serverApi("/cookie-alert", { action: "ok", account, notify: notifyIfNoAlert });
+async function reportOk(account: H10Account) {
+  if (!state[account].alerted) return;
+  await serverApi("/cookie-alert", { action: "ok", account });
   setState(account, { ...state[account], alerted: false, retryUntil: undefined });
 }
 
@@ -255,7 +255,7 @@ async function trySync(account: H10Account, fromButton: boolean) {
     log(`${account}: lấy cookie mới từ Sheet (${fromButton ? "bấm Thử lại" : `tự thử lần ${state[account].attempts}`})...`);
     await syncAccount(account);
     setState(account, { ...state[account], lastSyncAt: Date.now() });
-    await reportOk(account, true).catch((error) => log(`Không báo được kết quả: ${errorText(error)}`));
+    await reportOk(account).catch((error) => log(`Không báo được kết quả: ${errorText(error)}`));
   } catch (error) {
     log(`${account}: LỖI ${errorText(error)}`);
     await reportFailure(account, errorText(error), fromButton).catch((e) => log(`Không gửi được tin lỗi: ${errorText(e)}`));
@@ -271,7 +271,7 @@ async function checkAccount(account: H10Account) {
     return;
   }
   if (alive) {
-    await reportOk(account, true).catch((error) => log(`Không báo được kết quả: ${errorText(error)}`));
+    await reportOk(account).catch((error) => log(`Không báo được kết quả: ${errorText(error)}`));
     if (state[account].attempts > 0) setState(account, { ...markAlive(state[account], Date.now()), alerted: state[account].alerted });
     return;
   }
