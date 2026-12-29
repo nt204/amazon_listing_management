@@ -6,7 +6,9 @@ import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
 import { alreadyDone, inPool, isVague, isWin, kindRecord, nicheKey, PAID_ENOUGH, PHOI_MARKET, phoiMarket, poolOf, searchFinder, total, wrongReceiver, yearless, type KeywordRow, type PhoiFamily, type Pool, type ScanItem } from "./scan";
 
 /** Từ chừng này mẫu bán chạy thì coi là ngách này có mua món đó, kể cả khi kho từ khoá chưa có câu nào gọi đúng tên. */
-const BUYS_IT = 2;
+const BUYS_IT = 1;
+/** Món chưa khai báo trong PHOI_MARKET thì cần hai mẫu mới đáng báo. */
+const WORTH_LISTING = 2;
 
 export interface PhoiScan {
   items: ScanItem[];
@@ -115,7 +117,7 @@ function unlistedGoods(niches: Array<{ name: string; alts: string[][] }>, market
       by.set(a.pt, goods);
     }
   }
-  return Array.from(by, ([pt, goods]) => ({ pt, niches: Array.from(goods).filter(([, l]) => oneProductEach(l).length >= BUYS_IT).map(([name]) => name) }))
+  return Array.from(by, ([pt, goods]) => ({ pt, niches: Array.from(goods).filter(([, l]) => oneProductEach(l).length >= WORTH_LISTING).map(([name]) => name) }))
     .filter((x) => x.niches.length > 0).sort((a, b) => b.niches.length - a.niches.length || a.pt.localeCompare(b.pt));
 }
 

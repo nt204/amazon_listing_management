@@ -127,17 +127,21 @@ test("khép vòng: cặp máy đưa ra phải được giữ, bỏ hoặc để 
   assert.equal(coverageLine(undecided(top, report, history("rejected")), top.length), "còn 2/7 cặp máy đưa ra chưa quyết: ngách mới cho phôi đang có 1, thêm phôi cho ngách đang win 1");
 });
 
-test("vòng lọc bằng chứng: ít người bán và có một trong ba bằng chứng", () => {
+test("vòng lọc bằng chứng: ít người bán và có một bằng chứng", () => {
   const item = (x: Partial<ScanItem> = {}) => ({ phoi: "glass ornament", niche: "a", direction: "ngach_moi", crowd: 5, enough: true, paid: 0, like: { win: 0, tested: 0 }, ...x }) as ScanItem;
   const strong = { win: 3, tested: 4 };
-  assert.equal(hasEvidence(item()), false);
+  assert.equal(hasEvidence(item({ like: { win: 2, tested: 4 }, paid: 4 })), false);
   assert.equal(hasEvidence(item({ like: strong })), true);
   assert.equal(hasEvidence(item({ like: strong, enough: false })), false);
   assert.equal(hasEvidence(item({ like: { win: 2, tested: 4 } })), false);
-  assert.equal(hasEvidence(item({ like: { win: 3, tested: 3 } })), false);
+  // Kiểu ngách chưa thử đủ 4 lần: cần đủ lượt tìm và còn thưa
+  assert.equal(hasEvidence(item({ like: { win: 0, tested: 0 } })), true);
+  assert.equal(hasEvidence(item({ like: { win: 0, tested: 0 }, enough: false })), false);
+  assert.equal(hasEvidence(item({ like: { win: 0, tested: 0 }, crowd: 30 })), false);
   assert.equal(hasEvidence(item({ paid: 5, enough: false })), true);
   assert.equal(hasEvidence(item({ paid: 388, crowd: 30 })), false);
-  assert.equal(hasEvidence(item({ direction: "phoi_moi", strongHere: 2, enough: false })), true);
-  assert.equal(hasEvidence(item({ direction: "ngach_moi", strongHere: 9 })), false);
+  assert.equal(hasEvidence(item({ direction: "phoi_moi", strongHere: 1, enough: false })), true);
+  assert.equal(hasEvidence(item({ direction: "phoi_moi", strongHere: 0, enough: false })), false);
+  assert.equal(hasEvidence(item({ direction: "ngach_moi", strongHere: 9, enough: false })), false);
   assert.deepEqual(byNiche([item(), item({ niche: "b" }), item({ phoi: "ornament" })]).map((g) => g.length), [2, 1]);
 });

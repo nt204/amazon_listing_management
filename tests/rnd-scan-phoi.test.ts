@@ -26,7 +26,8 @@ test("thêm phôi: ngách đang win được xét với món store chưa làm; n
 test("thêm phôi: chưa có câu tìm nhưng ngách đang mua món đó thì vẫn đưa ra; số bán chia đều không tính", () => {
   const pairs = [pair("veteran", "bullet tumbler", "win")];
   assert.deepEqual(show(scanPhoi({ ...base, pairs, market: listings("veteran", 2, "blanket", 80) }).items), ["veteran × blanket"]);
-  assert.deepEqual(show(scanPhoi({ ...base, pairs, market: listings("veteran", 1, "blanket", 80) }).items), []);
+  assert.deepEqual(show(scanPhoi({ ...base, pairs, market: listings("veteran", 1, "blanket", 80) }).items), ["veteran × blanket"]);
+  assert.deepEqual(show(scanPhoi({ ...base, pairs, market: listings("veteran", 2, "blanket", 40) }).items), []);
   assert.deepEqual(show(scanPhoi({ ...base, pairs, market: listings("veteran", 2, "blanket", 80).map((a) => ({ ...a, basis: "rough" as const })) }).items), []);
 });
 
