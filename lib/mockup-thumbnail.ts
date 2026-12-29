@@ -6,7 +6,12 @@ import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { detectRasterImageMimeType } from "@/lib/image-processing";
-import { assertTrelloAttachmentUrl, downloadTrelloAttachment } from "@/lib/trello";
+import {
+  assertTrelloAttachmentUrl,
+  downloadTrelloAttachment,
+  getTrelloCardPreviews,
+  type TrelloPreview,
+} from "@/lib/trello";
 import { getTrelloServerCredentials } from "@/lib/trello-server-config";
 
 // Ảnh mockup thu nhỏ (WebP) cho bảng: dùng chung cho mockup-proxy nội bộ và trang xưởng /sup.
@@ -16,6 +21,60 @@ import { getTrelloServerCredentials } from "@/lib/trello-server-config";
 // ảnh gốc (Trello tới 35 MB) rồi sharp lại — một bảng vài chục SKU = vài chục lượt tải ảnh gốc cùng lúc.
 const CACHE_DIR = process.env.MOCKUP_THUMB_CACHE_DIR || path.join(os.tmpdir(), "mockup-thumb-cache");
 const inFlight = new Map<string, Promise<{ body: Buffer; mime: string }>>();
+
+// Mở một trang 100–200 SKU chưa có cache: chỉ tạo tối đa 8 ảnh cùng lúc, phần còn lại xếp hàng để server không nghẽn.
+const MAX_CONCURRENT_BUILDS = 8;
+let activeBuilds = 0;
+const buildQueue: Array<() => void> = [];
+
+async function withBuildSlot<T>(task: () => Promise<T>): Promise<T> {
+  if (activeBuilds >= MAX_CONCURRENT_BUILDS) await new Promise<void>((resolve) => buildQueue.push(resolve));
+  else activeBuilds++;
+  try {
+    return await task();
+  } finally {
+    // Nhường thẳng chỗ cho việc kế tiếp (không giảm rồi tăng lại, tránh vượt giới hạn).
+    const next = buildQueue.shift();
+    if (next) next();
+    else activeBuilds--;
+  }
+}
+
+// Ảnh gốc trên Trello thường 2000px, 2–5 MB; bản thu nhỏ có sẵn chỉ khoảng 10 KB. Danh sách bản thu nhỏ nhớ theo card
+// vì nhiều SKU chung một card, đỡ tốn hạn mức gọi API Trello.
+const CARD_PREVIEW_TTL_MS = 10 * 60_000;
+const CARD_PREVIEW_MAX = 500;
+const cardPreviews = new Map<string, { expires: number; data: Promise<Map<string, TrelloPreview[]>> }>();
+
+function cardPreviewsFor(cardId: string, apiKey: string, token: string) {
+  const hit = cardPreviews.get(cardId);
+  if (hit && hit.expires > Date.now()) return hit.data;
+  const data = getTrelloCardPreviews(cardId, apiKey, token);
+  cardPreviews.delete(cardId);
+  cardPreviews.set(cardId, { expires: Date.now() + CARD_PREVIEW_TTL_MS, data });
+  data.catch(() => {
+    if (cardPreviews.get(cardId)?.data === data) cardPreviews.delete(cardId);
+  });
+  if (cardPreviews.size > CARD_PREVIEW_MAX) cardPreviews.delete(cardPreviews.keys().next().value!);
+  return data;
+}
+
+/** Tải bản thu nhỏ vừa đủ lớn; không có hoặc lỗi thì trả null để dùng ảnh gốc. */
+async function downloadTrelloPreview(url: string, targetWidth: number, apiKey: string, token: string) {
+  const match = url.match(/\/cards\/([A-Za-z0-9]+)\/attachments\/([A-Za-z0-9]+)/);
+  if (!match) return null;
+  try {
+    const previews = (await cardPreviewsFor(match[1], apiKey, token)).get(match[2]) ?? [];
+    const best = previews
+      // scaled = giữ nguyên tỉ lệ; các cỡ còn lại (70x50, 250x150) là ảnh Trello đã cắt xén.
+      .filter((item) => item.scaled && Math.max(item.width, item.height) >= targetWidth)
+      .sort((a, b) => a.width * a.height - b.width * b.height)[0];
+    if (!best) return null;
+    return await downloadTrelloAttachment(assertTrelloAttachmentUrl(best.url), apiKey, token, 35_000_000);
+  } catch {
+    return null;
+  }
+}
 
 function cachePaths(url: string, width: number) {
   const hash = createHash("sha256").update(`${width}|${url}`).digest("hex");
@@ -93,7 +152,7 @@ export async function mockupThumbnailResponse(url: string, targetWidth: number) 
   const key = file;
   let pending = inFlight.get(key);
   if (!pending) {
-    pending = buildThumbnail(trimmedUrl, targetWidth, dir, file).finally(() => inFlight.delete(key));
+    pending = withBuildSlot(() => buildThumbnail(trimmedUrl, targetWidth, dir, file)).finally(() => inFlight.delete(key));
     inFlight.set(key, pending);
   }
   const { body, mime } = await pending;
@@ -120,7 +179,9 @@ async function buildThumbnail(
     if (trimmedUrl.includes("trello.com")) {
       const trustedUrl = assertTrelloAttachmentUrl(trimmedUrl);
       const { apiKey, token } = getTrelloServerCredentials();
-      const bytes = await downloadTrelloAttachment(trustedUrl, apiKey, token, 35_000_000);
+      const bytes =
+        (await downloadTrelloPreview(trustedUrl, targetWidth, apiKey, token)) ??
+        (await downloadTrelloAttachment(trustedUrl, apiKey, token, 35_000_000));
       originalBuffer = Buffer.from(bytes);
       mimeType = detectRasterImageMimeType(bytes);
     } else {

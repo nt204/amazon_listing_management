@@ -9,6 +9,7 @@ import {
   listTrelloImageDerivativeReferences,
   saveTeamTrelloBoard,
   saveUserTrelloSettings,
+  updateTeamTrelloBoardName,
 } from "@/lib/db";
 import {
   extractTrelloBoardId,
@@ -62,12 +63,14 @@ const deleteBoardSchema = z.object({
 
 export async function GET(request: Request) {
   try {
-    const scope = dataScope(await authorize(request, "read"));
+    const actor = await authorize(request, "read");
+    const scope = dataScope(actor);
+    const isAdmin = actor.role === "admin";
     const { searchParams } = new URL(request.url);
     const action = searchParams.get("action");
     const [settings, savedBoards] = await Promise.all([
       getUserTrelloSettings(scope),
-      listTeamTrelloBoards(scope),
+      listTeamTrelloBoards(scope, { isAdmin }),
     ]);
     const { boardId } = settings;
     const credentialsConfigured = Boolean(
@@ -75,10 +78,25 @@ export async function GET(request: Request) {
     );
 
     if (!action) {
+      let boardsWithNames = savedBoards;
+      if (credentialsConfigured && savedBoards.some((b) => !b.boardName)) {
+        const { apiKey, token } = getTrelloServerCredentials();
+        boardsWithNames = await Promise.all(
+          savedBoards.map(async (b) => {
+            if (b.boardName) return b;
+            const fetchedName = await fetchTrelloBoardName(b.boardId, apiKey, token);
+            if (fetchedName) {
+              await updateTeamTrelloBoardName(scope, b.boardId, fetchedName).catch(() => undefined);
+              return { ...b, boardName: fetchedName };
+            }
+            return b;
+          }),
+        );
+      }
       return NextResponse.json({
         configured: credentialsConfigured,
         ...settings,
-        savedBoards,
+        savedBoards: boardsWithNames,
       });
     }
 
@@ -138,7 +156,9 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const scope = dataScope(await authorize(request, "write"));
+    const actor = await authorize(request, "write");
+    const scope = dataScope(actor);
+    const isAdmin = actor.role === "admin";
     const body = await request.json();
     const { apiKey, token } = getTrelloServerCredentials();
 
@@ -186,7 +206,7 @@ export async function POST(request: Request) {
       const input = selectBoardSchema.parse(body);
       const boardId = extractTrelloBoardId(input.boardId);
       if (!boardId) throw new ApiError("Board ID không hợp lệ.", 400);
-      const targetBoard = await getTeamTrelloBoard(scope, boardId);
+      const targetBoard = await getTeamTrelloBoard(scope, boardId, { isAdmin, enforceAccess: true });
       if (!targetBoard) throw new ApiError("Không tìm thấy bảng Trello đã lưu.", 404);
       const settings = {
         boardId: targetBoard.boardId,
@@ -203,7 +223,7 @@ export async function POST(request: Request) {
       if (!targetBoard.boardName && fetchedBoardName) {
         await saveTeamTrelloBoard(scope, { ...settings, boardName: fetchedBoardName });
       }
-      const savedBoards = await listTeamTrelloBoards(scope);
+      const savedBoards = await listTeamTrelloBoards(scope, { isAdmin });
       return NextResponse.json({ success: true, ...settings, lists, savedBoards });
     }
 
@@ -211,10 +231,10 @@ export async function POST(request: Request) {
       const input = deleteBoardSchema.parse(body);
       const boardId = extractTrelloBoardId(input.boardId);
       if (!boardId) throw new ApiError("Board ID không hợp lệ.", 400);
-      await deleteTeamTrelloBoard(scope, boardId);
+      await deleteTeamTrelloBoard(scope, boardId, { isAdmin });
       const [settings, savedBoards] = await Promise.all([
         getUserTrelloSettings(scope),
-        listTeamTrelloBoards(scope),
+        listTeamTrelloBoards(scope, { isAdmin }),
       ]);
       return NextResponse.json({ success: true, ...settings, savedBoards });
     }
@@ -286,7 +306,7 @@ export async function POST(request: Request) {
       saveTeamTrelloBoard(scope, { ...settings, boardName }),
       saveUserTrelloSettings(scope, settings),
     ]);
-    const savedBoards = await listTeamTrelloBoards(scope);
+    const savedBoards = await listTeamTrelloBoards(scope, { isAdmin });
     await Promise.all([
       invalidateCachePattern("trello:board:*"),
       invalidateCachePattern("trello:listing:*"),

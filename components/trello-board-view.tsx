@@ -1750,7 +1750,7 @@ export function TrelloBoardView({
     .filter((item): item is { card: TrelloCard; progress: CardProcessProgress } => Boolean(item.progress));
 
   return (
-    <div className="relative flex h-full w-full flex-col bg-slate-50/60 text-slate-800 font-sans">
+    <div className={`relative flex h-full w-full flex-col bg-slate-50/60 text-slate-800 font-sans ${activeTab === "listing" ? "listing-readable" : ""}`}>
       {/* Prominent Header Control Cards Panel - Only for Listing tab */}
       {activeTab === "listing" && (
         <div className="flex flex-col border-b border-slate-200/80 bg-white px-3 sm:px-6 py-3 sm:py-4 shadow-2xs gap-3 sm:gap-4 shrink-0">
@@ -1762,7 +1762,6 @@ export function TrelloBoardView({
               </div>
               <div>
                 <h2 className="text-sm sm:text-base font-black text-slate-900 tracking-tight">Bảng Trello Kanban</h2>
-                <p className="text-[11px] sm:text-xs font-semibold text-slate-400">Quản lý quy trình tạo và xuất listing</p>
               </div>
             </div>
 
@@ -2215,7 +2214,7 @@ export function TrelloBoardView({
                   )}
                   {savedBoards.map((b) => (
                     <option key={b.boardId} value={b.boardId}>
-                      {b.boardName ? `${b.boardName} (${b.boardId})` : b.boardId}
+                      {b.boardName || b.boardId}
                     </option>
                   ))}
                 </select>
@@ -2357,7 +2356,7 @@ export function TrelloBoardView({
                             onClick={() => void selectSavedBoard(b.boardId)}
                             className="cursor-pointer disabled:opacity-60"
                           >
-                            {b.boardName ? `${b.boardName} (${b.boardId})` : b.boardId}
+                            {b.boardName || b.boardId}
                           </button>
                           <button
                             type="button"
@@ -4007,9 +4006,6 @@ export function TrelloBoardView({
                 </span>
                 <div>
                   <h3 className="text-base font-black text-slate-900">Lịch Sử Batch Listing & Tải File</h3>
-                  <p className="text-xs text-slate-500 font-medium">
-                    FBM: mỗi phôi một file Excel, nhiều phôi thì gói chung một ZIP. FBA: ZIP các file lẻ hoặc một file Excel tổng hợp.
-                  </p>
                 </div>
               </div>
               <div className="flex shrink-0 items-center gap-2">

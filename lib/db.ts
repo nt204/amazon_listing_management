@@ -879,9 +879,24 @@ export interface TeamTrelloBoard extends UserTrelloSettings {
   updatedAt: string;
 }
 
-export async function listTeamTrelloBoards(scope: DataScope): Promise<TeamTrelloBoard[]> {
+async function getActorStoreTeams(scope: DataScope): Promise<string[]> {
   await ensureSchema();
   const sql = getDatabase();
+  const rows = await sql<{ store_team: string }[]>`
+    SELECT DISTINCT store_team
+    FROM accounting_user_access
+    WHERE team_id = ${scope.teamId} AND actor_id = ${scope.actorId} AND store_team <> ''
+  `;
+  return rows.map((row) => row.store_team);
+}
+
+export async function listTeamTrelloBoards(
+  scope: DataScope,
+  options?: { isAdmin?: boolean },
+): Promise<TeamTrelloBoard[]> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const userTeams = options?.isAdmin ? [] : await getActorStoreTeams(scope);
   const rows = await sql<{
     board_id: string;
     board_name: string;
@@ -895,6 +910,11 @@ export async function listTeamTrelloBoards(scope: DataScope): Promise<TeamTrello
       mockup_source_list_id, mockup_target_list_id, updated_at::text
     FROM team_trello_boards
     WHERE team_id = ${scope.teamId}
+      AND (
+        ${Boolean(options?.isAdmin)}
+        OR created_by = ${scope.actorId}
+        OR store_teams && ${userTeams}::text[]
+      )
     ORDER BY updated_at DESC, board_id ASC
   `;
   return rows.map((row) => ({
@@ -911,9 +931,12 @@ export async function listTeamTrelloBoards(scope: DataScope): Promise<TeamTrello
 export async function getTeamTrelloBoard(
   scope: DataScope,
   boardId: string,
+  options?: { isAdmin?: boolean; enforceAccess?: boolean },
 ): Promise<TeamTrelloBoard | null> {
   await ensureSchema();
   const sql = getDatabase();
+  const enforceAccess = Boolean(options?.enforceAccess && !options?.isAdmin);
+  const userTeams = enforceAccess ? await getActorStoreTeams(scope) : [];
   const rows = await sql<{
     board_id: string;
     board_name: string;
@@ -927,6 +950,11 @@ export async function getTeamTrelloBoard(
       mockup_source_list_id, mockup_target_list_id, updated_at::text
     FROM team_trello_boards
     WHERE team_id = ${scope.teamId} AND board_id = ${boardId}
+      AND (
+        ${!enforceAccess}
+        OR created_by = ${scope.actorId}
+        OR store_teams && ${userTeams}::text[]
+      )
     LIMIT 1
   `;
   const row = rows[0];
@@ -949,16 +977,17 @@ export async function saveTeamTrelloBoard(
   await ensureSchema();
   const sql = getDatabase();
   const boardName = (board.boardName || "").trim();
+  const userTeams = await getActorStoreTeams(scope);
   await sql`
     INSERT INTO team_trello_boards (
       team_id, board_id, board_name, listing_source_list_id,
       listing_target_list_id, mockup_source_list_id, mockup_target_list_id,
-      created_by, updated_by
+      store_teams, created_by, updated_by
     ) VALUES (
       ${scope.teamId}, ${board.boardId}, ${boardName},
       ${board.listingSourceListId}, ${board.listingTargetListId},
       ${board.mockupSourceListId}, ${board.mockupTargetListId},
-      ${scope.actorId}, ${scope.actorId}
+      ${userTeams}::text[], ${scope.actorId}, ${scope.actorId}
     )
     ON CONFLICT (team_id, board_id) DO UPDATE SET
       board_name = CASE WHEN EXCLUDED.board_name <> '' THEN EXCLUDED.board_name ELSE team_trello_boards.board_name END,
@@ -966,19 +995,48 @@ export async function saveTeamTrelloBoard(
       listing_target_list_id = CASE WHEN EXCLUDED.listing_target_list_id <> '' THEN EXCLUDED.listing_target_list_id ELSE team_trello_boards.listing_target_list_id END,
       mockup_source_list_id = CASE WHEN EXCLUDED.mockup_source_list_id <> '' THEN EXCLUDED.mockup_source_list_id ELSE team_trello_boards.mockup_source_list_id END,
       mockup_target_list_id = CASE WHEN EXCLUDED.mockup_target_list_id <> '' THEN EXCLUDED.mockup_target_list_id ELSE team_trello_boards.mockup_target_list_id END,
+      store_teams = ARRAY(SELECT DISTINCT unnest(team_trello_boards.store_teams || EXCLUDED.store_teams)),
       updated_by = EXCLUDED.updated_by,
       updated_at = NOW()
   `;
 }
 
-export async function deleteTeamTrelloBoard(scope: DataScope, boardId: string): Promise<boolean> {
+export async function updateTeamTrelloBoardName(
+  scope: DataScope,
+  boardId: string,
+  boardName: string,
+): Promise<void> {
+  const cleanName = boardName.trim();
+  if (!cleanName) return;
   await ensureSchema();
   const sql = getDatabase();
+  await sql`
+    UPDATE team_trello_boards
+    SET board_name = ${cleanName}
+    WHERE team_id = ${scope.teamId} AND board_id = ${boardId} AND board_name = ''
+  `;
+}
+
+export async function deleteTeamTrelloBoard(
+  scope: DataScope,
+  boardId: string,
+  options?: { isAdmin?: boolean },
+): Promise<boolean> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const isAdmin = Boolean(options?.isAdmin);
+  const userTeams = isAdmin ? [] : await getActorStoreTeams(scope);
   const deleted = await sql`
     DELETE FROM team_trello_boards
     WHERE team_id = ${scope.teamId} AND board_id = ${boardId}
+      AND (
+        ${isAdmin}
+        OR created_by = ${scope.actorId}
+        OR store_teams && ${userTeams}::text[]
+      )
     RETURNING board_id
   `;
+  if (!deleted.length) return false;
   await sql`
     UPDATE user_trello_settings
     SET board_id = '',

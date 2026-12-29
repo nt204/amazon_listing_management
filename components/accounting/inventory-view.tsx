@@ -15,6 +15,7 @@ import {
   ArrowsInLineHorizontalIcon,
   BarcodeIcon,
   CalculatorIcon,
+  CalendarBlankIcon,
   WarehouseIcon,
   CameraIcon,
   CaretDownIcon,
@@ -249,12 +250,14 @@ function OptionTextInput({
   options = [],
   placeholder,
   className = "",
+  large = false,
 }: {
   value: string;
   onChange: (val: string) => void;
   options: string[];
   placeholder: string;
   className?: string;
+  large?: boolean;
 }) {
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -308,9 +311,8 @@ function OptionTextInput({
               setIsOpen(true);
             }
           }}
-          className={`w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden transition ${
-            hasOptions ? "pr-8" : ""
-          } ${className}`}
+          className={`w-full rounded-lg border border-slate-300 bg-white ${large ? "px-3.5 py-2.5 text-sm" : "px-3 py-2 text-xs"} text-slate-800 focus:border-indigo-500 focus:outline-hidden transition ${hasOptions ? "pr-8" : ""
+            } ${className}`}
         />
         {hasOptions && (
           <button
@@ -346,11 +348,10 @@ function OptionTextInput({
                     onChange(opt);
                     setIsOpen(false);
                   }}
-                  className={`w-full px-3 py-1.5 text-left text-xs transition flex items-center justify-between cursor-pointer ${
-                    isSelected
-                      ? "bg-indigo-50 font-bold text-indigo-700"
-                      : "text-slate-700 hover:bg-slate-100 font-medium"
-                  }`}
+                  className={`w-full px-3 ${large ? "py-2 text-sm" : "py-1.5 text-xs"} text-left transition flex items-center justify-between cursor-pointer ${isSelected
+                    ? "bg-indigo-50 font-bold text-indigo-700"
+                    : "text-slate-700 hover:bg-slate-100 font-medium"
+                    }`}
                 >
                   <span className="truncate">{opt}</span>
                   {isSelected && <span className="text-indigo-600 font-black text-xs">✓</span>}
@@ -364,6 +365,57 @@ function OptionTextInput({
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+function PickerInput({
+  mode,
+  value,
+  onChange,
+  placeholder,
+}: {
+  mode: "month" | "date";
+  value: string;
+  onChange: (val: string) => void;
+  placeholder?: string;
+}) {
+  const pickerRef = useRef<HTMLInputElement>(null);
+  const pickerValue = mode === "month"
+    ? (/^\d{4}-\d{2}$/.test(value) ? value : "")
+    : (/^\d{4}-\d{2}-\d{2}$/.test(value) ? value : "");
+
+  return (
+    <div className="relative flex items-center">
+      <input
+        type="text"
+        placeholder={placeholder}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 pr-10 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+      />
+      <input
+        ref={pickerRef}
+        type={mode}
+        value={pickerValue}
+        onChange={(e) => onChange(e.target.value)}
+        tabIndex={-1}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 opacity-0"
+      />
+      <button
+        type="button"
+        onClick={() => {
+          const el = pickerRef.current;
+          if (!el) return;
+          if (typeof el.showPicker === "function") el.showPicker();
+          else el.focus();
+        }}
+        title={mode === "month" ? "Chọn tháng trên lịch" : "Chọn ngày trên lịch"}
+        className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-indigo-600 transition cursor-pointer"
+      >
+        <CalendarBlankIcon size={18} weight="bold" />
+      </button>
     </div>
   );
 }
@@ -695,9 +747,8 @@ function ActiveCellEditor({
             }
           }}
           onBlur={commitSave}
-          className={`h-full w-full rounded border border-emerald-500 bg-white px-2 ${hasOptions ? "pr-6" : ""} text-[13px] ${
-            field === "sku" ? "font-bold" : "font-normal"
-          } text-slate-950 focus:outline-none ${inputAlignClass}`}
+          className={`h-full w-full rounded border border-emerald-500 bg-white px-2 ${hasOptions ? "pr-6" : ""} text-[13px] ${field === "sku" ? "font-bold" : "font-normal"
+            } text-slate-950 focus:outline-none ${inputAlignClass}`}
         />
         {hasOptions && (
           <div className="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-slate-400">
@@ -782,8 +833,8 @@ const EditableCell = memo(
     const alignClass = className.includes("text-center")
       ? "justify-center text-center"
       : className.includes("text-right")
-      ? "justify-end text-right"
-      : "justify-start text-left";
+        ? "justify-end text-right"
+        : "justify-start text-left";
 
     const hasOptions = options.length > 0;
 
@@ -794,9 +845,8 @@ const EditableCell = memo(
           ...style,
           ...(isEditing ? { zIndex: 90 } : {}),
         }}
-        className={`group/cell relative cursor-pointer select-none transition-colors hover:bg-amber-100/60 ${className} ${
-          isEditing ? "!z-[90] overflow-visible" : "overflow-hidden"
-        }`}
+        className={`group/cell relative cursor-pointer select-none transition-colors hover:bg-amber-100/60 ${className} ${isEditing ? "!z-[90] overflow-visible" : "overflow-hidden"
+          }`}
       >
         {/* Ghost in-flow content maintains EXACT column width and height - ZERO SHIFT */}
         <div className={`w-full h-full flex items-center min-w-0 ${alignClass} ${isEditing ? "invisible pointer-events-none select-none opacity-0" : ""}`}>
@@ -806,8 +856,8 @@ const EditableCell = memo(
               typeof display === "string"
                 ? display
                 : typeof value === "string"
-                ? value
-                : undefined
+                  ? value
+                  : undefined
             }
           >
             {display}
@@ -846,8 +896,8 @@ const EditableCell = memo(
               className.includes("text-center")
                 ? "text-center"
                 : className.includes("text-right")
-                ? "text-right"
-                : "text-left"
+                  ? "text-right"
+                  : "text-left"
             }
             hasOptions={hasOptions}
           />
@@ -927,9 +977,9 @@ function processNextPreload() {
   img.src = nextUrl;
 }
 
-export function queuePreloadImage(url: string | null | undefined) {
+export function queuePreloadImage(url: string | null | undefined, w?: number) {
   if (!url || typeof window === "undefined") return;
-  const optUrl = getOptimizedThumbnailUrl(url);
+  const optUrl = getOptimizedThumbnailUrl(url, w);
   if (!optUrl || preloadedImageUrls.has(optUrl) || preloadQueue.includes(optUrl)) return;
   preloadQueue.push(optUrl);
   processNextPreload();
@@ -976,7 +1026,7 @@ async function downscaleImage(
           resolve(webpUrl);
           return;
         }
-      } catch {}
+      } catch { }
       try {
         resolve(canvas.toDataURL("image/jpeg", quality));
       } catch {
@@ -1087,6 +1137,12 @@ function MockupThumbnail({
   );
 }
 
+// Bảng Mã hiện ảnh mockup 52px (tải bản 128px cho nét trên màn hình retina); cột phải đủ rộng để chứa ảnh.
+const SKU_MOCKUP_THUMB_WIDTH = 128;
+const SKU_MOCKUP_MIN_COLUMN_WIDTH = 68;
+// Khung xem trước cao tối đa 720px → tải bản 1000px (mức lớn nhất mockup-proxy cho phép).
+const MOCKUP_PREVIEW_WIDTH = 1000;
+
 // Compact, Interactive Mockup Cell with Paste & Auto-Downscale support in tables
 const MockupCell = memo(function MockupCell({
   table,
@@ -1115,7 +1171,11 @@ const MockupCell = memo(function MockupCell({
 }) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [hasError, setHasError] = useState(false);
-  const optimizedUrl = useMemo(() => getOptimizedThumbnailUrl(url), [url]);
+  const isLarge = table === "sku";
+  const optimizedUrl = useMemo(
+    () => getOptimizedThumbnailUrl(url, isLarge ? SKU_MOCKUP_THUMB_WIDTH : undefined),
+    [url, isLarge],
+  );
 
   const handleProcessImage = async (fileOrUrl: File | Blob | string) => {
     setIsProcessing(true);
@@ -1137,6 +1197,21 @@ const MockupCell = memo(function MockupCell({
     }
   };
 
+  // Rê chuột dừng trên ảnh → tải sẵn bản nét để bấm vào là thấy ngay; lướt qua thì không tải.
+  const hoverTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const cancelHoverPreload = () => {
+    if (hoverTimerRef.current) clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = null;
+  };
+  useEffect(() => cancelHoverPreload, []);
+  const scheduleHoverPreload = () => {
+    cancelHoverPreload();
+    hoverTimerRef.current = setTimeout(() => {
+      const previewUrl = getOptimizedThumbnailUrl(url, MOCKUP_PREVIEW_WIDTH);
+      if (previewUrl) new Image().src = previewUrl;
+    }, 200);
+  };
+
   const handleOpenPreview = () => {
     onPreview?.({
       url: url || "",
@@ -1151,7 +1226,7 @@ const MockupCell = memo(function MockupCell({
     <div
       tabIndex={0}
       onPaste={handlePaste}
-      className="group/mockup relative flex h-11 w-11 mx-auto items-center justify-center rounded-lg border border-slate-200 bg-white p-0.5 hover:border-indigo-500 hover:ring-2 hover:ring-indigo-200 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-300 focus:outline-hidden transition shadow-2xs select-none"
+      className={`group/mockup relative flex ${isLarge ? "h-[52px] w-[52px]" : "h-11 w-11"} mx-auto items-center justify-center rounded-lg border border-slate-200 bg-white p-0.5 hover:border-indigo-500 hover:ring-2 hover:ring-indigo-200 focus:border-indigo-600 focus:ring-2 focus:ring-indigo-300 focus:outline-hidden transition shadow-2xs select-none`}
       title="Click ảnh để xem chi tiết / thay ảnh | Dán ảnh nhanh (Ctrl+V)"
     >
       {isProcessing ? (
@@ -1162,14 +1237,16 @@ const MockupCell = memo(function MockupCell({
         <button
           type="button"
           onClick={handleOpenPreview}
+          onMouseEnter={scheduleHoverPreload}
+          onMouseLeave={cancelHoverPreload}
           className="h-full w-full block overflow-hidden rounded cursor-pointer"
         >
           <img
             src={optimizedUrl || url}
             alt={alt}
-            width={44}
-            height={44}
-            loading="eager"
+            width={isLarge ? 52 : 44}
+            height={isLarge ? 52 : 44}
+            loading="lazy"
             decoding="async"
             onError={(e) => {
               // Nếu link proxy bị lỗi, fallback thử link trực tiếp
@@ -1212,12 +1289,14 @@ function MockupPasteField({
   onChange,
   onPreview,
   notify,
+  large = false,
 }: {
   label?: string;
   value: string;
   onChange: (val: string) => void;
   onPreview?: (url: string) => void;
   notify?: (message: string, type?: "success" | "error") => void;
+  large?: boolean;
 }) {
   const [isCompressing, setIsCompressing] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -1255,15 +1334,15 @@ function MockupPasteField({
     <div className="space-y-1.5 md:col-span-3">
       <div className="flex items-center justify-between">
         <label className="font-bold text-slate-700 flex items-center gap-1.5">
-          <ImageSquareIcon size={16} weight="bold" className="text-indigo-600" />
+          <ImageSquareIcon size={large ? 18 : 16} weight="bold" className="text-indigo-600" />
           <span>{label}</span>
-          <span className="text-[11px] font-normal text-slate-500">(Cho phép dán ảnh trực tiếp với Ctrl+V)</span>
+          <span className={`${large ? "text-xs" : "text-[11px]"} font-normal text-slate-500`}>(Cho phép dán ảnh trực tiếp với Ctrl+V)</span>
         </label>
         {value && (
           <button
             type="button"
             onClick={() => onChange("")}
-            className="text-[11px] font-bold text-rose-600 hover:text-rose-800 cursor-pointer"
+            className={`${large ? "text-xs" : "text-[11px]"} font-bold text-rose-600 hover:text-rose-800 cursor-pointer`}
           >
             Xóa ảnh
           </button>
@@ -1284,7 +1363,7 @@ function MockupPasteField({
         />
 
         {/* Thumbnail Preview Box */}
-        <div className="relative h-16 w-16 shrink-0 rounded-lg border border-slate-300 bg-white p-0.5 overflow-hidden flex items-center justify-center shadow-2xs">
+        <div className={`relative ${large ? "h-20 w-20" : "h-16 w-16"} shrink-0 rounded-lg border border-slate-300 bg-white p-0.5 overflow-hidden flex items-center justify-center shadow-2xs`}>
           {isCompressing ? (
             <ArrowClockwiseIcon size={24} className="animate-spin text-indigo-600" />
           ) : value ? (
@@ -1313,18 +1392,18 @@ function MockupPasteField({
                 }
               }}
               onPaste={handlePaste}
-              className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs font-mono"
+              className={`flex-1 rounded-lg border border-slate-300 bg-white ${large ? "px-3.5 py-2 text-sm" : "px-3 py-1.5 text-xs"} text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs font-mono`}
             />
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-slate-700 text-xs font-bold hover:bg-slate-100 hover:text-indigo-600 transition shadow-2xs cursor-pointer shrink-0 flex items-center gap-1.5"
+              className={`${large ? "px-3.5 py-2 text-sm" : "px-3 py-1.5 text-xs"} rounded-lg border border-slate-300 bg-white text-slate-700 font-bold hover:bg-slate-100 hover:text-indigo-600 transition shadow-2xs cursor-pointer shrink-0 flex items-center gap-1.5`}
             >
-              <UploadSimpleIcon size={14} weight="bold" />
+              <UploadSimpleIcon size={large ? 16 : 14} weight="bold" />
               <span>Chọn file</span>
             </button>
           </div>
-          <p className="text-[11px] text-slate-500 flex items-center gap-1">
+          <p className={`${large ? "text-xs" : "text-[11px]"} text-slate-500 flex items-center gap-1`}>
             <span>💡 <b>Mẹo:</b> Sao chép ảnh từ bất kỳ đâu (Zalo, website, chụp màn hình) rồi ấn <b>Ctrl+V</b> để dán. Hệ thống sẽ tự động downscale ảnh WebP siêu nhẹ.</span>
           </p>
         </div>
@@ -1694,6 +1773,17 @@ function InventoryViewInner() {
   const [isUpdatingPreviewMockup, setIsUpdatingPreviewMockup] = useState(false);
   const previewFileInputRef = useRef<HTMLInputElement>(null);
 
+  // Esc đóng khung xem ảnh (nghe trên window vì focus vẫn nằm ở ô trong bảng); đang lưu ảnh thì không đóng.
+  const isPreviewOpen = previewModal !== null;
+  useEffect(() => {
+    if (!isPreviewOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && !isUpdatingPreviewMockup) setPreviewModal(null);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isPreviewOpen, isUpdatingPreviewMockup]);
+
   // Column management states
   const [skuColumns, setSkuColumns] = useState<ColumnConfig[]>(DEFAULT_SKU_COLUMNS);
   const [inboundColumns, setInboundColumns] = useState<ColumnConfig[]>(DEFAULT_INBOUND_COLUMNS);
@@ -1716,13 +1806,13 @@ function InventoryViewInner() {
       if (!saved) return;
       const parsed = JSON.parse(saved);
       setFrozenThrough((current) => ({ ...current, ...parsed }));
-    } catch {}
+    } catch { }
   }, [FROZEN_COLUMNS_STORAGE_KEY, selectedStoreId]);
 
   const setFrozenThroughColumn = useCallback((table: "sku" | "inbound" | "check_shipment" | "monthly_base_cost", field: string) => {
     setFrozenThrough((current) => {
       const next = { ...current, [table]: field };
-      try { localStorage.setItem(FROZEN_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+      try { localStorage.setItem(FROZEN_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch { }
       return next;
     });
   }, [FROZEN_COLUMNS_STORAGE_KEY]);
@@ -1746,25 +1836,25 @@ function InventoryViewInner() {
     if (table === "sku") {
       setSkuColumns((previous) => {
         const next = update(previous);
-        try { localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch { }
         return next;
       });
     } else if (table === "inbound") {
       setInboundColumns((previous) => {
         const next = update(previous);
-        try { localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch { }
         return next;
       });
     } else if (table === "check_shipment") {
       setCheckShipmentColumns((previous) => {
         const next = update(previous);
-        try { localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch { }
         return next;
       });
     } else {
       setMonthlyBaseCostColumns((previous) => {
         const next = update(previous);
-        try { localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch {}
+        try { localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(next)); } catch { }
         return next;
       });
     }
@@ -1900,14 +1990,14 @@ function InventoryViewInner() {
       } else {
         setMonthlyBaseCostColumns(DEFAULT_MONTHLY_BASE_COST_COLUMNS);
       }
-    } catch {}
+    } catch { }
   }, [selectedStoreId, SKU_COLUMNS_STORAGE_KEY, skuDefaultColumns, INBOUND_COLUMNS_STORAGE_KEY, CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY]);
 
   const handleSaveSkuColumns = useCallback((newCols: ColumnConfig[]) => {
     setSkuColumns(newCols);
     try {
       localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(newCols));
-    } catch {}
+    } catch { }
     notify(`Đã lưu thiết lập cột ${skuSheetLabel.toUpperCase()} cho tất cả Store!`, "success");
   }, [SKU_COLUMNS_STORAGE_KEY, skuSheetLabel]);
 
@@ -1915,7 +2005,7 @@ function InventoryViewInner() {
     setSkuColumns(skuDefaultColumns);
     try {
       localStorage.removeItem(SKU_COLUMNS_STORAGE_KEY);
-    } catch {}
+    } catch { }
     notify(`Đã khôi phục cột ${skuSheetLabel.toUpperCase()} về mặc định!`, "success");
   }, [SKU_COLUMNS_STORAGE_KEY, skuDefaultColumns, skuSheetLabel]);
 
@@ -1923,7 +2013,7 @@ function InventoryViewInner() {
     setInboundColumns(newCols);
     try {
       localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(newCols));
-    } catch {}
+    } catch { }
     notify("Đã lưu thiết lập cột CHI TIẾT ĐI HÀNG cho tất cả Store!", "success");
   }, [INBOUND_COLUMNS_STORAGE_KEY]);
 
@@ -1931,7 +2021,7 @@ function InventoryViewInner() {
     setInboundColumns(DEFAULT_INBOUND_COLUMNS);
     try {
       localStorage.removeItem(INBOUND_COLUMNS_STORAGE_KEY);
-    } catch {}
+    } catch { }
     notify("Đã khôi phục cột CHI TIẾT ĐI HÀNG về mặc định!", "success");
   }, [INBOUND_COLUMNS_STORAGE_KEY]);
 
@@ -1939,7 +2029,7 @@ function InventoryViewInner() {
     setCheckShipmentColumns(newCols);
     try {
       localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(newCols));
-    } catch {}
+    } catch { }
     notify("Đã lưu thiết lập cột CHECK SHIPMENT cho tất cả Store!", "success");
   }, [CHECK_SHIPMENT_COLUMNS_STORAGE_KEY]);
 
@@ -1947,7 +2037,7 @@ function InventoryViewInner() {
     setCheckShipmentColumns(DEFAULT_CHECK_SHIPMENT_COLUMNS);
     try {
       localStorage.removeItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY);
-    } catch {}
+    } catch { }
     notify("Đã khôi phục cột CHECK SHIPMENT về mặc định!", "success");
   }, [CHECK_SHIPMENT_COLUMNS_STORAGE_KEY]);
 
@@ -1955,7 +2045,7 @@ function InventoryViewInner() {
     setMonthlyBaseCostColumns(newCols);
     try {
       localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(newCols));
-    } catch {}
+    } catch { }
     notify("Đã lưu thiết lập cột BASECOST THÁNG cho tất cả Store!", "success");
   }, [MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY]);
 
@@ -1963,7 +2053,7 @@ function InventoryViewInner() {
     setMonthlyBaseCostColumns(DEFAULT_MONTHLY_BASE_COST_COLUMNS);
     try {
       localStorage.removeItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY);
-    } catch {}
+    } catch { }
     notify("Đã khôi phục cột BASECOST THÁNG về mặc định!", "success");
   }, [MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY]);
 
@@ -1973,7 +2063,7 @@ function InventoryViewInner() {
         const updated = prev.map((c) => (c.id === colId ? { ...c, visible: false } : c));
         try {
           localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-        } catch {}
+        } catch { }
         return updated;
       });
       notify("Đã ẩn cột khỏi bảng!", "success");
@@ -1982,7 +2072,7 @@ function InventoryViewInner() {
         const updated = prev.map((c) => (c.id === colId ? { ...c, visible: false } : c));
         try {
           localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-        } catch {}
+        } catch { }
         return updated;
       });
       notify("Đã ẩn cột khỏi bảng!", "success");
@@ -1991,7 +2081,7 @@ function InventoryViewInner() {
         const updated = prev.map((c) => (c.id === colId ? { ...c, visible: false } : c));
         try {
           localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-        } catch {}
+        } catch { }
         return updated;
       });
       notify("Đã ẩn cột khỏi bảng!", "success");
@@ -2000,7 +2090,7 @@ function InventoryViewInner() {
         const updated = prev.map((c) => (c.id === colId ? { ...c, visible: false } : c));
         try {
           localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-        } catch {}
+        } catch { }
         return updated;
       });
       notify("Đã ẩn cột khỏi bảng!", "success");
@@ -2068,9 +2158,11 @@ function InventoryViewInner() {
   const orderedVisibleSkuColumns = useMemo(() => {
     const fixed = ["stt", "product_type", "mockup", "sku"]
       .map((id) => skuColMap[id])
-      .filter((c): c is ColumnConfig => !!c && c.visible !== false);
+      .filter((c): c is ColumnConfig => !!c && c.visible !== false)
+      // Độ rộng cột đã lưu trên máy người dùng có thể nhỏ hơn ảnh → luôn giữ mức tối thiểu.
+      .map((c) => c.id === "mockup" ? { ...c, width: Math.max(SKU_MOCKUP_MIN_COLUMN_WIDTH, getColumnWidth(c)) } : c);
     return [...fixed, ...activeScrollableSkuColumns];
-  }, [skuColMap, activeScrollableSkuColumns]);
+  }, [skuColMap, activeScrollableSkuColumns, getColumnWidth]);
 
   const skuFreezeMap = useMemo(() => {
     const boundary = frozenThrough.sku || "sku";
@@ -2181,16 +2273,14 @@ function InventoryViewInner() {
         backgroundColor: isHeader ? "#f59e0b" : "#ffffff",
       };
       const className = isHeader
-        ? `bg-[#f59e0b] text-slate-950 ${
-            freeze.isBoundary
-              ? "border-r-2 !border-r-amber-900"
-              : "border-r border-amber-600"
-          }`
-        : `bg-white group-even:bg-[#f8fafc] group-hover:bg-[#fef9c3] ${
-            freeze.isBoundary
-              ? "border-r-2 !border-r-slate-400"
-              : "border-r border-slate-300"
-          }`;
+        ? `bg-[#f59e0b] text-slate-950 ${freeze.isBoundary
+          ? "border-r-2 !border-r-amber-900"
+          : "border-r border-amber-600"
+        }`
+        : `bg-white group-even:bg-[#f8fafc] group-hover:bg-[#fef9c3] ${freeze.isBoundary
+          ? "border-r-2 !border-r-slate-400"
+          : "border-r border-slate-300"
+        }`;
       return {
         isFrozen: true,
         isBoundary: freeze.isBoundary,
@@ -2434,8 +2524,8 @@ function InventoryViewInner() {
     activeTab === "sku"
       ? (skuChannel === "fbm" ? "sku_fbm" : "sku")
       : activeTab === "inbound"
-      ? "inbound"
-      : null;
+        ? "inbound"
+        : null;
   const linkTypeOfSheet = (type: SheetType): LinkType =>
     type === "sku_fbm" ? "fbm" : type === "fbm_pw" ? "fbm_accounting" : "inventory";
   const currentSheetLink = sheetLinksQuery.data?.links.find(
@@ -2605,8 +2695,8 @@ function InventoryViewInner() {
       const cleanValue = isMonthField(field || "")
         ? cleanMonthOnly(rawValue)
         : isDateField(field || "")
-        ? cleanDateOnly(rawValue)
-        : (rawValue ?? "");
+          ? cleanDateOnly(rawValue)
+          : (rawValue ?? "");
 
       if (!table || !id || !field) return;
 
@@ -2616,8 +2706,8 @@ function InventoryViewInner() {
           table === "sku"
             ? "/api/accounting/inventory/sku-master"
             : table === "inbound"
-            ? "/api/accounting/inventory/inbound-shipments"
-            : "/api/accounting/inventory/check-shipments";
+              ? "/api/accounting/inventory/inbound-shipments"
+              : "/api/accounting/inventory/check-shipments";
 
         const res = await fetch(url, {
           method: "PATCH",
@@ -2709,8 +2799,8 @@ function InventoryViewInner() {
         const val = item.gia_tri_ton != null
           ? Number(item.gia_tri_ton)
           : (item.gia_trung_binh_nam != null && Number(item.gia_trung_binh_nam) > 0
-              ? ton * Number(item.gia_trung_binh_nam)
-              : (item.basecost_tb != null && Number(item.basecost_tb) > 0 ? ton * Number(item.basecost_tb) : 0));
+            ? ton * Number(item.gia_trung_binh_nam)
+            : (item.basecost_tb != null && Number(item.basecost_tb) > 0 ? ton * Number(item.basecost_tb) : 0));
         totalGiaTri += val;
       }
     }
@@ -2780,11 +2870,13 @@ function InventoryViewInner() {
 
   // Preload ảnh nền cho các SKU/Shipment trên trang hiện tại (trì hoãn 100ms sau khi render tab để không tranh chấp CPU)
   useEffect(() => {
+    // Đổi trang/tab: bỏ ảnh đang chờ của trang cũ để không giành băng thông với trang đang xem.
+    preloadQueue.length = 0;
     const timer = setTimeout(() => {
       if (activeTab === "sku" && sortedSkus.length > 0) {
         for (const item of sortedSkus) {
           if (item) {
-            queuePreloadImage(item.mockup_url || item.mockup);
+            queuePreloadImage(item.mockup_url || item.mockup, SKU_MOCKUP_THUMB_WIDTH);
           }
         }
       } else if (activeTab === "inbound" && sortedShipments.length > 0) {
@@ -2880,7 +2972,7 @@ function InventoryViewInner() {
           const updated = prev.map((c) => (c.id === colId ? { ...c, width: snugWidth } : c));
           try {
             localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       } else if (table === "inbound") {
@@ -2891,7 +2983,7 @@ function InventoryViewInner() {
           const updated = prev.map((c) => (c.id === colId ? { ...c, width: snugWidth } : c));
           try {
             localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       } else if (table === "check_shipment") {
@@ -2902,7 +2994,7 @@ function InventoryViewInner() {
           const updated = prev.map((c) => (c.id === colId ? { ...c, width: snugWidth } : c));
           try {
             localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       } else if (table === "monthly_base_cost") {
@@ -2913,7 +3005,7 @@ function InventoryViewInner() {
           const updated = prev.map((c) => (c.id === colId ? { ...c, width: snugWidth } : c));
           try {
             localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       }
@@ -2939,7 +3031,7 @@ function InventoryViewInner() {
           }));
           try {
             localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       } else if (table === "inbound") {
@@ -2950,7 +3042,7 @@ function InventoryViewInner() {
           }));
           try {
             localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       } else if (table === "check_shipment") {
@@ -2961,7 +3053,7 @@ function InventoryViewInner() {
           }));
           try {
             localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       } else if (table === "monthly_base_cost") {
@@ -2972,7 +3064,7 @@ function InventoryViewInner() {
           }));
           try {
             localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(updated));
-          } catch {}
+          } catch { }
           return updated;
         });
       }
@@ -3442,7 +3534,7 @@ function InventoryViewInner() {
       thang_listing: cleanMonthOnly(item.thang_listing) || "",
       thang_danh_gia: cleanMonthOnly(item.thang_danh_gia) || "",
       event_250th: item.event_250th || "",
-      ngay_danh_gia_sku_event: item.ngay_danh_gia_sku_event || "",
+      ngay_danh_gia_sku_event: item.ngay_danh_gia_sku_event ? (/^\d{4}-\d{2}-\d{2}/.test(item.ngay_danh_gia_sku_event) ? item.ngay_danh_gia_sku_event.slice(0, 10) : item.ngay_danh_gia_sku_event) : "",
       amazon_fba_fee_thay_doi: item.amazon_fba_fee_thay_doi != null ? String(item.amazon_fba_fee_thay_doi) : "",
       basecost_tb: item.basecost_tb != null ? String(item.basecost_tb) : "",
       brand_entity_id: item.brand_entity_id || "",
@@ -3598,12 +3690,12 @@ function InventoryViewInner() {
         landing_page_url: skuFormData.landing_page_url.trim() || null,
         ...(skuChannel === "fbm"
           ? {
-              sup: skuFormData.sup.trim() || null,
-              size: skuFormData.size.trim() || null,
-              basecost: skuFormData.basecost ? parseFloat(skuFormData.basecost) : null,
-              shipping_fee: skuFormData.shipping_fee ? parseFloat(skuFormData.shipping_fee) : null,
-              add_shipping_fee: skuFormData.add_shipping_fee ? parseFloat(skuFormData.add_shipping_fee) : null,
-            }
+            sup: skuFormData.sup.trim() || null,
+            size: skuFormData.size.trim() || null,
+            basecost: skuFormData.basecost ? parseFloat(skuFormData.basecost) : null,
+            shipping_fee: skuFormData.shipping_fee ? parseFloat(skuFormData.shipping_fee) : null,
+            add_shipping_fee: skuFormData.add_shipping_fee ? parseFloat(skuFormData.add_shipping_fee) : null,
+          }
           : {}),
       };
 
@@ -4096,7 +4188,7 @@ function InventoryViewInner() {
       next.splice(toIndex, 0, moved);
       try {
         localStorage.setItem(SKU_COLUMNS_STORAGE_KEY, JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
     notify("Đã thay đổi vị trí cột!", "success");
@@ -4115,7 +4207,7 @@ function InventoryViewInner() {
       next.splice(toIndex, 0, moved);
       try {
         localStorage.setItem(INBOUND_COLUMNS_STORAGE_KEY, JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
     notify("Đã thay đổi vị trí cột!", "success");
@@ -4134,7 +4226,7 @@ function InventoryViewInner() {
       next.splice(toIndex, 0, moved);
       try {
         localStorage.setItem(CHECK_SHIPMENT_COLUMNS_STORAGE_KEY, JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
     notify("Đã thay đổi vị trí cột!", "success");
@@ -4153,7 +4245,7 @@ function InventoryViewInner() {
       next.splice(toIndex, 0, moved);
       try {
         localStorage.setItem(MONTHLY_BASE_COST_COLUMNS_STORAGE_KEY, JSON.stringify(next));
-      } catch {}
+      } catch { }
       return next;
     });
     notify("Đã thay đổi vị trí cột!", "success");
@@ -4328,9 +4420,8 @@ function InventoryViewInner() {
           className={`py-1.5 px-2.5 text-[13px] text-right font-bold tabular-nums text-slate-900 ${f.className || "border-r border-slate-200 bg-[#fff9c4]"}`}
           title={
             item.ton_kho != null
-              ? `In Transit ${item.in_transit_between_warehouses ?? 0} + Ending ${item.ending_warehouse_balance ?? 0}${
-                  item.ton_kho_updated_at ? ` · cập nhật ${formatDate(item.ton_kho_updated_at)}` : ""
-                }`
+              ? `In Transit ${item.in_transit_between_warehouses ?? 0} + Ending ${item.ending_warehouse_balance ?? 0}${item.ton_kho_updated_at ? ` · cập nhật ${formatDate(item.ton_kho_updated_at)}` : ""
+              }`
               : "Chưa có dữ liệu Inventory Ledger"
           }
         >
@@ -4357,9 +4448,8 @@ function InventoryViewInner() {
           className={`py-1.5 px-2.5 text-[13px] text-right font-bold tabular-nums text-emerald-800 ${f.className || "border-r border-slate-200 bg-[#f0fdf4]"}`}
           title={
             giaTriTon != null && giaTbNam != null
-              ? `Giá trị tồn = Giá TB năm ($${giaTbNam.toFixed(2)}) × Tồn (${tonKho != null ? tonKho.toLocaleString("en-US") : 0})${
-                  item.inbound_qty ? ` · Nhập trong năm: ${item.inbound_qty.toLocaleString("en-US")} pcs ($${(item.inbound_cost ?? 0).toFixed(2)})` : ""
-                } = $${giaTriTon.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+              ? `Giá trị tồn = Giá TB năm ($${giaTbNam.toFixed(2)}) × Tồn (${tonKho != null ? tonKho.toLocaleString("en-US") : 0})${item.inbound_qty ? ` · Nhập trong năm: ${item.inbound_qty.toLocaleString("en-US")} pcs ($${(item.inbound_cost ?? 0).toFixed(2)})` : ""
+              } = $${giaTriTon.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
               : "Chưa có dữ liệu giá hàng nhập trong năm hoặc Basecost TB"
           }
         >
@@ -4769,11 +4859,10 @@ function InventoryViewInner() {
           "—"
         );
         // Màu theo Sheet: nhận thiếu tô đỏ, chênh lệch dưới -10 tô xanh lá nhạt.
-        cellClass = `py-1.5 px-2.5 text-[13px] text-center border-r border-slate-200${
-          item.discrepancy != null && item.discrepancy > 0
-            ? " !bg-[#ff0000] [&_span]:!font-semibold [&_span]:!text-black"
-            : item.discrepancy != null && item.discrepancy < -10 ? " !bg-[#b7e1cd]" : ""
-        }`;
+        cellClass = `py-1.5 px-2.5 text-[13px] text-center border-r border-slate-200${item.discrepancy != null && item.discrepancy > 0
+          ? " !bg-[#ff0000] [&_span]:!font-semibold [&_span]:!text-black"
+          : item.discrepancy != null && item.discrepancy < -10 ? " !bg-[#b7e1cd]" : ""
+          }`;
         break;
       case "note":
         displayNode = safeDisplay(item.note);
@@ -5039,10 +5128,10 @@ function InventoryViewInner() {
   const contextFilterOptions =
     columnContextMenu && columnContextMenu.table !== "monthly_base_cost"
       ? (() => {
-          const opts = getColumnOptions(columnContextMenu.table, columnContextMenu.field);
-          if (opts.length > 0) return opts;
-          return scanOptionsFromRows(columnContextMenu.table, columnContextMenu.field).filter(isValidComboboxOption);
-        })()
+        const opts = getColumnOptions(columnContextMenu.table, columnContextMenu.field);
+        if (opts.length > 0) return opts;
+        return scanOptionsFromRows(columnContextMenu.table, columnContextMenu.field).filter(isValidComboboxOption);
+      })()
       : [];
 
   const renderSkuSheetTab = (sheet: { channel: SkuChannel; label: string; count: number }) => {
@@ -5052,18 +5141,16 @@ function InventoryViewInner() {
         key={`sku-${sheet.channel}`}
         type="button"
         onClick={() => handleSkuSheetChange(sheet.channel)}
-        className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${
-          isActive
-            ? channelTabActiveClass(sheet.channel)
-            : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
-        }`}
+        className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${isActive
+          ? channelTabActiveClass(sheet.channel)
+          : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+          }`}
       >
         <PackageIcon size={16} weight="bold" />
         <span>{sheet.label}</span>
         <span
-          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-            isActive ? channelTabBadgeActiveClass(sheet.channel) : "bg-slate-300 text-slate-700"
-          }`}
+          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${isActive ? channelTabBadgeActiveClass(sheet.channel) : "bg-slate-300 text-slate-700"
+            }`}
         >
           {sheet.count}
         </span>
@@ -5078,11 +5165,10 @@ function InventoryViewInner() {
         key={`basecost-${sheet.channel}`}
         type="button"
         onClick={() => handleBaseCostChannelChange(sheet.channel)}
-        className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${
-          isActive
-            ? channelTabActiveClass(sheet.channel)
-            : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
-        }`}
+        className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${isActive
+          ? channelTabActiveClass(sheet.channel)
+          : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+          }`}
       >
         <CalculatorIcon size={16} weight="bold" />
         <span>{sheet.label}</span>
@@ -5104,9 +5190,8 @@ function InventoryViewInner() {
       {/* Toast Alert */}
       {toast && (
         <div
-          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-2xl transition-all ${
-            toast.type === "success" ? "bg-emerald-600" : "bg-rose-600"
-          }`}
+          className={`fixed bottom-5 right-5 z-50 flex items-center gap-2 rounded-xl px-4 py-3 text-sm font-bold text-white shadow-2xl transition-all ${toast.type === "success" ? "bg-emerald-600" : "bg-rose-600"
+            }`}
         >
           {toast.type === "success" ? <CheckCircleIcon size={20} /> : <WarningCircleIcon size={20} />}
           <span>{toast.message}</span>
@@ -5120,18 +5205,18 @@ function InventoryViewInner() {
           table === "sku"
             ? skuColumns
             : table === "inbound"
-            ? inboundColumns
-            : table === "check_shipment"
-            ? checkShipmentColumns
-            : monthlyBaseCostColumns;
+              ? inboundColumns
+              : table === "check_shipment"
+                ? checkShipmentColumns
+                : monthlyBaseCostColumns;
         const col = columns.find((item) => item.id === field);
         const colLabel = col?.label || field;
         const defaultBoundary =
           table === "check_shipment"
             ? "shipment_name"
             : table === "monthly_base_cost"
-            ? "asin"
-            : "sku";
+              ? "asin"
+              : "sku";
         const currentBoundary = frozenThrough[table];
         const isCurrentBoundary = currentBoundary === field;
         const isDefault = currentBoundary === defaultBoundary;
@@ -5483,31 +5568,28 @@ function InventoryViewInner() {
                   type="button"
                   onClick={() => setShowColumnModal(true)}
                   className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-amber-400 bg-amber-50 text-amber-950 hover:bg-amber-100 transition shadow-2xs cursor-pointer"
-                  title={`Cấu hình cột ${
-                    activeTab === "sku"
-                      ? skuSheetLabel.toUpperCase()
-                      : activeTab === "inbound"
+                  title={`Cấu hình cột ${activeTab === "sku"
+                    ? skuSheetLabel.toUpperCase()
+                    : activeTab === "inbound"
                       ? "CHI TIẾT ĐI HÀNG"
                       : activeTab === "check_shipment"
-                      ? "CHECK SHIPMENT"
-                      : "BASECOST THÁNG"
-                  } (${
-                    activeTab === "sku"
+                        ? "CHECK SHIPMENT"
+                        : "BASECOST THÁNG"
+                    } (${activeTab === "sku"
                       ? skuVisibleCount
                       : activeTab === "inbound"
-                      ? inboundVisibleCount
-                      : activeTab === "check_shipment"
-                      ? checkShipmentVisibleCount
-                      : monthlyBaseCostVisibleCount
-                  }/${
-                    activeTab === "sku"
+                        ? inboundVisibleCount
+                        : activeTab === "check_shipment"
+                          ? checkShipmentVisibleCount
+                          : monthlyBaseCostVisibleCount
+                    }/${activeTab === "sku"
                       ? skuColumns.length
                       : activeTab === "inbound"
-                      ? inboundColumns.length
-                      : activeTab === "check_shipment"
-                      ? checkShipmentColumns.length
-                      : monthlyBaseCostColumns.length
-                  })`}
+                        ? inboundColumns.length
+                        : activeTab === "check_shipment"
+                          ? checkShipmentColumns.length
+                          : monthlyBaseCostColumns.length
+                    })`}
                 >
                   <SlidersHorizontalIcon size={16} weight="bold" className="text-amber-700" />
                 </button>
@@ -5546,8 +5628,8 @@ function InventoryViewInner() {
                     activeTab === "check_shipment"
                       ? "Tải lại tab và tự động nạp file Check Shipment mới nhất cho tất cả các Store"
                       : currentSheetLink
-                      ? `Đồng bộ ngay từ Google Sheet "${currentSheetLink.spreadsheet_title ?? ""}" rồi tải lại bảng`
-                      : "Tải lại bảng dữ liệu"
+                        ? `Đồng bộ ngay từ Google Sheet "${currentSheetLink.spreadsheet_title ?? ""}" rồi tải lại bảng`
+                        : "Tải lại bảng dữ liệu"
                   }
                 >
                   <ArrowClockwiseIcon
@@ -5571,64 +5653,59 @@ function InventoryViewInner() {
         {/* Sheet Tabs like Excel */}
         <div className="flex items-center gap-1 min-w-0 max-w-full overflow-x-auto">
           {storeCanFba && (
-          <>
-          {renderSkuSheetTab({ channel: "fba", label: "Bảng Mã", count: fbaSkuCount })}
+            <>
+              {renderSkuSheetTab({ channel: "fba", label: "Bảng Mã", count: fbaSkuCount })}
 
-          <button
-            type="button"
-            onClick={() => handleTabChange("inbound")}
-            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${
-              activeTab === "inbound"
-                ? channelTabActiveClass("fba")
-                : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
-            }`}
-          >
-            <TruckIcon size={16} weight="bold" />
-            <span>Chi Tiết Đi Hàng</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                activeTab === "inbound" ? channelTabBadgeActiveClass("fba") : "bg-slate-300 text-slate-700"
-              }`}
-            >
-              {shipmentBadgeCount}
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={() => handleTabChange("inbound")}
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${activeTab === "inbound"
+                  ? channelTabActiveClass("fba")
+                  : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+                  }`}
+              >
+                <TruckIcon size={16} weight="bold" />
+                <span>Chi Tiết Đi Hàng</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${activeTab === "inbound" ? channelTabBadgeActiveClass("fba") : "bg-slate-300 text-slate-700"
+                    }`}
+                >
+                  {shipmentBadgeCount}
+                </span>
+              </button>
 
-          <button
-            type="button"
-            onClick={() => handleTabChange("check_shipment")}
-            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${
-              activeTab === "check_shipment"
-                ? channelTabActiveClass("fba")
-                : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
-            }`}
-          >
-            <BarcodeIcon size={16} weight="bold" />
-            <span>Check Shipment</span>
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                activeTab === "check_shipment" ? channelTabBadgeActiveClass("fba") : "bg-slate-300 text-slate-700"
-              }`}
-            >
-              {checkShipmentBadgeCount}
-            </span>
-          </button>
+              <button
+                type="button"
+                onClick={() => handleTabChange("check_shipment")}
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${activeTab === "check_shipment"
+                  ? channelTabActiveClass("fba")
+                  : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+                  }`}
+              >
+                <BarcodeIcon size={16} weight="bold" />
+                <span>Check Shipment</span>
+                <span
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${activeTab === "check_shipment" ? channelTabBadgeActiveClass("fba") : "bg-slate-300 text-slate-700"
+                    }`}
+                >
+                  {checkShipmentBadgeCount}
+                </span>
+              </button>
 
-          {renderBaseCostTab({ channel: "fba", label: "Basecost Tháng" })}
+              {renderBaseCostTab({ channel: "fba", label: "Basecost Tháng" })}
 
-          <button
-            type="button"
-            onClick={() => handleTabChange("ton")}
-            className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${
-              activeTab === "ton"
-                ? channelTabActiveClass("fba")
-                : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
-            }`}
-          >
-            <WarehouseIcon size={16} weight="bold" />
-            <span>Tồn kho</span>
-          </button>
-          </>
+              <button
+                type="button"
+                onClick={() => handleTabChange("ton")}
+                className={`flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-2.5 2xl:px-3.5 py-1.5 text-xs font-bold uppercase tracking-wide border transition-colors cursor-pointer select-none ${activeTab === "ton"
+                  ? channelTabActiveClass("fba")
+                  : "border-transparent text-slate-600 hover:bg-slate-200/80 hover:text-slate-900"
+                  }`}
+              >
+                <WarehouseIcon size={16} weight="bold" />
+                <span>Tồn kho</span>
+              </button>
+            </>
           )}
 
           {/* Vạch ngăn nhóm tab FBA với nhóm tab FBM cho đỡ lẫn */}
@@ -5829,46 +5906,46 @@ function InventoryViewInner() {
           <div className="flex items-center gap-2 flex-wrap ml-auto justify-end min-w-0">
             {/* Basecost Tháng FBM có ô tìm kiếm + lọc tháng riêng ngay trên bảng */}
             {!isFbmBaseCost && (<>
-            <div className="relative w-40 sm:w-52 focus-within:!w-64 transition-all duration-200">
-              <MagnifyingGlassIcon
-                size={14}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
-              />
-              <input
-                type="text"
-                placeholder="Tìm SKU, ASIN, Loại SP..."
-                value={monthlyBaseCostSearch}
-                onChange={(e) => setMonthlyBaseCostSearch(e.target.value)}
-                className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-7 py-1 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs"
-              />
-              {monthlyBaseCostSearch && (
-                <button
-                  type="button"
-                  onClick={() => setMonthlyBaseCostSearch("")}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
-                  title="Xoá tìm kiếm"
+              <div className="relative w-40 sm:w-52 focus-within:!w-64 transition-all duration-200">
+                <MagnifyingGlassIcon
+                  size={14}
+                  className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                />
+                <input
+                  type="text"
+                  placeholder="Tìm SKU, ASIN, Loại SP..."
+                  value={monthlyBaseCostSearch}
+                  onChange={(e) => setMonthlyBaseCostSearch(e.target.value)}
+                  className="w-full rounded-lg border border-slate-300 bg-white pl-8 pr-7 py-1 text-xs text-slate-800 placeholder-slate-400 focus:border-indigo-500 focus:outline-hidden shadow-2xs"
+                />
+                {monthlyBaseCostSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setMonthlyBaseCostSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600 rounded cursor-pointer"
+                    title="Xoá tìm kiếm"
+                  >
+                    <XIcon size={12} weight="bold" />
+                  </button>
+                )}
+              </div>
+              <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                Năm:
+              </span>
+              <div className="relative">
+                <select
+                  aria-label="Chọn năm"
+                  value={monthlyBaseCostYear}
+                  onChange={(e) => setMonthlyBaseCostYear(Number(e.target.value))}
+                  className="pl-2.5 pr-7 py-1 text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-lg appearance-none focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer shadow-2xs"
                 >
-                  <XIcon size={12} weight="bold" />
-                </button>
-              )}
-            </div>
-            <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-              Năm:
-            </span>
-            <div className="relative">
-              <select
-                aria-label="Chọn năm"
-                value={monthlyBaseCostYear}
-                onChange={(e) => setMonthlyBaseCostYear(Number(e.target.value))}
-                className="pl-2.5 pr-7 py-1 text-xs font-bold text-slate-800 bg-white border border-slate-300 rounded-lg appearance-none focus:outline-none focus:ring-2 focus:ring-amber-500 cursor-pointer shadow-2xs"
-              >
-                <option value={2026}>Năm 2026</option>
-                <option value={2025}>Năm 2025</option>
-                <option value={2024}>Năm 2024</option>
-                <option value={2027}>Năm 2027</option>
-              </select>
-              <CaretDownIcon className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
-            </div>
+                  <option value={2026}>Năm 2026</option>
+                  <option value={2025}>Năm 2025</option>
+                  <option value={2024}>Năm 2024</option>
+                  <option value={2027}>Năm 2027</option>
+                </select>
+                <CaretDownIcon className="absolute right-2 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500 pointer-events-none" />
+              </div>
             </>)}
 
             {/* Zoom Controls (+ / -) */}
@@ -5941,8 +6018,8 @@ function InventoryViewInner() {
               activeTab === "sku"
                 ? skuColumns
                 : activeTab === "inbound"
-                ? inboundColumns
-                : checkShipmentColumns;
+                  ? inboundColumns
+                  : checkShipmentColumns;
             const col = activeColumns.find((c) => c.id === field);
             const label = col?.label || field;
             return (
@@ -5984,260 +6061,259 @@ function InventoryViewInner() {
       {visitedTabs.sku && (
         <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col relative ${shownTab === "sku" ? "" : "hidden"}`}>
           <FreezeWhenHidden active={shownTab === "sku"} frozen={tabSwitchPending} render={() => (<>
-          <AccountingTopProgressBar loading={loadingSkus} variant="indigo" />
-          <div
-            ref={skuScrollRef}
-            className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-230px)] min-h-[480px] scrollbar-thin [scrollbar-color:#94a3b8_#f1f5f9] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-600"
-          >
-            <div style={{ zoom: `${tableZoom}%` }} className="min-w-full">
-              <table ref={skuTableRef} className="acc-inventory-data-grid min-w-max w-full table-fixed border-separate border-spacing-0 text-left text-sm">
-              <colgroup>
-                {orderedVisibleSkuColumns.map((column) => (
-                  <col key={column.id} style={{ width: getColumnWidth(column) }} />
-                ))}
-                <col style={{ width: 142 }} />
-              </colgroup>
-              <thead
-                className="sticky top-0 z-30 bg-[#ff9900] text-slate-950 border-b-2 border-amber-600 shadow-xs"
-              >
-                <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em]">
-                  {orderedVisibleSkuColumns.map((col) => renderSkuHeader(col))}
+            <AccountingTopProgressBar loading={loadingSkus} variant="indigo" />
+            <div
+              ref={skuScrollRef}
+              className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-230px)] min-h-[480px] scrollbar-thin [scrollbar-color:#94a3b8_#f1f5f9] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-600"
+            >
+              <div style={{ zoom: `${tableZoom}%` }} className="min-w-full">
+                <table ref={skuTableRef} className="acc-inventory-data-grid min-w-max w-full table-fixed border-separate border-spacing-0 text-left text-sm">
+                  <colgroup>
+                    {orderedVisibleSkuColumns.map((column) => (
+                      <col key={column.id} style={{ width: getColumnWidth(column) }} />
+                    ))}
+                    <col style={{ width: 142 }} />
+                  </colgroup>
+                  <thead
+                    className="sticky top-0 z-30 bg-[#ff9900] text-slate-950 border-b-2 border-amber-600 shadow-xs"
+                  >
+                    <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em]">
+                      {orderedVisibleSkuColumns.map((col) => renderSkuHeader(col))}
 
-                  <th className="py-2 px-3 text-xs text-center bg-[#ff9900] text-slate-900 font-bold">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody
-                className={`divide-y divide-slate-200 transition-opacity duration-200 ${
-                  loadingSkus && sortedSkus.length > 0 ? "opacity-60 pointer-events-none" : "opacity-100"
-                }`}
-              >
-                {loadingSkus && sortedSkus.length === 0 ? (
-                  <AccountingTableSkeletonRows rows={12} colSpan={skuVisibleCount + 1} />
-                ) : sortedSkus.length === 0 ? (
-                  <tr>
-                    <td colSpan={skuVisibleCount + 1} className="py-16 text-center text-slate-500 text-sm">
-                      {/* Bảng rất rộng (nhiều cột) → ghim nội dung vào phần đang nhìn thấy, không trôi ra giữa bảng */}
-                      <div className="sticky left-0 w-[calc(100vw-2rem)] lg:w-[calc(100vw-300px)]">
-                      {skuSearchTerm ? (
-                        <div className="mx-auto max-w-xl px-4">
-                          <MagnifyingGlassIcon size={32} className="mx-auto mb-2 text-slate-400" />
-                          <p>
-                            Không có <strong className="text-slate-800">&ldquo;{skuSearchTerm}&rdquo;</strong> trong {skuSheetLabel} của Store {selectedStore?.name}.
-                          </p>
-                          {skuSearchTerm.length < 2 ? null : crossStoreSkuQuery.isFetching ? (
-                            <p className="mt-3 inline-flex items-center gap-2 text-indigo-600">
-                              <ArrowClockwiseIcon size={14} className="animate-spin" /> Đang tìm ở các store khác…
-                            </p>
-                          ) : crossStoreSkuQuery.isError ? (
-                            <p className="mt-3 text-rose-600">{(crossStoreSkuQuery.error as Error).message}</p>
-                          ) : crossStoreSkuQuery.data && crossStoreSkuQuery.data.length > 0 ? (
-                            <div className="mt-4 space-y-2 text-left">
-                              <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Tìm thấy ở store khác</p>
-                              {crossStoreSkuQuery.data.map((m) => (
-                                <div
-                                  key={`${m.storeId}-${m.channel}`}
-                                  className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2"
-                                >
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-center gap-2">
-                                      <span className="font-bold text-slate-900">{m.storeName}</span>
-                                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">{m.channel}</span>
-                                      <span className="text-xs text-slate-500">{m.count} SKU</span>
-                                    </div>
-                                    <div className="mt-0.5 truncate text-xs text-slate-500">
-                                      {m.samples.map((x) => (x.asin ? `${x.sku} (${x.asin})` : x.sku)).join(", ")}
-                                      {m.count > m.samples.length ? ", …" : ""}
-                                    </div>
+                      <th className="py-2 px-3 text-xs text-center bg-[#ff9900] text-slate-900 font-bold">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    className={`divide-y divide-slate-200 transition-opacity duration-200 ${loadingSkus && sortedSkus.length > 0 ? "opacity-60 pointer-events-none" : "opacity-100"
+                      }`}
+                  >
+                    {loadingSkus && sortedSkus.length === 0 ? (
+                      <AccountingTableSkeletonRows rows={12} colSpan={skuVisibleCount + 1} />
+                    ) : sortedSkus.length === 0 ? (
+                      <tr>
+                        <td colSpan={skuVisibleCount + 1} className="py-16 text-center text-slate-500 text-sm">
+                          {/* Bảng rất rộng (nhiều cột) → ghim nội dung vào phần đang nhìn thấy, không trôi ra giữa bảng */}
+                          <div className="sticky left-0 w-[calc(100vw-2rem)] lg:w-[calc(100vw-300px)]">
+                            {skuSearchTerm ? (
+                              <div className="mx-auto max-w-xl px-4">
+                                <MagnifyingGlassIcon size={32} className="mx-auto mb-2 text-slate-400" />
+                                <p>
+                                  Không có <strong className="text-slate-800">&ldquo;{skuSearchTerm}&rdquo;</strong> trong {skuSheetLabel} của Store {selectedStore?.name}.
+                                </p>
+                                {skuSearchTerm.length < 2 ? null : crossStoreSkuQuery.isFetching ? (
+                                  <p className="mt-3 inline-flex items-center gap-2 text-indigo-600">
+                                    <ArrowClockwiseIcon size={14} className="animate-spin" /> Đang tìm ở các store khác…
+                                  </p>
+                                ) : crossStoreSkuQuery.isError ? (
+                                  <p className="mt-3 text-rose-600">{(crossStoreSkuQuery.error as Error).message}</p>
+                                ) : crossStoreSkuQuery.data && crossStoreSkuQuery.data.length > 0 ? (
+                                  <div className="mt-4 space-y-2 text-left">
+                                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-400">Tìm thấy ở store khác</p>
+                                    {crossStoreSkuQuery.data.map((m) => (
+                                      <div
+                                        key={`${m.storeId}-${m.channel}`}
+                                        className="flex items-center gap-3 rounded-lg border border-slate-200 bg-white px-3 py-2"
+                                      >
+                                        <div className="min-w-0 flex-1">
+                                          <div className="flex items-center gap-2">
+                                            <span className="font-bold text-slate-900">{m.storeName}</span>
+                                            <span className="rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-slate-600">{m.channel}</span>
+                                            <span className="text-xs text-slate-500">{m.count} SKU</span>
+                                          </div>
+                                          <div className="mt-0.5 truncate text-xs text-slate-500">
+                                            {m.samples.map((x) => (x.asin ? `${x.sku} (${x.asin})` : x.sku)).join(", ")}
+                                            {m.count > m.samples.length ? ", …" : ""}
+                                          </div>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            if (m.storeId !== selectedStoreId) handleStoreSelect(m.storeId);
+                                            if (m.channel !== skuChannel) handleSkuSheetChange(m.channel);
+                                          }}
+                                          className="shrink-0 cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
+                                        >
+                                          Mở
+                                        </button>
+                                      </div>
+                                    ))}
                                   </div>
-                                  <button
-                                    type="button"
-                                    onClick={() => {
-                                      if (m.storeId !== selectedStoreId) handleStoreSelect(m.storeId);
-                                      if (m.channel !== skuChannel) handleSkuSheetChange(m.channel);
-                                    }}
-                                    className="shrink-0 cursor-pointer rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"
-                                  >
-                                    Mở
-                                  </button>
-                                </div>
-                              ))}
-                            </div>
-                          ) : crossStoreSkuQuery.isSuccess ? (
-                            <p className="mt-2 text-slate-400">Cũng không có ở store nào khác.</p>
-                          ) : null}
-                        </div>
-                      ) : (
-                        <>
-                          <PackageIcon size={40} className="mx-auto mb-2 text-slate-400" />
-                          Chưa có SKU nào trong {skuSheetLabel} của Store {selectedStore?.name}. Nhấn <strong>Thêm Phôi</strong> hoặc <strong>Nhập {skuSheetLabel}</strong> để nhập dữ liệu.
-                        </>
-                      )}
-                      </div>
-                    </td>
-                  </tr>
-                ) : (
-                  sortedSkus.map((item, idx) => {
-                    const stt = (skuPage - 1) * skuLimit + idx + 1;
-                    return (
-                      <tr
-                        key={item.id}
-                        data-index={idx}
-                        className={`inventory-row group h-[34px] min-h-[34px] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 ${idx % 2 === 0 ? "bg-white" : "bg-[#f8fafc]"}`}
-                      >
-                          {/* FROZEN 1: STT with Pencil Button aligned */}
-                          {skuColMap["stt"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(skuFreezeMap, "stt", false);
-                            return (
-                              <td
-                                style={f.style}
-                                className={`py-1.5 px-1 text-center text-[13px] font-medium text-slate-700 ${f.className}`}
-                              >
-                                <div className="flex items-center justify-between gap-1 w-full px-1">
-                                  <span className="w-5 text-center text-[13px] font-medium text-slate-700 tabular-nums">{stt}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditSku(item)}
-                                    className="p-1 rounded text-slate-400 hover:text-amber-800 hover:bg-amber-100 transition cursor-pointer"
-                                    title="Sửa thông tin SKU này"
-                                  >
-                                    <PencilSimpleIcon size={14} weight="bold" />
-                                  </button>
-                                </div>
-                              </td>
-                            );
-                          })()}
-
-                          {/* FROZEN 2: Product Type */}
-                          {skuColMap["product_type"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(skuFreezeMap, "product_type", false);
-                            return (
-                              <EditableCell
-                                table="sku"
-                                id={item.id}
-                                field="product_type"
-                                value={item.product_type}
-                                display={<ProductTypeBadge type={item.product_type} />}
-                                style={f.style}
-                                className={`py-1.5 px-3 text-[13px] ${f.className}`}
-                                inlineEditing={inlineEditing}
-                                inlineSaving={inlineSaving}
-                                onStartEdit={startInlineEdit}
-                                onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
-                                onSave={handleSaveInlineCell}
-                                onCancel={() => setInlineEditing(null)}
-                                options={skuProductTypes}
-                              />
-                            );
-                          })()}
-
-                          {/* FROZEN 3: Mockup */}
-                          {skuColMap["mockup"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(skuFreezeMap, "mockup", false);
-                            return (
-                              <td
-                                style={f.style}
-                                className={`py-1 px-1 text-center ${f.className}`}
-                              >
-                                <MockupCell
-                                  table="sku"
-                                  id={item.id}
-                                  field="mockup_url"
-                                  url={item.mockup_url || item.mockup}
-                                  alt={item.sku}
-                                  onPreview={(previewData) => setPreviewModal(previewData)}
-                                  onSave={(tbl, id, fld, val) => handleSaveInlineCell(tbl, id, fld, val)}
-                                  notify={notify}
-                                />
-                              </td>
-                            );
-                          })()}
-
-                          {/* FROZEN 4: SKU */}
-                          {skuColMap["sku"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(skuFreezeMap, "sku", false);
-                            return (
-                              <EditableCell
-                                table="sku"
-                                id={item.id}
-                                field="sku"
-                                value={item.sku}
-                                display={
-                                  <span className="font-bold text-slate-950 text-[13px] col-sku col-primary" style={{ fontWeight: 700 }}>
-                                    {item.sku}
-                                  </span>
-                                }
-                                style={{ ...f.style, fontWeight: 700 }}
-                                className={`py-1.5 px-3 text-[13px] font-bold col-sku col-primary ${f.className}`}
-                                inlineEditing={inlineEditing}
-                                inlineSaving={inlineSaving}
-                                onStartEdit={startInlineEdit}
-                                onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
-                                onSave={handleSaveInlineCell}
-                                onCancel={() => setInlineEditing(null)}
-                                options={getColumnOptions("sku", "sku")}
-                              />
-                            );
-                          })()}
-
-                        {/* SCROLLABLE DYNAMIC DATA CELLS (IN USER-DEFINED ORDER) */}
-                        {activeScrollableSkuColumns.map((col) => renderSkuCell(col, item))}
-
-                        {/* THAO TÁC: Sửa, Sao chép (Duplicate), Xóa */}
-                        <td className="py-1.5 px-3 text-xs text-center whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditSku(item)}
-                              className="rounded-lg bg-indigo-50 border border-indigo-200 p-1 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
-                              title="Sửa thông tin phôi SKU"
-                            >
-                              <PencilSimpleIcon size={16} weight="bold" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={duplicatingSkuId === item.id}
-                              onClick={() => handleDuplicateSku(item)}
-                              className="rounded-lg bg-emerald-50 border border-emerald-200 p-1 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
-                              title="Nhân bản (Sao chép) SKU lên dòng mới nhất để sửa mã"
-                            >
-                              {duplicatingSkuId === item.id ? (
-                                <ArrowClockwiseIcon size={16} className="animate-spin" />
-                              ) : (
-                                <CopyIcon size={16} weight="bold" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteSku(item.id, item.sku)}
-                              className="rounded-lg bg-rose-50 border border-rose-200 p-1 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
-                              title="Xóa phôi SKU"
-                            >
-                              <TrashIcon size={16} weight="bold" />
-                            </button>
+                                ) : crossStoreSkuQuery.isSuccess ? (
+                                  <p className="mt-2 text-slate-400">Cũng không có ở store nào khác.</p>
+                                ) : null}
+                              </div>
+                            ) : (
+                              <>
+                                <PackageIcon size={40} className="mx-auto mb-2 text-slate-400" />
+                                Chưa có SKU nào trong {skuSheetLabel} của Store {selectedStore?.name}. Nhấn <strong>Thêm Phôi</strong> hoặc <strong>Nhập {skuSheetLabel}</strong> để nhập dữ liệu.
+                              </>
+                            )}
                           </div>
                         </td>
-                        </tr>
-                      );
-                    })
-                )}
-              </tbody>
-            </table>
-          </div>
-          </div>
+                      </tr>
+                    ) : (
+                      sortedSkus.map((item, idx) => {
+                        const stt = (skuPage - 1) * skuLimit + idx + 1;
+                        return (
+                          <tr
+                            key={item.id}
+                            data-index={idx}
+                            className={`inventory-row group h-[34px] min-h-[34px] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 ${idx % 2 === 0 ? "bg-white" : "bg-[#f8fafc]"}`}
+                          >
+                            {/* FROZEN 1: STT with Pencil Button aligned */}
+                            {skuColMap["stt"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(skuFreezeMap, "stt", false);
+                              return (
+                                <td
+                                  style={f.style}
+                                  className={`py-1.5 px-1 text-center text-[13px] font-medium text-slate-700 ${f.className}`}
+                                >
+                                  <div className="flex items-center justify-between gap-1 w-full px-1">
+                                    <span className="w-5 text-center text-[13px] font-medium text-slate-700 tabular-nums">{stt}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditSku(item)}
+                                      className="p-1 rounded text-slate-400 hover:text-amber-800 hover:bg-amber-100 transition cursor-pointer"
+                                      title="Sửa thông tin SKU này"
+                                    >
+                                      <PencilSimpleIcon size={14} weight="bold" />
+                                    </button>
+                                  </div>
+                                </td>
+                              );
+                            })()}
 
-          {/* Pagination Bar 100/1 */}
-          <PaginationBar
-            page={skuPage}
-            totalPages={skuTotalPages}
-            totalItems={skuTotal}
-            limit={skuLimit}
-            onPageChange={setSkuPage}
-            onLimitChange={(l) => {
-              setSkuLimit(l);
-              setSkuPage(1);
-            }}
-            label="SKU"
-          />
+                            {/* FROZEN 2: Product Type */}
+                            {skuColMap["product_type"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(skuFreezeMap, "product_type", false);
+                              return (
+                                <EditableCell
+                                  table="sku"
+                                  id={item.id}
+                                  field="product_type"
+                                  value={item.product_type}
+                                  display={<ProductTypeBadge type={item.product_type} />}
+                                  style={f.style}
+                                  className={`py-1.5 px-3 text-[13px] ${f.className}`}
+                                  inlineEditing={inlineEditing}
+                                  inlineSaving={inlineSaving}
+                                  onStartEdit={startInlineEdit}
+                                  onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
+                                  onSave={handleSaveInlineCell}
+                                  onCancel={() => setInlineEditing(null)}
+                                  options={skuProductTypes}
+                                />
+                              );
+                            })()}
+
+                            {/* FROZEN 3: Mockup */}
+                            {skuColMap["mockup"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(skuFreezeMap, "mockup", false);
+                              return (
+                                <td
+                                  style={f.style}
+                                  className={`py-0.5 px-1 text-center ${f.className}`}
+                                >
+                                  <MockupCell
+                                    table="sku"
+                                    id={item.id}
+                                    field="mockup_url"
+                                    url={item.mockup_url || item.mockup}
+                                    alt={item.sku}
+                                    onPreview={(previewData) => setPreviewModal(previewData)}
+                                    onSave={(tbl, id, fld, val) => handleSaveInlineCell(tbl, id, fld, val)}
+                                    notify={notify}
+                                  />
+                                </td>
+                              );
+                            })()}
+
+                            {/* FROZEN 4: SKU */}
+                            {skuColMap["sku"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(skuFreezeMap, "sku", false);
+                              return (
+                                <EditableCell
+                                  table="sku"
+                                  id={item.id}
+                                  field="sku"
+                                  value={item.sku}
+                                  display={
+                                    <span className="font-bold text-slate-950 text-[13px] col-sku col-primary" style={{ fontWeight: 700 }}>
+                                      {item.sku}
+                                    </span>
+                                  }
+                                  style={{ ...f.style, fontWeight: 700 }}
+                                  className={`py-1.5 px-3 text-[13px] font-bold col-sku col-primary ${f.className}`}
+                                  inlineEditing={inlineEditing}
+                                  inlineSaving={inlineSaving}
+                                  onStartEdit={startInlineEdit}
+                                  onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
+                                  onSave={handleSaveInlineCell}
+                                  onCancel={() => setInlineEditing(null)}
+                                  options={getColumnOptions("sku", "sku")}
+                                />
+                              );
+                            })()}
+
+                            {/* SCROLLABLE DYNAMIC DATA CELLS (IN USER-DEFINED ORDER) */}
+                            {activeScrollableSkuColumns.map((col) => renderSkuCell(col, item))}
+
+                            {/* THAO TÁC: Sửa, Sao chép (Duplicate), Xóa */}
+                            <td className="py-1.5 px-3 text-xs text-center whitespace-nowrap">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditSku(item)}
+                                  className="rounded-lg bg-indigo-50 border border-indigo-200 p-1 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
+                                  title="Sửa thông tin phôi SKU"
+                                >
+                                  <PencilSimpleIcon size={16} weight="bold" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={duplicatingSkuId === item.id}
+                                  onClick={() => handleDuplicateSku(item)}
+                                  className="rounded-lg bg-emerald-50 border border-emerald-200 p-1 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
+                                  title="Nhân bản (Sao chép) SKU lên dòng mới nhất để sửa mã"
+                                >
+                                  {duplicatingSkuId === item.id ? (
+                                    <ArrowClockwiseIcon size={16} className="animate-spin" />
+                                  ) : (
+                                    <CopyIcon size={16} weight="bold" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteSku(item.id, item.sku)}
+                                  className="rounded-lg bg-rose-50 border border-rose-200 p-1 text-rose-600 hover:bg-rose-100 transition cursor-pointer"
+                                  title="Xóa phôi SKU"
+                                >
+                                  <TrashIcon size={16} weight="bold" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Pagination Bar 100/1 */}
+            <PaginationBar
+              page={skuPage}
+              totalPages={skuTotalPages}
+              totalItems={skuTotal}
+              limit={skuLimit}
+              onPageChange={setSkuPage}
+              onLimitChange={(l) => {
+                setSkuLimit(l);
+                setSkuPage(1);
+              }}
+              label="SKU"
+            />
           </>)} />
         </div>
       )}
@@ -6247,408 +6323,406 @@ function InventoryViewInner() {
       {visitedTabs.inbound && (
         <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col relative ${shownTab === "inbound" ? "" : "hidden"}`}>
           <FreezeWhenHidden active={shownTab === "inbound"} frozen={tabSwitchPending} render={() => (<>
-          <AccountingTopProgressBar loading={loadingShipments} variant="indigo" />
-          <div
-            ref={shipmentScrollRef}
-            className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-230px)] min-h-[480px] scrollbar-thin [scrollbar-color:#94a3b8_#f1f5f9] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-600"
-          >
-            <div style={{ zoom: `${tableZoom}%` }} className="min-w-full">
-              <table ref={inboundTableRef} className="acc-inventory-data-grid min-w-max w-full table-fixed border-separate border-spacing-0 text-left text-sm">
-              <colgroup>
-                {orderedVisibleInboundColumns.map((column) => (
-                  <col key={column.id} style={{ width: getColumnWidth(column) }} />
-                ))}
-                <col style={{ width: 142 }} />
-              </colgroup>
-              <thead
-                className="sticky top-0 z-30 bg-[#ff9900] text-slate-950 border-b-2 border-amber-600 shadow-xs"
-              >
-                <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em]">
-                  {orderedVisibleInboundColumns.map((col) => renderInboundHeader(col))}
+            <AccountingTopProgressBar loading={loadingShipments} variant="indigo" />
+            <div
+              ref={shipmentScrollRef}
+              className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-230px)] min-h-[480px] scrollbar-thin [scrollbar-color:#94a3b8_#f1f5f9] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-600"
+            >
+              <div style={{ zoom: `${tableZoom}%` }} className="min-w-full">
+                <table ref={inboundTableRef} className="acc-inventory-data-grid min-w-max w-full table-fixed border-separate border-spacing-0 text-left text-sm">
+                  <colgroup>
+                    {orderedVisibleInboundColumns.map((column) => (
+                      <col key={column.id} style={{ width: getColumnWidth(column) }} />
+                    ))}
+                    <col style={{ width: 142 }} />
+                  </colgroup>
+                  <thead
+                    className="sticky top-0 z-30 bg-[#ff9900] text-slate-950 border-b-2 border-amber-600 shadow-xs"
+                  >
+                    <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em]">
+                      {orderedVisibleInboundColumns.map((col) => renderInboundHeader(col))}
 
-                  <th className="py-2 px-3 text-xs text-center bg-[#ff9900] text-slate-900 font-bold">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody
-                className={`divide-y divide-slate-200 transition-opacity duration-200 ${
-                  loadingShipments && sortedShipments.length > 0 ? "opacity-60 pointer-events-none" : "opacity-100"
-                }`}
-              >
-                {loadingShipments && sortedShipments.length === 0 ? (
-                  <AccountingTableSkeletonRows rows={10} colSpan={inboundVisibleCount + 1} />
-                ) : sortedShipments.length === 0 ? (
-                  <tr>
-                    <td colSpan={inboundVisibleCount + 1} className="py-20 text-center text-slate-500 text-sm">
-                      <TruckIcon size={40} className="mx-auto mb-2 text-slate-400" />
-                      Chưa có lô hàng nào trong Store {selectedStore?.name}. Nhấn <strong>Thêm Lô Hàng</strong> hoặc <strong>Import Đi Hàng</strong> để nạp dữ liệu.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedShipments.map((item, idx) => {
-                    const stt = (shipmentPage - 1) * shipmentLimit + idx + 1;
-                    return (
-                      <tr
-                        key={item.id}
-                        data-index={idx}
-                        className={`inventory-row group h-[34px] min-h-[34px] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 ${idx % 2 === 0 ? "bg-white" : "bg-[#f8fafc]"}`}
-                      >
-                          {/* FROZEN 1: STT with Pencil Button aligned */}
-                          {inboundColMap["stt"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(inboundFreezeMap, "stt", false);
-                            return (
-                              <td
-                                style={f.style}
-                                className={`py-1.5 px-1 text-center text-[13px] font-medium text-slate-700 ${f.className}`}
-                              >
-                                <div className="flex items-center justify-between gap-1 w-full px-1">
-                                  <span className="w-5 text-center text-[13px] font-medium text-slate-700 tabular-nums">{stt}</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => handleOpenEditShipment(item)}
-                                    className="p-1 rounded text-slate-400 hover:text-amber-800 hover:bg-amber-100 transition cursor-pointer"
-                                    title="Sửa lô hàng này"
-                                  >
-                                    <PencilSimpleIcon size={14} weight="bold" />
-                                  </button>
-                                </div>
-                              </td>
-                            );
-                          })()}
+                      <th className="py-2 px-3 text-xs text-center bg-[#ff9900] text-slate-900 font-bold">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    className={`divide-y divide-slate-200 transition-opacity duration-200 ${loadingShipments && sortedShipments.length > 0 ? "opacity-60 pointer-events-none" : "opacity-100"
+                      }`}
+                  >
+                    {loadingShipments && sortedShipments.length === 0 ? (
+                      <AccountingTableSkeletonRows rows={10} colSpan={inboundVisibleCount + 1} />
+                    ) : sortedShipments.length === 0 ? (
+                      <tr>
+                        <td colSpan={inboundVisibleCount + 1} className="py-20 text-center text-slate-500 text-sm">
+                          <TruckIcon size={40} className="mx-auto mb-2 text-slate-400" />
+                          Chưa có lô hàng nào trong Store {selectedStore?.name}. Nhấn <strong>Thêm Lô Hàng</strong> hoặc <strong>Import Đi Hàng</strong> để nạp dữ liệu.
+                        </td>
+                      </tr>
+                    ) : (
+                      sortedShipments.map((item, idx) => {
+                        const stt = (shipmentPage - 1) * shipmentLimit + idx + 1;
+                        return (
+                          <tr
+                            key={item.id}
+                            data-index={idx}
+                            className={`inventory-row group h-[34px] min-h-[34px] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200 ${idx % 2 === 0 ? "bg-white" : "bg-[#f8fafc]"}`}
+                          >
+                            {/* FROZEN 1: STT with Pencil Button aligned */}
+                            {inboundColMap["stt"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(inboundFreezeMap, "stt", false);
+                              return (
+                                <td
+                                  style={f.style}
+                                  className={`py-1.5 px-1 text-center text-[13px] font-medium text-slate-700 ${f.className}`}
+                                >
+                                  <div className="flex items-center justify-between gap-1 w-full px-1">
+                                    <span className="w-5 text-center text-[13px] font-medium text-slate-700 tabular-nums">{stt}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditShipment(item)}
+                                      className="p-1 rounded text-slate-400 hover:text-amber-800 hover:bg-amber-100 transition cursor-pointer"
+                                      title="Sửa lô hàng này"
+                                    >
+                                      <PencilSimpleIcon size={14} weight="bold" />
+                                    </button>
+                                  </div>
+                                </td>
+                              );
+                            })()}
 
-                          {/* FROZEN 2: Product Type */}
-                          {inboundColMap["product_type"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(inboundFreezeMap, "product_type", false);
-                            return (
-                              <EditableCell
-                                table="inbound"
-                                id={item.id}
-                                field="product_type"
-                                value={item.product_type}
-                                display={<ProductTypeBadge type={item.product_type} />}
-                                style={f.style}
-                                className={`py-1.5 px-3 text-[13px] ${f.className}`}
-                                inlineEditing={inlineEditing}
-                                inlineSaving={inlineSaving}
-                                onStartEdit={startInlineEdit}
-                                onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
-                                onSave={handleSaveInlineCell}
-                                onCancel={() => setInlineEditing(null)}
-                                options={inboundProductTypes}
-                              />
-                            );
-                          })()}
-
-                          {/* FROZEN 3: Mockup */}
-                          {inboundColMap["mockup"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(inboundFreezeMap, "mockup", false);
-                            return (
-                              <td
-                                style={f.style}
-                                className={`py-1 px-1 text-center ${f.className}`}
-                              >
-                                <MockupCell
+                            {/* FROZEN 2: Product Type */}
+                            {inboundColMap["product_type"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(inboundFreezeMap, "product_type", false);
+                              return (
+                                <EditableCell
                                   table="inbound"
                                   id={item.id}
-                                  field="mockup"
-                                  url={item.mockup}
-                                  alt={item.sku}
-                                  onPreview={(previewData) => setPreviewModal(previewData)}
-                                  onSave={(tbl, id, fld, val) => handleSaveInlineCell(tbl, id, fld, val)}
-                                  notify={notify}
+                                  field="product_type"
+                                  value={item.product_type}
+                                  display={<ProductTypeBadge type={item.product_type} />}
+                                  style={f.style}
+                                  className={`py-1.5 px-3 text-[13px] ${f.className}`}
+                                  inlineEditing={inlineEditing}
+                                  inlineSaving={inlineSaving}
+                                  onStartEdit={startInlineEdit}
+                                  onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
+                                  onSave={handleSaveInlineCell}
+                                  onCancel={() => setInlineEditing(null)}
+                                  options={inboundProductTypes}
                                 />
-                              </td>
-                            );
-                          })()}
+                              );
+                            })()}
 
-                          {/* FROZEN 4: SKU */}
-                          {inboundColMap["sku"]?.visible !== false && (() => {
-                            const f = getCellFreezeProps(inboundFreezeMap, "sku", false);
-                            return (
-                              <EditableCell
-                                table="inbound"
-                                id={item.id}
-                                field="sku"
-                                value={item.sku}
-                                display={
-                                  <span className="font-bold text-slate-950 text-[13px] col-sku col-primary" style={{ fontWeight: 700 }}>
-                                    {item.sku}
-                                  </span>
-                                }
-                                style={{ ...f.style, fontWeight: 700 }}
-                                className={`py-1.5 px-3 text-[13px] font-bold col-sku col-primary ${f.className}`}
-                                inlineEditing={inlineEditing}
-                                inlineSaving={inlineSaving}
-                                onStartEdit={startInlineEdit}
-                                onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
-                                onSave={handleSaveInlineCell}
-                                onCancel={() => setInlineEditing(null)}
-                                options={getColumnOptions("inbound", "sku")}
-                              />
-                            );
-                          })()}
+                            {/* FROZEN 3: Mockup */}
+                            {inboundColMap["mockup"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(inboundFreezeMap, "mockup", false);
+                              return (
+                                <td
+                                  style={f.style}
+                                  className={`py-1 px-1 text-center ${f.className}`}
+                                >
+                                  <MockupCell
+                                    table="inbound"
+                                    id={item.id}
+                                    field="mockup"
+                                    url={item.mockup}
+                                    alt={item.sku}
+                                    onPreview={(previewData) => setPreviewModal(previewData)}
+                                    onSave={(tbl, id, fld, val) => handleSaveInlineCell(tbl, id, fld, val)}
+                                    notify={notify}
+                                  />
+                                </td>
+                              );
+                            })()}
 
-                        {/* SCROLLABLE DYNAMIC DATA CELLS (IN USER-DEFINED ORDER) */}
-                        {activeScrollableInboundColumns.map((col) => renderInboundCell(col, item))}
+                            {/* FROZEN 4: SKU */}
+                            {inboundColMap["sku"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(inboundFreezeMap, "sku", false);
+                              return (
+                                <EditableCell
+                                  table="inbound"
+                                  id={item.id}
+                                  field="sku"
+                                  value={item.sku}
+                                  display={
+                                    <span className="font-bold text-slate-950 text-[13px] col-sku col-primary" style={{ fontWeight: 700 }}>
+                                      {item.sku}
+                                    </span>
+                                  }
+                                  style={{ ...f.style, fontWeight: 700 }}
+                                  className={`py-1.5 px-3 text-[13px] font-bold col-sku col-primary ${f.className}`}
+                                  inlineEditing={inlineEditing}
+                                  inlineSaving={inlineSaving}
+                                  onStartEdit={startInlineEdit}
+                                  onChangeValue={(val) => setInlineEditing((prev) => prev ? { ...prev, value: val } : null)}
+                                  onSave={handleSaveInlineCell}
+                                  onCancel={() => setInlineEditing(null)}
+                                  options={getColumnOptions("inbound", "sku")}
+                                />
+                              );
+                            })()}
 
-                        {/* THAO TÁC: Sửa, Sao chép (Duplicate), Xóa */}
-                        <td className="py-1.5 px-3 text-xs text-center whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditShipment(item)}
-                              className="rounded-lg bg-indigo-50 border border-indigo-200 p-1 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
-                              title="Sửa thông tin lô hàng"
-                            >
-                              <PencilSimpleIcon size={16} weight="bold" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={duplicatingShipmentId === item.id}
-                              onClick={() => handleDuplicateShipment(item)}
-                              className="rounded-lg bg-emerald-50 border border-emerald-200 p-1 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
-                              title="Nhân bản (Sao chép) lô hàng lên dòng mới nhất để sửa"
-                            >
-                              {duplicatingShipmentId === item.id ? (
-                                <ArrowClockwiseIcon size={16} className="animate-spin" />
-                              ) : (
-                                <CopyIcon size={16} weight="bold" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteShipment(item.id, item.ten_lo_hang || item.sku)}
-                              className="rounded-lg bg-rose-50 border border-rose-200 p-1 text-rose-700 hover:bg-rose-100 transition cursor-pointer"
-                              title="Xóa lô hàng"
-                            >
-                              <TrashIcon size={16} weight="bold" />
-                            </button>
-                          </div>
-                        </td>
-                        </tr>
-                      );
-                    })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                            {/* SCROLLABLE DYNAMIC DATA CELLS (IN USER-DEFINED ORDER) */}
+                            {activeScrollableInboundColumns.map((col) => renderInboundCell(col, item))}
 
-        {/* Pagination Bar 100/1 */}
-        <PaginationBar
-          page={shipmentPage}
-          totalPages={shipmentTotalPages}
-          totalItems={shipmentTotal}
-          limit={shipmentLimit}
-          onPageChange={setShipmentPage}
-          onLimitChange={(l) => {
-            setShipmentLimit(l);
-            setShipmentPage(1);
-          }}
-          label="Lô hàng"
-        />
+                            {/* THAO TÁC: Sửa, Sao chép (Duplicate), Xóa */}
+                            <td className="py-1.5 px-3 text-xs text-center whitespace-nowrap">
+                              <div className="flex items-center justify-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handleOpenEditShipment(item)}
+                                  className="rounded-lg bg-indigo-50 border border-indigo-200 p-1 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
+                                  title="Sửa thông tin lô hàng"
+                                >
+                                  <PencilSimpleIcon size={16} weight="bold" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={duplicatingShipmentId === item.id}
+                                  onClick={() => handleDuplicateShipment(item)}
+                                  className="rounded-lg bg-emerald-50 border border-emerald-200 p-1 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
+                                  title="Nhân bản (Sao chép) lô hàng lên dòng mới nhất để sửa"
+                                >
+                                  {duplicatingShipmentId === item.id ? (
+                                    <ArrowClockwiseIcon size={16} className="animate-spin" />
+                                  ) : (
+                                    <CopyIcon size={16} weight="bold" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteShipment(item.id, item.ten_lo_hang || item.sku)}
+                                  className="rounded-lg bg-rose-50 border border-rose-200 p-1 text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                                  title="Xóa lô hàng"
+                                >
+                                  <TrashIcon size={16} weight="bold" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
+            {/* Pagination Bar 100/1 */}
+            <PaginationBar
+              page={shipmentPage}
+              totalPages={shipmentTotalPages}
+              totalItems={shipmentTotal}
+              limit={shipmentLimit}
+              onPageChange={setShipmentPage}
+              onLimitChange={(l) => {
+                setShipmentLimit(l);
+                setShipmentPage(1);
+              }}
+              label="Lô hàng"
+            />
           </>)} />
-      </div>
-    )}
+        </div>
+      )}
 
       {/* TAB 3: CHECK SHIPMENT TABLE
           FROZEN COLUMNS: STT (left-0), Shipment ID (left-[58px]), Shipment Name (left-[218px]) */}
       {visitedTabs.check_shipment && (
         <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col relative ${shownTab === "check_shipment" ? "" : "hidden"}`}>
           <FreezeWhenHidden active={shownTab === "check_shipment"} frozen={tabSwitchPending} render={() => (<>
-          <AccountingTopProgressBar loading={loadingCheckShipments} variant="indigo" />
-          <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-230px)] min-h-[480px] scrollbar-thin [scrollbar-color:#94a3b8_#f1f5f9] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-600">
-            <div style={{ zoom: `${tableZoom}%` }} className="min-w-full">
-              <table ref={checkShipmentTableRef} className="acc-inventory-data-grid min-w-max w-full table-fixed border-separate border-spacing-0 text-left text-sm">
-              <colgroup>
-                {orderedVisibleCheckShipmentColumns.map((col) => (
-                  <col key={col.id} style={{ width: getColumnWidth(col) }} />
-                ))}
-                <col style={{ width: 142 }} />
-              </colgroup>
-              <thead
-                onPointerDown={(event) => handleHeaderResizePointerDown("check_shipment", ["stt", "shipment_id", "shipment_name", ...activeScrollableCheckShipmentColumns.map((column) => column.id)], event)}
-                onClick={(event) => handleHeaderClick("check_shipment", ["stt", "shipment_id", "shipment_name", ...activeScrollableCheckShipmentColumns.map((column) => column.id)], event)}
-                className="sticky top-0 z-30 bg-[#ff9900] text-slate-950 border-b-2 border-amber-600 shadow-xs"
-              >
-                <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em]">
-                  {orderedVisibleCheckShipmentColumns.map((col) => renderCheckShipmentHeader(col))}
+            <AccountingTopProgressBar loading={loadingCheckShipments} variant="indigo" />
+            <div className="overflow-x-auto overflow-y-auto max-h-[calc(100vh-230px)] min-h-[480px] scrollbar-thin [scrollbar-color:#94a3b8_#f1f5f9] [&::-webkit-scrollbar]:h-2.5 [&::-webkit-scrollbar-track]:bg-slate-100 [&::-webkit-scrollbar-thumb]:bg-slate-400 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-slate-600">
+              <div style={{ zoom: `${tableZoom}%` }} className="min-w-full">
+                <table ref={checkShipmentTableRef} className="acc-inventory-data-grid min-w-max w-full table-fixed border-separate border-spacing-0 text-left text-sm">
+                  <colgroup>
+                    {orderedVisibleCheckShipmentColumns.map((col) => (
+                      <col key={col.id} style={{ width: getColumnWidth(col) }} />
+                    ))}
+                    <col style={{ width: 142 }} />
+                  </colgroup>
+                  <thead
+                    onPointerDown={(event) => handleHeaderResizePointerDown("check_shipment", ["stt", "shipment_id", "shipment_name", ...activeScrollableCheckShipmentColumns.map((column) => column.id)], event)}
+                    onClick={(event) => handleHeaderClick("check_shipment", ["stt", "shipment_id", "shipment_name", ...activeScrollableCheckShipmentColumns.map((column) => column.id)], event)}
+                    className="sticky top-0 z-30 bg-[#ff9900] text-slate-950 border-b-2 border-amber-600 shadow-xs"
+                  >
+                    <tr className="acc-inventory-column-head text-xs font-semibold uppercase tracking-[0.04em]">
+                      {orderedVisibleCheckShipmentColumns.map((col) => renderCheckShipmentHeader(col))}
 
-                  <th className="py-2 px-3 text-xs text-center bg-[#ff9900] text-slate-900 font-bold">Thao tác</th>
-                </tr>
-              </thead>
-              <tbody
-                className={`divide-y divide-slate-200 transition-opacity duration-200 ${
-                  loadingCheckShipments && sortedCheckShipments.length > 0 ? "opacity-60 pointer-events-none" : "opacity-100"
-                }`}
-              >
-                {loadingCheckShipments && sortedCheckShipments.length === 0 ? (
-                  <AccountingTableSkeletonRows rows={10} colSpan={checkShipmentVisibleCount + 1} />
-                ) : sortedCheckShipments.length === 0 ? (
-                  <tr>
-                    <td colSpan={checkShipmentVisibleCount + 1} className="py-20 text-center text-slate-500 text-sm">
-                      <BarcodeIcon size={40} className="mx-auto mb-2 text-slate-400" />
-                      Chưa có shipment nào trong Store {selectedStore?.name}. Nhấn <strong>Thêm Shipment</strong> hoặc <strong>Nhập Check Shipment</strong> để nạp dữ liệu.
-                    </td>
-                  </tr>
-                ) : (
-                  sortedCheckShipments.map((item, idx) => {
-                    const stt = (checkShipmentPage - 1) * checkShipmentLimit + idx + 1;
-                    return (
-                      <tr
-                        key={item.id}
-                        className="inventory-row group h-[34px] min-h-[34px] bg-white even:bg-[#f8fafc] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200"
-                      >
-                        {/* FROZEN 1: STT with Pencil Button aligned */}
-                        {checkShipmentColMap["stt"]?.visible !== false && (() => {
-                          const f = getCellFreezeProps(checkShipmentFreezeMap, "stt", false);
-                          return (
-                            <td
-                              style={f.style}
-                              className={`py-1.5 px-1 text-center text-[13px] font-medium text-slate-700 ${f.className}`}
-                            >
-                              <div className="flex items-center justify-between gap-1 w-full px-1">
-                                <span className="w-5 text-center text-[13px] font-medium text-slate-700 tabular-nums">{stt}</span>
+                      <th className="py-2 px-3 text-xs text-center bg-[#ff9900] text-slate-900 font-bold">Thao tác</th>
+                    </tr>
+                  </thead>
+                  <tbody
+                    className={`divide-y divide-slate-200 transition-opacity duration-200 ${loadingCheckShipments && sortedCheckShipments.length > 0 ? "opacity-60 pointer-events-none" : "opacity-100"
+                      }`}
+                  >
+                    {loadingCheckShipments && sortedCheckShipments.length === 0 ? (
+                      <AccountingTableSkeletonRows rows={10} colSpan={checkShipmentVisibleCount + 1} />
+                    ) : sortedCheckShipments.length === 0 ? (
+                      <tr>
+                        <td colSpan={checkShipmentVisibleCount + 1} className="py-20 text-center text-slate-500 text-sm">
+                          <BarcodeIcon size={40} className="mx-auto mb-2 text-slate-400" />
+                          Chưa có shipment nào trong Store {selectedStore?.name}. Nhấn <strong>Thêm Shipment</strong> hoặc <strong>Nhập Check Shipment</strong> để nạp dữ liệu.
+                        </td>
+                      </tr>
+                    ) : (
+                      sortedCheckShipments.map((item, idx) => {
+                        const stt = (checkShipmentPage - 1) * checkShipmentLimit + idx + 1;
+                        return (
+                          <tr
+                            key={item.id}
+                            className="inventory-row group h-[34px] min-h-[34px] bg-white even:bg-[#f8fafc] hover:bg-amber-50/60 transition-colors whitespace-nowrap [&>td]:border-b [&>td]:border-slate-200"
+                          >
+                            {/* FROZEN 1: STT with Pencil Button aligned */}
+                            {checkShipmentColMap["stt"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(checkShipmentFreezeMap, "stt", false);
+                              return (
+                                <td
+                                  style={f.style}
+                                  className={`py-1.5 px-1 text-center text-[13px] font-medium text-slate-700 ${f.className}`}
+                                >
+                                  <div className="flex items-center justify-between gap-1 w-full px-1">
+                                    <span className="w-5 text-center text-[13px] font-medium text-slate-700 tabular-nums">{stt}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleOpenEditCheckShipment(item)}
+                                      className="p-1 rounded text-slate-400 hover:text-amber-800 hover:bg-amber-100 transition cursor-pointer"
+                                      title="Sửa shipment này"
+                                    >
+                                      <PencilSimpleIcon size={14} weight="bold" />
+                                    </button>
+                                  </div>
+                                </td>
+                              );
+                            })()}
+
+                            {/* FROZEN 2: Shipment ID */}
+                            {checkShipmentColMap["shipment_id"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(checkShipmentFreezeMap, "shipment_id", false);
+                              return (
+                                <EditableCell
+                                  table="check_shipment"
+                                  id={item.id}
+                                  field="shipment_id"
+                                  value={item.shipment_id}
+                                  display={
+                                    <span className="font-medium text-slate-900 text-[13px]">
+                                      {item.shipment_id || "—"}
+                                    </span>
+                                  }
+                                  style={f.style}
+                                  className={`py-1.5 px-3 text-[13px] text-center ${f.className}`}
+                                  inlineEditing={inlineEditing}
+                                  inlineSaving={inlineSaving}
+                                  onStartEdit={startInlineEdit}
+                                  onChangeValue={(val) => setInlineEditing((prev) => (prev ? { ...prev, value: val } : null))}
+                                  onSave={handleSaveInlineCell}
+                                  onCancel={() => setInlineEditing(null)}
+                                  options={getColumnOptions("check_shipment", "shipment_id")}
+                                />
+                              );
+                            })()}
+
+                            {/* FROZEN 3: Shipment Name */}
+                            {checkShipmentColMap["shipment_name"]?.visible !== false && (() => {
+                              const f = getCellFreezeProps(checkShipmentFreezeMap, "shipment_name", false);
+                              return (
+                                <EditableCell
+                                  table="check_shipment"
+                                  id={item.id}
+                                  field="shipment_name"
+                                  value={item.shipment_name}
+                                  display={
+                                    <span className="font-semibold text-slate-900 text-[13px]">
+                                      {safeDisplay(item.shipment_name)}
+                                    </span>
+                                  }
+                                  style={f.style}
+                                  className={`py-1.5 px-3 text-[13px] ${f.className}`}
+                                  inlineEditing={inlineEditing}
+                                  inlineSaving={inlineSaving}
+                                  onStartEdit={startInlineEdit}
+                                  onChangeValue={(val) => setInlineEditing((prev) => (prev ? { ...prev, value: val } : null))}
+                                  onSave={handleSaveInlineCell}
+                                  onCancel={() => setInlineEditing(null)}
+                                  options={getColumnOptions("check_shipment", "shipment_name")}
+                                />
+                              );
+                            })()}
+
+                            {/* SCROLLABLE DYNAMIC DATA CELLS */}
+                            {activeScrollableCheckShipmentColumns.map((col) => renderCheckShipmentCell(col, item))}
+
+                            {/* THAO TÁC: Sửa, Sao chép (Duplicate), Xóa */}
+                            <td className="py-1.5 px-3 text-xs text-center whitespace-nowrap">
+                              <div className="flex items-center justify-center gap-1.5">
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEditCheckShipment(item)}
-                                  className="p-1 rounded text-slate-400 hover:text-amber-800 hover:bg-amber-100 transition cursor-pointer"
-                                  title="Sửa shipment này"
+                                  className="rounded-lg bg-indigo-50 border border-indigo-200 p-1 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
+                                  title="Sửa thông tin shipment"
                                 >
-                                  <PencilSimpleIcon size={14} weight="bold" />
+                                  <PencilSimpleIcon size={16} weight="bold" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={duplicatingCheckShipmentId === item.id}
+                                  onClick={() => handleDuplicateCheckShipment(item)}
+                                  className="rounded-lg bg-emerald-50 border border-emerald-200 p-1 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
+                                  title="Nhân bản (Sao chép) shipment lên dòng mới nhất để sửa"
+                                >
+                                  {duplicatingCheckShipmentId === item.id ? (
+                                    <ArrowClockwiseIcon size={16} className="animate-spin" />
+                                  ) : (
+                                    <CopyIcon size={16} weight="bold" />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteCheckShipment(item.id, item.shipment_name || item.shipment_id || "")}
+                                  className="rounded-lg bg-rose-50 border border-rose-200 p-1 text-rose-700 hover:bg-rose-100 transition cursor-pointer"
+                                  title="Xóa shipment"
+                                >
+                                  <TrashIcon size={16} weight="bold" />
                                 </button>
                               </div>
                             </td>
-                          );
-                        })()}
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
 
-                        {/* FROZEN 2: Shipment ID */}
-                        {checkShipmentColMap["shipment_id"]?.visible !== false && (() => {
-                          const f = getCellFreezeProps(checkShipmentFreezeMap, "shipment_id", false);
-                          return (
-                            <EditableCell
-                              table="check_shipment"
-                              id={item.id}
-                              field="shipment_id"
-                              value={item.shipment_id}
-                              display={
-                                <span className="font-medium text-slate-900 text-[13px]">
-                                  {item.shipment_id || "—"}
-                                </span>
-                              }
-                              style={f.style}
-                              className={`py-1.5 px-3 text-[13px] text-center ${f.className}`}
-                              inlineEditing={inlineEditing}
-                              inlineSaving={inlineSaving}
-                              onStartEdit={startInlineEdit}
-                              onChangeValue={(val) => setInlineEditing((prev) => (prev ? { ...prev, value: val } : null))}
-                              onSave={handleSaveInlineCell}
-                              onCancel={() => setInlineEditing(null)}
-                              options={getColumnOptions("check_shipment", "shipment_id")}
-                            />
-                          );
-                        })()}
-
-                        {/* FROZEN 3: Shipment Name */}
-                        {checkShipmentColMap["shipment_name"]?.visible !== false && (() => {
-                          const f = getCellFreezeProps(checkShipmentFreezeMap, "shipment_name", false);
-                          return (
-                            <EditableCell
-                              table="check_shipment"
-                              id={item.id}
-                              field="shipment_name"
-                              value={item.shipment_name}
-                              display={
-                                <span className="font-semibold text-slate-900 text-[13px]">
-                                  {safeDisplay(item.shipment_name)}
-                                </span>
-                              }
-                              style={f.style}
-                              className={`py-1.5 px-3 text-[13px] ${f.className}`}
-                              inlineEditing={inlineEditing}
-                              inlineSaving={inlineSaving}
-                              onStartEdit={startInlineEdit}
-                              onChangeValue={(val) => setInlineEditing((prev) => (prev ? { ...prev, value: val } : null))}
-                              onSave={handleSaveInlineCell}
-                              onCancel={() => setInlineEditing(null)}
-                              options={getColumnOptions("check_shipment", "shipment_name")}
-                            />
-                          );
-                        })()}
-
-                        {/* SCROLLABLE DYNAMIC DATA CELLS */}
-                        {activeScrollableCheckShipmentColumns.map((col) => renderCheckShipmentCell(col, item))}
-
-                        {/* THAO TÁC: Sửa, Sao chép (Duplicate), Xóa */}
-                        <td className="py-1.5 px-3 text-xs text-center whitespace-nowrap">
-                          <div className="flex items-center justify-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleOpenEditCheckShipment(item)}
-                              className="rounded-lg bg-indigo-50 border border-indigo-200 p-1 text-indigo-700 hover:bg-indigo-100 transition cursor-pointer"
-                              title="Sửa thông tin shipment"
-                            >
-                              <PencilSimpleIcon size={16} weight="bold" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={duplicatingCheckShipmentId === item.id}
-                              onClick={() => handleDuplicateCheckShipment(item)}
-                              className="rounded-lg bg-emerald-50 border border-emerald-200 p-1 text-emerald-700 hover:bg-emerald-100 transition cursor-pointer disabled:opacity-50"
-                              title="Nhân bản (Sao chép) shipment lên dòng mới nhất để sửa"
-                            >
-                              {duplicatingCheckShipmentId === item.id ? (
-                                <ArrowClockwiseIcon size={16} className="animate-spin" />
-                              ) : (
-                                <CopyIcon size={16} weight="bold" />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDeleteCheckShipment(item.id, item.shipment_name || item.shipment_id || "")}
-                              className="rounded-lg bg-rose-50 border border-rose-200 p-1 text-rose-700 hover:bg-rose-100 transition cursor-pointer"
-                              title="Xóa shipment"
-                            >
-                              <TrashIcon size={16} weight="bold" />
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-
-        {/* Pagination Bar 50/1 */}
-        <PaginationBar
-          page={checkShipmentPage}
-          totalPages={checkShipmentTotalPages}
-          totalItems={checkShipmentTotal}
-          limit={checkShipmentLimit}
-          onPageChange={setCheckShipmentPage}
-          onLimitChange={(l) => {
-            setCheckShipmentLimit(l);
-            setCheckShipmentPage(1);
-          }}
-          label="Shipment"
-        />
+            {/* Pagination Bar 50/1 */}
+            <PaginationBar
+              page={checkShipmentPage}
+              totalPages={checkShipmentTotalPages}
+              totalItems={checkShipmentTotal}
+              limit={checkShipmentLimit}
+              onPageChange={setCheckShipmentPage}
+              onLimitChange={(l) => {
+                setCheckShipmentLimit(l);
+                setCheckShipmentPage(1);
+              }}
+              label="Shipment"
+            />
           </>)} />
-      </div>
-    )}
+        </div>
+      )}
 
       {/* TAB 4b: BASECOST THÁNG FBM (dữ liệu thô ĐẦU VÀO FBM PW) */}
       {visitedFbmBaseCost && selectedStoreId && (baseCostChannel === "fbm" || storeHasFbm) && (
         <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col flex-1 min-h-[580px] ${shownTab === "monthly_base_cost" && baseCostChannel === "fbm" ? "" : "hidden"}`}>
           <FreezeWhenHidden active={shownTab === "monthly_base_cost" && baseCostChannel === "fbm"} frozen={tabSwitchPending} render={() => (
-          <FbmPwCostView
-            ref={fbmPwCostRef}
-            storeId={selectedStoreId}
-            storeName={selectedStore?.name}
-            tableZoom={tableZoom}
-            onOpenImport={openImportModal}
-          />
+            <FbmPwCostView
+              ref={fbmPwCostRef}
+              storeId={selectedStoreId}
+              storeName={selectedStore?.name}
+              tableZoom={tableZoom}
+              onOpenImport={openImportModal}
+            />
           )} />
         </div>
       )}
@@ -6657,31 +6731,31 @@ function InventoryViewInner() {
       {visitedFbaBaseCost && (
         <div className={`rounded-xl border border-slate-300 bg-white shadow-2xs overflow-hidden flex flex-col flex-1 min-h-[580px] ${shownTab === "monthly_base_cost" && baseCostChannel !== "fbm" ? "" : "hidden"}`}>
           <FreezeWhenHidden active={shownTab === "monthly_base_cost" && baseCostChannel !== "fbm"} frozen={tabSwitchPending} render={() => (<>
-          <MonthlyBaseCostView
-            ref={monthlyBaseCostRef}
-            storeId={selectedStoreId}
-            storeName={selectedStore?.name}
-            year={monthlyBaseCostYear}
-            search={debouncedMonthlyBaseCostSearch}
-            tableZoom={tableZoom}
-            onYearChange={setMonthlyBaseCostYear}
-            onSyncingChange={setSyncingMonthlyBaseCost}
-            notify={notify}
-            onOpenHistory={(sku) =>
-              setHistoryDrawer({
-                isOpen: true,
-                entityType: "monthly_base_cost",
-                entityTitle: sku,
-              })
-            }
-            columns={monthlyBaseCostColumns}
-            frozenThrough={frozenThrough.monthly_base_cost}
-            onFreezeColumn={(colId) => setFrozenThroughColumn("monthly_base_cost", colId)}
-            onResizeColumn={(colId, w) => resizeColumn("monthly_base_cost", colId, w)}
-            onAutoFitColumn={(colId) => handleAutoFitColumn("monthly_base_cost", colId)}
-            onReorderColumns={handleReorderMonthlyBaseCostColumns}
-            onColumnContextMenu={(field, x, y) => setColumnContextMenu({ table: "monthly_base_cost", field, x, y })}
-          />
+            <MonthlyBaseCostView
+              ref={monthlyBaseCostRef}
+              storeId={selectedStoreId}
+              storeName={selectedStore?.name}
+              year={monthlyBaseCostYear}
+              search={debouncedMonthlyBaseCostSearch}
+              tableZoom={tableZoom}
+              onYearChange={setMonthlyBaseCostYear}
+              onSyncingChange={setSyncingMonthlyBaseCost}
+              notify={notify}
+              onOpenHistory={(sku) =>
+                setHistoryDrawer({
+                  isOpen: true,
+                  entityType: "monthly_base_cost",
+                  entityTitle: sku,
+                })
+              }
+              columns={monthlyBaseCostColumns}
+              frozenThrough={frozenThrough.monthly_base_cost}
+              onFreezeColumn={(colId) => setFrozenThroughColumn("monthly_base_cost", colId)}
+              onResizeColumn={(colId, w) => resizeColumn("monthly_base_cost", colId, w)}
+              onAutoFitColumn={(colId) => handleAutoFitColumn("monthly_base_cost", colId)}
+              onReorderColumns={handleReorderMonthlyBaseCostColumns}
+              onColumnContextMenu={(field, x, y) => setColumnContextMenu({ table: "monthly_base_cost", field, x, y })}
+            />
           </>)} />
         </div>
       )}
@@ -6708,24 +6782,24 @@ function InventoryViewInner() {
                 notify("Đã tự động nén và dán ảnh Mockup!", "success");
               }
             }}
-            className="w-full max-w-4xl max-h-[90vh] overflow-y-auto rounded-2xl bg-white p-6 shadow-2xl space-y-4 outline-hidden"
+            className="w-full max-w-5xl max-h-[92vh] overflow-y-auto rounded-2xl bg-white p-7 shadow-2xl space-y-5 outline-hidden"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
-              <div className="flex items-center gap-2">
-                <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-sm">
-                  {skuFormData.id ? <PencilSimpleIcon size={18} /> : <PlusIcon size={18} />}
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3.5">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-indigo-600 text-white font-bold text-base">
+                  {skuFormData.id ? <PencilSimpleIcon size={20} /> : <PlusIcon size={20} />}
                 </span>
                 <div>
-                  <h3 className="text-base font-extrabold text-slate-900">
+                  <h3 className="text-lg font-extrabold text-slate-900">
                     {skuFormData.id ? `Sửa Thông Tin Phôi: ${skuFormData.sku}` : "Thêm Phôi / SKU Mới Cho Nhân Viên"}
-                    {skuChannel === "fbm" && <span className="ml-1.5 rounded bg-violet-50 px-1.5 py-0.5 align-middle text-[10px] font-bold text-violet-600">Bảng Mã FBM</span>}
+                    {skuChannel === "fbm" && <span className="ml-1.5 rounded bg-violet-50 px-2 py-0.5 align-middle text-xs font-bold text-violet-600">Bảng Mã FBM</span>}
                   </h3>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-sm text-slate-500">
                     Store: <strong className="text-indigo-700">{selectedStore?.name}</strong>
                   </p>
                 </div>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-2">
                 {skuFormData.id && (
                   <button
                     type="button"
@@ -6737,25 +6811,25 @@ function InventoryViewInner() {
                         entityTitle: skuFormData.sku,
                       });
                     }}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-bold text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition flex items-center gap-1.5 cursor-pointer"
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-sm font-bold text-slate-700 hover:bg-indigo-50 hover:border-indigo-200 hover:text-indigo-700 transition flex items-center gap-1.5 cursor-pointer"
                     title="Xem lịch sử chỉnh sửa của riêng SKU này"
                   >
-                    <ClockCounterClockwiseIcon size={14} weight="bold" />
+                    <ClockCounterClockwiseIcon size={16} weight="bold" />
                     <span>Lịch sử</span>
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => setShowSkuModal(false)}
-                  className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
+                  className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition cursor-pointer"
                 >
-                  <XIcon size={20} />
+                  <XIcon size={22} />
                 </button>
               </div>
             </div>
 
-            <form onSubmit={handleSaveSku} className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <form onSubmit={handleSaveSku} className="space-y-5">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-sm">
                 {/* SKU */}
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Mã SKU <span className="text-rose-500">*</span></label>
@@ -6765,7 +6839,7 @@ function InventoryViewInner() {
                     placeholder="VD: MTL24052503PQ"
                     value={skuFormData.sku}
                     onChange={(e) => setSkuFormData({ ...skuFormData, sku: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono font-bold text-slate-900 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono font-bold text-slate-900 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -6777,12 +6851,13 @@ function InventoryViewInner() {
                     placeholder="VD: LIMIMA"
                     value={skuFormData.brand}
                     onChange={(e) => setSkuFormData({ ...skuFormData, brand: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
                 {/* Product Type with SMART AUTOCOMPLETE & PREDICTION */}
                 <ProductTypeInput
+                  large
                   value={skuFormData.product_type}
                   onChange={(val) => setSkuFormData({ ...skuFormData, product_type: val })}
                   options={getColumnOptions("sku", "product_type")}
@@ -6790,6 +6865,7 @@ function InventoryViewInner() {
 
                 {/* Mockup Paste & Upload Zone with Auto-Downscaling */}
                 <MockupPasteField
+                  large
                   label="Ảnh Mockup Phôi SKU"
                   value={skuFormData.mockup_url}
                   onChange={(val) => setSkuFormData({ ...skuFormData, mockup_url: val })}
@@ -6805,37 +6881,37 @@ function InventoryViewInner() {
                     placeholder="VD: B0F9THYHQ7"
                     value={skuFormData.asin}
                     onChange={(e) => setSkuFormData({ ...skuFormData, asin: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
                 {/* FNSKU (chỉ FBA) */}
                 {skuChannel !== "fbm" && (
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">FNSKU</label>
-                  <input
-                    type="text"
-                    placeholder="VD: X004P9ZU6H"
-                    value={skuFormData.fnsku}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, fnsku: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
-                  />
-                </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">FNSKU</label>
+                    <input
+                      type="text"
+                      placeholder="VD: X004P9ZU6H"
+                      value={skuFormData.fnsku}
+                      onChange={(e) => setSkuFormData({ ...skuFormData, fnsku: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    />
+                  </div>
                 )}
 
                 {/* Amazon Fee (chỉ FBA) */}
                 {skuChannel !== "fbm" && (
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">Amazon Fee ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="VD: 4.55"
-                    value={skuFormData.amazon_fee}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, amazon_fee: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
-                  />
-                </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Amazon Fee ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="VD: 4.55"
+                      value={skuFormData.amazon_fee}
+                      onChange={(e) => setSkuFormData({ ...skuFormData, amazon_fee: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    />
+                  </div>
                 )}
 
                 {/* Referral Fee Pct */}
@@ -6847,7 +6923,7 @@ function InventoryViewInner() {
                     placeholder="VD: 0.15"
                     value={skuFormData.referral_fee_pct}
                     onChange={(e) => setSkuFormData({ ...skuFormData, referral_fee_pct: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -6867,19 +6943,19 @@ function InventoryViewInner() {
                           placeholder={placeholder}
                           value={skuFormData[field]}
                           onChange={(e) => setSkuFormData({ ...skuFormData, [field]: e.target.value })}
-                          className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                          className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                         />
                       </div>
                     ))}
                     <div className="space-y-1">
                       <label className="font-bold text-slate-700" title="Total = Basecost + Shipping fee + Add shipping fee">Total ($) — giá vốn</label>
-                      <div className="flex h-[34px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3 text-xs font-bold tabular-nums text-slate-800">
+                      <div className="flex h-[42px] items-center rounded-lg border border-slate-200 bg-slate-50 px-3.5 text-sm font-bold tabular-nums text-slate-800">
                         {skuFormData.basecost || skuFormData.shipping_fee || skuFormData.add_shipping_fee
                           ? `$${(
-                              (parseFloat(skuFormData.basecost) || 0) +
-                              (parseFloat(skuFormData.shipping_fee) || 0) +
-                              (parseFloat(skuFormData.add_shipping_fee) || 0)
-                            ).toFixed(2)}`
+                            (parseFloat(skuFormData.basecost) || 0) +
+                            (parseFloat(skuFormData.shipping_fee) || 0) +
+                            (parseFloat(skuFormData.add_shipping_fee) || 0)
+                          ).toFixed(2)}`
                           : <span className="font-normal text-slate-400">Điền Basecost / Shipping để có giá vốn</span>}
                       </div>
                     </div>
@@ -6890,7 +6966,7 @@ function InventoryViewInner() {
                         placeholder="VD: PW"
                         value={skuFormData.sup}
                         onChange={(e) => setSkuFormData({ ...skuFormData, sup: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                       />
                     </div>
                     <div className="space-y-1">
@@ -6900,7 +6976,7 @@ function InventoryViewInner() {
                         placeholder="VD: 11oz"
                         value={skuFormData.size}
                         onChange={(e) => setSkuFormData({ ...skuFormData, size: e.target.value })}
-                        className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                        className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                       />
                     </div>
                   </>
@@ -6910,6 +6986,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">PIC MKT</label>
                   <OptionTextInput
+                    large
                     placeholder="VD: Truong, Loan..."
                     value={skuFormData.pic_mkt}
                     onChange={(val) => setSkuFormData({ ...skuFormData, pic_mkt: val })}
@@ -6921,6 +6998,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Loại (FBA / FBM)</label>
                   <OptionTextInput
+                    large
                     value={skuFormData.loai}
                     onChange={(val) => setSkuFormData({ ...skuFormData, loai: val })}
                     placeholder="Chọn loại fulfillment hoặc nhập mới..."
@@ -6932,6 +7010,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Niche</label>
                   <OptionTextInput
+                    large
                     placeholder="VD: Women, Men, Christmas..."
                     value={skuFormData.niche}
                     onChange={(val) => setSkuFormData({ ...skuFormData, niche: val })}
@@ -6943,6 +7022,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">PIC Idea</label>
                   <OptionTextInput
+                    large
                     placeholder="VD: Loan, Cường..."
                     value={skuFormData.pic_idea}
                     onChange={(val) => setSkuFormData({ ...skuFormData, pic_idea: val })}
@@ -6954,6 +7034,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Trạng thái</label>
                   <OptionTextInput
+                    large
                     value={skuFormData.status}
                     onChange={(val) => setSkuFormData({ ...skuFormData, status: val })}
                     placeholder="Chọn trạng thái hoặc nhập mới..."
@@ -6965,6 +7046,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Tình trạng phôi</label>
                   <OptionTextInput
+                    large
                     placeholder="VD: Đang bán, Chuẩn bị bán..."
                     value={skuFormData.tinh_trang}
                     onChange={(val) => setSkuFormData({ ...skuFormData, tinh_trang: val })}
@@ -6976,6 +7058,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Event</label>
                   <OptionTextInput
+                    large
                     placeholder="VD: Christmas, Mother's Day..."
                     value={skuFormData.event}
                     onChange={(val) => setSkuFormData({ ...skuFormData, event: val })}
@@ -6987,6 +7070,7 @@ function InventoryViewInner() {
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">DESIGN PIC</label>
                   <OptionTextInput
+                    large
                     placeholder="VD: Designer Name"
                     value={skuFormData.design_pic}
                     onChange={(val) => setSkuFormData({ ...skuFormData, design_pic: val })}
@@ -6996,17 +7080,17 @@ function InventoryViewInner() {
 
                 {/* Basecost TB (chỉ FBA) */}
                 {skuChannel !== "fbm" && (
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">Basecost trung bình ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="VD: 3.90"
-                    value={skuFormData.basecost_tb}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, basecost_tb: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
-                  />
-                </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Basecost trung bình ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="VD: 3.90"
+                      value={skuFormData.basecost_tb}
+                      onChange={(e) => setSkuFormData({ ...skuFormData, basecost_tb: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    />
+                  </div>
                 )}
 
                 {/* Landing page url */}
@@ -7017,33 +7101,31 @@ function InventoryViewInner() {
                     placeholder="https://..."
                     value={skuFormData.landing_page_url}
                     onChange={(e) => setSkuFormData({ ...skuFormData, landing_page_url: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
-                <div className="col-span-full border-t border-slate-200 pt-3">
-                  <p className="text-xs font-extrabold text-slate-800">Thông tin listing, phí & creative</p>
+                <div className="col-span-full border-t border-slate-200 pt-3.5">
+                  <p className="text-sm font-extrabold text-slate-800">Thông tin listing, phí & creative</p>
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Tháng listing</label>
-                  <input
-                    type="text"
+                  <PickerInput
+                    mode="month"
                     placeholder="VD: 2026-10"
                     value={skuFormData.thang_listing}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, thang_listing: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    onChange={(val) => setSkuFormData({ ...skuFormData, thang_listing: val })}
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Tháng đánh giá</label>
-                  <input
-                    type="text"
+                  <PickerInput
+                    mode="month"
                     placeholder="VD: 2026-11"
                     value={skuFormData.thang_danh_gia}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, thang_danh_gia: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    onChange={(val) => setSkuFormData({ ...skuFormData, thang_danh_gia: val })}
                   />
                 </div>
 
@@ -7054,33 +7136,32 @@ function InventoryViewInner() {
                     placeholder="VD: Black Friday"
                     value={skuFormData.event_250th}
                     onChange={(e) => setSkuFormData({ ...skuFormData, event_250th: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
                 <div className="space-y-1">
                   <label className="font-bold text-slate-700">Ngày đánh giá SKU Event</label>
-                  <input
-                    type="text"
+                  <PickerInput
+                    mode="date"
                     placeholder="VD: 2026-10-15"
                     value={skuFormData.ngay_danh_gia_sku_event}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, ngay_danh_gia_sku_event: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    onChange={(val) => setSkuFormData({ ...skuFormData, ngay_danh_gia_sku_event: val })}
                   />
                 </div>
 
                 {skuChannel !== "fbm" && (
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">Amazon FBA Fee thay đổi ($)</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    placeholder="VD: 0.35"
-                    value={skuFormData.amazon_fba_fee_thay_doi}
-                    onChange={(e) => setSkuFormData({ ...skuFormData, amazon_fba_fee_thay_doi: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
-                  />
-                </div>
+                  <div className="space-y-1">
+                    <label className="font-bold text-slate-700">Amazon FBA Fee thay đổi ($)</label>
+                    <input
+                      type="number"
+                      step="0.01"
+                      placeholder="VD: 0.35"
+                      value={skuFormData.amazon_fba_fee_thay_doi}
+                      onChange={(e) => setSkuFormData({ ...skuFormData, amazon_fba_fee_thay_doi: e.target.value })}
+                      className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    />
+                  </div>
                 )}
 
                 <div className="space-y-1">
@@ -7090,7 +7171,7 @@ function InventoryViewInner() {
                     placeholder="VD: ENTITY123"
                     value={skuFormData.brand_entity_id}
                     onChange={(e) => setSkuFormData({ ...skuFormData, brand_entity_id: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -7101,7 +7182,7 @@ function InventoryViewInner() {
                     placeholder="ASIN, phân cách bằng dấu phẩy"
                     value={skuFormData.creative_asins_video}
                     onChange={(e) => setSkuFormData({ ...skuFormData, creative_asins_video: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -7112,7 +7193,7 @@ function InventoryViewInner() {
                     placeholder="ASIN, phân cách bằng dấu phẩy"
                     value={skuFormData.creative_asins_collection}
                     onChange={(e) => setSkuFormData({ ...skuFormData, creative_asins_collection: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -7123,7 +7204,7 @@ function InventoryViewInner() {
                     placeholder="Media ID, phân cách bằng dấu phẩy"
                     value={skuFormData.video_media_ids}
                     onChange={(e) => setSkuFormData({ ...skuFormData, video_media_ids: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -7134,7 +7215,7 @@ function InventoryViewInner() {
                     placeholder="VD: Quà tặng cá nhân hóa cho mùa lễ"
                     value={skuFormData.creative_headline}
                     onChange={(e) => setSkuFormData({ ...skuFormData, creative_headline: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
 
@@ -7145,25 +7226,25 @@ function InventoryViewInner() {
                     placeholder="VD: logo_asset_123"
                     value={skuFormData.brand_logo_asset_id}
                     onChange={(e) => setSkuFormData({ ...skuFormData, brand_logo_asset_id: e.target.value })}
-                    className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
+                    className="w-full rounded-lg border border-slate-300 px-3.5 py-2.5 text-sm font-mono text-slate-800 focus:border-indigo-500 focus:outline-hidden"
                   />
                 </div>
               </div>
 
-              <div className="flex items-center justify-end gap-2 border-t border-slate-200 pt-3">
+              <div className="flex items-center justify-end gap-2.5 border-t border-slate-200 pt-3.5">
                 <button
                   type="button"
                   onClick={() => setShowSkuModal(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                  className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-bold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
                 >
                   Hủy
                 </button>
                 <button
                   type="submit"
                   disabled={savingSku}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2 text-xs font-bold text-white hover:bg-emerald-800 transition disabled:opacity-50 cursor-pointer shadow-xs"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-5 py-2.5 text-sm font-bold text-white hover:bg-emerald-800 transition disabled:opacity-50 cursor-pointer shadow-xs"
                 >
-                  <FloppyDiskIcon size={16} weight="bold" />
+                  <FloppyDiskIcon size={18} weight="bold" />
                   <span>{savingSku ? "Đang lưu..." : skuFormData.id ? "Cập nhật Phôi" : "Lưu Phôi Mới"}</span>
                 </button>
               </div>
@@ -7770,23 +7851,23 @@ function InventoryViewInner() {
 
               {/* Basecost FBM có phần nhập riêng (FbmCostImport) */}
               {!isFbmBaseCost && (
-              <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 hover:border-indigo-400 hover:bg-indigo-50/20 transition cursor-pointer">
-                <UploadSimpleIcon size={32} className="text-indigo-600 mb-2" weight="duotone" />
-                <span className="text-sm font-bold text-slate-800 text-center">
-                  Chọn file từ máy tính
-                </span>
-                <span className="text-xs text-slate-500 mt-1 text-center">
-                  Hỗ trợ đọc nhiều file (.csv, .xlsx, .xls)
-                </span>
-                <input
-                  type="file"
-                  multiple
-                  accept={activeTab === "check_shipment" ? ".csv, .xlsx, .xls" : ".xlsx, .xls"}
-                  onChange={handleFileUpload}
-                  disabled={importing}
-                  className="hidden"
-                />
-              </label>
+                <label className="flex flex-col items-center justify-center rounded-xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 hover:border-indigo-400 hover:bg-indigo-50/20 transition cursor-pointer">
+                  <UploadSimpleIcon size={32} className="text-indigo-600 mb-2" weight="duotone" />
+                  <span className="text-sm font-bold text-slate-800 text-center">
+                    Chọn file từ máy tính
+                  </span>
+                  <span className="text-xs text-slate-500 mt-1 text-center">
+                    Hỗ trợ đọc nhiều file (.csv, .xlsx, .xls)
+                  </span>
+                  <input
+                    type="file"
+                    multiple
+                    accept={activeTab === "check_shipment" ? ".csv, .xlsx, .xls" : ".xlsx, .xls"}
+                    onChange={handleFileUpload}
+                    disabled={importing}
+                    className="hidden"
+                  />
+                </label>
               )}
 
               {isFbmSheet && (
@@ -7858,11 +7939,10 @@ function InventoryViewInner() {
 
               {importResult && (
                 <div
-                  className={`rounded-xl border p-3 text-xs ${
-                    importResult.success
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : "border-rose-200 bg-rose-50 text-rose-800"
-                  }`}
+                  className={`rounded-xl border p-3 text-xs ${importResult.success
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                    : "border-rose-200 bg-rose-50 text-rose-800"
+                    }`}
                 >
                   <p className="font-bold">
                     {importResult.success
@@ -8087,37 +8167,37 @@ function InventoryViewInner() {
           activeTab === "sku"
             ? skuSheetLabel.toUpperCase()
             : activeTab === "inbound"
-            ? "CHI TIẾT ĐI HÀNG"
-            : activeTab === "check_shipment"
-            ? "CHECK SHIPMENT"
-            : "BASECOST THÁNG"
+              ? "CHI TIẾT ĐI HÀNG"
+              : activeTab === "check_shipment"
+                ? "CHECK SHIPMENT"
+                : "BASECOST THÁNG"
         }
         columns={
           activeTab === "sku"
             ? skuColumns
             : activeTab === "inbound"
-            ? inboundColumns
-            : activeTab === "check_shipment"
-            ? checkShipmentColumns
-            : monthlyBaseCostColumns
+              ? inboundColumns
+              : activeTab === "check_shipment"
+                ? checkShipmentColumns
+                : monthlyBaseCostColumns
         }
         onSave={
           activeTab === "sku"
             ? handleSaveSkuColumns
             : activeTab === "inbound"
-            ? handleSaveInboundColumns
-            : activeTab === "check_shipment"
-            ? handleSaveCheckShipmentColumns
-            : handleSaveMonthlyBaseCostColumns
+              ? handleSaveInboundColumns
+              : activeTab === "check_shipment"
+                ? handleSaveCheckShipmentColumns
+                : handleSaveMonthlyBaseCostColumns
         }
         onReset={
           activeTab === "sku"
             ? handleResetSkuColumns
             : activeTab === "inbound"
-            ? handleResetInboundColumns
-            : activeTab === "check_shipment"
-            ? handleResetCheckShipmentColumns
-            : handleResetMonthlyBaseCostColumns
+              ? handleResetInboundColumns
+              : activeTab === "check_shipment"
+                ? handleResetCheckShipmentColumns
+                : handleResetMonthlyBaseCostColumns
         }
       />
 
@@ -8269,9 +8349,13 @@ function InventoryViewInner() {
                 </div>
               ) : previewModal.url ? (
                 <img
-                  src={getOptimizedThumbnailUrl(previewModal.url, 160) || previewModal.url}
+                  src={getOptimizedThumbnailUrl(previewModal.url, MOCKUP_PREVIEW_WIDTH) || previewModal.url}
                   alt={previewModal.title || "Mockup Preview"}
-                  className="h-full w-full object-contain"
+                  className="h-full w-full object-contain bg-contain bg-center bg-no-repeat"
+                  // Hiện tạm ảnh nhỏ đã có sẵn từ bảng trong lúc chờ bản nét tải xong.
+                  style={/^https?:/.test(previewModal.url.trim()) ? {
+                    backgroundImage: `url("${getOptimizedThumbnailUrl(previewModal.url, previewModal.table === "sku" ? SKU_MOCKUP_THUMB_WIDTH : undefined)}")`,
+                  } : undefined}
                   onError={(event) => {
                     if (event.currentTarget.getAttribute("src") !== previewModal.url) {
                       event.currentTarget.src = previewModal.url;
