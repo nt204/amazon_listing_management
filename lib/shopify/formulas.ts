@@ -2,6 +2,7 @@
 
 export const SHOPIFY_FORMULAS = {
   revenue: "Tổng Amount của các giao dịch Charge, tính theo ngày giao dịch (giờ của store).",
+  units: "Số lượng bán, tính một lần ở lần thu tiền đầu tiên của đơn. Không tính Tip.",
   adsFee: "Tổng chi phí quảng cáo lấy từ Meta (xem ở Import → Ads), ghi số âm. Ngày tính theo giờ của tài khoản quảng cáo.",
   baseCost: "Tổng NetPrice ở Import → Basecost, ghép theo mã đơn, ghi số âm. Đơn chưa nhập ở đây thì lấy giá xưởng đã nhập bên Accounting FBM. Gồm cả hàng gửi lại (RS-…, …R1). Trừ vào ngày thu tiền đầu tiên của đơn.",
   shopifyFee: "Tổng cột Fee của mọi giao dịch, ghi số âm.",

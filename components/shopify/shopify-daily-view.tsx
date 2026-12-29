@@ -7,9 +7,9 @@ import { AccountingModuleSkeleton } from "@/components/accounting/accounting-ske
 import { ErrorNote, StoreSelect, amount2, controlClass, money2, useShopifyJson, viDate } from "./shopify-shared";
 import { ShopifySheet, ratioColumns, type SheetColumn } from "./shopify-sheet";
 
-type Totals = Pick<ShopifyDay, "revenue" | "adsFee" | "adsRevenue" | "baseCost" | "shopifyFee" | "refund" | "other" | "profit" | "missingCost">;
+type Totals = Pick<ShopifyDay, "revenue" | "units" | "adsFee" | "adsRevenue" | "baseCost" | "shopifyFee" | "refund" | "other" | "profit" | "missingCost">;
 type DayRow = Totals & { date: string };
-const KEYS = ["revenue", "adsFee", "adsRevenue", "baseCost", "shopifyFee", "refund", "other", "profit", "missingCost"] as const;
+const KEYS = ["revenue", "units", "adsFee", "adsRevenue", "baseCost", "shopifyFee", "refund", "other", "profit", "missingCost"] as const;
 const sum = (days: Totals[]): Totals => {
   const t = Object.fromEntries(KEYS.map((k) => [k, 0])) as Totals;
   for (const d of days) for (const k of KEYS) t[k] += d[k];
@@ -42,6 +42,10 @@ function dayColumns(openMissing: OpenMissing): SheetColumn<DayRow>[] {
   return [
     { id: "date", label: "Date", width: 160, align: "center", className: "font-bold", value: (r) => r.date, text: (r) => viDate(r.date) },
     money("revenue", "Revenue", (t) => t.revenue, 120),
+    {
+      id: "units", label: "Quantity", width: 105, align: "right", note: SHOPIFY_FORMULAS.units, value: (r) => r.units, text: (r) => r.units.toLocaleString("en-US"),
+      total: (rows) => sum(rows).units.toLocaleString("en-US"),
+    },
     money("adsFee", "Ads Fee", (t) => -t.adsFee, 110),
     {
       ...cost,
