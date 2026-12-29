@@ -15,6 +15,7 @@ import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/sto
 import { CostForm } from "./rnd-cost-form";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { DraftBar } from "./rnd-draft";
+import { ExportButton } from "./rnd-export";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
@@ -393,6 +394,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-[18px]/[24px] font-bold text-slate-900">{idea.niche} × {idea.phoi}</h3>
           <Pill cls={look.pill}>{idea.label}</Pill>
+          <ExportButton key={`${idea.niche}|${idea.phoi}`} storeId={team.storeId} niche={idea.niche} phoi={idea.phoi} draft={team.draft} />
         </div>
         <p className="mt-2 max-w-[88ch] text-[14px]/[22px] font-medium text-slate-900">{idea.reason}</p>
         {canDecide(idea) && !team.draft && <DecisionBar storeId={team.storeId} idea={idea} choice={team.choices.find((c) => samePair(c, idea))} onSaved={team.onSaved} />}
