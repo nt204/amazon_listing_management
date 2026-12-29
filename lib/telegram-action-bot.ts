@@ -5,27 +5,28 @@
 //   • Liên kết: modal Auto giảm Bid tạo link t.me/<bot>?start=<mã một lần> → người dùng bấm Start → webhook nhận
 //     "/start <mã>" → gắn chat_id với tài khoản. "/stop" để ngừng nhận.
 //   • Lượt bấm nút (callback_query) chuyển cho lib/ppc/auto-decrease.ts xử lý.
+//     Riêng nút "Thử lại" của tin báo cookie Helium 10 chuyển cho lib/helium10-cookie-alert.ts.
 // Production nhận cập nhật qua webhook (app/api/telegram/ppc-action/route.ts, kiểm tra secret_token);
 // máy dev dùng scripts/telegram-action-poll.ts (getUpdates) để test.
-//   PPC_ACTION_TELEGRAM_BOT_TOKEN, PPC_ACTION_TELEGRAM_BOT_USERNAME, PPC_ACTION_TELEGRAM_WEBHOOK_SECRET,
-//   PPC_ACTION_TELEGRAM_PROXY_URL (tuỳ chọn, khi server không gọi thẳng được api.telegram.org)
+// Token, tên bot, bật/tắt: lib/telegram-bots.ts (Cài đặt → Bot Telegram, mặc định lấy .env). Khoá webhook chỉ ở .env:
+//   PPC_ACTION_TELEGRAM_WEBHOOK_SECRET
 import "server-only";
 
 import { getDatabaseClient } from "@/lib/db";
+import { H10_RETRY_PREFIX } from "@/lib/helium10-cookie-retry";
+import { getTelegramBot } from "@/lib/telegram-bots";
 
 const LINK_CODE_TTL_MINUTES = 15;
 
-export function telegramActionConfig() {
-  const token = process.env.PPC_ACTION_TELEGRAM_BOT_TOKEN?.trim() || "";
-  const username = (process.env.PPC_ACTION_TELEGRAM_BOT_USERNAME?.trim() || "").replace(/^@/, "");
+export async function telegramActionConfig() {
+  const { token, username, base, enabled } = await getTelegramBot("action");
   const secret = process.env.PPC_ACTION_TELEGRAM_WEBHOOK_SECRET?.trim() || "";
-  const base = (process.env.PPC_ACTION_TELEGRAM_PROXY_URL?.trim() || "https://api.telegram.org").replace(/\/+$/, "");
-  return { token, username, secret, base };
+  return { token, username, secret, base, enabled };
 }
 
-export function isTelegramActionConfigured(): boolean {
-  const { token, username } = telegramActionConfig();
-  return Boolean(token && username);
+export async function isTelegramActionConfigured(): Promise<boolean> {
+  const { token, username, enabled } = await telegramActionConfig();
+  return Boolean(enabled && token && username);
 }
 
 export class TelegramApiError extends Error {
@@ -34,9 +35,13 @@ export class TelegramApiError extends Error {
   }
 }
 
-export async function telegramApi<T = unknown>(method: string, payload: Record<string, unknown>): Promise<T> {
-  const { token, base } = telegramActionConfig();
-  if (!token) throw new TelegramApiError("Chưa cấu hình PPC_ACTION_TELEGRAM_BOT_TOKEN.");
+/** `newToken`: gọi bằng token đang được thay (chưa lưu). */
+export async function telegramApi<T = unknown>(method: string, payload: Record<string, unknown>, newToken?: string): Promise<T> {
+  const config = await telegramActionConfig();
+  const { base } = config;
+  const token = newToken || config.token;
+  if (!token) throw new TelegramApiError("Chưa cấu hình token bot action PPC.");
+  if (!newToken && !config.enabled) throw new TelegramApiError("Bot action PPC đang tắt (Cài đặt → Bot Telegram).");
   // getUpdates giữ kết nối tới `timeout` giây → chờ lâu hơn chừng đó.
   const longPoll = typeof payload.timeout === "number" ? payload.timeout * 1000 : 0;
   const res = await fetch(`${base}/bot${token}/${method}`, {
@@ -52,6 +57,19 @@ export async function telegramApi<T = unknown>(method: string, payload: Record<s
     throw new TelegramApiError(`Telegram ${method} lỗi (${code}): ${body.description || res.statusText}${hint}`, code);
   }
   return body.result as T;
+}
+
+/** Trỏ webhook của bot về server production. Máy dev (Mac) bỏ qua để không giành bot của production. */
+export async function setTelegramActionWebhook(newToken?: string, baseUrl = process.env.PPC_PUBLIC_URL || "https://ncehub.net") {
+  if (process.platform === "darwin") return;
+  const { secret } = await telegramActionConfig();
+  if (!secret) throw new TelegramApiError("Thiếu PPC_ACTION_TELEGRAM_WEBHOOK_SECRET");
+  await telegramApi("setWebhook", {
+    url: `${baseUrl.replace(/\/+$/, "")}/api/telegram/ppc-action`,
+    secret_token: secret,
+    allowed_updates: ["message", "callback_query"],
+    drop_pending_updates: false,
+  }, newToken);
 }
 
 export function escapeHtml(value: string): string {
@@ -128,7 +146,7 @@ export async function getTelegramLink(teamId: string, actorId: string): Promise<
 
 /** Link một lần để mở bot và tự liên kết (hết hạn sau 15 phút). */
 export async function createTelegramLinkUrl(teamId: string, actorId: string) {
-  const { username } = telegramActionConfig();
+  const { username } = await telegramActionConfig();
   if (!username) throw new TelegramApiError("Chưa cấu hình PPC_ACTION_TELEGRAM_BOT_USERNAME.");
   const code = crypto.randomUUID().replace(/-/g, "");
   const sql = await getDatabaseClient();
@@ -226,13 +244,19 @@ export async function handleTelegramUpdate(update: TelegramUpdate): Promise<void
 
   const cb = update.callback_query;
   if (cb?.data && cb.message && cb.message.chat.type === "private") {
-    const { handleAutoDecreaseTelegramCallback } = await import("@/lib/ppc/auto-decrease");
-    await handleAutoDecreaseTelegramCallback({
+    const input = {
       callbackId: cb.id,
       data: cb.data,
       chatId: String(cb.message.chat.id),
       fromId: String(cb.from.id),
       messageId: cb.message.message_id,
-    });
+    };
+    if (cb.data.startsWith(H10_RETRY_PREFIX)) {
+      const { handleH10CookieRetryCallback } = await import("@/lib/helium10-cookie-alert");
+      await handleH10CookieRetryCallback(input);
+      return;
+    }
+    const { handleAutoDecreaseTelegramCallback } = await import("@/lib/ppc/auto-decrease");
+    await handleAutoDecreaseTelegramCallback(input);
   }
 }

@@ -20,8 +20,8 @@ export async function GET(request: Request) {
     const actor = await authorize(request, "read", "ppc");
     const link = await getTelegramLink(actor.teamId, actor.userId);
     return Response.json({
-      configured: isTelegramActionConfigured(),
-      botUsername: telegramActionConfig().username || null,
+      configured: await isTelegramActionConfigured(),
+      botUsername: (await telegramActionConfig()).username || null,
       link: link ? { username: link.username, name: link.name, enabled: link.enabled, linkedAt: link.linkedAt } : null,
     });
   } catch (error) {
@@ -33,7 +33,7 @@ export async function POST(request: Request) {
   try {
     const actor = await authorize(request, "read", "ppc");
     const body = (await readJsonBody(request, 10_000)) as { action?: string };
-    if (!isTelegramActionConfigured()) throw new ApiError("Bot Telegram chưa được cấu hình trên server.", 503);
+    if (!(await isTelegramActionConfigured())) throw new ApiError("Bot Telegram chưa được cấu hình trên server.", 503);
     if (body.action === "link") return Response.json(await createTelegramLinkUrl(actor.teamId, actor.userId));
     if (body.action === "test") {
       try {

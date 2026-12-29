@@ -49,7 +49,7 @@ async function main() {
     const tracked = await updateDecreaseStreaks(store.id, recs, snapshotDate);
     const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Ho_Chi_Minh" }).format(new Date());
     const items = await selectAutoDecreaseCandidates(store, settings, recs, today, { ignoreWaitDays: flag("ignore-wait") });
-    const channels = autoDecreaseChannels();
+    const channels = await autoDecreaseChannels();
     const lark = channels.lark ? await listAutoDecreaseRecipients(store.team_id, store.id, actorId) : [];
     const telegram = channels.telegram ? await listTelegramRecipients(store.team_id, store.id, actorId) : [];
     console.log(`Snapshot ${snapshotDate}: ${recs.length} đề xuất, ${tracked.tracked} giảm bid đang theo dõi, ${items.length} đủ điều kiện.`);

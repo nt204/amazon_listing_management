@@ -57,7 +57,12 @@ export async function GET(request: Request) {
 export async function POST(request: Request) {
   try {
     await authorize(request, "write");
-    const body = (await readJsonBody(request)) as { cookies?: string; action?: string; account?: string };
+    const body = (await readJsonBody(request)) as {
+      cookies?: string;
+      action?: string;
+      account?: string;
+      notSameAs?: string;
+    };
     const account: Helium10Account = body?.account === "single" || body?.account === "xray" ? body.account : "bulk";
 
     let cookiesToSave = body?.cookies;
@@ -88,7 +93,11 @@ export async function POST(request: Request) {
       );
     }
 
-    const updatedConfig = await saveHelium10PlaywrightCookies(cookiesToSave, account);
+    const updatedConfig = await saveHelium10PlaywrightCookies(
+      cookiesToSave,
+      account,
+      body?.notSameAs === "bulk" || body?.notSameAs === "xray" ? body.notSameAs : undefined,
+    );
     // Cookie mới (vd tài khoản H10 khác còn quota Xray) → worker bù số liệu / sales riêng ASIN tra lại ngay
     await resumeH10Backfill().catch(() => undefined);
     return NextResponse.json({

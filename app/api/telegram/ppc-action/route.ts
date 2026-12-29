@@ -14,11 +14,12 @@ function secretMatches(received: string | null, expected: string) {
 }
 
 export async function POST(request: Request) {
-  const { secret, token } = telegramActionConfig();
+  const { secret, token, enabled } = await telegramActionConfig();
   if (!token || !secret) return Response.json({ ok: false, error: "not configured" }, { status: 503 });
   if (!secretMatches(request.headers.get("x-telegram-bot-api-secret-token"), secret)) {
     return Response.json({ ok: false }, { status: 403 });
   }
+  if (!enabled) return Response.json({ ok: true });
   const update = (await request.json().catch(() => null)) as TelegramUpdate | null;
   if (!update || typeof update.update_id !== "number") return Response.json({ ok: true });
   try {

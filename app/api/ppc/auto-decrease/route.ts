@@ -49,7 +49,7 @@ export async function GET(request: Request) {
     const store = await findStore(actor.teamId, new URL(request.url).searchParams.get("storeName") || "");
     // Mỗi người chỉ thấy / sửa cấu hình và lô của chính mình.
     const settings = await getAutoDecreaseSettings(store.id, actor.userId);
-    const channels = autoDecreaseChannels();
+    const channels = await autoDecreaseChannels();
     const [streaks, batches, larkRecipients, telegramRecipients, editable, others] = await Promise.all([
       getAutoDecreaseStreakSummary(store.id, actor.userId, settings.waitDays),
       listAutoDecreaseBatches(store.id, actor.userId),

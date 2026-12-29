@@ -12,6 +12,7 @@ import {
   LinkSimpleIcon,
   RobotIcon,
   SignOutIcon,
+  TelegramLogoIcon,
   UsersThreeIcon,
 } from "@phosphor-icons/react";
 import { logoutNceHub, usePendingUserCount } from "@/components/account-menu";
@@ -37,7 +38,7 @@ function PendingBadge({ count }: { count: number }) {
 
 /**
  * Nhóm "Cài đặt" của admin trong sidebar. Bấm "Cài đặt" → mở màn phân quyền (/?view=settings, sidebar vẫn giữ)
- * và xổ nhóm con: Phân quyền, Crawl H10, Hệ thống (sức khỏe server + lưu trữ + CheapKey), AI Agent, Thông báo Lark, Đăng xuất.
+ * và xổ nhóm con: Phân quyền, Crawl H10, Hệ thống (sức khỏe server + lưu trữ + CheapKey), AI Agent, Thông báo Lark, Bot Telegram, Đăng xuất.
  * Chỉ render cho admin; user thường vẫn dùng menu góc.
  */
 export function SidebarAdminSettings({
@@ -170,6 +171,17 @@ export function SidebarAdminSettings({
               <span className="flex min-w-0 items-center gap-2">
                 <BellRingingIcon size={15} weight="duotone" className="shrink-0 text-indigo-600" />
                 <span className="truncate">Thông báo Lark</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => go("telegram")}
+              title="Bật tắt bot, chọn ai nhận tin nào"
+              className={activeTab === "telegram" ? SUB_ITEM_ACTIVE_CLASS : SUB_ITEM_CLASS}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <TelegramLogoIcon size={15} weight="duotone" className="shrink-0 text-sky-600" />
+                <span className="truncate">Bot Telegram</span>
               </span>
             </button>
             <button

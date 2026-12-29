@@ -6,6 +6,7 @@ import {
 } from "@/lib/feature-usage";
 import { sendLarkWebhookNotification } from "@/lib/lark-notifications";
 import { sendTelegramHtml } from "@/lib/telegram-action-bot";
+import { sendTelegramNotice } from "@/lib/telegram-progress";
 
 function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -260,36 +261,13 @@ async function main() {
 
   if (shouldPingTele) {
     const html = buildUsageReportTelegramHtml(report, isSample);
-    const ppcBotToken = process.env.USAGE_TELEGRAM_BOT_TOKEN?.trim() || process.env.PPC_TELEGRAM_BOT_TOKEN?.trim() || "";
-    const ppcChatId = telegramChatId || process.env.PPC_TELEGRAM_CHAT_ID?.trim() || "";
-    const topicId = process.env.USAGE_TELEGRAM_TOPIC_ID?.trim() || process.env.PPC_TELEGRAM_TOPIC_ID?.trim() || "";
-
-    if (ppcBotToken && ppcChatId) {
-      const base = (process.env.PPC_TELEGRAM_PROXY_URL?.trim() || "https://api.telegram.org").replace(/\/+$/, "");
-      const res = await fetch(`${base}/bot${ppcBotToken}/sendMessage`, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          chat_id: ppcChatId,
-          text: html.slice(0, 3900),
-          parse_mode: "HTML",
-          disable_web_page_preview: true,
-          ...(topicId && !telegramChatId ? { message_thread_id: Number(topicId) } : {}),
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      if (!res.ok) {
-        const body = await res.text().catch(() => "");
-        console.error(`Gửi Telegram (PPC bot) lỗi HTTP ${res.status}: ${body.slice(0, 200)}`);
-        process.exit(1);
-      }
-      console.log("Đã gửi báo cáo qua PPC Telegram bot thành công.");
-    } else if (telegramChatId) {
+    if (telegramChatId) {
       const msgId = await sendTelegramHtml(telegramChatId, html);
       console.log(`Đã gửi báo cáo qua Telegram thành công (message_id=${msgId}).`);
     } else {
-      console.error("Lỗi: Cần cấu hình PPC_TELEGRAM_BOT_TOKEN + PPC_TELEGRAM_CHAT_ID (hoặc --telegram-chat <chat_id>).");
-      process.exit(1);
+      const { sent, failed } = await sendTelegramNotice("usage_report", html);
+      console.log(`Báo cáo Telegram: gửi ${sent} nơi, lỗi ${failed}.`);
+      if (failed && !sent) process.exit(1);
     }
   }
 

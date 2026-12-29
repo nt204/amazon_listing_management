@@ -56,6 +56,13 @@ ITEMS=(
   "mac-crawler/brand_asset_crawler.ts:brand_asset_crawler.ts"
   "mac-crawler/run_brand_assets_daily.sh:run_brand_assets_daily.sh"
   "mac-crawler/install_brand_asset_service.sh:install_brand_asset_service.sh"
+  # Tự thay cookie Helium 10 khi hết hạn (link ở Google Sheet, tải bằng Chrome trên Mac mini; lỗi báo Telegram kèm nút Thử lại).
+  # Đổi xong phải nạp lại trên Mac mini: bash install_h10_cookie_service.sh
+  "mac-crawler/h10_cookie_core.ts:h10_cookie_core.ts"
+  "mac-crawler/h10_cookie_sync.ts:h10_cookie_sync.ts"
+  "mac-crawler/start_h10_cookie_service.sh:start_h10_cookie_service.sh"
+  "mac-crawler/install_h10_cookie_service.sh:install_h10_cookie_service.sh"
+  "mac-crawler/uninstall_h10_cookie_service.sh:uninstall_h10_cookie_service.sh"
 )
 
 cd "$(dirname "$0")/.."

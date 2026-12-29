@@ -33,6 +33,7 @@ import {
   sendTelegramHtml,
   type InlineKeyboard,
 } from "@/lib/telegram-action-bot";
+import { getNoticeRecipients } from "@/lib/telegram-bots";
 
 const TIME_ZONE = "Asia/Ho_Chi_Minh";
 const RECOMMENDATION_DAYS = 30;
@@ -789,7 +790,7 @@ async function runForActor(
   const items = await selectAutoDecreaseCandidates(store, settings, recs, today, { ignoreWaitDays: options.ignoreWaitDays, skuInfo });
   if (items.length === 0) return { ...base, status: "NO_ITEMS" };
 
-  const channels = autoDecreaseChannels();
+  const channels = await autoDecreaseChannels();
   const larkRecipients = channels.lark ? await listAutoDecreaseRecipients(store.team_id, store.id, actorId) : [];
   const telegramRecipients = channels.telegram ? await listTelegramRecipients(store.team_id, store.id, actorId) : [];
   const recipientCount = larkRecipients.length + telegramRecipients.length;
@@ -1393,9 +1394,9 @@ export async function handleAutoDecreaseCardAction(
  * PPC_AUTO_DECREASE_CHANNEL = lark | telegram | both | none. Mặc định: both nếu đã cấu hình bot Telegram, không thì lark.
  * none = tạo lô bình thường nhưng không gửi tin cho ai (chạy thử / test; lô vẫn duyệt được trên web).
  */
-export function autoDecreaseChannels(): { lark: boolean; telegram: boolean } {
+export async function autoDecreaseChannels(): Promise<{ lark: boolean; telegram: boolean }> {
   const raw = (process.env.PPC_AUTO_DECREASE_CHANNEL || "").trim().toLowerCase();
-  const telegramReady = isTelegramActionConfigured();
+  const telegramReady = await isTelegramActionConfigured();
   if (raw === "none") return { lark: false, telegram: false };
   if (raw === "lark") return { lark: true, telegram: false };
   if (raw === "telegram") return { lark: false, telegram: telegramReady };
@@ -1410,6 +1411,7 @@ interface TelegramRecipient {
 
 /** Telegram (bot action) của CHÍNH người đã cấu hình; người đó vẫn phải được phân quyền phụ trách store. */
 export async function listTelegramRecipients(teamId: string, storeId: string, actorId: string): Promise<TelegramRecipient[]> {
+  if (!(await getNoticeRecipients("auto_decrease")).some((person) => person.teamId === teamId && person.actorId === actorId)) return [];
   const sql = await getDatabaseClient();
   return sql<TelegramRecipient[]>`
     SELECT link.actor_id, app_user.display_name, link.chat_id
@@ -1490,7 +1492,7 @@ export function buildTelegramBatchMessage(input: BatchCardInput, resolved?: { ti
 
 /** Sửa tin Telegram của mọi người nhận lô này sang trạng thái mới (không còn nút bấm). */
 async function syncTelegramMessages(batch: BatchRow, storeName: string, title: string, note: string) {
-  if (!isTelegramActionConfigured()) return;
+  if (!(await isTelegramActionConfigured())) return;
   const sql = await getDatabaseClient();
   const rows = await sql<Array<{ chat_id: string; message_id: string }>>`
     SELECT chat_id, message_id FROM ppc_auto_decrease_telegram_messages WHERE batch_id = ${batch.id}
@@ -1621,15 +1623,15 @@ export async function sendTelegramTestMessage(teamId: string, actorId: string) {
 
 /** Mac mini báo kết quả upload: nếu job thuộc một lô Auto giảm Bid thì gửi thêm qua Telegram cho người xác nhận. */
 export async function notifyAutoDecreaseUploadTelegram(jobId: string, teamId: string, actorId: string, lines: string[]) {
-  if (!autoDecreaseChannels().telegram) return;
+  if (!(await autoDecreaseChannels()).telegram) return;
   const sql = await getDatabaseClient();
   const batches = await sql<Array<{ id: string }>>`
     SELECT id FROM ppc_auto_decrease_batches
     WHERE team_id = ${teamId} AND result->>'jobId' = ${jobId} LIMIT 1
   `;
   if (!batches[0]) return;
-  const link = await getTelegramLink(teamId, actorId);
-  if (!link?.enabled) return;
+  const link = (await getNoticeRecipients("auto_decrease")).find((person) => person.teamId === teamId && person.actorId === actorId);
+  if (!link) return;
   const html = lines
     .map((line) => escapeHtml(line).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>"))
     .join("\n");

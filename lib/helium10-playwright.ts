@@ -474,6 +474,8 @@ export async function validateHelium10Session(rawCookiesInput?: string): Promise
 export async function saveHelium10PlaywrightCookies(
   rawCookies: string,
   account: Helium10Account = "bulk",
+  /** Từ chối nếu cookie thuộc tài khoản H10 đang dùng ở mục này (tránh nạp nhầm file của mục khác). */
+  notSameAs?: Helium10Account,
 ): Promise<Helium10Config> {
   const storage = ACCOUNT_STORAGE[account];
   const parsed = parseHelium10Cookies(rawCookies);
@@ -486,6 +488,9 @@ export async function saveHelium10PlaywrightCookies(
   const check = await validateHelium10Session(rawCookies);
   if (!check.valid) {
     throw new Error(check.error || "Cookie Helium 10 không hợp lệ hoặc đã hết hạn.");
+  }
+  if (notSameAs && check.accountId && check.accountId === (await getHelium10PlaywrightConfig(notSameAs)).accountId) {
+    throw new Error("File cookie này thuộc tài khoản Helium 10 của mục khác, không nạp để tránh nhầm.");
   }
 
   const config: Helium10Config = {

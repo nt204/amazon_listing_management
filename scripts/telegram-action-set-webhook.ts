@@ -7,7 +7,7 @@ import { telegramActionConfig, telegramApi } from "@/lib/telegram-action-bot";
 
 async function main() {
   const [command = "info", baseArg] = process.argv.slice(2);
-  const { secret } = telegramActionConfig();
+  const { secret } = await telegramActionConfig();
   if (command === "set") {
     if (!secret) throw new Error("Thiếu PPC_ACTION_TELEGRAM_WEBHOOK_SECRET");
     const base = (baseArg || process.env.PPC_PUBLIC_URL || "https://ncehub.net").replace(/\/+$/, "");
