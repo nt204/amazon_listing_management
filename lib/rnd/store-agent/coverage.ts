@@ -1,13 +1,27 @@
 // Khép vòng quét → xét → báo cáo: cặp nào `quet` đưa ra cũng phải có quyết định (giữ, bỏ kèm lý do, để sau) thì mới được đưa báo cáo lên app.
 import type { AppReport } from "./app-report";
 import { pairId, splitNiches, type HistoryRow } from "./history";
-import { CROWD_LIMIT } from "./core";
-import { nicheKey, phoiMarket, type ScanItem } from "./scan";
+import { CROWD_LIMIT, ENOUGH_TESTED } from "./core";
+import { nicheKey, PAID_ENOUGH, phoiMarket, type ScanItem } from "./scan";
 
-/** Danh sách phải xét hết: `first` (các cặp đầu bảng của hai chiều), rồi MỌI cặp khách đã mua hoặc còn ít người bán mà đủ lượt tìm. Không cắt theo số lượng. */
-export function toReview(items: ScanItem[], first: ScanItem[]): ScanItem[] {
-  const seen = new Set(first);
-  return [...first, ...items.filter((i) => !seen.has(i) && (i.lane === "mua" || (i.crowd < CROWD_LIMIT && i.enough))).sort((a, b) => b.score - a.score)];
+/** Món mới có từ chừng này mẫu bán chạy thì ngách đang win có mua món đó. */
+const STRONG_ENOUGH = 2;
+
+/**
+ * Cặp đáng tốn công AI: còn ít người bán VÀ có một bằng chứng: kiểu ngách store win từ 3/4 (đủ lượt tìm), khách đã gõ rồi mua, hoặc ngách đang win có mua đúng món đó.
+ * Kiểu ngách từ 3/4 thì mẫu đầu win 65/105, thiếu bằng chứng chỉ 9–15% (đo 28/12/2026 trên 7 store).
+ */
+export function hasEvidence(i: ScanItem, minPaid = PAID_ENOUGH): boolean {
+  if (i.crowd >= CROWD_LIMIT) return false;
+  const kindWins = i.enough && i.like.tested >= ENOUGH_TESTED && i.like.win * 4 >= i.like.tested * 3;
+  return kindWins || i.paid >= minPaid || (i.direction !== "ngach_moi" && (i.strongHere ?? 0) >= STRONG_ENOUGH);
+}
+
+/** Gộp theo ngách: glass, acrylic, ceramic ornament của cùng một ngách chỉ phải nghĩ một lần. */
+export function byNiche(items: ScanItem[]): ScanItem[][] {
+  const groups = new Map<string, ScanItem[]>();
+  for (const i of items) groups.set(nicheKey(i.niche), [...(groups.get(nicheKey(i.niche)) ?? []), i]);
+  return Array.from(groups.values());
 }
 
 type Decided = Pick<AppReport, "ideas" | "rejected" | "later">;

@@ -320,23 +320,3 @@ export function scanStore(input: {
   items.sort((a, b) => b.score - a.score || b.item + b.gift - a.item - a.gift);
   return { items, steps, kinds, unmapped, makers: Array.from(makers).sort() };
 }
-
-/** Lấy `limit` cặp đầu: cặp khách đã mua đứng trước (tối đa 3/10), phần `explore` của chỗ còn lại dành cho kiểu store chưa có đủ kết quả, và không để một phôi × kiểu chiếm hết. */
-export function shortlist(items: ScanItem[], limit = 100, explore = 0.3, perKind = 30): ScanItem[] {
-  const take = (lane: ScanItem["lane"], max: number) => {
-    const used = new Map<string, number>();
-    return items.filter((i) => {
-      if (i.lane !== lane) return false;
-      const key = `${i.phoi}|${i.kind}`;
-      const n = (used.get(key) ?? 0) + 1;
-      used.set(key, n);
-      return n <= (lane === "win" && i.like.win * 4 >= i.like.tested * 3 ? perKind : Math.ceil(perKind / 4));
-    }).slice(0, max);
-  };
-  const bought = items.filter((i) => i.lane === "mua").sort((a, b) => b.paid - a.paid).slice(0, Math.round(limit * 0.3));
-  const room = limit - bought.length;
-  const tries = take("thu", Math.round(room * explore));
-  const wins = take("win", room - tries.length);
-  // Store ít kiểu win thì phần trống dành cho kiểu thử mới
-  return [...bought, ...wins, ...take("thu", room - wins.length)];
-}

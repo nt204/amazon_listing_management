@@ -125,29 +125,3 @@ export function mergeScans(phoi: ScanItem[], niche: ScanItem[]): ScanItem[] {
   const seen = new Set(phoi.map(id));
   return [...phoi, ...niche.filter((i) => !seen.has(id(i)))];
 }
-
-/**
- * Lấy `limit` cặp thêm phôi: cặp khách đã mua đứng trước, rồi chia đôi cho phôi store đã có và món mới (bên nào thiếu thì bên kia lấy chỗ).
- * Mỗi ngách tối đa `perNiche` phôi, để một ngách mạnh không chiếm hết.
- */
-export function shortlistPhoi(items: ScanItem[], limit = 60, perNiche = 6): ScanItem[] {
-  const used = new Map<string, number>();
-  const picked = new Set<ScanItem>();
-  const take = (from: ScanItem[], max: number) => {
-    let n = 0;
-    for (const i of from) {
-      if (n >= max || picked.size >= limit) break;
-      const had = used.get(i.niche) ?? 0;
-      if (picked.has(i) || had >= perNiche) continue;
-      used.set(i.niche, had + 1);
-      picked.add(i);
-      n += 1;
-    }
-  };
-  take(items.filter((i) => i.lane === "mua").sort((a, b) => b.paid - a.paid), limit);
-  const half = Math.ceil((limit - picked.size) / 2);
-  take(items.filter((i) => i.direction === "phoi_moi"), half);
-  take(items.filter((i) => i.direction === "ghep_win"), half);
-  take(items, limit);
-  return Array.from(picked);
-}

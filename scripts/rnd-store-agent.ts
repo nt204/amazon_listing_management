@@ -17,7 +17,7 @@
 //   … chup     --store=X                                             chụp biểu đồ Search Volume trên trang Helium 10 cho từ khoá hiện sẵn trong báo cáo đã save, đưa lên DB (200 từ một lượt tra; ảnh mới dưới 30 ngày thì bỏ qua)
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
-//   … quet     --store=X [--item=5000 --gift=10000] [--limit=100]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
+//   … quet     --store=X [--item=5000 --gift=10000] [--don=5]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
 //   … danh-dau --store=X --phoi= --niche="a|b" --status=approved|rejected|new [--reason=]   ghi quyết định vào lịch sử (DB local); --file=x.json ghi nhiều cặp một lần [{phoi, niche, reason}]
 //   … con-lai  --store=X [--phoi=a|b] [--limit=150] [--ban=v2]         cặp lần quet gần nhất đưa ra mà chưa giữ, chưa bỏ, chưa để sau; còn cặp nào thì publish từ chối
 //   … y-kien   --store=X                                             team R&D đã chọn Làm / Bỏ ý nào trên app, và vì sao bỏ
@@ -46,10 +46,10 @@ import {
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type DemandWord, iqOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
 } from "../lib/rnd/store-agent/core";
-import { coverageLine, toReview, undecided } from "../lib/rnd/store-agent/coverage";
+import { byNiche, coverageLine, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
 import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
-import { nicheKey, PAID_ENOUGH, ruleFromWins, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
-import { mergeScans, scanPhoi, shortlistPhoi } from "../lib/rnd/store-agent/scan-phoi";
+import { nicheKey, PAID_ENOUGH, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { mergeScans, scanPhoi } from "../lib/rnd/store-agent/scan-phoi";
 import { feeFor, hasSup, phoiCost, phoiMarketFacts, quoteOf, readSupRows, supName, supShort, type FeeRow, type PhoiLot, type SupRow } from "../lib/rnd/store-agent/phoi-cost";
 import { ideaPrice, phoiPriceOf, type PhoiPrice } from "../lib/rnd/store-agent/phoi-price";
 import { addSold, leadOf, nextMonth, orderBy, plPlan, type PhoiFacts, type Sold } from "../lib/rnd/store-agent/phoi-facts";
@@ -894,8 +894,7 @@ async function scanCommand() {
     return { need: new Map<ScanItem, string | null>(report.items.map((i) => { const key = pairId(i.phoi, nicheKey(i.niche)); return [i, waiting.get(key) ?? reviewNeed(history.get(key), i, now)]; })), first: before.size === 0 };
   });
   const open = report.items.filter((i) => need.get(i));
-  const topPhoi = shortlistPhoi(open.filter((i) => i.direction !== "ngach_moi"), Number(opt("limit-phoi") ?? 60));
-  const top = toReview(open, [...topPhoi, ...shortlist(open.filter((i) => i.direction === "ngach_moi"), Number(opt("limit") ?? 100))]);
+  const top = open.filter((i) => hasEvidence(i, minPaid) || need.get(i)!.startsWith("để sau")).sort((a, b) => b.score - a.score);
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
@@ -918,9 +917,9 @@ async function scanCommand() {
   if (report.unmapped.length) console.log(`(!) Phôi có win nhưng chưa quét được, cần khai báo trong PHOI_MARKET: ${report.unmapped.join(", ")}`);
   const count = (w: string) => open.filter((i) => need.get(i) === w).length;
   console.log(`\n== Lịch sử: ${report.items.length - open.length} cặp đã xét nên không đưa lại · mới ${count("mới")} · chưa xét ${count("chưa xét")} · bỏ đã lâu ${count("bỏ đã lâu")} · số đã đổi ${count("số đã đổi")} · để sau ${open.filter((i) => waiting.has(pairId(i.phoi, nicheKey(i.niche)))).length}/${waiting.size}`);
-  console.log(`== Khách đã gõ rồi mua từ ${minPaid} đơn: ${open.filter((i) => i.lane === "mua").length} cặp, giữ lại dù đông hay ít người tìm`);
-  const shown = top.slice(0, Number(opt("in") ?? 160));
-  console.log(`== Phải xét ${top.length} cặp (trong ${open.length} cặp qua lọc). In ${shown.length} cặp đầu, lấy tiếp từng đợt bằng con-lai`);
+  console.log(`== Khách đã gõ rồi mua từ ${minPaid} đơn: ${open.filter((i) => i.lane === "mua").length} cặp`);
+  const shown = top.slice(0, Number(opt("in") ?? 20));
+  console.log(`== Phải xét ${top.length} cặp, ${byNiche(top).length} ngách (trong ${open.length} cặp qua lọc): ít người bán và có bằng chứng. In ${shown.length} cặp đầu, lấy hết bằng con-lai`);
   line("hướng", "nhóm", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "mẫu bán mạnh mọi phôi", "đơn của store từ câu có tên này", "ngách đang win trên phôi", "mẫu bán mạnh của món này", "sup", "từ khoá", "vì sao đưa ra");
   for (const i of shown) line(i.direction, i.lane, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.strong ?? "—", i.paid, (i.winsOn ?? []).join(", ") || "—", i.strongHere ?? "—", i.direction === "ngach_moi" ? "—" : supOf(i), i.keywords.join(", "), why(i));
 }
@@ -1013,10 +1012,13 @@ async function openCommand() {
   console.log(`${store.name}: ${coverageLine(left.open, left.total)}`);
   const byPhoi = Object.entries(Object.groupBy(left.open, (i) => i.phoi)).map(([p, l]) => `${p} ${l!.length}`);
   if (left.open.length) console.log(`Theo phôi: ${byPhoi.join(", ")}`);
-  if (left.open.length) line("hướng", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "đơn của store", "ngách đang win trên phôi", "từ khoá");
   const phoi = opt("phoi")?.split("|").map((p) => p.trim());
-  const batch = left.open.filter((i) => !phoi || phoi.includes(i.phoi)).slice(0, Number(opt("limit") ?? 150));
-  for (const i of batch) line(i.direction, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.paid, (i.winsOn ?? []).join(", ") || "—", i.keywords.join("; "));
+  const batch = byNiche(left.open.filter((i) => !phoi || phoi.includes(i.phoi))).slice(0, Number(opt("limit") ?? 150));
+  if (batch.length) line("ngách", "kiểu", "đang win trên phôi", "từng phôi: win/đã thử kiểu này, m = mẫu đang bán, b = mẫu bán chạy, đ = đơn của store, t = lượt tìm món", "từ khoá");
+  for (const g of batch) {
+    line(g[0].niche, g[0].kind, (g.find((i) => i.winsOn)?.winsOn ?? []).join(", ") || "—",
+      g.map((i) => `${i.phoi} [${i.like.win}/${i.like.tested} m${i.crowd} b${i.strongHere ?? "?"} đ${i.paid} t${i.item}]`).join("; "), g[0].keywords.slice(0, 2).join("; "));
+  }
 }
 
 const SHOT_DIR = join(ROOT, "_market", "h10-shots");

@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { kindOf, UNKNOWN_KIND } from "../lib/rnd/store-agent/niche-kinds";
-import { coverageLine, toReview, undecided } from "../lib/rnd/store-agent/coverage";
+import { byNiche, coverageLine, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
 import { pairId, reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
-import { kindRecord, nicheKey, ruleFromWins, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { kindRecord, nicheKey, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 
 const pair = (niche: string, phoi: string, verdict: Verdict) => ({ niche, phoi, verdict }) as PairResult;
 let id = 0;
@@ -55,14 +55,6 @@ test("quét: khay nữ trang không gợi ý cho người nhận là nam", () =>
   const pairs = ["mom", "aunt", "grandma", "daughter"].map((n) => pair(n, "ceramic tray", "win"));
   const r = scanStore({ pairs, market: [...listings("uncle", 6, "mug"), ...listings("niece", 6, "mug")], keywords: [["uncle gifts", 9000], ["niece gifts", 9000]], rule });
   assert.deepEqual(names(r), ["niece"]);
-});
-
-test("rút gọn: chừa chỗ cho kiểu thử mới", () => {
-  const make = (lane: "win" | "thu", n: number) => Array.from({ length: n }, (_, i) => ({ lane, phoi: `p${i % 5}`, kind: `k${i % 7}`, niche: `${lane}${i}`, like: { win: 4, tested: 4 } }) as ScanItem);
-  const top = shortlist([...make("win", 200), ...make("thu", 200)], 100);
-  assert.equal(top.length, 100);
-  assert.equal(top.filter((i) => i.lane === "thu").length, 30);
-  assert.equal(shortlist([...make("win", 10), ...make("thu", 200)], 100).length, 100);
 });
 
 test("mức lượt tìm tự tính từ cặp win của store; quá ít cặp thì không đoán", () => {
@@ -135,10 +127,17 @@ test("khép vòng: cặp máy đưa ra phải được giữ, bỏ hoặc để 
   assert.equal(coverageLine(undecided(top, report, history("rejected")), top.length), "còn 2/7 cặp máy đưa ra chưa quyết: ngách mới cho phôi đang có 1, thêm phôi cho ngách đang win 1");
 });
 
-test("khép vòng: danh sách phải xét không bị cắt theo số lượng", () => {
-  const item = (niche: string, x: Partial<ScanItem> = {}) => ({ phoi: "glass ornament", niche, lane: "thu", crowd: 5, enough: true, score: 0.5, ...x }) as ScanItem;
-  const items = [item("a"), item("đông", { crowd: 90 }), item("ít người tìm", { enough: false }), item("đông mà khách đã mua", { crowd: 90, lane: "mua" }), item("b", { score: 0.9 }), ...Array.from({ length: 500 }, (_, i) => item(`n${i}`))];
-  const list = toReview(items, [items[0]]);
-  assert.deepEqual(list.slice(0, 3).map((i) => i.niche), ["a", "b", "đông mà khách đã mua"]);
-  assert.equal(list.length, 503);
+test("vòng lọc bằng chứng: ít người bán và có một trong ba bằng chứng", () => {
+  const item = (x: Partial<ScanItem> = {}) => ({ phoi: "glass ornament", niche: "a", direction: "ngach_moi", crowd: 5, enough: true, paid: 0, like: { win: 0, tested: 0 }, ...x }) as ScanItem;
+  const strong = { win: 3, tested: 4 };
+  assert.equal(hasEvidence(item()), false);
+  assert.equal(hasEvidence(item({ like: strong })), true);
+  assert.equal(hasEvidence(item({ like: strong, enough: false })), false);
+  assert.equal(hasEvidence(item({ like: { win: 2, tested: 4 } })), false);
+  assert.equal(hasEvidence(item({ like: { win: 3, tested: 3 } })), false);
+  assert.equal(hasEvidence(item({ paid: 5, enough: false })), true);
+  assert.equal(hasEvidence(item({ paid: 388, crowd: 30 })), false);
+  assert.equal(hasEvidence(item({ direction: "phoi_moi", strongHere: 2, enough: false })), true);
+  assert.equal(hasEvidence(item({ direction: "ngach_moi", strongHere: 9 })), false);
+  assert.deepEqual(byNiche([item(), item({ niche: "b" }), item({ phoi: "ornament" })]).map((g) => g.length), [2, 1]);
 });

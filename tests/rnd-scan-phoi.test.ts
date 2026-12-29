@@ -3,8 +3,8 @@ import test from "node:test";
 import type { AppIdea, AppReport } from "../lib/rnd/store-agent/app-report";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { reviewReport } from "../lib/rnd/store-agent/review";
-import { phoiMarket, scanStore, shortlist, type ScanItem } from "../lib/rnd/store-agent/scan";
-import { mergeScans, scanPhoi, shortlistPhoi } from "../lib/rnd/store-agent/scan-phoi";
+import { phoiMarket, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { mergeScans, scanPhoi } from "../lib/rnd/store-agent/scan-phoi";
 
 const pair = (niche: string, phoi: string, verdict: Verdict, profit = 100) => ({ niche, phoi, verdict, totals: { profit } }) as PairResult;
 let id = 0;
@@ -94,17 +94,6 @@ test("tên hãng, tên store không phải ngách: bỏ ở cả hai chiều qu�
   assert.deepEqual(r.makers, ["limima", "stanley deer", "tesla", "yeti"]);
   const won = [pair("yeti", "bullet tumbler", "win"), pair("firefighter", "bullet tumbler", "win")];
   assert.deepEqual(show(scanPhoi({ ...base, pairs: won, keywords: [["yeti whiskey glass", 9000], ["firefighter whiskey glass", 1500]] }).items), ["firefighter × whiskey glass"]);
-});
-
-test("rút gọn: khách đã mua đứng trước, tối đa 3/10; thêm phôi chia đều hai hướng, mỗi ngách có hạn", () => {
-  const make = (lane: ScanItem["lane"], n: number) => Array.from({ length: n }, (_, i) => ({ lane, phoi: `p${i}`, kind: `k${i}`, niche: `${lane}${i}`, paid: i, like: { win: 4, tested: 4 } }) as ScanItem);
-  const top = shortlist([...make("win", 200), ...make("mua", 50)], 100);
-  assert.equal(top.length, 100);
-  assert.deepEqual([top.filter((i) => i.lane === "mua").length, top[0].paid], [30, 49]);
-  const cross = (direction: ScanItem["direction"], n: number, niche: (i: number) => string) => Array.from({ length: n }, (_, i) => ({ lane: "thu", direction, phoi: `${direction}${i}`, niche: niche(i), paid: 0 }) as ScanItem);
-  const picked = shortlistPhoi([...cross("ghep_win", 50, (i) => `n${i}`), ...cross("phoi_moi", 50, (i) => `m${i}`)], 20);
-  assert.deepEqual([picked.length, picked.filter((i) => i.direction === "phoi_moi").length], [20, 10]);
-  assert.equal(shortlistPhoi(cross("phoi_moi", 50, () => "nurse"), 20).length, 6);
 });
 
 test("gộp hai chiều: cặp trùng giữ bên thêm phôi", () => {
