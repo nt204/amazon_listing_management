@@ -38,6 +38,12 @@ export function takenPhoiLabel<T extends Pick<ListingTemplateSummary, "id" | "sh
   return null;
 }
 
+/** Ký hiệu đầu SKU mà template nhận, gồm cả ký hiệu của các phôi dùng chung. */
+function templateSymbols(template: Pick<ListingTemplateSummary, "metadata">): string[] {
+  const { sku_symbol: own, shared_symbols: shared = {}, trello_labels: labels = [] } = template.metadata;
+  return [own, ...labels.map((label) => shared[normalizePhoiKey(label)])].filter((symbol): symbol is string => Boolean(symbol));
+}
+
 /** SKU của team: ký hiệu phôi + idea + design + mmdd, vd PB|T|T|1223|VT01C → "PB". */
 function skuSymbol(sku: string) {
   return sku.trim().toUpperCase().match(/^([A-Z0-9]{1,2})[A-Z]{2}\d{4}/)?.[1] ?? "";
@@ -53,7 +59,7 @@ export function templateForCard<T extends PhoiTemplate>(card: PhoiCard, template
   const byLabel = usable.filter((template) => template.metadata.trello_labels!.some((label) => labels.has(normalizePhoiKey(label))));
   if (byLabel.length) return byLabel.length === 1 ? byLabel[0] : null;
   const symbol = skuSymbol(card.parsed?.sku || card.name);
-  const bySku = symbol ? usable.filter((template) => template.metadata.sku_symbol === symbol) : [];
+  const bySku = symbol ? usable.filter((template) => templateSymbols(template as Pick<ListingTemplateSummary, "metadata">).includes(symbol)) : [];
   return bySku.length === 1 ? bySku[0] : null;
 }
 

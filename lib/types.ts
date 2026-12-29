@@ -404,6 +404,8 @@ export interface ListingTemplateMetadata {
   trello_labels?: string[];
   /** Ký hiệu phôi ở đầu SKU (TS, PB...), dùng khi thẻ thiếu nhãn. */
   sku_symbol?: string;
+  /** Ký hiệu SKU của các phôi dùng chung: khoá phôi (normalizePhoiKey) → ký hiệu. Chỉ có hiệu lực khi phôi còn trong trello_labels. */
+  shared_symbols?: Record<string, string>;
   /** Nạp từ sheet "link phôi" bằng scripts/import-phoi-templates.ts. */
   phoi_source?: "link-phoi";
   /** Ô Amazon tô đỏ mà bảng giá trị phôi không có. */

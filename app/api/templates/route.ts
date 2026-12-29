@@ -204,6 +204,7 @@ export async function POST(request: Request) {
       phoiMetadata = {
         trello_labels: labels,
         ...(replaced?.metadata.sku_symbol ? { sku_symbol: replaced.metadata.sku_symbol } : {}),
+        ...(replaced?.metadata.shared_symbols ? { shared_symbols: replaced.metadata.shared_symbols } : {}),
         ...(replaced?.metadata.phoi_source ? { phoi_source: replaced.metadata.phoi_source } : {}),
       };
     }

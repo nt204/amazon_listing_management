@@ -17,7 +17,7 @@ import { getDatabaseClient, listAmazonShops, listBrandProfiles, listListingTempl
 import { prepareStandaloneListingTemplate } from "@/lib/excel-automation";
 import { readSpreadsheetRange } from "@/lib/google/sheets";
 import { channelPhoiKey } from "@/lib/listing-channel";
-import { phoiLabels } from "@/lib/phoi-template";
+import { phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
 
 const DEFAULT_SHEET_ID = "1OyerhuuPCYrVl-nzzD_kWZasIMCzowYOzIPZc_kLhV4";
 const DEFAULT_BRAND = "Fastpeace";
@@ -155,6 +155,8 @@ async function main() {
     const phoiKey = channelPhoiKey(key(label), "FBM");
     const current = existing.find((item) => item.phoi_key === phoiKey);
     if (current?.metadata.phoi_source && !force) { report("đã có"); continue; }
+    const sharedBy = current ? null : takenPhoiLabel([label], existing, { shopId: shop?.id ?? "" });
+    if (sharedBy) { report(`đang dùng chung template "${sharedBy.template.name}"`); continue; }
 
     try {
       const cacheKey = `${fileId}:${column}`;
@@ -194,6 +196,7 @@ async function main() {
           metadata: {
             ...metadata, is_blank: false, is_ready: true, listing_mode: "standalone", sales_channel: "FBM",
             variation: { theme: "COLOR" }, trello_labels: phoiLabels(label, current?.metadata.trello_labels), sku_symbol: text(row[2]).toUpperCase(), phoi_source: "link-phoi",
+            ...(current?.metadata.shared_symbols ? { shared_symbols: current.metadata.shared_symbols } : {}),
           },
           workbook: result.workbook,
         });

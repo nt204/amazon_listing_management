@@ -73,3 +73,11 @@ test("one template can serve several blanks, and a blank belongs to one template
   assert.equal(takenPhoiLabel(["MUG"], [shared], { id: "ornament", shopId: "shop" }), null);
   assert.equal(takenPhoiLabel(["MUG"], [shared], { shopId: "other" }), null);
 });
+
+test("a shared blank keeps its own SKU symbol while it stays on the template", () => {
+  const shared = typed("ornament", "HANGING_ORNAMENT", "Glass Ornament", "HO");
+  const metadata = { ...shared.metadata, trello_labels: ["Glass Ornament", "Acrylic Ornament"], shared_symbols: { "acrylic-ornament": "AO" } };
+  assert.equal(templateForCard(card("AOTT1221VT01C"), [{ ...shared, metadata }])?.id, "ornament");
+  assert.equal(templateForCard(card("HOTT1221VT01C"), [{ ...shared, metadata }])?.id, "ornament");
+  assert.equal(templateForCard(card("AOTT1221VT01C"), [{ ...shared, metadata: { ...metadata, trello_labels: ["Glass Ornament"] } }]), null);
+});

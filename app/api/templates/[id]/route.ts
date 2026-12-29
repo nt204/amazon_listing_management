@@ -139,7 +139,7 @@ async function saveEditedTemplate(
     metadata: {
       ...template.metadata,
       ...metadata,
-      ...(newPhoiName ? { sku_symbol: undefined, phoi_source: undefined } : {}),
+      ...(newPhoiName ? { sku_symbol: undefined, shared_symbols: undefined, phoi_source: undefined } : {}),
       ...(labels ? { trello_labels: labels } : {}),
       ...(channel ? { sales_channel: channel } : {}),
       variation,
