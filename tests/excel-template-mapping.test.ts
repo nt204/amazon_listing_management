@@ -352,6 +352,71 @@ workbook.save(sys.argv[1])
   }
 });
 
+test("an FBM template never asks for Color and writes the SKU of each row", () => {
+  const directory = mkdtempSync(join(tmpdir(), "template-auto-color-test-"));
+  const [template, payload, prepared, filled] = ["blank.xlsx", "payload.json", "prepared.xlsx", "filled.xlsx"].map((name) => join(directory, name));
+  const run = (...args: string[]) => execFileSync("python3", [automationScript, ...args], { encoding: "utf8", stdio: "pipe" });
+  type Scan = { required_fields: Array<{ label: string; optional: boolean }>; prefilled_fields: Array<{ label: string }> };
+  const scan = (file: string, options: object) => {
+    writeFileSync(payload, JSON.stringify({ include_setup_fields: true, show_existing_setup_fields: true, ...options }));
+    return JSON.parse(run("scan_required_fields", file, payload)) as Scan;
+  };
+  try {
+    execFileSync("python3", ["-c", String.raw`
+import sys
+from openpyxl import Workbook
+from openpyxl.worksheet.datavalidation import DataValidation
+
+workbook = Workbook()
+sheet = workbook.active
+sheet.title = "Template"
+sheet["A1"] = "settings=attributeRow=3&labelRow=2&dataRow=4&contributorId=amzn1.cr.o.SHOPA&ptds=U0hJUlQ%3D"
+m = "[marketplace_id=ATVPDKIKX0DER]"
+cells = [
+    ("contribution_sku#1.value", None), ("product_type#1.value", "SHIRT"), (f"item_name{m}#1.value", None),
+    (f"product_description{m}#1.value", None), (f"generic_keyword{m}#1.value", None),
+    *[(f"bullet_point{m}#{i}.value", None) for i in range(1, 6)],
+    (f"color{m}#1.standardized_values#1", None), (f"color{m}#1.value", "Red"), (f"material{m}#1.value", None),
+    (f"main_product_image_locator{m}#1.media_location", None), (f"brand{m}#1.value", None),
+]
+for column, (header, value) in enumerate(cells, 1):
+    sheet.cell(2, column).value = header.split("[")[0]
+    sheet.cell(3, column).value = header
+    sheet.cell(4, column).value = value
+colors = DataValidation(type="list", formula1='"Blue,Multicolor"')
+sheet.add_data_validation(colors)
+colors.add("K4:K100")
+workbook.save(sys.argv[1])
+`, template], { stdio: "pipe" });
+
+    const labels = (result: Scan) => [...result.required_fields, ...result.prefilled_fields].map((field) => field.label);
+    assert.ok(labels(scan(template, {})).includes("Color"), "FBA vẫn hỏi Color");
+    const fbm = scan(template, { auto_color: true });
+    assert.ok(!labels(fbm).some((label) => /color/i.test(label)), "FBM không hỏi Color");
+    assert.equal(fbm.required_fields.find((field) => field.label === "Material")?.optional, false);
+    assert.equal(
+      scan(template, { auto_color: true, saved_template: true }).required_fields.find((field) => field.label === "Material")?.optional, true,
+      "template đã lưu thiếu Material vẫn sửa tiếp được",
+    );
+
+    writeFileSync(payload, JSON.stringify({ brand_name: "B", field_values: {}, auto_color: true }));
+    run("prepare_standalone", template, payload, prepared);
+    writeFileSync(payload, JSON.stringify({ items: ["TSTT1221VT06C", "HOTT1221VT01C"].map((sku) => ({
+      sku, brand: "B", listing: { title: "T", description: "D", bullet_points: ["1"], backend_search_terms: "k" },
+    })) }));
+    run("fill", prepared, payload, filled);
+    const rows = JSON.parse(execFileSync("python3", ["-c", String.raw`
+import json, sys
+from openpyxl import load_workbook
+sheet = load_workbook(sys.argv[1])["Template"]
+print(json.dumps([[sheet.cell(row, column).value for column in (1, 11, 12)] for row in (4, 5)]))
+`, filled], { encoding: "utf8" }));
+    assert.deepEqual(rows, [["TSTT1221VT06C", "Multicolor", "TSTT1221VT06C"], ["HOTT1221VT01C", "Multicolor", "HOTT1221VT01C"]]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("a size list follows the chosen size class like Excel does", () => {
   const directory = mkdtempSync(join(tmpdir(), "template-dependent-options-test-"));
   const template = join(directory, "sizes.xlsx");

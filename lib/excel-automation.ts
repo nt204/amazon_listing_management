@@ -131,6 +131,10 @@ export async function scanStandaloneTemplateFields(
     showExistingSetupFields?: boolean;
     clearProductFields?: boolean;
     clearedFields?: string[];
+    /** Color tự lấy SKU của từng dòng, không hỏi người nạp (FBM). */
+    autoColor?: boolean;
+    /** Sửa template đã lưu: ô tool hỏi thêm mà Amazon không đòi thì được để trống. */
+    savedTemplate?: boolean;
   } = {},
 ): Promise<StandaloneTemplateFieldScan> {
   const extension = extname(filename).toLowerCase();
@@ -146,6 +150,8 @@ export async function scanStandaloneTemplateFields(
       || options.includeSetupFields
       || options.showExistingSetupFields
       || options.clearProductFields
+      || options.autoColor
+      || options.savedTemplate
       || options.clearedFields?.length
     ) {
       const payloadPath = join(directory, "field-values.json");
@@ -154,6 +160,8 @@ export async function scanStandaloneTemplateFields(
         include_setup_fields: options.includeSetupFields === true,
         show_existing_setup_fields: options.showExistingSetupFields === true,
         clear_product_fields: options.clearProductFields === true,
+        auto_color: options.autoColor === true,
+        saved_template: options.savedTemplate === true,
         cleared_fields: options.clearedFields || [],
       }), "utf8");
       args.push(payloadPath);
@@ -173,6 +181,8 @@ export async function prepareStandaloneListingTemplate(
     variationTheme?: string;
     /** Nạp theo bảng giá trị phôi: ô còn thiếu thì để trống, trả tên ô trong metadata.missing_fields. */
     allowMissing?: boolean;
+    autoColor?: boolean;
+    savedTemplate?: boolean;
   },
 ): Promise<{ workbook: Buffer; metadata: ListingTemplateMetadata & { product_type: string } }> {
   const extension = extname(filename).toLowerCase();
@@ -192,6 +202,8 @@ export async function prepareStandaloneListingTemplate(
         variation_theme: input.variationTheme || "",
         include_setup_fields: !input.allowMissing,
         allow_missing: input.allowMissing || false,
+        auto_color: input.autoColor || false,
+        saved_template: input.savedTemplate || false,
         show_existing_setup_fields: false,
       }), "utf8"),
     ]);

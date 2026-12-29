@@ -9,6 +9,35 @@ export function hasPhoiLabels(template: Pick<ListingTemplateSummary, "metadata">
   return Boolean(template.metadata?.trello_labels?.length);
 }
 
+/** Nhãn thẻ mà template nhận: tên phôi của nó, rồi tới các phôi dùng chung. */
+export function phoiLabels(phoiName: string, shared: readonly string[] = []): string[] {
+  const byKey = new Map<string, string>();
+  for (const label of [phoiName, ...shared]) {
+    const key = normalizePhoiKey(label);
+    if (key && !byKey.has(key)) byKey.set(key, label.trim());
+  }
+  return [...byKey.values()];
+}
+
+/** Phôi dùng chung = nhãn của template trừ chính tên phôi. */
+export function sharedPhoiOf(template: Pick<ListingTemplateSummary, "metadata" | "phoi_name">): string[] {
+  return phoiLabels(template.phoi_name, template.metadata?.trello_labels).slice(1);
+}
+
+/** Nhãn đã thuộc template khác cùng shop: hai template cùng nhận một nhãn thì thẻ không tự chọn được cái nào. */
+export function takenPhoiLabel<T extends Pick<ListingTemplateSummary, "id" | "shop_id" | "metadata" | "name">>(
+  labels: readonly string[], templates: readonly T[], own: { id?: string; shopId: string },
+): { label: string; template: T } | null {
+  for (const label of labels) {
+    const key = normalizePhoiKey(label);
+    const template = templates.find((other) => other.id !== own.id && other.shop_id === own.shopId
+      && other.metadata?.sales_channel === "FBM"
+      && other.metadata.trello_labels?.some((taken) => normalizePhoiKey(taken) === key));
+    if (template) return { label, template };
+  }
+  return null;
+}
+
 /** SKU của team: ký hiệu phôi + idea + design + mmdd, vd PB|T|T|1223|VT01C → "PB". */
 function skuSymbol(sku: string) {
   return sku.trim().toUpperCase().match(/^([A-Z0-9]{1,2})[A-Z]{2}\d{4}/)?.[1] ?? "";

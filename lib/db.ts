@@ -2182,7 +2182,7 @@ export async function saveAmazonShop(
 
 export async function resolveAmazonShopFromTemplate(
   scope: DataScope,
-  input: { contributorId: string; shopKey: string; brandName: string },
+  input: { contributorId: string; shopKey: string; brandName: string; brandProfileId?: string },
 ): Promise<AmazonShopSummary> {
   await ensureSchema();
   const sql = getDatabase();
@@ -2191,6 +2191,8 @@ export async function resolveAmazonShopFromTemplate(
   const brandName = input.brandName.trim();
   if (!contributorId) throw new Error("File không chứa mã nhận diện shop Amazon (contributorId).");
   if (!brandName) throw new Error("Chưa xác định Brand đang nhận template.");
+  // Brand trên Amazon có thể khác tên shop (shop Ekaspeek bán brand TULYSOIRIA): shop đang giữ template của brand là đúng shop.
+  const brandProfileId = input.brandProfileId || null;
 
   const matches = await sql<AmazonShopSummary[]>`
     SELECT shop.id::text, shop.name, shop.seller_id, shop.contributor_id,
@@ -2209,7 +2211,12 @@ export async function resolveAmazonShopFromTemplate(
     LIMIT 1
   `;
   if (matches[0]) {
-    if (matches[0].name.localeCompare(brandName, undefined, { sensitivity: "accent" }) !== 0) {
+    const [ownsBrand] = await sql`
+      SELECT 1 FROM listing_templates
+      WHERE team_id = ${scope.teamId} AND shop_id = ${matches[0].id} AND brand_profile_id = ${brandProfileId}
+      LIMIT 1
+    `;
+    if (!ownsBrand && matches[0].name.localeCompare(brandName, undefined, { sensitivity: "accent" }) !== 0) {
       const updated = await sql<AmazonShopSummary[]>`
         UPDATE amazon_shops
         SET name = ${brandName}, updated_at = NOW()
@@ -2231,9 +2238,15 @@ export async function resolveAmazonShopFromTemplate(
       ON template.team_id = shop.team_id AND template.shop_id = shop.id
     WHERE shop.team_id = ${scope.teamId}
       AND shop.is_unassigned = FALSE
-      AND LOWER(shop.name) = LOWER(${brandName})
+      AND (
+        LOWER(shop.name) = LOWER(${brandName})
+        OR (shop.contributor_id = '' AND EXISTS (
+          SELECT 1 FROM listing_templates AS own
+          WHERE own.team_id = shop.team_id AND own.shop_id = shop.id AND own.brand_profile_id = ${brandProfileId}
+        ))
+      )
     GROUP BY shop.id
-    ORDER BY shop.created_at ASC
+    ORDER BY (LOWER(shop.name) = LOWER(${brandName})) DESC, shop.created_at ASC
   `;
 
   if (brandAccounts[0]) {

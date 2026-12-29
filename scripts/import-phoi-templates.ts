@@ -7,7 +7,7 @@
 // Xử lý file nặng (~1 phút/file) nên kết quả được giữ lại trong --dir: chạy thử ở máy khác rồi chép thư mục lên server thì
 // server chỉ còn ghi DB.
 //
-// Dùng: node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/import-phoi-templates.ts --dir=<thư mục tải file> [--brand=Fastpeace] [--sheet=<id|url>] [--only="A,B"] [--force] [--apply]
+// Dùng: node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/import-phoi-templates.ts --dir=<thư mục tải file> [--brand=Fastpeace] [--shop=<tên shop nếu khác brand>] [--sheet=<id|url>] [--only="A,B"] [--force] [--apply]
 import { createHash, createSign } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -17,6 +17,7 @@ import { getDatabaseClient, listAmazonShops, listBrandProfiles, listListingTempl
 import { prepareStandaloneListingTemplate } from "@/lib/excel-automation";
 import { readSpreadsheetRange } from "@/lib/google/sheets";
 import { channelPhoiKey } from "@/lib/listing-channel";
+import { phoiLabels } from "@/lib/phoi-template";
 
 const DEFAULT_SHEET_ID = "1OyerhuuPCYrVl-nzzD_kWZasIMCzowYOzIPZc_kLhV4";
 const DEFAULT_BRAND = "Fastpeace";
@@ -92,6 +93,7 @@ async function main() {
   const rawSheet = option("sheet");
   const sheetId = rawSheet ? (rawSheet.match(/\/d\/([\w-]{20,})/)?.[1] ?? rawSheet) : DEFAULT_SHEET_ID;
   const brandInput = option("brand") || DEFAULT_BRAND;
+  const shopInput = option("shop") || brandInput;
   const dir = option("dir");
   if (!dir) throw new Error("Thiếu --dir=<thư mục tải file>.");
   await mkdir(dir, { recursive: true });
@@ -129,10 +131,10 @@ async function main() {
   if (apply && !team) throw new Error(`Chưa có brand ${brandInput}.`);
   const scope = { teamId: team?.team_id ?? "default", actorId: "import-phoi" };
   const brand = team ? (await listBrandProfiles(scope)).find((item) => item.name.toLowerCase() === brandInput.toLowerCase()) : undefined;
-  let shop = team ? (await listAmazonShops(scope)).find((item) => item.name.toLowerCase() === brandInput.toLowerCase()) : undefined;
+  let shop = team ? (await listAmazonShops(scope)).find((item) => item.name.toLowerCase() === shopInput.toLowerCase()) : undefined;
   if (apply && !brand) throw new Error(`Chưa có brand ${brandInput}.`);
   if (apply && brand && !shop) {
-    shop = await saveAmazonShop(scope, { name: brand.name });
+    shop = await saveAmazonShop(scope, { name: option("shop") || brand.name });
     console.log(`Đã tạo shop ${shop.name} (${shop.id}).`);
   }
   const effectiveBrandName = brand?.name ?? brandInput;
@@ -191,7 +193,7 @@ async function main() {
           originalFilename: `${templateName}${result.extension}`, fileExtension: result.extension, productType,
           metadata: {
             ...metadata, is_blank: false, is_ready: true, listing_mode: "standalone", sales_channel: "FBM",
-            variation: { theme: "COLOR" }, trello_labels: [label], sku_symbol: text(row[2]).toUpperCase(), phoi_source: "link-phoi",
+            variation: { theme: "COLOR" }, trello_labels: phoiLabels(label, current?.metadata.trello_labels), sku_symbol: text(row[2]).toUpperCase(), phoi_source: "link-phoi",
           },
           workbook: result.workbook,
         });

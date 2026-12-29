@@ -3,7 +3,8 @@ import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-gu
 import { getListingTemplate, listListingTemplates, saveListingTemplate } from "@/lib/db";
 import { scanStandaloneTemplateFields } from "@/lib/excel-automation";
 import { channelPhoiKey } from "@/lib/listing-channel";
-import { clearedFieldsSchema, phoiNameSchema, prepareTemplateForSave, templateFieldValuesSchema, variationSchema } from "@/lib/listing-template-save";
+import { clearedFieldsSchema, phoiNameSchema, prepareTemplateForSave, sharedPhoiSchema, templateFieldValuesSchema, variationSchema } from "@/lib/listing-template-save";
+import { phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
 import type { SalesChannel } from "@/lib/types";
 import { z } from "zod";
 
@@ -16,6 +17,7 @@ const editTemplateSchema = z.object({
   field_values: templateFieldValuesSchema,
   cleared_fields: clearedFieldsSchema,
   variation: variationSchema.optional(),
+  shared_phoi: sharedPhoiSchema.optional(),
 }).strict();
 
 const duplicateTemplateSchema = editTemplateSchema.extend({
@@ -58,6 +60,8 @@ export async function GET(request: Request, context: TemplateRouteContext) {
       includeSetupFields: true,
       showExistingSetupFields: true,
       clearedFields: edits.data.cleared_fields,
+      autoColor: template.metadata?.sales_channel === "FBM",
+      savedTemplate: true,
     });
     return Response.json({
       required_fields: scan.required_fields,
@@ -99,11 +103,26 @@ async function saveEditedTemplate(
       name: `${template.shop_name} - ${newPhoiName}${channel === "FBM" ? " (FBM)" : ""}`,
     };
   }
+  // Bản sao chỉ nhận thẻ theo tên phôi mới; giữ nhãn cũ thì hai template tranh nhau một phôi.
+  const labels = channel === "FBM"
+    ? phoiLabels(identity.phoiName, newPhoiName ? [] : payload.shared_phoi ?? template.metadata?.trello_labels)
+    : undefined;
+  if (labels) {
+    const kept = new Set((newPhoiName ? [] : template.metadata?.trello_labels ?? []).map(normalizePhoiKey));
+    const taken = takenPhoiLabel(
+      labels.filter((label) => !kept.has(normalizePhoiKey(label))),
+      await listListingTemplates(scope),
+      { id: newPhoiName ? undefined : template.id, shopId: template.shop_id },
+    );
+    if (taken) throw new ApiError(`Phôi "${taken.label}" đang dùng template "${taken.template.name}". Hãy bỏ phôi khỏi template đó trước.`, 409);
+  }
   const prepared = await prepareTemplateForSave(template.workbook, filename, {
     brandName: template.brand_name,
     fieldValues: payload.field_values,
     clearedFields: payload.cleared_fields,
     variationTheme: variation?.theme,
+    autoColor: channel === "FBM",
+    savedTemplate: true,
   });
   if ("failure" in prepared) return prepared.failure;
   const { product_type: productType, ...metadata } = prepared.metadata;
@@ -120,6 +139,8 @@ async function saveEditedTemplate(
     metadata: {
       ...template.metadata,
       ...metadata,
+      ...(newPhoiName ? { sku_symbol: undefined, phoi_source: undefined } : {}),
+      ...(labels ? { trello_labels: labels } : {}),
       ...(channel ? { sales_channel: channel } : {}),
       variation,
       is_blank: false,

@@ -3,7 +3,7 @@ import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-gu
 import { normalizePhoiKey } from "@/lib/amazon-template-catalog";
 import { channelPhoiKey } from "@/lib/listing-channel";
 import { scanStandaloneTemplateFields } from "@/lib/excel-automation";
-import { clearedFieldsSchema, phoiNameSchema, prepareTemplateForSave, templateFieldValuesSchema, variationSchema } from "@/lib/listing-template-save";
+import { clearedFieldsSchema, phoiNameSchema, prepareTemplateForSave, sharedPhoiSchema, templateFieldValuesSchema, variationSchema } from "@/lib/listing-template-save";
 import {
   deleteListingTemplate,
   getBrandProfile,
@@ -15,6 +15,7 @@ import {
   saveBrandProfile,
   saveListingTemplate,
 } from "@/lib/db";
+import { phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
 import type { BrandProfile, ListingTemplateMetadata } from "@/lib/types";
 import { z } from "zod";
 
@@ -72,6 +73,7 @@ export async function POST(request: Request) {
       }
     }
     const mode = String(formData.get("mode") || "save");
+    const salesChannel = formData.get("sales_channel") === "FBM" ? "FBM" : "FBA";
     const includeSetupFields = mode === "save" || String(formData.get("include_setup_fields") || "") === "true";
     const showExistingSetupFields = mode === "scan"
       && String(formData.get("show_existing_setup_fields") || "") === "true";
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
       showExistingSetupFields,
       clearProductFields: showExistingSetupFields,
       clearedFields,
+      autoColor: salesChannel === "FBM",
     }).catch((error: unknown) => {
       console.error("[templates] Không đọc được template:", error);
       throw new ApiError(error instanceof Error ? error.message : "Không đọc được file template Amazon.", 400);
@@ -166,13 +169,44 @@ export async function POST(request: Request) {
         contributorId: scan.contributor_id,
         shopKey: scan.shop_key,
         brandName,
+        brandProfileId: finalBrandProfileId,
       });
     } catch (error) {
       throw new ApiError(error instanceof Error ? error.message : "Không thể xác minh tài khoản của Brand.", 409);
     }
     const phoiName = parsedPhoiName.data;
-    const salesChannel = formData.get("sales_channel") === "FBM" ? "FBM" : "FBA";
     const phoiKey = channelPhoiKey(normalizePhoiKey(phoiName), salesChannel);
+    const catalog = await listListingTemplates(scope);
+    // Nạp lại file cho phôi đã có: giữ các phôi dùng chung và ký hiệu SKU đang khai.
+    const replaced = catalog.find((other) => other.shop_id === shop.id
+      && other.brand_name.toLowerCase() === brandName.toLowerCase()
+      && other.phoi_key.toLowerCase() === phoiKey);
+    let phoiMetadata: Partial<ListingTemplateMetadata> = {};
+    if (salesChannel === "FBM") {
+      let shared = replaced?.metadata.trello_labels ?? [];
+      if (formData.has("shared_phoi")) {
+        let raw: unknown = null;
+        try {
+          raw = JSON.parse(String(formData.get("shared_phoi")));
+        } catch {
+          // Sai định dạng thì schema bên dưới báo lỗi.
+        }
+        const parsed = sharedPhoiSchema.safeParse(raw);
+        if (!parsed.success) throw new ApiError("Danh sách phôi dùng chung không hợp lệ.", 400);
+        shared = parsed.data;
+      }
+      const labels = phoiLabels(phoiName, shared);
+      const kept = new Set((replaced?.metadata.trello_labels ?? []).map(normalizePhoiKey));
+      const taken = takenPhoiLabel(
+        labels.filter((label) => !kept.has(normalizePhoiKey(label))), catalog, { id: replaced?.id, shopId: shop.id },
+      );
+      if (taken) throw new ApiError(`Phôi "${taken.label}" đang dùng template "${taken.template.name}". Hãy bỏ phôi khỏi template đó trước.`, 409);
+      phoiMetadata = {
+        trello_labels: labels,
+        ...(replaced?.metadata.sku_symbol ? { sku_symbol: replaced.metadata.sku_symbol } : {}),
+        ...(replaced?.metadata.phoi_source ? { phoi_source: replaced.metadata.phoi_source } : {}),
+      };
+    }
 
     let rawFieldValues: unknown = {};
     try {
@@ -197,6 +231,7 @@ export async function POST(request: Request) {
       fieldValues: parsedFieldValues.data,
       clearedFields,
       variationTheme: variation?.theme,
+      autoColor: salesChannel === "FBM",
     });
     if ("failure" in prepared) return prepared.failure;
     const workbook = prepared.workbook;
@@ -209,6 +244,7 @@ export async function POST(request: Request) {
       listing_mode: "standalone",
       sales_channel: salesChannel,
       variation,
+      ...phoiMetadata,
     };
 
     const name = `${shop.name} - ${phoiName}${salesChannel === "FBM" ? " (FBM)" : ""}`;

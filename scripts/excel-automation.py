@@ -1166,6 +1166,31 @@ def blank_template_setup_field(column_name: str, label: str) -> tuple[str, str] 
     return None
 
 
+AUTO_COLOR_PATTERN = re.compile(r"^colou?r(?:_name)?(?:\[|#|$)")
+
+
+def fill_auto_color(
+    workbook: Any, worksheet: Any, target_row: int, columns: dict[str, int], product_type: str,
+) -> set[str]:
+    """Template FBM: Color là SKU của từng dòng nên không hỏi người nạp. Trả các cột đã tự điền."""
+    filled: set[str] = set()
+    for name, index in columns.items():
+        if not AUTO_COLOR_PATTERN.match(name):
+            continue
+        cell = worksheet.cell(target_row, index)
+        if "standardized_values" in name:
+            # Color Map chỉ nhận giá trị trong danh sách của Amazon; không có Multicolor thì vẫn hỏi.
+            options = extract_valid_options_for_column(workbook, worksheet, index, name, product_type)
+            multicolor = next((option for option in options if option.casefold() in ("multicolor", "multi")), "")
+            if name.endswith("#1") and not cell_text(cell.value) and multicolor:
+                cell.value = multicolor
+                filled.add(name)
+        elif name.endswith("#1.value") or "#" not in name:
+            cell.value = "STANDALONE_TEMPLATE"
+            filled.add(name)
+    return filled
+
+
 def required_template_fields(template_path: Path, payload_path: Path | None = None) -> dict[str, Any]:
     keep_vba = template_path.suffix.lower() == ".xlsm"
     workbook = load_workbook(template_path, read_only=False, data_only=False, keep_vba=keep_vba)
@@ -1205,6 +1230,11 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
         for column_name, val in field_values.items():
             if column_name in columns and val is not None and str(val).strip():
                 worksheet.cell(target_row, columns[column_name]).value = str(val).strip()
+
+    auto_colors: set[str] = set()
+    if payload_data.get("auto_color") is True:
+        auto_colors = fill_auto_color(workbook, worksheet, target_row, columns, scan["product_type"])
+        prefilled_fields = [field for field in prefilled_fields if field["id"] not in auto_colors]
 
     def color_is_red(color: Any) -> bool:
         if color is None or getattr(color, "type", None) != "rgb":
@@ -1559,7 +1589,7 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
     managed_count = 0
     added_blank_setup_fields: set[str] = set()
     for column_name, column_index in sorted(columns.items(), key=lambda entry: entry[1]):
-        if is_system_managed_template_column(column_name):
+        if is_system_managed_template_column(column_name) or column_name in auto_colors:
             managed_count += 1
             continue
 
@@ -1571,6 +1601,9 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
 
         existing_value = cell_text(worksheet.cell(target_row, column_index).value)
         if existing_value and not (is_blank_setup_field and show_existing_setup_fields):
+            # Đã điền ở cột này thì không hỏi lại ở cột trùng loại phía sau (áo, tất có hai cột Fabric Type).
+            if is_blank_setup_field:
+                added_blank_setup_fields.add(setup_field[0])
             continue
 
         if column_index not in active_red_columns and not is_blank_setup_field:
@@ -1597,11 +1630,11 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
                 default_product_id_type(options) if PRODUCT_ID_TYPE_PATTERN.match(column_name) else ""
             ),
             # Tool hỏi thêm Item Shape, nhưng loại hàng như áo thì Amazon không bắt buộc và không có danh sách.
+            # Template đã lưu (nạp từ sheet) có thể trống các ô này: Amazon không đòi thì không chặn lần sửa sau.
             "optional": bool(
                 is_blank_setup_field
-                and setup_field[0] == "item_shape"
                 and column_index not in active_red_columns
-                and not options
+                and (payload_data.get("saved_template") is True or (setup_field[0] == "item_shape" and not options))
             ),
         })
         if is_blank_setup_field and setup_field:
@@ -1764,6 +1797,8 @@ def prepare_standalone_template(
                 except ValueError:
                     pass
             worksheet.cell(target_row, column_index).value = value
+    if payload.get("auto_color") is True:
+        fill_auto_color(workbook, worksheet, target_row, columns, scan["product_type"])
     shipping_column = optional_column(columns, "merchant_shipping_group")
     if allow_missing and shipping_column is not None:
         # Nhóm ship shop tạo sau khi tải file nên chưa có trong danh sách của file: ghi dấu để lúc xuất listing không chặn.

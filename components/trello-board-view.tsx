@@ -71,7 +71,7 @@ const AutoMockupGenerator = dynamic(
 import { downloadOriginalTrelloImage } from "@/lib/trello-image-client";
 import { readNdjsonStream } from "@/lib/read-ndjson-stream";
 import { runWithConcurrency } from "@/lib/run-with-concurrency";
-import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, hasPhoiLabels, templateForCard } from "@/lib/phoi-template";
+import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, hasPhoiLabels, sharedPhoiOf, templateForCard } from "@/lib/phoi-template";
 import {
   isTemplateReady,
   normalizePhoiKey,
@@ -663,6 +663,8 @@ export function TrelloBoardView({
   const [showAddTemplateModal, setShowAddTemplateModal] = useState(false);
   const [newTemplateFile, setNewTemplateFile] = useState<File | null>(null);
   const [newTemplatePhoiName, setNewTemplatePhoiName] = useState("");
+  // Chỉ FBM, lúc sửa: các phôi khác dùng chung template này, cách nhau dấu phẩy.
+  const [templateSharedPhoi, setTemplateSharedPhoi] = useState("");
   const [pendingTemplateUpdate, setPendingTemplateUpdate] = useState<ListingTemplateSummary | null>(null);
   // Nhân bản: mở như sửa nhưng phải đặt tên phôi mới và lưu thành template khác.
   const [duplicatingTemplate, setDuplicatingTemplate] = useState(false);
@@ -874,6 +876,7 @@ export function TrelloBoardView({
     const formData = new FormData();
     formData.append("template", source);
     formData.append("mode", "scan");
+    formData.append("sales_channel", salesChannel ?? "FBA");
     formData.append("include_setup_fields", "true");
     formData.append("show_existing_setup_fields", "true");
     formData.append("field_values", edits.field_values);
@@ -986,6 +989,8 @@ export function TrelloBoardView({
     }
   };
 
+  const editsSharedPhoi = !duplicatingTemplate && pendingTemplateUpdate?.metadata?.sales_channel === "FBM";
+
   const handleAddTemplate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!brandProfileId || !selectedBrandName) {
@@ -1010,6 +1015,9 @@ export function TrelloBoardView({
         Object.entries(templateFieldValues).filter(([id, value]) => value.trim() && value !== savedValues.get(id)),
       );
       const clearedFields = [...savedValues.keys()].filter((id) => !templateFieldValues[id]?.trim());
+      const sharedPhoi = editsSharedPhoi
+        ? templateSharedPhoi.split(/[,;\n]/).map((name) => name.trim()).filter(Boolean)
+        : null;
       let res: Response;
       if (newTemplateFile) {
         const formData = new FormData();
@@ -1020,6 +1028,7 @@ export function TrelloBoardView({
         if (templateVariation) formData.append("variation", JSON.stringify(templateVariation));
         formData.append("field_values", JSON.stringify(fieldValues));
         formData.append("cleared_fields", JSON.stringify(clearedFields));
+        if (sharedPhoi) formData.append("shared_phoi", JSON.stringify(sharedPhoi));
         if (brandProfileId) formData.append("brand_profile_id", brandProfileId);
         res = await fetch("/api/templates", { method: "POST", body: formData });
       } else {
@@ -1030,6 +1039,7 @@ export function TrelloBoardView({
             field_values: fieldValues,
             cleared_fields: clearedFields,
             variation: templateVariation,
+            ...(sharedPhoi ? { shared_phoi: sharedPhoi } : {}),
             ...(duplicatingTemplate
               ? { phoi_name: newTemplatePhoiName.trim(), sales_channel: salesChannel ?? "FBA" }
               : {}),
@@ -1152,6 +1162,7 @@ export function TrelloBoardView({
     setDetectedTemplateBrand("");
     setNewTemplateFile(null);
     setNewTemplatePhoiName(mode === "duplicate" ? "" : target.phoi_name);
+    setTemplateSharedPhoi(sharedPhoiOf(target).join(", "));
     setTemplateRequiredFields(null);
     setTemplateFieldValues({});
     setTemplateScanError("");
@@ -3820,7 +3831,31 @@ export function TrelloBoardView({
                     placeholder={duplicatingTemplate ? `Tên mới, ví dụ: ${pendingTemplateUpdate?.phoi_name} 2` : "Ví dụ: Glass Ornament hoặc Suncatcher"}
                     className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 outline-none read-only:bg-slate-100 focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
                   />
+                  {salesChannel === "FBM" && (!pendingTemplateUpdate || duplicatingTemplate) && (
+                    <p className="mt-1 text-[13px] font-medium text-slate-700">
+                      Gõ đúng tên nhãn phôi trên thẻ Trello để thẻ tự nhận template này.
+                    </p>
+                  )}
                 </div>
+
+                {editsSharedPhoi && (
+                  <div>
+                    <label htmlFor="template-shared-phoi" className="block text-sm font-bold text-slate-700 mb-1">
+                      Phôi khác dùng chung template này
+                    </label>
+                    <input
+                      id="template-shared-phoi"
+                      type="text"
+                      value={templateSharedPhoi}
+                      onChange={(e) => setTemplateSharedPhoi(e.target.value)}
+                      placeholder="Ví dụ: Suncatcher, Glass Ornament"
+                      className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-bold text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-100"
+                    />
+                    <p className="mt-1 text-[13px] font-medium text-slate-700">
+                      Gõ đúng tên nhãn phôi trên thẻ Trello, cách nhau bằng dấu phẩy.
+                    </p>
+                  </div>
+                )}
 
                 <div className={duplicatingTemplate ? "hidden" : undefined}>
                   <label htmlFor="new-template-file" className="block text-sm font-bold text-slate-700 mb-1">
@@ -3868,9 +3903,9 @@ export function TrelloBoardView({
                     ) : (
                       <div className="mb-3">
                         <p className="text-sm font-extrabold text-slate-800">
-                          {templateRequiredFields.length > 0
-                            ? `Cấu hình ${templateRequiredFields.length} trường bắt buộc:`
-                            : "Không có trường nào cần điền thêm"}
+                          {templateRequiredFields.some((field) => !field.optional)
+                            ? `Cấu hình ${templateRequiredFields.filter((field) => !field.optional).length} trường bắt buộc:`
+                            : templateRequiredFields.length > 0 ? "Thông tin phôi:" : "Không có trường nào cần điền thêm"}
                         </p>
                       </div>
                     )}
@@ -3946,7 +3981,7 @@ export function TrelloBoardView({
                         </label>
                         <p className="mt-2 text-[13px] font-medium text-slate-600">
                           Khi chạy, các thẻ cùng phần đầu SKU tự thành một bộ, thẻ đứng một mình là listing lẻ.{" "}
-                          Ô Color của các SKU con tự điền bằng SKU.
+                          Ô Color tự điền bằng SKU.
                           {!/^COLOR(?:_NAME)?$/i.test(templateVariation.theme) &&
                             ` Bạn tự điền ${templateVariation.theme.split("/").filter((token) => !/^COLOR/i.test(token)).join(", ")} ở các ô màu vàng.`}
                         </p>

@@ -18,6 +18,9 @@ export const templateFieldValuesSchema = z.record(
 
 export const clearedFieldsSchema = z.array(z.string().min(1).max(500)).max(1000);
 
+/** Các phôi khác dùng chung template. */
+export const sharedPhoiSchema = z.array(phoiNameSchema).max(30);
+
 /** null = xuất từng dòng lẻ. */
 export const variationSchema = z.object({
   theme: z.string().trim().min(1).max(200),
@@ -27,7 +30,7 @@ export const variationSchema = z.object({
 export async function prepareTemplateForSave(
   workbook: Buffer,
   filename: string,
-  input: { brandName: string; fieldValues: Record<string, string>; clearedFields: string[]; variationTheme?: string },
+  input: { brandName: string; fieldValues: Record<string, string>; clearedFields: string[]; variationTheme?: string; autoColor?: boolean; savedTemplate?: boolean },
 ) {
   try {
     return await prepareStandaloneListingTemplate(workbook, filename, input);
@@ -44,6 +47,8 @@ export async function prepareTemplateForSave(
       const rescan = await scanStandaloneTemplateFields(workbook, filename, input.fieldValues, {
         includeSetupFields: true,
         clearedFields: input.clearedFields,
+        autoColor: input.autoColor,
+        savedTemplate: input.savedTemplate,
       });
       requiredFields = rescan.required_fields || [];
     }

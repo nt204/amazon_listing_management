@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, templateForCard } from "@/lib/phoi-template";
+import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, phoiLabels, sharedPhoiOf, takenPhoiLabel, templateForCard } from "@/lib/phoi-template";
 import type { ListingTemplateMetadata } from "@/lib/types";
 
 const template = (id: string, label?: string, sku_symbol?: string) => ({
@@ -60,4 +60,16 @@ test("a new batch downloads with the template saved on each card", () => {
 test("a hand-picked template flags cards of another product only", () => {
   const cards = [card("TSTT1221VT06C"), card("PBTT1223VT01C"), card("LẠ")];
   assert.deepEqual(cardsOfOtherProduct(cards, store[2], store).map((item) => item.name), ["PBTT1223VT01C"]);
+});
+
+test("one template can serve several blanks, and a blank belongs to one template only", () => {
+  const labels = phoiLabels("Hanging Ornament", ["Suncatcher", "hanging ornament", " Mug "]);
+  assert.deepEqual(labels, ["Hanging Ornament", "Suncatcher", "Mug"]);
+  const shared = { ...typed("ornament", "HANGING_ORNAMENT"), name: "Shop - Hanging Ornament (FBM)", phoi_name: "Hanging Ornament" };
+  shared.metadata = { ...shared.metadata, trello_labels: labels };
+  assert.deepEqual(sharedPhoiOf(shared), ["Suncatcher", "Mug"]);
+  assert.equal(templateForCard(card("X", "suncatcher"), [shared])?.id, "ornament");
+  assert.equal(takenPhoiLabel(["MUG"], [shared], { shopId: "shop" })?.template.id, "ornament");
+  assert.equal(takenPhoiLabel(["MUG"], [shared], { id: "ornament", shopId: "shop" }), null);
+  assert.equal(takenPhoiLabel(["MUG"], [shared], { shopId: "other" }), null);
 });
