@@ -5,12 +5,12 @@ export type H10Account = "bulk" | "xray";
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-/** Giờ chờ sau mỗi lần tự thử; hết danh sách thì DỪNG HẲN (8 lần trong khoảng 3 ngày rưỡi), không thử vô hạn. */
-const AUTO_RETRY_DELAYS_MS = [30 * MINUTE, HOUR, 2 * HOUR, 4 * HOUR, 8 * HOUR, 24 * HOUR, 24 * HOUR];
+/** Giờ chờ sau mỗi lần tự thử; hết danh sách thì DỪNG HẲN (3 lần, mỗi lần cách 1 tiếng), không thử vô hạn. */
+const AUTO_RETRY_DELAYS_MS = [HOUR, HOUR];
 export const MAX_AUTO_ATTEMPTS = AUTO_RETRY_DELAYS_MS.length + 1;
 
 /** Cookie vừa nạp mà chết lại trong khoảng này = nạp nữa cũng vô ích, tính là một lần lỗi và không mở Chrome. */
-export const FRESH_COOKIE_MS = HOUR;
+export const FRESH_COOKIE_MS = 50 * MINUTE;
 
 /** Trạng thái một tài khoản, lưu file để dịch vụ khởi động lại không đếm lại từ đầu. */
 export interface AccountState {

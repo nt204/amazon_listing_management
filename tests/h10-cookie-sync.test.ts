@@ -65,11 +65,11 @@ test("chỉ nhận file có cookie Helium 10", () => {
   assert.equal(hasHelium10Cookies("null"), false);
 });
 
-test("cookie hỏng mãi: thử âm thầm, chỉ nhắn 1 tin khi hết lượt rồi dừng hẳn", () => {
+test("cookie hỏng mãi: thử âm thầm 3 lần mỗi tiếng, chỉ nhắn 1 tin khi hết lượt rồi dừng hẳn", () => {
   let state = NEW_STATE;
   let messages = 0;
   const tries: number[] = [];
-  for (let now = NOW; now < NOW + 60 * 24 * 3600_000; now += 15 * 60_000) {
+  for (let now = NOW; now < NOW + 7 * 24 * 3600_000; now += 60 * 60_000) {
     if (!canAutoTry(state, now)) continue;
     state = countAutoTry(state, now);
     tries.push(now);
@@ -79,9 +79,9 @@ test("cookie hỏng mãi: thử âm thầm, chỉ nhắn 1 tin khi hết lượt
     }
   }
   assert.equal(tries.length, MAX_AUTO_ATTEMPTS);
+  assert.equal(MAX_AUTO_ATTEMPTS, 3);
   assert.equal(messages, 1);
   assert.equal(state.nextAutoAt, null);
-  assert.ok(tries.at(-1)! - tries[0] < 4 * 24 * 3600_000);
 });
 
 test("cookie sống lại ổn định thì mở đợt mới; vừa nạp thì giữ bộ đếm", () => {

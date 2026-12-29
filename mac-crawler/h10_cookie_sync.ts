@@ -55,7 +55,7 @@ const TARGET_CELL = process.env.H10_SHEET_CELL || "D7";
 const DOWNLOAD_DIR = process.env.H10_DOWNLOAD_DIR || join(homedir(), "Downloads");
 const STATE_FILE = join(__dirname, ".h10-cookie-state.json");
 
-const CHECK_EVERY_MS = 15 * 60_000;
+const CHECK_EVERY_MS = 60 * 60_000;
 const BUTTON_POLL_MS = 10_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
@@ -283,7 +283,7 @@ async function checkAccount(account: H10Account) {
 async function serve(): Promise<never> {
   log(`Bắt đầu: server ${WEB_APP_URL}, tự thử tối đa ${MAX_AUTO_ATTEMPTS} lần mỗi đợt lỗi`);
   let nextCheckAt = 0;
-  for (;;) {
+  for (; ;) {
     if (Date.now() >= nextCheckAt) {
       for (const account of ACCOUNT_KEYS) await checkAccount(account);
       nextCheckAt = Date.now() + CHECK_EVERY_MS;
