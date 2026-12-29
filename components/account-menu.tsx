@@ -6,6 +6,7 @@ import {
   BellRingingIcon,
   GearSixIcon,
   HeartbeatIcon,
+  LinkSimpleIcon,
   ShieldCheckIcon,
   SignOutIcon,
   UserCircleIcon,
@@ -182,6 +183,16 @@ export function AccountMenu({
                   <HeartbeatIcon size={16} className="text-indigo-600" /> Sức khỏe server
                 </button>
               ) : null}
+
+              <Link
+                href="/sheet-image"
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setIsOpen(false)}
+                className="flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-slate-700 hover:bg-emerald-50 hover:text-emerald-900 transition"
+              >
+                <LinkSimpleIcon size={16} className="text-emerald-600" /> Link ảnh Sheet
+              </Link>
 
               <button
                 type="button"

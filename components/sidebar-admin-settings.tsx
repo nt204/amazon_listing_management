@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import {
@@ -8,6 +9,7 @@ import {
   CloudArrowDownIcon,
   GearSixIcon,
   HardDrivesIcon,
+  LinkSimpleIcon,
   RobotIcon,
   SignOutIcon,
   UsersThreeIcon,
@@ -145,6 +147,18 @@ export function SidebarAdminSettings({
                 <span className="truncate">AI Agent</span>
               </span>
             </button>
+            <Link
+              href="/sheet-image"
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => onNavigate?.()}
+              className={SUB_ITEM_CLASS}
+            >
+              <span className="flex min-w-0 items-center gap-2">
+                <LinkSimpleIcon size={15} weight="duotone" className="shrink-0 text-emerald-600" />
+                <span className="truncate">Link ảnh Sheet</span>
+              </span>
+            </Link>
             <button
               type="button"
               onClick={() => {
