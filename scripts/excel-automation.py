@@ -2211,7 +2211,12 @@ def fill_template(template_path: Path, payload_path: Path, output_path: Path) ->
     variation_columns = variation_attribute_columns(columns, theme) if theme else []
     if variation and not variation_columns:
         raise ValueError(f'Template không hỗ trợ kiểu biến thể "{theme}". Hãy bấm Sửa template và chọn lại.')
-    # Màu của mỗi biến thể là chính SKU đó. Thuộc tính khác (size...) không có trên thẻ nên để ô vàng cho người bán điền.
+    # Màu của mỗi SKU con là chính SKU đó (dù kiểu biến thể là COLOR, SIZE hay SIZE/COLOR).
+    # Thuộc tính khác (size...) không có trên thẻ nên để ô vàng cho người bán điền.
+    all_color_value_columns = [
+        index for name, index in columns.items()
+        if re.match(r"color(?:_name)?(?:\[|#)", name) and name.endswith("#1.value")
+    ]
     color_columns = {
         name: index for name, index in columns.items()
         if index in variation_columns and re.match(r"color(?:_name)?(?:\[|#)", name)
@@ -2253,7 +2258,8 @@ def fill_template(template_path: Path, payload_path: Path, output_path: Path) ->
             fill_import_designation(worksheet, row_index, columns, designation_column)
         if not role:
             return
-        for column_index in color_value_columns:
+        target_color_columns = all_color_value_columns if role == "Child" else color_value_columns
+        for column_index in target_color_columns:
             worksheet.cell(row_index, column_index).value = sku
         images = item.get("image_urls") or []
         if swatch_column and images:

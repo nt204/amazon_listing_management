@@ -857,6 +857,22 @@ export async function fetchTrelloBoards(apiKey: string, token: string): Promise<
   return (await response.json()) as TrelloBoard[];
 }
 
+export async function fetchTrelloBoardName(boardId: string, apiKey: string, token: string): Promise<string> {
+  const cleanBoardId = extractTrelloBoardId(boardId);
+  if (!cleanBoardId) return "";
+  try {
+    const response = await fetchTrelloWithRetry(
+      buildUrl(`/boards/${cleanBoardId}`, apiKey, token, { fields: "name" }),
+      { cache: "no-store" },
+    );
+    if (!response.ok) return "";
+    const data = (await response.json()) as { name?: string };
+    return typeof data?.name === "string" ? data.name.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 export async function fetchTrelloLists(boardId: string, apiKey: string, token: string): Promise<TrelloList[]> {
   const cleanBoardId = extractTrelloBoardId(boardId);
   if (!cleanBoardId) {
@@ -1059,6 +1075,28 @@ export async function downloadTrelloAttachment(
     return responseBuffer(fallbackResponse, maxBytes);
   }
   return responseBuffer(response, maxBytes);
+}
+
+export type TrelloPreview = { url: string; width: number; height: number; scaled?: boolean };
+
+/** Bản thu nhỏ Trello tạo sẵn (70 → 2000px) của mọi ảnh trên một card, theo id đính kèm. */
+export async function getTrelloCardPreviews(
+  cardId: string,
+  apiKey: string,
+  token: string,
+): Promise<Map<string, TrelloPreview[]>> {
+  const response = await fetchTrelloWithRetry(
+    buildUrl(`/cards/${encodeURIComponent(cardId)}/attachments`, apiKey, token, { fields: "previews" }),
+    {},
+    undefined,
+    { attempts: 2 },
+  );
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error(`Không đọc được ảnh thu nhỏ từ Trello HTTP ${response.status}`);
+  }
+  const attachments = (await response.json()) as Array<{ id: string; previews?: TrelloPreview[] }>;
+  return new Map(attachments.map((item) => [item.id, item.previews ?? []]));
 }
 
 export async function createTrelloList(

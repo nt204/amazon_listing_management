@@ -2,12 +2,17 @@ import { after, NextResponse } from "next/server";
 import { z } from "zod";
 import { ApiError, authorize, dataScope, routeErrorResponse } from "@/lib/api-guard";
 import {
+  deleteTeamTrelloBoard,
+  getTeamTrelloBoard,
   getUserTrelloSettings,
+  listTeamTrelloBoards,
   listTrelloImageDerivativeReferences,
+  saveTeamTrelloBoard,
   saveUserTrelloSettings,
 } from "@/lib/db";
 import {
   extractTrelloBoardId,
+  fetchTrelloBoardName,
   fetchTrelloCards,
   fetchTrelloLists,
   moveTrelloCard,
@@ -45,12 +50,25 @@ const moveCardSchema = z.object({
   pos: z.union([z.literal("top"), z.literal("bottom"), z.number()]).optional(),
 }).strict();
 
+const selectBoardSchema = z.object({
+  action: z.literal("select-board"),
+  boardId: z.string().trim().min(1),
+}).strict();
+
+const deleteBoardSchema = z.object({
+  action: z.literal("delete-board"),
+  boardId: z.string().trim().min(1),
+}).strict();
+
 export async function GET(request: Request) {
   try {
     const scope = dataScope(await authorize(request, "read"));
     const { searchParams } = new URL(request.url);
     const action = searchParams.get("action");
-    const settings = await getUserTrelloSettings(scope);
+    const [settings, savedBoards] = await Promise.all([
+      getUserTrelloSettings(scope),
+      listTeamTrelloBoards(scope),
+    ]);
     const { boardId } = settings;
     const credentialsConfigured = Boolean(
       process.env.TRELLO_API_KEY?.trim() && process.env.TRELLO_TOKEN?.trim(),
@@ -60,6 +78,7 @@ export async function GET(request: Request) {
       return NextResponse.json({
         configured: credentialsConfigured,
         ...settings,
+        savedBoards,
       });
     }
 
@@ -149,8 +168,55 @@ export async function POST(request: Request) {
       const input = inspectBoardSchema.parse(body);
       const boardId = extractTrelloBoardId(input.boardId);
       if (!boardId) throw new ApiError("Board ID hoặc URL Trello Board không hợp lệ.", 400);
-      const lists = await fetchTrelloLists(boardId, apiKey, token);
-      return NextResponse.json({ success: true, boardId, lists });
+      const [lists, boardName, existingBoard] = await Promise.all([
+        fetchTrelloLists(boardId, apiKey, token),
+        fetchTrelloBoardName(boardId, apiKey, token),
+        getTeamTrelloBoard(scope, boardId),
+      ]);
+      return NextResponse.json({
+        success: true,
+        boardId,
+        boardName,
+        lists,
+        existingBoard,
+      });
+    }
+
+    if (body?.action === "select-board") {
+      const input = selectBoardSchema.parse(body);
+      const boardId = extractTrelloBoardId(input.boardId);
+      if (!boardId) throw new ApiError("Board ID không hợp lệ.", 400);
+      const targetBoard = await getTeamTrelloBoard(scope, boardId);
+      if (!targetBoard) throw new ApiError("Không tìm thấy bảng Trello đã lưu.", 404);
+      const settings = {
+        boardId: targetBoard.boardId,
+        listingSourceListId: targetBoard.listingSourceListId,
+        listingTargetListId: targetBoard.listingTargetListId,
+        mockupSourceListId: targetBoard.mockupSourceListId,
+        mockupTargetListId: targetBoard.mockupTargetListId,
+      };
+      await saveUserTrelloSettings(scope, settings);
+      const [lists, fetchedBoardName] = await Promise.all([
+        fetchTrelloLists(boardId, apiKey, token),
+        targetBoard.boardName ? Promise.resolve(targetBoard.boardName) : fetchTrelloBoardName(boardId, apiKey, token),
+      ]);
+      if (!targetBoard.boardName && fetchedBoardName) {
+        await saveTeamTrelloBoard(scope, { ...settings, boardName: fetchedBoardName });
+      }
+      const savedBoards = await listTeamTrelloBoards(scope);
+      return NextResponse.json({ success: true, ...settings, lists, savedBoards });
+    }
+
+    if (body?.action === "delete-board") {
+      const input = deleteBoardSchema.parse(body);
+      const boardId = extractTrelloBoardId(input.boardId);
+      if (!boardId) throw new ApiError("Board ID không hợp lệ.", 400);
+      await deleteTeamTrelloBoard(scope, boardId);
+      const [settings, savedBoards] = await Promise.all([
+        getUserTrelloSettings(scope),
+        listTeamTrelloBoards(scope),
+      ]);
+      return NextResponse.json({ success: true, ...settings, savedBoards });
     }
 
     let boardIdInput = "";
@@ -176,7 +242,11 @@ export async function POST(request: Request) {
 
     const boardId = extractTrelloBoardId(boardIdInput);
     if (!boardId) throw new ApiError("Board ID hoặc URL Trello Board không hợp lệ.", 400);
-    const lists = await fetchTrelloLists(boardId, apiKey, token);
+    const [lists, boardName, existingShared] = await Promise.all([
+      fetchTrelloLists(boardId, apiKey, token),
+      fetchTrelloBoardName(boardId, apiKey, token),
+      getTeamTrelloBoard(scope, boardId),
+    ]);
     const boardListIds = new Set(lists.map((list) => list.id));
     const selectedListIds = [sourceListId, targetListId];
     if (selectedListIds[0] === selectedListIds[1]) {
@@ -185,16 +255,21 @@ export async function POST(request: Request) {
     if (!selectedListIds.every((listId) => boardListIds.has(listId))) {
       throw new ApiError("Một hoặc nhiều cột đã chọn không thuộc Trello Board này.", 400);
     }
-    const existing = await getUserTrelloSettings(scope);
-    const baseSettings = existing.boardId && existing.boardId !== boardId
+    const baseSettings = existingShared
       ? {
+          boardId,
+          listingSourceListId: existingShared.listingSourceListId,
+          listingTargetListId: existingShared.listingTargetListId,
+          mockupSourceListId: existingShared.mockupSourceListId,
+          mockupTargetListId: existingShared.mockupTargetListId,
+        }
+      : {
           boardId,
           listingSourceListId: "",
           listingTargetListId: "",
           mockupSourceListId: "",
           mockupTargetListId: "",
-        }
-      : { ...existing, boardId };
+        };
     const settings = {
       ...baseSettings,
       ...(workflow === "listing"
@@ -207,13 +282,17 @@ export async function POST(request: Request) {
             mockupTargetListId: targetListId,
           }),
     };
-    await saveUserTrelloSettings(scope, settings);
+    await Promise.all([
+      saveTeamTrelloBoard(scope, { ...settings, boardName }),
+      saveUserTrelloSettings(scope, settings),
+    ]);
+    const savedBoards = await listTeamTrelloBoards(scope);
     await Promise.all([
       invalidateCachePattern("trello:board:*"),
       invalidateCachePattern("trello:listing:*"),
       invalidateCachePattern("trello:lists:*"),
     ]);
-    return NextResponse.json({ success: true, ...settings, lists });
+    return NextResponse.json({ success: true, ...settings, lists, savedBoards });
   } catch (error) {
     return routeErrorResponse(error, "Không thể kiểm tra hoặc lưu Trello Board.");
   }

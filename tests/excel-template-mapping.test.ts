@@ -480,7 +480,7 @@ workbook.save(sys.argv[1])
       child("TSTT1221VT06C", "JGJUFKHGHG"), child("TSTT1221VT07C", "JGJUFKHGHG"), Array(13).fill(""),
     ], "gắn vào parent có sẵn thì không tạo dòng parent");
     const bySize = fill("SIZE", ["TSTT1221VT07C"]);
-    assert.deepEqual([bySize[1][5], bySize[1][8], bySize[1][12]], ["", "Red", "solid"], "size không có trên thẻ thì để ô vàng");
+    assert.deepEqual([bySize[1][5], bySize[1][8], bySize[1][12]], ["", "TSTT1221VT07C", "solid"], "size không có trên thẻ thì để ô vàng, color của SKU con vẫn điền bằng SKU");
     const single = fill("");
     assert.deepEqual(single[0].slice(0, 6), ["TSTT1221VT07C", "", "", "", "Title TSTT1221VT07C", "Large"]);
     assert.deepEqual([single[0][8], single[0][9], single[3][0]], ["Red", "", ""], "không bật biến thể thì mỗi SKU một dòng");

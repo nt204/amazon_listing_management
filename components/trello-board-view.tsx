@@ -336,6 +336,14 @@ export function TrelloBoardView({
   onCloseConfigModal,
 }: TrelloBoardViewProps) {
   const [boardId, setBoardId] = useState("");
+  const [savedBoards, setSavedBoards] = useState<Array<{
+    boardId: string;
+    boardName: string;
+    listingSourceListId: string;
+    listingTargetListId: string;
+    mockupSourceListId: string;
+    mockupTargetListId: string;
+  }>>([]);
   const [boardLists, setBoardLists] = useState<TrelloList[]>([]);
   const [listingSourceListId, setListingSourceListId] = useState("");
   const [listingTargetListId, setListingTargetListId] = useState("");
@@ -1188,6 +1196,7 @@ export function TrelloBoardView({
       const res = await fetch("/api/trello/config");
       const data = await res.json();
       if (res.ok) {
+        if (Array.isArray(data.savedBoards)) setSavedBoards(data.savedBoards);
         const finalBoardId = extractTrelloBoardId(data.boardId || "");
         if (finalBoardId) setBoardId(finalBoardId);
         setListingSourceListId(data.listingSourceListId || "");
@@ -1266,14 +1275,20 @@ export function TrelloBoardView({
       if (!res.ok) throw new Error(data.error || "Không thể kết nối Trello.");
       setBoardId(data.boardId);
       setBoardLists(data.lists || []);
+      const existing = data.existingBoard as {
+        listingSourceListId?: string;
+        listingTargetListId?: string;
+        mockupSourceListId?: string;
+        mockupTargetListId?: string;
+      } | null | undefined;
       if (activeTab === "listing") {
-        setListingSourceListId("");
-        setListingTargetListId("");
+        setListingSourceListId(existing?.listingSourceListId || "");
+        setListingTargetListId(existing?.listingTargetListId || "");
       } else {
-        setMockupSourceListId("");
-        setMockupTargetListId("");
+        setMockupSourceListId(existing?.mockupSourceListId || "");
+        setMockupTargetListId(existing?.mockupTargetListId || "");
       }
-      setSuccessMsg(`Board hợp lệ. Hãy chọn hai cột cho ${activeTab === "listing" ? "Listing" : "Mockup"}.`);
+      setSuccessMsg(`Board hợp lệ${data.boardName ? ` (${data.boardName})` : ""}. Hãy chọn hai cột cho ${activeTab === "listing" ? "Listing" : "Mockup"}.`);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Lỗi kết nối Trello.");
     } finally {
@@ -1315,15 +1330,88 @@ export function TrelloBoardView({
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Không thể lưu cấu hình Trello.");
+      if (Array.isArray(data.savedBoards)) setSavedBoards(data.savedBoards);
       setListingSourceListId(data.listingSourceListId || "");
       setListingTargetListId(data.listingTargetListId || "");
       setMockupSourceListId(data.mockupSourceListId || "");
       setMockupTargetListId(data.mockupTargetListId || "");
-      setSuccessMsg(`Đã lưu hai cột ${activeTab === "listing" ? "Listing" : "Mockup"}.`);
+      setSuccessMsg(`Đã lưu hai cột ${activeTab === "listing" ? "Listing" : "Mockup"} (đồng bộ cho cả team).`);
       setShowConfig(false);
       if (activeTab === "listing") await loadCards(data.boardId);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Lỗi lưu cấu hình Trello.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const selectSavedBoard = async (targetBoardId: string) => {
+    const cleanId = extractTrelloBoardId(targetBoardId);
+    if (!cleanId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/trello/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "select-board", boardId: cleanId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể chuyển bảng Trello.");
+      if (Array.isArray(data.savedBoards)) setSavedBoards(data.savedBoards);
+      setBoardId(data.boardId || cleanId);
+      setBoardLists(data.lists || []);
+      setListingSourceListId(data.listingSourceListId || "");
+      setListingTargetListId(data.listingTargetListId || "");
+      setMockupSourceListId(data.mockupSourceListId || "");
+      setMockupTargetListId(data.mockupTargetListId || "");
+      const activeFlowConfigured = activeTab === "listing"
+        ? Boolean(data.listingSourceListId && data.listingTargetListId)
+        : Boolean(data.mockupSourceListId && data.mockupTargetListId);
+      if (activeFlowConfigured) {
+        setShowConfig(false);
+        onCloseConfigModal?.();
+        if (activeTab === "listing") await loadCards(data.boardId || cleanId);
+      } else {
+        setShowConfig(true);
+        setSuccessMsg(`Đã chọn bảng. Hãy chọn hai cột cho ${activeTab === "listing" ? "Listing" : "Mockup"}.`);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Lỗi chuyển bảng Trello.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const deleteSavedBoard = async (targetBoardId: string) => {
+    const cleanId = extractTrelloBoardId(targetBoardId);
+    if (!cleanId) return;
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/trello/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete-board", boardId: cleanId }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Không thể xóa bảng Trello.");
+      if (Array.isArray(data.savedBoards)) setSavedBoards(data.savedBoards);
+      const nextBoardId = extractTrelloBoardId(data.boardId || "");
+      setBoardId(nextBoardId);
+      setListingSourceListId(data.listingSourceListId || "");
+      setListingTargetListId(data.listingTargetListId || "");
+      setMockupSourceListId(data.mockupSourceListId || "");
+      setMockupTargetListId(data.mockupTargetListId || "");
+      if (nextBoardId && activeTab === "listing" && data.listingSourceListId && data.listingTargetListId) {
+        await loadCards(nextBoardId);
+      } else if (!nextBoardId) {
+        setBoardLists([]);
+        setReviewCards([]);
+        setListingCards([]);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : "Lỗi xóa bảng Trello.");
     } finally {
       setLoading(false);
     }
@@ -2111,6 +2199,28 @@ export function TrelloBoardView({
 
               <ListingBannedPhrasesButton />
 
+              {savedBoards.length > 0 && (
+                <select
+                  aria-label="Chọn bảng Trello đã lưu"
+                  value={boardId}
+                  disabled={loading}
+                  onChange={(e) => {
+                    if (e.target.value) void selectSavedBoard(e.target.value);
+                  }}
+                  className="h-10 max-w-[200px] rounded-2xl border border-slate-200/80 bg-white px-3 text-xs font-bold text-slate-700 shadow-2xs hover:border-indigo-300 focus:border-indigo-500 outline-none cursor-pointer disabled:opacity-60"
+                  title="Chuyển nhanh giữa các bảng Trello đã lưu của team"
+                >
+                  {!savedBoards.some((b) => b.boardId === boardId) && boardId && (
+                    <option value={boardId}>Bảng hiện tại ({boardId})</option>
+                  )}
+                  {savedBoards.map((b) => (
+                    <option key={b.boardId} value={b.boardId}>
+                      {b.boardName ? `${b.boardName} (${b.boardId})` : b.boardId}
+                    </option>
+                  ))}
+                </select>
+              )}
+
               {/* Refresh / Reload Cards Button */}
               <button
                 type="button"
@@ -2224,6 +2334,47 @@ export function TrelloBoardView({
             </div>
 
             <div className="space-y-4">
+              {savedBoards.length > 0 && (
+                <div>
+                  <label className="mb-1.5 block text-xs font-extrabold text-slate-700">
+                    Bảng Trello đã lưu (đồng bộ cả team)
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    {savedBoards.map((b) => {
+                      const active = b.boardId === boardId;
+                      return (
+                        <div
+                          key={b.boardId}
+                          className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-bold transition ${
+                            active
+                              ? "border-indigo-500 bg-indigo-50 text-indigo-800"
+                              : "border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300 hover:bg-white"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => void selectSavedBoard(b.boardId)}
+                            className="cursor-pointer disabled:opacity-60"
+                          >
+                            {b.boardName ? `${b.boardName} (${b.boardId})` : b.boardId}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={loading}
+                            onClick={() => void deleteSavedBoard(b.boardId)}
+                            title="Xóa bảng khỏi danh sách team"
+                            className="rounded p-0.5 text-slate-400 hover:bg-red-100 hover:text-red-600 cursor-pointer disabled:opacity-60"
+                          >
+                            <XIcon className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div data-tour="lst-trello-board-input">
                 <label className="mb-1 block text-xs font-extrabold text-slate-700">Board ID / URL Trello Board</label>
                 <input
@@ -3780,9 +3931,10 @@ export function TrelloBoardView({
                           </select>
                         </label>
                         <p className="mt-2 text-[13px] font-medium text-slate-600">
-                          Khi chạy, các thẻ cùng phần đầu SKU tự thành một bộ, thẻ đứng một mình là listing lẻ. {/^COLOR(?:_NAME)?$/i.test(templateVariation.theme)
-                            ? "Ô Color tự điền bằng SKU của child."
-                            : `Bạn tự điền ${templateVariation.theme.split("/").filter((token) => !/^COLOR/i.test(token)).join(", ")} ở các ô màu vàng.`}
+                          Khi chạy, các thẻ cùng phần đầu SKU tự thành một bộ, thẻ đứng một mình là listing lẻ.{" "}
+                          Ô Color của các SKU con tự điền bằng SKU.
+                          {!/^COLOR(?:_NAME)?$/i.test(templateVariation.theme) &&
+                            ` Bạn tự điền ${templateVariation.theme.split("/").filter((token) => !/^COLOR/i.test(token)).join(", ")} ở các ô màu vàng.`}
                         </p>
                       </>
                     )}

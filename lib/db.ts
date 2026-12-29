@@ -874,6 +874,124 @@ export interface UserTrelloSettings {
   mockupTargetListId: string;
 }
 
+export interface TeamTrelloBoard extends UserTrelloSettings {
+  boardName: string;
+  updatedAt: string;
+}
+
+export async function listTeamTrelloBoards(scope: DataScope): Promise<TeamTrelloBoard[]> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const rows = await sql<{
+    board_id: string;
+    board_name: string;
+    listing_source_list_id: string;
+    listing_target_list_id: string;
+    mockup_source_list_id: string;
+    mockup_target_list_id: string;
+    updated_at: string;
+  }[]>`
+    SELECT board_id, board_name, listing_source_list_id, listing_target_list_id,
+      mockup_source_list_id, mockup_target_list_id, updated_at::text
+    FROM team_trello_boards
+    WHERE team_id = ${scope.teamId}
+    ORDER BY updated_at DESC, board_id ASC
+  `;
+  return rows.map((row) => ({
+    boardId: row.board_id,
+    boardName: row.board_name || "",
+    listingSourceListId: row.listing_source_list_id || "",
+    listingTargetListId: row.listing_target_list_id || "",
+    mockupSourceListId: row.mockup_source_list_id || "",
+    mockupTargetListId: row.mockup_target_list_id || "",
+    updatedAt: row.updated_at,
+  }));
+}
+
+export async function getTeamTrelloBoard(
+  scope: DataScope,
+  boardId: string,
+): Promise<TeamTrelloBoard | null> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const rows = await sql<{
+    board_id: string;
+    board_name: string;
+    listing_source_list_id: string;
+    listing_target_list_id: string;
+    mockup_source_list_id: string;
+    mockup_target_list_id: string;
+    updated_at: string;
+  }[]>`
+    SELECT board_id, board_name, listing_source_list_id, listing_target_list_id,
+      mockup_source_list_id, mockup_target_list_id, updated_at::text
+    FROM team_trello_boards
+    WHERE team_id = ${scope.teamId} AND board_id = ${boardId}
+    LIMIT 1
+  `;
+  const row = rows[0];
+  if (!row) return null;
+  return {
+    boardId: row.board_id,
+    boardName: row.board_name || "",
+    listingSourceListId: row.listing_source_list_id || "",
+    listingTargetListId: row.listing_target_list_id || "",
+    mockupSourceListId: row.mockup_source_list_id || "",
+    mockupTargetListId: row.mockup_target_list_id || "",
+    updatedAt: row.updated_at,
+  };
+}
+
+export async function saveTeamTrelloBoard(
+  scope: DataScope,
+  board: UserTrelloSettings & { boardName?: string },
+): Promise<void> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const boardName = (board.boardName || "").trim();
+  await sql`
+    INSERT INTO team_trello_boards (
+      team_id, board_id, board_name, listing_source_list_id,
+      listing_target_list_id, mockup_source_list_id, mockup_target_list_id,
+      created_by, updated_by
+    ) VALUES (
+      ${scope.teamId}, ${board.boardId}, ${boardName},
+      ${board.listingSourceListId}, ${board.listingTargetListId},
+      ${board.mockupSourceListId}, ${board.mockupTargetListId},
+      ${scope.actorId}, ${scope.actorId}
+    )
+    ON CONFLICT (team_id, board_id) DO UPDATE SET
+      board_name = CASE WHEN EXCLUDED.board_name <> '' THEN EXCLUDED.board_name ELSE team_trello_boards.board_name END,
+      listing_source_list_id = CASE WHEN EXCLUDED.listing_source_list_id <> '' THEN EXCLUDED.listing_source_list_id ELSE team_trello_boards.listing_source_list_id END,
+      listing_target_list_id = CASE WHEN EXCLUDED.listing_target_list_id <> '' THEN EXCLUDED.listing_target_list_id ELSE team_trello_boards.listing_target_list_id END,
+      mockup_source_list_id = CASE WHEN EXCLUDED.mockup_source_list_id <> '' THEN EXCLUDED.mockup_source_list_id ELSE team_trello_boards.mockup_source_list_id END,
+      mockup_target_list_id = CASE WHEN EXCLUDED.mockup_target_list_id <> '' THEN EXCLUDED.mockup_target_list_id ELSE team_trello_boards.mockup_target_list_id END,
+      updated_by = EXCLUDED.updated_by,
+      updated_at = NOW()
+  `;
+}
+
+export async function deleteTeamTrelloBoard(scope: DataScope, boardId: string): Promise<boolean> {
+  await ensureSchema();
+  const sql = getDatabase();
+  const deleted = await sql`
+    DELETE FROM team_trello_boards
+    WHERE team_id = ${scope.teamId} AND board_id = ${boardId}
+    RETURNING board_id
+  `;
+  await sql`
+    UPDATE user_trello_settings
+    SET board_id = '',
+        listing_source_list_id = '',
+        listing_target_list_id = '',
+        mockup_source_list_id = '',
+        mockup_target_list_id = '',
+        updated_at = NOW()
+    WHERE team_id = ${scope.teamId} AND board_id = ${boardId}
+  `;
+  return deleted.length > 0;
+}
+
 export async function getUserTrelloSettings(scope: DataScope): Promise<UserTrelloSettings> {
   await ensureSchema();
   const sql = getDatabase();
@@ -891,12 +1009,33 @@ export async function getUserTrelloSettings(scope: DataScope): Promise<UserTrell
     LIMIT 1
   `;
   const row = rows[0];
+  if (row?.board_id) {
+    const shared = await getTeamTrelloBoard(scope, row.board_id);
+    return {
+      boardId: row.board_id,
+      listingSourceListId: shared?.listingSourceListId || row.listing_source_list_id || "",
+      listingTargetListId: shared?.listingTargetListId || row.listing_target_list_id || "",
+      mockupSourceListId: shared?.mockupSourceListId || row.mockup_source_list_id || "",
+      mockupTargetListId: shared?.mockupTargetListId || row.mockup_target_list_id || "",
+    };
+  }
+  const teamBoards = await listTeamTrelloBoards(scope);
+  const fallback = teamBoards[0];
+  if (fallback) {
+    return {
+      boardId: fallback.boardId,
+      listingSourceListId: fallback.listingSourceListId,
+      listingTargetListId: fallback.listingTargetListId,
+      mockupSourceListId: fallback.mockupSourceListId,
+      mockupTargetListId: fallback.mockupTargetListId,
+    };
+  }
   return {
-    boardId: row?.board_id || "",
-    listingSourceListId: row?.listing_source_list_id || "",
-    listingTargetListId: row?.listing_target_list_id || "",
-    mockupSourceListId: row?.mockup_source_list_id || "",
-    mockupTargetListId: row?.mockup_target_list_id || "",
+    boardId: "",
+    listingSourceListId: "",
+    listingTargetListId: "",
+    mockupSourceListId: "",
+    mockupTargetListId: "",
   };
 }
 
