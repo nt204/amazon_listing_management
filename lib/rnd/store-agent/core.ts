@@ -149,11 +149,18 @@ export const stem = (word: string) => {
 };
 export const tokens = (text: string) => (text.toLowerCase().match(/[a-z0-9'’]+/g) ?? []).map(stem);
 
-/** "a b|c" → khớp khi chứa đủ (a và b) hoặc c, không phân biệt số nhiều. */
+/**
+ * "a b|c" → khớp khi chứa đủ (a và b) hoặc c, không phân biệt số nhiều.
+ * Cụm trong ngoặc kép phải đứng liền, đúng thứ tự, đúng từng chữ: `"great grandma"` bỏ "great gifts for grandma", `"cowboys"` (đội bóng) bỏ "cowboy".
+ */
 export function matcher(expr: string) {
-  const match = setMatcher(expr);
-  return (text: string) => match(new Set(tokens(text)));
+  const [quoted, loose] = [true, false].map((want) => expr.split("|").filter((g) => QUOTED.test(g) === want));
+  const match = setMatcher(loose.join("|"));
+  const phrases = quoted.map(plainText);
+  return (text: string) => match(new Set(tokens(text))) || (phrases.length > 0 && phrases.some((p) => plainText(text).includes(p)));
 }
+const QUOTED = /^\s*".+"\s*$/;
+const plainText = (text: string) => ` ${text.toLowerCase().replace(/['’]/g, "").replace(/[^a-z0-9]+/g, " ").trim()} `;
 function setMatcher(expr: string) {
   const groups = expr.split("|").map((g) => tokens(g)).filter((g) => g.length);
   return (set: Set<string>) => groups.some((g) => g.every((t) => set.has(t)));
@@ -575,7 +582,7 @@ export function demandWords(keywords: string[], f: MarketFilter): { item: string
   return out;
 }
 export function demandTerms(f: MarketFilter): Demand["terms"] {
-  const split = (text?: string) => (text ?? "").split("|").map((t) => t.trim()).filter(Boolean);
+  const split = (text?: string) => (text ?? "").split("|").map((t) => t.replace(/"/g, "").trim()).filter(Boolean);
   return { niche: split(f.text ?? f.niche), item: itemWords(f.pt), gift: GIFT_WORDS, not: split(f.not) };
 }
 export function demandGroup(words: DemandWord[], min: number, names: string[] = []): DemandGroup {

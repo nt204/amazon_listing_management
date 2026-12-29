@@ -153,6 +153,8 @@ test("mức lượt tìm của store: cộng cả nhóm từ khoá, đạt một
   assert.deepEqual(demandWords(["godmother gifts", "goddaughter gifts from godmother", "godmother jewelry dish", "aunt gifts"], { pt: "jewelry dish", text: "godmother" }),
     { item: ["godmother jewelry dish"], gift: ["godmother gifts"] });
   assert.deepEqual(demandWords(["texas roadhouse gift cards", "texas gifts", "boston terrier gifts"], { pt: "mug", text: "texas|boston", not: "terrier" }), { item: [], gift: ["texas gifts"] });
+  assert.deepEqual(demandWords(["great grandma gifts", "great gifts for grandma", "gifts for great-grandma"], { pt: "suncatcher", text: '"great grandma"' }), { item: [], gift: ["great grandma gifts", "gifts for great-grandma"] });
+  assert.deepEqual(demandWords(["cowboy gifts for men", "cowboys gifts for men"], { pt: "sign", text: "cowboy", not: '"cowboys gifts"|dallas' }), { item: [], gift: ["cowboy gifts for men"] });
   const words = (volumes: number[]) => volumes.map((volume, i) => ({ keyword: `k${i}`, volume, date: "2026-12-24", products: null }));
   const terms = demandTerms({ pt: "jewelry dish", text: "boston | cape cod", not: "terrier" });
   assert.deepEqual([terms.niche, terms.item, terms.not], [["boston", "cape cod"], ["dish", "tray", "holder"], ["terrier"]]);

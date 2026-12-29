@@ -1001,9 +1001,9 @@ async function shotCommand() {
     const { failed, searches } = await captureVolumeCharts(need, async (keyword, png) => {
       writeFileSync(fileOf(keyword), await sharp(png).webp({ quality: 80 }).toBuffer());
       if (++got % 50 === 0) console.log(`  chụp ${got}/${need.length}`);
-    });
+    }, { reuseOnly: args.includes("--luot-cu") });
     console.log(`${store.name}: chụp ${got}/${need.length} ảnh, tốn ${searches} lượt tra Helium 10`);
-    for (const f of failed) console.log(`  chưa có ảnh: ${f.keyword} (${f.reason})`);
+    for (const [reason, list] of Object.entries(Object.groupBy(failed, (f) => f.reason))) console.log(`  ${list!.length} từ chưa có ảnh (${reason}): ${list!.map((f) => f.keyword).join("; ")}`);
   }
   const write = postgres(url, { max: 1, connect_timeout: 20 });
   try {

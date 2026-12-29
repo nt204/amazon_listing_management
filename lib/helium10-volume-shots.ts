@@ -1,32 +1,57 @@
-// Chụp biểu đồ "Search Volume" (mốc dài nhất, gần 3 năm) của từng từ khoá ngay trên trang Helium 10 (Cerebro → Analyze Keywords → nút biểu đồ cạnh cột Search Volume).
-// Tối đa 200 từ một lượt tra; cùng danh sách đã tra rồi thì mở lại lượt cũ, Helium 10 không trừ thêm.
-import type { BrowserContext, Page } from "playwright-core";
+// Chụp biểu đồ "Search Volume" mốc 5 năm của từng từ khoá ngay trên trang Helium 10 (Cerebro → Analyze Keywords → nút biểu đồ cạnh cột Search Volume).
+// Tối đa 200 từ một lượt tra; từ đã nằm trong lượt tra cũ thì mở lại lượt đó, Helium 10 không trừ thêm.
+import type { BrowserContext, Page, Response } from "playwright-core";
 import {
   buildHelium10CookieHeader, getHelium10ApiTokens, getHelium10PlaywrightConfig, HELIUM10_SESSION_UA, parseHelium10Cookies, type Helium10Account,
 } from "./helium10-playwright";
 import { launchBrowser } from "./niche-research/amazon-search";
 
+class NoChartError extends Error {}
+/** Helium 10 trả 429 "Too many requests": phải nghỉ, mở lại trang ngay chỉ bị chặn lâu hơn. */
+class BusyError extends Error {}
 export interface ShotFailure { keyword: string; reason: string }
 
 const US = "ATVPDKIKX0DER";
 const PER_SEARCH = 200;
-const TABS = 4;
+const SHOTS_PER_PAGE = 18;
+/** Hộp biểu đồ mở sẵn "1 Year", phải chọn lại. Mốc này là dài nhất, nhưng số của Helium 10 chỉ bắt đầu từ cuối 2023. */
+const RANGE = "5 Years";
+/** Chụp liền 4 tab thì sau vài trăm ảnh bị chặn 429: chụp từng ảnh, mỗi lần bị chặn thì nghỉ dài hơn và giãn thêm GAP_MS giữa hai ảnh. */
+const GAP_MS = 400;
+const REST_MS = [60_000, 120_000, 240_000, 480_000, 600_000];
+const HISTORY_PAGES = 12;
+/** historyType của lượt "Analyze Keywords"; lượt tra một từ là 1. */
+const MANY_KEYWORDS = 2;
 const SITE = "https://members.helium10.com";
 
-/** Mã lượt tra nhiều từ: dùng lại lượt cũ cùng danh sách, không có mới tạo lượt mới. */
-async function searchIdOf(keywords: string[], headers: Record<string, string>, accountId: string): Promise<{ id: number; isNew: boolean }> {
-  const post = (path: string) => fetch(`https://h10api.pacvue.com/rta/magnet/v1/${path}?accountId=${accountId}`, {
-    method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ marketplace: US, keywords }), signal: AbortSignal.timeout(45_000),
-  });
-  const old = await post("search/multiple/previous-searches");
-  const oldId = old.ok ? ((await old.json().catch(() => null)) as { data?: { id?: number } } | null)?.data?.id : undefined;
-  if (oldId) return { id: oldId, isNew: false };
-  // Chỉ 404 mới chắc là chưa từng tra; lỗi khác mà vẫn tạo thì có thể mất lượt oan
-  if (old.status !== 404) throw new Error(`Helium 10 trả ${old.status} khi hỏi lượt tra cũ, đã dừng.`);
-  const made = await post("amazon/search/multiple");
-  const id = made.ok ? ((await made.json().catch(() => null)) as { data?: { id?: number } } | null)?.data?.id : undefined;
-  if (!id) throw new Error(`Helium 10 không nhận lượt tra mới (${made.status}).`);
-  return { id, isNew: true };
+const api = (path: string, headers: Record<string, string>, body?: unknown) => fetch(`https://h10api.pacvue.com/rta/magnet/v1/${path}`, {
+  method: body ? "POST" : "GET", headers: { ...headers, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(45_000),
+});
+
+/** Từ nào nằm sẵn trong lượt tra nhiều từ nào của tài khoản: mở lại lượt cũ thì Helium 10 không trừ lượt. */
+async function oldSearches(need: Set<string>, headers: Record<string, string>, accountId: string): Promise<Map<number, string[]>> {
+  const found = new Map<number, string[]>();
+  const left = new Set(need);
+  for (let page = 1; page <= HISTORY_PAGES && left.size; page++) {
+    const res = await api(`search?accountId=${accountId}&page=${page}&per_page=50&sort=-createdAt`, headers);
+    if (!res.ok) throw new Error(`Helium 10 trả ${res.status} khi đọc các lượt tra cũ, đã dừng.`);
+    const rows = ((await res.json()) as { data?: Array<{ id: number; marketplace: string; keyword: string | null; historyType: number }> }).data ?? [];
+    for (const row of rows) {
+      if (row.marketplace !== US || row.historyType !== MANY_KEYWORDS) continue;
+      const words = (row.keyword ?? "").toLowerCase().split(",").map((k) => k.trim()).filter((k) => left.delete(k));
+      if (words.length) found.set(row.id, words);
+    }
+    if (rows.length < 50) break;
+  }
+  return found;
+}
+
+async function newSearch(keywords: string[], headers: Record<string, string>, accountId: string): Promise<number> {
+  const res = await api(`amazon/search/multiple?accountId=${accountId}`, headers, { marketplace: US, keywords });
+  const text = await res.text();
+  const id = res.ok ? (JSON.parse(text) as { data?: { id?: number } }).data?.id : undefined;
+  if (!id) throw new Error(text.includes("Not enough uses") ? "Tài khoản Helium 10 đã hết lượt tra Magnet." : `Helium 10 không nhận lượt tra mới (${res.status}).`);
+  return id;
 }
 
 const rowsReady = (page: Page) => page.waitForFunction(() => document.querySelectorAll("[data-testid=table-row]").length > 0, undefined, { timeout: 30_000 });
@@ -45,6 +70,9 @@ async function openResults(context: BrowserContext, id: number, accountId: strin
 }
 
 async function shoot(page: Page, keyword: string): Promise<Buffer> {
+  let busy = false;
+  const watch = (r: Response) => { if (r.url().includes("/search-volume/chart") && r.status() === 429) busy = true; };
+  page.on("response", watch);
   const clicked = await page.evaluate((wanted) => {
     const row = Array.from(document.querySelectorAll("[data-testid=table-row]"))
       .find((r) => r.querySelector("[data-testid=table-cell-phrase]")?.textContent?.trim().toLowerCase() === wanted);
@@ -52,32 +80,40 @@ async function shoot(page: Page, keyword: string): Promise<Buffer> {
     button?.click();
     return Boolean(button);
   }, keyword);
-  if (!clicked) throw new Error("Helium 10 không có biểu đồ cho từ này");
+  if (!clicked) throw new NoChartError("Helium 10 không có biểu đồ cho từ này");
   const dialog = page.getByRole("dialog").filter({ hasText: `[${keyword}]` });
   const chart = dialog.locator(".highcharts-container");
   try {
-    await chart.waitFor({ timeout: 15_000 });
-    // Mốc dài nhất: bảng một từ ghi "3 Years", bảng nhiều từ ghi "5 Years", số liệu đều bắt đầu từ cuối 2023
-    const longest = dialog.locator("[data-testid^=search-graph-modal-range-select-option]").last();
-    for (let i = 0; i < 4 && !(await longest.isVisible()); i++) {
+    await chart.waitFor({ timeout: 10_000 });
+    const select = dialog.locator("[data-testid=search-graph-modal-range-select]");
+    const option = dialog.locator("[data-testid^=search-graph-modal-range-select-option]").filter({ hasText: RANGE });
+    for (let i = 0; i < 4 && !(await option.isVisible()); i++) {
       await page.waitForTimeout(300); // hộp còn đang hiện dần thì cú bấm đầu không mở được menu
-      await dialog.locator("[data-testid=search-graph-modal-range-select] [tabindex]").first().click({ timeout: 3_000 });
-      await longest.waitFor({ timeout: 900 }).catch(() => {});
+      await select.locator("[tabindex]").first().click({ timeout: 3_000 });
+      await option.waitFor({ timeout: 900 }).catch(() => {});
     }
-    await longest.click({ timeout: 3_000 });
+    await option.click({ timeout: 3_000 });
     await page.waitForTimeout(1_600); // Highcharts vẽ lại đường mất khoảng 1 giây
+    if (busy) throw new Error("bị chặn lúc đổi mốc");
+    if (!(await select.innerText()).includes(RANGE)) throw new Error(`Không chọn được mốc ${RANGE}`);
     const [box, plot] = [await dialog.boundingBox(), await chart.boundingBox()];
     if (!box || !plot) throw new Error("Không đo được khung biểu đồ");
     return await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: Math.min(plot.y + plot.height - box.y, box.height) } });
+  } catch (error) {
+    throw busy ? new BusyError("Helium 10 báo quá nhiều yêu cầu (429)") : error;
   } finally {
+    page.off("response", watch);
     await dialog.getByRole("button", { name: "Close", exact: true }).last().click({ timeout: 3_000 }).catch(() => page.keyboard.press("Escape"));
     await dialog.waitFor({ state: "hidden", timeout: 5_000 }).catch(() => {});
   }
 }
 
-/** Gọi `onShot` cho từng ảnh PNG chụp được. Trả từ khoá không chụp được và số lượt tra đã dùng. */
+/**
+ * Gọi `onShot` cho từng ảnh PNG chụp được. Trả từ khoá không chụp được và số lượt tra đã dùng.
+ * Từ đã nằm trong lượt tra cũ thì mở lại lượt đó, chỉ từ còn lại mới tạo lượt mới (`reuseOnly` thì không tạo). Hết lượt thì phần đã có vẫn chụp đủ.
+ */
 export async function captureVolumeCharts(
-  keywords: string[], onShot: (keyword: string, png: Buffer) => Promise<void>, account: Helium10Account = "xray",
+  keywords: string[], onShot: (keyword: string, png: Buffer) => Promise<void>, { account = "xray", reuseOnly = false }: { account?: Helium10Account; reuseOnly?: boolean } = {},
 ): Promise<{ failed: ShotFailure[]; searches: number }> {
   const list = Array.from(new Set(keywords.map((k) => k.trim().toLowerCase()).filter(Boolean))).sort();
   if (!list.length) return { failed: [], searches: 0 };
@@ -98,22 +134,59 @@ export async function captureVolumeCharts(
     await refreshed;
     await first.waitForTimeout(2_500);
     await first.close();
-    for (let at = 0; at < list.length; at += PER_SEARCH) {
-      const part = list.slice(at, at + PER_SEARCH);
-      const { id, isNew } = await searchIdOf(part, headers, accountId);
-      if (isNew) searches++;
-      const queue = [...part];
-      await Promise.all(Array.from({ length: Math.min(TABS, part.length) }, async () => {
-        const page = await openResults(context, id, accountId);
-        for (let keyword = queue.shift(); keyword; keyword = queue.shift()) {
-          try {
-            await onShot(keyword, await shoot(page, keyword));
-          } catch (error) {
-            failed.push({ keyword, reason: (error instanceof Error ? error.message : String(error)).split("\n")[0].slice(0, 160) });
+    const jobs = await oldSearches(new Set(list), headers, accountId);
+    const known = new Set([...jobs.values()].flat());
+    const fresh = list.filter((k) => !known.has(k));
+    for (let at = 0; at < fresh.length; at += PER_SEARCH) {
+      const part = fresh.slice(at, at + PER_SEARCH);
+      try {
+        if (reuseOnly) throw new Error("chưa nằm trong lượt tra cũ nào");
+        jobs.set(await newSearch(part, headers, accountId), part);
+        searches++;
+      } catch (error) {
+        failed.push(...part.map((keyword) => ({ keyword, reason: error instanceof Error ? error.message : String(error) })));
+      }
+    }
+    let gap = GAP_MS, rests = 0, stopped = false;
+    for (const [id, words] of jobs) {
+      let page: Page | null = null;
+      const reopen = async () => {
+        await page?.close().catch(() => {});
+        for (let left = 3; ;) {
+          try { return (page = await openResults(context, id, accountId)); } catch (error) {
+            if (!--left) throw error;
+            await new Promise((done) => setTimeout(done, 30_000));
           }
         }
-        await page.close();
-      }));
+      };
+      let shots = SHOTS_PER_PAGE;
+      for (const keyword of words) {
+        for (let tries = 0; ;) {
+          if (stopped) { failed.push({ keyword, reason: "dừng vì Helium 10 vẫn chặn sau nhiều lần nghỉ" }); break; }
+          try {
+            // Chụp liền chừng 25 ảnh thì trang Helium 10 không mở biểu đồ nữa: mở lại trang trước mốc đó
+            if (!page || shots >= SHOTS_PER_PAGE) { await reopen(); shots = 0; }
+            shots++;
+            await onShot(keyword, await shoot(page!, keyword));
+            rests = 0;
+            await page!.waitForTimeout(gap);
+            break;
+          } catch (error) {
+            if (!(error instanceof NoChartError)) shots = SHOTS_PER_PAGE;
+            if (error instanceof BusyError) {
+              stopped = rests === REST_MS.length;
+              if (stopped) continue;
+              console.log(`  Helium 10 báo quá nhiều yêu cầu, nghỉ ${REST_MS[rests] / 60_000} phút`);
+              gap += GAP_MS;
+              await new Promise((done) => setTimeout(done, REST_MS[rests++]));
+            } else if (error instanceof NoChartError || ++tries === 2) {
+              failed.push({ keyword, reason: (error instanceof Error ? error.message : String(error)).split("\n")[0].slice(0, 160) });
+              break;
+            }
+          }
+        }
+      }
+      await (page as Page | null)?.close().catch(() => {});
     }
   } finally {
     await browser.close().catch(() => {});
