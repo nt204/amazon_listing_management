@@ -38,8 +38,20 @@ export interface PrintbelleSyncResult {
   saved: number;
   cancelled: number;
   skippedManual: number;
+  fbmSaved: number;
   unmatched: string[];
 }
+
+const AMAZON_ORDER_RE = /^(?:RS-)*\d{3}-\d{7}-\d{7}(?:R\d+)?$/i;
+const PB_STATUS_MAP: Record<number, string> = {
+  [-2]: "Cancelled",
+  [-1]: "Suspended",
+  0: "To be confirmed",
+  1: "Confirmed",
+  2: "In production",
+  3: "Shipped",
+  9: "Problem order",
+};
 
 function loadPrintbelleAccounts(): PrintbelleAccount[] {
   const raw = process.env.PRINTBELLE_ACCOUNTS?.trim();
@@ -145,12 +157,31 @@ async function syncAccount(baseUrl: string, account: PrintbelleAccount, full: bo
   const prefixes = [...storeByPrefix.keys()];
 
   type CostEntry = { storeId: number; orderCode: string; rawCode: string; isReship: boolean; cost: number; cancelled: boolean };
+  type FbmEntry = { orderId: string; totalFee: number; factoryStatus: string };
   const byKey = new Map<string, CostEntry>();
+  const fbmByOrderId = new Map<string, FbmEntry>();
   const unmatched: string[] = [];
 
   for (const o of orders) {
     const rawOrderId = String(o.orderId ?? "").trim();
     if (!rawOrderId) continue;
+
+    const cancelled = o.orderStatus === -2;
+    const netPrice = Number(o.totalPrice ?? 0) - Number(o.cancelRefundFee ?? 0);
+    const validPrice = Number.isFinite(netPrice) && netPrice >= 0;
+
+    if (AMAZON_ORDER_RE.test(rawOrderId)) {
+      if (cancelled || validPrice) {
+        const orderId = rawOrderId.replace(/^rs-/i, "RS-");
+        fbmByOrderId.set(orderId, {
+          orderId,
+          totalFee: validPrice ? Math.max(0, Math.round(netPrice * 100) / 100) : 0,
+          factoryStatus: (o.orderStatus != null ? PB_STATUS_MAP[o.orderStatus] : undefined) || "Unknown",
+        });
+      }
+      continue;
+    }
+
     const parsed = parseCostCode(rawOrderId);
     if (!parsed) {
       const stripped = rawOrderId.replace(/^#/, "").toLowerCase();
@@ -161,9 +192,7 @@ async function syncAccount(baseUrl: string, account: PrintbelleAccount, full: bo
     const store = storeByPrefix.get(prefix);
     if (!store) continue;
 
-    const cancelled = o.orderStatus === -2;
-    const netPrice = Number(o.totalPrice ?? 0) - Number(o.cancelRefundFee ?? 0);
-    if (!cancelled && (!Number.isFinite(netPrice) || netPrice < 0)) continue;
+    if (!cancelled && !validPrice) continue;
 
     byKey.set(`${store.id}|${parsed.rawCode}`, {
       storeId: store.id,
@@ -233,12 +262,48 @@ async function syncAccount(baseUrl: string, account: PrintbelleAccount, full: bo
     });
   }
 
+  let fbmSaved = 0;
+  const fbmEntries = [...fbmByOrderId.values()];
+  if (fbmEntries.length > 0) {
+    await sql.begin(async (transaction) => {
+      const tx = transaction as unknown as typeof sql;
+      for (const part of chunkArray(fbmEntries, 1000)) {
+        const written = await tx<{ order_id: string }[]>`
+          INSERT INTO accounting_fbm_order_costs (order_id, total_fee, factory_status, factory_sup, source, file_name, updated_by, updated_at)
+          SELECT r.order_id, r.total_fee, r.factory_status, 'Printbelle', 'file', ${BY}, ${BY}, NOW()
+          FROM unnest(
+            ${part.map((e) => e.orderId)}::text[],
+            ${part.map((e) => e.totalFee)}::numeric[],
+            ${part.map((e) => e.factoryStatus)}::text[]
+          ) AS r(order_id, total_fee, factory_status)
+          ON CONFLICT (order_id) DO UPDATE SET
+            total_fee = EXCLUDED.total_fee,
+            factory_status = EXCLUDED.factory_status,
+            factory_sup = EXCLUDED.factory_sup,
+            source = EXCLUDED.source,
+            file_name = EXCLUDED.file_name,
+            updated_by = EXCLUDED.updated_by,
+            updated_at = NOW()
+          WHERE accounting_fbm_order_costs.source IS DISTINCT FROM 'manual'
+            AND (
+              accounting_fbm_order_costs.total_fee IS DISTINCT FROM EXCLUDED.total_fee
+              OR accounting_fbm_order_costs.factory_status IS DISTINCT FROM EXCLUDED.factory_status
+              OR accounting_fbm_order_costs.factory_sup IS DISTINCT FROM EXCLUDED.factory_sup
+            )
+          RETURNING order_id
+        `;
+        fbmSaved += written.length;
+      }
+    });
+  }
+
   return {
     account: account.label,
     fetched: orders.length,
     saved,
     cancelled: cancelledCount,
     skippedManual,
+    fbmSaved,
     unmatched: [...new Set(unmatched)],
   };
 }

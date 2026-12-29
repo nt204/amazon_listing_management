@@ -20,7 +20,7 @@ async function main() {
   }
   for (const r of ads.results) console.log(`${now} ${r.store}: ads từ ${r.since}, ${r.rows} dòng, ${r.spend.toFixed(2)} USD`);
   for (const r of printbelle.results) {
-    console.log(`${now} Printbelle (${r.account}): ${r.fetched} đơn, lưu ${r.saved} base cost, hủy ${r.cancelled}, giữ ${r.skippedManual} nhập tay`);
+    console.log(`${now} Printbelle (${r.account}): ${r.fetched} đơn, Shopify +${r.saved} (hủy ${r.cancelled}, giữ ${r.skippedManual} tay), FBM +${r.fbmSaved}`);
     if (r.unmatched.length) console.warn(`${now} Printbelle (${r.account}): ${r.unmatched.length} mã đơn không khớp chuẩn (nhập tay)`, r.unmatched.slice(0, 10));
   }
   const failed = [...errors, ...ads.errors, ...printbelle.errors];
