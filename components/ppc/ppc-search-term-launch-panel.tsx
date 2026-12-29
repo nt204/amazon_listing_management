@@ -34,6 +34,7 @@ import {
 } from "@/lib/ppc/sku-extractor";
 import { SB_FIELD_LABELS, SB_FIELD_PLACEHOLDERS, missingSbFields, withStoreSbDefaults, type SbField, type SbOverrides, type StoreSbDefaults } from "@/lib/ppc/new-camp-fields";
 import type { NewCampSkuInfo } from "@/lib/ppc/new-camp-generator";
+import { buildFullKwExport, type KwExportSourceRow } from "@/lib/ppc/kw-export";
 import { SbVideoPicker } from "./sb-video-picker";
 
 type BidRule = "cpc" | "cpc_pct";
@@ -92,15 +93,7 @@ interface LaunchItem {
 }
 
 // Dòng nguồn: search term hoặc target (term = targetKeyword)
-export interface LaunchSourceRow {
-  customerSearchTerm: string;
-  campaignName: string;
-  adGroupName?: string;
-  portfolioName?: string;
-  sku?: string;
-  clicks: number;
-  spend: number;
-  orders: number;
+export interface LaunchSourceRow extends KwExportSourceRow {
   reportDate?: string;
   reportEndDate?: string;
   /** Dòng tổng ở bảng tóm tắt: đã cộng mọi campaign, ưu tiên hơn dòng chi tiết cùng term */
@@ -168,7 +161,7 @@ function formatPct(value: number): string {
   return value > 0 ? `+${value}` : String(value);
 }
 
-function computeBid(item: LaunchItem, settings: LaunchSettings): number {
+function computeBid(item: Pick<LaunchItem, "cpc" | "bidOverride">, settings: LaunchSettings): number {
   if (item.bidOverride && item.bidOverride > 0) return item.bidOverride;
   if (item.cpc <= 0) return 1;
   if (settings.bidRule === "cpc_pct") return Math.max(0.1, round2(item.cpc * (1 + (settings.bidValue || 0) / 100)));
@@ -239,7 +232,7 @@ export function PpcSearchTermLaunchPanel({
   const [editingName, setEditingName] = useState<string | null>(null);
   const [skuOverrides, setSkuOverrides] = useState<Record<string, LaunchSkuOverride>>({});
   const [expandedSkus, setExpandedSkus] = useState<Set<string>>(new Set());
-  const [busy, setBusy] = useState<"export" | "upload" | null>(null);
+  const [busy, setBusy] = useState<"export" | "export_full" | "upload" | null>(null);
   const uploadJobs = useLaunchUploadJobs(notify);
   const [sbInfos, setSbInfos] = useState<{ type: LaunchFulfillment; store: string; map: Map<string, NewCampSkuInfo>; requested: Set<string>; storeDefaults: StoreSbDefaults | null } | null>(null);
   const [sbOverrides, setSbOverrides] = useState<SbOverrides>({});
@@ -279,11 +272,13 @@ export function PpcSearchTermLaunchPanel({
     setExportMenuOpen((value) => !value);
   };
 
-  // Xuất KW đang chọn ra Excel (Keyword, Bid); bid theo quy tắc Bid giống lúc lên camp
-  const handleExportKeywords = async () => {
+  // Xuất KW đang chọn ra Excel; bid theo quy tắc Bid giống lúc lên camp.
+  // Thường: Keyword + Bid (gộp theo keyword). Full: từng dòng đã chọn, đủ cột như bảng.
+  const handleExportKeywords = async (full = false) => {
     if (selectedRows.length === 0) return;
-    setBusy("export");
+    setBusy(full ? "export_full" : "export");
     try {
+      const bidSettings: LaunchSettings = { ...DEFAULT_SETTINGS, bidRule: "cpc_pct", bidValue: parsePct(exportBidPct) };
       // Cùng 1 keyword ở nhiều SKU → gộp lại, CPC = tổng spend / tổng click
       const byTerm = new Map<string, LaunchItem>();
       for (const it of buildItems(selectedRows, selectedSku)) {
@@ -296,27 +291,32 @@ export function PpcSearchTermLaunchPanel({
           byTerm.set(key, { ...it });
         }
       }
-      const rows = Array.from(byTerm.values());
-      for (const it of rows) it.cpc = it.clicks > 0 ? round2(it.spend / it.clicks) : 0;
+      const items = Array.from(byTerm.values());
+      for (const it of items) it.cpc = it.clicks > 0 ? round2(it.spend / it.clicks) : 0;
       const ExcelJS = (await import("exceljs")).default;
       const workbook = new ExcelJS.Workbook();
       const sheet = workbook.addWorksheet("Keywords");
-      sheet.columns = [
-        { header: "Keyword", key: "term", width: 40 },
-        { header: "Bid", key: "bid", width: 10, style: { numFmt: "0.00" } },
-      ];
+      const { columns, rows } = full
+        ? buildFullKwExport(selectedRows, selectedSku, (cpc) => computeBid({ cpc, bidOverride: null }, bidSettings))
+        : {
+            columns: [
+              { header: "Keyword", key: "term", width: 40 },
+              { header: "Bid", key: "bid", width: 10, numFmt: "0.00" },
+            ],
+            rows: items.map((it) => ({ term: it.term, bid: computeBid(it, bidSettings) })),
+          };
+      sheet.columns = columns.map(({ numFmt, ...col }) => (numFmt ? { ...col, style: { numFmt } } : col));
       sheet.getRow(1).font = { bold: true };
-      const bidSettings: LaunchSettings = { ...DEFAULT_SETTINGS, bidRule: "cpc_pct", bidValue: parsePct(exportBidPct) };
-      for (const it of rows) sheet.addRow({ term: it.term, bid: computeBid(it, bidSettings) });
+      for (const row of rows) sheet.addRow(row);
       const buffer = await workbook.xlsx.writeBuffer();
       const blob = new Blob([buffer], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `Keywords_${storeName.replace(/[^A-Za-z0-9._-]+/g, "_")}_${formatYYYYMMDD()}_${rows.length}KW.xlsx`;
+      a.download = `Keywords_${storeName.replace(/[^A-Za-z0-9._-]+/g, "_")}_${formatYYYYMMDD()}_${rows.length}KW${full ? "_Full" : ""}.xlsx`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
-      notify(`Đã xuất ${rows.length} keyword.`, "success");
+      notify(`Đã xuất ${rows.length} ${full ? "dòng" : "keyword"}.`, "success");
       setExportMenuOpen(false);
     } catch (err) {
       notify(err instanceof Error ? err.message : "Lỗi khi xuất file.", "error");
@@ -699,15 +699,28 @@ export function PpcSearchTermLaunchPanel({
                       </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => void handleExportKeywords()}
-                    disabled={busy !== null}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer disabled:cursor-wait disabled:opacity-60"
-                  >
-                    {busy === "export" ? <CircleNotch size={13} className="animate-spin" /> : <Download size={13} weight="bold" />}
-                    Xuất Excel
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleExportKeywords()}
+                      disabled={busy !== null}
+                      title="Chỉ Keyword và Bid"
+                      className="flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {busy === "export" ? <CircleNotch size={13} className="animate-spin" /> : <Download size={13} weight="bold" />}
+                      Xuất Excel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleExportKeywords(true)}
+                      disabled={busy !== null}
+                      title="Xuất tất cả các cột"
+                      className="flex items-center justify-center gap-1.5 rounded-lg border border-indigo-600 bg-white px-3 py-1.5 text-xs font-bold text-indigo-600 hover:bg-indigo-50 cursor-pointer disabled:cursor-wait disabled:opacity-60"
+                    >
+                      {busy === "export_full" && <CircleNotch size={13} className="animate-spin" />}
+                      Full
+                    </button>
+                  </div>
                 </div>
               </>
             )}
