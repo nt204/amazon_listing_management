@@ -140,6 +140,35 @@ function deltaPointInvertedVsAvg(cur: number, avg: number): string {
   return diff < 0 ? green(`▽ -${Math.abs(diff).toFixed(1)}đ`) : red(`▲ +${diff.toFixed(1)}đ`);
 }
 
+// Cho Refund: giảm là tốt (▽ xanh), tăng là xấu (▲ đỏ)
+function deltaCostInvertedVsAvg(cur: number, avg: number): string {
+  if (avg <= 0 && cur <= 0) return grey("—");
+  const diff = cur - avg;
+  if (Math.abs(diff) < 0.5) return grey("$0 (0.0%)");
+  const pct = avg > 0 ? ` (${diff > 0 ? "+" : "-"}${Math.abs((diff / avg) * 100).toFixed(1)}%)` : "";
+  return diff < 0
+    ? green(`▽ -${fmtUsd(Math.abs(diff))}${pct}`)
+    : red(`▲ +${fmtUsd(diff)}${pct}`);
+}
+
+/** Dòng tóm tắt Refund theo từng kênh trong team (ẩn nếu cả team không phát sinh refund). */
+function teamRefundLine(teamName: string, teamChannels: ChannelDetail[], totalRefund: number): string {
+  const items = [...teamChannels]
+    .filter((c) => c.today.returnCost >= 0.01)
+    .sort((a, b) => b.today.returnCost - a.today.returnCost)
+    .map((c) => {
+      const meta = [
+        c.today.revenue > 0 ? `${((c.today.returnCost / c.today.revenue) * 100).toFixed(1)}% Rev` : "",
+        c.priorDaysCount > 0 ? `TB ${fmtUsd(c.priorAvg.returnCost)}` : "",
+      ]
+        .filter(Boolean)
+        .join(", ");
+      return meta ? `${c.displayName} ${fmtUsd(c.today.returnCost)} (${meta})` : `${c.displayName} ${fmtUsd(c.today.returnCost)}`;
+    });
+  if (!items.length) return "";
+  return `↩️ **Refund ${teamName} (${fmtUsd(totalRefund)}):** ${items.join(" · ")}`;
+}
+
 export interface TeamDefinition {
   id: string;
   name: string;
@@ -764,6 +793,13 @@ export async function generateDailyKpiReport(targetDate: string): Promise<DailyK
         priorAvg: fmtPct(companyPriorAvg.roi),
         delta: deltaPointVsAvg(companyToday.roi, companyPriorAvg.roi),
       },
+      {
+        metric: "**Refund**",
+        today: `**${fmtUsd(companyToday.returnCost)}**`,
+        yesterday: fmtUsd(companyYesterday.returnCost),
+        priorAvg: fmtUsd(companyPriorAvg.returnCost),
+        delta: deltaCostInvertedVsAvg(companyToday.returnCost, companyPriorAvg.returnCost),
+      },
     ],
   };
 
@@ -869,8 +905,9 @@ export async function generateDailyKpiReport(targetDate: string): Promise<DailyK
       if (comment) storeComments.push(comment);
     }
 
-    // Nhận xét team ở trên, rồi tới các store cần chú ý
-    const summary = [weekLine, monthLine, teamSummaryLine].filter(Boolean).join("\n");
+    // Nhận xét team ở trên, rồi dòng Refund theo kênh, rồi tới các store cần chú ý
+    const refundLine = teamRefundLine(team.name, teamChannels, teamToday.returnCost);
+    const summary = [weekLine, monthLine, teamSummaryLine, refundLine].filter(Boolean).join("\n");
     const commentBlockContent = storeComments.length > 0
       ? `${summary}\n\n⚠️ **Store cần chú ý:**\n${storeComments.join("\n")}`
       : summary;
