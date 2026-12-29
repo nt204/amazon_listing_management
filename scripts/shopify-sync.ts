@@ -4,19 +4,26 @@
 // Server chạy mỗi giờ qua scripts/shopify-sync-cron.sh
 import { getDatabaseClient } from "@/lib/db";
 import { syncMetaAds } from "@/lib/shopify/meta-ads";
+import { syncPrintbelleCosts } from "@/lib/shopify/printbelle";
 import { syncShopify } from "@/lib/shopify/sync";
 
 async function main() {
   const full = process.argv.includes("--full");
-  const { results, errors } = await syncShopify({ full });
-  const ads = await syncMetaAds({ full });
+  const printbelleOnly = process.argv.includes("--printbelle");
+  const { results, errors } = printbelleOnly ? { results: [], errors: [] } : await syncShopify({ full });
+  const ads = printbelleOnly ? { results: [], errors: [] } : await syncMetaAds({ full });
+  const printbelle = await syncPrintbelleCosts({ full });
   const now = new Date().toISOString();
   for (const r of results) {
     console.log(`${now} ${r.store}: ${r.orders} đơn, ${r.transactions} giao dịch; ghép ${r.matchedFile} giao dịch từ file`);
     if (r.unmatchedFile.length) console.warn(`${now} ${r.store}: ${r.unmatchedFile.length} giao dịch từ file không có trong Shopify`, r.unmatchedFile.slice(0, 5));
   }
   for (const r of ads.results) console.log(`${now} ${r.store}: ads từ ${r.since}, ${r.rows} dòng, ${r.spend.toFixed(2)} USD`);
-  const failed = [...errors, ...ads.errors];
+  for (const r of printbelle.results) {
+    console.log(`${now} Printbelle (${r.account}): ${r.fetched} đơn, lưu ${r.saved} base cost, hủy ${r.cancelled}, giữ ${r.skippedManual} nhập tay`);
+    if (r.unmatched.length) console.warn(`${now} Printbelle (${r.account}): ${r.unmatched.length} mã đơn không khớp chuẩn (nhập tay)`, r.unmatched.slice(0, 10));
+  }
+  const failed = [...errors, ...ads.errors, ...printbelle.errors];
   for (const e of failed) console.error(`${now} LỖI ${e}`);
   if (failed.length) process.exitCode = 1;
   await (await getDatabaseClient()).end();
