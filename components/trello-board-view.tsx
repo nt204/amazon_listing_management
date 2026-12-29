@@ -429,6 +429,14 @@ export function TrelloBoardView({
   const [successMsg, setSuccessMsg] = useState("");
   const [showConfig, setShowConfig] = useState(false);
   const [previewImage, setPreviewImage] = useState<{ url: string; name: string } | null>(null);
+  const [hoverPreview, setHoverPreview] = useState<{ url: string; alt: string; top: number; left: number } | null>(null);
+  const openHoverPreview = (url: string, alt: string, el: HTMLElement) => {
+    const rect = el.getBoundingClientRect();
+    const size = 240;
+    const top = Math.max(12, Math.min(window.innerHeight - size - 12, rect.top + rect.height / 2 - size / 2));
+    const left = Math.min(window.innerWidth - size - 12, rect.right + 12);
+    setHoverPreview({ url, alt, top, left });
+  };
   const [downloadingImage, setDownloadingImage] = useState(false);
   const [draggedCardId, setDraggedCardId] = useState<string | null>(null);
 
@@ -2528,6 +2536,19 @@ export function TrelloBoardView({
         </div>
       )}
 
+      {hoverPreview && !previewImage && (
+        <div
+          style={{ top: hoverPreview.top, left: hoverPreview.left }}
+          className="pointer-events-none fixed z-50 h-60 w-60 overflow-hidden rounded-xl border border-slate-200 bg-white p-1.5 shadow-2xl"
+        >
+          <img
+            src={hoverPreview.url}
+            alt={hoverPreview.alt}
+            className="h-full w-full rounded-lg bg-slate-50 object-contain"
+          />
+        </div>
+      )}
+
       {/* Image Preview Lightbox Modal */}
       {previewImage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 p-4 backdrop-blur-sm">
@@ -2906,7 +2927,12 @@ export function TrelloBoardView({
 
                           {imageAttachments[0] ? (
                             <div
-                              onClick={() => setPreviewImage({ url: imageAttachments[0].url, name: imageAttachments[0].name })}
+                              onMouseEnter={(e) => openHoverPreview(imageAttachments[0].previewUrl || imageAttachments[0].url, card.name, e.currentTarget)}
+                              onMouseLeave={() => setHoverPreview(null)}
+                              onClick={() => {
+                                setHoverPreview(null);
+                                setPreviewImage({ url: imageAttachments[0].url, name: imageAttachments[0].name });
+                              }}
                               className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
                             >
                               <img
@@ -2920,7 +2946,7 @@ export function TrelloBoardView({
                           ) : null}
 
                           <div className="min-w-0 flex-1">
-                            <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                            <div className="flex items-center gap-2 flex-wrap">
                               <span className="text-[12px] font-semibold text-slate-800 font-mono">
                                 {card.parsed?.sku || "N/A"}
                               </span>
@@ -2929,15 +2955,7 @@ export function TrelloBoardView({
                                   {imageAttachments.length} ảnh
                                 </span>
                               )}
-                              {card.dateLastActivity && (
-                                <span className="text-[10px] font-normal text-slate-400">
-                                  • {new Date(card.dateLastActivity).toLocaleDateString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
-                                </span>
-                              )}
                             </div>
-                            <h4 className="text-xs font-normal text-slate-600 truncate leading-tight">
-                              {card.parsed?.itemName || card.name}
-                            </h4>
                           </div>
                         </div>
 
@@ -3357,7 +3375,12 @@ export function TrelloBoardView({
 
                         {imageAttachments[0] ? (
                           <div
-                            onClick={() => setPreviewImage({ url: imageAttachments[0].url, name: imageAttachments[0].name })}
+                            onMouseEnter={(e) => openHoverPreview(imageAttachments[0].previewUrl || imageAttachments[0].url, card.name, e.currentTarget)}
+                            onMouseLeave={() => setHoverPreview(null)}
+                            onClick={() => {
+                              setHoverPreview(null);
+                              setPreviewImage({ url: imageAttachments[0].url, name: imageAttachments[0].name });
+                            }}
                             className="relative h-11 w-11 shrink-0 cursor-pointer overflow-hidden rounded-lg border border-slate-200 bg-slate-50"
                             title="Click để xem ảnh"
                           >
@@ -3372,7 +3395,7 @@ export function TrelloBoardView({
                         ) : null}
 
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                          <div className="flex items-center gap-2 flex-wrap">
                             <span className="text-[12px] font-semibold text-slate-800 font-mono">
                               {card.parsed?.sku || "N/A"}
                             </span>
@@ -3381,15 +3404,7 @@ export function TrelloBoardView({
                                 {imageAttachments.length} ảnh
                               </span>
                             )}
-                            {card.dateLastActivity && (
-                              <span className="text-[10px] font-normal text-slate-400">
-                                • {new Date(card.dateLastActivity).toLocaleDateString("vi-VN", { hour: "2-digit", minute: "2-digit" })}
-                              </span>
-                            )}
                           </div>
-                          <h4 className="text-xs font-normal text-slate-600 truncate leading-tight">
-                            {card.parsed?.itemName || card.name}
-                          </h4>
                         </div>
                       </div>
 
