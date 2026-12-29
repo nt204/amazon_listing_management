@@ -11,10 +11,11 @@ const STRONG_ENOUGH = 1;
 /**
  * Cặp đáng tốn công AI: còn ít người bán VÀ có một bằng chứng: kiểu ngách store win từ 3/4 (đủ lượt tìm), khách đã gõ rồi mua, ngách đang win có mua đúng món đó,
  * hoặc kiểu ngách store chưa thử đủ mà đủ lượt tìm gọi đúng món.
+ * Đã đông thì chỉ giữ cặp ngách đang win × phôi đang win, để thử một mẫu (user chốt 29/12/2026).
  * Nhóm cuối là để mở rộng: mẫu đầu chỉ win 9–15%, còn kiểu ngách từ 3/4 win 65/105 (đo 28/12/2026 trên 7 store), nên cổng "store đang có" của nó luôn yếu và nhãn cao nhất là Test nhỏ.
  */
 export function hasEvidence(i: ScanItem, minPaid = PAID_ENOUGH): boolean {
-  if (i.crowd >= CROWD_LIMIT) return false;
+  if (i.crowd >= CROWD_LIMIT) return i.direction === "ghep_win" && (i.enough || (i.strongHere ?? 0) >= STRONG_ENOUGH);
   const kindWins = i.enough && i.like.tested >= ENOUGH_TESTED && i.like.win * 4 >= i.like.tested * 3;
   const untried = i.enough && (i.like.tested < ENOUGH_TESTED || i.kind === UNKNOWN_KIND);
   return kindWins || untried || i.paid >= minPaid || (i.direction !== "ngach_moi" && (i.strongHere ?? 0) >= STRONG_ENOUGH);

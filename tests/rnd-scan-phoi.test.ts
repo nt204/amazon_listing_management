@@ -4,6 +4,7 @@ import type { AppIdea, AppReport } from "../lib/rnd/store-agent/app-report";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { reviewReport } from "../lib/rnd/store-agent/review";
 import { phoiMarket, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { hasEvidence } from "../lib/rnd/store-agent/coverage";
 import { mergeScans, scanPhoi } from "../lib/rnd/store-agent/scan-phoi";
 
 const pair = (niche: string, phoi: string, verdict: Verdict, profit = 100) => ({ niche, phoi, verdict, totals: { profit } }) as PairResult;
@@ -44,7 +45,7 @@ test("thêm phôi: phôi đang win là ghép, cặp đã làm bỏ, phôi thử 
 });
 
 test("thêm phôi: đã đông thì bỏ, trừ khi khách đã gõ rồi mua", () => {
-  const pairs = [pair("nurse", "11oz mug", "win"), pair("teacher", "bullet tumbler", "win")];
+  const pairs = [pair("nurse", "11oz mug", "win"), pair("teacher", "bullet tumbler", "lose")];
   const market = listings("nurse", 40, "tumbler");
   const keywords = [["nurse tumbler", 5000]] as const;
   assert.deepEqual(show(scanPhoi({ ...base, pairs, market, keywords }).items), []);
@@ -113,4 +114,24 @@ test("soát mục để sau: phải ghi còn thiếu gì, không nằm hai nơi;
   assert.match(problems({ later: [later], ideas: [{ niche: "firefighter", phoi: "whiskey glass", label: "Test nhỏ", reason: "", risk: "", plan: [] } as unknown as AppIdea] }), /đang giữ vừa nằm trong mục để sau/);
   assert.match(problems({ rejected: [{ niche: "golf", phoi: "whiskey glass", reason: "Chưa có nguồn ly." }] }), /chuyển sang "later"/);
   assert.equal(problems({ rejected: [{ niche: "golf", phoi: "whiskey glass", reason: "Trang 1 đã kín." }] }), "");
+});
+
+test("thêm phôi: đủ người tìm quà mà kho chưa có câu gọi đúng món là chưa biết, không phải ít người tìm; đã tra rồi thì thôi", () => {
+  const pairs = [pair("nurse", "11oz mug", "win"), pair("teacher", "whiskey glass", "win")];
+  const keywords = [["nurse gifts", 9000], ["teacher mug", 1500]] as const;
+  const run = (asked?: string[]) => scanPhoi({ ...base, pairs, keywords, asked: new Set(asked) });
+  const r = run();
+  assert.deepEqual(r.unknown.map((u) => [u.niche, u.phoi, u.gift, u.ask[0]]), [["nurse", "whiskey glass", 9000, "nurse whiskey glass"]]);
+  assert.equal(r.steps.unknown, 1);
+  assert.deepEqual(run(r.unknown[0].ask).unknown, []);
+});
+
+test("thêm phôi: đã đông mà ngách và phôi đều đang win thì đưa ra để thử một mẫu, món chưa win thì không", () => {
+  const pairs = [pair("nurse", "11oz mug", "win"), pair("teacher", "bullet tumbler", "win")];
+  const market = [...listings("nurse", 40, "tumbler", 80), ...listings("nurse", 40, "blanket", 80)];
+  const { items } = scanPhoi({ ...base, pairs, market });
+  assert.deepEqual(show(items), ["nurse × bullet tumbler"]);
+  assert.equal(hasEvidence(items[0]), true);
+  assert.equal(hasEvidence({ ...items[0], direction: "phoi_moi" }), false);
+  assert.equal(hasEvidence({ ...items[0], strongHere: 0, enough: false }), false);
 });

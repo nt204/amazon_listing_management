@@ -388,16 +388,18 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
   const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? b.usual - a.usual || (b.volume ?? 0) - (a.volume ?? 0) : 0));
   const shots = useContext(Shots);
   const look = DECISION[idea.decision];
+  const choice = team.choices.find((c) => samePair(c, idea));
   return (
     <article className="space-y-3">
       <header className={`rounded-lg border px-4 py-4 sm:px-5 ${look.card}`}>
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-[18px]/[24px] font-bold text-slate-900">{idea.niche} × {idea.phoi}</h3>
           <Pill cls={look.pill}>{idea.label}</Pill>
+          {idea.tip && !choice && <span className="text-[12px]/[16px] text-slate-700">Gợi ý</span>}
           <ExportButton key={`${idea.niche}|${idea.phoi}`} storeId={team.storeId} niche={idea.niche} phoi={idea.phoi} draft={team.draft} />
         </div>
         <p className="mt-2 max-w-[88ch] text-[14px]/[22px] font-medium text-slate-900">{idea.reason}</p>
-        {canDecide(idea) && !team.draft && <DecisionBar storeId={team.storeId} idea={idea} choice={team.choices.find((c) => samePair(c, idea))} onSaved={team.onSaved} />}
+        {canDecide(idea) && !team.draft && <DecisionBar storeId={team.storeId} idea={idea} choice={choice} onSaved={team.onSaved} />}
       </header>
       <ul aria-label="Vì sao kết luận vậy" className="grid gap-3 sm:grid-cols-2 min-[1800px]:grid-cols-4">
         {checks.map((c) => (
@@ -630,11 +632,12 @@ function IdeaList({ report, choices, current, onOpen }: { report: AppReport; cho
             {section.ideas.map((i) => {
               const id = idOf(i);
               const active = id === current;
+              const choice = choices.find((c) => samePair(c, i));
               return (
                 <li key={id}>
                   <button type="button" onClick={() => onOpen(id)} aria-current={active || undefined} title={i.label}
                     className={`flex w-full items-baseline justify-between gap-x-3 px-4 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2D8952] ${active ? "bg-[#ECFDF5]" : "hover:bg-slate-50"}`}>
-                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choices.find((c) => samePair(c, i))} />{i.niche} × {i.phoi}</span>
+                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choice} />{i.niche} × {i.phoi}{i.tip && !choice && <span className="ml-1.5 text-[11px] font-normal text-slate-700">Gợi ý</span>}</span>
                     <span className={`shrink-0 whitespace-nowrap text-[12px] font-semibold ${DECISION_TEXT[i.decision]}`}>{SHORT_LABEL[i.label] ?? i.label}</span>
                   </button>
                 </li>

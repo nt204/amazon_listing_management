@@ -7,7 +7,7 @@ import { reportKeywords, type AppReport } from "./app-report";
 import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
 import { choicesOf, loadDecisions, saveDecision } from "./history";
 import type { DraftAction, DraftInfo, DraftNote } from "./draft";
-import { mergeReports } from "./merge";
+import { asTips, mergeReports } from "./merge";
 import { fillable, phoiKey, type FillInput, type PhoiFill } from "./phoi-fill";
 
 export interface ReportStore { id: string; name: string; createdAt: string }
@@ -46,7 +46,8 @@ export async function settleDraft(action: DraftAction, actor: { userId: string; 
     if (!draft) return false;
     if (action.action === "approve") {
       const [live] = await tx<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${action.storeId} ORDER BY created_at DESC LIMIT 1`;
-      const report = live ? mergeReports(live.data, draft.data).report : draft.data;
+      const extra = asTips(draft.data);
+      const report = live ? mergeReports(live.data, extra).report : extra;
       await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${action.storeId}, ${tx.json(report as never)})`;
     } else {
       for (const { niche, phoi } of draft.data.ideas) await saveDecision(tx as never, { storeId: action.storeId, niche, phoi, status: "rejected", reason: action.reason }, actor);

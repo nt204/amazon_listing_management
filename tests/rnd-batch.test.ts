@@ -3,7 +3,7 @@ import test from "node:test";
 import type { AppReport } from "../lib/rnd/store-agent/app-report";
 import { takeBatch, tierOf } from "../lib/rnd/store-agent/batch";
 import { joinNotes, parseDraftAction } from "../lib/rnd/store-agent/draft";
-import { mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
+import { asTips, mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { reasonIssues, type ReasonFacts } from "../lib/rnd/store-agent/reasons";
 import { nicheWords, type ScanItem } from "../lib/rnd/store-agent/scan";
 
@@ -34,6 +34,12 @@ test("lý do bỏ: chặn câu nói điều chưa kiểm", () => {
   assert.deepEqual(issues("Giá thấp, sau phí không còn lãi", { hasCost: () => true }), []);
   assert.match(issues("Khách mua bình của hãng", { seen: () => false })[0], /xem-cap/);
 });
+test("lý do bỏ: món có từ ba mẫu bán chạy thì phải mở trang 1", () => {
+  const issues = (strong: number, niche: string) => reasonIssues([{ niche, phoi: "water bottle", reason: "Khách mua bình của hãng, chưa mở trang 1 Amazon" }], facts({ strong: () => strong }));
+  assert.match(issues(3, "disc golf")[0], /phải mở trang 1/);
+  assert.deepEqual(issues(2, "disc golf"), []);
+  assert.deepEqual(issues(3, "mahjong"), []);
+});
 test("lý do bỏ: một câu không dán được cho quá năm ngách, trừ ngách đã giữ ở phôi khác", () => {
   const rows = ["a1", "b2", "c3", "d4", "e5", "f6"].map((niche) => ({ niche, phoi: "mug", reason: "Cốc đã nhiều mẫu" }));
   assert.match(reasonIssues(rows, facts())[0], /Một câu dùng cho 6 ngách/);
@@ -53,6 +59,11 @@ test("gộp phần làm thêm: giữ nguyên ý cũ, chỉ nối ý mới, cặp
   assert.deepEqual(out.later!.map((i) => i.niche), ["cat"]);
   assert.deepEqual(out.rejected.map((i) => i.niche), ["italy, hawaii", "dog"]);
   assert.equal(out.notes, "cũ");
+});
+test("gộp bản nháp: chỉ ý mới ghi là gợi ý, ý cũ và cặp đang bán không bị gắn", () => {
+  const { report: out } = mergeReports(report([["nurse", "mug"]]), asTips(report([["nurse", "mug"], ["golf", "mug"]])));
+  assert.deepEqual(out.ideas.map((i) => [i.niche, i.tip ?? false]), [["nurse", false], ["golf", true]]);
+  assert.equal(asTips(report([["dad", "mug", "hien_co"]])).ideas[0].tip, undefined);
 });
 test("so hai bản: thứ tự trường không tính là khác; trùng store khác tính theo loại món", () => {
   assert.deepEqual(reportDiff({ a: 1, b: { c: 2, d: 3 } } as never, { b: { d: 3, c: 2 }, a: 1 } as never), []);

@@ -10,10 +10,16 @@ const BUYS_IT = 1;
 /** Món chưa khai báo trong PHOI_MARKET thì cần hai mẫu mới đáng báo. */
 const WORTH_LISTING = 2;
 
+export interface UnknownPair { phoi: string; niche: string; gift: number; ask: string[] }
+/** Mỗi cặp hỏi tối đa chừng này câu. */
+const MAX_ASK = 4;
+
 export interface PhoiScan {
   items: ScanItem[];
   /** Số ngách đang win đã xét, và số cặp rơi ở từng bước. */
-  steps: { niches: number; seen: number; done: number; neverWon: number; poorKind: number; crowded: number; noSearch: number; kept: number };
+  steps: { niches: number; seen: number; done: number; neverWon: number; poorKind: number; crowded: number; noSearch: number; unknown: number; kept: number };
+  /** Phôi đang win, ngách đủ người tìm quà, nhưng kho chưa có câu nào gọi đúng món: chưa biết chứ không phải ít người tìm. Tra bằng lệnh tra-thieu. */
+  unknown: UnknownPair[];
   /** Loại hàng các ngách đang win có mua mà PHOI_MARKET chưa khai báo: máy chưa quét được, phải báo ra. */
   unlisted: Array<{ pt: string; niches: string[] }>;
 }
@@ -23,8 +29,10 @@ export function scanPhoi(input: {
   /** Cách khách gọi ngách khi tên ở Bảng mã không phải chữ khách gõ: "slp teacher" → "slp|speech therapist". */
   nicheText?: Record<string, string>;
   paid?: (niche: string, phoi: string) => number; minPaid?: number;
+  /** Câu đã tra Helium 10 rồi (kể cả câu không có số): không hỏi lại. */
+  asked?: ReadonlySet<string>;
 }): PhoiScan {
-  const { pairs, market, rule, nicheKinds = {}, nicheText = {}, paid = () => 0, minPaid = PAID_ENOUGH } = input;
+  const { pairs, market, rule, nicheKinds = {}, nicheText = {}, paid = () => 0, minPaid = PAID_ENOUGH, asked = new Set<string>() } = input;
   const settledPairs = pairs.filter((p) => settled(p.verdict));
   const overall = settledPairs.length ? settledPairs.filter(isWin).length / settledPairs.length : 0;
 
@@ -34,7 +42,7 @@ export function scanPhoi(input: {
   const niches = Array.from(groups, ([key, wins]) => {
     const name = [...wins].sort((a, b) => b.totals.profit - a.totals.profit)[0].niche;
     const alts = (nicheText[name] ?? name).split("|").map((t) => Array.from(new Set(tokens(t)))).filter((w) => w.length > 0);
-    return { key, name, alts, words: Array.from(new Set(tokens(name))), kind: kindOf(name, nicheKinds), winsOn: Array.from(new Set(wins.map((w) => w.phoi))) };
+    return { key, name, calls: (nicheText[name] ?? name).split("|").map((t) => t.replace(/"/g, "").trim().toLowerCase()).filter(Boolean), alts, words: Array.from(new Set(tokens(name))), kind: kindOf(name, nicheKinds), winsOn: Array.from(new Set(wins.map((w) => w.phoi))) };
   }).filter((n) => n.alts.length > 0 && !isVague(n.words) && !ipRiskOf(n.name) && !makerOf(n.name));
 
   // Phôi store đã làm giữ đúng tên ở Bảng mã; món chưa làm lấy tên chung của loại hàng
@@ -62,7 +70,8 @@ export function scanPhoi(input: {
   };
 
   const items: ScanItem[] = [];
-  const steps: PhoiScan["steps"] = { niches: niches.length, seen: 0, done: 0, neverWon: 0, poorKind: 0, crowded: 0, noSearch: 0, kept: 0 };
+  const steps: PhoiScan["steps"] = { niches: niches.length, seen: 0, done: 0, neverWon: 0, poorKind: 0, crowded: 0, noSearch: 0, unknown: 0, kept: 0 };
+  const unknown: UnknownPair[] = [];
   for (const { phoi, m } of [...own, ...fresh]) {
     const mine = pairs.filter((p) => p.phoi === phoi);
     const tested = mine.filter((p) => settled(p.verdict));
@@ -85,11 +94,16 @@ export function scanPhoi(input: {
       const id = `${m.pt.join("|")}#${n.key}`;
       const here = seenHere.get(id) ?? look(n, m);
       seenHere.set(id, here);
-      if (here.crowd >= CROWD_LIMIT && !sure && !buys) { steps.crowded += 1; continue; }
+      // Đã đông: chỉ giữ khi phôi cũng đang win (ngách ở đây luôn đang win), để thử một mẫu
+      if (here.crowd >= CROWD_LIMIT && !won && !sure && !buys) { steps.crowded += 1; continue; }
       const item = total(here.item);
       const gift = total(here.gift);
       const reach = Math.max(item / rule.item, sure ? gift / rule.gift : 0);
-      if (reach < 0.2 && here.strongHere < BUYS_IT && !sure && !buys) { steps.noSearch += 1; continue; }
+      if (reach < 0.2 && here.strongHere < BUYS_IT && !sure && !buys) {
+        const ask = won && !here.item.length && gift >= rule.gift ? n.calls.flatMap((c) => m.say.map((s) => `${c} ${s}`)).slice(0, MAX_ASK).filter((k) => !asked.has(k)) : [];
+        if (ask.length) { steps.unknown += 1; unknown.push({ phoi, niche: n.name, gift, ask }); } else steps.noSearch += 1;
+        continue;
+      }
       steps.kept += 1;
       const rate = (like.win + base * ENOUGH_TESTED) / (like.tested + ENOUGH_TESTED);
       const best = [...(!sure || item / rule.item >= gift / rule.gift ? here.item : here.gift)].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
@@ -101,7 +115,7 @@ export function scanPhoi(input: {
     }
   }
   items.sort((a, b) => b.score - a.score || b.item + b.gift - a.item - a.gift);
-  return { items, steps, unlisted: unlistedGoods(niches, market) };
+  return { items, steps, unknown: unknown.sort((a, b) => b.gift - a.gift), unlisted: unlistedGoods(niches, market) };
 }
 
 function unlistedGoods(niches: Array<{ name: string; alts: string[][] }>, market: MarketAsin[]): PhoiScan["unlisted"] {

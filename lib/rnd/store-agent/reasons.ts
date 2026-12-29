@@ -12,10 +12,14 @@ export interface ReasonFacts {
   hasCost: (phoi: string) => boolean;
   /** Ngách đang giữ một ý khác trong báo cáo: được dùng chung câu "đã giữ ở phôi khác". */
   kept: (niche: string) => boolean;
+  /** Chiều thêm phôi: bao nhiêu mẫu của món này đang bán chạy cho ngách. */
+  strong?: (r: Reject) => number;
   /** Cách khách gọi ngách, khi khác tên trong Bảng mã. */
   text?: (niche: string) => string | undefined;
 }
 export const SAME_REASON_MAX = 5;
+/** Từ chừng này mẫu bán chạy thì giá và tiêu đề chưa đủ để bỏ: 29/12/2026 EKASPEEK bỏ 86 cặp như vậy mà chưa mở trang 1. */
+export const MUST_OPEN = 3;
 
 const bare = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 const OPENED = /(đã mở|đã xem|mở) (trang 1|trang đầu|ảnh)|(trang 1|trang đầu)[^.,;]* (kín|đông|đầy|toàn)/i;
@@ -36,6 +40,7 @@ export function reasonIssues(rows: Reject[], facts: ReasonFacts): string[] {
   const say = (list: Reject[], text: string) => { if (list.length) out.push(`${text}: ${list.slice(0, 8).map(name).join("; ")}${list.length > 8 ? ` và ${list.length - 8} cặp nữa` : ""}`); };
   say(rows.filter((r) => !facts.seen(r)), "Chưa xem giá và mẫu bán chạy, chạy xem-cap cho các cặp này trước");
   say(rows.filter((r) => OPENED.test(r.reason) && !NOT_OPENED.test(r.reason) && !openedFor(r, facts)), "Lý do nói về trang 1 hoặc ảnh mà chưa mở trang 1 cho ngách và món này");
+  say(rows.filter((r) => (facts.strong?.(r) ?? 0) >= MUST_OPEN && !openedFor(r, facts)), `Món này có từ ${MUST_OPEN} mẫu bán chạy cho ngách, phải mở trang 1 (trang1 --kw="<ngách> <món>") rồi mới được bỏ`);
   say(rows.filter((r) => PROFIT.test(r.reason) && !facts.hasCost(r.phoi)), "Lý do nói lãi, lỗ mà phôi chưa có giá xưởng");
   for (const list of Object.values(Object.groupBy(rows.filter((r) => !facts.kept(r.niche)), (r) => bare(r.reason)))) {
     const niches = new Set(list!.map((r) => nicheKey(r.niche)));

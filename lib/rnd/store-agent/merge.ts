@@ -3,6 +3,9 @@ import type { AppReport } from "./app-report";
 import { pairId, splitNiches } from "./history";
 import { nicheKey, phoiMarket } from "./scan";
 
+/** Đánh dấu mọi ý mới của bản nháp là gợi ý, trước khi gộp vào báo cáo đang dùng. */
+export const asTips = (draft: AppReport): AppReport => ({ ...draft, ideas: draft.ideas.map((i) => (i.direction === "hien_co" ? i : { ...i, tip: true })) });
+
 type Pair = { niche: string; phoi: string };
 const idOf = (p: Pair) => pairId(p.phoi, nicheKey(p.niche));
 

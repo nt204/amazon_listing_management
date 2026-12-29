@@ -277,6 +277,10 @@ test("đông hay ít: dưới 30 mẫu và trang 1 chưa kín thì đậu; đôn
   assert.equal(crowdGate(120, page(40), like(5, 6)).state, "weak");
   assert.equal(crowdGate(120, page(40), like(3, 3)).state, "fail");
   assert.equal(crowdGate(120, page(40), like(2, 8)).state, "fail");
+  // Ngách và phôi đều đang win ở store: đông vẫn được thử một mẫu, nhưng không bao giờ thành "đậu"
+  assert.equal(crowdGate(120, page(40), null, true).state, "weak");
+  assert.match(crowdGate(5, page(36), like(2, 8), true).note, /chỉ thử một mẫu/);
+  assert.equal(crowdGate(29, page(35), null, true).state, "pass");
   // Chưa mở trang 1 thì chưa được coi là ít người bán
   assert.equal(crowdGate(3, null, null).state, "weak");
 });
@@ -295,6 +299,14 @@ test("trang 1 Amazon: bỏ ô quảng cáo, bỏ trùng, bỏ tiêu đề dính 
     hit("C", "First Christmas Without My Appendix Ornament"), hit("D", "Memorial Ornament"),
   ], { text: "first christmas without|memorial", not: "appendix|gallbladder", exclude: ["D"] });
   assert.deepEqual([seen.onNiche, seen.total], [1, 3]);
+});
+
+test("trang 1 Amazon: chỉ đếm ô đúng món; tiêu đề không gọi tên món nào thì vẫn tính", () => {
+  const hits: PageHit[] = ["Sheriff Desk Plaque Gift", "Funny Sheriff Coffee Mug", "Sheriff Gifts for Men", "Police Officer Plaque", "Sheriff Tumbler 20oz"]
+    .map((title, i) => ({ asin: `A${i}`, title, sponsored: false, priceText: "$9.99", image: "", position: i }));
+  assert.equal(pageOneOf("sheriff plaque", "2026-12-29", hits, { text: "sheriff", pt: "plaque|desk plaque" }).onNiche, 2);
+  assert.equal(pageOneOf("sheriff plaque", "2026-12-29", hits, { text: "sheriff" }).onNiche, 4);
+  assert.equal(pageOneOf("nurse suncatcher", "2026-12-29", [{ ...hits[0], title: "Nurse Sun Catcher for Window, Card Included" }], { text: "nurse", pt: "suncatcher" }).onNiche, 1);
 });
 
 test("đếm người bán: tính mọi chất liệu, bỏ mẫu dính chữ loại trừ", () => {

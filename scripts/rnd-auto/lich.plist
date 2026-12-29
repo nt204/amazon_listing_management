@@ -1,9 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Lịch mẫu 22:05 mỗi tối. CHƯA BẬT. Bật: chép vào ~/Library/LaunchAgents/com.nce.rnd-dem.plist rồi
+<!-- Lịch mẫu 22:05 thứ Ba (FBA 1), thứ Năm (FBA 2), thứ Bảy (FBA 3). CHƯA BẬT. Bật: chép vào ~/Library/LaunchAgents/com.nce.rnd-dem.plist rồi
      launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nce.rnd-dem.plist
      Code nằm trong Downloads thì macOS chặn lịch đọc file: phải cấp Full Disk Access cho /bin/bash, hoặc để code ở thư mục khác.
-     Máy đang ngủ lúc 22:05 thì lịch chỉ chạy khi máy thức lại. -->
+     Máy đang ngủ lúc 22:05 thì lịch chỉ chạy khi máy thức lại, dem.sh thấy quá giờ sẽ bỏ lượt đó và ghi vào nhật ký.
+     Cho máy tự thức (máy ngủ chứ không tắt): sudo pmset repeat wakeorpoweron TRS 22:00:00 -->
 <plist version="1.0">
 <dict>
   <key>Label</key><string>com.nce.rnd-dem</string>
@@ -14,7 +15,11 @@
     <string>--gui</string>
   </array>
   <key>StartCalendarInterval</key>
-  <dict><key>Hour</key><integer>22</integer><key>Minute</key><integer>5</integer></dict>
+  <array>
+    <dict><key>Weekday</key><integer>2</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>5</integer></dict>
+    <dict><key>Weekday</key><integer>4</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>5</integer></dict>
+    <dict><key>Weekday</key><integer>6</integer><key>Hour</key><integer>22</integer><key>Minute</key><integer>5</integer></dict>
+  </array>
   <key>StandardOutPath</key><string>/tmp/rnd-dem.log</string>
   <key>StandardErrorPath</key><string>/tmp/rnd-dem.log</string>
 </dict>

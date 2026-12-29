@@ -620,12 +620,24 @@ export function targetGate(targets: TargetStat[]): Gate {
 export const CROWD_LIMIT = 30;
 /** Trang 1 Amazon kín từ chừng này là đông, dù dữ liệu quét đếm được ít (cốc hay bị đếm thiếu). */
 export const PAGE_FULL = 0.75;
-/** Kết quả trang 1 Amazon khi khách gõ keyword: bao nhiêu ô (không tính quảng cáo) đúng ngách. */
+/** Kết quả trang 1 Amazon khi khách gõ keyword: bao nhiêu ô (không tính quảng cáo) đúng ngách và đúng món. */
 export interface PageOne { keyword: string; onNiche: number; total: number; date: string }
 export interface PageHit {
   asin: string; title: string; priceText: string; image: string; sponsored: boolean; position: number;
   /** Nhãn "300+ bought in past month" Amazon in trên ô (số tối thiểu). null = ô không có nhãn; thiếu = trang mở trước khi tool biết đọc nhãn. */
   bought?: number | null;
+}
+/** Tên món viết khác trên tiêu đề: "Sun Catcher" vẫn là suncatcher. */
+const TITLE_ALSO: Record<string, string[]> = { suncatcher: ["catcher"], keychain: ["keyring", "chain"] };
+/**
+ * Ô này có phải đúng món không. Gõ "sheriff plaque" thì phần lớn ô là áo, cốc cho sheriff: đúng ngách nhưng không tranh chỗ với bảng để bàn.
+ * Tiêu đề không gọi tên món nào ("Nurse Gifts for Women") thì vẫn tính là đúng món, để không đếm thiếu người bán.
+ */
+function sameItem(title: string, pt: string | undefined): boolean {
+  const names = itemWords(pt);
+  if (!names.length) return true;
+  const words = new Set(tokens(title));
+  return [...names, ...names.flatMap((n) => TITLE_ALSO[n] ?? [])].some((n) => words.has(n)) || printableOf(title) == null;
 }
 export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: MarketFilter): PageOne {
   const about = f.text ?? f.niche ?? keyword;
@@ -635,7 +647,7 @@ export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: Mar
   const out = new Set(f.exclude ?? []);
   const seen = new Set<string>();
   const free = hits.filter((h) => !h.sponsored && !seen.has(h.asin) && seen.add(h.asin));
-  return { keyword, date, total: free.length, onNiche: free.filter((h) => !out.has(h.asin) && text(h.title) && !not?.(h.title)).length };
+  return { keyword, date, total: free.length, onNiche: free.filter((h) => !out.has(h.asin) && text(h.title) && !not?.(h.title) && sameItem(h.title, f.pt)).length };
 }
 /**
  * Đếm đông hay ít: mọi mẫu cùng loại hàng cho ngách này, không phân biệt chất liệu và giá, vì khách thấy tất cả trên cùng một trang.
@@ -757,12 +769,12 @@ export function thinSlots(all: MarketAsin[], keywords: Array<readonly [string, n
     return { keyword, volume, listings: found.length, strong: found.filter((a) => a.sales >= STRONG_SALES).length };
   }).filter((s) => s.listings < CROWD_LIMIT).sort((a, b) => b.volume - a.volume);
 }
-const pageText = (p: PageOne) => `trang 1 Amazon khi gõ “${p.keyword}” có ${p.onNiche}/${p.total} ô đúng ngách`;
+const pageText = (p: PageOne) => `trang 1 Amazon khi gõ “${p.keyword}” có ${p.onNiche}/${p.total} ô đúng ngách và đúng món`;
 /**
  * Thấy người khác bán được thì chưa nhảy vào. Còn ít người bán: đậu. Đã đông mà chính store từng thắng ở các ngách cùng kiểu cũng đông như vậy
- * (crowdedLike): yếu, chỉ thử một mẫu. Đã đông mà store chưa từng thắng ở chỗ như vậy: rớt.
+ * (crowdedLike): yếu, chỉ thử một mẫu. Ngách và phôi đều đang win ở store (bothWin) cũng vậy. Đã đông mà store chưa từng thắng ở chỗ như vậy: rớt.
  */
-export function crowdGate(listings: number, page: PageOne | null, crowdedLike: LikeRecord | null): Gate {
+export function crowdGate(listings: number, page: PageOne | null, crowdedLike: LikeRecord | null, bothWin = false): Gate {
   const full = page != null && page.total > 0 && page.onNiche / page.total >= PAGE_FULL;
   const seen = page ? `, ${pageText(page)}` : "";
   if (listings < CROWD_LIMIT && !full) {
@@ -771,6 +783,7 @@ export function crowdGate(listings: number, page: PageOne | null, crowdedLike: L
   const how = listings < CROWD_LIMIT ? `Đã đông: dữ liệu quét chỉ có ${listings} mẫu nhưng ${pageText(page!)}` : `Đã đông: dữ liệu quét có ${listings} mẫu${seen}`;
   const record = crowdedLike?.tested ? `${crowdedLike.win}/${crowdedLike.tested} ngách ${crowdedLike.name} cũng đông như vậy` : "";
   if (proven(crowdedLike)) return { state: "weak", note: `${how}. Store từng win ${record}, nên đáng thử một mẫu` };
+  if (bothWin) return { state: "weak", note: `${how}. Ngách và phôi đều đang win ở store nên chỉ thử một mẫu` };
   return { state: "fail", note: `${how}. ${record ? `Store mới win ${record}` : "Store chưa thử ngách cùng kiểu nào đông như vậy"}` };
 }
 /** Thêm mẫu cho cặp đang win: đếm riêng từng mẫu đề xuất. */

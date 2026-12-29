@@ -42,6 +42,8 @@ export interface AppIdea {
   cost?: PhoiCost | null;
   /** Giá các mẫu đúng phôi đang bán tốt: đúng ngách, hoặc mọi ngách khi ngách chưa đủ mẫu. Thiếu = bản lập trước 28/12/2026, marketPrice khi đó có lẫn phôi khác. */
   phoiPrice?: IdeaPrice | null;
+  /** Ý do lượt AI làm thêm đưa vào để tham khảo, chưa ai chọn. Màn hình ghi nhỏ "Gợi ý" tới khi team quyết định. */
+  tip?: boolean;
 }
 export interface AppReport {
   store: string; year: number; lastMonth: number; generatedAt: string; marketDate: string | null; notes: string;
