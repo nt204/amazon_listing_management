@@ -1,4 +1,5 @@
 import "server-only";
+import { normalizeFactoryOrderId } from "@/lib/accounting/fbm-order-cost-parse";
 import { getDatabaseClient } from "@/lib/db";
 import { parseCostCode } from "./import-parse";
 import { listShopifyStores } from "./shopify-db";
@@ -172,7 +173,7 @@ async function syncAccount(baseUrl: string, account: PrintbelleAccount, full: bo
 
     if (AMAZON_ORDER_RE.test(rawOrderId)) {
       if (cancelled || validPrice) {
-        const orderId = rawOrderId.replace(/^rs-/i, "RS-");
+        const orderId = normalizeFactoryOrderId(rawOrderId).replace(/^(?:rs-)+/i, (m) => m.toUpperCase());
         fbmByOrderId.set(orderId, {
           orderId,
           totalFee: validPrice ? Math.max(0, Math.round(netPrice * 100) / 100) : 0,
