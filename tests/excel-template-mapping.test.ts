@@ -356,13 +356,14 @@ test("an FBM template never asks for Color and writes the SKU of each row", () =
   const directory = mkdtempSync(join(tmpdir(), "template-auto-color-test-"));
   const [template, payload, prepared, filled] = ["blank.xlsx", "payload.json", "prepared.xlsx", "filled.xlsx"].map((name) => join(directory, name));
   const run = (...args: string[]) => execFileSync("python3", [automationScript, ...args], { encoding: "utf8", stdio: "pipe" });
+  const plain = join(directory, "plain.xlsx");
   type Scan = { required_fields: Array<{ label: string; optional: boolean }>; prefilled_fields: Array<{ label: string }> };
   const scan = (file: string, options: object) => {
     writeFileSync(payload, JSON.stringify({ include_setup_fields: true, show_existing_setup_fields: true, ...options }));
     return JSON.parse(run("scan_required_fields", file, payload)) as Scan;
   };
   try {
-    execFileSync("python3", ["-c", String.raw`
+    const build = (file: string, colorMap: string) => execFileSync("python3", ["-c", String.raw`
 import sys
 from openpyxl import Workbook
 from openpyxl.worksheet.datavalidation import DataValidation
@@ -383,16 +384,19 @@ for column, (header, value) in enumerate(cells, 1):
     sheet.cell(2, column).value = header.split("[")[0]
     sheet.cell(3, column).value = header
     sheet.cell(4, column).value = value
-colors = DataValidation(type="list", formula1='"Blue,Multicolor"')
+colors = DataValidation(type="list", formula1=f'"{sys.argv[2]}"')
 sheet.add_data_validation(colors)
 colors.add("K4:K100")
 workbook.save(sys.argv[1])
-`, template], { stdio: "pipe" });
+`, file, colorMap], { stdio: "pipe" });
+    build(template, "Blue,Multicolor");
+    build(plain, "Blue,Green");
 
     const labels = (result: Scan) => [...result.required_fields, ...result.prefilled_fields].map((field) => field.label);
     assert.ok(labels(scan(template, {})).includes("Color"), "FBA vẫn hỏi Color");
     const fbm = scan(template, { auto_color: true });
     assert.ok(!labels(fbm).some((label) => /color/i.test(label)), "FBM không hỏi Color");
+    assert.ok(!labels(scan(plain, { auto_color: true })).some((label) => /color/i.test(label)), "Color Map không có Multicolor cũng không hỏi khi Amazon không đòi");
     assert.equal(fbm.required_fields.find((field) => field.label === "Material")?.optional, false);
     assert.equal(
       scan(template, { auto_color: true, saved_template: true }).required_fields.find((field) => field.label === "Material")?.optional, true,

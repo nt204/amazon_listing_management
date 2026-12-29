@@ -1587,7 +1587,8 @@ def required_template_fields(template_path: Path, payload_path: Path | None = No
 
     fields: list[dict[str, Any]] = []
     managed_count = 0
-    added_blank_setup_fields: set[str] = set()
+    # Color đã tự điền thì cột Color phụ (Color Map) chỉ hỏi khi Amazon tô đỏ.
+    added_blank_setup_fields: set[str] = {"color"} if auto_colors else set()
     for column_name, column_index in sorted(columns.items(), key=lambda entry: entry[1]):
         if is_system_managed_template_column(column_name) or column_name in auto_colors:
             managed_count += 1
