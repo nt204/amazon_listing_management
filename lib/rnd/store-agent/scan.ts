@@ -130,6 +130,8 @@ export interface ScanItem {
   reopened?: boolean;
   /** Báo cáo đang để sau, còn thiếu thông tin: lần quét nào cũng đưa lại, chế độ chạy tới hết thì bỏ qua. */
   waiting?: boolean;
+  /** Cặp chuyển từ store này sang theo bảng phân ngách (niche-moves.ts): vào đợt kế, AI xét lại từ đầu. */
+  movedFrom?: string;
 }
 export interface ScanReport {
   items: ScanItem[];

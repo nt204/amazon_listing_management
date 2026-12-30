@@ -59,6 +59,8 @@ import { askWeak, byNiche, coverageLine, DIRECTIONS, hasEvidence, hasSearchers, 
 import { choicesOf, DESIGN_REASON, designClosed, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { BATCH_PAIRS, takeBatch, tierOf } from "../lib/rnd/store-agent/batch";
+import { kindOf } from "../lib/rnd/store-agent/niche-kinds";
+import { goodsKey, movedItem, receiverOf, type NicheMove, type Receiver } from "../lib/rnd/store-agent/niche-moves";
 import { lockedBy, parseNicheTeams, type NicheTeam } from "../lib/rnd/store-agent/niche-teams";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
 import { doubtsOf } from "../lib/rnd/store-agent/doubt";
@@ -905,6 +907,33 @@ async function nicheTeams(): Promise<NicheTeam[]> {
     return parseNicheTeams(readFileSync(cache, "utf8"), config.extraStores);
   }
 }
+const MOVES_FILE = join(ROOT, "_market", "chuyen-ngach.json");
+const loadMoves = (): NicheMove[] => (existsSync(MOVES_FILE) ? JSON.parse(readFileSync(MOVES_FILE, "utf8")) as NicheMove[] : []);
+/** Chia các ý lấn ngách cho store của team giữ ngách. Chỉ đọc tên cặp của store nhận để tránh trùng. */
+async function planMoves(from: string, pairs: Array<{ niche: string; phoi: string; by: number[]; demand?: AppReport["ideas"][number]["demand"]; words?: string[] }>, teams: NicheTeam[]) {
+  const names = Array.from(new Set(teams.filter((t) => pairs.some((p) => p.by.includes(t.team))).flatMap((t) => t.stores)));
+  const readScan = (store: string) => { const file = join(ROOT, store, "scan.json"); return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { items?: ScanItem[]; designs?: ScanItem[]; kinds?: Array<{ phoi: string }> } : {}; };
+  const sent = loadMoves();
+  const receivers = new Map<string, Receiver>();
+  for (const store of names) {
+    const [row] = await sql<{ id: string }[]>`SELECT id FROM stores WHERE name = ${store}`;
+    if (!row) continue;
+    const history = await sql<{ phoi: string; niche: string; status: string }[]>`SELECT phoi, niche, status FROM rnd_pair_history WHERE store_id = ${row.id} AND status IN ('done', 'rejected', 'approved')`;
+    const scan = readScan(store);
+    receivers.set(store, { store, has: [...((await liveReport(row.id))?.ideas ?? []), ...history.filter((h) => h.status !== "rejected"), ...sent.filter((m) => m.to === store)], dropped: history.filter((h) => h.status === "rejected"), scan: scan.items ?? [], makes: (scan.kinds ?? []).map((k) => k.phoi) });
+  }
+  const own = readScan(from), market = loadMarket();
+  const moves: NicheMove[] = [], skipped: Array<{ niche: string; phoi: string; why: string }> = [];
+  for (const { niche, phoi, by, demand, words } of pairs) {
+    const result = receiverOf({ niche, phoi }, teams.filter((t) => by.includes(t.team)).flatMap((t) => t.stores).flatMap((s) => receivers.get(s) ?? []));
+    if ("skip" in result) { skipped.push({ niche, phoi, why: result.skip }); continue; }
+    const seen = [...(own.items ?? []), ...(own.designs ?? [])].find((i) => goodsKey(i) === goodsKey({ niche, phoi }));
+    const st = marketStat(filterMarket(market, { pt: (phoiMarket(phoi)?.pt ?? [phoi]).join("|"), text: niche }), 12);
+    moves.push({ from, to: result.to, niche, phoi, at: new Date().toISOString(), seen: { crowd: st.listings, strongHere: st.strong, strong: seen?.strong ?? null, item: demand?.item.total ?? seen?.item ?? 0, gift: demand?.gift.total ?? seen?.gift ?? 0, keywords: words?.length ? words : seen?.keywords ?? [] } });
+    receivers.get(result.to)!.has.push({ niche, phoi });
+  }
+  return { moves, skipped };
+}
 /** In ngách bị khoá, gộp theo team: "team 2: pickleball 4, golf 2". */
 function lockedLine(pairs: Array<{ niche: string; by: number[] }>): string {
   const groups = Object.entries(Object.groupBy(pairs, (p) => p.by.join(", ")));
@@ -972,13 +1001,20 @@ async function scanCommand() {
   const top = args.includes("--ca-yeu") ? [...passed] : passed.filter((i) => worthAi(i, rule, minPaid));
   const weak = passed.filter((i) => !top.includes(i));
   const toAsk = askWeak(weak, saved.nicheText ?? {}, new Set(Object.keys(loadAsked())));
+  // Cặp chuyển từ store khác sang theo bảng phân ngách: đứng đầu đợt kế cho tới khi store này quyết xong
+  const decidedHere = new Set([...decisions.map((d) => `${d.phoi}|${d.niche_key}`), ...liveIdeas.map((i) => `${i.phoi}|${nicheKey(i.niche)}`)]);
+  const moved = loadMoves().filter((m) => m.to === store.name && !lockedBy(m.niche, store.name, teams)).map((m) => movedItem(m, report.items, (phoi) => ({ kind: kindOf(m.niche, saved.nicheKinds), paid: ordersFor(bought, m.niche, phoi), source: phoiSource(phoi, store.name, owners) })))
+    .filter((i) => !decidedHere.has(`${i.phoi}|${nicheKey(i.niche)}`));
+  const movedKeys = new Set(moved.map(pairKey));
+  top.splice(0, top.length, ...moved, ...top.filter((i) => !movedKeys.has(pairKey(i))));
+  if (moved.length) console.log(`Nhận ${moved.length} cặp chuyển từ team khác theo bảng phân ngách: ${moved.map((i) => `${i.niche} × ${i.phoi}`).join("; ")}`);
   top.unshift(...openDesigns.filter(free));
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
   const supOf = (i: ScanItem) => (sups ? supShort(sups, i.phoi) : "chưa đọc file sup");
   const lane = { mua: "Khách đã gõ rồi mua", win: "Kiểu store đang win", thu: "Kiểu thử mới" };
-  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: [...cross.unknown.filter((u) => !lockedBy(u.niche, store.name, teams)), ...toAsk], designs, top, weak, locked }, null, 1));
+  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: [...cross.unknown.filter((u) => !lockedBy(u.niche, store.name, teams)), ...toAsk], designs, top, weak: weak.filter((i) => !movedKeys.has(pairKey(i))), locked }, null, 1));
   const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
   writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Hướng", "Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Khách gõ tên này rồi mua phôi này của store (đơn 60 ngày)", "Ngách đang win trên phôi", `Mẫu của món này bán từ ${STRONG_SALES}/tháng`, "Bán được ở ngách cùng kiểu", "Phôi có sẵn chưa", "Sup, giá vốn, MOQ", "Từ khoá", "Vì sao đưa ra"],
     ...top.map((i) => [DIRECTION_VI[i.direction], lane[i.lane], i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.paid, (i.winsOn ?? []).join(", "), i.strongHere ?? "", (i.soldAt ?? []).join(", "), i.source ? sourceText(i.source) : "", supOf(i), i.keywords.join(", "), why(i)])]
@@ -1293,7 +1329,7 @@ function reasonFacts(store: { dir: string }, dir: string): ReasonFacts {
 }
 
 /** Đã đông nhưng ngách và phôi đều đang win: được giữ, với đúng một mẫu thử. */
-const oneTry = (i: ScanItem) => (i.crowd >= CROWD_LIMIT && i.direction === "ghep_win" ? " (đông, ghép win × win: giữ thì chỉ một mẫu thử)" : "") + (i.reopened ? " (team mở lại: phải mở trang 1)" : "") + (i.soldAt?.length ? ` (mang sang thử: món này đang bán được ở ${i.soldAt.slice(0, 4).join(", ")})` : "");
+const oneTry = (i: ScanItem) => (i.crowd >= CROWD_LIMIT && i.direction === "ghep_win" ? " (đông, ghép win × win: giữ thì chỉ một mẫu thử)" : "") + (i.movedFrom ? " (chuyển từ team khác theo bảng phân ngách: store này chưa chắc đã làm món đó, xét theo số của store mình, hợp thì giữ một mẫu thử" + (i.item || i.gift ? "" : "; CHƯA CÓ SỐ lượt tìm chứ không phải không ai tìm, tra bằng kw") + ")" : "") + (i.reopened ? " (team mở lại: phải mở trang 1)" : "") + (i.soldAt?.length ? ` (mang sang thử: món này đang bán được ở ${i.soldAt.slice(0, 4).join(", ")})` : "");
 
 async function pairSheetCommand() {
   const store = await storeOf();
@@ -1941,23 +1977,29 @@ async function restoreCommand() {
   console.log(`${store.name}: app hiện lại bản ${found[0].at}, ${found[0].ideas} ý`);
 }
 
-/** Gỡ khỏi app các ý thuộc ngách đã phân cho team khác. Không có --gui thì chỉ in ra. Bản cũ còn nguyên (quay-lai); ý team đã bấm Làm thì giữ. */
+/** Chuyển các ý thuộc ngách của team khác về store của team giữ ngách rồi gỡ khỏi app của store này. Không có --gui thì chỉ in ra. Bản cũ còn nguyên (quay-lai); ý team đã bấm Làm thì giữ. */
 async function dropTakenCommand() {
   const store = await storeOf();
   const send = args.includes("--gui");
+  // --tu=<mã bản>: đọc ý từ một bản cũ (quay-lai) để chuyển nốt các ý đã gỡ, không đụng bản app đang hiện
+  const old = opt("tu");
   const teams = await nicheTeams();
   const chosen = new Set((await loadDecisions(sql, store.id)).filter((d) => d.status === "approved").map((d) => pairId(d.phoi, d.niche_key)));
   const write = postgres(url, { max: 1, connect_timeout: 20 });
   try {
     await write.begin(async (tx) => {
-      const [row] = await tx<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 1`;
+      const [row] = await tx<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${store.id} ${old ? tx`AND id::text LIKE ${`${old}%`}` : tx``} ORDER BY created_at DESC LIMIT 1`;
       if (!row) { console.log(`${store.name}: app chưa có báo cáo`); return; }
-      const taken = row.data.ideas.filter((i) => i.direction !== "hien_co").flatMap((i) => { const by = lockedBy(i.niche, store.name, teams); return by ? [{ niche: i.niche, phoi: i.phoi, by, chosen: chosen.has(pairId(i.phoi, nicheKey(i.niche))) }] : []; });
+      const taken = row.data.ideas.filter((i) => i.direction !== "hien_co").flatMap((i) => { const by = lockedBy(i.niche, store.name, teams); return by ? [{ niche: i.niche, phoi: i.phoi, by, demand: i.demand, words: i.keywords.map((k) => k.keyword), chosen: chosen.has(pairId(i.phoi, nicheKey(i.niche))) }] : []; });
       const out = new Set(taken.filter((t) => !t.chosen).map(pairKey));
       for (const t of taken) line(t.niche, t.phoi, `team ${t.by.join(", ")}`, t.chosen ? "GIỮ vì team đã bấm Làm" : "gỡ");
       const ideas = row.data.ideas.filter((i) => i.direction === "hien_co" || !out.has(pairKey(i)));
-      if (send && out.size) await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${tx.json(JSON.parse(JSON.stringify({ ...row.data, ideas })))})`;
-      console.log(`${store.name}: ${send ? "đã gỡ" : "sẽ gỡ"} ${row.data.ideas.length - ideas.length} ý, còn ${ideas.length}`);
+      const { moves, skipped } = await planMoves(store.name, taken.filter((t) => !t.chosen), teams);
+      for (const m of moves) line(m.niche, m.phoi, `chuyển sang ${m.to}`);
+      for (const m of skipped) line(m.niche, m.phoi, `không chuyển: ${m.why}`);
+      if (send && moves.length) writeFileSync(MOVES_FILE, JSON.stringify([...loadMoves(), ...moves], null, 1));
+      if (send && !old && out.size) await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${tx.json(JSON.parse(JSON.stringify({ ...row.data, ideas })))})`;
+      console.log(`${store.name}: ${old ? `bản cũ ${old}, ${send ? "đã" : "sẽ"} chuyển ${moves.length} cặp` : `${send ? "đã gỡ" : "sẽ gỡ"} ${row.data.ideas.length - ideas.length} ý, chuyển ${moves.length} cặp sang team giữ ngách, còn ${ideas.length}`}`);
     });
   } finally {
     await write.end({ timeout: 2 });
