@@ -257,7 +257,7 @@ test("filters keep only POD with quote/text/art priced from $5", () => {
   ];
   const { kept, counts } = applyFilters(rows, (row) => excludeReason(row, DEFAULT_FILTERS));
   assert.deepEqual(kept.map((r) => r.hit.asin), ["KEEP_ART", "KEEP_QUOTE", "KEEP_NOPRICE"]);
-  assert.deepEqual(counts, { low_price: 1, low_revenue: 0, no_sales: 0, not_pod: 2, no_design: 2 });
+  assert.deepEqual(counts, { few_reviews: 0, low_price: 1, low_revenue: 0, no_sales: 0, not_pod: 2, no_design: 2 });
   assert.equal(describeExcluded(counts, DEFAULT_FILTERS), "đã bỏ 1 giá < $5, 2 không phải POD, 2 không có quote/text/art");
 });
 
@@ -817,4 +817,18 @@ test("giữ hàng POD chưa có số bán: mặc định bật, vẫn bỏ hàng
   assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 0, monthlyRevenue: 0 }), on), "low_revenue");
   const off = runOptionsFromSettings(normalizeScannerSettings({ keepNoSales: false })).filters;
   assert.equal(priceExcludeReason(row(null), off), "no_sales");
+});
+
+test("lọc sớm: giữ hàng có bought hoặc từ 5 đánh giá, Store không lọc", async () => {
+  const { searchExcludeReason } = await import("@/lib/niche-research/filters");
+  const { normalizeScannerSettings, runOptionsFromSettings } = await import("@/lib/niche-research/scanner-settings");
+  // Cài đặt đã lưu trước khi có trường này → mốc 5
+  const on = runOptionsFromSettings(normalizeScannerSettings({ minRevenue: 5 })).filters;
+  const hit = (boughtText: string, ratingCount: number | null) => ({ boughtText, ratingCount });
+  assert.equal(searchExcludeReason(hit("50+ bought in past month", null), on), null);
+  assert.equal(searchExcludeReason(hit("", 5), on), null);
+  assert.equal(searchExcludeReason(hit("", 4), on), "few_reviews");
+  assert.equal(searchExcludeReason(hit("", null), on), "few_reviews");
+  assert.equal(searchExcludeReason(hit("", null), { ...on, minReviewsNoBought: 0 }), null);
+  assert.equal(searchExcludeReason(hit("", null), runOptionsFromSettings(normalizeScannerSettings({ minReviewsNoBought: 0 })).filters), null);
 });

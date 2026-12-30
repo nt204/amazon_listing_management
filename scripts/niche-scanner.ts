@@ -364,7 +364,8 @@ async function runChild(jobFile: string, resultFile: string) {
         onProgress,
         onCard: (asin, jpeg) => storeCards.set(asin, jpeg),
       });
-      const filters = { ...scanFilters(job), allowNoSales: true };
+      // Store: lấy đủ sản phẩm của store, không lọc theo bought / số đánh giá
+      const filters = { ...scanFilters(job), allowNoSales: true, minReviewsNoBought: 0 };
       const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () =>
         runNicheResearch({
           seedKeyword: storeRes.storeName ? `${storeRes.storeName} (${job.store!.sellerId})` : job.store!.sellerId,

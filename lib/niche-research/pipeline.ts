@@ -9,6 +9,8 @@ import { cacheProductType, canReuse, isSettled, lookupClassifications, saveClass
 import {
   applyFilters,
   classificationExcludeReason,
+  emptyExcludedCounts,
+  searchExcludeReason,
   DEFAULT_FILTERS,
   describeExcluded,
   priceExcludeReason,
@@ -244,7 +246,18 @@ async function researchFromHits(
   filters: ResearchFilters,
 ): Promise<NicheResearchResult> {
   const merged = mergeHits(hits);
-  log(`→ ${hits.length} lượt hiển thị, ${merged.size} ASIN khác nhau`);
+  const searchedCount = merged.size;
+  log(`→ ${hits.length} lượt hiển thị, ${searchedCount} ASIN khác nhau`);
+
+  // Lọc sớm theo nhãn "bought" / số đánh giá trước khi tốn lượt SellerSprite và AI
+  const early = emptyExcludedCounts();
+  for (const [asin, { hit }] of merged) {
+    const reason = searchExcludeReason(hit, filters);
+    if (!reason) continue;
+    early[reason] += 1;
+    merged.delete(asin);
+  }
+  if (merged.size < searchedCount) log(`→ còn ${merged.size} ASIN có bought hoặc từ ${filters.minReviewsNoBought} đánh giá`);
 
   log("2/4 Tra số liệu SellerSprite");
   let sellerSpriteLimited = false;
@@ -393,7 +406,7 @@ async function researchFromHits(
   if (backfill.length) log(`→ ${backfill.length} ASIN chưa có số liệu bán đáng tra Helium 10 ban đêm`);
 
   // Lọc giá trước khi tốn lượt AI
-  let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters));
+  let { kept: rows, counts: excluded } = applyFilters(allRows, (row) => priceExcludeReason(row, filters), early);
 
   if (!options.skipClassify) {
     await classifyRows(rows, { productType: options.productType, onProgress: log });
@@ -403,7 +416,7 @@ async function researchFromHits(
       excluded,
     ));
   }
-  log(`→ giữ ${rows.length}/${allRows.length} ASIN, ${describeExcluded(excluded, filters)}`);
+  log(`→ giữ ${rows.length}/${allRows.length + early.few_reviews} ASIN, ${describeExcluded(excluded, filters)}`);
 
   // AI kiểm tra ASIN có đúng chủ đề keyword không ("singer ornament" ra máy khâu Singer…). Dòng lạc đề vẫn lưu
   // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
@@ -480,5 +493,5 @@ async function researchFromHits(
     for (const row of rows) row.keywords = ranks.get(row.hit.asin) ?? [];
   }
 
-  return { rows, totalFound: allRows.length, excluded, backfill };
+  return { rows, totalFound: allRows.length + early.few_reviews, excluded, backfill };
 }

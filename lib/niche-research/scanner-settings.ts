@@ -42,6 +42,8 @@ export interface ScannerSettings {
   minRevenue: number;
   /** Giữ cả hàng POD chưa có số bán (không nhãn "bought", SellerSprite không có số) — hiện "–", không cộng vào tổng bán. */
   keepNoSales: boolean;
+  /** Không có nhãn "bought" thì phải có từ chừng này đánh giá mới tra tiếp (0 = không lọc). */
+  minReviewsNoBought: number;
   minPrice: number;
   podOnly: boolean;
   requireDesign: boolean;
@@ -63,6 +65,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   requestNewestPages: 1,
   minRevenue: WATCH_RUN_OPTIONS.filters.minRevenue ?? 5,
   keepNoSales: true,
+  minReviewsNoBought: 5,
   minPrice: WATCH_RUN_OPTIONS.filters.minPrice,
   podOnly: WATCH_RUN_OPTIONS.filters.podOnly,
   requireDesign: WATCH_RUN_OPTIONS.filters.requireDesign,
@@ -97,6 +100,7 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
     requestNewestPages: clampInt(v.requestNewestPages, 0, 5, base.requestNewestPages),
     minRevenue: clampNum(v.minRevenue, 0, 100_000, base.minRevenue),
     keepNoSales: bool(v.keepNoSales, base.keepNoSales),
+    minReviewsNoBought: clampInt(v.minReviewsNoBought, 0, 1000, base.minReviewsNoBought),
     minPrice: clampNum(v.minPrice, 0, 1000, base.minPrice),
     podOnly: bool(v.podOnly, base.podOnly),
     requireDesign: bool(v.requireDesign, base.requireDesign),
@@ -131,6 +135,7 @@ export function runOptionsFromSettings(s: ScannerSettings): typeof WATCH_RUN_OPT
       requireDesign: s.requireDesign,
       minRevenue: s.minRevenue,
       ...(s.keepNoSales ? { allowNoSales: true } : {}),
+      ...(s.minReviewsNoBought > 0 ? { minReviewsNoBought: s.minReviewsNoBought } : {}),
     },
   };
 }
