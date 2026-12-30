@@ -112,6 +112,8 @@ test("team mở lại: lần quét sau đưa lại, vào đợt đầu tiên, ph
   assert.match(issues("disc golf")[0], /Team đã mở lại/);
   assert.deepEqual(issues("mahjong"), []);
   assert.equal(typeof parseReopen({ storeId: "s", at: "2026-12-30T00:00:00Z", niche: "a" }), "string");
+  const into = (niche: string) => ({ added: [], same: [], checked: 1, rest: 0, entered: [{ niche, phoi: "mug" }] });
+  assert.deepEqual(joinNotes(into("a"), into("b")).entered!.map((p) => p.niche), ["a", "b"]);
   const d = (niche: string) => ({ niche, phoi: "mug", sign: "s", reason: "r" });
   const note = (niche: string) => ({ added: [], same: [], checked: 1, rest: 0, doubt: [d(niche)], doubtTotal: 1 });
   assert.deepEqual(joinNotes(note("a"), note("b")), { added: [], same: [], checked: 2, rest: 0, doubt: [d("a"), d("b")], doubtTotal: 2 });

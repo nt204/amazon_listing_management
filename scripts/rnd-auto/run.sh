@@ -1,15 +1,16 @@
 #!/bin/bash
 # Một lượt AI R&D tự động cho một store, bằng Claude CLI, dừng ở bản nháp.
 #   bash scripts/rnd-auto/run.sh STORE [--ban=dem] [--tu=nhap-2812] [--cap=150] [--huong=ghep_win] [--quet] [--gui]
-#   --quet  quét lại danh sách trước (không tốn AI)      --gui  gửi bản nháp lên app chờ duyệt khi xong
+#   --bo-de-sau  không lấy lại cặp để sau; hết cặp mới thì thoát mã 3
+#   --quet  quét lại danh sách trước (không tốn AI)      --gui  đưa ý mới vào thẳng danh sách trên app khi xong
 #   RND_AUTO_MODEL, RND_AUTO_EFFORT, RND_AUTO_USD (mức dừng, tính theo giá API), RND_AUTO_MINUTES
 # Dừng giữa chừng (hết hạn mức, mất mạng): chạy lại đúng lệnh cũ, đợt đang dở được làm tiếp.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 STORE="$(printf '%s' "${1:?Cần tên store}" | tr '[:lower:]' '[:upper:]')"; shift
 [[ "$STORE" =~ ^[A-Z0-9_-]+$ ]] || { echo "Tên store không hợp lệ."; exit 1; }
-BAN=dem; TU=(); CAP=150; QUET=; GUI=; HUONG=()
-for a in "$@"; do case "$a" in --ban=*) BAN="${a#*=}";; --tu=*) TU=(--tu="${a#*=}");; --cap=*) CAP="${a#*=}";; --huong=*) HUONG=(--huong="${a#*=}");; --quet) QUET=1;; --gui) GUI=1;; *) echo "Không hiểu cờ $a"; exit 1;; esac; done
+BAN=dem; TU=(); MOI=(); CAP=150; QUET=; GUI=; HUONG=()
+for a in "$@"; do case "$a" in --ban=*) BAN="${a#*=}";; --tu=*) TU=(--tu="${a#*=}");; --cap=*) CAP="${a#*=}";; --huong=*) HUONG=(--huong="${a#*=}");; --quet) QUET=1;; --gui) GUI=1;; --bo-de-sau) MOI=(--bo-de-sau);; *) echo "Không hiểu cờ $a"; exit 1;; esac; done
 [[ "$BAN" =~ ^[a-z0-9-]+$ ]] || { echo "Tên bản chỉ gồm chữ thường, số, gạch ngang."; exit 1; }
 # Lịch chạy (launchd) không có PATH của shell đăng nhập
 for p in "$HOME/.local/bin" "$HOME/.local/nodejs24/bin" /opt/homebrew/bin; do [ -d "$p" ] && PATH="$PATH:$p"; done; export PATH
@@ -25,7 +26,7 @@ T() { bash scripts/rnd-store.sh "$@" --store="$STORE" --ban="$BAN" </dev/null; }
 
 T mo-ban ${TU[@]+"${TU[@]}"}
 [ -z "$QUET" ] || T quet > "$DIR/quet.txt"
-T lay-dot --cap="$CAP" ${HUONG[@]+"${HUONG[@]}"}
+T lay-dot --cap="$CAP" ${MOI[@]+"${MOI[@]}"} ${HUONG[@]+"${HUONG[@]}"}
 # Hết hạn mức 5 giờ thì chờ mở lại rồi chạy tiếp đợt đang dở, tối đa 2 lần chờ
 USD="${RND_AUTO_USD:-40}"
 for LAN in 1 2 3; do
@@ -64,4 +65,4 @@ while [ "$(date +%s)" -lt "$MO" ]; do sleep 30; done
 done
 T con-lai --limit=0 || true
 [ $CODE -eq 0 ] || { echo "(!) Claude thoát mã $CODE."; exit $CODE; }
-[ -z "$GUI" ] || { T soat; T nhap; }
+[ -z "$GUI" ] || { T soat; T nhap --thang; }

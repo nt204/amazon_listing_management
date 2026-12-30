@@ -112,6 +112,8 @@ export interface ScanItem {
   lane: "win" | "thu" | "mua"; enough: boolean; score: number;
   /** Team mở lại cặp AI đã bỏ: phải có trong đợt kế và phải mở trang 1 mới được bỏ lần nữa. */
   reopened?: boolean;
+  /** Báo cáo đang để sau, còn thiếu thông tin: lần quét nào cũng đưa lại, chế độ chạy tới hết thì bỏ qua. */
+  waiting?: boolean;
 }
 export interface ScanReport {
   items: ScanItem[];
