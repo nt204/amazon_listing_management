@@ -1,6 +1,6 @@
 // Khép vòng quét → xét → báo cáo: cặp nào `quet` đưa ra cũng phải có quyết định (giữ, bỏ kèm lý do, để sau) thì mới được đưa báo cáo lên app.
 import type { AppReport } from "./app-report";
-import { pairId, splitNiches, type HistoryRow } from "./history";
+import { designClosed, pairId, splitNiches, type HistoryRow } from "./history";
 import { CROWD_LIMIT, ENOUGH_TESTED } from "./core";
 import { UNKNOWN_KIND } from "./niche-kinds";
 import { nicheKey, PAID_ENOUGH, phoiMarket, type ScanItem } from "./scan";
@@ -32,7 +32,7 @@ export function byNiche(items: ScanItem[]): ScanItem[][] {
 type Decided = Pick<AppReport, "ideas" | "rejected" | "later">;
 
 /** Các cặp ở danh sách quét chưa ai quyết. `history` là quyết định ghi bằng `danh-dau` hoặc do team bấm trên app. */
-export function undecided(top: ScanItem[], report: Decided, history: Map<string, HistoryRow>): ScanItem[] {
+export function undecided(top: ScanItem[], report: Decided, history: Map<string, HistoryRow>, now = new Date()): ScanItem[] {
   const rows = [
     ...[...report.ideas, ...(report.later ?? [])].map((x) => ({ phoi: x.phoi, niche: x.niche })),
     ...report.rejected.flatMap((x) => splitNiches(x.niche).map((niche) => ({ phoi: x.phoi, niche }))),
@@ -41,10 +41,13 @@ export function undecided(top: ScanItem[], report: Decided, history: Map<string,
   const exact = new Set(rows.map((r) => pairId(r.phoi, nicheKey(r.niche))));
   // Món store chưa làm thì `quet` gọi bằng tên chung ("mug"), còn báo cáo ghi tên phôi cụ thể ("11oz ceramic mug")
   const byGoods = new Set(rows.map((r) => `${phoiMarket(r.phoi)?.fresh ?? r.phoi}|${nicheKey(r.niche)}`));
-  return top.filter((i) => !exact.has(pairId(i.phoi, nicheKey(i.niche))) && !(i.direction === "phoi_moi" && byGoods.has(`${i.phoi}|${nicheKey(i.niche)}`)));
+  // Cặp đang win nằm sẵn trong báo cáo và trong Bảng mã nên chỉ ý "thêm mẫu" và lý do bỏ của đúng hướng này mới tính là đã quyết
+  const more = new Set(report.ideas.filter((x) => x.direction === "them_mau").map((x) => pairId(x.phoi, nicheKey(x.niche))));
+  const designDone = (i: ScanItem) => { const id = pairId(i.phoi, nicheKey(i.niche)); return more.has(id) || designClosed(history.get(id), now); };
+  return top.filter((i) => i.direction === "them_mau" ? !designDone(i) : !exact.has(pairId(i.phoi, nicheKey(i.niche))) && !(i.direction === "phoi_moi" && byGoods.has(`${i.phoi}|${nicheKey(i.niche)}`)));
 }
 
-export const DIRECTIONS = { ngach_moi: "ngách mới cho phôi đang có", ghep_win: "ghép ngách win với phôi win", phoi_moi: "thêm phôi cho ngách đang win" } as const;
+export const DIRECTIONS = { ngach_moi: "ngách mới cho phôi đang có", ghep_win: "ghép ngách win với phôi win", phoi_moi: "thêm phôi cho ngách đang win", them_mau: "thêm mẫu cho cặp đang win" } as const;
 
 /** "còn 12/160 cặp chưa quyết: ngách mới cho phôi đang có 5, thêm phôi cho ngách đang win 7" */
 export function coverageLine(open: ScanItem[], total: number): string {

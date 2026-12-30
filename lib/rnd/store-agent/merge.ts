@@ -4,16 +4,19 @@ import { pairId, splitNiches } from "./history";
 import { nicheKey, phoiMarket } from "./scan";
 
 /** Đánh dấu mọi ý mới của bản nháp là gợi ý, trước khi gộp vào báo cáo đang dùng. */
-export const asTips = (draft: AppReport): AppReport => ({ ...draft, ideas: draft.ideas.map((i) => (i.direction === "hien_co" ? i : { ...i, tip: true })) });
+export const asTips = (draft: AppReport, at = new Date().toISOString()): AppReport => ({ ...draft, ideas: draft.ideas.map((i) => (i.direction === "hien_co" ? i : { ...i, tip: true, tipAt: i.tipAt ?? at })) });
 
 type Pair = { niche: string; phoi: string };
 const idOf = (p: Pair) => pairId(p.phoi, nicheKey(p.niche));
 
 /** Ý, cặp để sau và cặp bỏ mới được nối vào sau; phần cũ giữ nguyên. Cặp nào được giữ thành ý thì rời khỏi mục để sau và mục bỏ. */
 export function mergeReports(live: AppReport, extra: AppReport): { report: AppReport; added: Pair[] } {
-  const have = new Set(live.ideas.map(idOf));
+  // Ý thêm mẫu nói đủ hơn dòng "đang bán" của cùng cặp nên thay chỗ nó
+  const more = new Set(extra.ideas.filter((i) => i.direction === "them_mau").map(idOf));
+  const old = live.ideas.filter((i) => !(i.direction === "hien_co" && more.has(idOf(i))));
+  const have = new Set(old.map(idOf));
   const fresh = extra.ideas.filter((i) => i.direction !== "hien_co" && !have.has(idOf(i)));
-  const ideas = [...live.ideas, ...fresh];
+  const ideas = [...old, ...fresh];
   const kept = new Set(ideas.map(idOf));
   const add = <T extends Pair>(old: T[], more: T[]) => {
     const seen = new Set(old.map(idOf));

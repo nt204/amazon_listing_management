@@ -56,7 +56,7 @@ import {
   soldText,
 } from "../lib/rnd/store-agent/core";
 import { byNiche, coverageLine, DIRECTIONS, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
-import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
+import { choicesOf, DESIGN_REASON, designClosed, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
@@ -64,6 +64,7 @@ import { doubtsOf } from "../lib/rnd/store-agent/doubt";
 import { joinNotes, type DraftNote, type Goods } from "../lib/rnd/store-agent/draft";
 import { asTips, mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { phoiSource, type PhoiOwner } from "../lib/rnd/store-agent/phoi-source";
+import { leadText, scanDesigns } from "../lib/rnd/store-agent/scan-mau";
 import { mergeScans, scanPhoi, type UnknownPair } from "../lib/rnd/store-agent/scan-phoi";
 import { feeFor, hasSup, phoiCost, phoiMarketFacts, quoteOf, readSupRows, supName, supShort, type FeeRow, type PhoiLot, type SupRow } from "../lib/rnd/store-agent/phoi-cost";
 import { ideaPrice, phoiPriceOf, type PhoiPrice } from "../lib/rnd/store-agent/phoi-price";
@@ -491,12 +492,7 @@ async function productsCommand() {
   const limit = Number(opt("limit") ?? 80);
   console.log(`${store.name} · ${products.length} SKU · số tới T${lastMonth}/${YEAR} · in ${Math.min(limit, rows.length)}/${rows.length}`);
   const shown = rows.slice(0, limit);
-  // Mỗi SKU tra một dòng theo chỉ mục (store_id, sku), không quét bảng đơn hàng
-  const titles = new Map((await sql<{ sku: string; title: string | null }[]>`
-    SELECT k.sku, COALESCE(
-      (SELECT l.title FROM accounting_inventory_ledger l WHERE l.store_id = ${store.id} AND l.sku = k.sku AND l.title <> '' LIMIT 1),
-      (SELECT o.product_name FROM accounting_orders o WHERE o.store_id = ${store.id} AND o.sku = k.sku AND o.product_name <> '' LIMIT 1)) AS title
-    FROM unnest(${shown.map((p) => p.sku)}::text[]) AS k(sku)`).map((r) => [r.sku, r.title]));
+  const titles = await loadTitles(store.id, shown.map((p) => p.sku));
   line("sku", "kênh", "ngách (nhãn Bảng mã)", "phôi", "kết luận", "trạng thái Bảng mã", "listing", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng", `bán ${YEAR - 1}`, "tên thật trên Amazon");
   for (const p of shown) {
     const t = p.totals;
@@ -872,6 +868,23 @@ const loadSold = async (storeId: string): Promise<Map<string, Sold>> => new Map(
          sum(COALESCE(basecost, 0))::float8 AS base, sum(COALESCE(ads_fee, 0))::float8 AS ads, sum(profit)::float8 AS profit, max(month)::int AS to
   FROM accounting_sku_monthly WHERE store_id = ${storeId} AND year = ${YEAR} GROUP BY 1 HAVING sum(quantity) > 0`).map(({ sku, ...x }) => [sku, x]));
 
+/** Tên thật trên Amazon của từng SKU. Mỗi SKU tra một dòng theo chỉ mục (store_id, sku), không quét bảng đơn hàng. */
+const loadTitles = async (storeId: string, skus: string[]): Promise<Map<string, string | null>> => new Map((await sql<{ sku: string; title: string | null }[]>`
+  SELECT k.sku, COALESCE(
+    (SELECT l.title FROM accounting_inventory_ledger l WHERE l.store_id = ${storeId} AND l.sku = k.sku AND l.title <> '' LIMIT 1),
+    (SELECT o.product_name FROM accounting_orders o WHERE o.store_id = ${storeId} AND o.sku = k.sku AND o.product_name <> '' LIMIT 1)) AS title
+  FROM unnest(${skus}::text[]) AS k(sku)`).map((r) => [r.sku, r.title]));
+
+/** Tên mẫu của các cặp đang win, theo "ngách|phôi": để không đưa ra lại mẫu store đã có. Tên hiếm khi đổi nên mỗi ngày tải một lần. */
+async function winTitles(store: { id: string; dir: string }, products: ProductResult[], pairs: PairResult[]): Promise<Map<string, string[]>> {
+  const win = new Set(pairs.filter((p) => p.verdict === "win").map((p) => `${p.niche}|${p.phoi}`));
+  const mine = products.filter((p) => win.has(`${p.niche}|${p.phoi}`));
+  const titles = new Map(await daily(join(store.dir, "ten-mau.json"), async () => Array.from(await loadTitles(store.id, mine.map((p) => p.sku)))));
+  const by = new Map<string, string[]>();
+  for (const p of mine) { const t = titles.get(p.sku); if (t) by.set(`${p.niche}|${p.phoi}`, [...(by.get(`${p.niche}|${p.phoi}`) ?? []), t]); }
+  return by;
+}
+
 /** Quét hết ngách × phôi đang win của store. Đọc file đã tải về, không tốn AI và quota. */
 async function scanCommand() {
   const store = await storeOf();
@@ -898,7 +911,12 @@ async function scanCommand() {
   const dropped = new Set(decisions.filter((d) => d.status === "rejected").map((d) => pairId(d.phoi, d.niche_key)));
   const waiting = new Map((reports[0]?.data.later ?? []).map((x) => [pairId(x.phoi, nicheKey(x.niche)), `để sau, còn thiếu: ${x.missing}`] as const).filter(([id]) => !dropped.has(id)));
   const now = new Date();
-  const { need, first } = await withHistory(store, async (db, id) => {
+  // Cặp đang win: mẫu nào khách tìm và mua mà store chưa có. Cặp đã có ý thêm mẫu trên app, hoặc chỉ bán được một dịp rồi hết, thì thôi
+  const liveIdeas = reports[0]?.data.ideas ?? [];
+  const settledHere = new Set(liveIdeas.filter((i) => i.direction === "them_mau" || (i.direction === "hien_co" && /một lần/.test(i.label))).map((i) => pairId(i.phoi, nicheKey(i.niche))));
+  const designs = scanDesigns({ pairs, market: shared.market, keywords, terms: bought, nicheKinds: saved.nicheKinds, nicheText: saved.nicheText, titles: await winTitles(store, products, pairs) })
+    .filter((i) => !settledHere.has(pairId(i.phoi, nicheKey(i.niche))));
+  const { need, first, openDesigns } = await withHistory(store, async (db, id) => {
     const before = await loadHistory(db, id);
     // Báo cáo mới xếp trước: cùng một cặp thì quyết định mới nhất được giữ
     const old = [...reports].reverse().flatMap((r) => [
@@ -908,18 +926,22 @@ async function scanCommand() {
     await markPairs(db, id, old, false);
     const history = await loadHistory(db, id);
     await saveScan(db, id, report.items);
-    await markPairs(db, id, pairs.map((p) => ({ phoi: p.phoi, niche: p.niche, status: "done" as const })), true);
-    return { need: new Map<ScanItem, string | null>(report.items.map((i) => { const key = pairId(i.phoi, nicheKey(i.niche)); return [i, waiting.get(key) ?? reviewNeed(history.get(key), i, now)]; })), first: before.size === 0 };
+    // Cặp đang win mà AI đã xét thêm mẫu, hoặc team vừa mở lại, thì giữ nguyên ghi chú đó
+    const kept = (p: { phoi: string; niche: string }) => { const row = history.get(pairId(p.phoi, nicheKey(p.niche))); return designClosed(row, now) || Boolean(row?.by_team && row.status === "new"); };
+    await markPairs(db, id, pairs.filter((p) => !kept(p)).map((p) => ({ phoi: p.phoi, niche: p.niche, status: "done" as const })), true);
+    const openDesigns = designs.filter((i) => !designClosed(history.get(pairId(i.phoi, nicheKey(i.niche))), now)).map((i) => { const row = history.get(pairId(i.phoi, nicheKey(i.niche))); return row?.by_team && row.status === "new" ? { ...i, reopened: true } : i; });
+    return { need: new Map<ScanItem, string | null>(report.items.map((i) => { const key = pairId(i.phoi, nicheKey(i.niche)); return [i, waiting.get(key) ?? reviewNeed(history.get(key), i, now)]; })), first: before.size === 0, openDesigns };
   });
   const open = report.items.filter((i) => need.get(i));
   const again = (i: ScanItem) => need.get(i) === "team mở lại";
-  const top = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => Object.assign(i, again(i) && { reopened: true }, need.get(i)!.startsWith("để sau") && { waiting: true })).sort((a, b) => b.score - a.score);
+  const top: ScanItem[] = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => Object.assign(i, again(i) && { reopened: true }, need.get(i)!.startsWith("để sau") && { waiting: true })).sort((a, b) => b.score - a.score);
+  top.unshift(...openDesigns);
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
   const supOf = (i: ScanItem) => (sups ? supShort(sups, i.phoi) : "chưa đọc file sup");
   const lane = { mua: "Khách đã gõ rồi mua", win: "Kiểu store đang win", thu: "Kiểu thử mới" };
-  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: cross.unknown, top }, null, 1));
+  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: cross.unknown, designs, top }, null, 1));
   const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
   writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Hướng", "Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Khách gõ tên này rồi mua phôi này của store (đơn 60 ngày)", "Ngách đang win trên phôi", `Mẫu của món này bán từ ${STRONG_SALES}/tháng`, "Bán được ở ngách cùng kiểu", "Phôi có sẵn chưa", "Sup, giá vốn, MOQ", "Từ khoá", "Vì sao đưa ra"],
     ...top.map((i) => [DIRECTION_VI[i.direction], lane[i.lane], i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.paid, (i.winsOn ?? []).join(", "), i.strongHere ?? "", (i.soldAt ?? []).join(", "), i.source ? sourceText(i.source) : "", supOf(i), i.keywords.join(", "), why(i)])]
@@ -940,6 +962,7 @@ async function scanCommand() {
   console.log(`\n== Lịch sử: ${report.items.length - open.length} cặp đã xét nên không đưa lại · mới ${count("mới")} · chưa xét ${count("chưa xét")} · bỏ đã lâu ${count("bỏ đã lâu")} · số đã đổi ${count("số đã đổi")} · team mở lại ${count("team mở lại")} · để sau ${open.filter((i) => waiting.has(pairId(i.phoi, nicheKey(i.niche)))).length}/${waiting.size}`);
   console.log(`== Khách đã gõ rồi mua từ ${minPaid} đơn: ${open.filter((i) => i.lane === "mua").length} cặp`);
   const shown = top.slice(0, Number(opt("in") ?? 20));
+  console.log(`== Thêm mẫu cho cặp đang win: ${openDesigns.length} cặp còn mẫu khách đang tìm và mua mà store chưa có${openDesigns.length ? `, ví dụ ${openDesigns.slice(0, 5).map((i) => `${i.niche} × ${i.phoi} (${i.leads!.slice(0, 3).map((l) => l.word).join(", ")})`).join("; ")}` : ""}`);
   console.log(`== Phải xét ${top.length} cặp, ${byNiche(top).length} ngách (trong ${open.length} cặp qua lọc): ít người bán và có bằng chứng. In ${shown.length} cặp đầu, lấy hết bằng con-lai`);
   line("hướng", "nhóm", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "mẫu bán mạnh mọi phôi", "đơn của store từ câu có tên này", "ngách đang win trên phôi", "mẫu bán mạnh của món này", "sup", "từ khoá", "vì sao đưa ra");
   for (const i of shown) line(i.direction, i.lane, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.strong ?? "—", i.paid, (i.winsOn ?? []).join(", ") || "—", i.strongHere ?? "—", i.direction === "ngach_moi" ? "—" : supOf(i), i.keywords.join(", "), why(i));
@@ -955,6 +978,8 @@ async function markCommand() {
     const bad = marks.filter((m) => !m.phoi || !m.niche || (m.status === "rejected" && !m.reason));
     if (bad.length) throw new Error(`${bad.length} dòng thiếu phôi, ngách hoặc lý do bỏ: ${bad.slice(0, 5).map((m) => `${m.niche} × ${m.phoi}`).join("; ")}`);
     const rejects: Reject[] = marks.filter((m) => m.status === "rejected").map((m) => ({ phoi: m.phoi, niche: m.niche, reason: m.reason! }));
+    const wins = designPairs(store.dir);
+    for (const m of marks) if (m.status === "rejected" && wins.has(pairKey(m))) m.reason = DESIGN_REASON + m.reason;
     const wrong = reasonIssues(rejects, reasonFacts(store, editionDir(store.dir)));
     if (wrong.length) throw new Error(`CHƯA GHI — sửa ${wrong.length} loại lỗi:\n${wrong.map((w) => `- ${w}`).join("\n")}`);
     const n = await withHistory(store, (db, id) => markPairs(db, id, marks, true));
@@ -967,7 +992,8 @@ async function markCommand() {
   const phoi = opt("phoi");
   if (!phoi || !niches.length) throw new Error('Cần --phoi=<một phôi> --niche="a|b".');
   if (status === "rejected" && !opt("reason")) throw new Error("Bỏ thì cần --reason để lần sau biết vì sao.");
-  const n = await withHistory(store, (db, id) => markPairs(db, id, niches.map((niche) => ({ phoi, niche, status, reason: opt("reason") })), true));
+  const wins = designPairs(store.dir);
+  const n = await withHistory(store, (db, id) => markPairs(db, id, niches.map((niche) => ({ phoi, niche, status, reason: status === "rejected" && wins.has(pairKey({ phoi, niche })) ? DESIGN_REASON + opt("reason") : opt("reason") })), true));
   console.log(`${store.name}: đã ghi ${n} cặp là ${status}`);
 }
 
@@ -1102,6 +1128,8 @@ async function reopenCommand() {
 
 type Pair = { phoi: string; niche: string };
 const pairKey = (p: Pair) => pairId(p.phoi, nicheKey(p.niche));
+/** Các cặp lần quét gần nhất đưa ra để thêm mẫu. */
+const designPairs = (dir: string) => new Set(existsSync(join(dir, "scan.json")) ? ((JSON.parse(readFileSync(join(dir, "scan.json"), "utf8")) as { designs?: ScanItem[] }).designs ?? []).map(pairKey) : []);
 interface Batch { at: string; pairs: Pair[] }
 const batchFile = (dir: string) => join(dir, "dot.json");
 const loadBatch = (dir: string): Batch | null => (existsSync(batchFile(dir)) ? JSON.parse(readFileSync(batchFile(dir), "utf8")) as Batch : null);
@@ -1113,7 +1141,7 @@ const readIdeas = (dir: string): Partial<SavedIdeas> => (existsSync(join(dir, "i
 /** Ý và cặp bỏ của bản đang hiện trên app. Bản làm thêm (--ban) không chứa phần này nên phải cộng vào, nếu không thì cặp đã có trên app bị đưa ra lại. */
 async function livePairs(storeId: string): Promise<{ ideas: Pair[]; rejected: Pair[] }> {
   const [row] = await sql<{ ideas: Pair[] | null; rejected: Pair[] | null }[]>`
-    SELECT (SELECT jsonb_agg(jsonb_build_object('niche', i->'niche', 'phoi', i->'phoi')) FROM jsonb_array_elements(data->'ideas') i) AS ideas,
+    SELECT (SELECT jsonb_agg(jsonb_build_object('niche', i->'niche', 'phoi', i->'phoi', 'direction', i->'direction')) FROM jsonb_array_elements(data->'ideas') i) AS ideas,
            (SELECT jsonb_agg(jsonb_build_object('niche', i->'niche', 'phoi', i->'phoi')) FROM jsonb_array_elements(data->'rejected') i) AS rejected
     FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
   // Bản nháp chưa duyệt cũng là việc đã làm
@@ -1208,8 +1236,9 @@ function reasonFacts(store: { dir: string }, dir: string): ReasonFacts {
   const kept = new Set((ideas.ideas ?? []).map((i) => nicheKey(i.niche)));
   const scanned = join(store.dir, "scan.json");
   const items = existsSync(scanned) ? (JSON.parse(readFileSync(scanned, "utf8")) as { items: ScanItem[] }).items : [];
+  const top = existsSync(scanned) ? (JSON.parse(readFileSync(scanned, "utf8")) as { top: ScanItem[] }).top : [];
   const strong = new Map(items.map((i) => [pairKey(i), i.strongHere ?? 0]));
-  const again = new Set(items.filter((i) => i.reopened).map(pairKey));
+  const again = new Set([...items, ...top].filter((i) => i.reopened).map(pairKey));
   return { strong: (r) => strong.get(pairKey(r)) ?? 0, reopened: (r) => again.has(pairKey(r)), seen: (r) => seen.has(pairKey(r)), pages: freshPages(), hasCost: costKnown(store), kept: (n) => kept.has(nicheKey(n)), text: (n) => ideas.nicheText?.[n] };
 }
 
@@ -1236,7 +1265,7 @@ async function pairSheetCommand() {
     // Mẫu chỉ có số cả nhóm vẫn in ra (ghi rõ là số cả nhóm): giấu đi thì cặp nhiều người bán trông như chưa ai bán
     const best = [...st.top.filter((a) => measured(a)), ...st.top.filter((a) => !measured(a))].slice(0, 3).map((a) => `$${a.price ?? "?"}, ${soldText(a)}: ${a.title.slice(0, 70)}`);
     line(`${i.niche} × ${i.phoi}${oneTry(i)}`, `${i.like.win}/${i.like.tested}`, `${st.listings}, ${st.strong}`, st.medianStrongPrice == null ? "—" : `$${st.medianStrongPrice.toFixed(0)}`, `${fmt(i.item)} / ${fmt(i.gift)}`, i.paid, i.source ? sourceText(i.source) : "—",
-      sups ? supShort(sups, i.phoi) || "chưa có" : "chưa đọc file", openedFor({ ...i, reason: "" }, facts) ? "đã mở" : "chưa mở", best.join(" ‖ ") || "chưa thấy mẫu nào");
+      sups ? supShort(sups, i.phoi) || "chưa có" : "chưa đọc file", openedFor({ ...i, reason: "" }, facts) ? "đã mở" : "chưa mở", i.leads ? `THÊM MẪU — khách tìm và mua mà store chưa có: ${i.leads.map(leadText).join("; ")}` : best.join(" ‖ ") || "chưa thấy mẫu nào");
     seen.add(pairKey(i));
   }
   writeFileSync(seenFile(dir), JSON.stringify([...seen]));
@@ -1277,8 +1306,8 @@ async function batchDoubts(store: { id: string; dir: string }, dir: string) {
   const file = join(store.dir, "scan.json");
   const mine = new Set((loadBatch(dir)?.pairs ?? []).map(pairKey));
   if (!mine.size || !existsSync(file)) return { doubt: [], total: 0 };
-  const { items } = JSON.parse(readFileSync(file, "utf8")) as { items: ScanItem[] };
-  return doubtsOf(items.filter((i) => mine.has(pairKey(i))), await withHistory(store, loadHistory));
+  const { items, designs = [] } = JSON.parse(readFileSync(file, "utf8")) as { items: ScanItem[]; designs?: ScanItem[] };
+  return doubtsOf([...items, ...designs].filter((i) => mine.has(pairKey(i))), await withHistory(store, loadHistory));
 }
 
 /** Tới 30/12/2026 mỗi máy giữ lịch sử ở DB riêng, đổi máy là AI xét lại cặp đã bỏ. Chỉ chép quyết định mới hơn, không đè quyết định của team. */
@@ -1323,7 +1352,7 @@ async function draftCommand() {
   if (direct) {
     const old = await waitingDraft(store.id);
     // Bản nháp cũ còn ý chưa duyệt thì đưa vào cùng lúc
-    const parts = [...(old?.data.ideas.length ? [old.data] : []), extra].map(asTips);
+    const parts = [...(old?.data.ideas.length ? [old.data] : []), extra].map((r) => asTips(r));
     const [head, ...more] = live ? [live, ...parts] : parts;
     const report = more.reduce((all, part) => mergeReports(all, part).report, live ? head : { ...head, ideas: head.ideas.filter((i) => i.direction !== "hien_co") });
     const entered = [...(old?.data.ideas ?? []).map(({ niche, phoi }) => ({ niche, phoi })), ...added];
@@ -1475,6 +1504,7 @@ async function saveCommand() {
     ...c, direction: "hien_co", basedOn: [{ niche: c.niche, phoi: c.phoi }], plan: [], risk: "",
   }));
   if (!current.length && !input.ideas.some((i) => i.direction === "them_mau")) errors.push('Thiếu "current": chứng minh các cặp đang win còn nhu cầu');
+  for (const x of input.later ?? []) if (pairs.some((p) => p.verdict === "win" && p.phoi === x.phoi.trim().toLowerCase() && p.niche === x.niche.trim().toLowerCase())) errors.push(`${x.niche} × ${x.phoi}: cặp đang win không để sau — giữ thành "them_mau" hoặc bỏ kèm lý do bằng danh-dau`);
   const inputs = [...current, ...input.ideas];
   const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
   // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, số Helium 10 lúc tra
@@ -1557,6 +1587,7 @@ async function saveCommand() {
       errors.push(`${at}: store đã làm cặp này (${VERDICT_VI[existing.verdict]}) — bỏ, hoặc đổi direction thành "them_mau" nếu đang win`);
     }
     if (own && existing?.verdict !== "win") errors.push(`${at}: "current" / "them_mau" chỉ dùng cho cặp đang WIN`);
+    if (idea.direction === "them_mau" && !idea.targets?.length) errors.push(`${at}: thêm mẫu phải có "targets", mỗi mẫu một tên, bộ lọc và từ khoá riêng`);
     const ip = ipRiskOf(idea.niche);
     if (ip) errors.push(`${at}: ${ip}`);
     const keywords = idea.keywords.map((k) => info.get(normalizeKeyword(k))).filter((k): k is KeywordInfo => k != null);
@@ -1668,7 +1699,7 @@ async function saveCommand() {
     if (kho) gates.own = { ...gates.own, note: `${gates.own.note}. ${kho}` };
     // Bằng 0 thì không in: store chưa bán món đó nên đương nhiên chưa có đơn, không phải không có khách
     if (paid) gates.own = { ...gates.own, note: `${gates.own.note}. Khách gõ đúng nhóm này rồi mua hàng của store trên phôi này: ${fmt(paid)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày` };
-    if (isNew && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
+    if ((isNew || idea.direction === "them_mau") && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
     // Mẫu tham khảo để redesign: mọi chất liệu và phôi, không vào điểm nào ở trên
     for (const kw of idea.ref?.pages ?? []) if (!freshPage(kw)) errors.push(`${at}: ref.pages "${kw}" chưa mở trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${kw}"`);
     const refText = idea.ref?.text ?? idea.market?.text ?? idea.market?.niche;

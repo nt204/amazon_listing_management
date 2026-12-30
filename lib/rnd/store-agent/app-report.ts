@@ -53,6 +53,8 @@ export interface AppIdea {
   phoiPrice?: IdeaPrice | null;
   /** Ý do lượt AI làm thêm đưa vào để tham khảo, chưa ai chọn. Màn hình ghi nhỏ "Gợi ý" tới khi team quyết định. */
   tip?: boolean;
+  /** Ngày đưa gợi ý vào. */
+  tipAt?: string;
   /** Phôi dễ hay khó có. Thiếu = bản lập trước 30/12/2026. */
   source?: PhoiSource;
 }
