@@ -32,6 +32,16 @@ export function hasEvidence(i: ScanItem, minPaid = PAID_ENOUGH): boolean {
 export const hasSearchers = (d: { item: number; gift: number }, rule: DemandRule, sure: { paid: number; proven: boolean; strong: number }): boolean =>
   d.item >= rule.item * 0.2 || d.gift >= rule.gift || sure.proven || sure.paid >= PAID_ENOUGH || sure.strong >= MANY_STRONG;
 
+/**
+ * Cặp đáng tốn công AI (user chốt 30/12/2026: chỉ làm nhóm này). Đủ người tìm, và có người gọi đúng món, hoặc khách của store đã mua, hoặc kiểu ngách win từ 3/4.
+ * Chỉ có lượt tìm quà chung ("gifts for wife") thì phôi nào cũng đạt: hai đợt đầu của MALFIRST chỉ 2/127 cặp như vậy ra ý dùng được, nhóm này 13/79.
+ */
+export function worthAi(i: ScanItem, rule: DemandRule, minPaid = PAID_ENOUGH): boolean {
+  if (i.direction === "them_mau" || i.reopened || i.waiting || i.paid >= minPaid) return true;
+  const proven = i.like.tested >= ENOUGH_TESTED && i.like.win * 4 >= i.like.tested * 3;
+  return proven || (i.item > 0 && hasSearchers(i, rule, { paid: i.paid, proven, strong: i.strongHere ?? 0 }));
+}
+
 /** Gộp theo ngách: glass, acrylic, ceramic ornament của cùng một ngách chỉ phải nghĩ một lần. */
 export function byNiche(items: ScanItem[]): ScanItem[][] {
   const groups = new Map<string, ScanItem[]>();

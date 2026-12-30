@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { kindOf, UNKNOWN_KIND } from "../lib/rnd/store-agent/niche-kinds";
-import { byNiche, coverageLine, hasEvidence, hasSearchers, undecided } from "../lib/rnd/store-agent/coverage";
+import { byNiche, coverageLine, hasEvidence, hasSearchers, undecided, worthAi } from "../lib/rnd/store-agent/coverage";
 import { pairId, reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
 import { kindRecord, nicheKey, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 
@@ -167,4 +167,14 @@ test("lúc lưu ý: thiếu người tìm thì chặn, trừ khi người mua đ
   assert.equal(hasSearchers({ item: 0, gift: 0 }, rule, { ...none, paid: 5 }), true);
   assert.equal(hasSearchers({ item: 0, gift: 0 }, rule, { ...none, strong: 2 }), false);
   assert.equal(hasSearchers({ item: 0, gift: 0 }, rule, { ...none, strong: 3 }), true);
+});
+
+test("chỉ đưa AI nhóm tốt: lượt tìm quà chung không đủ", () => {
+  const item = (x: Partial<ScanItem> = {}) => ({ direction: "phoi_moi", like: { win: 0, tested: 0 }, item: 0, gift: 99999, paid: 0, strongHere: 9, ...x }) as ScanItem;
+  assert.equal(worthAi(item(), rule), false);
+  assert.equal(worthAi(item({ item: 50 }), rule), true);
+  assert.equal(worthAi(item({ item: 50, gift: 0, strongHere: 1 }), rule), false);
+  assert.equal(worthAi(item({ paid: 5 }), rule), true);
+  assert.equal(worthAi(item({ like: { win: 3, tested: 4 } as ScanItem["like"] }), rule), true);
+  for (const x of [{ direction: "them_mau" as const }, { reopened: true }, { waiting: true }]) assert.equal(worthAi(item(x), rule), true);
 });

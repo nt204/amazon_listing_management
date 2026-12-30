@@ -55,7 +55,7 @@ import {
   type DemandWord, iqOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
   soldText,
 } from "../lib/rnd/store-agent/core";
-import { byNiche, coverageLine, DIRECTIONS, hasEvidence, hasSearchers, undecided } from "../lib/rnd/store-agent/coverage";
+import { byNiche, coverageLine, DIRECTIONS, hasEvidence, hasSearchers, undecided, worthAi } from "../lib/rnd/store-agent/coverage";
 import { choicesOf, DESIGN_REASON, designClosed, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
@@ -934,14 +934,17 @@ async function scanCommand() {
   });
   const open = report.items.filter((i) => need.get(i));
   const again = (i: ScanItem) => need.get(i) === "team mở lại";
-  const top: ScanItem[] = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => Object.assign(i, again(i) && { reopened: true }, need.get(i)!.startsWith("để sau") && { waiting: true })).sort((a, b) => b.score - a.score);
+  const passed: ScanItem[] = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => Object.assign(i, again(i) && { reopened: true }, need.get(i)!.startsWith("để sau") && { waiting: true })).sort((a, b) => b.score - a.score);
+  // Cặp chỉ dựa vào lượt tìm quà chung thì cất riêng, không đưa AI và không ghi là đã bỏ. Muốn xét cả nhóm này: --ca-yeu
+  const top = args.includes("--ca-yeu") ? [...passed] : passed.filter((i) => worthAi(i, rule, minPaid));
+  const weak = passed.filter((i) => !top.includes(i));
   top.unshift(...openDesigns);
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
   const supOf = (i: ScanItem) => (sups ? supShort(sups, i.phoi) : "chưa đọc file sup");
   const lane = { mua: "Khách đã gõ rồi mua", win: "Kiểu store đang win", thu: "Kiểu thử mới" };
-  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: cross.unknown, designs, top }, null, 1));
+  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: cross.unknown, designs, top, weak }, null, 1));
   const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
   writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Hướng", "Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Khách gõ tên này rồi mua phôi này của store (đơn 60 ngày)", "Ngách đang win trên phôi", `Mẫu của món này bán từ ${STRONG_SALES}/tháng`, "Bán được ở ngách cùng kiểu", "Phôi có sẵn chưa", "Sup, giá vốn, MOQ", "Từ khoá", "Vì sao đưa ra"],
     ...top.map((i) => [DIRECTION_VI[i.direction], lane[i.lane], i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.paid, (i.winsOn ?? []).join(", "), i.strongHere ?? "", (i.soldAt ?? []).join(", "), i.source ? sourceText(i.source) : "", supOf(i), i.keywords.join(", "), why(i)])]
@@ -964,6 +967,7 @@ async function scanCommand() {
   const shown = top.slice(0, Number(opt("in") ?? 20));
   console.log(`== Thêm mẫu cho cặp đang win: ${openDesigns.length} cặp còn mẫu khách đang tìm và mua mà store chưa có${openDesigns.length ? `, ví dụ ${openDesigns.slice(0, 5).map((i) => `${i.niche} × ${i.phoi} (${i.leads!.slice(0, 3).map((l) => l.word).join(", ")})`).join("; ")}` : ""}`);
   console.log(`== Phải xét ${top.length} cặp, ${byNiche(top).length} ngách (trong ${open.length} cặp qua lọc): ít người bán và có bằng chứng. In ${shown.length} cặp đầu, lấy hết bằng con-lai`);
+  if (weak.length) console.log(`== Cất riêng ${weak.length} cặp yếu, không đưa AI: không ai gọi đúng món, khách của store chưa mua, kiểu ngách chưa hay win. Nằm ở "weak" trong scan.json; muốn xét thì quet --ca-yeu`);
   line("hướng", "nhóm", "phôi", "ngách", "kiểu", "win/đã thử", "mẫu đang bán", "tìm món", "tìm quà", "đủ mức", "mẫu bán mạnh mọi phôi", "đơn của store từ câu có tên này", "ngách đang win trên phôi", "mẫu bán mạnh của món này", "sup", "từ khoá", "vì sao đưa ra");
   for (const i of shown) line(i.direction, i.lane, i.phoi, i.niche, i.kind, `${i.like.win}/${i.like.tested}`, i.crowd, fmt(i.item), fmt(i.gift), i.enough ? "đủ" : "thiếu", i.strong ?? "—", i.paid, (i.winsOn ?? []).join(", ") || "—", i.strongHere ?? "—", i.direction === "ngach_moi" ? "—" : supOf(i), i.keywords.join(", "), why(i));
 }
