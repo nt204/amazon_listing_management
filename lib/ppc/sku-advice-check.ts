@@ -134,6 +134,10 @@ function checkCard(card: AdviceCard, facts: AdviceFacts): AdviceIssue | null {
     if (t.cap !== null && card.to > t.cap + CENT) return bad("SOURCED_NUMBERS", `${name}: bid ${usd(card.to)} vượt trần ${usd(t.cap)} của loại camp này.`);
     if (card.kind === "BID_UP") {
       if (card.to <= t.bid) return bad("SOURCED_NUMBERS", `${name}: ghi là tăng nhưng ${usd(card.to)} không cao hơn bid đang chạy ${usd(t.bid)}.`);
+      // Thử bid cho từ không được hiển thị: code đã xét hàng, mùa, trần và số từ được thử.
+      if (t.action === "THỬ TĂNG" && t.newBid !== null) {
+        return card.to > t.newBid + CENT ? bad("SOURCED_NUMBERS", `${name}: chỉ nên thử tới ${usd(t.newBid)}, không phải ${usd(card.to)}.`) : null;
+      }
       if (push.length) return bad("STILL_TRUE_TODAY", `${name}: chưa nên tăng bid vì ${push.join("; ")}.`);
       if (t.offSeason) return bad("STILL_TRUE_TODAY", `${name}: là từ khóa của dịp lễ đã qua, không tăng bid.`);
       if (t.recent) return bad("WAIT_FOR_RESULT", `${name} vừa chỉnh, chờ đủ số liệu rồi mới tăng.`);
@@ -236,6 +240,9 @@ const PUSH_KINDS: AdviceKind[] = ["BID_UP", "BUDGET_UP", "NEW_CAMPAIGN"];
 const PUSH_WORDS = /(?:^|[^\p{L}])(tăng|dồn|chuyển|rót|thêm|nâng)\s[^,:→]{0,40}(ngân sách|tiền|chi phí|bid)(?!\p{L})/iu;
 const NOT_ADVICE = /(không|đừng|chưa|khoan|tránh|dừng|ngừng|ngưng|hoãn|thay vì|giảm|nhờ|vì|nếu|đã|vô ích|lúc này là)/i;
 
+/** Bảo người dùng tự mở báo cáo để xem số mà app đã có. */
+const SENDS_USER_TO_REPORT = /(mở|vào|xem|tải|kiểm tra|check)[^.\n]{0,50}(báo cáo|report|ads console|seller central|campaign manager)[^.\n]{0,60}(impression|hiển thị|click|đơn|chi tiêu|spend|acos)/i;
+
 /** Câu khuyên đẩy thêm tiền mà không khai thẻ: phần dễ lọt nhất là "Góc nhìn mới". */
 function undeclaredPush(text: string, cards: AdviceCard[]): string | null {
   if (cards.some((c) => PUSH_KINDS.includes(c.kind))) return null;
@@ -253,6 +260,8 @@ export function checkAdvice(raw: string, facts: AdviceFacts): AdviceIssue[] {
     && [...text.matchAll(/hòa vốn[^$\n.;]{0,30}\$\s?(\d+(?:\.\d+)?)/gi)].some((m) => Math.abs(Number(m[1]) - target) < 0.05)) {
     issues.push({ lesson: "START_FROM_GOAL", hard: true, text: `${usd(target)} mỗi đơn là mức của ACOS mục tiêu, không phải hòa vốn; hòa vốn là ${usd(breakEven)}.` });
   }
+  const errand = text.match(SENDS_USER_TO_REPORT);
+  if (errand) issues.push({ lesson: "LOOK_IT_UP", hard: false, text: `Câu "${errand[0].slice(0, 160)}" bắt người dùng tự tìm số đã có sẵn: lấy trong dữ liệu hoặc tra bằng getCampaignTargets rồi nói luôn kết quả.` });
   const hidden = undeclaredPush(text, cards);
   if (hidden) issues.push({ lesson: "ONE_STORY", hard: false, text: `Câu "${hidden.slice(0, 160)}" là lời khuyên đẩy thêm tiền nhưng chưa khai thẻ để kiểm tra.` });
   const changes = [...text.matchAll(/→\s*\**\$\s?(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]));

@@ -107,7 +107,7 @@ const TOOLS: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "getCampaignTargets",
-      description: "Mọi target/keyword trong một campaign của SKU (30 ngày), kể cả camp Auto và target không cần đổi bid: click, đơn, lãi sau ads, bid, trần, việc nên làm (action) và bid mới.",
+      description: "Mọi target/keyword trong một campaign của SKU (30 ngày), kể cả camp Auto và target không cần đổi bid: lượt hiển thị, click, đơn, lãi sau ads, bid, trần, việc nên làm (action) và bid mới.",
       parameters: {
         type: "object",
         properties: {
@@ -337,7 +337,7 @@ async function toolGetBidRecommendations(tc: ToolContext, args: Record<string, u
   const loaded = await loadTargetViews(tc.ctx, tc.rules, tc.scaleContext);
   if (!loaded) return { hasData: false, message: "Store chưa có báo cáo campaign 30 ngày." };
   const items = loaded.targets
-    .filter((t) => (wanted ? t.action === wanted : ["TĂNG", "GIẢM", "TẮT"].includes(t.action)))
+    .filter((t) => (wanted ? t.action === wanted || (wanted === "TĂNG" && t.action === "THỬ TĂNG") : ["TĂNG", "THỬ TĂNG", "GIẢM", "TẮT"].includes(t.action)))
     .filter((t) => !campaign || t.campaign.toLowerCase().includes(campaign));
   return {
     windowDays: 30,

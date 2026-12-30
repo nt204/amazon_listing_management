@@ -49,6 +49,15 @@ test("classifyFeatureFromRequest ignores passive polling and static image routes
   assert.equal(classifyFeatureFromRequest("/api/listings/abc/images/0", "GET"), null);
 });
 
+test("chat AI SKU đếm riêng, chỉ khi gửi câu hỏi; đồng bộ tự động không phải thao tác người dùng", () => {
+  assert.equal(classifyFeatureFromRequest("/api/ppc/sku-ai-chat", "POST")?.label, "Chat AI SKU");
+  assert.equal(classifyFeatureFromRequest("/api/ppc/sku-ai-chat", "DELETE"), null);
+  assert.equal(classifyFeatureFromRequest("/api/ppc/sku-economics/sync-accounting", "POST")?.label, "Số liệu SKU");
+  const at = (path: string) => new URL(path, "https://example.test");
+  assert.equal(userActionMethod(at("/api/ppc/sku-economics/sync-accounting?auto=1"), "POST"), null);
+  assert.equal(userActionMethod(at("/api/ppc/sku-economics/sync-accounting"), "POST"), "POST");
+});
+
 test("userActionMethod counts clicks and downloads, not opening a screen", () => {
   const at = (path: string) => new URL(path, "https://example.test");
   assert.equal(userActionMethod(at("/api/kanban"), "GET"), null);

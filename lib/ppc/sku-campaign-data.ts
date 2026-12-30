@@ -11,6 +11,7 @@ export interface SkuCampaign {
   family: string;
   enabled: boolean;
   dailyBudget: number | null;
+  impressions: number;
   clicks: number;
   orders: number;
   spend: number;
@@ -36,8 +37,8 @@ export async function loadSkuCampaigns(ctx: SkuChatScope, days: number) {
   const stats = await loadSkuCampaignStats(sql, { teamId: ctx.scope.teamId, storeName: ctx.storeName, days, sku: ctx.sku });
   const productIds = stats.campaigns.map((c) => c.campaignId);
   const [rows, changes] = await Promise.all([
-    sql<Array<{ campaign_id: string; campaign_name: string; campaign_state: string | null; daily_budget: number | null; clicks: number; orders: number; spend: number; sales: number }>>`
-      SELECT campaign_id, campaign_name, campaign_state, daily_budget::float, clicks::float, orders::float, spend::float, sales::float
+    sql<Array<{ campaign_id: string; campaign_name: string; campaign_state: string | null; daily_budget: number | null; impressions: number; clicks: number; orders: number; spend: number; sales: number }>>`
+      SELECT campaign_id, campaign_name, campaign_state, daily_budget::float, impressions::float, clicks::float, orders::float, spend::float, sales::float
       FROM ppc_campaign_summary
       WHERE team_id = ${ctx.scope.teamId} AND store_id = ${ctx.storeId} AND snapshot_id = ${snap.snapshot_id} AND coverage_days = ${days}
         AND (UPPER(SPLIT_PART(TRIM(campaign_name), ' ', 1)) = ${ctx.sku} OR campaign_id = ANY(${productIds}))
@@ -65,7 +66,7 @@ export async function loadSkuCampaigns(ctx: SkuChatScope, days: number) {
       family: campaignFamily(r.campaign_name),
       enabled: /enabled/i.test(r.campaign_state || "enabled"),
       dailyBudget: r.daily_budget || null,
-      clicks: r.clicks, orders: r.orders, spend: r.spend, sales: r.sales,
+      impressions: r.impressions, clicks: r.clicks, orders: r.orders, spend: r.spend, sales: r.sales,
       lastChange: lastChange.get(r.campaign_id) ?? null,
       otherSkuInName: !r.campaign_name.toUpperCase().includes(ctx.sku),
     });

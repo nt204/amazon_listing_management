@@ -22,6 +22,14 @@ export const ADVICE_LESSONS = {
     rule: "Mẫu nhỏ là câu hỏi, chưa phải câu trả lời",
     why: "Vài click mà ra đơn, hoặc vài click chưa ra đơn, phần lớn là may rủi. Tỷ lệ của mẫu nhỏ thường tụt về mức chung khi có thêm click, nên chưa đủ để dồn tiền hay cắt bỏ.",
   },
+  NOT_SEEN_YET: {
+    rule: "Không ai thấy quảng cáo thì chờ không ra câu trả lời",
+    why: "Chờ đủ click chỉ đúng khi quảng cáo đang được hiển thị. Gần như không có lượt hiển thị thì thứ thiếu là bid hoặc từ khóa: thử tăng bid vài từ sát sản phẩm. Chưa ai thấy thì cũng chưa kết luận được về ảnh, video hay tiêu đề.",
+  },
+  LOOK_IT_UP: {
+    rule: "Số app có thì tự tra, đừng giao việc cho người dùng",
+    why: "Họ hỏi để khỏi phải mở báo cáo. Chỉ nhờ họ kiểm tra thứ dữ liệu thật sự không có, và nói rõ xem ở đâu.",
+  },
   WAIT_FOR_RESULT: {
     rule: "Vừa đổi thì chờ kết quả",
     why: "Chỉnh chồng lên lần chỉnh chưa có số thì không biết lần nào có tác dụng.",

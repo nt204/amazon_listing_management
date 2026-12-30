@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  visibilityBlockers, isNewCampaign, pickVisibilityTests, VISIBILITY_TESTS, type VisibilityInput,
   bidCapFor, campaignFamily, isOffSeason, judgeCampaign, offSeasonShare, judgeTarget, salesPace, scaleBlockers, seasonAt, suggestNewCampaigns, targetText, wasteTermAction,
   type CampaignInput, type ScaleContext, type TargetInput,
 } from "../lib/ppc/sku-campaign-judge";
@@ -130,4 +131,37 @@ test("term đốt tiền sát sản phẩm chỉ giảm bid, không phủ địn
   assert.equal(wasteTermAction("family ornaments personalized", sold), "GIẢM BID");
   assert.equal(wasteTermAction("glass vase", sold), "XEM PHỦ ĐỊNH");
   assert.equal(wasteTermAction("b0abcdef12", sold), "XEM PHỦ ĐỊNH");
+});
+
+test("camp gần như không hiển thị: không bảo chờ click; camp mới hoặc vừa chỉnh thì vẫn chờ", () => {
+  const starved = { clicks: 1, orders: 1, spend: 0.9, impressions: 42 };
+  assert.equal(judgeCampaign(camp(starved), ok, 30).verdict, "THIẾU HIỂN THỊ");
+  assert.match(judgeCampaign(camp({ ...starved, clicks: 0, impressions: 0 }), ok, 30).reason, /không hiển thị lần nào/);
+  assert.equal(judgeCampaign(camp({ ...starved, isNew: true }), ok, 30).verdict, "CHƯA KẾT LUẬN");
+  assert.equal(judgeCampaign(camp({ ...starved, daysSinceChange: 3 }), ok, 30).verdict, "CHƯA KẾT LUẬN");
+  assert.equal(judgeCampaign(camp({ ...starved, impressions: 2000 }), ok, 30).verdict, "CHƯA KẾT LUẬN");
+  assert.equal(isNewCampaign("ABC SP03 KW Exact 20261225 P01", "2026-12-30"), true);
+  assert.equal(isNewCampaign("ABC SP03 KW Exact 20261113 P01", "2026-12-30"), false);
+});
+
+test("thử bid cho từ không hiển thị: vài từ, tối đa 20%, trong trần, đủ hàng tới lúc đọc kết quả", () => {
+  const t = (o: Partial<VisibilityInput>): VisibilityInput => ({
+    ref: "T-1", keyword: "a", campaignVerdict: "THIẾU HIỂN THỊ", impressions: 10, clicks: 0, orders: 0, bid: 0.89, cap: 1.06, daysSinceChange: null, offSeason: false, ...o,
+  });
+  const many = Array.from({ length: 12 }, (_, i) => t({ ref: `T-${i}`, keyword: `k${i}`, impressions: i }));
+  assert.equal(pickVisibilityTests(many, ok).size, VISIBILITY_TESTS);
+  assert.equal(pickVisibilityTests([...many, t({ ref: "sold", keyword: "sold", orders: 1, impressions: 1 })], ok).keys().next().value, "sold");
+  assert.equal(pickVisibilityTests([t({})], ok).get("T-1"), 1.06);
+  assert.equal(pickVisibilityTests([t({ cap: 5 })], ok).get("T-1"), 1.06);
+  // 29 ngày hàng không đủ để scale nhưng đủ cho một lần thử 14 ngày.
+  assert.equal(pickVisibilityTests([t({})], { ...ok, daysOfCover: 29 }).size, 1);
+  assert.equal(pickVisibilityTests([t({})], { ...ok, daysOfCover: 10 }).size, 0);
+  assert.equal(pickVisibilityTests([t({})], { ...ok, daysOfCover: null, unitsOnHand: 6 }).size, 0);
+  assert.equal(pickVisibilityTests([t({})], { ...ok, daysOfCover: null, unitsOnHand: 20 }).size, 1);
+  assert.equal(pickVisibilityTests([t({})], { ...ok, profitBeforeAds: -1 }).size, 0);
+  for (const no of [{ cap: null }, { cap: 0.9 }, { offSeason: true }, { daysSinceChange: 5 }, { campaignVerdict: "GIỮ" as const }]) {
+    assert.equal(pickVisibilityTests([t(no)], ok).size, 0);
+  }
+  assert.match(visibilityBlockers([t({ cap: 0.9 }), t({ cap: 0.9 }), t({ offSeason: true })], ok)[0], /^2\/3 từ khóa: bid đã sát/);
+  assert.match(visibilityBlockers([t({})], { ...ok, daysOfCover: 5 })[0], /5 ngày hàng/);
 });

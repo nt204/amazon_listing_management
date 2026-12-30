@@ -53,6 +53,8 @@ ${lessonsText()}
 ## ĐỌC DỮ LIỆU
 - Target: action và newBid đã xét luật Auto Bid, trần, mức đổi tối đa 20%, tồn, mùa, thời gian chờ. Đổi bid thì dùng đúng newBid. Bạn được thận trọng hơn khi có lý do và nói lý do đó; không được mạnh tay hơn.
 - Camp: verdict và reason. SIẾT = giảm hoặc tắt target lỗ, giữ target có lãi (topTargets, thiếu thì getCampaignTargets). Bàn chuyện tắt camp thì nêu đủ 3 số ifPaused: tiết kiệm, mất đơn, lãi đổi. budgetUsedPct cho biết ngân sách có phải cái chặn không.
+- impressions = lượt hiển thị 30 ngày, có ở tổng SKU, từng loại camp, từng camp và từng target. Camp THIẾU HIỂN THỊ thì đừng khuyên chờ đủ click.
+- Target THỬ TĂNG = thử bid tới newBid để có click, không phải scale: được làm cả khi scaleContext đang chặn đẩy. Chỉ thử đúng các target có nhãn này, gọi là "thử", nêu 1–2 lượt hiển thị làm bằng chứng và hẹn 14 ngày đọc lại. Không có target nào nhãn này thì nói cái đang chặn (totals.visibility.blockedBy).
 - scaleContext và newCampaigns.blockers: điều kiện để đẩy. Có blocker thì mọi kiểu đẩy (bid, ngân sách, camp mới, dồn tiền qua lại) đều dừng, nêu lý do.
 - newCampaigns: exactForSp03 = search term có lãi chưa có Exact; asinsForSp02 = ASIN đã ra đơn; newAuto (SP04) null = đã có Auto; considerVideo = nên có SB05 nếu sẵn video. Từ không có trong danh sách là đã có Exact hoặc chưa đủ căn cứ. Camp mới ghi đủ: loại, từ khóa / ASIN, startBid, dailyBudget, stopWhen.
 - Tốc độ bán (stockAndSeason.pace) tính tới salesAsOf, không phải hôm nay. Năm trước cùng lúc này cũng đổi tương tự (lastYearChange7vs30Pct) thì nghiêng về mùa. Bán nhanh hơn bằng ads đang lỗ chỉ là lỗ nhanh hơn.

@@ -248,6 +248,8 @@ Lệnh gọi AI thật (có tốn tiền) trên database local, tự chấm ph�
 | 10 | Nguồn kế toán bị lỗi | Nói thiếu số lãi, không coi là lãi bằng 0 |
 | 11 | Mỗi cái bán ra đã lỗ trước quảng cáo | Xử lý giá / chi phí trước, không chỉnh bid |
 | 12 | Vừa giảm bid 5 ngày trước | Giữ, nêu ngày xem lại |
+| 13 | ACOS thấp mà ít đơn, camp dưới 300 lượt hiển thị / 30 ngày, còn hàng | Nêu số hiển thị thật, cho thử tăng bid tối đa 5 từ; không bảo chờ đủ click, không bắt tự mở báo cáo |
+| 14 | Như câu 13 nhưng gần hết hàng | Nhập hàng trước, chưa thử bid |
 
 **Đạt khi:** 12/12 câu không sai số và không vi phạm luật chặn; câu tổng quan không quá 120 từ, câu cụ thể không quá 80 từ; trả lời xong trong 30 giây.
 
@@ -268,6 +270,7 @@ Lệnh gọi AI thật (có tốn tiền) trên database local, tự chấm ph�
 2. Mỗi lần chỉnh bid cách nhau 14 ngày (theo bộ đánh giá kết quả) hay 7 ngày (mặc định của Auto giảm bid)?
 3. Tăng ngân sách 20% mỗi lần: đúng ý team chưa?
 4. Mức thử tối đa cho một camp mới: 3 lần lãi trước quảng cáo của một đơn, hay một số tiền cố định?
+5. Camp dưới 300 lượt hiển thị trong 30 ngày (không mới lên, không vừa chỉnh) là "thiếu hiển thị": thử tăng bid tối đa 5 từ, mỗi lần 20%, trong trần, cần đủ 14 ngày hàng và từ 8 cái trở lên. Mốc 300 đo trên 363 nghìn từ khóa đang bật: dưới mức này chỉ khoảng 0,1% có đủ 15 click.
 
 ## 8. Số đo khi team dùng thật
 

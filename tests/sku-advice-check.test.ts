@@ -129,3 +129,20 @@ test("bài học dùng chung: có trong hướng dẫn và trong lời trả l�
   assert.ok(warningNote(issues).includes("4.5%"));
   assert.equal(warningNote([{ lesson: "ONE_STORY", hard: false, text: "x" }]), "");
 });
+
+test("từ không được hiển thị: được thử bid dù ít click và sắp hết hàng để scale, nhưng không quá mức thử", () => {
+  const facts: AdviceFacts = {
+    ...base, scaleContext: { ...base.scaleContext, daysOfCover: 29 },
+    index: { ...base.index, targets: [{ ...target, ref: "T-try", clicks: 0, orders: 0, action: "THỬ TĂNG", newBid: 1.2 }, { ...target, ref: "T-few", clicks: 8, orders: 0 }] },
+  };
+  assert.deepEqual(lessons({ kind: "BID_UP", ref: "T-try", to: 1.2 }, facts), []);
+  assert.deepEqual(lessons({ kind: "BID_UP", ref: "T-try", to: 1.4 }, facts), ["SOURCED_NUMBERS"]);
+  assert.deepEqual(lessons({ kind: "BID_UP", ref: "T-few", to: 1.1 }, facts), ["STILL_TRUE_TODAY"]);
+});
+
+test("bắt người dùng tự mở báo cáo xem số app đã có thì phải viết lại", () => {
+  const says = (text: string) => run({ kind: "OTHER" }, base, text).map((i) => i.lesson);
+  assert.deepEqual(says("Mở báo cáo Amazon xem nhóm keyword Exact có impressions không."), ["LOOK_IT_UP"]);
+  assert.deepEqual(says("Báo cáo mới tới 27/12. Nhóm Exact có 37 lượt hiển thị, 0 click."), []);
+  assert.deepEqual(says("Kiểm tra trạng thái duyệt của video."), []);
+});

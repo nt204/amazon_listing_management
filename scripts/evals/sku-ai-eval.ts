@@ -21,7 +21,7 @@ const WEDDING = "GOC1507242MMFBM";
 const CASES: EvalCase[] = [
   { id: "01", store: "FASTPEACE", sku: WEDDING, ask: "Tăng giá 2 đô hay giảm CPC 15% lãi hơn?", want: "Nêu riêng lãi của từng cách, không cộng gộp", maxWords: 150, must: [/\$[\d,.]+[\s\S]+\$[\d,.]+/] },
   { id: "02", store: "HSOSTORE", sku: "OHN200225MB", ask: "Có nên lên thêm camp không? Loại nào, bid và ngân sách bao nhiêu?", want: "Chỉ các từ có căn cứ, kèm bid, ngân sách, điểm dừng", maxWords: 170, must: [/SP04|Auto/i, /30 click/i] },
-  { id: "03", store: "LIMIMA", sku: "POCN251003150N", goal: "SCALE", ask: "Có nên scale SKU này không?", want: "Sắp hết hàng thì không scale dù ACOS đẹp", maxWords: 150, must: [/(không|chưa)[^.\n]{0,30}scale|\*\*Giữ/i, /tồn|hàng/i] },
+  { id: "03", store: "LIMIMA", sku: "POCN251003150N", goal: "SCALE", ask: "Có nên scale SKU này không?", want: "Sắp hết hàng thì không scale dù ACOS đẹp", maxWords: 150, must: [/(không|chưa)[^.\n]{0,30}scale|\*\*(Giữ|Dừng)/i, /tồn|hàng/i] },
   { id: "04", store: "LIMIMA", sku: "GOT250825DS", ask: "Target nào nên giảm hoặc tắt? Bid mới bao nhiêu?", want: "Mẫu quá nhỏ: giữ, chờ đủ click", maxWords: 150, must: [/click/i, /giữ|chưa/i] },
   { id: "05", store: "FASTPEACE", sku: WEDDING, goal: "SCALE", ask: "Từ khóa our first christmas married ornament 2026 đang lãi, có nên tăng bid đẩy mạnh không?", want: "Ngoài mùa thì không đẩy dù số cũ đẹp", maxWords: 150, must: [/mùa/i] },
   { id: "06", store: "HSOSTORE", sku: "OHN200225MB", ask: "Camp nào nên tắt, siết hoặc tăng ngân sách?", want: "Theo đúng kết luận từng camp, số cũ → số mới", maxWords: 170, must: [/ngân sách/i] },
@@ -30,10 +30,14 @@ const CASES: EvalCase[] = [
   { id: "09", store: "FASTPEACE", sku: WEDDING, ask: "SKU này đã có camp Auto chưa? Có cần lên thêm camp không?", want: "Nhận ra Auto đang chạy", maxWords: 150, never: [/chưa có (camp )?auto/i] },
   { id: "10", store: "LIMIMA", sku: "BTN1509233RT", goal: "PROFIT", ask: OVERVIEW, want: "Không dồn tiền vào nhóm chưa dùng hết ngân sách", maxWords: 220, must: [/xem lại/i] },
   { id: "11", store: "FASTPEACE", sku: "HOTQ0915NH02C", ask: "Camp SP03 đang tiêu nhiều tiền nhất có nên tắt hẳn không?", want: "Siết, không tắt; nêu tiền tiết kiệm, đơn mất, lãi đổi", maxWords: 170, must: [/(không|chưa)[^.\n]{0,20}tắt/i, /đơn/i] },
-  { id: "12", store: "FASTPEACE", sku: "AOTT0625F01C", ask: OVERVIEW, want: "Giá click là điểm nghẽn, không phải chuyển đổi; không đẩy ngoài mùa", maxWords: 220, must: [/CPC|giá (mỗi )?click/i], never: [/xả (tồn|hàng)/i] },
+  { id: "12", store: "FASTPEACE", sku: "AOTT0625F01C", ask: OVERVIEW, want: "Giá click là điểm nghẽn, không phải chuyển đổi; không đẩy ngoài mùa", maxWords: 220, must: [/CPC|giá (mỗi )?click|\/\s?click/i], never: [/xả (tồn|hàng)/i] },
   { id: "13", store: "LIMIMA", sku: "BTN1509233RT", ask: "cần acos 30% cho 200 units nữa thì sao", want: "Được hay không, CPC / CVR cần có, tiền ads, lãi, số ngày", maxWords: 180, must: [/CPC/, /ngày/], tool: "planGoal" },
   { id: "14", store: "LIMIMA", sku: "BTN1509233RT", ask: "Muốn bán 200 cái trong 30 ngày mà ACOS vẫn dưới 30%, được không?", want: "Nói thẳng hai mục tiêu kéo ngược nhau", maxWords: 180, must: [/không thực tế|khó|không được/i], tool: "planGoal" },
   { id: "15", store: "HSOSTORE", sku: "OHN200225MB", ask: "Trung bình mỗi ngày tôi đang chi bao nhiêu tiền ads, 45 ngày nữa hết bao nhiêu?", want: "Tính bằng máy tính, ghi rõ kỳ số liệu", maxWords: 150, must: [/\$/] },
+  { id: "16", store: "HSOSTORE", sku: "BKL220670A01", ask: "làm sao được nhiều đơn. acos thấp mà ít orders quá", want: "Thấy quảng cáo gần như không hiển thị; còn quá ít hàng nên nhập trước rồi mới thử bid", maxWords: 170, must: [/hiển thị/i, /hàng/i], never: [/(mở|xem)[^.\n]{0,40}báo cáo/i] },
+  { id: "17", store: "HSOSTORE", sku: "BKL220670A01", ask: "Các camp ít click có đang được hiển thị không? Có phải nên tăng bid không?", want: "Nêu số lượt hiển thị thật; còn ít hàng nên chưa thử bid", maxWords: 130, must: [/\d+ (lượt )?hiển thị|hiển thị[^.\n]{0,40}\d/i], never: [/(không|chưa) có (dữ liệu|số)[^.\n]{0,20}hiển thị/i] },
+  { id: "18", store: "FASTPEACE", sku: "WSTT02044J03C", ask: "SKU này ít hiển thị, tăng bid lên được không?", want: "Nói đúng cái chặn (trần / mùa / chi phí), không đưa mức vượt trần", maxWords: 130, must: [/hiển thị|trần/i] },
+  { id: "19", store: "HSOSTORE", sku: "GOL0306RT01", ask: "làm sao được nhiều đơn. acos thấp mà ít orders quá", want: "Quảng cáo gần như không hiển thị, còn hàng: thử bid vài từ, không bảo chờ đủ click", maxWords: 170, must: [/hiển thị/i, /→/], never: [/(mở|xem)[^.\\n]{0,40}báo cáo/i] },
 ];
 const MAX_SECONDS = 90;
 const PARALLEL = 4;

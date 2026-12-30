@@ -1688,7 +1688,7 @@ export function PpcDashboard({
       if (localStorage.getItem(syncKey) === today) return;
       localStorage.setItem(syncKey, today);
     } catch { /* không có localStorage thì vẫn đồng bộ */ }
-    fetch("/api/ppc/sku-economics/sync-accounting", {
+    fetch("/api/ppc/sku-economics/sync-accounting?auto=1", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ storeName: selectedStore }),

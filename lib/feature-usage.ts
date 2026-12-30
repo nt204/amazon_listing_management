@@ -79,10 +79,13 @@ const FEATURE_RULES: FeatureRule[] = [
     label: "Tạo Campaign Mới",
     category: "PPC",
   },
+  // Chỉ tính lúc gửi câu hỏi; xóa hội thoại / ghi nhớ không phải lượt dùng AI (xem classifyFeatureFromRequest).
+  { pattern: /^\/api\/ppc\/sku-ai-chat(?:\/|$)/, key: "ppc_sku_ai_chat", label: "Chat AI SKU", category: "PPC" },
+  { pattern: /^\/api\/ppc\/ai-review(?:\/|$)/, key: "ppc_ai_review", label: "AI review đề xuất bid", category: "PPC" },
   {
-    pattern: /^\/api\/ppc\/(?:sku-economics|sku-campaign-stats|sku-target-breakdown|sku-ai-chat|ai-review)(?:\/|$)/,
+    pattern: /^\/api\/ppc\/(?:sku-economics|sku-campaign-stats|sku-target-breakdown)(?:\/|$)/,
     key: "ppc_sku_analytics",
-    label: "Phân tích SKU & AI",
+    label: "Số liệu SKU",
     category: "PPC",
   },
   { pattern: /^\/api\/ppc(?:\/|$)/, key: "ppc_dashboard", label: "Quản lý PPC", category: "PPC" },
@@ -159,6 +162,8 @@ export function classifyFeatureFromRequest(pathname: string, method = "GET"): Fe
     return null;
   }
 
+  if (/^\/api\/ppc\/sku-ai-chat(?:\/|$)/.test(pathname) && upperMethod !== "POST") return null;
+
   for (const rule of FEATURE_RULES) {
     if (!rule.pattern.test(pathname)) continue;
     if (rule.methods && !rule.methods.includes(upperMethod)) continue;
@@ -174,6 +179,8 @@ export function classifyFeatureFromRequest(pathname: string, method = "GET"): Fe
  */
 export function userActionMethod(url: URL, method = "GET"): string | null {
   const upperMethod = method.toUpperCase();
+  // Trang tự gọi (đồng bộ giá vốn khi chọn store…) gắn ?auto=1 để không bị tính là người dùng bấm.
+  if (url.searchParams.get("auto") === "1") return null;
   if (["POST", "PUT", "PATCH", "DELETE"].includes(upperMethod)) return upperMethod;
   if (upperMethod !== "GET") return null;
   const isDownload =

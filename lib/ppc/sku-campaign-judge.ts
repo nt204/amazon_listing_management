@@ -10,6 +10,15 @@ export const MIN_CLICKS_TO_JUDGE = 15;
 /** Ở CVR 10%, 30 click mà không ra đơn chỉ xảy ra khoảng 4% số lần. */
 export const PAUSE_CLICKS_NO_ORDER = 30;
 export const WAIT_DAYS_AFTER_CHANGE = 14;
+/**
+ * Dưới mức này trong 30 ngày thì chờ thêm cũng không đủ click để kết luận. Đo trên 363 nghìn từ khóa đang bật (4 store):
+ * nhóm dưới 300 lượt hiển thị chỉ khoảng 0,1% có đủ 15 click, nhóm trên 3.000 là 87% (SP).
+ */
+export const LOW_IMPRESSIONS = 300;
+/** Thử tăng bid để mua dữ liệu: ít từ một lần, và đủ hàng tới lúc đọc được kết quả. */
+export const VISIBILITY_TESTS = 5;
+/** Đủ hàng cho số đơn của một đợt thử: 5 từ × 15 click × CVR 10%. */
+const MIN_UNITS_TO_TEST = 8;
 export const BUDGET_STEP = 0.2;
 export const BUDGET_USED_PCT = 90;
 export const MIN_ORDERS_TO_SCALE = 3;
@@ -79,6 +88,8 @@ export interface ScaleContext {
   profitBeforeAds: number | null;
   /** null = không có tồn FBA để xét (SKU FBM hoặc không có số). */
   daysOfCover: number | null;
+  /** Hàng đang có + đang về; dùng khi SKU chưa có tốc độ bán nên không tính được số ngày. */
+  unitsOnHand?: number | null;
   /** Sức bán của chặng 30 ngày chứa hôm nay so với 30 ngày trước ngày có số; null = không biết. */
   seasonNow: number | null;
   /** Phần đơn từ search term đã hết mùa; dùng khi SKU chưa có số bán năm trước để biết mùa. */
@@ -91,11 +102,11 @@ export function seasonAt(today: string, forecast: Array<{ from: string; to: stri
 }
 
 /** Lý do không được tăng ngân sách, tăng bid hay lên camp mới; rỗng = được. */
-export function scaleBlockers(c: ScaleContext): string[] {
+export function scaleBlockers(c: ScaleContext, minCoverDays = MIN_COVER_DAYS_TO_SCALE): string[] {
   const blockers: string[] = [];
   if (c.profitBeforeAds === null) blockers.push("chưa biết lãi trước ads vì thiếu chi phí");
   else if (c.profitBeforeAds <= 0) blockers.push("mỗi cái bán ra đã lỗ trước khi tính ads");
-  if (c.daysOfCover !== null && c.daysOfCover < MIN_COVER_DAYS_TO_SCALE) blockers.push(`chỉ còn khoảng ${c.daysOfCover} ngày hàng`);
+  if (c.daysOfCover !== null && c.daysOfCover < minCoverDays) blockers.push(`chỉ còn khoảng ${c.daysOfCover} ngày hàng`);
   if (c.seasonNow !== null && c.seasonNow < SEASON_DECLINE) blockers.push(`mùa đang xuống, sức bán dự kiến chỉ bằng ${c.seasonNow} lần trước đó`);
   else if (c.offSeasonShare !== null && c.offSeasonShare >= OFF_SEASON_SHARE) {
     blockers.push(`${round(c.offSeasonShare * 100, 0)}% đơn đến từ từ khóa của dịp lễ đã qua`);
@@ -105,10 +116,21 @@ export function scaleBlockers(c: ScaleContext): string[] {
 
 // ---------------- Campaign ----------------
 
-export type CampaignVerdict = "TĂNG NGÂN SÁCH" | "GIỮ" | "SIẾT" | "TẮT" | "CHƯA KẾT LUẬN" | "ĐANG TẮT";
+export type CampaignVerdict = "TĂNG NGÂN SÁCH" | "GIỮ" | "SIẾT" | "TẮT" | "CHƯA KẾT LUẬN" | "THIẾU HIỂN THỊ" | "ĐANG TẮT";
+
+/** Camp mới lên chưa đủ 14 ngày: ít hiển thị là bình thường. Ngày lên nằm trong tên camp (YYYYMMDD). */
+export function isNewCampaign(name: string, reportEnd: string): boolean {
+  const day = name.match(/\b(20\d{2})(\d{2})(\d{2})\b/);
+  if (!day) return false;
+  const age = (Date.parse(reportEnd) - Date.parse(`${day[1]}-${day[2]}-${day[3]}`)) / 86_400_000;
+  return age < WAIT_DAYS_AFTER_CHANGE;
+}
 
 export interface CampaignInput {
   enabled: boolean;
+  /** null = không có số hiển thị để xét. */
+  impressions?: number | null;
+  isNew?: boolean;
   clicks: number;
   orders: number;
   spend: number;
@@ -129,7 +151,15 @@ export function judgeCampaign(c: CampaignInput, ctx: ScaleContext, windowDays: n
     ...(verdict === "TẮT" || verdict === "SIẾT" ? { ifPaused: { savedSpend: round(c.spend), lostOrders: c.orders, profitChange: profit === null ? null : round(-profit) } } : {}),
   });
   if (!c.enabled) return result("ĐANG TẮT", "Camp đang tạm dừng");
-  if (c.clicks < MIN_CLICKS_TO_JUDGE) return result("CHƯA KẾT LUẬN", `Mới ${c.clicks} click, chờ đủ ${MIN_CLICKS_TO_JUDGE}`);
+  if (c.clicks < MIN_CLICKS_TO_JUDGE) {
+    const justChanged = c.isNew || (c.daysSinceChange !== null && c.daysSinceChange < WAIT_DAYS_AFTER_CHANGE);
+    if (c.impressions != null && c.impressions < LOW_IMPRESSIONS && !justChanged) {
+      return result("THIẾU HIỂN THỊ", c.impressions === 0
+        ? `${windowDays} ngày không hiển thị lần nào: kiểm tra quảng cáo có được duyệt và đang phân phối không, rồi tới bid và từ khóa`
+        : `${windowDays} ngày chỉ ${c.impressions} lượt hiển thị, ${c.clicks} click: chờ thêm cũng không đủ click, xét bid và từ khóa; chưa kết luận được về ảnh hay video`);
+    }
+    return result("CHƯA KẾT LUẬN", `Mới ${c.clicks} click, chờ đủ ${MIN_CLICKS_TO_JUDGE}`);
+  }
   if (c.orders === 0) {
     return c.clicks >= PAUSE_CLICKS_NO_ORDER
       ? result("TẮT", `${c.clicks} click, 0 đơn`)
@@ -203,6 +233,66 @@ export function judgeTarget(t: TargetInput, ctx: ScaleContext) {
   }
   if (profit !== null && profit > 0) return out("GIỮ", t.offSeason ? "Có lãi, nhưng là từ khóa của dịp lễ đã qua: không tăng, xem lại số mới nhất để hạ dần" : "Có lãi");
   return out("GIỮ", "Chưa đủ căn cứ để đổi");
+}
+
+// ---------------- Thử bid cho từ khóa không được hiển thị ----------------
+
+export interface VisibilityInput {
+  ref: string;
+  keyword: string;
+  campaignVerdict: CampaignVerdict | null;
+  impressions: number;
+  clicks: number;
+  orders: number;
+  bid: number;
+  cap: number | null;
+  daysSinceChange: number | null;
+  offSeason: boolean;
+}
+
+function testBlockers(ctx: ScaleContext): string[] {
+  const blockers = scaleBlockers(ctx, WAIT_DAYS_AFTER_CHANGE);
+  if (ctx.unitsOnHand != null && ctx.unitsOnHand < MIN_UNITS_TO_TEST) blockers.push(`chỉ còn ${ctx.unitsOnHand} cái (kể cả hàng đang về), không đủ bán cho một đợt thử`);
+  return blockers;
+}
+
+/**
+ * Từ khóa nên thử tăng bid khi camp gần như không hiển thị. Không cần đủ click (thiếu click chính là vấn đề), đổi lại chỉ
+ * thử vài từ, mỗi lần tối đa 20% và không vượt trần. Trả về mã target → bid thử.
+ */
+export function pickVisibilityTests(targets: VisibilityInput[], ctx: ScaleContext): Map<string, number> {
+  const picked = new Map<string, number>();
+  if (testBlockers(ctx).length) return picked;
+  const seen = new Set<string>();
+  const candidates = targets
+    .filter((t) => t.campaignVerdict === "THIẾU HIỂN THỊ" && t.impressions < LOW_IMPRESSIONS && t.clicks < MIN_CLICKS_TO_JUDGE)
+    .filter((t) => !t.offSeason && t.cap !== null && !(t.daysSinceChange !== null && t.daysSinceChange < WAIT_DAYS_AFTER_CHANGE))
+    // Từ đã ra đơn trước, rồi tới từ Amazon đã chịu hiển thị: đó là dấu hiệu hợp sản phẩm duy nhất đang có.
+    .sort((a, b) => b.orders - a.orders || b.impressions - a.impressions || b.bid - a.bid);
+  for (const t of candidates) {
+    if (picked.size >= VISIBILITY_TESTS) break;
+    const bid = round(limitAgentBid(t.bid, t.cap!)?.bid ?? 0);
+    if (seen.has(t.keyword) || bid < t.bid * (1 + MIN_BID_CHANGE)) continue;
+    seen.add(t.keyword);
+    picked.set(t.ref, bid);
+  }
+  return picked;
+}
+
+/** Vì sao camp thiếu hiển thị mà không có từ nào để thử tăng bid. */
+export function visibilityBlockers(targets: VisibilityInput[], ctx: ScaleContext): string[] {
+  const blockers = testBlockers(ctx);
+  if (blockers.length) return blockers;
+  const starved = targets.filter((t) => t.campaignVerdict === "THIẾU HIỂN THỊ");
+  if (!starved.length) return [];
+  const why: Array<[string, (t: VisibilityInput) => boolean]> = [
+    ["chưa có Max Bid nên không biết trần", (t) => t.cap === null],
+    ["từ khóa của dịp lễ đã qua", (t) => t.offSeason],
+    ["bid đã sát hoặc vượt trần: tăng bid không còn là cách, xét từ khóa có người tìm hơn hoặc tăng lãi mỗi cái để nâng trần", (t) => t.cap !== null && t.bid * (1 + MIN_BID_CHANGE) > t.cap],
+    ["vừa chỉnh, chờ đủ 14 ngày", (t) => t.daysSinceChange !== null && t.daysSinceChange < WAIT_DAYS_AFTER_CHANGE],
+  ];
+  return why.map(([text, is]) => ({ text, n: starved.filter(is).length })).filter((x) => x.n > 0)
+    .sort((a, b) => b.n - a.n).map((x) => `${x.n}/${starved.length} từ khóa: ${x.text}`);
 }
 
 // ---------------- Lên thêm camp ----------------
