@@ -11,6 +11,10 @@ const BUYS_IT = 1;
 const WORTH_LISTING = 2;
 /** Món chưa khai báo mà từ chừng này ngách đang win có mua thì quét luôn như món đã khai báo; một ngách thì chỉ báo tên. */
 const AUTO_NICHES = 2;
+/** Món bán được ở từ chừng này ngách cùng kiểu thì đáng mang sang ngách đang win còn lại; một ngách có thể là tình cờ. */
+export const CARRY_NICHES = 2;
+/** Và phải bán được ở ít nhất chừng này phần các ngách cùng kiểu: kiểu có 29 ngách thì hai ngách mua chưa nói lên điều gì. */
+const CARRY_SHARE = 1 / 3;
 /** Tên gom nhiều món hoặc không phải món in: "glass" gồm cả ly lẫn đồ trang trí, "gift basket" là giỏ ghép sẵn. */
 const NOT_ONE_GOODS = new Set("gift|gifts|gift set|gift basket|gift box|gift bag|gift wrap paper|wrapping paper|glass|bag|box|jar|set|art|decor|keepsake|cup|bottle|counter|book|cat litter|kit|decoration|other|unknown".split("|"));
 
@@ -75,14 +79,33 @@ export function scanPhoi(input: {
     return { crowd: list.length, strongHere: list.filter((a) => measured(a) && a.sales >= STRONG_SALES).length, item: Array.from(item), gift: Array.from(gift) };
   };
 
+  const lookOnce = (n: (typeof niches)[number], m: PhoiFamily) => {
+    const id = `${m.pt.join("|")}#${n.key}`;
+    const here = seenHere.get(id) ?? look(n, m);
+    seenHere.set(id, here);
+    return here;
+  };
+
   // Tên trùng một họ phôi đã khai báo ("coffee mug" thuộc mug) thì họ đó đã quét rồi
   const extra = unlistedGoods(niches, market).filter((u) => !NOT_ONE_GOODS.has(u.pt) && !phoiMarket(u.pt));
   const auto = extra.filter((u) => u.niches.length >= AUTO_NICHES);
   const open = auto.map((u) => ({ phoi: u.pt, m: { test: /$^/, pt: [u.pt], say: [u.pt], fresh: u.pt } as PhoiFamily, only: new Set(u.niches) }));
 
+  /** "Chủ đề khác" gồm những thứ không giống nhau nên không dùng làm bằng chứng. Ngách cùng kiểu (theo nghĩa) mà món này đang bán được và còn ít người bán. */
+  const soldNear = (n: (typeof niches)[number], m: PhoiFamily): string[] => {
+    if (n.kind === UNKNOWN_KIND || /khác/.test(n.kind)) return [];
+    const like = niches.filter((o) => o.key !== n.key && o.kind === n.kind);
+    if (like.length < CARRY_NICHES) return [];
+    const sold = like.filter((o) => { const there = lookOnce(o, m); return there.strongHere >= BUYS_IT && there.crowd < CROWD_LIMIT; });
+    return sold.length >= Math.max(CARRY_NICHES, like.length * CARRY_SHARE) ? sold.map((o) => o.name) : [];
+  };
+
   const items: ScanItem[] = [];
   const steps: PhoiScan["steps"] = { niches: niches.length, seen: 0, done: 0, neverWon: 0, poorKind: 0, crowded: 0, noSearch: 0, unknown: 0, kept: 0 };
   const unknown: UnknownPair[] = [];
+  const carried = new Set<string>();
+  const wins = (phoi: string) => pairs.filter((p) => p.phoi === phoi && isWin(p)).length;
+  own.sort((a, b) => wins(b.phoi) - wins(a.phoi));
   for (const { phoi, m, only } of [...own, ...fresh, ...open] as Array<{ phoi: string; m: PhoiFamily; only?: Set<string> }>) {
     const mine = pairs.filter((p) => p.phoi === phoi);
     const tested = mine.filter((p) => settled(p.verdict));
@@ -91,7 +114,7 @@ export function scanPhoi(input: {
     const record = kindRecord(tested, nicheKinds);
     const done = mine.map((p) => ({ key: yearless(p.niche), words: Array.from(new Set(tokens(p.niche))) }));
     for (const n of niches) {
-      if (wrongReceiver(m, n.name) || (only && !only.has(n.name))) continue;
+      if (wrongReceiver(m, n.name)) continue;
       steps.seen += 1;
       if (alreadyDone(done, n)) { steps.done += 1; continue; }
       const orders = paid(n.name, phoi);
@@ -102,15 +125,20 @@ export function scanPhoi(input: {
       const known = like.tested >= ENOUGH_TESTED && n.kind !== UNKNOWN_KIND;
       if (known && like.win * 2 < like.tested && !buys) { steps.poorKind += 1; continue; }
       const sure = known && like.win * 4 >= like.tested * 3;
-      const id = `${m.pt.join("|")}#${n.key}`;
-      const here = seenHere.get(id) ?? look(n, m);
-      seenHere.set(id, here);
+      const here = lookOnce(n, m);
       // Đã đông: chỉ giữ khi phôi cũng đang win (ngách ở đây luôn đang win), để thử một mẫu
       if (here.crowd >= CROWD_LIMIT && !won && !sure && !buys) { steps.crowded += 1; continue; }
       const item = total(here.item);
       const gift = total(here.gift);
       const reach = Math.max(item / rule.item, sure ? gift / rule.gift : 0);
-      if (reach < 0.2 && here.strongHere < BUYS_IT && !sure && !buys) {
+      const near = here.strongHere < BUYS_IT && here.crowd < CROWD_LIMIT ? soldNear(n, m) : [];
+      // Nhiều phôi cùng loại hàng (thẻ gỗ, thẻ 3D, thẻ quilling) thì mỗi ngách chỉ mang sang một, phôi đứng trước là phôi store hay win hơn
+      const once = `${m.pt.join("|")}#${n.key}`;
+      const carry = near.length >= CARRY_NICHES && !carried.has(once);
+      if (carry) carried.add(once);
+      // Món chưa khai báo chỉ xét ngách có mua nó, hoặc ngách được mang sang
+      if (only && !only.has(n.name) && !carry) { steps.noSearch += 1; continue; }
+      if (reach < 0.2 && here.strongHere < BUYS_IT && !sure && !buys && !carry) {
         const ask = won && !here.item.length && gift >= rule.gift ? n.calls.flatMap((c) => m.say.map((s) => `${c} ${s}`)).slice(0, MAX_ASK).filter((k) => !asked.has(k)) : [];
         if (ask.length) { steps.unknown += 1; unknown.push({ phoi, niche: n.name, gift, ask }); } else steps.noSearch += 1;
         continue;
@@ -120,7 +148,7 @@ export function scanPhoi(input: {
       const best = [...(!sure || item / rule.item >= gift / rule.gift ? here.item : here.gift)].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
       items.push({
         phoi, niche: n.name, kind: n.kind, direction: won ? "ghep_win" : "phoi_moi", like, rate, crowd: here.crowd, item, gift, keywords: best, strong: null, strongHere: here.strongHere,
-        paid: orders, winsOn: n.winsOn, lane: buys ? "mua" : known ? "win" : "thu", enough: item >= rule.item || (sure && gift >= rule.gift),
+        paid: orders, winsOn: n.winsOn, ...(carry ? { soldAt: near } : {}), lane: buys ? "mua" : known ? "win" : "thu", enough: item >= rule.item || (sure && gift >= rule.gift),
         score: rate * (0.6 + 0.4 * Math.min(1, reach)) * (here.crowd < CROWD_LIMIT ? 1 : 0.7),
       });
     }

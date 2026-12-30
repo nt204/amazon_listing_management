@@ -1,5 +1,6 @@
 // Quét hết ngách trong dữ liệu thị trường × phôi store đang win, xếp hạng theo lịch sử win của chính store. Tính thuần: không DB, không AI.
 // Kết quả là danh sách để kiểm tiếp (trang 1 Amazon, xem ảnh), chưa phải ý đã duyệt.
+import type { PhoiSource } from "./app-report";
 import { ipRiskOf, makerOf } from "../ip-risk";
 import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, settled, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
 import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
@@ -108,6 +109,10 @@ export interface ScanItem {
   paid: number;
   /** Hướng thêm phôi: ngách này đang win trên phôi nào, và bao nhiêu mẫu của món này bán từ 50/tháng cho ngách. */
   winsOn?: string[]; strongHere?: number;
+  /** Ngách này chưa ai bán mạnh món đó, nhưng các ngách cùng kiểu thì đang bán được mà còn ít người bán: mang món sang thử. */
+  soldAt?: string[];
+  /** Phôi dễ hay khó có, xem phoi-source.ts. */
+  source?: PhoiSource;
   /** win = kiểu store hay win; thu = kiểu store chưa có đủ kết quả; mua = khách đã gõ rồi mua, dù đông hay ít người tìm. */
   lane: "win" | "thu" | "mua"; enough: boolean; score: number;
   /** Team mở lại cặp AI đã bỏ: phải có trong đợt kế và phải mở trang 1 mới được bỏ lần nữa. */

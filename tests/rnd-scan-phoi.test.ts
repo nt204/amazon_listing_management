@@ -5,6 +5,7 @@ import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/cor
 import { reviewReport } from "../lib/rnd/store-agent/review";
 import { phoiMarket, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { hasEvidence } from "../lib/rnd/store-agent/coverage";
+import { phoiSource, samePhoi } from "../lib/rnd/store-agent/phoi-source";
 import { mergeScans, scanPhoi } from "../lib/rnd/store-agent/scan-phoi";
 
 const pair = (niche: string, phoi: string, verdict: Verdict, profit = 100) => ({ niche, phoi, verdict, totals: { profit } }) as PairResult;
@@ -144,4 +145,25 @@ test("thêm phôi: món chưa khai báo mà từ hai ngách đang win có mua th
   assert.deepEqual(r.items.filter((i) => i.phoi === "sticker").map((i) => [i.niche, i.direction, i.strongHere]), [["nurse", "phoi_moi", 2]]);
   assert.ok(r.items.filter((i) => i.phoi === "sticker").every((i) => hasEvidence(i)));
   assert.ok(!r.items.some((i) => ["gift basket", "coffee mug"].includes(i.phoi)));
+});
+
+test("mang món bán được sang ngách cùng kiểu: cần hai ngách nguồn còn ít người bán, ngách đích chưa ai bán mạnh", () => {
+  const pairs = ["cat", "dog", "horse", "nurse"].map((n) => pair(n, "bullet tumbler", "win"));
+  const two = [...listings("cat", 2, "sticker", 80), ...listings("dog", 2, "sticker", 80)];
+  const carried = (market: MarketAsin[]) => scanPhoi({ ...base, pairs, market }).items.filter((i) => i.soldAt);
+  const [horse, ...rest] = carried(two);
+  assert.deepEqual([horse.niche, horse.phoi, horse.direction, [...horse.soldAt!].sort(), rest.length], ["horse", "sticker", "phoi_moi", ["cat", "dog"], 0]);
+  assert.ok(hasEvidence(horse));
+  assert.deepEqual(carried(two.slice(0, 2)), []);
+  assert.deepEqual(carried([...two, ...listings("dog", 40, "sticker")]), []);
+  assert.deepEqual(carried([...two, ...listings("horse", 40, "sticker")]), []);
+});
+
+test("phôi có sẵn chưa: store đã làm, store khác đang làm, công ty chưa làm", () => {
+  const owners = [{ store: "A", phoi: "11oz ceramic mug" }, { store: "A", phoi: "candle holder" }, { store: "B", phoi: "ceramic ornament" }, { store: "C", phoi: "ceramic ornament" }, { store: "B", phoi: "sticker" }];
+  assert.deepEqual(phoiSource("mug", "A", owners), { level: 1 });
+  assert.deepEqual(phoiSource("ceramic ornament", "A", owners), { level: 2, stores: ["B", "C"] });
+  assert.deepEqual(phoiSource("sticker", "A", owners), { level: 2, stores: ["B"] });
+  assert.deepEqual(phoiSource("candle", "A", owners), { level: 3 });
+  assert.equal(samePhoi("glass ornament", "ceramic ornament"), false);
 });

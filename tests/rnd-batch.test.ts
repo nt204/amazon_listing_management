@@ -26,6 +26,15 @@ test("chia đợt: mỗi nhóm bằng chứng đều có lượt, lấy trọn m
   assert.equal(takeBatch([item("big", "mug"), item("big", "candle")], 1).length, 2);
 });
 
+test("chia đợt: cùng mức bằng chứng thì phôi dễ có đi trước, món mang sang thử đi lượt cuối", () => {
+  const sells = (niche: string, level: 1 | 2 | 3) => item(niche, "sock", { direction: "phoi_moi", strongHere: 4 - level, source: { level } });
+  assert.deepEqual(takeBatch([sells("c", 3), sells("b", 2), sells("a", 1)].reverse()).map((i) => i.niche), ["a", "b", "c"]);
+  const carry = item("horse", "sticker", { direction: "phoi_moi", enough: false, strongHere: 0, soldAt: ["cat", "dog"] });
+  assert.equal(tierOf(carry), 4);
+  assert.equal(tierOf({ ...carry, enough: true }), 3);
+  assert.deepEqual(takeBatch([carry, item("x", "mug")]).map((i) => i.niche), ["x", "horse"]);
+});
+
 const facts = (more: Partial<ReasonFacts> = {}): ReasonFacts => ({ seen: () => true, pages: ["mahjong water bottle"], hasCost: () => false, kept: () => false, ...more });
 test("lý do bỏ: chặn câu nói điều chưa kiểm", () => {
   const issues = (reason: string, more?: Partial<ReasonFacts>, niche = "mahjong") => reasonIssues([{ niche, phoi: "water bottle", reason }], facts(more));
