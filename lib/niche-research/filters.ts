@@ -1,7 +1,7 @@
 // Điều kiện giữ ASIN trong kho nghiên cứu: chỉ POD có design (quote/text/art), giá từ $5.
 // Lọc theo 2 chặng để tiết kiệm: giá lọc ngay sau SellerSprite (trước khi tốn lượt AI),
 // POD + design lọc sau khi AI phân loại (trước khi tốn lượt keyword).
-import { detectBusinessModel, isAmazonRetail, isBigBrand, parseBoughtPastMonth, type NicheResearchRow } from "./types";
+import { detectBusinessModel, isBigBrand, parseBoughtPastMonth, type NicheResearchRow } from "./types";
 
 export interface ResearchFilters {
   /** Bỏ ASIN giá thấp hơn mức này ($). 0 = không lọc. ASIN không rõ giá thì giữ. */
@@ -25,7 +25,7 @@ export interface ResearchFilters {
    * sẵn, tất, đồ len, thêu, đính đá, mặt nạ, đồ ngủ, set nhiều món (NON_POD_TITLE_RE).
    */
   strictPod?: boolean;
-  /** Giữ lại ASIN chưa rõ cách sản xuất (`production = "unknown"`), chỉ loại hãng lớn / AMZ / `manufactured`. */
+  /** Giữ lại ASIN chưa rõ cách sản xuất (`production = "unknown"`), chỉ loại hãng lớn / `manufactured`. */
   allowUnknownPod?: boolean;
   /** Giữ lại ASIN chưa rõ design (`design_type = "unknown"`), chỉ loại `design_type = "none"`. */
   allowUnknownDesign?: boolean;
@@ -100,7 +100,7 @@ export function rowMonthlyRevenue(row: NicheResearchRow): number | null {
 
 /**
  * Chặng 1 — chỉ cần số liệu SellerSprite (chạy trước khi AI phân loại → bỏ sớm đỡ tốn tiền AI):
- * doanh thu / số liệu bán, giá, và chắc chắn không phải POD (brand lớn, hoặc Amazon tự bán).
+ * doanh thu / số liệu bán, giá, và chắc chắn không phải POD (brand lớn).
  */
 export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilters): ExcludeReason | null {
   if (filters.minRevenue && filters.minRevenue > 0) {
@@ -117,8 +117,9 @@ export function priceExcludeReason(row: NicheResearchRow, filters: ResearchFilte
   if (filters.minPrice > 0 && price != null && price < filters.minPrice) return "low_price";
   if (filters.podOnly && filters.strictPod && (NON_POD_TITLE_RE.test(row.metrics?.title ?? "") || NON_POD_TITLE_RE.test(row.hit.title ?? ""))) return "not_pod";
   if (filters.podOnly && row.metrics) {
-    // Brand lớn (Hallmark, Old World Christmas…) hoặc Amazon tự bán (trừ áo Merch on Demand) thì không phải POD — khỏi hỏi AI
-    if (isBigBrand(row.metrics.brand ?? "") || isAmazonRetail(row.metrics.fulfillment ?? "", row.metrics.title || row.hit.title)) return "not_pod";
+    // Brand lớn (Hallmark, Old World Christmas…) thì không phải POD — khỏi hỏi AI. KHÔNG loại theo người bán: hàng Merch on
+    // Demand luôn ghi Amazon bán mà là POD thật; AI xét theo sản phẩm (30/12/2026 đo 60 ASIN "AMZ": giữ 14, đúng cả 14)
+    if (isBigBrand(row.metrics.brand ?? "")) return "not_pod";
   }
   return null;
 }

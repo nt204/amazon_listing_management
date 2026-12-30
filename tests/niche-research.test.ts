@@ -497,26 +497,28 @@ test("lọc doanh thu: bỏ ASIN doanh thu < mức hoặc không có số liệu
   assert.equal(priceExcludeReason(row(null), { ...filters, minRevenue: 0 }), null);
 });
 
-test("lọc trước AI: brand lớn / Amazon tự bán bị bỏ là không phải POD; không lọc giá khi minPrice = 0", async () => {
+test("lọc trước AI: brand lớn bị bỏ là không phải POD, người bán là Amazon thì để AI xét; không lọc giá khi minPrice = 0", async () => {
   const { priceExcludeReason } = await import("@/lib/niche-research/filters");
   const filters = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 5 };
   const row = (metrics: Record<string, unknown>) =>
     ({ hit: { asin: "B000000001", priceText: "$3.99" }, seenAt: [], metrics: { brand: "", fulfillment: "FBM", price: 3.99, monthlySales: 40, monthlyRevenue: 160, ...metrics }, classification: null, keywords: [] }) as never;
   assert.equal(priceExcludeReason(row({}), filters), null);
   assert.equal(priceExcludeReason(row({ brand: "Old World Christmas" }), filters), "not_pod");
-  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), filters), "not_pod");
-  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), { ...filters, podOnly: false }), null);
+  assert.equal(priceExcludeReason(row({ fulfillment: "AMZ" }), filters), null);
 });
 
-test("áo do Amazon bán (Merch on Demand) không bị loại trước AI; đồ gia dụng Amazon bán vẫn loại", async () => {
-  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+test("Amazon bán (Merch on Demand…): AI quyết theo sản phẩm, không loại theo người bán", async () => {
+  const { excludeReason, priceExcludeReason } = await import("@/lib/niche-research/filters");
   const filters = { minPrice: 0, podOnly: true, requireDesign: true, minRevenue: 3 };
-  const row = (title: string, brand = "Pierogi Fun Gift") =>
-    ({ hit: { asin: "B000000001", title, priceText: "$19.99", boughtText: "" }, seenAt: [], metrics: { title, brand, fulfillment: "AMZ", price: 19.99, monthlySales: 160, monthlyRevenue: 3198 }, classification: null, keywords: [] }) as never;
-  assert.equal(priceExcludeReason(row("Pierogi Squad Pierogi, Perogi, Pierogies Polish T-Shirt"), filters), null);
-  assert.equal(priceExcludeReason(row("Pierogi Queen Pullover Hoodie"), filters), null);
-  assert.equal(priceExcludeReason(row("Mickey T-Shirt", "Disney"), filters), "not_pod");
-  assert.equal(priceExcludeReason(row("Fox Run Pierogi Maker, Press Makes 6 Pierogis"), filters), "not_pod");
+  const row = (title: string, production: string | null, brand = "Monkey Punch Baby Graphic") =>
+    ({ hit: { asin: "B000000001", title, priceText: "$19.99", boughtText: "" }, seenAt: [], metrics: { title, brand, fulfillment: "AMZ", price: 19.99, monthlySales: 160, monthlyRevenue: 3198 }, classification: production ? { production, designType: "art", personalized: false } : null, keywords: [] }) as never;
+  for (const title of ["Pierogi Queen Pullover Hoodie", "Baby Monkey Punch Ceramic Mug, Pink/White, 15oz", "Funny Frog Tumbler", "Cat Dad Throw Pillow, 18x18, Multicolor"]) {
+    assert.equal(priceExcludeReason(row(title, null), filters), null, title);
+    assert.equal(excludeReason(row(title, "pod"), filters), null, title);
+  }
+  // Hàng nhập / bản quyền: AI chấm manufactured → loại; brand lớn loại trước AI
+  assert.equal(excludeReason(row("Silver Buffalo Peanuts Snoopy, Ceramic Mug, 20oz", "manufactured", "Silver Buffalo"), filters), "not_pod");
+  assert.equal(priceExcludeReason(row("Mickey T-Shirt", null, "Disney"), filters), "not_pod");
 });
 
 test("ưu tiên nhãn bought của Amazon hơn số H10 / SellerSprite; không có nhãn thì dùng số riêng", async () => {
@@ -815,19 +817,4 @@ test("giữ hàng POD chưa có số bán: mặc định bật, vẫn bỏ hàng
   assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 0, monthlyRevenue: 0 }), on), "low_revenue");
   const off = runOptionsFromSettings(normalizeScannerSettings({ keepNoSales: false })).filters;
   assert.equal(priceExcludeReason(row(null), off), "no_sales");
-});
-
-test("mug Merch on Demand (người bán ghi Amazon) không bị loại; mug Amazon nhập về bán vẫn loại", async () => {
-  const { isAmazonRetail } = await import("@/lib/niche-research/types");
-  for (const title of [
-    "Baby Monkey Punch Plush Cute Monkey Punch Plush Hugging Ceramic Mug, Pink/White, 15oz",
-    "Sometimes I Just Be Fartin' Frog Ceramic Mug, Dark Green/White, 11oz",
-    "Funny Guinea Pig Animal Lover Pet Humor for Men Women Ceramic Mug, White, 11oz",
-  ]) assert.equal(isAmazonRetail("AMZ", title), false, title);
-  for (const title of [
-    "Silver Buffalo Peanuts Snoopy and Woodstock on House, Ceramic Mug, 20oz",
-    "Silver Buffalo Care Bears Rainbow, Ceramic Mug, Sculpted Heart Handle, 14oz",
-    "Danica Jubilee Stoneware Monkey Mug, 15 oz",
-    "Mud Pie Cow Christmas Mug, Farm Animal Holiday Coffee Mug, 12 Ounce",
-  ]) assert.equal(isAmazonRetail("AMZ", title), true, title);
 });

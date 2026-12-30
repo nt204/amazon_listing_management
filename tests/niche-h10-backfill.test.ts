@@ -50,12 +50,12 @@ test("organic page 1 with reviews outranks a sponsored-only listing on page 5", 
   assert.ok(top > fresh && fresh > ad, `${top} > ${fresh} > ${ad}`);
 });
 
-test("candidates exclude rows with sales, big brands, Amazon-sold, off-topic titles and odd prices", () => {
+test("candidates exclude rows with sales, big brands, off-topic titles and odd prices", () => {
   const rows = [
     row("B000000001", ["relevance p1#2"], { ratingCount: 3 }),
     row("B000000002", ["relevance p1#4"], {}, { monthlySales: 40 }), // đã có số liệu bán → không cần H10
     row("B000000003", ["relevance p1#5"], {}, { brand: "Hallmark" }),
-    row("B000000004", ["relevance p1#6"], {}, { fulfillment: "AMZ" }),
+    row("B000000004", ["relevance p1#6"], { ratingCount: 1 }, { fulfillment: "AMZ" }), // Merch on Demand: Amazon bán vẫn là ứng viên
     row("B000000005", ["relevance p1#7"], { title: "Stainless Steel Sewing Needles" }),
     row("B000000006", ["relevance p1#8"], { priceText: "$129.00" }),
     row("B000000007", ["relevance p5#50 (ad)"], { sponsored: true, priceText: "" }), // điểm quá thấp
@@ -63,7 +63,7 @@ test("candidates exclude rows with sales, big brands, Amazon-sold, off-topic tit
     row("B000000009", ["newest p1#2"], { ratingCount: 0 }), // mới đăng, chưa có dấu hiệu bán
   ];
   const picked = pickBackfillCandidates(rows, { seedKeyword: "tai chi gifts", productType: "gifts" });
-  assert.deepEqual(picked.map((c) => c.asin), ["B000000001", "B000000008"]);
+  assert.deepEqual(picked.map((c) => c.asin), ["B000000001", "B000000004", "B000000008"]);
   assert.ok(picked[0].score >= picked[1].score);
 });
 
