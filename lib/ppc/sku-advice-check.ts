@@ -115,6 +115,8 @@ function checkCard(card: AdviceCard, facts: AdviceFacts): AdviceIssue | null {
 
   if (card.kind === "BID_UP" || card.kind === "BID_DOWN" || card.kind === "PAUSE_TARGET") {
     const t = index.targets.find((x) => x.ref === card.ref);
+    // Search term đốt tiền không phải target nên không có mã; hạ bid cho nó là đúng hướng.
+    if (!t && card.kind === "BID_DOWN" && index.wasteTerms.some((x) => targetText(x.term) === card.term)) return null;
     if (!t) return bad("SOURCED_NUMBERS", `Một đề xuất về target không khớp target nào đang chạy${card.term ? ` ("${card.term}")` : ""}.`);
     const name = `Target "${t.keyword}"`;
     if (card.kind === "PAUSE_TARGET") {
@@ -229,7 +231,7 @@ export function unsourcedAmounts(text: string, sourceText: string): string[] {
 
 const PUSH_KINDS: AdviceKind[] = ["BID_UP", "BUDGET_UP", "NEW_CAMPAIGN"];
 const PUSH_WORDS = /(?:^|[^\p{L}])(tăng|dồn|chuyển|rót|thêm|nâng)\s[^,:→]{0,40}(ngân sách|tiền|chi phí|bid)(?!\p{L})/iu;
-const NOT_ADVICE = /(không|đừng|chưa|khoan|tránh|dừng|ngừng|ngưng|hoãn|thay vì|giảm|nhờ|vì|nếu|đã|vô ích)/i;
+const NOT_ADVICE = /(không|đừng|chưa|khoan|tránh|dừng|ngừng|ngưng|hoãn|thay vì|giảm|nhờ|vì|nếu|đã|vô ích|lúc này là)/i;
 
 /** Câu khuyên đẩy thêm tiền mà không khai thẻ: phần dễ lọt nhất là "Góc nhìn mới". */
 function undeclaredPush(text: string, cards: AdviceCard[]): string | null {

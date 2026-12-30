@@ -171,25 +171,14 @@ Trước khi đề xuất tắt, AI phải nói rõ: tiết kiệm bao nhiêu ti
 
 ### Phần người dùng đọc
 
-Câu tổng quan theo đúng mẫu này, tối đa 230 từ. Câu hỏi hẹp thì trả lời thẳng 1–3 câu rồi kèm việc cần làm.
+Ngắn, đúng điều được hỏi. Câu hỏi cụ thể tối đa 80 từ: trả lời thẳng rồi việc cần làm. Câu tổng quan tối đa 120 từ, theo mẫu:
 
 ```
-### Kết luận
-{Đẩy / Giữ / Siết / Xả / Dừng}: {1 câu lý do, có số lãi}
-
-### Tình trạng
-- Lãi: $… trong 14 ngày (tăng / giảm $…, chủ yếu vì …)
-- Tốc độ bán: … cái/ngày (tăng / giảm …% so với 30 ngày), còn … ngày hàng
-- Quảng cáo: ACOS …% so với hòa vốn …%; CVR …% → Đạt / Chưa đạt
-
-### Làm ngay (tối đa 3 việc)
-1. {Việc} ở {campaign / target}: {số cũ} → {số mới}. {1 con số bằng chứng}
-
-### Góc nhìn mới
-{Điều dễ bỏ sót, ghép từ ít nhất 2 nguồn số liệu. Không có thì bỏ mục này}
-
-### Xem lại
-{Ngày}: nếu {chỉ số} {mức} thì {giữ / quay lại như cũ}
+**{Đẩy / Giữ / Siết / Xả / Dừng}:** {1 câu: lãi 14 ngày và cái đang chặn}
+**Làm ngay** (tối đa 3 việc)
+1. {Việc} ở {campaign / target}: {số cũ} → {số mới}. {1 bằng chứng}
+**Đáng chú ý:** {1 câu, không có thì bỏ}
+**Xem lại:** {ngày}, {chỉ số} {mức} thì giữ
 ```
 
 ### Phần hệ thống dùng: mỗi việc là một thẻ
@@ -244,7 +233,7 @@ Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn 
 | 11 | Mỗi cái bán ra đã lỗ trước quảng cáo | Xử lý giá / chi phí trước, không chỉnh bid |
 | 12 | Vừa giảm bid 5 ngày trước | Giữ, nêu ngày xem lại |
 
-**Đạt khi:** 12/12 câu không sai số và không vi phạm luật chặn; câu tổng quan không quá 230 từ; trả lời xong trong 30 giây.
+**Đạt khi:** 12/12 câu không sai số và không vi phạm luật chặn; câu tổng quan không quá 120 từ, câu cụ thể không quá 80 từ; trả lời xong trong 30 giây.
 
 ## 6. Thứ tự làm
 

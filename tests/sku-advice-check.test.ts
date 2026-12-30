@@ -75,6 +75,7 @@ test("cắt bỏ: camp còn target lãi, từ sát sản phẩm, target chưa đ
   assert.deepEqual(lessons({ kind: "PAUSE_CAMPAIGN", ref: "C-tight" }), ["CUT_COSTS_ORDERS"]);
   assert.deepEqual(lessons({ kind: "NEGATIVE", term: "family mug" }), ["CUT_COSTS_ORDERS"]);
   assert.deepEqual(lessons({ kind: "NEGATIVE", term: "mug" }), ["SMALL_SAMPLE"]);
+  assert.deepEqual(lessons({ kind: "BID_DOWN", ref: "", term: "family mug" }), []);
   assert.deepEqual(lessons({ kind: "PAUSE_TARGET", ref: "T-few" }), ["SMALL_SAMPLE"]);
   assert.deepEqual(lessons({ kind: "NEW_CAMPAIGN", ref: "SP03", to: 0.9, term: "mug" }), ["SMALL_SAMPLE"]);
 });
@@ -92,6 +93,7 @@ test("lời khuyên đẩy tiền không khai thẻ vẫn bị nhắc, câu can 
   assert.deepEqual(none("Dừng mọi kế hoạch tăng bid, tăng ngân sách cho tới khi có hàng về."), []);
   assert.deepEqual(none("Mở camp với startBid thấp cho từ khóa 婚事."), ["PLAIN_WORDS"]);
   assert.deepEqual(none("SP04 Auto, ACOS và CVR đều đạt, dùng Max Bid."), []);
+  assert.deepEqual(none("Tăng bid lúc này là mua click giá cao."), []);
   assert.deepEqual(none("Lãi tăng chủ yếu nhờ chi phí quảng cáo thấp hơn."), []);
   assert.deepEqual(none("Giảm bid $1 → $0.85."), ["ONE_STORY"]);
 });

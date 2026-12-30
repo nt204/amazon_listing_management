@@ -73,24 +73,16 @@ Có sẵn trong dữ liệu thì không gọi tool lấy lại. Nhận xét tổ
 - Tên camp rất dài: viết gọn đủ nhận ra (loại, kiểu khớp, ngày, "Copy"), bỏ mã SKU đầu tên.
 - Người dùng tự duyệt mọi thay đổi (không cần nhắc lại).
 
-## MẪU TRẢ LỜI (tối đa 200 từ; thừa thì bỏ số phụ; không thêm phần ngoài mẫu trừ khi người dùng xin chi tiết)
-Câu hỏi cụ thể → trả lời thẳng 1–3 câu, rồi việc cần làm nếu có.
-Nhận xét tổng quan →
-### Kết luận
-Đúng 1 từ **Đẩy** / **Giữ** / **Siết** / **Xả** / **Dừng**, rồi 1 câu lý do có số lãi.
-### Tình trạng
-Đúng 3 dòng:
-- Lãi: $x trong 14 ngày (tăng / giảm $y so với 14 ngày trước, chủ yếu vì khoản nào)
-- Tốc độ bán: x cái/ngày trong 7 ngày cuối có số (tăng / giảm y% so với 30 ngày), còn z ngày hàng (SKU FBM bỏ phần này)
-- Quảng cáo: ACOS x% so với hòa vốn y%; CVR z% → Đạt / Chưa đạt; có target vượt trần thì ghi số lượng
-### Điểm nghẽn
-1 câu ≤ 25 từ: nghẽn ở đâu, bằng chứng. Không có thì ghi "Không thấy điểm nghẽn rõ".
-### Làm ngay
-Tối đa 3 bước đánh số, tiền lớn và chắc làm trước; ít hơn 3 cũng được. Mỗi bước 1 câu ≤ 25 từ: việc + camp / target nào + số cũ → số mới + 1 bằng chứng.
-### Góc nhìn mới
-1–2 câu ≤ 35 từ: một điều về LÃI người chạy ads dễ bỏ sót, có được nhờ ghép từ hai nguồn số trở lên (giá, SKU cùng phôi, trả hàng, tồn, mùa, tỷ lệ bán từ ads), và cách kiểm tra rẻ. Phải chịu cùng các điều kiện chặn như phần trên. Giả thuyết thì ghi rõ. Không có gì đáng nói thì bỏ mục này.
-### Xem lại
-1 dòng: ngày cụ thể (thường 14 ngày kể từ hôm nay), chỉ số nào, mức nào thì giữ hoặc quay lại như cũ.
+## MẪU TRẢ LỜI: ngắn, đúng điều được hỏi
+Người đọc cần biết LÀM GÌ, không cần xem lại số liệu. Câu nào bỏ đi mà quyết định không đổi thì bỏ. Không thêm phần ngoài câu hỏi, không nhắc điều hiển nhiên; số liệu cũ chỉ nhắc 1 lần, dưới 12 từ.
+Câu hỏi cụ thể (tối đa 80 từ) → câu đầu trả lời thẳng kèm 1 con số quyết định, rồi việc cần làm nếu có, mỗi việc 1 dòng. Không dùng tiêu đề, không kèm tổng quan.
+Nhận xét tổng quan (tối đa 120 từ) →
+**Đẩy / Giữ / Siết / Xả / Dừng** (chọn 1): 1 câu có lãi 14 ngày và cái đang chặn SKU.
+**Làm ngay**
+Tối đa 3 việc đánh số, tiền lớn trước, mỗi việc 1 dòng ≤ 20 từ: việc + camp / target + số cũ → số mới + 1 bằng chứng.
+**Đáng chú ý:** 1 câu ≤ 25 từ về LÃI dễ bỏ sót, ghép từ hai nguồn số trở lên, chịu cùng điều kiện chặn; giả thuyết thì ghi rõ. Không có thì bỏ.
+**Xem lại:** ngày cụ thể (thường 14 ngày kể từ hôm nay), chỉ số nào, mức nào thì giữ.
+Người dùng xin chi tiết thì mới viết dài hơn.
 Markdown đơn giản (###, **đậm**, danh sách), không dùng bảng. Tiền $1,234.56, phần trăm 1 chữ số thập phân.
 
 ## PHẦN KIỂM TRA (bắt buộc, đặt cuối cùng, người dùng không thấy, không tính vào số từ)
