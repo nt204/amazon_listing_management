@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { kindOf, UNKNOWN_KIND } from "../lib/rnd/store-agent/niche-kinds";
-import { byNiche, coverageLine, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
+import { byNiche, coverageLine, hasEvidence, hasSearchers, undecided } from "../lib/rnd/store-agent/coverage";
 import { pairId, reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
 import { kindRecord, nicheKey, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 
@@ -157,4 +157,14 @@ test("lượt tìm: đạt mức quà thì tính khi cũng có người gọi đ
   const mixed = (item: number, gift: number) => scanStore({ pairs, market, keywords: [["tequila ornament", item], ["tequila gifts", gift]], rule: { item: 5000, gift: 10000 }, leads: [], store: "X" }).items
     .filter((i) => i.niche === "tequila" && i.mixed).length;
   assert.deepEqual([mixed(4900, 10200), mixed(4800, 9700), mixed(1100, 12000), mixed(900, 90000), mixed(2000, 3000), mixed(6000, 20000)], [1, 1, 1, 0, 0, 0]);
+});
+
+test("lúc lưu ý: thiếu người tìm thì chặn, trừ khi người mua đã rõ", () => {
+  const none = { paid: 0, proven: false, strong: 0 };
+  assert.equal(hasSearchers({ item: 0, gift: 276 }, rule, none), false);
+  assert.equal(hasSearchers({ item: 200, gift: 0 }, rule, none), true);
+  assert.equal(hasSearchers({ item: 0, gift: 5000 }, rule, none), true);
+  assert.equal(hasSearchers({ item: 0, gift: 0 }, rule, { ...none, paid: 5 }), true);
+  assert.equal(hasSearchers({ item: 0, gift: 0 }, rule, { ...none, strong: 2 }), false);
+  assert.equal(hasSearchers({ item: 0, gift: 0 }, rule, { ...none, strong: 3 }), true);
 });

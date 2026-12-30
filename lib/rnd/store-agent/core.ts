@@ -564,7 +564,15 @@ export interface Demand {
   /** Từ khoá của ý đã tra nhưng không cộng, vì thiếu tên ngách hoặc thiếu chữ món, chữ quà. */
   other: DemandWord[];
 }
-const GIFT_WORDS = ["gift", "present", "decor", "decoration", "keepsake", "souvenir"];
+const GIFT_WORDS = ["gift", "present", "keepsake", "souvenir", "decor"];
+const GIFT_ASK = /\b(gift|present|keepsake|souvenir)s?\b/i;
+/** "golf cart decor", "birthday decor": trang trí chiếc xe, bữa tiệc. "fox decor" thì là tìm đồ bày trong nhà. */
+const DECORATING = /\b(party|birthday|shower|graduation|wedding|cake|table|car|cart|truck|bike|yard|classroom|door|kit|parade|banner|balloon)s?\b/i;
+/**
+ * Câu gõ của người đi tìm quà hoặc tìm đồ bày. "decorations" không tính: phần lớn là đồ trang trí tiệc, cây thông, xe
+ * ("golf cart christmas decorations" 56 nghìn lượt, trong khi "golf cart gifts" chỉ vài trăm).
+ */
+export const asksForGift = (keyword: string): boolean => GIFT_ASK.test(keyword) || (/\bdecor\b/i.test(keyword) && !DECORATING.test(keyword));
 /** "texas roadhouse gift cards", "art institute gift shop": không phải người đi tìm quà. */
 const NOT_A_GIFT = /\bgift (cards?|shops?|bags?|wrap|wrapping|baskets?|certificates?)\b/i;
 /** Chia từ khoá của ngách ra hai nhóm. "goddaughter gifts from godmother" là quà cho con đỡ đầu nên không tính cho godmother. */
@@ -577,7 +585,7 @@ export function demandWords(keywords: string[], f: MarketFilter): { item: string
     if (!niche(k) || not?.(k) || !niche(withoutStrayKin(receiver(k), f.text ?? f.niche ?? ""))) continue;
     const words = new Set(tokens(k));
     if (items.some((w) => words.has(w))) out.item.push(k);
-    else if (GIFT_WORDS.some((w) => words.has(stem(w))) && !NOT_A_GIFT.test(k)) out.gift.push(k);
+    else if (asksForGift(k) && !NOT_A_GIFT.test(k)) out.gift.push(k);
   }
   return out;
 }
@@ -640,6 +648,12 @@ function sameItem(title: string, pt: string | undefined): boolean {
   return [...names, ...names.flatMap((n) => TITLE_ALSO[n] ?? [])].some((n) => words.has(n)) || printableOf(title) == null;
 }
 export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: MarketFilter): PageOne {
+  const { free, onNiche } = pageHits(keyword, hits, f);
+  return { keyword, date, total: free.length, onNiche: onNiche.length };
+}
+/** Số ô trang 1 đúng ngách, đúng món mà Amazon ghi đã bán từ 50 cái trong tháng qua. */
+export const pageBuyers = (keyword: string, hits: PageHit[], f: MarketFilter): number => pageHits(keyword, hits, f).onNiche.filter((h) => (h.bought ?? 0) >= STRONG_SALES).length;
+function pageHits(keyword: string, hits: PageHit[], f: MarketFilter): { free: PageHit[]; onNiche: PageHit[] } {
   const about = f.text ?? f.niche ?? keyword;
   const match = matcher(about);
   const text = (title: string) => match(withoutStrayKin(title, about));
@@ -647,7 +661,7 @@ export function pageOneOf(keyword: string, date: string, hits: PageHit[], f: Mar
   const out = new Set(f.exclude ?? []);
   const seen = new Set<string>();
   const free = hits.filter((h) => !h.sponsored && !seen.has(h.asin) && seen.add(h.asin));
-  return { keyword, date, total: free.length, onNiche: free.filter((h) => !out.has(h.asin) && text(h.title) && !not?.(h.title) && sameItem(h.title, f.pt)).length };
+  return { free, onNiche: free.filter((h) => !out.has(h.asin) && text(h.title) && !not?.(h.title) && sameItem(h.title, f.pt)) };
 }
 /**
  * Đếm đông hay ít: mọi mẫu cùng loại hàng cho ngách này, không phân biệt chất liệu và giá, vì khách thấy tất cả trên cùng một trang.
@@ -815,6 +829,20 @@ export const STOP_RULE = "Đếm từ đơn đầu tiên, không đếm từ ng�
  * Đo lại 26/12/2026 trên 873 cặp đã có kết quả của 7 store: ít người bán + kiểu store hay win thì win 59/66; trong đó cặp vừa thiếu lượt tìm
  * vừa chưa ai bán mạnh vẫn win 22/26. Vì vậy không hạ nhãn vì hai lý do này.
  */
+/** Bằng chứng có người mua của một ý mới. */
+export interface BuyerProof {
+  /** Mẫu trong dữ liệu quét bán từ 50 cái/tháng, và ô trang 1 Amazon ghi đã bán từ 50 cái. */
+  strong: number; page: number;
+  /** Đơn quảng cáo của store trên phôi này từ câu có nhắc ngách. */
+  paid: number; paidEnough: number;
+  /** Kiểu ngách này trên phôi này store win từ 3/4. */
+  proven: boolean;
+  /** Món này đang bán được ở các ngách cùng kiểu nào. */
+  soldAt: readonly string[];
+}
+/** Người tìm nhiều chưa đủ: không ai mua thì không gợi ý. Cần một bằng chứng bất kỳ. */
+export const hasBuyers = (b: BuyerProof): boolean => b.strong > 0 || b.page > 0 || b.proven || b.paid >= b.paidEnough || b.soldAt.length > 0;
+
 export function decideIdea(g: { own: Gate; market: Gate; search: Gate; crowd?: Gate }, isProven: boolean): IdeaDecision {
   const room = g.crowd ?? g.market;
   const all = [g.own, room, g.search];

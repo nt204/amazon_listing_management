@@ -50,12 +50,12 @@ import { normalizeKeyword } from "../lib/ppc/search-volume";
 import { parseBoughtPastMonth } from "../lib/niche-research/types";
 import { ipRiskOf, makerOf } from "../lib/rnd/ip-risk";
 import {
-  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, PAGE_FULL, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, measured, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
+  analyzeProducts, type AsinKind, closeSearchGate, CROWD_LIMIT, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, hasBuyers, PAGE_FULL, pageBuyers, pageOneOf, targetCrowdGate, thinSlots, oneProductEach, type PageHit, filterMarket, isClose, launchBy, likeGate, measured, overclaim, marketGate, marketStat, materialOf, MAX_BROAD, matcher, ownGate, pairsOf, proven, refPicks,
   sameDesigns, sameKeywords, sameKind, seasonOf, seenOnPages, snapshotSales, STOP_RULE, STRONG_SALES, targetGate, topKeyword, trackRecord, usualBasis, usualVolume, VERDICT_VI, withBought,
   type DemandWord, iqOf, type KeywordInfo, type MarketAsin, type PairResult, type ProductResult, type ProductRow, phoiPrice, samePriceClass, seasonKeywordOf,
   soldText,
 } from "../lib/rnd/store-agent/core";
-import { byNiche, coverageLine, DIRECTIONS, hasEvidence, undecided } from "../lib/rnd/store-agent/coverage";
+import { byNiche, coverageLine, DIRECTIONS, hasEvidence, hasSearchers, undecided } from "../lib/rnd/store-agent/coverage";
 import { choicesOf, DESIGN_REASON, designClosed, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
@@ -1568,6 +1568,8 @@ async function saveCommand() {
     if (!o?.personal?.trim() || !o.pack?.trim() || !o.bundle?.trim()) errors.push(`phoiOptions thiếu "${phoi}": phải trả lời personal (cá nhân hoá được không), pack (đóng gói đẹp hơn được không), bundle (gộp bộ được không)`);
     else if (/\d{3,}|\$\s?\d|\d\s?%/.test(`${o.personal} ${o.pack} ${o.bundle}`)) errors.push(`phoiOptions "${phoi}" có số liệu — bỏ số, report tự điền`);
   }
+  const scanned = join(store.dir, "scan.json");
+  const soldAtOf = new Map((existsSync(scanned) ? (JSON.parse(readFileSync(scanned, "utf8")) as { items: ScanItem[] }).items : []).map((i) => [`${i.niche}|${i.phoi}`.toLowerCase(), i.soldAt ?? []]));
   const tooLate = new Map<string, string[]>();
   const seen = new Set<string>();
   const ideas = inputs.map((idea, index) => {
@@ -1699,6 +1701,16 @@ async function saveCommand() {
     if (kho) gates.own = { ...gates.own, note: `${gates.own.note}. ${kho}` };
     // Bằng 0 thì không in: store chưa bán món đó nên đương nhiên chưa có đơn, không phải không có khách
     if (paid) gates.own = { ...gates.own, note: `${gates.own.note}. Khách gõ đúng nhóm này rồi mua hàng của store trên phôi này: ${fmt(paid)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày` };
+    // Người tìm nhiều chưa đủ, phải có người mua: mẫu bán chạy, ô trang 1 ghi đã bán, đơn của store, hoặc món đang bán được ở ngách cùng kiểu
+    const pageSold = page && idea.page ? pageBuyers(idea.page, page.hits, idea.market ?? {}) : 0;
+    if (isNew && pageSold) gates.market = { ...gates.market, note: `${gates.market.note}. Trang 1 Amazon có ${pageSold} mẫu đúng món ghi đã bán từ ${STRONG_SALES} cái tháng qua` };
+    const paidHere = boughtBy(bought.terms, idea.phoi, askFilter(idea));
+    if (isNew && rule && demand && !hasSearchers({ item: demand.item.total, gift: demand.gift.total }, rule, { paid: paidHere, proven: proven(like), strong: stat.strong })) {
+      errors.push(`${at}: chưa đủ người tìm (gọi đúng món ${fmt(demand.item.total)}, tìm quà ${fmt(demand.gift.total)} lượt/tháng) — chuyển xuống "rejected"; nếu demandText thiếu cách gọi ngách thì bổ sung`);
+    }
+    if (isNew && !hasBuyers({ strong: stat.strong, page: pageSold, proven: proven(like), paid: paidHere, paidEnough: PAID_ENOUGH, soldAt: soldAtOf.get(pairKey) ?? [] })) {
+      errors.push(`${at}: có người tìm nhưng chưa thấy người mua (không mẫu nào bán từ ${STRONG_SALES} cái/tháng, trang 1 không ô đúng món nào ghi đã bán, store chưa có đơn) — chuyển xuống "rejected"; nếu market lọc sót mẫu đúng món thì sửa market`);
+    }
     if ((isNew || idea.direction === "them_mau") && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);
     // Mẫu tham khảo để redesign: mọi chất liệu và phôi, không vào điểm nào ở trên
     for (const kw of idea.ref?.pages ?? []) if (!freshPage(kw)) errors.push(`${at}: ref.pages "${kw}" chưa mở trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${kw}"`);

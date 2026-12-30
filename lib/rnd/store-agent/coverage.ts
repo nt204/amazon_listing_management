@@ -1,12 +1,14 @@
 // Khép vòng quét → xét → báo cáo: cặp nào `quet` đưa ra cũng phải có quyết định (giữ, bỏ kèm lý do, để sau) thì mới được đưa báo cáo lên app.
 import type { AppReport } from "./app-report";
 import { designClosed, pairId, splitNiches, type HistoryRow } from "./history";
-import { CROWD_LIMIT, ENOUGH_TESTED } from "./core";
+import { CROWD_LIMIT, ENOUGH_TESTED, type DemandRule } from "./core";
 import { UNKNOWN_KIND } from "./niche-kinds";
 import { nicheKey, PAID_ENOUGH, phoiMarket, type ScanItem } from "./scan";
 
 /** Món mới có từ chừng này mẫu bán chạy thì ngách đang win có mua món đó. */
 const STRONG_ENOUGH = 1;
+/** Từng này mẫu đúng món bán chạy thì chắc chắn có người tìm, dù kho từ khoá chưa có số. */
+const MANY_STRONG = 3;
 
 /**
  * Cặp đáng tốn công AI: còn ít người bán VÀ có một bằng chứng: kiểu ngách store win từ 3/4 (đủ lượt tìm), khách đã gõ rồi mua, ngách đang win có mua đúng món đó,
@@ -22,6 +24,13 @@ export function hasEvidence(i: ScanItem, minPaid = PAID_ENOUGH): boolean {
   const untried = (i.enough || i.mixed) && (i.like.tested < ENOUGH_TESTED || i.kind === UNKNOWN_KIND) && ((i.strongHere ?? 0) >= STRONG_ENOUGH || (i.strong ?? 0) >= STRONG_ENOUGH || i.paid > 0);
   return kindWins || untried || Boolean(i.soldAt?.length) || i.paid >= minPaid || (i.direction !== "ngach_moi" && (i.strongHere ?? 0) >= STRONG_ENOUGH);
 }
+
+/**
+ * Ý mới phải có người tìm, cùng mức với vòng quét: gọi đúng món từ 1/5 mức, hoặc tìm quà đạt mức.
+ * Không đủ lượt tìm thì chỉ giữ khi người mua đã rõ: đơn của store, kiểu ngách win từ 3/4, hoặc nhiều mẫu đúng món bán chạy.
+ */
+export const hasSearchers = (d: { item: number; gift: number }, rule: DemandRule, sure: { paid: number; proven: boolean; strong: number }): boolean =>
+  d.item >= rule.item * 0.2 || d.gift >= rule.gift || sure.proven || sure.paid >= PAID_ENOUGH || sure.strong >= MANY_STRONG;
 
 /** Gộp theo ngách: glass, acrylic, ceramic ornament của cùng một ngách chỉ phải nghĩ một lần. */
 export function byNiche(items: ScanItem[]): ScanItem[][] {

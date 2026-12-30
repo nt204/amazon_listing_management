@@ -22,6 +22,8 @@ Làm một đợt AI R&D cho store {{STORE}}, bản nháp {{BAN}}. Không có ai
 6. Cặp bỏ: ghi vào `bo.json` dạng `[{"phoi","niche","reason"}]` rồi `danh-dau --file=output/rnd-store/{{STORE}}/{{BAN}}/bo.json`. Mỗi lý do nói đúng điều đã thấy ở cặp đó, viết cho team R&D đọc, không kèm số. Tool từ chối câu chung cho nhiều ngách, câu "không còn lãi" khi chưa có giá xưởng, câu "đã mở trang 1" khi chưa mở: gặp thì xem lại cặp, không đổi chữ để lách. Cặp ghi "team mở lại" là người duyệt thấy lần trước bỏ oan: đọc lý do cũ như một giả thuyết cần kiểm, mở trang 1 rồi mới quyết. Lý do bỏ chỉ là suy luận (khách chắc không thích, không hợp nghề) mà số liệu tốt thì nghiêng về giữ một mẫu thử.
 7. `save`, sửa tới khi không còn lỗi, đọc lại mẫu và mẫu tham khảo trong `app.json`, rồi `soat`. `con-lai` phải còn 0.
 
+Ý nào cũng phải có người tìm **và** người mua. "Golf cart decorations" là người trang trí xe, không phải người tìm quà cho chủ xe: đọc nguyên câu khách gõ trước khi tin tổng lượt tìm. `save` chặn ý không có mẫu bán chạy, không có ô trang 1 nào ghi đã bán, không có đơn của store.
+
 Không độn ý cho đủ số: đợt không ra ý nào cũng là kết quả đúng. Sắp hết lượt thì vẫn ghi lại các cặp đã quyết trước khi dừng, lần sau làm tiếp được.
 
 Tin nhắn cuối, bằng tiếng Việt, tối đa 15 dòng: giữ mấy ý và vì sao, mấy cặp để sau, mấy cặp bỏ, chỗ nào chưa chắc, tool nào thiếu hoặc khó dùng.

@@ -3,7 +3,7 @@
 import type { PhoiSource } from "./app-report";
 import type { DesignLead } from "./scan-mau";
 import { ipRiskOf, makerOf } from "../ip-risk";
-import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, settled, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
+import { asksForGift, CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, settled, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
 import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
 
 export interface PhoiFamily {
@@ -185,7 +185,7 @@ export function searchFinder(keywords: readonly KeywordRow[]) {
       const extra = Array.from(receiver).filter((w) => !niche.includes(w) && !thing?.includes(w) && !GIFT.has(w) && !PLAIN.has(w) && !/^\d+$/.test(w));
       if (extra.length) continue;
       if (thing) found.item.push([k, v]);
-      else if (Array.from(set).some((w) => GIFT.has(w)) && !NOT_A_GIFT.test(k)) found.gift.push([k, v]);
+      else if (asksForGift(k) && !NOT_A_GIFT.test(k)) found.gift.push([k, v]);
     }
     return found;
   };

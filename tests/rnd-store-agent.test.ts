@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { iqOf } from "../lib/rnd/store-agent/core";
+import { asksForGift, demandWords as wordsOf, hasBuyers, iqOf, pageBuyers } from "../lib/rnd/store-agent/core";
 import {
   analyzeProducts, closeSearchGate, crowdCount, crowdGate, decideIdea, demandGate, demandGroup, demandTerms, demandWords, filterMarket, isClose, launchBy, likeGate, keywordKey, marketGate, marketStat, matcher, materialOf, oneProductEach, overclaim,
   ownGate, pageOneOf, refPicks, seenOnPages, withBought, pairsOf, phoiPrice, proven, sameDesigns, sameKeywords, sameKind, samePriceClass, searchGate, seasonKeywordOf, seasonOf, snapshotSales, soldText, targetCrowdGate, targetGate, thinSlots, trackRecord, usualVolume,
@@ -403,4 +403,21 @@ test("Chụp biểu đồ: mỗi ý tối đa 3 từ chính, chỉ lấy từ 50
     idea(),
   ] } as unknown as Pick<AppReport, "ideas">;
   assert.deepEqual(chartKeywords(report), ["b", "e", "d"]);
+});
+
+test("tìm quà: trang trí xe, trang trí tiệc không phải người đi tìm quà", () => {
+  for (const k of ["golf cart christmas decorations", "golf cart decor", "80th birthday decorations", "nurse party decor"]) assert.equal(asksForGift(k), false, k);
+  for (const k of ["golf cart gifts", "fox decor", "cat themed decor", "chicago souvenirs", "birthday gift for nurse"]) assert.equal(asksForGift(k), true, k);
+  assert.deepEqual(wordsOf(["golf cart decorations kit", "golf cart gifts", "golf cart tumbler"], { text: "golf cart", pt: "tumbler" }), { item: ["golf cart tumbler"], gift: ["golf cart gifts"] });
+});
+
+test("người mua: cần ít nhất một bằng chứng; ô trang 1 chỉ tính khi đúng ngách, đúng món", () => {
+  const none = { strong: 0, page: 0, paid: 0, paidEnough: 5, proven: false, soldAt: [] };
+  assert.equal(hasBuyers(none), false);
+  assert.equal(hasBuyers({ ...none, paid: 4 }), false);
+  for (const one of [{ strong: 1 }, { page: 1 }, { paid: 5 }, { proven: true }, { soldAt: ["golf"] }]) assert.equal(hasBuyers({ ...none, ...one }), true);
+  const hit = (asin: string, title: string, bought: number | null) => ({ asin, title, bought, priceText: "", image: "", sponsored: false, position: 1 });
+  const hits = [hit("A", "Golf Cart Tumbler", 40), hit("B", "Insulated Tumbler", 900), hit("C", "Golf Cart Shirt", 300)];
+  assert.equal(pageBuyers("golf cart tumbler", hits, { text: "golf cart", pt: "tumbler" }), 0);
+  assert.equal(pageBuyers("golf cart tumbler", [...hits, hit("D", "Funny Golf Cart Tumbler", 50)], { text: "golf cart", pt: "tumbler" }), 1);
 });

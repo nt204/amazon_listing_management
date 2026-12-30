@@ -2,7 +2,7 @@
 // Kết quả chỉ là manh mối (chữ khách gõ kèm số). AI còn phải đọc nghĩa, xem mẫu store đã có và ảnh trên Amazon rồi mới quyết.
 import { ipRiskOf } from "../ip-risk";
 import type { BoughtTerm } from "./bought";
-import { CLOSE_VOLUME, CROWD_LIMIT, measured, oneProductEach, STRONG_SALES, tokens, type MarketAsin, type PairResult } from "./core";
+import { asksForGift, CLOSE_VOLUME, CROWD_LIMIT, measured, oneProductEach, STRONG_SALES, tokens, type MarketAsin, type PairResult } from "./core";
 import { kindOf } from "./niche-kinds";
 import { extraWords, PAID_ENOUGH, phoiMarket, poolOf, inPool, type KeywordRow, type PhoiFamily, type Pool, type ScanItem } from "./scan";
 
@@ -18,7 +18,6 @@ export interface DesignLead {
 const MAX_LEADS = 12;
 /** Chữ tả món hàng hoặc cách mua, không phải một mẫu khác. */
 const NOT_DESIGN = new Set(tokens("personalized personalised customized custom engraved photo picture name year years bulk pack set box bag cheap sale amazon near store shop etsy diy craft kit supplies large small mini big oz inch hook stand holder light led hanging window outdoor indoor clear blown handmade made color white black red blue green pink gold silver couple couples women men him her parents who has have everything under dollar dollars prime delivery one two i you his their th party themed theme sentimental special meaningful luxury expensive creative accessories accessory everything something that this it be is are will soon time date day season stocking stuffer stuffers card cards cash money room home player players rider riders lover lovers fan fans gifting suncatcher ornament ornaments stuff gear hat shirt us happy united states merch memorabilia merchandise apparel"));
-const GIFTED = new Set(tokens("gift present keepsake decor decoration souvenir"));
 
 /** "10 year anniversary", "10th anniversary" là một mẫu. */
 const oneNumber = (text: string) => text.toLowerCase().replace(/\b(\d{1,3})(?:st|nd|rd|th)?[- ]years?\b/g, "$1th").replace(/\b(\d{1,3})(?:st|nd|rd)\b/g, "$1th");
@@ -31,10 +30,10 @@ export function scanDesigns(input: {
   titles?: Map<string, string[]>;
 }): ScanItem[] {
   const { pairs, market, keywords, terms, nicheKinds = {}, nicheText = {}, titles = new Map<string, string[]>() } = input;
-  const by = new Map<string, Array<{ k: string; v: number; words: Set<string> }>>();
+  const by = new Map<string, Array<{ k: string; v: number; words: Set<string>; gift: boolean }>>();
   for (const [k, v] of keywords) {
     if (!(v > 0) || ipRiskOf(k)) continue;
-    const row = { k, v, words: new Set(tokens(oneNumber(k))) };
+    const row = { k, v, words: new Set(tokens(oneNumber(k))), gift: asksForGift(k) };
     for (const w of row.words) { const l = by.get(w); if (l) l.push(row); else by.set(w, [row]); }
   }
   const pools = new Map<PhoiFamily, Pool>();
@@ -55,7 +54,7 @@ export function scanDesigns(input: {
     for (const alt of alts) {
       const rare = alt.map((w) => by.get(w) ?? []).sort((a, b) => a.length - b.length)[0] ?? [];
       for (const r of rare) {
-        if (!alt.every((w) => r.words.has(w)) || !(say.some((s) => s.every((w) => r.words.has(w))) || Array.from(GIFTED).some((w) => r.words.has(w)))) continue;
+        if (!alt.every((w) => r.words.has(w)) || !(say.some((s) => s.every((w) => r.words.has(w))) || r.gift)) continue;
         const words = special(r.k);
         if (words.length && words.length <= 3) at(words).asks.set(r.k, r.v);
       }
