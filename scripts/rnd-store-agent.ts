@@ -60,7 +60,7 @@ import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWin
 import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
 import { doubtsOf } from "../lib/rnd/store-agent/doubt";
-import { joinNotes, type DraftNote } from "../lib/rnd/store-agent/draft";
+import { joinNotes, type DraftNote, type Goods } from "../lib/rnd/store-agent/draft";
 import { mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { mergeScans, scanPhoi, type UnknownPair } from "../lib/rnd/store-agent/scan-phoi";
 import { feeFor, hasSup, phoiCost, phoiMarketFacts, quoteOf, readSupRows, supName, supShort, type FeeRow, type PhoiLot, type SupRow } from "../lib/rnd/store-agent/phoi-cost";
@@ -909,7 +909,7 @@ async function scanCommand() {
   const sups = loadSups();
   const supOf = (i: ScanItem) => (sups ? supShort(sups, i.phoi) : "chưa đọc file sup");
   const lane = { mua: "Khách đã gõ rồi mua", win: "Kiểu store đang win", thu: "Kiểu thử mới" };
-  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, unlisted: cross.unlisted, unknown: cross.unknown, top }, null, 1));
+  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: cross.unknown, top }, null, 1));
   const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
   writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Hướng", "Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Khách gõ tên này rồi mua phôi này của store (đơn 60 ngày)", "Ngách đang win trên phôi", `Mẫu của món này bán từ ${STRONG_SALES}/tháng`, "Sup, giá vốn, MOQ", "Từ khoá", "Vì sao đưa ra"],
     ...top.map((i) => [DIRECTION_VI[i.direction], lane[i.lane], i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.paid, (i.winsOn ?? []).join(", "), i.strongHere ?? "", supOf(i), i.keywords.join(", "), why(i)])]
@@ -922,7 +922,8 @@ async function scanCommand() {
   const c = cross.steps;
   console.log(`\n== Thêm phôi cho ${c.niches} ngách đang win: xét ${c.seen} cặp · đã làm ${c.done} · phôi chưa từng win ${c.neverWon} · kiểu hay thua ${c.poorKind} · đông ${c.crowded} · ít người tìm và ít mẫu bán chạy ${c.noSearch} · chưa biết vì thiếu từ khoá ${c.unknown} · còn ${c.kept}`);
   if (cross.unknown.length) console.log(`(!) ${cross.unknown.length} cặp phôi đang win chưa biết có người tìm không: chạy tra-thieu (không tốn lượt Magnet) rồi quet lại.`);
-  if (cross.unlisted.length) console.log(`(!) Ngách đang win có mua mà PHOI_MARKET chưa khai báo, chưa quét được: ${cross.unlisted.slice(0, 15).map((x) => `${x.pt} (${x.niches.length} ngách)`).join(", ")}. Món nào xưởng làm được thì thêm vào.`);
+  if (cross.auto.length) console.log(`Món chưa khai báo nhưng nhiều ngách đang win có mua, đã quét luôn theo tên: ${cross.auto.join(", ")}`);
+  if (cross.unlisted.length) console.log(`(!) Món chỉ một ngách đang win có mua mà PHOI_MARKET chưa khai báo, chưa quét: ${cross.unlisted.slice(0, 15).map((x) => `${x.pt} (${x.niches.length} ngách)`).join(", ")}. Món nào xưởng làm được thì thêm vào.`);
   if (report.makers.length) console.log(`Đã bỏ tên hãng, tên store: ${report.makers.join(", ")}. Bỏ nhầm thì sửa MAKERS trong lib/rnd/ip-risk.ts.`);
   if (report.unmapped.length) console.log(`(!) Phôi có win nhưng chưa quét được, cần khai báo trong PHOI_MARKET: ${report.unmapped.join(", ")}`);
   const count = (w: string) => open.filter((i) => need.get(i) === w).length;
@@ -1256,6 +1257,8 @@ async function compareCommand() {
   if (diff.length) process.exitCode = 1;
 }
 
+/** Số món chưa quét ghi kèm bản nháp. */
+const GOODS_SHOWN = 12;
 /** Cặp của đợt vừa xong mà AI bỏ dù số liệu tốt. */
 async function batchDoubts(store: { id: string; dir: string }, dir: string) {
   const file = join(store.dir, "scan.json");
@@ -1301,12 +1304,14 @@ async function draftCommand() {
   const rest = restLine(left?.rest ?? 0);
   // Đợt không ra ý nào vẫn gửi khi có cặp đáng soát, miễn app đã có báo cáo của store
   const { doubt, total: doubtTotal } = await batchDoubts(store, dir);
+  const scanned = join(store.dir, "scan.json");
+  const goods = existsSync(scanned) ? ((JSON.parse(readFileSync(scanned, "utf8")) as { unlisted?: Goods[] }).unlisted ?? []).slice(0, GOODS_SHOWN) : [];
   if (added.length || (doubt.length && live)) {
     const old = await waitingDraft(store.id);
     // Chỉ gửi phần ý mới; bản nháp trước chưa ai duyệt thì cộng dồn
     const part: AppReport = { ...extra, ideas: extra.ideas.filter((i) => mine.has(pairKey(i))) };
     const data = old ? { ...mergeReports(old.data, part).report, generatedAt: part.generatedAt, notes: part.notes, about: part.about } : part;
-    const note = joinNotes(old?.note ?? null, { added, same, checked: left?.total ?? 0, rest: left?.rest ?? 0, doubt, doubtTotal });
+    const note = joinNotes(old?.note ?? null, { added, same, checked: left?.total ?? 0, rest: left?.rest ?? 0, doubt, doubtTotal, goods });
     const write = postgres(url, { max: 1, connect_timeout: 20 });
     try {
       await write`INSERT INTO rnd_store_drafts (store_id, data, note) VALUES (${store.id}, ${write.json(JSON.parse(JSON.stringify(data)))}, ${write.json(JSON.parse(JSON.stringify(note)))})

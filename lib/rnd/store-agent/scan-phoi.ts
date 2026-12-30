@@ -9,6 +9,10 @@ import { alreadyDone, inPool, isVague, isWin, kindRecord, nicheKey, PAID_ENOUGH,
 const BUYS_IT = 1;
 /** Món chưa khai báo trong PHOI_MARKET thì cần hai mẫu mới đáng báo. */
 const WORTH_LISTING = 2;
+/** Món chưa khai báo mà từ chừng này ngách đang win có mua thì quét luôn như món đã khai báo; một ngách thì chỉ báo tên. */
+const AUTO_NICHES = 2;
+/** Tên gom nhiều món hoặc không phải món in: "glass" gồm cả ly lẫn đồ trang trí, "gift basket" là giỏ ghép sẵn. */
+const NOT_ONE_GOODS = new Set("gift|gifts|gift set|gift basket|gift box|gift bag|gift wrap paper|wrapping paper|glass|bag|box|jar|set|art|decor|keepsake|cup|bottle|counter|book|cat litter|kit|decoration|other|unknown".split("|"));
 
 export interface UnknownPair { phoi: string; niche: string; gift: number; ask: string[] }
 /** Mỗi cặp hỏi tối đa chừng này câu. */
@@ -20,7 +24,9 @@ export interface PhoiScan {
   steps: { niches: number; seen: number; done: number; neverWon: number; poorKind: number; crowded: number; noSearch: number; unknown: number; kept: number };
   /** Phôi đang win, ngách đủ người tìm quà, nhưng kho chưa có câu nào gọi đúng món: chưa biết chứ không phải ít người tìm. Tra bằng lệnh tra-thieu. */
   unknown: UnknownPair[];
-  /** Loại hàng các ngách đang win có mua mà PHOI_MARKET chưa khai báo: máy chưa quét được, phải báo ra. */
+  /** Loại hàng PHOI_MARKET chưa khai báo mà từ AUTO_NICHES ngách đang win có mua: đã quét thẳng theo tên loại hàng, có trong items. */
+  auto: string[];
+  /** Loại hàng chưa khai báo còn lại: chưa quét, phải báo ra. */
   unlisted: Array<{ pt: string; niches: string[] }>;
 }
 
@@ -69,10 +75,15 @@ export function scanPhoi(input: {
     return { crowd: list.length, strongHere: list.filter((a) => measured(a) && a.sales >= STRONG_SALES).length, item: Array.from(item), gift: Array.from(gift) };
   };
 
+  // Tên trùng một họ phôi đã khai báo ("coffee mug" thuộc mug) thì họ đó đã quét rồi
+  const extra = unlistedGoods(niches, market).filter((u) => !NOT_ONE_GOODS.has(u.pt) && !phoiMarket(u.pt));
+  const auto = extra.filter((u) => u.niches.length >= AUTO_NICHES);
+  const open = auto.map((u) => ({ phoi: u.pt, m: { test: /$^/, pt: [u.pt], say: [u.pt], fresh: u.pt } as PhoiFamily, only: new Set(u.niches) }));
+
   const items: ScanItem[] = [];
   const steps: PhoiScan["steps"] = { niches: niches.length, seen: 0, done: 0, neverWon: 0, poorKind: 0, crowded: 0, noSearch: 0, unknown: 0, kept: 0 };
   const unknown: UnknownPair[] = [];
-  for (const { phoi, m } of [...own, ...fresh]) {
+  for (const { phoi, m, only } of [...own, ...fresh, ...open] as Array<{ phoi: string; m: PhoiFamily; only?: Set<string> }>) {
     const mine = pairs.filter((p) => p.phoi === phoi);
     const tested = mine.filter((p) => settled(p.verdict));
     const won = tested.filter(isWin).length;
@@ -80,7 +91,7 @@ export function scanPhoi(input: {
     const record = kindRecord(tested, nicheKinds);
     const done = mine.map((p) => ({ key: yearless(p.niche), words: Array.from(new Set(tokens(p.niche))) }));
     for (const n of niches) {
-      if (wrongReceiver(m, n.name)) continue;
+      if (wrongReceiver(m, n.name) || (only && !only.has(n.name))) continue;
       steps.seen += 1;
       if (alreadyDone(done, n)) { steps.done += 1; continue; }
       const orders = paid(n.name, phoi);
@@ -115,7 +126,7 @@ export function scanPhoi(input: {
     }
   }
   items.sort((a, b) => b.score - a.score || b.item + b.gift - a.item - a.gift);
-  return { items, steps, unknown: unknown.sort((a, b) => b.gift - a.gift), unlisted: unlistedGoods(niches, market) };
+  return { items, steps, unknown: unknown.sort((a, b) => b.gift - a.gift), auto: auto.map((u) => u.pt), unlisted: extra.filter((u) => u.niches.length < AUTO_NICHES) };
 }
 
 function unlistedGoods(niches: Array<{ name: string; alts: string[][] }>, market: MarketAsin[]): PhoiScan["unlisted"] {
