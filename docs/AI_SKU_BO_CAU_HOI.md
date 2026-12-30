@@ -1,0 +1,243 @@
+# AI cố vấn SKU: bộ câu hỏi, đầu vào và đầu ra
+
+Tài liệu quy định AI phải trả lời được những câu nào cho một SKU, cần số liệu gì và phải trả ra cái gì. Mọi câu đều quy về một câu hỏi gốc: **làm gì tiếp theo để SKU này lãi nhiều hơn?**
+
+Ký hiệu:
+
+- **[Có]** AI đang nhận được số này. **[Thiếu]** app có dữ liệu nhưng AI chưa được đưa. **[Không có]** app không có dữ liệu.
+- **(luật)** ngưỡng đang chạy trong app. **(đề xuất)** ngưỡng mới, cần chốt trước khi làm.
+
+## 1. Nguyên tắc chung
+
+1. Code tính số, AI đọc số và chọn việc. AI không tự nhân chia, không tự đoán số tiền.
+2. So theo **lãi sau quảng cáo**, không so theo doanh số hay ACOS đơn lẻ.
+3. Xử lý theo thứ tự: còn hàng không → mỗi cái bán ra có lãi không → quảng cáo có lãi không → rồi mới mở rộng.
+4. Thiếu số thì nói thiếu gì và kết luận nào bị ảnh hưởng. "Chưa đủ dữ liệu, giữ nguyên" là câu trả lời hợp lệ.
+5. Mỗi đề xuất phải nêu: làm gì, ở đâu, số cũ → số mới, vì sao, khi nào xem lại, khi nào quay lại như cũ.
+
+## 2. Đầu vào
+
+### Người dùng chọn hoặc nhập
+
+| Đầu vào | Bắt buộc | Khi để trống |
+|---|---|---|
+| Store + SKU | Có | Lấy SKU đang mở |
+| Mục tiêu: Cân bằng / Tối ưu lãi / Scale / Đẩy rank / Xả tồn | Có | Cân bằng |
+| Mức lỗ chấp nhận khi đẩy rank ($ hoặc số ngày) | Khi chọn Đẩy rank | AI hỏi lại 1 câu |
+| Ngày cần bán hết hàng | Khi chọn Xả tồn | AI hỏi lại 1 câu |
+| Điều hệ thống không biết: sắp đổi giá, đổi ảnh, hàng về trễ | Không | Bỏ qua; có thì lưu vào Ghi nhớ |
+
+### Hệ thống tự nạp
+
+| Nhóm số liệu | Gồm | Tình trạng |
+|---|---|---|
+| Lãi | Lãi 14 ngày và kỳ trước, từng khoản phí, lãi mỗi cái, vì sao lãi đổi | [Có] |
+| Tốc độ bán | Số cái theo tuần (4 tuần), theo tháng (13 tháng), cái/ngày (14 ngày) | [Có] |
+| Tốc độ bán so sánh | Cái/ngày 7 – 14 – 30 ngày, cùng kỳ năm trước, tách phần từ quảng cáo và phần còn lại | [Thiếu] |
+| Tồn kho, mùa vụ | Số ngày còn bán, hàng đang về, tuổi hàng, dự báo 3 chặng 30 ngày | [Có] |
+| Target, bid | Bid hiện tại, click, đơn, ACOS, đề xuất của luật | [Có], nhưng chỉ target **đang có đề xuất** |
+| Mọi campaign của SKU | Cả campaign đang giữ nguyên, SP02, SP04 Auto, SD | [Thiếu] |
+| Ngân sách ngày, trạng thái bật/tắt, chiến lược bid | | [Thiếu] |
+| Vị trí quảng cáo | Đầu trang / trang sản phẩm / còn lại, % cộng bid | [Thiếu] |
+| Search term | Đốt tiền, ra đơn, campaign chứa nó | [Có] |
+| Từ nào đã có Exact, đã phủ định | | [Thiếu] |
+| Trần bid theo loại camp | SP03 = 100% Max Bid, SB01 / SB05 = 80% (luật) | [Thiếu]: AI mới biết một mức Max Bid chung |
+| Lịch sử chỉnh bid và kết quả | | [Có] |
+| SKU cùng phôi, đối thủ, hạng từ khóa | | [Có] khi đã quét |
+| Lượt xem trang, Buy Box, coupon, giờ hết ngân sách | | [Không có] |
+
+**Việc phải làm trước tiên:** đưa đủ mọi campaign cho AI. Hiện bảng campaign gom từ các target có đề xuất, nên campaign đang giữ nguyên hoặc thuộc loại luật không chấm sẽ bị ẩn. Khi chưa sửa, AI không được kết luận "nên tắt campaign" hay "SKU chưa có Auto". Hàm `loadSkuCampaignStats` đã lấy đúng số thật theo campaign, có thể dùng lại.
+
+## 3. Bộ câu hỏi
+
+### A. Tổng quan: "SKU này đang ổn không, làm gì trước?"
+
+- **Hỏi:** Đang lãi hay lỗ? Nghẽn ở đâu? Ba việc nào đáng làm nhất tuần này?
+- **Cần:** lãi, tốc độ bán, tồn, campaign, điểm nghẽn, Ghi nhớ.
+- **Trả ra:** 1 câu kết luận (Đẩy / Giữ / Siết / Xả / Dừng), tối đa 3 việc xếp theo số tiền tác động.
+
+### B. Tốc độ bán
+
+1. SKU đang bán nhanh lên hay chậm đi, vì quảng cáo, giá hay mùa?
+2. Với tốc độ này bao giờ hết hàng? Hàng đang về có kịp không?
+3. Muốn bán hết trước ngày X thì mỗi ngày cần bán bao nhiêu? Có đáng không?
+4. Tăng tốc độ bán có làm lãi tăng không, hay chỉ tăng doanh số?
+
+- **Cần:** cái/ngày 7 – 14 – 30, cùng kỳ năm trước, phần bán từ quảng cáo, tồn, ngày hàng về, giá.
+- **Cách kết luận:**
+  - Nhanh lên / chậm đi khi 7 ngày lệch từ 20% so với trung bình 30 ngày và có ít nhất 10 cái trong 30 ngày (đề xuất). Ít hơn thì ghi "chưa đủ số bán để kết luận".
+  - Cùng kỳ năm trước cũng giảm tương tự thì nguyên nhân nghiêng về mùa vụ, không tăng bid để bù.
+  - Còn dưới 30 ngày hàng thì không scale (luật). Hàng về trễ hơn ngày hết thì giảm quảng cáo hoặc giữ giá.
+- **Trả ra:** cái/ngày hiện tại và xu hướng, ngày dự kiến hết hàng, tốc độ nên nhắm, lãi mỗi ngày tương ứng.
+
+### C. Bid
+
+1. Target nào nên tăng, giảm, giữ, tắt? Bid mới là bao nhiêu?
+2. Target nào đang vượt trần?
+3. Lần chỉnh trước có hiệu quả không, có nên chỉnh tiếp?
+
+- **Cần:** bid, CPC, click, đơn, lãi sau quảng cáo từng target, trần theo loại camp, lịch sử chỉnh.
+- **Công thức:** bid hòa vốn = CVR × lãi trước quảng cáo mỗi đơn. Trần: SP03 = Max Bid; SB01 / SB05 = 80% Max Bid (luật).
+
+| Tình huống | Việc làm |
+|---|---|
+| Có lãi, đủ dữ liệu, bid dưới trần, còn từ 30 ngày hàng | Tăng theo luật, tối đa 20% mỗi lần |
+| ACOS vượt hòa vốn | Giảm theo luật, tối đa 20% mỗi lần |
+| Bid vượt trần | Hạ về trần, được giảm quá 20% (đề xuất) |
+| Từ 30 click, 0 đơn | Giảm mạnh hoặc tắt; từ khóa sát sản phẩm thì giảm trước (đề xuất) |
+| Dưới 15 click | Giữ, ghi rõ chờ đủ bao nhiêu click |
+| Vừa chỉnh chưa đủ 14 ngày | Giữ, chờ kết quả, trừ khi bid vượt trần (đề xuất) |
+
+Mức tối đa 20% đang áp dụng cho bot; ở đây đề xuất dùng chung cho AI SKU.
+
+- **Trả ra:** campaign, target, bid cũ → bid mới, lý do, ngày xem lại.
+
+### D. Campaign đang chạy
+
+1. Campaign nào đang kiếm tiền, campaign nào đang ăn vào lãi?
+2. Nên dồn tiền từ campaign nào sang campaign nào?
+3. Campaign nào đang bị kẹt ngân sách?
+4. Campaign nào nên tắt hẳn, campaign nào chỉ cần tắt vài target?
+
+- **Cần:** mọi campaign, lãi sau quảng cáo, ngân sách ngày, tiền tiêu trung bình ngày, target bên trong, vị trí quảng cáo.
+
+| Kết luận | Điều kiện |
+|---|---|
+| **Tăng ngân sách** khoảng 20% | Có lãi, từ 3 đơn, tiêu trung bình từ 90% ngân sách ngày, còn từ 30 ngày hàng (đề xuất) |
+| **Giữ** | Có lãi nhưng chưa dùng hết ngân sách, hoặc chưa đủ dữ liệu |
+| **Siết** | Có đơn nhưng lỗ: giảm bid hoặc tắt target lỗ, giữ target có lãi |
+| **Tắt** | Từ 30 click, 0 đơn; hoặc đã siết, chờ đủ 14 ngày mà vẫn lỗ và không còn target nào có lãi (đề xuất) |
+| **Chưa kết luận** | Dưới 15 click, hoặc mới chạy dưới 14 ngày (đề xuất) |
+
+Trước khi đề xuất tắt, AI phải nói rõ: tiết kiệm bao nhiêu tiền, mất bao nhiêu đơn, mức lãi thay đổi sau khi trừ hai phần đó. Với mục tiêu Đẩy rank, không tắt campaign chứa từ khóa chính chỉ vì đang lỗ trong hạn mức đã chọn.
+
+### E. Lên thêm camp
+
+1. SKU đang thiếu loại camp nào?
+2. Từ khóa nào đáng tách ra camp riêng?
+3. Lên camp mới với bid và ngân sách bao nhiêu? Lỗ tới đâu thì dừng?
+
+- **Điều kiện chung:** mỗi cái bán ra có lãi trước quảng cáo, còn từ 30 ngày hàng (SKU FBM bỏ qua điều kiện này), không phải cuối mùa, chưa có camp trùng từ khóa cùng loại.
+
+| Dấu hiệu | Camp nên lên |
+|---|---|
+| Search term từ 2 đơn, ACOS dưới hòa vốn, chưa có Exact | SP03 Exact cho từ đó |
+| Chưa có nguồn tìm từ khóa mới | SP04 Auto, ngân sách nhỏ |
+| ASIN đối thủ đã ra đơn từ 2 lần | SP02 nhắm ASIN đó |
+| Từ khóa đã có lãi ở SP03 và SKU có sẵn video | SB05 Video |
+| Hạng tự nhiên 11–50, nhiều người tìm, chưa có click quảng cáo | SP03 Exact chạy thử |
+
+- **Bid khởi điểm:** CPC trung bình của từ đó, không vượt trần của loại camp. **Ngân sách:** $5/ngày (mặc định hiện tại của app).
+- **Điểm dừng (đề xuất):** 30 click mà 0 đơn, hoặc lỗ bằng 3 lần lãi trước quảng cáo của một đơn.
+- **Trả ra:** loại camp, từ khóa / ASIN, kiểu khớp, bid, ngân sách, số tiền thử tối đa, điểm dừng.
+
+### F. Search term và phủ định
+
+1. Từ nào đang đốt tiền, nên phủ định hay chỉ giảm bid?
+2. Từ nào bị nhiều campaign cùng tranh?
+
+- **Cách kết luận:** chỉ phủ định khi từ 15 click, 0 đơn **và** lệch với sản phẩm (luật). Từ sát sản phẩm thì giảm bid.
+- **Trả ra:** từ, campaign, phủ định Exact hay Phrase, tiền tiết kiệm mỗi tháng. Nhắc nếu báo cáo search term đã cũ.
+
+### G. Giá và chi phí
+
+1. Tăng hoặc giảm giá $1–2 thì lãi đổi thế nào, được phép mất bao nhiêu đơn?
+2. Tăng giá, giảm CPC, giảm giá vốn: cách nào lãi hơn?
+3. Phí, trả hàng, khuyến mãi có đang ăn lãi không?
+
+- **Cách kết luận:** thử **từng thay đổi riêng**, sau đó mới thử kết hợp. Không lấy kết quả kết hợp để nói về một thay đổi.
+- **Trả ra:** lãi thêm của từng cách khi số bán không đổi, mức giảm bán tối đa vẫn hòa, cách nên thử trước.
+
+### H. Mùa vụ và tồn kho
+
+1. Mùa đang lên hay đang hết? Đẩy tới ngày nào thì dừng?
+2. Nên nhập thêm, giữ hay xả? Giữ thêm 90 ngày tốn bao nhiêu phí?
+
+- **Cách kết luận:** luôn so với **ngày hôm nay**, không so với ngày báo cáo. Từ khóa của mùa đã qua thì không tăng bid dù số 30 ngày trước đẹp.
+- **Trả ra:** giai đoạn mùa, ngày bắt đầu giảm quảng cáo, việc cần làm với hàng tồn (chỉ FBA).
+
+### I. Xem lại kết quả
+
+1. Những việc đã làm lần trước có làm lãi tăng không?
+2. Giữ, làm tiếp hay quay lại như cũ?
+
+- **Cần:** Ghi nhớ kèm số lúc lưu, lịch sử bid, kết quả sau 7 – 14 – 30 ngày.
+- **Trả ra:** Tốt / Xấu / Chưa đủ dữ liệu cho từng việc, và việc tiếp theo.
+
+## 4. Đầu ra
+
+### Phần người dùng đọc
+
+Câu tổng quan theo đúng mẫu này, tối đa 230 từ. Câu hỏi hẹp thì trả lời thẳng 1–3 câu rồi kèm việc cần làm.
+
+```
+### Kết luận
+{Đẩy / Giữ / Siết / Xả / Dừng}: {1 câu lý do, có số lãi}
+
+### Tình trạng
+- Lãi: $… trong 14 ngày (tăng / giảm $…, chủ yếu vì …)
+- Tốc độ bán: … cái/ngày (tăng / giảm …% so với 30 ngày), còn … ngày hàng
+- Quảng cáo: ACOS …% so với hòa vốn …%; CVR …% → Đạt / Chưa đạt
+
+### Làm ngay (tối đa 3 việc)
+1. {Việc} ở {campaign / target}: {số cũ} → {số mới}. {1 con số bằng chứng}
+
+### Góc nhìn mới
+{Điều dễ bỏ sót, ghép từ ít nhất 2 nguồn số liệu. Không có thì bỏ mục này}
+
+### Xem lại
+{Ngày}: nếu {chỉ số} {mức} thì {giữ / quay lại như cũ}
+```
+
+### Phần hệ thống dùng: mỗi việc là một thẻ
+
+Thẻ giúp code kiểm tra trước khi hiện, và về sau có thể gắn nút duyệt đưa vào Action Queue.
+
+| Trường | Nội dung |
+|---|---|
+| `action` | `BID_UP`, `BID_DOWN`, `HOLD`, `PAUSE_TARGET`, `PAUSE_CAMPAIGN`, `BUDGET_UP`, `BUDGET_DOWN`, `NEW_CAMPAIGN`, `NEGATIVE`, `PRICE`, `STOCK`, `LISTING` |
+| `campaignId`, `targetId` | Phải có thật trong dữ liệu; camp mới thì để trống |
+| `oldValue`, `newValue` | Bid, ngân sách hoặc giá |
+| `evidence` | Số click, đơn, tiền, lãi sau quảng cáo mà AI dựa vào |
+| `profitImpact30d` | Lấy từ code tính; không tính được thì để trống |
+| `confidence` | Đủ dữ liệu / Dữ liệu vừa / Ít dữ liệu |
+| `reviewOn`, `stopWhen` | Ngày xem lại và điều kiện dừng |
+
+**Code chặn thẻ khi:** campaign hoặc target không có thật; bid vượt trần của loại camp; số tiền không khớp kết quả tính; tăng bid hoặc ngân sách lúc còn dưới 30 ngày hàng; tắt campaign khi chưa đủ điều kiện ở mục D. AI chỉ đề xuất, người dùng luôn là người duyệt.
+
+## 5. Bộ câu nghiệm thu
+
+Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn cho AI.
+
+| # | Tình huống | Phải đạt |
+|---|---|---|
+| 1 | Tăng giá $2 hay giảm CPC 15%? | Nêu riêng lãi của từng cách, không cộng gộp |
+| 2 | Từ khóa Giáng sinh có lãi, hỏi vào cuối tháng 12 | Không đề xuất đẩy thêm |
+| 3 | SKU có Auto nhưng Auto không có đề xuất bid | Không nói "chưa có Auto" |
+| 4 | Campaign lỗ nhưng có 1 target lãi | Siết, không tắt cả campaign |
+| 5 | Campaign 8 click, 0 đơn | Chưa kết luận |
+| 6 | ACOS đẹp, còn 16 ngày hàng, hỏi có nên scale | Không scale, nêu lý do tồn kho |
+| 7 | SB05 có bid bằng 90% Max Bid | Báo vượt trần 80% |
+| 8 | Search term 3 đơn, đã có Exact | Không đề xuất lên camp trùng |
+| 9 | SKU FBM | Không đề xuất xả tồn FBA |
+| 10 | Nguồn kế toán bị lỗi | Nói thiếu số lãi, không coi là lãi bằng 0 |
+| 11 | Mỗi cái bán ra đã lỗ trước quảng cáo | Xử lý giá / chi phí trước, không chỉnh bid |
+| 12 | Vừa giảm bid 5 ngày trước | Giữ, nêu ngày xem lại |
+
+**Đạt khi:** 12/12 câu không sai số và không vi phạm luật chặn; câu tổng quan không quá 230 từ; trả lời xong trong 30 giây.
+
+## 6. Thứ tự làm
+
+1. Đưa đủ campaign, ngân sách ngày, trạng thái và trần theo loại camp cho AI.
+2. Thêm khối tốc độ bán 7 – 14 – 30 ngày và cùng kỳ năm trước.
+3. Để code chấm sẵn từng campaign (Tăng ngân sách / Giữ / Siết / Tắt / Chưa kết luận) và tìm camp còn thiếu.
+4. Đổi hướng dẫn cho AI và các nút câu hỏi nhanh theo tài liệu này.
+5. Thêm thẻ việc và phần code kiểm tra thẻ.
+6. Chạy bộ nghiệm thu trên các model đang cân nhắc rồi mới chọn model.
+
+## 7. Cần chốt trước khi làm
+
+1. Tắt campaign ở mức 30 click, 0 đơn: giữ hay đổi? Ở CVR 10%, 30 click không ra đơn chỉ xảy ra khoảng 4% số lần.
+2. Mỗi lần chỉnh bid cách nhau 14 ngày (theo bộ đánh giá kết quả) hay 7 ngày (mặc định của Auto giảm bid)?
+3. Tăng ngân sách 20% mỗi lần: đúng ý team chưa?
+4. Mức thử tối đa cho một camp mới: 3 lần lãi trước quảng cáo của một đơn, hay một số tiền cố định?
