@@ -1941,9 +1941,32 @@ async function restoreCommand() {
   console.log(`${store.name}: app hiện lại bản ${found[0].at}, ${found[0].ideas} ý`);
 }
 
+/** Gỡ khỏi app các ý thuộc ngách đã phân cho team khác. Không có --gui thì chỉ in ra. Bản cũ còn nguyên (quay-lai); ý team đã bấm Làm thì giữ. */
+async function dropTakenCommand() {
+  const store = await storeOf();
+  const send = args.includes("--gui");
+  const teams = await nicheTeams();
+  const chosen = new Set((await loadDecisions(sql, store.id)).filter((d) => d.status === "approved").map((d) => pairId(d.phoi, d.niche_key)));
+  const write = postgres(url, { max: 1, connect_timeout: 20 });
+  try {
+    await write.begin(async (tx) => {
+      const [row] = await tx<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 1`;
+      if (!row) { console.log(`${store.name}: app chưa có báo cáo`); return; }
+      const taken = row.data.ideas.filter((i) => i.direction !== "hien_co").flatMap((i) => { const by = lockedBy(i.niche, store.name, teams); return by ? [{ niche: i.niche, phoi: i.phoi, by, chosen: chosen.has(pairId(i.phoi, nicheKey(i.niche))) }] : []; });
+      const out = new Set(taken.filter((t) => !t.chosen).map(pairKey));
+      for (const t of taken) line(t.niche, t.phoi, `team ${t.by.join(", ")}`, t.chosen ? "GIỮ vì team đã bấm Làm" : "gỡ");
+      const ideas = row.data.ideas.filter((i) => i.direction === "hien_co" || !out.has(pairKey(i)));
+      if (send && out.size) await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${tx.json(JSON.parse(JSON.stringify({ ...row.data, ideas })))})`;
+      console.log(`${store.name}: ${send ? "đã gỡ" : "sẽ gỡ"} ${row.data.ideas.length - ideas.length} ý, còn ${ideas.length}`);
+    });
+  } finally {
+    await write.end({ timeout: 2 });
+  }
+}
+
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
-  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "dua-lich-su": pushHistoryCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "quay-lai": restoreCommand,
+  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "dua-lich-su": pushHistoryCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "go-ngach": dropTakenCommand, "quay-lai": restoreCommand,
 };
 
 async function main() {

@@ -63,6 +63,7 @@ Gọi bằng `bash scripts/rnd-store.sh <lệnh>`. Tên phôi / ngách trong `--
 | `chup --store=X [--luot-cu]` | Sau `save`: chụp biểu đồ Search Volume mốc **5 năm** trên trang Helium 10 (số chỉ có từ cuối 2023) cho **từ khoá chính** của từng ý (tối đa 3 từ nhiều người tìm nhất, chỉ lấy từ 500 lượt/tháng trở lên), đưa lên DB; team bấm vào từ khoá là ảnh mở ra. Không cần `save` hay `publish` lại. 200 từ một lượt tra; từ nằm trong lượt tra cũ của tài khoản thì mở lại, không tốn lượt. `--luot-cu` chỉ chụp các từ đó, dùng khi cả hai tài khoản hết lượt Magnet. Chụp từng ảnh một, xoay hai tài khoản: tài khoản Yêu cầu quét (`xray`) trước, hết lượt hoặc bị chặn (429) thì sang tài khoản chính (`bulk`); cả hai cùng bị chặn mới nghỉ 1, 2, 4, 8, 10 phút, vẫn bị chặn thì dừng, phần đã chụp vẫn lên DB. Chạy lại là chụp nốt phần thiếu. Ảnh dưới 30 ngày thì bỏ qua. Không chạy cùng lúc với `sv --magnet` |
 | `save --store=X` | Kiểm tra `ideas.json`, chấm điểm, xuất báo cáo |
 | `publish --store=X` | Đưa bản vừa `save` lên màn AI R&D (ghi DB) |
+| `go-ngach --store=X [--gui]` | Các ý trên app thuộc ngách đã phân cho team khác; có `--gui` thì gỡ khỏi danh sách, bản cũ vẫn giữ |
 | `quay-lai --store=X [--id=…]` | Xem các bản đã đưa lên app; có `--id` thì đưa bản cũ đó lên lại. Không bản nào bị xoá |
 | `nhap --store=X --ban=<tên>` | Gộp phần làm thêm vào bản đang dùng, gửi lên màn AI R&D thành **bản nháp chờ duyệt**. Team vẫn dùng bản cũ tới khi có người bấm duyệt |
 | `doi-chieu --store=X [--ban=]` | Bản đang trên app có giống file trên máy không |
