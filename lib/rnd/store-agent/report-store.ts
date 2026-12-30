@@ -5,9 +5,11 @@ import "server-only";
 import { getDatabaseClient } from "../../db";
 import { reportKeywords, type AppReport } from "./app-report";
 import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
-import { choicesOf, loadDecisions, reopenPair, saveDecision } from "./history";
+import { nicheKey } from "./scan";
+import { choicesOf, pairId, loadDecisions, reopenPair, saveDecision } from "./history";
 import type { DraftAction, DraftInfo, DraftNote, ReopenAction } from "./draft";
 import { asTips, mergeReports } from "./merge";
+import { withStock, type LiveStock } from "./stock-live";
 import { fillable, phoiKey, type FillInput, type PhoiFill } from "./phoi-fill";
 
 export interface ReportStore { id: string; name: string; createdAt: string }
@@ -24,9 +26,10 @@ export async function listReportStores(): Promise<ReportStore[]> {
 
 export async function latestReport(storeId: string): Promise<AppReport | null> {
   const sql = await getDatabaseClient();
-  const [row] = await sql<{ data: AppReport }[]>`
-    SELECT data FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
-  return row?.data ?? null;
+  const [row] = await sql<{ data: AppReport; stock: LiveStock | null }[]>`
+    SELECT data, (SELECT k.data FROM rnd_store_stock k WHERE k.store_id = ${storeId}) AS stock
+    FROM rnd_store_reports WHERE store_id = ${storeId} ORDER BY created_at DESC LIMIT 1`;
+  return row ? withStock(row.data, row.stock) : null;
 }
 
 /** Bản nháp chỉ chứa phần làm thêm; duyệt mới gộp vào bản đang dùng. */
@@ -89,6 +92,18 @@ export async function volumeShotImage(keyword: string): Promise<Buffer | null> {
   const sql = await getDatabaseClient();
   const [row] = await sql<{ image: Buffer }[]>`SELECT image FROM keyword_volume_shots WHERE marketplace = 'US' AND keyword_norm = ${keyword}`;
   return row?.image ?? null;
+}
+
+/** AI hoặc team xét từng cặp "Để sau", "Đã loại" ngày nào. Cặp không có trong lịch sử thì không có ngày. */
+export async function reviewDates(storeId: string, report: AppReport): Promise<Record<string, string>> {
+  const pairs = [...report.rejected, ...(report.later ?? [])];
+  if (!pairs.length) return {};
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ phoi: string; niche_key: string; reviewed_at: Date }[]>`
+    SELECT phoi, niche_key, reviewed_at FROM rnd_pair_history
+    WHERE store_id = ${storeId} AND reviewed_at IS NOT NULL AND status <> 'new' AND niche_key = ANY(${Array.from(new Set(pairs.map((p) => nicheKey(p.niche))))})`;
+  const at = new Map(rows.map((r) => [pairId(r.phoi, r.niche_key), r.reviewed_at] as const));
+  return Object.fromEntries(pairs.flatMap((p) => { const d = at.get(pairId(p.phoi, nicheKey(p.niche))); return d ? [[`${p.niche}|${p.phoi}`, d.toISOString()]] : []; }));
 }
 
 export async function reportChoices(storeId: string, report: AppReport): Promise<IdeaChoice[]> {

@@ -14,7 +14,7 @@ export interface DraftNote {
 }
 export interface Goods { pt: string; niches: string[] }
 /** sign: số liệu nói gì. reason: vì sao AI bỏ. reopened: người duyệt đã cho xét lại. */
-export interface Doubt extends Pair { sign: string; reason: string; reopened?: boolean }
+export interface Doubt extends Pair { sign: string; reason: string; reopened?: boolean; /** Ngày AI xét; thiếu thì là ngày của bản nháp. */ at?: string }
 export interface DraftInfo { at: string; note: DraftNote }
 /** `at` là bản người duyệt đang xem: có bản mới hơn thì không duyệt nhầm. */
 export interface DraftAction { storeId: string; at: string; action: "approve" | "discard"; reason: string | null }

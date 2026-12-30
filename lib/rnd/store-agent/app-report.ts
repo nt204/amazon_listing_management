@@ -9,6 +9,8 @@ export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" |
   image: string | null;
   /** Nhãn "300+ bought in past month" trên trang 1 Amazon; thiếu = chưa thấy nhãn. */
   bought?: number;
+  /** Lần quét gần nhất có mẫu này. */
+  scannedAt?: string | null;
   /** Chỉ ghi ở mẫu tham khảo, vì ở đó mỗi mẫu một phôi, một chất liệu. */
   pt?: string; material?: string;
 }
@@ -53,6 +55,8 @@ export interface AppIdea {
   phoiPrice?: IdeaPrice | null;
   /** Ý do lượt AI làm thêm đưa vào để tham khảo, chưa ai chọn. Màn hình ghi nhỏ "Gợi ý" tới khi team quyết định. */
   tip?: boolean;
+  /** Số bán và thị trường của ý này tính tới ngày nào. Thiếu = bản lập trước 30/12/2026. */
+  asOf?: { sales: string | null; market: string | null };
   /** Ngày đưa gợi ý vào. */
   tipAt?: string;
   /** Phôi dễ hay khó có. Thiếu = bản lập trước 30/12/2026. */
@@ -121,7 +125,7 @@ export function appReport(d: ReportData, products: ProductResult[], pairs: PairR
       total: products.length, win: count("win"), win_weak: count("win_weak"), profit: count("profit"), new: count("new"), lose: count("lose"),
       no_sale: count("no_sale"), past: count("past"),
     },
-    phoi: d.phoi, ideas: d.ideas.map((i) => ideaOf(i, images, seen)), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), about: d.about, rejected: d.rejected, later: d.later ?? [], stopRule: d.stopRule, stock: d.stock ?? null,
+    phoi: d.phoi, ideas: d.ideas.map((i) => ({ ...ideaOf(i, images, seen), asOf: { sales: d.openTo ?? null, market: marketDate } })), wins: pairs.filter((p) => p.verdict === "win").map(pairOf), about: d.about, rejected: d.rejected, later: d.later ?? [], stopRule: d.stopRule, stock: d.stock ?? null,
   };
 }
 

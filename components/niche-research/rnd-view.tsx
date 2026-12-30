@@ -20,7 +20,7 @@ import { ExportButton } from "./rnd-export";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
 
-interface RndResponse { /** Có bản nháp chờ duyệt; isDraft = report đang là phần ý mới của bản nháp đó. */ draft: DraftInfo | null; isDraft: boolean; stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[]; fills: PhoiFill[]; shots: Record<string, VolumeShot> }
+interface RndResponse { /** Có bản nháp chờ duyệt; isDraft = report đang là phần ý mới của bản nháp đó. */ draft: DraftInfo | null; isDraft: boolean; stores: ReportStore[]; storeId: string | null; report: AppReport | null; choices: IdeaChoice[]; fills: PhoiFill[]; shots: Record<string, VolumeShot>; /** "ngách|phôi" → ngày xét, của mục Để sau và Đã loại. */ reviewed?: Record<string, string> }
 
 /** Từ khoá đã có ảnh chụp biểu đồ Helium 10. */
 const Shots = createContext<Record<string, VolumeShot>>({});
@@ -40,6 +40,16 @@ const idOf = (i: AppIdea) => `rnd-${`${i.direction}-${i.niche}-${i.phoi}`.replac
 const ageText = (days: number | null) =>
   days == null ? "chưa rõ tuổi" : days <= 365 ? `${Math.max(1, Math.round(days / 30))} tháng tuổi` : `${(days / 365).toFixed(1)} năm tuổi`;
 const thumb = (url: string) => url.replace(/\._[^/]*_\.(jpg|png)$/i, "._AC_UL400_.$1");
+
+const lastThree = (month: number) => (month > 3 ? `T${month - 2}–T${month}` : "3 tháng");
+/** Khoảng ngày quét của các mẫu đang hiện; bản cũ không ghi từng mẫu thì dùng ngày quét chung. */
+function scanText(samples: AppSample[], market: string | null): string | null {
+  const days = samples.flatMap((a) => (a.scannedAt ? [a.scannedAt] : [])).sort();
+  if (!days.length) return market && `Quét tới ${shortDay(market)}`;
+  const [from, to] = [shortDay(days[0]), shortDay(days.at(-1)!)];
+  return from === to ? `Quét ${from}` : `Quét ${from} – ${to}`;
+}
+const DateOf = ({ at }: { at?: string }) => at && <span className="ml-1.5 whitespace-nowrap text-[12px] text-slate-700">{day(at)}</span>;
 
 /** Màu có nghĩa: xanh = đạt / nên làm, vàng = yếu / test nhỏ, đỏ = chưa đạt / rủi ro, xám = tham khảo. */
 const GOOD = "bg-[#236E41] text-white";
@@ -80,11 +90,11 @@ const Pill = ({ cls, children }: { cls: string; children: React.ReactNode }) => 
 );
 
 /** Một mục của ý: thanh tiêu đề có màu, kèm kết quả chấm của chính mục đó. */
-const Part = ({ title, icon: Mark, tone, gate, tag, help, children }: { title: string; icon: Icon; tone: keyof typeof TONE; gate?: Gate; /** Nhãn xám cho mục không chấm điểm. */ tag?: string; /** Nút hỏi ở góc phải; bảng giải thích thò ra ngoài khung nên khung không được cắt. */ help?: React.ReactNode; children: React.ReactNode }) => (
+const Part = ({ title, icon: Mark, tone, gate, tag, date, help, children }: { /** Số liệu tính tới lúc nào. */ date?: string | null; title: string; icon: Icon; tone: keyof typeof TONE; gate?: Gate; /** Nhãn xám cho mục không chấm điểm. */ tag?: string; /** Nút hỏi ở góc phải; bảng giải thích thò ra ngoài khung nên khung không được cắt. */ help?: React.ReactNode; children: React.ReactNode }) => (
   <section className={`${cardCls} min-w-0 ${help ? "" : "overflow-hidden"}`}>
     <div className={`relative flex items-center gap-2 rounded-t-[7px] border-b px-4 py-2.5 text-[15px]/[20px] font-bold sm:px-5 ${TONE[tone]}`}>
       <Mark size={18} aria-hidden="true" className="shrink-0" />
-      <h4 className="min-w-0 flex-1">{title}</h4>
+      <h4 className="min-w-0 flex-1">{title}{date && <span className="ml-2 inline-block text-[12px]/[16px] font-medium">{date}</span>}</h4>
       {gate && <Pill cls={GATE[gate.state].pill}>{GATE[gate.state].text}</Pill>}
       {tag && <Pill cls={NEUTRAL}>{tag}</Pill>}
       {help}
@@ -119,6 +129,7 @@ function shotOf(shots: Record<string, VolumeShot>, keyword: string) {
     <a href={src} target="_blank" rel="noreferrer" className="mb-3 mt-1 block w-fit rounded-lg border border-slate-200 bg-white p-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-700">
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img src={src} width={shot.width} height={shot.height} alt={`Biểu đồ lượt tìm "${keyword}" trên Helium 10, chụp ngày ${day(shot.at)}`} className="h-auto w-full max-w-[600px]" />
+      <span className="block px-1 pt-1 text-[12px]/[16px] text-slate-700">Chụp {day(shot.at)}</span>
     </a>
   );
 }
@@ -225,7 +236,7 @@ function priceText(i: AppIdea) {
 }
 
 /** Giải thích ô Giá: lấy mẫu nào, tính ra sao, giá store từ đâu. */
-function PriceWhy({ i, year }: { i: AppIdea; year: number }) {
+function PriceWhy({ i, year, scanned }: { i: AppIdea; year: number; scanned: string | null }) {
   const p = i.phoiPrice;
   const pair = i.base.find((b) => b.niche === i.niche && b.phoi === i.phoi && b.price != null);
   const old = i.samples.filter((a) => a.price != null && (i.marketPrice == null || (measured(a) && a.sales >= STRONG_SALES)));
@@ -233,7 +244,7 @@ function PriceWhy({ i, year }: { i: AppIdea; year: number }) {
   const total = p ? p.count : old.length;
   return (
     <>
-      <p className="font-bold">Giá này lấy thế nào</p>
+      <p className="font-bold">Giá này lấy thế nào{scanned && <span className="ml-2 font-medium text-slate-700">{scanned}</span>}</p>
       <p className="mt-1">
         {p?.scope === "niche" ? <>Lấy các mẫu <b>{i.phoi}</b> đúng ngách <b>{i.niche}</b>, bán từ {STRONG_SALES} cái/tháng. </>
           : p ? <>Ngách <b>{i.niche}</b> {p.near.length ? `mới có ${p.near.length} mẫu ${i.phoi}` : `chưa có mẫu ${i.phoi} nào`} bán từ {STRONG_SALES} cái/tháng{p.near.length > 0 && ` (${p.near.map((a) => money(a.price, 2)).join(", ")})`}, nên lấy mẫu <b>{i.phoi}</b> ở mọi ngách. Số này chỉ cho biết mặt bằng giá của phôi. </> : i.marketPrice != null ? <>Lấy các mẫu cùng ngách bán từ {STRONG_SALES} cái/tháng, có lẫn loại khác với phôi của store. </> : <>Chưa có mẫu nào đo được bán từ {STRONG_SALES} cái/tháng, nên lấy mọi mẫu tìm thấy. </>}
@@ -385,6 +396,8 @@ function bothSides({ gates, base }: AppIdea): string {
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
 function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; team: Choices }) {
+  // Gợi ý thêm sau ngày lập báo cáo mà không ghi ngày thì không mượn ngày của báo cáo
+  const { sales, market } = idea.asOf ?? (idea.tip ? { sales: null, market: null } : { sales: report.openTo ?? null, market: report.marketDate });
   const selling = idea.direction === "hien_co" || idea.direction === "them_mau";
   // Cặp đang win mà ít người khác bán chạy thì không phải điểm trừ
   const marketInfo = selling && idea.gates.own.state === "pass" && idea.gates.market.state === "fail";
@@ -393,7 +406,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
     { ask: "Khách có tìm không", icon: MagnifyingGlassIcon, ...GATE[idea.gates.search.state], found: idea.gates.search.note },
     idea.gates.crowd ? { ask: "Còn ít người bán không", icon: ShoppingCartIcon, ...GATE[idea.gates.crowd.state], found: idea.gates.crowd.note }
       : { ask: "Amazon có bán chạy không", icon: ShoppingCartIcon, ...(marketInfo ? INFO : GATE[idea.gates.market.state]), found: selling ? bothSides(idea) : idea.gates.market.note },
-    { ask: "Giá", icon: TagIcon, ...INFO, found: priceText(idea), why: <PriceWhy i={idea} year={report.year} /> },
+    { ask: "Giá", icon: TagIcon, ...INFO, found: priceText(idea), why: <PriceWhy i={idea} year={report.year} scanned={scanText(idea.samples, market)} /> },
   ];
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
@@ -440,9 +453,9 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
         </div>
       )}
       {idea.cost && <CostPart idea={idea} cost={idea.cost} team={team} />}
-      <Part title="Số bán của store" icon={StorefrontIcon} tone="store" gate={idea.gates.own}>
+      <Part title="Số bán của store" icon={StorefrontIcon} tone="store" date={`T1–T${report.lastMonth}/${report.year}${sales ? `, tới ${shortDay(sales)}` : ""}`} gate={idea.gates.own}>
         {idea.like && idea.like.tested > 0 && <LikeBlock like={idea.like} />}
-        <NumberTable head={["Cặp gốc của store", "Kết quả", "Bán", "Lãi", "Lãi/cái", "Lãi 3 tháng"]}
+        <NumberTable head={["Cặp gốc của store", "Kết quả", "Bán", "Lãi", "Lãi/cái", `Lãi ${lastThree(report.lastMonth)}`]}
           rows={idea.base.map((p) => ({ key: `${p.niche}|${p.phoi}`, cells: [
             `${p.niche} × ${p.phoi}`, <Pill key="v" cls={verdictCls(p.verdict)}>{VERDICT_VI[p.verdict]}</Pill>, n(p.q), money(p.profit), money(p.perItem, 2), money(p.recentProfit),
           ] }))} />
@@ -471,7 +484,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> {idea.demand ? "SellerSprite đếm khác Helium 10 nên số không bằng bảng trên." : "Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn."}</span>}</p>
         </div>
       </Part>
-      <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" gate={idea.gates.crowd ?? (marketInfo ? undefined : idea.gates.market)} tag={!idea.gates.crowd && marketInfo ? INFO.text : undefined}>
+      <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" date={scanText(idea.samples, market)} gate={idea.gates.crowd ?? (marketInfo ? undefined : idea.gates.market)} tag={!idea.gates.crowd && marketInfo ? INFO.text : undefined}>
         <p>
           {idea.crowd != null && idea.gates.crowd
             ? `Hàng của người khác, không phải của store. Dữ liệu quét có ${n(idea.crowd)} mẫu cho ngách này tính mọi chất liệu, trong đó ${n(idea.listings)} mẫu đúng chất liệu và cùng tầm giá với store. Amazon thật có nhiều hơn số quét được.`
@@ -481,7 +494,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
         <Samples samples={idea.samples} />
       </Part>
       {idea.refs && idea.refs.same.length + idea.refs.other.length > 0 && (
-        <Part title="Tham khảo để redesign" icon={LightbulbIcon} tone="ref" tag="Không tính điểm">
+        <Part title="Tham khảo để redesign" icon={LightbulbIcon} tone="ref" date={scanText([...idea.refs.same, ...idea.refs.other], market)} tag="Không tính điểm">
           <p>
             Mẫu bán từ {STRONG_SALES} cái/tháng, để xem có vẽ lại lên {idea.phoi} được không. Giá vốn và lãi khác nên không đưa vào phần chấm ở trên.
           </p>
@@ -544,10 +557,10 @@ function CostPart({ idea, cost, team }: { idea: AppIdea; cost: NonNullable<AppId
       {note && <p className="mb-3 mt-1 max-w-[100ch] text-slate-700">{note}</p>}
       {cost.sups.length > 0 ? (
         <div className={`sm:max-w-[920px] ${cases.length || note ? "mt-3 border-t border-slate-200 pt-2" : ""}`}>
-          <NumberTable minWidth="min-w-[720px]" head={["Sup", "Giá vốn/cái", "MOQ", "Cân nặng", "Kích thước", "Thời gian"]}
+          <NumberTable minWidth="min-w-[720px]" head={["Sup", "Giá vốn/cái", "MOQ", "Cân nặng", "Kích thước", "Thời gian", "Cập nhật"]}
             rows={cost.sups.map((s, i) => ({ key: `${s.sup}|${s.name}|${i}`, cells: [
               <><span className="font-bold">{s.sup}:</span> {s.name}{s.status && s.status !== "Đang bán" && ` (${s.status.toLowerCase()})`}</>,
-              money(s.price, 2), n(s.moq), s.weight ?? "–", s.size ?? "Chưa ghi", s.lead ?? "–",
+              money(s.price, 2), n(s.moq), s.weight ?? "–", s.size ?? "Chưa ghi", s.lead ?? "–", fullDay(s.updated),
             ] }))} />
         </div>
       ) : <p className="font-medium">File sup chưa có phôi này.</p>}
@@ -675,9 +688,9 @@ function IdeaList({ report, review, choices, current, onOpen }: { report: AppRep
   );
 }
 
-const Fold = ({ title, children }: { title: string; children: React.ReactNode }) => (
+const Fold = ({ title, date, children }: { title: string; date?: string | null; children: React.ReactNode }) => (
   <details className={cardCls}>
-    <summary className={`cursor-pointer px-4 py-3 sm:px-5 ${headCls}`}>{title}</summary>
+    <summary className={`cursor-pointer px-4 py-3 sm:px-5 ${headCls}`}>{title}{date && <span className="ml-2 inline-block text-[12px]/[16px] font-medium text-slate-700">{date}</span>}</summary>
     <div className="overflow-x-auto border-t border-slate-200 px-4 py-3 sm:px-5">{children}</div>
   </details>
 );
@@ -689,7 +702,7 @@ function StockFold({ stock }: { stock: StockAlert[] }) {
     ["Hết trước Noel, chỉ mới thấy bán cuối năm: mùa sau nhập nhiều hơn", stock.filter((x) => x.kind === "next")],
   ];
   return (
-    <Fold title={`Mẫu có lãi mà hết hoặc sắp hết hàng (${stock.length}), số kho ngày ${shortDay(stock[0].asOf)}`}>
+    <Fold title={`Mẫu có lãi mà hết hoặc sắp hết hàng (${stock.length})`} date={`Kho ${shortDay(stock[0].asOf)}`}>
       <div className="space-y-5">
         {groups.map(([title, list]) => list.length > 0 && (
           <section key={title}>
@@ -721,7 +734,7 @@ function StockFold({ stock }: { stock: StockAlert[] }) {
   );
 }
 
-function Report({ report, draft, onReviewed, team }: { report: AppReport; draft: DraftInfo | null; onReviewed: () => void; team: Choices }) {
+function Report({ report, reviewed, draft, onReviewed, team }: { report: AppReport; reviewed: Record<string, string>; draft: DraftInfo | null; onReviewed: () => void; team: Choices }) {
   const review = useReview(team.storeId, draft, onReviewed);
   const { same = [], goods = [] } = (!draft?.note.added.length && draft?.note) || {};
   const p = report.products;
@@ -752,7 +765,7 @@ function Report({ report, draft, onReviewed, team }: { report: AppReport; draft:
         </dl>
         {notes.length > 1 ? (
           <div>
-            <h3 className={headCls}>Nên làm trước</h3>
+            <h3 className={headCls}>Nên làm trước <span className="ml-1 text-[12px]/[16px] font-medium text-slate-700">{day(report.generatedAt)}</span></h3>
             <ol className="mt-2 max-w-[100ch] list-decimal space-y-1.5 pl-5">{notes.map((x) => <li key={x}>{x}</li>)}</ol>
           </div>
         ) : notes.length === 1 && <p className="max-w-[100ch]">{notes[0]}</p>}
@@ -792,8 +805,8 @@ function Report({ report, draft, onReviewed, team }: { report: AppReport; draft:
           ))}
         </ul>
       </Fold>
-      <Fold title={`Mọi cặp ngách × phôi đang WIN (${report.wins.length})`}>
-        <NumberTable minWidth="min-w-[640px]" head={["Ngách × phôi", "SKU win/đã test", "Bán", "Lãi", "Lãi/cái", "ROI", "Lãi 3 tháng"]}
+      <Fold title={`Mọi cặp ngách × phôi đang WIN (${report.wins.length})`} date={`T1–T${report.lastMonth}/${report.year}${report.openTo ? `, tới ${shortDay(report.openTo)}` : ""}`}>
+        <NumberTable minWidth="min-w-[640px]" head={["Ngách × phôi", "SKU win/đã test", "Bán", "Lãi", "Lãi/cái", "ROI", `Lãi ${lastThree(report.lastMonth)}`]}
           rows={report.wins.map((w) => ({ key: `${w.niche}|${w.phoi}`, cells: [
             `${w.niche} × ${w.phoi}`, `${w.winSkus}/${w.tested}`, n(w.q), money(w.profit), money(w.perItem, 2), w.roi == null ? "–" : `${Math.round(w.roi * 100)}%`, money(w.recentProfit),
           ] }))} />
@@ -802,14 +815,14 @@ function Report({ report, draft, onReviewed, team }: { report: AppReport; draft:
         <Fold title={`Để sau, còn thiếu thông tin (${report.later.length})`}>
           <ul className="space-y-1.5">{report.later.map((r) => (
             <li key={`${r.niche}|${r.phoi}`} className="max-w-[100ch]">
-              <span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}{r.orders ? ` ${laterOrders(r.orders)}` : ""} <span className="font-bold text-slate-900">Còn thiếu:</span> {r.missing}
+              <span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}{r.orders ? ` ${laterOrders(r.orders)}` : ""} <span className="font-bold text-slate-900">Còn thiếu:</span> {r.missing}<DateOf at={reviewed[`${r.niche}|${r.phoi}`]} />
             </li>
           ))}</ul>
         </Fold>
       )}
       {report.rejected.length > 0 && (
         <Fold title={`Đã xét và loại (${report.rejected.length})`}>
-          <ul className="space-y-1.5">{report.rejected.map((r) => <li key={`${r.niche}|${r.phoi}`} className="max-w-[100ch]"><span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}</li>)}</ul>
+          <ul className="space-y-1.5">{report.rejected.map((r) => <li key={`${r.niche}|${r.phoi}`} className="max-w-[100ch]"><span className="font-medium text-slate-900">{r.niche} × {r.phoi}:</span> {r.reason}<DateOf at={reviewed[`${r.niche}|${r.phoi}`]} /></li>)}</ul>
         </Fold>
       )}
       {report.about && <Fold title="Số liệu lấy từ đâu, đọc thế nào"><p className="max-w-[100ch]">{report.about}</p></Fold>}
@@ -851,7 +864,7 @@ export function RndView() {
         )}
         {error ? <p role="alert" className={`${cardCls} px-4 py-6 text-red-700`}>{error}</p>
           : !data || (data.report && !ready) ? <p className={`${cardCls} flex items-center gap-2 px-4 py-6 text-slate-800`}><CircleNotchIcon size={18} className="animate-spin" /> Đang tải báo cáo…</p>
-            : data.report ? <Shots value={data.shots}><Report key={`${data.storeId}${data.isDraft ? data.draft?.at : ""}`} report={data.report} draft={data.draft} onReviewed={() => setReload((k) => k + 1)} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled, draft: data.isDraft }} /></Shots>
+            : data.report ? <Shots value={data.shots}><Report key={`${data.storeId}${data.isDraft ? data.draft?.at : ""}`} report={data.report} reviewed={data.reviewed ?? {}} draft={data.draft} onReviewed={() => setReload((k) => k + 1)} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled, draft: data.isDraft }} /></Shots>
               : <p className={`${cardCls} px-4 py-6 text-slate-800`}>Chưa có store nào có báo cáo R&D.</p>}
       </div>
     </NicheChristmasShell>

@@ -5,12 +5,12 @@ import { useState } from "react";
 import { CircleNotchIcon } from "@phosphor-icons/react";
 import type { Doubt, DraftInfo } from "@/lib/rnd/store-agent/draft";
 import { plain, primary } from "./rnd-decision";
-import { cardCls, json, sendJson } from "./scan-ui";
+import { cardCls, json, sendJson, TZ } from "./scan-ui";
 
 export const reviewId = (d: Pick<Doubt, "niche" | "phoi">) => `duyet|${d.niche}|${d.phoi}`;
 
 export interface Review {
-  list: Doubt[]; reopened: (d: Doubt) => boolean; busy: string | null; error: string | null;
+  at: string; list: Doubt[]; reopened: (d: Doubt) => boolean; busy: string | null; error: string | null;
   reopen: (d: Doubt) => Promise<void>; finish: () => Promise<void>;
 }
 
@@ -32,7 +32,7 @@ export function useReview(storeId: string, draft: DraftInfo | null, onDone: () =
     }
   };
   return {
-    list: draft.note.doubt, busy, error,
+    at: draft.at, list: draft.note.doubt, busy, error,
     reopened: (d) => Boolean(d.reopened) || done.includes(reviewId(d)),
     reopen: (d) => send(reviewId(d), { action: "reopen", niche: d.niche, phoi: d.phoi }, () => setDone((x) => [...x, reviewId(d)])),
     finish: () => send("finish", { action: "approve", reason: null }, onDone),
@@ -74,7 +74,7 @@ export function ReviewSection({ review, current, onOpen }: { review: Review; cur
 export function ReviewDetail({ review, item }: { review: Review; item: Doubt }) {
   return (
     <article className={`${cardCls} space-y-4 px-4 py-4 sm:px-5`}>
-      <h2 className="text-[16px]/[24px] font-bold text-slate-900">{item.niche} × {item.phoi}</h2>
+      <h2 className="text-[16px]/[24px] font-bold text-slate-900">{item.niche} × {item.phoi} <span className="ml-1 text-[12px]/[16px] font-medium text-slate-700">Xét {new Date(item.at ?? review.at).toLocaleDateString("vi-VN", { timeZone: TZ })}</span></h2>
       <div className="max-w-[88ch] space-y-3">
         <div><h3 className="font-bold text-slate-900">Số liệu tốt ở chỗ</h3><p>{item.sign}</p></div>
         <div><h3 className="font-bold text-slate-900">Vì sao AI bỏ</h3><p>{item.reason || "Không ghi lý do."}</p></div>

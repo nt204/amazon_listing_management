@@ -37,7 +37,7 @@
 //   … publish  --store=X [--ban=v2]                                  đưa bản vừa save lên màn AI R&D trong app (ghi DB)
 //   … quay-lai --store=X [--id=<8 ký tự đầu>]                       xem các bản đã đưa lên app; có --id thì đưa bản đó lên lại
 //   --ban=<tên>: làm trong thư mục con <STORE>/<tên>/ để không đè bản đang dùng
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 
@@ -77,6 +77,7 @@ import { LOW_DAYS, stockAlerts, stockNote, stockNow, stockState, withPace, type 
 import { boughtBy, boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import { appReport, chartKeywords, sourceText, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
+import { stockKey, type LiveStock } from "../lib/rnd/store-agent/stock-live";
 import { decisionLabel, DIRECTION_VI, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
 const YEAR = Number(process.env.RND_YEAR || 2026);
@@ -690,6 +691,36 @@ async function boughtCommand() {
 }
 
 /** Tồn kho và mẫu nào hết hàng: hỏi ở đây trước khi viết "ngừng bán", "hết khách" hay "có lẽ hết hàng". */
+/** Tính lại tồn kho cho mọi store đã có báo cáo rồi ghi cho app. Lần lượt từng store, một store hỏng không chặn store sau. */
+async function dailyStockCommand() {
+  const stores = await sql<{ id: string; name: string }[]>`SELECT id, name FROM stores WHERE status = 'active' AND id IN (SELECT store_id FROM rnd_store_reports) ORDER BY name`;
+  const write = postgres(url, { max: 1, connect_timeout: 20 });
+  try {
+    for (const s of stores) {
+      try {
+        const store = { ...s, dir: join(ROOT, s.name) };
+        mkdirSync(store.dir, { recursive: true });
+        rmSync(join(store.dir, "ton-kho-ngay.json"), { force: true });
+        const { products, stock } = await loadStore(store);
+        const asOf = [...stock.values()].map((x) => x.asOf).sort().at(-1);
+        if (!asOf) { console.log(`${s.name}: chưa có dữ liệu tồn kho`); continue; }
+        const groups = new Map<string, StockPace[]>();
+        for (const p of products) { const x = stock.get(p.sku.toUpperCase()); if (x) groups.set(stockKey(p), [...(groups.get(stockKey(p)) ?? []), x]); }
+        const notes = Object.fromEntries([...groups].map(([key, list]) => [key, stockNote(list)] as const).filter(([, note]) => note));
+        const live: LiveStock = { alerts: stockAlerts(products, stock), notes };
+        await write`INSERT INTO rnd_store_stock (store_id, as_of, data) VALUES (${s.id}, ${asOf}, ${write.json(JSON.parse(JSON.stringify(live)))})
+          ON CONFLICT (store_id) DO UPDATE SET as_of = EXCLUDED.as_of, data = EXCLUDED.data, updated_at = NOW()`;
+        console.log(`${s.name}: số kho ngày ${asOf}, ${live.alerts.length} mẫu hết hoặc sắp hết`);
+      } catch (error) {
+        console.error(`(!) ${s.name}: ${error instanceof Error ? error.message : error}`);
+        process.exitCode = 1;
+      }
+    }
+  } finally {
+    await write.end({ timeout: 2 });
+  }
+}
+
 async function stockCommand() {
   const store = await storeOf();
   const { products, stock } = await loadStore(store);
@@ -1441,7 +1472,8 @@ async function draftCommand() {
   const rest = restLine(left?.rest ?? 0);
   // Đợt không ra ý nào vẫn gửi khi có cặp đáng soát, miễn app đã có báo cáo của store
   const found = await batchDoubts(store, dir);
-  const doubt = found.doubt.filter((d) => !lockedBy(d.niche, store.name, teams)), doubtTotal = found.total - (found.doubt.length - doubt.length);
+  const checkedAt = new Date().toISOString();
+  const doubt = found.doubt.filter((d) => !lockedBy(d.niche, store.name, teams)).map((d) => ({ ...d, at: checkedAt })), doubtTotal = found.total - (found.doubt.length - doubt.length);
   const scanned = join(store.dir, "scan.json");
   const goods = existsSync(scanned) ? ((JSON.parse(readFileSync(scanned, "utf8")) as { unlisted?: Goods[] }).unlisted ?? []).slice(0, GOODS_SHOWN) : [];
   if (direct) {
@@ -1892,6 +1924,9 @@ async function saveCommand() {
   const images = new Map(imgs.map((i) => [i.asin, i.image ?? ""]));
   for (const h of Object.values(pages).flatMap((p) => p.hits)) if (h.image && !images.get(h.asin)) images.set(h.asin, h.image);
   const app = appReport(data, products, pairs, images, marketDate, seenPages);
+  const scannedAt = new Map(asins.length ? (await sql<{ asin: string; d: string | null }[]>`
+    SELECT i.asin, max(r.finished_at)::date::text AS d FROM niche_research_items i JOIN niche_research_runs r ON r.id = i.run_id WHERE i.asin = ANY(${asins}) GROUP BY 1`).map((r) => [r.asin, r.d]) : []);
+  for (const a of app.ideas.flatMap((i) => [...i.samples, ...(i.refs?.same ?? []), ...(i.refs?.other ?? [])])) a.scannedAt = scannedAt.get(a.asin) ?? null;
   const owners = await loadOwners();
   for (const i of app.ideas) i.source = phoiSource(i.phoi, store.name, owners);
   const issues = reviewReport(app, products);
@@ -2015,7 +2050,7 @@ async function dropTakenCommand() {
 }
 
 const commands: Record<string, () => unknown> = {
-  sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
+  sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, kho: dailyStockCommand, market: marketCommand,
   phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "dua-lich-su": pushHistoryCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "go-ngach": dropTakenCommand, "quay-lai": restoreCommand,
 };
 
