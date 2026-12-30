@@ -21,6 +21,10 @@ const NOT_ONE_GOODS = new Set("gift|gifts|gift set|gift basket|gift box|gift bag
 export interface UnknownPair { phoi: string; niche: string; gift: number; ask: string[] }
 /** Mỗi cặp hỏi tối đa chừng này câu. */
 const MAX_ASK = 4;
+const callsOf = (nicheText: string) => nicheText.split("|").map((t) => t.replace(/"/g, "").trim().toLowerCase()).filter(Boolean);
+const phrases = (calls: string[], say: string[]) => calls.flatMap((c) => say.map((s) => `${c} ${s}`)).slice(0, MAX_ASK);
+/** Các câu "ngách + món" phải tra để biết có ai gọi đúng món không. */
+export const askPhrases = (nicheText: string, phoi: string): string[] => phrases(callsOf(nicheText), phoiMarket(phoi)?.say ?? [phoi.toLowerCase()]);
 
 export interface PhoiScan {
   items: ScanItem[];
@@ -52,7 +56,7 @@ export function scanPhoi(input: {
   const niches = Array.from(groups, ([key, wins]) => {
     const name = [...wins].sort((a, b) => b.totals.profit - a.totals.profit)[0].niche;
     const alts = (nicheText[name] ?? name).split("|").map((t) => Array.from(new Set(tokens(t)))).filter((w) => w.length > 0);
-    return { key, name, calls: (nicheText[name] ?? name).split("|").map((t) => t.replace(/"/g, "").trim().toLowerCase()).filter(Boolean), alts, words: Array.from(new Set(tokens(name))), kind: kindOf(name, nicheKinds), winsOn: Array.from(new Set(wins.map((w) => w.phoi))) };
+    return { key, name, calls: callsOf(nicheText[name] ?? name), alts, words: Array.from(new Set(tokens(name))), kind: kindOf(name, nicheKinds), winsOn: Array.from(new Set(wins.map((w) => w.phoi))) };
   }).filter((n) => n.alts.length > 0 && !isVague(n.words) && !ipRiskOf(n.name) && !makerOf(n.name));
 
   // Phôi store đã làm giữ đúng tên ở Bảng mã; món chưa làm lấy tên chung của loại hàng
@@ -141,7 +145,7 @@ export function scanPhoi(input: {
       // Món chưa khai báo chỉ xét ngách có mua nó, hoặc ngách được mang sang
       if (only && !only.has(n.name) && !carry) { steps.noSearch += 1; continue; }
       if (reach < 0.2 && here.strongHere < BUYS_IT && !sure && !buys && !carry) {
-        const ask = won && !here.item.length && gift >= rule.gift ? n.calls.flatMap((c) => m.say.map((s) => `${c} ${s}`)).slice(0, MAX_ASK).filter((k) => !asked.has(k)) : [];
+        const ask = won && !here.item.length && gift >= rule.gift ? phrases(n.calls, m.say).filter((k) => !asked.has(k)) : [];
         if (ask.length) { steps.unknown += 1; unknown.push({ phoi, niche: n.name, gift, ask }); } else steps.noSearch += 1;
         continue;
       }
