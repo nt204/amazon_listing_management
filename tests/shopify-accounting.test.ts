@@ -84,10 +84,12 @@ test("profit theo ngày: trừ base cost một lần, refund vào ngày hoàn, b
       txn({ id: "5", date: "2026-12-09", type: "marketplace sales tax", amount: -2.52, fee: 0, net: -2.52, isFirstCharge: false }),
     ],
     [line({ quantity: 3 }), line({ sku: "", isTip: true })],
-    [{ storeId: 1, orderCode: "rv1", cost: 6.3 }, { storeId: 1, orderCode: "rv1", cost: 7.1 }],
+    [{ storeId: 1, orderCode: "rv1", cost: 6.3, factory: "Printbelle" }, { storeId: 1, orderCode: "rv1", cost: 7.1, factory: "Printbelle" }],
     [{ storeId: 1, sku: "a", mockup: "", picMkt: "Thuan" }],
   );
   assert.deepEqual(rows[0].picMkt, ["Thuan"]);
+  assert.deepEqual(rows[0].sup, ["Printbelle"]);
+  assert.deepEqual(rows[1].sup, []);
   const [d1, d2, d3] = buildDays(rows, [{ storeId: 1, date: "2026-12-08", campaign: "", spend: 20, revenue: 0 }, { storeId: 1, date: "2026-12-10", campaign: "", spend: 5, revenue: 0 }]);
   assert.deepEqual(
     [d1.revenue, d1.shopifyFee, d1.baseCost, d1.adsFee, d1.profit, d1.orders, d1.units, d1.missingCost],

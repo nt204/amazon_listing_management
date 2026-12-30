@@ -80,6 +80,7 @@ export interface ShopifyFeeRow {
   missingCost: boolean;
   isFirstCharge: boolean;
   units: number;
+  sup: string[];
   picMkt: string[];
 }
 

@@ -27,6 +27,7 @@ export interface CostInput {
   storeId: number;
   orderCode: string;
   cost: number;
+  factory?: string | null;
 }
 export interface AdsInput {
   storeId: number;
@@ -88,6 +89,7 @@ export function buildFeeRows(txns: TxnInput[], lines: LineInput[], costs: CostIn
       missingCost: t.isFirstCharge && !orderCosts,
       isFirstCharge: t.isFirstCharge,
       units: t.isFirstCharge ? products.reduce((s, l) => s + l.quantity, 0) : 0,
+      sup: t.isFirstCharge && orderCosts ? [...new Set(orderCosts.map((c) => c.factory ?? "").filter(Boolean))] : [],
       picMkt: [...new Set(skus.map((sku) => mapBySku.get(skuKey(t.storeId, sku))?.picMkt ?? "").filter(Boolean))],
     };
   });

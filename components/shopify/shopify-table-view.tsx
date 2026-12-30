@@ -64,6 +64,7 @@ const COLUMNS: Record<TableTab, Col[]> = {
       text: (r) => (fee(r).missingCost ? "Chưa nhập" : fee(r).baseCost == null ? "" : amount2(fee(r).baseCost!)),
       render: (r) => (fee(r).missingCost ? <span className="font-semibold text-amber-700">Chưa nhập</span> : fee(r).baseCost == null ? null : amount2(fee(r).baseCost!)),
     }),
+    textColumn("sup", "Sup", (r) => fee(r).sup.join(", "), { width: 120 }),
     textColumn("picMkt", "PIC MKT", (r) => fee(r).picMkt.join(", ")),
   ],
   skumap: [str("sku", "SKU", 240), str("store", "Store"), str("mockup", "Mockup", 160), str("pic_mkt", "PIC MKT", 140), str("pic_idea", "PIC Idea", 140)],
@@ -83,7 +84,7 @@ const PASTE_TABS: Partial<Record<TableTab, PasteKind>> = { ads: "ads", basecost:
 const DATE_TABS = new Set<TableTab>(["orders", "transactions", "ads", "fees"]);
 const SEARCH_HINT: Record<TableTab, string> = {
   orders: "Tìm mã đơn, SKU", transactions: "Tìm mã đơn, loại", ads: "Tìm campaign", basecost: "Tìm mã đơn",
-  fees: "Tìm mã đơn, SKU, PIC", skumap: "Tìm SKU, mockup, PIC",
+  fees: "Tìm mã đơn, SKU, Sup, PIC", skumap: "Tìm SKU, mockup, PIC",
 };
 const DATE_PRESETS = ["all", "today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year"];
 

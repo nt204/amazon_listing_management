@@ -39,7 +39,8 @@ export interface RangeFilter {
  * Đơn xưởng hủy / hoàn 100% tính 0 đồng như bên FBM.
  */
 const allBaseCosts = (sql: Sql) => sql`(
-  SELECT b.id::text AS id, b.store_id, b.order_code, b.raw_code, b.is_reship, b.cost, 'Shopify' AS source, NULL::text AS factory, FALSE AS cancelled
+  SELECT b.id::text AS id, b.store_id, b.order_code, b.raw_code, b.is_reship, b.cost, 'Shopify' AS source,
+    CASE WHEN b.updated_by = 'printbelle-api' THEN 'Printbelle' ELSE NULL END AS factory, FALSE AS cancelled
   FROM shopify_base_costs b
   UNION ALL
   SELECT 'fbm-' || f.order_id, f.store_id, f.order_code, f.order_id, f.is_reship,
@@ -85,7 +86,7 @@ async function loadRange(filter: RangeFilter) {
       FROM shopify_order_lines WHERE order_code = ANY(${codes}::text[]) ORDER BY store_id, order_code, line_no
     `,
     sql<CostInput[]>`
-      SELECT store_id AS "storeId", order_code AS "orderCode", cost::float8 AS cost
+      SELECT store_id AS "storeId", order_code AS "orderCode", cost::float8 AS cost, factory
       FROM ${allBaseCosts(sql)} c WHERE order_code = ANY(${codes}::text[])
     `,
     sql<AdsInput[]>`
@@ -126,7 +127,7 @@ export async function listShopifyFees(filter: PageFilter & { missingOnly?: boole
   const matched = rows.filter(
     (r) =>
       (!filter.missingOnly || r.missingCost) &&
-      (!q || r.orderCode.includes(q) || r.type.includes(q) || [...r.skus, ...r.picMkt].some((s) => s.toLowerCase().includes(q))),
+      (!q || r.orderCode.includes(q) || r.type.includes(q) || [...r.skus, ...r.picMkt, ...r.sup].some((s) => s.toLowerCase().includes(q))),
   );
   const from = (filter.page - 1) * filter.limit;
   return { rows: matched.slice(from, from + filter.limit), total: matched.length };
