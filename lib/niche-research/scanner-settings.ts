@@ -40,6 +40,8 @@ export interface ScannerSettings {
   requestNewestPages: number;
   /** Bộ lọc giữ ASIN. */
   minRevenue: number;
+  /** Giữ cả hàng POD chưa có số bán (không nhãn "bought", SellerSprite không có số) — hiện "–", không cộng vào tổng bán. */
+  keepNoSales: boolean;
   minPrice: number;
   podOnly: boolean;
   requireDesign: boolean;
@@ -60,6 +62,7 @@ export const DEFAULT_SCANNER_SETTINGS: ScannerSettings = {
   requestRelevancePages: 7,
   requestNewestPages: 1,
   minRevenue: WATCH_RUN_OPTIONS.filters.minRevenue ?? 5,
+  keepNoSales: true,
   minPrice: WATCH_RUN_OPTIONS.filters.minPrice,
   podOnly: WATCH_RUN_OPTIONS.filters.podOnly,
   requireDesign: WATCH_RUN_OPTIONS.filters.requireDesign,
@@ -93,6 +96,7 @@ export function normalizeScannerSettings(raw: unknown, base: ScannerSettings = D
     requestRelevancePages: clampInt(v.requestRelevancePages, 1, 10, base.requestRelevancePages),
     requestNewestPages: clampInt(v.requestNewestPages, 0, 5, base.requestNewestPages),
     minRevenue: clampNum(v.minRevenue, 0, 100_000, base.minRevenue),
+    keepNoSales: bool(v.keepNoSales, base.keepNoSales),
     minPrice: clampNum(v.minPrice, 0, 1000, base.minPrice),
     podOnly: bool(v.podOnly, base.podOnly),
     requireDesign: bool(v.requireDesign, base.requireDesign),
@@ -121,7 +125,13 @@ export function runOptionsFromSettings(s: ScannerSettings): typeof WATCH_RUN_OPT
     maxPages: s.relevancePages,
     sorts,
     pagesBySort: { relevance: s.relevancePages, ...(s.newestPages > 0 ? { newest: s.newestPages } : {}) },
-    filters: { minPrice: s.minPrice, podOnly: s.podOnly, requireDesign: s.requireDesign, minRevenue: s.minRevenue },
+    filters: {
+      minPrice: s.minPrice,
+      podOnly: s.podOnly,
+      requireDesign: s.requireDesign,
+      minRevenue: s.minRevenue,
+      ...(s.keepNoSales ? { allowNoSales: true } : {}),
+    },
   };
 }
 

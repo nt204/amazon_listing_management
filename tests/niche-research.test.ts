@@ -802,3 +802,32 @@ test("planRelevanceCalls: ngách lớn chia nhiều lần gọi, nhãn đông tr
   const calls = planRelevanceCalls(items, 4);
   assert.deepEqual(calls.map((c) => c.map((i) => i.asin)), [["B4", "B3", "B2", "B1"], ["B0", "S0", "S1", "S2"]]);
 });
+
+test("giữ hàng POD chưa có số bán: mặc định bật, vẫn bỏ hàng có số mà bán dưới mức", async () => {
+  const { priceExcludeReason } = await import("@/lib/niche-research/filters");
+  const { normalizeScannerSettings, runOptionsFromSettings } = await import("@/lib/niche-research/scanner-settings");
+  const row = (metrics: Record<string, unknown> | null) =>
+    ({ hit: { asin: "B000000001", priceText: "$12.99" }, seenAt: [], metrics, classification: null, keywords: [] }) as never;
+  // Cài đặt đã lưu trước khi có trường này → bật
+  const on = runOptionsFromSettings(normalizeScannerSettings({ minRevenue: 5 })).filters;
+  assert.equal(priceExcludeReason(row(null), on), null);
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: null, monthlyRevenue: null }), on), null);
+  assert.equal(priceExcludeReason(row({ price: 12.99, monthlySales: 0, monthlyRevenue: 0 }), on), "low_revenue");
+  const off = runOptionsFromSettings(normalizeScannerSettings({ keepNoSales: false })).filters;
+  assert.equal(priceExcludeReason(row(null), off), "no_sales");
+});
+
+test("mug Merch on Demand (người bán ghi Amazon) không bị loại; mug Amazon nhập về bán vẫn loại", async () => {
+  const { isAmazonRetail } = await import("@/lib/niche-research/types");
+  for (const title of [
+    "Baby Monkey Punch Plush Cute Monkey Punch Plush Hugging Ceramic Mug, Pink/White, 15oz",
+    "Sometimes I Just Be Fartin' Frog Ceramic Mug, Dark Green/White, 11oz",
+    "Funny Guinea Pig Animal Lover Pet Humor for Men Women Ceramic Mug, White, 11oz",
+  ]) assert.equal(isAmazonRetail("AMZ", title), false, title);
+  for (const title of [
+    "Silver Buffalo Peanuts Snoopy and Woodstock on House, Ceramic Mug, 20oz",
+    "Silver Buffalo Care Bears Rainbow, Ceramic Mug, Sculpted Heart Handle, 14oz",
+    "Danica Jubilee Stoneware Monkey Mug, 15 oz",
+    "Mud Pie Cow Christmas Mug, Farm Animal Holiday Coffee Mug, 12 Ounce",
+  ]) assert.equal(isAmazonRetail("AMZ", title), true, title);
+});

@@ -75,6 +75,7 @@ const HELP_PAGES = [
 ] as const;
 const HELP_KEEP = [
   ["Doanh thu tối thiểu", "ASIN có doanh thu ước tính mỗi tháng thấp hơn mức này thì bỏ, không lưu."],
+  ["Giữ hàng chưa có số bán", "Giữ cả hàng POD không có nhãn “bought” và SellerSprite không có số. Cột bán hiện “–”, không cộng vào tổng. Tắt đi thì quét nhanh hơn nhưng mất nhiều sản phẩm."],
   ["Giá tối thiểu", "ASIN có giá thấp hơn mức này thì bỏ. 0 = không lọc theo giá."],
   ["Chỉ hàng POD", "Chỉ giữ sản phẩm in theo yêu cầu (POD), bỏ hàng sản xuất sẵn số lượng lớn."],
   ["Phải có design", "Chỉ giữ sản phẩm có design: câu chữ (quote), text hoặc hình vẽ (art). Bỏ hàng trơn."],
@@ -283,12 +284,15 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
             title="Giữ ASIN"
             icon={FunnelIcon}
             help={HELP_KEEP}
-            summary={[`≥ $${form.minRevenue}/tháng`, form.minPrice ? `giá ≥ $${form.minPrice}` : null, form.podOnly ? "POD" : null, form.requireDesign ? "có design" : null]
+            summary={[`≥ $${form.minRevenue}/tháng`, form.keepNoSales ? "cả hàng chưa có số bán" : null, form.minPrice ? `giá ≥ $${form.minPrice}` : null, form.podOnly ? "POD" : null, form.requireDesign ? "có design" : null]
               .filter(Boolean)
               .join(" · ")}
           >
             <Row label="Doanh thu tối thiểu">
               <NumberInput label="Doanh thu tối thiểu" value={form.minRevenue} min={0} max={100000} prefix="$" suffix="/tháng" onChange={(v) => set("minRevenue", v)} />
+            </Row>
+            <Row label="Giữ hàng chưa có số bán">
+              <Toggle checked={form.keepNoSales} onChange={(v) => set("keepNoSales", v)} label="Giữ hàng chưa có số bán" />
             </Row>
             <Row label="Giá tối thiểu">
               <NumberInput label="Giá tối thiểu" value={form.minPrice} min={0} max={1000} step={0.5} prefix="$" onChange={(v) => set("minPrice", v)} />

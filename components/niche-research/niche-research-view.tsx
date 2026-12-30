@@ -601,7 +601,9 @@ export function NicheResearchView({
         : itemsCache.get(selectedId)?.items ?? null;
     const run = runs.find((r) => r.id === selectedId);
     if (!raw || !run?.watchItemId) return raw;
-    return raw.filter((row) => excludeReason(row, WATCH_RUN_OPTIONS.filters) === null);
+    // Lượt quét giữ cả hàng chưa có số bán thì màn này cũng phải hiện (lượt cũ không có cờ → như trước)
+    const filters = { ...WATCH_RUN_OPTIONS.filters, allowNoSales: run.options?.filters?.allowNoSales };
+    return raw.filter((row) => excludeReason(row, filters) === null);
   }, [selectedDone, loaded, selectedId, runs]);
   const noteByAsin = notes?.runId === selectedId ? notes.byAsin : {};
   const noteImagesByAsin = notes?.runId === selectedId ? notes.images : {};
@@ -856,9 +858,11 @@ export function NicheResearchView({
       }
       return true;
     });
+    const reviewsOf = (row: NicheResearchRow) => row.metrics?.reviews ?? row.hit.ratingCount ?? 0;
     const keyed = list.map((x) => ({ x, v: productSortValue(sort.id, x.row) }));
     keyed.sort((a, b) => {
-      if (a.v == null && b.v == null) return 0;
+      // Cùng không có số (vd hàng chưa có số bán) → nhiều đánh giá lên trước, dấu hiệu tiềm năng rõ nhất còn lại
+      if (a.v == null && b.v == null) return reviewsOf(b.x.row) - reviewsOf(a.x.row);
       if (a.v == null) return 1;
       if (b.v == null) return -1;
       return sort.asc ? a.v - b.v : b.v - a.v;

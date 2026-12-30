@@ -669,8 +669,14 @@ export async function promotePending(
       monthly_sales: row.metrics?.monthlySales != null ? Math.round(row.metrics.monthlySales) : null,
       data: JSON.parse(JSON.stringify(row)),
     }));
-    // ASIN đã có trong lượt (vd lần quét sau SellerSprite đã có số liệu) thì giữ bản của lượt
-    await sql`INSERT INTO niche_research_items ${sql(records)} ON CONFLICT (run_id, asin) DO NOTHING`;
+    // ASIN đã có trong lượt: đã có số bán (vd lần quét sau SellerSprite có số) thì giữ bản của lượt; được giữ mà chưa có
+    // số bán (keepNoSales) thì thay bằng bản có số Helium 10
+    await sql`
+      INSERT INTO niche_research_items ${sql(records)}
+      ON CONFLICT (run_id, asin) DO UPDATE SET
+        niche = EXCLUDED.niche, business_model = EXCLUDED.business_model, monthly_sales = EXCLUDED.monthly_sales, data = EXCLUDED.data
+      WHERE niche_research_items.monthly_sales IS NULL
+    `;
     await refreshRunSummary(run.id);
     // Số Sales Estimator là số cả nhóm: cả nhóm ≥ 100 → hàng chờ sales riêng (Xray); < 100 thì không cần tra
     await enqueueChildSales(keep).catch((error) =>

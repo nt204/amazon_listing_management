@@ -15,7 +15,10 @@ export interface ResearchFilters {
    * Trống / 0 = không lọc.
    */
   minRevenue?: number;
-  /** Giữ lại ASIN không có số liệu bán (chỉ áp dụng `minRevenue` cho ASIN đã có số liệu — dùng cho quét Store). */
+  /**
+   * Giữ lại ASIN không có số liệu bán (chỉ áp dụng `minRevenue` cho ASIN đã có số liệu) — quét Store, và quét ngách từ
+   * 30/12/2026 (cài đặt keepNoSales): người bán cần thấy sản phẩm trước, số bán lấy theo nhãn "bought".
+   */
   allowNoSales?: boolean;
   /**
    * Siết POD theo tên sản phẩm (New Releases — nhiều quần áo): bỏ hàng xưởng trông giống POD như in tràn/3D lên áo may

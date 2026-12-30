@@ -179,11 +179,17 @@ export function normalizeFulfillment(raw: string): "FBA" | "FBM" | "AMZ" | "" {
 const PRINT_APPAREL_TITLE_RE = /\b(?:t-?shirts?|tees?|hoodies?|sweatshirts?|tank tops?|long sleeve)\b/i;
 
 /**
- * Amazon tự bán (AMZ) → không phải POD, TRỪ quần áo in hình: áo Merch on Demand là POD nhưng người bán luôn ghi Amazon
+ * Mug Merch on Demand: tên luôn kết thúc "Ceramic Mug, <màu>[/White], 11oz|15oz". Hàng Amazon nhập về bán (Silver Buffalo,
+ * Spoontiques…) không có phần màu + đúng hai cỡ này. 30/12/2026: 66/402 ASIN "AMZ" quét trong 4 giờ là mug Merch bị bỏ oan.
+ */
+const MERCH_MUG_TITLE_RE = /\bceramic mug, [a-z]+(?: [a-z]+)?(?:\/white)?, (?:11|15) ?oz\s*$/i;
+
+/**
+ * Amazon tự bán (AMZ) → không phải POD, TRỪ mug Merch on Demand (trên) và quần áo in hình: áo Merch on Demand là POD nhưng người bán luôn ghi Amazon
  * (24/12/2026: "pierogi joy" bỏ oan 3 áo 72–309 sales/tháng). Các áo này để AI xét POD + design như ASIN khác.
  */
 export function isAmazonRetail(fulfillment: string, title: string): boolean {
-  return normalizeFulfillment(fulfillment) === "AMZ" && !PRINT_APPAREL_TITLE_RE.test(title);
+  return normalizeFulfillment(fulfillment) === "AMZ" && !PRINT_APPAREL_TITLE_RE.test(title) && !MERCH_MUG_TITLE_RE.test(title);
 }
 
 export interface KeywordRank {
