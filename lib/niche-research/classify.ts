@@ -136,12 +136,15 @@ export async function classifyAsins(
   let done = 0;
 
   const runBatch = async ({ index, items: batch }: (typeof batches)[number]) => {
-    const userContent =
-      `KNOWN NICHES: ${Array.from(knownNiches).join(", ") || "(none yet)"}\n\nPRODUCTS:\n` +
-      batch.map((p) => `${p.asin} | ${p.title}`).join("\n");
-
-    let items: unknown[] = [];
-    for (let attempt = 0; attempt < 2 && items.length === 0; attempt++) {
+    const items: unknown[] = [];
+    const answered = new Set<string>();
+    // Lần sau chỉ hỏi các ASIN AI chưa trả lời (lỗi cả lô, hoặc trả thiếu vài con)
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const missing = batch.filter((p) => !answered.has(p.asin));
+      if (!missing.length || (attempt === 2 && !answered.size)) break;
+      const userContent =
+        `KNOWN NICHES: ${Array.from(knownNiches).join(", ") || "(none yet)"}\n\nPRODUCTS:\n` +
+        missing.map((p) => `${p.asin} | ${p.title}`).join("\n");
       try {
         const response = await client.complete({
           messages: [
@@ -151,7 +154,12 @@ export async function classifyAsins(
           temperature: 0,
         });
         recordAiUsage(response.model, response.promptTokens, response.completionTokens);
-        items = parseJsonArray(response.content);
+        for (const raw of parseJsonArray(response.content)) {
+          const asin = String((raw as Record<string, unknown> | null)?.asin ?? "").toUpperCase();
+          if (!missing.some((p) => p.asin === asin) || answered.has(asin)) continue;
+          answered.add(asin);
+          items.push(raw);
+        }
       } catch (error) {
         log(`Phân loại lô ${index} lỗi: ${error instanceof Error ? error.message : String(error)}`);
       }

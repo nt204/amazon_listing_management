@@ -58,6 +58,21 @@ export interface RelevanceItem {
   sales?: number | null;
 }
 
+/** Từ chỉ phôi / chất liệu trong keyword — không thuộc chủ đề. */
+const PRODUCT_WORDS = new Set(
+  "ceramic coffee tea mug mugs cup cups tumbler tumblers ornament ornaments gift gifts shirt shirts tshirt blanket blankets pillow sign sticker stickers christmas".split(" "),
+);
+const wordStems = (text: string) =>
+  text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim().split(" ").filter(Boolean).map((w) => (w.length > 3 ? w.replace(/s$/, "") : w));
+
+/** Tiêu đề có nhắc đủ các từ chủ đề của keyword ("otters ceramic mug" ↔ "Just A Girl Who Loves Otters"). */
+export function titleNamesSubject(seedKeyword: string, title: string): boolean {
+  const subject = wordStems(seedKeyword.toLowerCase().split(/\s+/).filter((w) => !PRODUCT_WORDS.has(w)).join(" "));
+  if (!subject.length) return false;
+  const words = new Set(wordStems(title));
+  return subject.every((w) => words.has(w));
+}
+
 /** Ghi kết luận vào dòng: offTopic = mức "off". */
 export function setRelevance(row: NicheResearchRow, level: RelevanceLevel) {
   row.relevance = level;
@@ -67,9 +82,10 @@ export function setRelevance(row: NicheResearchRow, level: RelevanceLevel) {
 
 /**
  * Gán kết quả đã có (sửa thẳng row); trả về các dòng còn phải hỏi AI.
+ * Lần trước chấm "off" mà tiêu đề có nhắc chủ đề (cần `seedKeyword`) → hỏi lại, không để loại oan kéo dài mãi.
  * Người dùng bấm X → theo người dùng. ASIN đã chấm cùng phiên bản bộ luật, tiêu đề không đổi → dùng lại.
  */
-export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownRelevance | undefined): NicheResearchRow[] {
+export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownRelevance | undefined, seedKeyword = ""): NicheResearchRow[] {
   if (!known) return rows;
   return rows.filter((row) => {
     const prev = known[row.hit.asin];
@@ -79,7 +95,9 @@ export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownReleva
       row.offTopicByUser = true;
       return false;
     }
-    const tKey = titleKey(row.metrics?.title || row.hit.title);
+    const title = row.metrics?.title || row.hit.title;
+    if (prev.level === "off" && titleNamesSubject(seedKeyword, title)) return true;
+    const tKey = titleKey(title);
     if (prev.version === RELEVANCE_VERSION && prev.level && tKey && titleKey(prev.title) === tKey) {
       setRelevance(row, prev.level);
       return false;
@@ -173,6 +191,40 @@ is "off"; for other keywords, judge in the same spirit.
 ${same.length ? `For "${seedKeyword}":\n${same.map(line).join("\n")}\n` : ""}${other.length ? `Other keywords:\n${other.map(line).join("\n")}` : ""}`;
 }
 
+/**
+ * Lần xét thứ hai — chỉ các sản phẩm bị chấm "off" dù tiêu đề có nhắc chủ đề. Câu hỏi hẹp, tách khỏi bộ luật chính:
+ * ghép thêm vào bộ luật chính thì AI thả lại cả "Guinea Pig" vào ngách pig, "White Elephant Gift" vào elephant (đo 30/12/2026).
+ */
+function recheckPrompt(seedKeyword: string) {
+  return `Products were found on Amazon for "${seedKeyword}". The subject is that keyword without the product-type words
+(ceramic, mug, ornament, gift…), in its most common everyday meaning (for an animal word: the animal itself).
+Every title below contains the subject's word. Decide what the word REFERS TO in that title.
+
+For each product write, in this order:
+1. the full phrase around the word as it stands in the title ("guinea pig", "wolf lovers", "white elephant gifts");
+2. what that phrase names, in a few words;
+3. "same" or "different".
+
+"same" — the phrase names the subject itself and the design shows it or is about it. Who receives the gift does not
+matter: "Purple Butterfly Coffee Mug" for grandma is "same" for butterfly; "To My Son … Wolf Lovers Mug" is "same" for wolf;
+"Just A Girl Who Loves Otters" is "same" for otter.
+"different" — the phrase names something else:
+- another animal, breed or thing whose name merely contains the word: guinea pig (not a pig), rat terrier (not a rat),
+  fox terrier or fox red labrador (not a fox), shetland sheepdog (not a sheep), wolf spider (not a wolf), chinchilla
+  persian cat (not a chinchilla), seahorse (not a horse), book worm (not a worm);
+- "white elephant" gifts (a gift-swap party, not an elephant);
+- a brand or seller name (Silver Buffalo, Island Dogs, R HORSE), a sports team, school, city or country (Detroit Lions,
+  Buffalo New York, "rather be in Turkey");
+- a film, game, TV or comic character or franchise (Sonic the Hedgehog, Ninja Turtles, Care Bears, Beetlejuice);
+- an idiom, slang or person ("pool shark", "silver fox", "a rat's ass");
+- one entry in a list of many designs or options to choose from.
+If unsure, answer "different".
+
+Answer ONLY a JSON object: {"1":["guinea pig","a guinea pig, a rodent","different"],"2":["wolf lovers","wolves","same"]}`;
+}
+/** Mỗi lần xét lại ít sản phẩm để AI đọc kỹ từng tiêu đề. */
+const RECHECK_PER_CALL = 40;
+
 function parseObject(content: string): Record<string, unknown> {
   const start = content.indexOf("{");
   const end = content.lastIndexOf("}");
@@ -219,6 +271,47 @@ function productList(items: RelevanceItem[]) {
   return lines.join("\n");
 }
 
+async function askAi(client: ModelClient, system: string, call: RelevanceItem[]) {
+  const response = await client.complete({
+    messages: [
+      { role: "system", content: system },
+      { role: "user", content: "PRODUCTS:\n" + productList(call) },
+    ],
+    temperature: 0,
+  });
+  recordAiUsage(response.model, response.promptTokens, response.completionTokens);
+  return parseObject(response.content);
+}
+
+/**
+ * Các ASIN bị chấm "off" mà tiêu đề có nhắc chủ đề → xét lại, trả về ASIN bị loại oan (đo 30/12/2026 trên 135 con:
+ * cứu 23, khoảng 20 con đúng — "Just A Girl Who Loves Otters"). AI lỗi thì giữ kết luận cũ.
+ */
+export async function recheckOffTopic(
+  seedKeyword: string,
+  offItems: RelevanceItem[],
+  options: { client?: ModelClient; onProgress?: (message: string) => void } = {},
+): Promise<string[]> {
+  const log = options.onProgress ?? (() => {});
+  const doubtful = offItems.filter((i) => titleNamesSubject(seedKeyword, i.title));
+  if (!doubtful.length) return [];
+  const client = options.client ?? createClient(log);
+  const rescued: string[] = [];
+  await runWithConcurrency(planRelevanceCalls(doubtful, RECHECK_PER_CALL), CONCURRENCY, async (call) => {
+    try {
+      const answer = await askAi(client, recheckPrompt(seedKeyword), call);
+      call.forEach((item, i) => {
+        const raw = answer[String(i + 1)];
+        if (Array.isArray(raw) && String(raw[raw.length - 1]).toLowerCase().trim() === "same") rescued.push(item.asin);
+      });
+    } catch (error) {
+      log(`Xét lại chủ đề lỗi: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  });
+  log(`→ Chủ đề: xét lại ${doubtful.length} ASIN bị loại có nhắc chủ đề, giữ lại ${rescued.length}`);
+  return rescued;
+}
+
 /**
  * Trả asin → "exact" / "close" / "off". AI đọc từng tiêu đề. ASIN AI không trả lời (lỗi, thiếu) không có trong map =
  * chưa kết luận.
@@ -241,15 +334,7 @@ export async function judgeRelevance(
   const prompt = systemPrompt(seedKeyword) + examplesBlock(seedKeyword, options.examples);
 
   const judgeCall = async (call: RelevanceItem[]) => {
-    const response = await client.complete({
-      messages: [
-        { role: "system", content: prompt },
-        { role: "user", content: "PRODUCTS:\n" + productList(call) },
-      ],
-      temperature: 0,
-    });
-    recordAiUsage(response.model, response.promptTokens, response.completionTokens);
-    const answer = parseObject(response.content);
+    const answer = await askAi(client, prompt, call);
     call.forEach((item, i) => {
       // [ai dành cho / về cái gì, mức] — bắt AI nói người nhận trước rồi mới chấm; chấp nhận cả dạng chỉ có mức
       const raw = answer[String(i + 1)];
@@ -271,6 +356,9 @@ export async function judgeRelevance(
       }
     }
   });
+
+  const doubtful = valid.filter((i) => result.get(i.asin) === "off");
+  for (const asin of await recheckOffTopic(seedKeyword, doubtful, { client, onProgress: log })) result.set(asin, "exact");
   return result;
 }
 

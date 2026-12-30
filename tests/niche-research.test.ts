@@ -848,3 +848,49 @@ test("hãng in theo đơn (3dRose, CafePress, MUGBREW): AI ghi manufactured thì
   assert.equal(fixPrintHouseProduction(c({ designType: "none" }), "CafePress", "Plain Mug").production, "manufactured");
   assert.equal(fixPrintHouseProduction(c(), "Disney", "Mickey Mug").production, "manufactured");
 });
+
+test("chủ đề: con bị loại mà tiêu đề có nhắc chủ đề thì xét lại lần hai; loại đúng thì giữ nguyên", async () => {
+  const { judgeRelevance, titleNamesSubject, applyKnownRelevance, RELEVANCE_VERSION } = await import("@/lib/niche-research/relevance");
+  assert.equal(titleNamesSubject("otters ceramic mug", "Just A Girl Who Loves Otters Mug"), true);
+  assert.equal(titleNamesSubject("polar bear ceramic mug", "Teddy Bear Mug"), false);
+  assert.equal(titleNamesSubject("ceramic mug", "Ceramic Mug"), false);
+  const calls: string[] = [];
+  const client = {
+    complete: async ({ messages }: { messages: Array<{ role: string; content: string }> }) => {
+      const again = messages[0].content.includes("REFERS TO");
+      calls.push(messages[1].content);
+      const lines = messages[1].content.split("\n").filter((l) => /^\d+\. /.test(l));
+      const answer = Object.fromEntries(lines.map((l) => [l.split(".")[0], again ? ["x", "y", /Loves/.test(l) ? "same" : "different"] : ["x", "off"]]));
+      return { content: JSON.stringify(answer), model: "m", promptTokens: 1, completionTokens: 1 };
+    },
+  } as never;
+  const out = await judgeRelevance("otters ceramic mug", [
+    { asin: "A1", title: "Just A Girl Who Loves Otters Mug" },
+    { asin: "A2", title: "Otter Tail County Mug" },
+    { asin: "A3", title: "Cat Mug" },
+  ], { client });
+  assert.deepEqual([out.get("A1"), out.get("A2"), out.get("A3")], ["exact", "off", "off"]);
+  assert.equal(calls.length, 2);
+  assert.doesNotMatch(calls[1], /Cat Mug/);
+  const row = { hit: { asin: "A1", title: "Just A Girl Who Loves Otters Mug" }, metrics: null } as never as import("@/lib/niche-research/types").NicheResearchRow;
+  const known = { A1: { offTopic: true, title: "Just A Girl Who Loves Otters Mug", level: "off" as const, version: RELEVANCE_VERSION } };
+  assert.equal(applyKnownRelevance([row], known, "otters ceramic mug").length, 1);
+  assert.equal(applyKnownRelevance([row], { A1: { ...known.A1, user: true } }, "otters ceramic mug").length, 0);
+});
+
+test("classifyAsins: AI trả thiếu thì hỏi lại đúng các ASIN bị sót", async () => {
+  const { classifyAsins } = await import("@/lib/niche-research/classify");
+  const asked: string[] = [];
+  const client = {
+    complete: async ({ messages }: { messages: Array<{ content: string }> }) => {
+      const list = messages[1].content.split("PRODUCTS:\n")[1];
+      asked.push(list);
+      const asins = list.split("\n").map((l) => l.split(" | ")[0]);
+      const reply = asked.length === 1 ? asins.slice(0, 1) : asins;
+      return { content: JSON.stringify(reply.map((asin) => ({ asin, niche: "cat", production: "pod", design_type: "art" }))), model: "m", promptTokens: 1, completionTokens: 1 };
+    },
+  } as never;
+  const out = await classifyAsins([{ asin: "B000000001", title: "Cat Mug" }, { asin: "B000000002", title: "Dog Mug" }], { client, productType: "mug" });
+  assert.equal(out.size, 2);
+  assert.deepEqual(asked, ["B000000001 | Cat Mug\nB000000002 | Dog Mug", "B000000002 | Dog Mug"]);
+});
