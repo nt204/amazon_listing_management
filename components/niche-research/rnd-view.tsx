@@ -400,6 +400,8 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
   const keywords = [...idea.keywords].sort((a, b) => Number(b.close ?? false) - Number(a.close ?? false) || (a.close != null ? b.usual - a.usual || (b.volume ?? 0) - (a.volume ?? 0) : 0));
   const shots = useContext(Shots);
   const look = DECISION[idea.decision];
+  // Gợi ý đời đầu không ghi ngày: để trống, không lấy ngày của báo cáo
+  const studied = idea.tipAt ?? (idea.tip ? null : report.generatedAt);
   const choice = team.choices.find((c) => samePair(c, idea));
   return (
     <article className="space-y-3">
@@ -408,6 +410,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           <h3 className="text-[18px]/[24px] font-bold text-slate-900">{idea.niche} × {idea.phoi}</h3>
           <Pill cls={look.pill}>{idea.label}</Pill>
           {idea.tip && !choice && <span className="text-[12px]/[16px] text-slate-700">Gợi ý</span>}
+          {studied && <span className="text-[12px]/[16px] text-slate-700">Nghiên cứu ngày {day(studied)}</span>}
           <ExportButton key={`${idea.niche}|${idea.phoi}`} storeId={team.storeId} niche={idea.niche} phoi={idea.phoi} draft={team.draft} />
         </div>
         <p className="mt-2 max-w-[88ch] text-[14px]/[22px] font-medium text-slate-900">{idea.reason}</p>
@@ -686,7 +689,7 @@ function StockFold({ stock }: { stock: StockAlert[] }) {
     ["Hết trước Noel, chỉ mới thấy bán cuối năm: mùa sau nhập nhiều hơn", stock.filter((x) => x.kind === "next")],
   ];
   return (
-    <Fold title={`Mẫu có lãi mà hết hoặc sắp hết hàng (${stock.length})`}>
+    <Fold title={`Mẫu có lãi mà hết hoặc sắp hết hàng (${stock.length}), số kho ngày ${shortDay(stock[0].asOf)}`}>
       <div className="space-y-5">
         {groups.map(([title, list]) => list.length > 0 && (
           <section key={title}>
