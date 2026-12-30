@@ -147,6 +147,18 @@ export function isBigBrand(brand: string): boolean {
   return Boolean(b) && BIG_BRANDS.some((big) => b === big || b.startsWith(`${big} `));
 }
 
+/** Hãng chỉ in theo đơn lên phôi trơn — đọc ở brand hoặc đầu tên sản phẩm (SellerSprite hay thiếu brand). */
+const PRINT_HOUSE_RE = /^\s*(?:3drose|cafepress|mugbrew)\b/i;
+
+/**
+ * AI đọc tiêu đề đôi khi ghi "manufactured" cho mug in của hãng in theo đơn ("MUGBREW Blue Sea Turtle … 11 OZ") dù các
+ * mẫu khác cùng hãng là "pod" → sửa lại. Hàng tạo hình 3D hoặc không có design thì giữ nguyên kết quả AI.
+ */
+export function fixPrintHouseProduction(c: AsinClassification, brand: string, title: string): AsinClassification {
+  if (c.production === "pod" || c.form === "3d" || c.designType === "none") return c;
+  return PRINT_HOUSE_RE.test(brand) || PRINT_HOUSE_RE.test(title) ? { ...c, production: "pod" } : c;
+}
+
 export type BusinessModel = "POD" | "Hãng/xưởng" | "?";
 
 /**

@@ -23,7 +23,7 @@ import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { pickBackfillCandidates, type H10BackfillCandidate } from "./h10-backfill-score";
 import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample, type RelevanceLevel, setRelevance } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
-import { parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
+import { fixPrintHouseProduction, parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
 export interface NicheResearchOptions {
   seedKeyword: string;
@@ -116,6 +116,17 @@ export function emptyMetrics(row: NicheResearchRow, title?: string | null, brand
  * Dùng cho cả lượt quét lẫn Helium 10 bù số liệu ban đêm (h10-backfill.ts).
  */
 export async function classifyRows(
+  rows: NicheResearchRow[],
+  options: { productType?: string; onProgress?: (message: string) => void },
+) {
+  await classifyRowsWithAi(rows, options);
+  for (const row of rows) {
+    if (!row.classification) continue;
+    row.classification = fixPrintHouseProduction(row.classification, row.metrics?.brand ?? "", row.metrics?.title || row.hit.title);
+  }
+}
+
+async function classifyRowsWithAi(
   rows: NicheResearchRow[],
   options: { productType?: string; onProgress?: (message: string) => void },
 ) {

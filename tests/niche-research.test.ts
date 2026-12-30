@@ -837,3 +837,14 @@ test("lọc sớm: giữ hàng có bought, có số bán hoặc từ 5 đánh gi
   assert.equal(fewReviewsExcludeReason(hit("", null), { ...on, minReviewsNoBought: 0 }), null);
   assert.equal(fewReviewsExcludeReason(hit("", null), runOptionsFromSettings(normalizeScannerSettings({ minReviewsNoBought: 0 })).filters), null);
 });
+
+test("hãng in theo đơn (3dRose, CafePress, MUGBREW): AI ghi manufactured thì sửa thành POD, trừ hàng 3D / không design", async () => {
+  const { fixPrintHouseProduction } = await import("@/lib/niche-research/types");
+  const c = (extra = {}) =>
+    ({ asin: "B07KHMCJLF", production: "manufactured", form: "unknown", designType: "art", ...extra }) as never as import("@/lib/niche-research/types").AsinClassification;
+  assert.equal(fixPrintHouseProduction(c(), "", "MUGBREW Blue Sea Turtle Ceramic Coffee Mug Tea Cup, 11 OZ").production, "pod");
+  assert.equal(fixPrintHouseProduction(c(), "3dRose", "Koi Fish Mug").production, "pod");
+  assert.equal(fixPrintHouseProduction(c({ form: "3d" }), "3dRose", "Shark Mug").production, "manufactured");
+  assert.equal(fixPrintHouseProduction(c({ designType: "none" }), "CafePress", "Plain Mug").production, "manufactured");
+  assert.equal(fixPrintHouseProduction(c(), "Disney", "Mickey Mug").production, "manufactured");
+});
