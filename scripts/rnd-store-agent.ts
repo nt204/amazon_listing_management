@@ -21,8 +21,9 @@
 //   … danh-dau --store=X --phoi= --niche="a|b" --status=approved|rejected|new [--reason=]   ghi quyết định vào lịch sử (DB server, dùng chung mọi máy); --file=x.json ghi nhiều cặp một lần [{phoi, niche, reason}]
 //   … dua-lich-su --store=X                                          chép các cặp đã bỏ còn nằm ở DB riêng của máy này lên lịch sử chung; chạy lại không sao
 //   … mo-ban   --store=X --ban=<tên> [--tu=<bản cũ>]                  mở bản làm thêm: giữ kiểu ngách và mức lượt tìm, bỏ ý cũ
-//   … lay-dot  --store=X [--ban=] [--cap=150]                         lấy một đợt vừa sức từ danh sách quét; đợt cũ còn dở thì làm tiếp đợt đó
+//   … lay-dot  --store=X [--ban=] [--cap=150] [--bo-de-sau]           lấy một đợt vừa sức từ danh sách quét; đợt cũ còn dở thì làm tiếp đợt đó
 //   … xem-cap  --store=X [--ban=] [--limit=40] [--niche=|--phoi=]     giá, số bán, tiêu đề mẫu bán chạy của từng cặp chưa quyết; gọi lại để xem tiếp. Phải xem rồi mới ghi được lý do bỏ
+//   … nhap     --store=X --ban=<tên> --thang                          đưa ý mới vào THẲNG bản đang dùng, ghi chữ "Gợi ý"; cặp cần soát hiện ở thanh thông báo
 //   … nhap     --store=X --ban=<tên>                                  gộp phần làm thêm vào bản đang dùng, gửi lên app thành BẢN NHÁP chờ người duyệt
 //   … doi-chieu --store=X [--ban=]                                    bản trên app có giống file trên máy không
 //   … trung    --store=X [--ban=]                                    ý nào trùng ngách và món với store khác (cho người duyệt, AI không dùng)
@@ -61,7 +62,7 @@ import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
 import { doubtsOf } from "../lib/rnd/store-agent/doubt";
 import { joinNotes, type DraftNote, type Goods } from "../lib/rnd/store-agent/draft";
-import { mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
+import { asTips, mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { mergeScans, scanPhoi, type UnknownPair } from "../lib/rnd/store-agent/scan-phoi";
 import { feeFor, hasSup, phoiCost, phoiMarketFacts, quoteOf, readSupRows, supName, supShort, type FeeRow, type PhoiLot, type SupRow } from "../lib/rnd/store-agent/phoi-cost";
 import { ideaPrice, phoiPriceOf, type PhoiPrice } from "../lib/rnd/store-agent/phoi-price";
@@ -903,7 +904,7 @@ async function scanCommand() {
   });
   const open = report.items.filter((i) => need.get(i));
   const again = (i: ScanItem) => need.get(i) === "team mở lại";
-  const top = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => (again(i) ? Object.assign(i, { reopened: true }) : i)).sort((a, b) => b.score - a.score);
+  const top = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => Object.assign(i, again(i) && { reopened: true }, need.get(i)!.startsWith("để sau") && { waiting: true })).sort((a, b) => b.score - a.score);
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
@@ -1150,7 +1151,10 @@ async function batchCommand() {
   // --huong=ghep_win: chỉ lấy một chiều, khi muốn xét riêng ngách đang win × phôi đang win
   const way = opt("huong")?.split("|");
   if (way?.some((w) => !(w in DIRECTIONS))) throw new Error(`--huong chỉ nhận: ${Object.keys(DIRECTIONS).join(" | ")}`);
-  const pick = takeBatch(all.open.filter((i) => !way || way.includes(i.direction)), cap);
+  const fresh = args.includes("--bo-de-sau");
+  const pick = takeBatch(all.open.filter((i) => (!way || way.includes(i.direction)) && !(fresh && i.waiting)), cap);
+  // Mã 3: hết việc chứ không phải lỗi, dem.sh --het dựa vào đây để dừng
+  if (!pick.length && fresh) { console.log(`${store.name}: ĐÃ XÉT HẾT, chỉ còn ${all.open.length} cặp để sau vì thiếu thông tin`); process.exitCode = 3; return; }
   if (!pick.length) throw new Error(`Không còn cặp nào chưa quyết${way ? ` ở chiều ${way.join(", ")}` : ""}.`);
   const batch: Batch = { at: new Date().toISOString(), pairs: pick.map(({ phoi, niche }) => ({ phoi, niche })) };
   writeFileSync(batchFile(dir), JSON.stringify(batch));
@@ -1300,13 +1304,34 @@ async function draftCommand() {
   const live = await liveReport(store.id);
   const added = (live ? mergeReports(live, extra).added : extra.ideas.filter((i) => i.direction !== "hien_co")).map(({ niche, phoi }) => ({ niche, phoi }));
   const mine = new Set(added.map(pairKey));
+  const direct = args.includes("--thang");
   const same = sameElsewhere(added, await otherIdeas(store.id));
   const rest = restLine(left?.rest ?? 0);
   // Đợt không ra ý nào vẫn gửi khi có cặp đáng soát, miễn app đã có báo cáo của store
   const { doubt, total: doubtTotal } = await batchDoubts(store, dir);
   const scanned = join(store.dir, "scan.json");
   const goods = existsSync(scanned) ? ((JSON.parse(readFileSync(scanned, "utf8")) as { unlisted?: Goods[] }).unlisted ?? []).slice(0, GOODS_SHOWN) : [];
-  if (added.length || (doubt.length && live)) {
+  if (direct) {
+    const old = await waitingDraft(store.id);
+    // Bản nháp cũ còn ý chưa duyệt thì đưa vào cùng lúc
+    const parts = [...(old?.data.ideas.length ? [old.data] : []), extra].map(asTips);
+    const [head, ...more] = live ? [live, ...parts] : parts;
+    const report = more.reduce((all, part) => mergeReports(all, part).report, live ? head : { ...head, ideas: head.ideas.filter((i) => i.direction !== "hien_co") });
+    const entered = [...(old?.data.ideas ?? []).map(({ niche, phoi }) => ({ niche, phoi })), ...added];
+    const note = { ...joinNotes(old?.note ?? null, { added: [], entered, same, checked: left?.total ?? 0, rest: left?.rest ?? 0, doubt, doubtTotal, goods }), added: [] };
+    const write = postgres(url, { max: 1, connect_timeout: 20 });
+    try {
+      const plain = <T,>(x: T) => write.json(JSON.parse(JSON.stringify(x)));
+      await write.begin(async (tx) => {
+        await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${plain(report)})`;
+        await tx`INSERT INTO rnd_store_drafts (store_id, data, note) VALUES (${store.id}, ${plain({ ...extra, ideas: [] })}, ${plain(note)})
+          ON CONFLICT (store_id) DO UPDATE SET data = EXCLUDED.data, note = EXCLUDED.note, created_at = NOW()`;
+      });
+    } finally {
+      await write.end({ timeout: 2 });
+    }
+    console.log(`${store.name}: đã đưa ${entered.length} ý mới vào danh sách, ghi chữ Gợi ý${doubt.length ? `; ${doubt.length} cặp AI bỏ dù số liệu tốt cần soát` : ""}${same.length ? `; ${same.length} ý trùng với store khác` : ""}${rest}`);
+  } else if (added.length || (doubt.length && live)) {
     const old = await waitingDraft(store.id);
     // Chỉ gửi phần ý mới; bản nháp trước chưa ai duyệt thì cộng dồn
     const part: AppReport = { ...extra, ideas: extra.ideas.filter((i) => mine.has(pairKey(i))) };
@@ -1329,10 +1354,13 @@ async function draftCommand() {
   writeFileSync(join(done, "ideas.json"), readFileSync(join(done, `${stamp}-ideas.json`)));
 }
 
-/** Bản nháp trên app còn mấy ý chưa ai duyệt. Chỉ đọc; lượt tối dựa vào số này để bỏ qua store đang dồn ý. */
+/** Còn mấy ý trong bản nháp chưa duyệt, và ý ghi "Gợi ý" chưa ai bấm Làm / Bỏ. Chỉ đọc; lượt tối dựa vào số này để bỏ qua store đang dồn ý. */
 async function waitingCommand() {
   const store = await storeOf();
-  console.log(`${store.name}: ${(await waitingDraft(store.id))?.data.ideas.length ?? 0} ý chờ duyệt`);
+  const live = await liveReport(store.id);
+  const tips = live?.ideas.filter((i) => i.tip) ?? [];
+  const open = tips.length - choicesOf(tips, await loadDecisions(sql, store.id)).length;
+  console.log(`${store.name}: ${((await waitingDraft(store.id))?.data.ideas.length ?? 0) + open} ý chờ duyệt`);
 }
 
 /** Còn cặp nào phải quyết. Chỉ đọc. */

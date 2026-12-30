@@ -5,6 +5,8 @@ type Pair = { niche: string; phoi: string };
 /** Ghi kèm bản nháp: ý nào mới, ý nào trùng với store khác, đợt này đã xét bao nhiêu cặp và còn bao nhiêu để đợt sau. */
 export interface DraftNote {
   added: Pair[]; same: Array<Pair & { store: string }>; checked: number; rest: number;
+  /** Ý đã vào thẳng bản đang dùng (ghi "Gợi ý"), không chờ duyệt. */
+  entered?: Pair[];
   /** Cặp AI bỏ dù số liệu tốt, để người duyệt soát. doubtTotal đếm cả phần không liệt kê. Bản nháp cũ không có. */
   doubt?: Doubt[]; doubtTotal?: number;
   /** Món khách của ngách đang win có mua mà máy chưa quét: team thấy món nào xưởng làm được thì khai báo thêm. */
@@ -45,5 +47,6 @@ export function joinNotes(old: DraftNote | null, now: DraftNote): DraftNote {
   const key = (p: Pair & { store?: string }) => `${p.niche}|${p.phoi}|${p.store ?? ""}`;
   const join = <T extends Pair & { store?: string }>(a: T[], b: T[]) => Array.from(new Map([...a, ...b].map((p) => [key(p), p])).values());
   return { added: join(old.added, now.added), same: join(old.same, now.same), checked: old.checked + now.checked, rest: now.rest,
+    ...((old.entered || now.entered) && { entered: join(old.entered ?? [], now.entered ?? []) }),
     ...((old.doubt || now.doubt) && { doubt: join(old.doubt ?? [], now.doubt ?? []), doubtTotal: (old.doubtTotal ?? 0) + (now.doubtTotal ?? 0) }), ...((now.goods ?? old.goods) && { goods: now.goods ?? old.goods }) };
 }
