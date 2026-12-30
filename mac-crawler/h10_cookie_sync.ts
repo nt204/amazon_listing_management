@@ -10,6 +10,7 @@
  * Lỗi thì tự thử có hạn (AUTO_RETRY_DELAYS_MS trong h10_cookie_core.ts) rồi dừng hẳn; chạy lại khi có người bấm "Thử lại"
  * hoặc cookie trên server sống lại (nạp tay). Tin báo và nút bấm do server lo, qua bot action PPC
  * (lib/helium10-cookie-alert.ts); máy này chỉ hỏi server có lượt bấm nào không.
+ * Agent R&D gặp phiên chết cũng nhờ qua đường đó (lib/helium10-refresh.ts): làm ngay, kể cả khi máy đã dừng tự thử.
  *
  * Không điều khiển Chrome bằng Playwright/CDP: Chrome chặn CDP trên profile mặc định, và Google chặn đăng nhập ở profile tự động.
  *
@@ -56,7 +57,7 @@ const DOWNLOAD_DIR = process.env.H10_DOWNLOAD_DIR || join(homedir(), "Downloads"
 const STATE_FILE = join(__dirname, ".h10-cookie-state.json");
 
 const CHECK_EVERY_MS = 60 * 60_000;
-const BUTTON_POLL_MS = 10_000;
+const REQUEST_POLL_MS = 15_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -187,11 +188,11 @@ async function fetchCookieFromSheet(account: H10Account): Promise<{ raw: string;
  * Server tự kiểm tra cookie với H10 rồi mới lưu. Máy này không gọi thẳng H10, để phiên chỉ được dùng từ một địa chỉ mạng.
  * Hai Sheet là hai tài khoản H10 riêng: `notSameAs` để server từ chối khi file bị lẫn sang tài khoản kia.
  */
-async function syncAccount(account: H10Account, dryRun = false): Promise<void> {
+async function syncAccount(account: H10Account, dryRun = false): Promise<string> {
   const { raw, label } = await fetchCookieFromSheet(account);
   if (dryRun) {
     log(`${account}: đọc được file cookie (${label}), --dry-run nên không nạp.`);
-    return;
+    return label;
   }
   try {
     await serverApi("", { cookies: raw, account, notSameAs: ACCOUNT_KEYS.find((key) => key !== account) });
@@ -200,6 +201,7 @@ async function syncAccount(account: H10Account, dryRun = false): Promise<void> {
     throw new Error(`File trên Sheet (${label || "không tên"}) cũng đã chết. Cần nhắn bên bán đổi file mới.`);
   }
   log(`${account}: đã nạp lên server (${label}).`);
+  return label;
 }
 
 /* ---------------------------------------------------------------- Trạng thái */
@@ -262,6 +264,26 @@ async function trySync(account: H10Account, fromButton: boolean) {
   }
 }
 
+/** Agent R&D đang chờ kết quả này nên luôn báo về server; nhắn Telegram hay không do server quyết. */
+async function syncForAgent(account: H10Account) {
+  let file = "", error = "";
+  try {
+    log(`${account}: lấy cookie mới từ Sheet (agent R&D nhờ)...`);
+    file = await syncAccount(account);
+    setState(account, { ...state[account], lastSyncAt: Date.now() });
+  } catch (e) {
+    error = errorText(e);
+    log(`${account}: LỖI ${error}`);
+  }
+  try {
+    const { retryUntil, sent } = await serverApi<{ retryUntil: number; sent: boolean }>("/cookie-alert", { action: "agent-done", account, error, file });
+    if (!error) setState(account, { ...state[account], alerted: false, retryUntil: undefined });
+    else if (sent) setState(account, { ...state[account], alerted: true, retryUntil });
+  } catch (e) {
+    log(`Không báo được kết quả cho agent: ${errorText(e)}`);
+  }
+}
+
 async function checkAccount(account: H10Account) {
   let alive: boolean;
   try {
@@ -288,15 +310,14 @@ async function serve(): Promise<never> {
       for (const account of ACCOUNT_KEYS) await checkAccount(account);
       nextCheckAt = Date.now() + CHECK_EVERY_MS;
     }
-    if (ACCOUNT_KEYS.some((account) => (state[account].retryUntil || 0) > Date.now())) {
-      try {
-        const { accounts } = await serverApi<{ accounts: H10Account[] }>("/cookie-alert", { action: "take-retries" });
-        for (const account of accounts) await trySync(account, true);
-      } catch (error) {
-        log(`Không hỏi được lượt bấm nút: ${errorText(error)}`);
-      }
+    try {
+      const { accounts, agent = [] } = await serverApi<{ accounts: H10Account[]; agent?: H10Account[] }>("/cookie-alert", { action: "take-retries" });
+      for (const account of accounts) await trySync(account, true);
+      for (const account of agent) await syncForAgent(account);
+    } catch (error) {
+      log(`Không hỏi được lượt nhờ nạp lại: ${errorText(error)}`);
     }
-    await sleep(BUTTON_POLL_MS);
+    await sleep(REQUEST_POLL_MS);
   }
 }
 

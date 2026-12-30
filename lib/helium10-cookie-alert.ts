@@ -15,11 +15,15 @@ import {
 import { getNoticeRecipients } from "@/lib/telegram-bots";
 import {
   buildH10RetryData,
+  canTakeH10Refresh,
   H10_COOKIE_LABELS,
   H10_RETRY_TTL_MS,
   parseH10RetryData,
+  shouldNotifyH10Refresh,
   type H10CookieAccount,
+  type H10RefreshRequest,
 } from "@/lib/helium10-cookie-retry";
+import { h10RequestKey } from "@/lib/helium10-refresh";
 
 /** Mac mini tắt quá lâu thì bỏ lượt bấm cũ, không chạy lại bất ngờ khi máy bật lên. */
 const RETRY_REQUEST_TTL_MS = 15 * 60 * 1000;
@@ -103,6 +107,40 @@ export async function takeH10CookieRetries(): Promise<H10CookieAccount[]> {
     if (Date.now() - record.retryAt <= RETRY_REQUEST_TTL_MS) taken.push(account);
   }
   return taken;
+}
+
+/** Mac mini lấy các lượt agent R&D nhờ nạp lại (lib/helium10-refresh.ts). */
+export async function takeH10AgentRequests(): Promise<H10CookieAccount[]> {
+  const taken: H10CookieAccount[] = [];
+  for (const account of Object.keys(H10_COOKIE_LABELS) as H10CookieAccount[]) {
+    const request = await getAppSetting<H10RefreshRequest>(h10RequestKey(account));
+    if (!canTakeH10Refresh(request, Date.now())) continue;
+    await setAppSetting(h10RequestKey(account), { ...request, takenAt: Date.now() });
+    taken.push(account);
+  }
+  return taken;
+}
+
+/** Kết quả lượt agent nhờ: ghi lại cho agent đang chờ trước, rồi mới nhắn. Cùng một lỗi (cùng file chết) chỉ nhắn một lần mỗi 12 tiếng. */
+export async function finishH10AgentRequest(account: H10CookieAccount, error: string, file: string) {
+  const request = (await getAppSetting<H10RefreshRequest>(h10RequestKey(account))) ?? {};
+  const now = Date.now();
+  const notify = !error || shouldNotifyH10Refresh(request, error, now);
+  const done: H10RefreshRequest = {
+    ...request, doneAt: now, ok: !error, error: error || undefined,
+    notified: !error ? undefined : notify ? { error, at: now } : request.notified,
+  };
+  await setAppSetting(h10RequestKey(account), done as Record<string, unknown>);
+  if (!notify) return { retryUntil: 0, sent: false };
+  if (error) {
+    const sent = await sendH10CookieFailure(account, error, "Agent R&D gặp phiên chết nên tự gọi nạp lại nhưng không được, vẫn chạy tiếp với số đang có.", false);
+    return { ...sent, sent: true };
+  }
+  await resolveH10CookieAlert(account);
+  const html = `✅ ${title(account)}: phiên chết lúc agent R&D đang chạy, đã tự nạp cookie mới lúc ${clock()}\n${escapeHtml(file.slice(0, 120))}`;
+  const chatIds = (await getNoticeRecipients("h10_cookie")).map((person) => person.chatId);
+  await Promise.allSettled(chatIds.map((chatId) => sendTelegramHtml(chatId, html)));
+  return { retryUntil: 0, sent: true };
 }
 
 export async function handleH10CookieRetryCallback(input: {

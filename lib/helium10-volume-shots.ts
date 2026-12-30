@@ -1,9 +1,8 @@
 // Chụp biểu đồ "Search Volume" mốc 5 năm của từng từ khoá ngay trên trang Helium 10 (Cerebro → Analyze Keywords → nút biểu đồ cạnh cột Search Volume).
 // Tối đa 200 từ một lượt tra; từ đã nằm trong lượt tra cũ thì mở lại lượt đó, Helium 10 không trừ thêm.
 import type { Browser, BrowserContext, Page, Response } from "playwright-core";
-import {
-  buildHelium10CookieHeader, getHelium10ApiTokens, getHelium10PlaywrightConfig, HELIUM10_SESSION_UA, parseHelium10Cookies, type Helium10Account,
-} from "./helium10-playwright";
+import { HELIUM10_SESSION_UA, type Helium10Account } from "./helium10-playwright";
+import { openHelium10Login } from "./helium10-refresh";
 import { rotateAccounts, type ShotFailure, type Turn } from "./helium10-rotate";
 import { launchBrowser } from "./niche-research/amazon-search";
 
@@ -110,9 +109,7 @@ async function shoot(page: Page, keyword: string): Promise<Buffer> {
 interface Session { context: BrowserContext; headers: Record<string, string>; accountId: string; gap: number }
 
 async function openSession(browser: Browser, account: Helium10Account): Promise<Session> {
-  const config = await getHelium10PlaywrightConfig(account);
-  const cookies = parseHelium10Cookies(config.cookies);
-  const { token, pacvueToken, accountId } = await getHelium10ApiTokens(buildHelium10CookieHeader(cookies), config.accountId);
+  const { cookies, tokens: { token, pacvueToken, accountId } } = await openHelium10Login(account);
   const headers = { authorization: `Bearer ${token}`, "x-pacvue-token": `Bearer ${pacvueToken}`, referer: `${SITE}/cerebro-new?accountId=${accountId}`, accept: "application/json" };
   const context = await browser.newContext({ userAgent: HELIUM10_SESSION_UA, viewport: { width: 1600, height: 1100 }, deviceScaleFactor: 2 });
   await context.addCookies(cookies);

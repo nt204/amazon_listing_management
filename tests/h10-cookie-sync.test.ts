@@ -13,7 +13,10 @@ import {
   NEW_STATE,
   shouldAlert,
 } from "../mac-crawler/h10_cookie_core";
-import { buildH10RetryData, H10_RETRY_TTL_MS, parseH10RetryData } from "../lib/helium10-cookie-retry";
+import {
+  buildH10RetryData, canTakeH10Refresh, h10RefreshStep, H10_REFRESH_GAP_MS, H10_REFRESH_PICKUP_MS, H10_REFRESH_QUIET_MS, H10_REFRESH_RUN_MS,
+  H10_RETRY_TTL_MS, isH10SessionDead, parseH10RetryData, shouldNotifyH10Refresh,
+} from "../lib/helium10-cookie-retry";
 
 const NOW = Date.parse("2026-12-29T08:00:00Z");
 const FILE_A = "FAKE_drive_file_id-AAAAAAAAAAAAAA";
@@ -101,4 +104,34 @@ test("tên file cất trong Downloads gọn và không thoát ra thư mục khá
   assert.equal(cookieFileName("H10 crawl chính", "helium10diamon   _29-12-2026.json"), "H10 crawl chính - helium10diamon _29-12-2026.json");
   assert.equal(cookieFileName("H10", "../../a:b.json").includes("/"), false);
   assert.equal(cookieFileName("H10", ""), "H10 - cookie.json");
+});
+
+test("agent gặp phiên chết: nhờ một lượt, chờ, rồi nghỉ 30 phút mới nhờ lại", () => {
+  assert.equal(h10RefreshStep(null, NOW), "ask");
+  const asked = { at: NOW };
+  assert.equal(h10RefreshStep(asked, NOW + 1000), "wait");
+  assert.equal(canTakeH10Refresh(asked, NOW + 1000), true);
+  assert.equal(h10RefreshStep(asked, NOW + H10_REFRESH_PICKUP_MS), "dead", "Mac mini tắt thì agent không chờ mãi");
+  assert.equal(canTakeH10Refresh(asked, NOW + H10_REFRESH_PICKUP_MS), false, "agent đã bỏ đi thì Mac mini không nhận nữa");
+  const taken = { ...asked, takenAt: NOW + 5000 };
+  assert.equal(canTakeH10Refresh(taken, NOW + 6000), false, "mỗi lượt chỉ nhận một lần");
+  assert.equal(h10RefreshStep(taken, NOW + H10_REFRESH_PICKUP_MS), "wait");
+  assert.equal(h10RefreshStep(taken, NOW + 5000 + H10_REFRESH_RUN_MS), "dead");
+  const failed = { ...taken, doneAt: NOW + 20_000, ok: false, error: "file cũ chết" };
+  assert.equal(h10RefreshStep(failed, NOW + 21_000), "done");
+  assert.equal(h10RefreshStep(failed, NOW + H10_REFRESH_GAP_MS), "ask");
+});
+
+test("cùng một file chết chỉ nhắn một tin, đổi file hoặc quá 12 tiếng thì nhắn lại", () => {
+  const sent = { notified: { error: "file A chết", at: NOW } };
+  assert.equal(shouldNotifyH10Refresh(null, "file A chết", NOW), true);
+  assert.equal(shouldNotifyH10Refresh(sent, "file A chết", NOW + 1000), false);
+  assert.equal(shouldNotifyH10Refresh(sent, "file B chết", NOW + 1000), true);
+  assert.equal(shouldNotifyH10Refresh(sent, "file A chết", NOW + H10_REFRESH_QUIET_MS), true);
+});
+
+test("chỉ phiên chết mới nhờ nạp lại, bị chặn 429 hay mất mạng thì không", () => {
+  assert.equal(isH10SessionDead(new Error("Helium 10 site token request failed with status 401")), true);
+  assert.equal(isH10SessionDead(new Error("Helium 10 site token request failed with status 429")), false);
+  assert.equal(isH10SessionDead(new Error("fetch failed")), false);
 });

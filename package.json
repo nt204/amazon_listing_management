@@ -51,7 +51,7 @@
     "shopify:sync": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/shopify-sync.ts",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --conditions=react-server --import tsx --test tests/*.test.ts",
+    "test": "node --conditions=react-server --experimental-test-module-mocks --import tsx --test tests/*.test.ts",
     "test:kpi": "node --conditions=react-server --import tsx --test tests/kpi-usecase.test.ts",
     "kpi:sim": "bash scripts/kpi-usecase-sim.sh"
   },

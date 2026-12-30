@@ -1,9 +1,8 @@
 // Lịch sử lượt tìm Helium 10 của từng từ khoá: đúng số trong biểu đồ hiện ra khi bấm cạnh cột Search Volume ở Magnet / Cerebro.
 // Mỗi tuần một điểm, gần 3 năm; mỗi điểm là lượt tìm 30 ngày tính tới ngày đó (điểm cuối bằng số "Search Volume" đang hiện).
 // Đây là đọc biểu đồ, không tạo lượt tìm Magnet.
-import {
-  buildHelium10CookieHeader, getHelium10ApiTokens, getHelium10PlaywrightConfig, parseHelium10Cookies, type Helium10Account,
-} from "./helium10-playwright";
+import type { Helium10Account } from "./helium10-playwright";
+import { openHelium10Login } from "./helium10-refresh";
 
 export interface VolumePoint { timestamp: number; exact: number | null }
 export const H10_HISTORY_SOURCE = "helium10_history";
@@ -19,8 +18,7 @@ export function monthlyVolume(points: VolumePoint[]): Array<{ month: string; vol
 
 /** Gọi `onKeyword` cho từng từ lấy được. Helium 10 từ chối phiên hoặc chặn vì gọi nhiều (401, 403, 429) thì dừng hẳn. */
 export async function fetchVolumeHistory(keywords: string[], onKeyword: (keyword: string, points: VolumePoint[]) => void, account: Helium10Account = "xray"): Promise<string[]> {
-  const config = await getHelium10PlaywrightConfig(account);
-  const { token, pacvueToken, accountId } = await getHelium10ApiTokens(buildHelium10CookieHeader(parseHelium10Cookies(config.cookies)), config.accountId);
+  const { token, pacvueToken, accountId } = (await openHelium10Login(account)).tokens;
   const queue = [...keywords];
   const failed: string[] = [];
   let blocked: string | null = null;
