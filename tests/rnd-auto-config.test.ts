@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { AUTO_DEFAULT, nextStore, readConfig, slotFloor, slotOf, whyIdle, type QueueStore } from "../lib/rnd/store-agent/auto";
-import { freshTips, type AppIdea } from "../lib/rnd/store-agent/app-report";
+import { freshTips, splitIdeas, type AppIdea } from "../lib/rnd/store-agent/app-report";
 import { batchesOf, runResult, stepOf, weekOf, whyEnded } from "../lib/rnd/store-agent/auto-files";
 
 const s = (name: string, todo: number, ord = 0, blocked = false): QueueStore => ({ name, todo, ord, blocked });
@@ -90,4 +90,16 @@ test("NEW chỉ ở ý của đợt mới nhất và trong 7 ngày", () => {
   assert.deepEqual([...freshTips([old, base], Date.parse("2027-01-05T00:00:00Z"))], [old]);
   assert.equal(freshTips([old], now).size, 0);
   assert.equal(freshTips([base], now).size, 0);
+});
+
+test("đã bấm hoặc quá 4 tuần chưa bấm thì rời danh sách chính, hàng đang bán ở lại", () => {
+  const idea = (niche: string, direction: AppIdea["direction"], tipAt?: string) => ({ niche, phoi: "p", direction, tipAt }) as AppIdea;
+  const pick = (niche: string) => ({ niche, phoi: "p", status: "approved" as const, reason: null, by: null, at: "2027-01-01T00:00:00Z" });
+  const ideas = [
+    idea("selling", "hien_co"), idea("more", "them_mau", "2026-12-01T00:00:00Z"), idea("moreDone", "them_mau"),
+    idea("fresh", "ngach_moi", "2027-01-20T00:00:00Z"), idea("stale", "phoi_moi", "2026-12-30T00:00:00Z"), idea("base", "ngach_moi"), idea("done", "ngach_moi", "2026-12-01T00:00:00Z"),
+  ];
+  const at = (now: string) => { const s = splitIdeas({ ideas, generatedAt: "2026-12-28T00:00:00Z" }, ["selling", "moreDone", "done"].map(pick), Date.parse(now)); return [s.main, s.decided, s.old].map((l) => l.map((i) => i.niche)); };
+  assert.deepEqual(at("2027-01-28T00:00:00Z"), [["selling", "more", "fresh"], ["moreDone", "done"], ["stale", "base"]]);
+  assert.deepEqual(at("2027-01-25T00:00:00Z"), [["selling", "more", "fresh", "stale", "base"], ["moreDone", "done"], []]);
 });

@@ -3,7 +3,7 @@
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CaretDownIcon, CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
-import { firstWords, freshTips, ideaSections, sourceText, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
+import { firstWords, freshTips, ideaSections, sourceText, splitIdeas, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, iqOf, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { DraftInfo } from "@/lib/rnd/store-agent/draft";
@@ -653,12 +653,36 @@ const FitText = ({ portrait }: { portrait: AppReport["phoi"][number] }) => (
   <p><span className="font-bold text-slate-900">Hợp:</span> {portrait.fit.join(", ")}. <span className="font-bold text-slate-900">Không hợp:</span> {portrait.unfit.join(", ")}.</p>
 );
 
-function IdeaList({ report, fresh, review, choices, current, onOpen }: { report: AppReport; fresh: Set<AppIdea>; review: Review | null; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
+function IdeaList({ split, fresh, review, choices, current, onOpen }: { split: ReturnType<typeof splitIdeas>; fresh: Set<AppIdea>; review: Review | null; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
   // Nên làm trước, Test nhỏ sau; cùng nhãn thì ý mới đứng trước. "Store đang bán" giữ thứ tự theo lãi
   const rank = (i: AppIdea) => DECISION_ORDER.indexOf(i.decision) * 2 + (fresh.has(i) ? 0 : 1);
-  const sections = ideaSections(report.ideas).map((s) => (s.key === "store" ? s : { ...s, ideas: [...s.ideas].sort((a, b) => rank(a) - rank(b)) }));
+  const sections = ideaSections(split.main).map((s) => (s.key === "store" ? s : { ...s, ideas: [...s.ideas].sort((a, b) => rank(a) - rank(b)) }));
+  // Vừa bấm đứng đầu, để đổi ý thì thấy ngay
+  const chosenAt = (i: AppIdea) => choices.find((c) => samePair(c, i))?.at ?? "";
+  const folds = [
+    { title: "Đã chọn", ideas: [...split.decided].sort((a, b) => chosenAt(b).localeCompare(chosenAt(a))) },
+    { title: "Ý cũ, quá 4 tuần chưa chọn", ideas: [...split.old].sort((a, b) => rank(a) - rank(b)) },
+  ].filter((f) => f.ideas.length);
   // Đặt ngay dưới "Thêm phôi cho ngách đang win"; store chưa có mục đó thì xuống cuối
   const after = sections.some((s) => s.key === "phoi") ? "phoi" : sections.at(-1)?.key;
+  const rows = (ideas: AppIdea[]) => (
+    <ul className="py-1.5">
+      {ideas.map((i) => {
+        const id = idOf(i);
+        const active = id === current;
+        const choice = choices.find((c) => samePair(c, i));
+        return (
+          <li key={id}>
+            <button type="button" onClick={() => onOpen(id)} aria-current={active || undefined} title={i.label}
+              className={`flex w-full items-baseline justify-between gap-x-3 px-4 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2D8952] ${active ? "bg-[#ECFDF5]" : "hover:bg-slate-50"}`}>
+              <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choice} />{i.niche} × {i.phoi}{i.tip && !choice && (fresh.has(i) ? <NewTag /> : <span className="ml-1.5 text-[11px] font-normal text-slate-700">Gợi ý</span>)}</span>
+              <span className={`shrink-0 whitespace-nowrap text-[12px] font-semibold ${DECISION_TEXT[i.decision]}`}>{SHORT_LABEL[i.label] ?? i.label}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
   return (
     <nav aria-label="Danh sách ý" className="space-y-3 [scrollbar-width:thin] lg:max-h-[calc(100dvh-76px)] lg:overflow-y-auto">
       {sections.map((section) => (
@@ -668,25 +692,21 @@ function IdeaList({ report, fresh, review, choices, current, onOpen }: { report:
             <span>{section.title}</span>
             <span className="shrink-0 tabular-nums">{section.ideas.length}</span>
           </h2>
-          <ul className="py-1.5">
-            {section.ideas.map((i) => {
-              const id = idOf(i);
-              const active = id === current;
-              const choice = choices.find((c) => samePair(c, i));
-              return (
-                <li key={id}>
-                  <button type="button" onClick={() => onOpen(id)} aria-current={active || undefined} title={i.label}
-                    className={`flex w-full items-baseline justify-between gap-x-3 px-4 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2D8952] ${active ? "bg-[#ECFDF5]" : "hover:bg-slate-50"}`}>
-                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choice} />{i.niche} × {i.phoi}{i.tip && !choice && (fresh.has(i) ? <NewTag /> : <span className="ml-1.5 text-[11px] font-normal text-slate-700">Gợi ý</span>)}</span>
-                    <span className={`shrink-0 whitespace-nowrap text-[12px] font-semibold ${DECISION_TEXT[i.decision]}`}>{SHORT_LABEL[i.label] ?? i.label}</span>
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
+          {rows(section.ideas)}
         </section>
         {review && section.key === after && <ReviewSection review={review} current={current} onOpen={onOpen} />}
         </Fragment>
+      ))}
+      {review && !after && <ReviewSection review={review} current={current} onOpen={onOpen} />}
+      {folds.map((f) => (
+        <details key={f.title} className={`group ${cardCls} overflow-hidden`}>
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-[13px]/[20px] font-bold text-slate-900 hover:bg-slate-50 [&::-webkit-details-marker]:hidden">
+            <CaretDownIcon size={13} weight="bold" aria-hidden="true" className="shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+            <span className="flex-1">{f.title}</span>
+            <span className="shrink-0 tabular-nums">{f.ideas.length}</span>
+          </summary>
+          <div className="border-t border-slate-200">{rows(f.ideas)}</div>
+        </details>
       ))}
     </nav>
   );
@@ -747,10 +767,12 @@ function Report({ report, reviewed, draft, onReviewed, team }: { report: AppRepo
   const counts: Array<[string, number]> = [
     ["Tổng SKU", p.total], ["Đang WIN", p.win], ["Win, đang yếu", p.win_weak], ["Có lãi, chưa win", p.profit], ["Lỗ hoặc không bán", p.lose + p.no_sale], ...(p.past ? [[`Năm ${report.year - 1} bán được, nay yếu`, p.past] as [string, number]] : []), ["Mới", p.new],
   ];
-  const ideas = ideaSections(report.ideas).flatMap((s) => s.ideas);
+  const split = splitIdeas(report, team.choices, now);
+  const ideas = [split.main, split.decided, split.old].flatMap((list) => ideaSections(list).flatMap((s) => s.ideas));
   const notes = noteLines(report.notes);
   // Máy tính luôn mở sẵn ý đầu; điện thoại hiện danh sách trước, bấm mới mở chi tiết
-  const [openId, setOpenId] = useState<string | null>(null);
+  // Ý mở sẵn cũng ghi tên lại: bấm Làm / Bỏ xong nó rời danh sách chính nhưng phần chi tiết vẫn đứng yên
+  const [openId, setOpenId] = useState<string | null>(() => (ideas[0] ? idOf(ideas[0]) : null));
   const [listOnPhone, setListOnPhone] = useState(true);
   const idea = ideas.find((i) => idOf(i) === openId) ?? ideas[0];
   const doubt = review?.list.find((d) => reviewId(d) === openId);
@@ -782,7 +804,7 @@ function Report({ report, reviewed, draft, onReviewed, team }: { report: AppRepo
       {!!report.stock?.length && <StockFold stock={report.stock} />}
       {idea && (
         <div className="grid items-start gap-3 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[384px_minmax(0,1fr)]">
-          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} fresh={fresh} review={review} choices={team.choices} current={doubt ? reviewId(doubt) : idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
+          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList split={split} fresh={fresh} review={review} choices={team.choices} current={doubt ? reviewId(doubt) : idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
           <div ref={detail} className={`min-w-0 scroll-mt-3 ${listOnPhone ? "hidden lg:block" : ""}`}>
             <button type="button" onClick={() => setListOnPhone(true)} className="mb-2 inline-flex items-center gap-1 py-1 font-medium text-[#236E41] lg:hidden">
               <CaretLeftIcon size={14} aria-hidden="true" /> Danh sách ý

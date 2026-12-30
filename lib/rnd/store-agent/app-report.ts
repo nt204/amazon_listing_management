@@ -4,6 +4,7 @@ import { decisionLabel, ownPrice, type Edge, type IdeaDirection, type LaterPair,
 import type { PhoiCost } from "./phoi-cost";
 import type { IdeaPrice } from "./phoi-price";
 import type { StockAlert } from "./stock";
+import { samePair, type IdeaChoice } from "./choice";
 
 export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" | "basis" | "group" | "price" | "reviews" | "age"> {
   image: string | null;
@@ -156,6 +157,18 @@ export function freshTips(ideas: AppIdea[], now: number): Set<AppIdea> {
   const at = (i: AppIdea) => (i.tip && i.tipAt ? Date.parse(i.tipAt) : NaN);
   const last = Math.max(...ideas.map(at).filter((t) => !Number.isNaN(t)));
   return new Set(ideas.filter((i) => last - at(i) < 864e5 && now - at(i) < NEW_DAYS * 864e5));
+}
+
+export const OLD_DAYS = 28;
+/** Danh sách chính chỉ giữ việc cần quyết: ý đã bấm Làm / Bỏ và ý mới để quá 4 tuần chưa ai bấm thì gom riêng.
+ * Hàng đang bán luôn ở lại; ý thêm mẫu chỉ rời đi khi đã bấm. */
+export function splitIdeas(report: Pick<AppReport, "ideas" | "generatedAt">, choices: IdeaChoice[], now: number): { main: AppIdea[]; decided: AppIdea[]; old: AppIdea[] } {
+  const out = { main: [] as AppIdea[], decided: [] as AppIdea[], old: [] as AppIdea[] };
+  for (const i of report.ideas) {
+    const stale = i.direction !== "them_mau" && now - Date.parse(i.tipAt ?? report.generatedAt) > OLD_DAYS * 864e5;
+    out[i.direction === "hien_co" ? "main" : choices.some((c) => samePair(c, i)) ? "decided" : stale ? "old" : "main"].push(i);
+  }
+  return out;
 }
 
 /** Ba phần của báo cáo, đúng thứ tự người đọc cần: cái đang có → ngách mới cho phôi → phôi mới cho ngách. */
