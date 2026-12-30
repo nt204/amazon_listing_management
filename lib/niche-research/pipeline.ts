@@ -430,8 +430,10 @@ async function researchFromHits(
   log(`→ giữ ${rows.length}/${allRows.length + early.few_reviews} ASIN, ${describeExcluded(excluded, filters)}`);
 
   // AI kiểm tra ASIN có đúng chủ đề keyword không ("singer ornament" ra máy khâu Singer…). Dòng lạc đề vẫn lưu
-  // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. AI lỗi → coi là đúng chủ đề.
+  // (offTopic=true) nhưng không tính vào tổng/thống kê và không tốn lượt keyword rank. Vài ASIN AI không trả lời → coi là đúng chủ đề.
   if (!options.skipClassify && !options.skipRelevance && rows.length) {
+    let unjudged = 0;
+    let asked = 0;
     try {
       const pending = applyKnownRelevance(rows, options.knownRelevance, options.seedKeyword);
       if (pending.length < rows.length) log(`→ Chủ đề: dùng lại kết quả lượt trước cho ${rows.length - pending.length} ASIN`);
@@ -451,11 +453,17 @@ async function researchFromHits(
         const level = verdicts.get(row.hit.asin);
         if (level) setRelevance(row, level);
       }
+      asked = pending.length;
+      unjudged = pending.filter((r) => !verdicts.has(r.hit.asin)).length;
       const off = rows.filter((r) => r.offTopic).length;
       log(`→ Chủ đề: ${off}/${rows.length} ASIN lạc đề so với "${options.seedKeyword}"` +
         (off * 100 >= rows.length * OFF_TOPIC_WARN_PCT ? " — keyword có thể không khớp ngách" : ""));
     } catch (error) {
       log(`Kiểm tra chủ đề lỗi, bỏ qua: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    // Quá nửa chưa được chấm → báo lỗi để quét lại (giữ kết quả search), không lưu ngách lẫn hàng lạc đề đè lên lượt tốt
+    if (asked >= 10 && unjudged * 2 > asked) {
+      throw new Error(`Thiếu bước xét chủ đề: AI chưa chấm được ${unjudged}/${asked} ASIN — không lưu lượt này, ngách sẽ quét lại.`);
     }
   }
 

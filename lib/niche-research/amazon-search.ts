@@ -231,8 +231,21 @@ async function setDeliveryZipOnce(page: Page, zipCode: string, log: (m: string) 
   return (await page.$eval("#glow-ingress-line2", (el) => el.textContent?.trim() ?? "").catch(() => "")) || zipCode;
 }
 
+/**
+ * Tên sản phẩm của một ô search. Mug Merch on Demand có khi tiêu đề ô chỉ còn "Ceramic Mug, White, 11oz", phần design
+ * ("Darts I Just Don't Wanna Go To Work …") chỉ có ở mô tả ảnh → AI tưởng cốc trơn, bỏ sót hàng POD (đo 30/12/2026).
+ * Tiêu đề từ 7 chữ trở lên thì giữ nguyên: mô tả ảnh thường chỉ thêm tên hãng.
+ */
+export function searchCardTitle(heading: string, imageAlt: string): string {
+  const title = heading.replace(/\s+/g, " ").trim();
+  const alt = imageAlt.replace(/\s+/g, " ").trim().replace(/^Sponsored Ad\s*[-–]\s*/i, "").replace(/\s*(?:\.{3}|…)$/, "");
+  return title.split(" ").length <= 6 && alt.length > title.length ? alt : title;
+}
+
+const withFullTitle = <T extends { title: string; alt: string }>({ alt, ...hit }: T) => ({ ...hit, title: searchCardTitle(hit.title, alt) });
+
 async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">[]> {
-  return page.$$eval("div[data-component-type='s-search-result'][data-asin]", (elements) =>
+  const cards = await page.$$eval("div[data-component-type='s-search-result'][data-asin]", (elements) =>
     elements
       .map((el, index) => {
         const asin = (el.getAttribute("data-asin") || "").trim();
@@ -259,10 +272,12 @@ async function extractHits(page: Page): Promise<Omit<SearchHit, "sort" | "page">
           const count = label.match(/^([\d.,]+)\s*([kK])?\s+ratings?$/);
           if (count && ratingCount == null) ratingCount = Math.round(Number(count[1].replace(/,/g, "")) * (count[2] ? 1000 : 1));
         }
-        return { asin, title, priceText, image, boughtText, sponsored, position: index + 1, rating, ratingCount };
+        const alt = el.querySelector("img.s-image")?.getAttribute("alt") || "";
+        return { asin, title, alt, priceText, image, boughtText, sponsored, position: index + 1, rating, ratingCount };
       })
       .filter((hit): hit is NonNullable<typeof hit> => hit !== null),
   );
+  return cards.map(withFullTitle);
 }
 
 /** Chờ ô kết quả search hiện ra (tối đa 10 giây) rồi đọc; trang thật sự hết kết quả thì trả mảng rỗng. */
@@ -462,7 +477,7 @@ export async function fetchAmazonSearchFast(
       while (next < tasks.length && !blocked) {
         const { query, pageNo } = tasks[next++];
         const url = `/s?k=${encodeURIComponent(query)}${pageNo > 1 ? `&page=${pageNo}` : ""}`;
-        let result: { captcha: boolean; hits: Omit<SearchHit, "sort" | "page">[] } | null = null;
+        let result: { captcha: boolean; hits: Array<Omit<SearchHit, "sort" | "page"> & { alt: string }> } | null = null;
         for (let attempt = 0; attempt < 2 && !result?.hits.length; attempt++) {
           result = await page.evaluate(async (u) => {
             const html = await (await fetch(u, { credentials: "include" })).text();
@@ -475,6 +490,7 @@ export async function fetchAmazonSearchFast(
                 return {
                   asin,
                   title: (Array.from(el.querySelectorAll("h2")).at(-1)?.textContent || "").replace(/\s+/g, " ").trim(),
+                  alt: el.querySelector("img.s-image")?.getAttribute("alt") || "",
                   priceText: (el.querySelector(".a-price .a-offscreen")?.textContent || "").trim(),
                   image: el.querySelector("img.s-image")?.getAttribute("src") || "",
                   boughtText: Array.from(el.querySelectorAll("span")).map((s) => (s.textContent || "").replace(/\s+/g, " ").trim()).find((t) => /^[\d.,]+\s*[kK]?\+? bought in past/i.test(t)) || "",
@@ -487,7 +503,7 @@ export async function fetchAmazonSearchFast(
           }, url).catch(() => null);
           if (result?.captcha) { blocked = `Amazon hiện captcha ở "${query}"`; return; }
         }
-        const hits = (result?.hits ?? []).map((h) => ({ ...h, sort: "relevance", page: pageNo }));
+        const hits = (result?.hits ?? []).map((h) => ({ ...withFullTitle(h), sort: "relevance", page: pageNo }));
         options.onPage?.(query, hits);
       }
     };

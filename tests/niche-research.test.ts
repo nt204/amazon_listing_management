@@ -836,6 +836,16 @@ test("judgeRelevance: AI trả JSON hỏng một chỗ → chỉ mất dòng đ�
   assert.match(logs.join("\n"), /2\/2 ASIN AI chưa chấm được/);
 });
 
+test("searchCardTitle: tiêu đề ô mất phần design thì lấy ở mô tả ảnh", async () => {
+  const { searchCardTitle } = await import("@/lib/niche-research/amazon-search");
+  const full = "Darts I Just Don't Wanna Go To Work Ceramic Mug, White, 11oz";
+  assert.equal(searchCardTitle("Ceramic Mug, White, 11oz", full), full);
+  assert.equal(searchCardTitle("Ceramic Mug, White, 11oz", `Sponsored Ad - ${full}...`), full);
+  assert.equal(searchCardTitle("Ceramic Mug, White, 11oz", ""), "Ceramic Mug, White, 11oz");
+  const long = "Axe Throw Coffee Mug 11oz Black because darts";
+  assert.equal(searchCardTitle(long, `Luxe Gifting ${long}`), long);
+});
+
 test("planRelevanceCalls: ngách lớn chia nhiều lần gọi, nhãn đông trước", async () => {
   const { planRelevanceCalls } = await import("@/lib/niche-research/relevance");
   const items = [
