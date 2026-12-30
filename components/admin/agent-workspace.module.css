@@ -154,45 +154,6 @@
   animation: strip6 2200ms steps(6, end) var(--steam-delay, 0ms) infinite;
 }
 
-/* Subtle architectural floor zone whispers */
-.zoneTag {
-  position: absolute;
-  z-index: 2;
-  transform: translate(-50%, -50%);
-  border-radius: 999px;
-  padding: 0.14rem 0.5rem;
-  font-size: clamp(0.5625rem, 0.78vw, 0.6875rem);
-  font-weight: 800;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  white-space: nowrap;
-  pointer-events: none;
-}
-
-.zoneTag[data-tone="sage"] {
-  background: #edf7efcc;
-  color: #3a6b4b;
-  border: 1px solid #b8d8c1;
-}
-
-.zoneTag[data-tone="blue"] {
-  background: #edf5fdcc;
-  color: #345f8f;
-  border: 1px solid #b5d0ec;
-}
-
-.zoneTag[data-tone="peach"] {
-  background: #fdf2ebcc;
-  color: #9c5339;
-  border: 1px solid #ecc6b2;
-}
-
-.zoneTag[data-tone="cream"] {
-  background: #fdf8e8cc;
-  color: #7c672c;
-  border: 1px solid #e2d19b;
-}
-
 /* Interactive Isometric Workstation (96x80 logical px on 616x388 stage) */
 .station {
   --status-dot: #7c93ad;

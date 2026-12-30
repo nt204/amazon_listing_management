@@ -18,6 +18,7 @@ import { AgentRunDetails, AgentRunMetadata, API, ChannelBadge, getJson, num, sec
 import { RndAgentCard } from "./rnd-agent-card";
 import type { AgentOverview, AgentRunListItem } from "@/lib/agents/admin";
 import type { AgentSettings, LarkRouterMode, NumberCheckMode } from "@/lib/agents/settings";
+import type { AutoOverview } from "@/lib/rnd/store-agent/auto-store";
 
 type Overview = {
   settings: AgentSettings;
@@ -86,6 +87,7 @@ function Switch({ on, disabled, onChange, label }: { on: boolean; disabled?: boo
 
 export function AgentAdminPanel() {
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [rnd, setRnd] = useState<AutoOverview | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [selected, setSelected] = useState<string>("");
@@ -96,7 +98,12 @@ export function AgentAdminPanel() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setOverview(await getJson<Overview>(API));
+      const [overviewResult, rndResult] = await Promise.all([
+        getJson<Overview>(API),
+        getJson<AutoOverview>("/api/admin/agents/rnd").catch(() => null),
+      ]);
+      setOverview(overviewResult);
+      setRnd(rndResult);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -250,6 +257,36 @@ export function AgentAdminPanel() {
                   );
                 })
               )}
+              {overview && (
+                <tr
+                  onClick={() => setSelected(selected === "rnd" ? "" : "rnd")}
+                  className={`cursor-pointer transition ${selected === "rnd" ? "bg-indigo-50/70" : "hover:bg-slate-50"}`}
+                >
+                  <td className={TD}>
+                    <button type="button" aria-expanded={selected === "rnd"} className="cursor-pointer text-left font-bold text-slate-900">Agent R&amp;D</button>
+                    <span className="block text-slate-500">
+                      Tìm ý tưởng phôi × ngách theo store
+                      {rnd?.state?.running ? ` · Đang chạy ${rnd.state.running.store}` : ""}
+                    </span>
+                  </td>
+                  <td className={`${TD} text-right font-semibold tabular-nums text-slate-800`}>
+                    {rnd ? num(rnd.stores.reduce((sum, s) => sum + s.batches.filter((b) => b.finishedAt).length, 0)) : "—"}
+                  </td>
+                  <td className={`${TD} text-right tabular-nums text-slate-400`}>—</td>
+                  <td className={`${TD} text-right tabular-nums text-slate-400`}>—</td>
+                  <td className={`${TD} text-right tabular-nums text-slate-400`}>—</td>
+                  <td className={`${TD} text-right tabular-nums text-slate-700`}>
+                    {(() => {
+                      const mins = rnd?.stores.flatMap((s) => s.batches.filter((b) => b.finishedAt && b.minutes != null).map((b) => b.minutes!)) ?? [];
+                      return mins.length ? `${Math.round(mins.reduce((a, b) => a + b, 0) / mins.length)}m` : "—";
+                    })()}
+                  </td>
+                  <td className={`${TD} whitespace-nowrap text-right tabular-nums text-slate-700`}>
+                    {rnd?.state?.week != null ? `Tuần ${rnd.state.week}%` : "—"}
+                  </td>
+                  <td className={`${TD} text-center text-[12px] font-semibold text-slate-400`}>Chạy đợt</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -280,40 +317,42 @@ export function AgentAdminPanel() {
         ) : null}
       </section>
 
-      <RndAgentCard />
-
-      <section className={CARD}>
-        <div className={CARD_HEAD}>
-          <h2 className="text-base font-extrabold text-slate-900">{selectedAgent ? selectedAgent.title : "Lượt chạy gần đây"}</h2>
-          {selectedAgent ? (
-            <div className="inline-flex rounded-xl bg-slate-100 p-1">
-              {TABS.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  aria-pressed={tab === item.id}
-                  onClick={() => setTab(item.id)}
-                  className={`rounded-lg px-3 py-1.5 text-[13px] font-bold transition cursor-pointer ${
-                    tab === item.id ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
-        {selectedAgent && tab === "config" ? (
-          <ConfigView
-            key={selectedAgent.name}
-            agent={selectedAgent}
-            saving={saving === `config:${selectedAgent.name}`}
-            onSave={(values) => patch(`config:${selectedAgent.name}`, { agent: selectedAgent.name, ...values })}
-          />
-        ) : (
-          <RunList key={selected} agent={selected} showAgent={!selectedAgent} agents={overview?.agents ?? []} onOpen={setOpenRunId} />
-        )}
-      </section>
+      {selected === "rnd" ? (
+        <RndAgentCard />
+      ) : (
+        <section className={CARD}>
+          <div className={CARD_HEAD}>
+            <h2 className="text-base font-extrabold text-slate-900">{selectedAgent ? selectedAgent.title : "Lượt chạy gần đây"}</h2>
+            {selectedAgent ? (
+              <div className="inline-flex rounded-xl bg-slate-100 p-1">
+                {TABS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={tab === item.id}
+                    onClick={() => setTab(item.id)}
+                    className={`rounded-lg px-3 py-1.5 text-[13px] font-bold transition cursor-pointer ${
+                      tab === item.id ? "bg-white text-indigo-700 shadow-sm" : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </div>
+          {selectedAgent && tab === "config" ? (
+            <ConfigView
+              key={selectedAgent.name}
+              agent={selectedAgent}
+              saving={saving === `config:${selectedAgent.name}`}
+              onSave={(values) => patch(`config:${selectedAgent.name}`, { agent: selectedAgent.name, ...values })}
+            />
+          ) : (
+            <RunList key={selected} agent={selected} showAgent={!selectedAgent} agents={overview?.agents ?? []} onOpen={setOpenRunId} />
+          )}
+        </section>
+      )}
 
       {openRunId ? <RunModal key={openRunId} id={openRunId} onOpenRun={setOpenRunId} onClose={() => setOpenRunId(null)} /> : null}
       </>

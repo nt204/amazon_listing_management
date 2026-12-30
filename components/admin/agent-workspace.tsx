@@ -9,10 +9,13 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import type { AgentOverview, AgentRunListItem, AgentWorkspaceActivity } from "@/lib/agents/admin";
+import { OFFLINE_MS } from "@/lib/rnd/store-agent/auto";
+import type { AutoOverview } from "@/lib/rnd/store-agent/auto-store";
 import { AgentRunDetails, AgentRunMetadata, API, ChannelBadge, getJson, num, seconds, StatusBadge, when, type RunDetail } from "./agent-run-details";
 import styles from "./agent-workspace.module.css";
 
 const ART = "/agent-workspace";
+const RND_API = "/api/admin/agents/rnd";
 
 // Logical isometric diorama dimensions (must match scripts/generate-agent-workspace-art.mts)
 const STAGE_W = 616;
@@ -58,19 +61,15 @@ const STATION_BY_AGENT: Readonly<Record<string, StationBlueprint>> = {
   "business-analyst": { art: "analyst", deskCol: 1, facing: "se", gx: 24, gy: 28, zone: "Phân tích & Tài chính", shortLabel: "Phân tích KD", labelDx: 10, labelDy: 29 },
   "accounting-reconciliation": { art: "ledger", deskCol: 0, facing: "se", gx: 20, gy: 62, zone: "Phân tích & Tài chính", shortLabel: "Đối soát KT", labelDx: -10, labelDy: 26 },
   ppc: { art: "autobid", deskCol: 3, facing: "sw", gx: 82, gy: 74, zone: "PPC Growth", shortLabel: "PPC" },
-  // Agent Hướng dẫn: 1 agent cho mọi màn (PPC, Mockup, Listing, Dashboard kế toán)
+  // Agent Hướng dẫn & Vận hành (cụm Blue pod bên phải)
   guide: { art: "general", deskCol: 10, facing: "sw", gx: 82, gy: 44, zone: "Hướng dẫn & Vận hành", shortLabel: "Hướng dẫn", labelDx: -4, labelDy: 24 },
+  "ops-runner": { art: "dashboard", deskCol: 2, facing: "sw", gx: 112, gy: 44, zone: "Hướng dẫn & Vận hành", shortLabel: "Vận hành", labelDx: -4, labelDy: 24 },
+  // Agent R&D (worker chạy theo đợt, đặt trên thảm Creative & Listing)
+  rnd: { art: "listing", deskCol: 9, facing: "se", gx: 48, gy: 106, zone: "Creative & R&D", shortLabel: "R&D", labelDx: 0, labelDy: 24 },
 };
 
 const FALLBACK_SLOTS: ReadonlyArray<{ gx: number; gy: number; facing: "se" | "sw" }> = [
-  { gx: 52, gy: 82, facing: "se" },
-];
-
-const ZONE_WHISPERS: ReadonlyArray<{ id: string; label: string; left: string; top: string; tone: "sage" | "blue" | "peach" | "cream" }> = [
-  { id: "finance", label: "Phân tích & Kế toán", left: "24.5%", top: "49%", tone: "sage" },
-  { id: "ppc", label: "PPC Growth", left: "73.5%", top: "68.5%", tone: "blue" },
-  { id: "creative", label: "Creative & Listing", left: "22.5%", top: "74%", tone: "peach" },
-  { id: "lounge", label: "Lounge", left: "58.5%", top: "86.5%", tone: "cream" },
+  { gx: 48, gy: 106, facing: "se" },
 ];
 
 // Ambient coffee steam wisps (espresso bar & lounge coffee table)
@@ -109,10 +108,69 @@ interface IdleEmoteState {
   label?: string;
 }
 
+function makeRndOverview(rnd: AutoOverview | null): AgentOverview {
+  const totalRuns = rnd?.stores.reduce((sum, s) => sum + s.batches.filter((b) => b.finishedAt).length, 0) ?? 0;
+  return {
+    name: "rnd",
+    title: "Agent R&D",
+    summary: "Worker chạy theo đợt: tìm ý tưởng phôi × ngách theo từng store.",
+    group: "Phân tích",
+    limits: null,
+    numberCheck: null,
+    todayTokens: 0,
+    feature: "R&D theo store",
+    accessNote: null,
+    envPrefix: "RND_AUTO",
+    model: { main: rnd?.config.model ?? "—", fallback: null, error: null },
+    maxSteps: 1,
+    temperature: null,
+    permissions: [],
+    tools: [],
+    larkEnabled: false,
+    stats: {
+      runs: totalRuns,
+      errors: 0,
+      avgMs: null,
+      promptTokens: 0,
+      completionTokens: 0,
+      up: 0,
+      down: 0,
+      lark: 0,
+      web: 0,
+      delegated: 0,
+      mismatched: 0,
+      lastRunAt: rnd?.state?.at ?? null,
+    },
+  };
+}
+
+function getRndStatus(rnd: AutoOverview | null): { state: WorkspaceState; label: string; activity?: AgentWorkspaceActivity } {
+  if (!rnd) return { state: "unknown", label: STATE_META.unknown.label };
+  if (!rnd.state || Date.parse(rnd.now) - Date.parse(rnd.state.at) > OFFLINE_MS) {
+    return {
+      state: "error",
+      label: rnd.state ? `Mất kết nối từ ${when(rnd.state.at)}` : "Máy chạy chưa kết nối",
+      activity: { agent: "rnd", runId: rnd.state?.at ?? "rnd-offline", state: "error" },
+    };
+  }
+  const r = rnd.state.running;
+  if (r) {
+    const mins = r.since ? Math.max(0, Math.round((Date.parse(rnd.now) - Date.parse(r.since)) / 60_000)) : null;
+    const label = [`${r.store}: ${r.step}`, r.pairs && `${r.pairs} cặp`, mins != null && `${mins} phút`].filter(Boolean).join(" · ");
+    return {
+      state: "processing",
+      label,
+      activity: { agent: "rnd", runId: r.since ?? `rnd-${r.store}`, state: "processing" },
+    };
+  }
+  return { state: "idle", label: rnd.state.idle ?? "Sắp mở đợt mới" };
+}
+
 function IsometricStation({
   agent,
   blueprint,
   activity,
+  statusLabel,
   idleEmote,
   ready,
   staggerIndex,
@@ -121,6 +179,7 @@ function IsometricStation({
   agent: AgentOverview;
   blueprint: StationBlueprint;
   activity?: AgentWorkspaceActivity;
+  statusLabel?: string;
   idleEmote?: IdleEmoteState;
   ready: boolean;
   staggerIndex: number;
@@ -130,7 +189,7 @@ function IsometricStation({
   const meta = STATE_META[state];
   const isEmoting = state === "idle" && idleEmote && idleEmote.row !== 0;
   const spriteRow = meta.row ?? (idleEmote?.row ?? 0);
-  const statusCopy = isEmoting && idleEmote.label ? idleEmote.label : meta.label;
+  const statusCopy = isEmoting && idleEmote.label ? idleEmote.label : statusLabel ?? meta.label;
   const [sx, sy] = isoToScreen(blueprint.gx, blueprint.gy);
 
   const stationStyle = {
@@ -230,12 +289,17 @@ export default function AgentWorkspace({
   const [sceneVisible, setSceneVisible] = useState(true);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [activity, setActivity] = useState<AgentWorkspaceActivity[] | null>(null);
+  const [rnd, setRnd] = useState<AutoOverview | null>(null);
   const [activityError, setActivityError] = useState(false);
   const [reload, setReload] = useState(0);
   const [selected, setSelected] = useState<string | null>(null);
   const [idleEmotes, setIdleEmotes] = useState<Record<string, IdleEmoteState>>({});
 
-  const selectedAgent = agents?.find((agent) => agent.name === selected);
+  const workspaceAgents = useMemo(
+    () => (agents ? [...agents, makeRndOverview(rnd)] : null),
+    [agents, rnd],
+  );
+  const selectedAgent = workspaceAgents?.find((agent) => agent.name === selected);
   const awake = pageVisible && (sceneVisible || !!selectedAgent);
   const animateScene = pageVisible && sceneVisible && !selectedAgent && !reducedMotion;
 
@@ -274,9 +338,13 @@ export default function AgentWorkspace({
 
     const refresh = async () => {
       try {
-        const result = await getJson<AgentWorkspaceActivity[]>(`${API}?view=activity`, { signal: controller.signal });
+        const [result, rndResult] = await Promise.all([
+          getJson<AgentWorkspaceActivity[]>(`${API}?view=activity`, { signal: controller.signal }),
+          getJson<AutoOverview>(RND_API, { signal: controller.signal }).catch(() => null),
+        ]);
         if (!controller.signal.aborted) {
           setActivity(result);
+          if (rndResult) setRnd(rndResult);
           setActivityError(false);
         }
       } catch {
@@ -293,7 +361,12 @@ export default function AgentWorkspace({
     };
   }, [awake, agents?.length, reload]);
 
-  const byAgent = useMemo(() => new Map(activity?.map((item) => [item.agent, item])), [activity]);
+  const rndStatus = useMemo(() => getRndStatus(rnd), [rnd]);
+  const byAgent = useMemo(() => {
+    const map = new Map(activity?.map((item) => [item.agent, item]));
+    if (rndStatus.activity) map.set("rnd", rndStatus.activity);
+    return map;
+  }, [activity, rndStatus.activity]);
   const byAgentRef = useRef(byAgent);
   useEffect(() => {
     byAgentRef.current = byAgent;
@@ -301,8 +374,8 @@ export default function AgentWorkspace({
 
   // Randomized organic idle scheduler: triggers coffee sip, chair swivel, and stretching independently across idle agents
   useEffect(() => {
-    if (!animateScene || !agents?.length) return;
-    const agentNames = agents.map((a) => a.name);
+    if (!animateScene || !workspaceAgents?.length) return;
+    const agentNames = workspaceAgents.map((a) => a.name);
     const activeTimers = new Set<number>();
     let nonce = 1;
     let cancelled = false;
@@ -362,12 +435,12 @@ export default function AgentWorkspace({
       for (const timer of activeTimers) window.clearTimeout(timer);
       activeTimers.clear();
     };
-  }, [animateScene, agents]);
+  }, [animateScene, workspaceAgents]);
 
   const placedAgents = useMemo(() => {
-    if (!agents) return [];
+    if (!workspaceAgents) return [];
     let fallbackIdx = 0;
-    return agents
+    return workspaceAgents
       .map((agent, idx) => {
         const isKnown = Boolean(STATION_BY_AGENT[agent.name]);
         const blueprint = resolveBlueprint(agent, isKnown ? 0 : fallbackIdx++);
@@ -375,9 +448,9 @@ export default function AgentWorkspace({
         return { agent, blueprint, sy, idx };
       })
       .sort((a, b) => a.sy - b.sy);
-  }, [agents]);
+  }, [workspaceAgents]);
 
-  const activeCount = agents?.filter((agent) => isActive(byAgent.get(agent.name))).length ?? 0;
+  const activeCount = workspaceAgents?.filter((agent) => isActive(byAgent.get(agent.name))).length ?? 0;
 
   return (
     <section className={styles.workspace} aria-labelledby="agent-workspace-title">
@@ -387,10 +460,10 @@ export default function AgentWorkspace({
           <p>Không gian làm việc của đội ngũ AI Agent. Nhấp vào nhân vật để xem thông tin và lịch sử hoạt động.</p>
         </div>
         <div className={styles.headerActions}>
-          {agents && activity && (
+          {workspaceAgents && activity && (
             <span className={styles.activityCount} data-active={activeCount > 0}>
               <i aria-hidden="true" />
-              {activeCount}/{agents.length} đang hoạt động
+              {activeCount}/{workspaceAgents.length} đang hoạt động
             </span>
           )}
           <button
@@ -457,19 +530,6 @@ export default function AgentWorkspace({
                 </span>
               ))}
 
-              {/* Subtle architectural zone whispers */}
-              {ZONE_WHISPERS.map((zone) => (
-                <span
-                  key={zone.id}
-                  className={styles.zoneTag}
-                  data-tone={zone.tone}
-                  style={{ left: zone.left, top: zone.top }}
-                  aria-hidden="true"
-                >
-                  {zone.label}
-                </span>
-              ))}
-
               {/* Depth-sorted interactive isometric workstations */}
               {placedAgents.map(({ agent, blueprint, idx }) => (
                 <IsometricStation
@@ -477,8 +537,9 @@ export default function AgentWorkspace({
                   agent={agent}
                   blueprint={blueprint}
                   activity={byAgent.get(agent.name)}
+                  statusLabel={agent.name === "rnd" ? rndStatus.label : undefined}
                   idleEmote={idleEmotes[agent.name]}
-                  ready={activity !== null}
+                  ready={agent.name === "rnd" ? rnd !== null : activity !== null}
                   staggerIndex={idx}
                   onOpen={(button) => {
                     drawerTrigger.current = button;
@@ -489,7 +550,10 @@ export default function AgentWorkspace({
 
               {/* Unobstructed foreground nameplate layer (never clipped behind neighboring desks) */}
               {placedAgents.map(({ agent, blueprint }) => {
-                const state: WorkspaceState = byAgent.get(agent.name)?.state ?? (activity !== null ? "idle" : "unknown");
+                const state: WorkspaceState =
+                  agent.name === "rnd"
+                    ? rndStatus.state
+                    : byAgent.get(agent.name)?.state ?? (activity !== null ? "idle" : "unknown");
                 const [sx, sy] = isoToScreen(blueprint.gx, blueprint.gy);
                 const lx = sx + (blueprint.labelDx ?? 0);
                 const ly = sy + (blueprint.labelDy ?? 23);
@@ -511,19 +575,29 @@ export default function AgentWorkspace({
         )}
       </div>
 
-      {selectedAgent && (
-        <AgentWorkspaceDrawer
-          key={selectedAgent.name}
-          agent={selectedAgent}
-          art={STATION_BY_AGENT[selectedAgent.name]?.art ?? "general"}
-          zone={STATION_BY_AGENT[selectedAgent.name]?.zone ?? selectedAgent.group}
-          activity={byAgent.get(selectedAgent.name)}
-          onClose={() => {
-            setSelected(null);
-            drawerTrigger.current?.focus({ preventScroll: true });
-          }}
-        />
-      )}
+      {selectedAgent &&
+        (selectedAgent.name === "rnd" ? (
+          <RndWorkspaceDrawer
+            rnd={rnd}
+            status={rndStatus}
+            onClose={() => {
+              setSelected(null);
+              drawerTrigger.current?.focus({ preventScroll: true });
+            }}
+          />
+        ) : (
+          <AgentWorkspaceDrawer
+            key={selectedAgent.name}
+            agent={selectedAgent}
+            art={STATION_BY_AGENT[selectedAgent.name]?.art ?? "general"}
+            zone={STATION_BY_AGENT[selectedAgent.name]?.zone ?? selectedAgent.group}
+            activity={byAgent.get(selectedAgent.name)}
+            onClose={() => {
+              setSelected(null);
+              drawerTrigger.current?.focus({ preventScroll: true });
+            }}
+          />
+        ))}
     </section>
   );
 }
@@ -763,6 +837,154 @@ function AgentWorkspaceDrawer({
                 </button>
               )}
             </>
+          )}
+        </div>
+      </div>
+    </dialog>
+  );
+}
+
+function RndWorkspaceDrawer({
+  rnd,
+  status,
+  onClose,
+}: {
+  rnd: AutoOverview | null;
+  status: { state: WorkspaceState; label: string };
+  onClose: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+
+  const close = () => {
+    dialog.current?.close();
+    onClose();
+  };
+
+  const stores = rnd?.stores ?? [];
+  const summarize = (store: AutoOverview["stores"][number]) => {
+    const done = store.batches.filter((b) => b.finishedAt);
+    return {
+      doneCount: done.length,
+      pairs: done.reduce((sum, b) => sum + (b.pairs ?? 0), 0),
+      kept: done.reduce((sum, b) => sum + (b.kept ?? 0), 0),
+      cost: done.reduce((sum, b) => sum + (b.cost ?? 0), 0),
+    };
+  };
+  const totals = stores.reduce(
+    (acc, store) => {
+      const s = summarize(store);
+      return {
+        done: acc.done + s.doneCount,
+        pairs: acc.pairs + s.pairs,
+        kept: acc.kept + s.kept,
+        cost: acc.cost + s.cost,
+      };
+    },
+    { done: 0, pairs: 0, kept: 0, cost: 0 },
+  );
+  const runningStore = rnd?.state?.running?.store ?? null;
+
+  return (
+    <dialog
+      ref={dialog}
+      className={styles.drawer}
+      aria-labelledby="rnd-workspace-drawer-title"
+      onCancel={(event) => {
+        event.preventDefault();
+        close();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) close();
+      }}
+    >
+      <div className={styles.drawerInner}>
+        <header className={styles.drawerHeader}>
+          <div className={styles.drawerIdentity}>
+            <span className={styles.drawerAvatar} aria-hidden="true">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={`${ART}/portrait-listing.webp`} width={64} height={64} alt="" decoding="async" />
+            </span>
+            <div className="min-w-0">
+              <div className={styles.drawerTitleRow}>
+                <h2 id="rnd-workspace-drawer-title">Agent R&amp;D</h2>
+                <span className={styles.drawerStateBadge} data-state={status.state}>
+                  <i aria-hidden="true" />
+                  {status.label}
+                </span>
+              </div>
+              <p>
+                Creative &amp; R&amp;D ·{" "}
+                <span className="font-mono">{rnd?.config.model ?? "—"}</span>
+                {rnd?.state?.week != null ? ` · Hạn mức tuần ${rnd.state.week}%` : ""}
+              </p>
+            </div>
+          </div>
+          <button type="button" className={styles.iconButton} aria-label="Đóng thông tin Agent R&D" onClick={close}>
+            <XIcon size={18} />
+          </button>
+        </header>
+        <div className={styles.drawerBody}>
+          <dl className={styles.drawerStats}>
+            <div>
+              <dt>Đợt xong</dt>
+              <dd>{num(totals.done)} đợt</dd>
+            </div>
+            <div>
+              <dt>Cặp đã xét</dt>
+              <dd>{num(totals.pairs)} cặp</dd>
+            </div>
+            <div>
+              <dt>Ý giữ</dt>
+              <dd>{num(totals.kept)} ý</dd>
+            </div>
+            <div>
+              <dt>Tổng chi phí</dt>
+              <dd>${totals.cost.toFixed(2)}</dd>
+            </div>
+          </dl>
+
+          <h3 className={styles.historyTitle}>
+            <ClockCounterClockwiseIcon size={17} /> Tiến độ theo store
+          </h3>
+          {!rnd ? (
+            <p role="status">Đang tải dữ liệu Agent R&amp;D…</p>
+          ) : !stores.length ? (
+            <p>Máy chạy chưa gửi số liệu.</p>
+          ) : (
+            <ul className={styles.history}>
+              {stores.map((store) => {
+                const isRunning = runningStore === store.name;
+                const s = summarize(store);
+                return (
+                  <li key={store.id}>
+                    <div className={styles.historyEntry}>
+                      <span className={styles.historyCopy}>
+                        <span className={styles.historyMeta}>
+                          <strong className="text-slate-900">{store.name}</strong>
+                          {isRunning && (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-bold text-emerald-700">
+                              Đang chạy
+                            </span>
+                          )}
+                          <span>Còn {store.rest == null ? "—" : num(store.rest)} cặp</span>
+                        </span>
+                        <span className={styles.historyMeta}>
+                          {num(s.doneCount)} đợt · {num(s.pairs)} cặp đã xét · {num(s.kept)} ý giữ
+                          {s.cost > 0 ? ` · $${s.cost.toFixed(2)}` : ""}
+                          {store.todo > 0 ? ` · Chờ ${store.todo} đợt` : ""}
+                        </span>
+                      </span>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
           )}
         </div>
       </div>
