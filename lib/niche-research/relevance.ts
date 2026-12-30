@@ -208,12 +208,15 @@ For each product write, in this order:
 "same" — the phrase names the subject itself and the design shows it or is about it. Who receives the gift does not
 matter: "Purple Butterfly Coffee Mug" for grandma is "same" for butterfly; "To My Son … Wolf Lovers Mug" is "same" for wolf;
 "Just A Girl Who Loves Otters" is "same" for otter.
+When the subject itself is a country, state, city or nationality, every title about that place or its people is "same",
+also when it is made for a family member: "Best Dad All Across Albania", "Albania Mom Hero" are "same" for albania.
+This is only for words that name nothing but a place: turkey is the bird, so "I'd Rather Be In Turkey" stays "different".
 "different" — the phrase names something else:
 - another animal, breed or thing whose name merely contains the word: guinea pig (not a pig), rat terrier (not a rat),
   fox terrier or fox red labrador (not a fox), shetland sheepdog (not a sheep), wolf spider (not a wolf), chinchilla
   persian cat (not a chinchilla), seahorse (not a horse), book worm (not a worm);
 - "white elephant" gifts (a gift-swap party, not an elephant);
-- a brand or seller name (Silver Buffalo, Island Dogs, R HORSE), a sports team, school, city or country (Detroit Lions,
+- a brand or seller name (Silver Buffalo, Island Dogs, R HORSE), a sports team, school, or a place when the subject is not a place (Detroit Lions,
   Buffalo New York, "rather be in Turkey");
 - a film, game, TV or comic character or franchise (Sonic the Hedgehog, Ninja Turtles, Care Bears, Beetlejuice);
 - an idiom, slang or person ("pool shark", "silver fox", "a rat's ass");
