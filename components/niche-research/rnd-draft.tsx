@@ -14,7 +14,9 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
   const [saving, setSaving] = useState<DraftAction["action"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
-  const { added, same } = draft.note;
+  const { added, same, doubt = [], doubtTotal = doubt.length } = draft.note;
+  const [reopened, setReopened] = useState<string[]>([]);
+  const [reopening, setReopening] = useState<string | null>(null);
 
   async function settle(action: DraftAction["action"]) {
     setSaving(action);
@@ -27,6 +29,19 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
       setSaving(null);
     }
   }
+  async function reopen(niche: string, phoi: string) {
+    const key = `${niche}|${phoi}`;
+    setReopening(key);
+    setError(null);
+    try {
+      await json(await sendJson("/api/rnd/draft", { storeId, at: draft.at, action: "reopen", niche, phoi }), "Không lưu được.");
+      setReopened((r) => [...r, key]);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Không lưu được.");
+    } finally {
+      setReopening(null);
+    }
+  }
   const spin = (which: typeof saving) => saving === which && <CircleNotchIcon size={16} aria-hidden="true" className="animate-spin" />;
 
   return (
@@ -34,9 +49,9 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
           <FileTextIcon size={18} aria-hidden="true" className="mt-px shrink-0 text-amber-900 sm:mt-0" />
-          <span><span className="font-bold">{open ? `Đang xem bản nháp: ${added.length} ý mới` : `Có bản nháp ${added.length} ý mới chờ duyệt`}</span>, gửi ngày {new Date(draft.at).toLocaleDateString("vi-VN", { timeZone: TZ })}</span>
+          <span><span className="font-bold">{!added.length ? "Đợt này AI không ra ý mới" : open ? `Đang xem bản nháp: ${added.length} ý mới` : `Có bản nháp ${added.length} ý mới chờ duyệt`}</span>, gửi ngày {new Date(draft.at).toLocaleDateString("vi-VN", { timeZone: TZ })}</span>
         </p>
-        {!open ? <button type="button" className={primary} onClick={() => onOpen(true)}>Xem bản nháp</button> : !asking && (
+        {!added.length ? <button type="button" className={primary} disabled={saving != null} onClick={() => settle("approve")}>{spin("approve")}Đã soát xong</button> : !open ? <button type="button" className={primary} onClick={() => onOpen(true)}>Xem bản nháp</button> : !asking && (
           <div className="flex flex-wrap gap-2">
             <button type="button" className={primary} disabled={saving != null} onClick={() => settle("approve")}>{spin("approve")}Duyệt, đưa vào bản đang dùng</button>
             <button type="button" className={plain} disabled={saving != null} onClick={() => setAsking(true)}>Bỏ bản nháp</button>
@@ -46,6 +61,28 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
       </div>
       {open && same.length > 0 && (
         <p className="mt-2 max-w-[100ch]"><span className="font-bold">Trùng với store khác:</span> {same.map((s) => `${s.niche} × ${s.phoi} (${s.store})`).join(", ")}</p>
+      )}
+      {doubt.length > 0 && (
+        <details className="mt-2" open={!added.length}>
+          <summary className="cursor-pointer font-bold">AI đã bỏ {doubtTotal} cặp dù số liệu tốt, cần soát lại</summary>
+          <p className="mt-1 max-w-[100ch] text-slate-700">Thấy cặp nào bị bỏ oan thì bấm Cho AI xét lại, lượt quét sau sẽ đưa lại cặp đó. Làm trước khi duyệt hoặc bỏ bản nháp.{doubtTotal > doubt.length && ` Dưới đây là ${doubt.length} cặp mạnh nhất.`}</p>
+          <ul className="mt-2 divide-y divide-amber-200 border-t border-amber-200">
+            {doubt.map((d) => {
+              const key = `${d.niche}|${d.phoi}`;
+              return (
+                <li key={key} className="flex flex-wrap items-start gap-x-4 gap-y-2 py-2">
+                  <div className="min-w-0 flex-1 basis-[280px]">
+                    <p className="font-bold">{d.niche} × {d.phoi}</p>
+                    <p>{d.sign}</p>
+                    <p className="text-slate-700">AI bỏ vì: {d.reason || "không ghi lý do"}</p>
+                  </div>
+                  {d.reopened || reopened.includes(key) ? <span className="font-medium text-[#1F6B3E]">Sẽ xét lại</span>
+                    : <button type="button" className={plain} disabled={reopening != null || saving != null} aria-label={`Cho AI xét lại ${d.niche} × ${d.phoi}`} onClick={() => void reopen(d.niche, d.phoi)}>{reopening === key && <CircleNotchIcon size={16} aria-hidden="true" className="animate-spin" />}Cho AI xét lại</button>}
+                </li>
+              );
+            })}
+          </ul>
+        </details>
       )}
       {open && asking && (
         <form className="mt-3 border-t border-amber-300 pt-3" onSubmit={(e) => { e.preventDefault(); void settle("discard"); }}>

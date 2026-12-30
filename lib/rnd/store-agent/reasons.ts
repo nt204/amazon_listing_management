@@ -14,6 +14,8 @@ export interface ReasonFacts {
   kept: (niche: string) => boolean;
   /** Chiều thêm phôi: bao nhiêu mẫu của món này đang bán chạy cho ngách. */
   strong?: (r: Reject) => number;
+  /** Team đã mở lại cặp này sau khi AI bỏ. */
+  reopened?: (r: Reject) => boolean;
   /** Cách khách gọi ngách, khi khác tên trong Bảng mã. */
   text?: (niche: string) => string | undefined;
 }
@@ -41,6 +43,7 @@ export function reasonIssues(rows: Reject[], facts: ReasonFacts): string[] {
   say(rows.filter((r) => !facts.seen(r)), "Chưa xem giá và mẫu bán chạy, chạy xem-cap cho các cặp này trước");
   say(rows.filter((r) => OPENED.test(r.reason) && !NOT_OPENED.test(r.reason) && !openedFor(r, facts)), "Lý do nói về trang 1 hoặc ảnh mà chưa mở trang 1 cho ngách và món này");
   say(rows.filter((r) => (facts.strong?.(r) ?? 0) >= MUST_OPEN && !openedFor(r, facts)), `Món này có từ ${MUST_OPEN} mẫu bán chạy cho ngách, phải mở trang 1 (trang1 --kw="<ngách> <món>") rồi mới được bỏ`);
+  say(rows.filter((r) => facts.reopened?.(r) && !openedFor(r, facts)), "Team đã mở lại cặp này, phải mở trang 1 rồi mới được bỏ lần nữa");
   say(rows.filter((r) => PROFIT.test(r.reason) && !facts.hasCost(r.phoi)), "Lý do nói lãi, lỗ mà phôi chưa có giá xưởng");
   for (const list of Object.values(Object.groupBy(rows.filter((r) => !facts.kept(r.niche)), (r) => bare(r.reason)))) {
     const niches = new Set(list!.map((r) => nicheKey(r.niche)));

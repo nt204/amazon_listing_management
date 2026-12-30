@@ -110,6 +110,8 @@ export interface ScanItem {
   winsOn?: string[]; strongHere?: number;
   /** win = kiểu store hay win; thu = kiểu store chưa có đủ kết quả; mua = khách đã gõ rồi mua, dù đông hay ít người tìm. */
   lane: "win" | "thu" | "mua"; enough: boolean; score: number;
+  /** Team mở lại cặp AI đã bỏ: phải có trong đợt kế và phải mở trang 1 mới được bỏ lần nữa. */
+  reopened?: boolean;
 }
 export interface ScanReport {
   items: ScanItem[];

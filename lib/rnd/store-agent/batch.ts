@@ -5,15 +5,15 @@ import { PAID_ENOUGH, type ScanItem } from "./scan";
 
 export const BATCH_PAIRS = 150;
 
-/** 0 = khách đã gõ rồi mua, 1 = kiểu ngách store hay win, 2 = ngách đang win có mua đúng món đó, 3 = kiểu store chưa thử đủ. */
+/** 0 = khách đã gõ rồi mua hoặc team mở lại, 1 = kiểu ngách store hay win, 2 = ngách đang win có mua đúng món đó, 3 = kiểu store chưa thử đủ. */
 export function tierOf(i: ScanItem): 0 | 1 | 2 | 3 {
-  if (i.paid >= PAID_ENOUGH) return 0;
+  if (i.reopened || i.paid >= PAID_ENOUGH) return 0;
   if (i.like.tested >= ENOUGH_TESTED && i.like.win * 4 >= i.like.tested * 3) return 1;
   return i.direction !== "ngach_moi" && (i.strongHere ?? 0) > 0 ? 2 : 3;
 }
 
 /** Trong cùng nhóm: đơn thật, tỷ lệ win, số mẫu bán chạy, rồi nhiều người tìm mà ít người bán. */
-const weight = (i: ScanItem): number => [i.paid, i.rate, (i.strongHere ?? 0) / (i.crowd + 1), Math.max(i.item, i.gift / 10) / (i.crowd + 1)][tierOf(i)];
+const weight = (i: ScanItem): number => (i.reopened ? 1e9 : 0) + [i.paid, i.rate, (i.strongHere ?? 0) / (i.crowd + 1), Math.max(i.item, i.gift / 10) / (i.crowd + 1)][tierOf(i)];
 
 /**
  * Lấy đợt tiếp theo. Chia lượt giữa bốn nhóm bằng chứng để nhóm đông (kiểu chưa thử) không chiếm hết chỗ,

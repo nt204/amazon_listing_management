@@ -18,7 +18,8 @@
 //   … sv       --kw="a;b;c" [--magnet=5]                             lượt tìm H10 + mùa vụ; thiếu thì tra Magnet (tốn quota)
 //   … khe      --pt=ornament [--min=400] [--has="mom|sister"] [--limit=80]  câu khách gõ gọi tên phôi mà còn dưới 30 mẫu trên Amazon
 //   … quet     --store=X [--item=5000 --gift=10000] [--don=5]     quét mọi ngách × phôi đang win, xếp hạng theo lịch sử win của store
-//   … danh-dau --store=X --phoi= --niche="a|b" --status=approved|rejected|new [--reason=]   ghi quyết định vào lịch sử (DB local); --file=x.json ghi nhiều cặp một lần [{phoi, niche, reason}]
+//   … danh-dau --store=X --phoi= --niche="a|b" --status=approved|rejected|new [--reason=]   ghi quyết định vào lịch sử (DB server, dùng chung mọi máy); --file=x.json ghi nhiều cặp một lần [{phoi, niche, reason}]
+//   … dua-lich-su --store=X                                          chép các cặp đã bỏ còn nằm ở DB riêng của máy này lên lịch sử chung; chạy lại không sao
 //   … mo-ban   --store=X --ban=<tên> [--tu=<bản cũ>]                  mở bản làm thêm: giữ kiểu ngách và mức lượt tìm, bỏ ý cũ
 //   … lay-dot  --store=X [--ban=] [--cap=150]                         lấy một đợt vừa sức từ danh sách quét; đợt cũ còn dở thì làm tiếp đợt đó
 //   … xem-cap  --store=X [--ban=] [--limit=40] [--niche=|--phoi=]     giá, số bán, tiêu đề mẫu bán chạy của từng cặp chưa quyết; gọi lại để xem tiếp. Phải xem rồi mới ghi được lý do bỏ
@@ -58,6 +59,7 @@ import { choicesOf, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, s
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
+import { doubtsOf } from "../lib/rnd/store-agent/doubt";
 import { joinNotes, type DraftNote } from "../lib/rnd/store-agent/draft";
 import { mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { mergeScans, scanPhoi, type UnknownPair } from "../lib/rnd/store-agent/scan-phoi";
@@ -105,8 +107,8 @@ const pct = (n: number | null) => (n == null ? "—" : `${Math.round(n * 100)}%`
 const list = (v?: string) => (v ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 const line = (...cells: unknown[]) => console.log(cells.join(" | "));
 
-/** Đọc trước khi các hàm của app được trỏ sang RND_DB_URL. */
-const HISTORY_URL = process.env.RND_HISTORY_URL ?? process.env.DATABASE_URL;
+/** DB riêng của máy này, nơi lịch sử từng nằm (tới 30/12/2026). Đọc trước khi các hàm của app được trỏ sang RND_DB_URL. */
+const LOCAL_URL = process.env.DATABASE_URL;
 const url = process.env.RND_DB_URL ?? "";
 if (!url) throw new Error("Thiếu RND_DB_URL — chạy qua scripts/rnd-store.sh.");
 const sql = postgres(url, {
@@ -789,18 +791,13 @@ function slotCommand() {
 }
 
 /**
- * Lịch sử quét ghi vào DB trong .env (máy này: DB local), không ghi lên server. Đặt RND_HISTORY_URL khi muốn đổi chỗ.
- * Quyết định Làm / Bỏ của team nằm ở DB của app: lệnh quét đọc từ đó (loadDecisions) rồi chép vào đây.
+ * Lịch sử các cặp đã xét nằm ở DB server, cùng bảng với Làm / Bỏ của team, nên chạy ở máy nào cũng thấy cặp máy khác đã bỏ.
+ * Kết nối riêng vì `sql` chỉ được đọc. markPairs không đè quyết định của team.
  */
-async function withHistory<T>(store: { name: string }, run: (db: postgres.Sql, storeId: string) => Promise<T>): Promise<T> {
-  const target = HISTORY_URL;
-  if (!target) throw new Error("Thiếu DATABASE_URL để ghi lịch sử.");
-  const db = postgres(target, { max: 1, connect_timeout: 20, onnotice: () => undefined });
+async function withHistory<T>(store: { id: string }, run: (db: postgres.Sql, storeId: string) => Promise<T>): Promise<T> {
+  const db = postgres(url, { max: 1, connect_timeout: 20, onnotice: () => undefined, connection: { statement_timeout: 30_000 } as never });
   try {
-    // Mã store ở DB local khác server nên tra theo tên
-    const [row] = await db<{ id: string }[]>`SELECT id FROM stores WHERE name = ${store.name}`;
-    if (!row) throw new Error(`DB lịch sử không có store "${store.name}".`);
-    return await run(db, row.id);
+    return await run(db, store.id);
   } finally {
     await db.end({ timeout: 2 });
   }
@@ -899,14 +896,14 @@ async function scanCommand() {
       ...r.data.rejected.flatMap((x) => splitNiches(x.niche).map((niche) => ({ phoi: x.phoi, niche, status: "rejected" as const, reason: x.reason, at: r.at.toISOString() }))),
     ]);
     await markPairs(db, id, old, false);
-    await markPairs(db, id, decisions.map((d) => ({ phoi: d.phoi, niche: d.niche, status: d.status, reason: d.reason, at: d.reviewed_at.toISOString() })), "newer");
     const history = await loadHistory(db, id);
     await saveScan(db, id, report.items);
     await markPairs(db, id, pairs.map((p) => ({ phoi: p.phoi, niche: p.niche, status: "done" as const })), true);
     return { need: new Map<ScanItem, string | null>(report.items.map((i) => { const key = pairId(i.phoi, nicheKey(i.niche)); return [i, waiting.get(key) ?? reviewNeed(history.get(key), i, now)]; })), first: before.size === 0 };
   });
   const open = report.items.filter((i) => need.get(i));
-  const top = open.filter((i) => hasEvidence(i, minPaid) || need.get(i)!.startsWith("để sau")).sort((a, b) => b.score - a.score);
+  const again = (i: ScanItem) => need.get(i) === "team mở lại";
+  const top = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => (again(i) ? Object.assign(i, { reopened: true }) : i)).sort((a, b) => b.score - a.score);
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
@@ -929,7 +926,7 @@ async function scanCommand() {
   if (report.makers.length) console.log(`Đã bỏ tên hãng, tên store: ${report.makers.join(", ")}. Bỏ nhầm thì sửa MAKERS trong lib/rnd/ip-risk.ts.`);
   if (report.unmapped.length) console.log(`(!) Phôi có win nhưng chưa quét được, cần khai báo trong PHOI_MARKET: ${report.unmapped.join(", ")}`);
   const count = (w: string) => open.filter((i) => need.get(i) === w).length;
-  console.log(`\n== Lịch sử: ${report.items.length - open.length} cặp đã xét nên không đưa lại · mới ${count("mới")} · chưa xét ${count("chưa xét")} · bỏ đã lâu ${count("bỏ đã lâu")} · số đã đổi ${count("số đã đổi")} · để sau ${open.filter((i) => waiting.has(pairId(i.phoi, nicheKey(i.niche)))).length}/${waiting.size}`);
+  console.log(`\n== Lịch sử: ${report.items.length - open.length} cặp đã xét nên không đưa lại · mới ${count("mới")} · chưa xét ${count("chưa xét")} · bỏ đã lâu ${count("bỏ đã lâu")} · số đã đổi ${count("số đã đổi")} · team mở lại ${count("team mở lại")} · để sau ${open.filter((i) => waiting.has(pairId(i.phoi, nicheKey(i.niche)))).length}/${waiting.size}`);
   console.log(`== Khách đã gõ rồi mua từ ${minPaid} đơn: ${open.filter((i) => i.lane === "mua").length} cặp`);
   const shown = top.slice(0, Number(opt("in") ?? 20));
   console.log(`== Phải xét ${top.length} cặp, ${byNiche(top).length} ngách (trong ${open.length} cặp qua lọc): ít người bán và có bằng chứng. In ${shown.length} cặp đầu, lấy hết bằng con-lai`);
@@ -1196,12 +1193,14 @@ function reasonFacts(store: { dir: string }, dir: string): ReasonFacts {
   const seen = new Set(loadSeen(dir));
   const kept = new Set((ideas.ideas ?? []).map((i) => nicheKey(i.niche)));
   const scanned = join(store.dir, "scan.json");
-  const strong = new Map(existsSync(scanned) ? (JSON.parse(readFileSync(scanned, "utf8")) as { items: ScanItem[] }).items.map((i) => [pairKey(i), i.strongHere ?? 0]) : []);
-  return { strong: (r) => strong.get(pairKey(r)) ?? 0, seen: (r) => seen.has(pairKey(r)), pages: freshPages(), hasCost: costKnown(store), kept: (n) => kept.has(nicheKey(n)), text: (n) => ideas.nicheText?.[n] };
+  const items = existsSync(scanned) ? (JSON.parse(readFileSync(scanned, "utf8")) as { items: ScanItem[] }).items : [];
+  const strong = new Map(items.map((i) => [pairKey(i), i.strongHere ?? 0]));
+  const again = new Set(items.filter((i) => i.reopened).map(pairKey));
+  return { strong: (r) => strong.get(pairKey(r)) ?? 0, reopened: (r) => again.has(pairKey(r)), seen: (r) => seen.has(pairKey(r)), pages: freshPages(), hasCost: costKnown(store), kept: (n) => kept.has(nicheKey(n)), text: (n) => ideas.nicheText?.[n] };
 }
 
 /** Đã đông nhưng ngách và phôi đều đang win: được giữ, với đúng một mẫu thử. */
-const oneTry = (i: ScanItem) => (i.crowd >= CROWD_LIMIT && i.direction === "ghep_win" ? " (đông, ghép win × win: giữ thì chỉ một mẫu thử)" : "");
+const oneTry = (i: ScanItem) => (i.crowd >= CROWD_LIMIT && i.direction === "ghep_win" ? " (đông, ghép win × win: giữ thì chỉ một mẫu thử)" : "") + (i.reopened ? " (team mở lại: phải mở trang 1)" : "");
 
 async function pairSheetCommand() {
   const store = await storeOf();
@@ -1257,6 +1256,31 @@ async function compareCommand() {
   if (diff.length) process.exitCode = 1;
 }
 
+/** Cặp của đợt vừa xong mà AI bỏ dù số liệu tốt. */
+async function batchDoubts(store: { id: string; dir: string }, dir: string) {
+  const file = join(store.dir, "scan.json");
+  const mine = new Set((loadBatch(dir)?.pairs ?? []).map(pairKey));
+  if (!mine.size || !existsSync(file)) return { doubt: [], total: 0 };
+  const { items } = JSON.parse(readFileSync(file, "utf8")) as { items: ScanItem[] };
+  return doubtsOf(items.filter((i) => mine.has(pairKey(i))), await withHistory(store, loadHistory));
+}
+
+/** Tới 30/12/2026 mỗi máy giữ lịch sử ở DB riêng, đổi máy là AI xét lại cặp đã bỏ. Chỉ chép quyết định mới hơn, không đè quyết định của team. */
+async function pushHistoryCommand() {
+  const store = await storeOf();
+  if (!LOCAL_URL) { console.log("Máy này không có DB riêng, không có gì để chép."); return; }
+  const local = postgres(LOCAL_URL, { max: 1, connect_timeout: 10, onnotice: () => undefined });
+  try {
+    const rows = await local<Array<{ phoi: string; niche: string; status: "approved" | "rejected"; reason: string | null; at: Date }>>`
+      SELECT h.phoi, h.niche, h.status, h.reason, h.reviewed_at AS at FROM rnd_pair_history h JOIN stores s ON s.id = h.store_id
+      WHERE s.name = ${store.name} AND h.status IN ('approved', 'rejected') AND h.reviewed_at IS NOT NULL`;
+    const n = await withHistory(store, (db, id) => markPairs(db, id, rows.map((r) => ({ ...r, at: r.at.toISOString() })), "newer"));
+    console.log(`${store.name}: chép ${n}/${rows.length} cặp đã quyết từ máy này lên lịch sử chung`);
+  } finally {
+    await local.end({ timeout: 2 });
+  }
+}
+
 /** Bản nháp nằm ở bảng riêng: app vẫn hiện bản cũ cho tới khi có người bấm duyệt. */
 async function draftCommand() {
   const store = await storeOf();
@@ -1275,12 +1299,14 @@ async function draftCommand() {
   const mine = new Set(added.map(pairKey));
   const same = sameElsewhere(added, await otherIdeas(store.id));
   const rest = restLine(left?.rest ?? 0);
-  if (added.length) {
+  // Đợt không ra ý nào vẫn gửi khi có cặp đáng soát, miễn app đã có báo cáo của store
+  const { doubt, total: doubtTotal } = await batchDoubts(store, dir);
+  if (added.length || (doubt.length && live)) {
     const old = await waitingDraft(store.id);
     // Chỉ gửi phần ý mới; bản nháp trước chưa ai duyệt thì cộng dồn
     const part: AppReport = { ...extra, ideas: extra.ideas.filter((i) => mine.has(pairKey(i))) };
     const data = old ? { ...mergeReports(old.data, part).report, generatedAt: part.generatedAt, notes: part.notes, about: part.about } : part;
-    const note = joinNotes(old?.note ?? null, { added, same, checked: left?.total ?? 0, rest: left?.rest ?? 0 });
+    const note = joinNotes(old?.note ?? null, { added, same, checked: left?.total ?? 0, rest: left?.rest ?? 0, doubt, doubtTotal });
     const write = postgres(url, { max: 1, connect_timeout: 20 });
     try {
       await write`INSERT INTO rnd_store_drafts (store_id, data, note) VALUES (${store.id}, ${write.json(JSON.parse(JSON.stringify(data)))}, ${write.json(JSON.parse(JSON.stringify(note)))})
@@ -1288,7 +1314,7 @@ async function draftCommand() {
     } finally {
       await write.end({ timeout: 2 });
     }
-    console.log(`${store.name}: đã gửi bản nháp ${added.length} ý mới, chờ duyệt trên app${same.length ? `; ${same.length} ý trùng với store khác` : ""}${rest}`);
+    console.log(`${store.name}: đã gửi bản nháp ${added.length} ý mới${doubt.length ? `, ${doubt.length} cặp AI bỏ dù số liệu tốt cần soát` : ""}, chờ duyệt trên app${same.length ? `; ${same.length} ý trùng với store khác` : ""}${rest}`);
   } else console.log(`${store.name}: đợt này không có ý mới, không gửi bản nháp${rest}`);
   // Cất đợt đã xong để lần sau mở đợt mới, không gửi lại ý cũ
   const done = join(dir, "xong");
@@ -1762,7 +1788,7 @@ async function restoreCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, market: marketCommand,
-  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "quay-lai": restoreCommand,
+  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "dua-lich-su": pushHistoryCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "quay-lai": restoreCommand,
 };
 
 async function main() {

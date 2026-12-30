@@ -41,6 +41,7 @@ for s in $CHON; do
   [ -n "$CHO" ] || { echo "(!) Không đọc được số ý chờ duyệt của $s, bỏ qua."; XAU=1; continue; }
   if [ "$CHO" -gt "${RND_AUTO_CHO:-20}" ]; then echo "$s còn $CHO ý chưa duyệt, bỏ qua tối nay."; continue; fi
   D="output/rnd-store/$s/dem"
+  T dua-lich-su || echo "(!) Không chép được lịch sử cũ của máy này, chạy tiếp với lịch sử trên server."
   # Lượt trước gửi nháp lúc Helium 10 hết phiên thì chụp bù biểu đồ
   [ ! -d "$D/xong" ] || [ -f "$D/app.json" ] || T chup --ban=dem || echo "(!) Chưa chụp bù được biểu đồ lượt trước của $s."
   # Lần mở bản đầu tiên: theo cách xếp kiểu ngách của đợt gửi nháp gần nhất, chưa có thì bản nhap-2812, rồi mới tới bản gốc của store

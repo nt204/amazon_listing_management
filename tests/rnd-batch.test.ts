@@ -2,10 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AppReport } from "../lib/rnd/store-agent/app-report";
 import { takeBatch, tierOf } from "../lib/rnd/store-agent/batch";
-import { joinNotes, parseDraftAction } from "../lib/rnd/store-agent/draft";
+import { DOUBT_MAX, doubtsOf } from "../lib/rnd/store-agent/doubt";
+import { joinNotes, parseDraftAction, parseReopen } from "../lib/rnd/store-agent/draft";
+import { pairId, reviewNeed, type HistoryRow } from "../lib/rnd/store-agent/history";
 import { asTips, mergeReports, reportDiff, sameElsewhere } from "../lib/rnd/store-agent/merge";
 import { reasonIssues, type ReasonFacts } from "../lib/rnd/store-agent/reasons";
-import { nicheWords, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { nicheKey, nicheWords, type ScanItem } from "../lib/rnd/store-agent/scan";
 
 const item = (niche: string, phoi: string, more: Partial<ScanItem> = {}) => ({
   niche, phoi, kind: "x", direction: "ngach_moi", like: { win: 0, tested: 0, wins: [], losses: [] }, rate: 0, crowd: 5, item: 1000, gift: 0, keywords: [], strong: null, paid: 0, lane: "thu", enough: true, score: 0, ...more,
@@ -84,4 +86,33 @@ test("bản nháp: bỏ phải có lý do; gửi thêm khi chưa duyệt thì c�
   const note = (niche: string, rest: number) => ({ added: [{ niche, phoi: "mug" }], same: [], checked: 10, rest });
   assert.deepEqual(joinNotes(null, note("a", 5)), note("a", 5));
   assert.deepEqual(joinNotes(note("a", 5), { ...note("b", 2), added: [{ niche: "a", phoi: "mug" }, { niche: "b", phoi: "mug" }] }), { added: [{ niche: "a", phoi: "mug" }, { niche: "b", phoi: "mug" }], same: [], checked: 20, rest: 2 });
+});
+
+const row = (more: Partial<HistoryRow> = {}) => ({ phoi: "mug", niche_key: "", status: "rejected", reason: "đoán", reviewed_metrics: null, first_seen_at: new Date(0), reviewed_at: new Date(), by_team: false, ...more }) as HistoryRow;
+test("cặp AI bỏ dù số liệu tốt: chỉ báo cặp có bằng chứng, còn ít người bán, không phải team bỏ", () => {
+  const items = [
+    item("weak", "mug"), item("sells", "mug", { direction: "phoi_moi", strongHere: 3 }), item("crowded", "mug", { like: like(9, 9), crowd: 30 }), item("winner", "mug", { like: like(9, 9) }),
+    item("team", "mug", { like: like(9, 9) }), item("bought", "mug", { paid: 8 }), item("kept", "mug", { paid: 8 }),
+  ];
+  const history = new Map(items.map((i) => [pairId(i.phoi, nicheKey(i.niche)), row({ by_team: i.niche === "team", status: i.niche === "kept" ? "proposed" : "rejected" })]));
+  const { doubt, total } = doubtsOf(items, history);
+  assert.deepEqual(doubt.map((d) => d.niche), ["bought", "winner", "sells"]);
+  assert.match(doubt[1].sign, /9\/9/);
+  assert.equal(total, 3);
+  const many = Array.from({ length: 20 }, (_, n) => item(`zz${n}`, "mug", { paid: 8 }));
+  const all = doubtsOf(many, new Map(many.map((i) => [pairId(i.phoi, nicheKey(i.niche)), row()])));
+  assert.deepEqual([all.doubt.length, all.total], [DOUBT_MAX, 20]);
+});
+test("team mở lại: lần quét sau đưa lại, vào đợt đầu tiên, phải mở trang 1 mới được bỏ nữa", () => {
+  const now = { crowd: 1, item: 1, gift: 1 };
+  assert.equal(reviewNeed(row({ status: "new", by_team: true }), now, new Date()), "team mở lại");
+  assert.equal(reviewNeed(row({ status: "new" }), now, new Date()), "chưa xét");
+  assert.equal(takeBatch([item("bought", "mug", { paid: 99 }), item("again", "mug", { reopened: true })], 1)[0].niche, "again");
+  const issues = (niche: string) => reasonIssues([{ niche, phoi: "water bottle", reason: "Khách mua bình của hãng" }], facts({ reopened: () => true }));
+  assert.match(issues("disc golf")[0], /Team đã mở lại/);
+  assert.deepEqual(issues("mahjong"), []);
+  assert.equal(typeof parseReopen({ storeId: "s", at: "2026-12-30T00:00:00Z", niche: "a" }), "string");
+  const d = (niche: string) => ({ niche, phoi: "mug", sign: "s", reason: "r" });
+  const note = (niche: string) => ({ added: [], same: [], checked: 1, rest: 0, doubt: [d(niche)], doubtTotal: 1 });
+  assert.deepEqual(joinNotes(note("a"), note("b")), { added: [], same: [], checked: 2, rest: 0, doubt: [d("a"), d("b")], doubtTotal: 2 });
 });

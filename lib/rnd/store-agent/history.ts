@@ -9,15 +9,17 @@ export interface PairMetrics { crowd: number; item: number; gift: number }
 export interface HistoryRow {
   phoi: string; niche_key: string; status: PairStatus; reason: string | null;
   reviewed_metrics: PairMetrics | null; first_seen_at: Date; reviewed_at: Date | null;
+  /** Người bấm trên app, không phải máy hay AI. Trạng thái "new" mà do người bấm = team mở lại cặp AI đã bỏ. */
+  by_team: boolean;
 }
 export const RECHECK_DAYS = 90;
 export const pairId = (phoi: string, key: string) => `${phoi.trim().toLowerCase()}|${key}`;
 export const metricsOf = (i: PairMetrics): PairMetrics => ({ crowd: i.crowd, item: i.item, gift: i.gift });
 
 /** Cặp này có cần người xét ở lần quét này không, và vì sao. null = không đưa ra. */
-export function reviewNeed(row: HistoryRow | undefined, now: PairMetrics, at: Date): "mới" | "chưa xét" | "bỏ đã lâu" | "số đã đổi" | null {
+export function reviewNeed(row: HistoryRow | undefined, now: PairMetrics, at: Date): "mới" | "chưa xét" | "bỏ đã lâu" | "số đã đổi" | "team mở lại" | null {
   if (!row) return "mới";
-  if (row.status === "new") return "chưa xét";
+  if (row.status === "new") return row.by_team ? "team mở lại" : "chưa xét";
   if (row.status !== "rejected") return null;
   if (row.reviewed_at && at.getTime() - row.reviewed_at.getTime() > RECHECK_DAYS * 864e5) return "bỏ đã lâu";
   const old = row.reviewed_metrics;
@@ -31,7 +33,7 @@ export const splitNiches = (text: string) => text.split(/[,()…]/).map((s) => s
 
 export async function loadHistory(db: Sql, storeId: string): Promise<Map<string, HistoryRow>> {
   const rows = await db<HistoryRow[]>`
-    SELECT phoi, niche_key, status, reason, reviewed_metrics, first_seen_at, reviewed_at FROM rnd_pair_history WHERE store_id = ${storeId}`;
+    SELECT phoi, niche_key, status, reason, reviewed_metrics, first_seen_at, reviewed_at, reviewed_by IS NOT NULL AS by_team FROM rnd_pair_history WHERE store_id = ${storeId}`;
   return new Map(rows.map((r) => [pairId(r.phoi, r.niche_key), r]));
 }
 
@@ -48,7 +50,8 @@ export async function saveScan(db: Sql, storeId: string, items: ScanItem[]) {
       reviewed_metrics = CASE WHEN rnd_pair_history.status = 'new' THEN NULL ELSE COALESCE(rnd_pair_history.reviewed_metrics, EXCLUDED.metrics) END`;
 }
 
-/** overwrite = false: chỉ điền cho cặp chưa xét (nhập từ báo cáo cũ), không đè lên quyết định đã có. "newer": chỉ đè khi quyết định mới hơn. */
+/** overwrite = false: chỉ điền cho cặp chưa xét (nhập từ báo cáo cũ), không đè lên quyết định đã có. "newer": chỉ đè khi quyết định mới hơn.
+ * Máy và AI không bao giờ đè lên Làm / Bỏ của team; cặp team mở lại thì chỉ lần xét mới (overwrite = true) được ghi. */
 export async function markPairs(db: Sql, storeId: string, marks: Array<{ phoi: string; niche: string; status: PairStatus; reason?: string | null; at?: string }>, overwrite: boolean | "newer"): Promise<number> {
   const rows = unique(marks.map((m) => ({
     phoi: m.phoi.trim().toLowerCase(), niche_key: nicheKey(m.niche), niche: m.niche.trim().toLowerCase(), status: m.status, reason: m.reason ?? null, at: m.at ?? new Date().toISOString(),
@@ -59,9 +62,10 @@ export async function markPairs(db: Sql, storeId: string, marks: Array<{ phoi: s
     SELECT ${storeId}, x.phoi, x.niche_key, x.niche, x.status, x.reason, x.at
     FROM jsonb_to_recordset(${db.json(rows as never)}) AS x(phoi text, niche_key text, niche text, status text, reason text, at timestamptz)
     ON CONFLICT (store_id, phoi, niche_key) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason, reviewed_at = EXCLUDED.reviewed_at,
-      reviewed_metrics = rnd_pair_history.metrics
-    WHERE ${overwrite === true} OR rnd_pair_history.status = 'new'
-      OR (${overwrite === "newer"} AND (rnd_pair_history.reviewed_at IS NULL OR rnd_pair_history.reviewed_at < EXCLUDED.reviewed_at))`;
+      reviewed_metrics = rnd_pair_history.metrics, reviewed_by = NULL, reviewed_by_name = NULL
+    WHERE (${overwrite === true} AND (rnd_pair_history.reviewed_by IS NULL OR rnd_pair_history.status NOT IN ('approved', 'rejected')))
+      OR (rnd_pair_history.reviewed_by IS NULL AND (rnd_pair_history.status = 'new'
+        OR (${overwrite === "newer"} AND (rnd_pair_history.reviewed_at IS NULL OR rnd_pair_history.reviewed_at < EXCLUDED.reviewed_at))))`;
   return done.count;
 }
 
@@ -91,4 +95,12 @@ export async function saveDecision(db: Sql, choice: ChoiceInput, actor: { userId
       ${choice.status ?? "proposed"}, ${choice.reason}, ${actor.userId}, ${actor.displayName}, NOW())
     ON CONFLICT (store_id, phoi, niche_key) DO UPDATE SET status = EXCLUDED.status, reason = EXCLUDED.reason,
       reviewed_by = EXCLUDED.reviewed_by, reviewed_by_name = EXCLUDED.reviewed_by_name, reviewed_at = EXCLUDED.reviewed_at, reviewed_metrics = rnd_pair_history.metrics`;
+}
+
+/** Team thấy AI bỏ oan: trả cặp về chưa xét, ghi tên người mở. Lần quét sau đưa lại và bắt AI mở trang 1. false = cặp không còn là "AI đã bỏ". */
+export async function reopenPair(db: Sql, storeId: string, pair: { phoi: string; niche: string }, actor: { userId: string; displayName: string }): Promise<boolean> {
+  const done = await db`
+    UPDATE rnd_pair_history SET status = 'new', reviewed_by = ${actor.userId}, reviewed_by_name = ${actor.displayName}, reviewed_at = NOW(), reviewed_metrics = NULL
+    WHERE store_id = ${storeId} AND phoi = ${pair.phoi.trim().toLowerCase()} AND niche_key = ${nicheKey(pair.niche)} AND status = 'rejected' AND reviewed_by IS NULL`;
+  return done.count > 0;
 }

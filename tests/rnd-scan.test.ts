@@ -66,7 +66,7 @@ test("mức lượt tìm tự tính từ cặp win của store; quá ít cặp t
 
 test("lịch sử: cặp đã bỏ chỉ hiện lại khi quá 90 ngày hoặc lượt tìm tăng gấp đôi", () => {
   const at = new Date("2026-12-26");
-  const row = (extra: Partial<HistoryRow>): HistoryRow => ({ phoi: "mug", niche_key: "x", status: "rejected", reason: "", first_seen_at: at, reviewed_at: new Date("2026-12-01"), reviewed_metrics: { crowd: 5, item: 800, gift: 0 }, ...extra });
+  const row = (extra: Partial<HistoryRow>): HistoryRow => ({ phoi: "mug", niche_key: "x", status: "rejected", reason: "", first_seen_at: at, reviewed_at: new Date("2026-12-01"), reviewed_metrics: { crowd: 5, item: 800, gift: 0 }, by_team: false, ...extra });
   const now = { crowd: 5, item: 1000, gift: 0 };
   assert.equal(reviewNeed(undefined, now, at), "mới");
   assert.equal(reviewNeed(row({ status: "new" }), now, at), "chưa xét");

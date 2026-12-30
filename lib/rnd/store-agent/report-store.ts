@@ -5,8 +5,8 @@ import "server-only";
 import { getDatabaseClient } from "../../db";
 import { reportKeywords, type AppReport } from "./app-report";
 import { canDecide, samePair, type ChoiceInput, type IdeaChoice } from "./choice";
-import { choicesOf, loadDecisions, saveDecision } from "./history";
-import type { DraftAction, DraftInfo, DraftNote } from "./draft";
+import { choicesOf, loadDecisions, reopenPair, saveDecision } from "./history";
+import type { DraftAction, DraftInfo, DraftNote, ReopenAction } from "./draft";
 import { asTips, mergeReports } from "./merge";
 import { fillable, phoiKey, type FillInput, type PhoiFill } from "./phoi-fill";
 
@@ -45,6 +45,8 @@ export async function settleDraft(action: DraftAction, actor: { userId: string; 
       DELETE FROM rnd_store_drafts WHERE store_id = ${action.storeId} AND date_trunc('milliseconds', created_at) = ${action.at} RETURNING data`;
     if (!draft) return false;
     if (action.action === "approve") {
+      // Bản nháp chỉ có danh sách cặp AI bỏ để soát, không có ý mới: không tạo thêm bản báo cáo giống hệt
+      if (!draft.data.ideas.length) return true;
       const [live] = await tx<{ data: AppReport }[]>`SELECT data FROM rnd_store_reports WHERE store_id = ${action.storeId} ORDER BY created_at DESC LIMIT 1`;
       const extra = asTips(draft.data);
       const report = live ? mergeReports(live.data, extra).report : extra;
@@ -52,6 +54,22 @@ export async function settleDraft(action: DraftAction, actor: { userId: string; 
     } else {
       for (const { niche, phoi } of draft.data.ideas) await saveDecision(tx as never, { storeId: action.storeId, niche, phoi, status: "rejected", reason: action.reason }, actor);
     }
+    return true;
+  });
+}
+
+/** Cho AI xét lại một cặp nó đã bỏ. Giữ nguyên created_at để người đang xem vẫn duyệt được bản này. false = bản nháp hoặc cặp đó không còn. */
+export async function reopenDoubt(action: ReopenAction, actor: { userId: string; displayName: string }): Promise<boolean> {
+  const sql = await getDatabaseClient();
+  return sql.begin(async (tx) => {
+    const [draft] = await tx<{ note: DraftNote }[]>`
+      SELECT note FROM rnd_store_drafts WHERE store_id = ${action.storeId} AND date_trunc('milliseconds', created_at) = ${action.at} FOR UPDATE`;
+    const hit = draft?.note.doubt?.find((d) => d.niche === action.niche && d.phoi === action.phoi);
+    if (!hit) return false;
+    if (hit.reopened) return true;
+    if (!(await reopenPair(tx as never, action.storeId, hit, actor))) return false;
+    const note: DraftNote = { ...draft.note, doubt: draft.note.doubt!.map((d) => (d === hit ? { ...d, reopened: true } : d)) };
+    await tx`UPDATE rnd_store_drafts SET note = ${tx.json(note as never)} WHERE store_id = ${action.storeId}`;
     return true;
   });
 }
