@@ -811,6 +811,31 @@ test("judgeRelevance: không luật cứng — prompt là bộ luật bằng l�
   assert.match(system, /Other keywords:\n- "dog ornament" \| Cat Ornament → relevant/);
 });
 
+test("judgeRelevance: AI trả JSON hỏng một chỗ → chỉ mất dòng đó, hỏi lại theo lô nhỏ", async () => {
+  const { judgeRelevance, parseObject } = await import("@/lib/niche-research/relevance");
+  assert.deepEqual(
+    parseObject('```json\n{"subject":"a","1":["5" tall mug","off"],"2":["curling","exact"],"3":["cut'),
+    { 1: "off", 2: "exact" },
+  );
+  const sizes: number[] = [];
+  const logs: string[] = [];
+  const client = {
+    complete: async (req: { messages: { content: string }[] }) => {
+      const nums = [...req.messages[1].content.matchAll(/^(\d+)\. /gm)].map((m) => m[1]);
+      sizes.push(nums.length);
+      const content = nums.length > 40 ? "sorry" : JSON.stringify(Object.fromEntries(nums.map((n) => [n, "close"])));
+      return { content, model: "test", promptTokens: 1, completionTokens: 1 };
+    },
+  } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
+  const items = Array.from({ length: 100 }, (_, i) => ({ asin: `A${i}`, title: `Mug ${i}` }));
+  const result = await judgeRelevance("curling mug", items, { client, onProgress: (m) => logs.push(m) });
+  assert.deepEqual(sizes, [100, 40, 40, 20]);
+  assert.equal(result.size, 100);
+  const silent = { complete: async () => ({ content: "", model: "test", promptTokens: 1, completionTokens: 1 }) } as unknown as import("@/lib/agent-core/model-gateway").ModelClient;
+  await judgeRelevance("curling mug", items.slice(0, 2), { client: silent, onProgress: (m) => logs.push(m) });
+  assert.match(logs.join("\n"), /2\/2 ASIN AI chưa chấm được/);
+});
+
 test("planRelevanceCalls: ngách lớn chia nhiều lần gọi, nhãn đông trước", async () => {
   const { planRelevanceCalls } = await import("@/lib/niche-research/relevance");
   const items = [

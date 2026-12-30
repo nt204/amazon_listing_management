@@ -225,15 +225,21 @@ Answer ONLY a JSON object: {"1":["guinea pig","a guinea pig, a rodent","differen
 /** Mỗi lần xét lại ít sản phẩm để AI đọc kỹ từng tiêu đề. */
 const RECHECK_PER_CALL = 40;
 
-function parseObject(content: string): Record<string, unknown> {
+/**
+ * Câu trả lời {"1":[…,"off"],…} của AI. JSON hỏng ở một chỗ (dấu nháy trong tiêu đề, bị cắt cuối) thì đọc từng dòng, chỉ
+ * mất dòng hỏng — trước 30/12/2026 bỏ cả câu nên "curling ceramic mug" 125 ASIN không con nào được xét chủ đề.
+ */
+export function parseObject(content: string): Record<string, unknown> {
   const start = content.indexOf("{");
   const end = content.lastIndexOf("}");
-  if (start < 0 || end <= start) return {};
+  if (start < 0) return {};
   try {
     const parsed = JSON.parse(content.slice(start, end + 1));
     return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
   } catch {
-    return {};
+    const entries: Record<string, unknown> = {};
+    for (const [, n, level] of content.matchAll(/"(\d+)"\s*:\s*(?:\[[^\n\]]*?,\s*)?"(exact|close|off|same|different)"/gi)) entries[n] = level;
+    return entries;
   }
 }
 
@@ -349,13 +355,18 @@ export async function judgeRelevance(
     for (let attempt = 0; attempt < 3; attempt++) {
       const missing = call.filter((item) => !result.has(item.asin));
       if (!missing.length) return;
-      try {
-        await judgeCall(missing);
-      } catch (error) {
-        log(`Kiểm tra chủ đề lỗi: ${error instanceof Error ? error.message : String(error)}`);
+      // Hỏi lại thì chia lô nhỏ: gửi y nguyên lô cũ (temperature 0) dễ nhận lại đúng câu trả lời hỏng
+      const step = attempt === 0 ? missing.length : RECHECK_PER_CALL;
+      for (let i = 0; i < missing.length; i += step) {
+        try {
+          await judgeCall(missing.slice(i, i + step));
+        } catch (error) {
+          log(`Kiểm tra chủ đề lỗi: ${error instanceof Error ? error.message : String(error)}`);
+        }
       }
     }
   });
+  if (result.size < valid.length) log(`→ Chủ đề: ${valid.length - result.size}/${valid.length} ASIN AI chưa chấm được, tạm giữ — lượt sau hỏi lại`);
 
   const doubtful = valid.filter((i) => result.get(i.asin) === "off");
   for (const asin of await recheckOffTopic(seedKeyword, doubtful, { client, onProgress: log })) result.set(asin, "exact");
