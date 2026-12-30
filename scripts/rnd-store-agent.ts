@@ -1998,6 +1998,14 @@ async function dropTakenCommand() {
       for (const m of moves) line(m.niche, m.phoi, `chuyển sang ${m.to}`);
       for (const m of skipped) line(m.niche, m.phoi, `không chuyển: ${m.why}`);
       if (send && moves.length) writeFileSync(MOVES_FILE, JSON.stringify([...loadMoves(), ...moves], null, 1));
+      const [draft] = old ? [] : await tx<{ note: DraftNote }[]>`SELECT note FROM rnd_store_drafts WHERE store_id = ${store.id} FOR UPDATE`;
+      if (draft) {
+        const mine = <T extends { niche: string }>(list: T[] | undefined) => (list ?? []).filter((p) => !lockedBy(p.niche, store.name, teams));
+        const { note } = draft, doubt = mine(note.doubt), entered = mine(note.entered);
+        const clean = { ...note, doubt, doubtTotal: (note.doubtTotal ?? note.doubt?.length ?? 0) - ((note.doubt?.length ?? 0) - doubt.length), entered, same: sameElsewhere([...note.added, ...entered], await otherIdeas(store.id)) };
+        console.log(`${store.name}: khung soát lại ${note.doubt?.length ?? 0} → ${doubt.length} cặp AI bỏ, ${note.same.length} → ${clean.same.length} ý trùng store khác`);
+        if (send) await tx`UPDATE rnd_store_drafts SET note = ${tx.json(JSON.parse(JSON.stringify(clean)))} WHERE store_id = ${store.id}`;
+      }
       if (send && !old && out.size) await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${store.id}, ${tx.json(JSON.parse(JSON.stringify({ ...row.data, ideas })))})`;
       console.log(`${store.name}: ${old ? `bản cũ ${old}, ${send ? "đã" : "sẽ"} chuyển ${moves.length} cặp` : `${send ? "đã gỡ" : "sẽ gỡ"} ${row.data.ideas.length - ideas.length} ý, chuyển ${moves.length} cặp sang team giữ ngách, còn ${ideas.length}`}`);
     });

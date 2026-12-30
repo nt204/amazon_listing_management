@@ -14,7 +14,7 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
   const [saving, setSaving] = useState<DraftAction["action"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
-  const { added, same, doubt = [], doubtTotal = doubt.length, goods = [], entered = [] } = draft.note;
+  const { added, same, doubt = [], doubtTotal = doubt.length, goods = [] } = draft.note;
   const [reopened, setReopened] = useState<string[]>([]);
   const [reopening, setReopening] = useState<string | null>(null);
 
@@ -49,9 +49,9 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <p className="flex min-w-0 flex-1 items-start gap-2 sm:items-center">
           <FileTextIcon size={18} aria-hidden="true" className="mt-px shrink-0 text-amber-900 sm:mt-0" />
-          <span><span className="font-bold">{!added.length ? (entered.length ? `AI vừa thêm ${entered.length} ý mới vào danh sách, có chữ Gợi ý` : "Đợt này AI không ra ý mới") : open ? `Đang xem bản nháp: ${added.length} ý mới` : `Có bản nháp ${added.length} ý mới chờ duyệt`}</span>, ngày {new Date(draft.at).toLocaleDateString("vi-VN", { timeZone: TZ })}</span>
+          <span><span className="font-bold">{open ? `Đang xem bản nháp: ${added.length} ý mới` : `Có bản nháp ${added.length} ý mới chờ duyệt`}</span>, ngày {new Date(draft.at).toLocaleDateString("vi-VN", { timeZone: TZ })}</span>
         </p>
-        {!added.length ? <button type="button" className={primary} disabled={saving != null} onClick={() => settle("approve")}>{spin("approve")}Đã soát xong</button> : !open ? <button type="button" className={primary} onClick={() => onOpen(true)}>Xem bản nháp</button> : !asking && (
+        {!open ? <button type="button" className={primary} onClick={() => onOpen(true)}>Xem bản nháp</button> : !asking && (
           <div className="flex flex-wrap gap-2">
             <button type="button" className={primary} disabled={saving != null} onClick={() => settle("approve")}>{spin("approve")}Duyệt, đưa vào bản đang dùng</button>
             <button type="button" className={plain} disabled={saving != null} onClick={() => setAsking(true)}>Bỏ bản nháp</button>
@@ -59,11 +59,11 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
           </div>
         )}
       </div>
-      {(open || !added.length) && same.length > 0 && (
+      {open && same.length > 0 && (
         <p className="mt-2 max-w-[100ch]"><span className="font-bold">Trùng với store khác:</span> {same.map((s) => `${s.niche} × ${s.phoi} (${s.store})`).join(", ")}</p>
       )}
       {doubt.length > 0 && (
-        <details className="mt-2" open={!added.length}>
+        <details className="mt-2">
           <summary className="cursor-pointer font-bold">AI đã bỏ {doubtTotal} cặp dù số liệu tốt, cần soát lại</summary>
           <p className="mt-1 max-w-[100ch] text-slate-700">Thấy cặp nào bị bỏ oan thì bấm Cho AI xét lại, lượt quét sau sẽ đưa lại cặp đó. Làm trước khi duyệt hoặc bỏ bản nháp.{doubtTotal > doubt.length && ` Dưới đây là ${doubt.length} cặp mạnh nhất.`}</p>
           <ul className="mt-2 divide-y divide-amber-200 border-t border-amber-200">
@@ -84,7 +84,7 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
           </ul>
         </details>
       )}
-      {(open || !added.length) && goods.length > 0 && (
+      {open && goods.length > 0 && (
         <p className="mt-2 max-w-[100ch]"><span className="font-bold">Món khách của ngách đang win có mua, máy chưa quét:</span> {goods.map((g) => `${g.pt} (${g.niches.join(", ")})`).join("; ")}. Món nào xưởng làm được thì báo để thêm vào lượt quét.</p>
       )}
       {open && asking && (

@@ -15,6 +15,7 @@ import { LOW_DAYS, stockState, type StockAlert } from "@/lib/rnd/store-agent/sto
 import { CostForm } from "./rnd-cost-form";
 import { ChoiceMark, DecisionBar } from "./rnd-decision";
 import { DraftBar } from "./rnd-draft";
+import { ReviewDetail, reviewId, ReviewSection, useReview, type Review } from "./rnd-review";
 import { ExportButton } from "./rnd-export";
 import { NEW_LISTING_DAYS } from "./product-grid";
 import { cardCls, FilterSelect, json, NicheChristmasShell, pageCls, PageHeader, TZ } from "./scan-ui";
@@ -376,11 +377,14 @@ function DemandBlock({ demand }: { demand: Demand }) {
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
 function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; team: Choices }) {
+  const selling = idea.direction === "hien_co" || idea.direction === "them_mau";
   const checks: Array<{ ask: string; icon: Icon; card: string; pill: string; text: string; found: string; why?: React.ReactNode }> = [
     { ask: "Store đã bán được chưa", icon: StorefrontIcon, ...GATE[idea.gates.own.state], found: idea.gates.own.note },
     { ask: "Khách có tìm không", icon: MagnifyingGlassIcon, ...GATE[idea.gates.search.state], found: idea.gates.search.note },
     idea.gates.crowd ? { ask: "Còn ít người bán không", icon: ShoppingCartIcon, ...GATE[idea.gates.crowd.state], found: idea.gates.crowd.note }
-      : { ask: "Amazon có bán chạy không", icon: ShoppingCartIcon, ...GATE[idea.gates.market.state], found: idea.gates.market.note },
+      // Crawl bỏ hàng của mọi store nhà; cặp đang bán mà không nói rõ thì đọc thành "Amazon không ai mua"
+      : selling ? { ask: "Người khác bán chạy không", icon: ShoppingCartIcon, ...GATE[idea.gates.market.state], found: `${idea.gates.market.note}. Không tính mẫu của các store mình` }
+        : { ask: "Amazon có bán chạy không", icon: ShoppingCartIcon, ...GATE[idea.gates.market.state], found: idea.gates.market.note },
     { ask: "Giá", icon: TagIcon, card: "border-slate-200 bg-white", pill: NEUTRAL, text: "Tham khảo", found: priceText(idea), why: <PriceWhy i={idea} year={report.year} /> },
   ];
   const room = roomText(idea);
@@ -623,11 +627,15 @@ const FitText = ({ portrait }: { portrait: AppReport["phoi"][number] }) => (
   <p><span className="font-bold text-slate-900">Hợp:</span> {portrait.fit.join(", ")}. <span className="font-bold text-slate-900">Không hợp:</span> {portrait.unfit.join(", ")}.</p>
 );
 
-function IdeaList({ report, choices, current, onOpen }: { report: AppReport; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
+function IdeaList({ report, review, choices, current, onOpen }: { report: AppReport; review: Review | null; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
+  const sections = ideaSections(report.ideas);
+  // Đặt ngay dưới "Thêm phôi cho ngách đang win"; store chưa có mục đó thì xuống cuối
+  const after = sections.some((s) => s.key === "phoi") ? "phoi" : sections.at(-1)?.key;
   return (
     <nav aria-label="Danh sách ý" className="space-y-3 [scrollbar-width:thin] lg:max-h-[calc(100dvh-76px)] lg:overflow-y-auto">
-      {ideaSections(report.ideas).map((section) => (
-        <section key={section.key} className={`${cardCls} overflow-hidden`}>
+      {sections.map((section) => (
+        <Fragment key={section.key}>
+        <section className={`${cardCls} overflow-hidden`}>
           <h2 className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-[13px]/[20px] font-bold ${GROUP_TONE[section.key]}`}>
             <span>{section.title}</span>
             <span className="shrink-0 tabular-nums">{section.ideas.length}</span>
@@ -649,6 +657,8 @@ function IdeaList({ report, choices, current, onOpen }: { report: AppReport; cho
             })}
           </ul>
         </section>
+        {review && section.key === after && <ReviewSection review={review} current={current} onOpen={onOpen} />}
+        </Fragment>
       ))}
     </nav>
   );
@@ -700,7 +710,9 @@ function StockFold({ stock }: { stock: StockAlert[] }) {
   );
 }
 
-function Report({ report, team }: { report: AppReport; team: Choices }) {
+function Report({ report, draft, onReviewed, team }: { report: AppReport; draft: DraftInfo | null; onReviewed: () => void; team: Choices }) {
+  const review = useReview(team.storeId, draft, onReviewed);
+  const { same = [], goods = [] } = (!draft?.note.added.length && draft?.note) || {};
   const p = report.products;
   const counts: Array<[string, number]> = [
     ["Tổng SKU", p.total], ["Đang WIN", p.win], ["Win, đang yếu", p.win_weak], ["Có lãi, chưa win", p.profit], ["Lỗ hoặc không bán", p.lose + p.no_sale], ...(p.past ? [[`Năm ${report.year - 1} bán được, nay yếu`, p.past] as [string, number]] : []), ["Mới", p.new],
@@ -711,6 +723,7 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
   const [openId, setOpenId] = useState<string | null>(null);
   const [listOnPhone, setListOnPhone] = useState(true);
   const idea = ideas.find((i) => idOf(i) === openId) ?? ideas[0];
+  const doubt = review?.list.find((d) => reviewId(d) === openId);
   const detail = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (openId && detail.current && detail.current.getBoundingClientRect().top < 0) detail.current.scrollIntoView({ block: "start" });
@@ -739,14 +752,24 @@ function Report({ report, team }: { report: AppReport; team: Choices }) {
       {!!report.stock?.length && <StockFold stock={report.stock} />}
       {idea && (
         <div className="grid items-start gap-3 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[384px_minmax(0,1fr)]">
-          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} choices={team.choices} current={idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
+          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} review={review} choices={team.choices} current={doubt ? reviewId(doubt) : idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
           <div ref={detail} className={`min-w-0 scroll-mt-3 ${listOnPhone ? "hidden lg:block" : ""}`}>
             <button type="button" onClick={() => setListOnPhone(true)} className="mb-2 inline-flex items-center gap-1 py-1 font-medium text-[#236E41] lg:hidden">
               <CaretLeftIcon size={14} aria-hidden="true" /> Danh sách ý
             </button>
-            <IdeaDetail key={idOf(idea)} report={report} idea={idea} team={team} />
+            {review && doubt ? <ReviewDetail review={review} item={doubt} /> : <IdeaDetail key={idOf(idea)} report={report} idea={idea} team={team} />}
           </div>
         </div>
+      )}
+      {same.length > 0 && (
+        <Fold title={`Ý mới trùng với store khác (${same.length})`}>
+          <ul className="space-y-1.5">{same.map((s) => <li key={`${s.niche}|${s.phoi}|${s.store}`}><span className="font-medium text-slate-900">{s.niche} × {s.phoi}:</span> {s.store} cũng đang có</li>)}</ul>
+        </Fold>
+      )}
+      {goods.length > 0 && (
+        <Fold title={`Món khách có mua, máy chưa quét (${goods.length})`}>
+          <p className="max-w-[100ch]">{goods.map((g) => `${g.pt} (${g.niches.join(", ")})`).join("; ")}. Món nào xưởng làm được thì báo để thêm vào lượt quét.</p>
+        </Fold>
       )}
       <Fold title="Vì sao phôi bán được, hợp với ai">
         <ul className="space-y-3">
@@ -812,12 +835,12 @@ export function RndView() {
             <FilterSelect label="Chọn store" value={storeId} options={data.stores.map((s) => [s.id, s.name] as const)} onChange={(id) => { setWanted(id); setDraft(false); }} className="w-48" />
           )}
         </PageHeader>
-        {!error && ready && data.draft && (
+        {!error && ready && data.draft && data.draft.note.added.length > 0 && (
           <DraftBar key={data.draft.at} storeId={storeId} draft={data.draft} open={data.isDraft} onOpen={setDraft} onSettled={() => { setDraft(false); setReload((k) => k + 1); }} />
         )}
         {error ? <p role="alert" className={`${cardCls} px-4 py-6 text-red-700`}>{error}</p>
           : !data || (data.report && !ready) ? <p className={`${cardCls} flex items-center gap-2 px-4 py-6 text-slate-800`}><CircleNotchIcon size={18} className="animate-spin" /> Đang tải báo cáo…</p>
-            : data.report ? <Shots value={data.shots}><Report key={`${data.storeId}${data.isDraft ? data.draft?.at : ""}`} report={data.report} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled, draft: data.isDraft }} /></Shots>
+            : data.report ? <Shots value={data.shots}><Report key={`${data.storeId}${data.isDraft ? data.draft?.at : ""}`} report={data.report} draft={data.draft} onReviewed={() => setReload((k) => k + 1)} team={{ storeId, choices: data.choices, onSaved, fills: data.fills, onFilled, draft: data.isDraft }} /></Shots>
               : <p className={`${cardCls} px-4 py-6 text-slate-800`}>Chưa có store nào có báo cáo R&D.</p>}
       </div>
     </NicheChristmasShell>
