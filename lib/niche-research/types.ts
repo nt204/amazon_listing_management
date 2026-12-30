@@ -147,6 +147,24 @@ export function isBigBrand(brand: string): boolean {
   return Boolean(b) && BIG_BRANDS.some((big) => b === big || b.startsWith(`${big} `));
 }
 
+const sameTitleKey = (title: string) =>
+  title.replace(/&(?:amp|quot|#39|apos);/g, "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").slice(0, 60);
+
+/**
+ * Tên sản phẩm dùng để đọc / phân loại / hiển thị. SellerSprite đôi khi giữ tên của mẫu khác (30/12/2026: Amazon "Just A
+ * Girl Who Loves Otters", SellerSprite "… Loves Bees") nên ASIN bị chấm lạc đề oan. Hai tên cùng một mẫu → tên SellerSprite
+ * (đủ chữ hơn); khác mẫu → tên trên Amazon, trừ khi ô search chỉ hiện nhãn ngắn ("Global Recycled Standard").
+ */
+export function rowTitle(row: { hit: { title?: string | null }; metrics?: { title?: string | null } | null }): string {
+  const amazon = (row.hit.title ?? "").trim();
+  const seller = (row.metrics?.title ?? "").trim();
+  if (!amazon || !seller) return seller || amazon;
+  const a = sameTitleKey(amazon);
+  const b = sameTitleKey(seller);
+  if (a.startsWith(b) || b.startsWith(a)) return seller;
+  return amazon.split(/\s+/).length >= 4 ? amazon : seller;
+}
+
 /** Hãng chỉ in theo đơn lên phôi trơn — đọc ở brand hoặc đầu tên sản phẩm (SellerSprite hay thiếu brand). */
 const PRINT_HOUSE_RE = /^\s*(?:3drose|cafepress|mugbrew)\b/i;
 

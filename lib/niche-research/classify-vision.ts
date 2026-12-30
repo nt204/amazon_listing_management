@@ -11,6 +11,7 @@ import { agyCliEnabled, agyCliVision } from "./agy-cli-client";
 import { claudeCliEnabled, claudeCliVision } from "./claude-cli-client";
 import { codexEnabled, codexFirstVision, withDownloadedImages } from "./codex-client";
 import {
+  rowTitle,
   isBigBrand,
   titleNamesProduct,
   type DesignType,
@@ -168,7 +169,7 @@ export function needsVision(row: NicheResearchRow): boolean {
   const c = row.classification;
   if (!c || !(row.hit.image || row.metrics?.image)) return false;
   if (isBigBrand(row.metrics?.brand ?? "")) return false;
-  if (c.productType && !c.productTypeChecked && !titleNamesProduct(row.metrics?.title || row.hit.title, c.productType)) return true;
+  if (c.productType && !c.productTypeChecked && !titleNamesProduct(rowTitle(row), c.productType)) return true;
   return c.production === "unknown" || (c.designType ?? "unknown") === "unknown" || c.material === "unknown";
 }
 
@@ -193,7 +194,7 @@ export async function refineWithImages(
   await runWithConcurrency(batches, options.concurrency ?? CONCURRENCY, async (batch) => {
     const items = batch.map((r) => ({
       asin: r.hit.asin,
-      title: r.metrics?.title || r.hit.title,
+      title: rowTitle(r),
       image: r.hit.image || r.metrics?.image || "",
     }));
     try {

@@ -894,3 +894,13 @@ test("classifyAsins: AI trả thiếu thì hỏi lại đúng các ASIN bị só
   assert.equal(out.size, 2);
   assert.deepEqual(asked, ["B000000001 | Cat Mug\nB000000002 | Dog Mug", "B000000002 | Dog Mug"]);
 });
+
+test("rowTitle: SellerSprite giữ tên mẫu khác thì tin tên trên Amazon; cùng mẫu thì giữ tên đầy đủ", async () => {
+  const { rowTitle } = await import("@/lib/niche-research/types");
+  const t = (hit: string, ss: string | null) => rowTitle({ hit: { title: hit }, metrics: ss == null ? null : { title: ss } });
+  assert.equal(t("Lotacy Personalized Just A Girl Who Loves Otters Mug", "Lotacy Personalizable Just A Girl Who Loves Bees Mug"), "Lotacy Personalized Just A Girl Who Loves Otters Mug");
+  assert.equal(t("Black Cat Mug & Lid", "Black Cat Mug &amp; Lid, 11 Oz Ceramic"), "Black Cat Mug &amp; Lid, 11 Oz Ceramic");
+  assert.equal(t("Global Recycled Standard", "Personalized Ceramic Mug with Lid"), "Personalized Ceramic Mug with Lid");
+  assert.equal(t("Cat Mug", null), "Cat Mug");
+  assert.equal(t("", "Dog Mug"), "Dog Mug");
+});

@@ -6,7 +6,7 @@ import { ApiError } from "@/lib/api-guard";
 import { getDatabaseClient } from "@/lib/db";
 import { summarizeRun } from "./aggregate";
 import { type KnownRelevance, RELEVANCE_VERSION, type RelevanceExample } from "./relevance";
-import type { NicheResearchRow } from "./types";
+import { rowTitle, type NicheResearchRow } from "./types";
 
 export interface RelevanceFeedbackItem {
   asin: string;
@@ -53,7 +53,7 @@ export async function markOffTopicByUser(teamId: string, runId: string, asin: st
   const row = item.data;
   await sql`
     INSERT INTO niche_relevance_feedback (team_id, keyword, asin, run_id, title, niche, image, created_by)
-    VALUES (${teamId}, ${keyword}, ${asin}, ${runId}, ${row.metrics?.title || row.hit.title || ""},
+    VALUES (${teamId}, ${keyword}, ${asin}, ${runId}, ${rowTitle(row) || ""},
             ${row.classification?.niche ?? item.niche}, ${row.metrics?.image || row.hit.image || null}, ${actorId})
     ON CONFLICT (team_id, keyword, asin) DO UPDATE
       SET run_id = EXCLUDED.run_id, created_by = EXCLUDED.created_by, created_at = NOW()

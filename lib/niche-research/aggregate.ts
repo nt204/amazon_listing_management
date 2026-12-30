@@ -1,7 +1,7 @@
 // Hàm thuần dùng chung cho Excel và giao diện web: nhãn mô hình bán (POD-FBA…) và tổng hợp theo ngách.
 import { rowListingDays } from "./asin-age";
 import { asinSales, parentSales, shownRevenue, shownSales } from "./sales-basis";
-import { detectBusinessModel, normalizeFulfillment, searchVolumeTrend, type NicheResearchRow } from "./types";
+import { detectBusinessModel, normalizeFulfillment, rowTitle, searchVolumeTrend, type NicheResearchRow } from "./types";
 
 /** "POD-FBA", "POD-FBM", "Hãng/xưởng-FBA"… — dùng để lọc nhanh theo mô hình bán. */
 export function businessModelLabel(row: NicheResearchRow): string {
@@ -279,7 +279,7 @@ export function summarizeBlanks(rows: NicheResearchRow[], fallbackType = "orname
           .map(([n]) => n)
           .join(", "),
         topImage: top.hit.image || top.metrics?.image || undefined,
-        topTitle: top.metrics?.title || top.hit.title || undefined,
+        topTitle: rowTitle(top) || undefined,
         topAsin: top.hit.asin,
         topSales: topU?.sales ?? null,
       };
@@ -408,7 +408,7 @@ function summarizeRows(allRows: NicheResearchRow[]): AgeSummary {
       price: r.metrics?.price ?? null,
       reviews: r.metrics?.reviews ?? null,
       image: r.hit.image || r.metrics?.image || "",
-      title: (r.metrics?.title || r.hit.title).slice(0, 120),
+      title: rowTitle(r).slice(0, 120),
     })),
   };
 }

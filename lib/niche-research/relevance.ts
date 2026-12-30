@@ -12,7 +12,7 @@ import { runWithConcurrency } from "../run-with-concurrency";
 import { recordAiUsage } from "./ai-usage";
 import { titleKey } from "./classification-cache";
 import { createClient } from "./classify";
-import type { NicheResearchRow, RelevanceLevel } from "./types";
+import { rowTitle, type NicheResearchRow, type RelevanceLevel } from "./types";
 
 export type { RelevanceLevel } from "./types";
 
@@ -95,7 +95,7 @@ export function applyKnownRelevance(rows: NicheResearchRow[], known: KnownReleva
       row.offTopicByUser = true;
       return false;
     }
-    const title = row.metrics?.title || row.hit.title;
+    const title = rowTitle(row);
     if (prev.level === "off" && titleNamesSubject(seedKeyword, title)) return true;
     const tKey = titleKey(title);
     if (prev.version === RELEVANCE_VERSION && prev.level && tKey && titleKey(prev.title) === tKey) {

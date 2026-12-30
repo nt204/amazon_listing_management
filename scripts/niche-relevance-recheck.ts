@@ -5,7 +5,7 @@
 import { getDatabaseClient } from "../lib/db";
 import { summarizeRun } from "../lib/niche-research/aggregate";
 import { recheckOffTopic, RELEVANCE_VERSION } from "../lib/niche-research/relevance";
-import type { NicheResearchRow } from "../lib/niche-research/types";
+import { rowTitle, type NicheResearchRow } from "../lib/niche-research/types";
 import { runWithConcurrency } from "../lib/run-with-concurrency";
 
 const APPLY = process.argv.includes("--apply");
@@ -31,7 +31,7 @@ async function main() {
     `;
     if (!items.length) return;
     off += items.length;
-    const titleOf = new Map(items.map((i) => [i.asin, i.data.metrics?.title || i.data.hit.title]));
+    const titleOf = new Map(items.map((i) => [i.asin, rowTitle(i.data)]));
     const rescued = await recheckOffTopic(run.keyword, items.map((i) => ({ asin: i.asin, title: titleOf.get(i.asin)! })), {
       onProgress: (m) => { if (/lỗi/.test(m)) { failed += 1; console.log(`${run.keyword}: ${m}`); } },
     });

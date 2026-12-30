@@ -41,7 +41,7 @@ import type { H10BackfillCandidate } from "./h10-backfill-score";
 import { classifyRows, emptyMetrics } from "./pipeline";
 import { applyKnownRelevance, judgeRelevance, type KnownRelevance, setRelevance } from "./relevance";
 import { getRelevanceExamples, getUserRelevance } from "./relevance-feedback";
-import type { NicheResearchRow, SearchHit } from "./types";
+import { rowTitle, type NicheResearchRow, type SearchHit } from "./types";
 import { WATCH_RUN_OPTIONS } from "./watch";
 
 const LEASE_KEY = "niche_h10_backfill_lease";
@@ -559,7 +559,7 @@ export async function promotePending(
   const log = (message: string) => console.info(`[H10 bù số liệu] ${message}`);
   const exclude = async (row: NicheResearchRow, keyword: string, note: string) => {
     excluded += 1;
-    options.onDecision?.({ asin: row.hit.asin, keyword, outcome: "excluded", reason: note, title: row.metrics?.title || row.hit.title });
+    options.onDecision?.({ asin: row.hit.asin, keyword, outcome: "excluded", reason: note, title: rowTitle(row) });
     if (!dryRun) await setStatus(row.hit.asin, "excluded", { note });
   };
 
@@ -632,7 +632,7 @@ export async function promotePending(
           keyword,
           pendingRows.map((r) => ({
             asin: r.hit.asin,
-            title: r.metrics?.title || r.hit.title,
+            title: rowTitle(r),
             niche: r.classification?.niche,
             sales: r.metrics?.monthlySales,
           })),
@@ -653,7 +653,7 @@ export async function promotePending(
         keyword,
         outcome: row.offTopic ? "off_topic" : "promoted",
         niche: row.classification?.niche ?? null,
-        title: row.metrics?.title || row.hit.title,
+        title: rowTitle(row),
         sales: row.metrics?.monthlySales ?? null,
       });
     }

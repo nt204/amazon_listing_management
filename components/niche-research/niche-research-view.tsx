@@ -22,7 +22,7 @@ import {
   summarizeNiches,
   type NicheSummary,
 } from "@/lib/niche-research/aggregate";
-import type { NicheResearchRow } from "@/lib/niche-research/types";
+import { rowTitle, type NicheResearchRow } from "@/lib/niche-research/types";
 import { rowListingDays } from "@/lib/niche-research/asin-age";
 import { shownRevenue, shownSales } from "@/lib/niche-research/sales-basis";
 import { excludeReason } from "@/lib/niche-research/filters";
@@ -562,7 +562,7 @@ export function NicheResearchView({
     cacheItems(runId, after);
     const entry: RemovedAsin = {
       asin,
-      title: decodeEntities(row.metrics?.title || row.hit.title || asin),
+      title: decodeEntities(rowTitle(row) || asin),
       niche: row.classification?.niche ?? null,
       image: row.metrics?.image || row.hit.image || null,
       createdAt: new Date().toISOString(),
@@ -647,7 +647,7 @@ export function NicheResearchView({
             asin: other.hit.asin,
             sales: other.metrics?.monthlySales ?? null,
             image: other.hit.image || other.metrics?.image || "",
-            title: decodeEntities(other.metrics?.title || other.hit.title || other.hit.asin),
+            title: decodeEntities(rowTitle(other) || other.hit.asin),
           })),
       );
     }
@@ -951,7 +951,7 @@ export function NicheResearchView({
   function openProductImage(row: NicheResearchRow) {
     const url = row.metrics?.image || row.hit.image;
     if (!url) return;
-    const title = decodeEntities(row.metrics?.title || row.hit.title || row.hit.asin);
+    const title = decodeEntities(rowTitle(row) || row.hit.asin);
     setPreview({ url, fallbackUrl: url === row.hit.image ? "" : row.hit.image, title });
     previewDialog.current?.showModal();
   }

@@ -23,7 +23,7 @@ import { H10_MAX_ASINS_PER_NICHE, lookupH10Sales } from "./h10-sales";
 import { pickBackfillCandidates, type H10BackfillCandidate } from "./h10-backfill-score";
 import { applyKnownRelevance, judgeRelevance, type KnownRelevance, OFF_TOPIC_WARN_PCT, type RelevanceExample, type RelevanceLevel, setRelevance } from "./relevance";
 import { lookupAsinMetrics, lookupKeywordRanks, SellerSpriteFailure } from "./sellersprite-batch";
-import { fixPrintHouseProduction, parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
+import { fixPrintHouseProduction, rowTitle, parseBoughtPastMonth, type AsinMetrics, type NicheResearchRow, type SearchHit } from "./types";
 
 export interface NicheResearchOptions {
   seedKeyword: string;
@@ -122,7 +122,7 @@ export async function classifyRows(
   await classifyRowsWithAi(rows, options);
   for (const row of rows) {
     if (!row.classification) continue;
-    row.classification = fixPrintHouseProduction(row.classification, row.metrics?.brand ?? "", row.metrics?.title || row.hit.title);
+    row.classification = fixPrintHouseProduction(row.classification, row.metrics?.brand ?? "", rowTitle(row));
   }
 }
 
@@ -131,7 +131,7 @@ async function classifyRowsWithAi(
   options: { productType?: string; onProgress?: (message: string) => void },
 ) {
   const log = options.onProgress ?? (() => { });
-  const titleOf = (r: NicheResearchRow) => r.metrics?.title || r.hit.title;
+  const titleOf = (r: NicheResearchRow) => rowTitle(r);
   const cacheType = cacheProductType(options.productType);
   const cached = await lookupClassifications(rows.map((r) => r.hit.asin), cacheType, log);
   const fresh: NicheResearchRow[] = [];
@@ -438,7 +438,7 @@ async function researchFromHits(
           options.seedKeyword,
           pending.map((r) => ({
             asin: r.hit.asin,
-            title: r.metrics?.title || r.hit.title,
+            title: rowTitle(r),
             niche: r.classification?.niche,
             sales: r.metrics?.monthlySales,
           })),
