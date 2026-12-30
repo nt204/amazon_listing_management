@@ -1452,12 +1452,19 @@ async function shotCommand() {
   const fileOf = (keyword: string) => join(SHOT_DIR, `${encodeURIComponent(keyword)}.webp`);
   const need = all.filter((k) => !existsSync(fileOf(k)) || Date.now() - statSync(fileOf(k)).mtimeMs > SHOT_DAYS * 86_400_000);
   process.env.DATABASE_URL = url;
+  let late = false;
   if (need.length) {
     let got = 0;
-    const { failed, searches } = await captureVolumeCharts(need, async (keyword, png) => {
+    // Helium 10 chặn lâu thì thôi, ảnh thiếu lượt sau chụp bù: ngày 30/12/2026 kẹt hơn 20 phút mà không được ảnh nào, cả hàng store phải chờ
+    const limit = Number(opt("phut") ?? 12);
+    const tooLong = new Promise<Awaited<ReturnType<typeof captureVolumeCharts>>>((done) => setTimeout(() => {
+      late = true;
+      done({ failed: need.filter((k) => !existsSync(fileOf(k))).map((keyword) => ({ keyword, reason: `quá ${limit} phút, lượt sau chụp bù` })), searches: 0 });
+    }, limit * 60_000).unref());
+    const { failed, searches } = await Promise.race([tooLong, captureVolumeCharts(need, async (keyword, png) => {
       writeFileSync(fileOf(keyword), await sharp(png).webp({ quality: 80 }).toBuffer());
       if (++got % 50 === 0) console.log(`  chụp ${got}/${need.length}`);
-    }, { reuseOnly: args.includes("--luot-cu") });
+    }, { reuseOnly: args.includes("--luot-cu") })]);
     console.log(`${store.name}: chụp ${got}/${need.length} ảnh, tốn ${searches} lượt tra Helium 10`);
     for (const [reason, list] of Object.entries(Object.groupBy(failed, (f) => f.reason))) console.log(`  ${list!.length} từ chưa có ảnh (${reason}): ${list!.map((f) => f.keyword).join("; ")}`);
   }
@@ -1480,6 +1487,8 @@ async function shotCommand() {
   } finally {
     await write.end({ timeout: 2 });
   }
+  // Trình duyệt vẫn đang chờ Helium 10: thoát hẳn để nó đóng theo
+  if (late) process.exit(0);
 }
 
 /** Thư mục của bản đang làm: --ban=v2 → <STORE>/v2/. */
