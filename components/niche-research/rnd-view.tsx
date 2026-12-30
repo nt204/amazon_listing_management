@@ -3,7 +3,7 @@
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CaretDownIcon, CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
-import { firstWords, ideaSections, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
+import { firstWords, ideaSections, sourceText, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, iqOf, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { DraftInfo } from "@/lib/rnd/store-agent/draft";
@@ -399,6 +399,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           <ExportButton key={`${idea.niche}|${idea.phoi}`} storeId={team.storeId} niche={idea.niche} phoi={idea.phoi} draft={team.draft} />
         </div>
         <p className="mt-2 max-w-[88ch] text-[14px]/[22px] font-medium text-slate-900">{idea.reason}</p>
+        {idea.source && idea.direction === "phoi_moi" && <p className="mt-1 text-[13px]/[20px] text-slate-700">{sourceText(idea.source)}</p>}
         {canDecide(idea) && !team.draft && <DecisionBar storeId={team.storeId} idea={idea} choice={choice} onSaved={team.onSaved} />}
       </header>
       <ul aria-label="Vì sao kết luận vậy" className="grid gap-3 sm:grid-cols-2 min-[1800px]:grid-cols-4">

@@ -12,6 +12,15 @@ export interface AppSample extends Pick<MarketAsin, "asin" | "title" | "sales" |
   /** Chỉ ghi ở mẫu tham khảo, vì ở đó mỗi mẫu một phôi, một chất liệu. */
   pt?: string; material?: string;
 }
+/** Phôi của một ý dễ hay khó có, tính ở phoi-source.ts. */
+export interface PhoiSource {
+  /** 1 = store này đã có phôi, 2 = store khác trong công ty đang làm, 3 = công ty chưa làm, phải tìm xưởng. */
+  level: 1 | 2 | 3;
+  /** Mức 2: các store đang làm. */
+  stores?: string[];
+}
+export const sourceText = (s: PhoiSource): string =>
+  s.level === 1 ? "Store đã có phôi này" : s.level === 2 ? `Store khác đang làm phôi này: ${(s.stores ?? []).join(", ")}` : "Công ty chưa làm phôi này, cần tìm xưởng";
 export interface AppPair {
   niche: string; phoi: string; verdict: Verdict; skus: number; tested: number; winSkus: number;
   q: number; profit: number; perItem: number | null; roi: number | null; price: number | null; recentQ: number; recentProfit: number;
@@ -44,6 +53,8 @@ export interface AppIdea {
   phoiPrice?: IdeaPrice | null;
   /** Ý do lượt AI làm thêm đưa vào để tham khảo, chưa ai chọn. Màn hình ghi nhỏ "Gợi ý" tới khi team quyết định. */
   tip?: boolean;
+  /** Phôi dễ hay khó có. Thiếu = bản lập trước 30/12/2026. */
+  source?: PhoiSource;
 }
 export interface AppReport {
   store: string; year: number; lastMonth: number; generatedAt: string; marketDate: string | null; notes: string;
