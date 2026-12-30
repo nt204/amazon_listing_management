@@ -22,18 +22,30 @@ import {
   type SkuRules,
 } from "./sku-ai-chat-data";
 import {
+  analyzeProfit,
+  comparePeers,
+  findKeywordOpportunities,
+  loadCompetitors,
+  loadKeywordSeason,
+  loadStockAndSeason,
+  runScenario,
+} from "./sku-insight-data";
+import { parseScenario } from "./sku-insight-calc";
+import {
   addSkuNote,
   appendThreadMessage,
   deleteSkuNote,
   listSkuNotes,
   listThreadMessages,
   type SkuNote,
+  type SkuNoteBaseline,
   type SkuNoteKind,
   type SkuThread,
 } from "./sku-ai-chat-memory";
 import { buildSkuChatSystemPrompt, type SkuChatGoal } from "./sku-ai-chat-skill";
 
-const MAX_STEPS = 5;
+// Câu vừa so nhóm vừa thử kịch bản cần nhiều vòng tra hơn; vòng cuối luôn dành để trả lời.
+const MAX_STEPS = 7;
 // Quá 45s coi như model đang nghẽn: chuyển sang model dự phòng thay vì thử lại cùng model.
 const MODEL_TIMEOUT_MS = 45_000;
 const MAX_HISTORY_MESSAGES = 12;
@@ -120,6 +132,71 @@ const TOOLS: ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "analyzeProfit",
+      description: "Tách lãi của SKU theo từng khoản (giá, giá vốn, phí Amazon, thuế, khuyến mãi, trả hàng, ads), tính trên mỗi cái, và lãi tăng / giảm vì khoản nào so với kỳ liền trước. Snapshot đã có sẵn kỳ 14 ngày; dùng tool khi cần kỳ khác.",
+      parameters: { type: "object", properties: { days: { type: "number", enum: [7, 30, 60, 90], description: "Độ dài kỳ, mặc định 30." } } },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "simulateScenario",
+      description: "Thử kịch bản trên số 30 ngày gần nhất: đổi giá bán, CPC, click, CVR, giá vốn thì lãi, ACOS hòa vốn, Max Bid ra sao và cần bán tối thiểu bao nhiêu để không kém lãi hiện tại. BẮT BUỘC gọi trước khi nêu số tiền ước tính cho một thay đổi. Không tự đoán khách phản ứng thế nào khi đổi giá.",
+      parameters: {
+        type: "object",
+        properties: {
+          priceChange: { type: "number", description: "Tăng / giảm giá bán bao nhiêu $, ví dụ 2 hoặc -1.5 (không phải giá mới)." },
+          newBaseCost: { type: "number", description: "Giá vốn mới mỗi cái ($)." },
+          cpcChangePct: { type: "number", description: "% đổi CPC, -15 = giảm 15%." },
+          clicksChangePct: { type: "number", description: "% đổi số click ads." },
+          cvrChangePct: { type: "number", description: "% đổi CVR của ads." },
+          organicUnitsChangePct: { type: "number", description: "% đổi số bán không từ ads." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "comparePeers",
+      description: "So SKU với SKU khác trong cùng store, cùng phôi hoặc cùng ngách (30 ngày): CTR, CVR, CPC, giá, lãi mỗi cái, và các SKU lãi nhất nhóm. Snapshot đã có sẵn nhóm cùng phôi; dùng tool để so theo ngách hoặc xem nhiều SKU hơn.",
+      parameters: {
+        type: "object",
+        properties: {
+          groupBy: { type: "string", enum: ["productType", "niche"], description: "productType = cùng phôi, niche = cùng ngách." },
+          limit: { type: "number", description: "Số SKU trả về, mặc định 5, tối đa 10." },
+        },
+        required: ["groupBy"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "findKeywordOpportunities",
+      description: "Cơ hội từ khóa, ghép search term với hạng tự nhiên và lượt tìm Helium 10: grow = đang ra đơn có lãi, đáng đẩy; testLowerBid = hạng tự nhiên đã top 10, thử giảm bid; untapped = đã có hạng 11–50 mà chưa có click ads.",
+      parameters: { type: "object", properties: { limit: { type: "number", description: "Số từ mỗi nhóm, mặc định 8, tối đa 15." } } },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "getStockAndSeason",
+      description: "Tồn kho chi tiết (số ngày còn bán, hàng đang về, tuổi hàng, phí nếu giữ thêm 90 ngày), số bán từng tháng 13 tháng và lượt tìm theo tháng của từ khóa chính. Dùng khi hỏi về mùa vụ, hết hàng, nên đẩy hay xả.",
+      parameters: { type: "object", properties: {} },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "getCompetitors",
+      description: "Đối thủ trên Amazon từ lượt Nghiên cứu ngách đã quét: giá, đánh giá, số review, số bán ước tính. Dùng khi hỏi về giá, vì sao CVR thấp, hoặc so với thị trường.",
+      parameters: { type: "object", properties: { keyword: { type: "string", description: "Từ khóa tiếng Anh của ngách, ví dụ 'fishing'. Bỏ trống = ngách trong Bảng mã." } } },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "saveSkuNote",
       description: "Ghi nhớ lâu dài cho SKU (cả team cùng thấy, các lần chat sau AI đọc lại). Chỉ dùng cho thông tin KHÔNG có trong dữ liệu: bối cảnh (sắp tăng giá, đổi listing, hết hàng dự kiến), quyết định đã chốt, kế hoạch kèm mốc thời gian. KHÔNG lưu số liệu có sẵn trong hệ thống.",
       parameters: {
@@ -151,6 +228,12 @@ const TOOL_LABELS: Record<string, string> = {
   getCampaignTargets: "Đang xem target trong campaign",
   getBidRecommendations: "Đang xem đề xuất bid",
   getBidHistory: "Đang xem lịch sử chỉnh bid",
+  analyzeProfit: "Đang tách các khoản lãi",
+  simulateScenario: "Đang thử kịch bản",
+  comparePeers: "Đang so với SKU cùng loại",
+  findKeywordOpportunities: "Đang tìm cơ hội từ khóa",
+  getStockAndSeason: "Đang xem tồn kho và mùa vụ",
+  getCompetitors: "Đang xem đối thủ",
   saveSkuNote: "Đang ghi nhớ",
   deleteSkuNote: "Đang xóa ghi nhớ",
 };
@@ -210,6 +293,8 @@ interface ToolContext {
   thread: SkuThread;
   rules: SkuRules;
   notesChanged: boolean;
+  /** Số kế toán hiện tại, lưu kèm quyết định / kế hoạch. */
+  baseline: SkuNoteBaseline | null;
 }
 
 async function executeTool(tc: ToolContext, name: string, rawArgs: string): Promise<string> {
@@ -227,11 +312,27 @@ async function executeTool(tc: ToolContext, name: string, rawArgs: string): Prom
           keyword: text(args.keyword) || undefined,
           limit: clampLimit(args.limit, 10, 20),
         }));
+      case "analyzeProfit":
+        return JSON.stringify(await analyzeProfit(tc.ctx, [7, 30, 60, 90].includes(Number(args.days)) ? Number(args.days) : 30));
+      case "simulateScenario": {
+        const input = parseScenario(args);
+        return JSON.stringify("error" in input ? input : await runScenario(tc.ctx, input));
+      }
+      case "comparePeers":
+        return JSON.stringify(await comparePeers(tc.ctx, args.groupBy === "niche" ? "niche" : "productType", clampLimit(args.limit, 5, 10)));
+      case "findKeywordOpportunities":
+        return JSON.stringify(await findKeywordOpportunities(tc.ctx, clampLimit(args.limit, 8, 15)));
+      case "getStockAndSeason": {
+        const [stock, keywordVolumeByMonth] = await Promise.all([loadStockAndSeason(tc.ctx), loadKeywordSeason(tc.ctx)]);
+        return JSON.stringify(stock ? { ...stock, keywordVolumeByMonth } : { hasData: false, message: "Store này chưa nối với Kế toán." });
+      }
+      case "getCompetitors":
+        return JSON.stringify(await loadCompetitors(tc.ctx, text(args.keyword)));
       case "saveSkuNote": {
         const kind = (["FACT", "DECISION", "PLAN"].includes(String(args.kind)) ? args.kind : "FACT") as SkuNoteKind;
         const note = text(args.note).slice(0, 500);
         if (!note) return JSON.stringify({ error: "Ghi nhớ trống." });
-        const saved = await addSkuNote(tc.thread, kind, note);
+        const saved = await addSkuNote(tc.thread, kind, note, kind === "FACT" ? null : tc.baseline);
         tc.notesChanged = true;
         return JSON.stringify({ saved: true, id: saved.id });
       }
@@ -328,8 +429,18 @@ export async function runSkuAiChat(
   // Lưu câu hỏi trước khi gọi AI để không mất nếu AI lỗi giữa chừng.
   await appendThreadMessage(thread, { role: "user", content: input.message, goal: input.goal });
 
+  const now = snapshot.accounting?.current;
+  const baseline: SkuNoteBaseline | null = snapshot.accounting && now ? {
+    asOf: snapshot.accounting.dataAsOf,
+    days: snapshot.accounting.period.days,
+    revenue: now.revenue,
+    units: now.units,
+    adsSpend: now.adsSpend,
+    profit: now.profit,
+  } : null;
+
   const messages: ChatCompletionMessageParam[] = [
-    { role: "system", content: buildSkuChatSystemPrompt(input.goal, JSON.stringify(snapshot), notes) },
+    { role: "system", content: buildSkuChatSystemPrompt(input.goal, JSON.stringify(snapshot), notes, baseline) },
     ...history.map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }) as ChatCompletionMessageParam),
     { role: "user", content: input.message },
   ];
@@ -338,12 +449,9 @@ export async function runSkuAiChat(
   const toolContext: ToolContext = {
     ctx,
     thread,
-    rules: {
-      breakEvenAcosPct: snapshot.unitEconomics?.breakEvenAcosPct ?? null,
-      maxBid: snapshot.unitEconomics?.maxBid ?? null,
-      profitBeforeAds: snapshot.unitEconomics?.profitBeforeAds ?? null,
-    },
+    rules: snapshot.judgeBy,
     notesChanged: false,
+    baseline,
   };
   const toolsUsed: string[] = [];
   emit({ type: "status", text: "AI đang phân tích…" });
@@ -375,7 +483,11 @@ export async function runSkuAiChat(
     const { content, toolCalls } = result;
 
     if (toolCalls.length === 0) {
-      const answer = content.trim() || "AI chưa đưa ra được câu trả lời.";
+      // Báo thiếu dữ liệu do code ghi, không trông vào AI tự nhắc.
+      const missing = snapshot.failedSources.length
+        ? `**Lưu ý:** chưa tải được ${snapshot.failedSources.join(", ")}, nhận xét dưới đây thiếu phần này. Bạn hỏi lại sau ít phút.\n\n`
+        : "";
+      const answer = missing + (content.trim() || "AI chưa đưa ra được câu trả lời.");
       await appendThreadMessage(thread, { role: "assistant", content: answer, goal: input.goal, toolsUsed, model });
       if (toolContext.notesChanged) emit({ type: "notes", notes: await listSkuNotes(thread) });
       emit({ type: "answer", text: answer, toolsUsed, model });

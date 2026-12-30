@@ -47,10 +47,12 @@ interface PpcSkuAiChatPanelProps {
 
 const QUICK_PROMPTS = [
   "Nhận xét tổng quan SKU này và cho kế hoạch hành động",
-  "Campaign / phôi nào đang đốt tiền nhiều nhất?",
+  "Lãi thay đổi vì khoản nào? Cách nào tăng lãi nhanh nhất?",
+  "Thử tăng giá $2: lãi ra sao, được phép bán giảm bao nhiêu?",
+  "So với SKU cùng phôi, SKU này kém ở đâu?",
+  "Có cơ hội từ khóa nào chưa khai thác?",
   "Search term nào nên phủ định, term nào nên harvest sang Exact?",
   "Có nên scale SKU này không? Nếu có thì scale ở đâu?",
-  "Vì sao ACOS đang cao hơn hòa vốn?",
 ];
 
 const NOTE_KIND: Record<SkuNote["kind"], { label: string; className: string }> = {
@@ -312,7 +314,7 @@ export function PpcSkuAiChatPanel({ storeId, sku, onClose }: PpcSkuAiChatPanelPr
         {!isHistoryLoading && messages.length === 0 && !isLoading && (
           <div className="space-y-2">
             <p className="text-xs text-slate-500">
-              AI đọc số kế toán, PPC 30 ngày, phôi campaign, search term, đề xuất bid, lịch sử chỉnh bid, tồn kho và ghi nhớ của SKU này.
+              AI đọc lãi kế toán, PPC 30 ngày, search term, đề xuất bid, tồn kho, mùa vụ, SKU cùng phôi và ghi nhớ của SKU này; tra thêm được từ khóa, đối thủ và thử kịch bản giá / CPC.
               Hỏi bất cứ điều gì, hoặc bắt đầu bằng:
             </p>
             {QUICK_PROMPTS.map((prompt) => (

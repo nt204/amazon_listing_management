@@ -3,17 +3,25 @@ import "server-only";
 import { getDatabaseClient, type DataScope } from "@/lib/db";
 import { getCachedOrFetch } from "@/lib/redis";
 import { getLatestAvailableAccountingDate } from "@/lib/accounting/accounting-db";
-import { listSkuWin } from "@/lib/accounting/sku-win-db";
 import { listTargetRowsForRecommendations } from "./repository";
 import { groupedRecommendationsRedisKey } from "./recommendation-cache";
 import {
-  getAccountingStoreForPpcStore,
   getGroupedRecommendations,
   getSkuEconomicsList,
 } from "./sku-architecture-service";
 import { SKU_CHAT_CVR_TARGET_PCT } from "./sku-ai-chat-skill";
 import type { PpcRecommendation } from "./types";
 import { asinSkuMapSql, portfolioContainsSkuSql, portfolioTailSql } from "@/lib/accounting/ads-portfolio-sku";
+import {
+  comparePeers,
+  costWarnings,
+  loadSkuPeriod,
+  loadStandardScenarios,
+  loadStockAndSeason,
+  resolveAccountingContext,
+  shiftDate,
+} from "./sku-insight-data";
+import { accountingBreakEvenAcos, findBottlenecks, funnelOf, profitBridge, round, unitEconomicsOf, type PeriodPnl } from "./sku-insight-calc";
 
 /**
  * Nguồn dữ liệu riêng của AI chat theo SKU. Chỉ dùng thư viện lõi của web
@@ -32,11 +40,6 @@ export interface SkuChatScope {
   sku: string;
 }
 
-export function round(value: number, digits = 2): number {
-  const factor = 10 ** digits;
-  return Math.round(value * factor) / factor;
-}
-
 export function pct(numerator: number, denominator: number): number | null {
   return denominator > 0 ? round((numerator / denominator) * 100, 1) : null;
 }
@@ -48,12 +51,6 @@ function ratio(numerator: number, denominator: number, digits = 2): number | nul
 function changePct(current: number, previous: number): number | null {
   if (previous === 0) return current === 0 ? 0 : null;
   return round(((current - previous) / Math.abs(previous)) * 100, 1);
-}
-
-function shiftDate(date: string, deltaDays: number): string {
-  const d = new Date(`${date}T00:00:00Z`);
-  d.setUTCDate(d.getUTCDate() + deltaDays);
-  return d.toISOString().slice(0, 10);
 }
 
 /** Phôi campaign (SP03/SB05/...) và match type đọc từ tên campaign theo quy ước đặt tên của team. */
@@ -121,52 +118,48 @@ export async function resolveSkuChatScope(scope: DataScope, storeId: string, sku
 
 // ---------------- Kế toán ----------------
 
+function periodMetrics(p: PeriodPnl) {
+  return {
+    revenue: round(p.revenue),
+    units: p.units,
+    adsSpend: round(p.adsSpend),
+    adsSales: round(p.adsSales),
+    profit: round(p.profit),
+    profitPerUnit: p.units > 0 ? round(p.profit / p.units) : 0,
+    marginPct: pct(p.profit, p.revenue) ?? 0,
+    tacosPct: pct(p.adsSpend, p.revenue) ?? 0,
+    acosPct: pct(p.adsSpend, p.adsSales),
+    returns: p.returns,
+    returnRatePct: pct(p.returns, p.units) ?? 0,
+    perUnit: unitEconomicsOf(p),
+  };
+}
+
 async function loadAccounting(ctx: SkuChatScope) {
-  const accounting = await getAccountingStoreForPpcStore(ctx.storeId).catch(() => null);
-  if (!accounting) return null;
-  const storeId = accounting.accountingStoreId;
+  const acc = await resolveAccountingContext(ctx);
+  if (!acc) return null;
+  const { storeId, channel } = acc;
+  const fbm = channel === "FBM";
   // Ngày dữ liệu mới nhất của chính store này (đã có cả orders và ads).
   const endDate = await getLatestAvailableAccountingDate(storeId);
   const startDate = shiftDate(endDate, -(ACCOUNTING_PERIOD_DAYS - 1));
   const prevEnd = shiftDate(startDate, -1);
   const prevStart = shiftDate(prevEnd, -(ACCOUNTING_PERIOD_DAYS - 1));
 
-  const period = async (from: string, to: string) => {
-    const result = await listSkuWin(storeId, { status: "all", search: ctx.sku, startDate: from, endDate: to, limit: 1000 });
-    const item = result.items.find((it) => it.sku.toUpperCase() === ctx.sku);
-    if (!item) return null;
-    return {
-      item,
-      metrics: {
-        revenue: round(item.revenue),
-        units: item.quantity,
-        adsSpend: round(item.ads_fee),
-        adsSales: round(item.revenue_ads),
-        profit: round(item.profit),
-        profitPerUnit: round(item.profit_per_item),
-        marginPct: round(item.margin * 100, 1),
-        tacosPct: round(item.tacos * 100, 1),
-        acosPct: item.revenue_ads > 0 ? round((item.ads_fee / item.revenue_ads) * 100, 1) : null,
-        returns: item.return_count,
-        returnRatePct: round(item.return_rate * 100, 1),
-      },
-    };
-  };
-
   const trendStart = shiftDate(endDate, -27);
   const sql = await getDatabaseClient();
   const [current, previous, weekly] = await Promise.all([
-    period(startDate, endDate),
-    period(prevStart, prevEnd),
-    // Cùng điều kiện với Lọc SKU: units/revenue từ đơn FBA không hủy, ads theo portfolio chứa SKU.
+    loadSkuPeriod(storeId, channel, ctx.sku, startDate, endDate),
+    loadSkuPeriod(storeId, channel, ctx.sku, prevStart, prevEnd),
+    // Cùng điều kiện với Lọc SKU / FBM cố định: đơn không hủy của đúng kênh, ads theo portfolio của SKU.
     sql<Array<{ week: number; units: string; revenue: string; ads_spend: string; ads_sales: string }>>`
       WITH orders AS (
         SELECT ((${endDate}::date - date) / 7) AS week,
                SUM(COALESCE(quantity, 1)) AS units,
-               SUM(COALESCE(item_price, 0) * CASE currency WHEN 'CAD' THEN 0.738 WHEN 'MXN' THEN 0.056 WHEN 'USD' THEN 1.0 ELSE 0 END) AS revenue
+               SUM((COALESCE(item_price, 0) + ${fbm ? sql`COALESCE(shipping_price, 0)` : sql`0`}) * CASE currency WHEN 'CAD' THEN 0.738 WHEN 'MXN' THEN 0.056 WHEN 'USD' THEN 1.0 ELSE 0 END) AS revenue
         FROM accounting_orders
         WHERE store_id = ${storeId} AND UPPER(sku) = ${ctx.sku}
-          AND fulfillment_channel = 'Amazon'
+          AND fulfillment_channel = ${fbm ? "Merchant" : "Amazon"}
           AND (currency IN ('USD', 'CAD', 'MXN') OR amazon_order_id LIKE 'S0%')
           AND LOWER(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
           AND date BETWEEN ${trendStart}::date AND ${endDate}::date
@@ -176,9 +169,9 @@ async function loadAccounting(ctx: SkuChatScope) {
         SELECT ((${endDate}::date - date) / 7) AS week, SUM(spend) AS ads_spend, SUM(sales) AS ads_sales
         FROM accounting_ads
         WHERE store_id = ${storeId}
-          AND (${portfolioContainsSkuSql(sql, "portfolio", ctx.sku)}
+          AND (${fbm ? sql`${portfolioTailSql(sql)} = ${ctx.sku}` : portfolioContainsSkuSql(sql, "portfolio", ctx.sku)}
             OR ${portfolioTailSql(sql)} IN (
-              SELECT x.asin_key FROM (${asinSkuMapSql(sql, "fba", [storeId])}) x WHERE x.sku_key = UPPER(TRIM(${ctx.sku}))
+              SELECT x.asin_key FROM (${asinSkuMapSql(sql, fbm ? "fbm" : "fba", [storeId])}) x WHERE x.sku_key = UPPER(TRIM(${ctx.sku}))
             ))
           AND date BETWEEN ${trendStart}::date AND ${endDate}::date
         GROUP BY 1
@@ -194,24 +187,34 @@ async function loadAccounting(ctx: SkuChatScope) {
   ]);
 
   const weekLabels = ["3 tuần trước", "2 tuần trước", "Tuần trước", "7 ngày gần nhất"];
-  const item = current?.item;
+  const now = current ? periodMetrics(current.pnl) : null;
+  const before = previous ? periodMetrics(previous.pnl) : null;
+  // FBM một SKU có thể nhiều dòng (theo ASIN): chỉ tiêu lấy ở dòng có điền.
+  const target = current?.items.find((i) => i.revenue_target || i.unit_target || i.spend_target || i.profit_target);
   return {
+    channel,
     dataAsOf: endDate,
     period: { current: `${startDate} → ${endDate}`, previous: `${prevStart} → ${prevEnd}`, days: ACCOUNTING_PERIOD_DAYS },
-    current: current?.metrics ?? null,
-    previous: previous?.metrics ?? null,
-    changePct: current && previous
+    current: now,
+    previous: before,
+    /** Số cái bán thêm (+) / bớt (−) so với kỳ trước. */
+    unitsChange: now && before ? now.units - before.units : null,
+    changePct: now && before
       ? {
-        revenue: changePct(current.metrics.revenue, previous.metrics.revenue),
-        units: changePct(current.metrics.units, previous.metrics.units),
-        adsSpend: changePct(current.metrics.adsSpend, previous.metrics.adsSpend),
-        profit: changePct(current.metrics.profit, previous.metrics.profit),
+        revenue: changePct(now.revenue, before.revenue),
+        units: changePct(now.units, before.units),
+        adsSpend: changePct(now.adsSpend, before.adsSpend),
+        profit: changePct(now.profit, before.profit),
       }
       : null,
-    allTimeUnits: item?.all_time_quantity ?? null,
+    /** Lãi tăng / giảm vì khoản nào; tổng các dòng = profitChange. */
+    whyProfitChanged: current && previous ? profitBridge(current.pnl, previous.pnl) : null,
+    warnings: current ? costWarnings(current.pnl) : [],
+    breakEvenAcosPct: current ? accountingBreakEvenAcos(current.pnl) : null,
+    allTimeUnits: current ? current.items.reduce((sum, i) => sum + i.all_time_quantity, 0) : null,
     // Chỉ tiêu do team đặt trong Lọc SKU (nếu có).
-    targets: item && (item.revenue_target || item.unit_target || item.spend_target || item.profit_target)
-      ? { revenue: item.revenue_target, units: item.unit_target, adsSpend: item.spend_target, profit: item.profit_target }
+    targets: target
+      ? { revenue: target.revenue_target, units: target.unit_target, adsSpend: target.spend_target, profit: target.profit_target }
       : null,
     weeklyTrend: weekly.map((w, idx) => {
       const adsSpend = Number(w.ads_spend);
@@ -467,43 +470,6 @@ export function recView(r: PpcRecommendation, rules: SkuRules) {
   };
 }
 
-// ---------------- Tồn kho ----------------
-
-async function loadInventory(ctx: SkuChatScope) {
-  const accounting = await getAccountingStoreForPpcStore(ctx.storeId).catch(() => null);
-  if (!accounting) return null;
-  const sql = await getDatabaseClient();
-  const [balance, inbound] = await Promise.all([
-    sql<Array<{ sellable: string; in_transit: string; unsellable: string; snapshot_date: string | null }>>`
-      SELECT COALESCE(SUM(sellable_balance), 0)::text AS sellable,
-             COALESCE(SUM(in_transit_between_warehouses), 0)::text AS in_transit,
-             COALESCE(SUM(unsellable_balance), 0)::text AS unsellable,
-             MAX(snapshot_date)::text AS snapshot_date
-      FROM accounting_inventory_balance
-      WHERE store_id = ${accounting.accountingStoreId} AND UPPER(sku) = ${ctx.sku}
-    `,
-    sql<Array<{ pending_units: string; shipments: number; next_arrival: string | null }>>`
-      SELECT COALESCE(SUM(quantity - COALESCE(amazon_received, 0)), 0)::text AS pending_units,
-             COUNT(*)::int AS shipments,
-             MIN(ngay_den)::text AS next_arrival
-      FROM accounting_inbound_shipments
-      WHERE store_id = ${accounting.accountingStoreId} AND UPPER(sku) = ${ctx.sku}
-        AND (amazon_received IS NULL OR amazon_received < quantity)
-    `,
-  ]);
-  const row = balance[0];
-  if (!row?.snapshot_date && !inbound[0]?.shipments) return null;
-  return {
-    sellable: Number(row?.sellable || 0),
-    inTransitBetweenWarehouses: Number(row?.in_transit || 0),
-    unsellable: Number(row?.unsellable || 0),
-    snapshotDate: row?.snapshot_date || null,
-    inboundPendingUnits: Number(inbound[0]?.pending_units || 0),
-    inboundShipments: inbound[0]?.shipments || 0,
-    nextArrival: inbound[0]?.next_arrival || null,
-  };
-}
-
 // ---------------- Lịch sử chỉnh bid ----------------
 
 const OUTCOME_TEXT: Record<string, string> = {
@@ -578,124 +544,190 @@ async function loadBidOutcomeSummary(ctx: SkuChatScope) {
 
 // ---------------- Snapshot ----------------
 
-/** Snapshot đầy đủ của SKU cho AI: số đã tính sẵn để AI không phải tự tính. Cache 10 phút. */
-export async function buildSkuSnapshot(ctx: SkuChatScope) {
-  return getCachedOrFetch(
-    `ppc:sku-ai-chat:snapshot:${ctx.scope.teamId}:${ctx.storeId}:${ctx.sku}`,
-    SNAPSHOT_TTL_SECONDS,
-    async () => {
-      const [accounting, economicsList, recs, inventory, bidOutcomes, recentBidHistory] = await Promise.all([
-        loadAccounting(ctx).catch(() => null),
-        getSkuEconomicsList(ctx.storeId, RECOMMENDATION_WINDOW_DAYS).catch(() => []),
-        loadSkuRecommendations(ctx).catch(() => []),
-        loadInventory(ctx).catch(() => null),
-        loadBidOutcomeSummary(ctx).catch(() => ({})),
-        loadBidHistory(ctx, { limit: 8 }).catch(() => []),
-      ]);
-      const economics = economicsList.find((e) => e.sku.toUpperCase() === ctx.sku);
-      const cr = Number(economics?.cr || 0);
-      const breakEven = economics?.breakEvenAcos ?? null;
-      const maxBid = economics?.maxBid ?? null;
-      const rules: SkuRules = { breakEvenAcosPct: breakEven, maxBid, profitBeforeAds: economics?.profitBeforeAds ?? null };
-      // Nạp sẵn thứ AI hầu như luôn cần để câu nhận xét tổng quan không phải gọi tool (mỗi vòng tool ~10s).
-      const [searchTerms, wasteTerms, convertingTerms] = await Promise.all([
-        loadSearchTermSummary(ctx, MIN_CLICKS_FOR_NEGATIVE).catch(() => null),
-        querySearchTerms(ctx, { filter: "waste", days: 30, minClicks: MIN_CLICKS_FOR_NEGATIVE, limit: 8 }, rules).catch(() => null),
-        querySearchTerms(ctx, { filter: "converting", days: 30, minClicks: MIN_CLICKS_FOR_CVR, limit: 8 }, rules).catch(() => null),
-      ]);
-      const topBidRecommendations = [...recs]
-        .sort((a, b) => Number(b.spend || 0) - Number(a.spend || 0))
-        .slice(0, 12)
-        .map((r) => recView(r, rules));
-
-      // PPC 30 ngày = Block B (SKU Economics).
-      const ppc = economics && (economics.spend || economics.sales || economics.clicks)
-        ? {
-          spend: round(Number(economics.spend || 0)),
-          sales: round(Number(economics.sales || 0)),
-          orders: Number(economics.orders || 0),
-          clicks: Number(economics.clicks || 0),
-          acosPct: Number(economics.sales || 0) > 0 ? round(Number(economics.acos || 0), 1) : null,
-        }
-        : null;
-      const current = accounting?.current ?? null;
-      const spendPerOrder = ppc && ppc.orders > 0 ? round(ppc.spend / ppc.orders) : null;
-      const unitsPerDay = current ? current.units / ACCOUNTING_PERIOD_DAYS : 0;
-      const derived = {
-        acosBeRatio: ppc?.acosPct != null && economics?.breakEvenAcos ? ratio(ppc.acosPct, economics.breakEvenAcos) : null,
-        spendPerOrder,
-        profitPerOrderAfterAds: spendPerOrder !== null && economics ? round(economics.profitBeforeAds - spendPerOrder) : null,
-        actualClicksPerOrder: ppc && ppc.orders > 0 ? round(ppc.clicks / ppc.orders, 1) : null,
-        // Chấm tổng SKU theo 3 tiêu chí của team.
-        verdict: ppc
-          ? {
-            ...judgeMetrics(ppc, rules),
-            cvrTargetPct: SKU_CHAT_CVR_TARGET_PCT,
-            breakEvenAcosPct: breakEven,
-            maxBid,
-          }
-          : null,
-        adsSalesShare: current ? ratio(current.adsSales, current.revenue) : null,
-        unitsPerDay: round(unitsPerDay),
-        daysOfCover: inventory && unitsPerDay > 0 ? Math.round(inventory.sellable / unitsPerDay) : null,
-      };
-
-      const dataNotes: string[] = [];
-      if (!accounting?.current) dataNotes.push("Không có số kế toán của SKU trong 14 ngày gần nhất.");
-      if (current && current.units === 0 && current.adsSales > 0) {
-        dataNotes.push("Kế toán ghi 0 units nhưng ads vẫn có sales: có thể đơn hàng chưa import kịp.");
-      }
-      if (searchTerms && searchTerms.staleDays > 3) {
-        dataNotes.push(`Search term report mới nhất ngày ${searchTerms.dataAsOf} (trễ ${searchTerms.staleDays} ngày); số search term là của 30 ngày tính tới ngày đó.`);
-      }
-      if (!searchTerms) dataNotes.push("Chưa có search term report cho SKU này.");
-
-      return {
-        generatedAt: new Date().toISOString(),
-        store: ctx.storeName,
-        sku: ctx.sku,
-        asin: economics?.asin ?? null,
-        productType: economics?.productType ?? null,
-        status: economics?.skuStatus ?? null,
-        niche: economics?.niche ?? null,
-        pic: economics?.picMkt ?? null,
-        unitEconomics: economics
-          ? {
-            price: economics.sellingPrice,
-            baseCost: economics.baseCost,
-            amazonFee: economics.amazonFee,
-            taxRate: economics.taxRate,
-            profitBeforeAds: economics.profitBeforeAds,
-            breakEvenAcosPct: economics.breakEvenAcos,
-            crPct: round(cr * 100, 1),
-            crSource: economics.crSource,
-            maxBid: economics.maxBid,
-            // Max Bid = CR × lãi trước ads; nhập tay thì là MANUAL. CR giả định thì Max Bid chỉ là ước lượng.
-            maxBidBasis: economics.maxBidOverride != null
-              ? "MANUAL"
-              : economics.crSource === "ASSUMED" ? "ASSUMED_CR" : "ACTUAL_CR",
-          }
-          : null,
-        accounting,
-        ppc30d: ppc,
-        derived,
-        campaigns: buildCampaignBreakdown(recs, rules),
-        // Top 12 target theo spend kèm bid hiện tại, đề xuất rule và cờ đạt / không đạt.
-        topBidRecommendations,
-        searchTerms: searchTerms
-          ? {
-            ...searchTerms,
-            topWaste: wasteTerms && "terms" in wasteTerms ? wasteTerms.terms : [],
-            topConverting: convertingTerms && "terms" in convertingTerms ? convertingTerms.terms : [],
-          }
-          : null,
-        bidOutcomes90d: bidOutcomes,
-        recentBidHistory,
-        inventory,
-        dataNotes,
-      };
-    },
-  );
+/** Có nguồn lỗi: snapshot vẫn dùng được cho câu hỏi này nhưng KHÔNG được lưu cache (ném ra ngoài getCachedOrFetch). */
+class PartialSnapshotError extends Error {
+  constructor(readonly snapshot: SkuSnapshot) {
+    super("Snapshot thiếu nguồn dữ liệu.");
+  }
 }
 
-export type SkuSnapshot = Awaited<ReturnType<typeof buildSkuSnapshot>>;
+/** Snapshot đầy đủ của SKU cho AI: số đã tính sẵn để AI không phải tự tính. Cache 10 phút khi đủ mọi nguồn. */
+export async function buildSkuSnapshot(ctx: SkuChatScope): Promise<SkuSnapshot> {
+  try {
+    return await getCachedOrFetch(
+      `ppc:sku-ai-chat:snapshot:v5:${ctx.scope.teamId}:${ctx.storeId}:${ctx.sku}`,
+      SNAPSHOT_TTL_SECONDS,
+      async () => {
+        const snapshot = await loadSkuSnapshot(ctx);
+        if (snapshot.failedSources.length) throw new PartialSnapshotError(snapshot);
+        return snapshot;
+      },
+    );
+  } catch (error) {
+    if (error instanceof PartialSnapshotError) return error.snapshot;
+    throw error;
+  }
+}
+
+async function loadSkuSnapshot(ctx: SkuChatScope) {
+  const failedSources: string[] = [];
+  const load = <T, F>(label: string, promise: Promise<T>, fallback: F): Promise<T | F> => promise.catch((error) => {
+    console.error(`[SKU AI Chat] Không tải được ${label} (${ctx.storeName} ${ctx.sku}):`, error);
+    failedSources.push(label);
+    return fallback;
+  });
+  const [accounting, economicsList, recs, stock, peers, scenarios, bidOutcomes, recentBidHistory] = await Promise.all([
+    load("số kế toán", loadAccounting(ctx), null),
+    load("PPC 30 ngày và Max Bid", getSkuEconomicsList(ctx.storeId, RECOMMENDATION_WINDOW_DAYS), []),
+    load("đề xuất bid", loadSkuRecommendations(ctx), []),
+    load("tồn kho", loadStockAndSeason(ctx), null),
+    load("SKU cùng phôi", comparePeers(ctx, "productType", 3), null),
+    load("kịch bản giá / CPC", loadStandardScenarios(ctx), null),
+    load("kết quả chỉnh bid", loadBidOutcomeSummary(ctx), {}),
+    load("lịch sử chỉnh bid", loadBidHistory(ctx, { limit: 8 }), []),
+  ]);
+  const economics = economicsList.find((e) => e.sku.toUpperCase() === ctx.sku);
+  const cr = Number(economics?.cr || 0);
+  const breakEven = economics?.breakEvenAcos ?? null;
+  const maxBid = economics?.maxBid ?? null;
+  // Lãi trước ads thật theo kế toán (đủ giá vốn + phí). SKU Economics ghi 0 khi thiếu chi phí, không phải hòa vốn 0%.
+  const accountingUnitProfit = accounting?.current && accounting.warnings.length === 0
+    ? accounting.current.perUnit?.profitBeforeAds ?? null
+    : null;
+  const rules: SkuRules = {
+    breakEvenAcosPct: breakEven || (accounting?.breakEvenAcosPct ?? null),
+    maxBid: maxBid || null,
+    profitBeforeAds: economics?.profitBeforeAds || accountingUnitProfit,
+  };
+  // Nạp sẵn thứ AI hầu như luôn cần để câu nhận xét tổng quan không phải gọi tool (mỗi vòng tool ~10s).
+  const [searchTerms, wasteTerms, convertingTerms] = await Promise.all([
+    load("search term", loadSearchTermSummary(ctx, MIN_CLICKS_FOR_NEGATIVE), null),
+    load("search term đốt tiền", querySearchTerms(ctx, { filter: "waste", days: 30, minClicks: MIN_CLICKS_FOR_NEGATIVE, limit: 8 }, rules), null),
+    load("search term ra đơn", querySearchTerms(ctx, { filter: "converting", days: 30, minClicks: MIN_CLICKS_FOR_CVR, limit: 8 }, rules), null),
+  ]);
+  const topBidRecommendations = [...recs]
+    .sort((a, b) => Number(b.spend || 0) - Number(a.spend || 0))
+    .slice(0, 12)
+    .map((r) => recView(r, rules));
+
+  // PPC 30 ngày = Block B (SKU Economics).
+  const ppc = economics && (economics.spend || economics.sales || economics.clicks)
+    ? {
+      spend: round(Number(economics.spend || 0)),
+      sales: round(Number(economics.sales || 0)),
+      orders: Number(economics.orders || 0),
+      clicks: Number(economics.clicks || 0),
+      acosPct: Number(economics.sales || 0) > 0 ? round(Number(economics.acos || 0), 1) : null,
+    }
+    : null;
+  const current = accounting?.current ?? null;
+  const spendPerOrder = ppc && ppc.orders > 0 ? round(ppc.spend / ppc.orders) : null;
+  const unitsPerDay = current ? current.units / ACCOUNTING_PERIOD_DAYS : 0;
+  const daysOfCover = stock?.stock ? stock.stock.daysOfCover : null;
+  const bottlenecks = findBottlenecks({
+    funnel: economics ? funnelOf({
+      impressions: Number(economics.impressions || 0), clicks: Number(economics.clicks || 0), orders: Number(economics.orders || 0),
+      spend: Number(economics.spend || 0), price: economics.sellingPrice,
+    }) : null,
+    benchmark: peers?.hasData ? peers.ppcBenchmark : null,
+    cvrTargetPct: SKU_CHAT_CVR_TARGET_PCT,
+    acosPct: ppc?.acosPct ?? null,
+    breakEvenAcosPct: rules.breakEvenAcosPct,
+    profitBeforeAdsPerUnit: accountingUnitProfit ?? (economics?.profitBeforeAds || null),
+    daysOfCover,
+  });
+  const derived = {
+    acosBeRatio: ppc?.acosPct != null && rules.breakEvenAcosPct ? ratio(ppc.acosPct, rules.breakEvenAcosPct) : null,
+    spendPerOrder,
+    profitPerOrderAfterAds: spendPerOrder !== null && rules.profitBeforeAds !== null ? round(rules.profitBeforeAds - spendPerOrder) : null,
+    actualClicksPerOrder: ppc && ppc.orders > 0 ? round(ppc.clicks / ppc.orders, 1) : null,
+    // Chấm tổng SKU theo 3 tiêu chí của team.
+    verdict: ppc
+      ? {
+        ...judgeMetrics(ppc, rules),
+        cvrTargetPct: SKU_CHAT_CVR_TARGET_PCT,
+        breakEvenAcosPct: rules.breakEvenAcosPct,
+        maxBid: rules.maxBid,
+      }
+      : null,
+    adsSalesShare: current ? ratio(current.adsSales, current.revenue) : null,
+    unitsPerDay: round(unitsPerDay),
+    daysOfCover,
+  };
+
+  const dataNotes: string[] = [...(accounting?.warnings ?? [])];
+  if (failedSources.length) {
+    dataNotes.push(`LỖI TẢI: ${failedSources.join(", ")}. Các phần này trống do lỗi, KHÔNG phải bằng 0; không kết luận gì về chúng.`);
+  }
+  if (economics && !economics.profitBeforeAds) {
+    dataNotes.push(`Màn PPC thiếu giá bán / giá vốn / phí của SKU nên chưa có Max Bid, không đề xuất tăng bid.${accounting?.breakEvenAcosPct ? ` ACOS hòa vốn suy từ kế toán khoảng ${accounting.breakEvenAcosPct}%.` : ""}`);
+  }
+  if (accounting) {
+    const staleDays = Math.floor((Date.now() - Date.parse(accounting.dataAsOf)) / 86_400_000);
+    if (staleDays > 3) dataNotes.push(`Số kế toán mới tới ngày ${accounting.dataAsOf} (trễ ${staleDays} ngày).`);
+  }
+  if (accounting && !accounting.current && !failedSources.includes("số kế toán")) dataNotes.push("Không có số kế toán của SKU trong 14 ngày gần nhất.");
+  if (current && current.units === 0 && current.adsSales > 0) {
+    dataNotes.push("Kế toán ghi 0 units nhưng ads vẫn có sales: có thể đơn hàng chưa import kịp.");
+  }
+  if (searchTerms && searchTerms.staleDays > 3) {
+    dataNotes.push(`Search term report mới nhất ngày ${searchTerms.dataAsOf} (trễ ${searchTerms.staleDays} ngày); số search term là của 30 ngày tính tới ngày đó.`);
+  }
+  if (!searchTerms && !failedSources.includes("search term")) dataNotes.push("Chưa có search term report cho SKU này.");
+
+  return {
+    generatedAt: new Date().toISOString(),
+    store: ctx.storeName,
+    sku: ctx.sku,
+    asin: economics?.asin ?? null,
+    productType: economics?.productType ?? null,
+    status: economics?.skuStatus ?? null,
+    niche: economics?.niche ?? null,
+    pic: economics?.picMkt ?? null,
+    unitEconomics: economics
+      ? {
+        price: economics.sellingPrice,
+        baseCost: economics.baseCost,
+        amazonFee: economics.amazonFee,
+        taxRate: economics.taxRate,
+        profitBeforeAds: economics.profitBeforeAds,
+        breakEvenAcosPct: economics.breakEvenAcos,
+        crPct: round(cr * 100, 1),
+        crSource: economics.crSource,
+        maxBid: economics.maxBid,
+        // Max Bid = CR × lãi trước ads; nhập tay thì là MANUAL. CR giả định thì Max Bid chỉ là ước lượng.
+        maxBidBasis: economics.maxBidOverride != null
+          ? "MANUAL"
+          : economics.crSource === "ASSUMED" ? "ASSUMED_CR" : "ACTUAL_CR",
+      }
+      : null,
+    channel: accounting?.channel ?? null,
+    /** Mốc chấm target / search term; null = chưa đủ chi phí để chấm. */
+    judgeBy: rules,
+    /** Chỗ nghẽn code tìm ra, theo thứ tự nên xử lý. */
+    bottlenecks,
+    accounting,
+    ppc30d: ppc,
+    derived,
+    campaigns: buildCampaignBreakdown(recs, rules),
+    // Top 12 target theo spend kèm bid hiện tại, đề xuất rule và cờ đạt / không đạt.
+    topBidRecommendations,
+    searchTerms: searchTerms
+      ? {
+        ...searchTerms,
+        topWaste: wasteTerms && "terms" in wasteTerms ? wasteTerms.terms : [],
+        topConverting: convertingTerms && "terms" in convertingTerms ? convertingTerms.terms : [],
+      }
+      : null,
+    bidOutcomes90d: bidOutcomes,
+    recentBidHistory,
+    stockAndSeason: stock,
+    peers,
+    /** Lãi 30 ngày thay đổi bao nhiêu nếu đổi giá / CPC. */
+    scenarios,
+    failedSources: [...new Set(failedSources)],
+    dataNotes,
+  };
+}
+
+export type SkuSnapshot = Awaited<ReturnType<typeof loadSkuSnapshot>>;
