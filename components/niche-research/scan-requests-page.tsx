@@ -29,13 +29,13 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { latestPerKeyword, periodStart, statsByPerson, type RequestPeriod, type RequestPersonStat } from "@/lib/niche-research/request-people";
-import type { ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
+import type { LiveScanRun, ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
 import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
 import { AddNichePanel } from "./add-niche-panel";
 import { OtherQueueList, QueueKindTabs, type QueueKind } from "./other-queue-list";
 import { loadTaxonomyOnce } from "./scan-manager";
 import { PICK_ALL, PICK_MINE, PICK_TABLE, PersonPicker } from "./person-picker";
-import { NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
+import { elapsed, NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
 const STEPS = ["Search Amazon", "SellerSprite", "AI phân loại", "Keyword rank"];
 const MAX_KEYWORDS = 1000;
@@ -44,7 +44,7 @@ const FAST_MS = 5_000;
 const SLOW_MS = 30_000;
 const API = "/api/niche-research/scan-requests";
 
-type Payload = { requests: ScanRequestView[]; queue: ScanQueueInfo; unseen: number; lark?: { linked: boolean; enabled: boolean } };
+type Payload = { requests: ScanRequestView[]; queue: ScanQueueInfo; unseen: number; liveRuns?: LiveScanRun[]; lark?: { linked: boolean; enabled: boolean } };
 type Filter = "all" | "done" | "failed";
 type RangeKey = "podSales" | "asinCount" | "avgReviews" | "newWinners" | "medianPrice";
 type Ranges = Partial<Record<RangeKey, { min: string; max: string }>>;
@@ -251,7 +251,8 @@ export function ScanRequestsPage({
     [mine],
   );
   const queueRows = who === "all" ? allOpenRows : openRows;
-  const anyRunning = queueRows.some((r) => r.stage === "running");
+  const liveRuns = useMemo(() => data?.liveRuns ?? [], [data]);
+  const anyRunning = liveRuns.length > 0 || queueRows.some((r) => r.stage === "running");
   useEffect(() => {
     if (!anyRunning || !queueOpen) return;
     const id = setInterval(() => setNow(Date.now()), 1_000);
@@ -354,13 +355,13 @@ export function ScanRequestsPage({
           >
             <GearIcon size={17} weight="bold" className="text-slate-600" />
             <span>Tiến độ &amp; hàng chờ</span>
-            {counts.open > 0 && (
+            {counts.open + liveRuns.length > 0 && (
               <span
                 className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[12px] font-bold tabular-nums ${anyRunning ? "bg-[#2D8952] text-white" : "bg-amber-100 text-amber-800"
                   }`}
               >
                 {anyRunning && <span aria-hidden="true" className="size-1.5 animate-pulse rounded-full bg-white" />}
-                {num(counts.open)}
+                {num(counts.open + liveRuns.length)}
               </span>
             )}
           </button>
@@ -694,6 +695,7 @@ export function ScanRequestsPage({
           <QueueDialog
             who={who}
             openRows={queueRows}
+            liveRuns={liveRuns}
             waitingIds={queueWaitingIds}
             mineWaitingCount={waitingIds.length}
             now={now}
@@ -1272,9 +1274,35 @@ function RequestRow({
   );
 }
 
+/** Lượt máy đang chạy ngoài hàng chờ yêu cầu: chỉ xem, không có nút sửa / huỷ. */
+function LiveRuns({ runs, now }: { runs: LiveScanRun[]; now: number }) {
+  return (
+    <section aria-label="Máy đang quét" className="border-b border-slate-200 bg-[#F8FAFC] px-4 py-3">
+      <h3 className="mb-1.5 text-[13px] font-bold text-slate-700">Máy đang quét ({num(runs.length)})</h3>
+      <ul className="divide-y divide-slate-200">
+        {runs.map((r) => (
+          <li key={r.runId} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 py-2">
+            <CpuIcon size={15} weight="bold" className="shrink-0 text-[#2D8952]" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-semibold text-slate-900">{r.keyword}</p>
+              {r.progress && <p className="truncate text-[12px] text-slate-500">{r.progress}</p>}
+            </div>
+            {r.ownerNames.length > 0 && <span className="text-[13px] text-slate-600">{r.ownerNames.join(", ")}</span>}
+            <span className="rounded-full bg-[#D1FAE5] px-2 py-0.5 text-[12px] font-semibold text-[#236E41]">
+              Đang quét{r.step ? ` · bước ${r.step}/4` : ""}
+            </span>
+            <span className="w-16 text-right text-[12px] tabular-nums text-slate-500">{elapsed(r.startedAt, now)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function QueueDialog({
   who,
   openRows,
+  liveRuns,
   waitingIds,
   mineWaitingCount,
   now,
@@ -1291,6 +1319,7 @@ function QueueDialog({
 }: {
   who: "mine" | "all";
   openRows: ScanRequestView[];
+  liveRuns: LiveScanRun[];
   waitingIds: string[];
   mineWaitingCount: number;
   now: number;
@@ -1378,10 +1407,10 @@ function QueueDialog({
           <OtherQueueList kind="store" />
         ) : (
           <>
-
             <div className="thin-scrollbar flex-1 overflow-auto">
+              {liveRuns.length > 0 && <LiveRuns runs={liveRuns} now={now} />}
               {openRows.length === 0 ? (
-                <p className="px-4 py-12 text-center text-slate-500">Không có yêu cầu nào đang chờ hoặc đang quét.</p>
+                <p className="px-4 py-12 text-center text-slate-500">{who === "all" ? "Không có yêu cầu nào đang chờ hoặc đang quét." : "Bạn không có yêu cầu nào đang chờ hoặc đang quét."}</p>
               ) : (
                 <table className="w-full border-collapse text-left">
                   <thead className={theadCls}>

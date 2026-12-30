@@ -68,6 +68,18 @@ export interface ScanRequestView {
   expandVariations?: boolean;
 }
 
+/** Lượt máy đang quét mà không có yêu cầu đi kèm (ngách định kỳ, bộ ngách nạp sẵn) — chỉ để xem. */
+export interface LiveScanRun {
+  runId: string;
+  keyword: string;
+  /** Người đã thêm ngách vào danh sách theo dõi. */
+  ownerNames: string[];
+  lane: string | null;
+  step: number | null;
+  progress: string | null;
+  startedAt: string;
+}
+
 export interface ScanQueueInfo {
   paused: boolean;
   /** Số luồng máy quét đang chạy (báo nhịp gần đây). */
@@ -804,6 +816,32 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
       note,
     };
   }
+
+/** Máy đang quét gì ngoài các yêu cầu đang mở — để "Tiến độ & hàng chờ" không trống khi máy vẫn chạy. */
+export async function listLiveRunsWithoutRequest(teamId: string): Promise<LiveScanRun[]> {
+  const sql = await getDatabaseClient();
+  const rows = await sql<
+    Array<{ id: string; seed_keyword: string; owner_names: string[] | null; host: string | null; progress: string | null; at: Date }>
+  >`
+    SELECT r.id, r.seed_keyword, w.owner_names, r.options->>'scannerHost' AS host, r.progress, COALESCE(r.started_at, r.created_at) AS at
+    FROM niche_research_runs r
+    LEFT JOIN niche_watch_items w ON w.id = r.watch_item_id
+    WHERE r.team_id = ${teamId} AND r.created_at > NOW() - INTERVAL '6 hours' AND r.status IN ('queued', 'running')
+      AND NOT EXISTS (SELECT 1 FROM niche_scan_requests q WHERE q.watch_item_id = r.watch_item_id AND q.status = 'open')
+      AND NOT EXISTS (SELECT 1 FROM niche_store_requests s WHERE s.run_id = r.id)
+    ORDER BY r.created_at
+    LIMIT 20
+  `;
+  return rows.map((r) => ({
+    runId: r.id,
+    keyword: r.seed_keyword,
+    ownerNames: r.owner_names ?? [],
+    lane: r.host ? (r.host.split("/").pop() ?? r.host) : null,
+    step: stepOf(r.progress),
+    progress: r.progress,
+    startedAt: r.at.toISOString(),
+  }));
+}
 
 /** Có yêu cầu quét của người dùng (cụm từ hoặc store) đang chờ chưa ai nhận không — New Releases nhường luồng khi có. */
 export async function hasWaitingUserRequests(): Promise<boolean> {

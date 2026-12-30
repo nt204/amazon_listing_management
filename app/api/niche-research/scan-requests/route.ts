@@ -16,6 +16,7 @@ import {
   createScanRequests,
   editScanRequest,
   getNicheLarkSetting,
+  listLiveRunsWithoutRequest,
   listScanRequests,
   markScanRequestsSeen,
   moveScanRequest,
@@ -47,13 +48,14 @@ export async function GET(request: Request) {
       return Response.json({ unseen: await countUnseenScanRequests(scope.teamId, scope.actorId) });
     }
     const mine = params.get("mine") === "1";
-    const [list, unseen, lark] = await Promise.all([
+    const [list, unseen, lark, liveRuns] = await Promise.all([
       listScanRequests(scope.teamId, { actorId: scope.actorId, mine, others: params.get("others") === "1" }),
       countUnseenScanRequests(scope.teamId, scope.actorId),
       getNicheLarkSetting(scope.teamId, scope.actorId),
+      listLiveRunsWithoutRequest(scope.teamId),
     ]);
     // Trang tự tải lại mỗi 5–30 giây, ~0,9 MB mỗi lần khi xem cả team → nén
-    return compressedJson(request, { ...list, unseen, lark });
+    return compressedJson(request, { ...list, unseen, lark, liveRuns });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được hàng chờ quét.", 500);
   }
