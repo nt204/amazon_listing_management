@@ -139,6 +139,8 @@ test("vòng lọc bằng chứng: ít người bán và có một bằng chứng
   assert.equal(hasEvidence(item({ strong: 1 })), true);
   assert.equal(hasEvidence(item({ paid: 1 })), true);
   assert.equal(hasEvidence(item({ strong: 1, enough: false })), false);
+  assert.equal(hasEvidence(item({ strong: 1, enough: false, mixed: true })), true);
+  assert.equal(hasEvidence(item({ enough: false, mixed: true })), false);
   assert.equal(hasEvidence(item({ strong: 1, crowd: 30 })), false);
   assert.equal(hasEvidence(item({ paid: 5, enough: false })), true);
   assert.equal(hasEvidence(item({ paid: 388, crowd: 30 })), false);
@@ -146,4 +148,13 @@ test("vòng lọc bằng chứng: ít người bán và có một bằng chứng
   assert.equal(hasEvidence(item({ direction: "phoi_moi", strongHere: 0, enough: false })), false);
   assert.equal(hasEvidence(item({ direction: "ngach_moi", strongHere: 9, enough: false })), false);
   assert.deepEqual(byNiche([item(), item({ niche: "b" }), item({ phoi: "ornament" })]).map((g) => g.length), [2, 1]);
+});
+
+test("lượt tìm: đạt mức quà thì tính khi cũng có người gọi đúng món từ 1/5 mức, mỗi loại hàng một phôi", () => {
+  const pairs = ["cat", "dog", "nurse"].map((n) => ({ niche: n, phoi: "glass ornament", verdict: "win", totals: { profit: 100 } }) as PairResult)
+    .concat([{ niche: "cat", phoi: "acrylic ornament", verdict: "win", totals: { profit: 50 } } as PairResult]);
+  const market = listings("tequila", 6, "mug");
+  const mixed = (item: number, gift: number) => scanStore({ pairs, market, keywords: [["tequila ornament", item], ["tequila gifts", gift]], rule: { item: 5000, gift: 10000 }, leads: [], store: "X" }).items
+    .filter((i) => i.niche === "tequila" && i.mixed).length;
+  assert.deepEqual([mixed(4900, 10200), mixed(4800, 9700), mixed(1100, 12000), mixed(900, 90000), mixed(2000, 3000), mixed(6000, 20000)], [1, 1, 1, 0, 0, 0]);
 });

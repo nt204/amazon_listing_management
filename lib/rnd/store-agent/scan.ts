@@ -117,7 +117,10 @@ export interface ScanItem {
   /** Phôi dễ hay khó có, xem phoi-source.ts. */
   source?: PhoiSource;
   /** win = kiểu store hay win; thu = kiểu store chưa có đủ kết quả; mua = khách đã gõ rồi mua, dù đông hay ít người tìm. */
-  lane: "win" | "thu" | "mua"; enough: boolean; score: number;
+  lane: "win" | "thu" | "mua"; enough: boolean;
+  /** Chưa đủ lượt tìm gọi đúng món nhưng có từ 1/5, và cộng với lượt tìm quà thì đạt mức của store. Bằng chứng yếu hơn enough nên xét sau. */
+  mixed?: boolean;
+  score: number;
   /** Team mở lại cặp AI đã bỏ: phải có trong đợt kế và phải mở trang 1 mới được bỏ lần nữa. */
   reopened?: boolean;
   /** Báo cáo đang để sau, còn thiếu thông tin: lần quét nào cũng đưa lại, chế độ chạy tới hết thì bỏ qua. */
@@ -323,6 +326,7 @@ export function scanStore(input: {
       const best = (!sure || item / rule.item >= gift / rule.gift ? found.item : found.gift).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k]) => k);
       items.push({
         phoi, niche: n.name, kind: n.kind, direction: "ngach_moi", like, rate, crowd, item, gift, keywords: best, strong: n.strong, paid: orders, lane: buys ? "mua" : known ? "win" : "thu", enough,
+        mixed: !enough && item >= rule.item * 0.2 && item / rule.item + gift / rule.gift >= 1,
         // Tỷ lệ win của store là chính; nhu cầu và độ thưa chỉ phân thứ tự trong cùng mức
         score: rate * (0.6 + 0.4 * Math.min(1, reach)) * (crowd < CROWD_LIMIT ? 1 : 0.7) * (n.kind === UNKNOWN_KIND ? 0.7 : 1),
       });
@@ -330,6 +334,14 @@ export function scanStore(input: {
     steps.push(step);
   }
   items.sort((a, b) => b.score - a.score || b.item + b.gift - a.item - a.gift);
+  // Nhóm yếu này: nhiều phôi cùng loại hàng (thẻ gỗ, thẻ 3D, thẻ quilling) thì mỗi ngách chỉ đưa một, phôi điểm cao nhất
+  const once = new Set<string>();
+  for (const i of items) {
+    if (!i.mixed) continue;
+    const id = `${phoiMarket(i.phoi)?.pt.join("|") ?? i.phoi}#${nicheKey(i.niche)}`;
+    if (once.has(id)) i.mixed = false;
+    once.add(id);
+  }
   return { items, steps, kinds, unmapped, makers: Array.from(makers).sort() };
 }
 

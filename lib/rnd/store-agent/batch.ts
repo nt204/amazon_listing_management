@@ -8,16 +8,16 @@ export const BATCH_PAIRS = 150;
 const DESIGN_COST = 8;
 const costOf = (items: ScanItem[]) => items.reduce((s, i) => s + (i.direction === "them_mau" ? DESIGN_COST : 1), 0);
 
-/** 0 = cặp đang win còn thiếu mẫu, khách đã gõ rồi mua hoặc team mở lại, 1 = kiểu ngách store hay win, 2 = ngách đang win có mua đúng món đó, 3 = kiểu store chưa thử đủ, 4 = món bán được ở ngách cùng kiểu, mang sang thử. */
+/** 0 = cặp đang win còn thiếu mẫu, khách đã gõ rồi mua hoặc team mở lại, 1 = kiểu ngách store hay win, 2 = ngách đang win có mua đúng món đó, 3 = kiểu store chưa thử đủ, 4 = món bán được ở ngách cùng kiểu mang sang thử, hoặc lượt tìm chủ yếu là tìm quà. */
 export function tierOf(i: ScanItem): 0 | 1 | 2 | 3 | 4 {
   if (i.reopened || i.direction === "them_mau" || i.paid >= PAID_ENOUGH) return 0;
   if (i.like.tested >= ENOUGH_TESTED && i.like.win * 4 >= i.like.tested * 3) return 1;
   if (i.direction !== "ngach_moi" && (i.strongHere ?? 0) > 0) return 2;
-  return i.soldAt?.length && !i.enough ? 4 : 3;
+  return !i.enough && (i.soldAt?.length || i.mixed) ? 4 : 3;
 }
 
 /** Trong cùng nhóm: đơn thật, tỷ lệ win, số mẫu bán chạy, rồi nhiều người tìm mà ít người bán. */
-const weight = (i: ScanItem): number => (i.reopened ? 1e9 : 0) + (i.profit ?? 0) + [i.paid, i.rate, (i.strongHere ?? 0) / (i.crowd + 1), Math.max(i.item, i.gift / 10) / (i.crowd + 1), (i.soldAt?.length ?? 0) / (i.crowd + 1)][tierOf(i)];
+const weight = (i: ScanItem): number => (i.reopened ? 1e9 : 0) + (i.profit ?? 0) + [i.paid, i.rate, (i.strongHere ?? 0) / (i.crowd + 1), Math.max(i.item, i.gift / 10) / (i.crowd + 1), (i.soldAt?.length || (i.strong ?? 0) / 10) / (i.crowd + 1)][tierOf(i)];
 /** Bằng chứng ngang nhau thì phôi dễ có đi trước: store đã làm, store khác đang làm, rồi mới tới phải tìm xưởng. Đơn thật và kiểu đang win (nhóm 0, 1) thì không xét. */
 const ease = (i: ScanItem): number => (tierOf(i) < 2 ? 0 : i.source?.level ?? 0);
 
