@@ -134,10 +134,12 @@ test("vòng lọc bằng chứng: ít người bán và có một bằng chứng
   assert.equal(hasEvidence(item({ like: strong })), true);
   assert.equal(hasEvidence(item({ like: strong, enough: false })), false);
   assert.equal(hasEvidence(item({ like: { win: 2, tested: 4 } })), false);
-  // Kiểu ngách chưa thử đủ 4 lần: cần đủ lượt tìm và còn thưa
-  assert.equal(hasEvidence(item({ like: { win: 0, tested: 0 } })), true);
-  assert.equal(hasEvidence(item({ like: { win: 0, tested: 0 }, enough: false })), false);
-  assert.equal(hasEvidence(item({ like: { win: 0, tested: 0 }, crowd: 30 })), false);
+  // Kiểu ngách chưa thử đủ 4 lần: cần đủ lượt tìm, còn thưa và đã thấy có người mua
+  assert.equal(hasEvidence(item()), false);
+  assert.equal(hasEvidence(item({ strong: 1 })), true);
+  assert.equal(hasEvidence(item({ paid: 1 })), true);
+  assert.equal(hasEvidence(item({ strong: 1, enough: false })), false);
+  assert.equal(hasEvidence(item({ strong: 1, crowd: 30 })), false);
   assert.equal(hasEvidence(item({ paid: 5, enough: false })), true);
   assert.equal(hasEvidence(item({ paid: 388, crowd: 30 })), false);
   assert.equal(hasEvidence(item({ direction: "phoi_moi", strongHere: 1, enough: false })), true);

@@ -131,7 +131,9 @@ export function scanPhoi(input: {
       const item = total(here.item);
       const gift = total(here.gift);
       const reach = Math.max(item / rule.item, sure ? gift / rule.gift : 0);
-      const near = here.strongHere < BUYS_IT && here.crowd < CROWD_LIMIT ? soldNear(n, m) : [];
+      // Mang sang thì chính ngách này phải có người tìm: đúng món, hoặc đủ người tìm quà (user chốt 30/12/2026)
+      const wanted = item >= rule.item * 0.2 || gift >= rule.gift;
+      const near = wanted && here.strongHere < BUYS_IT && here.crowd < CROWD_LIMIT ? soldNear(n, m) : [];
       // Nhiều phôi cùng loại hàng (thẻ gỗ, thẻ 3D, thẻ quilling) thì mỗi ngách chỉ mang sang một, phôi đứng trước là phôi store hay win hơn
       const once = `${m.pt.join("|")}#${n.key}`;
       const carry = near.length >= CARRY_NICHES && !carried.has(once);
