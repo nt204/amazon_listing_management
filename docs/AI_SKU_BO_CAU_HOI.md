@@ -5,7 +5,7 @@ Tài liệu quy định AI phải trả lời được những câu nào cho m�
 Ký hiệu:
 
 - **[Có]** AI đang nhận được số này. **[Thiếu]** app có dữ liệu nhưng AI chưa được đưa. **[Không có]** app không có dữ liệu.
-- **(luật)** ngưỡng đang chạy trong app. **(đề xuất)** ngưỡng mới, cần chốt trước khi làm.
+- **(luật)** ngưỡng đang chạy trong app. **(đề xuất)** ngưỡng mới, đã đưa vào AI SKU để chạy thử, chờ team chốt.
 
 ## 1. Nguyên tắc chung
 
@@ -33,20 +33,22 @@ Ký hiệu:
 |---|---|---|
 | Lãi | Lãi 14 ngày và kỳ trước, từng khoản phí, lãi mỗi cái, vì sao lãi đổi | [Có] |
 | Tốc độ bán | Số cái theo tuần (4 tuần), theo tháng (13 tháng), cái/ngày (14 ngày) | [Có] |
-| Tốc độ bán so sánh | Cái/ngày 7 – 14 – 30 ngày, cùng kỳ năm trước, tách phần từ quảng cáo và phần còn lại | [Thiếu] |
+| Tốc độ bán so sánh | Cái/ngày 7 – 14 – 30 ngày, cùng kỳ năm trước | [Có] |
 | Tồn kho, mùa vụ | Số ngày còn bán, hàng đang về, tuổi hàng, dự báo 3 chặng 30 ngày | [Có] |
-| Target, bid | Bid hiện tại, click, đơn, ACOS, đề xuất của luật | [Có], nhưng chỉ target **đang có đề xuất** |
-| Mọi campaign của SKU | Cả campaign đang giữ nguyên, SP02, SP04 Auto, SD | [Thiếu] |
-| Ngân sách ngày, trạng thái bật/tắt, chiến lược bid | | [Thiếu] |
+| Target, bid | Bid hiện tại, click, đơn, ACOS, đề xuất của luật | [Có], đủ mọi target, code chấm sẵn việc nên làm |
+| Mọi campaign của SKU | SP và SB, cả campaign đang giữ nguyên hoặc đang tắt | [Có]; SD [Thiếu] |
+| Ngân sách ngày, trạng thái bật/tắt | | [Có] |
+| Chiến lược bid | | [Thiếu] |
 | Vị trí quảng cáo | Đầu trang / trang sản phẩm / còn lại, % cộng bid | [Thiếu] |
 | Search term | Đốt tiền, ra đơn, campaign chứa nó | [Có] |
-| Từ nào đã có Exact, đã phủ định | | [Thiếu] |
-| Trần bid theo loại camp | SP03 = 100% Max Bid, SB01 / SB05 = 80% (luật) | [Thiếu]: AI mới biết một mức Max Bid chung |
+| Từ nào đã có Exact | | [Có] |
+| Từ nào đã phủ định | | [Thiếu] |
+| Trần bid theo loại camp | SP03 = 100% Max Bid, SB01 / SB05 = 80% (luật) | [Có] |
 | Lịch sử chỉnh bid và kết quả | | [Có] |
 | SKU cùng phôi, đối thủ, hạng từ khóa | | [Có] khi đã quét |
 | Lượt xem trang, Buy Box, coupon, giờ hết ngân sách | | [Không có] |
 
-**Việc phải làm trước tiên:** đưa đủ mọi campaign cho AI. Hiện bảng campaign gom từ các target có đề xuất, nên campaign đang giữ nguyên hoặc thuộc loại luật không chấm sẽ bị ẩn. Khi chưa sửa, AI không được kết luận "nên tắt campaign" hay "SKU chưa có Auto". Hàm `loadSkuCampaignStats` đã lấy đúng số thật theo campaign, có thể dùng lại.
+Campaign SB được nhận theo SKU đứng đầu tên campaign, vì báo cáo SB không có cột SKU. Đặt tên sai mẫu thì AI không thấy campaign đó.
 
 ## 3. Bộ câu hỏi
 
@@ -86,6 +88,7 @@ Ký hiệu:
 | Bid vượt trần | Hạ về trần, được giảm quá 20% (đề xuất) |
 | Từ 30 click, 0 đơn | Giảm mạnh hoặc tắt; từ khóa sát sản phẩm thì giảm trước (đề xuất) |
 | Dưới 15 click | Giữ, ghi rõ chờ đủ bao nhiêu click |
+| Mức đổi dưới 3% bid hiện tại | Giữ, đổi quá ít để thấy khác biệt (đề xuất) |
 | Vừa chỉnh chưa đủ 14 ngày | Giữ, chờ kết quả, trừ khi bid vượt trần (đề xuất) |
 
 Mức tối đa 20% đang áp dụng cho bot; ở đây đề xuất dùng chung cho AI SKU.
@@ -117,11 +120,11 @@ Trước khi đề xuất tắt, AI phải nói rõ: tiết kiệm bao nhiêu ti
 2. Từ khóa nào đáng tách ra camp riêng?
 3. Lên camp mới với bid và ngân sách bao nhiêu? Lỗ tới đâu thì dừng?
 
-- **Điều kiện chung:** mỗi cái bán ra có lãi trước quảng cáo, còn từ 30 ngày hàng (SKU FBM bỏ qua điều kiện này), không phải cuối mùa, chưa có camp trùng từ khóa cùng loại.
+- **Điều kiện chung:** mỗi cái bán ra có lãi trước quảng cáo, còn từ 30 ngày hàng (SKU FBM bỏ qua điều kiện này), không phải cuối mùa, chưa có camp trùng từ khóa cùng loại. Từ khóa nhắc tới một dịp lễ (Giáng sinh, Mother's Day…) đang ngoài mùa thì không lên camp, kể cả khi SKU chưa có số bán năm trước.
 
 | Dấu hiệu | Camp nên lên |
 |---|---|
-| Search term từ 2 đơn, ACOS dưới hòa vốn, chưa có Exact | SP03 Exact cho từ đó |
+| Search term từ 2 đơn, từ 5 click, ACOS dưới hòa vốn, chưa có Exact | SP03 Exact cho từ đó |
 | Chưa có nguồn tìm từ khóa mới | SP04 Auto, ngân sách nhỏ |
 | ASIN đối thủ đã ra đơn từ 2 lần | SP02 nhắm ASIN đó |
 | Từ khóa đã có lãi ở SP03 và SKU có sẵn video | SB05 Video |
@@ -136,7 +139,7 @@ Trước khi đề xuất tắt, AI phải nói rõ: tiết kiệm bao nhiêu ti
 1. Từ nào đang đốt tiền, nên phủ định hay chỉ giảm bid?
 2. Từ nào bị nhiều campaign cùng tranh?
 
-- **Cách kết luận:** chỉ phủ định khi từ 15 click, 0 đơn **và** lệch với sản phẩm (luật). Từ sát sản phẩm thì giảm bid.
+- **Cách kết luận:** chỉ phủ định khi từ 15 click, 0 đơn **và** lệch với sản phẩm (luật). Từ sát sản phẩm thì giảm bid. Code coi là sát khi mọi chữ của từ đó đều có trong các từ đã ra đơn của chính SKU.
 - **Trả ra:** từ, campaign, phủ định Exact hay Phrase, tiền tiết kiệm mỗi tháng. Nhắc nếu báo cáo search term đã cũ.
 
 ### G. Giá và chi phí
@@ -228,6 +231,8 @@ Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn 
 
 ## 6. Thứ tự làm
 
+Đã xong bước 1–4. Bước 5 (thẻ việc) chưa làm, nên hiện chưa có code chặn câu trả lời sai của AI. Bước 6 mới thử Claude Haiku 5.5.
+
 1. Đưa đủ campaign, ngân sách ngày, trạng thái và trần theo loại camp cho AI.
 2. Thêm khối tốc độ bán 7 – 14 – 30 ngày và cùng kỳ năm trước.
 3. Để code chấm sẵn từng campaign (Tăng ngân sách / Giữ / Siết / Tắt / Chưa kết luận) và tìm camp còn thiếu.
@@ -235,7 +240,7 @@ Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn 
 5. Thêm thẻ việc và phần code kiểm tra thẻ.
 6. Chạy bộ nghiệm thu trên các model đang cân nhắc rồi mới chọn model.
 
-## 7. Cần chốt trước khi làm
+## 7. Ngưỡng đang chạy thử, chờ chốt
 
 1. Tắt campaign ở mức 30 click, 0 đơn: giữ hay đổi? Ở CVR 10%, 30 click không ra đơn chỉ xảy ra khoảng 4% số lần.
 2. Mỗi lần chỉnh bid cách nhau 14 ngày (theo bộ đánh giá kết quả) hay 7 ngày (mặc định của Auto giảm bid)?

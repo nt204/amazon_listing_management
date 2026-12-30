@@ -35,6 +35,7 @@ type ChatEvent =
   | { type: "status"; text: string }
   | { type: "tool"; name: string; label: string }
   | { type: "delta"; text: string }
+  | { type: "reset" }
   | { type: "notes"; notes: SkuNote[] }
   | { type: "answer"; text: string; toolsUsed: string[]; model: string }
   | { type: "error"; error: string };
@@ -47,12 +48,14 @@ interface PpcSkuAiChatPanelProps {
 
 const QUICK_PROMPTS = [
   "Nhận xét tổng quan SKU này và cho kế hoạch hành động",
-  "Lãi thay đổi vì khoản nào? Cách nào tăng lãi nhanh nhất?",
-  "Thử tăng giá $2: lãi ra sao, được phép bán giảm bao nhiêu?",
-  "So với SKU cùng phôi, SKU này kém ở đâu?",
-  "Có cơ hội từ khóa nào chưa khai thác?",
-  "Search term nào nên phủ định, term nào nên harvest sang Exact?",
-  "Có nên scale SKU này không? Nếu có thì scale ở đâu?",
+  "Tốc độ bán đang nhanh lên hay chậm đi, vì sao? Bao giờ hết hàng?",
+  "Target nào nên tăng, giảm hoặc tắt? Bid mới bao nhiêu?",
+  "Camp nào nên tắt, siết hoặc tăng ngân sách?",
+  "Có nên lên thêm camp không? Loại nào, bid và ngân sách bao nhiêu?",
+  "Search term nào đang đốt tiền, nên phủ định hay giảm bid?",
+  "Tăng giá $2 hay giảm CPC 15% lãi hơn?",
+  "Mùa này nên đẩy tới bao giờ? Hàng nên nhập thêm, giữ hay xả?",
+  "Những việc đã làm lần trước có làm lãi tăng không?",
 ];
 
 const NOTE_KIND: Record<SkuNote["kind"], { label: string; className: string }> = {
@@ -154,6 +157,7 @@ export function PpcSkuAiChatPanel({ storeId, sku, onClose }: PpcSkuAiChatPanelPr
       await readNdjsonStream<ChatEvent>(res, (event) => {
         if (event.type === "status") setProgress((p) => [...p, event.text]);
         else if (event.type === "delta") setDraft((d) => d + event.text);
+        else if (event.type === "reset") setDraft("");
         else if (event.type === "tool") {
           // AI đổi ý đi tra thêm dữ liệu: bỏ phần chữ đang viết dở.
           setDraft("");

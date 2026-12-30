@@ -2,6 +2,7 @@ import "server-only";
 
 import OpenAI from "openai";
 import type {
+  ChatCompletionChunk,
   ChatCompletionCreateParamsBase,
   ChatCompletionMessageFunctionToolCall,
   ChatCompletionMessageParam,
@@ -12,11 +13,11 @@ import type { DataScope } from "@/lib/db";
 import {
   buildSkuSnapshot,
   loadBidHistory,
-  loadSkuRecommendations,
+  loadTargetViews,
   MIN_CLICKS_FOR_NEGATIVE,
   querySearchTerms,
-  recView,
   resolveSkuChatScope,
+  targetForAi,
   type SearchTermFilter,
   type SkuChatScope,
   type SkuRules,
@@ -30,6 +31,7 @@ import {
   loadStockAndSeason,
   runScenario,
 } from "./sku-insight-data";
+import type { ScaleContext } from "./sku-campaign-judge";
 import { parseScenario } from "./sku-insight-calc";
 import {
   addSkuNote,
@@ -46,13 +48,16 @@ import { buildSkuChatSystemPrompt, type SkuChatGoal } from "./sku-ai-chat-skill"
 
 // Câu vừa so nhóm vừa thử kịch bản cần nhiều vòng tra hơn; vòng cuối luôn dành để trả lời.
 const MAX_STEPS = 7;
-// Quá 45s coi như model đang nghẽn: chuyển sang model dự phòng thay vì thử lại cùng model.
-const MODEL_TIMEOUT_MS = 45_000;
+// Bình thường model ra chữ sau 3–16s; im quá 25s coi như nghẽn: chuyển sang model dự phòng thay vì thử lại cùng model.
+const MODEL_TIMEOUT_MS = 25_000;
+/** Trần cho một lượt gọi, kể cả khi model vẫn nhỏ giọt. Model chính hết giờ sớm hơn để còn kịp chuyển sang dự phòng. */
+const MODEL_TOTAL_MS = 45_000;
+const FALLBACK_TOTAL_MS = 90_000;
 const MAX_HISTORY_MESSAGES = 12;
-// Đo trên cheapkey (29/10/2026): claude-sonnet-4-6 ra chữ sau 2–4s, gpt-5.4-mini 8–9s ổn định,
-// gpt-5.6-terra dao động 20–80s nên không dùng cho chat.
-const DEFAULT_MODEL = "claude-sonnet-4-6";
-const DEFAULT_FALLBACK_MODEL = "gpt-5.4-mini";
+// Đo trên cheapkey (30/12/2026, 1 SKU × 2 câu): claude-haiku-5-5 rẻ hơn claude-sonnet-4-6 khoảng 25 lần, tính đúng, 7–20s.
+// gpt-5.4-mini cộng gộp hai kịch bản thành một và có lần treo quá 150s nên không dùng.
+const DEFAULT_MODEL = "claude-haiku-5-5";
+const DEFAULT_FALLBACK_MODEL = "claude-sonnet-5-6";
 const DEFAULT_BASE_URL = "https://cheapkeyai.shop/v1";
 
 export type SkuChatEvent =
@@ -60,6 +65,8 @@ export type SkuChatEvent =
   | { type: "tool"; name: string; label: string }
   /** Chữ AI đang viết (stream). Bị hủy bởi "tool" (AI đổi ý đi tra thêm) hoặc thay bằng "answer". */
   | { type: "delta"; text: string }
+  /** Bỏ phần chữ đang viết dở vì chuyển sang model dự phòng. */
+  | { type: "reset" }
   | { type: "notes"; notes: SkuNote[] }
   | { type: "answer"; text: string; toolsUsed: string[]; model: string }
   | { type: "error"; error: string };
@@ -89,7 +96,7 @@ const TOOLS: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "getCampaignTargets",
-      description: "Các target/keyword trong một campaign của SKU (30 ngày): clicks, orders, spend, ACOS, bid hiện tại và đề xuất của rule.",
+      description: "Mọi target/keyword trong một campaign của SKU (30 ngày), kể cả camp Auto và target không cần đổi bid: click, đơn, lãi sau ads, bid, trần, việc nên làm (action) và bid mới.",
       parameters: {
         type: "object",
         properties: {
@@ -104,7 +111,7 @@ const TOOLS: ChatCompletionTool[] = [
     type: "function",
     function: {
       name: "getBidRecommendations",
-      description: "Đề xuất bid của rule engine cho SKU (tăng / giảm / tạm dừng), kèm lý do, sắp theo spend.",
+      description: "Các target đang bật cần tăng / giảm bid hoặc tắt, kèm bid mới và lý do do code chấm, sắp theo spend.",
       parameters: {
         type: "object",
         properties: {
@@ -257,34 +264,34 @@ async function toolGetSearchTerms(ctx: SkuChatScope, args: Record<string, unknow
   }, rules);
 }
 
-async function toolGetCampaignTargets(ctx: SkuChatScope, args: Record<string, unknown>, rules: SkuRules) {
+async function toolGetCampaignTargets(tc: ToolContext, args: Record<string, unknown>) {
   const campaign = text(args.campaignContains).toLowerCase();
   if (!campaign) return { error: "Cần campaignContains." };
-  const targets = (await loadSkuRecommendations(ctx))
-    .filter((r) => (r.campaignName || "").toLowerCase().includes(campaign))
-    .sort((a, b) => Number(b.spend || 0) - Number(a.spend || 0));
+  const loaded = await loadTargetViews(tc.ctx, tc.rules, tc.scaleContext);
+  if (!loaded) return { hasData: false, message: "Store chưa có báo cáo campaign 30 ngày." };
+  const targets = loaded.targets.filter((t) => t.campaign.toLowerCase().includes(campaign));
   return {
     windowDays: 30,
-    campaigns: [...new Set(targets.map((r) => r.campaignName))],
+    reportEnd: loaded.reportEnd,
+    campaigns: [...new Set(targets.map((t) => t.campaign))].slice(0, 20),
     total: targets.length,
-    maxBid: rules.maxBid,
-    targets: targets.slice(0, clampLimit(args.limit, 20, 50)).map((r) => recView(r, rules)),
+    targets: targets.slice(0, clampLimit(args.limit, 20, 50)).map(targetForAi),
   };
 }
 
-async function toolGetBidRecommendations(ctx: SkuChatScope, args: Record<string, unknown>, rules: SkuRules) {
-  const typeMap: Record<string, string> = { INCREASE: "BID_INCREASE", DECREASE: "BID_DECREASE", PAUSE: "PAUSE_TARGET" };
-  const recType = typeMap[String(args.type || "ALL")];
+async function toolGetBidRecommendations(tc: ToolContext, args: Record<string, unknown>) {
+  const wanted = ({ INCREASE: "TĂNG", DECREASE: "GIẢM", PAUSE: "TẮT" } as Record<string, string>)[String(args.type || "ALL")];
   const campaign = text(args.campaignContains).toLowerCase();
-  const recs = (await loadSkuRecommendations(ctx))
-    .filter((r) => !recType || r.recType === recType)
-    .filter((r) => !campaign || (r.campaignName || "").toLowerCase().includes(campaign))
-    .sort((a, b) => Number(b.spend || 0) - Number(a.spend || 0));
+  const loaded = await loadTargetViews(tc.ctx, tc.rules, tc.scaleContext);
+  if (!loaded) return { hasData: false, message: "Store chưa có báo cáo campaign 30 ngày." };
+  const items = loaded.targets
+    .filter((t) => (wanted ? t.action === wanted : ["TĂNG", "GIẢM", "TẮT"].includes(t.action)))
+    .filter((t) => !campaign || t.campaign.toLowerCase().includes(campaign));
   return {
     windowDays: 30,
-    total: recs.length,
-    maxBid: rules.maxBid,
-    items: recs.slice(0, clampLimit(args.limit, 15, 40)).map((r) => recView(r, rules)),
+    reportEnd: loaded.reportEnd,
+    total: items.length,
+    items: items.slice(0, clampLimit(args.limit, 15, 40)).map(targetForAi),
   };
 }
 
@@ -292,6 +299,7 @@ interface ToolContext {
   ctx: SkuChatScope;
   thread: SkuThread;
   rules: SkuRules;
+  scaleContext: ScaleContext;
   notesChanged: boolean;
   /** Số kế toán hiện tại, lưu kèm quyết định / kế hoạch. */
   baseline: SkuNoteBaseline | null;
@@ -304,9 +312,9 @@ async function executeTool(tc: ToolContext, name: string, rawArgs: string): Prom
       case "getSearchTerms":
         return JSON.stringify(await toolGetSearchTerms(tc.ctx, args, tc.rules));
       case "getCampaignTargets":
-        return JSON.stringify(await toolGetCampaignTargets(tc.ctx, args, tc.rules));
+        return JSON.stringify(await toolGetCampaignTargets(tc, args));
       case "getBidRecommendations":
-        return JSON.stringify(await toolGetBidRecommendations(tc.ctx, args, tc.rules));
+        return JSON.stringify(await toolGetBidRecommendations(tc, args));
       case "getBidHistory":
         return JSON.stringify(await loadBidHistory(tc.ctx, {
           keyword: text(args.keyword) || undefined,
@@ -371,13 +379,49 @@ async function streamCompletion(
   params: Pick<ChatCompletionCreateParamsBase, "model" | "messages" | "tools" | "tool_choice">,
   signal: AbortSignal | undefined,
   onText: (text: string) => void,
+  totalMs: number,
 ): Promise<{ content: string; toolCalls: ChatCompletionMessageFunctionToolCall[] }> {
-  const stream = await client.chat.completions.create({ ...params, stream: true }, { signal });
+  // timeout của SDK chỉ tính tới lúc server bắt đầu trả lời, nên tự ngắt khi stream im giữa chừng.
+  // Cổng có thể gửi mẩu rỗng để giữ kết nối: chỉ chữ, suy nghĩ hoặc tool call mới tính là có tiến triển.
+  const stop = new AbortController();
+  let onStop: (error: Error) => void = () => {};
+  const stopped = new Promise<never>((_, reject) => { onStop = reject; });
+  stopped.catch(() => {});
+  const giveUp = (seconds: number) => {
+    onStop(new Error(`Model không trả lời xong sau ${seconds} giây.`));
+    stop.abort();
+  };
+  let idleTimer = setTimeout(() => giveUp(MODEL_TIMEOUT_MS / 1000), MODEL_TIMEOUT_MS);
+  const totalTimer = setTimeout(() => giveUp(totalMs / 1000), totalMs);
+  const read = async () => {
+    const stream = await client.chat.completions.create(
+      { ...params, stream: true },
+      { signal: signal ? AbortSignal.any([signal, stop.signal]) : stop.signal },
+    );
+    return readStream(stream, (text) => { if (!stop.signal.aborted) onText(text); }, () => {
+      clearTimeout(idleTimer);
+      if (!stop.signal.aborted) idleTimer = setTimeout(() => giveUp(MODEL_TIMEOUT_MS / 1000), MODEL_TIMEOUT_MS);
+    });
+  };
+  try {
+    return await Promise.race([read(), stopped]);
+  } finally {
+    clearTimeout(idleTimer);
+    clearTimeout(totalTimer);
+  }
+}
+
+export async function readStream(
+  stream: AsyncIterable<ChatCompletionChunk>,
+  onText: (text: string) => void,
+  onProgress: () => void,
+): Promise<{ content: string; toolCalls: ChatCompletionMessageFunctionToolCall[] }> {
   let content = "";
   const calls: Array<{ id: string; name: string; arguments: string }> = [];
   for await (const chunk of stream) {
     const delta = chunk.choices[0]?.delta;
     if (!delta) continue;
+    if (delta.content || delta.tool_calls?.length || (delta as { reasoning_content?: string }).reasoning_content) onProgress();
     if (delta.content) {
       content += delta.content;
       onText(delta.content);
@@ -450,6 +494,7 @@ export async function runSkuAiChat(
     ctx,
     thread,
     rules: snapshot.judgeBy,
+    scaleContext: snapshot.scaleContext,
     notesChanged: false,
     baseline,
   };
@@ -464,19 +509,17 @@ export async function runSkuAiChat(
       { model: useModel, messages, ...(allowTools ? { tools: TOOLS, tool_choice: "auto" as const } : {}) },
       signal,
       onText,
+      useModel === fallbackModel ? FALLBACK_TOTAL_MS : MODEL_TOTAL_MS,
     );
-    let streamed = false;
     let result: Awaited<ReturnType<typeof streamCompletion>>;
     try {
-      result = await call(model, (text) => {
-        streamed = true;
-        emit({ type: "delta", text });
-      });
+      result = await call(model, (text) => emit({ type: "delta", text }));
     } catch (error) {
-      // Model chính lỗi / nghẽn trước khi kịp viết gì: chuyển hẳn sang model dự phòng cho lượt này.
-      if (signal?.aborted || streamed || model === fallbackModel) throw error;
+      // Model chính lỗi / nghẽn, kể cả khi đã viết dở: bỏ phần dở, chuyển hẳn sang model dự phòng cho lượt này.
+      if (signal?.aborted || model === fallbackModel) throw error;
       console.warn(`[SKU AI Chat] ${model} lỗi, chuyển sang ${fallbackModel}:`, error instanceof Error ? error.message : error);
       model = fallbackModel;
+      emit({ type: "reset" });
       emit({ type: "status", text: "Model chính đang chậm, chuyển sang model dự phòng…" });
       result = await call(model, (text) => emit({ type: "delta", text }));
     }

@@ -21,6 +21,10 @@ import {
   resolveAccountingContext,
   shiftDate,
 } from "./sku-insight-data";
+import { loadSkuCampaigns, type SkuCampaignData } from "./sku-campaign-data";
+import {
+  bidCapFor, campaignFamily, isOffSeason, judgeCampaign, judgeTarget, offSeasonShare, seasonAt, suggestNewCampaigns, targetText, wasteTermAction, type ScaleContext,
+} from "./sku-campaign-judge";
 import { accountingBreakEvenAcos, findBottlenecks, funnelOf, profitBridge, round, unitEconomicsOf, type PeriodPnl } from "./sku-insight-calc";
 
 /**
@@ -53,11 +57,7 @@ function changePct(current: number, previous: number): number | null {
   return round(((current - previous) / Math.abs(previous)) * 100, 1);
 }
 
-/** Phôi campaign (SP03/SB05/...) và match type đọc từ tên campaign theo quy ước đặt tên của team. */
-function campaignFamily(name: string): string {
-  return name.match(/\b(SP0\d|SB0\d|SD0\d)\b/i)?.[1]?.toUpperCase() || "KHÁC";
-}
-
+/** Match type đọc từ tên campaign theo quy ước đặt tên của team. */
 function campaignMatch(name: string): string {
   return name.match(/\b(Exact|Phrase|Broad|Auto)\b/i)?.[1]?.toUpperCase() || "KHÁC";
 }
@@ -249,91 +249,119 @@ export async function loadSkuRecommendations(ctx: SkuChatScope): Promise<PpcReco
   return (result?.allRecommendations || []).filter((r) => (r.sku || "").toUpperCase() === ctx.sku);
 }
 
-/** Hiệu quả theo campaign / phôi 30 ngày, gom từ target trong đề xuất, kèm số đề xuất của từng campaign. */
-function buildCampaignBreakdown(recs: PpcRecommendation[], rules: SkuRules) {
-  const byCampaign = new Map<string, {
-    targets: number; clicks: number; orders: number; spend: number; sales: number;
-    increase: number; decrease: number; pause: number; paused: boolean;
-  }>();
-  for (const rec of recs) {
-    const name = rec.campaignName || "(không tên)";
-    const agg = byCampaign.get(name) || {
-      targets: 0, clicks: 0, orders: 0, spend: 0, sales: 0, increase: 0, decrease: 0, pause: 0, paused: false,
+const vietnamToday = () => new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Ho_Chi_Minh" });
+const daysBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
+
+const BID_RULE_TYPES = ["BID_INCREASE", "BID_DECREASE", "PAUSE_TARGET"] as const;
+type BidRuleType = (typeof BID_RULE_TYPES)[number];
+
+/** Bảng target đầy đủ (kể cả target không có đề xuất bid), kèm việc nên làm do code chấm. */
+export function buildTargetViews(data: SkuCampaignData, recs: PpcRecommendation[], rules: SkuRules, context: ScaleContext) {
+  const campaigns = new Map(data.campaigns.map((c) => [c.campaignId, c]));
+  const today = vietnamToday();
+  const recByTarget = new Map(recs.filter((r) => r.keywordId).map((r) => [r.keywordId!, r]));
+  return data.targets.map((t) => {
+    const campaign = campaigns.get(t.campaignId);
+    const rec = recByTarget.get(t.targetId);
+    const changed = data.targetLastChange.get(t.targetId);
+    const cap = bidCapFor(t.campaignName, rules.maxBid);
+    const active = t.state === "enabled" && Boolean(campaign?.enabled);
+    const metrics = { clicks: t.clicks, orders: t.orders, spend: round(t.spend), sales: round(t.sales) };
+    return {
+      campaignId: t.campaignId,
+      campaign: t.campaignName,
+      family: campaignFamily(t.campaignName),
+      keyword: targetText(t.keyword),
+      matchType: t.matchType,
+      active,
+      ...metrics,
+      ...judgeMetrics(metrics, rules),
+      bid: t.bid || null,
+      bidCap: cap,
+      lastChange: changed ?? null,
+      ...(active ? judgeTarget({
+        bid: t.bid, clicks: t.clicks, orders: t.orders, spend: t.spend, cap,
+        daysSinceChange: changed ? daysBetween(changed, data.end) : null,
+        rule: rec && BID_RULE_TYPES.includes(rec.recType as BidRuleType)
+          ? { type: rec.recType as BidRuleType, newBid: rec.recommendedBid ?? null } : null,
+        offSeason: isOffSeason(targetText(t.keyword), today),
+      }, context) : { action: "ĐANG TẮT" as const, reason: "Target hoặc camp đang tạm dừng" }),
     };
-    agg.targets += 1;
-    agg.clicks += Number(rec.clicks || 0);
-    agg.orders += Number(rec.orders || 0);
-    agg.spend += Number(rec.spend || 0);
-    agg.sales += Number(rec.sales || 0);
-    if (rec.recType === "BID_INCREASE") agg.increase += 1;
-    else if (rec.recType === "BID_DECREASE") agg.decrease += 1;
-    else if (rec.recType === "PAUSE_TARGET") agg.pause += 1;
-    if (rec.campaignState && rec.campaignState !== "enabled") agg.paused = true;
-    byCampaign.set(name, agg);
+  }).sort((x, y) => y.spend - x.spend);
+}
+
+export type TargetView = ReturnType<typeof buildTargetViews>[number];
+
+/** Dạng gọn gửi cho AI: bỏ trường nội bộ và trường trùng với profitAfterAds. */
+export function targetForAi(t: TargetView) {
+  const view: Record<string, unknown> = { ...t };
+  delete view.campaignId;
+  if (t.active) {
+    delete view.active;
+    delete view.contribution;
   }
+  return view;
+}
 
-  const campaigns = [...byCampaign.entries()]
-    .map(([name, agg]) => ({
-      campaign: name,
-      family: campaignFamily(name),
-      match: campaignMatch(name),
-      paused: agg.paused || undefined,
-      targets: agg.targets,
-      clicks: agg.clicks,
-      orders: agg.orders,
-      spend: round(agg.spend),
-      sales: round(agg.sales),
-      ...judgeMetrics(agg, rules),
-      cpc: agg.clicks > 0 ? round(agg.spend / agg.clicks) : null,
-      ruleRecs: { increase: agg.increase, decrease: agg.decrease, pause: agg.pause },
-    }))
-    .sort((a, b) => b.spend - a.spend);
-
-  const totalSpend = campaigns.reduce((sum, c) => sum + c.spend, 0);
-  const byFamily = new Map<string, { spend: number; sales: number; orders: number; clicks: number; campaigns: number }>();
-  for (const c of campaigns) {
-    const agg = byFamily.get(c.family) || { spend: 0, sales: 0, orders: 0, clicks: 0, campaigns: 0 };
-    agg.spend += c.spend;
-    agg.sales += c.sales;
-    agg.orders += c.orders;
-    agg.clicks += c.clicks;
-    agg.campaigns += 1;
-    byFamily.set(c.family, agg);
+/** Hiệu quả và kết luận từng campaign 30 ngày: mọi camp của SKU, không chỉ camp có đề xuất bid. */
+function buildCampaignBreakdown(data: SkuCampaignData, targets: TargetView[], rules: SkuRules, context: ScaleContext) {
+  const profitable = new Map<string, number>();
+  for (const t of targets) {
+    if (t.active && t.orders > 0 && (t.contribution ?? 0) > 0) profitable.set(t.campaignId, (profitable.get(t.campaignId) ?? 0) + 1);
   }
-
-  const recCount = (type: PpcRecommendation["recType"]) => recs.filter((r) => r.recType === type).length;
+  const campaigns = data.campaigns.map((c) => {
+    const metrics = { clicks: c.clicks, orders: c.orders, spend: round(c.spend), sales: round(c.sales) };
+    const judged = judgeMetrics(metrics, rules);
+    return {
+      campaign: c.name,
+      family: c.family,
+      match: campaignMatch(c.name),
+      enabled: c.enabled,
+      ...metrics,
+      cvrPct: judged.cvrPct,
+      acosPct: judged.acosPct,
+      confidence: judged.confidence,
+      cpc: ratio(c.spend, c.clicks),
+      dailyBudget: c.dailyBudget,
+      spendPerDay: round(c.spend / data.days),
+      lastChange: c.lastChange,
+      sharedWithOtherSku: c.otherSkuInName || undefined,
+      ...judgeCampaign({
+        enabled: c.enabled, clicks: c.clicks, orders: c.orders, spend: c.spend, dailyBudget: c.dailyBudget,
+        daysSinceChange: c.lastChange ? daysBetween(c.lastChange, data.end) : null,
+        profitableTargets: profitable.get(c.campaignId) ?? 0,
+      }, context, data.days),
+    };
+  }).sort((x, y) => y.spend - x.spend);
+  const active = campaigns.filter((c) => c.enabled);
+  const sum = (list: typeof campaigns, key: "spend" | "sales" | "orders" | "clicks") => round(list.reduce((total, c) => total + c[key], 0));
+  const verdicts: Record<string, number> = {};
+  for (const c of active) verdicts[c.verdict] = (verdicts[c.verdict] ?? 0) + 1;
+  const byFamily = [...new Set(campaigns.map((c) => c.family))].map((family) => {
+    const list = campaigns.filter((c) => c.family === family);
+    const metrics = { clicks: sum(list, "clicks"), orders: sum(list, "orders"), spend: sum(list, "spend"), sales: sum(list, "sales") };
+    return {
+      family, active: list.filter((c) => c.enabled).length, paused: list.filter((c) => !c.enabled).length,
+      budgetUsedPct: pct(sum(list.filter((c) => c.enabled), "spend") / data.days, list.reduce((total, c) => total + (c.enabled ? c.dailyBudget ?? 0 : 0), 0)),
+      ...metrics, spendSharePct: pct(metrics.spend, sum(campaigns, "spend")), ...judgeMetrics(metrics, rules),
+    };
+  }).sort((x, y) => y.spend - x.spend);
+  // 12 camp tiêu nhiều nhất + các camp cần tắt / siết / tăng ngân sách, tối đa 20.
+  const needsWork = (c: (typeof campaigns)[number]) => ["TẮT", "SIẾT", "TĂNG NGÂN SÁCH"].includes(c.verdict);
+  const shown = active.filter((c, index) => index < 12 || needsWork(c)).slice(0, 20);
   return {
-    source: "Target 30 ngày trong đề xuất Auto Bid (Block C). Tổng có thể lệch Block B vì Block B lấy từ nguồn SKU Economics.",
+    source: `Mọi camp SP / SB của SKU trong báo cáo ${data.start} → ${data.end}. Tổng có thể lệch ppc30d vì ppc30d lấy từ SKU Economics.`,
+    reportEnd: data.end,
     totals: {
-      campaigns: campaigns.length,
-      targets: recs.length,
-      spend: round(totalSpend),
-      sales: round(campaigns.reduce((sum, c) => sum + c.sales, 0)),
-      orders: campaigns.reduce((sum, c) => sum + c.orders, 0),
-      clicks: campaigns.reduce((sum, c) => sum + c.clicks, 0),
-      ruleRecs: { increase: recCount("BID_INCREASE"), decrease: recCount("BID_DECREASE"), pause: recCount("PAUSE_TARGET") },
-      targetsAboveMaxBid: rules.maxBid ? recs.filter((r) => Number(r.currentBid || 0) > rules.maxBid!).length : null,
+      active: active.length, paused: campaigns.length - active.length,
+      spend: sum(campaigns, "spend"), sales: sum(campaigns, "sales"), orders: sum(campaigns, "orders"), clicks: sum(campaigns, "clicks"),
+      verdicts,
+      bidCaps: rules.maxBid ? { SP: rules.maxBid, SB: bidCapFor("SB01", rules.maxBid) } : null,
+      activeTargetsAboveCap: rules.maxBid ? targets.filter((t) => t.active && t.bid && t.bidCap && t.bid > t.bidCap).length : null,
     },
-    byFamily: [...byFamily.entries()]
-      .map(([family, agg]) => ({
-        family,
-        campaigns: agg.campaigns,
-        spend: round(agg.spend),
-        spendSharePct: pct(agg.spend, totalSpend),
-        sales: round(agg.sales),
-        orders: agg.orders,
-        ...judgeMetrics(agg, rules),
-      }))
-      .sort((a, b) => b.spend - a.spend),
-    // Top theo spend; phần còn lại gom thành 1 dòng để snapshot gọn.
-    topCampaigns: campaigns.slice(0, 20),
-    otherCampaigns: campaigns.length > 20
-      ? {
-        count: campaigns.length - 20,
-        spend: round(campaigns.slice(20).reduce((sum, c) => sum + c.spend, 0)),
-        orders: campaigns.slice(20).reduce((sum, c) => sum + c.orders, 0),
-      }
-      : null,
+    byFamily,
+    activeCampaigns: shown,
+    otherActive: { count: active.length - shown.length, spend: round(sum(active, "spend") - sum(shown, "spend")) },
   };
 }
 
@@ -422,6 +450,13 @@ export async function querySearchTerms(
     ORDER BY ${filter === "converting" ? sql`SUM(orders) DESC, SUM(spend) ASC` : sql`SUM(spend) DESC`}
     LIMIT ${limit}
   `;
+  const sold = filter === "waste" && rows.length ? (await sql<Array<{ term: string }>>`
+    SELECT LOWER(TRIM(customer_search_term)) AS term
+    FROM ppc_search_terms
+    WHERE store_id = ${ctx.storeId} AND UPPER(sku) = ${ctx.sku} AND report_granularity = 'DAILY'
+      AND report_end_date > ${latest}::date - 30
+    GROUP BY 1 HAVING SUM(orders) > 0
+  `).map((r) => r.term) : [];
   return {
     dataAsOf: latest,
     windowDays: days,
@@ -435,6 +470,7 @@ export async function querySearchTerms(
       const orders = Number(r.orders);
       return {
         term: r.term,
+        ...(filter === "waste" ? { action: wasteTermAction(r.term, sold) } : {}),
         clicks,
         orders,
         spend: round(spend),
@@ -447,27 +483,10 @@ export async function querySearchTerms(
   };
 }
 
-export function recView(r: PpcRecommendation, rules: SkuRules) {
-  const metrics = {
-    clicks: Number(r.clicks || 0),
-    orders: Number(r.orders || 0),
-    spend: round(Number(r.spend || 0)),
-    sales: round(Number(r.sales || 0)),
-  };
-  const ruleNewBid = r.recType === "PAUSE_TARGET" ? null : r.recommendedBid ?? null;
-  return {
-    campaign: r.campaignName,
-    keyword: r.keyword,
-    matchType: r.matchType,
-    ...metrics,
-    ...judgeMetrics(metrics, rules),
-    currentBid: r.currentBid ?? null,
-    bidAboveMax: rules.maxBid && r.currentBid ? r.currentBid > rules.maxBid : undefined,
-    ruleType: r.recType,
-    ruleNewBid,
-    ruleNewBidAboveMax: rules.maxBid && ruleNewBid ? ruleNewBid > rules.maxBid : undefined,
-    ruleReason: r.reason,
-  };
+/** Target của mọi camp cho tool, cùng cách chấm với snapshot. */
+export async function loadTargetViews(ctx: SkuChatScope, rules: SkuRules, context: ScaleContext) {
+  const [data, recs] = await Promise.all([loadSkuCampaigns(ctx, RECOMMENDATION_WINDOW_DAYS), loadSkuRecommendations(ctx)]);
+  return data ? { reportEnd: data.end, targets: buildTargetViews(data, recs, rules, context) } : null;
 }
 
 // ---------------- Lịch sử chỉnh bid ----------------
@@ -555,7 +574,7 @@ class PartialSnapshotError extends Error {
 export async function buildSkuSnapshot(ctx: SkuChatScope): Promise<SkuSnapshot> {
   try {
     return await getCachedOrFetch(
-      `ppc:sku-ai-chat:snapshot:v5:${ctx.scope.teamId}:${ctx.storeId}:${ctx.sku}`,
+      `ppc:sku-ai-chat:snapshot:v10:${ctx.scope.teamId}:${ctx.storeId}:${ctx.sku}`,
       SNAPSHOT_TTL_SECONDS,
       async () => {
         const snapshot = await loadSkuSnapshot(ctx);
@@ -576,7 +595,7 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     failedSources.push(label);
     return fallback;
   });
-  const [accounting, economicsList, recs, stock, peers, scenarios, bidOutcomes, recentBidHistory] = await Promise.all([
+  const [accounting, economicsList, recs, stock, peers, scenarios, bidOutcomes, recentBidHistory, campaignData] = await Promise.all([
     load("số kế toán", loadAccounting(ctx), null),
     load("PPC 30 ngày và Max Bid", getSkuEconomicsList(ctx.storeId, RECOMMENDATION_WINDOW_DAYS), []),
     load("đề xuất bid", loadSkuRecommendations(ctx), []),
@@ -585,6 +604,7 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     load("kịch bản giá / CPC", loadStandardScenarios(ctx), null),
     load("kết quả chỉnh bid", loadBidOutcomeSummary(ctx), {}),
     load("lịch sử chỉnh bid", loadBidHistory(ctx, { limit: 8 }), []),
+    load("campaign", loadSkuCampaigns(ctx, RECOMMENDATION_WINDOW_DAYS), null),
   ]);
   const economics = economicsList.find((e) => e.sku.toUpperCase() === ctx.sku);
   const cr = Number(economics?.cr || 0);
@@ -600,15 +620,36 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     profitBeforeAds: economics?.profitBeforeAds || accountingUnitProfit,
   };
   // Nạp sẵn thứ AI hầu như luôn cần để câu nhận xét tổng quan không phải gọi tool (mỗi vòng tool ~10s).
-  const [searchTerms, wasteTerms, convertingTerms] = await Promise.all([
+  const [searchTerms, wasteTerms, convertingTerms, saleTerms] = await Promise.all([
     load("search term", loadSearchTermSummary(ctx, MIN_CLICKS_FOR_NEGATIVE), null),
     load("search term đốt tiền", querySearchTerms(ctx, { filter: "waste", days: 30, minClicks: MIN_CLICKS_FOR_NEGATIVE, limit: 8 }, rules), null),
     load("search term ra đơn", querySearchTerms(ctx, { filter: "converting", days: 30, minClicks: MIN_CLICKS_FOR_CVR, limit: 8 }, rules), null),
+    load("search term ra đơn", querySearchTerms(ctx, { filter: "converting", days: 30, minClicks: MIN_CLICKS_FOR_CVR, limit: 100 }, rules), null),
   ]);
-  const topBidRecommendations = [...recs]
-    .sort((a, b) => Number(b.spend || 0) - Number(a.spend || 0))
-    .slice(0, 12)
-    .map((r) => recView(r, rules));
+  const today = vietnamToday();
+  const soldTerms = saleTerms && "terms" in saleTerms && saleTerms.terms ? saleTerms.terms : [];
+  const scaleContext: ScaleContext = {
+    profitBeforeAds: rules.profitBeforeAds,
+    daysOfCover: stock?.stock ? stock.stock.daysOfCover : null,
+    seasonNow: stock ? seasonAt(today, stock.seasonForecast, stock.seasonKnown) : null,
+    offSeasonShare: offSeasonShare(soldTerms, today),
+  };
+  const targets = campaignData ? buildTargetViews(campaignData, recs, rules, scaleContext) : [];
+  const activeTargets = targets.filter((t) => t.active);
+  // Đã có Exact ở camp SP đang chạy thì không gợi ý lên camp trùng.
+  const spTargets = activeTargets.filter((t) => t.family.startsWith("SP"));
+  const ppcCpc = economics ? ratio(Number(economics.spend || 0), Number(economics.clicks || 0)) : null;
+  const newCampaigns = campaignData ? suggestNewCampaigns({
+    activeFamilies: [...new Set(campaignData.campaigns.filter((c) => c.enabled).map((c) => c.family))].sort(),
+    exactKeywords: new Set(spTargets.filter((t) => /exact/i.test(t.matchType)).map((t) => t.keyword)),
+    targetedAsins: new Set(spTargets.flatMap((t) => t.keyword.toUpperCase().match(/B0[A-Z0-9]{8}/g) ?? [])),
+    terms: soldTerms,
+    today,
+    averageCpc: ppcCpc,
+    breakEvenAcosPct: rules.breakEvenAcosPct,
+    maxBid: rules.maxBid,
+    context: scaleContext,
+  }) : null;
 
   // PPC 30 ngày = Block B (SKU Economics).
   const ppc = economics && (economics.spend || economics.sales || economics.clicks)
@@ -673,6 +714,12 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
   if (searchTerms && searchTerms.staleDays > 3) {
     dataNotes.push(`Search term report mới nhất ngày ${searchTerms.dataAsOf} (trễ ${searchTerms.staleDays} ngày); số search term là của 30 ngày tính tới ngày đó.`);
   }
+  if (campaignData) {
+    const staleDays = daysBetween(campaignData.end, today);
+    if (staleDays > 3) dataNotes.push(`Báo cáo campaign mới tới ngày ${campaignData.end} (trễ ${staleDays} ngày): trạng thái và bid có thể đã đổi, kiểm tra lại trước khi làm.`);
+  } else if (!failedSources.includes("campaign")) {
+    dataNotes.push("Store chưa có báo cáo campaign 30 ngày: không kết luận gì về camp đang chạy hay camp còn thiếu.");
+  }
   if (!searchTerms && !failedSources.includes("search term")) dataNotes.push("Chưa có search term report cho SKU này.");
 
   return {
@@ -709,9 +756,13 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     accounting,
     ppc30d: ppc,
     derived,
-    campaigns: buildCampaignBreakdown(recs, rules),
-    // Top 12 target theo spend kèm bid hiện tại, đề xuất rule và cờ đạt / không đạt.
-    topBidRecommendations,
+    campaigns: campaignData ? buildCampaignBreakdown(campaignData, targets, rules, scaleContext) : null,
+    /** 14 target đang bật tiêu nhiều nhất, kèm việc nên làm và bid mới do code tính. */
+    topTargets: activeTargets.slice(0, 14).map(targetForAi),
+    /** Camp nên lên thêm; allowed = false thì chưa được lên, xem blockers. */
+    newCampaigns,
+    /** Điều kiện để được đẩy thêm; seasonNow = sức bán theo mùa lúc này so với 30 ngày trước ngày có số bán. */
+    scaleContext,
     searchTerms: searchTerms
       ? {
         ...searchTerms,

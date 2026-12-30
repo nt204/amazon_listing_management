@@ -12,6 +12,7 @@ import type { SkuChatScope } from "./sku-ai-chat-data";
 import { loadSkuChannels } from "./sku-channels";
 import { getAccountingStoreForPpcStore, getSkuEconomicsList } from "./sku-architecture-service";
 import { calculateBreakEvenAcos, calculateMaxBid, calculateProfitBeforeAds } from "./sku-architecture-types";
+import { salesPace } from "./sku-campaign-judge";
 import { getKeywordVolumes, looseKeyword, normalizeKeyword } from "./search-volume";
 import {
   accountingBreakEvenAcos,
@@ -431,6 +432,8 @@ export async function loadStockAndSeason(ctx: SkuChatScope) {
     channel: acc.channel,
     salesAsOf: salesEnd,
     unitsLast14Days: sales.filter((s) => s.age < 14).reduce((sum, s) => sum + s.units, 0),
+    /** Tốc độ bán (cái/ngày) tính tới salesAsOf. */
+    pace: salesPace(byAge),
     unitsByMonth: Object.fromEntries(byMonth),
     /** Sức bán so với 30 ngày trước salesAsOf (1 = như cũ, tối đa 4), theo cùng thời điểm năm trước; đủ 30 cái mới tính. */
     seasonForecast: season,
@@ -463,6 +466,7 @@ export async function loadStockAndSeason(ctx: SkuChatScope) {
       /** null = gần đây không bán; 365 = từ một năm trở lên. */
       daysOfCover: days === null ? null : days === Infinity ? 365 : days,
       over365Days: days === Infinity,
+      stockoutDate: days !== null && days !== Infinity ? shiftDate(fba.as_of > salesEnd ? fba.as_of : salesEnd, days) : null,
       unitsOver180Days: aged.filter((b) => b.age > 180).reduce((sum, b) => sum + b.units, 0),
       storageFeeThisMonth: fba.storage_fee === null ? null : round(fba.storage_fee),
       agedFeeThisMonth: fba.aged_fee === null ? null : round(fba.aged_fee),
