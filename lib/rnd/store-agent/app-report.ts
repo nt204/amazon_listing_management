@@ -171,12 +171,13 @@ export function splitIdeas(report: Pick<AppReport, "ideas" | "generatedAt">, cho
   return out;
 }
 
-/** Ba phần của báo cáo, đúng thứ tự người đọc cần: cái đang có → ngách mới cho phôi → phôi mới cho ngách. */
-export function ideaSections(ideas: AppIdea[]): Array<{ key: "store" | "niche" | "phoi"; title: string; ideas: AppIdea[] }> {
+/** Bốn phần của báo cáo, đúng thứ tự người đọc cần: cái đang có → ngách mới cho phôi → phôi mới cho ngách → cứu idea & khám phá mới. */
+export function ideaSections(ideas: AppIdea[]): Array<{ key: "store" | "niche" | "phoi" | "cuu"; title: string; ideas: AppIdea[] }> {
   const pick = (...directions: IdeaDirection[]) => ideas.filter((i) => directions.includes(i.direction));
   return [
     { key: "store" as const, title: "Store đang bán", ideas: pick("hien_co", "them_mau").sort((a, b) => (b.base[0]?.profit ?? 0) - (a.base[0]?.profit ?? 0)) },
     { key: "niche" as const, title: "Ngách mới cho phôi của store", ideas: pick("ngach_moi") },
     { key: "phoi" as const, title: "Thêm phôi cho ngách đang win", ideas: pick("phoi_moi", "ghep_win") },
+    { key: "cuu" as const, title: "Cứu idea & Phôi mới ngách mới", ideas: pick("cuu_idea", "kham_pha") },
   ].filter((s) => s.ideas.length);
 }

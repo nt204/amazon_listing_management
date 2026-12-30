@@ -77,7 +77,7 @@ const TONE = {
   edge: "border-teal-200 bg-teal-50 text-teal-900", ref: "border-indigo-200 bg-indigo-50 text-indigo-900", cost: "border-fuchsia-200 bg-fuchsia-50 text-fuchsia-900",
 };
 /** Màu tiêu đề ba nhóm ở danh sách ý. */
-const GROUP_TONE = { store: TONE.store, niche: TONE.search, phoi: TONE.amazon };
+const GROUP_TONE = { store: TONE.store, niche: TONE.search, phoi: TONE.amazon, cuu: TONE.store };
 /** Kết luận rút gọn cho danh sách một dòng; câu đủ nằm ở phần chi tiết. */
 const SHORT_LABEL: Record<string, string> = {
   "Nên thêm mẫu": "Thêm mẫu", "Có nhu cầu, thị trường nhỏ": "Thị trường nhỏ", "Store bán được, crawl có ít mẫu": "Crawl ít mẫu",

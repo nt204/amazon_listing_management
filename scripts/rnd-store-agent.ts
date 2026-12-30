@@ -1721,7 +1721,7 @@ async function saveCommand() {
     }
     const existing = find(idea.niche, idea.phoi);
     const own = idea.direction === "them_mau" || idea.direction === "hien_co";
-    if (existing && !own) {
+    if (existing && !own && idea.direction !== "cuu_idea") {
       errors.push(`${at}: store đã làm cặp này (${VERDICT_VI[existing.verdict]}) — bỏ, hoặc đổi direction thành "them_mau" nếu đang win`);
     }
     if (own && existing?.verdict !== "win") errors.push(`${at}: "current" / "them_mau" chỉ dùng cho cặp đang WIN`);
@@ -1786,7 +1786,11 @@ async function saveCommand() {
     for (const k of broad) if (!aboutNiche(k.keyword)) errors.push(`${at}: keyword rộng "${k.keyword}" không nhắc tới ngách — bỏ`);
     const record = { phoi: trackRecord(pairs, "phoi", idea.phoi), niche: trackRecord(pairs, "niche", idea.niche) };
     const expand = idea.direction === "ngach_moi" ? record.phoi : idea.direction === "phoi_moi" ? record.niche : undefined;
-    const baseGate = ownGate(base, expand, record.phoi);
+    const baseGate = idea.direction === "cuu_idea"
+      ? { state: "weak" as const, note: "Cứu idea từng fail (tối ưu tồn kho hoặc test lại có điều kiện)" }
+      : idea.direction === "kham_pha"
+        ? { state: "weak" as const, note: "Phôi mới × ngách mới (chưa có cặp gốc, chỉ test nhỏ)" }
+        : ownGate(base, expand, record.phoi);
     // Đông hay ít: ý mới phải mở trang 1 Amazon; đã đông thì hỏi store từng thắng ở ngách cùng kiểu đông như vậy chưa
     const crowd = crowdCount(allMarket, idea.market ?? {});
     const page = idea.page ? pages[normalizeKeyword(idea.page)] : undefined;
@@ -1806,10 +1810,11 @@ async function saveCommand() {
       other: keywords.filter((k) => !summed.has(k.keyword)).map((k) => ({ keyword: k.keyword, volume: k.volume ?? 0, date: k.fetchedAt, products: k.competing, iq: k.iq ?? null })),
     } : null;
     const searchBase = targetStats ? targetGate(targetStats) : closeSearchGate(close, broad);
+    const crowdGateRaw = isNew ? crowdGate(crowd, pageOne, crowdedLike, idea.direction === "ghep_win" && record.phoi.win > 0 && record.niche.win > 0) : targetStats ? targetCrowdGate(targetStats, like) : undefined;
     const gates = {
-      ...(isNew ? { crowd: crowdGate(crowd, pageOne, crowdedLike, idea.direction === "ghep_win" && record.phoi.win > 0 && record.niche.win > 0) } : targetStats ? { crowd: targetCrowdGate(targetStats, like) } : {}),
+      ...(crowdGateRaw ? { crowd: idea.direction === "cuu_idea" && crowdGateRaw.state === "fail" ? { ...crowdGateRaw, state: "weak" as const } : crowdGateRaw } : {}),
       own: baseGate.state === "fail" || !like ? baseGate : likeGate(like, idea.similar ? "mẫu" : "ngách"),
-      market: marketGate(stat, Boolean(idea.market?.pt), others, idea.market?.material ?? null),
+      market: idea.direction === "cuu_idea" && stat.strong === 0 ? { ...marketGate(stat, Boolean(idea.market?.pt), others, idea.market?.material ?? null), state: "weak" as const } : marketGate(stat, Boolean(idea.market?.pt), others, idea.market?.material ?? null),
       search: demand ? demandGate(demand, searchBase) : searchBase,
     };
     // Mẫu vẽ cho một dịp hẹp (ra trường, ngày cưới): in riêng lượt tìm có nhắc dịp đó, để không hiểu nhầm cả tổng là của dịp
@@ -1841,10 +1846,11 @@ async function saveCommand() {
     const pageSold = page && idea.page ? pageBuyers(idea.page, page.hits, idea.market ?? {}) : 0;
     if (isNew && pageSold) gates.market = { ...gates.market, note: `${gates.market.note}. Trang 1 Amazon có ${pageSold} mẫu đúng món ghi đã bán từ ${STRONG_SALES} cái tháng qua` };
     const paidHere = boughtBy(bought.terms, idea.phoi, askFilter(idea));
-    if (isNew && rule && demand && !hasSearchers({ item: demand.item.total, gift: demand.gift.total }, rule, { paid: paidHere, proven: proven(like), strong: stat.strong })) {
+    const isRescue = idea.direction === "cuu_idea";
+    if (isNew && !isRescue && rule && demand && !hasSearchers({ item: demand.item.total, gift: demand.gift.total }, rule, { paid: paidHere, proven: proven(like), strong: stat.strong })) {
       errors.push(`${at}: chưa đủ người tìm (gọi đúng món ${fmt(demand.item.total)}, tìm quà ${fmt(demand.gift.total)} lượt/tháng) — chuyển xuống "rejected"; nếu demandText thiếu cách gọi ngách thì bổ sung`);
     }
-    if (isNew && !hasBuyers({ strong: stat.strong, page: pageSold, proven: proven(like), paid: paidHere, paidEnough: PAID_ENOUGH, soldAt: soldAtOf.get(pairKey) ?? [] })) {
+    if (isNew && !isRescue && !hasBuyers({ strong: stat.strong, page: pageSold, proven: proven(like), paid: paidHere, paidEnough: PAID_ENOUGH, soldAt: soldAtOf.get(pairKey) ?? [] })) {
       errors.push(`${at}: có người tìm nhưng chưa thấy người mua (không mẫu nào bán từ ${STRONG_SALES} cái/tháng, trang 1 không ô đúng món nào ghi đã bán, store chưa có đơn) — chuyển xuống "rejected"; nếu market lọc sót mẫu đúng món thì sửa market`);
     }
     if ((isNew || idea.direction === "them_mau") && decision === "Chưa đủ căn cứ") errors.push(`${at}: chưa đủ căn cứ (${Object.values(gates).filter((g) => g.state === "fail").map((g) => g.note).join("; ")}) — chuyển xuống "rejected", đừng kèm kế hoạch`);

@@ -9,10 +9,11 @@ import { factLines, PL_ROWS, planNote, type PhoiFacts, type PhoiOptions } from "
 import { stockState, type StockAlert } from "./stock";
 
 /** hien_co = cặp đang win, chứng minh còn nhu cầu (lấy từ "current"); ngach_moi = giữ phôi, tìm ngách; phoi_moi = giữ ngách, tìm phôi; ghep_win = ngách win × phôi win chưa ghép; them_mau = thêm mẫu cho cặp đang win. */
-export type IdeaDirection = "hien_co" | "ngach_moi" | "phoi_moi" | "ghep_win" | "them_mau";
+export type IdeaDirection = "hien_co" | "ngach_moi" | "phoi_moi" | "ghep_win" | "them_mau" | "cuu_idea" | "kham_pha";
 export const DIRECTION_VI: Record<IdeaDirection, string> = {
   hien_co: "Cặp đang bán",
   ngach_moi: "Ngách mới cho phôi đang có", phoi_moi: "Thêm phôi cho ngách đang win", ghep_win: "Ghép ngách win với phôi win", them_mau: "Thêm mẫu cho cặp đang win",
+  cuu_idea: "Cứu idea đã fail", kham_pha: "Phôi mới × Ngách mới",
 };
 
 export interface IdeaInput {
