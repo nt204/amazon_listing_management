@@ -209,6 +209,16 @@ const scanFilters = (job: Job) => ({
   allowUnknownDesign: true,
 });
 
+/** File máy quét lúc luồng khởi động; đổi mốc sửa = vừa cài bản mới (đọc lỗi thì coi như không đổi). */
+const startedMtime = statSync(process.argv[1]).mtimeMs;
+const codeUpdated = () => {
+  try {
+    return statSync(process.argv[1]).mtimeMs !== startedMtime;
+  } catch {
+    return false;
+  }
+};
+
 // Ảnh ô search của lượt "quét trước Amazon" giữ trên máy quét (ASIN nào được giữ chỉ biết khi xử lý xong), lượt xử lý
 // sau đó (có thể ở luồng khác) lấy ra gửi kèm. Thư mục chung mọi luồng, cạnh script; quá 48 giờ thì xoá.
 const CARD_CACHE_DIR = path.join(path.dirname(process.argv[1] ?? "."), "card-cache");
@@ -657,6 +667,12 @@ async function main() {
   const shotsOnly = process.argv.includes("--shots-only");
 
   while (!shotsOnly && done < max) {
+    // Vừa cập nhật code: tiến trình con nạp bản mới ngay nhưng luồng này vẫn là bản cũ (30/12/2026: gửi thiếu danh sách
+    // gốc) → dừng giữa hai ngách, cron 2 phút/lần bật lại bằng bản mới
+    if (codeUpdated()) {
+      log("Có bản máy quét mới — dừng để khởi động lại bằng bản mới.");
+      break;
+    }
     if (stopHour != null && vnHour() >= stopHour && vnHour() < 12) {
       log(`Tới ${stopHour}h — dừng nhận ngách mới.`);
       break;
