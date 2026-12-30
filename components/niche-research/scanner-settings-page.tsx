@@ -76,7 +76,7 @@ const HELP_PAGES = [
 const HELP_KEEP = [
   ["Doanh thu tối thiểu", "ASIN có doanh thu ước tính mỗi tháng thấp hơn mức này thì bỏ, không lưu."],
   ["Giữ hàng chưa có số bán", "Giữ cả hàng POD không có nhãn “bought” và SellerSprite không có số. Cột bán hiện “–”, không cộng vào tổng. Tắt đi thì quét nhanh hơn nhưng mất nhiều sản phẩm."],
-  ["Đánh giá tối thiểu khi không có bought", "Lọc ngay sau khi đọc trang search Amazon: sản phẩm có nhãn “bought” luôn được xét tiếp, không có nhãn thì phải có từ chừng này đánh giá. Số càng nhỏ càng giữ được nhiều hàng mới. 0 = không lọc."],
+  ["Đánh giá tối thiểu khi không có bought và số bán", "Sản phẩm có nhãn “bought” hoặc SellerSprite có số bán luôn được xét tiếp. Không có cả hai thì phải có từ chừng này đánh giá. Số càng nhỏ càng giữ được nhiều hàng mới. 0 = không lọc."],
   ["Giá tối thiểu", "ASIN có giá thấp hơn mức này thì bỏ. 0 = không lọc theo giá."],
   ["Chỉ hàng POD", "Chỉ giữ sản phẩm in theo yêu cầu (POD), bỏ hàng sản xuất sẵn số lượng lớn."],
   ["Phải có design", "Chỉ giữ sản phẩm có design: câu chữ (quote), text hoặc hình vẽ (art). Bỏ hàng trơn."],
@@ -285,7 +285,7 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
             title="Giữ ASIN"
             icon={FunnelIcon}
             help={HELP_KEEP}
-            summary={[`≥ $${form.minRevenue}/tháng`, form.keepNoSales ? "cả hàng chưa có số bán" : null, form.minReviewsNoBought ? `bought hoặc ≥ ${form.minReviewsNoBought} đánh giá` : null, form.minPrice ? `giá ≥ $${form.minPrice}` : null, form.podOnly ? "POD" : null, form.requireDesign ? "có design" : null]
+            summary={[`≥ $${form.minRevenue}/tháng`, form.keepNoSales ? "cả hàng chưa có số bán" : null, form.minReviewsNoBought ? `bought, có số bán hoặc ≥ ${form.minReviewsNoBought} đánh giá` : null, form.minPrice ? `giá ≥ $${form.minPrice}` : null, form.podOnly ? "POD" : null, form.requireDesign ? "có design" : null]
               .filter(Boolean)
               .join(" · ")}
           >
@@ -295,8 +295,8 @@ export function ScannerSettingsPage({ embedded = false }: { embedded?: boolean }
             <Row label="Giữ hàng chưa có số bán">
               <Toggle checked={form.keepNoSales} onChange={(v) => set("keepNoSales", v)} label="Giữ hàng chưa có số bán" />
             </Row>
-            <Row label="Đánh giá tối thiểu khi không có “bought”">
-              <NumberInput label="Đánh giá tối thiểu khi không có bought" value={form.minReviewsNoBought} min={0} max={1000} suffix="đánh giá · 0 = không lọc" onChange={(v) => set("minReviewsNoBought", v)} />
+            <Row label="Đánh giá tối thiểu khi không có “bought” và số bán">
+              <NumberInput label="Đánh giá tối thiểu khi không có bought và số bán" value={form.minReviewsNoBought} min={0} max={1000} suffix="đánh giá · 0 = không lọc" onChange={(v) => set("minReviewsNoBought", v)} />
             </Row>
             <Row label="Giá tối thiểu">
               <NumberInput label="Giá tối thiểu" value={form.minPrice} min={0} max={1000} step={0.5} prefix="$" onChange={(v) => set("minPrice", v)} />

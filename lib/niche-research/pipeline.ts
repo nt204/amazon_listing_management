@@ -10,7 +10,7 @@ import {
   applyFilters,
   classificationExcludeReason,
   emptyExcludedCounts,
-  searchExcludeReason,
+  fewReviewsExcludeReason,
   DEFAULT_FILTERS,
   describeExcluded,
   priceExcludeReason,
@@ -246,18 +246,7 @@ async function researchFromHits(
   filters: ResearchFilters,
 ): Promise<NicheResearchResult> {
   const merged = mergeHits(hits);
-  const searchedCount = merged.size;
-  log(`→ ${hits.length} lượt hiển thị, ${searchedCount} ASIN khác nhau`);
-
-  // Lọc sớm theo nhãn "bought" / số đánh giá trước khi tốn lượt SellerSprite và AI
-  const early = emptyExcludedCounts();
-  for (const [asin, { hit }] of merged) {
-    const reason = searchExcludeReason(hit, filters);
-    if (!reason) continue;
-    early[reason] += 1;
-    merged.delete(asin);
-  }
-  if (merged.size < searchedCount) log(`→ còn ${merged.size} ASIN có bought hoặc từ ${filters.minReviewsNoBought} đánh giá`);
+  log(`→ ${hits.length} lượt hiển thị, ${merged.size} ASIN khác nhau`);
 
   log("2/4 Tra số liệu SellerSprite");
   let sellerSpriteLimited = false;
@@ -276,7 +265,7 @@ async function researchFromHits(
     );
   }
 
-  const allRows: NicheResearchRow[] = Array.from(merged.values()).map(({ hit, seenAt }) => ({
+  let allRows: NicheResearchRow[] = Array.from(merged.values()).map(({ hit, seenAt }) => ({
     hit,
     seenAt,
     metrics: metrics.get(hit.asin) ?? null,
@@ -287,6 +276,15 @@ async function researchFromHits(
   if (boughtFilled) log(`→ ${boughtFilled} ASIN: ô search không hiện nhãn "bought", lấy theo SellerSprite`);
   const distrusted = distrustImplausibleSales(allRows);
   if (distrusted) log(`→ ${distrusted} ASIN: số SellerSprite quá cao so với BSR và nhãn Amazon → dùng nhãn "bought" của Amazon`);
+
+  // Lọc sớm trước khi tốn lượt AI. Phải đứng SAU SellerSprite: ASIN mới ra bán được nhưng chưa có nhãn "bought" và ít
+  // đánh giá chỉ nhận ra nhờ số bán (30/12/2026 lọc trước SellerSprite làm mất 178/937 ASIN đang bán ở 30 ngách mug)
+  const early = emptyExcludedCounts();
+  const searchedCount = allRows.length;
+  ({ kept: allRows } = applyFilters(allRows, (row) => fewReviewsExcludeReason(row, filters), early));
+  if (allRows.length < searchedCount) {
+    log(`→ còn ${allRows.length} ASIN có bought, có số bán hoặc từ ${filters.minReviewsNoBought} đánh giá`);
+  }
 
   if (options.expandVariations) {
     const parentGroups = new Map<string, { asin: string; parentAsin: string | null; hit: SearchHit }>();

@@ -819,16 +819,21 @@ test("giữ hàng POD chưa có số bán: mặc định bật, vẫn bỏ hàng
   assert.equal(priceExcludeReason(row(null), off), "no_sales");
 });
 
-test("lọc sớm: giữ hàng có bought hoặc từ 5 đánh giá, Store không lọc", async () => {
-  const { searchExcludeReason } = await import("@/lib/niche-research/filters");
+test("lọc sớm: giữ hàng có bought, có số bán hoặc từ 5 đánh giá, Store không lọc", async () => {
+  const { fewReviewsExcludeReason } = await import("@/lib/niche-research/filters");
   const { normalizeScannerSettings, runOptionsFromSettings } = await import("@/lib/niche-research/scanner-settings");
   // Cài đặt đã lưu trước khi có trường này → mốc 5
   const on = runOptionsFromSettings(normalizeScannerSettings({ minRevenue: 5 })).filters;
-  const hit = (boughtText: string, ratingCount: number | null) => ({ boughtText, ratingCount });
-  assert.equal(searchExcludeReason(hit("50+ bought in past month", null), on), null);
-  assert.equal(searchExcludeReason(hit("", 5), on), null);
-  assert.equal(searchExcludeReason(hit("", 4), on), "few_reviews");
-  assert.equal(searchExcludeReason(hit("", null), on), "few_reviews");
-  assert.equal(searchExcludeReason(hit("", null), { ...on, minReviewsNoBought: 0 }), null);
-  assert.equal(searchExcludeReason(hit("", null), runOptionsFromSettings(normalizeScannerSettings({ minReviewsNoBought: 0 })).filters), null);
+  const hit = (boughtText: string, ratingCount: number | null, monthlySales: number | null = null) =>
+    ({ hit: { boughtText, ratingCount }, metrics: { monthlySales } }) as never as import("@/lib/niche-research/types").NicheResearchRow;
+  // Hàng mới: có số bán thì giữ dù không bought, ít / chưa có đánh giá
+  assert.equal(fewReviewsExcludeReason(hit("", 1, 286), on), null);
+  assert.equal(fewReviewsExcludeReason(hit("", null, 1), on), null);
+  assert.equal(fewReviewsExcludeReason(hit("", 1, 0), on), "few_reviews");
+  assert.equal(fewReviewsExcludeReason(hit("50+ bought in past month", null), on), null);
+  assert.equal(fewReviewsExcludeReason(hit("", 5), on), null);
+  assert.equal(fewReviewsExcludeReason(hit("", 4), on), "few_reviews");
+  assert.equal(fewReviewsExcludeReason(hit("", null), on), "few_reviews");
+  assert.equal(fewReviewsExcludeReason(hit("", null), { ...on, minReviewsNoBought: 0 }), null);
+  assert.equal(fewReviewsExcludeReason(hit("", null), runOptionsFromSettings(normalizeScannerSettings({ minReviewsNoBought: 0 })).filters), null);
 });

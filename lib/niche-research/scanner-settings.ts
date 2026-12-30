@@ -42,7 +42,7 @@ export interface ScannerSettings {
   minRevenue: number;
   /** Giữ cả hàng POD chưa có số bán (không nhãn "bought", SellerSprite không có số) — hiện "–", không cộng vào tổng bán. */
   keepNoSales: boolean;
-  /** Không có nhãn "bought" thì phải có từ chừng này đánh giá mới tra tiếp (0 = không lọc). */
+  /** Không có nhãn "bought" và không có số bán thì phải có từ chừng này đánh giá mới giữ (0 = không lọc). */
   minReviewsNoBought: number;
   minPrice: number;
   podOnly: boolean;

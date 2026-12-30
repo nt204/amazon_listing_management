@@ -1,7 +1,7 @@
 // Điều kiện giữ ASIN trong kho nghiên cứu: chỉ POD có design (quote/text/art), giá từ $5.
 // Lọc theo 2 chặng để tiết kiệm: giá lọc ngay sau SellerSprite (trước khi tốn lượt AI),
 // POD + design lọc sau khi AI phân loại (trước khi tốn lượt keyword).
-import { detectBusinessModel, isBigBrand, parseBoughtPastMonth, type NicheResearchRow, type SearchHit } from "./types";
+import { detectBusinessModel, isBigBrand, parseBoughtPastMonth, type NicheResearchRow } from "./types";
 
 export interface ResearchFilters {
   /** Bỏ ASIN giá thấp hơn mức này ($). 0 = không lọc. ASIN không rõ giá thì giữ. */
@@ -21,7 +21,7 @@ export interface ResearchFilters {
    */
   allowNoSales?: boolean;
   /**
-   * Lọc sớm ngay sau search Amazon, trước khi tra SellerSprite: ASIN không có nhãn "bought" phải có từ chừng này đánh giá.
+   * Lọc sau SellerSprite, trước AI: ASIN không có nhãn "bought" và không có số bán phải có từ chừng này đánh giá.
    * Trống / 0 = không lọc (quét Store, New Releases).
    */
   minReviewsNoBought?: number;
@@ -76,7 +76,7 @@ export const DEFAULT_FILTERS: ResearchFilters = { minPrice: 5, podOnly: true, re
 export type ExcludeReason = "few_reviews" | "low_price" | "low_revenue" | "no_sales" | "not_pod" | "no_design";
 
 export const EXCLUDE_REASON_LABEL: Record<ExcludeReason, string> = {
-  few_reviews: "không có bought và ít đánh giá",
+  few_reviews: "không có bought, không có số bán và ít đánh giá",
   low_price: "giá thấp",
   low_revenue: "doanh thu thấp",
   no_sales: "không có số liệu bán",
@@ -104,11 +104,15 @@ export function rowMonthlyRevenue(row: NicheResearchRow): number | null {
   return m?.monthlySales != null && m.monthlySales >= 0 && price != null ? m.monthlySales * price : null;
 }
 
-/** Chặng 0 — chỉ cần thẻ sản phẩm trên trang search: có nhãn "bought" hoặc đủ đánh giá thì mới tra số tiếp. */
-export function searchExcludeReason(hit: Pick<SearchHit, "boughtText" | "ratingCount">, filters: ResearchFilters): ExcludeReason | null {
+/**
+ * Chặng 0 — chạy sau SellerSprite, trước AI: có nhãn "bought" hoặc có số bán thì luôn giữ; không có cả hai thì phải đủ
+ * đánh giá.
+ */
+export function fewReviewsExcludeReason(row: Pick<NicheResearchRow, "hit" | "metrics">, filters: ResearchFilters): ExcludeReason | null {
   const min = filters.minReviewsNoBought ?? 0;
-  if (min <= 0 || parseBoughtPastMonth(hit.boughtText ?? "") != null) return null;
-  return (hit.ratingCount ?? 0) < min ? "few_reviews" : null;
+  if (min <= 0 || parseBoughtPastMonth(row.hit.boughtText ?? "") != null) return null;
+  if ((row.metrics?.monthlySales ?? 0) > 0) return null;
+  return (row.hit.ratingCount ?? 0) < min ? "few_reviews" : null;
 }
 
 /**
@@ -183,7 +187,7 @@ export function describeExcluded(counts: ExcludedCounts, filters: ResearchFilter
     .filter((reason) => counts[reason] > 0)
     .map((reason) =>
       reason === "few_reviews"
-        ? `${counts[reason]} không có bought và dưới ${filters.minReviewsNoBought} đánh giá`
+        ? `${counts[reason]} không có bought / số bán và dưới ${filters.minReviewsNoBought} đánh giá`
         : reason === "low_price"
         ? `${counts[reason]} giá < $${filters.minPrice}`
         : reason === "low_revenue"
