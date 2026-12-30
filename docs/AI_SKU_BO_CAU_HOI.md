@@ -167,6 +167,15 @@ Trước khi đề xuất tắt, AI phải nói rõ: tiết kiệm bao nhiêu ti
 - **Cần:** Ghi nhớ kèm số lúc lưu, lịch sử bid, kết quả sau 7 – 14 – 30 ngày.
 - **Trả ra:** Tốt / Xấu / Chưa đủ dữ liệu cho từng việc, và việc tiếp theo.
 
+### J. Mục tiêu bằng số: "cần ACOS 30% cho 200 cái nữa"
+
+- **Hỏi:** Có đạt được không? Tốn bao nhiêu tiền ads, lãi bao nhiêu, mất bao lâu, có đủ hàng không?
+- **Cách tính:** tiền ads được chi mỗi đơn = giá trị đơn × ACOS mục tiêu; từ đó ra CPC cần có (giữ CVR) hoặc CVR cần có (giữ CPC). Mỗi vòng giảm bid tối đa 20%, cách nhau 14 ngày. Giả định mỗi đơn 1 cái và mọi đơn từ ads.
+- **Không có thời hạn:** tính theo tốc độ hiện tại và ghi rõ.
+- **Trả ra:** Được / Khó / Không thực tế, cái giá phải trả, đường ngắn nhất, mốc vừa sức cho vòng đầu.
+
+AI có thêm máy tính cho các phép tính khác; máy tính từ chối số đầu vào không có trong dữ liệu.
+
 ## 4. Đầu ra
 
 ### Phần người dùng đọc

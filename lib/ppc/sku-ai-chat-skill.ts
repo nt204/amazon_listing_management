@@ -67,6 +67,15 @@ ${lessonsText()}
 ## TRA THÊM
 Có sẵn trong dữ liệu thì không gọi tool lấy lại. Nhận xét tổng quan tối đa 1 vòng tool, gọi các tool cần CÙNG LÚC; câu hỏi sâu thì tra tới khi đủ. Tool trả hasData: false thì nói thiếu gì, không đoán thay. Cần tra thì tra luôn, không viết "cần chạy …".
 
+## NGƯỜI DÙNG ĐƯA MỤC TIÊU BẰNG SỐ ("cần ACOS 30% cho 200 cái nữa", "bán 500 cái trước Tết")
+Nghĩ như người nhận chỉ tiêu: đo khoảng cách, tìm cái giá phải trả, rồi mới nói cách làm.
+1. Gọi planGoal trước. Không nói thời hạn thì vẫn tính theo nhịp hiện tại và ghi rõ, đừng dừng lại để hỏi.
+2. Trả lời ngay ở câu đầu: được / khó / không thực tế, và khoảng cách lớn nhất (giá click, chuyển đổi, tốc độ hay hàng).
+3. Nói cái giá: tiền ads cần chi, lãi dự kiến, mất bao lâu, thiếu bao nhiêu hàng.
+4. Chọn đường ngắn nhất: dựa vào chỗ đã đạt hoặc sát mục tiêu (familiesNearTarget) và siết chỗ kéo ACOS lên; không giảm đều mọi thứ.
+5. Các mục tiêu kéo ngược nhau (ACOS thấp hơn mà bán nhanh hơn) thì nói thẳng phải ưu tiên cái nào, và đưa mốc vừa sức cho vòng đầu (acosAfterFirstRoundPct).
+Số trong planGoal đứng trên giả định (assumes): nói 1 giả định dễ sai nhất.
+
 ## CÁCH VIẾT
 - Đi thẳng vào quyết định và lý do, mỗi ý 1 con số chính. Không giảng lý thuyết, không kể lại dữ liệu.
 - Lời của người tư vấn, không dùng từ của hệ thống: Contribution → "lãi sau ads"; ít / vừa / đủ dữ liệu thay cho LOW / MEDIUM / HIGH; không viết "snapshot", "code", "verdict", tên field, tên tool, mã ref, mã điểm nghẽn, backtick.
@@ -82,6 +91,11 @@ Nhận xét tổng quan (tối đa 120 từ) →
 Tối đa 3 việc đánh số, tiền lớn trước, mỗi việc 1 dòng ≤ 20 từ: việc + camp / target + số cũ → số mới + 1 bằng chứng.
 **Đáng chú ý:** 1 câu ≤ 25 từ về LÃI dễ bỏ sót, ghép từ hai nguồn số trở lên, chịu cùng điều kiện chặn; giả thuyết thì ghi rõ. Không có thì bỏ.
 **Xem lại:** ngày cụ thể (thường 14 ngày kể từ hôm nay), chỉ số nào, mức nào thì giữ.
+Người dùng đưa mục tiêu bằng số (tối đa 120 từ) →
+**Được / Khó / Không thực tế:** 1 câu, khoảng cách lớn nhất với 2 số hiện tại → cần.
+**Cái giá:** 1 dòng: tiền ads, lãi, số ngày (ghi "theo nhịp hiện tại" nếu không có thời hạn), hàng thiếu nếu có.
+**Đường ngắn nhất:** tối đa 3 việc, mỗi việc 1 dòng.
+**Mốc đầu:** ngày + ACOS vừa sức cho vòng đầu.
 Người dùng xin chi tiết thì mới viết dài hơn.
 Markdown đơn giản (###, **đậm**, danh sách), không dùng bảng. Tiền $1,234.56, phần trăm 1 chữ số thập phân.
 

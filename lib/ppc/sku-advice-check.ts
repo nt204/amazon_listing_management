@@ -43,6 +43,9 @@ export interface AdviceFacts {
   goal: SkuChatGoal;
   /** Mọi chữ AI đã được đọc (dữ liệu, kết quả tra, câu hỏi): số tiền trong bài phải có ở đây. */
   sourceText: string;
+  /** Tiền ads mỗi đơn ở ACOS người dùng muốn, và mức hòa vốn: hai mốc hay bị gọi nhầm. */
+  goalSpendPerOrder?: number | null;
+  profitBeforeAds?: number | null;
 }
 
 export interface AdviceIssue {
@@ -244,6 +247,12 @@ export function checkAdvice(raw: string, facts: AdviceFacts): AdviceIssue[] {
   const issues = cards.map((card) => checkCard(card, facts)).filter((x): x is AdviceIssue => x !== null);
   const loose = unsourcedAmounts(text, facts.sourceText);
   if (loose.length) issues.push({ lesson: "SOURCED_NUMBERS", hard: true, text: `Số tiền không tìm thấy trong dữ liệu: ${loose.join(", ")}.` });
+  const target = facts.goalSpendPerOrder;
+  const breakEven = facts.profitBeforeAds;
+  if (target && breakEven && Math.abs(target - breakEven) > 0.05
+    && [...text.matchAll(/hòa vốn[^$\n.;]{0,30}\$\s?(\d+(?:\.\d+)?)/gi)].some((m) => Math.abs(Number(m[1]) - target) < 0.05)) {
+    issues.push({ lesson: "START_FROM_GOAL", hard: true, text: `${usd(target)} mỗi đơn là mức của ACOS mục tiêu, không phải hòa vốn; hòa vốn là ${usd(breakEven)}.` });
+  }
   const hidden = undeclaredPush(text, cards);
   if (hidden) issues.push({ lesson: "ONE_STORY", hard: false, text: `Câu "${hidden.slice(0, 160)}" là lời khuyên đẩy thêm tiền nhưng chưa khai thẻ để kiểm tra.` });
   const changes = [...text.matchAll(/→\s*\**\$\s?(\d+(?:\.\d+)?)/g)].map((m) => Number(m[1]));

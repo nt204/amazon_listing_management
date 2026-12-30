@@ -63,7 +63,7 @@ export const PPC_AUTOBID_KNOWLEDGE = `
 - Thanh lọc: campaign / dạng chạy, tìm keyword, Tất cả / Tăng / Giảm / Pause.
 - Đề xuất gom theo campaign (bấm thẻ để mở). Cột: SV (search volume Helium), Org / SP (thứ hạng organic / sponsored), Impressions, Clicks, Orders, Spend, Sales, ACoS của kỳ, Current (bid hiện tại), Suggested (bid đề xuất), Final Bid (số sẽ duyệt — sửa được), nút Duyệt.
 - Bấm 1 dòng target → hiện Lý do (dạng chạy, luật khớp, ACoS vs BE ACoS hoặc số click), CPC, CVR, ROAS; nút "Giải thích" (điều kiện luật + phép tính + trần) và "AI phản biện".
-- Bấm tên SKU (biểu tượng ✦) → chat AI riêng về SKU đó: vì sao lãi tăng / giảm, thử đổi giá hoặc CPC, so với SKU cùng phôi / ngách, cơ hội từ khóa, tồn kho và mùa vụ, đối thủ. AI chỉ đề xuất, không tự đổi bid hay giá.
+- Bấm tên SKU (biểu tượng ✦) → chat AI riêng về SKU đó: vì sao lãi tăng / giảm, thử đổi giá hoặc CPC, tính ngược từ mục tiêu (ví dụ ACOS 30% cho 200 cái nữa), so với SKU cùng phôi / ngách, cơ hội từ khóa, tồn kho và mùa vụ, đối thủ. AI chỉ đề xuất, không tự đổi bid hay giá.
 - "Target giữ nguyên" = target không có đề xuất. "Campaign có chi tiêu nhưng không có đề xuất đổi bid" liệt kê campaign tốn tiền mà không có đề xuất.
 - Sửa bid: gõ vào Final Bid; chọn nhiều target → "Sửa Bid (N)"; bút ở tiêu đề campaign = đặt nhanh Final Bid cho cả campaign.
 

@@ -53,6 +53,7 @@ const QUICK_PROMPTS = [
   "Camp nào nên tắt, siết hoặc tăng ngân sách?",
   "Có nên lên thêm camp không? Loại nào, bid và ngân sách bao nhiêu?",
   "Search term nào đang đốt tiền, nên phủ định hay giảm bid?",
+  "Cần ACOS 30% cho 200 cái nữa thì phải làm gì?",
   "Tăng giá $2 hay giảm CPC 15% lãi hơn?",
   "Mùa này nên đẩy tới bao giờ? Hàng nên nhập thêm, giữ hay xả?",
   "Những việc đã làm lần trước có làm lãi tăng không?",

@@ -32,7 +32,7 @@ export const ADVICE_LESSONS = {
   },
   SOURCED_NUMBERS: {
     rule: "Số nào cũng phải chỉ ra được nguồn",
-    why: "Người chạy ads lấy số đó đem đi làm. Không có trong dữ liệu thì nói chưa có, hoặc tra thêm; không ước chừng, không tự cộng trừ tiền hay số ngày.",
+    why: "Người chạy ads lấy số đó đem đi làm. Không có trong dữ liệu thì nói chưa có, hoặc tra thêm; không ước chừng. Cần cộng trừ nhân chia thì dùng máy tính, không nhẩm.",
   },
   ONE_CHANGE: {
     rule: "Tách riêng tác động của từng thay đổi",
@@ -45,6 +45,10 @@ export const ADVICE_LESSONS = {
   BIG_MONEY_FIRST: {
     rule: "Việc lớn trước, việc vặt sau",
     why: "Một việc đúng mà chỉ cứu được 1–2% tiền ads thì không giải quyết khoản lỗ. Nói rõ nó chiếm bao nhiêu và chỗ mất tiền thật nằm ở đâu.",
+  },
+  START_FROM_GOAL: {
+    rule: "Người dùng đưa mục tiêu thì tính ngược từ mục tiêu",
+    why: "Họ hỏi có tới được không và phải trả gì. Kể việc tối ưu chung chung là né câu hỏi. Mục tiêu, hòa vốn và hiện tại là ba mốc khác nhau: thấp hơn hòa vốn là có lãi hơn, không phải lý do để từ chối.",
   },
   PLAIN_WORDS: {
     rule: "Viết cho người chạy ads, không viết cho máy",

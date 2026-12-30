@@ -105,6 +105,13 @@ test("số tiền phải có nguồn; làm tròn và cộng các số đã nêu 
   assert.deepEqual(unsourcedAmounts("bid khoảng $1.93", "1.46 1.17"), ["$1.93"]);
 });
 
+test("không gọi mức của ACOS mục tiêu là hòa vốn", () => {
+  const facts = { ...base, sourceText: "8.4 14.57", goalSpendPerOrder: 8.4, profitBeforeAds: 14.57 };
+  const say = (text: string) => checkAdvice(`${text}\n${ADVICE_MARK}\n[]`, facts).map((i) => i.lesson);
+  assert.deepEqual(say("Mỗi đơn hòa vốn chỉ $8.40."), ["START_FROM_GOAL"]);
+  assert.deepEqual(say("Mục tiêu cho phép $8.40 mỗi đơn, hòa vốn $14.57."), []);
+});
+
 test("phần thẻ không lọt ra khi đang viết, mã đối chiếu không lọt vào bài", () => {
   assert.equal(visiblePart("Xong.\n@@VI"), "Xong.\n");
   assert.equal(visiblePart(`Xong.\n${ADVICE_MARK}\n[{`), "Xong.\n");

@@ -35,6 +35,7 @@ import {
 import { checkAdvice, parseAdvice, rewriteRequest, visiblePart, warningNote, type AdviceFacts } from "./sku-advice-check";
 import type { ScaleContext } from "./sku-campaign-judge";
 import { parseScenario } from "./sku-insight-calc";
+import { calculate, parseGoal, planGoal, type GoalFacts } from "./sku-goal";
 import {
   addSkuNote,
   appendThreadMessage,
@@ -167,6 +168,45 @@ const TOOLS: ChatCompletionTool[] = [
   {
     type: "function",
     function: {
+      name: "planGoal",
+      description: "BẮT BUỘC gọi khi người dùng đưa mục tiêu bằng số (ACOS muốn đạt, số cái muốn bán, thời hạn). Tính ngược: mỗi đơn được chi bao nhiêu, CPC hoặc CVR phải về mức nào, tổng tiền ads, lãi, số ngày, thiếu bao nhiêu hàng, mục tiêu có thực tế không.",
+      parameters: {
+        type: "object",
+        properties: {
+          acosPct: { type: "number", description: "ACOS mục tiêu, 30 = 30%." },
+          units: { type: "number", description: "Số cái muốn bán thêm." },
+          days: { type: "number", description: "Thời hạn tính bằng ngày. Bỏ trống nếu người dùng không nói, không tự đoán." },
+        },
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "calculate",
+      description: "Máy tính. Dùng khi cần một con số chưa có sẵn (cộng, trừ, chia trung bình, nhân theo số ngày). Số đầu vào phải lấy từ dữ liệu hoặc từ người dùng. Gộp mọi phép tính vào một lần gọi; phép sau dùng được kết quả phép trước.",
+      parameters: {
+        type: "object",
+        properties: {
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                label: { type: "string", description: "Số này là gì." },
+                expression: { type: "string", description: "Ví dụ (14.57 - 8.4) * 200. Chỉ số, + - * / và ngoặc." },
+              },
+              required: ["label", "expression"],
+            },
+          },
+        },
+        required: ["items"],
+      },
+    },
+  },
+  {
+    type: "function",
+    function: {
       name: "comparePeers",
       description: "So SKU với SKU khác trong cùng store, cùng phôi hoặc cùng ngách (30 ngày): CTR, CVR, CPC, giá, lãi mỗi cái, và các SKU lãi nhất nhóm. Snapshot đã có sẵn nhóm cùng phôi; dùng tool để so theo ngách hoặc xem nhiều SKU hơn.",
       parameters: {
@@ -239,6 +279,8 @@ const TOOL_LABELS: Record<string, string> = {
   getBidHistory: "Đang xem lịch sử chỉnh bid",
   analyzeProfit: "Đang tách các khoản lãi",
   simulateScenario: "Đang thử kịch bản",
+  planGoal: "Đang tính ngược từ mục tiêu",
+  calculate: "Đang tính",
   comparePeers: "Đang so với SKU cùng loại",
   findKeywordOpportunities: "Đang tìm cơ hội từ khóa",
   getStockAndSeason: "Đang xem tồn kho và mùa vụ",
@@ -298,6 +340,11 @@ async function toolGetBidRecommendations(tc: ToolContext, args: Record<string, u
 }
 
 interface ToolContext {
+  goalFacts: GoalFacts;
+  /** Mọi chữ AI đã được đọc tới lúc này. */
+  sourceText: () => string;
+  /** Tiền ads mỗi đơn ở ACOS mục tiêu, khác mức hòa vốn; để bắt lỗi gọi nhầm. */
+  goalSpendPerOrder: number | null;
   ctx: SkuChatScope;
   thread: SkuThread;
   rules: SkuRules;
@@ -328,6 +375,15 @@ async function executeTool(tc: ToolContext, name: string, rawArgs: string): Prom
         const input = parseScenario(args);
         return JSON.stringify("error" in input ? input : await runScenario(tc.ctx, input));
       }
+      case "planGoal": {
+        const goal = parseGoal(args);
+        if ("error" in goal) return JSON.stringify(goal);
+        const plan = planGoal(goal, tc.goalFacts);
+        if (plan.hasData && goal.acosPct) tc.goalSpendPerOrder = plan.perOrder.adSpendAtTarget;
+        return JSON.stringify(plan);
+      }
+      case "calculate":
+        return JSON.stringify(calculate(args, tc.sourceText()));
       case "comparePeers":
         return JSON.stringify(await comparePeers(tc.ctx, args.groupBy === "niche" ? "niche" : "productType", clampLimit(args.limit, 5, 10)));
       case "findKeywordOpportunities":
@@ -492,7 +548,20 @@ export async function runSkuAiChat(
   ];
 
   const client = new OpenAI({ apiKey, baseURL, timeout: MODEL_TIMEOUT_MS, maxRetries: 0 });
+  const sourceText = () => messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n");
+  const stock = snapshot.stockAndSeason;
   const toolContext: ToolContext = {
+    goalFacts: {
+      windowDays: 30,
+      ppc: snapshot.ppc30d,
+      profitBeforeAds: snapshot.judgeBy.profitBeforeAds,
+      unitsPerDayAll: stock?.pace.perDay30 ?? null,
+      stockUnits: stock?.stock ? stock.stock.onHandEstimate : null,
+      scaleContext: snapshot.scaleContext,
+      families: snapshot.campaigns?.byFamily ?? [],
+    },
+    sourceText,
+    goalSpendPerOrder: null,
     ctx,
     thread,
     rules: snapshot.judgeBy,
@@ -542,7 +611,9 @@ export async function runSkuAiChat(
     const facts: AdviceFacts = {
       index: snapshot.adviceIndex, scaleContext: snapshot.scaleContext, newCampaigns: snapshot.newCampaigns,
       maxBid: snapshot.judgeBy.maxBid, goal: input.goal,
-      sourceText: messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n"),
+      sourceText: sourceText(),
+      goalSpendPerOrder: toolContext.goalSpendPerOrder,
+      profitBeforeAds: snapshot.judgeBy.profitBeforeAds,
     };
     const hardCount = (list: ReturnType<typeof checkAdvice>) => list.filter((i) => i.hard).length;
     let best = raw;
