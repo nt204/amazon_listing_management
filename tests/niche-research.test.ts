@@ -77,6 +77,22 @@ test("runNicheResearch: có kết quả search giữ lại thì không crawl Ama
   assert.match(logs[0], /không crawl lại Amazon/);
 });
 
+test("runNicheResearch: lượt xong trả kèm danh sách gốc, kể cả ASIN bị bộ lọc bỏ hết", async (t) => {
+  useTestSellerSpriteToken(t);
+  t.mock.method(globalThis, "fetch", async () => Response.json({ code: "OK", data: { items: [] } }));
+  const { runNicheResearch } = await import("@/lib/niche-research/pipeline");
+  const { DEFAULT_FILTERS } = await import("@/lib/niche-research/filters");
+  const hits: SearchHit[] = [
+    { asin: "B000000001", title: "Dog ornament", image: "", priceText: "$9.99", boughtText: "", sponsored: false, sort: "relevance", page: 1, position: 1, ratingCount: 0 },
+  ];
+  const result = await runNicheResearch({
+    seedKeyword: "dog ornament", resumeHits: hits, keywordTop: 0, skipH10: true, skipRelevance: true,
+    filters: { ...DEFAULT_FILTERS, minReviewsNoBought: 5 },
+  });
+  assert.equal(result.rows.length, 0);
+  assert.deepEqual(result.searchHits, hits);
+});
+
 test("sanitizeResumeHits: chỉ giữ dòng đúng dạng ASIN, cắt chuỗi dài", async () => {
   const { sanitizeResumeHits } = await import("@/lib/niche-research/watch-store");
   const out = sanitizeResumeHits([

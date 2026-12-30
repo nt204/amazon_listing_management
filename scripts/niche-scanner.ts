@@ -186,7 +186,7 @@ interface JobResult {
   /** Các nguồn dự phòng chưa đủ dữ liệu bán; báo lỗi ngách nhưng tiếp tục hàng chờ. */
   salesUnavailable?: boolean;
   log: string[];
-  /** Lỗi sau khi đã crawl xong Amazon: kết quả search để server giữ, lần sau chạy tiếp không crawl lại. */
+  /** Danh sách gốc search Amazon: lượt lỗi thì server giữ để chạy tiếp, lượt xong thì cất 7 ngày để lọc lại. */
   searchHits?: unknown[];
   /** Lượt này có crawl Amazon không (không → không cần giãn cách IP trước ngách sau). */
   crawled?: boolean;
@@ -403,7 +403,7 @@ async function runChild(jobFile: string, resultFile: string) {
     const { crawlVariationsFromDp } = job.options.expandVariations
       ? await import("../lib/niche-research/amazon-store")
       : { crawlVariationsFromDp: null };
-    const { rows, totalFound, excluded, backfill } = await trackAiUsage(aiUsage, () => runNicheResearch({
+    const { rows, totalFound, excluded, backfill, searchHits } = await trackAiUsage(aiUsage, () => runNicheResearch({
       seedKeyword: job.keyword,
       maxPages: job.options.maxPages,
       sorts: job.options.sorts as never,
@@ -428,7 +428,7 @@ async function runChild(jobFile: string, resultFile: string) {
       const jpeg = cards.get(row.hit.asin) ?? cachedCard(row.hit.asin);
       return jpeg ? [{ asin: row.hit.asin, data: jpeg.toString("base64") }] : [];
     });
-    write({ ok: true, rows, backfill, cards: keptCards, progress, log: logs, crawled: !job.resumeHits?.length });
+    write({ ok: true, rows, backfill, searchHits, cards: keptCards, progress, log: logs, crawled: !job.resumeHits?.length });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     onProgress(`Lỗi: ${message}`);
@@ -773,6 +773,8 @@ async function main() {
         runId: job.runId,
         rows: result.rows,
         backfill: result.backfill ?? [],
+        // Lượt chạy tiếp từ kết quả đã giữ thì server tự chép bản đó (giữ đúng ngày crawl)
+        searchHits: crawledAmazon ? result.searchHits : undefined,
         progress: result.progress,
         log: result.log,
         aiUsage: result.aiUsage,

@@ -220,6 +220,8 @@ export interface NicheResearchResult {
   excluded: ExcludedCounts;
   /** ASIN bị bỏ vì không có số liệu bán nhưng có dấu hiệu bán được → hàng chờ H10 tra ban đêm. */
   backfill: H10BackfillCandidate[];
+  /** Danh sách gốc từ search Amazon (trước khi lọc) — server cất 7 ngày để lọc lại không phải crawl lại. */
+  searchHits?: SearchHit[];
 }
 
 export async function runNicheResearch(options: NicheResearchOptions): Promise<NicheResearchResult> {
@@ -241,7 +243,7 @@ export async function runNicheResearch(options: NicheResearchOptions): Promise<N
     });
   }
   try {
-    return await researchFromHits(options, hits, log, filters);
+    return { ...(await researchFromHits(options, hits, log, filters)), searchHits: hits };
   } catch (error) {
     // Lỗi sau khi đã crawl xong (SellerSprite chặn/lỗi mạng, AI lỗi…) → trả kèm kết quả search để server giữ; lần sau
     // chạy tiếp từ bước SellerSprite, không crawl lại Amazon

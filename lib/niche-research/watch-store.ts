@@ -729,6 +729,48 @@ export async function clearResumeHits(watchItemId: string) {
   await sql`DELETE FROM niche_watch_resume_hits WHERE watch_item_id = ${watchItemId}`;
 }
 
+/** Danh sách gốc Amazon của lượt đã xong giữ chừng này ngày để lọc lại khi đổi bộ lọc; quá hạn tự xoá. */
+export const ARCHIVE_HITS_DAYS = 7;
+
+/**
+ * Lượt quét xong: cất danh sách gốc Amazon (mỗi ngách một bản, ghi đè bản cũ). `hits` trống = lượt chạy tiếp từ kết quả
+ * search đã giữ → chép từ đó, giữ nguyên ngày crawl. Phải gọi TRƯỚC clearResumeHits.
+ */
+export async function archiveSearchHits(watchItemId: string, hits: SearchHit[]) {
+  const sql = await getDatabaseClient();
+  if (hits.length) {
+    await sql`
+      INSERT INTO niche_search_hits_archive (watch_item_id, hits, saved_at)
+      VALUES (${watchItemId}, ${sql.json(JSON.parse(JSON.stringify(hits)))}, NOW())
+      ON CONFLICT (watch_item_id) DO UPDATE SET hits = EXCLUDED.hits, saved_at = EXCLUDED.saved_at
+    `;
+  } else {
+    await sql`
+      INSERT INTO niche_search_hits_archive (watch_item_id, hits, saved_at)
+      SELECT watch_item_id, hits, saved_at FROM niche_watch_resume_hits WHERE watch_item_id = ${watchItemId}
+      ON CONFLICT (watch_item_id) DO UPDATE SET hits = EXCLUDED.hits, saved_at = EXCLUDED.saved_at
+    `;
+  }
+  await sql`DELETE FROM niche_search_hits_archive WHERE saved_at < NOW() - make_interval(days => ${ARCHIVE_HITS_DAYS})`;
+}
+
+/**
+ * Lọc lại không crawl Amazon: đưa danh sách gốc còn hạn về chỗ "chờ SellerSprite" để máy quét chạy tiếp từ đó. Ngách
+ * đang có sẵn kết quả search chờ thì giữ nguyên (bản đó mới hơn). Trả về id các ngách đã đưa về.
+ */
+export async function restoreArchivedHits(watchItemIds: string[]): Promise<string[]> {
+  if (!watchItemIds.length) return [];
+  const sql = await getDatabaseClient();
+  const rows = await sql<{ watch_item_id: string }[]>`
+    INSERT INTO niche_watch_resume_hits (watch_item_id, hits, saved_at)
+    SELECT watch_item_id, hits, saved_at FROM niche_search_hits_archive
+    WHERE watch_item_id = ANY(${watchItemIds}::uuid[]) AND saved_at > NOW() - make_interval(days => ${ARCHIVE_HITS_DAYS})
+    ON CONFLICT (watch_item_id) DO NOTHING
+    RETURNING watch_item_id
+  `;
+  return rows.map((r) => r.watch_item_id);
+}
+
 /** Số lượt máy quét từ xa (mọi luồng) bắt đầu trong 60 phút qua — để giới hạn ngách/giờ (SellerSprite dùng chung). */
 export async function countRemoteRunsLastHour(): Promise<number> {
   const sql = await getDatabaseClient();

@@ -48,6 +48,7 @@ import type { H10BackfillCandidate } from "@/lib/niche-research/h10-backfill-sco
 import type { NicheResearchRow } from "@/lib/niche-research/types";
 import {
   aiCostTodayUsd,
+  archiveSearchHits,
   clearResumeHits,
   countRemoteRunsLastHour,
   countResumeHitsStock,
@@ -532,7 +533,13 @@ export async function POST(request: Request) {
       const storeName = typeof body.storeName === "string" && body.storeName.trim() ? body.storeName.trim().slice(0, 120) : null;
       await completeRun(run.id, rows, progress, asLog(body.log), run.watch_item_id, parseAiUsage(body.aiUsage), storeName);
       await clearSellerSpriteBlockStreak().catch(() => {});
-      if (run.watch_item_id) await clearResumeHits(run.watch_item_id).catch(() => {});
+      if (run.watch_item_id) {
+        // Cất danh sách gốc để lọc lại về sau; lỗi ở đây không làm hỏng lượt đã lưu
+        await archiveSearchHits(run.watch_item_id, sanitizeResumeHits(body.searchHits)).catch((e) =>
+          console.warn("[niche-scanner] Không cất được danh sách gốc Amazon:", e instanceof Error ? e.message : e),
+        );
+        await clearResumeHits(run.watch_item_id).catch(() => {});
+      }
       // ASIN chưa có số liệu bán nhưng đáng tra H10 ban đêm (máy quét bản cũ không gửi)
       if (Array.isArray(body.backfill) && body.backfill.length) {
         await queueH10Backfill({
