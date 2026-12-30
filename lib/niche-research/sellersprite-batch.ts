@@ -44,6 +44,9 @@ export function toMetrics(item: any): AsinMetrics {
   const badges: string[] = Array.isArray(item.badges) ? item.badges.map(String) : [];
   const units = count(item.units);
   const bought = count(item.month_units) || null;
+  // Không đo được số bán (units -1) thì SellerSprite vẫn ghi amount = 0 → là "không có số liệu", không phải bán $0
+  // (30/12/2026: 166 ASIN trong ngày, mug in tên bị loại oan vì "doanh thu < $5")
+  const amount = units == null ? count(item.amount) || null : count(item.amount);
   return {
     asin: str(item.asin).toUpperCase(),
     parentAsin: str(item.parent) || null,
@@ -55,7 +58,7 @@ export function toMetrics(item: any): AsinMetrics {
     // Chỉ có nhãn bought (SellerSprite không ước tính được) → số tối thiểu của riêng ASIN, không phải số cả nhóm
     ...(units == null && bought != null ? { salesSource: "amazon_badge" as const } : {}),
     boughtPastMonth: bought,
-    monthlyRevenue: count(item.amount) ?? count(item.sub_total_amount),
+    monthlyRevenue: amount ?? count(item.sub_total_amount),
     salesGrowth: num(item.units_growth),
     bsr: num(item.bsr),
     bsrCategory: str(item.bsr_label),

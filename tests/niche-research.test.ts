@@ -836,6 +836,17 @@ test("judgeRelevance: AI trả JSON hỏng một chỗ → chỉ mất dòng đ�
   assert.match(logs.join("\n"), /2\/2 ASIN AI chưa chấm được/);
 });
 
+test("SellerSprite không đo được số bán (units -1, amount 0) → không có số liệu, không bị loại vì doanh thu thấp", async () => {
+  const { toMetrics } = await import("@/lib/niche-research/sellersprite-batch");
+  const { priceExcludeReason, DEFAULT_FILTERS } = await import("@/lib/niche-research/filters");
+  const filters = { ...DEFAULT_FILTERS, minRevenue: 5, allowNoSales: true };
+  const row = (item: object) => ({ hit: { asin: "B0GWQ6BDGW", priceText: "$11.49" }, seenAt: [], metrics: toMetrics({ price: 11.49, sub_total_amount: -1, ...item }), classification: null, keywords: [] }) as never;
+  assert.equal(toMetrics({ units: -1, amount: 0, sub_total_amount: -1 }).monthlyRevenue, null);
+  assert.equal(priceExcludeReason(row({ units: -1, amount: 0 }), filters), null);
+  assert.equal(priceExcludeReason(row({ units: 0, amount: 0 }), filters), "low_revenue");
+  assert.equal(toMetrics({ units: -1, month_units: 50, sub_total_amount: 698.5 }).monthlyRevenue, 698.5);
+});
+
 test("searchCardTitle: tiêu đề ô mất phần design thì lấy ở mô tả ảnh", async () => {
   const { searchCardTitle } = await import("@/lib/niche-research/amazon-search");
   const full = "Darts I Just Don't Wanna Go To Work Ceramic Mug, White, 11oz";
