@@ -57,6 +57,7 @@ const GATE: Record<Gate["state"], { card: string; pill: string; text: string }> 
   weak: { card: "border-amber-200 bg-amber-50", pill: WARN, text: "Yếu" },
   fail: { card: "border-red-200 bg-red-50", pill: BAD, text: "Chưa đạt" },
 };
+const INFO = { card: "border-slate-200 bg-white", pill: NEUTRAL, text: "Tham khảo" };
 /** Mỗi mục một màu riêng để cuộn tới đâu biết đang đọc mục nào. */
 const TONE = {
   plan: "border-emerald-200 bg-emerald-50 text-emerald-900", risk: "border-red-200 bg-red-50 text-red-900",
@@ -375,17 +376,24 @@ function DemandBlock({ demand }: { demand: Demand }) {
   );
 }
 
+/** Crawl bỏ hàng của mọi store nhà, nên cặp đang bán phải ghi tách hai bên, không thì đọc thành "Amazon không ai mua". */
+function bothSides({ gates, base }: AppIdea): string {
+  const month = gates.own.note.match(/Bán ([\d.,]+ cái trong 30 ngày[^.]*)/)?.[1] ?? `khoảng ${n(base.reduce((t, b) => t + b.recentQ, 0) / 3)} cái/tháng trong ba tháng gần nhất`;
+  const { note } = gates.market;
+  return `Của mình: bán ${month}. Người khác: ${note.charAt(0).toLowerCase()}${note.slice(1)}`;
+}
+
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
 function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; team: Choices }) {
   const selling = idea.direction === "hien_co" || idea.direction === "them_mau";
+  // Cặp đang win mà ít người khác bán chạy thì không phải điểm trừ
+  const marketInfo = selling && idea.gates.own.state === "pass" && idea.gates.market.state === "fail";
   const checks: Array<{ ask: string; icon: Icon; card: string; pill: string; text: string; found: string; why?: React.ReactNode }> = [
     { ask: "Store đã bán được chưa", icon: StorefrontIcon, ...GATE[idea.gates.own.state], found: idea.gates.own.note },
     { ask: "Khách có tìm không", icon: MagnifyingGlassIcon, ...GATE[idea.gates.search.state], found: idea.gates.search.note },
     idea.gates.crowd ? { ask: "Còn ít người bán không", icon: ShoppingCartIcon, ...GATE[idea.gates.crowd.state], found: idea.gates.crowd.note }
-      // Crawl bỏ hàng của mọi store nhà; cặp đang bán mà không nói rõ thì đọc thành "Amazon không ai mua"
-      : selling ? { ask: "Người khác bán chạy không", icon: ShoppingCartIcon, ...GATE[idea.gates.market.state], found: `${idea.gates.market.note}. Không tính mẫu của các store mình` }
-        : { ask: "Amazon có bán chạy không", icon: ShoppingCartIcon, ...GATE[idea.gates.market.state], found: idea.gates.market.note },
-    { ask: "Giá", icon: TagIcon, card: "border-slate-200 bg-white", pill: NEUTRAL, text: "Tham khảo", found: priceText(idea), why: <PriceWhy i={idea} year={report.year} /> },
+      : { ask: "Amazon có bán chạy không", icon: ShoppingCartIcon, ...(marketInfo ? INFO : GATE[idea.gates.market.state]), found: selling ? bothSides(idea) : idea.gates.market.note },
+    { ask: "Giá", icon: TagIcon, ...INFO, found: priceText(idea), why: <PriceWhy i={idea} year={report.year} /> },
   ];
   const room = roomText(idea);
   // Từ khoá gọi đúng tên món lên trước, từ khoá tìm quà chung cho ngách ở sau
@@ -460,7 +468,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
           <p>{seasonText(idea)}{idea.season && <span className="text-slate-700"> {idea.demand ? "SellerSprite đếm khác Helium 10 nên số không bằng bảng trên." : "Hai nguồn đếm khác nhau, cột tháng thường ở trên lấy số thấp hơn."}</span>}</p>
         </div>
       </Part>
-      <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" gate={idea.gates.crowd ?? idea.gates.market}>
+      <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" gate={idea.gates.crowd ?? (marketInfo ? undefined : idea.gates.market)} tag={!idea.gates.crowd && marketInfo ? INFO.text : undefined}>
         <p>
           {idea.crowd != null && idea.gates.crowd
             ? `Hàng của người khác, không phải của store. Dữ liệu quét có ${n(idea.crowd)} mẫu cho ngách này tính mọi chất liệu, trong đó ${n(idea.listings)} mẫu đúng chất liệu và cùng tầm giá với store. Amazon thật có nhiều hơn số quét được.`
