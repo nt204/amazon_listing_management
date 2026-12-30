@@ -4,7 +4,7 @@ import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/cor
 import { kindOf, UNKNOWN_KIND } from "../lib/rnd/store-agent/niche-kinds";
 import { askWeak, byNiche, coverageLine, hasEvidence, hasSearchers, undecided, worthAi } from "../lib/rnd/store-agent/coverage";
 import { pairId, reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
-import { kindRecord, nicheKey, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
+import { kindRecord, nicheKey, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 
 const pair = (niche: string, phoi: string, verdict: Verdict) => ({ niche, phoi, verdict }) as PairResult;
 let id = 0;
@@ -86,7 +86,7 @@ test("lịch sử: tên ngách gộp cách viết, dòng ghi nhiều ngách đư
 test("kiểu ngách: nhiều năm cưới chỉ tính một ngách; phôi win chưa khai báo thì báo ra", () => {
   const years = ["10th anniversary", "20th anniversary", "50th anniversary", "wedding anniversary"].map((n) => pair(n, "stone", "win"));
   assert.deepEqual(kindRecord([...years, pair("graduation", "stone", "lose")]).get("cột mốc đời người"), { win: 1, tested: 2 });
-  assert.deepEqual(scanStore({ pairs: [pair("cat", "book nook", "win")], market: [], keywords: [], rule }).unmapped, ["book nook"]);
+  assert.deepEqual(scanStore({ pairs: [pair("cat", "chalkboard eraser", "win")], market: [], keywords: [], rule }).unmapped, ["chalkboard eraser"]);
 });
 
 test("quét: không cộng lượt tìm của người nhận khác cùng họ chữ", () => {
@@ -184,4 +184,13 @@ test("cặp yếu chưa tra câu ngách + món thì phải tra; tra rồi thì t
   const asks = askWeak(weak, { singer: 'singer|"karaoke"' }, new Set(["wife bowl"]));
   assert.deepEqual(asks.map((u) => u.niche), ["singer"]);
   assert.ok(asks[0].ask.includes("singer mug") && asks[0].ask.includes("karaoke mug"));
+});
+
+test("phôi mang tên chất liệu vẫn tìm đúng món trên Amazon; dòng mới không giành phôi cũ", () => {
+  assert.deepEqual(phoiMarket("resin")?.say, ["figurine", "statue"]);
+  assert.equal(phoiMarket("resin")?.fresh, undefined);
+  assert.equal(phoiMarket("book nook")?.fresh, "book nook");
+  assert.equal(phoiMarket("graduation stole")?.pt[0], "graduation stole");
+  assert.equal(phoiMarket("resin ornament")?.fresh, "ornament");
+  assert.equal(phoiMarket("stone")?.fresh, "desk plaque");
 });

@@ -65,6 +65,11 @@ export const PHOI_MARKET: PhoiFamily[] = [
   { test: /badge reel/, pt: ["badge reel"], say: ["badge reel"], fresh: "badge reel" },
   { test: /spoon/, pt: ["spoon"], say: ["spoon"], fresh: "spoon" },
   { test: /\bhat\b/, pt: ["hat", "baseball cap"], say: ["hat"], fresh: "hat" },
+  // "resin" ở Bảng mã BOZSPACER là tượng để bàn; đúc theo khuôn, không in theo mẫu được nên không tự đề xuất cho store khác
+  { test: /^resin$|figurine/, pt: ["figurine", "statue", "sculpture"], say: ["figurine", "statue"] },
+  { test: /book nook/, pt: ["book nook"], say: ["book nook"], fresh: "book nook" },
+  { test: /stole/, pt: ["graduation stole", "stole", "graduation sash"], say: ["graduation stole", "stole"], fresh: "graduation stole" },
+  { test: /handprint/, pt: ["handprint kit"], say: ["handprint kit", "handprint"] },
 ];
 export const phoiMarket = (phoi: string) => PHOI_MARKET.find((p) => p.test.test(phoi)) ?? PHOI_MARKET.find((p) => p.fresh === phoi) ?? null;
 
