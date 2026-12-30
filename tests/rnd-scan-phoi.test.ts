@@ -150,10 +150,14 @@ test("thêm phôi: món chưa khai báo mà từ hai ngách đang win có mua th
 test("mang món bán được sang ngách cùng kiểu: cần hai ngách nguồn còn ít người bán, ngách đích chưa ai bán mạnh", () => {
   const pairs = ["cat", "dog", "horse", "nurse"].map((n) => pair(n, "bullet tumbler", "win"));
   const two = [...listings("cat", 2, "sticker", 80), ...listings("dog", 2, "sticker", 80)];
-  const carried = (market: MarketAsin[]) => scanPhoi({ ...base, pairs, market }).items.filter((i) => i.soldAt);
+  const wanted = [["horse gift", 6000]] as const;
+  const carried = (market: MarketAsin[], keywords: ReadonlyArray<readonly [string, number]> = wanted) => scanPhoi({ ...base, pairs, market, keywords }).items.filter((i) => i.soldAt);
   const [horse, ...rest] = carried(two);
   assert.deepEqual([horse.niche, horse.phoi, horse.direction, [...horse.soldAt!].sort(), rest.length], ["horse", "sticker", "phoi_moi", ["cat", "dog"], 0]);
   assert.ok(hasEvidence(horse));
+  assert.deepEqual(carried(two, []), []);
+  assert.deepEqual(carried(two, [["horse gift", 4000]]), []);
+  assert.equal(carried(two, [["horse sticker", 300]]).length, 1);
   assert.deepEqual(carried(two.slice(0, 2)), []);
   assert.deepEqual(carried([...two, ...listings("dog", 40, "sticker")]), []);
   assert.deepEqual(carried([...two, ...listings("horse", 40, "sticker")]), []);
