@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, phoiLabels, sharedPhoiOf, takenPhoiLabel, templateForCard } from "@/lib/phoi-template";
+import { batchCardTemplates, cardsOfOtherProduct, groupCardsByTemplate, knownPhoiSymbol, phoiLabels, sharedPhoiOf, skuSymbol, takenPhoiLabel, templateForCard } from "@/lib/phoi-template";
 import type { ListingTemplateMetadata } from "@/lib/types";
 
 const template = (id: string, label?: string, sku_symbol?: string) => ({
@@ -80,4 +80,24 @@ test("a shared blank keeps its own SKU symbol while it stays on the template", (
   assert.equal(templateForCard(card("AOTT1221VT01C"), [{ ...shared, metadata }])?.id, "ornament");
   assert.equal(templateForCard(card("HOTT1221VT01C"), [{ ...shared, metadata }])?.id, "ornament");
   assert.equal(templateForCard(card("AOTT1221VT01C"), [{ ...shared, metadata: { ...metadata, trello_labels: ["Glass Ornament"] } }]), null);
+});
+
+test("the NL marker between the blank symbol and the idea letters is skipped", () => {
+  const symbols = { PBNLTT1229CP06C: "PB", "PNLEP1015CM04C/": "P", STNLNL0904CM13C: "ST", SBKNLEP1111MJ01C: "SBK", "3ONLEP1101CM01C": "3O", TSNL1223VT01C: "TS", PBTT1223VT01C: "PB", PTT1223VT01C: "P", TUMBLER14OZ: "" };
+  for (const [sku, symbol] of Object.entries(symbols)) assert.equal(skuSymbol(sku), symbol, sku);
+  assert.equal(templateForCard(card("PBNLTT1229CP06C/", "Couple"), templates)?.id, "brick");
+  assert.equal(templateForCard(card("PNLEP1015CM10C"), templates)?.id, "plate");
+});
+
+test("a template uploaded in the app takes the SKU symbol other brands use for the same blank", () => {
+  const entry = (id: string, brand_name: string, phoi_name: string, symbol?: string) => ({
+    ...typed(id, "X", phoi_name, symbol), brand_name, phoi_name,
+  });
+  const catalog = [entry("1", "Fast", "Photo Brick", "PB"), entry("2", "Tuly", "Photo Brick"),
+    entry("3", "Fast", "Woven Blanket", "WB"), entry("4", "Tuly", "Wood Block", "WB"),
+    entry("5", "Fast", "Car Visor Clip", "VC"), entry("6", "Boz", "Car Visor Clip", "CV")];
+  assert.equal(knownPhoiSymbol("photo brick", catalog, { id: "2", brandName: "TULY" }), "PB");
+  assert.equal(knownPhoiSymbol("Woven Blanket", catalog, { brandName: "Tuly" }), undefined);
+  assert.equal(knownPhoiSymbol("Car Visor Clip", catalog, { brandName: "Tuly" }), undefined);
+  assert.equal(knownPhoiSymbol("Mug", catalog, { brandName: "Tuly" }), undefined);
 });

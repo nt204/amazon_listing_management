@@ -4,7 +4,7 @@ import { getListingTemplate, listListingTemplates, saveListingTemplate } from "@
 import { scanStandaloneTemplateFields } from "@/lib/excel-automation";
 import { channelPhoiKey } from "@/lib/listing-channel";
 import { clearedFieldsSchema, phoiNameSchema, prepareTemplateForSave, sharedPhoiSchema, templateFieldValuesSchema, variationSchema } from "@/lib/listing-template-save";
-import { phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
+import { knownPhoiSymbol, phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
 import type { SalesChannel } from "@/lib/types";
 import { z } from "zod";
 
@@ -107,11 +107,14 @@ async function saveEditedTemplate(
   const labels = channel === "FBM"
     ? phoiLabels(identity.phoiName, newPhoiName ? [] : payload.shared_phoi ?? template.metadata?.trello_labels)
     : undefined;
+  let skuSymbol = newPhoiName ? undefined : template.metadata?.sku_symbol;
   if (labels) {
+    const catalog = await listListingTemplates(scope);
+    skuSymbol ||= knownPhoiSymbol(identity.phoiName, catalog, { id: newPhoiName ? undefined : template.id, brandName: template.brand_name });
     const kept = new Set((newPhoiName ? [] : template.metadata?.trello_labels ?? []).map(normalizePhoiKey));
     const taken = takenPhoiLabel(
       labels.filter((label) => !kept.has(normalizePhoiKey(label))),
-      await listListingTemplates(scope),
+      catalog,
       { id: newPhoiName ? undefined : template.id, shopId: template.shop_id },
     );
     if (taken) throw new ApiError(`Phôi "${taken.label}" đang dùng template "${taken.template.name}". Hãy bỏ phôi khỏi template đó trước.`, 409);
@@ -140,7 +143,7 @@ async function saveEditedTemplate(
       ...template.metadata,
       ...metadata,
       ...(newPhoiName ? { sku_symbol: undefined, shared_symbols: undefined, phoi_source: undefined } : {}),
-      ...(labels ? { trello_labels: labels } : {}),
+      ...(labels ? { trello_labels: labels, sku_symbol: skuSymbol } : {}),
       ...(channel ? { sales_channel: channel } : {}),
       variation,
       is_blank: false,

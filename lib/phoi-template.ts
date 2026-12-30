@@ -44,9 +44,35 @@ function templateSymbols(template: Pick<ListingTemplateSummary, "metadata">): st
   return [own, ...labels.map((label) => shared[normalizePhoiKey(label)])].filter((symbol): symbol is string => Boolean(symbol));
 }
 
-/** SKU của team: ký hiệu phôi + idea + design + mmdd, vd PB|T|T|1223|VT01C → "PB". */
-function skuSymbol(sku: string) {
-  return sku.trim().toUpperCase().match(/^([A-Z0-9]{1,2})[A-Z]{2}\d{4}/)?.[1] ?? "";
+/**
+ * SKU của team: ký hiệu phôi + (NL) + 2 chữ + mmdd, vd PB|TT|1223|VT01C và PB|NL|TT|1229|CP06C → "PB".
+ * Xét dạng có NL trước: ký hiệu có thể chỉ 1 chữ (P|NL|EP|1015 → "P").
+ */
+export function skuSymbol(sku: string) {
+  const value = sku.trim().toUpperCase();
+  return (value.match(/^([A-Z0-9]{1,3}?)NL[A-Z]{2}\d{4}/) ?? value.match(/^([A-Z0-9]{1,2})[A-Z]{2}\d{4}/))?.[1] ?? "";
+}
+
+/**
+ * Ký hiệu SKU cho template nạp trên app (form không hỏi ký hiệu): lấy theo template cùng phôi đã khai ở brand khác.
+ * Trả undefined khi các brand khai khác nhau, hoặc brand này đã dùng ký hiệu đó cho phôi khác: thà không nhận còn hơn nhận sai.
+ */
+export function knownPhoiSymbol(
+  phoiName: string,
+  templates: readonly Pick<ListingTemplateSummary, "id" | "brand_name" | "phoi_name" | "metadata">[],
+  own: { id?: string; brandName: string },
+): string | undefined {
+  const key = normalizePhoiKey(phoiName);
+  const others = templates.filter((template) => template.id !== own.id && template.metadata?.sales_channel === "FBM");
+  const symbols = new Set(others
+    .filter((template) => normalizePhoiKey(template.phoi_name) === key)
+    .map((template) => template.metadata.sku_symbol)
+    .filter((symbol): symbol is string => Boolean(symbol)));
+  if (symbols.size !== 1) return undefined;
+  const [symbol] = symbols;
+  const brand = own.brandName.trim().toLowerCase();
+  const taken = others.some((template) => template.brand_name.trim().toLowerCase() === brand && templateSymbols(template).includes(symbol));
+  return taken ? undefined : symbol;
 }
 
 /**

@@ -15,7 +15,7 @@ import {
   saveBrandProfile,
   saveListingTemplate,
 } from "@/lib/db";
-import { phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
+import { knownPhoiSymbol, phoiLabels, takenPhoiLabel } from "@/lib/phoi-template";
 import type { BrandProfile, ListingTemplateMetadata } from "@/lib/types";
 import { z } from "zod";
 
@@ -201,9 +201,10 @@ export async function POST(request: Request) {
         labels.filter((label) => !kept.has(normalizePhoiKey(label))), catalog, { id: replaced?.id, shopId: shop.id },
       );
       if (taken) throw new ApiError(`Phôi "${taken.label}" đang dùng template "${taken.template.name}". Hãy bỏ phôi khỏi template đó trước.`, 409);
+      const skuSymbol = replaced?.metadata.sku_symbol || knownPhoiSymbol(phoiName, catalog, { id: replaced?.id, brandName });
       phoiMetadata = {
         trello_labels: labels,
-        ...(replaced?.metadata.sku_symbol ? { sku_symbol: replaced.metadata.sku_symbol } : {}),
+        ...(skuSymbol ? { sku_symbol: skuSymbol } : {}),
         ...(replaced?.metadata.shared_symbols ? { shared_symbols: replaced.metadata.shared_symbols } : {}),
         ...(replaced?.metadata.phoi_source ? { phoi_source: replaced.metadata.phoi_source } : {}),
       };
