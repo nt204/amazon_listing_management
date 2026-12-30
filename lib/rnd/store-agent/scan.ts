@@ -1,6 +1,7 @@
 // Quét hết ngách trong dữ liệu thị trường × phôi store đang win, xếp hạng theo lịch sử win của chính store. Tính thuần: không DB, không AI.
 // Kết quả là danh sách để kiểm tiếp (trang 1 Amazon, xem ảnh), chưa phải ý đã duyệt.
 import type { PhoiSource } from "./app-report";
+import type { DesignLead } from "./scan-mau";
 import { ipRiskOf, makerOf } from "../ip-risk";
 import { CROWD_LIMIT, ENOUGH_TESTED, keywordKey, matcher, oneProductEach, settled, stem, STRONG_SALES, tokens, withoutStrayKin, type DemandRule, type MarketAsin, type PairResult, type TrackRecord } from "./core";
 import { kindOf, UNKNOWN_KIND } from "./niche-kinds";
@@ -96,8 +97,8 @@ export const PAID_ENOUGH = 5;
 export interface PaidLead { phoi: string; word: string; orders: number }
 export interface ScanItem {
   phoi: string; niche: string; kind: string;
-  /** ngach_moi: phôi đang win × ngách khác. ghep_win: ngách đang win × phôi đang win chưa ghép. phoi_moi: ngách đang win × phôi store chưa win hoặc chưa làm. */
-  direction: "ngach_moi" | "ghep_win" | "phoi_moi";
+  /** ngach_moi: phôi đang win × ngách khác. ghep_win: ngách đang win × phôi đang win chưa ghép. phoi_moi: ngách đang win × phôi store chưa win hoặc chưa làm. them_mau: cặp đang win còn thiếu mẫu (scan-mau.ts). */
+  direction: "ngach_moi" | "ghep_win" | "phoi_moi" | "them_mau";
   /** Kết quả của store: kiểu này trên đúng phôi này. */
   like: TrackRecord;
   /** Tỷ lệ win ước theo like, ít số thì kéo về mức chung của phôi. */
@@ -111,6 +112,8 @@ export interface ScanItem {
   winsOn?: string[]; strongHere?: number;
   /** Ngách này chưa ai bán mạnh món đó, nhưng các ngách cùng kiểu thì đang bán được mà còn ít người bán: mang món sang thử. */
   soldAt?: string[];
+  /** Hướng thêm mẫu: các mẫu khách đang tìm và mua mà store chưa có, và lãi của cặp. */
+  leads?: DesignLead[]; profit?: number;
   /** Phôi dễ hay khó có, xem phoi-source.ts. */
   source?: PhoiSource;
   /** win = kiểu store hay win; thu = kiểu store chưa có đủ kết quả; mua = khách đã gõ rồi mua, dù đông hay ít người tìm. */

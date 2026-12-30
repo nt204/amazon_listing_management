@@ -99,6 +99,7 @@ Tool báo "đơn dừng ở ngày …" thì số 0 sau ngày đó là chưa có 
   2. Lấy câu chữ, nét vẽ đang win, nhưng phải mở trang 1 trước: câu của ornament có thể đã nằm trên đúng phôi mới của người khác. Trùng thì đổi câu, không đổi được thì bỏ.
   3. Mỗi cặp một mẫu. Store đã làm phôi đó cho người nhận gần giống mà lãi mỏng thì nói trong `risk`.
 - `them_mau`: cặp đang win nhưng còn thiếu mẫu. Ghi `targets` (từng mẫu thiếu, có từ khoá riêng) và `similar` (mọi SKU **cùng phôi, cùng kiểu** store đã bán, kể cả SKU thua và SKU được ghi ở ngách khác tên). Cùng kiểu là thắng nhờ cùng một điều: thiệp ghi số năm không làm chứng cho thiệp không ghi số năm. `save` in dòng (!) khi còn SKU ngách gần tên chưa kể.
+- Máy tự tìm chỗ thiếu cho `them_mau` (`scan-mau.ts`): với từng cặp đang win, lấy chữ khách gõ trong kho từ khoá và trong câu đã ra đơn, bỏ chữ store đã có trong tên mẫu, chỉ giữ chữ có người tìm, có người mua và dưới 30 mẫu. Lượt chạy tự động xét các cặp này trước. Đã xét thì 90 ngày sau mới đưa lại; ý được giữ sẽ thay dòng "đang bán" của cặp đó trên app.
 - `current` có dịp chỉ một lần (250 năm lập quốc, World Cup 2026): ghi `"once": "dịp nào, hết ngày nào"`. Thẻ sẽ ghi "Dịp một lần, không thêm mẫu" dù số đang đẹp. Không đề xuất mẫu mới cho dịp như vậy.
 
 **5. Kiểm chứng từng ý.**

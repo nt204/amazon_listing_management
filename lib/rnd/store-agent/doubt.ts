@@ -4,13 +4,18 @@ import { CROWD_LIMIT } from "./core";
 import type { Doubt } from "./draft";
 import { pairId, type HistoryRow } from "./history";
 import { MUST_OPEN } from "./reasons";
-import { nicheKey, type ScanItem } from "./scan";
+import { nicheKey, PAID_ENOUGH, type ScanItem } from "./scan";
 
 /** Quá chừng này thì không ai đọc hết. */
 export const DOUBT_MAX = 15;
 
 /** Bằng chứng mạnh nhất của cặp, viết cho team đọc. null = số liệu không đủ tốt để nghi là bỏ oan. */
 export function strongSign(i: ScanItem): string | null {
+  // Cặp đang win: chỉ nghi khi chính khách của store đã gõ mẫu đó rồi mua
+  if (i.direction === "them_mau") {
+    const bought = (i.leads ?? []).filter((l) => l.orders >= PAID_ENOUGH);
+    return bought.length ? `Cặp đang win, khách gõ rồi mua mà store chưa có mẫu riêng: ${bought.slice(0, 3).map((l) => `${l.word} (${l.orders} đơn)`).join(", ")}` : null;
+  }
   if (i.crowd >= CROWD_LIMIT) return null;
   const tier = tierOf({ ...i, reopened: false });
   if (tier === 0) return `Khách gõ ngách này rồi mua phôi này của store: ${i.paid} đơn trong 60 ngày`;

@@ -28,6 +28,14 @@ export function reviewNeed(row: HistoryRow | undefined, now: PairMetrics, at: Da
   return old && (doubled(old.item, now.item, 1000) || doubled(old.gift, now.gift, 5000)) ? "số đã đổi" : null;
 }
 
+/** Lý do bỏ ý "thêm mẫu" ghi vào đúng dòng của cặp đang bán, chữ đầu này để phân biệt với lần bỏ từ khi cặp còn là ý mới. */
+export const DESIGN_REASON = "Thêm mẫu: ";
+/** Cặp đang win đã xét thêm mẫu trong RECHECK_DAYS ngày gần đây: AI đã bỏ, hoặc team đã bấm. */
+export function designClosed(row: HistoryRow | undefined, now: Date): boolean {
+  if (!row || !row.reviewed_at || (row.status !== "rejected" && row.status !== "approved")) return false;
+  return (row.by_team || Boolean(row.reason?.startsWith(DESIGN_REASON))) && now.getTime() - row.reviewed_at.getTime() <= RECHECK_DAYS * 864e5;
+}
+
 /** "italy, hawaii" và "city (Chicago, Boston…)" là nhiều ngách ghi chung một dòng. */
 export const splitNiches = (text: string) => text.split(/[,()…]/).map((s) => s.trim()).filter(Boolean);
 
@@ -84,7 +92,9 @@ export function choicesOf(ideas: AppReport["ideas"], rows: DecisionRow[]): IdeaC
   const by = new Map(rows.map((r) => [pairId(r.phoi, r.niche_key), r]));
   return ideas.flatMap((i) => {
     const r = by.get(pairId(i.phoi, nicheKey(i.niche)));
-    return r && r.status !== "proposed" ? [{ niche: i.niche, phoi: i.phoi, status: r.status, reason: r.reason, by: r.reviewed_by_name, at: r.reviewed_at.toISOString() }] : [];
+    // Team bấm Làm từ khi cặp còn là ý mới thì không tính cho ý thêm mẫu đưa ra sau đó
+    const old = r && i.direction === "them_mau" && i.tipAt && r.reviewed_at.toISOString() < i.tipAt;
+    return r && !old && r.status !== "proposed" ? [{ niche: i.niche, phoi: i.phoi, status: r.status, reason: r.reason, by: r.reviewed_by_name, at: r.reviewed_at.toISOString() }] : [];
   });
 }
 
