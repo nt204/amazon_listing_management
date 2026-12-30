@@ -150,6 +150,14 @@ export function chartKeywords(report: Pick<AppReport, "ideas">): string[] {
     .map((k) => k.keyword))));
 }
 
+const NEW_DAYS = 7;
+/** Ý của đợt mới nhất: cùng ngày với lần đưa vào gần nhất, và chưa quá một tuần. Có đợt sau thì ý đợt trước hết mới. */
+export function freshTips(ideas: AppIdea[], now: number): Set<AppIdea> {
+  const at = (i: AppIdea) => (i.tip && i.tipAt ? Date.parse(i.tipAt) : NaN);
+  const last = Math.max(...ideas.map(at).filter((t) => !Number.isNaN(t)));
+  return new Set(ideas.filter((i) => last - at(i) < 864e5 && now - at(i) < NEW_DAYS * 864e5));
+}
+
 /** Ba phần của báo cáo, đúng thứ tự người đọc cần: cái đang có → ngách mới cho phôi → phôi mới cho ngách. */
 export function ideaSections(ideas: AppIdea[]): Array<{ key: "store" | "niche" | "phoi"; title: string; ideas: AppIdea[] }> {
   const pick = (...directions: IdeaDirection[]) => ideas.filter((i) => directions.includes(i.direction));

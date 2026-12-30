@@ -3,7 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { AUTO_DEFAULT, nextStore, readConfig, whyIdle, type QueueStore } from "../lib/rnd/store-agent/auto";
+import { AUTO_DEFAULT, nextStore, readConfig, slotFloor, slotOf, whyIdle, type QueueStore } from "../lib/rnd/store-agent/auto";
+import { freshTips, type AppIdea } from "../lib/rnd/store-agent/app-report";
 import { batchesOf, runResult, stepOf, weekOf, whyEnded } from "../lib/rnd/store-agent/auto-files";
 
 const s = (name: string, todo: number, ord = 0, blocked = false): QueueStore => ({ name, todo, ord, blocked });
@@ -66,4 +67,27 @@ test("nhật ký: phút, chi phí, hạn mức tuần, lý do dừng", () => {
   assert.equal(whyEnded("write CONNECTION_CLOSED 127.0.0.1\n(!) A chưa đưa được ý lên app.", 1).note, "Đứt kết nối server");
   assert.equal(whyEnded("(!) Hết hạn mức tuần của Claude, mở lại sau 40 giờ.", 1).kind, "waiting");
   assert.equal(whyEnded("(!) A còn mâu thuẫn, chưa đưa ý lên app.", 1).note, "(!) A còn mâu thuẫn, chưa đưa ý lên app.");
+});
+
+test("lịch tuần theo giờ VN: tới giờ thì chạy, lỡ thì chạy bù trong đêm, tới sáng thì bỏ", () => {
+  const vn = (text: string) => new Date(`${text}:00+07:00`), thu = [4];
+  assert.equal(slotOf(thu, 22, vn("2026-12-31T21:59"), "2026-12-29"), null);
+  assert.deepEqual(slotOf(thu, 22, vn("2026-12-31T22:00"), "2026-12-29"), { date: "2026-12-31", state: "due" });
+  assert.equal(slotOf(thu, 22, vn("2026-12-31T22:01"), "2026-12-31"), null);
+  assert.deepEqual(slotOf(thu, 22, vn("2027-01-01T06:59"), "2026-12-29"), { date: "2026-12-31", state: "due" });
+  assert.deepEqual(slotOf(thu, 22, vn("2027-01-01T07:00"), "2026-12-29"), { date: "2026-12-31", state: "missed" });
+  assert.equal(slotOf([], 22, vn("2026-12-31T22:00"), null), null);
+  assert.equal(slotOf([7], 22, vn("2027-01-03T22:30"), "2026-12-31")?.date, "2027-01-03");
+  // Vừa đặt lịch chiều thứ Tư: tối thứ Tư vẫn chạy; đặt lúc 23h thì đợi tuần sau
+  assert.equal(slotOf([3], 22, vn("2026-12-30T22:00"), slotFloor(22, vn("2026-12-30T16:00")))?.state, "due");
+  assert.equal(slotOf([3], 22, vn("2026-12-30T23:30"), slotFloor(22, vn("2026-12-30T23:00"))), null);
+});
+
+test("NEW chỉ ở ý của đợt mới nhất và trong 7 ngày", () => {
+  const idea = (tipAt?: string, tip = true) => ({ tip, tipAt }) as AppIdea, now = Date.parse("2027-01-08T00:00:00Z");
+  const old = idea("2026-12-31T16:00:00Z"), fresh = idea("2027-01-07T16:10:00Z"), base = idea(undefined, false), undated = idea();
+  assert.deepEqual([...freshTips([old, fresh, base, undated], now)], [fresh]);
+  assert.deepEqual([...freshTips([old, base], Date.parse("2027-01-05T00:00:00Z"))], [old]);
+  assert.equal(freshTips([old], now).size, 0);
+  assert.equal(freshTips([base], now).size, 0);
 });

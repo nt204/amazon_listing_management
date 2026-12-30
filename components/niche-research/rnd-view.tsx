@@ -3,7 +3,7 @@
 // Màn AI R&D: báo cáo mới nhất của từng store (API app/api/rnd, số do lib/rnd/store-agent tính).
 import { createContext, Fragment, useContext, useEffect, useId, useRef, useState } from "react";
 import { CaretDownIcon, CaretLeftIcon, CircleNotchIcon, LightbulbIcon, ListChecksIcon, MagnifyingGlassIcon, PackageIcon, QuestionIcon, ScalesIcon, ShoppingCartIcon, StorefrontIcon, TagIcon, WarningIcon, type Icon } from "@phosphor-icons/react";
-import { firstWords, ideaSections, sourceText, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
+import { firstWords, freshTips, ideaSections, sourceText, type AppIdea, type AppReport, type AppSample } from "@/lib/rnd/store-agent/app-report";
 import { EDGE_SOURCE, iqOf, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { DraftInfo } from "@/lib/rnd/store-agent/draft";
@@ -41,6 +41,8 @@ const ageText = (days: number | null) =>
   days == null ? "chưa rõ tuổi" : days <= 365 ? `${Math.max(1, Math.round(days / 30))} tháng tuổi` : `${(days / 365).toFixed(1)} năm tuổi`;
 const thumb = (url: string) => url.replace(/\._[^/]*_\.(jpg|png)$/i, "._AC_UL400_.$1");
 
+const NewTag = () => <span className="ml-1 align-super text-[9px]/[9px] font-bold text-red-600">NEW</span>;
+const DECISION_ORDER: IdeaDecision[] = ["Nên làm", "Test nhỏ", "Chưa đủ căn cứ"];
 const lastThree = (month: number) => (month > 3 ? `T${month - 2}–T${month}` : "3 tháng");
 /** Khoảng ngày quét của các mẫu đang hiện; bản cũ không ghi từng mẫu thì dùng ngày quét chung. */
 function scanText(samples: AppSample[], market: string | null): string | null {
@@ -395,7 +397,7 @@ function bothSides({ gates, base }: AppIdea): string {
 }
 
 /** Thứ tự đọc: kết luận → bốn điểm chấm → làm gì, rủi ro → số liệu làm chứng (store, khách tìm, Amazon). */
-function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; team: Choices }) {
+function IdeaDetail({ report, idea, fresh, team }: { fresh: boolean; report: AppReport; idea: AppIdea; team: Choices }) {
   // Gợi ý thêm sau ngày lập báo cáo mà không ghi ngày thì không mượn ngày của báo cáo
   const { sales, market } = idea.asOf ?? (idea.tip ? { sales: null, market: null } : { sales: report.openTo ?? null, market: report.marketDate });
   const selling = idea.direction === "hien_co" || idea.direction === "them_mau";
@@ -422,7 +424,7 @@ function IdeaDetail({ report, idea, team }: { report: AppReport; idea: AppIdea; 
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <h3 className="text-[18px]/[24px] font-bold text-slate-900">{idea.niche} × {idea.phoi}</h3>
           <Pill cls={look.pill}>{idea.label}</Pill>
-          {idea.tip && !choice && <span className="text-[12px]/[16px] text-slate-700">Gợi ý</span>}
+          {idea.tip && !choice && (fresh ? <NewTag /> : <span className="text-[12px]/[16px] text-slate-700">Gợi ý</span>)}
           {studied && <span className="text-[12px]/[16px] text-slate-700">Nghiên cứu ngày {day(studied)}</span>}
           <ExportButton key={`${idea.niche}|${idea.phoi}`} storeId={team.storeId} niche={idea.niche} phoi={idea.phoi} draft={team.draft} />
         </div>
@@ -651,8 +653,10 @@ const FitText = ({ portrait }: { portrait: AppReport["phoi"][number] }) => (
   <p><span className="font-bold text-slate-900">Hợp:</span> {portrait.fit.join(", ")}. <span className="font-bold text-slate-900">Không hợp:</span> {portrait.unfit.join(", ")}.</p>
 );
 
-function IdeaList({ report, review, choices, current, onOpen }: { report: AppReport; review: Review | null; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
-  const sections = ideaSections(report.ideas);
+function IdeaList({ report, fresh, review, choices, current, onOpen }: { report: AppReport; fresh: Set<AppIdea>; review: Review | null; choices: IdeaChoice[]; current: string; onOpen: (id: string) => void }) {
+  // Nên làm trước, Test nhỏ sau; cùng nhãn thì ý mới đứng trước. "Store đang bán" giữ thứ tự theo lãi
+  const rank = (i: AppIdea) => DECISION_ORDER.indexOf(i.decision) * 2 + (fresh.has(i) ? 0 : 1);
+  const sections = ideaSections(report.ideas).map((s) => (s.key === "store" ? s : { ...s, ideas: [...s.ideas].sort((a, b) => rank(a) - rank(b)) }));
   // Đặt ngay dưới "Thêm phôi cho ngách đang win"; store chưa có mục đó thì xuống cuối
   const after = sections.some((s) => s.key === "phoi") ? "phoi" : sections.at(-1)?.key;
   return (
@@ -673,7 +677,7 @@ function IdeaList({ report, review, choices, current, onOpen }: { report: AppRep
                 <li key={id}>
                   <button type="button" onClick={() => onOpen(id)} aria-current={active || undefined} title={i.label}
                     className={`flex w-full items-baseline justify-between gap-x-3 px-4 py-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#2D8952] ${active ? "bg-[#ECFDF5]" : "hover:bg-slate-50"}`}>
-                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choice} />{i.niche} × {i.phoi}{i.tip && !choice && <span className="ml-1.5 text-[11px] font-normal text-slate-700">Gợi ý</span>}</span>
+                    <span className={`min-w-0 text-slate-900 ${active ? "font-bold" : "font-medium"}`}><ChoiceMark choice={choice} />{i.niche} × {i.phoi}{i.tip && !choice && (fresh.has(i) ? <NewTag /> : <span className="ml-1.5 text-[11px] font-normal text-slate-700">Gợi ý</span>)}</span>
                     <span className={`shrink-0 whitespace-nowrap text-[12px] font-semibold ${DECISION_TEXT[i.decision]}`}>{SHORT_LABEL[i.label] ?? i.label}</span>
                   </button>
                 </li>
@@ -735,6 +739,8 @@ function StockFold({ stock }: { stock: StockAlert[] }) {
 }
 
 function Report({ report, reviewed, draft, onReviewed, team }: { report: AppReport; reviewed: Record<string, string>; draft: DraftInfo | null; onReviewed: () => void; team: Choices }) {
+  const [now] = useState(() => Date.now());
+  const fresh = freshTips(report.ideas, now);
   const review = useReview(team.storeId, draft, onReviewed);
   const { same = [], goods = [] } = (!draft?.note.added.length && draft?.note) || {};
   const p = report.products;
@@ -776,12 +782,12 @@ function Report({ report, reviewed, draft, onReviewed, team }: { report: AppRepo
       {!!report.stock?.length && <StockFold stock={report.stock} />}
       {idea && (
         <div className="grid items-start gap-3 lg:grid-cols-[320px_minmax(0,1fr)] xl:grid-cols-[384px_minmax(0,1fr)]">
-          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} review={review} choices={team.choices} current={doubt ? reviewId(doubt) : idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
+          <div className={`min-w-0 lg:sticky lg:top-3 ${listOnPhone ? "" : "hidden lg:block"}`}><IdeaList report={report} fresh={fresh} review={review} choices={team.choices} current={doubt ? reviewId(doubt) : idOf(idea)} onOpen={(id) => { setOpenId(id); setListOnPhone(false); }} /></div>
           <div ref={detail} className={`min-w-0 scroll-mt-3 ${listOnPhone ? "hidden lg:block" : ""}`}>
             <button type="button" onClick={() => setListOnPhone(true)} className="mb-2 inline-flex items-center gap-1 py-1 font-medium text-[#236E41] lg:hidden">
               <CaretLeftIcon size={14} aria-hidden="true" /> Danh sách ý
             </button>
-            {review && doubt ? <ReviewDetail review={review} item={doubt} /> : <IdeaDetail key={idOf(idea)} report={report} idea={idea} team={team} />}
+            {review && doubt ? <ReviewDetail review={review} item={doubt} /> : <IdeaDetail key={idOf(idea)} report={report} idea={idea} fresh={fresh.has(idea)} team={team} />}
           </div>
         </div>
       )}

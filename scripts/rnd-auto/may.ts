@@ -3,7 +3,8 @@ import { execFileSync, spawn } from "node:child_process";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
-import { nextStore, readConfig, whyIdle, type AutoState, type QueueStore } from "../../lib/rnd/store-agent/auto";
+import { nextStore, readConfig, slotOf, whyIdle, type AutoState, type QueueStore } from "../../lib/rnd/store-agent/auto";
+import { tipCounts } from "../../lib/rnd/store-agent/auto-waiting";
 import { batchesOf, runResult, stepOf, weekOf, whyEnded } from "../../lib/rnd/store-agent/auto-files";
 
 const ROOT = join("output", "rnd-store"), LOGS = join(ROOT, "_nhat-ky");
@@ -59,7 +60,7 @@ function open(store: string, c: ReturnType<typeof readConfig>) {
   void _own;
   const run = spawn("bash", ["scripts/rnd-auto/dem.sh", `--store=${store}`, "--gui"], {
     detached: true, stdio: ["ignore", fd, fd],
-    env: { ...env, RND_AUTO_CAP: String(c.cap), RND_AUTO_USD: String(c.usd), RND_AUTO_MODEL: c.model, RND_AUTO_EFFORT: c.effort, RND_AUTO_CHO: String(c.maxWaiting || 9999), ...(c.bestFirst ? { RND_TOT_TRUOC: "1" } : {}) },
+    env: { ...env, RND_AUTO_CAP: String(c.cap), RND_AUTO_USD: String(c.usd), RND_AUTO_MODEL: c.model, RND_AUTO_EFFORT: c.effort, RND_AUTO_CHO: "9999", ...(c.bestFirst ? { RND_TOT_TRUOC: "1" } : {}) },
   });
   closeSync(fd);
   const mine: Child = { store, log, exit: null };
@@ -82,11 +83,31 @@ async function closed(done: Child, storeId: string) {
   await sql`UPDATE rnd_agent_stores SET note = ${end.note}, blocked = ${count >= 3} WHERE store_id = ${storeId}`;
 }
 
+/** Tới lịch thì thêm một đợt; store đang có đợt chờ thì thôi. */
+async function schedule(config: ReturnType<typeof readConfig>) {
+  const rows = await sql<{ id: string; name: string; days: number[]; last: string | null }[]>`
+    SELECT s.id, s.name, a.days, a.last_slot::text AS last FROM rnd_agent_stores a JOIN stores s ON s.id = a.store_id WHERE s.status = 'active' AND cardinality(a.days) > 0`;
+  for (const r of rows) {
+    const slot = slotOf(r.days, config.startAt, new Date(), r.last);
+    if (!slot) continue;
+    const day = slot.date.slice(5).split("-").reverse().join("/");
+    let note: string | null = slot.state === "missed" ? `Lỡ lịch ${day}, máy không chạy` : null;
+    if (!note && config.maxWaiting) {
+      const t = await tipCounts(sql, r.id), waiting = t.tips - t.approved - t.rejected;
+      if (waiting > config.maxWaiting) note = `Nghỉ lịch ${day}, còn ${waiting} ý chưa duyệt`;
+    }
+    if (note) await sql`UPDATE rnd_agent_stores SET last_slot = ${slot.date}, note = ${note} WHERE store_id = ${r.id}`;
+    else await sql`UPDATE rnd_agent_stores SET last_slot = ${slot.date}, todo = greatest(todo, 1), note = NULL, blocked = false WHERE store_id = ${r.id}`;
+    say(`${r.name}: ${note ?? `tới lịch ${day}, thêm một đợt`}`);
+  }
+}
+
 async function tick() {
   const [settings] = await sql<{ value: unknown }[]>`SELECT value FROM agent_settings WHERE key = 'rnd_agent'`;
   const config = readConfig(settings?.value);
   const stores = await sql<Array<QueueStore & { id: string }>>`SELECT s.id, s.name, a.ord, a.todo, a.blocked FROM rnd_agent_stores a JOIN stores s ON s.id = a.store_id WHERE s.status = 'active'`;
   for (const s of stores) await report(s);
+  if (config.enabled) await schedule(config);
   if (child && child.exit != null) { const done = child; child = null; await closed(done, stores.find((s) => s.name === done.store)!.id); return tick2(config, true); }
   return tick2(config, false);
 }

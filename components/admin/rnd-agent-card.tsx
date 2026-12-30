@@ -3,7 +3,7 @@
 // Khung Agent R&D ở Cài đặt → AI Agent: máy đang làm gì, từng store ra bao nhiêu ý, chỉnh số đợt và cấu hình.
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ArrowUpIcon, CaretDownIcon, MinusIcon, PlusIcon } from "@phosphor-icons/react";
-import { AUTO_EFFORTS, AUTO_MODELS, AUTO_RANGE, OFFLINE_MS, type AutoConfig } from "@/lib/rnd/store-agent/auto";
+import { AUTO_EFFORTS, AUTO_MODELS, AUTO_RANGE, DAY_NAMES, OFFLINE_MS, type AutoConfig } from "@/lib/rnd/store-agent/auto";
 import type { AutoOverview, AutoStore } from "@/lib/rnd/store-agent/auto-store";
 import { getJson, num, when } from "./agent-run-details";
 
@@ -76,17 +76,17 @@ export function RndAgentCard() {
       {error && <p role="alert" className="border-b border-rose-100 bg-rose-50 px-4 py-2.5 text-[13px] font-semibold text-rose-800 sm:px-5">{error}</p>}
       {data && config && <ConfigForm key={JSON.stringify(data.config)} config={data.config} busy={busy} onSave={save} />}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[860px] text-[13px]">
+        <table className="w-full min-w-[1080px] text-[13px]">
           <thead className="bg-slate-50/70">
             <tr className="border-b border-slate-200">
-              {["Store", "Đợt xong", "Cặp đã xét", "Ý giữ", "Team làm / bỏ / chưa chọn", "Phút / đợt", "Chi phí / đợt", "Cặp còn lại", "Đợt cần chạy"].map((h) => <th key={h} className={TH}>{h}</th>)}
+              {["Store", `Lịch ${data ? `${data.config.startAt}h` : ""}`, "Đợt cần chạy", "Đợt xong", "Cặp đã xét", "Ý giữ", "Team làm / bỏ / chưa chọn", "Phút / đợt", "Chi phí / đợt", "Cặp còn lại"].map((h) => <th key={h} className={TH}>{h}</th>)}
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
-            {!stores.length && <tr><td colSpan={9} className="px-3 py-8 text-center text-slate-500">{data ? "Máy chạy chưa gửi số liệu." : error ? "Không tải được." : "Đang tải..."}</td></tr>}
+            {!stores.length && <tr><td colSpan={10} className="px-3 py-8 text-center text-slate-500">{data ? "Máy chạy chưa gửi số liệu." : error ? "Không tải được." : "Đang tải..."}</td></tr>}
             {stores.map((s, index) => (
               <StoreRows key={s.id} s={s} busy={busy} open={open === s.id} running={data?.state?.running?.store === s.name}
-                onOpen={() => setOpen(open === s.id ? null : s.id)} onTodo={(todo) => void save({ storeId: s.id, todo })} onRaise={index ? () => raise(index) : null} />
+                onOpen={() => setOpen(open === s.id ? null : s.id)} onTodo={(todo) => void save({ storeId: s.id, todo })} onDays={(days) => void save({ storeId: s.id, days })} onRaise={index ? () => raise(index) : null} />
             ))}
           </tbody>
         </table>
@@ -95,7 +95,7 @@ export function RndAgentCard() {
   );
 }
 
-function StoreRows({ s, busy, open, running, onOpen, onTodo, onRaise }: { s: AutoStore; busy: boolean; open: boolean; running: boolean; onOpen: () => void; onTodo: (todo: number) => void; onRaise: (() => void) | null }) {
+function StoreRows({ s, busy, open, running, onOpen, onTodo, onDays, onRaise }: { onDays: (days: number[]) => void; s: AutoStore; busy: boolean; open: boolean; running: boolean; onOpen: () => void; onTodo: (todo: number) => void; onRaise: (() => void) | null }) {
   const done = s.batches.filter((b) => b.finishedAt), checked = sum(done.map((b) => b.pairs)), kept = sum(done.map((b) => b.kept));
   const mean = (key: "minutes" | "cost") => { const list = done.filter((b) => b[key]); return list.length ? sum(list.map((b) => b[key])) / list.length : null; };
   const time = mean("minutes");
@@ -109,13 +109,15 @@ function StoreRows({ s, busy, open, running, onOpen, onTodo, onRaise }: { s: Aut
           {s.note && <span className={`block max-w-[260px] truncate pl-5 text-[12px] font-semibold ${s.blocked ? "text-rose-700" : "text-amber-800"}`} title={s.note}>{s.note}</span>}
           {s.blocked && <button type="button" disabled={busy} onClick={() => onTodo(Math.max(1, s.todo))} className="ml-5 cursor-pointer text-[12px] font-bold text-indigo-700 hover:underline">Thử lại</button>}
         </td>
-        <td className={TD}>{num(done.length)}</td>
-        <td className={TD}>{num(checked)}</td>
-        <td className={`${TD} font-bold`}>{num(kept)}{checked > 0 && <span className="ml-1 font-medium text-slate-500">({Math.round((kept / checked) * 100)}%)</span>}</td>
-        <td className={TD}>{num(s.approved)} / {num(s.rejected)} / {num(Math.max(0, s.tips - s.approved - s.rejected))}</td>
-        <td className={TD}>{time == null ? "—" : num(Math.round(time))}</td>
-        <td className={TD}>{usd(mean("cost"))}</td>
-        <td className={TD}>{s.rest == null ? "—" : num(s.rest)}</td>
+        <td className={TD}>
+          <span className="inline-flex gap-0.5" role="group" aria-label={`Lịch chạy ${s.name}`}>
+            {DAY_NAMES.map((name, i) => {
+              const on = s.days.includes(i + 1);
+              return <button key={name} type="button" aria-pressed={on} disabled={busy} onClick={() => onDays(on ? s.days.filter((d) => d !== i + 1) : [...s.days, i + 1])}
+                className={`h-7 w-7 cursor-pointer rounded-md text-[11px] font-bold disabled:cursor-wait ${on ? "bg-indigo-600 text-white hover:bg-indigo-700" : "text-slate-500 hover:bg-slate-100"}`}>{name}</button>;
+            })}
+          </span>
+        </td>
         <td className={TD}>
           <span className="inline-flex items-center gap-1">
             <button type="button" className={ICON} disabled={busy || !onRaise} onClick={() => onRaise?.()} aria-label={`Cho ${s.name} chạy trước`} title="Chạy trước"><ArrowUpIcon size={14} weight="bold" /></button>
@@ -124,9 +126,16 @@ function StoreRows({ s, busy, open, running, onOpen, onTodo, onRaise }: { s: Aut
             <button type="button" className={ICON} disabled={busy || s.todo >= 50} onClick={() => onTodo(s.todo + 1)} aria-label={`Thêm một đợt cho ${s.name}`}><PlusIcon size={14} weight="bold" /></button>
           </span>
         </td>
+        <td className={TD}>{num(done.length)}</td>
+        <td className={TD}>{num(checked)}</td>
+        <td className={`${TD} font-bold`}>{num(kept)}{checked > 0 && <span className="ml-1 font-medium text-slate-500">({Math.round((kept / checked) * 100)}%)</span>}</td>
+        <td className={TD}>{num(s.approved)} / {num(s.rejected)} / {num(Math.max(0, s.tips - s.approved - s.rejected))}</td>
+        <td className={TD}>{time == null ? "—" : num(Math.round(time))}</td>
+        <td className={TD}>{usd(mean("cost"))}</td>
+        <td className={TD}>{s.rest == null ? "—" : num(s.rest)}</td>
       </tr>
       {open && (
-        <tr><td colSpan={9} className="bg-slate-50/60 px-4 py-3 sm:px-8">
+        <tr><td colSpan={10} className="bg-slate-50/60 px-4 py-3 sm:px-8">
           {!s.batches.length ? <p className="text-slate-600">Chưa chạy đợt nào.</p> : (
             <table className="w-full max-w-[760px] text-[13px]">
               <thead><tr>{["Bắt đầu", "Xong", "Cặp", "Ý giữ", "Để sau", "Phút AI", "Chi phí"].map((h) => <th key={h} className={TH}>{h}</th>)}</tr></thead>
@@ -162,22 +171,23 @@ function ConfigForm({ config, busy, onSave }: { config: AutoConfig; busy: boolea
       <select value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} className={`${FIELD} mt-1 block`}>{Object.entries(options).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>
     </label>
   );
-  const hour = (key: "from" | "to", label: string) => (
+  const hour = (key: "from" | "to" | "startAt", label: string) => (
     <select aria-label={label} value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: Number(e.target.value) })} className={FIELD}>{Array.from({ length: 24 }, (_, h) => <option key={h} value={h}>{h}h</option>)}</select>
   );
   const allDay = draft.from === draft.to;
   return (
     <form className="flex flex-wrap items-end gap-x-6 gap-y-4 border-b border-slate-200 bg-slate-50/60 px-4 py-4 sm:px-5" onSubmit={(e) => { e.preventDefault(); if (valid && Object.keys(patch).length) void onSave(patch); }}>
-      <fieldset className="text-[12px] font-semibold text-slate-600"><legend>Giờ chạy</legend>
+      <fieldset className="text-[12px] font-semibold text-slate-600"><legend>Giờ được chạy</legend>
         <span className="mt-1 flex items-center gap-1.5">
-          <select aria-label="Giờ chạy" value={allDay ? "day" : "range"} onChange={(e) => setDraft({ ...draft, ...(e.target.value === "day" ? { from: 0, to: 0 } : { from: 19, to: 7 }) })} className={FIELD}><option value="day">Cả ngày</option><option value="range">Theo giờ</option></select>
+          <select aria-label="Giờ được chạy" value={allDay ? "day" : "range"} onChange={(e) => setDraft({ ...draft, ...(e.target.value === "day" ? { from: 0, to: 0 } : { from: 19, to: 7 }) })} className={FIELD}><option value="day">Cả ngày</option><option value="range">Theo giờ</option></select>
           {!allDay && <>{hour("from", "Từ")} tới {hour("to", "Đến")}</>}
         </span>
       </fieldset>
+      <fieldset className="text-[12px] font-semibold text-slate-600"><legend>Lịch bắt đầu</legend><span className="mt-1 block">{hour("startAt", "Lịch bắt đầu lúc")}</span></fieldset>
       {field("cap", "Mỗi đợt", "cặp")}
       {field("usd", "Tối đa mỗi đợt", "$")}
       {field("weekPct", "Dừng khi hạn mức tuần tới", "%")}
-      {field("maxWaiting", "Nghỉ khi ý chưa duyệt quá", value.maxWaiting === 0 ? "ý (0 = không nghỉ)" : "ý")}
+      {field("maxWaiting", "Nghỉ lịch khi ý chưa duyệt quá", value.maxWaiting === 0 ? "ý (0 = không nghỉ)" : "ý")}
       {pick("model", "Model", AUTO_MODELS)}
       {pick("effort", "Mức suy nghĩ", AUTO_EFFORTS)}
       <label className="flex h-9 items-center gap-2 text-[13px] font-semibold text-slate-700"><input type="checkbox" checked={draft.bestFirst} onChange={(e) => setDraft({ ...draft, bestFirst: e.target.checked })} className="h-4 w-4 accent-indigo-600" />Cặp tốt trước</label>
