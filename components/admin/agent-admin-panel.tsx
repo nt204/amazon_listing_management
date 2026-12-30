@@ -15,6 +15,7 @@ import {
   XIcon,
 } from "@phosphor-icons/react";
 import { AgentRunDetails, AgentRunMetadata, API, ChannelBadge, getJson, num, seconds, StatusBadge, when, type RunDetail } from "./agent-run-details";
+import { RndAgentCard } from "./rnd-agent-card";
 import type { AgentOverview, AgentRunListItem } from "@/lib/agents/admin";
 import type { AgentSettings, LarkRouterMode, NumberCheckMode } from "@/lib/agents/settings";
 
@@ -278,6 +279,8 @@ export function AgentAdminPanel() {
           </details>
         ) : null}
       </section>
+
+      <RndAgentCard />
 
       <section className={CARD}>
         <div className={CARD_HEAD}>

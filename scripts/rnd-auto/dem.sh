@@ -36,7 +36,10 @@ T() { bash scripts/rnd-store.sh "$@" --store="$s" </dev/null; }
 gui() {
   T soat --ban=dem || { echo "(!) $s còn mâu thuẫn, chưa đưa ý lên app."; return 1; }
   T chup --ban=dem || echo "(!) $s chưa có đủ biểu đồ Helium 10, lượt sau chụp bù."
-  T nhap --ban=dem --thang || { echo "(!) $s chưa đưa được ý lên app."; return 1; }
+  # Đứt kết nối giữa chừng thì thử lại: ghi là một giao dịch, gửi lại không bị trùng
+  local lan
+  for lan in 1 2 3; do T nhap --ban=dem --thang && return 0; [ "$lan" -eq 3 ] || sleep 20; done
+  echo "(!) $s chưa đưa được ý lên app."; return 1
 }
 # Hết đợt này tới đợt khác. Đợt phải gửi xong mới mở được đợt kế nên --het luôn gửi. Ba lần hỏng liền thì dừng store này
 chay_het() {
