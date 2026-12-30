@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { MarketAsin, PairResult, Verdict } from "../lib/rnd/store-agent/core";
 import { kindOf, UNKNOWN_KIND } from "../lib/rnd/store-agent/niche-kinds";
-import { byNiche, coverageLine, hasEvidence, hasSearchers, undecided, worthAi } from "../lib/rnd/store-agent/coverage";
+import { askWeak, byNiche, coverageLine, hasEvidence, hasSearchers, undecided, worthAi } from "../lib/rnd/store-agent/coverage";
 import { pairId, reviewNeed, splitNiches, type HistoryRow } from "../lib/rnd/store-agent/history";
 import { kindRecord, nicheKey, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 
@@ -172,9 +172,16 @@ test("lúc lưu ý: thiếu người tìm thì chặn, trừ khi người mua đ
 test("chỉ đưa AI nhóm tốt: lượt tìm quà chung không đủ", () => {
   const item = (x: Partial<ScanItem> = {}) => ({ direction: "phoi_moi", like: { win: 0, tested: 0 }, item: 0, gift: 99999, paid: 0, strongHere: 9, ...x }) as ScanItem;
   assert.equal(worthAi(item(), rule), false);
-  assert.equal(worthAi(item({ item: 50 }), rule), true);
-  assert.equal(worthAi(item({ item: 50, gift: 0, strongHere: 1 }), rule), false);
+  assert.equal(worthAi(item({ item: 100 }), rule), true);
+  assert.equal(worthAi(item({ item: 100, gift: 0, strongHere: 1 }), rule), false);
   assert.equal(worthAi(item({ paid: 5 }), rule), true);
   assert.equal(worthAi(item({ like: { win: 3, tested: 4 } as ScanItem["like"] }), rule), true);
   for (const x of [{ direction: "them_mau" as const }, { reopened: true }, { waiting: true }]) assert.equal(worthAi(item(x), rule), true);
+});
+
+test("cặp yếu chưa tra câu ngách + món thì phải tra; tra rồi thì thôi", () => {
+  const weak = [{ niche: "wife", phoi: "bowl", item: 0, gift: 9 }, { niche: "singer", phoi: "11oz ceramic mug", item: 0, gift: 9 }, { niche: "nurse", phoi: "bowl", item: 300, gift: 0 }] as ScanItem[];
+  const asks = askWeak(weak, { singer: 'singer|"karaoke"' }, new Set(["wife bowl"]));
+  assert.deepEqual(asks.map((u) => u.niche), ["singer"]);
+  assert.ok(asks[0].ask.includes("singer mug") && asks[0].ask.includes("karaoke mug"));
 });

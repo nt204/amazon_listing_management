@@ -4,6 +4,7 @@ import { designClosed, pairId, splitNiches, type HistoryRow } from "./history";
 import { CROWD_LIMIT, ENOUGH_TESTED, type DemandRule } from "./core";
 import { UNKNOWN_KIND } from "./niche-kinds";
 import { nicheKey, PAID_ENOUGH, phoiMarket, type ScanItem } from "./scan";
+import { askPhrases, type UnknownPair } from "./scan-phoi";
 
 /** Món mới có từ chừng này mẫu bán chạy thì ngách đang win có mua món đó. */
 const STRONG_ENOUGH = 1;
@@ -32,6 +33,16 @@ export function hasEvidence(i: ScanItem, minPaid = PAID_ENOUGH): boolean {
 export const hasSearchers = (d: { item: number; gift: number }, rule: DemandRule, sure: { paid: number; proven: boolean; strong: number }): boolean =>
   d.item >= rule.item * 0.2 || d.gift >= rule.gift || sure.proven || sure.paid >= PAID_ENOUGH || sure.strong >= MANY_STRONG;
 
+/** Từ chừng này lượt/tháng mới coi là có người gọi đúng món. */
+const ASKED_FOR = 100;
+/**
+ * Cặp yếu chưa ai tra câu "ngách + món": phải tra rồi mới biết là yếu thật. Kho trống không có nghĩa là không ai tìm
+ * (đo 30/12/2026: 40/105 cặp yếu lấy mẫu ở 3 store có người gọi đúng món khi tra Helium 10).
+ */
+export function askWeak(weak: ScanItem[], nicheText: Record<string, string>, asked: ReadonlySet<string>): UnknownPair[] {
+  return weak.filter((i) => i.item < ASKED_FOR).map((i) => ({ phoi: i.phoi, niche: i.niche, gift: i.gift, ask: askPhrases(nicheText[i.niche] ?? i.niche, i.phoi).filter((k) => !asked.has(k)) })).filter((u) => u.ask.length > 0);
+}
+
 /**
  * Cặp đáng tốn công AI (user chốt 30/12/2026: chỉ làm nhóm này). Đủ người tìm, và có người gọi đúng món, hoặc khách của store đã mua, hoặc kiểu ngách win từ 3/4.
  * Chỉ có lượt tìm quà chung ("gifts for wife") thì phôi nào cũng đạt: hai đợt đầu của MALFIRST chỉ 2/127 cặp như vậy ra ý dùng được, nhóm này 13/79.
@@ -39,7 +50,7 @@ export const hasSearchers = (d: { item: number; gift: number }, rule: DemandRule
 export function worthAi(i: ScanItem, rule: DemandRule, minPaid = PAID_ENOUGH): boolean {
   if (i.direction === "them_mau" || i.reopened || i.waiting || i.paid >= minPaid) return true;
   const proven = i.like.tested >= ENOUGH_TESTED && i.like.win * 4 >= i.like.tested * 3;
-  return proven || (i.item > 0 && hasSearchers(i, rule, { paid: i.paid, proven, strong: i.strongHere ?? 0 }));
+  return proven || (i.item >= ASKED_FOR && hasSearchers(i, rule, { paid: i.paid, proven, strong: i.strongHere ?? 0 }));
 }
 
 /** Gộp theo ngách: glass, acrylic, ceramic ornament của cùng một ngách chỉ phải nghĩ một lần. */
