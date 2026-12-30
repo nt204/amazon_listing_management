@@ -1,12 +1,14 @@
 #!/bin/bash
 # Máy chạy Agent R&D: giữ đường hầm tới DB server và chạy may.ts, đứt thì tự nối lại. Bật tắt, số đợt, cấu hình: Cài đặt → AI Agent trên web.
-#   nohup bash scripts/rnd-auto/may.sh >> output/rnd-store/_nhat-ky/may.log 2>&1 &
+#   perl -MPOSIX=setsid -e 'fork and exit; setsid; exec @ARGV' bash -c 'exec bash scripts/rnd-auto/may.sh >> output/rnd-store/_nhat-ky/may.log 2>&1 < /dev/null'
 # Tắt máy chạy này không cắt đợt đang làm dở.
 cd "$(dirname "$0")/../.." || exit 1
 for p in "$HOME/.local/bin" "$HOME/.local/nodejs24/bin" /opt/homebrew/bin; do [ -d "$p" ] && PATH="$PATH:$p"; done; export PATH
 PIDF=output/rnd-store/_nhat-ky/may.pid
 if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then echo "Máy chạy đã mở (pid $(cat "$PIDF"))."; exit 0; fi
 echo $$ > "$PIDF"; trap 'rm -f "$PIDF"' EXIT
+# Máy ngủ thì không nhận được lệnh từ web
+command -v caffeinate >/dev/null && caffeinate -i -s -w $$ >/dev/null 2>&1 &
 HOST="${RND_SSH_HOST:-root@167.233.26.87}"
 while :; do
   PORT=$((20000 + RANDOM % 20000))
