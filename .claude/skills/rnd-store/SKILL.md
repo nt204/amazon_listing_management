@@ -15,6 +15,10 @@ Thấy người ta bán được một phôi cho một ngách thì **chưa nhả
 
 Mỗi ý phải trả lời được bốn câu, theo đúng thứ tự: store có làm được kiểu này không → còn ít người bán không → khách có tìm không → mẫu của mình khác gì mẫu đang bán chạy.
 
+## Ngách đã phân theo team
+
+Team giữ ngách mạnh nào thì ghi ở Google Sheet (link trong `config/niche-teams.json`), user giao 30/12/2026 để các team không tranh nhau. `quet` đọc sheet mỗi lần và không đưa ra cặp thuộc ngách của team khác, kể cả thêm mẫu cho cặp store đang bán; `nhap` cũng giữ lại ý như vậy, không đưa lên app. Ngách không có trong sheet là ngách mới, mọi team đều được làm. Đổi phân công thì sửa trên sheet, không sửa code. Cách so tên ngách: `lib/rnd/store-agent/niche-teams.ts`.
+
 ## Bốn luật
 
 1. **Không dùng dữ liệu store khác.** Không gõ tên store khác vào lệnh, không mở thư mục `output/rnd-store/` của store khác, không viết "store kia đã win". Dữ liệu dùng chung chỉ có thị trường: crawl Amazon và Helium 10. Ngoại lệ duy nhất (user duyệt 28/12/2026): phí FBA và cân nặng của phôi mà store chưa bán, do `save` tự lấy và ghi tên store cho số. Không mượn số bán, giá vốn hay quảng cáo.

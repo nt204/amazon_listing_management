@@ -1,0 +1,9 @@
+{
+  "_comment": [
+    "Sheet phân ngách mạnh theo team để các store không tranh nhau. Agent R&D đọc sheet mỗi lần quét, đổi trên sheet là lần quét sau áp dụng.",
+    "Ngách không có trong sheet là ngách mới: mọi team đều được làm.",
+    "extraStores: store chưa ghi trong dòng tên team của sheet."
+  ],
+  "csv": "https://docs.google.com/spreadsheets/d/1xmXWZepr3wcStoSWkhnBSJ3WO-qhsXW1vhwCG8eIdcM/export?format=csv&gid=1866290097",
+  "extraStores": { "EKASPEEK": 3 }
+}

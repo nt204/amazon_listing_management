@@ -59,6 +59,7 @@ import { askWeak, byNiche, coverageLine, DIRECTIONS, hasEvidence, hasSearchers, 
 import { choicesOf, DESIGN_REASON, designClosed, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
 import { BATCH_PAIRS, takeBatch, tierOf } from "../lib/rnd/store-agent/batch";
+import { lockedBy, parseNicheTeams, type NicheTeam } from "../lib/rnd/store-agent/niche-teams";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
 import { doubtsOf } from "../lib/rnd/store-agent/doubt";
 import { joinNotes, type DraftNote, type Goods } from "../lib/rnd/store-agent/draft";
@@ -886,8 +887,33 @@ async function winTitles(store: { id: string; dir: string }, products: ProductRe
 }
 
 /** Quét hết ngách × phôi đang win của store. Đọc file đã tải về, không tốn AI và quota. */
+/** Bảng phân ngách theo team. Đọc sheet mỗi lần; không đọc được thì dùng bản lần trước, chưa có bản nào thì dừng để không đề xuất lấn ngách. */
+async function nicheTeams(): Promise<NicheTeam[]> {
+  const config = JSON.parse(readFileSync("config/niche-teams.json", "utf8")) as { csv: string; extraStores: Record<string, number> };
+  const cache = join(ROOT, "_market", "ngach-team.csv");
+  try {
+    const res = await fetch(config.csv, { signal: AbortSignal.timeout(20_000) });
+    if (!res.ok) throw new Error(`Google Sheet trả ${res.status}`);
+    const text = await res.text();
+    const teams = parseNicheTeams(text, config.extraStores);
+    writeFileSync(cache, text);
+    return teams;
+  } catch (error) {
+    const why = error instanceof Error ? error.message : String(error);
+    if (!existsSync(cache)) throw new Error(`Không đọc được sheet phân ngách: ${why}`);
+    console.log(`(!) Không đọc được sheet phân ngách (${why}), dùng bản đọc lần trước.`);
+    return parseNicheTeams(readFileSync(cache, "utf8"), config.extraStores);
+  }
+}
+/** In ngách bị khoá, gộp theo team: "team 2: pickleball 4, golf 2". */
+function lockedLine(pairs: Array<{ niche: string; by: number[] }>): string {
+  const groups = Object.entries(Object.groupBy(pairs, (p) => p.by.join(", ")));
+  return groups.map(([team, list]) => `team ${team}: ${Object.entries(Object.groupBy(list!, (p) => p.niche)).sort((a, b) => b[1]!.length - a[1]!.length).map(([n, l]) => `${n} ${l!.length}`).join(", ")}`).join("; ");
+}
+
 async function scanCommand() {
   const store = await storeOf();
+  const teams = await nicheTeams();
   const { pairs, products } = await loadStore(store);
   const { terms: bought } = await loadBought(store, products);
   const file = join(editionDir(store.dir), "ideas.json");
@@ -932,25 +958,33 @@ async function scanCommand() {
     const openDesigns = designs.filter((i) => !designClosed(history.get(pairId(i.phoi, nicheKey(i.niche))), now)).map((i) => { const row = history.get(pairId(i.phoi, nicheKey(i.niche))); return row?.by_team && row.status === "new" ? { ...i, reopened: true } : i; });
     return { need: new Map<ScanItem, string | null>(report.items.map((i) => { const key = pairId(i.phoi, nicheKey(i.niche)); return [i, waiting.get(key) ?? reviewNeed(history.get(key), i, now)]; })), first: before.size === 0, openDesigns };
   });
-  const open = report.items.filter((i) => need.get(i));
   const again = (i: ScanItem) => need.get(i) === "team mở lại";
+  // Ngách đã phân cho team khác thì không đưa AI, kể cả thêm mẫu cho cặp đang bán. Người duyệt tự mở lại thì vẫn đưa
+  const locked: Array<{ niche: string; phoi: string; by: number[] }> = [];
+  const free = (i: ScanItem) => {
+    const by = again(i) || i.reopened ? null : lockedBy(i.niche, store.name, teams);
+    if (by) locked.push({ niche: i.niche, phoi: i.phoi, by });
+    return !by;
+  };
+  const open = report.items.filter((i) => need.get(i) && free(i));
   const passed: ScanItem[] = open.filter((i) => hasEvidence(i, minPaid) || again(i) || need.get(i)!.startsWith("để sau")).map((i) => Object.assign(i, again(i) && { reopened: true }, need.get(i)!.startsWith("để sau") && { waiting: true })).sort((a, b) => b.score - a.score);
   // Cặp chỉ dựa vào lượt tìm quà chung thì cất riêng, không đưa AI và không ghi là đã bỏ. Muốn xét cả nhóm này: --ca-yeu
   const top = args.includes("--ca-yeu") ? [...passed] : passed.filter((i) => worthAi(i, rule, minPaid));
   const weak = passed.filter((i) => !top.includes(i));
   const toAsk = askWeak(weak, saved.nicheText ?? {}, new Set(Object.keys(loadAsked())));
-  top.unshift(...openDesigns);
+  top.unshift(...openDesigns.filter(free));
   // Lần quét đầu thì cặp nào cũng mới, ghi ra không giúp gì
   const why = (i: ScanItem) => (first && need.get(i) === "mới" ? "" : need.get(i) ?? "");
   const sups = loadSups();
   const supOf = (i: ScanItem) => (sups ? supShort(sups, i.phoi) : "chưa đọc file sup");
   const lane = { mua: "Khách đã gõ rồi mua", win: "Kiểu store đang win", thu: "Kiểu thử mới" };
-  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: [...cross.unknown, ...toAsk], designs, top, weak }, null, 1));
+  writeFileSync(join(store.dir, "scan.json"), JSON.stringify({ store: store.name, rule, ...report, phoiSteps: cross.steps, auto: cross.auto, unlisted: cross.unlisted, unknown: [...cross.unknown.filter((u) => !lockedBy(u.niche, store.name, teams)), ...toAsk], designs, top, weak, locked }, null, 1));
   const cell = (v: unknown) => `"${String(v).replace(/"/g, '""')}"`;
   writeFileSync(join(store.dir, "scan.csv"), "\ufeff" + [["Hướng", "Nhóm", "Phôi", "Ngách", "Kiểu ngách", "Store win / đã thử kiểu này", "Mẫu đang bán", "Lượt tìm đúng món", "Lượt tìm quà", "Đủ mức lượt tìm", "Khách gõ tên này rồi mua phôi này của store (đơn 60 ngày)", "Ngách đang win trên phôi", `Mẫu của món này bán từ ${STRONG_SALES}/tháng`, "Bán được ở ngách cùng kiểu", "Phôi có sẵn chưa", "Sup, giá vốn, MOQ", "Từ khoá", "Vì sao đưa ra"],
     ...top.map((i) => [DIRECTION_VI[i.direction], lane[i.lane], i.phoi, i.niche, i.kind, `${i.like.win} trên ${i.like.tested}`, i.crowd, i.item, i.gift, i.enough ? "đủ" : "thiếu", i.paid, (i.winsOn ?? []).join(", "), i.strongHere ?? "", (i.soldAt ?? []).join(", "), i.source ? sourceText(i.source) : "", supOf(i), i.keywords.join(", "), why(i)])]
     .map((r) => r.map(cell).join(",")).join("\n"));
   console.log(`${store.name} · mức lượt tìm: món ${fmt(rule.item)}, quà ${fmt(rule.gift)}${rule === set ? "" : " (tự tính từ các cặp đang win)"}`);
+  if (locked.length) console.log(`Không đưa ra ${locked.length} cặp vì ngách đã phân cho team khác (${lockedLine(locked)})`);
   console.log("== Kiểu ngách store đã thử (phôi | kiểu | win/đã có kết quả)");
   for (const k of report.kinds.filter((x) => x.tested >= 3).sort((a, b) => b.win / b.tested - a.win / a.tested)) line(k.phoi, k.kind, `${k.win}/${k.tested}`);
   console.log("\n== Rơi ở bước nào (phôi | xét | đã làm | kiểu hay thua | đông | ít người tìm | còn)");
@@ -1347,7 +1381,7 @@ async function draftCommand() {
   const store = await storeOf();
   if (!opt("ban")) throw new Error("Cần --ban=<tên>: bản nháp là phần làm thêm, gộp vào bản đang dùng.");
   const dir = editionDir(store.dir);
-  const extra = readReport(dir);
+  let extra = readReport(dir);
   if (!extra) throw new Error("Chưa có báo cáo — chạy save trước.");
   if (extra.store !== store.name) throw new Error(`File của store "${extra.store}", không phải ${store.name}.`);
   if (statSync(join(dir, "ideas.json")).mtimeMs > statSync(join(dir, "app.json")).mtimeMs) throw new Error("ideas.json mới hơn bản đã save — chạy save lại rồi mới gửi.");
@@ -1355,6 +1389,14 @@ async function draftCommand() {
   if (issues.length) throw new Error(`Còn ${issues.length} chỗ mâu thuẫn:\n${describeIssues(issues)}`);
   const left = await openPairs(store, extra);
   if (left?.open.length) throw new Error(`Đợt này chưa xong, ${coverageLine(left.open, left.total)}.`);
+  // Đợt mở trước khi sheet phân ngách đổi có thể còn ý thuộc ngách team khác: không đưa lên app
+  const teams = await nicheTeams();
+  const taken = extra.ideas.filter((i) => i.direction !== "hien_co").flatMap((i) => { const by = lockedBy(i.niche, store.name, teams); return by ? [{ niche: i.niche, phoi: i.phoi, by }] : []; });
+  if (taken.length) {
+    const out = new Set(taken.map(pairKey));
+    extra = { ...extra, ideas: extra.ideas.filter((i) => !out.has(pairKey(i)) || i.direction === "hien_co") };
+    console.log(`${store.name}: giữ lại ${taken.length} ý không đưa lên app vì ngách đã phân cho team khác (${lockedLine(taken)})`);
+  }
   const live = await liveReport(store.id);
   const added = (live ? mergeReports(live, extra).added : extra.ideas.filter((i) => i.direction !== "hien_co")).map(({ niche, phoi }) => ({ niche, phoi }));
   const mine = new Set(added.map(pairKey));
@@ -1362,7 +1404,8 @@ async function draftCommand() {
   const same = sameElsewhere(added, await otherIdeas(store.id));
   const rest = restLine(left?.rest ?? 0);
   // Đợt không ra ý nào vẫn gửi khi có cặp đáng soát, miễn app đã có báo cáo của store
-  const { doubt, total: doubtTotal } = await batchDoubts(store, dir);
+  const found = await batchDoubts(store, dir);
+  const doubt = found.doubt.filter((d) => !lockedBy(d.niche, store.name, teams)), doubtTotal = found.total - (found.doubt.length - doubt.length);
   const scanned = join(store.dir, "scan.json");
   const goods = existsSync(scanned) ? ((JSON.parse(readFileSync(scanned, "utf8")) as { unlisted?: Goods[] }).unlisted ?? []).slice(0, GOODS_SHOWN) : [];
   if (direct) {
