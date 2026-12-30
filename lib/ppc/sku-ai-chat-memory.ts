@@ -75,6 +75,36 @@ export async function appendThreadMessage(
   `;
 }
 
+/** Số đo một câu hỏi, để biết chậm ở đâu, tốn bao nhiêu token và AI hay sai bài học nào. */
+export interface SkuTurnMetrics {
+  ok: boolean;
+  error: string | null;
+  model: string | null;
+  totalMs: number;
+  snapshotMs: number | null;
+  calls: number;
+  /** Số lượt phải gọi lại vì nghẽn hoặc bị cắt; token của các lượt này không đếm được. */
+  retries: number;
+  inputTokens: number;
+  cachedTokens: number;
+  outputTokens: number;
+  tools: string[];
+  lessons: string[];
+  /** Câu trả lời hiện ra kèm cảnh báo. */
+  warned: boolean;
+}
+
+export async function recordSkuTurn(thread: SkuThread, t: SkuTurnMetrics): Promise<void> {
+  const sql = await getDatabaseClient();
+  await sql`
+    INSERT INTO ppc_sku_ai_turns (team_id, actor_id, store_id, sku, ok, error, model, total_ms, snapshot_ms, calls, retries,
+                                  input_tokens, cached_tokens, output_tokens, tools, lessons, warned)
+    VALUES (${thread.scope.teamId}, ${thread.scope.actorId}, ${thread.storeId}, ${thread.sku}, ${t.ok}, ${t.error?.slice(0, 500) ?? null},
+            ${t.model}, ${t.totalMs}, ${t.snapshotMs}, ${t.calls}, ${t.retries}, ${t.inputTokens}, ${t.cachedTokens}, ${t.outputTokens},
+            ${t.tools.filter((name) => !name.startsWith("sua:"))}, ${t.lessons}, ${t.warned})
+  `;
+}
+
 export async function clearThread(thread: SkuThread): Promise<void> {
   const sql = await getDatabaseClient();
   await sql`

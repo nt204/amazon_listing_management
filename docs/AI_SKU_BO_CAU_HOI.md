@@ -225,7 +225,14 @@ Không vá riêng câu đó. Làm theo thứ tự:
 
 ## 5. Bộ câu nghiệm thu
 
-Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn cho AI.
+Chạy lại mỗi khi đổi model hoặc đổi hướng dẫn cho AI:
+
+```
+npm run ppc:sku-ai-eval                           # cả bộ, model mặc định
+npm run ppc:sku-ai-eval -- --model claude-sonnet-5-6 --only 03,12
+```
+
+Lệnh gọi AI thật (có tốn tiền) trên database local, tự chấm phần chấm được (độ dài, thời gian, cảnh báo, ý bắt buộc) và in câu trả lời để đọc lại phần còn lại. Danh sách câu đang chạy nằm trong `scripts/evals/sku-ai-eval.ts`; bảng dưới là các tình huống cần phủ.
 
 | # | Tình huống | Phải đạt |
 |---|---|---|
@@ -261,3 +268,20 @@ Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn 
 2. Mỗi lần chỉnh bid cách nhau 14 ngày (theo bộ đánh giá kết quả) hay 7 ngày (mặc định của Auto giảm bid)?
 3. Tăng ngân sách 20% mỗi lần: đúng ý team chưa?
 4. Mức thử tối đa cho một camp mới: 3 lần lãi trước quảng cáo của một đơn, hay một số tiền cố định?
+
+## 8. Số đo khi team dùng thật
+
+Mỗi câu hỏi ghi một dòng vào bảng `ppc_sku_ai_turns`, kể cả câu lỗi; không ghi nội dung câu hỏi. Xem 7 ngày gần nhất:
+
+```sql
+SELECT count(*) AS cau, count(*) FILTER (WHERE NOT ok) AS loi, count(*) FILTER (WHERE retries > 0) AS bi_nghen,
+       count(*) FILTER (WHERE warned) AS co_canh_bao,
+       round(percentile_cont(0.5) WITHIN GROUP (ORDER BY total_ms) / 1000) AS giay_giua,
+       round(percentile_cont(0.95) WITHIN GROUP (ORDER BY total_ms) / 1000) AS giay_cham,
+       sum(input_tokens) AS token_vao, sum(output_tokens) AS token_ra
+FROM ppc_sku_ai_turns WHERE created_at > now() - interval '7 days';
+
+-- AI hay vi phạm bài học nào
+SELECT lesson, count(*) FROM ppc_sku_ai_turns, unnest(lessons) AS lesson
+WHERE created_at > now() - interval '30 days' GROUP BY 1 ORDER BY 2 DESC;
+```

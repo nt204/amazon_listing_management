@@ -20,6 +20,7 @@
     "ai:eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/eval-generation.ts",
     "agents:eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/agents-eval.ts",
     "agents:eval-business": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/business-analyst-eval.ts",
+    "ppc:sku-ai-eval": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/sku-ai-eval.ts",
     "agents:eval-ppc": "node --conditions=react-server --env-file-if-exists=.env --import tsx scripts/evals/ppc-eval.ts",
     "build": "next build --webpack",
     "build:turbo": "next build",
