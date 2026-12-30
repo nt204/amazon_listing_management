@@ -58,7 +58,7 @@ import {
 import { askWeak, byNiche, coverageLine, DIRECTIONS, hasEvidence, hasSearchers, undecided, worthAi } from "../lib/rnd/store-agent/coverage";
 import { choicesOf, DESIGN_REASON, designClosed, loadDecisions, loadHistory, markPairs, pairId, reviewNeed, saveScan, splitNiches } from "../lib/rnd/store-agent/history";
 import { nicheKey, nicheWords, PAID_ENOUGH, PHOI_MARKET, phoiMarket, ruleFromWins, scanStore, type ScanItem } from "../lib/rnd/store-agent/scan";
-import { BATCH_PAIRS, takeBatch } from "../lib/rnd/store-agent/batch";
+import { BATCH_PAIRS, takeBatch, tierOf } from "../lib/rnd/store-agent/batch";
 import { MUST_OPEN, openedFor, reasonIssues, type ReasonFacts, type Reject } from "../lib/rnd/store-agent/reasons";
 import { doubtsOf } from "../lib/rnd/store-agent/doubt";
 import { joinNotes, type DraftNote, type Goods } from "../lib/rnd/store-agent/draft";
@@ -1203,12 +1203,14 @@ async function batchCommand() {
   const way = opt("huong")?.split("|");
   if (way?.some((w) => !(w in DIRECTIONS))) throw new Error(`--huong chỉ nhận: ${Object.keys(DIRECTIONS).join(" | ")}`);
   const fresh = args.includes("--bo-de-sau");
-  const pick = takeBatch(all.open.filter((i) => (!way || way.includes(i.direction)) && !(fresh && i.waiting)), cap);
+  const pick = takeBatch(all.open.filter((i) => (!way || way.includes(i.direction)) && !(fresh && i.waiting)), cap, process.env.RND_TOT_TRUOC === "1");
   // Mã 3: hết việc chứ không phải lỗi, dem.sh --het dựa vào đây để dừng
   if (!pick.length && fresh) { console.log(`${store.name}: ĐÃ XÉT HẾT, chỉ còn ${all.open.length} cặp để sau vì thiếu thông tin`); process.exitCode = 3; return; }
   if (!pick.length) throw new Error(`Không còn cặp nào chưa quyết${way ? ` ở chiều ${way.join(", ")}` : ""}.`);
   const batch: Batch = { at: new Date().toISOString(), pairs: pick.map(({ phoi, niche }) => ({ phoi, niche })) };
   writeFileSync(batchFile(dir), JSON.stringify(batch));
+  const good = (list: typeof pick) => list.filter((i) => tierOf(i) < 3).length;
+  console.log(`${store.name}: đợt này có ${good(pick)} cặp thuộc nhóm tốt, toàn bộ còn ${good(all.open)} cặp nhóm tốt chưa xét`);
   console.log(`${store.name}: đợt mới ${pick.length} cặp, ${byNiche(pick).length} ngách${restLine(all.open.length - pick.length)}`);
 }
 

@@ -24,8 +24,9 @@ const ease = (i: ScanItem): number => (tierOf(i) < 2 ? 0 : i.source?.level ?? 0)
 /**
  * Lấy đợt tiếp theo. Chia lượt giữa năm nhóm bằng chứng để nhóm đông (kiểu chưa thử) không chiếm hết chỗ,
  * và lấy trọn mọi phôi của một ngách vì các phôi đó chỉ phải nghĩ một lần.
+ * `bestFirst`: nhóm 0, 1, 2 (có đơn thật, kiểu hay win, ngách win đang có mua) lấy hết rồi mới tới nhóm 3, 4.
  */
-export function takeBatch(open: ScanItem[], limit = BATCH_PAIRS): ScanItem[] {
+export function takeBatch(open: ScanItem[], limit = BATCH_PAIRS, bestFirst = false): ScanItem[] {
   const groups = byNiche(open).map((items) => {
     const best = [...items].sort((a, b) => tierOf(a) - tierOf(b) || ease(a) - ease(b) || weight(b) - weight(a))[0];
     return { items, tier: tierOf(best), ease: ease(best), weight: weight(best) };
@@ -33,13 +34,15 @@ export function takeBatch(open: ScanItem[], limit = BATCH_PAIRS): ScanItem[] {
   const lanes = [0, 1, 2, 3, 4].map((t) => groups.filter((g) => g.tier === t).sort((a, b) => a.ease - b.ease || b.weight - a.weight));
   const out: ScanItem[] = [];
   let spent = 0;
-  while (lanes.some((l) => l.length)) {
-    for (const lane of lanes) {
-      const next = lane.shift();
-      if (!next) continue;
-      if (out.length && spent + costOf(next.items) > limit) return out;
-      out.push(...next.items);
-      spent += costOf(next.items);
+  for (const part of bestFirst ? [lanes.slice(0, 3), lanes.slice(3)] : [lanes]) {
+    while (part.some((l) => l.length)) {
+      for (const lane of part) {
+        const next = lane.shift();
+        if (!next) continue;
+        if (out.length && spent + costOf(next.items) > limit) return out;
+        out.push(...next.items);
+        spent += costOf(next.items);
+      }
     }
   }
   return out;

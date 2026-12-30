@@ -26,6 +26,15 @@ test("chia đợt: mỗi nhóm bằng chứng đều có lượt, lấy trọn m
   assert.equal(takeBatch([item("big", "mug"), item("big", "candle")], 1).length, 2);
 });
 
+test("chia đợt ưu tiên tốt trước: hết nhóm tốt mới tới nhóm chưa thử", () => {
+  const good = Array.from({ length: 4 }, (_, n) => item(`sells${n}`, "sock", { direction: "phoi_moi", strongHere: 2 }));
+  const open = [...Array.from({ length: 9 }, (_, n) => item(`untried${n}`, "mug")), ...good];
+  assert.equal(takeBatch(open, 4).filter((i) => tierOf(i) < 3).length, 2, "cách cũ chia đều");
+  assert.ok(takeBatch(open, 4, true).every((i) => tierOf(i) < 3));
+  assert.equal(takeBatch(open, 6, true).filter((i) => tierOf(i) === 3).length, 2, "còn chỗ thì lấy tiếp nhóm sau");
+  assert.equal(takeBatch(open, 1000, true).length, open.length);
+});
+
 test("chia đợt: cùng mức bằng chứng thì phôi dễ có đi trước, món mang sang thử đi lượt cuối", () => {
   const sells = (niche: string, level: 1 | 2 | 3) => item(niche, "sock", { direction: "phoi_moi", strongHere: 4 - level, source: { level } });
   assert.deepEqual(takeBatch([sells("c", 3), sells("b", 2), sells("a", 1)].reverse()).map((i) => i.niche), ["a", "b", "c"]);
