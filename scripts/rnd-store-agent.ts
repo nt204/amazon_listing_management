@@ -1070,16 +1070,25 @@ async function askCommand() {
   const rows: Parameters<typeof writeKeywordMonths>[1] = [];
   let stopped = "";
   try {
-    // Từng 40 câu rồi nghỉ, để không bị chặn 429
-    for (let i = 0; i < need.length; i += 40) {
-      if (i) await new Promise((r) => setTimeout(r, 3000));
-      const none = await fetchVolumeHistory(need.slice(i, i + 40), (keyword, points) => {
+    // Từng 40 câu rồi nghỉ, để không bị chặn 429 (nghỉ 3 giây thì bị chặn sau 163 câu, 30/12/2026). Bị chặn thì nghỉ 2 phút rồi hỏi tiếp câu còn lại, tối đa 5 lần
+    const until = Date.now() + Number(opt("phut") ?? 20) * 60_000;
+    let blocked = 0;
+    for (let first = true; ; first = false) {
+      const part = need.filter((k) => !(k in asked)).slice(0, 40);
+      if (!part.length) break;
+      if (Date.now() > until) { stopped = "hết giờ, lần sau tra tiếp"; break; }
+      if (!first) await new Promise((r) => setTimeout(r, 12_000));
+      const none = await fetchVolumeHistory(part, (keyword, points) => {
         const months = monthlyVolume(points);
         const last = months.map((m) => m.month).sort().at(-1);
         const volume = months.find((m) => m.month === last)?.volume ?? 0;
         asked[keyword] = { volume, date };
         if (volume > 0) found.push({ keyword, search_volume: volume });
         for (const m of months) rows.push({ marketplace: "US", keyword_norm: keyword, month: `${m.month}-01`, source: H10_HISTORY_SOURCE, search_volume: m.volume });
+      }).catch(async (error: unknown) => {
+        if (!/429/.test(String(error)) || ++blocked > 5) throw error;
+        await new Promise((r) => setTimeout(r, 120_000));
+        return [] as string[];
       });
       for (const k of none) asked[k] = { volume: null, date };
     }
