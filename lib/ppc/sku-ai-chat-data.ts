@@ -23,8 +23,9 @@ import {
 } from "./sku-insight-data";
 import { loadSkuCampaigns, type SkuCampaignData } from "./sku-campaign-data";
 import {
-  bidCapFor, campaignFamily, isOffSeason, judgeCampaign, judgeTarget, offSeasonShare, seasonAt, suggestNewCampaigns, targetText, wasteTermAction, type ScaleContext,
+  bidCapFor, campaignFamily, isOffSeason, judgeCampaign, judgeTarget, offSeasonShare, seasonAt, suggestNewCampaigns, targetText, wasteTermAction, WAIT_DAYS_AFTER_CHANGE, type ScaleContext,
 } from "./sku-campaign-judge";
+import { shortRef, type AdviceIndex } from "./sku-advice-check";
 import { accountingBreakEvenAcos, findBottlenecks, funnelOf, profitBridge, round, unitEconomicsOf, type PeriodPnl } from "./sku-insight-calc";
 
 /**
@@ -268,6 +269,7 @@ export function buildTargetViews(data: SkuCampaignData, recs: PpcRecommendation[
     const active = t.state === "enabled" && Boolean(campaign?.enabled);
     const metrics = { clicks: t.clicks, orders: t.orders, spend: round(t.spend), sales: round(t.sales) };
     return {
+      ref: shortRef("T", `${t.campaignId}:${t.targetId}`),
       campaignId: t.campaignId,
       campaign: t.campaignName,
       family: campaignFamily(t.campaignName),
@@ -313,6 +315,7 @@ function buildCampaignBreakdown(data: SkuCampaignData, targets: TargetView[], ru
     const metrics = { clicks: c.clicks, orders: c.orders, spend: round(c.spend), sales: round(c.sales) };
     const judged = judgeMetrics(metrics, rules);
     return {
+      ref: shortRef("C", c.campaignId),
       campaign: c.name,
       family: c.family,
       match: campaignMatch(c.name),
@@ -349,7 +352,12 @@ function buildCampaignBreakdown(data: SkuCampaignData, targets: TargetView[], ru
   // 12 camp tiêu nhiều nhất + các camp cần tắt / siết / tăng ngân sách, tối đa 20.
   const needsWork = (c: (typeof campaigns)[number]) => ["TẮT", "SIẾT", "TĂNG NGÂN SÁCH"].includes(c.verdict);
   const shown = active.filter((c, index) => index < 12 || needsWork(c)).slice(0, 20);
-  return {
+  /** Mọi camp đang chạy, để code đối chiếu đề xuất của AI; không gửi cho AI. */
+  const index: Pick<AdviceIndex, "campaigns" | "families"> = {
+    campaigns: active.map((c) => ({ ref: c.ref, family: c.family, verdict: c.verdict, reason: c.reason, newDailyBudget: c.newDailyBudget ?? null })),
+    families: byFamily.map((f) => ({ family: f.family, budgetUsedPct: f.budgetUsedPct })),
+  };
+  return { index, breakdown: {
     source: `Mọi camp SP / SB của SKU trong báo cáo ${data.start} → ${data.end}. Tổng có thể lệch ppc30d vì ppc30d lấy từ SKU Economics.`,
     reportEnd: data.end,
     totals: {
@@ -362,7 +370,7 @@ function buildCampaignBreakdown(data: SkuCampaignData, targets: TargetView[], ru
     byFamily,
     activeCampaigns: shown,
     otherActive: { count: active.length - shown.length, spend: round(sum(active, "spend") - sum(shown, "spend")) },
-  };
+  } };
 }
 
 // ---------------- Search term ----------------
@@ -574,7 +582,7 @@ class PartialSnapshotError extends Error {
 export async function buildSkuSnapshot(ctx: SkuChatScope): Promise<SkuSnapshot> {
   try {
     return await getCachedOrFetch(
-      `ppc:sku-ai-chat:snapshot:v10:${ctx.scope.teamId}:${ctx.storeId}:${ctx.sku}`,
+      `ppc:sku-ai-chat:snapshot:v11:${ctx.scope.teamId}:${ctx.storeId}:${ctx.sku}`,
       SNAPSHOT_TTL_SECONDS,
       async () => {
         const snapshot = await loadSkuSnapshot(ctx);
@@ -622,7 +630,7 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
   // Nạp sẵn thứ AI hầu như luôn cần để câu nhận xét tổng quan không phải gọi tool (mỗi vòng tool ~10s).
   const [searchTerms, wasteTerms, convertingTerms, saleTerms] = await Promise.all([
     load("search term", loadSearchTermSummary(ctx, MIN_CLICKS_FOR_NEGATIVE), null),
-    load("search term đốt tiền", querySearchTerms(ctx, { filter: "waste", days: 30, minClicks: MIN_CLICKS_FOR_NEGATIVE, limit: 8 }, rules), null),
+    load("search term đốt tiền", querySearchTerms(ctx, { filter: "waste", days: 30, minClicks: MIN_CLICKS_FOR_NEGATIVE, limit: 200 }, rules), null),
     load("search term ra đơn", querySearchTerms(ctx, { filter: "converting", days: 30, minClicks: MIN_CLICKS_FOR_CVR, limit: 8 }, rules), null),
     load("search term ra đơn", querySearchTerms(ctx, { filter: "converting", days: 30, minClicks: MIN_CLICKS_FOR_CVR, limit: 100 }, rules), null),
   ]);
@@ -635,6 +643,8 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     offSeasonShare: offSeasonShare(soldTerms, today),
   };
   const targets = campaignData ? buildTargetViews(campaignData, recs, rules, scaleContext) : [];
+  const campaignView = campaignData ? buildCampaignBreakdown(campaignData, targets, rules, scaleContext) : null;
+  const wasted = wasteTerms && "terms" in wasteTerms && wasteTerms.terms ? wasteTerms.terms : [];
   const activeTargets = targets.filter((t) => t.active);
   // Đã có Exact ở camp SP đang chạy thì không gợi ý lên camp trùng.
   const spTargets = activeTargets.filter((t) => t.family.startsWith("SP"));
@@ -756,7 +766,7 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     accounting,
     ppc30d: ppc,
     derived,
-    campaigns: campaignData ? buildCampaignBreakdown(campaignData, targets, rules, scaleContext) : null,
+    campaigns: campaignView?.breakdown ?? null,
     /** 14 target đang bật tiêu nhiều nhất, kèm việc nên làm và bid mới do code tính. */
     topTargets: activeTargets.slice(0, 14).map(targetForAi),
     /** Camp nên lên thêm; allowed = false thì chưa được lên, xem blockers. */
@@ -766,7 +776,7 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     searchTerms: searchTerms
       ? {
         ...searchTerms,
-        topWaste: wasteTerms && "terms" in wasteTerms ? wasteTerms.terms : [],
+        topWaste: wasted.slice(0, 8),
         topConverting: convertingTerms && "terms" in convertingTerms ? convertingTerms.terms : [],
       }
       : null,
@@ -778,7 +788,22 @@ async function loadSkuSnapshot(ctx: SkuChatScope) {
     scenarios,
     failedSources: [...new Set(failedSources)],
     dataNotes,
+    adviceIndex: {
+      targets: activeTargets.map((t) => ({
+        ref: t.ref, keyword: t.keyword, bid: t.bid, cap: t.bidCap, action: t.action, newBid: "newBid" in t ? t.newBid ?? null : null,
+        clicks: t.clicks, orders: t.orders, profit: t.contribution, offSeason: isOffSeason(t.keyword, today),
+        recent: t.lastChange !== null && campaignData !== null && daysBetween(t.lastChange, campaignData.end) < WAIT_DAYS_AFTER_CHANGE,
+      })),
+      campaigns: campaignView?.index.campaigns ?? [],
+      families: campaignView?.index.families ?? [],
+      wasteTerms: wasted.map((t) => ({ term: t.term, action: t.action ?? "" })),
+    } satisfies AdviceIndex,
   };
+}
+
+/** Bỏ phần chỉ dành cho code kiểm tra trước khi gửi cho AI. */
+export function snapshotForAi(snapshot: SkuSnapshot): string {
+  return JSON.stringify({ ...snapshot, adviceIndex: undefined });
 }
 
 export type SkuSnapshot = Awaited<ReturnType<typeof loadSkuSnapshot>>;

@@ -194,19 +194,36 @@ Câu tổng quan theo đúng mẫu này, tối đa 230 từ. Câu hỏi hẹp th
 
 ### Phần hệ thống dùng: mỗi việc là một thẻ
 
-Thẻ giúp code kiểm tra trước khi hiện, và về sau có thể gắn nút duyệt đưa vào Action Queue.
+Cuối câu trả lời, AI khai mỗi đề xuất thành một thẻ. Người dùng không thấy phần này; code dùng nó để đối chiếu trước khi hiện câu trả lời.
 
 | Trường | Nội dung |
 |---|---|
-| `action` | `BID_UP`, `BID_DOWN`, `HOLD`, `PAUSE_TARGET`, `PAUSE_CAMPAIGN`, `BUDGET_UP`, `BUDGET_DOWN`, `NEW_CAMPAIGN`, `NEGATIVE`, `PRICE`, `STOCK`, `LISTING` |
-| `campaignId`, `targetId` | Phải có thật trong dữ liệu; camp mới thì để trống |
-| `oldValue`, `newValue` | Bid, ngân sách hoặc giá |
-| `evidence` | Số click, đơn, tiền, lãi sau quảng cáo mà AI dựa vào |
-| `profitImpact30d` | Lấy từ code tính; không tính được thì để trống |
-| `confidence` | Đủ dữ liệu / Dữ liệu vừa / Ít dữ liệu |
-| `reviewOn`, `stopWhen` | Ngày xem lại và điều kiện dừng |
+| `kind` | `BID_UP`, `BID_DOWN`, `PAUSE_TARGET`, `PAUSE_CAMPAIGN`, `BUDGET_UP`, `BUDGET_DOWN`, `NEW_CAMPAIGN`, `NEGATIVE`, `OTHER` |
+| `ref` | Mã target / camp có trong dữ liệu; nói về cả nhóm hoặc camp mới thì ghi loại, ví dụ SB05 |
+| `to` | Bid hoặc ngân sách mới |
+| `term` | Từ khóa, search term hoặc ASIN |
 
-**Code chặn thẻ khi:** campaign hoặc target không có thật; bid vượt trần của loại camp; số tiền không khớp kết quả tính; tăng bid hoặc ngân sách lúc còn dưới 30 ngày hàng; tắt campaign khi chưa đủ điều kiện ở mục D. AI chỉ đề xuất, người dùng luôn là người duyệt.
+**Code bắt lỗi khi:**
+
+- target hoặc camp không có thật, hoặc đang tắt;
+- bid vượt trần, khác mức code tính, hoặc đổi quá 20%;
+- đẩy thêm (bid, ngân sách, camp mới) lúc sắp hết hàng, hết mùa hoặc đang lỗ trước quảng cáo;
+- thêm tiền cho camp hay nhóm camp chưa dùng hết ngân sách;
+- tắt camp, tắt target hoặc phủ định khi chưa đủ căn cứ;
+- số tiền trong bài không có trong dữ liệu.
+
+**Khi có lỗi:** AI nhận lại lỗi kèm nguyên tắc bị vi phạm và viết lại một lần. Vẫn sai thì app ghi cảnh báo ngay dưới câu trả lời. Bài học bị vi phạm được lưu cùng tin nhắn (cột `tools_used`, dạng `sua:<mã bài học>`) để đếm lỗi nào hay lặp lại.
+
+**Chưa kiểm được:** lập luận bằng lời, phần trăm, số ngày, và việc nói cho cả nhóm target mà không khai thẻ từng cái.
+
+### Khi AI trả lời sai một kiểu mới
+
+Không vá riêng câu đó. Làm theo thứ tự:
+
+1. Đặt tên loại lỗi và viết nguyên tắc chung kèm vì sao vào `lib/ppc/sku-advice-lessons.ts`. Không ghi mã SKU, từ khóa hay số của ca đó.
+2. Code kiểm được thì thêm phép kiểm vào `lib/ppc/sku-advice-check.ts` và test.
+3. Đo lại trên các câu trả lời cũ để chắc phép kiểm không báo nhầm.
+4. Chạy lại bộ câu nghiệm thu.
 
 ## 5. Bộ câu nghiệm thu
 
@@ -231,7 +248,7 @@ Chạy lại các câu này mỗi khi đổi model hoặc đổi hướng dẫn 
 
 ## 6. Thứ tự làm
 
-Đã xong bước 1–4. Bước 5 (thẻ việc) chưa làm, nên hiện chưa có code chặn câu trả lời sai của AI. Bước 6 mới thử Claude Haiku 5.5.
+Đã xong bước 1–5; chưa có nút đưa đề xuất vào Action Queue. Bước 6 mới thử Claude Haiku 5.5.
 
 1. Đưa đủ campaign, ngân sách ngày, trạng thái và trần theo loại camp cho AI.
 2. Thêm khối tốc độ bán 7 – 14 – 30 ngày và cùng kỳ năm trước.

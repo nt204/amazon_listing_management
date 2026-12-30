@@ -17,6 +17,7 @@ import {
   MIN_CLICKS_FOR_NEGATIVE,
   querySearchTerms,
   resolveSkuChatScope,
+  snapshotForAi,
   targetForAi,
   type SearchTermFilter,
   type SkuChatScope,
@@ -31,6 +32,7 @@ import {
   loadStockAndSeason,
   runScenario,
 } from "./sku-insight-data";
+import { checkAdvice, parseAdvice, rewriteRequest, visiblePart, warningNote, type AdviceFacts } from "./sku-advice-check";
 import type { ScaleContext } from "./sku-campaign-judge";
 import { parseScenario } from "./sku-insight-calc";
 import {
@@ -52,7 +54,7 @@ const MAX_STEPS = 7;
 const MODEL_TIMEOUT_MS = 25_000;
 /** Trần cho một lượt gọi, kể cả khi model vẫn nhỏ giọt. Model chính hết giờ sớm hơn để còn kịp chuyển sang dự phòng. */
 const MODEL_TOTAL_MS = 45_000;
-const FALLBACK_TOTAL_MS = 90_000;
+const RETRY_TOTAL_MS = 90_000;
 const MAX_HISTORY_MESSAGES = 12;
 // Đo trên cheapkey (30/12/2026, 1 SKU × 2 câu): claude-haiku-5-5 rẻ hơn claude-sonnet-4-6 khoảng 25 lần, tính đúng, 7–20s.
 // gpt-5.4-mini cộng gộp hai kịch bản thành một và có lần treo quá 150s nên không dùng.
@@ -65,7 +67,7 @@ export type SkuChatEvent =
   | { type: "tool"; name: string; label: string }
   /** Chữ AI đang viết (stream). Bị hủy bởi "tool" (AI đổi ý đi tra thêm) hoặc thay bằng "answer". */
   | { type: "delta"; text: string }
-  /** Bỏ phần chữ đang viết dở vì chuyển sang model dự phòng. */
+  /** Bỏ phần chữ đang viết: chuyển sang model dự phòng, hoặc AI phải viết lại sau khi đối chiếu số. */
   | { type: "reset" }
   | { type: "notes"; notes: SkuNote[] }
   | { type: "answer"; text: string; toolsUsed: string[]; model: string }
@@ -484,7 +486,7 @@ export async function runSkuAiChat(
   } : null;
 
   const messages: ChatCompletionMessageParam[] = [
-    { role: "system", content: buildSkuChatSystemPrompt(input.goal, JSON.stringify(snapshot), notes, baseline) },
+    { role: "system", content: buildSkuChatSystemPrompt(input.goal, snapshotForAi(snapshot), notes, baseline) },
     ...history.map((m) => ({ role: m.role, content: m.content.slice(0, 6000) }) as ChatCompletionMessageParam),
     { role: "user", content: input.message },
   ];
@@ -501,36 +503,84 @@ export async function runSkuAiChat(
   const toolsUsed: string[] = [];
   emit({ type: "status", text: "AI đang phân tích…" });
 
+  /** Gọi model, chỉ đẩy ra phần người dùng được đọc (không đẩy phần thẻ). Lỗi thì đổi model. */
+  const ask = async (allowTools: boolean) => {
+    const call = (useModel: string, totalMs: number) => {
+      let raw = "";
+      let shown = 0;
+      return streamCompletion(
+        client,
+        { model: useModel, messages, ...(allowTools ? { tools: TOOLS, tool_choice: "auto" as const } : {}) },
+        signal,
+        (text) => {
+          raw += text;
+          const visible = visiblePart(raw);
+          if (visible.length > shown) emit({ type: "delta", text: visible.slice(shown) });
+          shown = Math.max(shown, visible.length);
+        },
+        totalMs,
+      );
+    };
+    // Cổng nghẽn theo từng lượt gọi, có lúc cả hai model cùng im: đổi model, vẫn lỗi thì quay lại model đầu.
+    const order = [model, model === fallbackModel ? primaryModel : fallbackModel, model];
+    for (let i = 0; ; i++) {
+      model = order[i];
+      try {
+        return await call(model, i === 0 ? MODEL_TOTAL_MS : RETRY_TOTAL_MS);
+      } catch (error) {
+        if (signal?.aborted || i === order.length - 1) throw error;
+        console.warn(`[SKU AI Chat] ${model} lỗi, chuyển sang ${order[i + 1]}:`, error instanceof Error ? error.message : error);
+        // Có thể đã viết dở: bỏ phần dở.
+        emit({ type: "reset" });
+        emit({ type: "status", text: "AI đang phản hồi chậm, thử lại bằng model khác…" });
+      }
+    }
+  };
+
+  /** Đối chiếu đề xuất với số thật; sai thì cho AI viết lại một lần, vẫn sai thì ghi cảnh báo dưới câu trả lời. */
+  const verified = async (raw: string): Promise<string> => {
+    const facts: AdviceFacts = {
+      index: snapshot.adviceIndex, scaleContext: snapshot.scaleContext, newCampaigns: snapshot.newCampaigns,
+      maxBid: snapshot.judgeBy.maxBid, goal: input.goal,
+      sourceText: messages.map((m) => (typeof m.content === "string" ? m.content : "")).join("\n"),
+    };
+    const hardCount = (list: ReturnType<typeof checkAdvice>) => list.filter((i) => i.hard).length;
+    let best = raw;
+    let issues = checkAdvice(raw, facts);
+    if (issues.length) {
+      console.warn(`[SKU AI Chat] ${ctx.sku} ${model} phải viết lại:`, issues.map((i) => `${i.lesson}: ${i.text}`).join(" | "));
+      // Lưu cùng danh sách tool để sau này đếm được bài học nào AI hay vi phạm.
+      toolsUsed.push(...new Set(issues.map((i) => `sua:${i.lesson}`)));
+      emit({ type: "reset" });
+      emit({ type: "status", text: "Đang đối chiếu đề xuất với số liệu và viết lại…" });
+      messages.push({ role: "assistant", content: raw }, { role: "user", content: rewriteRequest(issues) });
+      try {
+        const second = (await ask(false)).content;
+        const left = checkAdvice(second, facts);
+        if (parseAdvice(second).text && hardCount(left) <= hardCount(issues)) {
+          best = second;
+          issues = left;
+        }
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        console.warn("[SKU AI Chat] Không viết lại được:", error instanceof Error ? error.message : error);
+      }
+      if (hardCount(issues)) console.warn(`[SKU AI Chat] ${ctx.sku} vẫn còn sai:`, issues.map((i) => i.text).join(" | "));
+    }
+    const { text: answer } = parseAdvice(best);
+    return answer ? answer + warningNote(issues) : "";
+  };
+
   // Vòng cuối không gửi tools để model buộc phải trả lời.
   for (let step = 0; step < MAX_STEPS; step++) {
-    const allowTools = step < MAX_STEPS - 1;
-    const call = (useModel: string, onText: (text: string) => void) => streamCompletion(
-      client,
-      { model: useModel, messages, ...(allowTools ? { tools: TOOLS, tool_choice: "auto" as const } : {}) },
-      signal,
-      onText,
-      useModel === fallbackModel ? FALLBACK_TOTAL_MS : MODEL_TOTAL_MS,
-    );
-    let result: Awaited<ReturnType<typeof streamCompletion>>;
-    try {
-      result = await call(model, (text) => emit({ type: "delta", text }));
-    } catch (error) {
-      // Model chính lỗi / nghẽn, kể cả khi đã viết dở: bỏ phần dở, chuyển hẳn sang model dự phòng cho lượt này.
-      if (signal?.aborted || model === fallbackModel) throw error;
-      console.warn(`[SKU AI Chat] ${model} lỗi, chuyển sang ${fallbackModel}:`, error instanceof Error ? error.message : error);
-      model = fallbackModel;
-      emit({ type: "reset" });
-      emit({ type: "status", text: "Model chính đang chậm, chuyển sang model dự phòng…" });
-      result = await call(model, (text) => emit({ type: "delta", text }));
-    }
-    const { content, toolCalls } = result;
+    const { content, toolCalls } = await ask(step < MAX_STEPS - 1);
 
     if (toolCalls.length === 0) {
       // Báo thiếu dữ liệu do code ghi, không trông vào AI tự nhắc.
       const missing = snapshot.failedSources.length
         ? `**Lưu ý:** chưa tải được ${snapshot.failedSources.join(", ")}, nhận xét dưới đây thiếu phần này. Bạn hỏi lại sau ít phút.\n\n`
         : "";
-      const answer = missing + (content.trim() || "AI chưa đưa ra được câu trả lời.");
+      const answer = missing + ((await verified(content)) || "AI chưa đưa ra được câu trả lời.");
       await appendThreadMessage(thread, { role: "assistant", content: answer, goal: input.goal, toolsUsed, model });
       if (toolContext.notesChanged) emit({ type: "notes", notes: await listSkuNotes(thread) });
       emit({ type: "answer", text: answer, toolsUsed, model });
