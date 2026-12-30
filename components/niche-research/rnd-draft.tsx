@@ -14,7 +14,7 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
   const [saving, setSaving] = useState<DraftAction["action"] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reasonId = useId();
-  const { added, same, doubt = [], doubtTotal = doubt.length } = draft.note;
+  const { added, same, doubt = [], doubtTotal = doubt.length, goods = [] } = draft.note;
   const [reopened, setReopened] = useState<string[]>([]);
   const [reopening, setReopening] = useState<string | null>(null);
 
@@ -83,6 +83,9 @@ export function DraftBar({ storeId, draft, open, onOpen, onSettled }: { storeId:
             })}
           </ul>
         </details>
+      )}
+      {(open || !added.length) && goods.length > 0 && (
+        <p className="mt-2 max-w-[100ch]"><span className="font-bold">Món khách của ngách đang win có mua, máy chưa quét:</span> {goods.map((g) => `${g.pt} (${g.niches.join(", ")})`).join("; ")}. Món nào xưởng làm được thì báo để thêm vào lượt quét.</p>
       )}
       {open && asking && (
         <form className="mt-3 border-t border-amber-300 pt-3" onSubmit={(e) => { e.preventDefault(); void settle("discard"); }}>

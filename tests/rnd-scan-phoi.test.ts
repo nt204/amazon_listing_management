@@ -135,3 +135,13 @@ test("thêm phôi: đã đông mà ngách và phôi đều đang win thì đưa 
   assert.equal(hasEvidence({ ...items[0], direction: "phoi_moi" }), false);
   assert.equal(hasEvidence({ ...items[0], strongHere: 0, enough: false }), false);
 });
+
+test("thêm phôi: món chưa khai báo mà từ hai ngách đang win có mua thì quét luôn; tên gom nhiều món và tên thuộc họ đã khai báo thì không", () => {
+  const pairs = [pair("nurse", "11oz mug", "win"), pair("teacher", "11oz mug", "win"), pair("golf", "11oz mug", "win"), pair("teacher", "sticker", "done" as Verdict)];
+  const market = ["sticker", "gift basket", "coffee mug"].flatMap((pt) => [...listings("nurse", 2, pt, 80), ...listings("teacher", 2, pt, 80), ...(pt === "sticker" ? listings("golf", 1, pt, 80) : [])]);
+  const r = scanPhoi({ ...base, pairs, market });
+  assert.deepEqual([r.auto, r.unlisted], [["sticker"], []]);
+  assert.deepEqual(r.items.filter((i) => i.phoi === "sticker").map((i) => [i.niche, i.direction, i.strongHere]), [["nurse", "phoi_moi", 2]]);
+  assert.ok(r.items.filter((i) => i.phoi === "sticker").every((i) => hasEvidence(i)));
+  assert.ok(!r.items.some((i) => ["gift basket", "coffee mug"].includes(i.phoi)));
+});

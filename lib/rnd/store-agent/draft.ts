@@ -7,7 +7,10 @@ export interface DraftNote {
   added: Pair[]; same: Array<Pair & { store: string }>; checked: number; rest: number;
   /** Cặp AI bỏ dù số liệu tốt, để người duyệt soát. doubtTotal đếm cả phần không liệt kê. Bản nháp cũ không có. */
   doubt?: Doubt[]; doubtTotal?: number;
+  /** Món khách của ngách đang win có mua mà máy chưa quét: team thấy món nào xưởng làm được thì khai báo thêm. */
+  goods?: Goods[];
 }
+export interface Goods { pt: string; niches: string[] }
 /** sign: số liệu nói gì. reason: vì sao AI bỏ. reopened: người duyệt đã cho xét lại. */
 export interface Doubt extends Pair { sign: string; reason: string; reopened?: boolean }
 export interface DraftInfo { at: string; note: DraftNote }
@@ -42,5 +45,5 @@ export function joinNotes(old: DraftNote | null, now: DraftNote): DraftNote {
   const key = (p: Pair & { store?: string }) => `${p.niche}|${p.phoi}|${p.store ?? ""}`;
   const join = <T extends Pair & { store?: string }>(a: T[], b: T[]) => Array.from(new Map([...a, ...b].map((p) => [key(p), p])).values());
   return { added: join(old.added, now.added), same: join(old.same, now.same), checked: old.checked + now.checked, rest: now.rest,
-    ...((old.doubt || now.doubt) && { doubt: join(old.doubt ?? [], now.doubt ?? []), doubtTotal: (old.doubtTotal ?? 0) + (now.doubtTotal ?? 0) }) };
+    ...((old.doubt || now.doubt) && { doubt: join(old.doubt ?? [], now.doubt ?? []), doubtTotal: (old.doubtTotal ?? 0) + (now.doubtTotal ?? 0) }), ...((now.goods ?? old.goods) && { goods: now.goods ?? old.goods }) };
 }
