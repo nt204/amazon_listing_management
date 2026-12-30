@@ -1981,7 +1981,9 @@ export function SeedPanel({
       });
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || "Không nạp được.");
-      setMessage(`Đã nạp ${body.added.toLocaleString("en-US")} ngách.`);
+      setMessage(
+        `Đã nạp ${body.added.toLocaleString("en-US")} ngách, đưa ${(body.requested ?? 0).toLocaleString("en-US")} ngách chưa quét vào hàng chờ.`,
+      );
       onDone();
     } catch (e) {
       setMessage(e instanceof Error ? e.message : String(e));

@@ -8,6 +8,7 @@ import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { after } from "next/server";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
 import { NicheRunBusyError, startNicheRun } from "@/lib/niche-research/store";
+import { createScanRequests } from "@/lib/niche-research/scan-requests";
 import { type WatchFrequency } from "@/lib/niche-research/watch";
 import { getScannerSettings, runOptionsFromSettings } from "@/lib/niche-research/scanner-settings";
 import { listDictionaryProductTypes } from "@/lib/niche-research/dictionary";
@@ -77,16 +78,19 @@ export async function POST(request: Request) {
       if (!productType) throw new ApiError("Thiếu phôi để ghép với ngách.", 400);
       const list = (value: unknown) =>
         Array.isArray(value) ? value.map((v) => text(v, 80)).filter((v): v is string => Boolean(v)) : [];
-      const added = await seedWatchFromTaxonomy({
+      const actorName = actor.displayName || scope.actorId;
+      const { added, unscanned } = await seedWatchFromTaxonomy({
         teamId: scope.teamId,
         actorId: scope.actorId,
-        actorName: actor.displayName || scope.actorId,
+        actorName,
         productType,
         frequency: parseFrequency(body.frequency) ?? "once",
         groups: list(body.seedTaxonomy.groups),
         excludeGroups: list(body.seedTaxonomy.excludeGroups),
       });
-      return Response.json({ added });
+      // Ai bấm quét cũng phải có yêu cầu mang tên mình (Ngách của tôi, hàng chờ), không chỉ nạp vào danh sách theo dõi
+      const { created } = await createScanRequests(scope.teamId, unscanned, { id: scope.actorId, name: actorName });
+      return Response.json({ added, requested: created });
     }
 
     if (body.bulk) {

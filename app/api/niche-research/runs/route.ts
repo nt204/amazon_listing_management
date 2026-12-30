@@ -13,6 +13,7 @@ import {
   type RunLogSource,
   type RunLogStatus,
 } from "@/lib/niche-research/run-log";
+import { createScanRequests, pinOpenRequestsOfItems } from "@/lib/niche-research/scan-requests";
 import { prioritizeWatchItems } from "@/lib/niche-research/watch-store";
 import { getDatabaseClient } from "@/lib/db";
 
@@ -44,7 +45,8 @@ export async function GET(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const scope = dataScope(await authorizeNicheResearch(request, "write"));
+    const actor = await authorizeNicheResearch(request, "write");
+    const scope = dataScope(actor);
     const body = (await readJsonBody(request, 200_000)) as { delete?: unknown; rescan?: unknown; cancel?: unknown };
     if (body.cancel) {
       const ids = uuids(body.cancel);
@@ -60,11 +62,20 @@ export async function POST(request: Request) {
       const ids = uuids(body.rescan);
       if (ids.length === 0) throw new ApiError("Chưa chọn lượt nào.", 400);
       const sql = await getDatabaseClient();
-      const rows = await sql<{ watch_item_id: string }[]>`
-        SELECT DISTINCT watch_item_id FROM niche_research_runs
-        WHERE team_id = ${scope.teamId} AND id = ANY(${ids}::uuid[]) AND watch_item_id IS NOT NULL
+      const rows = await sql<{ watch_item_id: string; keyword: string }[]>`
+        SELECT DISTINCT r.watch_item_id, w.keyword FROM niche_research_runs r
+        JOIN niche_watch_items w ON w.id = r.watch_item_id
+        WHERE r.team_id = ${scope.teamId} AND r.id = ANY(${ids}::uuid[])
       `;
-      const changed = await prioritizeWatchItems(scope.teamId, rows.map((r) => r.watch_item_id), true);
+      const itemIds = rows.map((r) => r.watch_item_id);
+      const changed = await prioritizeWatchItems(scope.teamId, itemIds, true);
+      // Ghi yêu cầu mang tên người bấm để hiện ở Ngách của tôi, rồi đưa lên đầu hàng chờ
+      await createScanRequests(
+        scope.teamId,
+        rows.map((r) => ({ id: r.watch_item_id, keyword: r.keyword })),
+        { id: scope.actorId, name: actor.displayName || scope.actorId },
+      );
+      await pinOpenRequestsOfItems(scope.teamId, itemIds);
       return Response.json({ changed, skipped: ids.length - rows.length });
     }
     throw new ApiError("Thao tác không hợp lệ.", 400);

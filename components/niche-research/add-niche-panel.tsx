@@ -498,8 +498,9 @@ export function AddNichePanel({
       try {
         void saveNewProductTypes(effectiveTypes);
         let totalAdded = 0;
+        let totalRequested = 0;
         for (const pt of effectiveTypes) {
-          const res = await json<{ added: number }>(
+          const res = await json<{ added: number; requested?: number }>(
             await post({
               seedTaxonomy: { productType: pt, excludeGroups: BROAD_GROUPS },
               frequency,
@@ -507,12 +508,13 @@ export function AddNichePanel({
             "Không nạp được.",
           );
           totalAdded += res.added ?? 0;
+          totalRequested += res.requested ?? 0;
         }
         await onAdded();
         onQueued?.();
         onNotice(
           "ok",
-          `Đã nạp ${num(totalAdded)} ngách mới cho phôi "${effectiveTypes.join(", ")}" — máy quét sẽ tự động chạy.`,
+          `Đã nạp ${num(totalAdded)} ngách cho phôi "${effectiveTypes.join(", ")}", đưa ${num(totalRequested)} ngách chưa quét vào hàng chờ. Theo dõi tiến độ ở Ngách của tôi.`,
         );
         setTypes([]);
         setTypeDraft("");

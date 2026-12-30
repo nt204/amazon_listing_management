@@ -361,7 +361,7 @@ export async function seedWatchFromTaxonomy(input: {
   frequency: WatchFrequency;
   groups?: string[];
   excludeGroups?: string[];
-}): Promise<number> {
+}): Promise<{ added: number; unscanned: Array<{ id: string; keyword: string }> }> {
   const sql = await getDatabaseClient();
   const productType = normalizeWatchKeyword(input.productType);
   const taxonomy = (await listTaxonomy()).filter(
@@ -392,7 +392,14 @@ export async function seedWatchFromTaxonomy(input: {
                            ELSE niche_watch_items.owner_names || ${input.actorName}::text END
     `;
   }
-  return records.length;
+  // Ngách chưa quét lần nào → nơi gọi ghi thành yêu cầu quét mang tên người bấm (ngách đã có kết quả thì không quét lại)
+  const unscanned = await sql<Array<{ id: string; keyword: string }>>`
+    SELECT id, keyword FROM niche_watch_items
+    WHERE team_id = ${input.teamId} AND keyword = ANY(${records.map((r) => r.keyword)}::text[])
+      AND active AND merged_into IS NULL AND last_run_id IS NULL
+    ORDER BY created_at, keyword
+  `;
+  return { added: records.length, unscanned: unscanned.map((r) => ({ id: r.id, keyword: r.keyword })) };
 }
 
 type RunSummary = import("./aggregate").RunSummary;

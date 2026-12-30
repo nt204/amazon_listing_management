@@ -247,7 +247,7 @@ export async function createScanRequests(
   let created = 0;
   let reused = 0;
   const conflicted: Array<{ id: string; keyword: string }> = [];
-  // Từng dòng để created_at (clock_timestamp) tăng dần đúng thứ tự người dùng thêm
+  const toOpen: Array<{ id: string; keyword: string }> = [];
   for (const item of items) {
     const done = fresh.get(item.id);
     if (done) {
@@ -260,14 +260,24 @@ export async function createScanRequests(
       reused += 1;
       continue;
     }
-    const rows = await sql`
-      INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id, expand_variations)
-      VALUES (${teamId}, ${item.id}, ${item.keyword}, ${actor.id}, ${actor.name}, ${batchId}, ${expandVariations})
+    toOpen.push(item);
+  }
+  // Ghi cả lô một lần ("Quét cả bộ ngách" gửi hơn 1.000 ngách); created_at / queue_at cộng dần để giữ đúng thứ tự gửi
+  for (let i = 0; i < toOpen.length; i += 500) {
+    const chunk = toOpen.slice(i, i + 500);
+    const rows = await sql<Array<{ watch_item_id: string }>>`
+      INSERT INTO niche_scan_requests (team_id, watch_item_id, keyword, requested_by, requested_by_name, batch_id,
+                                       expand_variations, created_at, queue_at)
+      SELECT ${teamId}, x.id, x.keyword, ${actor.id}, ${actor.name}, ${batchId}::uuid, ${expandVariations},
+             statement_timestamp() + x.ord * INTERVAL '1 microsecond', statement_timestamp() + x.ord * INTERVAL '1 microsecond'
+      FROM unnest(${chunk.map((c) => c.id)}::uuid[], ${chunk.map((c) => c.keyword)}::text[]) WITH ORDINALITY AS x(id, keyword, ord)
+      ORDER BY x.ord
       ON CONFLICT (watch_item_id) WHERE status = 'open' DO NOTHING
-      RETURNING id
+      RETURNING watch_item_id
     `;
-    if (rows.length > 0) created += rows.length;
-    else conflicted.push(item);
+    created += rows.length;
+    const inserted = new Set(rows.map((r) => r.watch_item_id));
+    conflicted.push(...chunk.filter((c) => !inserted.has(c.id)));
   }
   const alreadyOpen: AlreadyOpenScanRequest[] = [];
   if (conflicted.length > 0) {
