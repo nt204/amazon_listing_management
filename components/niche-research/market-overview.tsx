@@ -14,6 +14,7 @@ import {
 import { ThemeImage } from "@/components/ui-theme";
 import { ProductTypeInput } from "./product-type-input";
 import type { ListingAgeWindow } from "@/lib/niche-research/aggregate";
+import { orderProductTabs, type ProductTabStat } from "@/lib/niche-research/product-tab-order";
 import { trimCache } from "@/lib/niche-research/snapshot-month";
 import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
@@ -1241,19 +1242,18 @@ export function MarketOverview({
   };
   const pageRows = shown.slice((page - 1) * pageSize, page * pageSize);
 
-  // Tab phôi: mỗi phôi một tab, kèm số ngách (ornament trước, keyword tự do cuối)
+  // Tab phôi: mỗi phôi một tab, kèm số ngách (vừa quét trước, rồi nhiều ngách trước, keyword tự do cuối)
   const productTabs = useMemo(() => {
-    const counts = new Map<string, number>();
+    const stats = new Map<string, ProductTabStat>();
     for (const r of rows ?? []) {
       if (onlyCrawled && !r.summary) continue;
       const key = r.productType || FREE_KEYWORD;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
+      const s = stats.get(key) ?? { key, count: 0, lastRunAt: null };
+      s.count += 1;
+      if (r.lastRunAt && (!s.lastRunAt || r.lastRunAt > s.lastRunAt)) s.lastRunAt = r.lastRunAt;
+      stats.set(key, s);
     }
-    return Array.from(counts.entries()).sort(
-      (a, b) =>
-        Number(a[0] === FREE_KEYWORD) - Number(b[0] === FREE_KEYWORD) ||
-        b[1] - a[1],
-    );
+    return orderProductTabs([...stats.values()], FREE_KEYWORD);
   }, [rows, onlyCrawled]);
 
   const crawled = (rows ?? []).filter((r) => r.summary).length;
