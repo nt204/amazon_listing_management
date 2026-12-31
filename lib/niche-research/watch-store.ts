@@ -82,16 +82,16 @@ export async function listWatchItems(teamId: string): Promise<WatchItem[]> {
 
 /**
  * "Quét lại tất cả ngách lỗi": xoá mốc lần chạy của ngách lỗi đang bật → máy quét lấy chúng ngay lượt tới
- * (listDueWatchItems ưu tiên ngách lỗi trước), không phải đợi đủ FAILED_RETRY_HOURS. Trả về số ngách.
+ * (listDueWatchItems ưu tiên ngách lỗi trước), không phải đợi đủ FAILED_RETRY_HOURS. Trả về các ngách đó.
  */
-export async function retryFailedWatchItems(teamId: string): Promise<number> {
+export async function retryFailedWatchItems(teamId: string): Promise<Array<{ id: string; keyword: string }>> {
   const sql = await getDatabaseClient();
-  const rows = await sql`
+  const rows = await sql<Array<{ id: string; keyword: string }>>`
     UPDATE niche_watch_items SET last_run_at = NULL
     WHERE team_id = ${teamId} AND active AND last_status = 'failed'
-    RETURNING id
+    RETURNING id, keyword
   `;
-  return rows.length;
+  return rows.map((r) => ({ id: r.id, keyword: r.keyword }));
 }
 
 export async function getWatchItem(teamId: string, id: string): Promise<WatchItem | null> {
@@ -246,6 +246,8 @@ export async function recordWatchRun(
  * hàng chờ 9 lần liền). Khi có luồng khác vừa chạy xong tốt trong 60 phút qua thì luồng đang xin việc:
  * - bỏ qua ngách chính nó đã quét lỗi trong 6 giờ qua (luồng khác thử lại);
  * - nếu 3 lượt gần nhất của nó (trong 2 giờ) đều lỗi: không nhận yêu cầu quét của người dùng.
+ * Lỗi SellerSprite không tính (31/12: SellerSprite chập chờn, cả 4 luồng dùng chung một tài khoản nên đều "lỗi 3 lượt" → yêu cầu
+ * người dùng bị gạt, máy đi quét danh sách nền): đổi luồng cũng không hết, cứ theo đúng hàng chờ.
  * Không còn luồng nào chạy tốt thì giữ như cũ (mọi luồng cùng thử), để không treo hàng chờ.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -259,6 +261,7 @@ function laneAvoid(sql: Awaited<ReturnType<typeof getDatabaseClient>>, host: str
     SELECT count(*) = 3 AND bool_and(x.status = 'failed') FROM (
       SELECT status FROM niche_research_runs
       WHERE options->>'scannerHost' = ${host} AND created_at > NOW() - INTERVAL '2 hours' AND status IN ('completed', 'crawled', 'failed')
+        AND NOT (status = 'failed' AND COALESCE(error, '') ILIKE '%sellersprite%')
       ORDER BY created_at DESC LIMIT 3
     ) x
   )`;
@@ -267,6 +270,7 @@ function laneAvoid(sql: Awaited<ReturnType<typeof getDatabaseClient>>, host: str
       SELECT 1 FROM niche_research_runs f
       WHERE f.watch_item_id = niche_watch_items.id AND f.status = 'failed'
         AND f.options->>'scannerHost' = ${host} AND f.created_at > NOW() - INTERVAL '6 hours'
+        AND COALESCE(f.error, '') NOT ILIKE '%sellersprite%'
     )
     OR (${openRequest} IS NOT NULL AND ${laneFailing})
   ))`;

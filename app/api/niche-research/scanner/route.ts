@@ -9,7 +9,8 @@ import {
   getScannerSettings,
   saveScannerSettings,
 } from "@/lib/niche-research/scanner-settings";
-import { countDueWatchItems, listDueWatchItems, prioritizeWatchItems } from "@/lib/niche-research/watch-store";
+import { createScanRequests, pinOpenRequestsOfItems } from "@/lib/niche-research/scan-requests";
+import { countDueWatchItems, listDueWatchItems, listWatchItems, prioritizeWatchItems } from "@/lib/niche-research/watch-store";
 
 export const runtime = "nodejs";
 
@@ -50,13 +51,23 @@ export async function PUT(request: Request) {
 
 export async function POST(request: Request) {
   try {
-    const scope = dataScope(await authorizeNicheResearch(request, "write"));
+    const actor = await authorizeNicheResearch(request, "write");
+    const scope = dataScope(actor);
     const body = (await readJsonBody(request, 200_000)) as { prioritize?: unknown; on?: unknown };
     const ids = Array.isArray(body.prioritize)
       ? body.prioritize.filter((v): v is string => typeof v === "string" && /^[0-9a-f-]{36}$/i.test(v)).slice(0, 2000)
       : [];
     if (ids.length === 0) throw new ApiError("Chưa chọn ngách nào.", 400);
-    return Response.json({ changed: await prioritizeWatchItems(scope.teamId, ids, body.on !== false) });
+    const on = body.on !== false;
+    const changed = await prioritizeWatchItems(scope.teamId, ids, on);
+    // Bấm ⇡ là yêu cầu người dùng: ghi tên người bấm (ngách đã có yêu cầu mở thì giữ yêu cầu đó) rồi đưa lên đầu
+    if (on) {
+      const picked = new Set(ids);
+      const items = (await listWatchItems(scope.teamId)).filter((i) => picked.has(i.id));
+      await createScanRequests(scope.teamId, items, { id: scope.actorId, name: actor.displayName || scope.actorId });
+    }
+    await pinOpenRequestsOfItems(scope.teamId, ids, on);
+    return Response.json({ changed });
   } catch (error) {
     return routeErrorResponse(error, "Không cập nhật được hàng đợi.", 500);
   }

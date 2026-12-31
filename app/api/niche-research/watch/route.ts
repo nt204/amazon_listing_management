@@ -108,12 +108,21 @@ export async function POST(request: Request) {
       }
       const frequency = parseFrequency(body.bulk.frequency);
       if (action === "frequency" && !frequency) throw new ApiError("Thiếu tần suất.", 400);
-      return Response.json({ changed: await bulkUpdateWatchItems(scope.teamId, ids, action, frequency) });
+      const changed = await bulkUpdateWatchItems(scope.teamId, ids, action, frequency);
+      // Người dùng bấm quét lại = yêu cầu người dùng: vào hàng chờ mang tên họ, xen kẽ với người khác
+      if (action === "retry") {
+        const picked = new Set(ids);
+        const items = (await listWatchItems(scope.teamId)).filter((i) => i.active && picked.has(i.id));
+        await createScanRequests(scope.teamId, items, { id: scope.actorId, name: actor.displayName || scope.actorId });
+      }
+      return Response.json({ changed });
     }
 
     // Đưa mọi ngách lỗi lên đầu hàng đợi của máy quét
     if (body.retryFailed) {
-      return Response.json({ retried: await retryFailedWatchItems(scope.teamId) });
+      const failed = await retryFailedWatchItems(scope.teamId);
+      await createScanRequests(scope.teamId, failed, { id: scope.actorId, name: actor.displayName || scope.actorId });
+      return Response.json({ retried: failed.length });
     }
 
     if (body.runNow) {

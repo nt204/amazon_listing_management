@@ -496,12 +496,12 @@ export async function pinScanRequest(teamId: string, id: string, pin: boolean): 
   return rows.length > 0;
 }
 
-/** Đưa yêu cầu đang mở của các ngách lên đầu hàng chờ chung (nút quét lại ở trang chi tiết ngách). */
-export async function pinOpenRequestsOfItems(teamId: string, watchItemIds: string[]): Promise<number> {
+/** Đưa yêu cầu đang mở của các ngách lên đầu hàng chờ chung (nút quét lại ở trang chi tiết ngách); on = false → bỏ ưu tiên. */
+export async function pinOpenRequestsOfItems(teamId: string, watchItemIds: string[], on = true): Promise<number> {
   if (!watchItemIds.length) return 0;
   const sql = await getDatabaseClient();
   const rows = await sql`
-    UPDATE niche_scan_requests SET pinned_at = clock_timestamp()
+    UPDATE niche_scan_requests SET pinned_at = ${on ? sql`clock_timestamp()` : null}
     WHERE team_id = ${teamId} AND watch_item_id = ANY(${watchItemIds}::uuid[]) AND status = 'open'
     RETURNING id
   `;
