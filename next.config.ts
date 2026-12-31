@@ -17,6 +17,8 @@ const securityHeaders = isDev
     ];
 
 const nextConfig: NextConfig = {
+  // Deploy build ra thư mục riêng rồi mới tráo vào .next (scripts/deploy-server.sh), web đang chạy không mất JS/CSS giữa chừng.
+  distDir: process.env.NEXT_BUILD_DIR || ".next",
   poweredByHeader: false,
   // Ẩn nút "N" (Next.js dev indicator) che sidebar; lỗi compile/runtime vẫn được hiển thị.
   devIndicators: false,

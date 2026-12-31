@@ -1,5 +1,7 @@
 node_modules/
 .next/
+.next-build/
+.next-prev/
 .env*
 !.env.example
 mac-crawler/config.env

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Deploy lên VPS production an toàn:
 #  - Khoá trên server (flock): mỗi lúc chỉ MỘT người/agent deploy. Người thứ hai bị từ chối ngay, không chạy chồng.
-#  - Build lỗi thì DỪNG, KHÔNG reload app, và trả lại bản build cũ (next build xoá .next trước khi dựng bản mới).
+#  - Build ra thư mục riêng (.next-build), xong mới tráo vào .next; bản trước nằm ở .next-prev. Build lỗi thì DỪNG, web giữ bản cũ.
 #    Chỉ reload khi build thành công.
 #  - npm ci chỉ chạy khi package-lock.json đổi (npm ci xoá node_modules — chạy song song với build sẽ làm build lỗi).
 #  - Restart cả các worker chạy bằng tsx (chúng chỉ đọc code lúc khởi động).
@@ -55,32 +55,39 @@ fi
 npm run db:migrate
 
 echo "🔨 Đang build (log: $BUILD_LOG)..."
-# Ngày 28/12/2026 build bị tắt giữa chừng, .next mất sạch JS/CSS nên web hỏng dù app vẫn trả 200. Giữ bản cũ để trả lại.
-PREV=/var/tmp/amazon-listing-prev-build
-if [ -f .next/BUILD_ID ]; then mkdir -p "$PREV" && rsync -a --delete --exclude=/cache .next/ "$PREV/"; fi
-restore_build() {
-  if [ -f "$PREV/BUILD_ID" ]; then
-    rsync -a --delete --exclude=/cache "$PREV/" .next/
-    echo "↩️ Đã trả lại bản build cũ ($(cat "$PREV/BUILD_ID")), app đang chạy giữ nguyên."
-  else
-    echo "🚨 Không có bản build cũ để trả lại: web có thể đang mất JS/CSS, cần build lại ngay."
-  fi
-}
-trap 'restore_build; exit 1' HUP INT TERM
+# Build vào .next-build, xong mới tráo vào .next: next build xoá thư mục đích trước khi dựng, build thẳng vào .next làm web đang
+# chạy mất JS/CSS suốt 2–3 phút ("This page couldn't load", 31/12/2026), hoặc hỏng hẳn khi build bị tắt giữa chừng (28/12/2026).
+BUILD_DIR=.next-build
+CACHE=cache/webpack
+# Bộ nhớ đệm webpack chuyển sang thư mục build cho nhanh (app đang chạy không dùng tới); build lỗi thì để đó cho lần sau.
+mkdir -p "$BUILD_DIR/cache"
+if [ ! -d "$BUILD_DIR/$CACHE" ] && [ -d ".next/$CACHE" ]; then mv ".next/$CACHE" "$BUILD_DIR/$CACHE"; fi
+# next build tự thêm thư mục build vào tsconfig.json → trả lại, kẻo lần sau bị coi là file sửa tay.
+clean_tree() { git checkout -- tsconfig.json next-env.d.ts 2>/dev/null || true; }
+trap 'clean_tree; exit 1' HUP INT TERM
 # Bộ nhớ đệm webpack lớn dần qua từng lần build và được nạp vào RAM (ngoài heap, giới hạn heap không chặn được): ngày 28/12/2026
 # nó tới 5 GB, build bị hệ điều hành tắt bốn lần. Đệm tự sinh lại, bỏ đi chỉ làm lần build đó lâu hơn.
-cache_mb=$(du -sm .next/cache/webpack 2>/dev/null | cut -f1 || true)
+cache_mb=$(du -sm "$BUILD_DIR/$CACHE" 2>/dev/null | cut -f1 || true)
 if [ "${cache_mb:-0}" -gt 1500 ]; then
   echo "🧹 Bộ nhớ đệm webpack ${cache_mb} MB → bỏ, build lại từ đầu"
-  rm -rf .next/cache/webpack
+  rm -rf "$BUILD_DIR/$CACHE"
 fi
 # Bước type check của next build vượt heap mặc định (~2 GB) từ 15/12/2026 → 3 GB (VPS 8 GB, ~5 GB trống).
-if ! NODE_OPTIONS="--max-old-space-size=3072" npm run build > "$BUILD_LOG" 2>&1; then
+if ! NEXT_BUILD_DIR="$BUILD_DIR" NODE_OPTIONS="--max-old-space-size=3072" nice -n 10 npm run build > "$BUILD_LOG" 2>&1; then
   tail -40 "$BUILD_LOG"
-  restore_build
-  echo "❌ Build LỖI — KHÔNG reload. Sửa lỗi rồi deploy lại."
+  clean_tree
+  echo "❌ Build LỖI — KHÔNG reload, web vẫn chạy bản cũ. Sửa lỗi rồi deploy lại."
   exit 1
 fi
+clean_tree
+if [ ! -f "$BUILD_DIR/BUILD_ID" ]; then echo "❌ Build không ra BUILD_ID — KHÔNG tráo, web vẫn chạy bản cũ."; exit 1; fi
+# Giữ JS/CSS của các bản trong 7 ngày qua: tab mở từ trước deploy vẫn tải được phần của nó thay vì ra trang lỗi.
+if [ -d .next/static ]; then
+  rsync -a --ignore-existing .next/static/ "$BUILD_DIR/static/"
+  find "$BUILD_DIR/static" -type f -mtime +7 -delete
+fi
+rm -rf .next-prev
+mv .next .next-prev && mv "$BUILD_DIR" .next
 trap - HUP INT TERM
 
 pm2 reload amazon-listing --update-env
