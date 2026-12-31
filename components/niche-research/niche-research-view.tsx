@@ -32,6 +32,7 @@ import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { NicheHeaderBanner, ThemeImage } from "@/components/ui-theme";
 import { AsinDetailsDialog } from "./asin-details-dialog";
+import { isPersonalizedOrFbm } from "@/lib/niche-research/fbm-keyword";
 import { useNichePref } from "./use-niche-pref";
 import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
 import { SnapshotMonthPicker } from "./snapshot-month-picker";
@@ -386,6 +387,8 @@ export function NicheResearchView({
   const [listingMonthsFilter, setListingMonthsFilter] = useState<ListingMonthsFilter>("12");
   // Nút tích "Chỉ hiện có số bán" (ẩn thẻ hiện "–"), mặc định tích, nhớ theo tài khoản
   const [salesOnly, setSalesOnly] = useNichePref("nicheWithSalesOnly", true);
+  // Nút tích "Chỉ hiện FBM / cá nhân hoá" (ẩn hàng in sẵn), mặc định tắt, nhớ theo tài khoản
+  const [personalizedOnly, setPersonalizedOnly] = useNichePref("nichePersonalizedOnly", false);
   const [ranges, setRanges] = useState<Ranges>({});
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -477,6 +480,7 @@ export function NicheResearchView({
         const ids = new Set(list.map((r) => r.id));
         return [...list, ...cur.filter((r) => !ids.has(r.id))];
       });
+      if (urlRun) return;
       const firstDone = list.find((r) => r.status === "completed");
       setSelectedId((current) => current ?? firstDone?.id ?? list[0]?.id ?? null);
     });
@@ -501,8 +505,12 @@ export function NicheResearchView({
     if (!selectedId || !selectedDone) return;
     let cancelled = false;
     const hit = itemsCache.get(selectedId);
-    // Bản trong bộ nhớ còn mới và không phải bấm "Thử tải lại" → bảng đọc thẳng từ bộ nhớ, không tải lại
-    if (hit && resultsAttempt === 0 && Date.now() - hit.at < ITEMS_FRESH_MS) return;
+    // Bản trong bộ nhớ còn mới và không phải bấm "Thử tải lại" → dùng luôn, không tải lại. Phải đưa vào state: bản tải trước có
+    // thể về sau khi bảng đã vẽ (lúc đó bộ nhớ còn trống), không vẽ lại thì đứng ở 0 ASIN.
+    if (hit && resultsAttempt === 0 && Date.now() - hit.at < ITEMS_FRESH_MS) {
+      setLoaded((cur) => (cur?.runId === selectedId ? cur : { runId: selectedId, items: hit.items }));
+      return;
+    }
     loadItems(selectedId)
       .then((items) => {
         if (cancelled) return;
@@ -657,7 +665,7 @@ export function NicheResearchView({
   const isDetail = panel === "detail" && Boolean(selectedRun);
 
   // Đổi bộ lọc / lượt → về trang 1
-  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, listingMonthsFilter, salesOnly, ranges, search, sort, pageSize]);
+  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, listingMonthsFilter, salesOnly, personalizedOnly, ranges, search, sort, pageSize]);
   const page = pageState.key === filterKey ? pageState.page : 0;
   // Đổi trang → cuộn lên đầu phần kết quả (Lưới lẫn Bảng), để khỏi đứng ở cuối trang mới
   const resultsRef = useRef<HTMLElement>(null);
@@ -834,10 +842,11 @@ export function NicheResearchView({
       (r) => r.min != null || r.max != null,
     );
     const maxListingDays = LISTING_MONTH_OPTIONS.find((o) => o.id === listingMonthsFilter)?.maxDays;
-    const list = modelFiltered.filter(({ row }) => {
+    const list = modelFiltered.filter(({ row, model }) => {
       const c = row.classification;
       const m = row.metrics;
       if (salesOnly && shownSales(row).value == null) return false;
+      if (personalizedOnly && !isPersonalizedOrFbm(row, model)) return false;
       if (nicheFilter && c?.niche !== nicheFilter) return false;
       if (materialFilter && (c?.material ?? "unknown") !== materialFilter) return false;
       if (productTypeFilter && rowProductType(row, runProductType) !== productTypeFilter) return false;
@@ -868,7 +877,7 @@ export function NicheResearchView({
       return sort.asc ? a.v - b.v : b.v - a.v;
     });
     return keyed.map(({ x }) => x);
-  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, salesOnly, ranges, deferredSearch, sort]);
+  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, salesOnly, personalizedOnly, ranges, deferredSearch, sort]);
 
   const nicheSummaries = useMemo(() => summarizeNiches(modelFiltered.map((x) => x.row)), [modelFiltered]);
   const keywordSummaries = useMemo(() => summarizeKeywords(modelFiltered.map((x) => x.row)), [modelFiltered]);
@@ -1423,6 +1432,15 @@ export function NicheResearchView({
                     <label className="ml-auto inline-flex min-h-[30px] cursor-pointer items-center gap-2 font-semibold text-slate-900">
                       <input
                         type="checkbox"
+                        checked={personalizedOnly}
+                        onChange={(e) => setPersonalizedOnly(e.target.checked)}
+                        className="size-4 cursor-pointer accent-[#2D8952]"
+                      />
+                      Chỉ hiện FBM / cá nhân hoá
+                    </label>
+                    <label className="ml-3 inline-flex min-h-[30px] cursor-pointer items-center gap-2 font-semibold text-slate-900">
+                      <input
+                        type="checkbox"
                         checked={salesOnly}
                         onChange={(e) => setSalesOnly(e.target.checked)}
                         className="size-4 cursor-pointer accent-[#2D8952]"
@@ -1734,7 +1752,9 @@ export function NicheResearchView({
                   )}
                   {pageRows.length === 0 && (
                     <p className="border-t border-slate-100 py-8 text-center text-[14px]/[20px] text-slate-600">
-                      {salesOnly ? "Không có sản phẩm nào có số bán khớp bộ lọc. Bỏ tích “Chỉ hiện có số bán” để xem tất cả." : "Không có sản phẩm nào khớp bộ lọc."}
+                      {salesOnly || personalizedOnly
+                        ? `Không có sản phẩm nào khớp. Bỏ tích ${[personalizedOnly && "“Chỉ hiện FBM / cá nhân hoá”", salesOnly && "“Chỉ hiện có số bán”"].filter(Boolean).join(" hoặc ")} để xem thêm.`
+                        : "Không có sản phẩm nào khớp bộ lọc."}
                     </p>
                   )}
                   {filtered.length > 0 && (

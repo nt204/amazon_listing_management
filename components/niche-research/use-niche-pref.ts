@@ -7,6 +7,7 @@ export interface NichePrefs {
   nicheScanFbm: boolean;
   nicheFulfillment: "" | "fba" | "fbm";
   nicheWithSalesOnly: boolean;
+  nichePersonalizedOnly: boolean;
 }
 
 const URL = "/api/settings/ui-preferences";
