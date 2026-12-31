@@ -6,7 +6,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export interface NichePrefs {
   nicheScanFbm: boolean;
   nicheFulfillment: "" | "fba" | "fbm";
-  nicheSalesOnly: boolean;
+  nicheWithSalesOnly: boolean;
 }
 
 const URL = "/api/settings/ui-preferences";

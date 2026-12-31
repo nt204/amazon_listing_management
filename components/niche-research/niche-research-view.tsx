@@ -384,8 +384,8 @@ export function NicheResearchView({
   const [materialFilter, setMaterialFilter] = useState("");
   // Mặc định chỉ listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh); bỏ được ở chip lọc
   const [listingMonthsFilter, setListingMonthsFilter] = useState<ListingMonthsFilter>("12");
-  // Nút tích "Chỉ hiện có số bán" (ẩn thẻ hiện "–"), nhớ theo tài khoản
-  const [salesOnly, setSalesOnly] = useNichePref("nicheSalesOnly", false);
+  // Nút tích "Chỉ hiện có số bán" (ẩn thẻ hiện "–"), mặc định tích, nhớ theo tài khoản
+  const [salesOnly, setSalesOnly] = useNichePref("nicheWithSalesOnly", true);
   const [ranges, setRanges] = useState<Ranges>({});
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
