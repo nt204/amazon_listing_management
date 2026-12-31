@@ -19,7 +19,7 @@ export async function listReportStores(): Promise<ReportStore[]> {
   const sql = await getDatabaseClient();
   const rows = await sql<{ id: string; name: string; created_at: Date }[]>`
     SELECT s.id, s.name, max(r.created_at) AS created_at
-    FROM (SELECT store_id, created_at FROM rnd_store_reports UNION ALL SELECT store_id, created_at FROM rnd_store_drafts) r JOIN stores s ON s.id = r.store_id
+    FROM (SELECT store_id, created_at FROM rnd_store_reports UNION ALL SELECT store_id, created_at FROM rnd_store_drafts) r JOIN rnd_stores s ON s.id = r.store_id
     WHERE s.status = 'active' GROUP BY s.id, s.name ORDER BY max(r.created_at) DESC`;
   return rows.map((r) => ({ id: r.id, name: r.name, createdAt: r.created_at.toISOString() }));
 }

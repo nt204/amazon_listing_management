@@ -7,6 +7,7 @@ import { firstWords, freshTips, ideaSections, sourceText, splitIdeas, type AppId
 import { EDGE_SOURCE, iqOf, MATERIAL_VI, measured, soldText, STRONG_SALES, VERDICT_VI, type Demand, type DemandGroup, type DemandWord, type Gate, type IdeaDecision } from "@/lib/rnd/store-agent/core";
 import { canDecide, samePair, type IdeaChoice } from "@/lib/rnd/store-agent/choice";
 import type { DraftInfo } from "@/lib/rnd/store-agent/draft";
+import { storeLabel } from "@/lib/rnd/store-agent/store-channel";
 import type { ReportStore, VolumeShot } from "@/lib/rnd/store-agent/report-store";
 import { factLines, PL_ROWS, planNote, planWhy, type Plan } from "@/lib/rnd/store-agent/phoi-facts";
 import { fillable, filledPlan, phoiKey, type PhoiFill } from "@/lib/rnd/store-agent/phoi-fill";
@@ -549,11 +550,11 @@ function CostPart({ idea, cost, team }: { idea: AppIdea; cost: NonNullable<AppId
   const note = plan && planNote(plan);
   return (
     <Part title="Phôi và giá vốn" icon={PackageIcon} tone="cost" help={cases.length > 0 && <PlanHelp plan={plan!} />}>
-      {ask.length > 0 && !team.draft && <CostForm key={`${fill?.at}`} storeId={team.storeId} phoi={idea.phoi} ask={ask} fill={fill} onSaved={team.onFilled} />}
+      {ask.length > 0 && !team.draft && <CostForm key={`${fill?.at}`} storeId={team.storeId} phoi={idea.phoi} fbm={plan?.fbm} ask={ask} fill={fill} onSaved={team.onFilled} />}
       {cases.length > 0 && (
         <div className={PL_WIDTH[cases.length]}>
           <NumberTable head={["P/L mỗi cái", ...cases.map((c) => c.label)]}
-            rows={PL_ROWS.map((r) => ({ key: r.name, cells: [r.name, ...cases.map((c) => r.show(c))].map((cell, i) => (r.name === "Lãi mỗi cái" || r.name === "ROI" ? <span key={i} className="font-bold">{cell}</span> : cell)) }))} />
+            rows={PL_ROWS.map((r) => ({ key: r.name, cells: [plan?.fbm && r.name.startsWith("Phí Amazon") ? "Phí Amazon (hoa hồng)" : r.name, ...cases.map((c) => r.show(c))].map((cell, i) => (r.name === "Lãi mỗi cái" || r.name === "ROI" ? <span key={i} className="font-bold">{cell}</span> : cell)) }))} />
         </div>
       )}
       {note && <p className="mb-3 mt-1 max-w-[100ch] text-slate-700">{note}</p>}
@@ -885,7 +886,7 @@ export function RndView() {
       <div className={pageCls}>
         <PageHeader title="AI R&D">
           {data && data.stores.length > 0 && (
-            <FilterSelect label="Chọn store" value={storeId} options={data.stores.map((s) => [s.id, s.name] as const)} onChange={(id) => { setWanted(id); setDraft(false); }} className="w-48" />
+            <FilterSelect label="Chọn store" value={storeId} options={data.stores.map((s) => [s.id, storeLabel(s.name)] as const)} onChange={(id) => { setWanted(id); setDraft(false); }} className="w-48" />
           )}
         </PageHeader>
         {!error && ready && data.draft && data.draft.note.added.length > 0 && (

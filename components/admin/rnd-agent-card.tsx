@@ -4,6 +4,7 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { ArrowUpIcon, CaretDownIcon, MinusIcon, PlusIcon } from "@phosphor-icons/react";
 import { AUTO_EFFORTS, AUTO_MODELS, AUTO_RANGE, DAY_NAMES, OFFLINE_MS, type AutoConfig } from "@/lib/rnd/store-agent/auto";
+import { storeLabel } from "@/lib/rnd/store-agent/store-channel";
 import type { AutoOverview, AutoStore } from "@/lib/rnd/store-agent/auto-store";
 import { getJson, num, when } from "./agent-run-details";
 
@@ -19,7 +20,7 @@ const minutes = (from: string, to: string) => Math.max(0, Math.round((Date.parse
 function statusOf({ state, now, config }: AutoOverview): { text: string; tone: string } {
   if (!state || Date.parse(now) - Date.parse(state.at) > OFFLINE_MS) return { text: state ? `Máy chạy mất kết nối từ ${when(state.at)}` : "Máy chạy chưa kết nối", tone: "bg-rose-50 text-rose-700" };
   const r = state.running;
-  if (r) return { text: [`${r.store}: ${r.step}`, r.pairs && `${r.pairs} cặp`, r.since && `${minutes(r.since, now)} phút`, !config.enabled && "xong đợt này thì dừng"].filter(Boolean).join(" · "), tone: "bg-emerald-50 text-emerald-700" };
+  if (r) return { text: [`${storeLabel(r.store)}: ${r.step}`, r.pairs && `${r.pairs} cặp`, r.since && `${minutes(r.since, now)} phút`, !config.enabled && "xong đợt này thì dừng"].filter(Boolean).join(" · "), tone: "bg-emerald-50 text-emerald-700" };
   return { text: state.idle ?? "Sắp mở đợt mới", tone: "bg-slate-100 text-slate-700" };
 }
 
@@ -104,7 +105,7 @@ function StoreRows({ s, busy, open, running, onOpen, onTodo, onDays, onRaise }: 
       <tr className={running ? "bg-emerald-50/50" : ""}>
         <td className={TD}>
           <button type="button" aria-expanded={open} onClick={onOpen} className="inline-flex cursor-pointer items-center gap-1.5 font-bold text-slate-900">
-            <CaretDownIcon size={13} weight="bold" aria-hidden="true" className={`transition-transform ${open ? "" : "-rotate-90"}`} />{s.name}
+            <CaretDownIcon size={13} weight="bold" aria-hidden="true" className={`transition-transform ${open ? "" : "-rotate-90"}`} />{storeLabel(s.name)}
           </button>
           {s.note && <span className={`block max-w-[260px] truncate pl-5 text-[12px] font-semibold ${s.blocked ? "text-rose-700" : "text-amber-800"}`} title={s.note}>{s.note}</span>}
           {s.blocked && <button type="button" disabled={busy} onClick={() => onTodo(Math.max(1, s.todo))} className="ml-5 cursor-pointer text-[12px] font-bold text-indigo-700 hover:underline">Thử lại</button>}

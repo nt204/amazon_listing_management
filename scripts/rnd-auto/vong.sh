@@ -8,7 +8,7 @@ for p in "$HOME/.local/bin" "$HOME/.local/nodejs24/bin" /opt/homebrew/bin; do [ 
 NK=output/rnd-store/_nhat-ky; mkdir -p "$NK"
 if [ -n "${2:-}" ]; then echo "$(date '+%d/%m %H:%M') đợi tiến trình $2 xong"; while kill -0 "$2" 2>/dev/null; do sleep 30; done; fi
 export RND_TOT_TRUOC=1 RND_AUTO_CHO=999
-for s in LIMIMA EKASPEEK BOZSPACER WARMSTOREY FASTPEACE MALFIRST; do
+for s in LIMIMA EKASPEEK BOZSPACER WARMSTOREY FASTPEACE-FBA FASTPEACE-FBM MALFIRST; do
   X="$NK/vong$VONG-$s.xong"
   [ ! -f "$X" ] || { echo "$s đã xong vòng $VONG"; continue; }
   # 2h–5h server dọn dữ liệu PPC

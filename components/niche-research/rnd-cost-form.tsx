@@ -9,7 +9,7 @@ import { json, sendJson, TZ } from "./scan-ui";
 const LABEL = { base: "Giá vốn về kho ($/cái)", fba: "Phí FBA ($/cái)" } as const;
 const show = (v: number | null | undefined) => (v == null ? "" : v.toFixed(2));
 
-export function CostForm({ storeId, phoi, ask, fill, onSaved }: { storeId: string; phoi: string; ask: Array<"base" | "fba">; fill: PhoiFill | undefined; onSaved: (storeId: string, fills: PhoiFill[]) => void }) {
+export function CostForm({ storeId, phoi, fbm, ask, fill, onSaved }: { /** Giá vốn FBM gồm cả giao tới khách. */ fbm?: boolean; storeId: string; phoi: string; ask: Array<"base" | "fba">; fill: PhoiFill | undefined; onSaved: (storeId: string, fills: PhoiFill[]) => void }) {
   const [text, setText] = useState({ base: show(fill?.base), fba: show(fill?.fba) });
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -37,7 +37,7 @@ export function CostForm({ storeId, phoi, ask, fill, onSaved }: { storeId: strin
       <div className="flex flex-wrap items-end gap-3">
         {ask.map((k) => (
           <div key={k}>
-            <label htmlFor={`${id}-${k}`} className="block text-[13px]/[20px] font-bold text-slate-900">{LABEL[k]}</label>
+            <label htmlFor={`${id}-${k}`} className="block text-[13px]/[20px] font-bold text-slate-900">{fbm && k === "base" ? "Giá vốn gồm giao hàng ($/cái)" : LABEL[k]}</label>
             <input id={`${id}-${k}`} inputMode="decimal" autoComplete="off" maxLength={10} value={text[k]} placeholder="Chưa có" onChange={(e) => setText((t) => ({ ...t, [k]: e.target.value }))}
               className="mt-1 block h-9 w-44 rounded-md border border-slate-300 bg-white px-3 text-[13px]/[20px] tabular-nums text-slate-900 placeholder:text-slate-500 focus:border-[#2D8952] focus:outline-none focus:ring-2 focus:ring-emerald-100" />
           </div>

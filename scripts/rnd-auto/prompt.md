@@ -8,6 +8,8 @@ Làm một đợt AI R&D cho store {{STORE}}, bản nháp {{BAN}}. Không có ai
 - Mọi file viết vào `output/rnd-store/{{STORE}}/{{BAN}}/`. `ideas.json` đã có sẵn kiểu ngách, mức lượt tìm và một cặp `current`: giữ nguyên các phần đó (trừ khi `current` trùng với một ý thêm mẫu, xem bước 4b), chỉ thêm `phoi`, `phoiOptions`, `ideas`, `later`, `notes`, `about`. Báo cáo này là phần làm thêm, sẽ tự gộp vào bản đang dùng.
 - Không đưa lên app. Lượt chạy kết thúc ở bản nháp, người duyệt quyết.
 
+- Store tên kết thúc bằng `-FBA` hoặc `-FBM` là một kênh của store đó: mọi số bán, cặp win, lãi chỉ tính kênh này. `-FBM` không có tồn kho Amazon, phí FBA hay hạn nhập hàng: `plan` không viết nhập lô, gửi kho; giá trong file sup là giá nhập hàng, không phải giá vốn FBM.
+
 ## Trình tự
 1. `products --verdict=win`, `ra-don` để hiểu store bán được nhờ cái gì.
 2. `con-lai` để thấy cả đợt, rồi gọi `xem-cap` tới khi báo đã xem hết. Đây là bảng giá, số bán, tiêu đề của từng cặp.

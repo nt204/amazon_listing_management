@@ -86,7 +86,7 @@ async function closed(done: Child, storeId: string) {
 /** Tới lịch thì thêm một đợt; store đang có đợt chờ thì thôi. */
 async function schedule(config: ReturnType<typeof readConfig>) {
   const rows = await sql<{ id: string; name: string; days: number[]; last: string | null }[]>`
-    SELECT s.id, s.name, a.days, a.last_slot::text AS last FROM rnd_agent_stores a JOIN stores s ON s.id = a.store_id WHERE s.status = 'active' AND cardinality(a.days) > 0`;
+    SELECT s.id, s.name, a.days, a.last_slot::text AS last FROM rnd_agent_stores a JOIN rnd_stores s ON s.id = a.store_id WHERE s.status = 'active' AND cardinality(a.days) > 0`;
   for (const r of rows) {
     const slot = slotOf(r.days, config.startAt, new Date(), r.last);
     if (!slot) continue;
@@ -105,7 +105,7 @@ async function schedule(config: ReturnType<typeof readConfig>) {
 async function tick() {
   const [settings] = await sql<{ value: unknown }[]>`SELECT value FROM agent_settings WHERE key = 'rnd_agent'`;
   const config = readConfig(settings?.value);
-  const stores = await sql<Array<QueueStore & { id: string }>>`SELECT s.id, s.name, a.ord, a.todo, a.blocked FROM rnd_agent_stores a JOIN stores s ON s.id = a.store_id WHERE s.status = 'active'`;
+  const stores = await sql<Array<QueueStore & { id: string }>>`SELECT s.id, s.name, a.ord, a.todo, a.blocked FROM rnd_agent_stores a JOIN rnd_stores s ON s.id = a.store_id WHERE s.status = 'active'`;
   for (const s of stores) await report(s);
   if (config.enabled) await schedule(config);
   if (child && child.exit != null) { const done = child; child = null; await closed(done, stores.find((s) => s.name === done.store)!.id); return tick2(config, true); }
@@ -113,7 +113,7 @@ async function tick() {
 }
 
 async function tick2(config: ReturnType<typeof readConfig>, fresh: boolean) {
-  const stores = await sql<QueueStore[]>`SELECT s.name, a.ord, a.todo, a.blocked FROM rnd_agent_stores a JOIN stores s ON s.id = a.store_id WHERE s.status = 'active'`;
+  const stores = await sql<QueueStore[]>`SELECT s.name, a.ord, a.todo, a.blocked FROM rnd_agent_stores a JOIN rnd_stores s ON s.id = a.store_id WHERE s.status = 'active'`;
   const step = stepOf(execFileSync("ps", ["-axo", "command"], { encoding: "utf8", maxBuffer: 2e7 }));
   const latest = stores.flatMap((s) => logsOf(join(ROOT, s.name, "dem"))).sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs).at(-1);
   const week = latest ? weekOf(tail(latest), Date.now() / 1000) : null;
@@ -135,7 +135,7 @@ async function tick2(config: ReturnType<typeof readConfig>, fresh: boolean) {
 }
 
 async function main() {
-  await sql`INSERT INTO rnd_agent_stores (store_id, ord) SELECT id, row_number() OVER (ORDER BY name) FROM stores
+  await sql`INSERT INTO rnd_agent_stores (store_id, ord) SELECT id, row_number() OVER (ORDER BY name) FROM rnd_stores
     WHERE status = 'active' AND id IN (SELECT store_id FROM rnd_store_reports) ON CONFLICT DO NOTHING`;
   say("máy chạy đã nối server");
   let bad = 0;

@@ -7,7 +7,7 @@
 #   RND_AUTO_USD (mức dừng mỗi store, mặc định 6), RND_AUTO_CAP (số cặp mỗi store, mặc định 120), RND_AUTO_CHO (quá số ý chờ duyệt này thì bỏ qua store, mặc định 20)
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-cua_team() { case "$1" in 1) echo "BOZSPACER WARMSTOREY";; 2) echo "LIMIMA FASTPEACE";; 3) echo "MALFIRST EKASPEEK";; esac; }
+cua_team() { case "$1" in 1) echo "BOZSPACER WARMSTOREY";; 2) echo "LIMIMA FASTPEACE-FBA FASTPEACE-FBM";; 3) echo "MALFIRST EKASPEEK";; esac; }
 TEAM=; GUI=; XEM=; STORES=; HET=
 for a in "$@"; do case "$a" in --team=[1-3]) TEAM="${a#*=}";; --store=*) STORES="$(printf "%s" "${a#*=}" | tr "a-z," "A-Z ")";; --het) HET=1;; --gui) GUI=1;; --xem) XEM=1;; *) echo "Không hiểu cờ $a"; exit 1;; esac; done
 for p in "$HOME/.local/bin" "$HOME/.local/nodejs24/bin" /opt/homebrew/bin; do [ -d "$p" ] && PATH="$PATH:$p"; done; export PATH

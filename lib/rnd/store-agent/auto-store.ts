@@ -21,7 +21,7 @@ export async function autoOverview(): Promise<AutoOverview> {
   const [settings, stores, batches] = await Promise.all([
     sql<{ key: string; value: unknown }[]>`SELECT key, value FROM agent_settings WHERE key IN ('rnd_agent', 'rnd_agent_state')`,
     sql<{ id: string; name: string; ord: number; todo: number; rest: number | null; note: string | null; blocked: boolean; days: number[] }[]>`
-      SELECT s.id, s.name, a.ord, a.todo, a.rest, a.note, a.blocked, a.days FROM rnd_agent_stores a JOIN stores s ON s.id = a.store_id WHERE s.status = 'active' ORDER BY a.ord, s.name`,
+      SELECT s.id, s.name, a.ord, a.todo, a.rest, a.note, a.blocked, a.days FROM rnd_agent_stores a JOIN rnd_stores s ON s.id = a.store_id WHERE s.status = 'active' ORDER BY a.ord, s.name`,
     sql<{ store_id: string; started_at: Date; finished_at: Date | null; pairs: number; kept: number | null; later: number | null; ai_minutes: number | null; cost_usd: number | null }[]>`
       SELECT * FROM rnd_agent_batches ORDER BY started_at DESC LIMIT 500`,
   ]);

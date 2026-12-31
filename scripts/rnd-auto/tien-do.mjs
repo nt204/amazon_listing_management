@@ -11,7 +11,7 @@ const logs = readdirSync(LOGS).filter((f) => f.endsWith(".log")).map((f) => join
 const lastNumber = (store, re) => logs.filter((l) => l.startsWith(`${store}: `)).map((l) => l.match(re)?.[1]).filter(Boolean).at(-1) ?? "chưa rõ";
 
 const summary = [], detail = [];
-for (const store of ["MALFIRST", "LIMIMA", "EKASPEEK", "BOZSPACER", "WARMSTOREY", "FASTPEACE"]) {
+for (const store of ["MALFIRST", "LIMIMA", "EKASPEEK", "BOZSPACER", "WARMSTOREY", "FASTPEACE-FBA", "FASTPEACE-FBM"]) {
   const dir = join(ROOT, store, "dem"), done = join(dir, "xong");
   const batches = (existsSync(done) ? readdirSync(done) : []).filter((f) => /^\d{8}T\d{4}-dot\.json$/.test(f)).sort();
   let ideas = 0;

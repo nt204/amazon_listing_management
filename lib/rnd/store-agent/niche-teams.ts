@@ -1,6 +1,7 @@
 // Ngách mạnh đã phân cho từng team (Google Sheet, khai báo ở config/niche-teams.json). Ngách của team khác thì agent không đề xuất;
 // ngách không có trong sheet là ngách mới, mọi team đều làm được. Tính thuần: không mạng, không file.
 import { nicheKey, yearless } from "./scan";
+import { baseStore } from "./store-channel";
 
 export interface NicheTeam { team: number; stores: string[]; niches: string[] }
 
@@ -64,5 +65,5 @@ export function ownersOf(niche: string, teams: NicheTeam[]): number[] {
 /** Các team giữ ngách này khi store không thuộc team nào trong đó; null = store được làm. */
 export function lockedBy(niche: string, store: string, teams: NicheTeam[]): number[] | null {
   const owners = ownersOf(niche, teams);
-  return owners.length && !teams.some((t) => owners.includes(t.team) && t.stores.includes(store.toUpperCase())) ? owners : null;
+  return owners.length && !teams.some((t) => owners.includes(t.team) && t.stores.includes(baseStore(store).toUpperCase())) ? owners : null;
 }

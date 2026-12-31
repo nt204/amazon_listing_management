@@ -14,7 +14,8 @@ export interface PlCase extends UnitMoney { kind: "real" | "test" | "win"; label
 export interface Sold { q: number; revenue: number; amazon: number; base: number; ads: number; profit: number; /** Tháng cuối có số. */ to: number }
 export interface Plan { cases: PlCase[]; /** Thiếu gì nên chưa tính được cột dự tính. */ missing: string[];
   /** Tháng chưa chốt sổ mà bảng "Số bán của store" có tính, còn P/L thì chưa. */ open?: number;
-  /** Phôi store chưa bán đủ: giá bán, giá vốn lấy ở đâu. */ from?: { price: string; base: string } }
+  /** Phôi store chưa bán đủ: giá bán, giá vốn lấy ở đâu. */ from?: { price: string; base: string };
+  /** Hàng FBM: không có phí FBA, giá vốn gồm cả giao hàng. */ fbm?: true }
 
 const cents = (v: number) => Math.round(v * 100) / 100;
 export function planned(price: number, base: number, fba: number, tacos: number): UnitMoney {
@@ -43,10 +44,15 @@ export interface PlanInput {
   ownPrice: number | null; marketPrice: number | null; fba: number | null;
   /** Giá bán store, giá vốn, phí FBA chỉ dùng khi store chưa bán đủ phôi này. quote: lô gần nhất, hoặc giá sup báo. bulk = giá khi đặt nhiều, nếu file có ghi. */
   quote: { price: number; bulk: number | null; from: string } | null;
+  /** Mục FBM của store: quote phải là giá đã gồm giao hàng, fba bỏ qua. */
+  fbm?: boolean;
   /** Tháng chưa chốt sổ đang được cộng tạm vào số bán. */
   openMonth?: number | null;
 }
 export function plPlan(x: PlanInput): Plan {
+  return x.fbm ? { ...planOf({ ...x, fba: 0 }), fbm: true } : planOf(x);
+}
+function planOf(x: PlanInput): Plan {
   const enough = (s: Sold | null) => (s && s.q >= ENOUGH_SOLD ? s : null);
   const market = x.marketPrice != null && x.marketPrice > 0 ? x.marketPrice : null;
   const pair = enough(x.pair);
@@ -90,7 +96,7 @@ export const PL_ROWS: Array<{ name: string; show: (c: UnitMoney) => string }> = 
   { name: "Lãi mỗi cái", show: (c) => usd(c.profit) },
   { name: "ROI", show: (c) => (c.roi == null ? "–" : `${c.roi < 0 ? "−" : ""}${Math.abs(Math.round(c.roi * 100))}%`) },
 ];
-export const planNote = (p: Plan): string | null => (p.missing.length ? `Chưa tính được P/L dự tính, còn thiếu: ${p.missing.join(", ")}.` : null);
+export const planNote = (p: Plan): string | null => (p.missing.length ? `Chưa tính được P/L dự tính, còn thiếu: ${p.missing.map((m) => (p.fbm && m === "giá vốn" ? "giá vốn gồm giao hàng" : m)).join(", ")}.` : null);
 
 /** Bảng "Cách tính" mở từ nút hỏi ở mục Phôi và giá vốn: số lấy từ đâu, từng dòng của từng cột tính ra sao. */
 export interface PlanWhy { intro: string; rows: Array<{ name: string; how: string[] }>; note: string }
@@ -106,7 +112,7 @@ export function planWhy(p: Plan): PlanWhy | null {
   const how = (c: PlCase): string[] => {
     if (c.kind === "real") return [
       `Doanh thu ÷ số cái bán = ${usd(c.price)}`, `Basecost ÷ số cái bán = ${usd(c.base)}`,
-      `Tiền Amazon trừ trên đơn (FBA, hoa hồng, giảm giá) ÷ số cái bán = ${usd(c.amazon)}`, `Tiền quảng cáo ÷ số cái bán = ${usd(c.ads)}`,
+      `Tiền Amazon trừ trên đơn (${p.fbm ? "" : "FBA, "}hoa hồng, giảm giá) ÷ số cái bán = ${usd(c.amazon)}`, `Tiền quảng cáo ÷ số cái bán = ${usd(c.ads)}`,
       `Phần còn lại: thuế, lưu kho, placement, hàng trả, rút hàng = ${usd(c.other)}`, ...ends(c),
     ];
     if (real) {
@@ -122,7 +128,7 @@ export function planWhy(p: Plan): PlanWhy | null {
     return [
       `${p.from?.price ?? "Giá bán dự tính"}: ${usd(c.price)}`,
       `${c.kind === "win" && c.base !== p.cases[0].base ? "Giá khi đặt nhiều" : base}: ${usd(c.base)}`,
-      `FBA ${usd(cents(c.amazon - c.price * SOP.referral))} + hoa hồng ${pct(SOP.referral)} giá bán = ${usd(c.amazon)}`,
+      `${p.fbm ? "Hoa hồng" : `FBA ${usd(cents(c.amazon - c.price * SOP.referral))} + hoa hồng`} ${pct(SOP.referral)} giá bán = ${usd(c.amazon)}`,
       `${pct(tacos)} × ${usd(c.price)} = ${usd(c.ads)}`,
       `Thuế ${pct(SOP.taxOnAds)} quảng cáo, ${pct(SOP.taxOnReferral)} hoa hồng, ${pct(SOP.taxOnPrice)} giá bán; phí khác ${pct(SOP.otherOnPrice)} giá bán = ${usd(c.other)}`, ...ends(c),
     ];
@@ -132,7 +138,7 @@ export function planWhy(p: Plan): PlanWhy | null {
   const span = real?.label.match(/T\d+–T\d+\/\d+/)?.[0];
   const intro = !real ? `Store chưa bán đủ ${ENOUGH_SOLD} cái của phôi này nên chưa có số thật, các cột dưới là dự tính.`
     : `Cột thật lấy từ Báo Cáo Tháng trong Accounting${span ? `, ${span}` : ""}${p.open ? `, T${p.open} chưa chốt sổ nên chưa tính` : ""}. ${real.label.startsWith("Thật, cặp này") ? "Cộng mọi SKU đúng ngách và phôi này" : `Cặp này chưa bán đủ ${ENOUGH_SOLD} cái nên cộng mọi SKU dùng phôi này, ở mọi ngách`}, rồi chia cho số cái đã bán.`;
-  return { intro, rows: PL_ROWS.map((r, i) => ({ name: r.name, how: cells.map((c) => c[i]) })), note: "Báo Cáo Tháng chia lãi cho tổng chi phí nên ROI ở đó ra số khác." };
+  return { intro, rows: PL_ROWS.map((r, i) => ({ name: p.fbm && r.name.startsWith("Phí Amazon") ? "Phí Amazon (hoa hồng)" : r.name, how: cells.map((c) => c[i]) })), note: "Báo Cáo Tháng chia lãi cho tổng chi phí nên ROI ở đó ra số khác." };
 }
 
 // ---------- Phí FBA, cân nặng ----------
@@ -224,8 +230,8 @@ export interface PhoiFacts {
 /** Các dòng chữ dưới bảng, đúng thứ tự in ở màn và ở file HTML. */
 export function factLines(f: PhoiFacts): Array<{ name: string; text: string }> {
   return [
-    { name: "Phí FBA, cân nặng", text: feeText(f.fee) },
-    { name: "Hạn đặt hàng", text: orderText(f.lead, f.order) },
+    ...(f.plan.fbm ? [{ name: "Giao hàng", text: "FBM, không gửi hàng vào kho Amazon nên không có phí FBA và hạn đặt hàng." }]
+      : [{ name: "Phí FBA, cân nặng", text: feeText(f.fee) }, { name: "Hạn đặt hàng", text: orderText(f.lead, f.order) }]),
     ...(f.words ? [{ name: "3 từ khoá lớn nhất", text: wordsText(f.words) }] : []),
     ...(f.scale ? [{ name: "Mở rộng ngách", text: scaleText(f.scale) }] : []),
     ...(f.scale && f.scale.strong > 0 ? [{ name: "Làm khác đi", text: optionsText(f.scale) }] : []),

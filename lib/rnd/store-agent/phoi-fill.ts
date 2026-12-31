@@ -43,6 +43,6 @@ export function filledPlan(idea: Pick<AppIdea, "cost" | "ownPrice" | "marketPric
   if (facts.plan.cases.length || !fill) return facts.plan;
   return plPlan({
     year: 0, running: false, pair: null, phoi: null, ownPrice: idea.ownPrice, marketPrice: idea.phoiPrice?.mid ?? idea.marketPrice ?? idea.anyPrice ?? null,
-    fba: facts.fee?.fba ?? fill.fba, quote: quoteOf(idea.cost) ?? (fill.base == null ? null : { price: fill.base, bulk: null, from: "số team điền" }),
+    fbm: facts.plan.fbm, fba: facts.fee?.fba ?? fill.fba, quote: (facts.plan.fbm ? null : quoteOf(idea.cost)) ?? (fill.base == null ? null : { price: fill.base, bulk: null, from: "số team điền" }),
   });
 }

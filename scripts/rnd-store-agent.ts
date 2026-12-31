@@ -77,6 +77,8 @@ import { LOW_DAYS, stockAlerts, stockNote, stockNow, stockState, withPace, type 
 import { boughtBy, boughtTerms, ordersFor, otherNiches, type BoughtRow, type BoughtTerm } from "../lib/rnd/store-agent/bought";
 import { appReport, chartKeywords, sourceText, type AppReport } from "../lib/rnd/store-agent/app-report";
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
+import { baseStore } from "../lib/rnd/store-agent/store-channel";
+import { splitReport, type Channel, type SplitInput } from "../lib/rnd/store-agent/split-channel";
 import { stockKey, type LiveStock } from "../lib/rnd/store-agent/stock-live";
 import { decisionLabel, DIRECTION_VI, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
@@ -125,11 +127,21 @@ const sql = postgres(url, {
 
 // ---------- Dữ liệu của store ----------
 
-async function storeOf(): Promise<{ id: string; name: string; dir: string }> {
+/** id, name, dir: mục trên AI R&D. base, baseName: store thật bên kế toán. channel: mục chỉ gồm một kênh, null = store không tách. */
+interface RndStore { id: string; name: string; base: string; baseName: string; channel: Channel | null; dir: string }
+/** Server chưa chạy migration 289 thì chưa store nào tách: đọc thẳng bảng stores. */
+const hasChannels = async () => (await sql<{ ready: boolean }[]>`SELECT to_regclass('rnd_stores') IS NOT NULL AS ready`)[0].ready;
+const rndStores = async () => (await hasChannels())
+  ? sql<Array<Omit<RndStore, "dir">>>`SELECT id, name, base_id AS base, base_name AS "baseName", channel FROM rnd_stores WHERE status = 'active' ORDER BY name`
+  : sql<Array<Omit<RndStore, "dir">>>`SELECT id, name, id AS base, name AS "baseName", NULL::text AS channel FROM stores WHERE status = 'active' ORDER BY name`;
+
+async function storeOf(): Promise<RndStore> {
   const name = (opt("store") ?? "").trim().toUpperCase();
   if (!name || name.includes(",")) throw new Error("Cần --store=<TÊN>, đúng một store.");
-  const [row] = await sql<{ id: string; name: string }[]>`SELECT id, name FROM stores WHERE upper(name) = ${name} AND status = 'active'`;
-  if (!row) throw new Error(`Không có store "${name}".`);
+  const all = await rndStores();
+  const row = all.find((s) => s.name.toUpperCase() === name);
+  const parts = all.filter((s) => s.channel && s.baseName.toUpperCase() === name).map((s) => s.name);
+  if (!row) throw new Error(parts.length ? `${name} đã tách kênh, dùng --store=${parts.join(" hoặc --store=")}.` : `Không có store "${name}".`);
   const dir = join(ROOT, row.name);
   mkdirSync(dir, { recursive: true });
   return { ...row, dir };
@@ -148,30 +160,29 @@ async function daily<T>(file: string, load: () => Promise<T>, hours = 20): Promi
   return data;
 }
 
-type Channel = "FBA" | "FBM";
 interface OpenMonth { month: number; to: string; stopped?: boolean; channels: Partial<Record<Channel, { closed: SkuMoney[]; open: SkuMoney[] }>> }
 
 /** Hàng rút khỏi kho Amazon, không phải khách mua. Cùng điều kiện với lúc chốt sổ (scripts/ingest_monthly_from_raw.py). */
 const transferred = () => sql`(COALESCE(sales_channel, '') = 'Non-Amazon' OR COALESCE(amazon_order_id, '') LIKE 'S01-%')`;
 
 /** Tháng chưa chốt sổ, tính bằng đúng hàm của màn Kế toán. null = chưa có đơn nào sau tháng đã chốt. */
-async function loadOpenMonth(store: { id: string; name: string; dir: string }, lastMonth: number, channels: Channel[]): Promise<OpenMonth | null> {
+async function loadOpenMonth(store: RndStore, lastMonth: number, channels: Channel[]): Promise<OpenMonth | null> {
   if (lastMonth >= 12) return null;
   const ym = (m: number) => `${YEAR}-${String(m).padStart(2, "0")}`;
   return daily(join(store.dir, `thang-ban-${ym(lastMonth + 1)}.json`), async () => {
-    const [last] = await sql<{ d: string | null }[]>`SELECT max(date)::text AS d FROM accounting_orders WHERE store_id = ${store.id}`;
+    const [last] = await sql<{ d: string | null }[]>`SELECT max(date)::text AS d FROM accounting_orders WHERE store_id = ${store.base}`;
     const from = `${ym(lastMonth + 1)}-01`;
     if (!last?.d || last.d < from) return { month: lastMonth + 1, to: last?.d ?? "", stopped: true, channels: {} } satisfies OpenMonth;
     process.env.DATABASE_URL = url;
     const { listSkuWin } = await import("../lib/accounting/sku-win-db");
     const { listFbmSkuFixed } = await import("../lib/accounting/fbm-financials-db");
     const money = async (channel: Channel, startDate: string, endDate: string): Promise<SkuMoney[]> => {
-      const { items } = await (channel === "FBA" ? listSkuWin : listFbmSkuFixed)(store.id, { limit: 1e6, defaultStatus: "all", status: "all", includeAllTime: false, startDate, endDate });
+      const { items } = await (channel === "FBA" ? listSkuWin : listFbmSkuFixed)(store.base, { limit: 1e6, defaultStatus: "all", status: "all", includeAllTime: false, startDate, endDate });
       const rows = items.filter((i) => i.quantity || i.profit).map((i) => ({ sku: i.sku, q: i.quantity, revenue: i.revenue, profit: i.profit, basecost: Math.abs(i.basecost) }));
       if (channel === "FBM") return rows;
       const moved = await sql<{ sku: string; q: number }[]>`
         SELECT sku, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
-        WHERE store_id = ${store.id} AND date >= ${startDate}::date AND date <= ${endDate}::date AND fulfillment_channel = 'Amazon'
+        WHERE store_id = ${store.base} AND date >= ${startDate}::date AND date <= ${endDate}::date AND fulfillment_channel = 'Amazon'
           AND ${transferred()} AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
         GROUP BY 1`;
       return withoutTransfers(rows, Object.fromEntries(moved.map((m) => [m.sku, m.q])));
@@ -185,25 +196,27 @@ async function loadOpenMonth(store: { id: string; name: string; dir: string }, l
 }
 
 /** Số bán từng tháng của năm trước, từ đơn hàng (sổ theo SKU chỉ có từ năm nay). */
-const loadLastYear = (store: { id: string; dir: string }) => daily(join(store.dir, `don-ban-${YEAR - 1}.json`), async () =>
+const loadLastYear = (store: RndStore) => daily(join(store.dir, `don-ban-${YEAR - 1}.json`), async () =>
   (await sql<{ sku: string; month: number; q: number }[]>`
     SELECT sku, extract(month FROM date)::int AS month, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
-    WHERE store_id = ${store.id} AND date >= ${`${YEAR - 1}-01-01`} AND date < ${`${YEAR}-01-01`} AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
+    WHERE store_id = ${store.base} AND (${store.channel}::text IS NULL OR (COALESCE(fulfillment_channel, '') = 'Amazon') = (${store.channel}::text = 'FBA')) AND date >= ${`${YEAR - 1}-01-01`} AND date < ${`${YEAR}-01-01`} AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled')
       AND NOT ${transferred()}
     GROUP BY 1, 2`).map((r) => ({ ...r })), 24 * 7);
 
 interface StockFile { first: string | null; ever: string[]; now: StockNow[] }
 /** Tồn từng ngày của màn Kế toán, cả năm: khay bạn thân của MALFIRST ngừng bán từ tháng 5 vì hết hàng từ 29/4, xem vài tháng cuối thì không thấy. Tồn = FBA + AWD, như Bảng mã. */
-const loadStock = (store: { id: string; dir: string }) => daily<StockFile>(join(store.dir, "ton-kho-ngay.json"), async () => {
-  const [span] = await sql<{ first: string | null; last: string | null }[]>`SELECT min(snapshot_date)::text AS first, max(snapshot_date)::text AS last FROM accounting_live_inventory_daily WHERE store_id = ${store.id}`;
+const loadStock = (store: RndStore) => daily<StockFile>(join(store.dir, "ton-kho-ngay.json"), async () => {
+  // Hàng FBM không nằm kho Amazon
+  if (store.channel === "FBM") return { first: null, ever: [], now: [] };
+  const [span] = await sql<{ first: string | null; last: string | null }[]>`SELECT min(snapshot_date)::text AS first, max(snapshot_date)::text AS last FROM accounting_live_inventory_daily WHERE store_id = ${store.base}`;
   if (!span?.last) return { first: null, ever: [], now: [] };
-  const ever = await sql<{ sku: string }[]>`SELECT DISTINCT upper(trim(sku)) AS sku FROM accounting_live_inventory_daily WHERE store_id = ${store.id} AND available + reserved > 0`;
+  const ever = await sql<{ sku: string }[]>`SELECT DISTINCT upper(trim(sku)) AS sku FROM accounting_live_inventory_daily WHERE store_id = ${store.base} AND available + reserved > 0`;
   const days = await sql<(StockDay & { sku: string })[]>`
     SELECT upper(trim(sku)) AS sku, snapshot_date::text AS d, sum(available)::int AS on, sum(reserved)::int AS held, sum(inbound)::int AS inbound
-    FROM accounting_live_inventory_daily WHERE store_id = ${store.id} AND snapshot_date > ${span.last}::date - 365 GROUP BY 1, 2`;
+    FROM accounting_live_inventory_daily WHERE store_id = ${store.base} AND snapshot_date > ${span.last}::date - 365 GROUP BY 1, 2`;
   const sold = await sql<{ sku: string; d: string; q: number }[]>`
     SELECT upper(trim(sku)) AS sku, date::date::text AS d, sum(COALESCE(quantity, 1))::int AS q FROM accounting_orders
-    WHERE store_id = ${store.id} AND date > ${span.last}::date - 395 AND date <= ${span.last}::date
+    WHERE store_id = ${store.base} AND date > ${span.last}::date - 395 AND date <= ${span.last}::date
       AND lower(COALESCE(order_status, '')) NOT IN ('cancelled', 'canceled') AND NOT ${transferred()} GROUP BY 1, 2`;
   const orders = new Map<string, Record<string, number>>();
   for (const o of sold) orders.set(o.sku, { ...orders.get(o.sku), [o.d]: o.q });
@@ -212,7 +225,7 @@ const loadStock = (store: { id: string; dir: string }) => daily<StockFile>(join(
   return { first: span.first, ever: ever.map((e) => e.sku), now: Array.from(by, ([sku, list]) => stockNow(sku, list, orders.get(sku) ?? {})).filter((x): x is StockNow => x != null) };
 });
 
-async function loadStore(store: { id: string; name: string; dir: string }) {
+async function loadStore(store: RndStore) {
   const one = async (channel: "FBA" | "FBM"): Promise<ProductRow[]> => {
     const master = channel === "FBA" ? sql`accounting_sku_master` : sql`accounting_sku_master_fbm`;
     const monthly = channel === "FBA" ? sql`accounting_sku_monthly` : sql`accounting_fbm_sku_monthly`;
@@ -220,11 +233,11 @@ async function loadStore(store: { id: string; name: string; dir: string }) {
       WITH m AS (
         SELECT sku, max(NULLIF(asin, '')) AS asin, max(lower(trim(niche))) AS niche, max(lower(trim(product_type))) AS phoi,
                max(status) AS status, max(left(thang_listing, 7)) AS listing, max(NULLIF(mockup_url, '')) AS image
-        FROM ${master} WHERE store_id = ${store.id} AND deleted_at IS NULL GROUP BY sku
+        FROM ${master} WHERE store_id = ${store.base} AND deleted_at IS NULL GROUP BY sku
       ), f AS (
         SELECT sku, month, sum(quantity)::float8 AS q, sum(revenue)::float8 AS revenue, sum(profit)::float8 AS profit,
                sum(basecost)::float8 AS basecost
-        FROM ${monthly} WHERE store_id = ${store.id} AND year = ${YEAR} GROUP BY sku, month
+        FROM ${monthly} WHERE store_id = ${store.base} AND year = ${YEAR} GROUP BY sku, month
       ), j AS (
         SELECT sku, json_agg(json_build_object('month', month, 'q', q, 'revenue', revenue, 'profit', profit, 'basecost', basecost) ORDER BY month) AS months
         FROM f GROUP BY sku
@@ -235,7 +248,7 @@ async function loadStore(store: { id: string; name: string; dir: string }) {
       status: r.status, listing: r.listing || null, image: r.image, months: r.months ?? [],
     }));
   };
-  const rows = await daily(join(store.dir, `so-${YEAR}.json`), async () => (await Promise.all([one("FBA"), one("FBM")])).flat());
+  const rows = await daily(join(store.dir, `so-${YEAR}.json`), async () => (await Promise.all((store.channel ? [store.channel] : (["FBA", "FBM"] as const)).map(one))).flat());
   const closedMonth = Math.max(1, ...rows.flatMap((r) => r.months.filter((m) => m.q > 0).map((m) => m.month)));
   const lastYear = await loadLastYear(store);
   const old = new Map<string, number>();
@@ -243,7 +256,7 @@ async function loadStore(store: { id: string; name: string; dir: string }) {
   const channels = (["FBA", "FBM"] as const).filter((c) => rows.some((r) => r.channel === c && r.months.some((m) => m.month === closedMonth && m.q > 0)));
   const live = await loadOpenMonth(store, closedMonth, [...channels]);
   if (live?.stopped) {
-    const [ads] = await sql<{ n: number }[]>`SELECT COALESCE(sum(k.orders), 0)::int AS n FROM ppc_sale_kw_summary k JOIN ppc_stores p ON p.id = k.store_id WHERE p.name = ${PPC_NAME[store.name] ?? store.name} AND k.days_window = 7`;
+    const [ads] = await sql<{ n: number }[]>`SELECT COALESCE(sum(k.orders), 0)::int AS n FROM ppc_sale_kw_summary k JOIN ppc_stores p ON p.id = k.store_id WHERE p.name = ${PPC_NAME[store.baseName] ?? store.baseName} AND k.days_window = 7`;
     console.log(`(!) Đơn của ${store.name} trên hệ thống dừng ở ${live.to || "chưa rõ ngày"}. ${ads.n > 0 ? `Quảng cáo 7 ngày gần nhất vẫn ra ${fmt(ads.n)} đơn, nên đây là thiếu dữ liệu đơn, không phải store ngừng bán` : "Quảng cáo cũng không ra đơn: hỏi team xem store còn bán không"}. Đừng viết "hết khách".`);
   }
   const cells = new Map(Object.entries(live?.channels ?? {}).flatMap(([c, d]) => {
@@ -496,7 +509,7 @@ async function productsCommand() {
   const limit = Number(opt("limit") ?? 80);
   console.log(`${store.name} · ${products.length} SKU · số tới T${lastMonth}/${YEAR} · in ${Math.min(limit, rows.length)}/${rows.length}`);
   const shown = rows.slice(0, limit);
-  const titles = await loadTitles(store.id, shown.map((p) => p.sku));
+  const titles = await loadTitles(store.base, shown.map((p) => p.sku));
   line("sku", "kênh", "ngách (nhãn Bảng mã)", "phôi", "kết luận", "trạng thái Bảng mã", "listing", "bán", "lãi$", "lãi/cái", "ROI", "giá", "bán 3 tháng", "lãi 3 tháng", `bán ${YEAR - 1}`, "tên thật trên Amazon");
   for (const p of shown) {
     const t = p.totals;
@@ -664,11 +677,11 @@ async function ownKeywordsCommand() {
 const PPC_NAME: Record<string, string> = { WARMSTOREY: "HSOSTORE" };
 const BOUGHT_DAYS = 60;
 /** Bảng tổng hợp sẵn theo store và khung ngày (có index), không quét bảng quảng cáo thô. */
-async function loadBought(store: { name: string; dir: string }, products: ProductResult[]): Promise<{ terms: BoughtTerm[]; missed: number; to: string | null }> {
+async function loadBought(store: Pick<RndStore, "baseName" | "dir">, products: ProductResult[]): Promise<{ terms: BoughtTerm[]; missed: number; to: string | null }> {
   const rows = await daily(join(store.dir, `mua-${BOUGHT_DAYS}.json`), async () => (await sql<(BoughtRow & { at: string })[]>`
     SELECT upper(k.sku) AS sku, k.customer_search_term AS term, k.orders::int AS orders, k.clicks::int AS clicks, k.spend::float8 AS spend, k.sales::float8 AS sales, k.updated_at::date::text AS at
     FROM ppc_sale_kw_summary k JOIN ppc_stores p ON p.id = k.store_id
-    WHERE p.name = ${PPC_NAME[store.name] ?? store.name} AND k.days_window = ${BOUGHT_DAYS} AND k.orders > 0`).map((r) => ({ ...r })));
+    WHERE p.name = ${PPC_NAME[store.baseName] ?? store.baseName} AND k.days_window = ${BOUGHT_DAYS} AND k.orders > 0`).map((r) => ({ ...r })));
   return { ...boughtTerms(rows, products), to: rows.map((r) => r.at).sort().at(-1) ?? null };
 }
 
@@ -680,7 +693,7 @@ async function boughtCommand() {
   const all = terms.reduce((s, t) => s + t.orders, 0);
   const off = args.includes("--lac");
   const rows: Array<BoughtTerm & { word?: string; said?: string[] }> = off ? otherNiches(terms) : terms;
-  console.log(`${store.name} · ${fmt(all)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày tới ${to ?? "?"} · ${terms.length} câu${missed && !opt("phoi") && !opt("niche") && !opt("skus") ? ` · ${fmt(missed)} đơn của SKU không có trong Bảng mã, không tính` : ""}`);
+  console.log(`${store.name} · ${fmt(all)} đơn từ quảng cáo trong ${BOUGHT_DAYS} ngày tới ${to ?? "?"} · ${terms.length} câu${missed && !opt("phoi") && !opt("niche") && !opt("skus") ? ` · ${fmt(missed)} đơn của SKU ${store.channel ? "kênh khác hoặc " : ""}không có trong Bảng mã, không tính` : ""}`);
   const month = Number(to?.slice(5, 7));
   if (month >= 11 || month <= 2) console.log("(!) Khung ngày này dính mùa Giáng sinh: câu có ornament, christmas cao hơn ngày thường nhiều lần.");
   if (off) console.log("Khách gõ chữ khác tên ngách của mẫu mà vẫn mua. Đọc từng dòng: ngách mới, hay chỉ là cách gọi khác của ngách cũ?");
@@ -693,7 +706,8 @@ async function boughtCommand() {
 /** Tồn kho và mẫu nào hết hàng: hỏi ở đây trước khi viết "ngừng bán", "hết khách" hay "có lẽ hết hàng". */
 /** Tính lại tồn kho cho mọi store đã có báo cáo rồi ghi cho app. Lần lượt từng store, một store hỏng không chặn store sau. */
 async function dailyStockCommand() {
-  const stores = await sql<{ id: string; name: string }[]>`SELECT id, name FROM stores WHERE status = 'active' AND id IN (SELECT store_id FROM rnd_store_reports) ORDER BY name`;
+  const done = new Set((await sql<{ id: string }[]>`SELECT DISTINCT store_id AS id FROM rnd_store_reports`).map((r) => r.id));
+  const stores = (await rndStores()).filter((s) => done.has(s.id) && s.channel !== "FBM");
   const write = postgres(url, { max: 1, connect_timeout: 20 });
   try {
     for (const s of stores) {
@@ -754,8 +768,8 @@ async function rhythmCommand() {
   const chosen = pick(products);
   const money = new Map((await sql<{ sku: string; ads: number; back: number }[]>`
     SELECT sku, sum(abs(ads_fee))::float8 AS ads, sum(abs(return_amount))::float8 AS back FROM (
-      SELECT sku, ads_fee, return_amount FROM accounting_sku_monthly WHERE store_id = ${store.id} AND year = ${YEAR}
-      UNION ALL SELECT sku, ads_fee, return_amount FROM accounting_fbm_sku_monthly WHERE store_id = ${store.id} AND year = ${YEAR}) x GROUP BY sku`).map((r) => [r.sku, r]));
+      SELECT sku, ads_fee, return_amount FROM accounting_sku_monthly WHERE store_id = ${store.base} AND year = ${YEAR} AND ${store.channel !== "FBM"}
+      UNION ALL SELECT sku, ads_fee, return_amount FROM accounting_fbm_sku_monthly WHERE store_id = ${store.base} AND year = ${YEAR} AND ${store.channel !== "FBA"}) x GROUP BY sku`).map((r) => [r.sku, r]));
   const before = new Map<string, number[]>();
   for (const r of lastYear) { const m = before.get(r.sku) ?? Array<number>(12).fill(0); m[r.month - 1] += r.q; before.set(r.sku, m); }
   const groups = new Map<string, { q: number[]; old: number[]; revenue: number; closed: number; profit: number; skus: Set<string>; first: string }>();
@@ -896,11 +910,11 @@ const loadOwners = async (): Promise<PhoiOwner[]> => [...await sql<PhoiOwner[]>`
   SELECT DISTINCT s.name AS store, lower(trim(m.product_type)) AS phoi FROM accounting_sku_master m JOIN stores s ON s.id = m.store_id WHERE m.deleted_at IS NULL AND COALESCE(trim(m.product_type), '') <> ''
   UNION SELECT DISTINCT s.name, lower(trim(m.product_type)) FROM accounting_sku_master_fbm m JOIN stores s ON s.id = m.store_id WHERE m.deleted_at IS NULL AND COALESCE(trim(m.product_type), '') <> ''`];
 
-/** Báo Cáo Tháng (SKU Monthly) FBA cả năm của từng SKU, đã chốt: đủ các khoản để chia ra mỗi cái lãi bao nhiêu. Phí Amazon ở đây là tiền trừ thật, không lấy mức chuẩn trên Bảng Mã. */
-const loadSold = async (storeId: string): Promise<Map<string, Sold>> => new Map((await sql<(Sold & { sku: string })[]>`
+/** Báo Cáo Tháng (SKU Monthly) của một kênh, cả năm của từng SKU, đã chốt: đủ các khoản để chia ra mỗi cái lãi bao nhiêu. Phí Amazon ở đây là tiền trừ thật, không lấy mức chuẩn trên Bảng Mã. */
+const loadSold = async (storeId: string, channel: Channel): Promise<Map<string, Sold>> => new Map((await sql<(Sold & { sku: string })[]>`
   SELECT upper(trim(sku)) AS sku, sum(quantity)::float8 AS q, sum(revenue)::float8 AS revenue, sum(COALESCE(amazon_fee_trans, 0) + COALESCE(amazon_fee_unrecognized, 0))::float8 AS amazon,
          sum(COALESCE(basecost, 0))::float8 AS base, sum(COALESCE(ads_fee, 0))::float8 AS ads, sum(profit)::float8 AS profit, max(month)::int AS to
-  FROM accounting_sku_monthly WHERE store_id = ${storeId} AND year = ${YEAR} GROUP BY 1 HAVING sum(quantity) > 0`).map(({ sku, ...x }) => [sku, x]));
+  FROM ${channel === "FBM" ? sql`accounting_fbm_sku_monthly` : sql`accounting_sku_monthly`} WHERE store_id = ${storeId} AND year = ${YEAR} GROUP BY 1 HAVING sum(quantity) > 0`).map(({ sku, ...x }) => [sku, x]));
 
 /** Tên thật trên Amazon của từng SKU. Mỗi SKU tra một dòng theo chỉ mục (store_id, sku), không quét bảng đơn hàng. */
 const loadTitles = async (storeId: string, skus: string[]): Promise<Map<string, string | null>> => new Map((await sql<{ sku: string; title: string | null }[]>`
@@ -910,10 +924,10 @@ const loadTitles = async (storeId: string, skus: string[]): Promise<Map<string, 
   FROM unnest(${skus}::text[]) AS k(sku)`).map((r) => [r.sku, r.title]));
 
 /** Tên mẫu của các cặp đang win, theo "ngách|phôi": để không đưa ra lại mẫu store đã có. Tên hiếm khi đổi nên mỗi ngày tải một lần. */
-async function winTitles(store: { id: string; dir: string }, products: ProductResult[], pairs: PairResult[]): Promise<Map<string, string[]>> {
+async function winTitles(store: Pick<RndStore, "base" | "dir">, products: ProductResult[], pairs: PairResult[]): Promise<Map<string, string[]>> {
   const win = new Set(pairs.filter((p) => p.verdict === "win").map((p) => `${p.niche}|${p.phoi}`));
   const mine = products.filter((p) => win.has(`${p.niche}|${p.phoi}`));
-  const titles = new Map(await daily(join(store.dir, "ten-mau.json"), async () => Array.from(await loadTitles(store.id, mine.map((p) => p.sku)))));
+  const titles = new Map(await daily(join(store.dir, "ten-mau.json"), async () => Array.from(await loadTitles(store.base, mine.map((p) => p.sku)))));
   const by = new Map<string, string[]>();
   for (const p of mine) { const t = titles.get(p.sku); if (t) by.set(`${p.niche}|${p.phoi}`, [...(by.get(`${p.niche}|${p.phoi}`) ?? []), t]); }
   return by;
@@ -942,13 +956,12 @@ const MOVES_FILE = join(ROOT, "_market", "chuyen-ngach.json");
 const loadMoves = (): NicheMove[] => (existsSync(MOVES_FILE) ? JSON.parse(readFileSync(MOVES_FILE, "utf8")) as NicheMove[] : []);
 /** Chia các ý lấn ngách cho store của team giữ ngách. Chỉ đọc tên cặp của store nhận để tránh trùng. */
 async function planMoves(from: string, pairs: Array<{ niche: string; phoi: string; by: number[]; demand?: AppReport["ideas"][number]["demand"]; words?: string[] }>, teams: NicheTeam[]) {
-  const names = Array.from(new Set(teams.filter((t) => pairs.some((p) => p.by.includes(t.team))).flatMap((t) => t.stores)));
+  const names = new Set(teams.filter((t) => pairs.some((p) => p.by.includes(t.team))).flatMap((t) => t.stores));
   const readScan = (store: string) => { const file = join(ROOT, store, "scan.json"); return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) as { items?: ScanItem[]; designs?: ScanItem[]; kinds?: Array<{ phoi: string }> } : {}; };
   const sent = loadMoves();
   const receivers = new Map<string, Receiver>();
-  for (const store of names) {
-    const [row] = await sql<{ id: string }[]>`SELECT id FROM stores WHERE name = ${store}`;
-    if (!row) continue;
+  for (const row of (await rndStores()).filter((s) => names.has(s.baseName.toUpperCase()))) {
+    const store = row.name;
     const history = await sql<{ phoi: string; niche: string; status: string }[]>`SELECT phoi, niche, status FROM rnd_pair_history WHERE store_id = ${row.id} AND status IN ('done', 'rejected', 'approved')`;
     const scan = readScan(store);
     receivers.set(store, { store, has: [...((await liveReport(row.id))?.ideas ?? []), ...history.filter((h) => h.status !== "rejected"), ...sent.filter((m) => m.to === store)], dropped: history.filter((h) => h.status === "rejected"), scan: scan.items ?? [], makes: (scan.kinds ?? []).map((k) => k.phoi) });
@@ -956,7 +969,7 @@ async function planMoves(from: string, pairs: Array<{ niche: string; phoi: strin
   const own = readScan(from), market = loadMarket();
   const moves: NicheMove[] = [], skipped: Array<{ niche: string; phoi: string; why: string }> = [];
   for (const { niche, phoi, by, demand, words } of pairs) {
-    const result = receiverOf({ niche, phoi }, teams.filter((t) => by.includes(t.team)).flatMap((t) => t.stores).flatMap((s) => receivers.get(s) ?? []));
+    const result = receiverOf({ niche, phoi }, teams.filter((t) => by.includes(t.team)).flatMap((t) => t.stores).flatMap((s) => [...receivers.values()].filter((r) => baseStore(r.store).toUpperCase() === s)));
     if ("skip" in result) { skipped.push({ niche, phoi, why: result.skip }); continue; }
     const seen = [...(own.items ?? []), ...(own.designs ?? [])].find((i) => goodsKey(i) === goodsKey({ niche, phoi }));
     const st = marketStat(filterMarket(market, { pt: (phoiMarket(phoi)?.pt ?? [phoi]).join("|"), text: niche }), 12);
@@ -987,11 +1000,11 @@ async function scanCommand() {
   const minPaid = Number(opt("don") ?? PAID_ENOUGH);
   if (!(minPaid > 0)) throw new Error("--don phải là số đơn lớn hơn 0.");
   const shared = { pairs, market: loadMarket(), keywords, rule, nicheKinds: saved.nicheKinds, minPaid, paid: (niche: string, phoi: string) => ordersFor(bought, niche, phoi) };
-  const niches = scanStore({ ...shared, nicheText: saved.nicheText, leads: otherNiches(bought), store: store.name });
+  const niches = scanStore({ ...shared, nicheText: saved.nicheText, leads: otherNiches(bought), store: store.baseName });
   const cross = scanPhoi({ ...shared, nicheText: saved.nicheText, asked: new Set(Object.keys(loadAsked())) });
   const report = { ...niches, items: mergeScans(cross.items, niches.items) };
   const owners = await loadOwners();
-  const sources = new Map(Array.from(new Set(report.items.map((i) => i.phoi)), (phoi) => [phoi, phoiSource(phoi, store.name, owners)]));
+  const sources = new Map(Array.from(new Set(report.items.map((i) => i.phoi)), (phoi) => [phoi, phoiSource(phoi, store.baseName, owners)]));
   for (const i of report.items) i.source = sources.get(i.phoi);
   // Cặp báo cáo gần nhất để sau thì lần nào cũng đưa lại kèm điều còn thiếu, trừ khi team đã bỏ
   const dropped = new Set(decisions.filter((d) => d.status === "rejected").map((d) => pairId(d.phoi, d.niche_key)));
@@ -1034,7 +1047,7 @@ async function scanCommand() {
   const toAsk = askWeak(weak, saved.nicheText ?? {}, new Set(Object.keys(loadAsked())));
   // Cặp chuyển từ store khác sang theo bảng phân ngách: đứng đầu đợt kế cho tới khi store này quyết xong
   const decidedHere = new Set([...decisions.map((d) => `${d.phoi}|${d.niche_key}`), ...liveIdeas.map((i) => `${i.phoi}|${nicheKey(i.niche)}`)]);
-  const moved = loadMoves().filter((m) => m.to === store.name && !lockedBy(m.niche, store.name, teams)).map((m) => movedItem(m, report.items, (phoi) => ({ kind: kindOf(m.niche, saved.nicheKinds), paid: ordersFor(bought, m.niche, phoi), source: phoiSource(phoi, store.name, owners) })))
+  const moved = loadMoves().filter((m) => (m.to === store.name || m.to === store.baseName) && !lockedBy(m.niche, store.name, teams)).map((m) => movedItem(m, report.items, (phoi) => ({ kind: kindOf(m.niche, saved.nicheKinds), paid: ordersFor(bought, m.niche, phoi), source: phoiSource(phoi, store.baseName, owners) })))
     .filter((i) => !decidedHere.has(`${i.phoi}|${nicheKey(i.niche)}`));
   const movedKeys = new Set(moved.map(pairKey));
   top.splice(0, top.length, ...moved, ...top.filter((i) => !movedKeys.has(pairKey(i))));
@@ -1392,7 +1405,7 @@ async function pairSheetCommand() {
 async function otherIdeas(storeId: string): Promise<Array<Pair & { store: string }>> {
   return sql<Array<Pair & { store: string }>>`
     SELECT r.name AS store, i->>'niche' AS niche, i->>'phoi' AS phoi
-    FROM (SELECT DISTINCT ON (x.store_id) x.store_id, s.name, x.data FROM rnd_store_reports x JOIN stores s ON s.id = x.store_id WHERE x.store_id <> ${storeId} ORDER BY x.store_id, x.created_at DESC) r,
+    FROM (SELECT DISTINCT ON (x.store_id) x.store_id, s.name, x.data FROM rnd_store_reports x JOIN ${(await hasChannels()) ? sql`rnd_stores` : sql`stores`} s ON s.id = x.store_id WHERE x.store_id <> ${storeId} ORDER BY x.store_id, x.created_at DESC) r,
       jsonb_array_elements(r.data->'ideas') i WHERE i->>'direction' <> 'hien_co'`;
 }
 async function liveReport(storeId: string): Promise<AppReport | null> {
@@ -1519,6 +1532,72 @@ async function draftCommand() {
   writeFileSync(join(done, "ideas.json"), readFileSync(join(done, `${stamp}-ideas.json`)));
 }
 
+/** Tách một store thành hai mục FBA và FBM trên AI R&D: chia báo cáo đang có, chép lịch sử cặp đã xét. Mặc định chỉ xem, --ghi mới ghi. Dữ liệu của mục cũ giữ nguyên trong DB. */
+async function splitCommand() {
+  const store = await storeOf();
+  if (store.channel) throw new Error(`${store.name} đã là một kênh.`);
+  const live = await liveReport(store.id);
+  if (!live) throw new Error(`${store.name}: app chưa có báo cáo để chia.`);
+  if ((await waitingDraft(store.id))?.data.ideas.length) throw new Error(`${store.name}: còn bản nháp chưa duyệt, duyệt hoặc bỏ trước rồi mới tách.`);
+  const kinds = readIdeas(store.dir) as SavedIdeas;
+  const parts = [] as Array<{ channel: Channel; name: string; dir: string; input: SplitInput }>;
+  for (const channel of ["FBA", "FBM"] as const) {
+    const name = `${store.name}-${channel}`, dir = join(ROOT, name);
+    mkdirSync(dir, { recursive: true });
+    const { products, lastMonth, openTo } = await loadStore({ ...store, name, dir, channel });
+    parts.push({ channel, name, dir, input: { products, lastMonth, openTo, sold: await loadSold(store.base, channel), nicheKinds: kinds.nicheKinds ?? {} } });
+  }
+  const input = Object.fromEntries(parts.map((p) => [p.channel, p.input])) as Record<Channel, SplitInput>;
+  const reports = parts.map((p) => ({ ...p, report: splitReport(live, p.name, p.channel, input) }));
+  for (const { name, report, input: { products } } of reports) {
+    console.log(`\n${name}: ${products.length} SKU, ${report.wins.length} cặp win, ${report.ideas.length} ý, để sau ${report.later?.length ?? 0}, đã loại ${report.rejected.length}`);
+    for (const i of report.ideas) {
+      const was = live.ideas.find((x) => pairKey(x) === pairKey(i))!;
+      line(i.direction, `${i.niche} × ${i.phoi}`, was.decision === i.decision ? i.decision : `${was.decision} → ${i.decision}`, i.gates.own.note.slice(0, 90), i.cost?.facts?.plan.cases.map((c) => `${c.kind} ${c.profit.toFixed(2)}`).join(", ") || i.cost?.facts?.plan.missing.join(", ") || "—");
+    }
+    const issues = reviewReport(report, products);
+    if (issues.length) console.log(`(!) ${issues.length} chỗ mâu thuẫn:\n${describeIssues(issues)}`);
+  }
+  const lost = live.ideas.filter((i) => !reports.some((r) => r.report.ideas.some((x) => pairKey(x) === pairKey(i))));
+  if (lost.length) throw new Error(`Sót ${lost.length} ý: ${lost.map(pairKey).join("; ")}`);
+  if (!args.includes("--ghi")) { console.log("\nChỉ xem, chưa ghi. Thêm --ghi để tách."); return; }
+  const write = postgres(url, { max: 1, connect_timeout: 20, connection: { statement_timeout: 30_000 } as never });
+  const plain = <T,>(x: T) => write.json(JSON.parse(JSON.stringify(x)));
+  try {
+    await write.begin(async (tx) => {
+      const [now] = await tx<{ at: string }[]>`SELECT data->>'generatedAt' AS at FROM rnd_store_reports WHERE store_id = ${store.id} ORDER BY created_at DESC LIMIT 1`;
+      if (now?.at !== live.generatedAt) throw new Error("Báo cáo trên app vừa đổi, chạy lại.");
+      for (const { channel, name, report, input: { products } } of reports) {
+        const [{ id }] = await tx<{ id: string }[]>`INSERT INTO rnd_store_channels (store_id, channel) VALUES (${store.base}, ${channel}) RETURNING id`;
+        await tx`INSERT INTO rnd_store_reports (store_id, data) VALUES (${id}, ${plain(report)})`;
+        // Cặp store đã làm chỉ chép vào kênh có bán; cặp đã bỏ thì cả hai kênh cùng nhớ; quyết định của team chép cả hai; cặp mới để lần quét sau tự ghi
+        const made = Array.from(new Set(products.map((p) => pairId(p.phoi, nicheKey(p.niche)))));
+        const mine = report.ideas.map((i) => pairId(i.phoi.trim().toLowerCase(), nicheKey(i.niche)));
+        const old = await tx<{ phoi: string; niche_key: string; status: string; team: boolean }[]>`SELECT phoi, niche_key, status, reviewed_by IS NOT NULL AS team FROM rnd_pair_history WHERE store_id = ${store.id} AND (status <> 'new' OR reviewed_by IS NOT NULL)`;
+        const keep = old.filter((h) => h.team || h.status === "rejected" || (h.status === "done" ? made : mine).includes(pairId(h.phoi, h.niche_key))).map(({ phoi, niche_key }) => ({ phoi, niche_key }));
+        await tx`INSERT INTO rnd_pair_history (store_id, phoi, niche_key, niche, kind, status, reason, metrics, reviewed_metrics, first_seen_at, last_seen_at, reviewed_at, reviewed_by, reviewed_by_name)
+          SELECT ${id}, h.phoi, h.niche_key, h.niche, h.kind, h.status, h.reason, h.metrics, h.reviewed_metrics, h.first_seen_at, h.last_seen_at, h.reviewed_at, h.reviewed_by, h.reviewed_by_name
+          FROM rnd_pair_history h JOIN jsonb_to_recordset(${plain(keep)}) AS k(phoi text, niche_key text) ON k.phoi = h.phoi AND k.niche_key = h.niche_key WHERE h.store_id = ${store.id}`;
+        if (channel === "FBA") {
+          await tx`INSERT INTO rnd_phoi_costs (store_id, phoi, base, fba, updated_by, updated_by_name, updated_at) SELECT ${id}, phoi, base, fba, updated_by, updated_by_name, updated_at FROM rnd_phoi_costs WHERE store_id = ${store.id}`;
+          await tx`INSERT INTO rnd_store_stock (store_id, as_of, data, updated_at) SELECT ${id}, as_of, data, updated_at FROM rnd_store_stock WHERE store_id = ${store.id}`;
+        }
+        await tx`INSERT INTO rnd_agent_stores (store_id, ord, todo, days, last_slot) SELECT ${id}, ord, todo, days, last_slot FROM rnd_agent_stores WHERE store_id = ${store.id}`;
+        console.log(`${name}: đã tạo, ${report.ideas.length} ý, ${keep.length} cặp lịch sử`);
+      }
+    });
+  } finally {
+    await write.end({ timeout: 2 });
+  }
+  // Bản gốc để máy chạy mở đợt đầu tiên của từng mục
+  for (const { name, dir, report } of reports) {
+    const mine = new Set(report.ideas.filter((i) => i.direction === "hien_co").map(pairKey));
+    const current = (kinds.current ?? []).filter((c) => mine.has(pairKey(c)));
+    writeFileSync(join(dir, "ideas.json"), JSON.stringify({ ...kinds, store: name, current, ideas: [], later: [], rejected: [] }, null, 1));
+    if (!current.length) console.log(`(!) ${name}: chưa có cặp "current" để mở đợt đầu, thêm vào ${join(dir, "ideas.json")}`);
+  }
+}
+
 /** Còn mấy ý trong bản nháp chưa duyệt, và ý ghi "Gợi ý" chưa ai bấm Làm / Bỏ. Chỉ đọc; lượt tối dựa vào số này để bỏ qua store đang dồn ý. */
 async function waitingCommand() {
   const store = await storeOf();
@@ -1620,8 +1699,8 @@ async function saveCommand() {
   if (input.store?.toUpperCase() !== store.name.toUpperCase()) throw new Error(`File ghi store "${input.store}", không phải ${store.name}.`);
   const { products, pairs, lastMonth, openTo, stock } = await loadStore(store);
   const bought = await loadBought(store, products);
-  const sups = loadSups();
-  const [lots, fees, sold] = sups ? await Promise.all([loadLots(store.id, products), loadFees(), loadSold(store.id)]) : [null, [], new Map<string, Sold>()];
+  const sups = loadSups(), fbm = store.channel === "FBM";
+  const [lots, fees, sold] = sups ? await Promise.all([fbm ? { by: new Map<string, PhoiLot[]>(), trips: [] } : loadLots(store.base, products), loadFees(), loadSold(store.base, store.channel ?? "FBA")]) : [null, [], new Map<string, Sold>()];
   const pages = loadPages();
   const freshPage = (kw?: string) => {
     const page = kw ? pages[normalizeKeyword(kw)] : undefined;
@@ -1696,7 +1775,7 @@ async function saveCommand() {
     if (!priceOfPhoi.has(key)) priceOfPhoi.set(key, phoiPriceOf(allMarket, phoi, own, ownListings, priceNow));
     return priceOfPhoi.get(key)!;
   };
-  const soldOf = (match: (p: ProductResult) => boolean) => addSold(products.filter((p) => p.channel === "FBA" && match(p)).flatMap((p) => sold.get(p.sku.toUpperCase()) ?? []));
+  const soldOf = (match: (p: ProductResult) => boolean) => addSold(products.filter((p) => p.channel === (store.channel ?? "FBA") && match(p)).flatMap((p) => sold.get(p.sku.toUpperCase()) ?? []));
   // Ba câu của SOP về phôi: trả lời một lần cho mỗi phôi
   const options = new Map(Object.entries(input.phoiOptions ?? {}).map(([k, v]) => [k.trim().toLowerCase(), v]));
   for (const phoi of new Set(sups ? inputs.filter((i) => i.direction !== "hien_co").map((i) => i.phoi.trim().toLowerCase()) : [])) {
@@ -1870,16 +1949,17 @@ async function saveCommand() {
     if (cost && lots && aboutPhoi) {
       if (!factsOf.has(phoiKey)) factsOf.set(phoiKey, aboutPhoi(phoiKey, pairs));
       const about = factsOf.get(phoiKey);
-      const fee = feeFor(fees, store.name, phoiKey);
-      const lead = leadOf(lots.trips, phoiKey);
+      const fee = fbm ? null : feeFor(fees, store.baseName, phoiKey);
+      const lead = fbm ? null : leadOf(lots.trips, phoiKey);
       const facts: PhoiFacts = {
         plan: plPlan({
           year: YEAR, running: idea.direction === "hien_co", pair: soldOf((p) => `${p.niche}|${p.phoi}` === pairKey), phoi: soldOf((p) => p.phoi === phoiKey),
-          ownPrice: price, marketPrice: samePrice?.mid ?? stat.medianStrongPrice ?? stat.medianPrice, fba: fee?.fba ?? null, quote: quoteOf(cost), openMonth: openTo ? lastMonth : null,
+          ownPrice: price, marketPrice: samePrice?.mid ?? stat.medianStrongPrice ?? stat.medianPrice, fba: fee?.fba ?? null, quote: fbm ? null : quoteOf(cost), fbm, openMonth: openTo ? lastMonth : null,
         }),
-        fee, lead, order: orderBy(planMonth ? nextMonth(planMonth, new Date()) : launch?.by ?? null, lead, new Date()), words: about?.words ?? null, scale: about?.scale ?? null, options: options.get(phoiKey) ?? null,
+        fee, lead, order: fbm ? null : orderBy(planMonth ? nextMonth(planMonth, new Date()) : launch?.by ?? null, lead, new Date()), words: about?.words ?? null, scale: about?.scale ?? null, options: options.get(phoiKey) ?? null,
       };
       cost.facts = facts;
+      if (fbm) cost.trial = null;
       if (planMonth && facts.order?.late === "last") {
         const key = `lên kệ tháng ${planMonth}, trong khi ${idea.phoi} đặt bây giờ thì khoảng ${facts.order.arrive!.split("-").reverse().join("/")} mới vào kho`;
         tooLate.set(key, [...(tooLate.get(key) ?? []), idea.niche]);
@@ -1934,7 +2014,7 @@ async function saveCommand() {
     SELECT i.asin, max(r.finished_at)::date::text AS d FROM niche_research_items i JOIN niche_research_runs r ON r.id = i.run_id WHERE i.asin = ANY(${asins}) GROUP BY 1`).map((r) => [r.asin, r.d]) : []);
   for (const a of app.ideas.flatMap((i) => [...i.samples, ...(i.refs?.same ?? []), ...(i.refs?.other ?? [])])) a.scannedAt = scannedAt.get(a.asin) ?? null;
   const owners = await loadOwners();
-  for (const i of app.ideas) i.source = phoiSource(i.phoi, store.name, owners);
+  for (const i of app.ideas) i.source = phoiSource(i.phoi, store.baseName, owners);
   const issues = reviewReport(app, products);
   if (issues.length) {
     console.log(`CHƯA LƯU — ${issues.length} chỗ mâu thuẫn:\n${describeIssues(issues)}`);
@@ -2057,7 +2137,7 @@ async function dropTakenCommand() {
 
 const commands: Record<string, () => unknown> = {
   sync, products: productsCommand, pairs: pairsCommand, images: imagesCommand, "own-kw": ownKeywordsCommand, "ra-don": boughtCommand, nhip: rhythmCommand, ton: stockCommand, kho: dailyStockCommand, market: marketCommand,
-  phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "dua-lich-su": pushHistoryCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "go-ngach": dropTakenCommand, "quay-lai": restoreCommand,
+  "tach-kenh": splitCommand, phoi: supCommand, khe: slotCommand, quet: scanCommand, "danh-dau": markCommand, "con-lai": openCommand, "dua-lich-su": pushHistoryCommand, "mo-ban": openEditionCommand, "lay-dot": batchCommand, "xem-cap": pairSheetCommand, nhap: draftCommand, "cho-duyet": waitingCommand, "doi-chieu": compareCommand, trung: duplicateCommand, "y-kien": opinionCommand, trang1: pageOneCommand, soi: lookCommand, "khen-che": praiseCommand, kw: keywordCommand, sv: volumeCommand, "lich-su": historyCommand, "tra-thieu": askCommand, "mo-lai": reopenCommand, chup: shotCommand, save: saveCommand, soat: reviewCommand, publish: publishCommand, "go-ngach": dropTakenCommand, "quay-lai": restoreCommand,
 };
 
 async function main() {
