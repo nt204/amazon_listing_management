@@ -685,15 +685,16 @@ function IdeaList({ split, fresh, review, choices, current, onOpen }: { split: R
   );
   return (
     <nav aria-label="Danh sách ý" className="space-y-3 [scrollbar-width:thin] lg:max-h-[calc(100dvh-76px)] lg:overflow-y-auto">
-      {sections.map((section) => (
+      {sections.map((section, idx) => (
         <Fragment key={section.key}>
-        <section className={`${cardCls} overflow-hidden`}>
-          <h2 className={`flex items-center justify-between gap-2 border-b px-4 py-2 text-[13px]/[20px] font-bold ${GROUP_TONE[section.key]}`}>
-            <span>{section.title}</span>
+        <details open={idx === 0} className={`group ${cardCls} overflow-hidden`}>
+          <summary className={`flex cursor-pointer list-none items-center gap-1.5 px-4 py-2 text-[13px]/[20px] font-bold group-open:border-b ${GROUP_TONE[section.key]} [&::-webkit-details-marker]:hidden`}>
+            <CaretDownIcon size={13} weight="bold" aria-hidden="true" className="shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+            <span className="flex-1">{section.title}</span>
             <span className="shrink-0 tabular-nums">{section.ideas.length}</span>
-          </h2>
+          </summary>
           {rows(section.ideas)}
-        </section>
+        </details>
         {review && section.key === after && <ReviewSection review={review} current={current} onOpen={onOpen} />}
         </Fragment>
       ))}

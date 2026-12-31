@@ -2,7 +2,7 @@
 
 // Mục "Cần duyệt" trong danh sách ý: các cặp AI bỏ dù số liệu tốt. Ý mới đã vào thẳng danh sách nên ở đây chỉ còn việc soát chỗ AI bỏ oan.
 import { useState } from "react";
-import { CircleNotchIcon } from "@phosphor-icons/react";
+import { CaretDownIcon, CircleNotchIcon } from "@phosphor-icons/react";
 import type { Doubt, DraftInfo } from "@/lib/rnd/store-agent/draft";
 import { plain, primary } from "./rnd-decision";
 import { cardCls, json, sendJson, TZ } from "./scan-ui";
@@ -43,11 +43,12 @@ const Spin = ({ on }: { on: boolean }) => on && <CircleNotchIcon size={16} aria-
 
 export function ReviewSection({ review, current, onOpen }: { review: Review; current: string; onOpen: (id: string) => void }) {
   return (
-    <section className={`${cardCls} overflow-hidden`}>
-      <h2 className="flex items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-2 text-[13px]/[20px] font-bold text-amber-950">
-        <span>Cần duyệt: AI bỏ dù số liệu tốt</span>
+    <details className={`group ${cardCls} overflow-hidden`}>
+      <summary className="flex cursor-pointer list-none items-center gap-1.5 bg-amber-50 px-4 py-2 text-[13px]/[20px] font-bold text-amber-950 group-open:border-b group-open:border-amber-200 [&::-webkit-details-marker]:hidden">
+        <CaretDownIcon size={13} weight="bold" aria-hidden="true" className="shrink-0 -rotate-90 transition-transform group-open:rotate-0" />
+        <span className="flex-1">Cần duyệt: AI bỏ dù số liệu tốt</span>
         <span className="shrink-0 tabular-nums">{review.list.length}</span>
-      </h2>
+      </summary>
       <ul className="py-1.5">
         {review.list.map((d) => {
           const id = reviewId(d);
@@ -67,7 +68,7 @@ export function ReviewSection({ review, current, onOpen }: { review: Review; cur
         <button type="button" className={plain} disabled={review.busy != null} onClick={() => void review.finish()}><Spin on={review.busy === "finish"} />Đã duyệt xong, ẩn mục này</button>
         {review.error && <p role="alert" className="mt-2 font-medium text-red-700">{review.error}</p>}
       </div>
-    </section>
+    </details>
   );
 }
 
