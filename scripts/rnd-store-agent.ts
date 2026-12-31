@@ -79,6 +79,7 @@ import { appReport, chartKeywords, sourceText, type AppReport } from "../lib/rnd
 import { describeIssues, occasionDemand, occasionNote, planLaunchMonth, reviewReport, targetShare } from "../lib/rnd/store-agent/review";
 import { baseStore } from "../lib/rnd/store-agent/store-channel";
 import { splitReport, type Channel, type SplitInput } from "../lib/rnd/store-agent/split-channel";
+import { ALL_CHANNELS, isCustom, isFbmStore, sampleStat, strayQuotes } from "../lib/rnd/store-agent/fbm-market";
 import { stockKey, type LiveStock } from "../lib/rnd/store-agent/stock-live";
 import { decisionLabel, DIRECTION_VI, storeReport, type IdeaInput, type SavedIdeas } from "../lib/rnd/store-agent/report";
 
@@ -433,6 +434,32 @@ function readCache<T>(file: string): T {
   return JSON.parse(readFileSync(file, "utf8")) as T;
 }
 const loadMarket = () => readCache<MarketAsin[]>(MARKET_FILE);
+const CUSTOM_FILE = join(ROOT, "_market", "fbm-ca-nhan.json");
+/** ASIN của hàng FBM có personalized / custom trong các ASIN đưa vào. Nhớ lại trên máy; mẫu cá nhân hoá mà DB chưa rõ kênh thì không tính, lần sau hỏi lại. */
+async function fbmCustom(asins: string[]): Promise<Set<string>> {
+  const known: Record<string, 0 | 1> = existsSync(CUSTOM_FILE) ? JSON.parse(readFileSync(CUSTOM_FILE, "utf8")) : {};
+  const ask = Array.from(new Set(asins)).filter((a) => known[a] == null);
+  for (let i = 0; i < ask.length; i += 4000) {
+    const part = ask.slice(i, i + 4000);
+    const rows = await sql<{ asin: string; title: string | null; labelled: boolean }[]>`
+      SELECT asin, max(title) AS title, bool_or(COALESCE(classification->>'personalized', '') = 'true') AS labelled FROM niche_asin_classifications WHERE asin = ANY(${part}) GROUP BY 1`;
+    const custom = rows.filter((r) => isCustom(r.title, r.labelled)).map((r) => r.asin);
+    for (const r of rows) if (!custom.includes(r.asin)) known[r.asin] = 0;
+    const kinds = custom.length ? await sql<{ asin: string; fbm: boolean }[]>`
+      SELECT asin, count(*) FILTER (WHERE business_model = 'POD-FBM') * 2 > count(*) AS fbm FROM niche_research_items
+      WHERE asin = ANY(${custom}) AND business_model LIKE 'POD%' AND business_model IN ('POD-FBA', 'POD-FBM') GROUP BY 1` : [];
+    for (const k of kinds) known[k.asin] = k.fbm ? 1 : 0;
+  }
+  if (ask.length) writeFileSync(CUSTOM_FILE, JSON.stringify({ ...(existsSync(CUSTOM_FILE) ? JSON.parse(readFileSync(CUSTOM_FILE, "utf8")) : {}), ...known }));
+  return new Set(asins.filter((a) => known[a] === 1));
+}
+/** Kho mẫu mà --store được tham khảo: mục FBM chỉ xem hàng FBM cá nhân hoá, còn lại xem hết. */
+async function loadSamples(): Promise<MarketAsin[]> {
+  const market = loadMarket();
+  if (!isFbmStore(opt("store") ?? "")) return market;
+  const keep = await fbmCustom(market.map((a) => a.asin));
+  return market.filter((a) => keep.has(a.asin));
+}
 const loadKeywords = () => readCache<Array<[string, number, number | null, number | null, string]>>(KW_FILE);
 
 // ---------- H10 ----------
@@ -627,9 +654,11 @@ async function lookCommand() {
   if (!opt("text")) throw new Error("Cần --text.");
   const filter = { pt: opt("pt"), text: opt("text"), not: opt("not") };
   const limit = Math.min(30, Number(opt("limit") ?? 15));
-  const top = oneProductEach(filterMarket(loadMarket(), filter)).slice(0, limit);
+  const top = oneProductEach(filterMarket(await loadSamples(), filter)).slice(0, limit);
   const match = matcher(filter.text!);
-  const hits = opt("page") ? (loadPages()[normalizeKeyword(opt("page")!)]?.hits ?? []).filter((h) => !h.sponsored && match(h.title)) : [];
+  const onPage = opt("page") ? (loadPages()[normalizeKeyword(opt("page")!)]?.hits ?? []).filter((h) => !h.sponsored && match(h.title)) : [];
+  const fbmOnly = isFbmStore(opt("store") ?? "") ? await fbmCustom(onPage.map((h) => h.asin)) : null;
+  const hits = onPage.filter((h) => !fbmOnly || fbmOnly.has(h.asin));
   const rows = await sql<{ asin: string; image: string | null }[]>`
     SELECT DISTINCT ON (asin) asin, COALESCE(NULLIF(data->'hit'->>'image', ''), data->'metrics'->>'image') AS image
     FROM niche_research_items WHERE asin = ANY(${top.map((a) => a.asin)}) ORDER BY asin`;
@@ -639,7 +668,7 @@ async function lookCommand() {
     ...top.map((a) => ({ url: image.get(a.asin) ?? "", line1: `${a.asin} · ${a.material}`, line2: `${fmt(a.sales)}/tháng · $${a.price ?? "?"} · ${fmt(a.reviews)} review`, title: a.title })),
     ...hits.filter((h) => !known.has(h.asin)).slice(0, limit).map((h) => ({ url: h.image, line1: `${h.asin} · trang 1`, line2: `ô ${h.position} · ${h.priceText}`, title: h.title })),
   ];
-  if (!items.length) throw new Error("Không có mẫu khớp bộ lọc.");
+  if (!items.length) throw new Error(fbmOnly ? "Chưa có mẫu FBM cá nhân hoá nào khớp bộ lọc." : "Không có mẫu khớp bộ lọc.");
   const out = join(ROOT, "_market", `soi-${(opt("name") ?? "xem").replace(/[^a-z0-9-]/gi, "_")}.jpg`);
   const failed = await contactSheet(items, out);
   for (const i of items) line(i.line1, i.line2, i.title.slice(0, 90));
@@ -647,8 +676,12 @@ async function lookCommand() {
 }
 
 async function praiseCommand() {
-  const asins = list(opt("asins")).slice(0, 25);
-  if (!asins.length) throw new Error("Cần --asins=A,B.");
+  const asked = list(opt("asins")).slice(0, 25);
+  if (!asked.length) throw new Error("Cần --asins=A,B.");
+  const fbmOnly = isFbmStore(opt("store") ?? "") ? await fbmCustom(asked) : null;
+  const asins = asked.filter((a) => !fbmOnly || fbmOnly.has(a));
+  if (asins.length < asked.length) console.log(`Bỏ ${asked.filter((a) => !asins.includes(a)).join(", ")}: không phải hàng FBM cá nhân hoá, hoặc chưa rõ kênh.`);
+  if (!asins.length) return;
   const { readCustomersSay } = await import("../lib/niche-research/amazon-reviews");
   await readCustomersSay(asins, (c) => {
     console.log(`\n== ${c.asin} | ${c.price} | ${c.rating} sao | ${c.reviews} | ${c.title.slice(0, 90)}\n${c.summary || "(chưa có mục Customers say)"}`);
@@ -791,7 +824,7 @@ async function rhythmCommand() {
   }
 }
 
-function marketCommand() {
+async function marketCommand() {
   const by = (opt("by") ?? "niche") as "niche" | "pt" | "material";
   if (!["niche", "pt", "material"].includes(by)) throw new Error("--by=niche|pt|material");
   const items = filterMarket(loadMarket(), { pt: opt("pt"), material: opt("material"), niche: opt("niche"), text: opt("text") });
@@ -812,9 +845,11 @@ function marketCommand() {
   for (const { name, s } of rows.slice(0, Number(opt("limit") ?? 30))) {
     line(name, s.listings, s.strong, s.strongFresh, fmt(s.medianSales), fmt(s.medianStrongPrice, 2), pct(s.topShare));
   }
-  console.log("\nMẫu bán nhiều nhất:");
+  const fbm = isFbmStore(opt("store") ?? "");
+  const shown = fbm ? marketStat(filterMarket(await loadSamples(), { pt: opt("pt"), material: opt("material"), niche: opt("niche"), text: opt("text") }), 12) : all;
+  console.log(fbm ? `\nSố ở trên đếm mọi kênh. Mẫu FBM cá nhân hoá để tham khảo: ${shown.listings} listing, ${shown.strong} listing bán ≥ ${STRONG_SALES}/tháng, giá mẫu bán tốt $${fmt(shown.medianStrongPrice, 2)}` : "\nMẫu bán nhiều nhất:");
   line("asin", "bán/tháng (nguồn)", "giá", "review", "tuổi ngày", "phôi", "ngách", "tiêu đề");
-  for (const a of all.top) line(a.asin, `${fmt(a.sales)} (${a.basis})`, a.price ?? "?", a.reviews ?? "?", a.age ?? "?", `${a.material} ${a.pt}`, a.niche, a.title.slice(0, 90));
+  for (const a of shown.top) line(a.asin, `${fmt(a.sales)} (${a.basis})`, a.price ?? "?", a.reviews ?? "?", a.age ?? "?", `${a.material} ${a.pt}`, a.niche, a.title.slice(0, 90));
 }
 
 function keywordCommand() {
@@ -1721,6 +1756,10 @@ async function saveCommand() {
   if (!current.length && !input.ideas.some((i) => i.direction === "them_mau")) errors.push('Thiếu "current": chứng minh các cặp đang win còn nhu cầu');
   for (const x of input.later ?? []) if (pairs.some((p) => p.verdict === "win" && p.phoi === x.phoi.trim().toLowerCase() && p.niche === x.niche.trim().toLowerCase())) errors.push(`${x.niche} × ${x.phoi}: cặp đang win không để sau — giữ thành "them_mau" hoặc bỏ kèm lý do bằng danh-dau`);
   const inputs = [...current, ...input.ideas];
+  // Mục FBM: giá, mẫu, lời khách chỉ lấy từ hàng FBM cá nhân hoá. Đông hay ít, có người mua không thì vẫn đếm allMarket
+  const quoted = inputs.flatMap((i) => (i.edge?.quotes ?? []).map((q) => q.asin));
+  const fbmSet = fbm ? await fbmCustom([...allMarket.map((a) => a.asin), ...seenPages.keys(), ...quoted]) : null;
+  const samples = fbmSet ? allMarket.filter((a) => fbmSet.has(a.asin)) : allMarket;
   const info = new Map((await keywordInfo(inputs.flatMap((i) => [...i.keywords, ...(i.targets ?? []).flatMap((t) => t.keywords)]))).map((k) => [k.keyword, k]));
   // Mức lượt tìm riêng của store: cộng mọi từ khoá trong kho nhắc tới ngách, số Helium 10 lúc tra
   const rule = input.demandRule;
@@ -1764,7 +1803,7 @@ async function saveCommand() {
   ]) : [[], []];
   const kindOfAsin = new Map<string, AsinKind>(kindRows.map((k) => [k.asin, { pt: k.pt, material: k.material, pod: k.production === "pod" }]));
   const ourAsins = new Set(ourRows.map((o) => o.asin));
-  const aboutPhoi = sups ? phoiMarketFacts(allMarket, loadKeywords()) : null;
+  const aboutPhoi = sups ? phoiMarketFacts(samples, loadKeywords()) : null;
   const factsOf = new Map<string, ReturnType<NonNullable<typeof aboutPhoi>>>();
   // Giá của cả phôi: nhiều ý chung một phôi nên nhớ lại
   const priceOfPhoi = new Map<string, PhoiPrice | null>();
@@ -1772,7 +1811,7 @@ async function saveCommand() {
   const priceNow = (a: MarketAsin) => seenPages.get(a.asin)?.price ?? a.price;
   const phoiPriceFor = (phoi: string, own: number | null) => {
     const key = phoi.trim().toLowerCase();
-    if (!priceOfPhoi.has(key)) priceOfPhoi.set(key, phoiPriceOf(allMarket, phoi, own, ownListings, priceNow));
+    if (!priceOfPhoi.has(key)) priceOfPhoi.set(key, phoiPriceOf(samples, phoi, own, ownListings, priceNow));
     return priceOfPhoi.get(key)!;
   };
   const soldOf = (match: (p: ProductResult) => boolean) => addSold(products.filter((p) => p.channel === (store.channel ?? "FBA") && match(p)).flatMap((p) => sold.get(p.sku.toUpperCase()) ?? []));
@@ -1827,6 +1866,10 @@ async function saveCommand() {
     const every = filterMarket(allMarket, idea.market ?? {});
     const found = samePriceClass(every, price);
     const stat = marketStat(found, 300);
+    const look = fbmSet ? every.filter((a) => fbmSet.has(a.asin)) : every;
+    const shown = fbmSet ? sampleStat(look, price) : stat;
+    const stray = fbmSet ? strayQuotes(idea.edge, fbmSet) : [];
+    if (stray.length) errors.push(`${at}: lời khách của ${stray.join(", ")} không phải hàng FBM cá nhân hoá — thay bằng mẫu FBM có personalized / custom, không có thì bỏ`);
     const cheap = marketStat(every).strong - stat.strong;
     // Phôi ghi rõ chất liệu thì chỉ đếm mẫu đúng chất liệu; chất liệu khác đếm riêng để tham khảo
     const material = materialOf(idea.phoi);
@@ -1937,12 +1980,12 @@ async function saveCommand() {
     for (const kw of idea.ref?.pages ?? []) if (!freshPage(kw)) errors.push(`${at}: ref.pages "${kw}" chưa mở trong ${PAGE_DAYS} ngày qua — chạy trang1 --kw="${kw}"`);
     const refText = idea.ref?.text ?? idea.market?.text ?? idea.market?.niche;
     const refs = idea.direction === "hien_co" || !refText ? null : refPicks(
-      filterMarket(allMarket, { text: [refText, idea.ref?.near].filter(Boolean).join("|") }).filter((a) => a.sales >= STRONG_SALES && !ipRiskOf(a.title)),
-      refPages(idea).flatMap((kw) => freshPage(kw)?.hits ?? []).filter((h) => h.bought && !known.has(h.asin) && !ourAsins.has(h.asin) && !ipRiskOf(h.title)), kindOfAsin,
-      { ...idea.ref, text: refText, core: idea.market?.text ?? idea.market?.niche, not: idea.ref?.not ?? idea.market?.not }, idea.market?.pt, new Set(stat.top.map((a) => a.asin)));
+      filterMarket(samples, { text: [refText, idea.ref?.near].filter(Boolean).join("|") }).filter((a) => a.sales >= STRONG_SALES && !ipRiskOf(a.title)),
+      refPages(idea).flatMap((kw) => freshPage(kw)?.hits ?? []).filter((h) => h.bought && !known.has(h.asin) && (!fbmSet || fbmSet.has(h.asin)) && !ourAsins.has(h.asin) && !ipRiskOf(h.title)), kindOfAsin,
+      { ...idea.ref, text: refText, core: idea.market?.text ?? idea.market?.niche, not: idea.ref?.not ?? idea.market?.not }, idea.market?.pt, new Set(shown.top.map((a) => a.asin)));
     const phoiKey = idea.phoi.trim().toLowerCase();
     const ownPhoi = phoiPrice(pairs, idea.phoi);
-    const samePrice = ideaPrice(phoiPriceOf(every, idea.phoi, ownPhoi, ownListings, priceNow), phoiPriceFor(idea.phoi, ownPhoi));
+    const samePrice = ideaPrice(phoiPriceOf(look, idea.phoi, ownPhoi, ownListings, priceNow), phoiPriceFor(idea.phoi, ownPhoi));
     const cost = sups && phoiCost(sups, idea.phoi, lots?.by.get(phoiKey) ?? []);
     const planMonth = planLaunchMonth(idea.plan);
     const launch = planMonth ? null : launchBy(season, new Date());
@@ -1954,7 +1997,7 @@ async function saveCommand() {
       const facts: PhoiFacts = {
         plan: plPlan({
           year: YEAR, running: idea.direction === "hien_co", pair: soldOf((p) => `${p.niche}|${p.phoi}` === pairKey), phoi: soldOf((p) => p.phoi === phoiKey),
-          ownPrice: price, marketPrice: samePrice?.mid ?? stat.medianStrongPrice ?? stat.medianPrice, fba: fee?.fba ?? null, quote: fbm ? null : quoteOf(cost), fbm, openMonth: openTo ? lastMonth : null,
+          ownPrice: price, marketPrice: samePrice?.mid ?? shown.medianStrongPrice ?? shown.medianPrice, fba: fee?.fba ?? null, quote: fbm ? null : quoteOf(cost), fbm, openMonth: openTo ? lastMonth : null,
         }),
         fee, lead, order: fbm ? null : orderBy(planMonth ? nextMonth(planMonth, new Date()) : launch?.by ?? null, lead, new Date()), words: about?.words ?? null, scale: about?.scale ?? null, options: options.get(phoiKey) ?? null,
       };
@@ -1970,8 +2013,9 @@ async function saveCommand() {
       if (isNew && test && test.profit <= 0 && !(win && win.profit <= 0)) hints.push(`${at}: dự tính khi test đang lỗ (${test.profit.toFixed(2)}$/cái, đã có giá xưởng). Chuyển sang "later" chờ giá vốn thấp hơn, hoặc nói rõ trong "risk" vì sao vẫn đáng thử.`);
     }
     if (isNew && cost && !hasSup(cost)) hints.push(`${at}: chưa có sup nào làm ${idea.phoi} (file sup không có, store chưa nhập lần nào). Vẫn giữ là ý; "plan" phải có bước tìm xưởng, xin mẫu. Màn AI R&D để ô cho team điền giá vốn và phí FBA.`);
+    if (fbmSet) gates.market = { ...gates.market, note: gates.market.note + ALL_CHANNELS };
     return {
-      ...idea, cost, edge, base, record, stat, refs, demand, keywordInfo: keywords, gates, decision, bought: paid ?? undefined, season, ownPrice: price, phoiPrice: samePrice,
+      ...idea, cost, edge, base, record, stat: shown, ...(fbmSet ? { fbmOnly: true as const } : {}), refs, demand, keywordInfo: keywords, gates, decision, bought: paid ?? undefined, season, ownPrice: price, phoiPrice: samePrice,
       seasonKeyword: seasonKeyword?.keyword ?? null, launch,
       like, targetStats, crowd, pageOne, closeKeywords: close.map((k) => k.keyword),
     };

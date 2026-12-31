@@ -54,6 +54,8 @@ export interface AppIdea {
   cost?: PhoiCost | null;
   /** Giá các mẫu đúng phôi đang bán tốt: đúng ngách, hoặc mọi ngách khi ngách chưa đủ mẫu. Thiếu = bản lập trước 28/12/2026, marketPrice khi đó có lẫn phôi khác. */
   phoiPrice?: IdeaPrice | null;
+  /** Mục FBM: mẫu, giá, lời khách chỉ lấy từ hàng FBM có personalized hoặc custom. Thiếu = xem mọi mẫu. */
+  fbmOnly?: true;
   /** Ý do lượt AI làm thêm đưa vào để tham khảo, chưa ai chọn. Màn hình ghi nhỏ "Gợi ý" tới khi team quyết định. */
   tip?: boolean;
   /** Số bán và thị trường của ý này tính tới ngày nào. Thiếu = bản lập trước 30/12/2026. */
@@ -113,7 +115,7 @@ function ideaOf(i: ScoredIdea, images: Map<string, string>, seen: Map<string, Pa
     ownPrice: ownPrice(i),
     samples: i.stat.top.filter((a, n) => n < 10 || a.sales >= STRONG_SALES).map(sample),
     refs: i.refs && { same: i.refs.same.map(ref), other: i.refs.other.map(ref) },
-    like: i.like ?? null, targets: i.targetStats, crowd: i.crowd, pageOne: i.pageOne, ...(i.demand ? { demand: i.demand } : {}), ...(i.cost ? { cost: i.cost } : {}), ...(i.phoiPrice ? { phoiPrice: i.phoiPrice } : {}),
+    like: i.like ?? null, targets: i.targetStats, crowd: i.crowd, pageOne: i.pageOne, ...(i.demand ? { demand: i.demand } : {}), ...(i.cost ? { cost: i.cost } : {}), ...(i.phoiPrice ? { phoiPrice: i.phoiPrice } : {}), ...(i.fbmOnly ? { fbmOnly: true as const } : {}),
     edge: i.edge && { ...i.edge, quotes: i.edge.quotes?.map((q) => ({ ...q, title: q.title && plain(q.title) })) },
   };
 }

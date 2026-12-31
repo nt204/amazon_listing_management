@@ -229,10 +229,10 @@ function roomText(i: AppIdea) {
 /** Câu ở ô Giá. Bản lập trước 28/12/2026 chưa có giá theo phôi nên vẫn đọc giá theo ngách. */
 function priceText(i: AppIdea) {
   const own = i.ownPrice == null ? "chưa có giá store để so" : `store bán ${money(i.ownPrice, 2)}`;
-  const p = i.phoiPrice;
+  const p = i.phoiPrice, phoi = `${i.phoi}${i.fbmOnly ? " FBM cá nhân hoá" : ""}`;
   if (p) {
-    if (p.mid == null) return `Mới thấy ${p.count} mẫu ${i.phoi} bán tốt trên Amazon, chưa đủ để so giá; ${own}`;
-    return `${p.scope === "niche" ? `${n(p.count)} mẫu ${i.phoi} cho ${i.niche}` : `Ngách này chưa đủ mẫu để so nên lấy mọi ngách: ${n(p.count)} mẫu ${i.phoi}`} bán tốt trên Amazon ${p.trimmed ? "phần lớn " : ""}từ ${money(p.low, 2)} tới ${money(p.high, 2)}, giá giữa ${money(p.mid, 2)}; ${own}`;
+    if (p.mid == null) return `Mới thấy ${p.count} mẫu ${phoi} bán tốt trên Amazon, chưa đủ để so giá${p.cheap ? ` (không tính ${n(p.cheap)} mẫu rẻ hơn nửa giá store)` : ""}; ${own}`;
+    return `${p.scope === "niche" ? `${n(p.count)} mẫu ${phoi} cho ${i.niche}` : `Ngách này chưa đủ mẫu để so nên lấy mọi ngách: ${n(p.count)} mẫu ${phoi}`} bán tốt trên Amazon ${p.trimmed ? "phần lớn " : ""}từ ${money(p.low, 2)} tới ${money(p.high, 2)}, giá giữa ${money(p.mid, 2)}${i.fbmOnly && p.cheap > p.count ? `, chưa tính ${n(p.cheap)} mẫu rẻ hơn nửa giá store` : ""}; ${own}`;
   }
   if (i.marketPrice == null && i.anyPrice == null) return i.ownPrice == null ? "Chưa có giá để so" : `Store bán ${money(i.ownPrice, 2)}, chưa có giá thị trường để so`;
   return `${i.marketPrice == null ? "Giá giữa của các mẫu tìm thấy trên Amazon" : `Giá giữa của ${i.strong} mẫu bán tốt cùng ngách trên Amazon`} ${money(i.marketPrice ?? i.anyPrice, 2)}, ${own}`;
@@ -249,6 +249,7 @@ function PriceWhy({ i, year, scanned }: { i: AppIdea; year: number; scanned: str
     <>
       <p className="font-bold">Giá này lấy thế nào{scanned && <span className="ml-2 font-medium text-slate-700">{scanned}</span>}</p>
       <p className="mt-1">
+        {i.fbmOnly && "Chỉ xem hàng FBM có personalized hoặc custom. Giá trên Amazon là giá khởi điểm, khách chọn cỡ lớn hay thêm người thường trả cao hơn. "}
         {p?.scope === "niche" ? <>Lấy các mẫu <b>{i.phoi}</b> đúng ngách <b>{i.niche}</b>, bán từ {STRONG_SALES} cái/tháng. </>
           : p ? <>Ngách <b>{i.niche}</b> {p.near.length ? `mới có ${p.near.length} mẫu ${i.phoi}` : `chưa có mẫu ${i.phoi} nào`} bán từ {STRONG_SALES} cái/tháng{p.near.length > 0 && ` (${p.near.map((a) => money(a.price, 2)).join(", ")})`}, nên lấy mẫu <b>{i.phoi}</b> ở mọi ngách. Số này chỉ cho biết mặt bằng giá của phôi. </> : i.marketPrice != null ? <>Lấy các mẫu cùng ngách bán từ {STRONG_SALES} cái/tháng, có lẫn loại khác với phôi của store. </> : <>Chưa có mẫu nào đo được bán từ {STRONG_SALES} cái/tháng, nên lấy mọi mẫu tìm thấy. </>}
         {p && p.mid == null ? "Cần ít nhất 3 listing khác nhau mới so giá."
@@ -490,8 +491,8 @@ function IdeaDetail({ report, idea, fresh, team }: { fresh: boolean; report: App
       <Part title="Mẫu đang bán trên Amazon" icon={ShoppingCartIcon} tone="amazon" date={scanText(idea.samples, market)} gate={idea.gates.crowd ?? (marketInfo ? undefined : idea.gates.market)} tag={!idea.gates.crowd && marketInfo ? INFO.text : undefined}>
         <p>
           {idea.crowd != null && idea.gates.crowd
-            ? `Hàng của người khác, không phải của store. Dữ liệu quét có ${n(idea.crowd)} mẫu cho ngách này tính mọi chất liệu, trong đó ${n(idea.listings)} mẫu đúng chất liệu và cùng tầm giá với store. Amazon thật có nhiều hơn số quét được.`
-            : `Hàng của người khác, không phải của store. Tìm thấy ${n(idea.listings)} mẫu.`}
+            ? `Hàng của người khác, không phải của store. Dữ liệu quét có ${n(idea.crowd)} mẫu cho ngách này tính mọi chất liệu, trong đó ${n(idea.listings)} mẫu ${idea.fbmOnly ? "FBM cá nhân hoá, " : ""}đúng chất liệu và cùng tầm giá với store. Amazon thật có nhiều hơn số quét được.`
+            : `Hàng của người khác, không phải của store. Tìm thấy ${n(idea.listings)} mẫu${idea.fbmOnly ? " FBM có personalized hoặc custom" : ""}.`}
           {idea.excluded > 0 && ` Đã bỏ ${idea.excluded} mẫu khớp chữ nhưng không đúng loại.`}
         </p>
         <Samples samples={idea.samples} />

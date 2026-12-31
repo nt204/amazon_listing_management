@@ -18,7 +18,8 @@ STORE=(--store="$RND_AUTO_STORE"); BAN=(--ban="$RND_AUTO_BAN")
 case "$CMD" in
   pairs|products|images|own-kw|ra-don|nhip|ton|y-kien) exec bash scripts/rnd-store.sh "$CMD" "${STORE[@]}" "$@" </dev/null;;
   con-lai|xem-cap|danh-dau|save|soat) exec bash scripts/rnd-store.sh "$CMD" "${STORE[@]}" "${BAN[@]}" "$@" </dev/null;;
-  market|kw|khe|trang1|soi|khen-che|sv) exec bash scripts/rnd-store.sh "$CMD" "$@" </dev/null;;
+  market|soi|khen-che) exec bash scripts/rnd-store.sh "$CMD" "${STORE[@]}" "$@" </dev/null;;
+  kw|khe|trang1|sv) exec bash scripts/rnd-store.sh "$CMD" "$@" </dev/null;;
   phoi) [ $# -eq 0 ] || { echo "Lệnh phoi ở đây chỉ để đọc."; exit 1; }; exec bash scripts/rnd-store.sh phoi </dev/null;;
   *) echo "Lệnh \"$CMD\" không mở cho lượt chạy tự động. Dùng được: pairs products images own-kw ra-don nhip ton y-kien con-lai xem-cap danh-dau save soat market kw khe trang1 soi khen-che sv phoi"; exit 1;;
 esac

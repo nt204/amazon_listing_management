@@ -112,6 +112,8 @@ export interface ScoredIdea extends IdeaInput {
   ownPrice?: number | null;
   /** Giá các mẫu đúng phôi đang bán tốt trên Amazon: đúng ngách, hoặc mọi ngách khi ngách chưa đủ mẫu. */
   phoiPrice?: IdeaPrice | null;
+  /** Mục FBM: mẫu, giá, lời khách chỉ lấy từ hàng FBM cá nhân hoá. */
+  fbmOnly?: true;
   /** Từ khoá nói đúng ngách và gọi tên phôi. */
   closeKeywords?: string[];
   /** Sup, giá vốn, MOQ của phôi. null = máy chưa đọc file sup. */
