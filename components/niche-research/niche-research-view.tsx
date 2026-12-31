@@ -459,13 +459,16 @@ export function NicheResearchView({
     const needsRuns = Boolean(urlRun) || panel === "detail" || exploreTab === "list";
     if (!needsRuns || runsFetchedRef.current) return;
     runsFetchedRef.current = true;
-    let cancelled = false;
+    // Chỉ tải một lần (runsFetchedRef) nên không huỷ khi effect chạy lại: setPanel ngay dưới đây đổi `panel`, trước
+    // 31/12/2026 effect tự huỷ lượt tải của chính nó → trang chi tiết đứng ở khung chờ.
     setRunsLoading(true);
-    if (urlRun) setPanel("detail");
+    if (urlRun) {
+      setSelectedId(urlRun);
+      setPanel("detail");
+    }
     // Link ?run=…: tải kết quả + thông tin lượt ngay, song song với danh sách lượt (trước đây chờ nối đuôi nhau)
     const urlRunInfo = urlRun ? (prefetchItems(urlRun), ensureRun(urlRun, []).catch(() => null)) : null;
     const listPromise = fetchRuns().then((list) => {
-      if (cancelled) return;
       // Lượt mở trước khi danh sách tải xong (bấm từ Quản lý quét) vẫn giữ
       setRuns((cur) => {
         const ids = new Set(list.map((r) => r.id));
@@ -477,20 +480,13 @@ export function NicheResearchView({
     const urlRunPromise =
       urlRun && urlRunInfo
         ? urlRunInfo.then((run) => {
-            if (cancelled || !run) return;
+            if (!run) return;
             setRuns((cur) => (cur.some((r) => r.id === run.id) ? cur : [run, ...cur]));
-            setSelectedId(run.id);
-            setPanel("detail");
           })
         : Promise.resolve();
     Promise.all([listPromise, urlRunPromise])
-      .catch((e) => !cancelled && setError(e.message))
-      .finally(() => {
-        if (!cancelled) setRunsLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
+      .catch((e) => setError(e.message))
+      .finally(() => setRunsLoading(false));
   }, [panel, exploreTab]);
 
   // Không tự hỏi lại danh sách lượt theo máy quét: tiến độ quét xem ở Quản lý quét. Trước 04/12/2026 trang này hỏi lại

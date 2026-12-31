@@ -44,7 +44,7 @@ function resolveAllowedView(
 export default async function Home({
   searchParams,
 }: {
-  searchParams: Promise<{ view?: string | string[]; tab?: string | string[] }>;
+  searchParams: Promise<{ view?: string | string[]; tab?: string | string[]; section?: string | string[]; run?: string | string[] }>;
 }) {
   const headerStore = await headers();
   const { actor, status, email } = await resolveActorFromHeaders(headerStore);
@@ -80,6 +80,8 @@ export default async function Home({
     <ListingWorkspace
       actor={actor}
       initialView={initialView}
+      initialNicheSection={initialView === "niche" && typeof search.section === "string" ? search.section : undefined}
+      initialNicheRunOpen={initialView === "niche" && Boolean(search.run)}
       initialSidebarDark={uiPreferences.sidebarDark}
       initialSettingsTab={isSettings ? parseAdminTab(search.tab) : undefined}
       systemSchedules={actor.role === "admin" ? getSystemSchedules() : undefined}

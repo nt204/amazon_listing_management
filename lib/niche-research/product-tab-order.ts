@@ -1,9 +1,12 @@
-// Thứ tự tab phôi ở Khám phá ngách: phôi đang / vừa quét lên trước, còn lại theo số ngách.
+// Thứ tự tab phôi ở Khám phá ngách: Ornament, Gifts luôn đầu, rồi phôi vừa quét, còn lại theo số ngách.
 
 const DAY_MS = 86_400_000;
 const VN_OFFSET_MS = 7 * 3_600_000;
 /** Tính là "vừa quét": ngày quét mới nhất trong bảng và ngày liền trước (giờ VN). */
 const RECENT_DAYS = 2;
+/** Luôn đứng đầu, theo đúng thứ tự này. */
+const PINNED = ["ornament", "gifts"];
+const pinRank = (key: string) => (PINNED.includes(key) ? PINNED.indexOf(key) : PINNED.length);
 
 export interface ProductTabStat {
   key: string;
@@ -21,6 +24,6 @@ export function orderProductTabs(stats: ProductTabStat[], last: string): Array<[
   const newest = Math.max(0, ...stats.filter((s) => s.key !== last).map((s) => day(s.lastRunAt)));
   const recent = (s: ProductTabStat) => (newest && day(s.lastRunAt) > newest - RECENT_DAYS ? day(s.lastRunAt) : 0);
   return [...stats]
-    .sort((a, b) => Number(a.key === last) - Number(b.key === last) || recent(b) - recent(a) || b.count - a.count)
+    .sort((a, b) => Number(a.key === last) - Number(b.key === last) || pinRank(a.key) - pinRank(b.key) || recent(b) - recent(a) || b.count - a.count)
     .map((s) => [s.key, s.count]);
 }

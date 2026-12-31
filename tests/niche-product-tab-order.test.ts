@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { orderProductTabs } from "@/lib/niche-research/product-tab-order";
 
-test("phôi vừa quét lên trước, cùng ngày thì nhiều ngách hơn đứng trước, keyword tự do cuối", () => {
+test("Ornament, Gifts luôn đầu, rồi phôi vừa quét, cùng ngày thì nhiều ngách hơn đứng trước, keyword tự do cuối", () => {
   const order = orderProductTabs(
     [
       { key: "ornament", count: 1691, lastRunAt: "2026-12-24T16:22:22Z" },
@@ -17,7 +17,7 @@ test("phôi vừa quét lên trước, cùng ngày thì nhiều ngách hơn đ�
     ],
     "__free",
   ).map(([k]) => k);
-  assert.deepEqual(order, ["ceramic mug", "shirt", "mug", "ornament", "gifts", "moi", "journal", "__free"]);
+  assert.deepEqual(order, ["ornament", "gifts", "ceramic mug", "shirt", "mug", "moi", "journal", "__free"]);
 });
 
 test("chưa có lượt quét nào → theo số ngách", () => {

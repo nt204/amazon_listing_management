@@ -179,6 +179,9 @@ interface ListingWorkspaceProps {
   initialBrands?: BrandProfile[];
   actor?: RequestActor;
   initialView?: WorkspaceView;
+  /** ?section= và ?run= của Nghiên cứu ngách: server dựng đúng mục ngay, không hiện Khám phá ngách trước rồi mới nhảy. */
+  initialNicheSection?: string;
+  initialNicheRunOpen?: boolean;
   /** Sidebar nền tối có ảnh — lưu theo từng tài khoản (ui_prefs trong app_settings). */
   initialSidebarDark?: boolean;
   /** Màn Cài đặt (admin): tab mở đầu (?tab=) và lịch tự động của hệ thống (đọc ở server). */
@@ -1448,6 +1451,8 @@ export function ListingWorkspace({
   initialBrands = [],
   actor,
   initialView = "listing",
+  initialNicheSection,
+  initialNicheRunOpen = false,
   initialSidebarDark = false,
   initialSettingsTab = "quyen",
   systemSchedules,
@@ -1468,10 +1473,10 @@ export function ListingWorkspace({
   const hasTrelloAccess = allowedFeatureSet.has("listing") || allowedFeatureSet.has("mockups");
   const [brands, setBrands] = useState<BrandProfile[]>(initialBrands);
   const [activeView, setActiveView] = useState<WorkspaceView>(initialView);
-  const [nicheSection, setNicheSection] = useState<NicheSection>("explore");
+  const [nicheSection, setNicheSection] = useState<NicheSection>(() => toNicheSection(initialNicheSection ?? null) ?? "explore");
   const [visitedNicheSections, setVisitedNicheSections] = useState<Record<string, true>>({});
   /** Đang xem chi tiết một ngách mở từ Quản lý quét (?section=scanner&run=…) — ở lại Quản lý quét, không sang Khám phá. */
-  const [scannerRunOpen, setScannerRunOpen] = useState(false);
+  const [scannerRunOpen, setScannerRunOpen] = useState(initialNicheRunOpen && !isExploreSection(nicheSection));
   const [nicheUnseen, setNicheUnseen] = useState(0);
   const [storeUnseen, setStoreUnseen] = useState(0);
   const [ppcSection, setPpcSection] = useState<PpcSection>("dashboard");
@@ -1616,8 +1621,13 @@ export function ListingWorkspace({
 
   useEffect(() => {
     if (activeView !== "niche") return;
-    setVisitedNicheSections((cur) => (cur[nicheSection] ? cur : { ...cur, [nicheSection]: true }));
-  }, [activeView, nicheSection]);
+    // Trang chi tiết mở từ mục khác dùng chung khung Khám phá ngách → đã dựng thì giữ luôn
+    setVisitedNicheSections((cur) =>
+      cur[nicheSection] && (cur.explore || !scannerRunOpen)
+        ? cur
+        : { ...cur, [nicheSection]: true, ...(scannerRunOpen ? { explore: true as const } : {}) },
+    );
+  }, [activeView, nicheSection, scannerRunOpen]);
 
   const selectNicheSection = useCallback((section: NicheSection) => {
     if (!allowedFeatureSet.has("niche")) return;
@@ -1643,6 +1653,8 @@ export function ListingWorkspace({
   // Back của trình duyệt về đúng danh sách Quản lý quét). Không chuyển sang Khám phá ngách.
   const openNicheRun = useCallback((runId: string) => {
     const url = new URL(window.location.href);
+    // Bấm vào tên ngách chạy cả onClick của nút lẫn của dòng → chỉ ghi lịch sử một lần, kẻo phải bấm Back hai lần
+    if (url.searchParams.get("run") === runId) return;
     url.searchParams.set("view", "niche");
     url.searchParams.set("run", runId);
     window.history.pushState({ nicheRun: runId }, "", `${url.pathname}${url.search}${url.hash}`);
@@ -2242,10 +2254,11 @@ export function ListingWorkspace({
             </div>
           ) : viewMode === "niche" ? (
             <>
-              {/* Khám phá ngách luôn giữ (ẩn khi sang Quản lý quét) để quay lại không mất bộ lọc / vị trí đang xem */}
+              {/* Khám phá ngách: chỉ dựng khi mở lần đầu (bảng nặng), sau đó luôn giữ (ẩn khi sang mục khác) để quay lại
+                  không mất bộ lọc / vị trí đang xem */}
               {/* Chi tiết ngách mở từ Quản lý quét cũng dùng khung này (tiêu đề "Quản lý quét / …"), danh sách
                   Quản lý quét chỉ ẩn đi nên quay lại vẫn giữ nguyên bộ lọc / vị trí */}
-              <div
+              {(isExploreSection(nicheSection) || scannerRunOpen || visitedNicheSections.explore) && <div
                 hidden={!isExploreSection(nicheSection) && !scannerRunOpen}
                 className="relative h-full w-full overflow-x-hidden overflow-y-auto bg-slate-50 thin-scrollbar"
               >
@@ -2256,7 +2269,7 @@ export function ListingWorkspace({
                     origin={isExploreSection(nicheSection) ? "explore" : nicheSection === "requests" ? "requests" : nicheSection === "stores" ? "stores" : "scanner"}
                   />
                 </UiTab>
-              </div>
+              </div>}
               {(nicheSection === "requests" || visitedNicheSections.requests) && (
                 <div hidden={scannerRunOpen || nicheSection !== "requests"} className="relative h-full w-full overflow-y-auto bg-slate-50 thin-scrollbar">
                   <UiTab value="niche/requests">
