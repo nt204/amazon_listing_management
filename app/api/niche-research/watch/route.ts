@@ -67,7 +67,7 @@ export async function POST(request: Request) {
       retryFailed?: boolean;
       bulk?: { ids?: unknown; action?: unknown; frequency?: unknown };
       seedTaxonomy?: { productType?: unknown; groups?: unknown; excludeGroups?: unknown };
-      items?: Array<{ niche?: unknown; group?: unknown; productType?: unknown }>;
+      items?: Array<{ niche?: unknown; group?: unknown; productType?: unknown; fbm?: unknown }>;
       keywords?: unknown[];
       frequency?: unknown;
     };
@@ -133,7 +133,7 @@ export async function POST(request: Request) {
     for (const raw of body.items ?? []) {
       const niche = text(raw?.niche, 80);
       const productType = text(raw?.productType, 40);
-      if (niche && productType) inputs.push({ niche, nicheGroup: text(raw?.group, 80), productType });
+      if (niche && productType) inputs.push({ niche, nicheGroup: text(raw?.group, 80), productType, fbm: raw?.fbm === true });
     }
     for (const raw of body.keywords ?? []) {
       for (const part of typeof raw === "string" ? raw.split(/[\n,]/) : []) {

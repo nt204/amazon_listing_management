@@ -3,6 +3,7 @@ import "server-only";
 
 import { getAppSetting, getDatabaseClient } from "../db";
 import { aiUsageCostUsd, type AiUsage } from "./ai-usage";
+import { fbmKeyword } from "./fbm-keyword";
 import { GIFTS_PRODUCT_TYPE, pickGiftsTabIds } from "./gifts-tab";
 import { productHeadsCached } from "./product-heads";
 import type { SearchHit } from "./types";
@@ -104,6 +105,8 @@ export interface WatchInput {
   niche?: string | null;
   nicheGroup?: string | null;
   productType?: string | null;
+  /** Quét FBM: keyword "personalized <ngách> <phôi>", vẫn gắn ngách + phôi để nằm đúng tab phôi ở Khám phá ngách. */
+  fbm?: boolean;
 }
 
 /**
@@ -120,9 +123,10 @@ export async function addWatchItems(input: {
   const sql = await getDatabaseClient();
   let added = 0;
   for (const item of input.items) {
-    const keyword = item.niche && item.productType
+    const base = item.niche && item.productType
       ? buildWatchKeyword(item.niche, item.productType)
       : normalizeWatchKeyword(item.keyword ?? "");
+    const keyword = item.fbm ? fbmKeyword(base) : base;
     if (keyword.length < 3 || keyword.length > 120) continue;
     await sql`
       INSERT INTO niche_watch_items

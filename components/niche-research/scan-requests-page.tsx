@@ -28,6 +28,7 @@ import {
   WarningCircleIcon,
   XIcon,
 } from "@phosphor-icons/react";
+import { fbmKeyword } from "@/lib/niche-research/fbm-keyword";
 import { latestPerKeyword, periodStart, statsByPerson, type RequestPeriod, type RequestPersonStat } from "@/lib/niche-research/request-people";
 import type { LiveScanRun, ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
 import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
@@ -83,11 +84,13 @@ function matchesRanges(r: ScanRequestView, ranges: Ranges): boolean {
 }
 
 /** Cùng cách tách với API: mỗi dòng / dấu phẩy / chấm phẩy một cụm, chữ thường, bỏ trùng. */
-function parseKeywords(text: string) {
+function parseKeywords(text: string, fbm = false) {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const part of text.split(/[\n,;]/)) {
-    const k = part.toLowerCase().replace(/\s+/g, " ").trim();
+    const typed = part.toLowerCase().replace(/\s+/g, " ").trim();
+    if (typed.length < 3) continue;
+    const k = fbm ? fbmKeyword(typed) : typed;
     if (k.length < 3 || k.length > 120 || seen.has(k)) continue;
     seen.add(k);
     out.push(k);
@@ -1508,7 +1511,8 @@ function AddRequestDialog({
   // "history" = load kết quả cũ; "recrawl" = đưa vào hàng chờ quét lại
   const [choices, setChoices] = useState<Record<string, "history" | "recrawl">>({});
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
-  const keywords = useMemo(() => parseKeywords(text), [text]);
+  const [fbm, setFbm] = useState(false);
+  const keywords = useMemo(() => parseKeywords(text, fbm), [text, fbm]);
   const tooMany = keywords.length > MAX_KEYWORDS;
 
   useEffect(() => {
@@ -1650,6 +1654,26 @@ function AddRequestDialog({
               {label}
             </button>
           ))}
+          {(mode === "combo" || !preview) && (
+            <div className="mb-1.5 ml-auto inline-flex rounded-lg border border-slate-300 bg-white p-0.5 text-[13px]" role="group" aria-label="Kiểu quét">
+              {([
+                [false, "Thường", "Tìm đúng cụm đã nhập"],
+                [true, "FBM", "Tự thêm personalized vào đầu mỗi cụm"],
+              ] as const).map(([value, label, title]) => (
+                <button
+                  key={label}
+                  type="button"
+                  title={title}
+                  aria-pressed={fbm === value}
+                  disabled={sending}
+                  onClick={() => setFbm(value)}
+                  className={`rounded-md px-2.5 py-1 font-semibold transition-colors ${fbm === value ? "bg-[#2D8952] text-white" : "text-slate-700 hover:text-slate-900"}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
         {mode === "combo" ? (
           <div className="p-4">
@@ -1657,6 +1681,7 @@ function AddRequestDialog({
             {taxonomy && watchItems ? (
               <AddNichePanel
                 modes={["combo"]}
+                fbm={fbm}
                 taxonomy={taxonomy}
                 items={watchItems}
                 onAdded={loadWatchItems}

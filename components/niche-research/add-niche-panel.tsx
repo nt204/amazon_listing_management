@@ -12,6 +12,7 @@ import {
   type WatchFrequency,
   type WatchItem,
 } from "@/lib/niche-research/watch";
+import { fbmKeyword } from "@/lib/niche-research/fbm-keyword";
 import { SeedPanel } from "./market-overview";
 import { loadProductTypes, resetProductTypesCache } from "./product-type-input";
 import { HelpPopover, json, num, sendJson } from "./scan-ui";
@@ -242,6 +243,7 @@ const ADD_HELP = [
 export function AddNichePanel({
   taxonomy,
   items,
+  fbm = false,
   onAdded,
   onNotice,
   onQueued,
@@ -251,6 +253,8 @@ export function AddNichePanel({
   items: WatchItem[];
   /** Cách thêm được hiện (Ngách của tôi: ghép + keyword tự do; Quản lý quét → Danh sách ngách: Phủ 1 phôi). */
   modes?: ReadonlyArray<"combo" | "keywords" | "seed">;
+  /** Quét FBM: keyword thành "personalized X", vẫn gắn ngách + phôi. */
+  fbm?: boolean;
   /** Đã thêm xong: tải lại bảng. */
   onAdded: () => Promise<WatchItem[]>;
   onNotice: (tone: "ok" | "error", text: string) => void;
@@ -466,12 +470,13 @@ export function AddNichePanel({
     const out = new Map<string, { keyword: string; niche: string; group: string | null; productType: string | null }>();
     for (const n of flat) {
       for (const p of effectiveTypes.length ? effectiveTypes : [null]) {
-        const keyword = buildWatchKeyword(n.niche, p ?? "");
-        if (keyword.length >= 3 && !out.has(keyword)) out.set(keyword, { keyword, niche: n.niche, group: n.group, productType: p });
+        const base = buildWatchKeyword(n.niche, p ?? "");
+        const keyword = fbm ? fbmKeyword(base) : base;
+        if (base.length >= 3 && !out.has(keyword)) out.set(keyword, { keyword, niche: n.niche, group: n.group, productType: p });
       }
     }
     return Array.from(out.values());
-  }, [effectiveNiches, effectiveTypes, groupNiches]);
+  }, [effectiveNiches, effectiveTypes, groupNiches, fbm]);
   const comboNew = combos.filter((c) => !existingKeywords.has(c.keyword));
 
   const bulkKeywords = useMemo(
@@ -541,7 +546,7 @@ export function AddNichePanel({
       mode === "combo"
         ? combos.map((c) =>
             c.productType
-              ? { item: { niche: c.niche, group: c.group ?? newNicheGroup, productType: c.productType } }
+              ? { item: { niche: c.niche, group: c.group ?? newNicheGroup, productType: c.productType, fbm } }
               : { keyword: c.keyword },
           )
         : bulkKeywords.map((k) => ({ keyword: k }));
@@ -598,7 +603,7 @@ export function AddNichePanel({
 
   const count = mode === "combo" ? combos.length : bulkKeywords.length;
   const newCount = mode === "combo" ? comboNew.length : bulkKeywords.filter((k) => !existingKeywords.has(k)).length;
-  const canSubmit = seedOnlyTypes || count > 0;
+  const canSubmit = seedOnlyTypes ? !fbm : count > 0;
   const scanLabel = seedOnlyTypes
     ? "Quét cả bộ ngách"
     : count > 1
@@ -719,7 +724,9 @@ export function AddNichePanel({
             }`}
           >
             <div className="min-w-0 flex-1">
-              {seedOnlyTypes ? (
+              {seedOnlyTypes && fbm ? (
+                <p className="py-1.5 text-[13px] text-slate-700">Quét FBM cần chọn ngách hoặc nhóm cụ thể, không quét cả từ điển.</p>
+              ) : seedOnlyTypes ? (
                 <p className="py-1 text-[13px] text-slate-700">
                   Sẽ quét <b>toàn bộ từ điển ngách</b> (trừ nhóm rộng) cho phôi:{" "}
                   <span className="font-semibold text-[#236E41]">{effectiveTypes.join(", ")}</span>
