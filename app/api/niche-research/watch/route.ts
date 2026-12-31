@@ -66,7 +66,7 @@ export async function POST(request: Request) {
       runNow?: string;
       retryFailed?: boolean;
       bulk?: { ids?: unknown; action?: unknown; frequency?: unknown };
-      seedTaxonomy?: { productType?: unknown; groups?: unknown; excludeGroups?: unknown };
+      seedTaxonomy?: { productType?: unknown; groups?: unknown; excludeGroups?: unknown; fbm?: unknown };
       items?: Array<{ niche?: unknown; group?: unknown; productType?: unknown; fbm?: unknown }>;
       keywords?: unknown[];
       frequency?: unknown;
@@ -87,6 +87,7 @@ export async function POST(request: Request) {
         frequency: parseFrequency(body.frequency) ?? "once",
         groups: list(body.seedTaxonomy.groups),
         excludeGroups: list(body.seedTaxonomy.excludeGroups),
+        fbm: body.seedTaxonomy.fbm === true,
       });
       // Ai bấm quét cũng phải có yêu cầu mang tên mình (Ngách của tôi, hàng chờ), không chỉ nạp vào danh sách theo dõi
       const { created } = await createScanRequests(scope.teamId, unscanned, { id: scope.actorId, name: actorName });

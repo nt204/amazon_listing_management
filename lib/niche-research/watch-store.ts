@@ -365,6 +365,8 @@ export async function seedWatchFromTaxonomy(input: {
   frequency: WatchFrequency;
   groups?: string[];
   excludeGroups?: string[];
+  /** Quét FBM: mỗi ngách thành "personalized <ngách> <phôi>". */
+  fbm?: boolean;
 }): Promise<{ added: number; unscanned: Array<{ id: string; keyword: string }> }> {
   const sql = await getDatabaseClient();
   const productType = normalizeWatchKeyword(input.productType);
@@ -375,7 +377,8 @@ export async function seedWatchFromTaxonomy(input: {
   const seen = new Set<string>();
   const records = [];
   for (const t of taxonomy) {
-    const keyword = buildWatchKeyword(t.niche, productType);
+    const base = buildWatchKeyword(t.niche, productType);
+    const keyword = input.fbm ? fbmKeyword(base) : base;
     if (keyword.length < 3 || keyword.length > 120 || seen.has(keyword)) continue;
     seen.add(keyword);
     records.push({ keyword, niche: t.niche, niche_group: t.group });

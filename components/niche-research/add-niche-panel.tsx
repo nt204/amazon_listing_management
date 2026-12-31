@@ -507,7 +507,7 @@ export function AddNichePanel({
         for (const pt of effectiveTypes) {
           const res = await json<{ added: number; requested?: number }>(
             await post({
-              seedTaxonomy: { productType: pt, excludeGroups: BROAD_GROUPS },
+              seedTaxonomy: { productType: pt, excludeGroups: BROAD_GROUPS, fbm },
               frequency,
             }),
             "Không nạp được.",
@@ -603,7 +603,7 @@ export function AddNichePanel({
 
   const count = mode === "combo" ? combos.length : bulkKeywords.length;
   const newCount = mode === "combo" ? comboNew.length : bulkKeywords.filter((k) => !existingKeywords.has(k)).length;
-  const canSubmit = seedOnlyTypes ? !fbm : count > 0;
+  const canSubmit = seedOnlyTypes || count > 0;
   const scanLabel = seedOnlyTypes
     ? "Quét cả bộ ngách"
     : count > 1
@@ -724,11 +724,9 @@ export function AddNichePanel({
             }`}
           >
             <div className="min-w-0 flex-1">
-              {seedOnlyTypes && fbm ? (
-                <p className="py-1.5 text-[13px] text-slate-700">Quét FBM cần chọn ngách hoặc nhóm cụ thể, không quét cả từ điển.</p>
-              ) : seedOnlyTypes ? (
+              {seedOnlyTypes ? (
                 <p className="py-1 text-[13px] text-slate-700">
-                  Sẽ quét <b>toàn bộ từ điển ngách</b> (trừ nhóm rộng) cho phôi:{" "}
+                  Sẽ quét <b>toàn bộ từ điển ngách</b> (trừ nhóm rộng){fbm ? " kiểu FBM" : ""} cho phôi:{" "}
                   <span className="font-semibold text-[#236E41]">{effectiveTypes.join(", ")}</span>
                 </p>
               ) : count === 0 ? (
