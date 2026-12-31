@@ -21,6 +21,10 @@ export interface UiPreferences {
   /** Kênh chọn tay gần nhất ở màn Listing; null thì theo team kế toán (lib/listing-channel.ts). */
   listingChannel: SalesChannel | null;
   listingOptions: ListingOptions;
+  /** Hộp thêm yêu cầu quét ngách: lần trước chọn FBM (mặc định Thường). */
+  nicheScanFbm: boolean;
+  /** Bộ lọc FBA/FBM ở Khám phá ngách; "" = mọi hình thức. */
+  nicheFulfillment: "" | "fba" | "fbm";
 }
 
 export interface GuideFabPosition {
@@ -37,6 +41,8 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   guideFab: null,
   listingChannel: null,
   listingOptions: {},
+  nicheScanFbm: false,
+  nicheFulfillment: "",
 };
 
 function parseGuideFab(v: unknown): GuideFabPosition | null {
@@ -63,6 +69,8 @@ export async function getUiPreferences(actor: { teamId: string; userId: string }
     guideFab: parseGuideFab(saved?.guideFab),
     listingChannel: saved?.listingChannel === "FBA" || saved?.listingChannel === "FBM" ? saved.listingChannel : null,
     listingOptions: parseListingOptions(saved?.listingOptions),
+    nicheScanFbm: saved?.nicheScanFbm === true,
+    nicheFulfillment: saved?.nicheFulfillment === "fba" || saved?.nicheFulfillment === "fbm" ? saved.nicheFulfillment : "",
   };
 }
 

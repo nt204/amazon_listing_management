@@ -19,6 +19,7 @@ import type { MarketOverviewRow } from "@/lib/niche-research/watch-store";
 import { WATCH_DAILY_LIMIT } from "@/lib/niche-research/watch";
 import { FREE_KEYWORD, ProductTabs } from "./product-tabs";
 import { StatCard } from "./stat-card";
+import { useNichePref } from "./use-niche-pref";
 import { SnapshotMonthNotice } from "./snapshot-month-picker";
 import { ColumnsIcon, EqualsIcon, FunnelIcon, PackageIcon, SpinnerGapIcon, SquaresFourIcon, TagIcon } from "@phosphor-icons/react";
 import {
@@ -983,7 +984,7 @@ export function MarketOverview({
   const podByRun = pod && loaded && pod.month === loaded.month ? pod.byRun : null;
   const [error, setError] = useState<string | null>(null);
   const [group, setGroup] = useState("");
-  const [fulfillment, setFulfillment] = useState<"" | "fba" | "fbm">("");
+  const [fulfillment, setFulfillment] = useNichePref("nicheFulfillment", "");
   const [productType, setProductType] = useState("ornament");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);

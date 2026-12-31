@@ -30,7 +30,7 @@ async function main() {
   `;
   for (const teamId of new Set(ready.map((t) => t.team_id))) {
     const items = ready.filter((t) => t.team_id === teamId).map(({ id, keyword }) => ({ id, keyword }));
-    const res = await createScanRequests(teamId, items, { id: "claude-refilter", name: "Lọc lại (Claude)" });
+    const res = await createScanRequests(teamId, items, { id: "admin-ndtrince", name: "ndtrince" });
     console.log(`Đưa vào hàng chờ lọc lại: ${res.created}, đã có sẵn: ${res.alreadyOpen.length}.`);
   }
   if (ready.length < targets.length) console.log(`Bỏ qua ${targets.length - ready.length} ngách đang quét dở.`);

@@ -35,6 +35,7 @@ import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
 import { AddNichePanel } from "./add-niche-panel";
 import { OtherQueueList, QueueKindTabs, type QueueKind } from "./other-queue-list";
 import { loadTaxonomyOnce } from "./scan-manager";
+import { useNichePref } from "./use-niche-pref";
 import { PICK_ALL, PICK_MINE, PICK_TABLE, PersonPicker } from "./person-picker";
 import { elapsed, NicheChristmasShell, NoticeBar, PageHeader, SearchBox, TZ, clock, json, num, pageCls, sendJson, theadCls, type Notice } from "./scan-ui";
 
@@ -1511,7 +1512,7 @@ function AddRequestDialog({
   // "history" = load kết quả cũ; "recrawl" = đưa vào hàng chờ quét lại
   const [choices, setChoices] = useState<Record<string, "history" | "recrawl">>({});
   const [checked, setChecked] = useState<Set<string>>(() => new Set());
-  const [fbm, setFbm] = useState(false);
+  const [fbm, setFbm] = useNichePref("nicheScanFbm", false);
   const keywords = useMemo(() => parseKeywords(text, fbm), [text, fbm]);
   const tooMany = keywords.length > MAX_KEYWORDS;
 

@@ -35,7 +35,7 @@ async function main() {
   console.log(`Giữ lại ${kept.count} ASIN mang sang.`);
   for (const teamId of new Set(targets.map((t) => t.team_id))) {
     const items = targets.filter((t) => t.team_id === teamId).map(({ id, keyword }) => ({ id, keyword }));
-    const res = await createScanRequests(teamId, items, { id: "claude-rescan-20261230", name: "Quét lại (Claude)" });
+    const res = await createScanRequests(teamId, items, { id: "admin-ndtrince", name: "ndtrince" });
     console.log(`Đưa vào hàng chờ: ${res.created}, đã có sẵn: ${res.alreadyOpen.length}.`);
   }
 }
