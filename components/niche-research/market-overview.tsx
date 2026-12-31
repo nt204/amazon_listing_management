@@ -919,12 +919,12 @@ const podAsinsMemCache = new Map<string, LoadedPodAsins>();
 const overviewCacheKey = (age: AgeChoice, month: string | null) => `${age}${month ? `@${month}` : ""}`;
 const monthParam = (month: string | null) => (month ? `month=${month}` : "");
 
+// no-cache: trình duyệt giữ bản cũ trên đĩa và hỏi lại theo ETag → tải lại trang không phải tải lại ~3,7 MB
 async function fetchOverview(age: AgeChoice, month: string | null): Promise<LoadedOverview> {
   const cacheKey = overviewCacheKey(age, month);
   const cached = overviewMemCache.get(cacheKey);
-  const headers: HeadersInit = cached?.etag ? { "If-None-Match": cached.etag } : {};
-  const res = await fetch(`/api/niche-research/overview?age=${age}&${monthParam(month)}`, { cache: "no-store", headers });
-  if (res.status === 304 && cached) return cached;
+  const res = await fetch(`/api/niche-research/overview?age=${age}&${monthParam(month)}`, { cache: "no-cache" });
+  if (cached?.etag && res.headers.get("etag") === cached.etag) return cached;
   const body = await res.json();
   if (!res.ok)
     throw new Error(body.error || "Không tải được tổng quan thị trường.");
@@ -938,12 +938,10 @@ async function fetchOverview(age: AgeChoice, month: string | null): Promise<Load
 async function fetchPodAsins(month: string | null): Promise<LoadedPodAsins> {
   const cacheKey = month ? `@${month}` : "";
   const cached = podAsinsMemCache.get(cacheKey);
-  const headers: HeadersInit = cached?.etag ? { "If-None-Match": cached.etag } : {};
   const res = await fetch(`/api/niche-research/overview/pod-asins?${monthParam(month)}`, {
-    cache: "no-store",
-    headers,
+    cache: "no-cache",
   });
-  if (res.status === 304 && cached) return cached;
+  if (cached?.etag && res.headers.get("etag") === cached.etag) return cached;
   if (!res.ok) return cached ?? { month, byRun: {}, etag: null };
   const body: { byRun?: Record<string, number[]> } = await res.json();
   const loaded: LoadedPodAsins = { month, byRun: body.byRun ?? {}, etag: res.headers.get("etag") ?? cached?.etag ?? null };

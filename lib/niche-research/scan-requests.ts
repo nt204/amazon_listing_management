@@ -12,6 +12,7 @@ import type { RunSummary } from "./aggregate";
 import { productHeadsCached } from "./product-heads";
 import { pickCanonical, requestKey } from "./request-dedupe";
 import { normalizeWatchKeyword } from "./watch";
+import { overviewDataVersion } from "./overview-version";
 import { addWatchItems } from "./watch-store";
 
 /** Lỗi (không phải lỗi mạng / SellerSprite chặn — những lỗi đó tự thử lại) quá số lần này thì yêu cầu thành "Lỗi". */
@@ -668,7 +669,41 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
     run_started_at: Date | null;
     run_finished_at: Date | null;
     run_asin_count: number | null;
-    run_summary: RunSummary | null;
+  }
+
+  /**
+   * Tóm tắt của các lượt đã xong, nhớ trong bộ nhớ server: đọc lại ~2.900 tóm tắt mỗi lần trang tự tải mất ~700 ms, không
+   * đọc thì ~17 ms (đo production 31/12/2026). Đổi cờ lạc đề hoặc quá 10 phút thì đọc lại hết.
+   */
+  const SUMMARY_CACHE_MS = 10 * 60_000;
+  let summaryCache = { version: -1, at: 0, byRun: new Map<string, RunSummary | null>() };
+
+  async function runSummaries(runIds: string[]): Promise<Map<string, RunSummary | null>> {
+    const version = overviewDataVersion();
+    if (summaryCache.version !== version || Date.now() - summaryCache.at > SUMMARY_CACHE_MS) {
+      summaryCache = { version, at: Date.now(), byRun: new Map() };
+    }
+    const { byRun } = summaryCache;
+    const missing = [...new Set(runIds)].filter((id) => !byRun.has(id));
+    if (missing.length) {
+      const sql = await getDatabaseClient();
+      const rows = await sql<Array<{ id: string; summary: RunSummary | null }>>`
+        SELECT r.id, CASE WHEN r.summary IS NULL THEN NULL ELSE jsonb_build_object(
+                 'podSales', s."podSales", 'asinCount', s."asinCount", 'avgReviews', s."avgReviews",
+                 'top10MedianReviews', s."top10MedianReviews", 'newWinners', s."newWinners", 'medianPrice', s."medianPrice",
+                 'fbaPct', s."fbaPct", 'top', COALESCE(s."top", '[]'::jsonb)
+               ) END AS summary
+        FROM niche_research_runs r
+        LEFT JOIN LATERAL jsonb_to_record(r.summary) AS s(
+          "podSales" jsonb, "asinCount" jsonb, "avgReviews" jsonb, "top10MedianReviews" jsonb, "newWinners" jsonb,
+          "medianPrice" jsonb, "fbaPct" jsonb, "top" jsonb
+        ) ON TRUE
+        WHERE r.id = ANY(${missing}::uuid[])
+      `;
+      // Chưa có tóm tắt (đang tính bù ở nền) thì không nhớ, lần sau đọc lại
+      for (const r of rows) if (r.summary) byRun.set(r.id, r.summary);
+    }
+    return byRun;
   }
 
   /**
@@ -687,20 +722,7 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
              CASE WHEN e.run_id IS DISTINCT FROM q.run_id THEN NULL ELSE q.asin_count END AS asin_count,
              q.error, q.finished_at, q.expand_variations,
              r.status AS run_status, r.progress AS run_progress, r.started_at AS run_started_at,
-             r.finished_at AS run_finished_at, r.asin_count AS run_asin_count,
-             CASE
-               WHEN r.summary IS NULL THEN NULL
-               ELSE jsonb_build_object(
-                 'podSales', r.summary->'podSales',
-                 'asinCount', r.summary->'asinCount',
-                 'avgReviews', r.summary->'avgReviews',
-                 'top10MedianReviews', r.summary->'top10MedianReviews',
-                 'newWinners', r.summary->'newWinners',
-                 'medianPrice', r.summary->'medianPrice',
-                 'fbaPct', r.summary->'fbaPct',
-                 'top', COALESCE(r.summary->'top', '[]'::jsonb)
-               )
-             END AS run_summary
+             r.finished_at AS run_finished_at, r.asin_count AS run_asin_count
       FROM niche_scan_requests q
       LEFT JOIN niche_watch_items w ON w.id = q.watch_item_id
       -- Yêu cầu đã xong của keyword đã gộp vào keyword khác ("sister gift" → "sister"): hiện kết quả mới nhất của
@@ -729,6 +751,7 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
     `,
       queueInfo(),
     ]);
+    const summaries = await runSummaries(rows.flatMap((r) => (r.status === "done" && r.run_id ? [r.run_id] : [])));
     const position = new Map(waitingOrder.map((r, i) => [r.id, i + 1]));
     // Mỗi luồng quét song song; không nhanh hơn hạn mức ngách/giờ
     const perNiche = Math.max(info.runMinutes / Math.max(1, info.lanes), info.hourlyLimit > 0 ? 60 / info.hourlyLimit : 0);
@@ -764,7 +787,7 @@ export async function openScanRequestExpandVariations(watchItemId: string): Prom
         finishedAt: (r.finished_at ?? null)?.toISOString() ?? null,
         runId: r.run_id,
         asinCount: r.asin_count ?? (r.status === "done" ? r.run_asin_count : null),
-        summary: r.status === "done" ? r.run_summary : null,
+        summary: r.status === "done" && r.run_id ? (summaries.get(r.run_id) ?? null) : null,
         attempts: r.attempts,
         error: r.status === "done" ? null : r.error,
         expandVariations: Boolean(r.expand_variations),

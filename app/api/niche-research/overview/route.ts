@@ -17,10 +17,13 @@ export const runtime = "nodejs";
 
 /** Lượt chạy xong trước khi có trường summary mới → tính bù ở nền theo lô để không chặn request mở màn. */
 const BACKFILL_BATCH = 50;
+/** Máy quét xong một ngách mỗi ~1 phút: không bỏ bản nhớ theo từng lượt quét, bảng chậm nhất chừng này so với thực tế. */
 const CACHE_MS = 5 * 60 * 1000;
+/** Quá CACHE_MS nhưng chưa tới mốc này: trả ngay bản đang có, tính lại ở nền cho lần mở sau. */
+const STALE_MS = 30 * 60 * 1000;
 /** Bản chụp tháng cũ giữ trong bộ nhớ server (mỗi bản vài MB) — ít người xem nên chỉ giữ vài bản gần nhất. */
 const PAST_CACHE_MAX = 2;
-type Cached = { key: string; etag: string; at: number; payload: string };
+type Cached = { key: string; stable: string; runs: number; etag: string; at: number; payload: string };
 /** Khoá: team + mốc tuổi, thêm "@mốc" khi là bản chụp tháng cũ. */
 const cache = new Map<string, Cached>();
 /** Nhiều người mở cùng lúc → dùng chung một lượt truy vấn. */
@@ -61,7 +64,10 @@ async function backfillMissingSummaries(teamId: string, runIds: string[]) {
   }
 }
 
-async function overviewFingerprint(teamId: string, before: Date | null): Promise<{ key: string; firstMonth: string | null }> {
+/** stable: phần của khoá không đổi khi chỉ có thêm lượt quét xong; runs: số lượt đã xong (giảm = vừa xoá lượt). */
+type Fingerprint = { key: string; stable: string; runs: number; firstMonth: string | null };
+
+async function overviewFingerprint(teamId: string, before: Date | null): Promise<Fingerprint> {
   const sql = await getDatabaseClient();
   const [w] = await sql<Array<{ n: number; a: number; m: string | null }>>`
     SELECT count(*)::int AS n,
@@ -79,19 +85,22 @@ async function overviewFingerprint(teamId: string, before: Date | null): Promise
   return {
     // "g3": thêm firstMonth (28/12/2026) — trình duyệt không dùng lại bản đã lưu theo etag cũ
     key: `g3:${w?.n ?? 0}:${w?.a ?? 0}:${scope}:${r?.n ?? 0}:${r?.f ?? ""}:v${overviewDataVersion()}`,
+    stable: `${w?.n ?? 0}:${w?.a ?? 0}:v${overviewDataVersion()}`,
+    runs: r?.n ?? 0,
     firstMonth: r?.first ? vnMonth(r.first) : null,
   };
 }
 
 async function loadOverview(
-  teamId: string, age: OverviewAge, before: Date | null, cacheKey: string, key: string, firstMonth: string | null,
+  teamId: string, age: OverviewAge, before: Date | null, cacheKey: string, fingerprint: Fingerprint,
 ): Promise<Cached> {
+  const { key, stable, runs, firstMonth } = fingerprint;
   const rows = await listMarketOverview(teamId, age, before);
   // Chưa có tóm tắt, hoặc tóm tắt bản cũ → đẩy sang chạy nền sau khi trả response để không làm lag lúc mở trang
   const missingRunIds = rows.filter((r) => r.lastRunId && (!r.summary || r.stale)).map((r) => r.lastRunId!);
   if (missingRunIds.length) after(() => backfillMissingSummaries(teamId, missingRunIds));
   // Khoá lấy TRƯỚC khi truy vấn: có lượt quét xong giữa chừng thì lần mở sau khoá đã khác → tải lại, không giữ số cũ
-  const entry = { key, etag: makeEtag(`${age}:${key}`), at: Date.now(), payload: JSON.stringify({ rows, firstMonth }) };
+  const entry = { key, stable, runs, etag: makeEtag(`${age}:${key}`), at: Date.now(), payload: JSON.stringify({ rows, firstMonth }) };
   cache.delete(cacheKey);
   cache.set(cacheKey, entry);
   trimCache(cache, (k) => k.includes("@"), PAST_CACHE_MAX);
@@ -105,22 +114,27 @@ export async function GET(request: Request) {
     const raw = params.get("age");
     const age: OverviewAge = raw === "all" ? "all" : (LISTING_AGE_WINDOWS.find((w) => w === raw) ?? "365");
     const before = pastCutoff(parseSnapshotMonth(params.get("month")));
-    const { key, firstMonth } = await overviewFingerprint(scope.teamId, before);
-    const etag = makeEtag(`${age}:${key}`);
-    if (etagMatches(request, etag)) return notModified(etag);
-
+    const fingerprint = await overviewFingerprint(scope.teamId, before);
     const cacheKey = `${scope.teamId}:${age}${before ? `@${before.toISOString()}` : ""}`;
     const hit = cache.get(cacheKey);
-    let entry = hit && hit.key === key && Date.now() - hit.at < CACHE_MS ? hit : null;
-    if (!entry) {
-      const loadKey = `${cacheKey}:${key}`;
+    const usable = hit && hit.stable === fingerprint.stable && fingerprint.runs >= hit.runs ? hit : null;
+    const cachedFor = usable ? Date.now() - usable.at : Infinity;
+    const reload = () => {
+      const loadKey = `${cacheKey}:${fingerprint.key}`;
       let pending = loading.get(loadKey);
       if (!pending) {
-        pending = loadOverview(scope.teamId, age, before, cacheKey, key, firstMonth).finally(() => loading.delete(loadKey));
+        pending = loadOverview(scope.teamId, age, before, cacheKey, fingerprint).finally(() => loading.delete(loadKey));
         loading.set(loadKey, pending);
       }
-      entry = await pending;
-    }
+      return pending;
+    };
+    let entry: Cached;
+    if (usable && cachedFor < CACHE_MS) entry = usable;
+    else if (usable && cachedFor < STALE_MS) {
+      entry = usable;
+      after(() => reload().catch((error) => console.error("[overview] refresh failed:", error)));
+    } else entry = await reload();
+    if (etagMatches(request, entry.etag)) return notModified(entry.etag);
     // ASIN POD từng ngách (đếm không trùng) tải riêng ở /overview/pod-asins — truy vấn ~2 giây, không chặn bảng
     return compressedJson(request, entry.payload, { headers: { ETag: entry.etag, "Cache-Control": "private, no-cache" } });
   } catch (error) {

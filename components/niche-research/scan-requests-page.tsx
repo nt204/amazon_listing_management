@@ -30,6 +30,7 @@ import {
 } from "@phosphor-icons/react";
 import { fbmKeyword } from "@/lib/niche-research/fbm-keyword";
 import { latestPerKeyword, periodStart, statsByPerson, type RequestPeriod, type RequestPersonStat } from "@/lib/niche-research/request-people";
+import { knownParam, mergeParts, type HeldParts, type RequestPartsPayload } from "@/lib/niche-research/request-parts";
 import type { LiveScanRun, ScanQueueInfo, ScanRequestView } from "@/lib/niche-research/scan-requests";
 import type { TaxonomyEntry, WatchItem } from "@/lib/niche-research/watch";
 import { AddNichePanel } from "./add-niche-panel";
@@ -144,6 +145,8 @@ export function ScanRequestsPage({
   const sectionRef = useRef<HTMLElement>(null);
   // Dòng "mới" của lần mở trang này: giữ chấm xanh tới khi rời trang dù đã báo server là đã xem
   const [freshIds, setFreshIds] = useState<Set<string>>(() => new Set());
+  // Các phần danh sách đang giữ: server chỉ gửi lại phần đã đổi
+  const held = useRef<HeldParts>({});
   const lastStage = useRef<Map<string, ScanRequestView["stage"]> | null>(null);
   const unseenRef = useRef(onUnseenChange);
   useEffect(() => {
@@ -163,8 +166,16 @@ export function ScanRequestsPage({
     const load = async () => {
       if (cancelled || document.visibilityState === "hidden") return;
       try {
-        const body = await json<Payload>(await fetch(`${API}?mine=1&others=1`, { cache: "no-store" }), "Không tải được yêu cầu quét.");
+        // Giữ đúng bản đã khai với server: lượt tải khác có thể đổi held.current trong lúc chờ
+        const base = held.current;
+        const { parts, ...rest } = await json<Omit<Payload, "requests"> & { parts: RequestPartsPayload }>(
+          await fetch(`${API}?mine=1&others=1&known=${encodeURIComponent(knownParam(base))}`, { cache: "no-store" }),
+          "Không tải được yêu cầu quét.",
+        );
         if (cancelled) return;
+        const merged = mergeParts(base, parts);
+        held.current = merged.held;
+        const body: Payload = { ...rest, requests: merged.requests };
         const prev = lastStage.current;
         const justFinished = prev
           ? body.requests.filter((r) => r.mine && (r.stage === "done" || r.stage === "failed") && prev.has(r.id) && prev.get(r.id) !== r.stage)

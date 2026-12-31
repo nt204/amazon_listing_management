@@ -1,11 +1,13 @@
 // Yêu cầu quét ngách (lib/niche-research/scan-requests.ts).
 // GET ?mine=1 → yêu cầu của tài khoản đang đăng nhập (30 ngày); thêm &others=1 → kèm yêu cầu của người khác (cờ mine
-//     trên từng dòng); không có mine → hàng chờ của team. Kèm `unseen`.
+//     trên từng dòng); không có mine → hàng chờ của team. Kèm `unseen`. Thêm &known=<mã các phần đang giữ> → trả `parts`
+//     thay cho `requests`, chỉ kèm dòng của phần đã đổi (request-parts.ts).
 // POST { keywords: string[] } → thêm cụm từ (mỗi dòng / dấu phẩy một cụm) vào danh sách theo dõi rồi đưa vào hàng chờ
 //      cùng một đợt (cụm trùng keyword đang có thì dùng keyword đó; keyword quét xong ≤ 3 ngày thì dùng luôn kết quả); POST { ids } → đưa ngách đã có vào hàng chờ; POST { seen: true } → đánh dấu đã xem kết quả.
 // PATCH { id, keyword } → sửa cụm từ (chưa bắt đầu quét, chỉ người gửi); { id, move: up|down|first } → xếp lại hàng
 //       riêng; { id, pin: true|false } → đưa lên đầu / bỏ ưu tiên ở hàng chờ chung.
 // DELETE ?id= → huỷ yêu cầu đang chờ.
+import { createHash } from "node:crypto";
 import { compressedJson } from "@/lib/compressed-json";
 import { authorizeNicheResearch } from "@/lib/niche-research/api-auth";
 import { ApiError, dataScope, readJsonBody, routeErrorResponse } from "@/lib/api-guard";
@@ -29,6 +31,7 @@ import {
   setNicheLarkSetting,
 } from "@/lib/niche-research/scan-requests";
 import { dedupeBatchKeywords } from "@/lib/niche-research/request-dedupe";
+import { changedParts } from "@/lib/niche-research/request-parts";
 import { productHeadsCached } from "@/lib/niche-research/product-heads";
 import { addWatchItems, listWatchItems } from "@/lib/niche-research/watch-store";
 import { normalizeWatchKeyword } from "@/lib/niche-research/watch";
@@ -54,7 +57,12 @@ export async function GET(request: Request) {
       getNicheLarkSetting(scope.teamId, scope.actorId),
       listLiveRunsWithoutRequest(scope.teamId),
     ]);
-    // Trang tự tải lại mỗi 5–30 giây, ~0,9 MB mỗi lần khi xem cả team → nén
+    // Trang tự tải lại mỗi 5–30 giây, ~0,8 MB mỗi lần khi xem cả team → chỉ gửi phần đã đổi, rồi nén
+    const known = params.get("known");
+    if (known != null) {
+      const hash = (text: string) => createHash("sha1").update(text).digest("hex").slice(0, 12);
+      return compressedJson(request, { parts: changedParts(list.requests, known, Date.now(), hash), queue: list.queue, unseen, lark, liveRuns });
+    }
     return compressedJson(request, { ...list, unseen, lark, liveRuns });
   } catch (error) {
     return routeErrorResponse(error, "Không tải được hàng chờ quét.", 500);
