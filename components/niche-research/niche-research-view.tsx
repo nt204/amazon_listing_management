@@ -32,6 +32,7 @@ import type { AsinNoteImage } from "@/lib/niche-research/note-images-store";
 import type { AsinSnapshot } from "@/lib/niche-research/snapshot-store";
 import { NicheHeaderBanner, ThemeImage } from "@/components/ui-theme";
 import { AsinDetailsDialog } from "./asin-details-dialog";
+import { useNichePref } from "./use-niche-pref";
 import { MarketOverview, MetricsHelp, type Def } from "./market-overview";
 import { SnapshotMonthPicker } from "./snapshot-month-picker";
 import { AsinKeywordsDialog } from "./asin-keywords-dialog";
@@ -383,6 +384,8 @@ export function NicheResearchView({
   const [materialFilter, setMaterialFilter] = useState("");
   // Mặc định chỉ listing lên kệ ≤ 1 năm (11/12/2026 — listing lâu hơn team không cạnh tranh); bỏ được ở chip lọc
   const [listingMonthsFilter, setListingMonthsFilter] = useState<ListingMonthsFilter>("12");
+  // Nút tích "Chỉ hiện có số bán" (ẩn thẻ hiện "–"), nhớ theo tài khoản
+  const [salesOnly, setSalesOnly] = useNichePref("nicheSalesOnly", false);
   const [ranges, setRanges] = useState<Ranges>({});
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
@@ -654,7 +657,7 @@ export function NicheResearchView({
   const isDetail = panel === "detail" && Boolean(selectedRun);
 
   // Đổi bộ lọc / lượt → về trang 1
-  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, listingMonthsFilter, ranges, search, sort, pageSize]);
+  const filterKey = JSON.stringify([selectedId, modelFilter, nicheFilter, materialFilter, keywordFilter, productTypeFilter, listingMonthsFilter, salesOnly, ranges, search, sort, pageSize]);
   const page = pageState.key === filterKey ? pageState.page : 0;
   // Đổi trang → cuộn lên đầu phần kết quả (Lưới lẫn Bảng), để khỏi đứng ở cuối trang mới
   const resultsRef = useRef<HTMLElement>(null);
@@ -834,6 +837,7 @@ export function NicheResearchView({
     const list = modelFiltered.filter(({ row }) => {
       const c = row.classification;
       const m = row.metrics;
+      if (salesOnly && shownSales(row).value == null) return false;
       if (nicheFilter && c?.niche !== nicheFilter) return false;
       if (materialFilter && (c?.material ?? "unknown") !== materialFilter) return false;
       if (productTypeFilter && rowProductType(row, runProductType) !== productTypeFilter) return false;
@@ -864,7 +868,7 @@ export function NicheResearchView({
       return sort.asc ? a.v - b.v : b.v - a.v;
     });
     return keyed.map(({ x }) => x);
-  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, ranges, deferredSearch, sort]);
+  }, [modelFiltered, nicheFilter, materialFilter, productTypeFilter, keywordFilter, runProductType, listingMonthsFilter, salesOnly, ranges, deferredSearch, sort]);
 
   const nicheSummaries = useMemo(() => summarizeNiches(modelFiltered.map((x) => x.row)), [modelFiltered]);
   const keywordSummaries = useMemo(() => summarizeKeywords(modelFiltered.map((x) => x.row)), [modelFiltered]);
@@ -1416,6 +1420,15 @@ export function NicheResearchView({
                         </button>
                       );
                     })}
+                    <label className="ml-auto inline-flex min-h-[30px] cursor-pointer items-center gap-2 font-semibold text-slate-900">
+                      <input
+                        type="checkbox"
+                        checked={salesOnly}
+                        onChange={(e) => setSalesOnly(e.target.checked)}
+                        className="size-4 cursor-pointer accent-[#2D8952]"
+                      />
+                      Chỉ hiện có số bán
+                    </label>
                   </div>
                 )}
                 {tab === "products" && (
@@ -1721,7 +1734,7 @@ export function NicheResearchView({
                   )}
                   {pageRows.length === 0 && (
                     <p className="border-t border-slate-100 py-8 text-center text-[14px]/[20px] text-slate-600">
-                      Không có sản phẩm nào khớp bộ lọc.
+                      {salesOnly ? "Không có sản phẩm nào có số bán khớp bộ lọc. Bỏ tích “Chỉ hiện có số bán” để xem tất cả." : "Không có sản phẩm nào khớp bộ lọc."}
                     </p>
                   )}
                   {filtered.length > 0 && (

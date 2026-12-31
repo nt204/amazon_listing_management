@@ -1,11 +1,12 @@
 "use client";
 // Lựa chọn FBA/FBM của Nghiên cứu ngách nhớ theo tài khoản (/api/settings/ui-preferences): nút Thường / FBM ở hộp thêm
-// yêu cầu quét và bộ lọc FBA/FBM ở Khám phá ngách.
+// yêu cầu quét, bộ lọc FBA/FBM ở Khám phá ngách, nút tích "Chỉ hiện có số bán" ở trang chi tiết ngách.
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface NichePrefs {
   nicheScanFbm: boolean;
   nicheFulfillment: "" | "fba" | "fbm";
+  nicheSalesOnly: boolean;
 }
 
 const URL = "/api/settings/ui-preferences";

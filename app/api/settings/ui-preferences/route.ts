@@ -14,6 +14,7 @@ const patchSchema = z.object({
   fbmDailyMetricsFolded: z.boolean().optional(),
   nicheScanFbm: z.boolean().optional(),
   nicheFulfillment: z.enum(["", "fba", "fbm"]).optional(),
+  nicheSalesOnly: z.boolean().optional(),
   guideFab: z
     .object({ side: z.enum(["left", "right"]), y: z.number().min(0).max(1), tucked: z.boolean() })
     .nullable()

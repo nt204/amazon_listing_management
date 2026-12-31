@@ -25,6 +25,8 @@ export interface UiPreferences {
   nicheScanFbm: boolean;
   /** Bộ lọc FBA/FBM ở Khám phá ngách; "" = mọi hình thức. */
   nicheFulfillment: "" | "fba" | "fbm";
+  /** Trang chi tiết ngách: chỉ hiện sản phẩm có số bán. */
+  nicheSalesOnly: boolean;
 }
 
 export interface GuideFabPosition {
@@ -43,6 +45,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   listingOptions: {},
   nicheScanFbm: false,
   nicheFulfillment: "",
+  nicheSalesOnly: false,
 };
 
 function parseGuideFab(v: unknown): GuideFabPosition | null {
@@ -71,6 +74,7 @@ export async function getUiPreferences(actor: { teamId: string; userId: string }
     listingOptions: parseListingOptions(saved?.listingOptions),
     nicheScanFbm: saved?.nicheScanFbm === true,
     nicheFulfillment: saved?.nicheFulfillment === "fba" || saved?.nicheFulfillment === "fbm" ? saved.nicheFulfillment : "",
+    nicheSalesOnly: saved?.nicheSalesOnly === true,
   };
 }
 
